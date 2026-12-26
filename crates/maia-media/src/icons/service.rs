@@ -1,0 +1,250 @@
+//! The icons on the screen, found and drawn away from it.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use maia_base::Wake;
+use maia_base::work::{Pool, lock};
+
+use super::names::IconNames;
+use super::theme::{IconFolders, Themes};
+use crate::picture;
+use crate::pixels::{Pixels, number};
+
+/// What the icons may take, in bytes of pixels. A screen full of different ones, each of 256
+/// pixels a side, is a quarter of it.
+const BUDGET: usize = 32 << 20;
+/// Icons remembered, those that no theme has included.
+const MOST: usize = 4096;
+/// Icons waiting to be drawn. More are asked for again on the next frame.
+const MOST_WAITING: usize = 1024;
+/// The largest side.
+const LARGEST: u32 = 512;
+
+/// The side in pixels an icon is drawn at to be shown `side` pixels large. Lists get theirs to
+/// the pixel; large ones go in steps, or an animated zoom would draw one for every frame.
+pub fn pixels_for(side: f32) -> u32 {
+    let exact = side.round().clamp(8.0, LARGEST as f32) as u32;
+    if exact <= 64 {
+        exact
+    } else {
+        exact.next_multiple_of(16)
+    }
+}
+
+/// An icon ready to be shown.
+#[derive(Clone, Debug)]
+pub struct Icon {
+    /// Another number for every one that was drawn: what a texture can be known by.
+    pub id: u64,
+    /// The picture, at most as large as was asked for.
+    pub pixels: Pixels,
+}
+
+/// Which theme the icons are from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Source {
+    folders: IconFolders,
+    theme: Option<String>,
+}
+
+type Key = (IconNames, u32);
+
+/// Finds icons in the theme and draws them, on a thread of its own.
+#[derive(Debug)]
+pub struct Icons {
+    shared: Arc<Shared>,
+    pool: Pool,
+}
+
+#[derive(Debug)]
+struct Shared {
+    wake: Wake,
+    state: Mutex<State>,
+    /// What was read of the themes, for the thread that looks in them.
+    themes: Mutex<Option<Themes>>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    source: Source,
+    known: HashMap<Key, Known>,
+    /// Asked for and not drawn yet.
+    asked: HashSet<Key>,
+    waiting: VecDeque<Key>,
+    working: bool,
+    looking: bool,
+    bytes: usize,
+    clock: u64,
+    generation: u64,
+}
+
+#[derive(Debug)]
+struct Known {
+    /// None when no theme has it.
+    icon: Option<Icon>,
+    used: u64,
+}
+
+impl State {
+    fn clear(&mut self) {
+        self.known.clear();
+        self.asked.clear();
+        self.waiting.clear();
+        self.bytes = 0;
+        self.generation += 1;
+    }
+
+    /// Lets a quarter go once there are too many, those not used for the longest time.
+    fn make_room(&mut self) {
+        if self.bytes <= BUDGET && self.known.len() <= MOST {
+            return;
+        }
+        let mut order: Vec<u64> = self.known.values().map(|known| known.used).collect();
+        order.sort_unstable();
+        let Some(&oldest) = order.get(order.len() / 4) else {
+            return;
+        };
+        self.known.retain(|_, known| known.used > oldest);
+        let icons = self.known.values().filter_map(|known| known.icon.as_ref());
+        self.bytes = icons.map(|icon| icon.pixels.bytes()).sum();
+    }
+}
+
+impl Icons {
+    /// Icons from `theme`, looked for in `folders`. Nothing is read before one is asked for.
+    pub fn new(folders: IconFolders, theme: Option<String>, wake: Wake) -> Self {
+        let state = State {
+            source: Source { folders, theme },
+            ..State::default()
+        };
+        Self {
+            shared: Arc::new(Shared {
+                wake,
+                state: Mutex::new(state),
+                themes: Mutex::new(None),
+            }),
+            pool: Pool::new("icons", 1),
+        }
+    }
+
+    /// Changes to another theme. All icons are found anew.
+    pub fn set_theme(&self, theme: Option<String>) {
+        let mut state = lock(&self.shared.state);
+        if state.source.theme != theme {
+            state.source.theme = theme;
+            state.clear();
+            drop(state);
+            let shared = Arc::clone(&self.shared);
+            self.pool.run_first(move || *lock(&shared.themes) = None);
+        }
+    }
+
+    /// Looks whether icons were installed, replaced or removed, and finds all anew if so. For
+    /// the moment the window comes to the front: it takes a few hundred looks at folders, away
+    /// from the thread that calls this.
+    pub fn refresh(&self) {
+        let mut state = lock(&self.shared.state);
+        if std::mem::replace(&mut state.looking, true) {
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        self.pool.run(move || {
+            let mut themes = lock(&shared.themes);
+            let changed = themes.as_ref().is_some_and(Themes::have_changed);
+            if changed {
+                *themes = None;
+            }
+            let mut state = lock(&shared.state);
+            state.looking = false;
+            if changed {
+                state.clear();
+                shared.wake.wake();
+            }
+        });
+    }
+
+    /// The icon with the first of `names` that there is, `side` pixels large (see
+    /// [`pixels_for`]). None while it is being drawn, which begins with this, and when there
+    /// is none: something else has to be shown then. Never blocks.
+    pub fn get(&self, names: &IconNames, side: u32) -> Option<Icon> {
+        let mut state = lock(&self.shared.state);
+        let key = (names.clone(), side.clamp(1, LARGEST));
+        state.clock += 1;
+        let clock = state.clock;
+        if let Some(known) = state.known.get_mut(&key) {
+            known.used = clock;
+            return known.icon.clone();
+        }
+        if state.waiting.len() >= MOST_WAITING || !state.asked.insert(key.clone()) {
+            return None;
+        }
+        state.waiting.push_back(key);
+        if !std::mem::replace(&mut state.working, true) {
+            let shared = Arc::clone(&self.shared);
+            self.pool.run(move || shared.work());
+        }
+        None
+    }
+
+    /// Another number whenever an icon was drawn, or all went.
+    pub fn generation(&self) -> u64 {
+        lock(&self.shared.state).generation
+    }
+}
+
+impl Drop for Icons {
+    fn drop(&mut self) {
+        lock(&self.shared.state).waiting.clear();
+    }
+}
+
+impl Shared {
+    fn work(&self) {
+        let mut themes = lock(&self.themes);
+        loop {
+            let mut state = lock(&self.state);
+            let Some(key) = state.waiting.pop_front() else {
+                state.working = false;
+                return;
+            };
+            let source = state.source.clone();
+            drop(state);
+            let themes = themes
+                .get_or_insert_with(|| Themes::read(&source.folders, source.theme.as_deref()));
+            let (names, side) = &key;
+            let icon = names
+                .0
+                .iter()
+                .find_map(|name| draw(&themes.find(name, *side)?, *side));
+            let mut state = lock(&self.state);
+            // Taken back meanwhile: it was of another theme.
+            if !state.asked.remove(&key) || state.source != source {
+                continue;
+            }
+            state.clock += 1;
+            state.generation += 1;
+            let used = state.clock;
+            let icon = icon.map(|pixels| Icon {
+                id: number(),
+                pixels,
+            });
+            state.bytes += icon.as_ref().map_or(0, |icon| icon.pixels.bytes());
+            state.known.insert(key, Known { icon, used });
+            state.make_room();
+            drop(state);
+            self.wake.wake();
+        }
+    }
+}
+
+fn draw(path: &Path, side: u32) -> Option<Pixels> {
+    let end = path.extension()?.to_str()?;
+    let picture = if picture::is_drawing(end) {
+        picture::load_drawing(path, side)
+    } else {
+        picture::load(path, side)
+    };
+    Some(picture?.pixels)
+}
