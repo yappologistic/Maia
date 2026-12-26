@@ -16,10 +16,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use maia_base::files::read_start;
 use maia_base::folder::{Folder, Names};
 use maia_base::work::lock;
-use maia_base::{paths, time};
+use maia_base::{mounts, paths, time};
 
 use crate::place::{Place, valid};
 use crate::trash::{Item, real as real_of};
@@ -352,34 +351,24 @@ fn numbered(name: &OsStr, number: u32) -> OsString {
 
 /// The highest folder of everything mounted that can have files thrown away.
 fn mounted() -> Vec<PathBuf> {
-    const LARGEST: u64 = 4 << 20;
     // The kernel's own have no trash, and asking at an automounter's mounts things.
-    const NEVER: [&[u8]; 14] = [
-        b"proc",
-        b"sysfs",
-        b"cgroup",
-        b"cgroup2",
-        b"devpts",
-        b"devtmpfs",
-        b"autofs",
-        b"mqueue",
-        b"debugfs",
-        b"tracefs",
-        b"securityfs",
-        b"bpf",
-        b"pstore",
-        b"nsfs",
+    const NEVER: [&str; 14] = [
+        "proc",
+        "sysfs",
+        "cgroup",
+        "cgroup2",
+        "devpts",
+        "devtmpfs",
+        "autofs",
+        "mqueue",
+        "debugfs",
+        "tracefs",
+        "securityfs",
+        "bpf",
+        "pstore",
+        "nsfs",
     ];
-    // `read_start` takes plain files, which this is; it says no length, and needs none.
-    let table = read_start(Path::new("/proc/self/mountinfo"), LARGEST).unwrap_or_default();
-    let line = |line: &[u8]| {
-        let mut fields = line.split(|&byte| byte == b' ');
-        let top = crate::job::disks::unescape(fields.nth(4)?);
-        let kind = fields.skip_while(|field| *field != b"-").nth(1)?;
-        (!NEVER.contains(&kind)).then_some(top)
-    };
-    table
-        .split(|&byte| byte == b'\n')
-        .filter_map(line)
-        .collect()
+    let mounts = mounts::all().into_iter();
+    let mounts = mounts.filter(|mount| !NEVER.contains(&mount.kind.as_str()));
+    mounts.map(|mount| mount.path).collect()
 }

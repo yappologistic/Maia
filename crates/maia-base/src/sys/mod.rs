@@ -13,7 +13,6 @@
 //! - `known`: the folders everybody has
 //! - `memory`: the allocator
 //! - `mounts`: where disks are, and how full
-//! - `names`: what a file cannot be called
 //! - `network`: the addresses of this computer
 //! - `output`: the program's own output
 //! - `pictures` (Windows only): what the system knows of films and photos
@@ -56,7 +55,6 @@ pub(crate) use system::known;
 pub(crate) use system::links;
 pub use system::memory;
 pub(crate) use system::mounts;
-pub(crate) use system::names;
 pub use system::network;
 pub(crate) use system::output;
 pub use system::pipes;

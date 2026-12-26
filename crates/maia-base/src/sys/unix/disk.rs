@@ -1,14 +1,16 @@
 //! Files, where the systems differ.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
 use rustix::io::Errno;
+
+use crate::names::Unfit;
 
 /// Has opening a named pipe not wait for somebody to write to it.
 pub(crate) fn without_waiting(options: &mut OpenOptions) -> &mut OpenOptions {
@@ -80,6 +82,24 @@ pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize
 /// The name that these bytes are. Every one is a name here.
 pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_vec(bytes)
+}
+
+pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
+    let bytes = name.as_encoded_bytes();
+    let stands = bytes.iter().find(|byte| matches!(byte, b'/' | 0));
+    if let Some(&stands) = stands {
+        return Some(Unfit::Letter(stands.into()));
+    }
+    (bytes.len() > 255).then_some(Unfit::Length)
+}
+
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub(crate) fn may_write(path: &Path) -> bool {
+    access(path, Access::WRITE_OK).is_ok()
+}
+
+pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
+    DirBuilder::new().mode(0o700).create(path)
 }
 
 /// Whether the file at `path` is a program.

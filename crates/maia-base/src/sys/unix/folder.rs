@@ -163,6 +163,11 @@ impl Folder {
         }
     }
 
+    /// Makes `name` a link to `target`.
+    pub fn new_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+        Ok(symlinkat(target, self, name)?)
+    }
+
     /// Makes `to_name` in `to` the link that `name` is, with its dates.
     pub fn copy_link(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
         let target = readlinkat(self, name, Vec::new())?;

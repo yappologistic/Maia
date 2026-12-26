@@ -5,10 +5,13 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
+use crate::paths;
 pub use crate::sys::folder::Folder;
 use crate::sys::folder::{self as system, Buffer};
+use crate::sys::places;
 
 /// What a name in a folder stands for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -41,6 +44,28 @@ impl Id {
     pub fn of(file: &File) -> io::Result<Self> {
         system::id_of(file)
     }
+
+    /// Whether it is a folder that the system or the person cannot do without: the system's own,
+    /// those that hold everybody's programs and files, and the person's home.
+    pub fn is_needed(&self) -> bool {
+        static NEEDED: LazyLock<Vec<Id>> = LazyLock::new(needed);
+        NEEDED.contains(self)
+    }
+}
+
+fn needed() -> Vec<Id> {
+    let mut paths = places::needed();
+    paths.push(paths::home());
+    let ids = paths.iter().flat_map(|path| {
+        // Some of them are links, and neither those nor what they lead to may go.
+        let itself = path
+            .parent()
+            .zip(path.file_name())
+            .and_then(|(above, name)| Some(Folder::open(above, true).ok()?.look(name).ok()?.id));
+        let real = Folder::open(path, true).and_then(|folder| folder.id()).ok();
+        [itself, real].into_iter().flatten()
+    });
+    ids.collect()
 }
 
 /// What a disk is, as far as reading from it goes.

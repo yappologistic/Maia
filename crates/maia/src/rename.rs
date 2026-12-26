@@ -26,17 +26,28 @@ pub struct Rename {
     /// The new name so far.
     pub edit: TextEdit,
     /// Why the name cannot be taken.
-    pub wrong: Option<&'static str>,
+    pub wrong: Option<String>,
+}
+
+const TAKEN: &str = "There is something with this name";
+
+/// Why nothing can be called `name`, wherever it is.
+pub fn wrong_name(name: &str) -> Option<String> {
+    match name {
+        "" => Some("A name is needed".into()),
+        "." | ".." => Some("This name means a folder itself".into()),
+        _ => names::unfit(name.as_ref()).map(|why| why.to_string()),
+    }
 }
 
 /// Why nothing can be called `name` in the folder of `path`, which has another name now. `tab`
 /// lists it, and knows the names there without asking the disk. A name that came since, or that
 /// is not listed, is refused when the file gets it.
-fn trouble(tab: &Tab, path: &Path, name: &str) -> Option<&'static str> {
-    names::wrong(name).or_else(|| {
+fn trouble(tab: &Tab, path: &Path, name: &str) -> Option<String> {
+    wrong_name(name).or_else(|| {
         let there = path.with_file_name(name);
         let is_taken = there != path && !tab.listing.find([there.as_path()]).is_empty();
-        is_taken.then_some("There is something with this name")
+        is_taken.then(|| TAKEN.to_owned())
     })
 }
 
@@ -80,10 +91,10 @@ impl App {
         rename.wrong = tab.and_then(|tab| trouble(tab, &path, &name));
         drop(tabs);
         if rename.wrong.is_none() && self.is_taken_in_archive(&path, &name) {
-            let taken = Some("There is something with this name");
-            self.rename.iter_mut().for_each(|it| it.wrong = taken);
+            let taken = || Some(TAKEN.to_owned());
+            self.rename.iter_mut().for_each(|it| it.wrong = taken());
         }
-        if let Some(why) = self.rename.as_ref().and_then(|it| it.wrong) {
+        if let Some(why) = self.rename.as_ref().and_then(|it| it.wrong.clone()) {
             self.notices.complain(why);
             return;
         }
@@ -132,8 +143,8 @@ impl App {
                     app.rename = None;
                 }
             });
-        Some(match rename.wrong {
-            Some(why) => field.help(why),
+        Some(match &rename.wrong {
+            Some(why) => field.help(why.as_str()),
             None => field,
         })
     }

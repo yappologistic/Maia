@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use maia_base::files::free_name;
 use maia_base::the_bin;
-use maia_base::{names, paths, say, time};
+use maia_base::{paths, say, time};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
@@ -22,6 +22,7 @@ use crate::dialog::{Dialog, News, edit_in};
 use crate::find::ask;
 use crate::jobs::Asked;
 use crate::keys;
+use crate::rename::wrong_name;
 
 const NAME: &str = "taken/name";
 /// The side of the sign of each of the two.
@@ -241,7 +242,7 @@ impl Taken {
 
     /// The field for another name, and what is wrong with what is in it.
     fn naming(look: &Look, edit: &TextEdit) -> Vec<El> {
-        let wrong = names::wrong(&edit.text);
+        let wrong = wrong_name(&edit.text);
         let field = TextField::new(look, NAME, edit, "New name")
             .wrong(wrong.is_some())
             .el(
@@ -329,7 +330,7 @@ impl Dialog for Taken {
                         .el(),
                     Button::new(look, "taken/use", "Use This Name")
                         .kind(Kind::Main)
-                        .off(names::wrong(&edit.text).is_some())
+                        .off(wrong_name(&edit.text).is_some())
                         .on_press(|app: &mut App, _: &mut Tx| app.answer_name())
                         .el(),
                 ])
@@ -527,7 +528,7 @@ impl App {
             .dialog_as::<Taken>()
             .and_then(|it| it.name.as_ref())
             .map(|edit| edit.text.clone());
-        if let Some(name) = name.filter(|name| names::wrong(name).is_none()) {
+        if let Some(name) = name.filter(|name| wrong_name(name).is_none()) {
             self.answer_clash(Conflict::Rename(name.into()));
         }
     }

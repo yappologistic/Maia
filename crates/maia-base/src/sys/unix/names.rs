@@ -15,22 +15,6 @@ pub(crate) fn whole(path: PathBuf) -> PathBuf {
     path
 }
 
-/// Whether `name` is longer than a disk takes.
-pub(crate) fn is_too_long(name: &str) -> bool {
-    const LONGEST: usize = 255;
-    let length = if cfg!(target_os = "macos") {
-        name.encode_utf16().count()
-    } else {
-        name.len()
-    };
-    length > LONGEST
-}
-
-/// What this system has against `name` besides: nothing.
-pub(crate) fn wrong(_: &str) -> Option<&'static str> {
-    None
-}
-
 /// `text` with the variables that it names, as `$NAME`, replaced by what they hold.
 pub(crate) fn expand(text: &str) -> OsString {
     let mut pieces = text.split('$');

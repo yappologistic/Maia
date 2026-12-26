@@ -4,11 +4,12 @@
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileTypeExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{ERROR_PRIVILEGE_NOT_HELD, HANDLE};
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
     FILE_WRITE_ATTRIBUTES, MAXIMUM_REPARSE_DATA_BUFFER_SIZE,
@@ -19,17 +20,53 @@ use windows::Win32::System::SystemServices::IO_REPARSE_TAG_MOUNT_POINT;
 
 use super::wide;
 
+/// Makes `at` a link to `target`. Not everybody may make one, but a junction, which leads to a
+/// folder of this computer, anybody may.
+pub(super) fn new(target: &Path, at: &Path) -> io::Result<()> {
+    let real = at.parent().unwrap_or(at).join(target);
+    if !real.is_dir() {
+        return symlink_file(target, at).map_err(told);
+    }
+    match symlink_dir(target, at) {
+        Err(error) if is_forbidden(&error) => {
+            let made = junction_to(&wide::plain(&real.canonicalize()?));
+            fs::create_dir(at)?;
+            write(at, &made).inspect_err(|_| {
+                let _ = fs::remove_dir(at);
+            })
+        }
+        done => done,
+    }
+}
+
+fn is_forbidden(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD.0 as i32)
+}
+
+/// `error` in words that help.
+fn told(error: io::Error) -> io::Error {
+    if is_forbidden(&error) {
+        io::Error::other(
+            "Windows makes links to files only when Developer Mode is on, in its settings for \
+             developers",
+        )
+    } else {
+        error
+    }
+}
+
 /// Makes `to` the link that is at `from`. Nothing may be there.
 pub(super) fn copy(from: &Path, to: &Path) -> io::Result<()> {
     let data = read(from)?;
     let tag = data.first_chunk().map(|tag| u32::from_le_bytes(*tag));
     if tag != Some(IO_REPARSE_TAG_MOUNT_POINT) {
         let target = fs::read_link(from)?;
-        return if fs::symlink_metadata(from)?.file_type().is_symlink_dir() {
+        let made = if fs::symlink_metadata(from)?.file_type().is_symlink_dir() {
             symlink_dir(target, to)
         } else {
             symlink_file(target, to)
         };
+        return made.map_err(told);
     }
     fs::create_dir(to)?;
     write(to, &data).inspect_err(|_| {
@@ -88,16 +125,11 @@ fn itself(path: &Path, rights: u32) -> io::Result<File> {
         .open(path)
 }
 
-/// Makes `at` a junction to the folder `to`, for tests.
-#[cfg(test)]
-pub(crate) fn lead(at: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    let shown = wide::plain(to);
-    let shown: Vec<u16> = shown.as_os_str().encode_wide().collect();
-    let real: Vec<u16> = r"\??\"
-        .encode_utf16()
-        .chain(shown.iter().copied())
-        .collect();
+/// What the disk holds for a junction to the folder `to`.
+fn junction_to(to: &Path) -> Vec<u8> {
+    let shown: Vec<u16> = to.as_os_str().encode_wide().collect();
+    let start = r"\??\".encode_utf16();
+    let real: Vec<u16> = start.chain(shown.iter().copied()).collect();
     // Where each begins and how long it is, in bytes; a nul follows both.
     let (one, two) = (real.len() as u16 * 2, shown.len() as u16 * 2);
     let head = [0, one, one + 2, two].into_iter();
@@ -106,6 +138,12 @@ pub(crate) fn lead(at: &Path, to: &Path) -> io::Result<()> {
     let mut data = IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes().to_vec();
     data.extend((body.len() as u32).to_le_bytes());
     data.extend(body);
+    data
+}
+
+/// Makes `at` a junction to the folder `to`, for tests.
+#[cfg(test)]
+pub(crate) fn lead(at: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir(at)?;
-    write(at, &data)
+    write(at, &junction_to(&wide::plain(to)))
 }

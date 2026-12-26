@@ -42,6 +42,50 @@ pub(crate) fn system_config() -> Vec<PathBuf> {
     Vec::new()
 }
 
+/// What the system is made of, and what everybody's programs and files are in.
+pub(crate) fn needed() -> Vec<PathBuf> {
+    /// Beside them at the top of the system's disk.
+    const AT_THE_TOP: [&str; 13] = [
+        "$Recycle.Bin",
+        "$WinREAgent",
+        "Boot",
+        "Documents and Settings",
+        "EFI",
+        "Recovery",
+        "System Volume Information",
+        "Users",
+        "bootmgr",
+        "hiberfil.sys",
+        "pagefile.sys",
+        "swapfile.sys",
+        "Users\\Default",
+    ];
+    let mut drive = folder("SystemDrive", "C:".into()).into_os_string();
+    drive.push(r"\");
+    let drive = PathBuf::from(drive);
+    let windows = folder("SystemRoot", drive.join("Windows"));
+    let mut all: Vec<PathBuf> = AT_THE_TOP.map(|name| drive.join(name)).to_vec();
+    all.extend(["System32", "SysWOW64", "WinSxS"].map(|name| windows.join(name)));
+    all.push(windows);
+    let known = [
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "CommonProgramFiles",
+        "ProgramData",
+        "PUBLIC",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ];
+    let known = known.into_iter().filter_map(env::var_os).map(PathBuf::from);
+    all.extend(known.filter(|path| path.is_absolute()));
+    let home = crate::paths::home();
+    all.extend(["AppData", r"AppData\LocalLow"].map(|name| home.join(name)));
+    all.push(drive);
+    all
+}
+
 /// Where programs are besides `PATH`.
 pub(crate) fn more_programs() -> Vec<PathBuf> {
     Vec::new()

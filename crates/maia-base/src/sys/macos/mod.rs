@@ -15,7 +15,7 @@ pub mod terminal;
 pub(crate) mod watch;
 mod words;
 
-pub(crate) use super::unix::{clock, disk, names, output};
+pub(crate) use super::unix::{clock, disk, output};
 pub use super::unix::{network, pipes, signals};
 
 /// Where the number of the last error is.

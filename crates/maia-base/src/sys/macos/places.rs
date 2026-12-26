@@ -36,6 +36,39 @@ pub(crate) fn system_config() -> Vec<PathBuf> {
     Vec::new()
 }
 
+/// What the system is made of, and what everybody's programs and files are in.
+pub(crate) fn needed() -> Vec<PathBuf> {
+    let all = [
+        "/",
+        "/Applications",
+        "/Library",
+        "/Network",
+        "/System",
+        "/Users",
+        "/Users/Shared",
+        "/Volumes",
+        "/bin",
+        "/cores",
+        "/dev",
+        "/etc",
+        "/opt",
+        "/opt/homebrew",
+        "/private",
+        "/private/etc",
+        "/private/tmp",
+        "/private/var",
+        "/sbin",
+        "/tmp",
+        "/usr",
+        "/usr/local",
+        "/var",
+    ];
+    let mut all = all.map(PathBuf::from).to_vec();
+    let home = crate::paths::home();
+    all.extend(["Library", ".Trash"].map(|name| home.join(name)));
+    all
+}
+
 /// Where programs are besides `PATH`: Homebrew's folders and those of `MacPorts`. A program that is
 /// opened from the Finder has a `PATH` without them.
 pub(crate) fn more_programs() -> Vec<PathBuf> {
