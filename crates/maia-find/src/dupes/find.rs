@@ -1,26 +1,23 @@
-use std::ffi::{CStr, OsStr};
+use std::ffi::CStr;
 use std::fs::File;
 use std::io;
 use std::ops::Range;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::SystemTime;
 
-use maia_base::extents;
-use maia_base::folder::Kind;
-use maia_base::time;
+use maia_base::files::{open_plain, read_exact_at};
+use maia_base::folder::{About, Kind};
 use maia_base::work::Cancel;
+use maia_base::{extents, names, time};
 use maia_fs::mounts::{DriveKind, kind_of};
 use maia_fs::walk::{Folder, Options, on_virtual, walk};
-use rustix::fs::CWD;
 
 use super::hash::{Hash, Key};
 use super::{Copy, Set};
 use crate::builds::skip_in;
 use crate::parallel;
-use crate::read::open_at;
+use crate::read::open_itself;
 
 /// The most files compared, some 100 bytes each.
 const MOST: usize = 3_000_000;
@@ -47,8 +44,8 @@ struct One {
     folder: u32,
     name: u32,
     size: u64,
+    /// 0 when the disk does not tell files apart.
     number: u64,
-    links: u32,
     /// A file written since then is left out.
     modified: SystemTime,
 }
@@ -76,7 +73,7 @@ impl Part {
 
     fn path(&self, file: &One) -> PathBuf {
         self.folder(file)
-            .join(OsStr::from_bytes(self.name(file).to_bytes()))
+            .join(names::os(self.name(file).to_bytes()))
     }
 }
 
@@ -105,7 +102,7 @@ pub(crate) fn find(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) 
             .cmp(&(a.1.size, b.1.number))
             .then_with(|| path_order(a, b))
     });
-    files.dedup_by(|next, kept| next.1.number == kept.1.number);
+    files.dedup_by(|next, kept| next.1.number == kept.1.number && kept.1.number != 0);
     let files: Vec<Known<'_>> = files
         .chunk_by(|a, b| a.1.size == b.1.size)
         .filter(|same| same.len() > 1)
@@ -158,7 +155,7 @@ fn list(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) -> Vec<Part
         skip_in(folder);
         let before = part.files.len();
         for at in 0..folder.names.len() {
-            if folder.names.hidden(at) || folder.names.what(at) != Kind::File {
+            if folder.names.is_private(at) || folder.names.what(at) != Kind::File {
                 continue;
             }
             let Ok(about) = folder.names.look(folder.open, at) else {
@@ -167,7 +164,8 @@ fn list(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) -> Vec<Part
             let Ok(name) = u32::try_from(part.names.len()) else {
                 break;
             };
-            if about.size == 0 {
+            // To compare one that is kept elsewhere would bring all of it here.
+            if about.size == 0 || about.is_away {
                 continue;
             }
             part.names.extend_from_slice(folder.names.name(at));
@@ -177,7 +175,6 @@ fn list(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) -> Vec<Part
                 name,
                 size: about.size,
                 number: about.id.number as u64,
-                links: about.links as u32,
                 modified: about.modified,
             });
         }
@@ -250,14 +247,12 @@ impl Compare<'_> {
         how: impl Fn(&Self, &File, u64, &mut [u8]) -> io::Result<Hash>,
         buffer: &mut [u8],
     ) -> Option<u128> {
-        let path = part.path(one);
-        let path = std::ffi::CString::new(path.into_os_string().into_encoded_bytes()).ok()?;
-        let file = open_at(CWD, &path).ok()?;
+        let file = open_plain(&part.path(one))?;
         let as_met = || {
-            file.metadata().is_ok_and(|about| {
-                about.ino() == one.number
-                    && about.len() == one.size
-                    && about.modified().is_ok_and(|at| at == one.modified)
+            About::of(&file).is_ok_and(|about| {
+                about.id.number as u64 == one.number
+                    && about.size == one.size
+                    && about.modified == one.modified
             })
         };
         if !as_met() {
@@ -275,7 +270,7 @@ impl Compare<'_> {
         let mut hash = Hash::new(self.key);
         for from in [0, size - BLOCK as u64] {
             let block = buffer.get_mut(..BLOCK).unwrap_or_default();
-            file.read_exact_at(block, from)?;
+            read_exact_at(file, block, from)?;
             hash.add(block);
         }
         Ok(hash)
@@ -290,7 +285,7 @@ impl Compare<'_> {
             }
             let length = usize::try_from(size - at).map_or(CHUNK, |left| left.min(CHUNK));
             let chunk = buffer.get_mut(..length).unwrap_or_default();
-            file.read_exact_at(chunk, at)?;
+            read_exact_at(file, chunk, at)?;
             hash.add(chunk);
             at += length as u64;
         }
@@ -309,12 +304,15 @@ fn set(mut group: Vec<Known<'_>>) -> Set {
     let mut seen: Vec<Vec<(u64, u64, u64)>> = Vec::new();
     let files = group.iter().map(|(part, one)| {
         let path = part.path(one);
-        let places = maia_base::files::open_plain(&path).and_then(|file| extents::of(&file));
+        let file = open_plain(&path);
+        let has_others = file.as_ref().and_then(|file| About::of(file).ok());
+        let has_others = has_others.is_some_and(|about| about.links > 1);
+        let places = file.and_then(|file| extents::of(&file));
         let shares = places.as_ref().is_some_and(|places| seen.contains(places));
         seen.extend(places);
         Copy {
             modified: time::seconds(one.modified),
-            takes_none: shares || one.links > 1,
+            takes_none: shares || has_others,
             path,
         }
     });
@@ -328,31 +326,29 @@ fn set(mut group: Vec<Known<'_>>) -> Set {
 /// from each other, and stay as they are meanwhile.
 pub(crate) fn same_bytes(a: &Path, b: &Path, cancel: &Cancel) -> io::Result<bool> {
     let open = |path: &Path| {
-        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-        let file = open_at(CWD, &path)?;
-        let about = file.metadata()?;
-        if about.is_file() {
+        let file = open_itself(path)?;
+        let about = About::of(&file)?;
+        if about.kind == Kind::File {
             Ok((file, about))
         } else {
             Err(io::Error::from(io::ErrorKind::InvalidInput))
         }
     };
     let ((a, about_a), (b, about_b)) = (open(a)?, open(b)?);
-    let one_file = about_a.ino() == about_b.ino() && about_a.dev() == about_b.dev();
-    if about_a.len() != about_b.len() || one_file {
+    if about_a.size != about_b.size || about_a.id == about_b.id {
         return Ok(false);
     }
     let (mut left, mut right) = (vec![0; CHUNK], vec![0; CHUNK]);
     let mut at = 0;
-    while at < about_a.len() {
+    while at < about_a.size {
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let length = usize::try_from(about_a.len() - at).map_or(CHUNK, |rest| rest.min(CHUNK));
+        let length = usize::try_from(about_a.size - at).map_or(CHUNK, |rest| rest.min(CHUNK));
         let (left, right) = (left.get_mut(..length), right.get_mut(..length));
         let (left, right) = (left.unwrap_or_default(), right.unwrap_or_default());
-        a.read_exact_at(left, at)?;
-        b.read_exact_at(right, at)?;
+        read_exact_at(&a, left, at)?;
+        read_exact_at(&b, right, at)?;
         if left != right {
             return Ok(false);
         }
@@ -362,10 +358,8 @@ pub(crate) fn same_bytes(a: &Path, b: &Path, cancel: &Cancel) -> io::Result<bool
 }
 
 /// Whether nobody wrote to the file since it was `before`.
-pub(super) fn stayed(file: &File, before: &std::fs::Metadata) -> bool {
-    file.metadata().is_ok_and(|now| {
-        now.len() == before.len()
-            && (now.mtime(), now.mtime_nsec()) == (before.mtime(), before.mtime_nsec())
-            && (now.ctime(), now.ctime_nsec()) == (before.ctime(), before.ctime_nsec())
+pub(super) fn stayed(file: &File, before: &About) -> bool {
+    About::of(file).is_ok_and(|now| {
+        (now.size, now.modified, now.changed) == (before.size, before.modified, before.changed)
     })
 }

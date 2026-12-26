@@ -11,12 +11,11 @@
 mod snapshot;
 
 use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
 use maia_base::mounts::Mount;
-use maia_base::names::extension_at;
+use maia_base::names::{extension_at, from_bytes};
 use maia_base::work::{Cancel, CancelOnDrop, start};
 use maia_base::{Wake, time};
 
@@ -177,13 +176,13 @@ impl Versions {
 /// The name for a copy of an earlier version of `file` beside it: "report (from 2026-10-12).txt".
 pub fn copy_name(file: &Path, taken: Option<i64>) -> OsString {
     let day = taken.map_or("a snapshot".into(), |at| time::format(at, "%Y-%m-%d"));
-    let name = file.file_name().unwrap_or_default().as_bytes();
+    let name = file.file_name().unwrap_or_default().as_encoded_bytes();
     let end = extension_at(name);
     // The dot goes with the extension.
     let end = if end < name.len() { end - 1 } else { end };
     let (stem, extension) = name.split_at_checked(end).unwrap_or((name, b""));
     let from = format!(" (from {day})");
-    OsString::from_vec([stem, from.as_bytes(), extension].concat())
+    from_bytes([stem, from.as_bytes(), extension].concat())
 }
 
 #[cfg(test)]

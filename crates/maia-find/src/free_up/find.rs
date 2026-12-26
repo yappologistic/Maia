@@ -2,9 +2,10 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use maia_base::files::may_write;
 use maia_base::folder::{Folder, Id, Kind, Names};
+use maia_base::paths::with_slashes;
 use maia_base::work::Cancel;
-use rustix::fs::{Access, AtFlags, CWD, accessat};
 
 use super::Group;
 use crate::builds::{self, Build};
@@ -165,11 +166,6 @@ fn note(name: &OsStr) -> OsString {
     name
 }
 
-/// Whether this person may change what is in a folder.
-fn may_change(folder: &Path) -> bool {
-    accessat(CWD, folder, Access::WRITE_OK, AtFlags::EACCESS).is_ok()
-}
-
 /// Where the search for build output goes from `root`: to the home folder when that is below it,
 /// because the rest of a system disk holds nobody's projects.
 pub fn reach<'a>(root: &'a Path, home: &'a Path) -> &'a Path {
@@ -191,10 +187,10 @@ pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found)
     };
     let here = |path: &Path| {
         let above = path.parent()?;
-        on_disk(path).filter(|_| path.starts_with(root) && may_change(above))
+        on_disk(path).filter(|_| path.starts_with(root) && may_write(above))
     };
     for trash in &places.trashes {
-        if !trash.starts_with(root) || !may_change(trash) {
+        if !trash.starts_with(root) || !may_write(trash) {
             continue;
         }
         if let Some((open, identity)) = on_disk(trash)
@@ -256,7 +252,9 @@ pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found)
 /// Whether the repository a folder is in leaves it out.
 fn is_ignored(path: &Path, home: &Path) -> bool {
     git_root(path, home).is_some_and(|top| {
-        above(path, &top, None).ignores(path.as_os_str().as_encoded_bytes(), true)
+        let rules = above(path, &top, None);
+        let path = with_slashes(path.as_os_str().as_encoded_bytes());
+        rules.ignores(&path, true)
     })
 }
 

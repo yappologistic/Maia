@@ -19,7 +19,7 @@ use maia_desktop::devices::Devices;
 use maia_desktop::drives::Drives;
 use maia_desktop::mime::{Catalogue, Launcher};
 use maia_desktop::network::Network;
-use maia_desktop::place::{Folders, Kernel, Session};
+use maia_desktop::place::{Display, Folders, Kernel, Session};
 use maia_desktop::program::Program;
 use maia_fs::learn::Learned;
 use maia_fs::mounts::DriveKinds;
@@ -109,6 +109,10 @@ pub struct Surroundings {
     pub bin: Trash,
     /// The folder where programs keep what they can fetch or work out again.
     pub cache: PathBuf,
+    /// Maia's own in there.
+    pub ours: PathBuf,
+    /// The folder of small pictures, shared with other programs where the system has them so.
+    pub thumbnails: PathBuf,
     /// The folder of Maia's settings.
     pub config: PathBuf,
     /// The one for what it remembers for the person: bookmarks, tags, views.
@@ -133,6 +137,8 @@ impl Surroundings {
             trash: maia_base::paths::data_home().join("Trash"),
             bin: Trash::system(),
             cache: maia_base::paths::cache_home(),
+            ours: maia_base::paths::cache_dir(),
+            thumbnails: maia_base::paths::thumbnails(),
             config: maia_base::paths::config_dir(),
             data: maia_base::paths::data_dir(),
             state: maia_base::paths::state_dir(),
@@ -189,7 +195,7 @@ pub struct Engines {
     pub catalogue: Arc<Catalogue>,
     /// Starts programs.
     pub launcher: Arc<Launcher>,
-    /// Whether the desktop is dark; nothing where there is no desktop to ask.
+    /// Whether the desktop is dark; nothing where nothing is shown.
     pub appearance: Option<appearance::Watch>,
     /// What is in archives.
     pub archives: Archives,
@@ -223,6 +229,7 @@ impl Engines {
             session,
             tools,
             bin,
+            ours,
             ..
         } = around.clone();
         let catalogue = Arc::new(Catalogue::new(
@@ -231,15 +238,10 @@ impl Engines {
             tools.clone(),
         ));
         let pictures = Pictures::new(&around, &catalogue, &wake);
-        let ours = around.cache.join("maia");
-        let insides = Arc::new(Insides::new(
-            tools.clone(),
-            ours.join("facts"),
-            wake.clone(),
-        ));
+        let insides = Arc::new(Insides::new(&tools, ours.join("facts"), wake.clone()));
         let colours = ColourOrder::new(
             Arc::clone(&pictures.maker),
-            tools.clone(),
+            &tools,
             ours.join("colours"),
             wake.clone(),
         );
@@ -274,8 +276,9 @@ impl Engines {
             wake.clone(),
         );
         let ops = Engine::new(bin, tools, wake.clone());
+        let is_shown = around.session.display != Display::None;
         let appearance =
-            bus.map(|bus| appearance::Watch::start(Some(bus), folders.clone(), wake.clone()));
+            is_shown.then(|| appearance::Watch::start(bus, folders.clone(), wake.clone()));
         Self {
             // The same that jobs use, so that a password is asked for once.
             archives: ops.archives().clone(),

@@ -218,7 +218,7 @@ impl Themes {
 
     /// The file for `name` that fits `side` pixels best, of the first theme that has one at all.
     pub(super) fn find(&self, name: &str, side: u32) -> Option<PathBuf> {
-        if name.starts_with('/') {
+        if Path::new(name).is_absolute() {
             return Some(PathBuf::from(name));
         }
         if name.is_empty() || name.contains('/') {

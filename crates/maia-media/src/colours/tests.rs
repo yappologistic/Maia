@@ -122,14 +122,7 @@ fn a_folder_sorts_by_colour_and_remembers() {
         data: vec![],
         type_of: Arc::new(|_| String::new()),
     }));
-    let order = || {
-        ColourOrder::new(
-            Arc::clone(&maker),
-            tools.clone(),
-            data("kept"),
-            Wake::none(),
-        )
-    };
+    let order = || ColourOrder::new(Arc::clone(&maker), &tools, data("kept"), Wake::none());
     let write = |name: &str, [red, green, blue]: Rgb| {
         folder.file(
             name,

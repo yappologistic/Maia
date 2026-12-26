@@ -2,8 +2,8 @@ use super::*;
 use crate::testing::{Tree, until};
 
 /// 500,000 bytes in two levels, a file of 400,000, a folder of 10 bytes, an empty one and a link.
-fn fixture(name: &str) -> (Tree, Books) {
-    let tree = Tree::new(name);
+fn fixture() -> (Tree, Books) {
+    let tree = Tree::new();
     tree.file("at/Big/a.bin", vec![1; 300_000]);
     tree.file("at/Big/Sub/b.bin", vec![2; 200_000]);
     tree.file("at/movie.mkv", vec![3; 400_000]);
@@ -33,7 +33,7 @@ fn rows(space: &Space) -> Vec<(&str, Option<u64>)> {
 
 #[test]
 fn the_biggest_come_first_as_sizes_come_in() {
-    let (tree, books) = fixture("space");
+    let (tree, books) = fixture();
     let mut totals = Totals::new(Wake::none());
     let mut space = Space::start(tree.path("at"), books, Wake::none());
     // Without the totals it is read, and nothing is added up.
@@ -80,7 +80,7 @@ fn the_biggest_come_first_as_sizes_come_in() {
 
 #[test]
 fn one_goes_in_and_out_but_not_above_the_start() {
-    let (tree, books) = fixture("space-go");
+    let (tree, books) = fixture();
     let mut totals = Totals::new(Wake::none());
     let mut space = Space::start(tree.path("at"), books, Wake::none());
     counted(&mut space, &mut totals);
@@ -100,7 +100,7 @@ fn one_goes_in_and_out_but_not_above_the_start() {
 
 #[test]
 fn what_grew_is_told_against_an_earlier_day() {
-    let (tree, books) = fixture("space-grew");
+    let (tree, books) = fixture();
     let day = time::local_day(time::now()) - 3;
     let sizes = [
         ("Big", 499_000),
@@ -143,7 +143,7 @@ fn what_grew_is_told_against_an_earlier_day() {
 
 #[test]
 fn what_is_checked_leaves_the_list() {
-    let (tree, books) = fixture("space-checked");
+    let (tree, books) = fixture();
     let mut totals = Totals::new(Wake::none());
     let mut space = Space::start(tree.path("at"), books, Wake::none());
     counted(&mut space, &mut totals);
@@ -162,7 +162,7 @@ fn what_is_checked_leaves_the_list() {
 
 #[test]
 fn a_whole_disk_starts_at_its_top() {
-    let (tree, books) = fixture("space-disk");
+    let (tree, books) = fixture();
     let mut space = Space::start_on_disk(tree.path("at"), books, Wake::none());
     assert!(!space.up());
     until(|| space.poll(None).then_some(()));

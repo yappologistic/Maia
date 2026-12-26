@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use maia_base::Sockets;
 use maia_base::Wake;
+use maia_base::pipes::{self, Ending, Listener};
 use maia_base::tool::{NOWHERE, Running, Tools};
 use maia_base::work::{Cancel, CancelOnDrop, lock, start};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::{Probe, address};
 use crate::pixels::{PIXEL, Pixels};
@@ -279,9 +279,11 @@ impl Film {
 
 impl FilmState {
     fn read(&self, mut program: Running, size: [u32; 2], stop: &Cancel, wake: &Wake) {
-        let Some(mut pipe) = program.child.stdout.take() else {
+        let pipe = program.child.stdout.take().map(Listener::new);
+        let Some(Ok(mut pipe)) = pipe else {
             return;
         };
+        let mut ending = Ending::of(&program.child);
         let [width, height] = size;
         let bytes = width as usize * height as usize * PIXEL;
         // Pictures are read into those that were shown before. One more than are held at once.
@@ -296,7 +298,7 @@ impl FilmState {
             let Some(room) = Arc::get_mut(&mut buffer) else {
                 return;
             };
-            if !matches!(fill(&mut pipe, room, stop), Ok(true)) {
+            if !matches!(fill(&mut pipe, &mut ending, room, stop), Ok(true)) {
                 return;
             }
             buffers.push_back(Arc::clone(&buffer));
@@ -320,28 +322,24 @@ impl FilmState {
 
 /// Fills `room` from the pipe. False at its end, and when it is no longer wanted.
 fn fill(
-    pipe: &mut (impl Read + std::os::fd::AsFd),
+    pipe: &mut Listener,
+    ending: &mut Ending,
     room: &mut [u8],
     stop: &Cancel,
 ) -> io::Result<bool> {
-    let nap = Timespec {
-        tv_sec: 0,
-        tv_nsec: LOOK.as_nanos() as _,
-    };
     let mut filled = 0;
     while let Some(rest) = room.get_mut(filled..).filter(|rest| !rest.is_empty()) {
         if stop.is_cancelled() {
             return Ok(false);
         }
-        let mut waits = [PollFd::new(pipe, PollFlags::IN)];
-        match poll(&mut waits, Some(&nap)) {
-            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
-            Ok(_) => {}
-            Err(error) => return Err(error.into()),
-        }
-        match pipe.read(rest)? {
-            0 => return Ok(false),
-            read => filled += read,
+        match pipe.read(rest) {
+            Ok(0) => return Ok(false),
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                pipes::wait(None, [&*pipe], ending, LOOK)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
         }
     }
     Ok(true)

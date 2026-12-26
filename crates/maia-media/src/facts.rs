@@ -2,7 +2,8 @@
 //! photo was taken or a film was made, how large its picture is and how long it plays.
 //!
 //! A picture tells it in its first kilobytes, which are quick to read again. For films and music
-//! `ffprobe` is asked, which takes tens of milliseconds, so its answers are kept on the disk.
+//! `ffprobe` is asked, or else the system, which takes tens of milliseconds, so its answers are
+//! kept on the disk.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,7 @@ use maia_base::work::Cancel;
 use maia_base::{Wake, files, time};
 
 use crate::answers::{Answers, Kept, Reader, stamp};
-use crate::{exif, media, picture};
+use crate::{exif, media, picture, sys};
 
 /// Threads for each kind. Pictures wait for the disk, and a second `ffprobe` is as much as one
 /// should notice of this.
@@ -77,9 +78,9 @@ pub struct Facts {
 
 impl Facts {
     /// `kept` is the file that the answers about films and music are kept in.
-    pub fn new(tools: Tools, kept: PathBuf, wake: Wake) -> Self {
+    pub fn new(tools: &Tools, kept: PathBuf, wake: Wake) -> Self {
         let media = Media {
-            tools,
+            tools: tools.for_strangers(),
             kept: Kept::new(kept),
         };
         Self {
@@ -132,7 +133,7 @@ impl Reader for Pictures {
     type Answer = Fact;
 
     fn read(&self, path: &Path, _: &Cancel) -> Option<Fact> {
-        Some(picture(path))
+        Some(stamp(path).map_or(Fact::default(), |_| picture(path)))
     }
 }
 
@@ -169,21 +170,25 @@ impl Reader for Media {
     type Answer = Fact;
 
     fn read(&self, path: &Path, cancel: &Cancel) -> Option<Fact> {
-        let Some(stamp) = stamp(path).filter(|_| self.tools.have("ffprobe")) else {
+        let probes = self.tools.have("ffprobe");
+        let Some(stamp) = stamp(path).filter(|_| probes || sys::facts::CAN) else {
             return Some(Fact::default());
         };
         if let Some(fact) = self.kept.get(path, stamp).as_deref().and_then(parse) {
             return Some(fact);
         }
-        let probe = media::probe(path, &self.tools, cancel);
+        let fact = if probes {
+            media::probe(path, &self.tools, cancel).map_or(Fact::default(), |probe| Fact {
+                taken: probe.video.and(probe.created),
+                size: probe.video,
+                duration: Some(probe.duration).filter(|&duration| duration > 0.0),
+            })
+        } else {
+            sys::facts::read(path, &self.tools, cancel)
+        };
         if cancel.is_cancelled() {
             return None;
         }
-        let fact = probe.map_or(Fact::default(), |probe| Fact {
-            taken: probe.video.and(probe.created),
-            size: probe.video,
-            duration: Some(probe.duration).filter(|&duration| duration > 0.0),
-        });
         self.kept.put(path, stamp, written(&fact));
         Some(fact)
     }
@@ -211,13 +216,13 @@ fn parse(line: &str) -> Option<Fact> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Folder, sample, wait};
+    use crate::testing::{Folder, is_running, sample, shell, wait};
     use std::fs;
     use std::time::{Duration, Instant};
 
     fn facts(folder: &Folder) -> Facts {
         let tools = Tools::stand_ins(&folder.join("bin"));
-        Facts::new(tools, folder.join("cache/facts"), Wake::none())
+        Facts::new(&tools, folder.join("cache/facts"), Wake::none())
     }
 
     #[test]
@@ -259,18 +264,14 @@ mod tests {
     #[test]
     fn films_are_asked_about_once_until_they_change() {
         let folder = Folder::new();
-        let script = "cat <<'E'
+        let script = "echo '
 streams.stream.0.codec_type=\"video\"
 streams.stream.0.width=320
 streams.stream.0.height=240
 format.duration=\"2.5\"
-format.tags.creation_time=\"2024-05-01T10:00:00.000000Z\"
-E";
+format.tags.creation_time=\"2024-05-01T10:00:00.000000Z\"'";
         let log = folder.join("log");
-        folder.script(
-            "bin/ffprobe",
-            &format!("echo run >> {}\n{script}", log.display()),
-        );
+        folder.program("ffprobe", &format!("echo run >> {}\n{script}", shell(&log)));
         let film = folder.file("clip.MP4", "film");
         let expected = Fact {
             taken: Some(1_714_557_600),
@@ -301,19 +302,18 @@ E";
         let number = folder.join("number");
         let script = format!(
             "echo $$ > {0}.new; mv {0}.new {0}; exec sleep 30",
-            number.display()
+            shell(&number)
         );
-        folder.script("bin/ffprobe", &script);
+        folder.program("ffprobe", &script);
         let film = folder.file("films/long.mkv", "film");
         let facts = facts(&folder);
         facts.focus(&[folder.join("films")]);
         assert_eq!(facts.get(&film), None);
         let process = wait(|| fs::read_to_string(&number).ok());
-        let process = Path::new("/proc").join(process.trim());
-        assert!(process.exists());
+        assert!(is_running(&process));
         let begun = Instant::now();
         facts.focus(&[folder.join("elsewhere")]);
-        wait(|| (!process.exists()).then_some(()));
+        wait(|| (!is_running(&process)).then_some(()));
         assert!(begun.elapsed() < Duration::from_secs(5));
         // That was no answer: shown again, it is asked again.
         fs::remove_file(&number).unwrap();

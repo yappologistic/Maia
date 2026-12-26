@@ -7,9 +7,9 @@ use maia_base::tool::Tools;
 use crate::place::Session;
 use crate::sys;
 
-/// Whether every desktop can show a picture with this extension, in lower case.
+/// Whether the desktop can show a picture with this extension, in lower case.
 pub fn is_wallpaper(extension: &str) -> bool {
-    matches!(extension, "jpg" | "jpeg" | "png" | "webp")
+    sys::wallpaper::WALLPAPERS.contains(&extension)
 }
 
 /// Sets `picture`, an absolute path, as the wallpaper of this session. Blocks.

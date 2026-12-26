@@ -186,15 +186,6 @@ pub(crate) struct Order<'a> {
     pub(crate) settle: bool,
 }
 
-/// How the bytes of a file came over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Filled {
-    /// Both files share them on the disk: nothing was written that could come back different.
-    Shared,
-    /// They were written. With the hash of what was read, where one was asked for.
-    Written(Option<u64>),
-}
-
 impl Side<'_> {
     fn full(&self) -> PathBuf {
         self.path.join(self.name)
@@ -531,7 +522,7 @@ impl<'a> Copier<'a> {
         if about.kind != Kind::File {
             return Err(io::Error::other("it changed into something else"));
         }
-        let filled = copying::file(&Order {
+        let written = copying::file(&Order {
             to,
             source: &source,
             about: &about,
@@ -545,7 +536,7 @@ impl<'a> Copier<'a> {
         tests::meddle(self.state, to, from).inspect_err(|_| {
             to.folder.remove_file(to.name).unwrap();
         })?;
-        if let Filled::Written(Some(hash)) = filled {
+        if let Some(hash) = written {
             lock(&item.written).push(Written::new(to.full(), hash));
         }
         Ok(())

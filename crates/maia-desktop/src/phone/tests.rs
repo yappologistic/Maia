@@ -2,7 +2,10 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use maia_base::tool::Tool;
+
 use super::*;
+use crate::sys::program::packer;
 use crate::testing::{folder, put, until};
 
 /// Takes the word "SECRET" out of files called `.jpg`, and cannot do `.heic`.
@@ -72,7 +75,7 @@ fn get(offer: &Offer, path: &str) -> (String, Vec<u8>, Option<usize>) {
 fn place(name: &str) -> PathBuf {
     let at = folder(name);
     put(&at.join("report final.pdf"), "%PDF-1.4 pdf body");
-    put(&at.join("<b>&\"odd\".txt"), "odd");
+    put(&at.join("this & that.txt"), "both");
     put(&at.join("box/inner.txt"), "inside");
     at
 }
@@ -143,7 +146,7 @@ fn bad_requests_get_nothing() {
 #[test]
 fn several_get_a_page() {
     let at = place("phone-page");
-    let many = offer(&at, &["report final.pdf", "<b>&\"odd\".txt", "box"], false);
+    let many = offer(&at, &["report final.pdf", "this & that.txt", "box"], false);
     let (head, body, sent) = get(&many, "/s3cret/");
     let page = String::from_utf8(body).unwrap();
     assert!(head.contains("text/html") && head.contains("default-src 'none'"));
@@ -151,10 +154,24 @@ fn several_get_a_page() {
         sent.is_none() && page.contains("href=\"/s3cret/1/\""),
         "{page}"
     );
-    assert!(page.contains("&lt;b&gt;&amp;&quot;odd&quot;.txt") && !page.contains("&\"odd"));
+    assert!(page.contains("this &amp; that.txt"), "{page}");
     assert!(page.contains("box.zip") && page.contains("folder, as a zip"));
-    let (head, body, sent) = get(&many, "/s3cret/1/");
-    assert_eq!((body.as_slice(), sent), (b"odd".as_slice(), Some(1)));
+    let (_, body, sent) = get(&many, "/s3cret/1/");
+    assert_eq!((body.as_slice(), sent), (b"both".as_slice(), Some(1)));
+}
+
+/// Windows has no files that are called this.
+#[cfg(unix)]
+#[test]
+fn a_name_is_never_part_of_the_page_or_the_head() {
+    const ODD: &str = "<b>&\"odd\".txt";
+    let at = place("phone-odd");
+    put(&at.join(ODD), "odd");
+    let two = offer(&at, &["report final.pdf", ODD], false);
+    let page = String::from_utf8(get(&two, "/s3cret/").1).unwrap();
+    assert!(page.contains("&lt;b&gt;&amp;&quot;odd&quot;.txt") && !page.contains("&\"odd"));
+    let (head, body, _) = get(&two, "/s3cret/1/");
+    assert_eq!(body, b"odd");
     assert!(head.contains("filename=\"<b>&_odd_.txt\""), "{head}");
     assert!(
         head.contains("filename*=UTF-8''%3Cb%3E%26%22odd%22.txt"),
@@ -162,6 +179,8 @@ fn several_get_a_page() {
     );
 }
 
+/// A program that waits behind a name is a thing of unix.
+#[cfg(unix)]
 #[test]
 fn only_plain_files_are_opened() {
     let at = place("phone-pipe");
@@ -183,10 +202,8 @@ fn unpacked(at: &Path, body: &[u8], name: &str) -> PathBuf {
     let (zip, to) = (at.join(format!("{name}.zip")), at.join(name));
     fs::write(&zip, body).unwrap();
     fs::create_dir_all(&to).unwrap();
-    let tool = Tools::system()
-        .tool("bsdtar")
-        .unwrap()
-        .env("LC_ALL", "C.UTF-8");
+    let tool = packer(&Tools::system()).and_then(|tar| Tool::program(&tar));
+    let tool = tool.unwrap().env("LC_ALL", "C.UTF-8");
     let answer = tool.arg("-xf").arg(zip).arg("-C").arg(&to).run().unwrap();
     assert!(answer.ok(), "{}", answer.complaint);
     to
@@ -236,6 +253,7 @@ fn pictures_go_without_their_place() {
     }
     put(&at.join("سفر trip/day 2/#1=\\.jpg"), "x SECRET");
     put(&at.join("سفر trip/notes.txt"), "a SECRET that stays");
+    #[cfg(unix)]
     std::os::unix::fs::symlink("notes.txt", at.join("سفر trip/latest")).unwrap();
     let trip = offer(&at, &["سفر trip"], true);
     let (_, body, sent) = get(&trip, "/s3cret/");
@@ -244,6 +262,7 @@ fn pictures_go_without_their_place() {
     let read = |name| fs::read_to_string(out.join(name)).unwrap();
     assert_eq!(read("day 2/#1=\\.jpg"), "x ");
     assert_eq!(read("notes.txt"), "a SECRET that stays");
+    #[cfg(unix)]
     assert_eq!(
         fs::read_link(out.join("latest")).unwrap(),
         Path::new("notes.txt")

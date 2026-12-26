@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use maia_base::Wake;
 use maia_base::files::read_start;
 use maia_base::folder::Kind;
+use maia_base::paths::with_slashes;
 use maia_base::work::{Cancel, CancelOnDrop, lock, start};
 use maia_fs::walk::{Folder, Options, on_virtual};
-use std::os::unix::ffi::OsStrExt;
 
 use super::{Hit, MAX_BYTES, MAX_MATCHES, Matcher, PER_FILE, Query, TODO_TAGS, hits_in, todo_tag};
 use crate::gather::{Files, Opener, gather};
@@ -221,7 +221,9 @@ impl Task {
             let rules = Rules::read(&folder.path.join(".gitignore"));
             ignore = ignore.with(folder.path, rules);
         }
-        let mut path = folder.path.as_os_str().as_bytes().to_vec();
+        // Rules and filters are written with this between names on every system.
+        let path = folder.path.as_os_str().as_encoded_bytes();
+        let mut path = with_slashes(path).into_owned();
         if !path.ends_with(b"/") {
             path.push(b'/');
         }
@@ -238,7 +240,7 @@ impl Task {
             path.truncate(start);
             path.extend_from_slice(name);
             let left_out = name == b".git"
-                || (!self.all && (name.first() == Some(&b'.') || ignore.ignores(&path, is_folder)));
+                || (!self.all && (folder.names.is_private(at) || ignore.ignores(&path, is_folder)));
             if is_folder && left_out {
                 folder.skip(at);
             } else if !is_folder

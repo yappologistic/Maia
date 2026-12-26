@@ -102,7 +102,11 @@ impl Removal<'_> {
         seen: Option<&Seen>,
     ) -> Result<(), Failure> {
         let fail = |error: io::Error| Failure::at(at.path(), error);
-        if !at.look().map_err(fail)?.is_folder() {
+        let about = at.look().map_err(fail)?;
+        if !ours {
+            about.may_go().map_err(fail)?;
+        }
+        if !about.is_folder() {
             return at.unlink().map_err(fail);
         }
         let removal = Removal {

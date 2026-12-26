@@ -7,42 +7,32 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::SystemTime;
 
 use maia_base::work::start;
 use rustix::io::Errno;
-use rustix::mount::{MountFlags, UnmountFlags, mount, unmount};
+use rustix::mount::{MountFlags, mount};
 
 use crate::place::folded;
 
 const FOLDER: u32 = 0o040_000;
 
-pub(super) struct Disk(PathBuf);
-
-impl Disk {
-    /// `None` where this may not be mounted.
-    pub(super) fn mount(at: &Path) -> Option<Self> {
-        let fuse = File::options()
-            .read(true)
-            .write(true)
-            .open("/dev/fuse")
-            .ok()?;
-        let how = format!(
-            "fd={},rootmode=40755,user_id=0,group_id=0",
-            fuse.as_raw_fd()
-        );
-        let how = CString::new(how).unwrap();
-        mount("caseless", at, "fuse", MountFlags::empty(), Some(&*how)).ok()?;
-        start("caseless", move || serve(&fuse)).unwrap();
-        Some(Self(at.to_owned()))
-    }
-}
-
-impl Drop for Disk {
-    fn drop(&mut self) {
-        let _ = unmount(&self.0, UnmountFlags::DETACH);
-    }
+/// `None` where this may not be mounted.
+pub(super) fn mount_at(at: &Path) -> Option<()> {
+    let fuse = File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/fuse")
+        .ok()?;
+    let how = format!(
+        "fd={},rootmode=40755,user_id=0,group_id=0",
+        fuse.as_raw_fd()
+    );
+    let how = CString::new(how).unwrap();
+    mount("caseless", at, "fuse", MountFlags::empty(), Some(&*how)).ok()?;
+    start("caseless", move || serve(&fuse)).unwrap();
+    Some(())
 }
 
 struct Node {

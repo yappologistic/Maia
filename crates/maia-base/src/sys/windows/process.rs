@@ -28,8 +28,8 @@ use windows::Win32::System::JobObjects::{
     QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, OpenThread, ResumeThread, SuspendThread,
-    THREAD_SUSPEND_RESUME,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetCurrentThread, OpenThread, ResumeThread,
+    SetThreadPriority, SuspendThread, THREAD_MODE_BACKGROUND_BEGIN, THREAD_SUSPEND_RESUME,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -160,6 +160,12 @@ pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
 /// Has the child outlive us, without our console.
 pub(crate) fn on_its_own(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW.0 | CREATE_NEW_PROCESS_GROUP.0);
+}
+
+/// Has the calling thread, what it reads from disks too, wait for all others.
+pub(crate) fn come_last() {
+    // SAFETY: the calls take no memory, and are about this thread.
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
 /// Bytes a program has read, with all it started.

@@ -17,7 +17,8 @@ use windows::Win32::Storage::FileSystem::{
     ReplaceFileW,
 };
 
-use super::wide;
+pub(crate) use super::copying::from_the_disk;
+use super::{attributes, wide};
 use crate::names::Unfit;
 
 /// Nothing among the files of a folder makes opening wait here.
@@ -144,6 +145,11 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_wide(&wide)
 }
 
+/// The path that the system answers with.
+pub(super) fn from_wide(path: &[u16]) -> PathBuf {
+    OsString::from_wide(path).into()
+}
+
 /// The name that these bytes already are.
 pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
     if let Ok(text) = std::str::from_utf8(bytes) {
@@ -238,6 +244,10 @@ pub(crate) fn is_in_use(error: &io::Error) -> bool {
     error
         .raw_os_error()
         .is_some_and(|code| known.contains(&code))
+}
+
+pub(crate) fn copy_attributes(from: &File, to: &File, moved: bool) {
+    attributes::copy(from, to, moved);
 }
 
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,

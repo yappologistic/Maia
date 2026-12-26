@@ -31,7 +31,7 @@ fn found(folder: PathBuf, query: &Query) -> Vec<String> {
 }
 
 fn project() -> Tree {
-    let tree = Tree::new(&format!("code-{:?}", std::thread::current().id()));
+    let tree = Tree::new();
     for (path, text) in [
         (".git/info/exclude", "secret.txt\n"),
         (".git/needle", "needle in git itself\n"),
@@ -59,15 +59,15 @@ fn project() -> Tree {
 fn ignored_hidden_and_binary_files_are_passed_over_unless_asked_for() {
     let tree = project();
     let root = tree.root().to_path_buf();
-    let mine = tree.file("../maia-find-mine", "mine\n");
+    let rules = Tree::new();
+    let mine = rules.file("mine", "mine\n");
     let mut place = bare(root.clone());
-    place.ignore = Some(mine.clone());
+    place.ignore = Some(mine);
     let search = Search::start(place, &query("needle"), Wake::none()).unwrap();
     let files: Vec<String> = finish(&search)
         .into_iter()
         .map(|file| file.relative)
         .collect();
-    std::fs::remove_file(mine).unwrap();
     assert_eq!(
         files,
         ["docs/guide.md", "src/keep.log", "src/lib.rs", "src/main.rs"]
@@ -145,7 +145,7 @@ fn inside_a_repository_the_rules_above_still_hold() {
 
 #[test]
 fn a_search_stops_at_its_bound_with_the_same_lines_each_time() {
-    let tree = Tree::new("code-cap");
+    let tree = Tree::new();
     tree.file("big.txt", "needle\n".repeat(PER_FILE + 50));
     let one = Search::start(
         bare(tree.root().to_path_buf()),
@@ -184,7 +184,7 @@ fn a_search_stops_at_its_bound_with_the_same_lines_each_time() {
 
 #[test]
 fn large_files_are_read_to_their_end_and_enormous_ones_not_at_all() {
-    let tree = Tree::new("code-large");
+    let tree = Tree::new();
     let mut text = "x\n".repeat(BLOCK);
     text += "needle\n";
     tree.file("large", &text);
@@ -205,7 +205,7 @@ fn large_files_are_read_to_their_end_and_enormous_ones_not_at_all() {
 
 #[test]
 fn what_is_left_to_do_is_counted_by_its_tag() {
-    let tree = Tree::new("code-tags");
+    let tree = Tree::new();
     tree.file(
         "a.rs",
         "// TODO: one\nfn x() {} // FIXME: two\n// todo: no\n// TODOS: no\n",

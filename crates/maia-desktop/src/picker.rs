@@ -6,11 +6,11 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::files::{read_start, write_whole};
+use maia_base::names::from_bytes;
 use maia_base::{say, uri};
 
 use crate::glob::Glob;
@@ -372,7 +372,7 @@ impl Picker {
         }
         let path = match (name.strip_prefix("~/"), shown.folder) {
             (Some(rest), _) => self.home.join(rest),
-            (None, _) if name.starts_with('/') => name.into(),
+            (None, _) if Path::new(name).is_absolute() => name.into(),
             (None, Some(folder)) => folder.join(name),
             (None, None) => {
                 return Step::Say("Choose a folder on this computer to save in".into());
@@ -503,13 +503,13 @@ fn words(path: &Path) -> String {
 /// The folder in which the last dialog ended, as `memory` has it.
 pub fn last_folder(memory: &Path) -> Option<PathBuf> {
     let bytes = read_start(memory, 8 << 10)?;
-    let folder = PathBuf::from(std::ffi::OsString::from_vec(bytes));
+    let folder = PathBuf::from(from_bytes(bytes));
     folder.is_absolute().then_some(folder)
 }
 
 /// Remembers where a dialog ended. A convenience: nobody is told when it fails.
 pub fn remember_folder(memory: &Path, folder: &Path) {
-    let _ = write_whole(memory, folder.as_os_str().as_bytes());
+    let _ = write_whole(memory, folder.as_os_str().as_encoded_bytes());
 }
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 //! How Search Code looks.
 
+use std::path::Path;
+
 use maia_base::say;
 use maia_find::code::{FileHits, Hit};
 use maia_ui::{Finder, IconButton, Segments, TextField, icons, line, spinner, style, words};
@@ -231,7 +233,7 @@ fn heading(app: &App, code: &Code, file: usize, found: &FileHits, here: bool) ->
     let look = &app.look;
     let open = !code.closed.contains(&found.path);
     let (ink, faint) = rows::inks(look, here);
-    let folder = found.relative.rsplit_once('/').map(|(folder, _)| folder);
+    let folder = Path::new(&found.relative).parent().and_then(Path::to_str);
     let arrow = if open {
         &icons::CHEVRON_DOWN
     } else {

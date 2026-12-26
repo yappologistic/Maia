@@ -8,6 +8,7 @@
 
 mod sys;
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -25,10 +26,18 @@ impl TempFolder {
     )]
     pub fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("maia-test-{}-{number}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::create_dir(&path).expect("a folder for the test");
+        let path = loop {
+            let number = NEXT.fetch_add(1, Ordering::Relaxed);
+            let name = format!("maia-test-{}-{number}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            let made = std::fs::create_dir(&path);
+            // A run that was ended left its own, and this one got its number.
+            let is_taken = |why: &std::io::Error| why.kind() == ErrorKind::AlreadyExists;
+            if !made.as_ref().is_err_and(is_taken) {
+                made.expect("a folder for the test");
+                break path;
+            }
+        };
         // What watches folders reports real paths.
         Self(real_path(&path))
     }

@@ -27,6 +27,8 @@ use bin::{Bin, mount_of, out_of_order, top_of};
 /// How much of a name is kept in the trash: with a number and ".trashinfo" it has to fit in the
 /// 255 bytes a name has. The whole name is in the `.trashinfo` file.
 const NAME_KEEPS: usize = 220;
+/// How many things are best put in at a time: each is moved for itself.
+pub(crate) const AT_ONCE: usize = 1;
 /// Numbers tried one after the other for a name that is taken. After that they are drawn from
 /// the clock: the ten thousandth "New file" must not try ten thousand names.
 const NUMBERS: u32 = 16;
@@ -39,8 +41,9 @@ enum Disks {
     These(Arc<[PathBuf]>),
 }
 
-/// Every trash of one person. The one in the home folder takes what is on that disk. Any other disk has its own at its top:
-/// `.Trash/<user number>` where an administrator set that up, else `.Trash-<user number>`.
+/// Every trash of one person. The one in the home folder takes what is on that disk. Any other disk
+/// has its own at its top: `.Trash/<user number>` where an administrator set that up, else
+/// `.Trash-<user number>`.
 #[derive(Clone, Debug)]
 pub(crate) struct Bins {
     home: PathBuf,
@@ -256,6 +259,11 @@ struct Last {
 }
 
 impl Throwing<'_> {
+    /// The same with several, [`AT_ONCE`] at most, and an answer for each.
+    pub(crate) fn put_all(&mut self, paths: &[impl AsRef<Path>]) -> Vec<io::Result<Item>> {
+        paths.iter().map(|path| self.put(path.as_ref())).collect()
+    }
+
     /// As [`Trash::put`](crate::Trash::put).
     pub(crate) fn put(&mut self, path: &Path) -> io::Result<Item> {
         let path = std::path::absolute(path)?;

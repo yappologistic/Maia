@@ -7,7 +7,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use maia_base::tool::Tools;
@@ -15,13 +15,23 @@ use maia_base::tool::Tools;
 #[cfg(target_os = "linux")]
 pub use linux::SilentDisk;
 #[cfg(unix)]
+pub use unix::is_private;
+#[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
-use unix::{hide_dotted, link_program, make_link, make_pipe, write_program, write_script};
+use unix::{
+    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
+    write_program, write_script,
+};
+#[cfg(windows)]
+pub use windows::is_private;
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
-use windows::{hide_dotted, link_program, make_link, make_pipe, write_program, write_script};
+use windows::{
+    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
+    write_program, write_script,
+};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
@@ -60,6 +70,12 @@ pub fn link(to: impl AsRef<Path>, at: &Path) -> bool {
     make_link(to.as_ref(), at)
 }
 
+/// Has the empty name `at` lead to the folder `to` the way Windows does for anybody, which is no
+/// link and yet leads elsewhere. False on other systems.
+pub fn junction(to: &Path, at: &Path) -> bool {
+    make_junction(to, at)
+}
+
 /// Has the system hide what is at `at`. Its name begins with a dot, which is all it takes on Linux
 /// and macOS; Windows wants a mark too.
 pub fn hide(at: &Path) {
@@ -70,6 +86,29 @@ pub fn hide(at: &Path) {
 /// none among its files.
 pub fn pipe(at: &Path) -> bool {
     make_pipe(at)
+}
+
+/// A name with something that is no text between `before` and `after`. The disks of macOS take no
+/// such name.
+pub fn no_text(before: &str, after: &str) -> OsString {
+    let mut name = OsString::from(before);
+    name.push(letter_alone());
+    name.push(after);
+    name
+}
+
+/// Whether the program is still there whose number a script gave as `$$` or `$!`. One that has
+/// ended is gone, also when nobody has asked how.
+pub fn is_running(number: &str) -> bool {
+    let shell = Tools::system().tool("sh").expect("a shell");
+    let ask = shell.args(["-c", IS_THERE, number.trim()]);
+    ask.run().expect("the shell runs").ok()
+}
+
+/// Whether the system is only played by Wine, which has the calls but little behind them: it draws
+/// no pages and knows nothing of films.
+pub fn is_played() -> bool {
+    std::env::var_os("WINEPREFIX").is_some()
 }
 
 #[cfg(test)]
@@ -96,6 +135,26 @@ mod tests {
     }
 
     #[test]
+    fn a_program_is_there_until_it_ends() {
+        let folder = TempFolder::new();
+        let number = folder.path().join("number");
+        let script = "echo $$ > \"${0%/*}/number\"; exec sleep 30";
+        stand_in(folder.path(), "stay", script);
+        let stay = Tools::stand_ins(folder.path()).tool("stay").unwrap();
+        let null = std::process::Stdio::null;
+        let stay = stay.start(null(), null(), null()).unwrap();
+        let number = loop {
+            let said = std::fs::read_to_string(&number).unwrap_or_default();
+            if said.ends_with('\n') {
+                break said;
+            }
+        };
+        assert!(is_running(&number));
+        drop(stay);
+        while is_running(&number) {}
+    }
+
+    #[test]
     fn a_link_leads_to_a_file_or_a_folder() {
         let folder = TempFolder::new();
         let at = |name: &str| folder.path().join(name);
@@ -105,6 +164,9 @@ mod tests {
             assert_eq!(std::fs::read_to_string(at("link/file")).unwrap(), "it");
             assert!(link(at("sub/file"), &at("link")));
             assert_eq!(std::fs::read_to_string(at("link")).unwrap(), "it");
+        }
+        if junction(&at("sub"), &at("door")) {
+            assert_eq!(std::fs::read_to_string(at("door/file")).unwrap(), "it");
         }
         assert_eq!(pipe(&at("pipe")), at("pipe").exists());
     }

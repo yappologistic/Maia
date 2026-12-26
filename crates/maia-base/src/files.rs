@@ -19,9 +19,19 @@ const LARGEST_OWN: u64 = 64 << 20;
 /// Opened without waiting: a named pipe opened the usual way blocks until something writes to
 /// it, which would hang the worker for good.
 pub fn open_plain(path: &Path) -> Option<File> {
+    open_if(path, Metadata::is_file)
+}
+
+/// The same for what reads files that nobody asked for: `None` also for one whose content is
+/// elsewhere, see [`is_elsewhere`].
+pub fn open_here(path: &Path) -> Option<File> {
+    open_if(path, |about| about.is_file() && !is_elsewhere(about))
+}
+
+fn open_if(path: &Path, fits: impl FnOnce(&Metadata) -> bool) -> Option<File> {
     let mut options = OpenOptions::new();
     let file = disk::without_waiting(options.read(true)).open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
+    fits(&file.metadata().ok()?).then_some(file)
 }
 
 /// At most `limit` bytes from the start of a plain file.
@@ -264,6 +274,18 @@ pub fn is_in_use(error: &io::Error) -> bool {
 /// Makes the folder at `path` for the person only, never one that is there.
 pub fn new_private_folder(path: &Path) -> io::Result<()> {
     disk::new_private_folder(path)
+}
+
+/// Gives `to` what the disk keeps of `from` besides its bytes, name, dates and rights: tags, and
+/// where it came from. `moved` when it takes its place, and is no copy.
+pub fn copy_attributes(from: &File, to: &File, moved: bool) {
+    disk::copy_attributes(from, to, moved);
+}
+
+/// Opens the file at `path` so that reading it asks the disk: what is in memory would only say
+/// what was meant to be written. It is read in whole pages, into memory that begins at one.
+pub fn from_the_disk(path: &Path) -> io::Result<File> {
+    disk::from_the_disk(path)
 }
 
 /// Reads all of `into` from the place `at` of a file.

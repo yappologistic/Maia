@@ -23,8 +23,8 @@ fn woken<T>(begin: impl FnOnce(Wake) -> T, mut is_done: impl FnMut(&mut T) -> bo
     search
 }
 
-fn tree(name: &str) -> Tree {
-    let tree = Tree::new(name);
+fn tree() -> Tree {
+    let tree = Tree::new();
     for (path, text) in [
         ("at/Cargo.toml", "[package]"),
         ("at/src/main.rs", "fn main() { needle() }"),
@@ -39,7 +39,7 @@ fn tree(name: &str) -> Tree {
 
 #[test]
 fn searches_for_names_wake() {
-    let tree = tree("wake-names");
+    let tree = tree();
     let at = || tree.path("at");
     let names = woken(
         |wake| crate::names::Names::start(tree.path("at"), wake),
@@ -69,20 +69,21 @@ fn searches_for_names_wake() {
         projects.is_done()
     });
     assert!(projects.count() == 1 && !projects.poll());
-    tree.program("bin/zoxide", "echo \" 4.0 $0\"; echo \" 3.0 /usr\"");
+    let known = tree.path("at/src").display().to_string();
+    maia_testkit::stand_in(&tree.path("bin"), "zoxide", &format!("echo ' 3.0 {known}'"));
     let tools = Tools::stand_ins(&tree.path("bin"));
     let visits = std::collections::HashMap::new();
     let start = |wake| crate::jump::Jump::start(&visits, at(), 0, &tools, wake);
-    let has_usr = |jump: &mut crate::jump::Jump| {
+    let has_known = |jump: &mut crate::jump::Jump| {
         jump.poll();
-        jump.rows().iter().any(|row| row.path == *"/usr")
+        jump.rows().iter().any(|row| row.path == *known)
     };
-    assert!(!woken(start, has_usr).poll());
+    assert!(!woken(start, has_known).poll());
 }
 
 #[test]
 fn searches_for_contents_wake() {
-    let tree = tree("wake-contents");
+    let tree = tree();
     let place = crate::code::Place {
         folder: tree.path("at"),
         project: false,
@@ -110,7 +111,7 @@ fn searches_for_contents_wake() {
 
 #[test]
 fn searches_for_space_wake() {
-    let tree = tree("wake-space");
+    let tree = tree();
     let at = tree.path("at");
     let start = |wake| crate::builds::Scan::start(tree.path("at"), wake);
     let mut news = Vec::new();
@@ -151,7 +152,7 @@ fn searches_for_space_wake() {
 
 #[test]
 fn searches_in_the_system_wake() {
-    let tree = tree("wake-system");
+    let tree = tree();
     let what = crate::holders::What::Paths(vec![tree.path("at")]);
     let start = |wake| crate::holders::Holders::start(what, wake);
     let mut holders = woken(start, crate::holders::Holders::poll);

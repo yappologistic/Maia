@@ -55,13 +55,9 @@ impl GitHub {
 
     /// Has the page read only what was kept, as if there were no `gh`.
     #[cfg(any(test, feature = "pictures"))]
-    pub fn hold(&mut self, app_cache: &Path, wake: maia_base::Wake) {
+    pub fn hold(&mut self, ours: &Path, wake: maia_base::Wake) {
         let none = maia_base::tool::Tools::stand_ins(Path::new("/nonexistent"));
-        self.page = Some(github::Page::new(
-            app_cache.join("maia").join("github"),
-            &none,
-            wake,
-        ));
+        self.page = Some(github::Page::new(ours.join("github"), &none, wake));
     }
 
     fn trouble(&self) -> Option<Trouble> {
@@ -442,7 +438,7 @@ impl App {
     fn poll_github(&mut self) -> bool {
         if self.git.github.page.is_none() {
             let around = &self.engines.around;
-            let folder = around.cache.join("maia").join("github");
+            let folder = around.ours.join("github");
             let wake = self.engines.bell.wake();
             self.git.github.page = Some(github::Page::new(folder, &around.tools, wake));
             self.git.github.faces = Some(Faces::new(&self.engines));

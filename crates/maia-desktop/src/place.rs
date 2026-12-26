@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use maia_base::mounts::{self, Mount};
 use maia_base::paths;
 
 use crate::sys;
@@ -62,11 +63,6 @@ impl Folders {
     pub(crate) fn all_data(&self) -> impl Iterator<Item = &PathBuf> {
         std::iter::once(&self.data).chain(&self.data_dirs)
     }
-
-    /// Every settings folder, the person's own first.
-    pub(crate) fn all_config(&self) -> impl Iterator<Item = &PathBuf> {
-        std::iter::once(&self.config).chain(&self.config_dirs)
-    }
 }
 
 /// What windows are shown with.
@@ -83,7 +79,7 @@ pub enum Display {
 }
 
 /// Where the kernel tells of devices and of what is mounted.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kernel {
     /// The table of mounts.
     pub mounts: PathBuf,
@@ -100,6 +96,15 @@ impl Kernel {
             mounts: "/proc/self/mountinfo".into(),
             disks: "/sys/block".into(),
             usb: "/sys/bus/usb/devices".into(),
+        }
+    }
+
+    /// What is mounted, as it says now. This asks no disk.
+    pub fn mounted(&self) -> Vec<Mount> {
+        if *self == Self::system() {
+            mounts::all()
+        } else {
+            mounts::written(&self.mounts)
         }
     }
 

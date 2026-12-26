@@ -278,21 +278,27 @@ mod tests {
         }));
         watch.set(&HashSet::from([root.join("a"), root.join("b")]));
         watch.set(&HashSet::from([root.join("a")]));
+        let begun = Instant::now();
         for n in 0..20 {
             fs::write(root.join(format!("a/{n}")), "x").unwrap();
         }
         fs::write(root.join("b/x"), "x").unwrap();
         // Whoever takes a change before it was told is not woken for it.
-        let begun = Instant::now();
         while woken.load(Ordering::SeqCst) == 0 {
             assert!(begun.elapsed() < Duration::from_secs(3), "nobody was woken");
             std::thread::sleep(Duration::from_millis(1));
         }
-        let changes = wait(&watch);
-        assert_eq!(changes.folders, [root.join("a")]);
-        assert!(changes.files.contains(&root.join("a/7")));
-        std::thread::sleep(SETTLE);
-        assert_eq!(watch.poll(), Changes::default());
+        let mut files = HashSet::new();
+        while !files.contains(&root.join("a/19")) {
+            let changes = wait(&watch);
+            assert_eq!(changes.folders, [root.join("a")]);
+            files.extend(changes.files);
+        }
+        assert!(files.contains(&root.join("a/7")));
+        // The first is told at once, all that follow it together, as long as it takes.
+        let most = 2 + begun.elapsed().as_millis() / SETTLE.as_millis();
+        let woken = woken.load(Ordering::SeqCst);
+        assert!(woken as u128 <= most, "woken {woken} times, not {most}");
     }
 
     #[test]
@@ -300,14 +306,26 @@ mod tests {
         let folder = TempFolder::new();
         let watch = Watch::new(Wake::none());
         watch.set(&HashSet::from([folder.path().to_owned()]));
+        // How long the system takes to tell is its own; this hears it with nothing between.
+        let bare = Watcher::new().unwrap();
+        bare.add(folder.path()).unwrap();
+        let (tell, heard) = std::sync::mpsc::channel();
+        start("a bare watcher", move || {
+            let longest = Some(Duration::from_secs(3));
+            let _ = bare.wait(longest, &mut |_| {
+                let _ = tell.send(Instant::now());
+            });
+        });
         let change = |name: &str| {
             let begun = Instant::now();
             fs::write(folder.path().join(name), "x").unwrap();
             begun
         };
-        let begun = change("a");
+        change("a");
         assert_eq!(wait(&watch).folders, [folder.path()]);
-        assert!(begun.elapsed() < SETTLE / 2, "{:?}", begun.elapsed());
+        let told = Instant::now();
+        let late = told.saturating_duration_since(heard.recv().unwrap());
+        assert!(late < SETTLE / 2, "{late:?}");
         let begun = change("b");
         change("c");
         let files = wait(&watch).files;

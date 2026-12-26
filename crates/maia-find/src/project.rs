@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn paths_are_written_from_the_projects_top() {
-        let tree = Tree::new("project");
+        let tree = Tree::new();
         let home = Path::new("/home/nobody");
         tree.folder("repo/.git");
         tree.file("repo/crates/a/Cargo.toml", "");
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_home_kept_in_git_is_not_a_project() {
-        let tree = Tree::new("project-home");
+        let tree = Tree::new();
         tree.folder("home/.git");
         tree.folder("home/notes");
         let home = tree.path("home");

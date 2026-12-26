@@ -1,10 +1,11 @@
 //! Names for the files that other programs write their pictures to.
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::ops::Deref;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use maia_base::files;
 
 /// A folder of ours, for the person alone. It is not in the common one for temporary files:
 /// there someone else could be waiting for a name to appear.
@@ -19,16 +20,12 @@ impl Scratch {
     /// A name that nothing has yet. What is there when it is dropped goes with it.
     pub(crate) fn file(&self, extension: &str) -> Option<ScratchFile> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.0)
-            .ok()?;
+        files::private_folder(&self.0).ok()?;
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("{}-{number}.{extension}", std::process::id());
         let path = self.0.join(name);
         // Left by a run that was killed, under a number that came round again.
-        let _ = fs::remove_file(&path);
+        remove(&path);
         Some(ScratchFile(path))
     }
 }
@@ -46,6 +43,11 @@ impl Deref for ScratchFile {
 
 impl Drop for ScratchFile {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        remove(&self.0);
     }
+}
+
+/// Removes what a program left there, which is a folder where one was made for it.
+fn remove(path: &Path) {
+    let _ = fs::remove_file(path).or_else(|_| fs::remove_dir_all(path));
 }

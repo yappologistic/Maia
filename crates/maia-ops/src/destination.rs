@@ -64,6 +64,8 @@ pub fn remember(folders: &mut Vec<PathBuf>, folder: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use maia_testkit::link;
+
     use super::*;
     use crate::fixture::Fixture;
 
@@ -73,7 +75,9 @@ mod tests {
         f.write("box/inner/x.txt", "x");
         f.write("f.txt", "f");
         f.write("bundle.zip", "PK");
-        std::os::unix::fs::symlink(f.path("box"), f.path("link")).unwrap();
+        if !link(f.path("box"), &f.path("link")) {
+            return;
+        }
         let trash = f.path("Trash");
         let why = |sources: &[&str], into: &str, moving| {
             let sources: Vec<PathBuf> = sources.iter().map(|name| f.path(name)).collect();

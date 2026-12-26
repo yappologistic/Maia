@@ -8,6 +8,7 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use maia_base::can;
 use maia_config::Settings;
 use maia_desktop::join::Service;
 use maia_desktop::single::{self, Launch, Listener, Request, clean_token};
@@ -17,7 +18,7 @@ use crate::engines::Surroundings;
 pub use chores::Chore;
 pub use requests::{Requests, gathered, shown};
 
-/// What `maia --help` prints.
+/// How what `maia --help` prints begins.
 const HELP: &str = "\
 Maia, a file manager
 
@@ -28,17 +29,30 @@ shown in their folder.
 
 Options:
   --window PATH    Open a new window on PATH
+";
+
+/// The rest of it where Maia joins the desktop by itself.
+const HELP_JOIN: &str = "\
   --install        Install to ~/.local/bin and add Maia to the applications
   --uninstall      Take both away again; settings stay
   --set-default    Open folders in Maia
   --set-picker     Have Maia ask which file to open or save, for other programs
   --unset-picker   Give that back to the desktop
+";
+
+const HELP_END: &str = "\
   --update         Get the latest version, if there is a newer one
   --which FILE...  Say which program opens each file
   -h, --help       Show this
   -V, --version    Show the version
   --               Everything after it is a path
 ";
+
+/// All of it.
+fn help() -> String {
+    let join = if can::JOIN { HELP_JOIN } else { "" };
+    [HELP, join, HELP_END].concat()
+}
 
 /// The version of this Maia.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -97,12 +111,12 @@ impl Start {
                     let files = arguments.filter(|file| file != "--");
                     return Ok(Self::Which(files.map(|file| place(&file, here)).collect()));
                 }
-                Some("--pick") => return Ok(Self::Pick),
-                Some("--install") => Chore::Install,
-                Some("--uninstall") => Chore::Uninstall,
-                Some("--set-default") => Chore::SetDefault,
-                Some("--set-picker") => Chore::SetPicker,
-                Some("--unset-picker") => Chore::UnsetPicker,
+                Some("--pick") if can::JOIN => return Ok(Self::Pick),
+                Some("--install") if can::JOIN => Chore::Install,
+                Some("--uninstall") if can::JOIN => Chore::Uninstall,
+                Some("--set-default") if can::JOIN => Chore::SetDefault,
+                Some("--set-picker") if can::JOIN => Chore::SetPicker,
+                Some("--unset-picker") if can::JOIN => Chore::UnsetPicker,
                 Some("--update") => Chore::Update,
                 Some(other) => {
                     if let Some(service) = Service::of(other) {
@@ -132,7 +146,7 @@ impl Start {
             Self::Service(service) => {
                 return service.run(&chores::program()?, &around.folders, &around.session);
             }
-            Self::Help => HELP.to_owned(),
+            Self::Help => help(),
             Self::Version => format!("maia {VERSION}\n"),
             Self::Which(files) => {
                 let words = chores::which(&around, &files);
@@ -185,6 +199,9 @@ fn first(around: &Surroundings, places: &[PathBuf], apart: bool) -> First {
 pub fn start() -> ExitCode {
     let here = std::env::current_dir().unwrap_or_else(|_| maia_base::paths::home());
     let start = Start::read(std::env::args_os().skip(1), &here);
+    if !matches!(start, Ok(Start::Window { .. })) {
+        maia_base::output::show();
+    }
     match start.and_then(|start| start.run(&mut std::io::stdout().lock())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -197,7 +214,6 @@ pub fn start() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStringExt;
 
     fn read(arguments: &[&str]) -> Result<Start, String> {
         let arguments = arguments.iter().map(OsString::from);
@@ -223,7 +239,7 @@ mod tests {
             read(&["/a", "--", "--help", "-x"]),
             window(&["/a", "/here/--help", "/here/-x"], false)
         );
-        let odd = OsString::from_vec(b"/\xff".to_vec());
+        let odd = maia_base::names::from_bytes(b"/\xed\xa0\x80".to_vec());
         assert_eq!(
             Start::read([odd.clone()], Path::new("/")),
             Ok(Start::Window {
@@ -250,9 +266,11 @@ mod tests {
             ("--fm1", Start::Service(Service::Files)),
             ("--pick", Start::Pick),
         ] {
-            assert_eq!(read(&[option]), Ok(start));
+            let everywhere = ["-h", "--help", "-V", "--version", "--update"];
+            let is_here = can::JOIN || everywhere.contains(&option);
+            assert_eq!(read(&[option]).ok(), is_here.then_some(start));
             let inner = ["--portal", "--fm1", "--pick"].contains(&option);
-            assert_eq!(HELP.contains(option), !inner, "{option}");
+            assert_eq!(help().contains(option), is_here && !inner, "{option}");
         }
         assert_eq!(
             read(&["--which", "a", "/b"]),

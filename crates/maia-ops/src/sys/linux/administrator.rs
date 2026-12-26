@@ -198,7 +198,7 @@ fn run(program: &str, args: &[OsString], tools: &Tools, cancel: &Cancel) -> io::
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{Fixture, unmount};
+    use crate::fixture::{Disk, Fixture};
 
     fn said(errand: &Errand) -> Vec<String> {
         let one = |(program, args): Command| {
@@ -284,20 +284,19 @@ mod tests {
 
     #[test]
     fn a_disk_mounted_in_what_is_deleted_is_left_alone() {
-        use rustix::mount::{MountFlags, mount};
         let f = Fixture::new("administrator-disk");
         let tools = tools(&f, "echo ran > \"$0.log\"");
         // A folder shown at a second place counts too; `rm` would not tell it from the rest.
         let shown = f.write("shown/precious", "x");
         let at = f.folder("box/my disk");
         let from = shown.parent().unwrap();
-        if mount(from, &at, "", MountFlags::BIND, None).is_err() {
+        let Some(disk) = Disk::again(from, &at) else {
             return;
-        }
+        };
         let run = |path: PathBuf| Errand::Delete(vec![path]).run(&tools, &Cancel::new());
-        let refused = [run(f.path("box")), run(at.clone())];
+        let refused = [run(f.path("box")), run(at)];
         let ran = f.path("bin/pkexec.log").exists();
-        unmount(&at);
+        drop(disk);
         for refused in refused {
             let text = refused.unwrap_err().to_string();
             assert!(text.contains("my disk” is a disk"), "{text}");

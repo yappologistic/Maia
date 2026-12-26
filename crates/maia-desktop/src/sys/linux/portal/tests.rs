@@ -15,8 +15,7 @@ use crate::portal::{Answer, Choice, Ending, Filter, Mode, Pick, Rule};
 use crate::sys::linux::dbus::testing::{PrivateBus, message};
 use crate::sys::linux::dbus::{Bus, Kind, Message, Ownership, Value, service};
 use crate::sys::linux::keyfile;
-use crate::sys::testing::{calls, stand_in};
-use crate::testing::{folder, put, until};
+use crate::testing::{calls, folder, put, stand_in, until};
 
 /// An `OpenFile` call as a real portal sent it, in hexadecimal.
 const OPEN_CALL: &str = "\
