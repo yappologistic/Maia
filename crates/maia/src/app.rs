@@ -623,7 +623,7 @@ impl App {
         self.poll_glances(tx);
         self.poll_name_next(tx);
         // After all that takes answers in.
-        self.poll_quit(tx);
+        changed |= self.poll_quit(tx);
         changed
     }
 

@@ -247,6 +247,8 @@ impl Op {
             Self::Push | Self::PushReplacing(_) => Some("Pushing\u{2026}"),
             Self::Merge(_) => Some("Merging\u{2026}"),
             Self::Commit { .. } => Some("Committing\u{2026}"),
+            Self::Continue => Some("Continuing\u{2026}"),
+            Self::Skip => Some("Skipping\u{2026}"),
             Self::On { op, .. } => op.doing(),
             _ => None,
         }

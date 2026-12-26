@@ -21,17 +21,17 @@ type SharedTrash = Arc<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
 /// the index locked by each other. They are seen through even when this is dropped.
 pub struct Changes {
     running: Vec<(Asked, Job<Result<String, Refused>>)>,
-    waiting: VecDeque<(Asked, Vec<OwnProgram>)>,
+    waiting: VecDeque<(Asked, Vec<OwnProgram>, Box<dyn Send>)>,
     trash: SharedTrash,
     wake: Wake,
 }
 
 /// A change that was asked for.
-#[derive(Clone, Debug)]
 struct Asked {
     repository: Repository,
     op: Op,
     title: String,
+    _told: Box<dyn Send>,
 }
 
 /// A change that is done, or was refused.
@@ -50,8 +50,8 @@ pub struct Finished {
 impl std::fmt::Debug for Changes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Changes")
-            .field("running", &self.running)
-            .field("waiting", &self.waiting)
+            .field("running", &self.running.len())
+            .field("waiting", &self.waiting.len())
             .finish_non_exhaustive()
     }
 }
@@ -70,13 +70,16 @@ impl Changes {
         }
     }
 
-    /// Asks for a change. `agreed` is as for [`run`]. False when too many wait already.
+    /// Asks for a change. `agreed` is as for [`run`]. What is `held` is let go of when it is over:
+    /// the first by the thread that makes it, the second once [`finished`](Self::finished) told of
+    /// it. False when too many wait already.
     pub fn ask(
         &mut self,
         repository: &Repository,
         op: Op,
         title: impl Into<String>,
         agreed: Vec<OwnProgram>,
+        held: (impl Send + 'static, impl Send + 'static),
     ) -> bool {
         if self.waiting.len() >= MOST_WAITING {
             return false;
@@ -85,8 +88,9 @@ impl Changes {
             repository: repository.clone(),
             op,
             title: title.into(),
+            _told: Box::new(held.1),
         };
-        self.waiting.push_back((asked, agreed));
+        self.waiting.push_back((asked, agreed, Box::new(held.0)));
         self.start();
         true
     }
@@ -100,15 +104,17 @@ impl Changes {
     /// Starts the first of those that wait in every work tree where nothing runs.
     fn start(&mut self) {
         let mut waiting = std::mem::take(&mut self.waiting);
-        while let Some((asked, agreed)) = waiting.pop_front() {
+        while let Some((asked, agreed, held)) = waiting.pop_front() {
             if self.is_running(asked.repository.root()) {
-                self.waiting.push_back((asked, agreed));
+                self.waiting.push_back((asked, agreed, held));
                 continue;
             }
-            let (now, trash) = (asked.clone(), self.trash.clone());
+            let (repository, op) = (asked.repository.clone(), asked.op.clone());
+            let trash = self.trash.clone();
             let job = Job::change("git change", &self.wake, move |cancel| {
-                let repository = now.repository.until(cancel);
-                run(&repository, &now.op, &agreed, &*trash)
+                let result = run(&repository.until(cancel), &op, &agreed, &*trash);
+                drop(held);
+                result
             });
             self.running.push((asked, job));
         }
@@ -143,7 +149,7 @@ impl Changes {
             || self
                 .waiting
                 .iter()
-                .any(|(a, _)| a.repository.root() == root)
+                .any(|(a, ..)| a.repository.root() == root)
     }
 
     /// What to say of the work tree at `root` meanwhile: "Pushing\u{2026}". Only for what takes
@@ -164,6 +170,15 @@ impl Changes {
             .iter()
             .filter(|(a, _)| a.repository.root() == root);
         here.for_each(|(_, job)| job.stop());
+    }
+
+    /// Lets go of those that wait, and stops the ones that take their time. The others are done
+    /// in a moment, and half of one helps nobody.
+    pub fn wind_up(&mut self) {
+        self.waiting.clear();
+        let long = |(asked, _): &&(Asked, _)| asked.op.doing().is_some();
+        let long = self.running.iter().filter(long);
+        long.for_each(|(_, job)| job.stop());
     }
 
     /// The work trees where something runs.
