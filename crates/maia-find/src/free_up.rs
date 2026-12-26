@@ -11,6 +11,8 @@ mod find;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
+use maia_base::the_bin;
+use maia_base::words::BIN;
 use maia_base::work::{Cancel, CancelOnDrop, start};
 use maia_base::{Wake, paths, say};
 
@@ -42,7 +44,7 @@ impl Group {
             Self::Packages => "Installed packages",
             Self::Caches => "Download caches",
             Self::Thumbnails => "Thumbnails",
-            Self::Trash => "Trash",
+            Self::Trash => BIN,
         }
     }
 
@@ -413,7 +415,7 @@ impl FreeUp {
     pub fn question(&self) -> String {
         let mut chosen = self.parts().filter(|part| part.chosen);
         let then = if chosen.any(|part| part.found.group() == Group::Trash) {
-            "What is in the trash can't be brought back."
+            concat!("What is in ", the_bin!(), " can't be brought back.")
         } else {
             "A build, an install or a download makes it again."
         };

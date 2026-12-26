@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use maia_base::words::{BIN, THE_BIN};
+use maia_base::{bin, the_bin};
 use maia_base::{say, time};
 use maia_find::builds::{Found, News as Heard, Scan, is_still};
 use maia_ops::Task;
@@ -113,9 +115,9 @@ impl Builds {
                 }
             } else {
                 Ask {
-                    words: format!("Move {what} to the trash?"),
+                    words: format!("Move {what} to {THE_BIN}?"),
                     about: "A build or an install makes them again.".into(),
-                    yes: "Move to Trash",
+                    yes: concat!("Move to ", bin!()),
                     for_good,
                     since: now,
                 }
@@ -203,15 +205,15 @@ impl Builds {
         let size = self.size();
         let some = !self.checked.is_empty();
         let label = match size.filter(|_| some) {
-            Some(size) => format!("Move {} to Trash", say::size(size)),
-            None => "Move to Trash".to_owned(),
+            Some(size) => format!("Move {} to {BIN}", say::size(size)),
+            None => concat!("Move to ", bin!()).to_owned(),
         };
         vec![
             status(look, self.told()),
             Button::new(look, "builds/delete", "Delete")
                 .off(!some || size.is_none())
                 .help(
-                    "For good, not to the trash",
+                    concat!("For good, not to ", the_bin!()),
                     vec!["Shift".into(), "Del".into()],
                 )
                 .on_press(rows::on_and_back(LIST, |it: &mut Self, _, tx| {
@@ -418,7 +420,7 @@ impl App {
         if for_good {
             self.start(Task::Delete(still), Some(format!("Deleted {what}")));
         } else {
-            let done = format!("Moved {what} to the trash");
+            let done = format!("Moved {what} to {THE_BIN}");
             self.start(Task::Trash(still), Some(done));
         }
     }

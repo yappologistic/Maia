@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::say;
+use maia_base::{bin, the_bin};
 use maia_config::Command;
 use maia_fs::kind::Kind;
 use maia_fs::tags::LABELS;
@@ -307,7 +308,8 @@ impl App {
     /// Does something to the file of the picture that is shown.
     fn change_in_viewer(&mut self, deed: Deed) {
         if self.place() == Where::Trash {
-            self.notices.say("Pictures in the trash can't be changed");
+            self.notices
+                .say(concat!("Pictures in ", the_bin!(), " can't be changed"));
             return;
         }
         let Some(shot) = self.inspect.viewing.as_ref().and_then(Viewing::current) else {
@@ -463,7 +465,12 @@ impl App {
                 ("Tags…", &icons::TAG, "T", Deed::Tags),
                 ("Turn Left", &icons::ROTATE_CCW, "L", Deed::Left),
                 ("Turn Right", &icons::ROTATE_CW, "R", Deed::Right),
-                ("Move to Trash", &icons::TRASH_2, "Del", Deed::Trash),
+                (
+                    concat!("Move to ", bin!()),
+                    &icons::TRASH_2,
+                    "Del",
+                    Deed::Trash,
+                ),
             ],
             &[("Close", &icons::X, "Esc", Deed::Close)],
         ];

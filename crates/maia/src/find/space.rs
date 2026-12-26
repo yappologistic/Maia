@@ -9,7 +9,9 @@ mod ring;
 
 use std::path::PathBuf;
 
+use maia_base::bin;
 use maia_base::say;
+use maia_base::words::THE_BIN;
 use maia_find::free_up::{FreeUp, Places};
 use maia_find::space::{Books, Key as Piece, Space};
 use maia_ops::Task;
@@ -194,9 +196,9 @@ impl SpaceUsed {
         let least = if known { "" } else { "more than " };
         let items = say::count(count, "item", "items");
         self.ask = Some(Ask {
-            words: format!("Move {items} ({least}{}) to the trash?", say::size(size)),
+            words: format!("Move {items} ({least}{}) to {THE_BIN}?", say::size(size)),
             about: "Undo brings it back.".into(),
-            yes: "Move to Trash",
+            yes: concat!("Move to ", bin!()),
             for_good: false,
             since: now,
         });
@@ -217,7 +219,7 @@ impl SpaceUsed {
         let paths = self.space.take_checked();
         if !paths.is_empty() {
             let what = what(&paths);
-            let done = format!("Moved {what} to the trash");
+            let done = format!("Moved {what} to {THE_BIN}");
             app.start(Task::Trash(paths), Some(done));
         }
         News::Some
@@ -385,11 +387,15 @@ impl SpaceUsed {
             let mut parts = vec![status(look, self.told())];
             parts.extend(show);
             parts.push(
-                Button::new(look, format!("{id}/space-trash"), "Move to Trash")
-                    .kind(maia_ui::Kind::Main)
-                    .off(count == 0)
-                    .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
-                    .el(),
+                Button::new(
+                    look,
+                    format!("{id}/space-trash"),
+                    concat!("Move to ", bin!()),
+                )
+                .kind(maia_ui::Kind::Main)
+                .off(count == 0)
+                .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
+                .el(),
             );
             parts
         };

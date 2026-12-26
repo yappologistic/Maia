@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use maia_base::words::THE_BIN;
 use maia_config::Command;
 use maia_ops::{Conflict, Task, destination};
 use rune::Tx;
@@ -156,7 +157,7 @@ impl App {
         self.pass_over(&paths);
         self.start(
             Task::Trash(paths),
-            Some(format!("Moved {what} to the trash")),
+            Some(format!("Moved {what} to {THE_BIN}")),
         );
     }
 

@@ -1,5 +1,6 @@
 //! Giving up changes, in a way that they can be found again: discarding, resetting, the stash.
 
+use maia_base::words::THE_BIN;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -37,7 +38,7 @@ impl Discard {
         let name = self.file.shown();
         let name = name.trim_end_matches('/');
         if self.is_untracked() {
-            format!("Move {name} to the trash?")
+            format!("Move {name} to {THE_BIN}?")
         } else {
             format!("Discard the changes to {name}? They are kept in the stash.")
         }
@@ -59,7 +60,7 @@ pub(super) fn to_trash(git: &Git, discard: &Discard, trash: Trash<'_>) -> Result
     let bare = path.as_os_str().as_bytes();
     let bare = self::path(bare.strip_suffix(b"/").unwrap_or(bare));
     trash(&git.file(&bare)?)?;
-    Ok(format!("Moved {} to the trash", last_part(&bare)))
+    Ok(format!("Moved {} to {THE_BIN}", last_part(&bare)))
 }
 
 pub(super) fn to_stash(

@@ -1,5 +1,6 @@
 //! Every option: what it is called, where it stands and how it is read and written.
 
+use maia_base::the_bin;
 use maia_config::settings::{
     CharKeyAction, IgnoredFiles, InspectorLayout, MiddleClick, RecentsStore, Settings, ThumbMode,
 };
@@ -340,7 +341,7 @@ pub static ALL: &[Opt] = &[
     below(Settings::tracks_recents, opt(Part::Files, "Recent files", "List them first", "Before everything else in a folder.", "recents on top", switch!(recents_on_top))),
     opt(Part::Files, "Copying and deleting", "Check copies", "Reads each copy back and compares it. Takes about twice as long.", "verify", switch!(check_copies)),
     opt(Part::Files, "Copying and deleting", "Photos without place", "What is sent or attached goes without where it was taken and with what camera.", "share location privacy exif", switch!(share_without_place)),
-    opt(Part::Files, "Copying and deleting", "Empty the trash", "What has been in it longer is deleted for good.", "days automatic", Deed::Choice(
+    opt(Part::Files, "Copying and deleting", concat!("Empty ", the_bin!()), "What has been in it longer is deleted for good.", "days automatic", Deed::Choice(
         &["Never", "After 7 days", "After 30 days", "After 90 days"],
         days_at,
         |now, at| if let Some(days) = DAYS.get(at) { now.trash_days = *days; },

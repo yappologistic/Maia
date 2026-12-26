@@ -9,6 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
 use maia_base::files::free_name;
+use maia_base::the_bin;
 use maia_base::{say, time};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
@@ -110,7 +111,7 @@ impl Taken {
                 "merge",
                 "M",
                 "Merge",
-                one("What is in the folder goes into the one there. Files there with the same name go to the trash"),
+                one(concat!("What is in the folder goes into the one there. Files there with the same name go to ", the_bin!())),
                 Conflict::Merge,
             ));
         }
@@ -118,7 +119,7 @@ impl Taken {
             "replace",
             "R",
             "Replace",
-            one("The one there goes to the trash"),
+            one(concat!("The one there goes to ", the_bin!())),
             Conflict::Replace,
         ));
         if !folders {
@@ -126,7 +127,11 @@ impl Taken {
                 "newer",
                 "N",
                 "Replace If Newer",
-                one("The one there goes to the trash if the one coming was changed later, else nothing happens"),
+                one(concat!(
+                    "The one there goes to ",
+                    the_bin!(),
+                    " if the one coming was changed later, else nothing happens"
+                )),
                 Conflict::ReplaceOlder,
             ));
         }
