@@ -292,7 +292,7 @@ fn join(parts: &[Part], count: usize) -> Files {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
+    use crate::testing::{Tree, slashed};
     use std::sync::Mutex;
 
     #[expect(
@@ -311,7 +311,7 @@ mod tests {
     fn listed(tree: &Tree) -> Vec<String> {
         let files = gather(tree.root(), &Options::default(), &Cancel::new(), (), all).unwrap();
         (0..files.len())
-            .map(|at| crate::project::relative(&files.path(at), tree.root()))
+            .map(|at| slashed(crate::project::relative(&files.path(at), tree.root())))
             .collect()
     }
 
