@@ -6,19 +6,22 @@ use std::sync::mpsc::Receiver;
 use maia_media::picture;
 use maia_ops::Task;
 use maia_ops::picture::{Area, Crop, Edit, Grip};
-use maia_ui::{Button, Dialog as Sheet, Kind, Look, icons, line, spinner, style, words};
-use rune::{Cursor, Cx, Drag, El, Key, KeyEvent, Phase, Pixels, PointerEvent, Tx};
+use maia_ui::{Button, Kind, Look, hairline, icons, spinner, style, words};
+use rune::{Cursor, Drag, El, Icon, Key, KeyEvent, Phase, Pixels, PointerEvent, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News};
+use crate::dialog::News;
 use crate::files::common::name;
+use crate::page::{Page, head};
+use crate::panel::Panel;
+use crate::panels::Id;
 
-/// The most pixels of its longer side that are drawn: enough for a sharp picture in the sheet.
+/// The most pixels of its longer side that are drawn: enough for a sharp picture in the page.
 const MOST: u32 = 1600;
-/// The room for the picture where the window has it.
-const ROOM: [f32; 2] = [760.0, 480.0];
-/// What the sheet takes around the picture.
-const AROUND: [f32; 2] = [88.0, 200.0];
+/// Around the picture.
+const AIR: f32 = 16.0;
+/// The key of the picture.
+const PICTURE: &str = "crop/picture";
 /// How far an arrow key moves the part, of the whole picture.
 const STEP: f32 = 0.01;
 
@@ -32,7 +35,7 @@ struct Shown {
 #[derive(Clone, Copy, Debug)]
 struct Unreadable;
 
-/// The dialog.
+/// The page.
 pub struct Cropping {
     path: PathBuf,
     /// Nothing until it was read, and then why it cannot be shown if that is so.
@@ -53,7 +56,7 @@ pub fn open(app: &mut App, path: PathBuf) {
             size: picture.size,
         })
     });
-    app.show(Cropping {
+    app.open_page(Cropping {
         path,
         picture: None,
         reading,
@@ -70,11 +73,20 @@ fn fit(size: [u32; 2], room: [f32; 2]) -> [f32; 2] {
 }
 
 impl Cropping {
-    fn canvas(&self, look: &Look, shown: &Shown, room: [f32; 2]) -> El {
+    /// Takes the picture in once it is read. True when that is now.
+    fn take(&mut self) -> bool {
+        if self.picture.is_some() {
+            return false;
+        }
+        self.picture = self.reading.try_recv().ok();
+        self.picture.is_some()
+    }
+
+    fn canvas(&self, look: &Look, id: Id, shown: &Shown, room: [f32; 2]) -> El {
         let [wide, high] = fit(shown.size, room);
         let part = self.crop.area().map(|area| veil(look, area, [wide, high]));
-        let canvas = rune::el()
-            .key("crop/picture")
+        rune::el()
+            .key(PICTURE)
             .size(wide, high)
             .role("img")
             .label(self.said(shown))
@@ -83,25 +95,19 @@ impl Cropping {
             .cursor(cursor(self.over))
             .child(rune::el().size(wide, high).pixels(&shown.pixels))
             .children(part)
-            .on_pointer_move_local(|app: &mut App, at: PointerEvent, _: &mut Tx| {
+            .on_pointer_move_local(move |app: &mut App, at: PointerEvent, _: &mut Tx| {
                 let (at, size) = ([at.x, at.y], [at.w, at.h]);
-                change(app, |it| it.over = it.crop.grip(within(at, size), size));
+                change(app, id, |it| it.over = it.crop.grip(within(at, size), size));
             })
-            .on_drag(|app: &mut App, drag: &mut Drag, tx: &mut Tx| {
+            .on_drag(move |app: &mut App, drag: &mut Drag, _: &mut Tx| {
                 let size = [drag.w, drag.h];
                 let at = within([drag.x, drag.y], size);
-                change(app, |it| match drag.phase {
+                change(app, id, |it| match drag.phase {
                     Phase::Down => it.crop.begin(at, size),
                     Phase::Move => it.crop.drag(at),
                     Phase::Up => it.crop.end(size),
                 });
-                tx.instant();
-            });
-        rune::row()
-            .w_full()
-            .h(room[1].min(high))
-            .center()
-            .child(canvas)
+            })
     }
 
     /// What is chosen, for somebody who does not see it.
@@ -202,72 +208,93 @@ fn veil(look: &Look, area: Area, [wide, high]: [f32; 2]) -> El {
         .child(grip(right, bottom))
 }
 
-fn change(app: &mut App, with: impl FnOnce(&mut Cropping)) {
-    app.in_dialog(|it: &mut Cropping, _| {
+fn change(app: &mut App, id: Id, with: impl FnOnce(&mut Cropping)) {
+    app.in_page(id, |it: &mut Cropping, _| {
         with(it);
         News::Some
     });
 }
 
-impl Dialog for Cropping {
-    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
+impl Page for Cropping {
+    fn title(&self) -> String {
+        format!("Crop a copy of {}", name(&self.path))
+    }
+
+    fn icon(&self) -> &'static Icon {
+        &icons::CROP
+    }
+
+    fn stands_aside(&self) -> bool {
+        true
+    }
+
+    fn view(&self, app: &App, panel: &Panel, size: [f32; 2]) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let (wide, high) = cx.window_size();
-        let room = [
-            (wide - AROUND[0]).clamp(120.0, ROOM[0]),
-            (high - AROUND[1]).clamp(80.0, ROOM[1]),
+        let id = panel.id;
+        let room = [size[0], (size[1] - 2.0 * style::TOOLS - 2.0).max(0.0)];
+        let (body, hint) = match &self.picture {
+            None => (spinner(look, 20.0, c.faint), String::new()),
+            Some(Err(Unreadable)) => {
+                let why = "This picture cannot be shown. It is damaged, or of a kind Maia does \
+                           not draw.";
+                let why = words(why, style::TEXT, c.quiet).px(24.0);
+                (why, String::new())
+            }
+            Some(Ok(shown)) => {
+                let part = self.crop.area().and_then(|it| it.pixels(shown.size));
+                let hint = match part {
+                    Some([_, _, width, height]) => format!("{width} × {height} pixels"),
+                    None => "Drag over the part to keep".into(),
+                };
+                let room = room.map(|side| (side - 2.0 * AIR).max(1.0));
+                (self.canvas(look, id, shown, room), hint)
+            }
+        };
+        let foot = [
+            Button::new(look, "crop/no", "Cancel")
+                .on_press(|app: &mut App, _: &mut Tx| {
+                    app.close_page();
+                })
+                .el(),
+            Button::new(look, "crop/yes", "Make Copy")
+                .kind(Kind::Main)
+                .off(self.crop.area().is_none())
+                .on_press(move |app: &mut App, _: &mut Tx| {
+                    app.in_page(id, |it: &mut Self, app| it.make(app));
+                })
+                .el(),
         ];
-        let blank = |el: El| {
-            rune::col()
-                .w_full()
-                .h(room[1].min(240.0))
-                .center()
-                .child(el)
-        };
-        let body = match &self.picture {
-            None => blank(spinner(look, 20.0, c.faint)),
-            Some(Err(Unreadable)) => blank(words(
-                "This picture cannot be shown. It is damaged, or of a kind Maia does not draw.",
-                style::TEXT,
-                c.quiet,
-            )),
-            Some(Ok(shown)) => self.canvas(look, shown, room),
-        };
-        let hint = match &self.picture {
-            Some(Ok(shown)) => match self.crop.area().and_then(|it| it.pixels(shown.size)) {
-                Some([_, _, width, height]) => format!("{width} × {height} pixels"),
-                None => "Drag over the part to keep".into(),
-            },
-            _ => String::new(),
-        };
-        let hint = line(hint, style::TEXT, c.quiet)
-            .role("status")
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0);
-        Sheet::new(look, "crop", format!("Crop a copy of {}", name(&self.path)))
-            .icon(&icons::CROP)
-            .width(room[0] + 40.0)
-            .body([body])
-            .foot([
-                hint,
-                Button::new(look, "crop/no", "Cancel")
-                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el(),
-                Button::new(look, "crop/yes", "Make Copy")
-                    .kind(Kind::Main)
-                    .off(self.crop.area().is_none())
-                    .on_press(|app: &mut App, _: &mut Tx| {
-                        app.in_dialog(|it: &mut Cropping, app| it.make(app));
-                    })
-                    .el(),
-            ])
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+        let what = (self.icon(), self.title(), hint);
+        rune::col()
+            .size(size[0], size[1])
+            .fill(c.sheet)
+            .child(head(app, id, size[0], what, []))
+            .child(hairline(look))
+            .child(
+                rune::col()
+                    .size(room[0], room[1])
+                    .center()
+                    .fill(c.desk)
+                    .child(body),
+            )
+            .child(hairline(look))
+            .child(
+                rune::row()
+                    .size(size[0], style::TOOLS)
+                    .px(12.0)
+                    .gap(8.0)
+                    .items_center()
+                    .justify_end()
+                    .children(foot),
+            )
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        if tx.focused().is_some_and(|key| key != "crop/picture") {
+        if tx
+            .focused()
+            .is_some_and(|key| key.starts_with("crop/") && key != PICTURE)
+        {
             return News::None;
         }
         let by = if event.mods.ctrl { 10.0 * STEP } else { STEP };
@@ -284,27 +311,24 @@ impl Dialog for Cropping {
     }
 
     fn poll(&mut self, _: &mut App, tx: &mut Tx) -> News {
-        if self.picture.is_none()
-            && let Ok(picture) = self.reading.try_recv()
-        {
-            self.picture = Some(picture);
-            tx.focus_when_shown("crop/picture", false);
-            tx.instant();
-            return News::Some;
+        if !self.take() {
+            return News::None;
         }
-        News::None
+        tx.focus_when_shown(PICTURE, false);
+        News::Some
     }
 
-    #[cfg(test)]
-    fn is_busy(&self) -> bool {
-        self.picture.is_none()
+    #[cfg(any(test, feature = "pictures"))]
+    fn rests(&mut self, _: &mut App) -> bool {
+        self.take();
+        self.picture.is_some()
     }
 }
 
 /// Chooses a part of the picture as soon as it is there, for pictures.
 #[cfg(any(test, feature = "pictures"))]
 pub fn cut(app: &mut App) {
-    let Some(it) = app.dialog_as::<Cropping>() else {
+    let Some(it) = app.page_as::<Cropping>() else {
         return;
     };
     if it.picture.is_none() {

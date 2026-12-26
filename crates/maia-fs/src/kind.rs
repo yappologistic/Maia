@@ -97,7 +97,8 @@ impl Kind {
             b"txt" | b"md" | b"markdown" | b"mdx" | b"log" | b"nfo" | b"rst" | b"org" | b"adoc"
             | b"srt" | b"vtt" => Self::Text,
             b"doc" | b"docx" | b"odt" | b"rtf" | b"tex" | b"pages" => Self::Document,
-            b"xls" | b"xlsx" | b"ods" | b"csv" | b"tsv" | b"numbers" => Self::Sheet,
+            b"xls" | b"xlsx" | b"ods" | b"csv" | b"tsv" | b"numbers" | b"db" | b"sqlite"
+            | b"sqlite3" => Self::Sheet,
             b"ppt" | b"pptx" | b"odp" | b"key" => Self::Slides,
             b"epub" | b"mobi" | b"azw3" | b"djvu" | b"fb2" | b"cbz" | b"cbr" => Self::Book,
             b"ttf" | b"otf" | b"woff" | b"woff2" | b"ttc" | b"pfb" => Self::Font,

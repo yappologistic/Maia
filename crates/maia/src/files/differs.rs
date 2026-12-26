@@ -11,13 +11,13 @@ use maia_base::say;
 use maia_base::work::Cancel;
 use maia_text::diff::Kind as Line;
 use maia_text::diff::{self, Diff, Row};
-use maia_ui::{IconButton, Look, Segments, empty, hairline, icons, line, spinner, style, words};
+use maia_ui::{IconButton, Look, Segments, empty, hairline, icons, spinner, style, words};
 use rune::{Align, Color, El, Icon, KeyEvent, ScrollPos, Tx};
 
 use crate::app::App;
 use crate::dialog::News;
 use crate::inspect::paper::{Letters, Paper, scroll_key};
-use crate::page::{Page, buttons};
+use crate::page::{Page, head};
 use crate::panel::Panel;
 use crate::panels::Id;
 
@@ -218,9 +218,8 @@ impl Differs {
     }
 
     /// The names of both, what it comes to, and the ways to look at it.
-    fn head(&self, app: &App, id: Id, wide: f32, side: bool) -> El {
+    fn bar(&self, app: &App, id: Id, wide: f32, side: bool) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let ways = (wide >= NARROW).then(|| {
             Segments::new(
                 look,
@@ -249,24 +248,8 @@ impl Differs {
             });
         })
         .el();
-        let about = self.about();
-        let words = rune::col()
-            .grow(1.0)
-            .min_w(0.0)
-            .shrink()
-            .child(line(self.title(), style::LABEL, c.ink).truncate_middle())
-            .children((!about.is_empty()).then(|| line(about, style::META, c.quiet)));
-        rune::row()
-            .w(wide)
-            .h(style::TOOLS)
-            .px(12.0)
-            .gap(8.0)
-            .items_center()
-            .child(rune::icon(&icons::GIT_COMPARE, 16.0).color(c.quiet))
-            .child(words)
-            .children(ways)
-            .child(turn)
-            .children(buttons(app, id))
+        let what = (self.icon(), self.title(), self.about());
+        head(app, id, wide, what, ways.into_iter().chain([turn]))
     }
 
     /// What it comes to.
@@ -323,7 +306,7 @@ impl Page for Differs {
         rune::col()
             .size(size[0], size[1])
             .fill(c.sheet)
-            .child(self.head(app, id, size[0], side))
+            .child(self.bar(app, id, size[0], side))
             .child(hairline(look))
             .child(body)
     }
