@@ -10,9 +10,9 @@ use maia_base::say;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
-use crate::changed::path;
 use crate::diff::is_text;
 use crate::git::{Git, settled};
+use crate::paths::{self, from_git};
 use crate::repository::Repository;
 
 /// A file is cut after so many bytes; a chat or an issue takes no more.
@@ -147,7 +147,7 @@ pub fn code_blocks(paths: &[PathBuf], top: &Path, tools: &Tools, cancel: &Cancel
                 return blocks;
             }
             let name = file.strip_prefix(top).unwrap_or(&file);
-            blocks.add(&file, name.to_string_lossy().into_owned());
+            blocks.add(&file, paths::text(name));
         }
     }
     blocks
@@ -193,7 +193,7 @@ fn known_files(repository: &Repository, folder: &Path) -> io::Result<Vec<PathBuf
     let files = told
         .split(|&byte| byte == 0)
         .filter(|name| !name.is_empty())
-        .map(path)
+        .map(from_git)
         .filter(|file| !is_hidden(file.strip_prefix(within).unwrap_or(file)))
         .filter_map(|file| repository.inside(&file))
         .filter(|file| fs::symlink_metadata(file).is_ok_and(|about| about.is_file()));
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn files_become_blocks_under_their_paths() {
-        let at = Fixture::new("blocks");
+        let at = Fixture::new();
         assert!(files_of_git(&at.outside("none"), &at.tools(), &Cancel::new()).is_none());
         at.write(".gitignore", "target/\n*.log\n");
         at.write("src/main.rs", "fn main() {}\n");
@@ -305,7 +305,7 @@ mod tests {
         at.write("src/run.log", "noise\n");
         at.write("target/out.rs", "built\n");
         at.write("README.md", "Use it:\n\n```sh\ncargo run\n```\n");
-        std::os::unix::fs::symlink("/etc/passwd", at.root().join("src/link.rs")).unwrap();
+        maia_testkit::link(at.outside("settings"), &at.root().join("src/link.rs"));
         at.git(&["add", "src/main.rs"]);
         let found = blocks(&at, at.root(), &["src", "README.md"]);
         assert_eq!(
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn outside_of_a_repository_it_is_the_same() {
-        let at = Fixture::new("plainblocks");
+        let at = Fixture::new();
         let top = at.outside("plain");
         fs::create_dir_all(top.join("a/.b")).unwrap();
         for (path, text) in [("a/x.py", "x"), ("a/.b/y.py", "y"), ("z", "z")] {
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn large_ones_are_cut_and_binary_ones_left_out() {
-        let at = Fixture::new("large");
+        let at = Fixture::new();
         let lines: Vec<String> = (0..20_000).map(|n| format!("line {n}\n")).collect();
         at.write("big.txt", lines.concat());
         at.write("one.txt", "\u{e9}".repeat(60_000));

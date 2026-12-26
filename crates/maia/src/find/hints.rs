@@ -1,7 +1,5 @@
 //! The language of the filter: its colours, what it knows, and what is wrong with what was typed.
 
-use std::path::Path;
-
 use maia_base::people;
 use maia_base::say;
 use maia_fs::query::{Filter, parse};

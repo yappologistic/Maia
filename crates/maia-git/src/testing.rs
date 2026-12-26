@@ -3,48 +3,44 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use maia_base::tool::Tools;
+use maia_testkit::{TempFolder, lend_with, script, stand_in};
 
 use crate::Repository;
+use crate::paths;
 
 /// A folder with a repository in `tree`, the programs it may run in `bin`, and the settings of
 /// an invented person in `settings`.
 pub(crate) struct Fixture {
-    folder: PathBuf,
+    folder: TempFolder,
     root: PathBuf,
 }
 
 impl Fixture {
-    pub(crate) fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
-        let folder = temp.join(format!("maia-git-{name}-{}-{number}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("bin")).unwrap();
+    pub(crate) fn new() -> Self {
+        let folder = TempFolder::new();
         let at = Self {
-            root: folder.join("tree"),
+            root: folder.path().join("tree"),
             folder,
         };
         fs::create_dir(&at.root).unwrap();
+        let settings = at.outside("settings");
         fs::write(
-            at.folder.join("settings"),
+            &settings,
             "[user]\n\tname = Ada Lovelace\n\temail = ada@example.com\n\
              [init]\n\tdefaultBranch = main\n[merge]\n\tconflictStyle = merge\n",
         )
         .unwrap();
-        let git = Tools::system().find("git").expect("the tests need git");
-        at.program(
-            "git",
-            &format!(
-                "export HOME='{0}' XDG_CONFIG_HOME='{0}' GIT_CONFIG_GLOBAL='{0}/settings'\n\
-                 export GIT_CONFIG_NOSYSTEM=1\nexec '{1}' \"$@\"",
-                at.folder.display(),
-                git.display()
-            ),
-        );
+        let home = at.folder.path().as_os_str();
+        let variables = [
+            ("HOME", home),
+            ("XDG_CONFIG_HOME", home),
+            ("GIT_CONFIG_GLOBAL", settings.as_os_str()),
+            ("GIT_CONFIG_NOSYSTEM", "1".as_ref()),
+        ];
+        let is_lent = lend_with(&at.outside("bin"), "git", &variables);
+        assert!(is_lent, "the tests need git");
         at.git(&["init", "-q"]);
         at
     }
@@ -56,39 +52,32 @@ impl Fixture {
 
     /// A path beside the work tree.
     pub(crate) fn outside(&self, name: &str) -> PathBuf {
-        self.folder.join(name)
+        self.folder.path().join(name)
     }
 
     pub(crate) fn tools(&self) -> Tools {
-        Tools::stand_ins(&self.folder.join("bin"))
+        Tools::stand_ins(&self.outside("bin"))
     }
 
     pub(crate) fn repository(&self) -> Repository {
         Repository::around(&self.root, &self.tools()).expect("a work tree")
     }
 
-    /// Puts a shell script where the tools are looked for.
-    pub(crate) fn program(&self, name: &str, script: &str) -> PathBuf {
-        let path = self.folder.join("bin").join(name);
-        // Written by another process: a file this one has open for writing, or a child that was
-        // just split from it, can't be run.
-        let written = Tools::system()
-            .tool("sh")
-            .unwrap()
-            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
-            .arg(&path)
-            .input(format!("#!/bin/sh\n{script}\n"))
-            .run()
-            .unwrap();
-        assert!(written.ok(), "{}", written.complaint);
-        path
+    /// Puts a program that Maia runs where the tools are looked for.
+    pub(crate) fn program(&self, name: &str, script: &str) {
+        stand_in(&self.outside("bin"), name, script);
     }
 
-    /// A program that leaves a mark when it runs, and passes its input on.
+    /// A script for git to run, by its name in the settings: there and in a shell a backslash
+    /// says something of the letter behind it.
+    pub(crate) fn script(&self, name: &str, text: &str) -> String {
+        paths::text(&script(&self.outside("scripts"), name, text))
+    }
+
+    /// A script that leaves a mark when it runs, and passes its input on.
     pub(crate) fn trap(&self, name: &str) -> String {
-        let mark = self.outside(&format!("ran-{name}"));
-        let script = format!("echo x >> '{}'; cat", mark.display());
-        self.program(name, &script).display().to_string()
+        let mark = paths::text(&self.outside(&format!("ran-{name}")));
+        self.script(name, &format!("echo x >> '{mark}'; cat"))
     }
 
     /// Whether the [`Self::trap`] of that name ran.
@@ -144,11 +133,5 @@ impl Fixture {
         let answer = tool.args(["fast-import", "--quiet"]).input(stream).run();
         let answer = answer.unwrap();
         assert!(answer.ok(), "{}", answer.complaint);
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.folder);
     }
 }

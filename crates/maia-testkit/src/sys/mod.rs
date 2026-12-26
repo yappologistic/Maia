@@ -7,6 +7,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use maia_base::tool::Tools;
@@ -16,11 +17,11 @@ pub use linux::SilentDisk;
 #[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
-use unix::{hide_dotted, link_program, make_link, make_pipe, write_program};
+use unix::{hide_dotted, link_program, make_link, make_pipe, write_program, write_script};
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
-use windows::{hide_dotted, link_program, make_link, make_pipe, write_program};
+use windows::{hide_dotted, link_program, make_link, make_pipe, write_program, write_script};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
@@ -30,13 +31,25 @@ pub fn stand_in(folder: &Path, name: &str, script: &str) -> PathBuf {
     write_program(folder, name, script)
 }
 
+/// Makes a script called `name` in `folder` that a shell runs, or whoever knows scripts by their
+/// first line: what git takes for a hook. For Maia itself a program is a [`stand_in`].
+pub fn script(folder: &Path, name: &str, script: &str) -> PathBuf {
+    std::fs::create_dir_all(folder).expect("a folder for scripts");
+    write_script(folder, name, script)
+}
+
 /// Puts the program `name` of the system into `folder`, among stand-ins. False when the system
 /// has none: there is nothing to test with it then.
 pub fn lend(folder: &Path, name: &str) -> bool {
+    lend_with(folder, name, &[])
+}
+
+/// As [`lend`], with variables that the program finds set.
+pub fn lend_with(folder: &Path, name: &str, variables: &[(&str, &OsStr)]) -> bool {
     let real = Tools::system().find(name);
     if let Some(real) = &real {
         std::fs::create_dir_all(folder).expect("a folder for programs");
-        link_program(folder, name, real);
+        link_program(folder, name, real, variables);
     }
     real.is_some()
 }
@@ -105,5 +118,27 @@ mod tests {
         assert!(lend(folder.path(), "sh"));
         let answer = tools.tool("sh").unwrap().args(["-c", "echo here"]);
         assert_eq!(answer.run().unwrap().text().trim(), "here");
+        assert!(lend_with(
+            folder.path(),
+            "sh",
+            &[("LENT", OsStr::new("it's"))]
+        ));
+        let say = "printf '%s %s' \"$LENT\" \"$1\"; exit 4";
+        let answer = tools.tool("sh").unwrap().args(["-c", say, "sh", "/x"]);
+        let answer = answer.run().unwrap();
+        assert_eq!(
+            (&*answer.text(), answer.status.code()),
+            ("it's /x", Some(4))
+        );
+    }
+
+    #[test]
+    fn a_script_is_run_by_a_shell() {
+        let folder = TempFolder::new();
+        let path = script(folder.path(), "hook", "echo \"ran $1\"");
+        let path = path.display().to_string().replace('\\', "/");
+        let run = format!("'{path}' it");
+        let shell = Tools::system().tool("sh").unwrap().args(["-c", &run]);
+        assert_eq!(shell.run().unwrap().text().trim(), "ran it");
     }
 }

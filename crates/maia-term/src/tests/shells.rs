@@ -125,7 +125,9 @@ fn much_input_arrives_whole() {
     assert!(sent.chunks(70_000).all(|part| pty.send(part)));
     wait_for("all of it", || text(&pty).contains("done"));
     assert!(std::fs::read(copy).unwrap() == sent);
-    let deaf = start("/bin/sleep", &["60"]);
+    // Of a line that is too long macOS drops the rest, and says that it was taken.
+    let deaf = start("/bin/sh", &["-c", "stty raw; echo deaf; exec sleep 60"]);
+    wait_for("raw input", || text(&deaf).contains("deaf"));
     assert!(deaf.send(&vec![b'x'; 10 << 20]));
     assert!(!deaf.send(&vec![b'x'; 10 << 20]));
 }

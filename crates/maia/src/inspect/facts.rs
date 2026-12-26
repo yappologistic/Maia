@@ -3,7 +3,6 @@
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
-use maia_base::people;
 use maia_base::{say, time};
 use maia_fs::origin::{self, Origin};
 use maia_media::exif;

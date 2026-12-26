@@ -3,8 +3,8 @@
 use super::*;
 
 /// `main` and `topic` that changed the same line, and each a file of its own.
-fn apart(name: &str) -> Fixture {
-    let at = Fixture::new(name);
+fn apart() -> Fixture {
+    let at = Fixture::new();
     at.commit("a.txt", "base\n", "Start");
     at.git(&["checkout", "-qb", "topic"]);
     at.commit("topic.txt", "t\n", "Only on topic");
@@ -32,7 +32,7 @@ fn settle(at: &Fixture, side: Side) -> Op {
 
 #[test]
 fn a_merge_goes_through_its_conflicts() {
-    let at = apart("merging");
+    let at = apart();
     let merge = Op::Merge("topic".into());
     let result = try_op(&at, &merge);
     assert!(is_conflict(&result) && merge.moved(&result));
@@ -66,7 +66,7 @@ fn a_merge_goes_through_its_conflicts() {
 
 #[test]
 fn giving_up_goes_back() {
-    let at = apart("abort");
+    let at = apart();
     let before = head(&at);
     assert_eq!(refuses(&at, &Op::Abort), "Nothing is in progress.");
     assert!(is_conflict(&try_op(&at, &Op::Merge("topic".into()))));
@@ -79,7 +79,7 @@ fn giving_up_goes_back() {
 
 #[test]
 fn a_merge_says_where_the_branch_was() {
-    let at = Fixture::new("forward");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "base\n", "Start");
     at.git(&["checkout", "-qb", "topic"]);
     at.commit("b.txt", "b\n", "On topic");
@@ -114,7 +114,7 @@ fn a_merge_says_where_the_branch_was() {
 
 #[test]
 fn commits_are_made_again_and_undone() {
-    let at = apart("picking");
+    let at = apart();
     let on_topic = at.git(&["rev-parse", "topic~1"]);
     let picked = short(&on_topic);
     let pick = Op::CherryPick(on_topic.clone());
@@ -150,7 +150,7 @@ fn commits_are_made_again_and_undone() {
 
 #[test]
 fn a_merge_is_undone_against_its_first_parent() {
-    let at = apart("unmerge");
+    let at = apart();
     at.git(&["merge", "-q", "-X", "ours", "--no-edit", "topic"]);
     let merge = head(&at);
     does(&at, &Op::Revert(merge.clone()));
@@ -162,7 +162,7 @@ fn a_merge_is_undone_against_its_first_parent() {
 
 #[test]
 fn a_rebase_stops_at_each_conflict() {
-    let at = apart("rebase");
+    let at = apart();
     at.git(&["checkout", "-q", "topic"]);
     at.commit("a.txt", "theirs again\n", "Theirs again");
     at.git_fails(&["rebase", "-q", "main"]);
@@ -178,13 +178,10 @@ fn a_rebase_stops_at_each_conflict() {
 
 #[test]
 fn a_settled_file_keeps_everything_else() {
-    use std::os::unix::fs::PermissionsExt;
-    let at = Fixture::new("settle");
+    let at = Fixture::new();
     let text = |a: &str, b: &str| format!("{a}\r\n\u{e9}\n{}{b}", "same\n".repeat(9));
     let commit = |a: &str, b: &str| {
         at.write("a.sh", text(a, b));
-        let file = at.root().join("a.sh");
-        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
         at.git(&["commit", "-qam", "Change"]);
     };
     at.commit("a.sh", "", "Start");
@@ -201,13 +198,24 @@ fn a_settled_file_keeps_everything_else() {
     assert!(refuses(&at, &second_seen).starts_with("That conflict has changed"));
     assert_eq!(does(&at, &settle(&at, Side::Ours)), "Resolved a.sh");
     assert_eq!(at.text("a.sh"), text("theirs", "ours") + "\n");
-    let mode = fs::metadata(at.root().join("a.sh")).unwrap().permissions();
-    assert_eq!(mode.mode() & 0o777, 0o755);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_settled_file_stays_a_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let at = apart();
+    at.git_fails(&["merge", "-q", "topic"]);
+    let file = at.root().join("a.txt");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    does(&at, &settle(&at, Side::Theirs));
+    let mode = fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
 }
 
 #[test]
 fn a_stash_that_conflicts_is_kept() {
-    let at = Fixture::new("stashconflict");
+    let at = Fixture::new();
     at.commit("a.txt", "one\n", "Start");
     at.write("a.txt", "two\n");
     at.git(&["stash", "-q"]);
@@ -219,7 +227,7 @@ fn a_stash_that_conflicts_is_kept() {
 
 #[test]
 fn leaving_out_a_commit_keeps_other_work() {
-    let at = apart("skipping");
+    let at = apart();
     at.commit("other.txt", "before\n", "Another file");
     at.git(&["checkout", "-q", "topic"]);
     at.git_fails(&["rebase", "-q", "main"]);
@@ -246,8 +254,8 @@ fn leaving_out_a_commit_keeps_other_work() {
 
 /// `main` with an ignored file of somebody's own where `topic` has one that is tracked, and a
 /// commit there that only changes it.
-fn ignored(name: &str) -> Fixture {
-    let at = Fixture::new(name);
+fn ignored() -> Fixture {
+    let at = Fixture::new();
     at.write(".gitignore", "*.key\n");
     at.commit("a.txt", "a\n", "Start");
     at.git(&["checkout", "-qb", "topic"]);
@@ -264,7 +272,7 @@ fn ignored(name: &str) -> Fixture {
 
 #[test]
 fn an_ignored_file_is_not_written_over() {
-    let at = ignored("ignored");
+    let at = ignored();
     let topic = || "topic".to_owned();
     let hash = at.git(&["rev-parse", "topic"]);
     let first = at.git(&["rev-parse", "topic~1"]);

@@ -1,8 +1,10 @@
 //! A script is a program when its first line names the shell.
 
+use std::ffi::OsStr;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
+use maia_base::names::shell_word;
 use maia_base::tool::Tools;
 
 /// Another process writes it: a file that we have open ourselves, or that a child just split from
@@ -18,9 +20,24 @@ pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf 
     path
 }
 
-pub(super) fn link_program(folder: &Path, name: &str, real: &Path) {
-    let _ = std::fs::remove_file(folder.join(name));
-    symlink(real, folder.join(name)).expect("a link");
+/// A script is as much of a program as others.
+pub(super) fn write_script(folder: &Path, name: &str, script: &str) -> PathBuf {
+    write_program(folder, name, script)
+}
+
+pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[(&str, &OsStr)]) {
+    if variables.is_empty() {
+        let _ = std::fs::remove_file(folder.join(name));
+        symlink(real, folder.join(name)).expect("a link");
+        return;
+    }
+    let mut script = String::new();
+    for (name, value) in variables {
+        let value = shell_word(value.to_str().expect("a text"));
+        script += &format!("export {name}={value}\n");
+    }
+    let real = shell_word(real.to_str().expect("a path that is text"));
+    write_program(folder, name, &format!("{script}exec {real} \"$@\""));
 }
 
 pub(super) fn make_link(to: &Path, at: &Path) -> bool {

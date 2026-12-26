@@ -11,8 +11,10 @@ publish.workspace = true
 maia-base.workspace = true
 maia-fs.workspace = true
 memchr.workspace = true
-rustix = { workspace = true, features = ["event"] }
 serde_json.workspace = true
+
+[dev-dependencies]
+maia-testkit.workspace = true
 
 [lints]
 workspace = true

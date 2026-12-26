@@ -66,6 +66,22 @@ impl Program {
         Ok(variables.fold(tool, |tool, (name, value)| tool.env(name, value)))
     }
 
+    /// What `title` says besides the program itself. A console of Windows is called after the path
+    /// of its shell, with the command that runs behind it and maybe a word for the administrator
+    /// before it. That names no shell among others.
+    pub(crate) fn title_beside_itself<'a>(&self, title: &'a str) -> &'a str {
+        let itself = self.path.to_string_lossy().to_ascii_lowercase();
+        let found = title.to_ascii_lowercase().find(&itself);
+        let beside = found.and_then(|at| title.split_at_checked(at));
+        match beside {
+            Some((before, rest)) if before.is_empty() || before.ends_with(": ") => {
+                let (_, command) = rest.split_at_checked(itself.len()).unwrap_or_default();
+                command.trim_start_matches([' ', '-'])
+            }
+            _ => title,
+        }
+    }
+
     fn kind(&self) -> Kind {
         let name = self.path.file_stem().unwrap_or_default();
         match name.to_string_lossy().to_ascii_lowercase().as_str() {
@@ -128,6 +144,24 @@ mod tests {
 
     fn typed(shell: &str, folder: &str) -> Option<String> {
         Program::new(shell).change_folder(Path::new(folder))
+    }
+
+    #[test]
+    fn a_title_that_only_names_the_shell_says_nothing() {
+        let program = Program::new(r"C:\Windows\System32\cmd.exe");
+        for (title, said) in [
+            (r"C:\WINDOWS\system32\cmd.exe", ""),
+            (r"Administrator: C:\Windows\System32\cmd.exe", ""),
+            (r"C:\Windows\System32\cmd.exe - ping -n 9 x", "ping -n 9 x"),
+            (
+                r"notes on C:\Windows\System32\cmd.exe",
+                r"notes on C:\Windows\System32\cmd.exe",
+            ),
+            ("vim a.txt", "vim a.txt"),
+            ("", ""),
+        ] {
+            assert_eq!(program.title_beside_itself(title), said);
+        }
     }
 
     #[test]
