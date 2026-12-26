@@ -13,4 +13,5 @@ pub mod pipes;
 pub(crate) mod places;
 pub(crate) mod process;
 pub mod signals;
+pub(crate) mod watch;
 mod wide;
