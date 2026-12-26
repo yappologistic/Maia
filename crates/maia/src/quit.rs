@@ -4,17 +4,19 @@ use std::time::{Duration, Instant};
 
 use maia_base::say;
 use maia_ui::icons;
-use rune::{QuitResponse, Tx};
+use rune::{QuitResponse, Tx, WakeKey};
 
 use crate::app::App;
 use crate::ask::Ask;
-use crate::files::jobs_seen;
+use crate::files::{JOB_SEEN_AFTER, jobs_seen};
 
 /// A job that is told to stop takes away what is half done. One that takes longer than this is
 /// stuck on a drive that does not answer.
 const STOPS: Duration = Duration::from_secs(10);
 /// How often it is looked whether they have stopped.
 pub(crate) const LOOK: Duration = Duration::from_millis(2);
+/// Wakes a window that only waits, to ask once that lasts.
+const LASTS: WakeKey = WakeKey::new(7);
 
 /// What becomes of the window when something is under way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +61,7 @@ impl App {
         if !self.ask_to_stop_jobs() && before != Quits::No {
             self.ask_to_quit_at_once();
         }
+        self.engines.bell.wake().wake();
         QuitResponse::Defer
     }
 
@@ -78,33 +81,36 @@ impl App {
         self.quitting.gives_up = false;
     }
 
-    /// Closes the window when that was only waiting for what was under way.
-    pub(crate) fn poll_quit(&mut self, tx: &mut Tx) {
+    /// Closes the window when that was only waiting for what was under way. True when it asks
+    /// something.
+    pub(crate) fn poll_quit(&mut self, tx: &mut Tx) -> bool {
         if matches!(self.quitting.quits, Quits::No | Quits::Now) {
-            return;
+            return false;
         }
         if !self.is_all_done() {
-            if self.quitting.quits == Quits::Soon {
-                self.ask_to_stop_jobs();
-            }
-            return;
+            tx.wake_after_key(LASTS, JOB_SEEN_AFTER);
+            return self.quitting.quits == Quits::Soon && self.ask_to_stop_jobs();
         }
         // What went wrong is to be seen.
         let has_failed = self.notices.complaints() != self.quitting.complaints;
         if has_failed || self.files.transfers.unseen != 0 {
-            return self.stay();
+            self.stay();
+        } else {
+            self.quitting.quits = Quits::No;
+            tx.request_quit();
         }
-        self.quitting.quits = Quits::No;
-        tx.request_quit();
+        false
     }
 
-    /// Asks what becomes of the jobs, once one of them lasts. False when none does.
+    /// Asks what becomes of the jobs and of what git does, once one of them lasts. False when none does.
     fn ask_to_stop_jobs(&mut self) -> bool {
-        if jobs_seen(self).next().is_none() {
+        let (git, lasts) = self.engines.writes.long();
+        if jobs_seen(self).next().is_none() && lasts < JOB_SEEN_AFTER {
             return false;
         }
-        let title = match self.jobs.running.as_slice() {
-            [one] => format!("{} is not done yet", one.job.label.doing()),
+        let jobs = self.jobs.running.iter().map(|it| it.job.label.doing());
+        let title = match jobs.chain(git).collect::<Vec<_>>().as_slice() {
+            [one] => format!("{one} is not done yet"),
             many => format!("{} are not done yet", say::count(many.len(), "job", "jobs")),
         };
         let about = "Stopping takes away again what is half done. What is whole stays.";
@@ -140,12 +146,13 @@ impl App {
         );
     }
 
-    /// Stops the jobs and waits until what is half done is gone and files are saved, then writes
+    /// Stops the jobs and git and waits until what is half done is gone and files are saved, then writes
     /// down what can be taken back.
     pub(crate) fn finish_jobs(&mut self) {
         // Those in line first, or they would begin when the one before them stops.
         let last_first = self.jobs.running.iter().rev();
         last_first.for_each(|it| it.job.cancel());
+        self.git.changes.wind_up();
         let end = Instant::now() + STOPS;
         while self.jobs.running.iter().any(|it| !it.job.is_finished()) && Instant::now() < end {
             std::thread::sleep(LOOK);

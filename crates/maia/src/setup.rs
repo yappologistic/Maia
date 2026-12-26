@@ -173,7 +173,10 @@ impl App {
             return;
         };
         match updater.state() {
-            State::Available(release) => updater.install(release),
+            State::Available(release) => {
+                let held = self.engines.writes.begin_long("Updating Maia".to_owned());
+                updater.install(release, held);
+            }
             State::Ready(_) => match updater.start_again() {
                 Ok(()) => self.run(Command::Quit, tx),
                 Err(words) => self

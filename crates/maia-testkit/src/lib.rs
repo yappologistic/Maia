@@ -48,6 +48,28 @@ impl TempFolder {
     }
 }
 
+/// Makes `files` in `folder`, each with its name in it; those that end in a slash are folders. What
+/// has a name with a dot in front is hidden, as programs of every system have it.
+pub fn fill(folder: &Path, files: &[&str]) {
+    for file in files {
+        let mut at = folder.to_path_buf();
+        for name in file.split_inclusive('/') {
+            at.push(name.trim_end_matches('/'));
+            if at.exists() {
+                continue;
+            }
+            if name.ends_with('/') {
+                std::fs::create_dir(&at).expect("a folder in it");
+            } else {
+                std::fs::write(&at, file).expect("a file in it");
+            }
+            if name.starts_with('.') {
+                hide(&at);
+            }
+        }
+    }
+}
+
 impl Drop for TempFolder {
     fn drop(&mut self) {
         // A test may have taken the folder away itself.

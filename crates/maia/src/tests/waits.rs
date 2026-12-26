@@ -3,7 +3,6 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
-use std::time::{Duration, Instant};
 
 use maia_base::can;
 use maia_base::work::Pool;
@@ -29,21 +28,6 @@ impl Stuck {
             over
         };
         Self((0..Self::ALL).map(wait).collect())
-    }
-}
-
-impl Stage {
-    /// Draws until it is so, whatever else is still waited for.
-    fn soon(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
-        let end = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < end {
-            self.window.frame(FRAME);
-            if is(self) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        panic!("it never comes to this: {what}");
     }
 }
 

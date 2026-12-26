@@ -239,8 +239,20 @@ fn a_change_that_is_stopped_leaves_no_lock_behind() {
     let Err(Refused::OwnPrograms(agreed)) = try_op(&at, &commit("Slow")) else {
         panic!("the hook was to be asked about");
     };
-    assert!(changes.ask(&repository, commit("Slow"), "Couldn't commit", agreed));
-    assert!(changes.ask(&repository, Op::UnstageAll, "Couldn't unstage", Vec::new()));
+    assert!(changes.ask(
+        &repository,
+        commit("Slow"),
+        "Couldn't commit",
+        agreed,
+        ((), ())
+    ));
+    assert!(changes.ask(
+        &repository,
+        Op::UnstageAll,
+        "Couldn't unstage",
+        Vec::new(),
+        ((), ())
+    ));
     assert_eq!(changes.doing(at.root()), Some("Committing\u{2026}"));
     let begun = Instant::now();
     while !at.outside("started").exists() {

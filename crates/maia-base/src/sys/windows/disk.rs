@@ -19,7 +19,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 
 pub(crate) use super::copying::from_the_disk;
-use super::{attributes, wide};
+use super::{attributes, watch, wide};
 use crate::names::Unfit;
 
 /// Nothing among the files of a folder makes opening wait here.
@@ -71,10 +71,16 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
 const WAITS: [u64; 5] = [5, 15, 40, 80, 160];
 
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let is_kept = |error: &io::Error| is_held(error) && from.is_dir();
+    match move_new(from, to) {
+        Err(error) if is_kept(&error) => {}
+        done => return done,
+    }
+    let _aside = watch::aside(from);
     let mut waits = WAITS.into_iter();
     loop {
         let error = match move_new(from, to) {
-            Err(error) if is_held(&error) && from.is_dir() => error,
+            Err(error) if is_kept(&error) => error,
             done => return done,
         };
         let Some(wait) = waits.next() else {

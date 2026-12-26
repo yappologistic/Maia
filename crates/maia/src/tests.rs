@@ -121,16 +121,8 @@ impl Stage {
         ] {
             std::fs::create_dir(at(name)).unwrap();
         }
-        for file in files {
-            let path = at("home").join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            if file.ends_with('/') {
-                std::fs::create_dir_all(path).unwrap();
-            } else {
-                std::fs::write(path, *file).unwrap();
-            }
-        }
         let home = at("home");
+        maia_testkit::fill(&home, files);
         let around = Surroundings {
             folders: Folders {
                 config: home.join(".config"),
@@ -163,7 +155,7 @@ impl Stage {
             state: at("state"),
             system: at("system"),
             program: Some(Program {
-                file: at("tools/maia"),
+                file: at("tools/maia").with_extension(std::env::consts::EXE_EXTENSION),
                 image: None,
                 search: Vec::new(),
             }),

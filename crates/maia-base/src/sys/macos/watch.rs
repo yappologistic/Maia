@@ -1,11 +1,13 @@
 //! Being told what is done in folders, by the events that the system keeps of its file systems.
-//! They come for a list of folders and all that is below them, so what is deeper is left out
-//! here, and a longer list needs a new stream of events.
+//! They come for a list of folders and all that is below them. So a folder below another one needs
+//! no place on that list, and what is not watched is left out here. The system keeps files open for
+//! each folder of the list and a program may have few of them, so it has to stay short.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_void};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -107,6 +109,8 @@ struct Shared {
 struct Folders {
     /// By their paths without links, which is how the system names them.
     watched: HashMap<PathBuf, Folder>,
+    /// Their paths by their numbers.
+    paths: HashMap<i32, PathBuf>,
     next: i32,
     /// Goes up with every folder that comes or goes.
     edition: u64,
@@ -114,9 +118,27 @@ struct Folders {
     last: u64,
 }
 
+impl Folders {
+    /// Those that are below no other one on the same disk.
+    fn tops(&self) -> HashSet<PathBuf> {
+        let is_top = |(path, folder): &(&PathBuf, &Folder)| {
+            let mut above = path.ancestors().skip(1);
+            !above.any(|it| {
+                self.watched
+                    .get(it)
+                    .is_some_and(|it| it.disk == folder.disk)
+            })
+        };
+        let tops = self.watched.iter().filter(is_top);
+        tops.map(|(path, _)| path.clone()).collect()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Folder {
     number: i32,
+    /// The disk it is on. One that is mounted in a folder has a place of its own on the list.
+    disk: u64,
     /// The newest event at the time that it came: those before it are of no interest.
     since: u64,
 }
@@ -152,7 +174,8 @@ impl Watcher {
     /// this answers. A disk that does not answer keeps whoever asks.
     pub fn add(&self, path: &Path) -> io::Result<i32> {
         let path = path.canonicalize()?;
-        if !path.is_dir() {
+        let about = path.metadata()?;
+        if !about.is_dir() {
             return Err(io::ErrorKind::NotADirectory.into());
         }
         let (number, edition) = {
@@ -162,9 +185,11 @@ impl Watcher {
             folders.edition += 1;
             let folder = Folder {
                 number,
+                disk: about.dev(),
                 // SAFETY: the call takes nothing.
                 since: unsafe { FSEventsGetCurrentEventId() },
             };
+            folders.paths.insert(number, path.clone());
             folders.watched.insert(path, folder);
             (number, folders.edition)
         };
@@ -175,7 +200,17 @@ impl Watcher {
     /// Lets go of the folder of this number.
     pub fn remove(&self, number: i32) {
         let mut folders = lock(&self.shared.folders);
-        folders.watched.retain(|_, folder| folder.number != number);
+        let Some(path) = folders.paths.remove(&number) else {
+            return;
+        };
+        // Whoever asked for the same folder after that has it now.
+        if folders
+            .watched
+            .get(&path)
+            .is_some_and(|it| it.number == number)
+        {
+            folders.watched.remove(&path);
+        }
         folders.edition += 1;
         let is_last = folders.watched.is_empty();
         drop(folders);
@@ -189,21 +224,25 @@ impl Watcher {
     /// at once, one new stream does for all of them.
     fn renew(&self, edition: u64) -> io::Result<()> {
         let mut stream = lock(&self.stream);
-        if stream
-            .as_ref()
-            .is_some_and(|stream| stream.edition >= edition)
-        {
+        if (stream.as_ref()).is_some_and(|stream| stream.edition >= edition) {
             return Ok(());
         }
         let folders = lock(&self.shared.folders);
-        let paths: Vec<PathBuf> = folders.watched.keys().cloned().collect();
+        let tops = folders.tops();
         let (edition, last) = (folders.edition, folders.last);
         drop(folders);
-        if paths.is_empty() {
+        if tops.is_empty() {
+            return Ok(());
+        }
+        if let Some(stream) = stream
+            .as_mut()
+            .filter(|stream| tops.is_subset(&stream.tops))
+        {
+            stream.edition = edition;
             return Ok(());
         }
         // The new one begins where the old one is, and that ends after it: nothing is missed.
-        *stream = Some(Stream::new(&paths, last, edition, &self.shared)?);
+        *stream = Some(Stream::new(tops, last, edition, &self.shared)?);
         Ok(())
     }
 
@@ -251,26 +290,26 @@ impl Shared {
     fn note(&self, path: &Path, flags: u32, event: u64) {
         let mut folders = lock(&self.folders);
         folders.last = folders.last.max(event);
-        let news = if flags & LOST != 0 {
-            Some(News::Lost)
-        } else if flags & HISTORY_DONE != 0 {
-            None
-        } else {
-            // One that was moved away has no number of its own.
-            let is_new = |folder: &&Folder| flags & ROOT_CHANGED != 0 || event > folder.since;
-            let of = |path: &Path| folders.watched.get(path).filter(is_new);
-            let itself = of(path).map(|folder| News::In(folder.number, None));
-            itself.or_else(|| {
-                let folder = of(path.parent()?)?;
-                Some(News::In(
-                    folder.number,
-                    path.file_name().map(OsStr::to_owned),
-                ))
-            })
-        };
-        if let Some(news) = news {
-            // Whoever listened is gone when this fails.
-            let _ = self.tell.send(news);
+        // Whoever listened is gone when this fails.
+        let tell = |news| drop(self.tell.send(news));
+        if flags & LOST != 0 {
+            return tell(News::Lost);
+        }
+        if flags & HISTORY_DONE != 0 {
+            return;
+        }
+        // One that was moved away has no number of its own.
+        let is_new = |folder: &&Folder| flags & ROOT_CHANGED != 0 || event > folder.since;
+        let of = |path: &Path| folders.watched.get(path).filter(is_new);
+        if let Some(folder) = of(path) {
+            tell(News::In(folder.number, None));
+        }
+        // It may have another name now, which the folder above shows.
+        if let Some(folder) = path.parent().and_then(of) {
+            tell(News::In(
+                folder.number,
+                path.file_name().map(OsStr::to_owned),
+            ));
         }
     }
 }
@@ -315,7 +354,9 @@ unsafe extern "C" fn release(shared: *const c_void) {
 struct Stream {
     running: *mut c_void,
     queue: *mut c_void,
-    /// Of the list of folders it was made with.
+    /// The folders it tells of, with all that is below them.
+    tops: HashSet<PathBuf>,
+    /// The newest list of folders that they do for.
     edition: u64,
 }
 
@@ -323,8 +364,13 @@ struct Stream {
 unsafe impl Send for Stream {}
 
 impl Stream {
-    fn new(paths: &[PathBuf], since: u64, edition: u64, shared: &Arc<Shared>) -> io::Result<Self> {
-        let paths = List::new(paths)?;
+    fn new(
+        tops: HashSet<PathBuf>,
+        since: u64,
+        edition: u64,
+        shared: &Arc<Shared>,
+    ) -> io::Result<Self> {
+        let paths = List::new(&tops)?;
         let context = Context {
             version: 0,
             info: Arc::as_ptr(shared).cast(),
@@ -353,6 +399,7 @@ impl Stream {
         let made = Self {
             running: stream,
             queue,
+            tops,
             edition,
         };
         let mut has_begun = false;
@@ -417,7 +464,7 @@ unsafe extern "C" fn end(stream: *mut c_void) {
 struct List(*const c_void);
 
 impl List {
-    fn new(paths: &[PathBuf]) -> io::Result<Self> {
+    fn new(paths: &HashSet<PathBuf>) -> io::Result<Self> {
         let mut texts = Vec::with_capacity(paths.len());
         for path in paths {
             let path = CString::new(path.as_os_str().as_bytes())?;
