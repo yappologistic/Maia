@@ -516,6 +516,7 @@ impl Show for Text {
     fn can(&self, command: Command) -> bool {
         match command {
             Command::FindInPreview | Command::InspectorLineNumbers => true,
+            Command::EditInPreview => self.lines().is_some() && !self.is_log(),
             Command::InspectorWrap => self.can_wrap() && self.filter.is_empty(),
             Command::InspectorSource => matches!(self.shaped, Shaped::Secrets(_)),
             Command::InspectorBlame => {

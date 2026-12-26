@@ -35,7 +35,7 @@ impl App {
             app.start_conversion(sources.clone(), to, Some(name));
             Ok(())
         });
-        ask.about(about).open(self, tx);
+        ask.about(about).of_file().open(self, tx);
     }
 
     fn start_conversion(

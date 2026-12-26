@@ -69,14 +69,15 @@ impl Look {
             .press_on_return()
     }
 
+    /// Text that says more about `el` once the pointer rests on it, when that is wanted.
+    pub fn helped(&self, el: El, more: impl Into<String>) -> El {
+        if self.tooltips { el.help(more) } else { el }
+    }
+
     /// Text that says what `el` is once the pointer rests on it, and to a screen reader always.
     pub fn told(&self, el: El, what: &str, keys: &[String]) -> El {
-        let el = el.label(what);
-        if !self.tooltips {
-            return el;
-        }
-        let el = el.help(what);
-        if keys.is_empty() {
+        let el = self.helped(el.label(what), what);
+        if keys.is_empty() || !self.tooltips {
             el
         } else {
             el.help_keys(keys.iter().map(String::as_str))

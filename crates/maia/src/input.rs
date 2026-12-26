@@ -42,7 +42,7 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
             .iter()
             .any(|own| *own == [chord])
     {
-        app.show_hints(tx);
+        App::show_hints(tx);
         return true;
     }
     if tx.key_repeat() && !app.goes_on(event, tx) {

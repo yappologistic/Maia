@@ -4,14 +4,13 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use maia_base::say;
 use maia_config::Command;
 use maia_ops::{Conflict, Task, destination};
 use rune::Tx;
 
 use crate::app::App;
 use crate::clipboard::{self, Files};
-use crate::files::{How, Order};
+use crate::files::{How, NEW_FILE, Order, on_clipboard, what};
 
 impl App {
     pub(super) fn run_files(&mut self, command: Command, tx: &mut Tx) -> bool {
@@ -78,9 +77,7 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let what = say::count(paths.len(), "item", "items");
-        self.notices
-            .say(format!("{} {what}", if cut { "Cut" } else { "Copied" }));
+        self.notices.say(on_clipboard(&paths, cut));
         self.note_copied(&paths, cut);
         self.files.copies += 1;
         tx.copy_formats(clipboard::offer(&paths, cut));
@@ -100,8 +97,9 @@ impl App {
                     app.cut.clear();
                     app.forget_cut(&paths);
                 }
-                let otherwise = Conflict::Ask;
-                app.transfer(paths, into.clone(), cut, otherwise);
+                // What becomes of them is told next.
+                app.notices.take_back(&on_clipboard(&paths, cut));
+                app.transfer(paths, into.clone(), cut, Conflict::Ask);
             }
             Files::Bytes { kind, bytes } => {
                 if let Some(name) = maia_ops::paste::name(&kind, &bytes) {
@@ -154,10 +152,7 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let what = match paths.as_slice() {
-            [one] => self.name_of_path(one),
-            _ => say::count(paths.len(), "item", "items"),
-        };
+        let what = what(&paths);
         self.pass_over(&paths);
         self.start(
             Task::Trash(paths),
@@ -180,7 +175,7 @@ impl App {
         let task = if folder {
             Task::NewFolder(into, "New folder".into())
         } else {
-            Task::NewFile(into, "New file".into())
+            Task::NewFile(into, NEW_FILE.into())
         };
         self.start_with(task, None, true);
     }

@@ -23,7 +23,7 @@ pub struct Slice {
     pub share: f32,
 }
 
-/// The shares of what is in a folder, clockwise in the order of the rows.
+/// The shares of what is in a folder, clockwise, the biggest first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ring {
     /// The slices.
@@ -35,15 +35,19 @@ pub struct Ring {
 }
 
 impl Ring {
-    pub(super) fn new(sizes: impl Iterator<Item = (usize, u64)>, total: u64) -> Self {
+    /// The shares of these rows, the biggest first.
+    pub(super) fn new(sizes: &[(usize, u64)]) -> Self {
         let mut ring = Self::default();
+        let total = sizes
+            .iter()
+            .fold(0_u64, |sum, &(_, size)| sum.saturating_add(size));
         let mut start = 0.0;
         let mut add = |key: Key, share: f32| {
             let slice = Slice { key, start, share };
             start += share;
             slice
         };
-        for (row, size) in sizes.filter(|&(_, size)| size > 0) {
+        for &(row, size) in sizes.iter().filter(|&&(_, size)| size > 0) {
             let share = size as f32 / total.max(1) as f32;
             if ring.slices.len() < SLICES && share >= SMALLEST {
                 ring.slices.push(add(Key::Row(row), share));
@@ -57,6 +61,24 @@ impl Ring {
             ring.slices.push(add(Key::Others, share));
         }
         ring
+    }
+
+    /// The slice that stands for the item in `row`, and its place from the top on. None while
+    /// there is none for it.
+    pub fn slice_of(&self, row: usize) -> Option<(usize, &Slice)> {
+        let mut own = self.slices.iter().enumerate();
+        own.find(|(_, slice)| slice.key == Key::Row(row))
+            .or_else(|| {
+                let last = self.slices.len().checked_sub(1)?;
+                let slice = self.slices.get(last)?;
+                (slice.key == Key::Others).then_some((last, slice))
+            })
+    }
+
+    /// The slice that is `turn` of the way round from the top.
+    pub fn at(&self, turn: f32) -> Option<&Slice> {
+        let hit = |slice: &&Slice| turn >= slice.start && turn < slice.start + slice.share;
+        self.slices.iter().find(hit)
     }
 }
 

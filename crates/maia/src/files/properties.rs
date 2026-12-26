@@ -13,13 +13,15 @@ use std::time::{Duration, Instant};
 
 use maia_base::{say, time};
 use maia_ui::{
-    Button, Dialog as Sheet, IconButton, Kind, Look, hairline, icons, line, meter, style, words,
+    Button, Dialog as Sheet, IconButton, Kind, Look, drive_sign, hairline, icons, line, style,
+    words,
 };
 use rune::{Cx, El, Tx, WakeKey};
 
-use super::common::name;
+use super::common::{name, sign};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
+use crate::places::computer::room_meter;
 use facts::Facts;
 use rights::Rights;
 use sum::Sum;
@@ -31,6 +33,8 @@ const EVERY: Duration = Duration::from_secs(2);
 const LIVELY: usize = 200;
 /// The width of the names of facts.
 const SIDE: f32 = 80.0;
+/// The side of the picture or the sign of the one item.
+const SIGN: f32 = 44.0;
 
 /// The dialog.
 struct Properties {
@@ -51,6 +55,32 @@ impl Properties {
             [one] => Some(one),
             _ => None,
         }
+    }
+
+    /// The picture of the one item, or its sign as it is in a list; for several, that this is
+    /// about what is known of them.
+    fn sign(&self, app: &App) -> Option<El> {
+        let (look, path) = (&app.look, self.one()?);
+        if let Some(volume) = app.volume_at(path) {
+            return Some(drive_sign(look, SIGN, volume.icon()));
+        }
+        let item = self.facts.as_ref().and_then(|facts| facts.items.first());
+        if item.is_some_and(|item| item.folder) {
+            return Some(app.folder_at(path, SIGN));
+        }
+        let picture = item.and_then(|item| app.picture_of(path, item.modified, SIGN));
+        // Paper is narrower than its square, and its edge belongs above that of the words.
+        Some(picture.unwrap_or_else(|| sign(look, path, false, SIGN).mx(-7.0)))
+    }
+
+    /// Takes in what was read, and asks for the picture of the one item.
+    fn take(&mut self, app: &mut App, facts: Facts) {
+        if let (Some(path), Some(item)) = (self.one(), facts.items.first())
+            && item.file
+        {
+            app.want_over(vec![(path.to_path_buf(), item.modified)], SIGN);
+        }
+        self.facts = Some(facts);
     }
 
     /// What it is, under its name.
@@ -95,8 +125,12 @@ impl Properties {
         let c = &look.colors;
         let (total, whole) = Self::size(app, facts);
         let folders = facts.items.iter().any(|item| item.folder);
+        // One folder has a second line, which is there from the start: nothing below it moves.
+        let has_more = folders && self.one().is_some();
         if !whole && total.size == 0 {
-            return fact(look, "Size", line("Adding up", style::TEXT, c.quiet));
+            let adding = line("Adding up", style::TEXT, c.quiet);
+            let more = has_more.then(|| line(" ", style::TEXT, c.quiet));
+            return fact(look, "Size", rune::col().child(adding).children(more));
         }
         let mut words_of = say::size(total.size);
         if total.size >= 1_000 {
@@ -105,7 +139,7 @@ impl Properties {
         if !whole {
             words_of.push_str(" so far");
         }
-        let inside = (folders && whole && self.one().is_some()).then(|| {
+        let inside = (has_more && whole).then(|| {
             let number = |n: u64, one: &str, many: &str| {
                 format!("{} {}", say::number(n), if n == 1 { one } else { many })
             };
@@ -142,16 +176,14 @@ impl Properties {
 
     fn room_row(look: &Look, facts: &Facts) -> Option<El> {
         let c = &look.colors;
-        let (total, free) = facts.room.filter(|(total, _)| *total > 0)?;
-        #[expect(clippy::cast_precision_loss, reason = "it is drawn sixty points wide")]
-        let share = 1.0 - free as f32 / total as f32;
+        let room @ [total, free] = facts.room?;
+        let bar = room_meter(look, room, c.accent)?;
         let words = format!("{} free of {}", say::size(free), say::size(total));
-        let color = if share > 0.9 { c.danger } else { c.accent };
         let row = rune::row()
             .gap(10.0)
             .items_center()
             .child(line(words, style::TEXT, c.ink))
-            .child(rune::row().w(60.0).child(meter(look, share, color)));
+            .child(rune::row().w(96.0).child(bar));
         Some(fact(look, "Drive", row))
     }
 
@@ -305,8 +337,12 @@ impl Dialog for Properties {
                 .on_press(|app: &mut App, _: &mut Tx| app.change_rights())
                 .el()
         });
-        let sheet = Sheet::new(look, "properties", title)
-            .icon(&icons::INFO)
+        let sheet = Sheet::new(look, "properties", title);
+        let sheet = match self.sign(app) {
+            Some(sign) => sheet.sign(sign),
+            None => sheet.icon(&icons::INFO),
+        };
+        let sheet = sheet
             .about(self.about())
             .width(480.0)
             .body(body)
@@ -330,7 +366,7 @@ impl Dialog for Properties {
             (self.reading, self.read) = (None, Instant::now());
             tx.wake_after_key(AGAIN, EVERY);
             if self.facts.as_ref() != Some(&facts) {
-                self.facts = Some(facts);
+                self.take(app, facts);
                 news = true;
                 tx.instant();
             }

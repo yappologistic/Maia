@@ -21,7 +21,7 @@ const WIDTH: f32 = 220.0;
 const LEAST: f32 = 168.0;
 const MOST: f32 = 420.0;
 /// Folders gone to lately that it shows, and those asked for, since some are gone.
-const RECENT: usize = 10;
+pub(crate) const RECENT: usize = 10;
 const ASKED: usize = 30;
 
 /// A place everyone has.
@@ -208,11 +208,7 @@ impl Sidebar {
                     .into_iter()
                     .map(|path| (path.clone(), mark(&path)))
                     .collect(),
-                recent: recent
-                    .into_iter()
-                    .filter(|path| path.is_dir())
-                    .take(RECENT)
-                    .collect(),
+                recent: recent.into_iter().filter(|path| path.is_dir()).collect(),
             }
         }));
     }

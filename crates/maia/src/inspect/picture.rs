@@ -9,11 +9,12 @@ use maia_base::Wake;
 use maia_config::Command;
 use maia_media::calendar::Shot;
 use maia_media::camera::{Fit, Place as Frame, wheel_factor};
+use maia_media::colours::{Colours, hex};
 use maia_media::facts::dimensions;
 use maia_media::thumbnail::side_for;
 use maia_media::viewer::{Seen, Sight, Viewer};
 use maia_ui::{IconButton, Item, empty, icons, line, spinner, style};
-use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Tx, WheelEvent};
+use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Phase, Tx, WheelEvent};
 
 use super::canvas;
 use super::facts::Fact;
@@ -22,8 +23,14 @@ use crate::app::App;
 use crate::panels::Id;
 use crate::popup::Lines;
 
+/// Around a picture that fits.
+const AIR: f32 = 16.0;
 /// How much a key or a button zooms.
 pub(super) const ZOOM: f32 = 1.25;
+
+/// From which width on its colours are told in the line below it, and how many of them.
+const COLOURED: f32 = 340.0;
+const MOST_COLOURS: usize = 5;
 
 /// One picture.
 pub struct Picture {
@@ -32,6 +39,8 @@ pub struct Picture {
     drawn: RefCell<Option<(Frame, Seen)>>,
     /// The size in pixels it was asked for last.
     side: Cell<u32>,
+    /// Whether the pictures beside it in the list are read ahead.
+    knows_neighbours: bool,
 }
 
 impl Picture {
@@ -50,6 +59,7 @@ impl Picture {
             viewer: RefCell::new(viewer),
             drawn: RefCell::default(),
             side: Cell::new(0),
+            knows_neighbours: false,
         })
     }
 
@@ -79,13 +89,50 @@ impl Picture {
     }
 }
 
+/// The colours a picture has most of. A press copies one.
+fn swatches(app: &App, colours: Option<&Colours>, at: Place) -> El {
+    let look = &app.look;
+    let palette = colours.into_iter().flat_map(|colours| &colours.palette);
+    let each = palette
+        .take(MOST_COLOURS)
+        .enumerate()
+        .map(|(number, (colour, share))| {
+            let [red, green, blue] = *colour;
+            let code = hex(*colour);
+            let percent = (share * 100.0).round().max(1.0);
+            let told = format!("{code} · {percent}% of the picture");
+            let spot = rune::el()
+                .key(at.key(&format!("colour/{number}")))
+                .size(14.0, 14.0)
+                .radius(look.corner(7.0))
+                .fill(Color::srgb_u8(red, green, blue))
+                .border(1.0, look.colors.ink.alpha(0.16))
+                .role("button")
+                .label(format!("Copy {code}"))
+                .cursor(Cursor::Pointer)
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    tx.copy(code.clone());
+                    app.notices.say(format!("Copied {code}"));
+                });
+            look.told(spot, &told, &[])
+        });
+    rune::row().ml(8.0).gap(5.0).items_center().children(each)
+}
+
 impl Show for Picture {
     fn view(&self, app: &App, at: Place) -> El {
         let look = &app.look;
         let c = &look.colors;
         let pictures = &app.engines.pictures;
+        // A picture lies on its ground as a card does, with a little of that around it.
+        let air = if at.size[0].min(at.size[1]) > 160.0 {
+            AIR
+        } else {
+            0.0
+        };
+        let room = at.size.map(|side| side - 2.0 * air);
         let frame = Frame {
-            size: at.size,
+            size: room,
             pixel_ratio: pictures.density(),
         };
         let mut viewer = self.viewer.borrow_mut();
@@ -136,15 +183,29 @@ impl Show for Picture {
         let picture = canvas::picture(look, &pictures.textures, &seen, &frame, &camera);
         let is_whole = {
             let [_, _, wide, high] = canvas::rect(&frame, &camera, seen.size);
-            wide <= at.size[0] + 0.5 && high <= at.size[1] + 0.5
+            wide <= room[0] + 0.5 && high <= room[1] + 0.5
+        };
+        let corner = look.corner(style::TINY);
+        let picture = if is_whole && air > 0.0 {
+            picture
+                .radius(corner)
+                .clip_rounded(corner)
+                .shadow(3.0, 14.0, c.shadow)
+        } else {
+            picture
         };
         *self.drawn.borrow_mut() = Some((frame, seen));
         let middle = at.size.map(|side| side / 2.0);
         body.role("img")
             .label("Picture")
             .children(glow)
-            .child(picture)
-            .children(map.flatten())
+            .child(
+                rune::el()
+                    .pin(Some(air), Some(air), None, None)
+                    .size(room[0], room[1])
+                    .child(picture)
+                    .children(map.flatten()),
+            )
             .cursor(if is_whole {
                 Cursor::Default
             } else {
@@ -203,8 +264,12 @@ impl Show for Picture {
             .truncate()
             .min_w(0.0)
             .shrink();
+        let drawn = self.drawn.borrow();
+        let colours = drawn.as_ref().and_then(|(_, seen)| seen.colours.as_deref());
+        let colours = colours.filter(|_| at.size[0] >= COLOURED);
         vec![
             words,
+            swatches(app, colours, at),
             rune::el().grow(1.0),
             button(&icons::ZOOM_OUT, "Zoom out", "−", |it| {
                 it.zoom(1.0 / ZOOM, [0.0; 2]);
@@ -233,7 +298,6 @@ impl Show for Picture {
         if millions >= 0.1 {
             facts.push(Fact::new("Megapixels", format!("{millions:.1}")));
         }
-        facts.extend(Fact::colours(&seen.colours));
         facts
     }
 
@@ -294,6 +358,11 @@ impl Show for Picture {
     }
 
     fn poll(&mut self, app: &mut App, at: Id) -> bool {
+        if !self.knows_neighbours {
+            self.knows_neighbours = true;
+            let [before, after] = app.pictures_beside(at);
+            self.viewer.get_mut().read_ahead(before, after);
+        }
         let Some(due) = self.viewer.borrow().next_in(Instant::now()) else {
             return false;
         };

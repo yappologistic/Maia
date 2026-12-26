@@ -13,7 +13,7 @@ use maia_ops::Task;
 use maia_ops::archive::{self, Change, Listing, Lock};
 use rune::Tx;
 
-use super::common::name;
+use super::common::{NEW_FILE, name, what};
 use super::password::After;
 use crate::app::App;
 use crate::ask::Name;
@@ -62,7 +62,7 @@ impl App {
                 let paths = Self::inside(&archive, targets.clone());
                 if !paths.is_empty() && self.can_change(&archive) {
                     self.pass_over(&targets);
-                    let what = say::count(paths.len(), "item", "items");
+                    let what = what(&paths);
                     let done = format!("Deleted {what} from {}", name(&archive));
                     self.change_archive(archive, Change::Delete(paths), Some(done));
                 }
@@ -106,8 +106,9 @@ impl App {
         let below = here.strip_prefix(&archive).unwrap_or(Path::new(""));
         let below = below.to_path_buf();
         let title = if folder { "New folder" } else { "New file" };
+        let first = if folder { title } else { NEW_FILE };
         let listing = self.engines.archives.listed(&archive);
-        let first = free(listing.as_deref(), &below, title);
+        let first = free(listing.as_deref(), &below, first);
         let about = format!("In {}, which is written anew.", name(&archive));
         Name::new(title, &first, "Create", move |app, typed, _| {
             let listing = app.engines.archives.listed(&archive);
@@ -121,6 +122,7 @@ impl App {
             Ok(())
         })
         .about(about)
+        .of_file()
         .open(self, tx);
     }
 
@@ -182,9 +184,9 @@ impl App {
 
     fn extract(&mut self, archive: PathBuf, paths: Vec<PathBuf>) {
         let into = archive.parent().unwrap_or(Path::new("/")).to_path_buf();
-        let what = match paths.len() {
-            0 => name(&archive),
-            many => say::count(many, "item", "items"),
+        let what = match paths.as_slice() {
+            [] => name(&archive),
+            some => what(some),
         };
         let done = format!("Extracted {what} to {}", self.name_of_path(&into));
         self.start(

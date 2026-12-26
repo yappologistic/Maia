@@ -181,16 +181,16 @@ fn the_stack_goes_one_at_a_time() {
     let beside = stage.item("b.txt");
     stage.click(&beside);
     assert_eq!(stage.chosen(), ["b.txt"]);
-    // A notch of the wheel is one item, and the rail leads to any.
-    let (x, y) = stage.at("row");
+    // A notch of the wheel is one item, and the ticks lead to any.
+    let (x, y) = stage.at(&stage.item("b.txt"));
     stage.window.pointer_move(x, y);
     let mut turn = rune::WheelEvent::new(0.0, -40.0).at(x, y);
     turn.ticks = Some(-1.0);
     stage.window.wheel_event(turn);
     stage.rest();
     assert_eq!(middle(&stage).as_deref(), Some("c.txt"));
-    let (x, y) = stage.at("rail");
-    let x = x + 330.0;
+    let (x, y) = stage.at("grip");
+    let x = x + 74.0;
     stage.window.pointer_move(x, y);
     stage.rest();
     assert!(stage.labels("option").contains(&"c.txt".to_owned()));
@@ -202,6 +202,54 @@ fn the_stack_goes_one_at_a_time() {
     stage.press("enter");
     stage.run(Command::ViewStack);
     assert!(!stage.window.state.tab().settings.stack_view);
+}
+
+#[test]
+fn a_row_of_cards_stands_before_the_next_key_comes() {
+    let names: Vec<String> = (10..60).map(|n| format!("{n}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    stage.run(Command::ViewStack);
+    stage.press("right");
+    for key in ["right", "pagedown"] {
+        stage.strike(key);
+        // Its name is there in the first frame, and cards move for 120 ms at most.
+        stage.window.frame(FRAME);
+        let chosen = stage.chosen();
+        assert!(stage.shows(&chosen[0]), "{key}");
+        let moving = (0..60).take_while(|_| stage.window.frame(FRAME)).count();
+        assert!((1..=8).contains(&moving), "{key}: {moving} frames");
+    }
+}
+
+#[test]
+fn a_card_shows_what_is_in_a_folder() {
+    let mut stage = Stage::new(&["Alps/", "Empty/", "notes.txt"]);
+    std::fs::write(stage.path("Alps/a.jpg"), super::inspect::PHOTO).unwrap();
+    stage.run(Command::ViewStack);
+    stage.wait_until(|stage| stage.count("picture/") == 1);
+}
+
+#[test]
+fn a_card_in_the_row_is_drawn_out_and_opened_in_one_go() {
+    let mut stage = Stage::new(&["a/", "b/", "c/", "d/"]);
+    stage.run(Command::ViewStack);
+    stage.press("right");
+    // What can be seen of the third: its upper edge, over the second.
+    let [x, y, wide, _] = stage.rect(&stage.item("c"));
+    stage.double_click((x + wide * 0.4, y + 4.0));
+    assert_eq!(stage.window.state.tab().path, stage.path("c"));
+}
+
+#[test]
+fn what_is_carried_lands_on_the_card_that_is_seen_there() {
+    let mut stage = Stage::new(&["a/", "b/", "c/", "d.txt"]);
+    stage.run(Command::ViewStack);
+    stage.press("end");
+    let from = stage.at(&stage.item("d.txt"));
+    let [x, y, wide, high] = stage.rect(&stage.item("a"));
+    stage.carry(from, (x + wide * 0.3, y + high * 0.5));
+    assert!(stage.is("a/d.txt"), "and in no folder behind it");
 }
 
 /// Pictures of three days, by when they were changed.

@@ -2,9 +2,10 @@
 
 use std::path::Path;
 
+use maia_base::say;
 use maia_fs::people;
 use maia_fs::query::{Filter, parse};
-use maia_ui::{IconButton, Item, Look, icons, style, words};
+use maia_ui::{IconButton, Item, Look, icons, line, style, words};
 use rune::{El, Span, TextEdit, Tx};
 
 use crate::app::App;
@@ -108,10 +109,22 @@ pub fn filter_note(app: &App, panel: &Panel) -> Option<El> {
     ))
 }
 
-/// The buttons in the filter of `panel` while it is used: where the words are looked for, and
-/// what else it knows.
+/// What is in the filter of `panel` while it is used: how much it found, where the words are
+/// looked for, and what else it knows.
 pub fn filter_buttons(app: &App, panel: &Panel) -> Vec<El> {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
+    let found = tab.view.shown.folders + tab.view.shown.files;
+    let found = (!tab.filter.text.trim().is_empty()).then(|| {
+        let ink = if found == 0 {
+            look.colors.danger
+        } else {
+            look.colors.quiet
+        };
+        line(say::number(found as u64), style::META, ink)
+            .key(format!("{id}/found"))
+            .label(say::count(found, "item fits", "items fit"))
+            .px(4.0)
+    });
     let inside = (tab.is_real() && tab.smart.is_none()).then(|| {
         IconButton::new(
             look,
@@ -135,7 +148,7 @@ pub fn filter_buttons(app: &App, panel: &Panel) -> Vec<El> {
         .size(24.0)
         .on_press(move |app: &mut App, tx: &mut Tx| app.conditions_menu(id, tx))
         .el();
-    inside.into_iter().chain([known]).collect()
+    found.into_iter().chain(inside).chain([known]).collect()
 }
 
 impl App {

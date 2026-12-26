@@ -51,7 +51,7 @@ impl App {
                 self.show(palette);
             }
             Command::GoTo => self.go_to(),
-            Command::Hints => self.show_hints(tx),
+            Command::Hints => Self::show_hints(tx),
             Command::TabSearch => {
                 let tabs = Finder::new(tabs::Tabs::default(), self);
                 self.show(tabs);

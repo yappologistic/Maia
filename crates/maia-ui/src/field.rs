@@ -247,15 +247,11 @@ pub fn secret_field<S: 'static>(
 
 fn framed(look: &Look, field: El, wrong: bool) -> El {
     let c = &look.colors;
-    let field = field
+    field
         .pl(9.0)
         .pr(5.0)
         .radius(look.corner(style::CONTROL))
         .fill(c.field)
-        .focus_within_ring(2.0, -1.0, if wrong { c.danger } else { c.accent });
-    if wrong {
-        field.border(1.0, c.danger)
-    } else {
-        field
-    }
+        .border(1.0, if wrong { c.danger } else { c.line })
+        .focus_within_ring(2.0, -1.0, if wrong { c.danger } else { c.accent })
 }
