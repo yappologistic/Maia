@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use maia_config::Command;
 use maia_ui::{
-    Dialog as Sheet, IconButton, Segments, Select, Slider, TextField, empty, found, icons,
+    Dialog as Sheet, IconButton, Look, Segments, Select, Slider, TextField, empty, found, icons,
     key_caps, line, rail, style, switch, words,
 };
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx};
@@ -238,13 +238,9 @@ fn keys(it: &Options, app: &App, command: Command) -> El {
         })
 }
 
-fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
-    let look = &app.look;
-    let c = &look.colors;
-    let settings = &app.settings;
-    let typed = Typed::new(&it.find.text);
-    let live = opt.is_live(settings);
-    let reset = (!opt.is_usual(settings) && live).then(|| {
+/// What the option is called, with a button that puts it back when it is not as usual.
+fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: bool) -> El {
+    let reset = is_changed.then(|| {
         IconButton::new(
             look,
             format!("options/usual/{at}"),
@@ -260,41 +256,47 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
         })
         .el()
     });
-    let title = rune::row()
+    let places = typed.places(opt.title);
+    let name = found(look, opt.title, &places, style::LABEL, look.colors.ink);
+    rune::row()
         .gap(4.0)
         .min_h(20.0)
         .items_center()
-        .child(
-            found(
-                look,
-                opt.title,
-                &typed.places(opt.title),
-                style::LABEL,
-                c.ink,
-            )
-            .shrink(),
-        )
-        .children(reset.map(|reset| reset.my(-3.0)));
+        .child(name.shrink())
+        .children(reset.map(|reset| reset.my(-3.0)))
+}
+
+/// What is said of the option under its title: something wrong always, the rest unless lists
+/// are to be compact. A search also says which part it is from.
+fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
+    let c = &app.look.colors;
+    let is_compact = app.settings.compact_lists;
     let (about, wrong) = own::about(app, opt);
-    let about = if it.searches() && !settings.compact_lists {
-        let part = opt.part.name();
-        if about.is_empty() {
-            part.to_owned()
-        } else {
-            format!("{part}. {about}")
-        }
-    } else {
+    if is_compact && !wrong {
+        return None;
+    }
+    let about = if !it.searches() || is_compact {
         about.into_owned()
+    } else if about.is_empty() {
+        opt.part.name().to_owned()
+    } else {
+        format!("{}. {about}", opt.part.name())
     };
-    let shown = !about.is_empty() && (wrong || !settings.compact_lists);
     let ink = if wrong { c.warn } else { c.quiet };
-    let about = shown.then(|| words(about, style::META, ink).max_lines(3));
+    (!about.is_empty()).then(|| words(about, style::META, ink).max_lines(3))
+}
+
+fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
+    let settings = &app.settings;
+    let live = opt.is_live(settings);
+    let is_changed = live && !opt.is_usual(settings);
+    let typed = Typed::new(&it.find.text);
     let text = rune::col()
         .gap(1.0)
         .min_w(0.0)
         .shrink()
-        .child(title)
-        .children(about);
+        .child(titled(&app.look, &typed, at, opt, is_changed))
+        .children(explained(it, app, opt));
     let stacks = room < STACKED
         && !matches!(
             opt.deed,

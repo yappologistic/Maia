@@ -388,22 +388,7 @@ impl<'a> Menu<'a> {
         };
         let ink = if *danger { c.danger } else { c.ink };
         let here = self.marked == Some(place);
-        let sign = match (sign, on) {
-            (Some(Sign::Dot(own)), Some(true)) => rune::icon(&icons::CHECK, SIGN).color(*own),
-            (_, Some(true)) => rune::icon(&icons::CHECK, SIGN).color(c.accent_text),
-            (Some(Sign::Dot(color)), _) => rune::row()
-                .size(SIGN, SIGN)
-                .center()
-                .child(crate::show::dot(*color, 9.0)),
-            (Some(Sign::Icon(icon)), _) => {
-                rune::icon(*icon, SIGN).color(if *danger { ink } else { c.quiet })
-            }
-            (Some(Sign::Named(name)), _) => match self.icons.and_then(|icons| icons(name)) {
-                Some(pixels) => rune::el().size(SIGN, SIGN).pixels(&pixels),
-                None => rune::icon(&icons::APP_WINDOW, SIGN).color(c.quiet),
-            },
-            (None, _) => rune::el().size(SIGN, SIGN),
-        };
+        let sign = self.sign(sign.as_ref(), *on, *danger);
         let mut row = rune::row()
             .key(Self::line_key(&self.key, place))
             .w_full()
@@ -442,26 +427,8 @@ impl<'a> Menu<'a> {
             let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
             let sign = rune::row().size(18.0, 18.0).center().child(sign);
             row = row.child(sign).expanded(self.open == Some(place));
-        } else if let (Some(pinned), true) = (pinned, here || *pinned == Some(true)) {
-            let pin = Rc::clone(pin);
-            let sign = if *pinned {
-                &icons::PIN_OFF
-            } else {
-                &icons::PIN
-            };
-            let sign = if here { sign } else { &icons::PIN };
-            row = row.child(
-                rune::row()
-                    .key(format!("{}/{place}/pin", self.key))
-                    .size(18.0, 18.0)
-                    .center()
-                    .radius(look.corner(style::TINY))
-                    .hover_fill(c.press)
-                    // The keyboard has a key of its own for it, and screen readers with it.
-                    .a11y_hidden()
-                    .child(rune::icon(sign, 13.0).color(if here { c.quiet } else { c.faint }))
-                    .on_press(move |state: &mut S, tx: &mut Tx| pin(state, place, tx)),
-            );
+        } else if let (Some(pinned), true) = (*pinned, here || *pinned == Some(true)) {
+            row = row.child(self.pin(place, pinned, Rc::clone(pin)));
         } else if ends {
             row = row.child(rune::el().size(18.0, 18.0));
         }
@@ -469,6 +436,50 @@ impl<'a> Menu<'a> {
             row = row.fill(c.hover);
         }
         row
+    }
+
+    /// What stands before a line. A choice that is on has a check there instead.
+    fn sign(&self, sign: Option<&Sign>, on: Option<bool>, danger: bool) -> El {
+        let c = &self.look.colors;
+        match (sign, on) {
+            (Some(Sign::Dot(own)), Some(true)) => rune::icon(&icons::CHECK, SIGN).color(*own),
+            (_, Some(true)) => rune::icon(&icons::CHECK, SIGN).color(c.accent_text),
+            (Some(Sign::Dot(color)), _) => rune::row()
+                .size(SIGN, SIGN)
+                .center()
+                .child(crate::show::dot(*color, 9.0)),
+            (Some(Sign::Icon(icon)), _) => {
+                rune::icon(*icon, SIGN).color(if danger { c.danger } else { c.quiet })
+            }
+            (Some(Sign::Named(name)), _) => match self.icons.and_then(|icons| icons(name)) {
+                Some(pixels) => rune::el().size(SIGN, SIGN).pixels(&pixels),
+                None => rune::icon(&icons::APP_WINDOW, SIGN).color(c.quiet),
+            },
+            (None, _) => rune::el().size(SIGN, SIGN),
+        }
+    }
+
+    /// The pin at the end of a line: what a press does on the marked one, that it is pinned on
+    /// the others.
+    fn pin<S: 'static>(&self, place: usize, pinned: bool, pin: Told<S>) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let is_marked = self.marked == Some(place);
+        let (sign, ink) = match (is_marked, pinned) {
+            (true, true) => (&icons::PIN_OFF, c.quiet),
+            (true, false) => (&icons::PIN, c.quiet),
+            (false, _) => (&icons::PIN, c.faint),
+        };
+        rune::row()
+            .key(format!("{}/{place}/pin", self.key))
+            .size(18.0, 18.0)
+            .center()
+            .radius(look.corner(style::TINY))
+            .hover_fill(c.press)
+            // The keyboard has a key of its own for it, and screen readers with it.
+            .a11y_hidden()
+            .child(rune::icon(sign, 13.0).color(ink))
+            .on_press(move |state: &mut S, tx: &mut Tx| pin(state, place, tx))
     }
 }
 
