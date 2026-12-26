@@ -1,5 +1,8 @@
 //! Maia, a file manager: the window and what happens in it.
 
+// Windows opens a console for every program that does not say this. What is written comes out in
+// the one Maia was started from, see `start`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![expect(
     unreachable_pub,
     reason = "nobody uses a program from outside; `pub` marks what its other modules may"
@@ -129,7 +132,8 @@ fn spec(begin: fn() -> App) -> AppSpec<App> {
 }
 
 fn dressed(app: Window<App>) -> Window<App> {
-    app.app_id(ID)
+    chrome::menus(app)
+        .app_id(ID)
         .titlebar(chrome::titlebar())
         .on_key_capture(input::key)
         .on_modifiers(|app, mods, tx| {

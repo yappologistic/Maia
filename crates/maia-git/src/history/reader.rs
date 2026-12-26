@@ -87,13 +87,15 @@ impl Drop for Reader {
 }
 
 /// The options and paths of the `git log` for a listing.
-fn arguments(listing: &Listing, has_head: bool) -> Vec<std::ffi::OsString> {
+fn arguments(listing: &Listing) -> Vec<std::ffi::OsString> {
     let words = listing.query.as_ref().is_some_and(Query::has_words);
     let mut all: Vec<std::ffi::OsString> = ["log", "-z", "--no-color", "--decorate=full"]
         .map(Into::into)
         .to_vec();
     let mut add = |arg: &str| all.push(arg.into());
     add("--encoding=UTF-8");
+    // Before the first commit HEAD names nothing, and git would stop at it.
+    add("--ignore-missing");
     add(if words { FORMAT_WITH_BODY } else { FORMAT });
     for option in listing.query.iter().flat_map(Query::options) {
         add(&option);
@@ -103,10 +105,7 @@ fn arguments(listing: &Listing, has_head: bool) -> Vec<std::ffi::OsString> {
         Subject::Everything => ["--topo-order", "--branches", "--remotes", "--tags"].map(add),
         Subject::File(_) => ["--follow", "--no-ext-diff", "--no-textconv", "--no-color"].map(add),
     };
-    if has_head {
-        all.push("HEAD".into());
-    }
-    all.push("--".into());
+    all.extend(["HEAD", "--"].map(Into::into));
     match &listing.of {
         // Following a file through its renames takes that one path only.
         Subject::File(path) => all.push(path.into()),
@@ -125,16 +124,9 @@ fn read(
     wake: &Wake,
 ) -> io::Result<()> {
     let git = Git::open(repository)?;
-    // Before the first commit HEAD names nothing, and git would stop at it.
-    let has_head = git.commit("HEAD")?.is_some();
-    if !has_head && matches!(listing.of, Subject::File(_)) {
-        return Ok(());
-    }
     let shortcut = Shortcut::of(repository, listing.cache.as_deref());
     let begun = Instant::now();
-    let tool = shortcut
-        .taken(git.read()?)
-        .args(arguments(listing, has_head));
+    let tool = shortcut.taken(git.read()?).args(arguments(listing));
     let lanes = matches!(listing.of, Subject::Everything) && listing.query.is_none();
     let mut feed = Feed::new(Stream::start(tool)?, lanes, shared, wake);
     let ended = feed.fill(PAGE, listing)?;

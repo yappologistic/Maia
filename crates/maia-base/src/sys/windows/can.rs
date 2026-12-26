@@ -28,3 +28,5 @@ pub const LIST_OF_PROGRAMS: bool = true;
 pub const ICON_THEMES: bool = false;
 /// A name that begins with a dot is not shown.
 pub const DOTS_HIDE: bool = false;
+/// Every program has its menus in a bar of the system.
+pub const MENU_BAR: bool = false;

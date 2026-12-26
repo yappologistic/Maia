@@ -10,6 +10,7 @@ pub mod door;
 pub mod extents;
 pub(crate) mod folder;
 pub(crate) mod known;
+pub(crate) mod letters;
 pub(crate) mod links;
 pub mod memory;
 pub(crate) mod mounts;
