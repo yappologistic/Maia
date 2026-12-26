@@ -80,6 +80,11 @@ unsafe extern "C" {
 
 unsafe extern "C" {
     fn dispatch_queue_create(name: *const c_char, kind: *const c_void) -> *mut c_void;
+    fn dispatch_sync_f(
+        queue: *mut c_void,
+        context: *mut c_void,
+        work: unsafe extern "C" fn(*mut c_void),
+    );
     fn dispatch_release(queue: *mut c_void);
 }
 
@@ -350,11 +355,14 @@ impl Stream {
             queue,
             edition,
         };
-        // SAFETY: the stream is new, and ends before the queue does.
-        let has_begun = unsafe {
+        let mut has_begun = false;
+        // SAFETY: the stream is new, and ends before the queue does. `begin` is given a stream and
+        // a place for its answer, which both outlive the call.
+        unsafe {
             FSEventStreamSetDispatchQueue(stream, queue);
-            FSEventStreamStart(stream) != 0
-        };
+            let mut begun = (stream, &raw mut has_begun);
+            dispatch_sync_f(queue, (&raw mut begun).cast(), begin);
+        }
         if has_begun {
             Ok(made)
         } else {
@@ -366,12 +374,42 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         // SAFETY: nobody uses the stream after this. What it has of ours goes with its last call.
+        // The queue itself never drops a stream, so it is not waited for by itself.
         unsafe {
-            FSEventStreamStop(self.running);
-            FSEventStreamInvalidate(self.running);
-            FSEventStreamRelease(self.running);
+            dispatch_sync_f(self.queue, self.running, end);
             dispatch_release(self.queue);
         }
+    }
+}
+
+// A stream begins and ends on its queue, where one thing is done after the other. Ended from
+// elsewhere, it could be telling something at that moment, with what it has of ours gone and the
+// folders closed that the system keeps open for it.
+
+/// Starts a stream, and says whether it runs.
+///
+/// # Safety
+///
+/// `begun` leads to a stream that has a queue, and to where the answer goes.
+unsafe extern "C" fn begin(begun: *mut c_void) {
+    // SAFETY: as the caller promises.
+    unsafe {
+        let (stream, has_begun) = *begun.cast::<(*mut c_void, *mut bool)>();
+        *has_begun = FSEventStreamStart(stream) != 0;
+    }
+}
+
+/// Ends a stream.
+///
+/// # Safety
+///
+/// It is one that nobody uses any more.
+unsafe extern "C" fn end(stream: *mut c_void) {
+    // SAFETY: as the caller promises.
+    unsafe {
+        FSEventStreamStop(stream);
+        FSEventStreamInvalidate(stream);
+        FSEventStreamRelease(stream);
     }
 }
 

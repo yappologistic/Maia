@@ -182,13 +182,7 @@ impl Taken {
             .into_iter()
             .filter(|(is, _)| *is)
             .map(|(_, word)| badge(look, word, c.accent_text));
-        let date = this
-            .and_then(Side::changed)
-            .map(|at| time::date(at, &app.settings.date_format));
-        let size = this
-            .filter(|side| !side.folder)
-            .map(|side| say::size(side.size));
-        let facts: Vec<String> = size.into_iter().chain(date).collect();
+        let facts = this.map_or_else(String::new, |side| facts(app, side));
         let folder = paths::above(path);
         let place = app.name_of_path(folder);
         let is_folder = this.is_some_and(|side| side.folder) || self.clash.folders;
@@ -209,11 +203,7 @@ impl Taken {
                     )
                     .children(marks),
             )
-            .child(
-                line(facts.join(" · "), style::META, c.quiet)
-                    .truncate()
-                    .w_full(),
-            );
+            .child(line(facts, style::META, c.quiet).truncate().w_full());
         if !self.is_pictured() {
             return rune::row()
                 .w_full()
@@ -255,6 +245,15 @@ impl Taken {
             .chain(why)
             .collect()
     }
+}
+
+/// How large it is, and from when.
+fn facts(app: &App, side: Side) -> String {
+    let date = side.changed();
+    let date = date.map(|at| time::date(at, &app.settings.date_format));
+    let size = (!side.folder).then(|| say::size(side.size));
+    let facts: Vec<String> = size.into_iter().chain(date).collect();
+    facts.join(" · ")
 }
 
 /// One answer: its letter, its name and what will happen.
