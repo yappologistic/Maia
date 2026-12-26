@@ -113,7 +113,8 @@ impl Renewal {
         let new = fs::File::open(part.path())?;
         let written = Version::from(&About::of(&new)?);
         let old = if ours {
-            landing::over_ours(part, &self.target).map(|()| Old::Ours)?
+            let is_ours = |now: &About| Version::from(now).has_text_of(&self.version());
+            landing::over_ours(part, &self.target, work.trash, is_ours)?
         } else {
             landing::replace(part, &self.target, work)?
         };

@@ -58,8 +58,15 @@ impl App {
     pub(crate) fn run_menus(&mut self, command: Command, tx: &mut Tx) -> bool {
         match command {
             Command::ContextMenu => {
-                let on = self.has_targets().then(|| self.tab().choice.cursor);
-                self.menu_at(on.flatten(), tx);
+                let tab = self.tab();
+                let chosen = if tab.shows_choice() {
+                    tab.choice.targets(&tab.view)
+                } else {
+                    Vec::new()
+                };
+                // All can be chosen with the cursor nowhere, or on something that is not.
+                let cursor = tab.choice.cursor.filter(|id| chosen.contains(id));
+                self.menu_at(cursor.or(chosen.first().copied()), tx);
             }
             Command::MainMenu => {
                 let lines = self.main_lines();

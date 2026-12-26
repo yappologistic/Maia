@@ -1,7 +1,6 @@
 //! What the sheets that find something have in common: a list the keys of the field move through,
 //! and how a row of it looks.
 
-use std::ops::Range;
 use std::path::Path;
 
 use maia_fs::fuzzy::Needle;
@@ -92,18 +91,6 @@ pub fn rows(
     high: impl Fn(&App, usize) -> f32 + 'static,
     row: impl Fn(&App, usize) -> El + 'static,
 ) -> El {
-    rows_seen(app, key, count, high, row, |_, _| {})
-}
-
-/// The same, which tells `seen` what rows are on screen.
-pub fn rows_seen(
-    app: &App,
-    key: &'static str,
-    count: usize,
-    high: impl Fn(&App, usize) -> f32 + 'static,
-    row: impl Fn(&App, usize) -> El + 'static,
-    seen: impl Fn(&mut App, Range<usize>) + 'static,
-) -> El {
     let whole = whole((0..count).map(|at| high(app, at)));
     let inside = rune::col()
         .key(format!("{key}/rows"))
@@ -115,11 +102,7 @@ pub fn rows_seen(
             move |_: &App, at| row_key(key, at).into(),
             move |app: &App, at| row(app, at),
         )
-        .virtual_row_heights(high)
-        .on_visible_rows(move |app: &mut App, rows| {
-            seen(app, rows);
-            false
-        });
+        .virtual_row_heights(high);
     rune::col()
         .key(key)
         .w_full()

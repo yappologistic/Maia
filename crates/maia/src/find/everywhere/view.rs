@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::say;
 use maia_find::meaning::{Hit, MODEL, Phase, is_picture, terms};
-use maia_ui::{Button, Inks, Kind, icons, line, meter, spinner, style, words};
+use maia_ui::{Button, Inks, Kind, Look, icons, line, meter, spinner, style, words};
 use rune::{Color, El, Span, Tx};
 
 use super::{Everywhere, Line};
@@ -111,7 +111,7 @@ impl Finds for Everywhere {
         finder::nothing(app, words)
     }
 
-    fn note(&self, app: &App) -> Option<El> {
+    fn note(&self, app: &App, _: Option<usize>) -> Option<El> {
         note(self, app)
     }
 
@@ -224,21 +224,11 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
                 },
             )),
         ),
-        Some(Phase::Fetching { done, total }) => {
-            let text = Phase::Fetching { done, total }.text();
-            #[expect(clippy::cast_precision_loss, reason = "a bar is a few hundred points")]
-            let share = if total == 0 {
-                0.0
-            } else {
-                done as f32 / total as f32
-            };
-            let bar = rune::col()
-                .grow(1.0)
-                .gap(6.0)
-                .child(line(text, style::META, c.quiet))
-                .child(meter(look, share, c.accent));
-            (rune::icon(&icons::DOWNLOAD, 16.0).color(c.quiet), bar, None)
-        }
+        Some(phase @ Phase::Fetching { done, total }) => (
+            rune::icon(&icons::DOWNLOAD, 16.0).color(c.quiet),
+            fetching(look, phase.text(), done, total),
+            None,
+        ),
         Some(Phase::Failed(why)) => (
             rune::icon(&icons::TRIANGLE_ALERT, 16.0).color(c.danger),
             plain(why),
@@ -267,6 +257,21 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
     Some(strip)
 }
 
+/// How much of the model is here.
+fn fetching(look: &Look, text: String, done: u64, total: u64) -> El {
+    #[expect(clippy::cast_precision_loss, reason = "a bar is a few hundred points")]
+    let share = if total == 0 {
+        0.0
+    } else {
+        done as f32 / total as f32
+    };
+    rune::col()
+        .grow(1.0)
+        .gap(6.0)
+        .child(line(text, style::META, look.colors.quiet))
+        .child(meter(look, share, look.colors.accent))
+}
+
 /// A file or folder: its sign, its name and where it is.
 fn place(app: &App, path: &Path, folder: bool, shown: Shown<'_>) -> Row {
     let inks = shown.inks;
@@ -287,14 +292,13 @@ fn place(app: &App, path: &Path, folder: bool, shown: Shown<'_>) -> Row {
 fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
     let name = name_of(&hit.path);
     let above = app.short(hit.path.parent().unwrap_or(&hit.path));
-    let label = format!("{name}, in {above}");
     let head = rune::row()
         .w_full()
         .gap(10.0)
         .items_center()
-        .child(line(name, style::LABEL, inks.name).max_w(360.0))
+        .child(line(name.clone(), style::LABEL, inks.name).max_w(360.0))
         .child(
-            line(above, style::META, inks.more)
+            line(above.clone(), style::META, inks.more)
                 .truncate_middle()
                 .shrink()
                 .min_w(0.0),
@@ -304,6 +308,7 @@ fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
     } else {
         around(&hit.passage, &terms(asked), inks.name)
     };
+    let label = format!("{name}, in {above}: {text}");
     let passage = rune::rich(text, marks)
         .font(style::META)
         .color(inks.more)
