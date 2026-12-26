@@ -177,3 +177,54 @@ fn a_path_can_be_plain_or_from_the_top() {
     stage.rest();
     assert!(stage.shows("~/Work"));
 }
+
+/// Where the sheet or the dialog that is open is: its top edge and its height.
+fn stands(stage: &Stage) -> (f32, f32) {
+    let elements = stage.window.elements();
+    let open = elements.iter().find(|el| {
+        let is_open = ["dialog", "alertdialog"].contains(&el.role);
+        !el.exiting && is_open
+    });
+    let [_, top, _, high] = open.expect("something is open").rect;
+    (top, high)
+}
+
+#[test]
+fn a_sheet_is_as_high_as_what_it_found_and_its_top_stands_still() {
+    let names: Vec<String> = (0..40).map(|n| format!("lamp {n}.rs")).collect();
+    let mut files: Vec<&str> = names.iter().map(String::as_str).collect();
+    files.push("pier.rs");
+    let mut stage = Stage::new(&files);
+    stage.app().settings.animations = false;
+    let mut tops = Vec::new();
+    for (command, path) in [
+        (Command::QuickOpen, ""),
+        (Command::GoTo, "~/"),
+        (Command::SearchEverywhere, ""),
+    ] {
+        let mut find = |what: &str, rows: std::ops::Range<usize>| {
+            stage.run(command);
+            stage.write(&format!("{path}{what}"));
+            stage.comes_to(what, |stage| {
+                let elements = stage.window.elements();
+                rows.contains(&elements.iter().filter(|el| el.role == "option").count())
+            });
+            let (top, high) = stands(&stage);
+            tops.push(top);
+            stage.press("escape");
+            high
+        };
+        let (many, one) = (find("lamp", 9..99), find("pier", 1..2));
+        assert!(one < 180.0, "{command:?} is {one} high around one row");
+        assert!((500.0..560.0).contains(&many), "{command:?} is {many} high");
+    }
+    // What a dialog asks begins at the same height.
+    stage.select(&["pier.rs"]);
+    stage.run(Command::DeletePermanent);
+    tops.push(stands(&stage).0);
+    tops.dedup();
+    assert!(
+        tops.len() == 1 && (60.0..80.0).contains(&tops[0]),
+        "{tops:?}"
+    );
+}

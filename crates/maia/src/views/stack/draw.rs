@@ -36,8 +36,6 @@ pub fn stack(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     rune::col()
         .key(list::key(tab))
         .size(room[0], room[1])
-        .instant_changes()
-        .motion(rune::Spring::NONE)
         .items_center()
         .py(EDGE)
         .on_layout(move |app: &mut App, [_, _, wide, high]: [f32; 4]| {

@@ -5,11 +5,11 @@ use std::sync::Arc;
 use maia_fs::look::SortKey;
 use maia_fs::view::View;
 use maia_ui::{Look, line, style};
-use rune::{Align, El, ScrollSpec, Transition, Tx};
+use rune::{Align, El, ScrollSpec, Tx};
 
 use super::{
-    Flow, Laid, Line, Sizes, Ways, cells, glide::glides, handled, heading, item_key, keeps_place,
-    sign_of, tells_what_is_seen,
+    Flow, Laid, Line, Sizes, Ways, cells, handled, heading, item_key, keeps_place, sign_of,
+    tells_what_is_seen,
 };
 use crate::app::App;
 use crate::inspect::hand;
@@ -127,11 +127,10 @@ fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
                 .h(high)
                 .w_full()
                 .children(items.iter().map(|id| {
-                    let item = rune::col()
+                    rune::col()
                         .w(laid.sizes.wide)
                         .items_center()
-                        .child(one(app, panel, *id, size));
-                    glides(tab, *id, item)
+                        .child(one(app, panel, *id, size))
                 }))
         }
         None => rune::el(),
@@ -186,7 +185,6 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
         .px(INSIDE)
         .pt(INSIDE)
         .items_center()
-        .transition(Transition::none())
         .child(crate::git::at_corner(look, tab, id, size, picture))
         .child(
             rune::col()

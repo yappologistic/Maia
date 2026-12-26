@@ -195,8 +195,7 @@ pub fn waiting(look: &Look, job: &Job, place: Place) -> El {
         Some(by) => look
             .float(row, style::CONTROL)
             .offset(0.0, by as f32 * ROW)
-            .raise()
-            .motion(look.quick()),
+            .raise(),
         None if place.marked => row.fill(c.hover),
         None => row,
     }

@@ -3,7 +3,7 @@
 use maia_config::Command;
 use maia_term::{Button as Held, MouseEvent};
 use maia_ui::{IconButton, Item, TextField, icons, line, style};
-use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Transition, Tx, WheelEvent};
+use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent};
 
 use super::draw::{PAD, rows};
 use super::{FIND, SCREEN, modifiers, paste};
@@ -59,7 +59,6 @@ pub fn pane(app: &App, rect: Rect) -> El {
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(round)
                 .border(1.5, rim)
-                .motion(look.quick())
                 .inert(),
         )
 }
@@ -183,12 +182,6 @@ fn tabs(app: &App, count: usize) -> El {
                 .role("tab")
                 .a11y_selected(front)
                 .focusable(true)
-                .motion(look.calm())
-                .transition(if look.still {
-                    Transition::none()
-                } else {
-                    Transition::opacity()
-                })
                 .child(
                     line(name.short.as_str(), style::LABEL, ink)
                         .grow(1.0)

@@ -2,7 +2,7 @@
 
 use maia_config::Command;
 use maia_ui::{IconButton, icons, line, spinner, style};
-use rune::{Drag, El, Phase, Transition, Tx};
+use rune::{Drag, El, Phase, Tx};
 
 use crate::app::App;
 use crate::files;
@@ -118,12 +118,6 @@ fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
         .a11y_selected(front)
         .focusable(true)
         .focus_ring(2.0, -2.0, c.accent)
-        .motion(look.calm())
-        .transition(if look.still {
-            Transition::none()
-        } else {
-            Transition::opacity()
-        })
         .child(icon)
         .children(name)
         .children(close);

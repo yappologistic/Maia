@@ -78,6 +78,8 @@ impl App {
             sidebar: self.sidebar.open,
             sidebar_width: self.sidebar.width,
             terminal_height: self.terminal_height,
+            page_share: self.pages.share(),
+            page_fills: self.pages.fills,
             dark: self.dark,
         }
     }
@@ -87,6 +89,8 @@ impl App {
         known.sidebar == self.sidebar.open
             && known.sidebar_width == self.sidebar.width
             && known.terminal_height == self.terminal_height
+            && known.page_share == self.pages.share()
+            && known.page_fills == self.pages.fills
             && known.dark == self.dark
             && known
                 .layout

@@ -129,9 +129,6 @@ impl Tab {
             self.replace(coming.listing, restore);
             then = coming.then;
         }
-        // Nothing was drawn since the last one when that still waits.
-        let turns = self.arranges();
-        self.before = turns.map(|view| self.before.take().unwrap_or(view));
         self.view = Arc::new(view);
         self.version += 1;
         if self.restore.is_none() {

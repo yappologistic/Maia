@@ -149,7 +149,7 @@ impl Dialog for Earlier {
                 rows::nothing_alone(LIST, note)
             }
             Some(_) => {
-                let list = rows_alone(LIST, count, self.at, |_, _| TWO, one);
+                let list = rows_alone(app, LIST, count, self.at, |_, _| TWO, one);
                 let shown = self.preview.as_ref().map(|preview| preview.view(app));
                 let shown = rune::col()
                     .key("versions/preview")

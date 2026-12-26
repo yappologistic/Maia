@@ -74,7 +74,7 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     if !field && app.show_key(event, tx) {
         return true;
     }
-    if !field && app.tab().page.is_none() && app.list_key(event, tx) {
+    if !field && app.lists_keys() && app.list_key(event, tx) {
         return true;
     }
     let Some(chord) = keys::chord(event) else {
@@ -270,7 +270,7 @@ impl App {
             self.type_over_side(typed, tx);
             return true;
         }
-        if self.tab().page.is_some() {
+        if !self.lists_keys() {
             return false;
         }
         if self.settings.char_key_action != CharKeyAction::Jump {
@@ -333,7 +333,7 @@ impl App {
             self.pressed = Pressed::default();
             return true;
         }
-        if self.close_page() {
+        if !self.lists_keys() && self.close_page() {
             return true;
         }
         if self.tab_mut().deep.stop() {

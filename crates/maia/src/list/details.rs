@@ -7,11 +7,11 @@ use maia_fs::listing::Item;
 use maia_fs::look::Column;
 use maia_fs::view::{Row, View};
 use maia_ui::{IconButton, Look, dot, icons, line, style};
-use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Transition, Tx};
+use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use super::{
-    Flow, Laid, ROW, Sizes, Ways, boxes, cells, glide::glides, handled, heading, item_key,
-    keeps_place, sign_of, tells_what_is_seen,
+    Flow, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place, sign_of,
+    tells_what_is_seen,
 };
 use crate::app::App;
 use crate::panel::Panel;
@@ -305,7 +305,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let active = app.panels.active() == panel.id;
+    let active = app.list_has_keys(panel.id);
     let dim = tab.is_faint(id) || app.is_cut(tab, id);
     // Rows next to each other that are chosen are one piece.
     let beside = |row: Option<usize>| match row.and_then(|row| tab.view.row(row)) {
@@ -360,7 +360,6 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .role("row")
         .label(item.text())
         .a11y_selected(chosen)
-        .transition(Transition::none())
         .children(cells);
     body = if chosen {
         let ground = if active {
@@ -385,8 +384,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     }
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(app, panel.id, tab, id, body, chosen);
-    let row = rune::row().h(high).w_full().px(EDGE).child(body);
-    glides(tab, id, row)
+    rune::row().h(high).w_full().px(EDGE).child(body)
 }
 
 /// The name with its sign before it and its marks after it.

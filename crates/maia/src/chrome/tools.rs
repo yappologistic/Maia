@@ -66,7 +66,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         })
         .el();
     // A page shows no list to filter, to look at in another way or to preview.
-    let is_list = tab.page.is_none();
+    let is_list = !tab.hides_list();
     let inside = tab.searches_contents();
     let filtering = !tab.filter.text.is_empty() || inside;
     let in_use = filtering || app.filtering == Some(id);

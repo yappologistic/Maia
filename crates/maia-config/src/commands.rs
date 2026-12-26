@@ -463,6 +463,8 @@ commands! {
         "Search the text shown in the preview: Enter for the next match, Shift+Enter for the one before. Ctrl+F does it too once the preview was clicked.", [];
     InspectorMinimap, "inspector_minimap", Inspector, "Toggle Inspector Image Minimap",
         "Show or hide the overview while zoomed into an image.", [];
+    WidenPage, "widen_page", Inspector, "Whole Panel For Page",
+        "Give the history, the changes or another page beside the list the whole panel, or put it beside the list again.", ["Ctrl+Shift+I"];
     GitHistory, "show_git_history", Inspector, "Show Git History",
         "The commits of this folder's repository as a graph, in the inspector.", [];
     GitBranches, "git_branches", Inspector, "Git Branches",

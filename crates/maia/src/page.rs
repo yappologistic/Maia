@@ -1,7 +1,10 @@
-//! What a panel can show in place of a list: the history of a repository, its changes, a
-//! calendar. A page belongs to a tab and goes when the tab goes elsewhere.
+//! What a panel can show besides a list or in place of it: the history of a repository, its
+//! changes, a calendar. A page belongs to a tab and goes when the tab goes elsewhere.
+
+mod aside;
 
 use std::any::Any;
+use std::path::Path;
 
 use rune::{El, Icon, KeyEvent, Tx};
 
@@ -9,6 +12,8 @@ use crate::app::App;
 use crate::dialog::News;
 use crate::panel::Panel;
 use crate::panels::{Id, Panels};
+
+pub use aside::{Pages, Stand, beside, buttons};
 
 /// A page in a tab. Each is a type of its own that keeps its own state.
 pub trait Page: Any {
@@ -20,6 +25,16 @@ pub trait Page: Any {
 
     /// How it is drawn in `room`, below the bar of the panel.
     fn view(&self, app: &App, panel: &Panel, room: [f32; 2]) -> El;
+
+    /// Whether it stands beside the list of its tab where there is room for both.
+    fn stands_aside(&self) -> bool {
+        false
+    }
+
+    /// Whether a page beside a list stays there when the list goes to `place`.
+    fn goes_along(&self, _place: &Path) -> bool {
+        false
+    }
 
     /// Whether what is chosen in the list is also seen and chosen here. Otherwise the list is out
     /// of sight, and commands for files leave it alone.
@@ -52,13 +67,21 @@ impl App {
         let tab = self.tab_mut();
         tab.page = Some(Box::new(page));
         self.filtering = None;
+        self.inspect.focus = None;
+        self.place_pages();
+        let id = self.panels.active();
+        self.give_page_keys(id, true);
     }
 
     /// Closes the page in the tab in front; its list is there as it was. True when there was one.
     pub fn close_page(&mut self) -> bool {
         // What a place shows in place of a list goes only with the place.
         let tab = self.tab_mut();
-        !tab.page_is_place() && tab.page.take().is_some()
+        let is_gone = !tab.page_is_place() && tab.page.take().is_some();
+        if is_gone {
+            tab.come_back();
+        }
+        is_gone
     }
 
     /// The page in the tab in front, when it is a `T`.
@@ -106,9 +129,12 @@ impl App {
         Some(answer)
     }
 
-    /// Gives a key to the page of the active panel. True when it took it.
+    /// Gives a key to the page of the active panel when it has the keyboard. True when it took it.
     pub(crate) fn page_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         let id = self.panels.active();
+        if !self.page_has_keys(id) {
+            return false;
+        }
         let place = self.tab().path.clone();
         self.with_page(id, |page, app| {
             let news = page.key(app, event, tx);
@@ -128,7 +154,7 @@ impl App {
     /// Asks every page on screen for what is new.
     pub(crate) fn poll_pages(&mut self, tx: &mut Tx) -> bool {
         let ids: Vec<Id> = self.panels.iter().map(|panel| panel.id).collect();
-        let mut changed = false;
+        let mut changed = self.place_pages();
         for id in ids {
             let news = self.with_page(id, |page, app| {
                 let news = page.poll(app, tx);

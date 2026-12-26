@@ -1,13 +1,13 @@
 //! The window, drawn from what it knows.
 
 use maia_ui::{LISTS, dot, line, style};
-use rune::{Cursor, Cx, Drag, El, Phase, Transition, Tx};
+use rune::{Anim, Cursor, Cx, Drag, El, Phase, Spring, Tx};
 
 use crate::app::App;
+use crate::beside::body;
 use crate::chrome;
 use crate::files;
 use crate::frame::{Divider, Rect};
-use crate::inspect;
 use crate::notice::Tone;
 use crate::panel::Panel;
 use crate::places::picker;
@@ -20,7 +20,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let c = &look.colors;
     app.engines.pictures.textures.begin();
     cx.zoom(app.zoom());
-    cx.reduced_motion(look.still);
+    // Scrolling to something and all that changes its place is there at once. What moves so that
+    // it is not missed does so by a value of its own.
+    cx.reduced_motion(true);
     cx.focus_ring(2.0, 1.0, c.accent);
     let size = cx.window_size();
     let frame = app.frame(size);
@@ -29,6 +31,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .size(size.0, size.1)
         .fill(c.desk)
         .overlay_target(LISTS)
+        .instant_changes()
+        .motion(Spring::NONE)
+        .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
         .child(chrome::title(app, cx, &frame));
@@ -97,17 +102,17 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
     let id = panel.id;
     let top = style::TOOLS + 1.0;
     let faint = many && app.panels.active() != id;
-    let body = match &panel.tab().page {
-        // A page has a foot of its own when it needs one.
-        Some(page) => page.view(app, panel, [rect.w, (rect.h - top).max(0.0)]),
-        None => inspect::around(app, panel, rect, top),
-    };
     rune::col()
         .key(format!("panel/{id}"))
         .role("region")
         .label(app.title_of(panel.tab()))
         .pin(Some(rect.x), Some(rect.y), None, None)
         .size(rect.w, rect.h)
+        .on_layout(move |app: &mut App, [_, _, wide, _]: [f32; 4]| {
+            if let Some(panel) = app.panels.get_mut(id) {
+                panel.wide = wide;
+            }
+        })
         .radius(look.corner(style::SHEET))
         .clip_rounded(look.corner(style::SHEET))
         .fill(c.sheet)
@@ -118,7 +123,7 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
         })
         .child(chrome::tools(app, panel, rect))
         .child(rune::el().w_full().h(1.0).fill(c.line))
-        .child(body)
+        .child(body(app, panel, rect, top))
 }
 
 /// The room between two panels, which moves the line between them.
@@ -214,12 +219,6 @@ fn notices(app: &App) -> El {
             .items_center()
             .max_w(520.0)
             .role("status")
-            .motion(look.calm())
-            .transition(if look.still {
-                Transition::none()
-            } else {
-                Transition::opacity().combined(Transition::offset(0.0, 10.0))
-            })
             .children(mark)
             .child(
                 line(notice.words.clone(), style::TEXT, c.ink)

@@ -25,6 +25,7 @@ mod git;
 mod held;
 mod hints;
 mod inspect;
+mod instant;
 mod kept;
 mod lists;
 mod meant;
@@ -247,7 +248,7 @@ impl Stage {
 
     /// Waits until lists are read and changes to files are over, and draws until nothing moves.
     pub fn rest(&mut self) {
-        let mut moves = true;
+        let (mut moves, mut rested) = (true, 0);
         for _ in 0..2_000 {
             self.window.update(|app, _| app.settle());
             moves = self.window.frame(FRAME);
@@ -269,9 +270,14 @@ impl Stage {
                 && app.later.is_empty()
                 && app.launching.is_empty()
                 && app.name_next.is_none()
-                && !app.is_about_to_glide()
             {
-                return;
+                // Twice in a row: what was changed on the disk can be on its way here.
+                rested += 1;
+                if rested == 2 {
+                    return;
+                }
+            } else {
+                rested = 0;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }

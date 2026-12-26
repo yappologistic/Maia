@@ -225,8 +225,8 @@ fn buttons(app: &App, command: Command, marked: bool) -> El {
 
 impl Finds for Commands {
     const KEY: &'static str = "palette";
-    const SIZE: [f32; 2] = [760.0, 450.0];
-    const FIXED: bool = true;
+    const WIDTH: f32 = 760.0;
+    const HEIGHT: Option<f32> = Some(450.0);
 
     fn label(&self) -> String {
         "Search commands".into()
