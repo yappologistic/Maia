@@ -90,7 +90,8 @@ mod tests {
             panic!("it has none");
         };
         mark.give(&at("all"), &|| Ok(())).unwrap();
-        let is_marked = |name: &str| Mark::of(&at(name)).unwrap().is_some() && is_from_there(&at(name));
+        let is_marked =
+            |name: &str| Mark::of(&at(name)).unwrap().is_some() && is_from_there(&at(name));
         assert!(is_marked("all/a.exe") && is_marked("all/below/fixed.exe"));
         assert!(!has_link || !is_marked("outside.exe"));
         let after = fs::metadata(&fixed).unwrap();
