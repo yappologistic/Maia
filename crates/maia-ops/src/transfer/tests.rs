@@ -43,6 +43,26 @@ fn texts(outcome: &Outcome) -> String {
     texts.join("\n")
 }
 
+/// A folder on the network can be there twice, with other numbers for all that is in it. Here a
+/// link leads to it another way.
+#[test]
+fn a_file_does_not_take_its_own_place() {
+    let f = Fixture::new("twice");
+    let to = f.write("folder/a.txt", "the only one");
+    if !link(f.path("folder"), &f.path("again")) {
+        return;
+    }
+    let copies = vec![(f.path("again/a.txt"), to)];
+    let done = f.run(Task::Sync {
+        copies,
+        remove: Vec::new(),
+    });
+    assert!(texts(&done).contains("in that folder already"), "{done:?}");
+    assert_eq!(f.read("folder/a.txt"), "the only one");
+    assert_eq!(fs::read_dir(f.path("folder")).unwrap().count(), 1);
+    assert_eq!(f.trash.list(), []);
+}
+
 #[test]
 fn copies_keep_both_replace_merge_or_skip() {
     let f = Fixture::new("conflicts");
