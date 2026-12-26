@@ -306,14 +306,26 @@ mod tests {
         let folder = TempFolder::new();
         let watch = Watch::new(Wake::none());
         watch.set(&HashSet::from([folder.path().to_owned()]));
+        // How long the system takes to tell is its own; this hears it with nothing between.
+        let bare = Watcher::new().unwrap();
+        bare.add(folder.path()).unwrap();
+        let (tell, heard) = std::sync::mpsc::channel();
+        start("a bare watcher", move || {
+            let longest = Some(Duration::from_secs(3));
+            let _ = bare.wait(longest, &mut |_| {
+                let _ = tell.send(Instant::now());
+            });
+        });
         let change = |name: &str| {
             let begun = Instant::now();
             fs::write(folder.path().join(name), "x").unwrap();
             begun
         };
-        let begun = change("a");
+        change("a");
         assert_eq!(wait(&watch).folders, [folder.path()]);
-        assert!(begun.elapsed() < SETTLE / 2, "{:?}", begun.elapsed());
+        let told = Instant::now();
+        let late = told.saturating_duration_since(heard.recv().unwrap());
+        assert!(late < SETTLE / 2, "{late:?}");
         let begun = change("b");
         change("c");
         let files = wait(&watch).files;
