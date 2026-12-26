@@ -261,17 +261,17 @@ fn maia_is_installed_made_the_default_and_taken_away() {
     // Folders have to open in something once Maia gives them back.
     stage.application("other", "Other", "inode/directory");
     stage.run(Command::Options);
-    assert!(!stage.app().setup.known.as_ref().unwrap().default);
+    assert!(!stage.app().setup.known.as_ref().unwrap().desktop.default);
     stage.press("escape");
     stage.run(Command::Install);
     assert!(stage.is(".local/bin/maia"));
     assert!(stage.is(".local/share/applications/io.github.yappologistic.Maia.desktop"));
 
     stage.run(Command::SetDefault);
-    assert!(stage.app().setup.known.as_ref().unwrap().default);
+    assert!(stage.app().setup.known.as_ref().unwrap().desktop.default);
     finding(&mut stage, "open folders in maia");
     press(&mut stage, "switch", "Open folders in Maia");
-    assert!(!stage.app().setup.known.as_ref().unwrap().default);
+    assert!(!stage.app().setup.known.as_ref().unwrap().desktop.default);
 
     stage.run(Command::Uninstall);
     press(&mut stage, "button", "Uninstall");

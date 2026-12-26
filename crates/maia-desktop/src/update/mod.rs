@@ -7,11 +7,8 @@
 //! manager, which asks for the password and goes on knowing what is installed. Nothing is sent
 //! but the requests themselves.
 
-mod apply;
-mod fetch;
-mod release;
-#[cfg(test)]
-mod tests;
+pub(crate) mod fetch;
+pub(crate) mod release;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -21,7 +18,8 @@ use maia_base::tool::Tools;
 use maia_base::work::{self, lock};
 
 use crate::program::Program;
-use apply::{Installed, Outside};
+use crate::sys::update::Trial;
+use fetch::Fetch;
 use release::{Found, is_newer};
 
 pub use release::Release;
@@ -54,18 +52,29 @@ pub enum State {
 }
 
 /// Checks for updates and installs them, one thing at a time, on threads of its own.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Updater {
     state: Arc<Mutex<State>>,
-    program: Program,
-    home: PathBuf,
-    tools: Tools,
+    pub(crate) program: Program,
+    pub(crate) home: PathBuf,
+    pub(crate) tools: Tools,
     /// Where a package waits for its manager.
-    waiting: PathBuf,
+    pub(crate) waiting: PathBuf,
     /// The version of the program that runs.
-    version: String,
-    outside: Outside,
-    wake: Wake,
+    pub(crate) version: String,
+    /// Gets an address.
+    pub(crate) fetch: Arc<Fetch>,
+    /// Tries a program that was downloaded.
+    pub(crate) trial: Trial,
+    pub(crate) wake: Wake,
+}
+
+impl std::fmt::Debug for Updater {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Updater")
+            .field("state", &self.state())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Updater {
@@ -81,7 +90,8 @@ impl Updater {
     ) -> Self {
         Self {
             state: Arc::new(Mutex::new(State::Idle)),
-            outside: Outside::real(&tools),
+            fetch: fetch::with(&tools),
+            trial: Trial::real(),
             home: home.to_owned(),
             waiting: cache.join("updates"),
             version: version.to_owned(),
@@ -96,7 +106,7 @@ impl Updater {
         lock(&self.state).clone()
     }
 
-    fn set(&self, state: State) {
+    pub(crate) fn set(&self, state: State) {
         *lock(&self.state) = state;
         self.wake.wake();
     }
@@ -133,7 +143,7 @@ impl Updater {
 
     fn latest(&self) -> Result<State, String> {
         let address = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
-        let answer = self.outside.read(&address)?;
+        let answer = (self.fetch)(&address, None)?;
         Ok(match release::parse(&answer) {
             Some(Found::Release(release)) if is_newer(&self.version, &release.version) => {
                 State::Available(release)
@@ -150,18 +160,6 @@ impl Updater {
     pub fn install(&self, release: Release) {
         let state = State::Downloading(release.version.clone());
         self.begin(state, move |updater| updater.apply(&release));
-    }
-
-    fn apply(&self, release: &Release) -> State {
-        let how = Installed::find(&self.program, &self.home, &self.tools);
-        if let Installed::Elsewhere(folder) = how {
-            return State::NoWrite(folder);
-        }
-        let installing = || self.set(State::Installing(release.version.clone()));
-        match self.put_in_place(release, &how, &installing) {
-            Ok(()) => State::Ready(release.version.clone()),
-            Err(words) => State::Failed(words),
-        }
     }
 
     /// Checks and installs in one go, for the command line. Blocks.
@@ -183,17 +181,5 @@ impl Updater {
                 release.number()
             )),
         }
-    }
-
-    /// Starts the new version as soon as this one has ended, which the caller sees to.
-    pub fn start_again(&self) -> Result<(), String> {
-        // One that started sooner would find this one and hand over to it.
-        let script = "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 200 ]; do \
-                      sleep 0.1; n=$((n+1)); done; exec \"$2\"";
-        let started = self.tools.tool("sh").and_then(|tool| {
-            let tool = tool.args(["-c", script, "sh", &std::process::id().to_string()]);
-            tool.arg(self.program.starts()).within(&self.home).launch()
-        });
-        started.map_err(|error| maia_base::say::error(&error))
     }
 }

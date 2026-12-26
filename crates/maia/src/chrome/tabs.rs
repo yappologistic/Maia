@@ -9,19 +9,80 @@ use crate::files;
 use crate::frame::Rect;
 use crate::keys;
 use crate::panel::Panel;
+use crate::tab::Tab;
 
 /// The width of a tab where there is room, the least it is drawn at, and that of a pinned one.
 const WIDE: f32 = 190.0;
-const LEAST: f32 = 84.0;
+const LEAST: f32 = 72.0;
 const PINNED: f32 = 38.0;
 const HIGH: f32 = 30.0;
+/// Between two tabs, and a button after them with the room before it.
+const GAP: f32 = 2.0;
+const BUTTON: f32 = 32.0;
+/// A tab narrower than this has its cross only while it is in front, and all the room for its
+/// name else.
+const ROOMY: f32 = 140.0;
+/// The share of a full strip that the one in front has, to be read, and the most of it.
+const FRONT: f32 = 0.4;
+const READ: f32 = 160.0;
 
-/// How wide tabs are when `free` that are not pinned and `pins` that are share `room`.
-fn widths(free: usize, pins: usize, room: f32) -> f32 {
-    #[expect(clippy::cast_precision_loss, reason = "nobody has that many tabs")]
-    let (free, pins) = (free.max(1) as f32, pins as f32);
-    ((room - 34.0 - pins * (PINNED + 2.0)) / free - 2.0).clamp(LEAST, WIDE)
+/// How wide the tabs of a strip are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Widths {
+    /// The one in front.
+    front: f32,
+    /// The others that are not pinned.
+    others: f32,
+    /// Whether there is not room for all of them, so that they scroll.
+    scroll: bool,
 }
+
+impl Widths {
+    /// Those of `free` tabs that are not pinned beside `pins` that are, in `room` points.
+    fn new(free: usize, pins: usize, room: f32) -> Self {
+        #[expect(clippy::cast_precision_loss, reason = "nobody has that many tabs")]
+        let (free, pins) = (free.max(1) as f32, pins as f32);
+        let room = room - BUTTON - pins * (PINNED + GAP) - free * GAP;
+        let each = (room / free).min(WIDE);
+        if each >= ROOMY || free < 2.0 {
+            return Self {
+                front: each.max(LEAST),
+                others: each,
+                scroll: each < LEAST,
+            };
+        }
+        let others = free - 1.0;
+        let spare = room - LEAST * others;
+        let front = (room * FRONT).min(READ).min(spare).max(each).max(LEAST);
+        let each = (room - front) / others;
+        Self {
+            front,
+            others: each.max(LEAST),
+            scroll: each < LEAST - 0.1,
+        }
+    }
+
+    fn of(self, panel: &Panel, at: usize) -> f32 {
+        match panel.tabs().get(at) {
+            Some(tab) if tab.pinned => PINNED,
+            _ if at == panel.front() => self.front,
+            _ => self.others,
+        }
+    }
+}
+
+/// Widths that stay as they are while the pointer closes one tab after the other, so that the
+/// next cross comes under it.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    widths: Widths,
+    /// How many tabs there were.
+    count: usize,
+}
+
+/// A tab in front: its number, its place, and how wide its panel was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Revealed(u64, usize, f32);
 
 /// The tabs of `panel` at `rect`.
 pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
@@ -35,16 +96,43 @@ pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
             let id = panel.id;
             move |app: &mut App, _, tx: &mut Tx| app.strip_menu(id, tx)
         })
+        .on_hover_change({
+            let id = panel.id;
+            move |app: &mut App, is_on: bool, _: &mut Tx| {
+                if let Some(panel) = app.panels.get_mut(id).filter(|_| !is_on) {
+                    panel.held = None;
+                }
+            }
+        })
         .child(strip(app, panel, rect.w))
 }
 
-/// The tabs of `panel` in `room` points, and the button for another.
+/// The tabs of `panel` in `room` points, the button for another, and one for the list of all
+/// tabs where not all of them are to be seen.
 fn strip(app: &App, panel: &Panel, room: f32) -> El {
     let look = &app.look;
+    let count = panel.tabs().len();
     let pins = panel.tabs().iter().filter(|tab| tab.pinned).count();
-    let wide = widths(panel.tabs().len() - pins, pins, room);
+    let held = panel.held.filter(|held| count < held.count);
+    let widths = held.map_or_else(|| Widths::new(count - pins, pins, room), |held| held.widths);
     let id = panel.id;
-    let tabs = (0..panel.tabs().len()).map(|at| tab(app, panel, at, wide));
+    let tabs = (0..count).map(|at| tab(app, panel, at, widths));
+    let all = widths.scroll.then(|| {
+        let list = Command::TabSearch;
+        IconButton::new(
+            look,
+            format!("all-tabs/{id}"),
+            &icons::CHEVRON_DOWN,
+            "All tabs",
+        )
+        .keys(keys::caps(&app.keymap, list))
+        .size(28.0)
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            app.panels.focus(id);
+            app.run(list, tx);
+        })
+        .el()
+    });
     let more = IconButton::new(look, format!("new-tab/{id}"), &icons::PLUS, "New tab")
         .keys(keys::caps(&app.keymap, Command::NewTab))
         .size(28.0)
@@ -58,7 +146,7 @@ fn strip(app: &App, panel: &Panel, room: f32) -> El {
         .role("tablist")
         .shrink()
         .min_w(0.0)
-        .gap(2.0)
+        .gap(GAP)
         .items_center()
         .scroll_x()
         .children(tabs);
@@ -68,9 +156,19 @@ fn strip(app: &App, panel: &Panel, room: f32) -> El {
         .items_center()
         .child(list)
         .child(more)
+        .children(all)
 }
 
-fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
+/// The folder that `tab` is in, when another tab of `panel` with another folder has its title.
+fn told_apart(app: &App, panel: &Panel, tab: &Tab) -> Option<String> {
+    let title = app.title_of(tab);
+    let mut others = panel.tabs().iter();
+    let is_shared = others.any(|other| other.path != tab.path && app.title_of(other) == title);
+    let above = tab.path.parent().filter(|_| is_shared && tab.is_real())?;
+    Some(app.name_of_path(above))
+}
+
+fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
     let (look, id) = (&app.look, panel.id);
     let c = &look.colors;
     let Some(tab) = panel.tabs().get(at) else {
@@ -79,12 +177,29 @@ fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
     let front = panel.front() == at;
     let (tab_id, title) = (tab.id, app.title_of(tab));
     let ink = if front { c.ink } else { c.quiet };
+    let width = widths.of(panel, at);
+    let work = tab
+        .is_real()
+        .then(|| files::work_into(app, &tab.path))
+        .flatten();
     let icon = if tab.is_busy() && !tab.is_real() {
         spinner(look, 14.0, c.quiet)
+    } else if let Some(share) = work {
+        super::kinds::share(look, share)
     } else {
         rune::icon(app.icon_of(tab), 14.0).color(if front { c.accent_text } else { c.faint })
     };
-    let close = (!tab.pinned).then(|| {
+    let held = Held {
+        widths,
+        count: panel.tabs().len(),
+    };
+    let shut = move |app: &mut App, _: &mut Tx| {
+        app.shut_tab(id, tab_id);
+        if let Some(panel) = app.panels.get_mut(id) {
+            panel.held = Some(held);
+        }
+    };
+    let close = (!tab.pinned && (front || width >= ROOMY)).then(|| {
         IconButton::new(
             look,
             format!("close-tab/{tab_id}"),
@@ -92,23 +207,34 @@ fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
             "Close tab",
         )
         .size(24.0)
-        .on_press(move |app: &mut App, _: &mut Tx| app.shut_tab(id, tab_id))
+        .on_press(shut)
         .el()
         .group_opacity(if front { 0.7 } else { 0.0 }, 1.0)
     });
-    let width = if tab.pinned { PINNED } else { wide };
     let name = (!tab.pinned).then(|| {
-        line(title.clone(), style::LABEL, ink)
-            .truncate()
+        let name = line(title.clone(), style::LABEL, ink).shrink().min_w(0.0);
+        // It gives way before the name does.
+        let within = told_apart(app, panel, tab).filter(|_| width >= ROOMY);
+        let within =
+            within.map(|above| line(above, style::META, c.quiet).shrink_by(9.0).min_w(0.0));
+        rune::row()
             .grow(1.0)
             .shrink()
             .min_w(0.0)
+            .gap(6.0)
+            .items_center()
+            .child(name)
+            .children(within)
     });
     let mut body = rune::row()
         .key(format!("tab/{tab_id}"))
         .size(width, HIGH)
         .pl(if tab.pinned { 0.0 } else { 10.0 })
-        .pr(if tab.pinned { 0.0 } else { 3.0 })
+        .pr(match (tab.pinned, close.is_some()) {
+            (true, _) => 0.0,
+            (_, true) => 3.0,
+            (_, false) => 8.0,
+        })
         .gap(7.0)
         .items_center()
         .radius(look.corner(style::CONTROL + 1.0))
@@ -123,6 +249,9 @@ fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
         .children(close);
     if tab.pinned {
         body = body.justify_center();
+    }
+    if tab.is_real() {
+        body = look.helped(body, app.short(&tab.path));
     }
     body = if front {
         body.fill(c.sheet)
@@ -139,11 +268,11 @@ fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
             app.panels.focus(id);
             app.show_tab(id, tab_id, tx);
         })
-        .on_middle_press(move |app: &mut App, _: &mut Tx| {
+        .on_middle_press(move |app: &mut App, tx: &mut Tx| {
             // A pin holds a tab against a slip of the hand.
             let tabs = app.panels.get(id).map(Panel::tabs).unwrap_or_default();
             if !tabs.iter().any(|tab| tab.id == tab_id && tab.pinned) {
-                app.shut_tab(id, tab_id);
+                shut(app, tx);
             }
         })
         .on_double_press(move |app: &mut App, _: &mut Tx| {
@@ -162,16 +291,28 @@ fn tab(app: &App, panel: &Panel, at: usize, wide: f32) -> El {
             // Among its neighbours, not on its way to a panel.
             let within = drag.y > -HIGH && drag.y < 2.0 * HIGH;
             // With Ctrl it stays where it is, and one like it goes.
-            if drag.phase == Phase::Move && within && !tx.mods().cmd {
-                app.drag_tab(id, tab_id, drag.x);
+            if drag.phase == Phase::Move && within && !keys::dragging(tx.mods()).0 {
+                app.drag_tab(id, tab_id, drag.x, widths);
             }
         })
 }
 
 impl App {
+    /// Scrolls to a tab that has come to the front or to another place.
+    pub fn reveal_tabs(&mut self, tx: &mut Tx) {
+        for panel in self.panels.iter_mut() {
+            let tab = panel.tab().id;
+            let now = Some(Revealed(tab, panel.front(), panel.wide));
+            if panel.revealed != now {
+                panel.revealed = now;
+                tx.scroll_into_view_in(format!("tabs/{}", panel.id), format!("tab/{tab}"));
+            }
+        }
+    }
+
     /// Moves the tab `tab` when the pointer that carries it is past one of its neighbours. `x` is
     /// where the pointer is, from the tab's left edge.
-    fn drag_tab(&mut self, panel: u64, tab: u64, x: f32) {
+    fn drag_tab(&mut self, panel: u64, tab: u64, x: f32, widths: Widths) {
         let Some(panel) = self.panels.get_mut(panel) else {
             return;
         };
@@ -179,9 +320,9 @@ impl App {
             return;
         };
         // Halfway into the next one, so that it does not jump back and forth.
-        if x < -LEAST * 0.5 && at > 0 {
+        if at > 0 && x < -0.5 * widths.of(panel, at - 1) {
             panel.shift(at, at - 1);
-        } else if x > WIDE + LEAST * 0.5 {
+        } else if x > widths.of(panel, at) + 0.5 * widths.of(panel, at + 1) {
             panel.shift(at, at + 1);
         }
     }
@@ -193,10 +334,24 @@ mod tests {
 
     #[test]
     fn tabs_shrink_together_until_they_scroll() {
-        assert_eq!(widths(1, 0, 900.0), WIDE);
-        let many = widths(6, 1, 900.0);
-        assert!(many < WIDE && many > LEAST, "{many}");
-        assert!((many + 2.0) * 6.0 + PINNED + 2.0 + 34.0 <= 900.1);
-        assert_eq!(widths(40, 0, 900.0), LEAST);
+        let one = Widths::new(1, 0, 900.0);
+        assert_eq!((one.front, one.scroll), (WIDE, false));
+        for free in 2..40_u8 {
+            let it = Widths::new(free.into(), 1, 900.0);
+            assert!(it.front >= it.others && it.others >= LEAST, "{it:?}");
+            let others = f32::from(free - 1) * (it.others + GAP);
+            let all = it.front + GAP + others + PINNED + GAP + BUTTON;
+            assert_eq!(all > 900.5, it.scroll, "{free}: {it:?}");
+        }
+        assert!(Widths::new(40, 0, 900.0).scroll);
+    }
+
+    #[test]
+    fn the_tab_in_front_is_read_among_many() {
+        let it = Widths::new(9, 0, 900.0);
+        assert!(
+            !it.scroll && it.front > 130.0 && it.others < ROOMY,
+            "{it:?}"
+        );
     }
 }

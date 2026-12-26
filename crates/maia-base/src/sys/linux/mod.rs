@@ -8,6 +8,7 @@ pub mod memory;
 pub(crate) mod mounts;
 pub(crate) mod places;
 pub(crate) mod process;
+pub mod random;
 mod words;
 
 pub(crate) use super::unix::{clock, disk, output};
