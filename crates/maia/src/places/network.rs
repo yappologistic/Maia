@@ -225,17 +225,17 @@ impl App {
         let busy = self.is_joining(&of.address);
         let place = of.clone();
         if of.is_mounted {
-            let item = Item::act("Disconnect").signed(Some(&icons::UNPLUG));
+            let item = Item::act("Disconnect").signed(&icons::UNPLUG);
             lines.line(item.off_when(busy), move |app, _| app.disconnect(&place));
         } else {
-            let item = Item::act("Connect").signed(Some(&icons::PLUG));
+            let item = Item::act("Connect").signed(&icons::PLUG);
             lines.line(item.off_when(busy), move |app, _| {
                 app.connect(place.address.clone(), Login::default(), false);
             });
         }
         if maia_desktop::network::is_address(&of.address) {
             let address = of.address.clone();
-            let item = Item::act("Copy Address").signed(Some(&icons::CLIPBOARD_COPY));
+            let item = Item::act("Copy Address").signed(&icons::CLIPBOARD_COPY);
             lines.line(item, move |app, tx| {
                 tx.copy(address.clone());
                 app.notices.say("Copied");

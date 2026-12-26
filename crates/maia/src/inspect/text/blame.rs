@@ -178,18 +178,15 @@ impl App {
         lines.head(subject);
         let commit = hash.to_owned();
         lines.line(
-            Item::act("Show in History").signed(Some(&icons::HISTORY)),
+            Item::act("Show in History").signed(&icons::HISTORY),
             move |app, tx| app.show_commit(&commit, tx),
         );
         for (label, words) in [("Copy Commit Name", hash), ("Copy Message", subject)] {
             let words = words.to_owned();
-            lines.line(
-                Item::act(label).signed(Some(&icons::COPY)),
-                move |app, tx| {
-                    app.notices.say(maia_text::select::copied(&words));
-                    tx.copy(words.clone());
-                },
-            );
+            lines.line(Item::act(label).signed(&icons::COPY), move |app, tx| {
+                app.notices.say(maia_text::select::copied(&words));
+                tx.copy(words.clone());
+            });
         }
         self.open_menu(lines, None, tx);
     }

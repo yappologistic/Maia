@@ -6,7 +6,7 @@ use super::lines;
 /// engine never knows of the window.
 const GRAPH: [(&str, &[&str]); 15] = [
     ("maia-base", &[]),
-    ("maia-testkit", &[]),
+    ("maia-testkit", &["maia-base"]),
     ("maia-theme", &[]),
     ("maia-text", &["maia-base"]),
     ("maia-fs", &["maia-base"]),

@@ -36,6 +36,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
+        .on_any_press(crate::input::pointed)
         .child(chrome::title(app, cx, &frame));
     if let Some(rect) = frame.side {
         window = window.child(chrome::side(app, rect));
@@ -73,7 +74,11 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(app.hand())
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(app))
-        .children(app.dialog.as_ref().map(|dialog| dialog.view(app, cx)))
+        // Nothing under a dialog hears of a press while it is open.
+        .children(app.dialog.as_ref().map(|dialog| {
+            let dialog = dialog.view(app, cx);
+            dialog.on_any_press(crate::input::pointed)
+        }))
         .children(popup(app, size))
         .children(files::right_tile(app))
         .children(chrome::docking(app, size))

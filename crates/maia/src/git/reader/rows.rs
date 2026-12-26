@@ -394,8 +394,8 @@ impl Reader {
                     reader.show_large(Some(at));
                 }
             })
-            .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
-                app.changed_file_menu(id, at, tx);
+            .on_secondary_press(move |app: &mut App, _, _: &mut Tx| {
+                app.changed_file_menu(id, at);
             });
         let into = f32::from(depth.min(8)) * STEP;
         rune::row().w_full().pl(12.0 + into).pr(8.0).child(row)

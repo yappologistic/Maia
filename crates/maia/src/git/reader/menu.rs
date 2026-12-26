@@ -15,24 +15,12 @@ use crate::tab::Moment;
 
 /// A line of a menu with a sign. `off` when there is nothing it could do now.
 pub fn act(name: impl Into<String>, sign: &'static Icon, off: bool) -> Item {
-    let mut item = Item::act(name);
-    if let Item::Act {
-        icon, off: is_off, ..
-    } = &mut item
-    {
-        *icon = Some(sign);
-        *is_off = off;
-    }
-    item
+    Item::act(name).signed(sign).off_when(off)
 }
 
 /// The same for what loses something.
 pub fn danger(name: impl Into<String>, sign: &'static Icon, off: bool) -> Item {
-    let mut item = act(name, sign, off);
-    if let Item::Act { danger, .. } = &mut item {
-        *danger = true;
-    }
-    item
+    act(name, sign, off).dangerous()
 }
 
 impl Reader {
@@ -62,8 +50,8 @@ impl Reader {
 
 impl App {
     /// What can be done with the file `at` of what the panel `id` shows.
-    pub(in crate::git) fn changed_file_menu(&mut self, id: Id, at: usize, tx: &mut Tx) {
-        let point = tx.press_point().map(|at| Hook::Point([at.x, at.y]));
+    pub(in crate::git) fn changed_file_menu(&mut self, id: Id, at: usize) {
+        let point = self.pointed.map(Hook::Point);
         if let Some(path) = reader_of(self, id).and_then(|reader| reader.path_at(at)) {
             self.file_menu(id, at, path, point);
         }

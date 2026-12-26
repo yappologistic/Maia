@@ -144,7 +144,7 @@ impl App {
             if let Some((list, at)) = changes.place() {
                 let lines = changes.file_lines(id, list, at);
                 let place = usize::from(list == List::Unstaged);
-                let under = Hook::Under(format!("git/{id}/changed/{place}/{at}"));
+                let under = Hook::Item(format!("git/{id}/changed/{place}/{at}"));
                 self.open_menu(lines, Some(under), tx);
             }
             return true;
