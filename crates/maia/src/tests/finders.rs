@@ -64,13 +64,30 @@ fn jump_offers_the_most_used_folder_first() {
 }
 
 #[test]
+fn the_tab_that_fits_best_is_the_first() {
+    let mut stage = Stage::new(&["or no end/", "One/"]);
+    for name in ["or no end", "One"] {
+        let to = crate::tab::Moment::new(stage.path(name));
+        stage.window.update(|app, _| {
+            app.new_tab(app.panels.active(), to, true);
+        });
+    }
+    stage.rest();
+    stage.press("ctrl shift e");
+    stage.write("one");
+    let found = stage.labels("option");
+    let at = |name: &str| found.iter().position(|it| it.starts_with(name)).unwrap();
+    assert!(at("One") == 0 && at("or no end") > 0, "{found:?}");
+}
+
+#[test]
 fn a_letter_marks_a_place_and_goes_back_to_it() {
     let mut stage = Stage::new(&["Work/a.txt", "Work/b.txt"]);
     let work = stage.path("Work");
     stage.go("Work");
     stage.press("down");
     stage.press("down");
-    stage.press("ctrl m");
+    stage.run(Command::SetMark);
     let asked = format!("Press a letter for {}", stage.short("Work/b.txt"));
     assert!(stage.shows(&asked));
     stage.press("B");

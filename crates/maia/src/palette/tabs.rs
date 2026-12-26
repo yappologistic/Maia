@@ -1,5 +1,7 @@
 //! Search Tabs: every open tab, and those closed lately.
 
+use std::cmp::Reverse;
+
 use maia_fs::fuzzy::{Needle, Scratch};
 use maia_ui::{found, line, style};
 use rune::{El, Tx};
@@ -59,13 +61,7 @@ impl Tabs {
         let closed = app.closed.iter().rev().take(CLOSED);
         let closed = closed.map(|tab| Self::one(app, tab, None));
         let needle = Needle::new(&self.text);
-        let mut fits = |one: &One| {
-            let mut scratch = Scratch::default();
-            let all = format!("{} {}", one.title, one.within);
-            needle.score(all.as_bytes(), &mut scratch).is_some()
-        };
-        let open: Vec<One> = open.filter(&mut fits).collect();
-        let closed: Vec<One> = closed.filter(&mut fits).collect();
+        let (open, closed) = (fitting(&needle, open), fitting(&needle, closed));
         self.lines.clear();
         for (name, tabs) in [("Open", open), ("Closed lately", closed)] {
             if !tabs.is_empty() {
@@ -74,6 +70,19 @@ impl Tabs {
             }
         }
     }
+}
+
+/// Those of `tabs` that `needle` fits, the best first. Those that fit alike, as all do before
+/// anything is typed, keep their order.
+fn fitting(needle: &Needle, tabs: impl Iterator<Item = One>) -> Vec<One> {
+    let mut scratch = Scratch::default();
+    let fits = tabs.filter_map(|one| {
+        let all = format!("{} {}", one.title, one.within);
+        Some((needle.score(all.as_bytes(), &mut scratch)?, one))
+    });
+    let mut fits: Vec<_> = fits.collect();
+    fits.sort_by_key(|(score, _)| Reverse(*score));
+    fits.into_iter().map(|(_, one)| one).collect()
 }
 
 impl Finds for Tabs {
