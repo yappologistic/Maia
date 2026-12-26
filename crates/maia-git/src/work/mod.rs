@@ -18,6 +18,7 @@ use crate::act::{Conflict, Doing, conflicts, doing, read_conflicted};
 use crate::changed::{Change, ChangedFile, Lines, files};
 use crate::diff::{self, Diff, Nothing, is_text};
 use crate::git::{Git, beginning, settled};
+use crate::guard::Settings;
 use crate::paths::{from_git, to_git};
 use crate::repository::Repository;
 
@@ -272,7 +273,32 @@ fn new_file(repository: &Repository, path: &Path) -> Diff {
     }
     let is_cut = contents.len() > diff::MOST;
     contents.truncate(diff::MOST);
+    if memchr::memmem::find(&contents, b"\r\n").is_some() && takes_returns(repository) {
+        contents = with_plain_ends(&contents);
+    }
     Diff::of_new_file(&contents, is_cut)
+}
+
+/// Whether git writes the `\r\n` of files as `\n`, as it is set to for everybody on Windows.
+fn takes_returns(repository: &Repository) -> bool {
+    let settings = Settings::read(repository);
+    settings.is_ok_and(|all| {
+        let converts = all.value("core.autocrlf").unwrap_or_default();
+        ["true", "input", "yes", "on", "1"]
+            .iter()
+            .any(|it| converts.eq_ignore_ascii_case(it))
+    })
+}
+
+fn with_plain_ends(text: &[u8]) -> Vec<u8> {
+    let mut plain = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(|&byte| byte == b'\n') {
+        match line.strip_suffix(b"\r\n") {
+            Some(line) => plain.extend([line, b"\n"].concat()),
+            None => plain.extend(line),
+        }
+    }
+    plain
 }
 
 fn conflicted(repository: &Repository, path: &Path) -> WorkDiff {
