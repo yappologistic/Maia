@@ -67,11 +67,12 @@ const TERMINAL: &str = r#"{
 } > 'OUT.part'
 mv 'OUT.part' 'OUT'"#;
 
-/// The keys for what is meant with the letter of a switch, with Tab, and in a drag.
+/// The keys for what is meant with the letter of a switch, in a drag, and `apart` where macOS has
+/// Control for a command and not Command, which has the key already.
 const MEANT: [(&str, &str); 5] = if CONTROL_APART {
     [
         ("switch", "control"),
-        ("tabs", "control"),
+        ("apart", "control"),
         ("moving", "ctrl"),
         ("copying", "alt"),
         ("linking", "alt ctrl"),
@@ -79,7 +80,7 @@ const MEANT: [(&str, &str); 5] = if CONTROL_APART {
 } else {
     [
         ("switch", "alt"),
-        ("tabs", "ctrl"),
+        ("apart", "ctrl"),
         ("moving", "shift"),
         ("copying", "ctrl"),
         ("linking", "ctrl shift"),
@@ -223,6 +224,15 @@ impl Stage {
     pub fn lend(&self, tools: &[&str]) -> bool {
         let there = self.folder.path().join("tools");
         tools.iter().all(|tool| maia_testkit::lend(&there, tool))
+    }
+
+    /// The same for ImageMagick, which has had two names.
+    pub fn lend_magick(&self) -> bool {
+        let there = maia_testkit::needs_one(&["magick", "convert"]);
+        there.is_some_and(|name| match name {
+            "convert" => self.lend(&["convert", "identify"]),
+            name => self.lend(&[name]),
+        })
     }
 
     /// Makes an application that opens files of `kind` and writes what it was given to the
@@ -378,7 +388,7 @@ impl Stage {
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" | "shift" | "alt" | "switch" | "tabs" => {}
+                "ctrl" | "shift" | "alt" | "switch" | "apart" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,

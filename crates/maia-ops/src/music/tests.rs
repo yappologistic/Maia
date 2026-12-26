@@ -1,6 +1,6 @@
 use std::fs;
 
-use maia_testkit::{link, stand_in};
+use maia_testkit::{found, link, needs, stand_in};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode, set_mode};
@@ -8,7 +8,7 @@ use crate::job::Task;
 use crate::undo::Stack;
 
 fn ffmpeg_in(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let tool = Tools::system().tool("ffmpeg").ok()?;
+    let tool = found("ffmpeg", Tools::system().tool("ffmpeg").ok())?;
     let tool = tool.args(["-v", "error", "-nostdin"]).args(args);
     Some(tool.within(folder).run().unwrap().or_complaint().unwrap())
 }
@@ -117,7 +117,6 @@ fn tags_are_written_and_the_sound_stays() {
         let mut args = tone.to_vec();
         args.push(name);
         if ffmpeg_in(f.root(), &args).is_none() {
-            eprintln!("ffmpeg is not installed: skipped");
             return;
         }
     }
@@ -217,7 +216,7 @@ fn tags_are_written_and_the_sound_stays() {
 
 #[test]
 fn a_file_that_is_no_sound_stays_as_it_is() {
-    if !Tools::system().have("ffmpeg") {
+    if !needs(&["ffmpeg"]) {
         return;
     }
     let f = Fixture::new("untaggable");

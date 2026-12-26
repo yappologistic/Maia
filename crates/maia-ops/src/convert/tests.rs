@@ -2,7 +2,7 @@ use std::fs;
 use std::time::Duration;
 
 use maia_base::work::Cancel;
-use maia_testkit::{lend, stand_in};
+use maia_testkit::{found, lend, needs, stand_in};
 
 use super::*;
 use crate::ffmpeg;
@@ -11,14 +11,15 @@ use crate::job::{Outcome, Task, name_of};
 use crate::undo::Stack;
 
 fn tool(name: &str, f: &Fixture, args: &[&str]) -> Option<String> {
-    let tool = Tools::system().tool(name).ok()?.args(args);
+    let tool = found(name, Tools::system().tool(name).ok())?.args(args);
     let tool = tool.within(f.root()).timeout(Duration::from_secs(300));
     let answer = tool.run().unwrap();
     Some(String::from_utf8(answer.or_complaint().unwrap()).unwrap())
 }
 
 fn magick(f: &Fixture, args: &[&str]) -> Option<String> {
-    tool(magick::command(&Tools::system())?, f, args)
+    let command = magick::command(&Tools::system());
+    tool(found("ImageMagick", command)?, f, args)
 }
 
 fn ffmpeg(f: &Fixture, args: &[&str]) -> Option<String> {
@@ -156,7 +157,6 @@ fn pictures_become_others() {
         "clear.png",
     ];
     if magick(&f, &clear).is_none() {
-        eprintln!("ImageMagick is not installed: skipped");
         return;
     }
     let moving = [
@@ -287,10 +287,7 @@ fn pictures_become_the_pages_of_a_pdf() {
 #[test]
 fn pdfs_are_merged_and_split() {
     let f = Fixture::new("pdf");
-    if magick(&f, &["-size", "10x20", "xc:red", "a.jpg"]).is_none()
-        || !Tools::system().have("pdfunite")
-    {
-        eprintln!("needs ImageMagick and poppler: skipped");
+    if magick(&f, &["-size", "10x20", "xc:red", "a.jpg"]).is_none() || !needs(&["pdfunite"]) {
         return;
     }
     let pages = |name: &str, count: usize| {
@@ -351,7 +348,6 @@ fn sound_and_video_become_others() {
         "art.png",
     ];
     if ffmpeg(&f, &art).is_none() {
-        eprintln!("ffmpeg is not installed: skipped");
         return;
     }
     let song = [

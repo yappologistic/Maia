@@ -7,6 +7,9 @@ use std::path::Path;
 /// What opens a compressed file that is no archive, for one who has nothing that does.
 pub(crate) const UNPACKER: &str = "bsdcat";
 
+/// Whether bsdtar takes and prints only the names that the person's language has letters for.
+pub(crate) const ONLY_STREAMS: bool = false;
+
 /// What `7z` is told whatever it does.
 pub(crate) const SEVEN: &[&str] = &[];
 

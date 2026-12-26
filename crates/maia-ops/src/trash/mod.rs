@@ -9,6 +9,8 @@ pub(crate) mod tests;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::the_bin;
+
 use crate::place::Place;
 use crate::remove;
 pub(crate) use crate::sys::trash::{AT_ONCE, Throwing};
@@ -25,6 +27,12 @@ pub struct Item {
     /// When it was thrown away, in seconds since 1970. Not every program writes a date that can
     /// be read.
     pub deleted: Option<i64>,
+}
+
+/// Said of what was in the trash once.
+pub(crate) fn gone() -> io::Error {
+    let text = concat!("it is not in ", the_bin!(), " any more");
+    io::Error::new(io::ErrorKind::NotFound, text)
 }
 
 /// Every trash of one person, one for each disk. Clones are the same.
@@ -114,9 +122,14 @@ impl Trash {
         self.0.list_around(folder)
     }
 
-    /// `item` as it lies in the trash, and what the trash knows of it.
+    /// `item` as it lies in the trash, and what the trash knows of it. An error when it left:
+    /// something thrown away since may have its name there.
     pub(crate) fn find(&self, item: &Item) -> io::Result<Kept> {
-        self.0.find(item)
+        match self.0.find(&item.file) {
+            Ok((kept, deleted)) if deleted == item.deleted => Ok(kept),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Err(gone()),
+        }
     }
 
     /// Puts `item` back where it was. Refused when something else is there by now.

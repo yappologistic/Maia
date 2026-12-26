@@ -78,9 +78,12 @@ opens() {
   [ -n "$(ls "$work/ready")" ] || fail "nothing was drawn within a minute"
   cat "$work/ready"/*
   echo
-  # Windows leaves a window behind the others when somebody types somewhere else just then.
+  # Windows leaves a window behind the others when somebody types somewhere else just then. Whoever
+  # pressed a key last may bring one forward.
   [ $system = macos ] || WINDOW=$(cat "/proc/$running/winpid") powershell -NoProfile -Command '
-    (New-Object -ComObject WScript.Shell).AppActivate([int]$env:WINDOW)' > /dev/null
+    $shell = New-Object -ComObject WScript.Shell
+    $shell.SendKeys("%")
+    $shell.AppActivate([int]$env:WINDOW)' > /dev/null
   sleep 3
 }
 

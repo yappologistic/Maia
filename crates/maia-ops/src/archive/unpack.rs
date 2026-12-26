@@ -9,13 +9,14 @@ use std::path::{Component, Path, PathBuf};
 
 use maia_base::Sockets;
 use maia_base::files::{may_write, writable};
-use maia_base::tool::{NOWHERE, Tools};
+use maia_base::tool::{NOWHERE, Tool, Tools};
 use maia_base::work::lock;
 
 use super::alike;
 use super::listing::{Item, Listing};
+use super::programs::suits_seven;
 use super::{
-    Names, Secret, complaint, is_for_seven, is_single, literal, reading, seven, stem, suits_seven,
+    Names, Secret, complaint, is_for_seven, is_single, literal, reading, seven, stem, streams,
     unpacker, work_with,
 };
 use crate::archive::Lock;
@@ -43,6 +44,17 @@ pub(super) struct Packed<'a> {
     pub(super) tools: &'a Tools,
     pub(super) archive: &'a Path,
     pub(super) password: Option<&'a Secret>,
+    /// See [`Archives::by_stream`](super::Archives).
+    pub(super) by_stream: bool,
+}
+
+impl Packed<'_> {
+    /// Whether 7z is asked first: with a password it is quicker, or the only one that takes it.
+    pub(super) fn starts_with_seven(&self) -> bool {
+        self.password.is_some()
+            && (self.by_stream || suits_seven(self.archive))
+            && seven(self.tools).is_ok()
+    }
 }
 
 /// Has `program` write the one file there is to the new file `to`.
@@ -71,6 +83,7 @@ pub(super) fn unpack(
         tools,
         archive,
         password,
+        by_stream,
     } = *packed;
     let paths = wanted.map_or(&[][..], |(paths, _)| paths);
     let name = archive.file_name().unwrap_or_default();
@@ -94,30 +107,42 @@ pub(super) fn unpack(
             _ => error,
         })
     };
-    if password.is_some() && suits_seven(archive) && seven(tools).is_ok() {
+    if packed.starts_with_seven() {
         return with_seven();
     }
-    // Whoever is asked for an administrator's rights gets no files of other people's either.
-    let tool = reading(tools, password)?
-        .args(["--no-same-owner", "--no-same-permissions", "-xvf"])
-        .arg(archive)
-        .arg("-C")
-        .arg(into)
-        .confined([into], Sockets::None);
-    let tool = if let Some((paths, listing)) = wanted {
-        let patterns = paths.iter().map(|path| match listing.get(path) {
-            Some(item) => stored(item),
-            None => literal(path),
-        });
-        Names::new(patterns, 0).hand_to(tool.args(["--null", "-T"]))?
+    let done = if by_stream {
+        streams::unpack(packed, state, wanted, into)
     } else {
-        tool
+        let told = password.map(|password| (password, 1));
+        work_with(program(by_name(packed, wanted, into)?), state, told)
     };
-    let told = password.map(|password| (password, 1));
-    match work_with(program(tool), state, told) {
+    match done {
         Err(error) if is_for_seven(&error) => with_seven(),
         done => done,
     }
+}
+
+/// `bsdtar` told to unpack that.
+fn by_name(
+    packed: &Packed<'_>,
+    wanted: Option<(&[PathBuf], &Listing)>,
+    into: &Path,
+) -> io::Result<Tool> {
+    // Whoever is asked for an administrator's rights gets no files of other people's either.
+    let tool = reading(packed.tools, packed.password)?
+        .args(["--no-same-owner", "--no-same-permissions", "-xvf"])
+        .arg(packed.archive)
+        .arg("-C")
+        .arg(into)
+        .confined([into], Sockets::None);
+    let Some((paths, listing)) = wanted else {
+        return Ok(tool);
+    };
+    let patterns = paths.iter().map(|path| match listing.get(path) {
+        Some(item) => stored(item),
+        None => literal(path),
+    });
+    Names::new(patterns, 0).hand_to(tool.args(["--null", "-T"]))
 }
 
 /// What was unpacked at `path` in the folder of `inside`. No link on the way is followed: an
@@ -179,6 +204,7 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
         tools: work.tools,
         archive,
         password: password.as_ref(),
+        by_stream: work.archives.by_stream,
     };
     let caseless = stage.is_caseless() && !is_single(archive);
     let listing = if paths.is_empty() && !caseless {

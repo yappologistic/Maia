@@ -48,6 +48,16 @@ fn the_menu_of_all_that_is_chosen_needs_no_cursor() {
 }
 
 #[test]
+fn the_keys_for_it_open_the_menu_of_what_is_chosen() {
+    for key in ["menu", "shift f10"] {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.press("down");
+        stage.press(key);
+        assert!(has(&stage, "Copy As"), "{key}");
+    }
+}
+
+#[test]
 fn the_keyboard_goes_into_menus_and_out_again() {
     let mut stage = Stage::new(&["a.txt"]);
     let id = stage.app().panels.active();

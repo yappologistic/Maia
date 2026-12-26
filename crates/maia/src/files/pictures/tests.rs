@@ -21,7 +21,7 @@ fn picture() -> Vec<u8> {
 /// A window with `photo.png` chosen, or nothing when this computer cannot change pictures.
 fn stage() -> Option<Stage> {
     let mut stage = Stage::new(&["note.txt"]);
-    if !stage.lend(&["magick"]) && !stage.lend(&["convert", "identify"]) {
+    if !stage.lend_magick() {
         return None;
     }
     fs::write(stage.path("photo.png"), picture()).unwrap();

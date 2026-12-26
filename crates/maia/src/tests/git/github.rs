@@ -25,7 +25,6 @@ fn at_github() -> Stage {
             folder.join("answers").display()
         ),
     );
-    program(&folder, "xdg-open", "echo \"$1\" > \"$0.asked\"");
     let state = stage.app().engines.around.state.clone();
     std::fs::create_dir_all(&state).unwrap();
     let root = stage.path("harbor");
@@ -73,7 +72,7 @@ fn what_is_on_this_computer_opens_here_and_the_rest_on_the_web() {
     let mut stage = at_github();
     // The first commit is in the work tree here: its files are known, and Enter shows it.
     until(&mut stage, |stage| stage.shows("src/ships.rs"));
-    assert!(stage.shows("On this computer at ~/harbor"));
+    assert!(stage.shows(&format!("On this computer at {}", stage.short("harbor"))));
     stage.press("enter");
     until(&mut stage, |stage| {
         let app = &stage.window.state;
@@ -85,7 +84,9 @@ fn what_is_on_this_computer_opens_here_and_the_rest_on_the_web() {
     assert_eq!(stage.app().tab().path, root);
     stage.run(Command::Back);
     until(&mut stage, |stage| stage.shows("Ada Lovelace"));
-    let opened = stage.folder.path().join("tools/xdg-open.asked");
+    let Some(opened) = opens_pages(&stage) else {
+        return;
+    };
     let was_opened = |words: &str| {
         let opened = std::fs::read_to_string(&opened).unwrap_or_default();
         opened.contains(words)

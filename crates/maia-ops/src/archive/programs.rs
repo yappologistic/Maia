@@ -12,6 +12,7 @@ use std::path::Path;
 use maia_base::names::from_bytes;
 use maia_base::tool::{Tool, Tools};
 
+use super::make::Format;
 use super::names::{SINGLE, ends, ends_in};
 use crate::sys::archives;
 
@@ -26,12 +27,13 @@ pub fn available(tools: &Tools) -> bool {
     tools.have("bsdtar")
 }
 
-/// Whether a 7z archive can be made with a password.
-pub fn can_lock_seven(tools: &Tools) -> bool {
-    seven(tools).is_ok()
+/// Whether an archive of this `format` can be made with a password.
+pub fn can_lock(format: Format, tools: &Tools) -> bool {
+    let takes_seven = format == Format::Seven || archives::ONLY_STREAMS;
+    format.takes_password() && (!takes_seven || seven(tools).is_ok())
 }
 
-fn missing(text: &str) -> io::Error {
+pub(super) fn missing(text: &str) -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, text)
 }
 
@@ -59,7 +61,7 @@ pub(super) fn seven(tools: &Tools) -> io::Result<Tool> {
     let found = ["7z", "7zz", "7za"]
         .into_iter()
         .find_map(|name| tools.tool(name).ok());
-    let tool = found.ok_or_else(|| missing("Locked 7z archives need 7z"))?;
+    let tool = found.ok_or_else(|| missing("An archive with a password needs 7z"))?;
     let tool = tool.env("LC_ALL", archives::LANGUAGE);
     Ok(tool.args(archives::SEVEN))
 }

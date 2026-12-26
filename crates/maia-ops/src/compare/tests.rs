@@ -160,7 +160,8 @@ fn what_cannot_be_listed_is_neither_empty_nor_the_same() {
 fn what_may_not_be_read_is_not_taken_for_empty() {
     use std::os::unix::fs::PermissionsExt;
     // The administrator may read everything.
-    if rustix::process::geteuid().is_root() {
+    let is_like_others = !rustix::process::geteuid().is_root();
+    if !maia_testkit::has("a person whom rights keep out", is_like_others) {
         return;
     }
     let f = Fixture::new("shut");
