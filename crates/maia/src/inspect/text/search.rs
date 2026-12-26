@@ -52,9 +52,6 @@ impl Hunt {
     fn count(&self) -> String {
         match self {
             Self::Whole(finder, _) => finder.count(),
-            Self::Large(Some(search), _) if search.is_empty() && !search.is_done() => {
-                format!("Searching… {:.0}%", search.progress() * 100.0)
-            }
             Self::Large(search, _) => search.as_ref().map(Search::count).unwrap_or_default(),
         }
     }

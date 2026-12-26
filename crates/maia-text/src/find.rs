@@ -8,6 +8,12 @@ use maia_base::text::Needle;
 /// Matches found in one text. Past it, the count says "+".
 pub const MOST_MATCHES: usize = 50_000;
 
+/// The index after `at`, or the one before, of `count` in a ring.
+pub(crate) fn round(at: usize, count: usize, forward: bool) -> usize {
+    let step = if forward { 1 } else { count.saturating_sub(1) };
+    (at + step).checked_rem(count).unwrap_or(0)
+}
+
 /// What is looked for, and where it is.
 #[derive(Clone, Debug, Default)]
 pub struct Finder {
@@ -100,10 +106,7 @@ impl Finder {
 
     /// Goes to the next match or the one before, round the ends.
     pub fn step(&mut self, forward: bool) {
-        let count = self.starts.len();
-        if count > 0 {
-            self.current = (self.current + if forward { 1 } else { count - 1 }) % count;
-        }
+        self.current = round(self.current, self.starts.len(), forward);
     }
 
     /// "3 of 12", or that there is none. Nothing without a query.
