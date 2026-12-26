@@ -14,7 +14,7 @@ use maia_ops::Task;
 use maia_ui::icons;
 use rune::{Tx, WakeKey};
 
-use super::common::name;
+use super::common::{name, what};
 use crate::app::App;
 use crate::ask::Ask;
 
@@ -115,7 +115,7 @@ impl App {
         let about = "This cannot be undone. Nothing goes to the trash.";
         let ask = Ask::new(&icons::TRASH_2, title, about).about(paths.clone());
         self.show(ask.danger().answer("Delete", move |app, _| {
-            let done = format!("Deleted {}", say::count(paths.len(), "item", "items"));
+            let done = format!("Deleted {}", what(&paths));
             app.pass_over(&paths);
             app.start(Task::Delete(paths.clone()), Some(done));
         }));
@@ -175,7 +175,7 @@ impl App {
             return;
         }
         let paths: Vec<_> = items.iter().map(|item| &item.original).collect();
-        let done = format!("Restored {}", super::common::what(&paths));
+        let done = format!("Restored {}", what(&paths));
         let task = if over {
             Task::RestoreOver(items)
         } else {

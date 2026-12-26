@@ -20,6 +20,7 @@ use super::ask::{self, Ask};
 use super::rows::{self, status, step};
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::what;
 use crate::page::Page;
 use crate::panel::Panel;
 use crate::panels::Id;
@@ -214,7 +215,7 @@ impl SpaceUsed {
         }
         let paths = self.space.take_checked();
         if !paths.is_empty() {
-            let what = say::count(paths.len(), "item", "items");
+            let what = what(&paths);
             let done = format!("Moved {what} to the trash");
             app.start(Task::Trash(paths), Some(done));
         }

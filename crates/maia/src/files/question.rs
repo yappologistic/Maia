@@ -15,7 +15,7 @@ use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
-use super::common::{labelled, sign};
+use super::common::{labelled, sign, to_be_typed};
 use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
 use crate::find::ask;
@@ -435,13 +435,7 @@ impl Taken {
             "" => self.clash.name(),
             free => free.to_owned(),
         };
-        let stem = maia_base::names::extension_at(name.as_bytes());
-        let stem = name
-            .get(..stem)
-            .map_or(name.len(), |stem| stem.trim_end_matches('.').len());
-        let mut edit = TextEdit::new(name);
-        (edit.anchor, edit.focus) = (0, stem);
-        edit
+        to_be_typed(name, self.clash.folders)
     }
 
     fn for_all(&self, look: &Look) -> El {
