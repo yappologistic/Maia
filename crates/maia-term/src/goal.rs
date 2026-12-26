@@ -17,8 +17,13 @@ const MOST_ASKED: usize = 64;
 /// What a click on a link opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Goal {
-    /// An address with a scheme, as the program wrote it.
-    Address(String),
+    /// An address with a scheme.
+    Address {
+        /// It, as the program wrote it.
+        address: String,
+        /// Whether that is what one reads there. A program can have any words lead anywhere.
+        is_read: bool,
+    },
     /// Something on disk.
     Path {
         /// Its absolute path.
@@ -87,7 +92,10 @@ impl Goals {
         });
         let (span, target) = link?;
         let goal = match target {
-            Target::Address(address) => Goal::Address(address),
+            Target::Address(address) => Goal::Address {
+                is_read: screen.text(span).contains(&address),
+                address,
+            },
             Target::Path { path, line, .. } => {
                 let question = Question {
                     path,

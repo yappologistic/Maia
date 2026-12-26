@@ -164,6 +164,18 @@ impl Terminal {
         new
     }
 
+    /// Where the link under the pointer leads, when its words say something else, and whether it is
+    /// in the upper half of the screen.
+    fn leads(&self) -> Option<(&str, bool)> {
+        let (span, goal) = self.link.as_ref()?;
+        let Goal::Address { address, is_read } = goal else {
+            return None;
+        };
+        let view = self.view.as_ref().filter(|_| !is_read)?;
+        let is_high = span.from.row - view.first.min(span.from.row) < u64::from(view.size.rows / 2);
+        Some((address, is_high))
+    }
+
     /// Draws the selection out to the pointer.
     fn draw_out(&mut self, to: Place) {
         let Some(shell) = self.shells.shown() else {
@@ -339,7 +351,7 @@ impl App {
     fn open_goal(&mut self, goal: Goal) {
         let launcher = Arc::clone(&self.engines.launcher);
         let (path, line) = match goal {
-            Goal::Address(address) => {
+            Goal::Address { address, .. } => {
                 let open = move || launcher.open_address(&address, None).err();
                 return self.launching.push(self.engines.errand(open));
             }

@@ -551,7 +551,10 @@ fn links_lead_to_files_that_are_there() {
         }
         found.map(|(span, goal)| (shell.pty().screen(|screen| screen.text(span)), goal))
     };
-    let address = |text: &str| Goal::Address(text.to_owned());
+    let address = |text: &str, is_read| Goal::Address {
+        address: text.to_owned(),
+        is_read,
+    };
     let path = |name: &str, is_folder, line| Goal::Path {
         path: folder.path().join(name),
         is_folder,
@@ -561,7 +564,7 @@ fn links_lead_to_files_that_are_there() {
         look(0, 10),
         Some((
             "https://example.com/docs".to_owned(),
-            address("https://example.com/docs")
+            address("https://example.com/docs", true)
         ))
     );
     assert_eq!(
@@ -578,7 +581,7 @@ fn links_lead_to_files_that_are_there() {
     assert_eq!(look(2, 5), None, "a word that is no file");
     assert_eq!(
         look(3, 2),
-        Some(("linked".to_owned(), address("https://x.example/a")))
+        Some(("linked".to_owned(), address("https://x.example/a", false)))
     );
     assert_eq!(look(3, 8), None, "an address that would be an option");
 }
