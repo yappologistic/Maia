@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::is_separator;
 
 use maia_base::can;
 use maia_config::Command;
@@ -36,7 +37,7 @@ fn the_facts_of_a_file_and_of_the_folder_when_nothing_is_chosen() {
     let folder = stage.path("");
     assert_eq!(
         stage.copied(),
-        folder.to_str().unwrap().trim_end_matches('/')
+        folder.to_str().unwrap().trim_end_matches(is_separator)
     );
     stage.click("properties/no");
     stage.press("escape");
