@@ -1,0 +1,172 @@
+use super::*;
+use crate::testing::{Tree, until};
+
+/// 500,000 bytes in two levels, a file of 400,000, a folder of 10 bytes, an empty one and a link.
+fn fixture(name: &str) -> (Tree, Books) {
+    let tree = Tree::new(name);
+    tree.file("at/Big/a.bin", vec![1; 300_000]);
+    tree.file("at/Big/Sub/b.bin", vec![2; 200_000]);
+    tree.file("at/movie.mkv", vec![3; 400_000]);
+    tree.file("at/Small/c.txt", "ten bytes!");
+    tree.folder("at/Empty");
+    tree.link("Big", "at/a link");
+    let books = Books {
+        growth: tree.path("growth"),
+        disks: tree.path("disks"),
+    };
+    (tree, books)
+}
+
+fn counted(space: &mut Space, totals: &mut Totals) {
+    until(|| {
+        totals.poll();
+        space.poll(Some(totals));
+        (!space.is_counting() && space.due().is_none()).then_some(())
+    });
+}
+
+fn rows(space: &Space) -> Vec<(&str, Option<u64>)> {
+    let rows = (0..space.count()).filter_map(|row| space.row(row));
+    rows.map(|item| (item.name.to_str().unwrap(), item.size))
+        .collect()
+}
+
+#[test]
+fn the_biggest_come_first_as_sizes_come_in() {
+    let (tree, books) = fixture("space");
+    let mut totals = Totals::new(Wake::none());
+    let mut space = Space::start(tree.path("at"), books, Wake::none());
+    // Without the totals it is read, and nothing is added up.
+    until(|| space.poll(None).then_some(()));
+    let first = [
+        ("movie.mkv", Some(400_000)),
+        ("a link", Some(3)),
+        ("Big", None),
+        ("Empty", None),
+        ("Small", None),
+    ];
+    assert_eq!(rows(&space), first);
+    assert!(space.is_counting() && totals.is_idle());
+    space.select(4);
+    counted(&mut space, &mut totals);
+    let all = [
+        ("Big", Some(500_000)),
+        ("movie.mkv", Some(400_000)),
+        ("Small", Some(10)),
+        ("a link", Some(3)),
+        ("Empty", Some(0)),
+    ];
+    assert_eq!(rows(&space), all);
+    assert_eq!(space.total(), 900_013);
+    assert_eq!(space.cursor(), 2, "the cursor stayed on its item");
+    let ring = space.ring();
+    let keys: Vec<Key> = ring.slices.iter().map(|slice| slice.key).collect();
+    assert_eq!(keys, [Key::Row(0), Key::Row(1), Key::Others]);
+    assert_eq!((ring.others, ring.others_size), (2, 13));
+    let end = ring.slices[2];
+    assert!((end.start + end.share - 1.0).abs() < 1e-5);
+    let area = Area {
+        x: 0.0,
+        y: 0.0,
+        width: 100.0,
+        height: 100.0,
+    };
+    assert_eq!(space.map(area).len(), 4);
+    assert!(space.disk().is_some());
+}
+
+#[test]
+fn one_goes_in_and_out_but_not_above_the_start() {
+    let (tree, books) = fixture("space-go");
+    let mut totals = Totals::new(Wake::none());
+    let mut space = Space::start(tree.path("at"), books, Wake::none());
+    counted(&mut space, &mut totals);
+    assert!(!space.enter(3), "a link is not entered");
+    assert!(space.enter(0));
+    counted(&mut space, &mut totals);
+    assert_eq!(space.folder(), tree.path("at/Big"));
+    assert_eq!(
+        rows(&space),
+        [("a.bin", Some(300_000)), ("Sub", Some(200_000))]
+    );
+    assert!(space.up());
+    counted(&mut space, &mut totals);
+    assert_eq!(space.current().unwrap().name, "Big");
+    assert!(!space.up());
+}
+
+#[test]
+fn what_grew_is_told_against_an_earlier_day() {
+    let (tree, books) = fixture("space-grew");
+    let day = time::local_day(time::now()) - 3;
+    let sizes = [
+        ("Big", 499_000),
+        ("movie.mkv", 1),
+        ("gone", 7),
+        ("Small", 10),
+        ("Empty", 0),
+    ];
+    let before = Reading {
+        day,
+        at: time::now() - 3 * 86_400,
+        folder: tree.path("at"),
+        sizes: sizes.map(|(name, size)| (name.into(), size)).into(),
+    };
+    growth::note(&books.growth, &before).unwrap();
+    let mut totals = Totals::new(Wake::none());
+    let mut space = Space::start(tree.path("at"), books.clone(), Wake::none());
+    counted(&mut space, &mut totals);
+    assert_eq!(space.before(), Some(&before));
+    let changes: Vec<Option<i64>> = (0..5)
+        .map(|row| space.change(space.row(row).unwrap()))
+        .collect();
+    assert_eq!(
+        changes,
+        [Some(1000), Some(399_999), Some(0), Some(3), Some(0)]
+    );
+    space.sort_by_change(true);
+    assert_eq!(rows(&space)[0].0, "movie.mkv");
+    // Kept in its turn, once all was added up.
+    let kept = until(|| {
+        growth::earlier(&books.growth, &tree.path("at"), day + 4).filter(|kept| kept.day > day)
+    });
+    assert_eq!((kept.day, kept.total()), (day + 3, 900_013));
+    assert_eq!(disks::days(&books.disks, &disks::top(tree.root())).len(), 1);
+}
+
+#[test]
+fn what_is_checked_leaves_the_list() {
+    let (tree, books) = fixture("space-checked");
+    let mut totals = Totals::new(Wake::none());
+    let mut space = Space::start(tree.path("at"), books, Wake::none());
+    counted(&mut space, &mut totals);
+    space.toggle(1);
+    space.toggle(2);
+    space.toggle(3);
+    space.toggle(3);
+    space.select(2);
+    assert_eq!(space.checked(), (2, 400_010));
+    let mut gone = space.take_checked();
+    gone.sort();
+    assert_eq!(gone, [tree.path("at/Small"), tree.path("at/movie.mkv")]);
+    assert_eq!(rows(&space).len(), 3);
+    assert_eq!((space.cursor(), space.checked()), (2, (0, 0)));
+}
+
+#[test]
+fn a_whole_disk_starts_at_its_top() {
+    let (tree, books) = fixture("space-disk");
+    let mut space = Space::start_on_disk(tree.path("at"), books, Wake::none());
+    assert!(!space.up());
+    until(|| space.poll(None).then_some(()));
+    assert_eq!(space.root(), disks::top(tree.root()));
+    assert_eq!(space.folder(), space.root());
+}
+
+#[test]
+fn shares_are_said_in_whole_numbers() {
+    assert_eq!(
+        [0.0, 0.004, 0.01, 0.255, 1.0].map(percent),
+        ["", "<1%", "1%", "26%", "100%"]
+    );
+}

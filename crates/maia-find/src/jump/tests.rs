@@ -1,0 +1,132 @@
+use super::*;
+use crate::testing::{Tree, until};
+
+const NOW: i64 = 10_000_000;
+
+fn visit(n: u32, ago: i64) -> Visit {
+    Visit { n, at: NOW - ago }
+}
+
+#[test]
+fn visits_weigh_less_with_time() {
+    let weights = [10, 3600, 86_400, 604_800, -50].map(|ago| visit(3, ago).weight(NOW));
+    assert_eq!(weights, [12.0, 6.0, 1.5, 0.75, 12.0]);
+}
+
+#[test]
+fn the_least_used_are_forgotten() {
+    let mut visits = HashMap::new();
+    count(&mut visits, Path::new("/a"), NOW);
+    count(&mut visits, Path::new("/a"), NOW + 5);
+    assert_eq!(visits[Path::new("/a")], Visit { n: 2, at: NOW + 5 });
+    for n in 0..1001 {
+        for _ in 0..if n < 100 { 5 } else { 1 } {
+            count(
+                &mut visits,
+                &PathBuf::from(format!("/f/{n}")),
+                NOW - (1001 - n) * 10,
+            );
+        }
+    }
+    assert!(visits.len() <= KEEP + KEEP / 4);
+    assert!((0..100).all(|n| visits.contains_key(&PathBuf::from(format!("/f/{n}")))));
+    assert!(visits.contains_key(Path::new("/a")) && visits.contains_key(Path::new("/f/1000")));
+}
+
+#[test]
+fn zoxides_list_is_read_as_it_prints_it() {
+    let list =
+        b"  12.0 /usr\n   8.5 /with space/dir\ngarbage\n 1.0 relative\n nan /x\n inf /y\n4 /\xff\n";
+    let read = from_zoxide(list);
+    let odd = PathBuf::from(OsStr::from_bytes(b"/\xff"));
+    assert_eq!(
+        read,
+        [
+            ("/usr".into(), 12.0),
+            ("/with space/dir".into(), 8.5),
+            (odd, 4.0)
+        ]
+    );
+}
+
+#[test]
+fn folders_that_are_there_are_offered_by_use_and_by_letters() {
+    let tree = Tree::new("jump");
+    for folder in [
+        "work/maia",
+        "maia-old/docs",
+        "music",
+        "here",
+        "rare",
+        "from-zoxide",
+    ] {
+        tree.folder(folder);
+    }
+    tree.file("a file", "");
+    let of_zoxide = tree.path("from-zoxide");
+    tree.program(
+        "bin/zoxide",
+        &format!(
+            "[ \"$*\" = 'query --list --score' ] && printf '  9.0 {}\\n 100.0 {}\\n'",
+            of_zoxide.display(),
+            tree.path("work/maia").display()
+        ),
+    );
+    let visits = [
+        ("work/maia", visit(9, 10)),
+        ("maia-old/docs", visit(20, 10)),
+        ("music", visit(5, 10)),
+        ("rare", visit(1, 10_000_000)),
+        ("here", visit(500, 10)),
+        ("gone", visit(50, 10)),
+        ("a file", visit(50, 10)),
+    ]
+    .map(|(path, visit)| (tree.path(path), visit))
+    .into();
+    let tools = Tools::stand_ins(&tree.path("bin"));
+    let mut jump = Jump::start(&visits, tree.path("here"), NOW, &tools, Wake::none());
+    until(|| {
+        jump.poll();
+        (jump.rows().len() == 5).then_some(())
+    });
+    let names = |jump: &Jump| -> Vec<String> {
+        let rows = jump.rows().iter();
+        rows.map(|row| crate::project::relative(&row.path, tree.root()))
+            .collect()
+    };
+    assert_eq!(
+        names(&jump),
+        ["work/maia", "maia-old/docs", "music", "from-zoxide", "rare"]
+    );
+    let levels: Vec<u8> = jump.rows().iter().map(|row| row.level).collect();
+    assert_eq!(
+        levels,
+        [2, 2, 1, 1, 1],
+        "against the most used, which is the folder shown"
+    );
+    jump.ask("docs");
+    assert_eq!(names(&jump), ["maia-old/docs"]);
+    let row = jump.rows()[0].clone();
+    let typed: String = jump
+        .typed(&row)
+        .into_iter()
+        .filter_map(|at| row.text.chars().nth(at))
+        .collect();
+    assert_eq!(typed, "docs");
+    jump.ask("maia");
+    assert_eq!(
+        names(&jump)[0],
+        "work/maia",
+        "the folder's own name counts for more"
+    );
+    jump.ask("no such folder");
+    assert_eq!(names(&jump), [""; 0]);
+}
+
+#[test]
+fn five_steps_of_use() {
+    assert_eq!(
+        [1.0, 0.6, 0.59, 0.3, 0.12, 0.04, 0.0].map(level),
+        [5, 5, 4, 4, 3, 2, 1]
+    );
+}

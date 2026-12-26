@@ -1,0 +1,109 @@
+use super::*;
+use crate::testing::{Tree, until};
+
+fn names(tree: &Tree) -> Names {
+    let names = Names::start(tree.root().to_path_buf(), Wake::none());
+    until(|| (!names.walking()).then_some(()));
+    names
+}
+
+fn find(tree: &Tree, names: &Names, query: &str) -> Vec<String> {
+    let relative = |found: Found| crate::project::relative(&found.path, tree.root());
+    names.find(query, 10).into_iter().map(relative).collect()
+}
+
+#[test]
+fn words_are_found_in_names_and_the_folders_above() {
+    let tree = Tree::new("names");
+    for path in [
+        "Notes/Read Me.md",
+        "Notes/readme-old.txt",
+        "Code/maia/README.md",
+        "Code/maia/src/main.rs",
+        "Code/maia/node_modules/readme.md",
+        ".hidden/readme.md",
+        "Photos/Été à Paris.jpg",
+        "README",
+    ] {
+        tree.file(path, "");
+    }
+    let names = names(&tree);
+    let find = |query: &str| find(&tree, &names, query);
+    assert_eq!(
+        find("readme"),
+        ["README", "Code/maia/README.md", "Notes/readme-old.txt"]
+    );
+    assert_eq!(find("read me")[0], "Notes/Read Me.md");
+    assert_eq!(find("me read"), find("read me"), "in any order");
+    assert_eq!(find("maia main"), ["Code/maia/src/main.rs"]);
+    assert_eq!(find("maia/src main"), ["Code/maia/src/main.rs"]);
+    assert_eq!(
+        find("maia"),
+        ["Code/maia"],
+        "one word at least is in the name"
+    );
+    assert_eq!(find("été"), ["Photos/Été à Paris.jpg"]);
+    assert_eq!(find("  "), [""; 0]);
+    assert_eq!(
+        find("maia-find-"),
+        [""; 0],
+        "what is above the root does not count"
+    );
+    assert!(names.find("maia", 1)[0].folder);
+    // The name of node_modules counts, not those in it.
+    assert_eq!(names.len(), 6 + 6);
+}
+
+#[test]
+fn typing_on_finds_what_asking_at_once_does() {
+    let tree = Tree::new("names-narrow");
+    let words = ["alpha", "beta", "Gamma", "al_be", "ta.ga", "x"];
+    for (n, a) in words.iter().enumerate() {
+        for b in words {
+            for c in words {
+                tree.file(&format!("{a}/{b}{n}/{c}{b}"), "");
+            }
+        }
+    }
+    let typed = names(&tree);
+    let steps = [
+        "a",
+        "al",
+        "alp",
+        "alph",
+        "alph b",
+        "alph be",
+        "alph bet",
+        "lph bet",
+        "alph",
+        "alpha0",
+        "g",
+        "ga ga",
+        "ga gam",
+        "gam gamma",
+    ];
+    for query in steps {
+        let fresh = names(&tree);
+        assert_eq!(typed.find(query, 50), fresh.find(query, 50), "{query}");
+        assert!(!fresh.find(query, 50).is_empty(), "{query}");
+    }
+}
+
+#[test]
+fn the_best_are_kept_when_there_are_many() {
+    let tree = Tree::new("names-many");
+    for n in 0..3000 {
+        tree.file(&format!("d{}/file {n}.txt", n % 40), "");
+    }
+    tree.file("deep/in/here/file", "");
+    let names = names(&tree);
+    assert_eq!(names.len(), 3000 + 40 + 4);
+    let found = names.find("file", 4);
+    let last: Vec<_> = found
+        .iter()
+        .map(|found| found.path.file_name().unwrap().to_str().unwrap())
+        .collect();
+    assert_eq!(last, ["file", "file 0.txt", "file 1.txt", "file 2.txt"]);
+    assert_eq!(names.find("e 2999", 9).len(), 1);
+    assert_eq!(names.find("file", 0), []);
+}
