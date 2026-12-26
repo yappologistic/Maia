@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use maia_config::Command;
-use rune::{TextEdit, Tx};
+use maia_ui::to_be_replaced;
+use rune::Tx;
 
 use crate::app::App;
 use crate::chrome;
@@ -312,10 +313,7 @@ impl App {
         } else {
             tab.path.display().to_string()
         };
-        let mut edit = TextEdit::new(&text);
-        edit.anchor = 0;
-        edit.focus = edit.text.len();
-        self.underway.typing_path = Some((id, edit));
+        self.underway.typing_path = Some((id, to_be_replaced(text)));
         tx.focus_when_shown(chrome::path_key(id), false);
     }
 
