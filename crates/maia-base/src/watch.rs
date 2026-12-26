@@ -164,23 +164,22 @@ mod tests {
         let watcher = Watcher::new().unwrap();
         let above = watcher.add(&room).unwrap();
         let itself = watcher.add(&room.join("old")).unwrap();
-        if fs::rename(room.join("old"), room.join("new")).is_ok() {
-            let (mut above_is_told, mut is_told) = (false, false);
-            let begun = Instant::now();
-            while !(above_is_told && is_told) && begun.elapsed() < Duration::from_secs(5) {
-                let mut tell = |told: Told<'_>| match told {
-                    Told::In(number, name) if number == above => {
-                        above_is_told |= name == Some(OsStr::new("old"));
-                    }
-                    Told::In(number, _) => is_told |= number == itself,
-                    Told::Lost => {}
-                };
-                watcher
-                    .wait(Some(Duration::from_millis(50)), &mut tell)
-                    .unwrap();
-            }
-            assert!(above_is_told && is_told, "{above_is_told} {is_told}");
+        crate::files::rename_new(&room.join("old"), &room.join("new")).unwrap();
+        let (mut above_is_told, mut is_told) = (false, false);
+        let begun = Instant::now();
+        while !(above_is_told && is_told) && begun.elapsed() < Duration::from_secs(5) {
+            let mut tell = |told: Told<'_>| match told {
+                Told::In(number, name) if number == above => {
+                    above_is_told |= name == Some(OsStr::new("old"));
+                }
+                Told::In(number, _) => is_told |= number == itself,
+                Told::Lost => {}
+            };
+            watcher
+                .wait(Some(Duration::from_millis(50)), &mut tell)
+                .unwrap();
         }
+        assert!(above_is_told && is_told, "{above_is_told} {is_told}");
         drop(watcher);
         fs::remove_dir_all(room).unwrap();
     }

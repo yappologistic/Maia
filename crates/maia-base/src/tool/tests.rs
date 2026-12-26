@@ -219,7 +219,7 @@ fn a_dropped_program_is_gone_with_all_it_started() {
 }
 
 #[test]
-fn a_paused_program_stands_still() {
+fn a_paused_program_stands_still_with_what_it_started() {
     let folder = std::env::temp_dir().join(format!("maia-paused-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let count = || fs::metadata(folder.join("log")).map_or(0, |about| about.len());
@@ -230,7 +230,7 @@ fn a_paused_program_stands_still() {
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(count() == before, still, "{running:?}");
     };
-    let running = sh("while :; do echo x >> log; done")
+    let running = sh("(while :; do echo x >> log; done) & wait")
         .within(&folder)
         .start(Stdio::null(), Stdio::null(), Stdio::null())
         .unwrap();
