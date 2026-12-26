@@ -23,6 +23,15 @@ pub(crate) fn state(home: &Path) -> PathBuf {
     config(home)
 }
 
+/// The temporary folder is each person's own, and the paths in it are short enough for sockets.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "on other systems there may be none"
+)]
+pub(crate) fn runtime() -> Option<PathBuf> {
+    Some(std::env::temp_dir())
+}
+
 pub(crate) fn cache(home: &Path) -> PathBuf {
     home.join("Library/Caches")
 }
