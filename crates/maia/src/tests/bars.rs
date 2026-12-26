@@ -58,3 +58,16 @@ fn a_view_that_is_kept_for_a_folder_has_a_sign() {
     stage.go("Work");
     assert_eq!(help(&stage, "View"), "View, saved for this folder");
 }
+
+#[test]
+fn the_filter_tells_how_much_it_found() {
+    let mut stage = Stage::new(&["birch.txt", "bird.txt", "cedar.txt"]);
+    stage.write("bir");
+    assert!(
+        stage.labels("text").contains(&"2 items fit".into()),
+        "{:?}",
+        stage.labels("text")
+    );
+    stage.write("d");
+    assert!(stage.labels("text").contains(&"1 item fits".into()));
+}
