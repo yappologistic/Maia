@@ -3,7 +3,7 @@
 use rune::{Color, El, Icon, IntoPressHandler, TxHandler};
 
 use crate::look::Look;
-use crate::show::spinner;
+use crate::show::{key_caps, spinner};
 use crate::style;
 
 /// How much a button asks for attention.
@@ -52,6 +52,7 @@ pub struct Button<'a> {
     icon: Option<&'static Icon>,
     keys: Vec<String>,
     help: Option<String>,
+    caps: Vec<String>,
     off: bool,
     busy: bool,
     press: Option<TxHandler>,
@@ -68,6 +69,7 @@ impl<'a> Button<'a> {
             icon: None,
             keys: Vec::new(),
             help: None,
+            caps: Vec::new(),
             off: false,
             busy: false,
             press: None,
@@ -93,6 +95,13 @@ impl<'a> Button<'a> {
     pub fn help(mut self, what: impl Into<String>, keys: Vec<String>) -> Self {
         self.help = Some(what.into());
         self.keys = keys;
+        self
+    }
+
+    /// The keys that do the same, on the button after its words.
+    #[must_use]
+    pub fn caps(mut self, keys: Vec<String>) -> Self {
+        self.caps = keys;
         self
     }
 
@@ -143,7 +152,8 @@ impl<'a> Button<'a> {
             .busy(self.busy)
             .disabled(still)
             .children(sign)
-            .child(words);
+            .child(words)
+            .children((!self.caps.is_empty()).then(|| key_caps(look, &self.caps)));
         if let Some(help) = self.help.filter(|_| look.tooltips) {
             button = button
                 .help(help)

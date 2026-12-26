@@ -308,6 +308,11 @@ pub(super) const ALL: &[Scene] = &[
     ("cmd-view", |app| {
         app.soon(|app, tx| app.run(Command::SavedView, tx));
     }),
+    ("cmd-notices", notices),
+    ("cmd-notices-dark", |app| {
+        app.desktop_is(true);
+        notices(app);
+    }),
     ("cmd-dock", |app| {
         let frame = app.frame((1180.0, 760.0));
         if let Some((_, rect)) = frame.panels.first() {
@@ -334,4 +339,15 @@ fn tour(app: &mut App, pages: Pages, at: usize, act: usize) {
     app.look_at_mark();
     app.look_at_setup();
     app.soon(move |app, _| app.show(Welcome::at(pages, at, act)));
+}
+
+/// One of each kind of thing that is said at the foot.
+fn notices(app: &mut App) {
+    app.notices.complain(
+        "Couldn't mount the drive: wrong fs type, bad option, bad superblock on /dev/sdb1, missing \
+         codepage or helper program, or other error",
+    );
+    app.notices.say("Copied the path");
+    app.notices
+        .offer("Moved 3 items to the trash", "Undo", Command::Undo);
 }
