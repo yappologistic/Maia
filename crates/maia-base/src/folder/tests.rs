@@ -68,7 +68,7 @@ fn a_mark_hides_a_file() {
     const HIDDEN: u32 = 2;
     const SYSTEM: u32 = 4;
     let room = Room::new("mark");
-    let mut options = fs::File::options();
+    let mut options = File::options();
     options.write(true).create_new(true);
     for (name, mark) in [
         ("plain", 0),

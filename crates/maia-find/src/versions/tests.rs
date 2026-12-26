@@ -9,8 +9,8 @@ const NOW: i64 = 1_791_792_001;
 const DAY: i64 = 86_400;
 
 /// A file with snapshots of every sort, and the table of mounts that leads to them.
-fn fixture(name: &str) -> (Tree, PathBuf, Vec<Mount>) {
-    let tree = Tree::new(name);
+fn fixture() -> (Tree, PathBuf, Vec<Mount>) {
+    let tree = Tree::new();
     let file = tree.file("vol/docs/report.txt", "fourth draft, the one in use\n");
     tree.written("vol/docs/report.txt", NOW);
     let snapshot = |number: u32, date: &str, told: &str, text: Option<(&str, i64)>| {
@@ -82,7 +82,7 @@ fn texts(found: &Found) -> Vec<(String, &str, Keeper)> {
 
 #[test]
 fn versions_come_newest_first_and_only_where_something_changed() {
-    let (tree, file, mounts) = fixture("versions");
+    let (tree, file, mounts) = fixture();
     let look = |file: &Path| find(file, &mounts, &Cancel::new());
     let found = look(&file);
     let wanted = [
@@ -136,7 +136,7 @@ fn versions_come_newest_first_and_only_where_something_changed() {
 
 #[test]
 fn a_link_in_a_snapshot_does_not_lead_out_of_it() {
-    let (tree, file, mounts) = fixture("versions-link");
+    let (tree, file, mounts) = fixture();
     let docs = tree.path("vol/.snapshots/3/snapshot/docs");
     std::fs::remove_dir_all(&docs).unwrap();
     tree.file("elsewhere/report.txt", "not a version of it");
@@ -156,7 +156,7 @@ fn a_link_in_a_snapshot_does_not_lead_out_of_it() {
 
 #[test]
 fn what_only_an_administrator_can_read_is_said() {
-    let (tree, file, mounts) = fixture("versions-locked");
+    let (tree, file, mounts) = fixture();
     let folder = tree.path("vol/.snapshots");
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o0)).unwrap();
     let found = find(&file, &mounts, &Cancel::new());
@@ -208,7 +208,7 @@ fn a_copy_is_named_after_its_day() {
 
 #[test]
 fn the_search_is_done_aside() {
-    let (tree, file, _) = fixture("versions-start");
+    let (tree, file, _) = fixture();
     let line = format!("1 1 0:1 / {}/vol rw - xfs x rw\n", tree.root().display());
     let table = tree.file("table", line);
     let mut versions = Versions::start(file, move || mounts::written(&table), Wake::none());

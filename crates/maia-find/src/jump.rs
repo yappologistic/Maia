@@ -5,8 +5,6 @@
 //! answers hides its own folders and no others.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -14,7 +12,7 @@ use std::time::Duration;
 use maia_base::paths::short;
 use maia_base::tool::{Answer, Tools};
 use maia_base::work::start;
-use maia_base::{Wake, mounts};
+use maia_base::{Wake, mounts, names};
 use maia_fs::fuzzy::{Needle, Scratch};
 use serde::{Deserialize, Serialize};
 
@@ -73,7 +71,8 @@ fn from_zoxide(printed: &[u8]) -> Vec<(PathBuf, f64)> {
         let line = line.trim_ascii_start();
         let (score, path) = line.split_at_checked(memchr::memchr(b' ', line)?)?;
         let score: f64 = std::str::from_utf8(score).ok()?.parse().ok()?;
-        let path = Path::new(OsStr::from_bytes(path.trim_ascii_start()));
+        let path = names::os(path.trim_ascii_start());
+        let path = Path::new(&path);
         (path.is_absolute() && score.is_finite()).then(|| (path.to_path_buf(), score))
     };
     let lines = printed.split(|&byte| byte == b'\n');
@@ -241,7 +240,11 @@ impl Jump {
                 }
                 let whole = self.needle.score(known.text.as_bytes(), &mut scratch);
                 // Its own name counts for more than the folders above it.
-                let name = known.path.file_name().unwrap_or_default().as_bytes();
+                let name = known
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .as_encoded_bytes();
                 let name = self
                     .needle
                     .score(name, &mut scratch)

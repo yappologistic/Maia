@@ -13,7 +13,6 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -278,7 +277,7 @@ impl Space {
         let name = |at: usize| {
             self.items
                 .get(at)
-                .map_or(&[][..], |item| item.name.as_bytes())
+                .map_or(&[][..], |item| item.name.as_encoded_bytes())
         };
         let mut order: Vec<usize> = (0..self.items.len()).collect();
         order.sort_by(|&a, &b| {

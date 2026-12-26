@@ -20,7 +20,8 @@ const DEEPEST: u16 = 512;
 /// How far a walk goes.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// Enter folders whose name begins with a dot.
+    /// Enter folders that are hidden, and those whose name begins with a dot, wherever that does
+    /// not hide them.
     pub hidden: bool,
     /// Go on into other file systems mounted below. The kernel's own (such as `/proc`) and ones on
     /// a network are never entered from outside; they are walked only when the walk begins there.
@@ -203,7 +204,7 @@ fn serve<S: Clone, L>(
         let before = own.len();
         for index in 0..names.len() {
             let folder = names.what(index) == Kind::Folder;
-            if folder && (options.hidden || !names.hidden(index)) && !skipped.contains(&index) {
+            if folder && (options.hidden || !names.is_private(index)) && !skipped.contains(&index) {
                 own.push(Job {
                     path: job.path.join(names.os(index)),
                     depth: job.depth + 1,
