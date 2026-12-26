@@ -44,7 +44,6 @@ mod transfer;
 mod trash;
 pub mod undo;
 
-pub use copy::copy_attributes;
 pub use job::{
     Answer, Changed, Clash, Conflict, Count, Engine, Job, Label, Locked, Note, Outcome, Phase,
     Problem, Progress, Reason, Remark, Task, Verb, amount, clashes, compared, named, summary,
