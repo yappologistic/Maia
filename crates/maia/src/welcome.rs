@@ -178,36 +178,23 @@ impl Welcome {
         app.in_dialog(|it: &mut Self, app| it.leave(app));
     }
 
-    /// A dot for each page, to go there.
+    /// A dot for each page, the one that is shown a little longer.
     fn dots(&self, app: &App) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let all = self.pages.all();
-        let dots = all.iter().enumerate().map(|(at, page)| {
+        let count = self.pages.all().len();
+        let dots = (0..count).map(|at| {
             let on = at == self.at;
-            let dot = rune::el()
+            rune::el()
                 .size(if on { 16.0 } else { 6.0 }, 6.0)
                 .radius(look.corner(3.0))
-                .fill(if on { c.accent } else { c.faint });
-            let hit = rune::row()
-                .key(format!("tour/page/{at}"))
-                .h(24.0)
-                .px(3.0)
-                .center()
-                .radius(look.corner(style::TINY))
-                .role("button")
-                .a11y_selected(on)
-                .child(dot);
-            let hit = look.told(hit, page.title, &[]);
-            look.answers(hit.focusable(false), None)
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    app.in_dialog(|it: &mut Self, app| it.turn_to(at, app, tx));
-                })
+                .fill(if on { c.accent } else { c.faint })
         });
         rune::row()
+            .gap(6.0)
             .items_center()
-            .role("group")
-            .label(format!("Page {} of {}", self.at + 1, all.len()))
+            .role("img")
+            .label(format!("Page {} of {count}", self.at + 1))
             .children(dots)
     }
 

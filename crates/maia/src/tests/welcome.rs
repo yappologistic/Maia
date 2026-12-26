@@ -70,7 +70,7 @@ fn the_first_start_shows_the_tour_and_an_update_what_is_new() {
 fn a_theme_is_seen_in_the_whole_window_while_the_hand_is_at_it() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::Welcome);
-    stage.click("tour/page/1");
+    stage.press("right");
     let (own, night) = (stage.app().look.colors, maia_theme::by_id("Night").colors());
     assert_ne!(own, night);
     let card = stage.called("radio", "Night");
@@ -87,7 +87,9 @@ fn a_theme_is_seen_in_the_whole_window_while_the_hand_is_at_it() {
 fn a_film_plays_a_few_times_and_then_rests_on_what_it_is_about() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::Welcome);
-    stage.click("tour/page/6");
+    for _ in 0..6 {
+        stage.press("right");
+    }
     assert!(stage.shows("shopping.md") && !stage.shows("Holiday photos"));
     let mut arrived = 0;
     let mut was = false;
