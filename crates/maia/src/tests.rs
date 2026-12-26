@@ -495,7 +495,7 @@ impl Stage {
             let by = notches / notches.abs().ceil();
             let mut turn = rune::WheelEvent::new(0.0, by * 40.0).at(at.0, at.1);
             turn.ticks = Some(by);
-            turn.mods.ctrl = keys.contains("ctrl");
+            (turn.mods.ctrl, turn.mods.cmd) = (keys.contains("ctrl"), keys.contains("ctrl"));
             turn.mods.shift = keys.contains("shift");
             self.window.wheel_event(turn);
         }

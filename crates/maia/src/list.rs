@@ -196,7 +196,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
 /// `el`, the list of `panel`, takes the wheel with Ctrl held for the size of its items.
 fn zooms(el: El, panel: Id) -> El {
     el.on_wheel(move |app: &mut App, wheel: WheelEvent, _: &mut Tx| {
-        let zooms = wheel.mods.ctrl;
+        let zooms = wheel.mods.cmd;
         if zooms {
             app.wheel_zooms(panel, &wheel);
         }

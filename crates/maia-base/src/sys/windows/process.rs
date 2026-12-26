@@ -151,6 +151,9 @@ fn job_of(child: &Child) -> windows::core::Result<OwnedHandle> {
 
 /// Prepares a program that ends when we do, and shows no console.
 pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
+    // Whoever started us may have had Ctrl+C ignored, which is handed on from program to program.
+    // SAFETY: without a function, it only sets whether this process and those it starts listen.
+    let _ = unsafe { SetConsoleCtrlHandler(None, false) };
     command.creation_flags(CREATE_NO_WINDOW.0);
 }
 

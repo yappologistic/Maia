@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use maia_base::words::BIN;
 use maia_desktop::devices::Snapshot;
 use maia_desktop::network::Kind;
 use maia_ui::icons;
@@ -82,7 +83,7 @@ impl App {
     /// it lies in mean nothing to a person, so a path begins with it.
     pub fn begins_at(&self, path: &Path) -> Option<(PathBuf, String)> {
         if let Some(bin) = place::bin(path, &self.engines.around.trash) {
-            return Some((bin.to_owned(), "Trash".into()));
+            return Some((bin.to_owned(), BIN.into()));
         }
         self.places.shares().find_map(|share| {
             let folder = share.folder.as_ref()?;

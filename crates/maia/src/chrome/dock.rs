@@ -112,7 +112,7 @@ impl App {
             Phase::Down => self.docking = None,
             Phase::Move => {
                 let at = drag.window_point();
-                let copies = tx.mods().ctrl;
+                let copies = tx.mods().cmd;
                 tx.elements_at(at[0], at[1], move |app: &mut Self, found, _| {
                     let over = match strip_of(&found) {
                         // Among its own neighbours it only changes places with them.

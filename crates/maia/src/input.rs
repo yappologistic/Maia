@@ -152,7 +152,7 @@ impl App {
         }
         match event.key {
             Key::Escape => self.clear_filter(id, tx),
-            Key::Up | Key::Down | Key::PageUp | Key::PageDown if !event.mods.ctrl => {
+            Key::Up | Key::Down | Key::PageUp | Key::PageDown if !event.mods.cmd => {
                 return self.list_key(event, tx);
             }
             _ => return false,
@@ -173,7 +173,7 @@ impl App {
         };
         let room = panel.room;
         let tab = panel.tab_mut();
-        let reach = match (mods.shift, mods.ctrl) {
+        let reach = match (mods.shift, mods.cmd) {
             (true, _) => Reach::Run,
             (false, true) => Reach::Keep,
             (false, false) => Reach::One,
@@ -269,7 +269,7 @@ impl App {
         let Key::Text(typed) = &event.key else {
             return false;
         };
-        if event.mods.ctrl || event.mods.alt || typed.trim().is_empty() {
+        if !keys::types(event.mods) || typed.trim().is_empty() {
             return false;
         }
         if self.sidebar.open && self.sidebar.is_pointed {

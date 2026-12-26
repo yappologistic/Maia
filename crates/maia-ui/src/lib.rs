@@ -18,6 +18,7 @@ mod rail;
 mod show;
 mod slider;
 pub mod style;
+mod sys;
 
 pub use button::{Button, IconButton, Kind};
 pub use choice::{LISTS, Segments, Select, check, switch};
@@ -29,7 +30,7 @@ pub use look::Look;
 pub use menu::{Item, Menu, Sign};
 pub use rail::{Part, rail};
 pub use show::{
-    badge, dot, empty, found, hairline, key_caps, late, line, live_text, meter, mono, notice,
-    spinner, words,
+    badge, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter, mono,
+    notice, spinner, words,
 };
 pub use slider::Slider;

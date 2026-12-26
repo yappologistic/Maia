@@ -97,7 +97,7 @@ impl App {
 
     /// The wheel over the stack: an item for each notch, or for some way of the fingers.
     fn stack_wheel(&mut self, id: Id, wheel: &WheelEvent, tx: &mut Tx) -> bool {
-        if wheel.mods.ctrl {
+        if wheel.mods.cmd {
             return false;
         }
         let far = |x: f32, y: f32| if x.abs() > y.abs() { x } else { y };

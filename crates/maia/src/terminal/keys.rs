@@ -2,7 +2,7 @@
 //! what Maia keeps has Ctrl and Shift held, which programs in terminals do not hear of.
 
 use maia_config::Command;
-use maia_config::keys::Match;
+use maia_config::keys::{CONTROL_APART, Match};
 use maia_term::Key as Told;
 use rune::{Ime, Key, KeyEvent, Mods, Tx};
 
@@ -23,6 +23,13 @@ const KEPT: &[Command] = &[
     Command::PrevTab,
 ];
 
+/// The keys held for what Maia keeps.
+pub const HELD: &[&str] = if CONTROL_APART {
+    &["Ctrl"]
+} else {
+    &["Ctrl", "Shift"]
+};
+
 /// What is done here with Ctrl and Shift held, as other terminals do it.
 enum Own {
     Run(Command),
@@ -32,10 +39,11 @@ enum Own {
 
 fn own(event: &KeyEvent) -> Option<Own> {
     let mods = event.mods;
-    if mods.shift && !mods.ctrl && !mods.alt && event.key == Key::Insert {
+    if mods.shift && keys::plain(mods) && event.key == Key::Insert {
         return Some(Own::Paste);
     }
-    if !mods.ctrl || !mods.shift || mods.alt {
+    // Command says enough: no program hears of it.
+    if !mods.cmd || mods.alt || !(mods.shift || CONTROL_APART) {
         return None;
     }
     Some(match event.key {
@@ -133,11 +141,20 @@ impl App {
         let Some(shell) = self.terminal.shells.shown() else {
             return false;
         };
+        if CONTROL_APART && event.mods.cmd {
+            return false;
+        }
         let held = modifiers(event.mods);
         match &event.key {
             // What an input method puts together is its own until it is done.
             Key::Text(_) if !self.terminal.composing.is_empty() => return false,
-            Key::Text(text) => shell.text(text, held.alt),
+            // Control is heard with the letter it makes a sign of.
+            Key::Text(text) if held.ctrl && !held.alt => {
+                for letter in text.chars() {
+                    shell.key(Told::Character(letter), held);
+                }
+            }
+            Key::Text(text) => shell.text(text, held.alt && !CONTROL_APART),
             key => match told(key) {
                 Some(key) => shell.key(key, held),
                 None => return false,
@@ -173,7 +190,7 @@ pub fn composed(app: &mut App, news: &Ime, tx: &mut Tx) -> bool {
 pub fn held(app: &mut App, mods: Mods, tx: &mut Tx) {
     let cell = app.terminal_cell();
     let terminal = &mut app.terminal;
-    let seeks = mods.ctrl && terminal.pointer.is_some();
+    let seeks = mods.cmd && terminal.pointer.is_some();
     if seeks == terminal.seeks {
         return tx.live_only();
     }
