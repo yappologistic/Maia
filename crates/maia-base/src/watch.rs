@@ -96,6 +96,17 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_watched_keeps_nobody_from_renaming_the_one_it_is_in() {
+        let room = room("above");
+        fs::create_dir_all(room.join("a/b")).unwrap();
+        let watcher = Watcher::new().unwrap();
+        watcher.add(&room.join("a/b")).unwrap();
+        crate::files::rename_new(&room.join("a"), &room.join("c")).unwrap();
+        assert!(room.join("c/b").exists());
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    #[test]
     fn whoever_waits_can_be_sent_home() {
         let watcher = Watcher::new().unwrap();
         std::thread::scope(|scope| {
