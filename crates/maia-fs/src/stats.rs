@@ -291,19 +291,21 @@ mod tests {
 
     #[test]
     fn everything_counts_once() {
-        let root = std::env::temp_dir().join(format!("maia-stats-{}", std::process::id()));
+        let folder = maia_testkit::TempFolder::new();
+        let root = folder.path().to_path_buf();
         fs::create_dir_all(root.join("a/b")).unwrap();
         fs::write(root.join("a/b/x"), vec![0; 100]).unwrap();
         fs::write(root.join("y"), vec![0; 10]).unwrap();
         fs::hard_link(root.join("y"), root.join("a/again")).unwrap();
-        std::os::unix::fs::symlink(&root, root.join("a/b/round")).unwrap();
-        let link = fs::symlink_metadata(root.join("a/b/round")).unwrap().len();
+        let round = root.join("a/b/round");
+        let is_linked = maia_testkit::link(&root, &round);
+        let link = fs::symlink_metadata(&round).map_or(0, |about| about.len());
         let (total, children) = count(&root, 1, &Cancel::new());
         assert_eq!(
             total,
             Total {
                 size: 110 + link,
-                files: 4,
+                files: 3 + u64::from(is_linked),
                 folders: 2
             }
         );
@@ -333,6 +335,5 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert_eq!(totals.get(&root).unwrap().size, total.size + 7);
-        fs::remove_dir_all(root).unwrap();
     }
 }

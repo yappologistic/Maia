@@ -8,6 +8,7 @@ pub(crate) mod folder;
 pub(crate) mod known;
 pub mod memory;
 pub(crate) mod mounts;
+pub(crate) mod people;
 pub(crate) mod places;
 pub(crate) mod process;
 pub mod random;

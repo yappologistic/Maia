@@ -1,9 +1,9 @@
 //! Files, where the systems differ.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -82,6 +82,15 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_vec(bytes)
 }
 
+/// The same, as they are.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "not all bytes are names on other systems"
+)]
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    Some(OsStr::from_bytes(bytes))
+}
+
 /// Whether the file at `path` is a program.
 pub(crate) fn is_program(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
@@ -104,7 +113,6 @@ pub(crate) fn from_address(host: &str, path: Vec<u8>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use std::ffi::{CString, OsStr};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
 
     use super::*;

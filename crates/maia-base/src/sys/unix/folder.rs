@@ -75,6 +75,11 @@ impl Folder {
         system::is_mounted(self.as_fd())
     }
 
+    /// Whether it is marked as one not to show, whatever it is called.
+    pub fn is_hidden(&self) -> bool {
+        system::is_hidden(self.as_fd())
+    }
+
     /// Whether reading it has a service on the network bring what is in it.
     pub fn is_away(&self) -> bool {
         system::is_away(self.as_fd())
@@ -88,6 +93,11 @@ impl Folder {
     /// What `name` in it is.
     pub fn look(&self, name: &OsStr) -> io::Result<About> {
         Ok(system::from_stat(&statat(self, name, LOOK)?))
+    }
+
+    /// What `name` in it leads to, when that is a link.
+    pub fn target(&self, name: &OsStr) -> io::Result<About> {
+        Ok(system::from_stat(&statat(self, name, AtFlags::empty())?))
     }
 
     /// The length of `name` in it and what it is, where that is all there is to know.

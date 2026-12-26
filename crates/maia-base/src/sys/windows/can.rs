@@ -12,3 +12,5 @@ pub const FLUSH: bool = false;
 pub const JOIN: bool = false;
 /// The desktop has a set of icons for files that programs take theirs from.
 pub const ICON_THEMES: bool = false;
+/// A name that begins with a dot is not shown.
+pub const DOTS_HIDE: bool = false;

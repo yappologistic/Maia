@@ -9,7 +9,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use maia_base::folder::{Folder, Names};
-use maia_fs::people;
+use maia_base::people;
 use rustix::fs::{AtFlags, CWD, FileType, Gid, Mode, OFlags, Uid, chmodat, chownat, fstat, openat};
 
 pub(crate) use back::{MOST_CHANGED, turn};

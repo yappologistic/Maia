@@ -6,6 +6,7 @@ use crate::query::parse;
 use crate::stats::Total;
 
 const DAY: i64 = 86_400;
+const ROOT: &str = if cfg!(windows) { r"C:\r" } else { "/r" };
 
 /// Noon.
 fn now() -> i64 {
@@ -41,9 +42,9 @@ impl Facts for Sample {
     }
 }
 
-/// `/r` with `docs/{deep/{note.txt},read.md}`, `src/{main.rs}` and some files.
+/// A folder with `docs/{deep/{note.txt},read.md}`, `src/{main.rs}` and some files.
 fn ask() -> Ask {
-    let mut listing = Listing::new(Path::new("/r"));
+    let mut listing = Listing::new(Path::new(ROOT));
     let file =
         |size, days: i64| About::made_up(false, size, Some((now() - days * DAY) * 1_000_000_000));
     let folder = About::made_up(true, 0, Some(0));
@@ -52,7 +53,11 @@ fn ask() -> Ask {
     builder.item(b"src", &folder);
     builder.item(b"A2.TXT~", &file(1, 0));
     builder.item(b"a2.txt", &file(900, 1));
-    builder.item(b".hidden", &file(1, 1));
+    let hidden = About {
+        hidden: true,
+        ..file(1, 1)
+    };
+    builder.item(b".hidden", &hidden);
     builder.item(b"docs", &folder);
     builder.item(b"b.jpg", &file(40, 400));
     listing.push(builder.finish());
@@ -61,7 +66,7 @@ fn ask() -> Ask {
         ("src", vec![("main.rs", false)]),
         ("docs/deep", vec![("note.txt", false)]),
     ] {
-        builder.folder(Path::new(folder_name));
+        builder.folder(Path::new(folder_name), false);
         for (name, is_folder) in items {
             builder.item(
                 name.as_bytes(),
@@ -118,7 +123,7 @@ fn paths(names: &[&str]) -> Arc<HashSet<PathBuf>> {
     Arc::new(
         names
             .iter()
-            .map(|name| Path::new("/r").join(name))
+            .map(|name| Path::new(ROOT).join(name))
             .collect(),
     )
 }
@@ -338,7 +343,7 @@ fn a_big_list_is_the_same_however_many_threads_make_it() {
             &About::made_up(false, n % 10, None),
         );
     }
-    let mut listing = Listing::new(Path::new("/r"));
+    let mut listing = Listing::new(Path::new(ROOT));
     listing.push(builder.finish());
     let mut ask = Ask::new(listing);
     ask.settings.sort = SortKey::Size;
