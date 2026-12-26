@@ -7,7 +7,7 @@ use maia_ui::{Button, Dialog as Sheet, Kind, TextField, style, words};
 use rune::{Cx, El, Icon, TextEdit, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::files::names;
 use crate::files::to_be_typed;
 
@@ -208,7 +208,7 @@ impl Dialog for Name {
             .hint(self.hint.clone())
             .wrong(!self.wrong.is_empty())
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.edit),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.edit),
                 |app: &mut App, _: &mut Tx| {
                     if let Some(it) = app.dialog_as::<Self>() {
                         it.wrong.clear();

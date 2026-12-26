@@ -18,7 +18,7 @@ use rune::{Cx, El, SecretInput, TextEdit, Tx};
 use super::common::{labelled, name};
 use super::secret_in;
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::engines::Engines;
 
 const NAME: &str = "compress/name";
@@ -217,7 +217,7 @@ impl Compress {
         TextField::new(look, NAME, &self.name, "Name")
             .wrong(self.name_trouble().is_some())
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.name),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.name),
                 |app: &mut App, _: &mut Tx| {
                     if let Some(it) = app.dialog_as::<Self>() {
                         it.named();

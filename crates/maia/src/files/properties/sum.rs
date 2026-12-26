@@ -10,7 +10,7 @@ use rune::{El, TextEdit, Tx};
 
 use super::{Properties, SIDE};
 use crate::app::App;
-use crate::dialog::{News, edit_in};
+use crate::dialog::News;
 
 /// What came of it: the digits, or why there are none.
 type Found = Result<String, String>;
@@ -85,7 +85,7 @@ impl Sum {
             .hint("Paste one to compare")
             .mono()
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Properties| &mut it.sum.wanted),
+                |app: &mut App| app.field_in(|it: &mut Properties| &mut it.sum.wanted),
                 |app: &mut App, _: &mut Tx| in_sum(app, Self::typed),
                 |_: &mut App, _: &mut Tx| {},
             );
