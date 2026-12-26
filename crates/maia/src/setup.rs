@@ -190,7 +190,7 @@ impl App {
 
     pub(super) fn run_setup(&mut self, command: Command, tx: &mut Tx) -> bool {
         match command {
-            Command::Install => self.set_up("Install failed", |maia| maia.install()),
+            Command::Install => self.set_up("Install failed", join::Joined::install),
             Command::Uninstall => self.show_over(
                 Ask::new(
                     &icons::TRASH_2,
@@ -199,7 +199,7 @@ impl App {
                 )
                 .danger()
                 .answer("Uninstall", |app, _| {
-                    app.set_up("Uninstall failed", |maia| maia.uninstall());
+                    app.set_up("Uninstall failed", join::Joined::uninstall);
                 }),
             ),
             Command::SetDefault => self.open_folders_here(true),

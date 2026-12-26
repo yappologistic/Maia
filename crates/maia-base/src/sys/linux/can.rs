@@ -4,9 +4,6 @@
 pub const CONFINE: bool = true;
 /// Files have an owner, a group and permission bits.
 pub const PERMISSIONS: bool = true;
-/// Maia can put itself among the applications of the person, and open folders for the others. Where
-/// it can't, an installer does it, and nothing opens folders but the system.
-pub const INSTALL_ITSELF: bool = true;
 /// A job can be done again as the administrator.
 pub const ADMINISTRATOR: bool = true;
 /// All that was written to a disk can be made to reach it at once. Where not, each file is.

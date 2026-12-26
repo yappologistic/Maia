@@ -1,6 +1,5 @@
 //! What a folder or an archive holds, as a short list.
 
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use maia_base::{names, say};
@@ -72,7 +71,7 @@ impl Contents {
         let entries = listing.folder(below).iter().filter_map(|item| {
             let name = item.path.file_name()?;
             Some(Entry {
-                kind: Kind::of(name.as_bytes(), item.folder, false),
+                kind: Kind::of(name.as_encoded_bytes(), item.folder, false),
                 name: name.to_string_lossy().into_owned(),
                 folder: item.folder,
                 size: item.size.filter(|_| !item.folder),
