@@ -1,0 +1,61 @@
+//! Only an `.exe` is a program. One is made that gives the script beside it to the shell of Git.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use maia_base::tool::Tools;
+
+/// Its source.
+const RUNNER: &str = include_str!("windows/runner.rs");
+
+pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf {
+    std::fs::write(folder.join(format!("{name}.sh")), script).expect("a script");
+    let path = folder.join(format!("{name}.exe"));
+    if !path.exists() {
+        std::fs::copy(&*BUILT, &path).expect("a copy of the runner");
+    }
+    path
+}
+
+pub(super) fn link_program(folder: &Path, name: &str, real: &Path) {
+    let real = real.display().to_string().replace('\\', "/");
+    write_program(folder, name, &format!("exec '{real}' \"$@\""));
+}
+
+/// The path without links in it, and without the `\\?\` that few programs take.
+pub(crate) fn real_path(path: &Path) -> PathBuf {
+    let path = path.canonicalize().expect("a real path");
+    let plain = path.to_str().and_then(|path| path.strip_prefix(r"\\?\"));
+    plain.map(PathBuf::from).unwrap_or(path)
+}
+
+/// The runner. The first test that needs it builds it beside the tests, for all that come after:
+/// `rustc` is there whenever tests are run from source.
+static BUILT: LazyLock<PathBuf> = LazyLock::new(|| {
+    let mut print = DefaultHasher::new();
+    RUNNER.hash(&mut print);
+    let tests = std::env::current_exe().expect("the tests are a program");
+    let built = tests.with_file_name(format!("stand-in-{:x}.exe", print.finish()));
+    if built.exists() {
+        return built;
+    }
+    let source = tests.with_file_name(format!("stand-in-{}.rs", std::process::id()));
+    let program = source.with_extension("exe");
+    std::fs::write(&source, RUNNER).expect("a source file");
+    let rustc = Tools::system().tool("rustc").expect("rustc on PATH");
+    let answer = rustc
+        .args(["--edition=2024", "-Copt-level=s", "-Cstrip=symbols", "-o"])
+        .args([&program, &source])
+        .timeout(Duration::from_mins(2))
+        .run()
+        .expect("rustc runs");
+    assert!(answer.ok(), "{}", answer.complaint);
+    let _ = std::fs::remove_file(source);
+    // Other tests may have been at it too.
+    if std::fs::rename(&program, &built).is_err() && !built.exists() {
+        return program;
+    }
+    built
+});
