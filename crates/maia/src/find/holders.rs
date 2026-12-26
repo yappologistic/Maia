@@ -65,7 +65,7 @@ impl Users {
     /// Asks before the program of the row `at` is stopped, when it is one of the person's own.
     fn ask(&mut self, at: usize, now: f64) -> News {
         self.at = at;
-        let process = self.process(at).filter(|process| process.is_mine());
+        let process = self.process(at).filter(|process| process.is_mine);
         let Some(process) = process.cloned() else {
             return News::Some;
         };
@@ -254,15 +254,13 @@ fn one(app: &App, at: usize) -> El {
     );
     about.extend(hold.as_ref().map(maia_find::holders::Hold::text));
     about.extend(port.as_ref().map(maia_find::holders::Port::text));
-    let mine = process.as_ref().is_some_and(Process::is_mine);
-    let uid = process
-        .as_ref()
-        .map(|process| process.uid)
-        .or(port.as_ref().map(|port| port.uid));
-    let owner = uid.filter(|_| !mine).map(|uid| {
-        let name = maia_base::people::name(maia_base::people::users(), uid);
-        maia_ui::badge(look, name, faint)
-    });
+    let mine = process.as_ref().is_some_and(|process| process.is_mine);
+    let owner = match (process, port) {
+        (Some(process), _) => process.owner.as_ref(),
+        (None, port) => port.as_ref().and_then(|port| port.owner.as_ref()),
+    };
+    let owner = owner.filter(|_| !mine);
+    let owner = owner.map(|name| maia_ui::badge(look, name.clone(), faint));
     let number = port.as_ref().map(|port| {
         rune::row()
             .w(56.0)

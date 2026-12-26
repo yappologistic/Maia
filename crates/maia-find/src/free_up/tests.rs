@@ -25,7 +25,13 @@ fn home() -> (Tree, Places) {
     }
     let home = tree.path("home");
     let places = Places {
-        cache: home.join(".cache"),
+        kept: [
+            (".cache/thumbnails", What::Thumbnails),
+            (".cache/pip", What::Cache("pip downloads")),
+            (".npm/_cacache", What::Cache("npm downloads")),
+        ]
+        .map(|(path, what)| (home.join(path), what))
+        .into(),
         trashes: vec![home.join(".local/share/Trash")],
         home,
     };
@@ -110,6 +116,18 @@ fn what_comes_back_is_found_and_nothing_twice() {
 }
 
 #[test]
+fn every_system_has_caches_of_tools() {
+    let places = Places::of("home".into(), Path::new("caches"), Vec::new());
+    let has = |name: &'static str| {
+        let mut kept = places.kept.iter();
+        kept.any(|(path, what)| {
+            *what == What::Cache(name) && (path.starts_with("home") || path.starts_with("caches"))
+        })
+    };
+    assert!(has("npm downloads") && has("pip downloads") && has("Cargo downloads"));
+}
+
+#[test]
 fn a_link_is_never_a_cache() {
     let (tree, places) = home();
     fs::rename(tree.path("home/.cache/pip"), tree.path("mine")).unwrap();
@@ -191,10 +209,10 @@ fn what_was_chosen_goes_and_the_rest_stays() {
         "pip downloads, npm downloads · downloaded again when needed"
     );
     assert_eq!(free.sections()[4].text(), "1 item · gone for good");
-    assert!(!free.question().contains("trash"));
+    assert!(!free.question().contains(the_bin!()));
     free.toggle(Row::Part(2, 1));
     free.toggle(Row::Section(4));
-    assert!(free.question().contains("trash"));
+    assert!(free.question().contains(the_bin!()));
     let going = gone(&mut free);
     let paths = [
         ".cache/pip",
@@ -272,9 +290,9 @@ fn an_empty_home_says_so() {
     let home = tree.folder("home");
     let trash = tree.folder("home/.local/share/Trash/files");
     let places = Places {
-        cache: home.join(".cache"),
         trashes: vec![trash.parent().unwrap().to_path_buf()],
         home,
+        ..Places::default()
     };
     let mut free = started(&tree, places);
     assert_eq!(free.status(), "Nothing here that comes back by itself");
