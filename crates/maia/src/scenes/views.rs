@@ -16,6 +16,7 @@ pub(super) const ALL: &[Scene] = &[
     ("view-columns-dark", columns_dark),
     ("view-stack", stack),
     ("view-stack-dark", stack_dark),
+    ("view-stack-plain", stack_plain),
     ("view-calendar", calendar),
     ("view-calendar-dark", calendar_dark),
     ("view-pick", pick),
@@ -154,7 +155,16 @@ fn columns_dark(app: &mut App) {
 
 /// Pictures one at a time.
 fn stack(app: &mut App) {
-    go(app, "Pictures");
+    stack_of(app, "Pictures");
+}
+
+/// The same of things that have none.
+fn stack_plain(app: &mut App) {
+    stack_of(app, "Documents");
+}
+
+fn stack_of(app: &mut App, folder: &str) {
+    go(app, folder);
     app.tab_mut().settings.stack_view = true;
     app.tab_mut().refresh();
     app.settle();

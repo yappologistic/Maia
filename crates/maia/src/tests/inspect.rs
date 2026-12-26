@@ -6,7 +6,7 @@ use maia_fs::look::{Column, SortKey};
 use super::Stage;
 use crate::list::STOPS;
 
-const PHOTO: &[u8] = include_bytes!("../../../maia-media/samples/grey.jpg");
+pub(super) const PHOTO: &[u8] = include_bytes!("../../../maia-media/samples/grey.jpg");
 
 impl Stage {
     /// Puts a file with these bytes into the home folder and waits until it is listed.
