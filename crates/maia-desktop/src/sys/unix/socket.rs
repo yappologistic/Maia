@@ -31,8 +31,11 @@ pub(crate) fn wait_until(stream: &UnixStream, until: Instant) -> io::Result<bool
         return Ok(false);
     }
     // The kernel rounds to its own ticks, and std takes zero for a mistake.
-    stream.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
-    Ok(true)
+    match stream.set_read_timeout(Some(left.max(Duration::from_millis(1)))) {
+        // macOS says so once both ends have said all they will: nothing is waited for then.
+        Err(why) if why.kind() == io::ErrorKind::InvalidInput => Ok(true),
+        set => set.map(|()| true),
+    }
 }
 
 /// Everything until the other end stops writing: at most `most` bytes, and all of it before

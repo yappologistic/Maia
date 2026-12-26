@@ -229,8 +229,14 @@ mod tests {
     /// Where a session of a test's own listens.
     fn place(name: &str) -> PathBuf {
         let mut session = Session::bare();
-        session.display_name = format!("{name}-{}", std::process::id());
-        socket_path(&Folders::below(&folder(name)), &session)
+        session.display_name = format!("{name}{}", std::process::id());
+        let folder = folder(name);
+        // The path of a socket may be a hundred letters long, and the folder has most of them.
+        let folders = Folders {
+            runtime: Some(folder.clone()),
+            ..Folders::below(&folder)
+        };
+        socket_path(&folders, &session)
     }
 
     #[test]

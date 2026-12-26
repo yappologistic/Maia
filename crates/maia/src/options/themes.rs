@@ -285,22 +285,10 @@ impl Themes {
         let label = line(name, style::TEXT, look.colors.quiet).a11y_hidden();
         [label, switch]
     }
-}
 
-impl Dialog for Themes {
-    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
-        let look = &app.look;
-        let (wide, _) = cx.window_size();
-        let whole = SIZE[0].min(wide - 48.0);
-        let room = whole - 32.0;
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a few cards, never fewer than one"
-        )]
-        let fit = ((room + GAP) / (CARD[0] + GAP)).max(1.0) as usize;
-        self.wide.set(fit);
-        let find = TextField::new(look, FIND, &self.find, "Search themes")
+    /// The field that finds one.
+    fn search(&self, look: &Look) -> El {
+        TextField::new(look, FIND, &self.find, "Search themes")
             .icon(&icons::SEARCH)
             .first()
             .el(
@@ -313,8 +301,11 @@ impl Dialog for Themes {
                 },
                 |_: &mut App, _: &mut Tx| {},
             )
-            .w((whole - 190.0).clamp(120.0, 240.0));
-        let shades = Segments::new(
+    }
+
+    /// Light ones, dark ones, or all.
+    fn shades(&self, look: &Look) -> El {
+        Segments::new(
             look,
             "themes/shades",
             "Which themes",
@@ -330,17 +321,11 @@ impl Dialog for Themes {
                 it.look(app);
                 News::Some
             });
-        });
-        let above = rune::row()
-            .w_full()
-            .px(16.0)
-            .pb(12.0)
-            .gap(12.0)
-            .items_center()
-            .child(shades)
-            .child(rune::spacer())
-            // In a small window it is found in Options.
-            .children((whole >= 520.0).then(|| Self::code(app)).into_iter().flatten());
+        })
+    }
+
+    /// The cards, `fit` in a row.
+    fn rows(&self, look: &Look, fit: usize) -> El {
         let list = rune::col()
             .key(LIST)
             .w_full()
@@ -350,7 +335,7 @@ impl Dialog for Themes {
             .px(16.0)
             .scroll(ScrollSpec::default())
             .scroll_margin(4.0);
-        let list = if self.list.is_empty() {
+        if self.list.is_empty() {
             list.center().child(empty(
                 look,
                 &icons::PALETTE,
@@ -378,15 +363,41 @@ impl Dialog for Themes {
                     .reveal_selected(true)
                     .virtual_selected_row(Some(&format!("themes/row/{}", self.at / fit))),
             )
-        };
+        }
+    }
+}
+
+impl Dialog for Themes {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
+        let look = &app.look;
+        let (wide, _) = cx.window_size();
+        let whole = SIZE[0].min(wide - 48.0);
+        let room = whole - 32.0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a few cards, never fewer than one"
+        )]
+        let fit = ((room + GAP) / (CARD[0] + GAP)).max(1.0) as usize;
+        self.wide.set(fit);
+        let above = rune::row()
+            .w_full()
+            .px(16.0)
+            .pb(12.0)
+            .gap(12.0)
+            .items_center()
+            .child(self.shades(look))
+            .child(rune::spacer())
+            // In a small window it is found in Options.
+            .children((whole >= 520.0).then(|| Self::code(app)).into_iter().flatten());
         let count = maia_base::say::count(self.list.len(), "theme", "themes");
         let now = self.marked().map_or("", |theme| theme.name);
         Sheet::new(look, "themes", "Themes")
             .width(SIZE[0])
             .height(SIZE[1])
             .flush()
-            .head([find])
-            .body([above, list])
+            .head([self.search(look).w((whole - 190.0).clamp(120.0, 240.0))])
+            .body([above, self.rows(look, fit)])
             .foot([
                 line(count, style::META, look.colors.quiet),
                 rune::spacer(),

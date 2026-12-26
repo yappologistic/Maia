@@ -168,26 +168,113 @@ fn told_apart(app: &App, panel: &Panel, tab: &Tab) -> Option<String> {
     Some(app.name_of_path(above))
 }
 
+/// One tab of a strip.
+struct Shown<'a> {
+    app: &'a App,
+    panel: &'a Panel,
+    tab: &'a Tab,
+    is_front: bool,
+    width: f32,
+}
+
+impl Shown<'_> {
+    /// Its sign, and in its place how far the work in its folder is.
+    fn sign(&self) -> El {
+        let (app, look, tab) = (self.app, &self.app.look, self.tab);
+        let c = &look.colors;
+        if tab.is_busy() && !tab.is_real() {
+            return spinner(look, 14.0, c.quiet);
+        }
+        let work = tab.is_real().then(|| files::work_into(app, &tab.path));
+        if let Some(share) = work.flatten() {
+            return super::kinds::share(look, share);
+        }
+        let color = if self.is_front {
+            c.accent_text
+        } else {
+            c.faint
+        };
+        rune::icon(app.icon_of(tab), 14.0).color(color)
+    }
+
+    /// Its title, and the folder it is in where another has the same.
+    fn name(&self, title: String) -> El {
+        let c = &self.app.look.colors;
+        let ink = if self.is_front { c.ink } else { c.quiet };
+        let within = told_apart(self.app, self.panel, self.tab);
+        // It gives way before the name does.
+        let within = within
+            .filter(|_| self.width >= ROOMY)
+            .map(|above| line(above, style::META, c.quiet).shrink_by(9.0).min_w(0.0));
+        rune::row()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .gap(6.0)
+            .items_center()
+            .child(line(title, style::LABEL, ink).shrink().min_w(0.0))
+            .children(within)
+    }
+
+    /// The tab, with `close` at its end.
+    fn body(&self, close: Option<El>) -> El {
+        let (app, look, tab) = (self.app, &self.app.look, self.tab);
+        let c = &look.colors;
+        let title = app.title_of(tab);
+        let name = (!tab.pinned).then(|| self.name(title.clone()));
+        let mut body = rune::row()
+            .key(format!("tab/{}", tab.id))
+            .size(self.width, HIGH)
+            .pl(if tab.pinned { 0.0 } else { 10.0 })
+            .pr(match (tab.pinned, close.is_some()) {
+                (true, _) => 0.0,
+                (_, true) => 3.0,
+                (_, false) => 8.0,
+            })
+            .gap(7.0)
+            .items_center()
+            .radius(look.corner(style::CONTROL + 1.0))
+            .hover_group()
+            .role("tab")
+            .label(title)
+            .a11y_selected(self.is_front)
+            .focusable(true)
+            .focus_ring(2.0, -2.0, c.accent)
+            .child(self.sign())
+            .children(name)
+            .children(close);
+        if tab.pinned {
+            body = body.justify_center();
+        }
+        if tab.is_real() {
+            body = look.helped(body, app.short(&tab.path));
+        }
+        body = if self.is_front {
+            body.fill(c.sheet)
+                .shadow(1.0, 3.0, c.shadow.alpha(c.shadow.a * 0.35))
+        } else {
+            body.hover_fill(c.hover)
+        };
+        if tab.smart.is_none() {
+            let target = files::Target::Tab(tab.id, tab.path.clone());
+            body = files::lands(app, body, target);
+        }
+        body
+    }
+}
+
+/// The tab at `at` in `panel`, and what the pointer does with it.
 fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
-    let (look, id) = (&app.look, panel.id);
-    let c = &look.colors;
     let Some(tab) = panel.tabs().get(at) else {
         return rune::el();
     };
-    let front = panel.front() == at;
-    let (tab_id, title) = (tab.id, app.title_of(tab));
-    let ink = if front { c.ink } else { c.quiet };
-    let width = widths.of(panel, at);
-    let work = tab
-        .is_real()
-        .then(|| files::work_into(app, &tab.path))
-        .flatten();
-    let icon = if tab.is_busy() && !tab.is_real() {
-        spinner(look, 14.0, c.quiet)
-    } else if let Some(share) = work {
-        super::kinds::share(look, share)
-    } else {
-        rune::icon(app.icon_of(tab), 14.0).color(if front { c.accent_text } else { c.faint })
+    let (id, tab_id) = (panel.id, tab.id);
+    let shown = Shown {
+        app,
+        panel,
+        tab,
+        is_front: panel.front() == at,
+        width: widths.of(panel, at),
     };
     let held = Held {
         widths,
@@ -199,71 +286,18 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
             panel.held = Some(held);
         }
     };
-    let close = (!tab.pinned && (front || width >= ROOMY)).then(|| {
-        IconButton::new(
-            look,
-            format!("close-tab/{tab_id}"),
-            &icons::WINDOW_CLOSE,
-            "Close tab",
-        )
-        .size(24.0)
-        .on_press(shut)
-        .el()
-        .group_opacity(if front { 0.7 } else { 0.0 }, 1.0)
+    let has_cross = !tab.pinned && (shown.is_front || shown.width >= ROOMY);
+    let close = has_cross.then(|| {
+        let key = format!("close-tab/{tab_id}");
+        IconButton::new(&app.look, key, &icons::WINDOW_CLOSE, "Close tab")
+            .size(24.0)
+            .on_press(shut)
+            .el()
+            .group_opacity(if shown.is_front { 0.7 } else { 0.0 }, 1.0)
     });
-    let name = (!tab.pinned).then(|| {
-        let name = line(title.clone(), style::LABEL, ink).shrink().min_w(0.0);
-        // It gives way before the name does.
-        let within = told_apart(app, panel, tab).filter(|_| width >= ROOMY);
-        let within =
-            within.map(|above| line(above, style::META, c.quiet).shrink_by(9.0).min_w(0.0));
-        rune::row()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .gap(6.0)
-            .items_center()
-            .child(name)
-            .children(within)
-    });
-    let mut body = rune::row()
-        .key(format!("tab/{tab_id}"))
-        .size(width, HIGH)
-        .pl(if tab.pinned { 0.0 } else { 10.0 })
-        .pr(match (tab.pinned, close.is_some()) {
-            (true, _) => 0.0,
-            (_, true) => 3.0,
-            (_, false) => 8.0,
-        })
-        .gap(7.0)
-        .items_center()
-        .radius(look.corner(style::CONTROL + 1.0))
-        .hover_group()
-        .role("tab")
-        .label(title)
-        .a11y_selected(front)
-        .focusable(true)
-        .focus_ring(2.0, -2.0, c.accent)
-        .child(icon)
-        .children(name)
-        .children(close);
-    if tab.pinned {
-        body = body.justify_center();
-    }
-    if tab.is_real() {
-        body = look.helped(body, app.short(&tab.path));
-    }
-    body = if front {
-        body.fill(c.sheet)
-            .shadow(1.0, 3.0, c.shadow.alpha(c.shadow.a * 0.35))
-    } else {
-        body.hover_fill(c.hover)
-    };
-    if tab.smart.is_none() {
-        let target = files::Target::Tab(tab_id, tab.path.clone());
-        body = files::lands(app, body, target);
-    }
-    body.press_on_down()
+    shown
+        .body(close)
+        .press_on_down()
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
             app.show_tab(id, tab_id, tx);
