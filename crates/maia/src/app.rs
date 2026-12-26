@@ -40,7 +40,7 @@ use crate::sidebar::Sidebar;
 use crate::start::Requests;
 use crate::state::{Input, Over, Underway};
 use crate::tab::{Moment, Rules, Tab};
-use crate::terminal::{self, Terminal};
+use crate::terminal::Terminal;
 use crate::views::Views;
 
 /// Wakes the window for a list that is worked out again in a moment.
@@ -90,8 +90,6 @@ pub struct App {
     pub placed: Placed,
     /// The terminal under the files.
     pub terminal: Terminal,
-    /// How high it is.
-    pub terminal_height: f32,
     /// How pages stand beside lists.
     pub pages: Pages,
     /// What later launches and other programs ask.
@@ -158,8 +156,11 @@ impl App {
             font: String::new(),
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
-            terminal: Terminal::new(engines.around.shell.clone(), engines.bell.wake()),
-            terminal_height: terminal::height(session.terminal_height),
+            terminal: Terminal::new(
+                engines.around.shell.clone(),
+                engines.bell.wake(),
+                session.terminal_height,
+            ),
             pages: Pages::new(session.page_share, session.page_fills),
             requests: Requests::default(),
             places: Places::default(),
@@ -494,7 +495,7 @@ impl App {
     /// Where the parts of a window of `size` lie.
     pub fn frame(&self, size: (f32, f32)) -> Frame {
         let side = self.sidebar.open.then_some(self.sidebar.width);
-        let under = self.terminal.is_open().then_some(self.terminal_height);
+        let under = self.terminal.is_open().then_some(self.terminal.height);
         let (wide, high) = size;
         // The answer to a question for a file stands below everything.
         if self.picking.is_none() {
