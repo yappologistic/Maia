@@ -84,10 +84,6 @@ fn a_name_that_is_taken_is_said_and_not_written_over() {
     assert!(stage.is("mine (1).zip"));
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "another program says whether it opens"
-)]
 #[test]
 fn passwords_have_to_agree() {
     let Some(mut stage) = stage() else { return };
@@ -108,12 +104,8 @@ fn passwords_have_to_agree() {
     stage.press("enter");
     stage.rest();
     assert!(stage.is("notes.zip"));
-    let look = std::process::Command::new("7z")
-        .args(["t", "-pnot-it"])
-        .arg(stage.path("notes.zip"))
-        .output()
-        .unwrap();
-    assert!(!look.status.success(), "it opens with any password");
+    let opens = |password| stage.done_by("7z", &["t", password, "notes.zip"]);
+    assert!(opens("-pone") && !opens("-pnot-it"), "a password for show");
 }
 
 #[test]
