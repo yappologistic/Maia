@@ -19,6 +19,7 @@ mod line;
 mod link;
 mod mouse;
 mod palette;
+mod program;
 mod prompt;
 mod pty;
 mod row;
@@ -26,6 +27,7 @@ mod screen;
 mod search;
 mod shell;
 mod shells;
+mod sys;
 #[cfg(test)]
 mod tests;
 
@@ -38,9 +40,10 @@ pub use line::{Hyperlink, Line, Pinned, Span as StyledSpan};
 pub use link::{Target, link_at, resolve, split_line};
 pub use mouse::{Button, Encoding, Modifiers, Mouse, MouseEvent, Tracking};
 pub use palette::{Paint, Palette, Rgb};
+pub use program::Program;
 pub use pty::Pty;
 pub use screen::read::{Cursor, Place, Span, View};
 pub use screen::{CursorShape, Screen, Size};
 pub use search::{MOST_MATCHES, Search};
-pub use shell::{Name, Program, Shell};
+pub use shell::{Name, Shell};
 pub use shells::{Panel, Shells};

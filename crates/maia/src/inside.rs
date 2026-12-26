@@ -1,6 +1,5 @@
 //! Archives in lists: a path below an archive's own is a folder in it.
 
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -52,7 +51,7 @@ fn batch(listing: &Listing, below: &Path) -> Batch {
                 }
             });
         let about = About::made_up(item.folder, item.size.unwrap_or_default(), modified);
-        builder.item(name.as_bytes(), &about);
+        builder.item(name.as_encoded_bytes(), &about);
     }
     builder.finish()
 }

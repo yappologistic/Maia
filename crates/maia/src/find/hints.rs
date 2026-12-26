@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
+use maia_base::people;
 use maia_base::say;
-use maia_fs::people;
 use maia_fs::query::{Filter, parse};
 use maia_ui::{IconButton, Item, Look, icons, line, style, words};
 use rune::{El, Span, TextEdit, Tx};

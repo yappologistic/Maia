@@ -6,6 +6,7 @@ use rune::{Drag, El, Phase, Picked, Tx};
 
 use crate::app::App;
 use crate::frame::Rect;
+use crate::keys;
 use crate::panel::Panel;
 use crate::panels::{Edge, Id};
 
@@ -112,7 +113,7 @@ impl App {
             Phase::Down => self.docking = None,
             Phase::Move => {
                 let at = drag.window_point();
-                let copies = tx.mods().cmd;
+                let copies = keys::dragging(tx.mods()).0;
                 tx.elements_at(at[0], at[1], move |app: &mut Self, found, _| {
                     let over = match strip_of(&found) {
                         // Among its own neighbours it only changes places with them.

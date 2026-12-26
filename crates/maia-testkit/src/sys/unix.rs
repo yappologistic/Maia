@@ -29,6 +29,11 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     true
 }
 
+pub(super) fn hide_dotted(at: &Path) {
+    let name = at.file_name().unwrap_or_default().as_encoded_bytes();
+    assert!(name.starts_with(b"."), "only a dot hides a file");
+}
+
 pub(super) fn make_pipe(at: &Path) -> bool {
     let tool = Tools::system().tool("mkfifo").expect("mkfifo");
     tool.arg(at).run().expect("a pipe").ok()

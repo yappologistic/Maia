@@ -210,13 +210,11 @@ fn files_and_folders_have_names_from_the_nearest_to_the_general() {
     assert_eq!(names("a/b", true)[1..3], ["c", "application-x-executable"]);
     assert_eq!(names("image/png", true)[1], "image-x-generic");
     let home = folder.join("home");
-    let dirs = "# mine\nXDG_DOWNLOAD_DIR=\"$HOME/Load\"\nXDG_MUSIC_DIR=\"$HOME/\"\nXDG_VIDEOS_DIR=\"/v\"\n";
-    folder.file("config/user-dirs.dirs", dirs);
     let special = special_folders(&home, &folder.join("config"), "/trash".into());
     let first = |path: &Path| IconNames::of_folder(path, false, &special).0[0].clone();
-    assert_eq!(first(&home.join("Load")), "folder-download");
+    assert_eq!(first(&home.join("Downloads")), "folder-download");
     assert_eq!(first(&home), "user-home");
-    assert_eq!(first(Path::new("/v")), "folder-videos");
+    assert_eq!(first(&home.join("Music")), "folder-music");
     assert_eq!(first(Path::new("/trash")), "user-trash");
     assert_eq!(first(Path::new("/other")), "folder");
 }

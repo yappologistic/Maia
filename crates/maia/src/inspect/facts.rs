@@ -1,12 +1,11 @@
 //! The facts about a file, below its preview.
 
 use std::fs::Metadata;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
+use maia_base::people;
 use maia_base::{say, time};
 use maia_fs::origin::{self, Origin};
-use maia_fs::people;
 use maia_media::exif;
 use maia_ui::{line, style};
 use rune::{Color, El, ScrollSpec, Tx};
@@ -15,6 +14,7 @@ use super::show::Place;
 use super::subject::Subject;
 use super::turn::Now;
 use crate::app::App;
+use crate::sys;
 
 /// The room for the names of facts.
 const NAMES: f32 = 86.0;
@@ -115,7 +115,8 @@ impl Facts {
             add(Fact::new("Modified", at));
         }
         if let Some(about) = &whole {
-            add(Fact::new("Permissions", rights(about)));
+            let (name, words) = sys::rights(about);
+            add(Fact::new(name, words));
         }
         if subject.link
             && let Ok(to) = std::fs::read_link(&subject.path)
@@ -178,35 +179,10 @@ impl Facts {
         if let Ok(at) = about.accessed() {
             add("Accessed", moment(time::seconds(at), pattern));
         }
-        add("Changed", moment(about.ctime(), pattern));
-        add("Owner", people::name(people::users(), about.uid()));
-        add("Group", people::name(people::groups(), about.gid()));
-        add("Links", say::number(about.nlink()));
-        add("Inode", about.ino().to_string());
-        let device = about.dev();
-        add("Device", format!("{}:{}", major(device), minor(device)));
-        let taken = about.blocks().saturating_mul(512);
-        add("On disk", say::size(taken));
+        for (name, words) in sys::more(about, |at| moment(at, pattern)) {
+            add(name, words);
+        }
     }
-}
-
-/// The two halves of a device's number, as Linux packs them.
-fn major(device: u64) -> u64 {
-    (device >> 8 & 0xfff) | (device >> 32 & !0xfff)
-}
-
-fn minor(device: u64) -> u64 {
-    (device & 0xff) | (device >> 12 & 0xffff_ff00)
-}
-
-/// "rw-r--r-- (644)".
-fn rights(about: &Metadata) -> String {
-    let kind = about.file_type();
-    let mode = about.mode();
-    let words = say::mode(mode, about.is_dir());
-    let words = words.get(1..).unwrap_or(&words);
-    let end = if kind.is_socket() { " socket" } else { "" };
-    format!("{words} ({:o}){end}", mode & 0o7777)
 }
 
 /// Everything said of what is shown now, in order.

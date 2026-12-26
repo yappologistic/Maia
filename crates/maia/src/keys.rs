@@ -186,6 +186,16 @@ pub fn types(mods: Mods) -> bool {
     })
 }
 
+/// Whether what is dragged is to be copied, and whether it is to be moved, by the keys held; with
+/// both it is linked to.
+pub fn dragging(mods: Mods) -> (bool, bool) {
+    if CONTROL_APART {
+        (mods.alt, mods.cmd)
+    } else {
+        (mods.cmd, mods.shift)
+    }
+}
+
 /// The chord of a button of the mouse besides the two everything is pressed with.
 pub fn of_mouse(button: PointerButton, mods: Mods) -> Option<Chord> {
     let number = match button {

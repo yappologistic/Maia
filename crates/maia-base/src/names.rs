@@ -1,5 +1,6 @@
 //! File names: how they sort, and what their extension is.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 
@@ -42,6 +43,22 @@ impl std::error::Error for Unfit {}
 /// have such a name all the same: another system wrote it.
 pub fn unfit(name: &OsStr) -> Option<Unfit> {
     crate::sys::disk::unfit(name)
+}
+
+/// The name that `bytes` already are. `None` when no name of this system has such bytes, which
+/// can only be when they come from elsewhere, such as an archive.
+pub fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    crate::sys::disk::borrowed(bytes)
+}
+
+/// The name that `bytes` are or, when they are none, the closest one there is.
+pub fn os(bytes: &[u8]) -> Cow<'_, OsStr> {
+    borrowed(bytes).map_or_else(|| from_bytes(bytes.to_vec()).into(), Cow::Borrowed)
+}
+
+/// Whether the system takes a name for one that is not to be shown.
+pub fn is_hidden(name: &[u8]) -> bool {
+    crate::can::DOTS_HIDE && name.first() == Some(&b'.')
 }
 
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use maia_fs::people;
+use maia_base::people;
 
 use crate::administrator::Errand;
 pub(crate) use crate::sys::permissions::{apply, turn};

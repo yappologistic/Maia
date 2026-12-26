@@ -49,10 +49,7 @@ fn show(app: &mut App, keys: bool, find: Option<&str>) {
 
 fn made_up(app: &mut App) {
     go(app, "Documents");
-    app.terminal_runs(Program {
-        path: "/bin/sh".into(),
-        arguments: ["-c", PRINTED].map(Into::into).to_vec(),
-    });
+    app.terminal_runs(Program::new("/bin/sh").args(["-c", PRINTED]));
     app.terminal_height = 330.0;
 }
 

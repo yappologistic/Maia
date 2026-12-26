@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
+use maia_base::names;
 use maia_base::work::Cancel;
 use maia_fs::listing::{Item, Listing};
 use maia_fs::view::View;
@@ -130,8 +131,7 @@ fn compared(lists: &[(Listing, Arc<View>); 2]) -> Found {
 }
 
 fn path_of(folder: &Path, name: &[u8]) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt;
-    folder.join(std::ffi::OsStr::from_bytes(name))
+    folder.join(names::from_bytes(name.to_vec()))
 }
 
 impl App {
