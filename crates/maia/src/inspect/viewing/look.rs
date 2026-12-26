@@ -200,11 +200,8 @@ impl App {
             .role("group")
             .label("All pictures")
             .on_pointer_move_local(|app: &mut App, at: PointerEvent, tx: &mut Tx| {
-                app.stir_viewer();
-                if let Some(viewing) = &mut app.inspect.viewing {
-                    viewing.near = Some(at.x);
-                    tx.instant();
-                }
+                app.point_in_viewer(Some(at.x));
+                tx.instant();
             })
             // What cannot be seen is not under the pointer either, so this stays.
             .child(
@@ -450,11 +447,10 @@ fn stage_answers(stage: El, size: [f32; 2]) -> El {
         [x, y - size[1] / 2.0]
     };
     stage
-        .on_pointer_move_local(|app: &mut App, _: PointerEvent, _: &mut Tx| {
-            app.stir_viewer();
-            if let Some(viewing) = &mut app.inspect.viewing {
-                viewing.near = None;
-            }
+        .on_pointer_move_local(move |app: &mut App, at: PointerEvent, _: &mut Tx| {
+            // The row is not under the pointer yet when nothing was over the picture.
+            let is_at_strip = at.y >= size[1] - HIGH;
+            app.point_in_viewer(is_at_strip.then_some(at.x));
         })
         .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
             let wheel = app.wheel_way(wheel);
