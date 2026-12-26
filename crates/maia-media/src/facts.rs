@@ -264,13 +264,12 @@ mod tests {
     #[test]
     fn films_are_asked_about_once_until_they_change() {
         let folder = Folder::new();
-        let script = "cat <<'E'
+        let script = "echo '
 streams.stream.0.codec_type=\"video\"
 streams.stream.0.width=320
 streams.stream.0.height=240
 format.duration=\"2.5\"
-format.tags.creation_time=\"2024-05-01T10:00:00.000000Z\"
-E";
+format.tags.creation_time=\"2024-05-01T10:00:00.000000Z\"'";
         let log = folder.join("log");
         folder.program("ffprobe", &format!("echo run >> {}\n{script}", shell(&log)));
         let film = folder.file("clip.MP4", "film");

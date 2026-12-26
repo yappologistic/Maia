@@ -243,13 +243,12 @@ fn a_film_is_played_once_it_is_known() {
     folder.program(
         "ffprobe",
         r#"case "$*" in *bad*) exit 1;; esac
-cat <<'END'
+echo '
 streams.stream.0.codec_type="video"
 streams.stream.0.codec_name="h264"
 streams.stream.0.width=4000
 streams.stream.0.height=2000
-format.duration="12.5"
-END"#,
+format.duration="12.5"'"#,
     );
     let film = |name| match open(&folder, name, "video/mp4", true) {
         Some(Preview::Media(media)) => media,

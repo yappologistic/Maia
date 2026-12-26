@@ -214,7 +214,7 @@ mod tests {
         folder.file("a.nef", "nef");
         let png = encode_png(&plain(200, 100, [5, 6, 7, 255]), &[]).unwrap();
         folder.file("made.png", png);
-        folder.program("magick", "exit 1");
+        let magick = folder.program("magick", "exit 1");
         folder.program(
             "heif-dec",
             &format!("cp {}/made.png \"$2\"", shell(&folder)),
@@ -231,7 +231,7 @@ mod tests {
         );
         let tools = Tools::stand_ins(&folder.join("bin"));
         assert!(can_read(&tools, "HEIC") && !can_read(&tools, "png"));
-        std::fs::remove_file(folder.join("bin/magick")).unwrap();
+        std::fs::remove_file(magick).unwrap();
         assert!(can_read(&tools, "avif") && !can_read(&tools, "tiff"));
         assert_eq!(
             missing("tif"),
