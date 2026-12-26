@@ -1,0 +1,277 @@
+//! Buttons.
+
+use rune::{Color, El, Icon, IntoPressHandler, TxHandler};
+
+use crate::look::Look;
+use crate::show::spinner;
+use crate::style;
+
+/// How much a button asks for attention.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// The one thing to do here.
+    Main,
+    /// Something else to do.
+    #[default]
+    Quiet,
+    /// Beside a stronger one, or in a bar.
+    Plain,
+    /// Something is lost by it.
+    Danger,
+}
+
+impl Kind {
+    fn paint(self, look: &Look) -> (Option<Color>, Color) {
+        let c = &look.colors;
+        match self {
+            Self::Main => (Some(c.accent), c.on_accent),
+            Self::Quiet => (Some(c.field), c.ink),
+            Self::Plain => (None, c.ink),
+            Self::Danger => {
+                let light = maia_theme::contrast(c.danger, Color::WHITE);
+                let dark = maia_theme::contrast(c.danger, Color::BLACK);
+                (
+                    Some(c.danger),
+                    if light > dark {
+                        Color::WHITE
+                    } else {
+                        Color::BLACK
+                    },
+                )
+            }
+        }
+    }
+}
+
+/// A button with words on it.
+pub struct Button<'a> {
+    look: &'a Look,
+    key: String,
+    label: String,
+    kind: Kind,
+    icon: Option<&'static Icon>,
+    keys: Vec<String>,
+    help: Option<String>,
+    off: bool,
+    busy: bool,
+    press: Option<TxHandler>,
+}
+
+impl<'a> Button<'a> {
+    /// A button that says `label`. `key` is its own in the window.
+    pub fn new(look: &'a Look, key: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            look,
+            key: key.into(),
+            label: label.into(),
+            kind: Kind::default(),
+            icon: None,
+            keys: Vec::new(),
+            help: None,
+            off: false,
+            busy: false,
+            press: None,
+        }
+    }
+
+    /// How much it asks for attention.
+    #[must_use]
+    pub fn kind(mut self, kind: Kind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// A sign before its words.
+    #[must_use]
+    pub fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// What more there is to say about it, and its keys, once the pointer rests on it.
+    #[must_use]
+    pub fn help(mut self, what: impl Into<String>, keys: Vec<String>) -> Self {
+        self.help = Some(what.into());
+        self.keys = keys;
+        self
+    }
+
+    /// Whether there is nothing it could do now.
+    #[must_use]
+    pub fn off(mut self, off: bool) -> Self {
+        self.off = off;
+        self
+    }
+
+    /// Whether what it does is being done.
+    #[must_use]
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
+    /// What it does.
+    #[must_use]
+    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
+        self.press = Some(press.into_tx_handler());
+        self
+    }
+
+    /// The element.
+    pub fn el(self) -> El {
+        let look = self.look;
+        let (ground, ink) = self.kind.paint(look);
+        let still = self.off || self.busy;
+        let sign = if self.busy {
+            Some(spinner(look, 15.0, ink))
+        } else {
+            self.icon.map(|icon| rune::icon(icon, 15.0).color(ink))
+        };
+        let words = rune::text(self.label.clone())
+            .font(style::LABEL)
+            .color(ink)
+            .nowrap();
+        let mut button = rune::row()
+            .key(self.key)
+            .h(style::HIGH)
+            .px(12.0)
+            .gap(6.0)
+            .center()
+            .radius(look.corner(style::CONTROL))
+            .role("button")
+            .label(self.label)
+            .busy(self.busy)
+            .disabled(still)
+            .children(sign)
+            .child(words);
+        if let Some(help) = self.help.filter(|_| look.tooltips) {
+            button = button
+                .help(help)
+                .help_keys(self.keys.iter().map(String::as_str));
+        }
+        match self.press {
+            Some(press) if !still => look.answers(button, ground).on_press(press),
+            _ => {
+                let button = match ground {
+                    Some(ground) => button.fill(ground),
+                    None => button,
+                };
+                if self.off {
+                    button.opacity(0.45)
+                } else {
+                    button
+                }
+            }
+        }
+    }
+}
+
+/// A button with only a sign. What it does is said by its tooltip and to screen readers.
+pub struct IconButton<'a> {
+    look: &'a Look,
+    key: String,
+    icon: &'static Icon,
+    label: String,
+    keys: Vec<String>,
+    on: Option<bool>,
+    off: bool,
+    size: f32,
+    ink: Option<Color>,
+    press: Option<TxHandler>,
+}
+
+impl<'a> IconButton<'a> {
+    /// A button with `icon` that does what `label` says. `key` is its own in the window.
+    pub fn new(
+        look: &'a Look,
+        key: impl Into<String>,
+        icon: &'static Icon,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            look,
+            key: key.into(),
+            icon,
+            label: label.into(),
+            keys: Vec::new(),
+            on: None,
+            off: false,
+            size: 28.0,
+            ink: None,
+            press: None,
+        }
+    }
+
+    /// The keys that do the same.
+    #[must_use]
+    pub fn keys(mut self, keys: Vec<String>) -> Self {
+        self.keys = keys;
+        self
+    }
+
+    /// It stays in when it is on.
+    #[must_use]
+    pub fn on(mut self, on: bool) -> Self {
+        self.on = Some(on);
+        self
+    }
+
+    /// Whether there is nothing it could do now.
+    #[must_use]
+    pub fn off(mut self, off: bool) -> Self {
+        self.off = off;
+        self
+    }
+
+    /// The length of its sides, 28 without this.
+    #[must_use]
+    pub fn size(mut self, points: f32) -> Self {
+        self.size = points;
+        self
+    }
+
+    /// The colour of its sign.
+    #[must_use]
+    pub fn ink(mut self, ink: Color) -> Self {
+        self.ink = Some(ink);
+        self
+    }
+
+    /// What it does.
+    #[must_use]
+    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
+        self.press = Some(press.into_tx_handler());
+        self
+    }
+
+    /// The element.
+    pub fn el(self) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let lit = self.on == Some(true);
+        let ink = self
+            .ink
+            .unwrap_or(if lit { c.accent_text } else { c.quiet });
+        let sign = (self.size * 0.58).round().clamp(12.0, 18.0);
+        let mut button = rune::row()
+            .key(self.key)
+            .size(self.size, self.size)
+            .center()
+            .radius(look.corner(style::CONTROL.min(self.size * 0.3)))
+            .role("button")
+            .disabled(self.off)
+            .child(rune::icon(self.icon, sign).color(ink));
+        if let Some(on) = self.on {
+            button = button.checked(on);
+        }
+        let button = look.told(button, &self.label, &self.keys);
+        match self.press {
+            Some(press) if !self.off => {
+                let ground = (lit || look.grounded).then_some(c.hover);
+                look.answers(button, ground).on_press(press)
+            }
+            _ if self.off => button.opacity(0.4),
+            _ => button,
+        }
+    }
+}

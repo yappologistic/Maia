@@ -1,0 +1,74 @@
+//! Parts of something one under the other, to go to one of them.
+
+use rune::{El, Icon, ScrollSpec};
+
+use crate::look::Look;
+use crate::show::line;
+use crate::style;
+
+/// How wide a rail is with names and with signs only.
+const RAIL: [f32; 2] = [168.0, 48.0];
+
+/// One part in a rail.
+pub struct Part {
+    /// Its key.
+    pub key: String,
+    /// Its sign.
+    pub icon: &'static Icon,
+    /// What it is called.
+    pub name: String,
+    /// What stands behind the name: how much is in it.
+    pub end: String,
+    /// Whether it is the one that is shown.
+    pub on: bool,
+    /// Whether there is nothing in it now.
+    pub faint: bool,
+}
+
+impl Part {
+    /// The element; `wide` with its name.
+    pub fn el(self, look: &Look, wide: bool) -> El {
+        let c = &look.colors;
+        let ink = match (self.on, self.faint) {
+            (true, _) => c.ink,
+            (false, true) => c.faint,
+            (false, false) => c.quiet,
+        };
+        let sign = rune::icon(self.icon, 15.0).color(if self.on { c.accent_text } else { ink });
+        let row = rune::row()
+            .key(self.key)
+            .w_full()
+            .h(30.0)
+            .px(8.0)
+            .gap(9.0)
+            .items_center()
+            .role("tab")
+            .a11y_selected(self.on)
+            .radius(look.corner(style::CONTROL));
+        let row = look.answers(row, self.on.then_some(c.press)).child(sign);
+        if !wide {
+            return look.told(row.justify_center(), &self.name, &[]);
+        }
+        let name = if self.on { style::LABEL } else { style::TEXT };
+        row.label(self.name.clone())
+            .child(line(self.name, name, ink).grow(1.0).min_w(0.0))
+            .child(line(self.end, style::SMALL, c.faint).a11y_hidden())
+    }
+}
+
+/// The rail that `parts` are in.
+pub fn rail(look: &Look, key: &str, label: &str, wide: bool, parts: Vec<El>) -> El {
+    let [with, without] = RAIL;
+    let parts = rune::col()
+        .key(key.to_owned())
+        .w(if wide { with } else { without })
+        .h_full()
+        .padding(8.0)
+        .gap(2.0)
+        .role("tablist")
+        .label(label)
+        .scroll(ScrollSpec::default())
+        .children(parts);
+    let edge = rune::el().w(1.0).h_full().fill(look.colors.line);
+    rune::row().h_full().child(parts).child(edge)
+}

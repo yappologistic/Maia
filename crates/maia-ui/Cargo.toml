@@ -1,0 +1,19 @@
+[package]
+name = "maia-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-theme.workspace = true
+rune.workspace = true
+
+[features]
+# What tests and pictures of the window need: drawing without a display.
+tooling = ["rune/tooling"]
+
+[lints]
+workspace = true

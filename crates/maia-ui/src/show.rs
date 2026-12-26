@@ -1,0 +1,192 @@
+//! What is only looked at: text, lines, key caps, how far something is.
+
+use rune::{Align, Color, El, Icon, LiveRegion, LoopSpec, Span, TextStyle};
+
+use crate::button::Button;
+use crate::icons;
+use crate::look::Look;
+use crate::style;
+
+/// Text on one line, cut with an ellipsis where there is no room.
+pub fn line(words: impl Into<String>, font: TextStyle, color: Color) -> El {
+    rune::text(words.into()).font(font).color(color).truncate()
+}
+
+/// Text on as many lines as it needs.
+pub fn words(words: impl Into<String>, font: TextStyle, color: Color) -> El {
+    rune::text(words.into())
+        .font(font)
+        .color(color)
+        .wrap()
+        .min_w(0.0)
+}
+
+/// Text on one line whose letters at `places`, counted in `char`s and in order, are in the accent:
+/// those that a search found.
+pub fn found(look: &Look, words: &str, places: &[usize], font: TextStyle, ink: Color) -> El {
+    if places.is_empty() {
+        return line(words, font, ink);
+    }
+    let mut spans: Vec<Span> = Vec::new();
+    let mut run: Option<(usize, usize)> = None;
+    let mut places = places.iter().peekable();
+    let lit = |(from, to): (usize, usize)| {
+        Span::new(from, to)
+            .color(look.colors.accent_text)
+            .weight(650.0)
+    };
+    for (n, (at, letter)) in words.char_indices().enumerate() {
+        let end = at + letter.len_utf8();
+        run = match (run, places.next_if_eq(&&n).is_some()) {
+            (Some((from, _)), true) => Some((from, end)),
+            (None, true) => Some((at, end)),
+            (over, false) => {
+                spans.extend(over.map(lit));
+                None
+            }
+        };
+    }
+    spans.extend(run.map(lit));
+    rune::rich(words.to_owned(), spans)
+        .font(font)
+        .color(ink)
+        .truncate()
+}
+
+/// Text in the font of code that can be selected and copied.
+pub fn mono(look: &Look, words: impl Into<String>) -> El {
+    rune::text(words.into())
+        .font(style::CODE)
+        .color(look.colors.ink)
+        .wrap()
+        .min_w(0.0)
+        .selectable(true)
+}
+
+/// Words that a screen reader reads out as they change.
+pub fn live_text(words: impl Into<String>, font: TextStyle, color: Color) -> El {
+    line(words, font, color)
+        .role("status")
+        .live_region(LiveRegion::Polite)
+}
+
+/// A line between two regions, as wide as what it is in.
+pub fn hairline(look: &Look) -> El {
+    rune::el().w_full().h(1.0).fill(look.colors.line)
+}
+
+/// A dot of `color`.
+pub fn dot(color: Color, size: f32) -> El {
+    rune::el().size(size, size).radius(size * 0.5).fill(color)
+}
+
+/// `keys` as they are on a keyboard.
+pub fn key_caps(look: &Look, keys: &[String]) -> El {
+    let c = &look.colors;
+    let cap = |key: &String| {
+        rune::row()
+            .h(18.0)
+            .min_w(18.0)
+            .px(5.0)
+            .center()
+            .radius(look.corner(style::TINY))
+            .fill(c.field)
+            .child(
+                rune::text(key.clone())
+                    .font(style::SMALL)
+                    .color(c.quiet)
+                    .nowrap(),
+            )
+    };
+    rune::row()
+        .gap(3.0)
+        .items_center()
+        .a11y_hidden()
+        .children(keys.iter().map(cap))
+}
+
+/// A few letters or a number on a ground of its own.
+pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
+    rune::row()
+        .h(18.0)
+        .px(6.0)
+        .center()
+        .radius(look.corner(9.0))
+        .fill(ink.alpha(0.13))
+        .child(
+            rune::text(words.into())
+                .font(style::SMALL)
+                .color(ink)
+                .nowrap(),
+        )
+}
+
+/// A ring that turns.
+pub fn spinner(look: &Look, size: f32, color: Color) -> El {
+    let ring = rune::icon(&icons::SPINNER, size).color(color).a11y_hidden();
+    if look.still {
+        ring
+    } else {
+        ring.looping(LoopSpec::rotation(0.9))
+    }
+}
+
+/// How much of something there is, from 0 to 1.
+pub fn meter(look: &Look, share: f32, color: Color) -> El {
+    let share = share.clamp(0.0, 1.0);
+    rune::el()
+        .w_full()
+        .h(4.0)
+        .radius(look.corner(2.0))
+        .fill(look.colors.press)
+        .clip_soft(0.0)
+        .child(
+            rune::el()
+                .h_full()
+                .w_frac(share)
+                .radius(look.corner(2.0))
+                .fill(color)
+                .motion(look.calm()),
+        )
+}
+
+/// What stands where there is nothing: a sign, what is so, why, and what can be done.
+pub fn empty(
+    look: &Look,
+    icon: &'static Icon,
+    title: impl Into<String>,
+    why: impl Into<String>,
+    action: Option<Button<'_>>,
+) -> El {
+    let c = &look.colors;
+    let why = why.into();
+    let more = (!why.is_empty()).then(|| {
+        words(why, style::TEXT, c.quiet)
+            .max_w(340.0)
+            .align(Align::Center)
+    });
+    rune::col()
+        .w_full()
+        .h_full()
+        .padding(24.0)
+        .center()
+        .gap(6.0)
+        .child(rune::icon(icon, 32.0).color(c.faint).mb(6.0))
+        .child(words(title, style::SECTION, c.ink).align(Align::Center))
+        .children(more)
+        .children(action.map(|button| button.el().mt(10.0)))
+}
+
+/// A line that says what to mind, in the colour of how much it matters.
+pub fn notice(look: &Look, icon: &'static Icon, color: Color, what: impl Into<String>) -> El {
+    rune::row()
+        .w_full()
+        .px(10.0)
+        .py(8.0)
+        .gap(8.0)
+        .items_start()
+        .radius(look.corner(style::CONTROL))
+        .fill(color.alpha(0.1))
+        .child(rune::icon(icon, 16.0).color(color).mt(1.0))
+        .child(words(what, style::TEXT, look.colors.ink).grow(1.0))
+}

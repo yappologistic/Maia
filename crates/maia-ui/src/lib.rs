@@ -1,0 +1,35 @@
+//! The parts every screen of Maia is made of, and how they look.
+//!
+//! Nothing here knows what Maia does. A part takes a [`Look`], what it says and what happens when
+//! it is used, and gives back an element. Sizes, corners, type and motion are decided here once,
+//! so that a screen only says what is on it.
+
+pub mod icons;
+
+mod button;
+mod choice;
+mod dialog;
+mod field;
+mod files;
+mod finder;
+mod look;
+mod menu;
+mod rail;
+mod show;
+mod slider;
+pub mod style;
+
+pub use button::{Button, IconButton, Kind};
+pub use choice::{LISTS, Segments, Select, check, switch};
+pub use dialog::{Dialog, scrim};
+pub use field::{TextField, secret_field, text_area};
+pub use files::{FileSign, Paper, drive_sign, file_sign, folder_sign};
+pub use finder::{Finder, hint};
+pub use look::Look;
+pub use menu::{Item, Menu};
+pub use rail::{Part, rail};
+pub use show::{
+    badge, dot, empty, found, hairline, key_caps, line, live_text, meter, mono, notice, spinner,
+    words,
+};
+pub use slider::Slider;

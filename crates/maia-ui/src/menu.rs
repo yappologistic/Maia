@@ -1,0 +1,444 @@
+//! Menus: lines that do something, lines that open more, and lines that part them.
+
+use std::rc::Rc;
+
+use rune::{Color, El, Icon, ScrollSpec, Tx};
+
+use crate::icons;
+use crate::look::Look;
+use crate::show::{key_caps, line};
+use crate::style;
+
+/// A line of a menu.
+#[derive(Clone, Debug)]
+pub enum Item {
+    /// A line that parts what is above from what is below.
+    Rule,
+    /// The name of what follows.
+    Head(String),
+    /// Something to do.
+    Act {
+        /// What it says.
+        label: String,
+        /// What it says in fewer words beside that: a count, a program.
+        note: String,
+        /// The sign before it.
+        icon: Option<&'static Icon>,
+        /// A dot of this colour in place of the sign.
+        dot: Option<Color>,
+        /// Its keys.
+        keys: Vec<String>,
+        /// Whether it is on, for what is on or off.
+        on: Option<bool>,
+        /// Whether it opens more.
+        more: bool,
+        /// Whether it cannot be used now.
+        off: bool,
+        /// Whether something is lost by it.
+        danger: bool,
+        /// Whether it was put at the top of the menu, for what can be.
+        pinned: Option<bool>,
+    },
+}
+
+impl Item {
+    /// Something to do that says `label`.
+    pub fn act(label: impl Into<String>) -> Self {
+        Self::Act {
+            label: label.into(),
+            note: String::new(),
+            icon: None,
+            dot: None,
+            keys: Vec::new(),
+            on: None,
+            more: false,
+            off: false,
+            danger: false,
+            pinned: None,
+        }
+    }
+
+    fn with(mut self, set: impl FnOnce(&mut Self)) -> Self {
+        set(&mut self);
+        self
+    }
+
+    /// With a sign before it.
+    #[must_use]
+    pub fn signed(self, sign: Option<&'static Icon>) -> Self {
+        self.with(|item| {
+            if let Self::Act { icon, .. } = item {
+                *icon = sign;
+            }
+        })
+    }
+
+    /// With a few more words, at its end.
+    #[must_use]
+    pub fn noted(self, words: impl Into<String>) -> Self {
+        self.with(|item| {
+            if let Self::Act { note, .. } = item {
+                *note = words.into();
+            }
+        })
+    }
+
+    /// With the keys that do it.
+    #[must_use]
+    pub fn keyed(self, caps: Vec<String>) -> Self {
+        self.with(|item| {
+            if let Self::Act { keys, .. } = item {
+                *keys = caps;
+            }
+        })
+    }
+
+    /// Of something that is on or off.
+    #[must_use]
+    pub fn turned(self, is_on: bool) -> Self {
+        self.with(|item| {
+            if let Self::Act { on, .. } = item {
+                *on = Some(is_on);
+            }
+        })
+    }
+
+    /// Faint, and not to be chosen, when `is_off`.
+    #[must_use]
+    pub fn off_when(self, is_off: bool) -> Self {
+        self.with(|item| {
+            if let Self::Act { off, .. } = item {
+                *off = is_off;
+            }
+        })
+    }
+
+    /// Something is lost by it.
+    #[must_use]
+    pub fn dangerous(self) -> Self {
+        self.with(|item| {
+            if let Self::Act { danger, .. } = item {
+                *danger = true;
+            }
+        })
+    }
+
+    /// Whether it can be chosen.
+    pub fn is_live(&self) -> bool {
+        matches!(self, Self::Act { off: false, .. })
+    }
+
+    /// The next line after `at` that can be chosen, or the one before it, round the end.
+    pub fn step(items: &[Self], at: Option<usize>, forward: bool) -> Option<usize> {
+        let count = items.len();
+        let start = match (at, forward) {
+            (Some(at), true) => at + 1,
+            (Some(at), false) => at + count - 1,
+            (None, true) => 0,
+            (None, false) => count.checked_sub(1)?,
+        };
+        let turn = |step| {
+            if forward {
+                start + step
+            } else {
+                start + count - step
+            }
+        };
+        (0..count)
+            .map(|step| turn(step) % count)
+            .find(|place| items.get(*place).is_some_and(Self::is_live))
+    }
+}
+
+/// The lines of one menu, drawn.
+pub struct Menu<'a> {
+    look: &'a Look,
+    key: String,
+    label: String,
+    items: &'a [Item],
+    marked: Option<usize>,
+    open: Option<usize>,
+    width: f32,
+    top: Option<El>,
+}
+
+/// What is told of a line of a menu, by its place.
+type Told<S> = Rc<dyn Fn(&mut S, usize, &mut Tx)>;
+
+/// The height of a line, and the room at the edge of a menu.
+const LINE: f32 = 28.0;
+const EDGE: f32 = 4.0;
+
+impl<'a> Menu<'a> {
+    /// How far a menu that opens beside a line of another stands above that line, so that its
+    /// first line is level with it.
+    pub const RISE: f32 = EDGE + 1.0;
+
+    /// A menu with `items`. `key` is its own in the window.
+    pub fn new(look: &'a Look, key: impl Into<String>, items: &'a [Item]) -> Self {
+        Self {
+            look,
+            key: key.into(),
+            label: "Menu".into(),
+            items,
+            marked: None,
+            open: None,
+            width: 268.0,
+            top: None,
+        }
+    }
+
+    /// What screen readers call it.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// The line that the keyboard or the pointer is at.
+    #[must_use]
+    pub fn marked(mut self, at: Option<usize>) -> Self {
+        self.marked = at;
+        self
+    }
+
+    /// The line whose menu is open beside it.
+    #[must_use]
+    pub fn open(mut self, at: Option<usize>) -> Self {
+        self.open = at;
+        self
+    }
+
+    /// How wide it is, 268 without this.
+    #[must_use]
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    /// Something above its lines, such as a field that narrows them down.
+    #[must_use]
+    pub fn top(mut self, top: Option<El>) -> Self {
+        self.top = top;
+        self
+    }
+
+    /// The key of the line at `place`, which what it opens stands beside.
+    pub fn line_key(key: &str, place: usize) -> String {
+        format!("{key}/{place}")
+    }
+
+    /// The element, without a place yet. `point` hears which line the pointer comes to, `choose`
+    /// which is chosen and `pin` which is put at the top or taken from there.
+    pub fn el<S: 'static>(
+        self,
+        point: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        pin: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let (point, choose, pin): (Told<S>, Told<S>, Told<S>) =
+            (Rc::new(point), Rc::new(choose), Rc::new(pin));
+        let signs = self.items.iter().any(|item| {
+            matches!(
+                item,
+                Item::Act { icon: Some(_), .. } | Item::Act { on: Some(_), .. }
+            )
+        });
+        // What opens more and what can be pinned share the last column.
+        let ends = self.items.iter().any(|item| {
+            matches!(
+                item,
+                Item::Act { more: true, .. }
+                    | Item::Act {
+                        pinned: Some(_),
+                        ..
+                    }
+            )
+        });
+        let mut list = rune::col().w_full().role("menu").label(self.label.clone());
+        for (place, item) in self.items.iter().enumerate() {
+            let el = match item {
+                Item::Rule => rune::el()
+                    .w_full()
+                    .px(8.0)
+                    .py(4.0)
+                    .child(rune::el().w_full().h(1.0).fill(c.line)),
+                Item::Head(name) => rune::row()
+                    .w_full()
+                    .h(24.0)
+                    .px(8.0)
+                    .items_center()
+                    .child(line(name.clone(), style::SMALL, c.quiet)),
+                Item::Act { off, .. } => {
+                    let row = self.line(item, place, signs, ends, &pin);
+                    if *off {
+                        row.opacity(0.42)
+                    } else {
+                        let (point, choose) = (Rc::clone(&point), Rc::clone(&choose));
+                        row.press_fill(c.press)
+                            .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
+                                if over {
+                                    point(state, place, tx);
+                                }
+                            })
+                            .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
+                    }
+                }
+            };
+            list = list.child(el);
+        }
+        let list = rune::col()
+            .key(format!("{}/lines", self.key))
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(list);
+        let menu = rune::col()
+            .key(self.key)
+            .w(self.width)
+            .padding(EDGE)
+            .raise()
+            .transition(look.pops())
+            .motion(look.quick())
+            .children(self.top)
+            .child(list);
+        look.float(menu, style::MENU)
+    }
+
+    /// The line `item`, without what it does.
+    fn line<S: 'static>(
+        &self,
+        item: &Item,
+        place: usize,
+        signs: bool,
+        ends: bool,
+        pin: &Told<S>,
+    ) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let Item::Act {
+            label,
+            note,
+            icon,
+            dot,
+            keys,
+            on,
+            more,
+            off,
+            danger,
+            pinned,
+        } = item
+        else {
+            return rune::el();
+        };
+        let ink = if *danger { c.danger } else { c.ink };
+        let here = self.marked == Some(place);
+        let sign = match (icon, on) {
+            (_, Some(true)) => rune::icon(&icons::CHECK, 15.0).color(dot.unwrap_or(c.accent_text)),
+            _ if dot.is_some() => rune::row()
+                .size(15.0, 15.0)
+                .center()
+                .child(crate::show::dot(dot.unwrap_or(c.quiet), 9.0)),
+            (Some(icon), _) => rune::icon(*icon, 15.0).color(if *danger { ink } else { c.quiet }),
+            _ => rune::el().size(15.0, 15.0),
+        };
+        let mut row = rune::row()
+            .key(Self::line_key(&self.key, place))
+            .w_full()
+            .h(LINE)
+            .pl(8.0)
+            .pr(if ends { 5.0 } else { 8.0 })
+            .gap(9.0)
+            .items_center()
+            .radius(look.corner(style::CONTROL))
+            .role(if on.is_some() {
+                "menuitemcheckbox"
+            } else {
+                "menuitem"
+            })
+            .label(if note.is_empty() {
+                label.clone()
+            } else {
+                format!("{label}, {note}")
+            })
+            .disabled(*off)
+            .focusable(true)
+            .no_focus_ring()
+            .children(signs.then_some(sign))
+            .child(line(label.clone(), style::TEXT, ink).grow(1.0));
+        if let Some(on) = on {
+            row = row.checked(*on);
+        }
+        if !note.is_empty() {
+            let note = line(note.clone(), style::META, c.quiet);
+            row = row.child(note.max_w(self.width * 0.5));
+        }
+        if !keys.is_empty() {
+            row = row.child(key_caps(look, keys));
+        }
+        if *more {
+            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
+            let sign = rune::row().size(18.0, 18.0).center().child(sign);
+            row = row.child(sign).expanded(self.open == Some(place));
+        } else if let (Some(pinned), true) = (pinned, here || *pinned == Some(true)) {
+            let pin = Rc::clone(pin);
+            let sign = if *pinned {
+                &icons::PIN_OFF
+            } else {
+                &icons::PIN
+            };
+            let sign = if here { sign } else { &icons::PIN };
+            row = row.child(
+                rune::row()
+                    .key(format!("{}/{place}/pin", self.key))
+                    .size(18.0, 18.0)
+                    .center()
+                    .radius(look.corner(style::TINY))
+                    .hover_fill(c.press)
+                    // The keyboard has a key of its own for it, and screen readers with it.
+                    .a11y_hidden()
+                    .child(rune::icon(sign, 13.0).color(if here { c.quiet } else { c.faint }))
+                    .on_press(move |state: &mut S, tx: &mut Tx| pin(state, place, tx)),
+            );
+        } else if ends {
+            row = row.child(rune::el().size(18.0, 18.0));
+        }
+        if here || self.open == Some(place) {
+            row = row.fill(c.hover);
+        }
+        row
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stepping_passes_over_what_cannot_be_chosen() {
+        let mut off = Item::act("off");
+        if let Item::Act { off, .. } = &mut off {
+            *off = true;
+        }
+        let items = [
+            Item::Head("h".into()),
+            Item::act("a"),
+            Item::Rule,
+            off,
+            Item::act("b"),
+            Item::Rule,
+        ];
+        assert_eq!(Item::step(&items, None, true), Some(1));
+        assert_eq!(Item::step(&items, Some(1), true), Some(4));
+        assert_eq!(Item::step(&items, Some(4), true), Some(1));
+        assert_eq!(Item::step(&items, None, false), Some(4));
+        assert_eq!(Item::step(&items, Some(4), false), Some(1));
+        assert_eq!(Item::step(&items, Some(1), false), Some(4));
+        assert_eq!(Item::step(&[], None, true), None);
+        assert_eq!(Item::step(&[], None, false), None);
+        assert_eq!(Item::step(&[Item::Rule], Some(0), true), None);
+    }
+}
