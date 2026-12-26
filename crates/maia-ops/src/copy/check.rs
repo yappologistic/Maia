@@ -5,12 +5,12 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
+use maia_base::files::from_the_disk;
 use maia_base::say;
 use maia_base::work::lock;
 
 use super::{Copier, Failure, Item, Piece};
 use crate::job::outcome::worded;
-use crate::sys::copying::from_the_disk;
 
 /// Read at a time.
 const CHUNK: usize = 1 << 20;
@@ -89,21 +89,25 @@ impl Copier<'_> {
         let name = crate::job::name_of(&file.path);
         self.state.current(format!("Checking {name}"));
         let mut open = from_the_disk(&file.path)?;
+        // Asked for more at its end, a disk that is read past the memory finds the place odd.
+        let mut left = open.metadata()?.len();
         let mut hash = keys.build_hasher();
         // Some disks give their bytes only to whole pages when nothing is kept in memory.
         let mut room = vec![0; CHUNK + PAGE];
         let start = room.as_ptr().align_offset(PAGE);
         let bytes = room.get_mut(start..start + CHUNK).unwrap_or_default();
-        loop {
+        while left > 0 {
             self.state.check()?;
             let n = match open.read(bytes) {
-                Ok(0) => return Ok(hash.finish()),
+                Ok(0) => break,
                 Ok(n) => n,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             };
             hash.write(bytes.get(..n).unwrap_or_default());
             self.state.add_bytes(n as u64);
+            left = left.saturating_sub(n as u64);
         }
+        Ok(hash.finish())
     }
 }

@@ -15,6 +15,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
+use super::super::system::attributes;
 use super::super::system::folder::{self as system, LOOK};
 use crate::folder::{About, Id, Kind, Medium};
 
@@ -187,6 +188,12 @@ impl Folder {
             let _ = utimensat(to, to_name, &dates(&about), AtFlags::SYMLINK_NOFOLLOW);
         }
         Ok(())
+    }
+
+    /// Gives it what the disk keeps of `from` besides names, dates and rights. `moved` when it
+    /// takes its place, and is no copy.
+    pub fn copy_attributes(&self, from: &Self, moved: bool) {
+        attributes::copy(from.as_fd(), self.as_fd(), moved);
     }
 
     /// Gives it the dates of another.
