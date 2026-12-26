@@ -1,5 +1,7 @@
 use std::fs;
+use std::path::PathBuf;
 
+use maia_base::can;
 use maia_config::Command;
 
 use crate::tests::Stage;
@@ -18,16 +20,21 @@ fn photo() -> Vec<u8> {
 }
 
 /// A program for mails that writes what it is given.
-fn mailer(stage: &mut Stage) -> std::path::PathBuf {
-    let out = stage.application("kmail", "Post", "x-scheme-handler/mailto");
-    stage.app().engines.catalogue.refresh();
-    out
+fn mailer(stage: &Stage) -> Option<PathBuf> {
+    stage.application("kmail", "Post", "x-scheme-handler/mailto")
+}
+
+#[test]
+fn files_are_mailed_where_a_mail_can_be_opened_with_them() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.select(&["a.txt"]);
+    assert_eq!(stage.app().can(Command::Email), can::MAIL_FILES);
 }
 
 #[test]
 fn files_go_into_a_new_mail_and_folders_do_not() {
     let mut stage = Stage::new(&["a.txt", "folder/"]);
-    let out = mailer(&mut stage);
+    let Some(out) = mailer(&stage) else { return };
     stage.select(&["folder"]);
     stage.run(Command::Email);
     assert!(stage.shows("Choose files to send first"));
@@ -46,7 +53,7 @@ fn photos_are_sent_without_their_place_when_that_is_wanted() {
     let passing = stage.folder.path().join("run");
     fs::create_dir(&passing).unwrap();
     stage.app().engines.around.folders.runtime = Some(passing.clone());
-    let out = mailer(&mut stage);
+    let Some(out) = mailer(&stage) else { return };
     stage.run(Command::Refresh);
     stage.run(Command::ToggleSharePlace);
     assert!(stage.app().settings.share_without_place);
@@ -73,7 +80,7 @@ fn the_editor_opens_what_is_chosen_at_the_line_that_was_found() {
         "{:?}",
         stage.app().notices.all()
     );
-    let out = stage.application("code", "Code", "text/plain");
+    let (_, out) = stage.noting("code");
     stage.app().settings.editor = "code".to_owned();
     let file = stage.path("a.txt");
     stage.app().note_line(file.clone(), 7);
@@ -100,7 +107,7 @@ fn a_wallpaper_is_set_by_what_the_desktop_has_for_it() {
     stage.select(&["one.png"]);
     stage.run(Command::SetWallpaper);
     if !stage.shows("The wallpaper is set") {
-        assert!(!out.exists());
+        assert!(out.is_none_or(|out| !out.exists()));
         assert_ne!(stage.app().notices.all(), []);
     }
 }

@@ -18,6 +18,9 @@ fn cups(stage: &Stage) -> PathBuf {
 
 #[test]
 fn files_go_to_the_printer_that_is_chosen() {
+    if !can::PRINTERS {
+        return;
+    }
     let mut stage = Stage::new(&["a.pdf"]);
     stage.select(&["a.pdf"]);
     stage.run(Command::Print);
@@ -34,6 +37,20 @@ fn files_go_to_the_printer_that_is_chosen() {
     assert!(given.contains("Hall") && given.contains("a.pdf"), "{given}");
     assert!(given.contains('2'), "{given}");
     assert!(stage.app().over.dialog.is_none());
+}
+
+#[test]
+fn copies_are_asked_for_where_maia_prints_them_itself() {
+    let mut stage = Stage::new(&["a.pdf"]);
+    let printers = Printers {
+        names: vec!["Office".to_owned()],
+        default: Some(0),
+    };
+    let file = stage.path("a.pdf");
+    stage.app().show_print(vec![file], Some(printers));
+    stage.rest();
+    assert!(stage.shows("Office"));
+    assert_eq!(stage.shows("Copies"), can::PRINTERS);
 }
 
 #[test]
