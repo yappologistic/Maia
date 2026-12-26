@@ -126,6 +126,18 @@ fn every_page_has_what_it_shows_in_sight_or_can_be_scrolled_to() {
 }
 
 #[test]
+fn the_buttons_of_the_tour_fit_beside_the_pictures_on_a_small_screen() {
+    let mut stage = Stage::sized((900.0, 560.0), &["a.txt"]);
+    stage.run(Command::Welcome);
+    for _ in 0..11 {
+        let [x, _, wide, _] = stage.rect("tour/next");
+        assert!(x + wide <= stage.rect("tour/scrolls")[0], "{x} {wide}");
+        stage.click("tour/next");
+    }
+    assert!(!is_open(&mut stage));
+}
+
+#[test]
 fn what_is_new_can_be_asked_for() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::WhatsNew);

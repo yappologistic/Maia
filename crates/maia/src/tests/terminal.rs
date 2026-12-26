@@ -23,7 +23,7 @@ impl Stage {
     }
 
     /// Gives new terminals a program that prints `text` and then repeats what is typed.
-    fn terminal_prints(&mut self, text: &str) {
+    pub fn terminal_prints(&mut self, text: &str) {
         let script = format!("printf '{text}'; exec cat");
         let program = maia_testkit::stand_in(self.folder.path(), "prints", &script);
         self.app().terminal_runs(maia_term::Program::new(program));

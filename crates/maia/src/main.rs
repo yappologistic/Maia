@@ -151,7 +151,10 @@ fn dressed(app: Window<App>) -> Window<App> {
         })
         .on_ime(terminal::composed)
         .on_quit_request(|app, _| app.may_quit())
-        .on_quit(|app, _| app.finish())
+        .on_quit(|app, _| {
+            app.finish();
+            maia_base::tool::leave();
+        })
         .on_placement(|app, at, _| {
             app.placed_at(&at);
             false

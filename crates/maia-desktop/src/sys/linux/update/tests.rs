@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{TryRecvError, channel};
 
 use super::*;
 use crate::testing::{calls, folder, put, stand_in, until};
@@ -130,8 +131,11 @@ fn available(updater: &Updater) -> Release {
 }
 
 fn install(updater: &Updater) -> State {
-    updater.install(available(updater));
-    wait(updater)
+    let (held, is_over) = channel::<()>();
+    updater.install(available(updater), held);
+    let state = wait(updater);
+    assert_eq!(is_over.try_recv(), Err(TryRecvError::Disconnected));
+    state
 }
 
 fn failed(state: State) -> String {
@@ -196,7 +200,7 @@ fn a_wrong_download_changes_nothing() {
     let mut release = available(&good);
     let file = release.files.0.iter_mut().find(|file| file.name == program);
     file.unwrap().sum = Some("1".repeat(64));
-    good.install(release.clone());
+    good.install(release.clone(), ());
     assert!(
         failed(wait(&good)).contains("contradict"),
         "what the server knows"
@@ -204,7 +208,7 @@ fn a_wrong_download_changes_nothing() {
     let file = release.files.0.iter_mut().find(|file| file.name == program);
     let file = file.unwrap();
     (file.sum, file.size) = (None, Some(1));
-    good.install(release);
+    good.install(release, ());
     assert!(failed(wait(&good)).contains("checksum"), "its size");
     let mut broken = updater(&at, &server);
     broken.fetch = server.fetch();

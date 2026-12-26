@@ -271,7 +271,15 @@ impl App {
             .find(|(at, _)| at == repository.root());
         let agreed = agreed.map(|(_, programs)| programs.clone());
         let agreed = agreed.unwrap_or_default();
-        if !self.git.changes.ask(repository, op, title, agreed) {
+        let writes = &self.engines.writes;
+        let held = if let Some(doing) = op.doing() {
+            writes.begin_long(doing.trim_end_matches('\u{2026}').to_owned())
+        } else {
+            let folder = repository.root().file_name().unwrap_or_default();
+            writes.begin(format!("Changing “{}”", folder.display()))
+        };
+        let changes = &mut self.git.changes;
+        if !changes.ask(repository, op, title, agreed, held) {
             let why = "git is still busy with what was asked before";
             self.notices.complain(why);
         }
@@ -366,6 +374,9 @@ impl App {
 
     /// Says what came of a change, or asks what it takes to go on.
     fn change_is_over(&mut self, finished: Finished) {
+        if finished.result.is_err() {
+            self.stay();
+        }
         match &finished.result {
             Ok(said) if said.is_empty() => {}
             // The lists show that.

@@ -28,7 +28,7 @@ use unix::{
     write_program, write_script,
 };
 #[cfg(unix)]
-pub use unix::{command_lines, is_private};
+pub use unix::{command_lines, is_private, shell};
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
@@ -37,7 +37,7 @@ use windows::{
     write_program, write_script,
 };
 #[cfg(windows)]
-pub use windows::{command_lines, is_private};
+pub use windows::{command_lines, is_private, shell};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and

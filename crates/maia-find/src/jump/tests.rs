@@ -129,7 +129,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
 #[test]
 fn a_folder_is_found_by_its_path_with_slashes() {
     let tree = Tree::new();
-    let paths = ["old/quay", "new/quay"].map(|path| tree.folder(path));
+    let paths = ["zigzag/quay", "work/quay"].map(|path| tree.folder(path));
     let visits = paths.map(|path| (path, visit(1, 10))).into();
     let tools = Tools::stand_ins(&tree.path("bin"));
     let mut jump = Jump::start(&visits, tree.path("here"), NOW, &tools, Wake::none());
@@ -137,9 +137,9 @@ fn a_folder_is_found_by_its_path_with_slashes() {
         jump.poll();
         (jump.rows().len() == 2).then_some(())
     });
-    jump.ask("old/quay");
+    jump.ask("zigzag/quay");
     let paths: Vec<_> = jump.rows().iter().map(|row| row.path.clone()).collect();
-    assert_eq!(paths, [tree.path("old/quay")]);
+    assert_eq!(paths, [tree.path("zigzag/quay")]);
 }
 
 #[test]

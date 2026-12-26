@@ -14,11 +14,7 @@ struct Bench {
 impl Bench {
     fn new(files: &[&str]) -> Self {
         let dir = TempFolder::new();
-        for file in files {
-            let path = dir.path().join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, file).unwrap();
-        }
+        maia_testkit::fill(dir.path(), files);
         let rules = Rules {
             show_hidden: false,
             show_system: false,

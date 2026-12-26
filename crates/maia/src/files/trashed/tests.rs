@@ -8,7 +8,7 @@ use crate::tab::Moment;
 use crate::tests::Stage;
 
 fn look_in_trash(stage: &mut Stage) {
-    let files = stage.folder.path().join("trash/files");
+    let files = stage.app().engines.around.bin.front();
     let panel = stage.app().panels.active();
     stage
         .window
@@ -22,7 +22,19 @@ fn thrown(stage: &mut Stage, name: &str) {
 }
 
 #[test]
+fn what_only_the_system_does_with_the_trash_is_not_offered() {
+    let mut stage = Stage::new(&["a.txt"]);
+    for command in [Command::EmptyTrash, Command::RestoreTrash] {
+        assert_eq!(command.is_here(), can::TRASH);
+    }
+    assert_eq!(stage.app().can(Command::EmptyTrash), can::TRASH);
+}
+
+#[test]
 fn things_go_back_where_they_were_and_undo_takes_them_out_again() {
+    if !can::TRASH {
+        return;
+    }
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     thrown(&mut stage, "a.txt");
     look_in_trash(&mut stage);
@@ -37,6 +49,9 @@ fn things_go_back_where_they_were_and_undo_takes_them_out_again() {
 
 #[test]
 fn a_place_that_is_taken_is_asked_about() {
+    if !can::TRASH {
+        return;
+    }
     let mut stage = Stage::new(&["a.txt"]);
     thrown(&mut stage, "a.txt");
     fs::write(stage.path("a.txt"), "new").unwrap();
@@ -57,6 +72,9 @@ fn a_place_that_is_taken_is_asked_about() {
 
 #[test]
 fn what_is_in_the_place_goes_to_the_trash_when_it_is_replaced() {
+    if !can::TRASH {
+        return;
+    }
     let mut stage = Stage::new(&["a.txt"]);
     thrown(&mut stage, "a.txt");
     fs::write(stage.path("a.txt"), "new").unwrap();
@@ -89,10 +107,13 @@ fn two_of_one_name_get_a_name_each() {
 
 #[test]
 fn the_trash_is_emptied_only_after_a_clear_yes() {
+    if !can::TRASH {
+        return;
+    }
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     let trash = stage.app().engines.around.bin.clone();
     stage.run(Command::EmptyTrash);
-    assert!(stage.shows("Nothing is in the trash"));
+    assert!(stage.shows(concat!("Nothing is in ", the_bin!())));
     thrown(&mut stage, "a.txt");
     stage.run(Command::EmptyTrash);
     assert!(stage.shows("1 item will be deleted for good"));
@@ -108,6 +129,9 @@ fn the_trash_is_emptied_only_after_a_clear_yes() {
 
 #[test]
 fn old_things_in_the_trash_go_when_the_window_opens() {
+    if !can::TRASH {
+        return;
+    }
     let mut stage = Stage::new(&["old.txt", "new.txt"]);
     thrown(&mut stage, "old.txt");
     let info = stage.folder.path().join("trash/info/old.txt.trashinfo");
@@ -124,7 +148,7 @@ fn old_things_in_the_trash_go_when_the_window_opens() {
     let left = trash.list();
     assert_eq!(left.len(), 1);
     assert!(left[0].original.ends_with("new.txt"));
-    assert!(stage.shows("Deleted 1 item that were in the trash"));
+    assert!(stage.shows(concat!("Deleted 1 item that were in ", the_bin!())));
 }
 
 #[test]
@@ -146,11 +170,14 @@ fn a_new_number_of_days_stands_a_while_before_it_deletes() {
 
 #[test]
 fn the_trash_says_where_things_were_and_since_when_they_are_there() {
+    if !can::TRASH {
+        return;
+    }
     let mut stage = Stage::new(&["b.txt", "Letters/a.txt"]);
     thrown(&mut stage, "b.txt");
     look_in_trash(&mut stage);
     let from = |stage: &mut Stage, name: &str| {
-        let file = stage.folder.path().join("trash/files").join(name);
+        let file = stage.app().engines.around.bin.front().join(name);
         let known = &stage.app().engines.knowledge.trashed;
         let was = maia_base::work::lock(known).get(&file).cloned();
         was.map(|was| (was.original, was.deleted.is_some()))

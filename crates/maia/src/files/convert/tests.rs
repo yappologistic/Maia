@@ -76,7 +76,7 @@ fn sound_video_and_pdfs_go_to_their_own_programs() {
     for tool in ["ffmpeg", "pdfunite", "pdfseparate"] {
         stage.tool(
             tool,
-            &format!("echo {tool} \"$@\" >> {}\nexit 1", out.display()),
+            &format!("echo {tool} \"$@\" >> '{}'\nexit 1", out.display()),
         );
     }
     for (chosen, command, wanted) in [

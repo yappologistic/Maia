@@ -155,8 +155,9 @@ fn what_makes_no_sense_in_an_archive_is_said() {
 #[test]
 fn a_file_in_an_archive_is_opened_from_a_copy() {
     let Some(mut stage) = stage() else { return };
-    let out = stage.application("reader", "Reader", "text/plain");
-    stage.app().engines.catalogue.refresh();
+    let Some(out) = stage.application("reader", "Reader", "text/plain") else {
+        return;
+    };
     choose(&mut stage, "old.zip/top.txt");
     stage.run(Command::Activate);
     let opened = stage.written(&out);

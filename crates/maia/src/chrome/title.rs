@@ -45,7 +45,8 @@ pub fn title(app: &App, cx: &mut Cx<App>, frame: &Frame) -> El {
     cx.titlebar_height(style::BAR * app.zoom());
     cx.caption_color(look.colors.ink);
     let insets = cx.chrome_insets();
-    let start = insets.leading.max(style::GAP);
+    // Apart from the window's own buttons where they are on this side.
+    let start = insets.leading + style::GAP;
     let right = frame.bar.w - insets.trailing - 6.0;
     // The tabs begin where the lists do.
     let lists = frame

@@ -1,5 +1,6 @@
 //! The sidebar: what is typed over it, bookmarks that move, and where its rows lead.
 
+use maia_base::can;
 use maia_config::Command;
 use rune::PointerButton;
 
@@ -181,6 +182,11 @@ fn a_row_opens_in_a_tab_or_beside() {
 #[test]
 fn the_trash_is_one_step_with_its_own_name() {
     let mut stage = stage();
+    if !can::TRASH {
+        let front = stage.app().engines.around.bin.front();
+        assert!(stage.app().is_shown_by_system(&front));
+        return;
+    }
     let trash = stage.folder.path().join("trash/files");
     std::fs::create_dir_all(trash.join("old/deep")).unwrap();
     let id = stage.app().panels.active();

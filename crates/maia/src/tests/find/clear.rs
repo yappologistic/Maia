@@ -1,5 +1,7 @@
 //! What makes room. Nothing goes that was not checked, and nothing that is no longer what it was.
 
+use maia_base::the_bin;
+
 use super::*;
 
 const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -7,10 +9,11 @@ const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
 /// Waits until the builds are found and in their order, the largest first.
 fn found(stage: &mut Stage) {
     stage.sees("2 folders, 14.1 KB");
+    let one = from_slashes(b"one/target");
     stage.comes_to("the largest first", |stage| {
         let elements = stage.window.elements();
         let mut texts = elements.iter().filter_map(|el| el.text.as_deref());
-        texts.find(|text| text.ends_with("/target")) == Some("one/target")
+        texts.find(|text| text.ends_with("target")) == one.to_str()
     });
 }
 
@@ -36,7 +39,7 @@ fn only_the_checked_builds_go_to_the_trash() {
     found(&mut stage);
     stage.press("space");
     stage.press("enter");
-    stage.sees("Move 1 folder (9.0 KB) to the trash?");
+    stage.sees(concat!("Move 1 folder (9.0 KB) to ", the_bin!(), "?"));
     // One that comes at once, as with a key that is held, is no answer.
     stage.press("escape");
     let enter = KeyEvent {
@@ -73,8 +76,7 @@ fn the_builds_of_the_whole_home_folder_can_be_deleted_for_good() {
         !stage.is("one/target") && !stage.is("two/target")
     });
     assert!(stage.is("two/src/main.rs"));
-    let trash = stage.folder.path().join("trash/files");
-    assert!(std::fs::read_dir(trash).map_or(true, |mut left| left.next().is_none()));
+    assert_eq!(stage.trashed(), 0);
 }
 
 #[test]
@@ -132,7 +134,7 @@ fn only_the_checked_copies_go() {
     stage.press("down");
     stage.press("space");
     stage.press("enter");
-    stage.sees("to the trash?");
+    stage.sees(concat!("to ", the_bin!(), "?"));
     assert!(stage.is("b/second.txt"));
     confirm(&mut stage);
     stage.comes_to("it is gone", |stage| !stage.is("b/second.txt"));
@@ -174,7 +176,7 @@ fn a_set_is_never_emptied() {
         stage.press("down");
     }
     stage.press("enter");
-    assert!(!stage.shows("to the trash?"));
+    assert!(!stage.shows(concat!("to ", the_bin!(), "?")));
     confirm(&mut stage);
     assert!(stage.is("a/first.txt") && stage.is("b/second.txt") && stage.is("c/third.txt"));
 }
@@ -202,7 +204,7 @@ fn the_space_of_a_folder_is_looked_through_and_cleared() {
     stage.press("space");
     stage.sees("1 checked, 10.0 KB");
     stage.press("delete");
-    stage.sees("Move 1 item (10.0 KB) to the trash?");
+    stage.sees(concat!("Move 1 item (10.0 KB) to ", the_bin!(), "?"));
     assert!(stage.is("some.bin"));
     stage.press("escape");
     assert!(stage.is("some.bin") && stage.app().tab().page.is_some());
@@ -275,16 +277,9 @@ fn the_ring_says_what_is_pointed_at_and_the_map_is_there_the_next_time() {
 #[test]
 fn room_is_freed_of_what_is_chosen_and_of_nothing_else() {
     let mut stage = builds();
-    let trash = stage.folder.path().join("trash");
-    for folder in ["files", "info"] {
-        std::fs::create_dir_all(trash.join(folder)).unwrap();
-    }
-    std::fs::write(trash.join("files/old.txt"), "thrown away").unwrap();
-    std::fs::write(
-        trash.join("info/old.txt.trashinfo"),
-        "[Trash Info]\nPath=/old.txt\nDeletionDate=2020-01-01T00:00:00\n",
-    )
-    .unwrap();
+    let old = stage.path("old.txt");
+    std::fs::write(&old, "thrown away").unwrap();
+    stage.app().engines.around.bin.put(&old).unwrap();
     with_texts(
         &mut stage,
         &[
@@ -321,10 +316,7 @@ fn room_is_freed_of_what_is_chosen_and_of_nothing_else() {
     stage.sees("Freed 9.0 KB");
     assert!(stage.is("two/target/debug/two") && stage.is("one/Cargo.toml"));
     assert!(stage.is("web/node_modules/vite/index.js"));
-    assert!(
-        is_file(&trash.join("files/old.txt")),
-        "the trash was not chosen"
-    );
+    assert_eq!(stage.trashed(), 1, "the trash was not chosen");
 }
 
 #[test]

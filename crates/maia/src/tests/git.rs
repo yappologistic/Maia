@@ -12,6 +12,7 @@ mod base;
 mod changes;
 mod github;
 mod history;
+mod leaving;
 mod remote;
 
 /// Has `git` among the tools, with the settings of an invented person.

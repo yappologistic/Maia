@@ -35,6 +35,7 @@ use windows::Win32::System::WindowsProgramming::{
 };
 use windows::core::{HSTRING, PWSTR};
 
+use crate::sys::system::watch;
 use crate::sys::system::wide::{error, pointer};
 
 /// How often a drive that something still uses is asked for again. Programs that look at a
@@ -308,6 +309,7 @@ pub fn eject(root: &Path) -> io::Result<()> {
         }
         None => return Err(io::ErrorKind::NotFound.into()),
     }
+    let _aside = watch::aside(root);
     let number = number(&device(letter, 0)?);
     if let Some(port) = number.as_ref().and_then(plug_of) {
         return pull(port);

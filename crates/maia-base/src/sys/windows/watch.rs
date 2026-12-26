@@ -1,5 +1,8 @@
 //! Being told what is done in folders. Each has a request open with the system, which answers all
 //! of them in one place.
+//!
+//! An open folder shares everything, and still nothing above it can be renamed, moved, thrown away
+//! or taken out. So whoever does that has the watchers step [`aside`] meanwhile.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -9,8 +12,8 @@ use std::io;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
@@ -33,7 +36,7 @@ use crate::work::lock;
 /// Words that the names of one answer have room in. With more done at once the system tells only
 /// that something was.
 const ROOM: usize = 4 << 10;
-/// The key of the message that ends the waiting. Folders are numbered from 0 on.
+/// The key of the message that ends the waiting. Requests are numbered from 0 on.
 const END: usize = usize::MAX;
 /// How long the system may take to give back what it was lent.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -46,7 +49,11 @@ struct Loan {
 
 /// A folder with a request open, or with an answer that nobody took yet.
 struct Folder {
-    open: File,
+    /// What it is called to whoever watches.
+    number: i32,
+    path: PathBuf,
+    /// `None` once it stepped aside. The request is answered then too.
+    open: Option<File>,
     /// From [`Box::into_raw`].
     loan: *mut Loan,
     /// Nobody wants to know of it any more, and it goes with the answer.
@@ -57,20 +64,70 @@ struct Folder {
 unsafe impl Send for Folder {}
 
 /// Has the system tell what is done in folders.
-pub struct Watcher {
+#[derive(Debug)]
+pub struct Watcher(Arc<Shared>);
+
+struct Shared {
     port: OwnedHandle,
     folders: Mutex<Folders>,
 }
 
 #[derive(Default)]
 struct Folders {
-    open: HashMap<i32, Folder>,
+    /// By the number of the request. A folder that was let go of and came back has another, as the
+    /// answer to the old request may still be on its way.
+    open: HashMap<usize, Folder>,
+    requests: usize,
     next: i32,
+    /// Those that have stepped aside, by their own numbers.
+    aside: HashMap<i32, PathBuf>,
+    /// Those that came back, or could not: what happened to them meanwhile nobody knows.
+    back: Vec<i32>,
 }
 
-impl fmt::Debug for Watcher {
+/// Every watcher there is.
+static ALL: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
+/// Keeps the watchers away from a folder.
+#[derive(Debug)]
+pub(crate) struct Aside(Vec<(Weak<Shared>, Vec<i32>)>);
+
+/// Closes all that is watched at `path` and below it, until what this gives is dropped. Then they
+/// are watched again where they still are, and are told to have changed.
+pub(crate) fn aside(path: &Path) -> Aside {
+    let all: Vec<Arc<Shared>> = {
+        let mut all = lock(&ALL);
+        all.retain(|watcher| watcher.strong_count() > 0);
+        all.iter().filter_map(Weak::upgrade).collect()
+    };
+    let path = wide::plain(path);
+    let step = |watcher: &Arc<Shared>| (Arc::downgrade(watcher), watcher.step_aside(&path));
+    Aside(all.iter().map(step).collect())
+}
+
+/// Whether `path` is `top` or below it. The system does not care for the case of names.
+fn is_in(path: &Path, top: &Path) -> bool {
+    let path = wide::plain(path);
+    let mut names = path.components();
+    top.components().all(|name| {
+        let same = |one: Component<'_>| one.as_os_str().eq_ignore_ascii_case(name.as_os_str());
+        names.next().is_some_and(same)
+    })
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for (watcher, numbers) in &self.0 {
+            if let Some(watcher) = watcher.upgrade() {
+                watcher.come_back(numbers);
+            }
+        }
+    }
+}
+
+impl fmt::Debug for Shared {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Watcher").field(&self.port).finish()
+        f.debug_tuple("Shared").field(&self.port).finish()
     }
 }
 
@@ -80,60 +137,34 @@ impl Watcher {
         // SAFETY: this makes a new port, which is nobody else's.
         let port = unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, None, 0, 1) }
             .map_err(|error| wide::error(&error))?;
-        Ok(Self {
+        let shared = Arc::new(Shared {
             // SAFETY: as above.
             port: unsafe { OwnedHandle::from_raw_handle(port.0) },
             folders: Mutex::default(),
-        })
-    }
-
-    fn port(&self) -> HANDLE {
-        HANDLE(self.port.as_raw_handle())
+        });
+        lock(&ALL).push(Arc::downgrade(&shared));
+        Ok(Self(shared))
     }
 
     /// Watches the folder at `path` too, and gives its number. Something may be told of it before
     /// this answers. A disk that does not answer keeps whoever asks.
     pub fn add(&self, path: &Path) -> io::Result<i32> {
-        // It shares everything, so it is in nobody's way who renames or deletes the folder.
-        let open = OpenOptions::new()
-            .access_mode(FILE_LIST_DIRECTORY.0)
-            .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
-            .open(path)?;
-        let mut folders = lock(&self.folders);
+        let open = open(path)?;
+        let mut folders = lock(&self.0.folders);
         let number = folders.next;
         folders.next += 1;
-        // SAFETY: both are open, and the answers carry the number.
-        unsafe {
-            CreateIoCompletionPort(
-                HANDLE(open.as_raw_handle()),
-                Some(self.port()),
-                number as usize,
-                0,
-            )
-        }
-        .map_err(|error| wide::error(&error))?;
-        let loan = Box::new(Loan {
-            overlapped: OVERLAPPED::default(),
-            names: [0; ROOM],
-        });
-        let folder = Folder {
-            open,
-            loan: Box::into_raw(loan),
-            is_leaving: false,
-        };
-        // A file is refused here.
-        if let Err(error) = folder.ask() {
-            folder.close();
-            return Err(error);
-        }
-        folders.open.insert(number, folder);
+        self.0.watch(&mut folders, number, path, open)?;
         Ok(number)
     }
 
     /// Lets go of the folder of this number.
     pub fn remove(&self, number: i32) {
-        if let Some(folder) = lock(&self.folders).open.get_mut(&number) {
-            folder.leave();
+        let mut folders = lock(&self.0.folders);
+        folders.aside.remove(&number);
+        for folder in folders.open.values_mut() {
+            if folder.number == number {
+                folder.leave();
+            }
         }
     }
 
@@ -144,21 +175,28 @@ impl Watcher {
         longest: Option<Duration>,
         tell: &mut dyn FnMut(Told<'_>),
     ) -> io::Result<()> {
-        let Some((number, length)) = self.answer(longest)? else {
+        let answer = self.0.answer(longest)?;
+        let back = std::mem::take(&mut lock(&self.0.folders).back);
+        for number in back {
+            tell(Told::In(number, None));
+        }
+        let Some((request, length)) = answer else {
             return Ok(());
         };
         let mut names = Vec::new();
+        let number;
         {
-            let mut folders = lock(&self.folders);
-            let Some(folder) = take(&mut folders, number) else {
+            let mut folders = lock(&self.0.folders);
+            let Some(folder) = take(&mut folders, request) else {
                 return Ok(());
             };
+            number = folder.number;
             if let Some(length) = length {
                 folder.told(length, &mut names);
             }
             // One that failed is not asked again, or a share that went away would fail for ever.
             if length.is_some() && folder.ask().is_ok() {
-                folders.open.insert(number, folder);
+                folders.open.insert(request, folder);
             } else {
                 // It is gone, or its disk is.
                 names.clear();
@@ -174,8 +212,110 @@ impl Watcher {
         Ok(())
     }
 
-    /// The next answer: of which folder, and how many bytes of names it has, unless it failed.
-    fn answer(&self, longest: Option<Duration>) -> io::Result<Option<(i32, Option<usize>)>> {
+    /// Has whoever waits stop waiting.
+    pub fn end(&self) {
+        self.0.call();
+    }
+
+    /// Whether nothing was told that nobody has taken yet, as far as the system says.
+    pub fn is_quiet(&self) -> bool {
+        true
+    }
+}
+
+/// It shares everything, so that it can go itself.
+fn open(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY.0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
+        .open(path)
+}
+
+impl Shared {
+    fn port(&self) -> HANDLE {
+        HANDLE(self.port.as_raw_handle())
+    }
+
+    /// Has whoever waits look around.
+    fn call(&self) {
+        // SAFETY: the port is open, and the message carries no address.
+        let _ = unsafe { PostQueuedCompletionStatus(self.port(), 0, END, None) };
+    }
+
+    /// Asks what is done in the folder that is `open`, from now on.
+    fn watch(&self, folders: &mut Folders, number: i32, path: &Path, open: File) -> io::Result<()> {
+        let request = folders.requests;
+        // SAFETY: both are open, and the answers carry the number of the request.
+        unsafe {
+            CreateIoCompletionPort(HANDLE(open.as_raw_handle()), Some(self.port()), request, 0)
+        }
+        .map_err(|error| wide::error(&error))?;
+        let loan = Box::new(Loan {
+            overlapped: OVERLAPPED::default(),
+            names: [0; ROOM],
+        });
+        let folder = Folder {
+            number,
+            path: path.to_path_buf(),
+            open: Some(open),
+            loan: Box::into_raw(loan),
+            is_leaving: false,
+        };
+        // A file is refused here.
+        if let Err(error) = folder.ask() {
+            folder.close();
+            return Err(error);
+        }
+        folders.requests += 1;
+        folders.open.insert(request, folder);
+        Ok(())
+    }
+
+    /// Closes the folders at `path` and below it, and says which are to come back.
+    fn step_aside(&self, path: &Path) -> Vec<i32> {
+        let (mut numbers, mut closed) = (Vec::new(), Vec::new());
+        let mut folders = lock(&self.folders);
+        let Folders { open, aside, .. } = &mut *folders;
+        for folder in open.values_mut().filter(|it| is_in(&it.path, path)) {
+            let Some(file) = folder.open.take() else {
+                continue;
+            };
+            closed.push(file);
+            if !folder.is_leaving {
+                aside.insert(folder.number, folder.path.clone());
+                numbers.push(folder.number);
+            }
+        }
+        drop(folders);
+        // A disk far away may take its time for that.
+        drop(closed);
+        numbers
+    }
+
+    /// Watches those again that nobody has let go of meanwhile.
+    fn come_back(&self, numbers: &[i32]) {
+        if numbers.is_empty() {
+            return;
+        }
+        for &number in numbers {
+            let path = lock(&self.folders).aside.get(&number).cloned();
+            // Its disk may take its time, so nobody is kept meanwhile.
+            let open = path.as_deref().map(open);
+            let mut folders = lock(&self.folders);
+            let Some(path) = folders.aside.remove(&number) else {
+                continue;
+            };
+            if let Some(Ok(open)) = open {
+                // One that cannot be watched any more is looked at again, as one that is gone.
+                let _ = self.watch(&mut folders, number, &path, open);
+            }
+            folders.back.push(number);
+        }
+        self.call();
+    }
+
+    /// The next answer: to which request, and how many bytes of names it has, unless it failed.
+    fn answer(&self, longest: Option<Duration>) -> io::Result<Option<(usize, Option<usize>)>> {
         // Rounded up, so that nobody comes back a little early again and again.
         let whole = |longest: Duration| longest.as_nanos().div_ceil(1_000_000);
         let longest = longest.map_or(INFINITE, |longest| {
@@ -203,26 +343,14 @@ impl Watcher {
             _ => return Ok(None),
         }
         let length = is_answer.then_some(length as usize);
-        let number = i32::try_from(key).ok();
-        Ok(number.map(|number| (number, length)))
-    }
-
-    /// Has whoever waits stop waiting.
-    pub fn end(&self) {
-        // SAFETY: the port is open, and the message carries no address.
-        let _ = unsafe { PostQueuedCompletionStatus(self.port(), 0, END, None) };
-    }
-
-    /// Whether nothing was told that nobody has taken yet, as far as the system says.
-    pub fn is_quiet(&self) -> bool {
-        true
+        Ok(Some((key, length)))
     }
 }
 
-/// Takes the folder that has answered out, unless it was only waiting to go.
-fn take(folders: &mut MutexGuard<'_, Folders>, number: i32) -> Option<Folder> {
-    let folder = folders.open.remove(&number)?;
-    if folder.is_leaving {
+/// Takes the folder whose request was answered out, unless it was only waiting to go.
+fn take(folders: &mut MutexGuard<'_, Folders>, request: usize) -> Option<Folder> {
+    let folder = folders.open.remove(&request)?;
+    if folder.is_leaving || folder.open.is_none() {
         folder.close();
         return None;
     }
@@ -232,6 +360,7 @@ fn take(folders: &mut MutexGuard<'_, Folders>, number: i32) -> Option<Folder> {
 impl Folder {
     /// Asks what is done in it from now on. What was done since the last answer is told as well.
     fn ask(&self) -> io::Result<()> {
+        let open = self.open.as_ref().ok_or(io::ErrorKind::NotFound)?;
         let of = FILE_NOTIFY_CHANGE_FILE_NAME
             | FILE_NOTIFY_CHANGE_DIR_NAME
             | FILE_NOTIFY_CHANGE_ATTRIBUTES
@@ -243,7 +372,7 @@ impl Folder {
         unsafe {
             (*self.loan).overlapped = OVERLAPPED::default();
             ReadDirectoryChangesW(
-                HANDLE(self.open.as_raw_handle()),
+                HANDLE(open.as_raw_handle()),
                 (&raw mut (*self.loan).names).cast(),
                 size_of::<[u32; ROOM]>() as u32,
                 false,
@@ -271,12 +400,15 @@ impl Folder {
 
     /// Calls the open request off. The answer to that is still to come.
     fn leave(&mut self) {
-        if !std::mem::replace(&mut self.is_leaving, true) {
+        if std::mem::replace(&mut self.is_leaving, true) {
+            return;
+        }
+        if let Some(open) = &self.open {
             // SAFETY: the folder is open, and the request, if it was not answered already, has
             // this address.
             let _ = unsafe {
                 CancelIoEx(
-                    HANDLE(self.open.as_raw_handle()),
+                    HANDLE(open.as_raw_handle()),
                     Some(&raw const (*self.loan).overlapped),
                 )
             };
@@ -290,15 +422,15 @@ impl Folder {
     }
 }
 
-impl Drop for Watcher {
+impl Drop for Shared {
     fn drop(&mut self) {
         for folder in lock(&self.folders).open.values_mut() {
             folder.leave();
         }
         let begun = Instant::now();
         while !lock(&self.folders).open.is_empty() && begun.elapsed() < PATIENCE {
-            if let Ok(Some((number, _))) = self.answer(Some(PATIENCE)) {
-                take(&mut lock(&self.folders), number);
+            if let Ok(Some((request, _))) = self.answer(Some(PATIENCE)) {
+                take(&mut lock(&self.folders), request);
             }
         }
         // What the system did not give back is never freed: it may still write there.
@@ -329,6 +461,9 @@ impl Iterator for Names<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -347,5 +482,66 @@ mod tests {
         assert_eq!(Names(Some(&bytes)).count(), 1);
         assert_eq!(Names(Some(&[])).count(), 0);
         assert_eq!(Names(Some(&entry(4000, "a"))).count(), 1);
+    }
+
+    #[test]
+    fn a_path_is_in_a_folder_whatever_its_case() {
+        let top = Path::new(r"C:\One\two");
+        for path in [r"C:\One\two", r"c:\one\TWO\three", r"\\?\C:\One\two\x"] {
+            assert!(is_in(Path::new(path), top), "{path}");
+        }
+        for path in [r"C:\One", r"C:\One\twofold", r"D:\One\two"] {
+            assert!(!is_in(Path::new(path), top), "{path}");
+        }
+    }
+
+    /// What is told until `is` finds what it waits for.
+    fn until(watcher: &Watcher, is: impl Fn(i32, Option<&OsStr>) -> bool) {
+        let (begun, mut found) = (Instant::now(), false);
+        while !found {
+            assert!(begun.elapsed() < Duration::from_secs(5), "it is not told");
+            let longest = Some(Duration::from_millis(50));
+            let mut tell = |told: Told<'_>| {
+                if let Told::In(number, name) = told {
+                    found |= is(number, name);
+                }
+            };
+            watcher.wait(longest, &mut tell).unwrap();
+        }
+    }
+
+    #[test]
+    fn whoever_stepped_aside_comes_back() {
+        let room = std::env::temp_dir().join(format!("maia-aside-{}", std::process::id()));
+        fs::create_dir_all(room.join("a/b")).unwrap();
+        fs::create_dir_all(room.join("a/other")).unwrap();
+        let watcher = Watcher::new().unwrap();
+        let [b, other] =
+            ["b", "other"].map(|name| watcher.add(&room.join("a").join(name)).unwrap());
+        // Another program has a file open, so the folder stays where it is.
+        fs::write(room.join("a/b/x"), "x").unwrap();
+        let held = File::open(room.join("a/b/x")).unwrap();
+        crate::files::rename_new(&room.join("a"), &room.join("c")).unwrap_err();
+        drop(held);
+        until(&watcher, |number, name| number == b && name.is_none());
+        fs::write(room.join("a/b/new"), "x").unwrap();
+        until(&watcher, |number, name| {
+            number == b && name == Some("new".as_ref())
+        });
+        // One that nobody wants any more stays away.
+        let away = aside(&room.join("a"));
+        watcher.remove(other);
+        drop(away);
+        let folders = lock(&watcher.0.folders);
+        let left = |number: i32| {
+            let mut open = folders.open.values();
+            open.any(|it| it.number == number && it.open.is_some() && !it.is_leaving)
+        };
+        assert!(left(b) && !left(other) && folders.aside.is_empty());
+        drop(folders);
+        // It is told that the one it watched is gone.
+        crate::files::rename_new(&room.join("a"), &room.join("c")).unwrap();
+        until(&watcher, |number, name| number == b && name.is_none());
+        fs::remove_dir_all(room).unwrap();
     }
 }
