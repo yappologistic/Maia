@@ -11,14 +11,22 @@ pub struct Place {
     pub pixel_ratio: f32,
 }
 
+/// A picture as whoever made it left it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Original {
+    /// Its pixels across and down.
+    pub size: [u32; 2],
+    /// It is a drawing, which can be drawn larger and loses nothing.
+    pub is_drawing: bool,
+}
+
 /// How large a picture is that is not zoomed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fit {
-    /// All of it is seen, and it is never larger than a point for each of its pixels.
+    /// All of it is seen. A drawing is as large as that goes, and anything else never larger
+    /// than a point for each of its pixels.
     #[default]
     Inside,
-    /// All of it is seen, as large as that goes: for drawings, which lose nothing.
-    Whole,
     /// It fills the place, and what is too much is not seen.
     Fill,
     /// One pixel of it for one of the screen.
@@ -29,13 +37,13 @@ pub enum Fit {
 const LARGEST_SIDE: f32 = 4096.0;
 
 impl Place {
-    /// Points for each pixel of a picture of this size.
-    pub fn scale(&self, size: [u32; 2], fit: Fit) -> f32 {
+    /// Points for each pixel of the picture.
+    pub fn scale(&self, Original { size, is_drawing }: Original, fit: Fit) -> f32 {
         let across = self.size[0] / size[0].max(1) as f32;
         let down = self.size[1] / size[1].max(1) as f32;
         let scale = match fit {
+            Fit::Inside if is_drawing => across.min(down),
             Fit::Inside => across.min(down).min(1.0),
-            Fit::Whole => across.min(down),
             Fit::Fill => across.max(down),
             Fit::Actual => 1.0 / self.pixel_ratio,
         };
@@ -116,7 +124,13 @@ mod tests {
 
     #[test]
     fn pictures_fit_their_place() {
-        let scale = |size, fit| PLACE.scale(size, fit);
+        let scale = |size, fit| {
+            let photo = Original {
+                size,
+                is_drawing: false,
+            };
+            PLACE.scale(photo, fit)
+        };
         assert_eq!(scale([4000, 1000], Fit::Inside), 0.25, "by its width");
         assert_eq!(scale([1000, 2000], Fit::Inside), 0.25, "by its height");
         assert_eq!(
@@ -124,7 +138,11 @@ mod tests {
             1.0,
             "a small one does not grow"
         );
-        assert_eq!(scale([100, 100], Fit::Whole), 5.0);
+        let drawing = Original {
+            size: [100, 100],
+            is_drawing: true,
+        };
+        assert_eq!(PLACE.scale(drawing, Fit::Inside), 5.0, "a drawing does");
         assert_eq!(scale([100, 100], Fit::Fill), 10.0);
         assert_eq!(scale([4000, 1000], Fit::Actual), 0.5);
         assert_eq!(

@@ -42,7 +42,7 @@ fn expect(follower: &Follower, is_new: bool, text: &str) {
 
 #[test]
 fn what_is_written_comes_in() {
-    let folder = Folder::new("follow");
+    let folder = Folder::new();
     let path = folder.file("app.log", "one\ntwo\n");
     let follower = follow(&path, Some(known(&path)));
     append(&path, "three\nfou");
@@ -66,11 +66,11 @@ fn what_is_written_comes_in() {
     expect(&follower, true, "back\n");
 }
 
-/// It was replaced between the first look and the start: by a longer one, which only its inode
+/// It was replaced between the first look and the start: by a longer one, which only its number
 /// tells.
 #[test]
 fn a_file_replaced_before_it_was_followed_is_read_anew() {
-    let folder = Folder::new("follow-replaced");
+    let folder = Folder::new();
     let path = folder.file("app.log", "one\n");
     let before = known(&path);
     fs::rename(&path, folder.path().join("old")).unwrap();
@@ -81,11 +81,13 @@ fn a_file_replaced_before_it_was_followed_is_read_anew() {
 /// Logs are often reached by a link to the one of today, in another folder.
 #[test]
 fn links_are_followed_to_where_they_lead() {
-    let folder = Folder::new("follow-link");
+    let folder = Folder::new();
     let monday = folder.file("days/monday", "a\n");
     let tuesday = folder.file("days/tuesday", "tuesday\n");
     let link = folder.at("today");
-    std::os::unix::fs::symlink(&monday, &link).unwrap();
+    if !maia_testkit::link(&monday, &link) {
+        return;
+    }
     let follower = follow(&link, Some(known(&link)));
     append(&monday, "b\n");
     expect(&follower, false, "b\n");
@@ -96,7 +98,7 @@ fn links_are_followed_to_where_they_lead() {
     append(&monday, "d\n");
     expect(&follower, false, "d\n");
     let next = folder.path().join("next");
-    std::os::unix::fs::symlink(&tuesday, &next).unwrap();
+    assert!(maia_testkit::link(&tuesday, &next));
     fs::rename(&next, &link).unwrap();
     expect(&follower, true, "tuesday\n");
     append(&tuesday, "e\n");
@@ -105,7 +107,7 @@ fn links_are_followed_to_where_they_lead() {
 
 #[test]
 fn a_long_file_is_read_from_near_its_end() {
-    let folder = Folder::new("follow-long");
+    let folder = Folder::new();
     let line = "0123456789abcde\n";
     let path = folder.file("long.log", line.repeat(200_000));
     let follower = follow(&path, None);
@@ -141,10 +143,10 @@ fn what_nobody_takes_does_not_pile_up() {
 
 #[test]
 fn nothing_goes_on_after_the_end() {
-    let folder = Folder::new("follow-end");
+    let folder = Folder::new();
     let path = folder.file("app.log", "");
     let pipe: PathBuf = folder.path().join("pipe");
-    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, rustix::fs::Mode::RWXU).unwrap();
+    maia_testkit::pipe(&pipe);
     for path in [&path, &pipe, &folder.path().join("none/such")] {
         let follower = follow(path, None);
         let news = Arc::clone(&follower.news);

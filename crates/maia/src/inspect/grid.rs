@@ -19,7 +19,7 @@ use crate::popup::Lines;
 /// Room at both sides of a cell.
 const PAD: f32 = 10.0;
 /// More than the letters need above and below them.
-const AIR: f32 = 3.0;
+const AIR: f32 = 6.0;
 
 /// A table that is shown.
 pub struct Grid {

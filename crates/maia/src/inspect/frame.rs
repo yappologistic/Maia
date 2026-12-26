@@ -251,7 +251,8 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
         .pr(8.0)
         .gap(2.0)
         .items_center()
-        .child(subject.sign(app, 28.0).mr(10.0))
+        // Where there is little room the name has it.
+        .children(has_room.then(|| subject.sign(app, 28.0).mr(10.0)))
         .child(words)
         .children(edit)
         .children(find)

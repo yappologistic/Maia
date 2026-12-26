@@ -14,7 +14,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
-use super::{Anyway, Doubt, Unsaved};
+use crate::edit::{Anyway, Doubt, Unsaved};
 use crate::stamp::Stamp;
 
 /// Bytes read of a file's attributes: their names, and the value of each. The kernel allows 64 KB,
@@ -22,7 +22,7 @@ use crate::stamp::Stamp;
 const ATTRIBUTES: usize = 64 << 10;
 
 /// A new file, written and on the disk, that is not yet in its place.
-pub(super) struct Replacement {
+pub(crate) struct Replacement {
     folder: Arc<OwnedFd>,
     at: PathBuf,
     part: OsString,
@@ -33,7 +33,7 @@ pub(super) struct Replacement {
 }
 
 /// The old file, moved aside. It is deleted with this, unless it was taken elsewhere.
-pub(super) struct Old {
+pub(crate) struct Old {
     folder: Arc<OwnedFd>,
     at: PathBuf,
     name: OsString,
@@ -43,7 +43,7 @@ pub(super) struct Old {
 
 impl Replacement {
     /// Writes `bytes` beside `target`, with the owner, permissions and attributes that has.
-    pub(super) fn write(target: &Path, bytes: &[u8], anyway: Anyway) -> Result<Self, Unsaved> {
+    pub(crate) fn write(target: &Path, bytes: &[u8], anyway: Anyway) -> Result<Self, Unsaved> {
         let (at, name) = target
             .parent()
             .zip(target.file_name())
@@ -104,17 +104,17 @@ impl Replacement {
         Ok(())
     }
 
-    pub(super) fn stamp(&self) -> io::Result<Stamp> {
+    pub(crate) fn stamp(&self) -> io::Result<Stamp> {
         Stamp::of(&self.file)
     }
 
     /// Takes the place of the old file. Gives that, when there was one.
-    pub(super) fn put_in_place(self) -> io::Result<Option<Old>> {
+    pub(crate) fn put_in_place(self) -> io::Result<Option<Old>> {
         self.put_by(&[Way::Swap, Way::Link, Way::Move])
     }
 
     /// The same by the first of `ways` that the file system knows.
-    pub(super) fn put_by(mut self, ways: &[Way]) -> io::Result<Option<Old>> {
+    fn put_by(mut self, ways: &[Way]) -> io::Result<Option<Old>> {
         let mut old = None;
         let mut failed = None;
         for way in ways {
@@ -176,7 +176,7 @@ impl Replacement {
 
 /// How the old file makes room for the new one.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Way {
+enum Way {
     /// The two change places in one step.
     Swap,
     /// The old one gets a second name, and then loses the first to the new one.
@@ -196,17 +196,17 @@ impl Drop for Replacement {
 
 impl Old {
     /// Where it is now.
-    pub(super) fn path(&self) -> PathBuf {
+    pub(crate) fn path(&self) -> PathBuf {
         self.at.join(&self.name)
     }
 
-    pub(super) fn stamp(&self) -> io::Result<Stamp> {
+    pub(crate) fn stamp(&self) -> io::Result<Stamp> {
         Stamp::at(&self.path())
     }
 
     /// Puts it where it was, in place of the new one, which goes. When that fails it stays where
     /// it is: somebody else wrote it, and has no other.
-    pub(super) fn put_back(mut self) -> io::Result<()> {
+    pub(crate) fn put_back(mut self) -> io::Result<()> {
         self.is_to_go = false;
         let (folder, name, target) = (&self.folder, &self.name, &self.target);
         if renameat_with(folder, name, folder, target, RenameFlags::EXCHANGE).is_ok() {
@@ -279,6 +279,62 @@ fn copy_attributes(from: &OwnedFd, to: &File, takes: Takes) {
             && let Some(value) = value.get(..length)
         {
             let _ = fsetxattr(to, name, value, XattrFlags::empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+
+    use rustix::fs::{getxattr, setxattr};
+
+    use super::*;
+    use crate::testing::Folder;
+
+    /// File systems differ in what they know. By none of the ways may the old file be lost.
+    #[test]
+    fn the_old_file_is_there_until_it_is_let_go() {
+        let folder = Folder::new();
+        for way in [Way::Swap, Way::Link, Way::Move] {
+            let path = folder.file("a.txt", "one\n");
+            let new = || Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+            let text = |path: &Path| fs::read_to_string(path).unwrap();
+            let old = new().put_by(&[way]).unwrap().expect("the old one");
+            assert_eq!(
+                (text(&old.path()), text(&path)),
+                ("one\n".into(), "two\n".into())
+            );
+            old.put_back().unwrap();
+            assert_eq!(text(&path), "one\n", "{way:?}");
+            assert_eq!(folder.names(), ["a.txt"], "{way:?}");
+            drop(new().put_by(&[way]).unwrap());
+            assert_eq!(text(&path), "two\n");
+            fs::remove_file(&path).unwrap();
+            assert!(new().put_by(&[way]).unwrap().is_none(), "there was none");
+            assert_eq!(folder.names(), ["a.txt"], "{way:?}");
+        }
+    }
+
+    #[test]
+    fn permissions_and_tags_go_along() {
+        let folder = Folder::new();
+        let path = folder.file("run.sh", "echo\n");
+        // Only one who may do anything can try this with the file of another user.
+        let _ = chown(&path, Some(1234), Some(1235));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o741)).unwrap();
+        let has_tags = setxattr(&path, "user.xdg.tags", b"work", XattrFlags::empty()).is_ok();
+        let before = fs::metadata(&path).unwrap();
+        let new = Replacement::write(&path, b"echo a\n", Anyway::No).unwrap();
+        drop(new.put_in_place().unwrap());
+        let after = fs::metadata(&path).unwrap();
+        assert_eq!(after.mode() & 0o7777, 0o741);
+        assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
+        if has_tags {
+            let mut value = [0_u8; 9];
+            assert_eq!(getxattr(&path, "user.xdg.tags", &mut value[..]), Ok(4));
+            assert!(value.starts_with(b"work"));
         }
     }
 }

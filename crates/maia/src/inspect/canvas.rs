@@ -2,7 +2,7 @@
 //! can be seen through, a grid between its pixels when they are large, and a small map.
 
 use maia_media::Pixels;
-use maia_media::camera::{Camera, Fit, Place};
+use maia_media::camera::{Camera, Fit, Original, Place};
 use maia_media::colours::{Colours, glow_strength};
 use maia_media::viewer::Seen;
 use maia_ui::{Look, style};
@@ -17,10 +17,10 @@ const GRID: f32 = 12.0;
 /// The longer side of the map.
 const MAP: f32 = 112.0;
 
-/// Where a picture of this size lies in `place`: left, top, width and height.
-pub fn rect(place: &Place, camera: &Camera, size: [u32; 2]) -> [f32; 4] {
-    let scale = place.scale(size, Fit::Inside) * camera.zoom;
-    let shown = size.map(|side| side as f32 * scale);
+/// Where a picture lies in `place`: left, top, width and height.
+pub fn rect(place: &Place, camera: &Camera, of: Original) -> [f32; 4] {
+    let scale = place.scale(of, Fit::Inside) * camera.zoom;
+    let shown = of.size.map(|side| side as f32 * scale);
     let at = |offset: f32, place: f32, shown: f32| (place - shown) / 2.0 + offset;
     let ([x, y], [wide, high]) = (camera.offset, shown);
     let [left, top] = [at(x, place.size[0], wide), at(y, place.size[1], high)];
@@ -28,8 +28,8 @@ pub fn rect(place: &Place, camera: &Camera, size: [u32; 2]) -> [f32; 4] {
 }
 
 /// Percent of the size at which its pixels are those of the screen.
-pub fn percent(place: &Place, camera: &Camera, size: [u32; 2]) -> f32 {
-    let scale = place.scale(size, Fit::Inside) * camera.zoom;
+pub fn percent(place: &Place, camera: &Camera, of: Original) -> f32 {
+    let scale = place.scale(of, Fit::Inside) * camera.zoom;
     scale * place.pixel_ratio * 100.0
 }
 
@@ -41,9 +41,11 @@ pub fn picture(
     place: &Place,
     camera: &Camera,
 ) -> El {
-    let [x, y, wide, high] = rect(place, camera, seen.size);
+    let [x, y, wide, high] = rect(place, camera, seen.of);
     let pixels = textures.of(seen.id, &seen.pixels);
-    let each = wide / seen.size[0].max(1) as f32;
+    let each = wide / seen.of.size[0].max(1) as f32;
+    // A drawing has no pixels of its own.
+    let has_squares = !seen.of.is_drawing && each * place.pixel_ratio >= SQUARES;
     let mut el = rune::el()
         .pin(Some(x), Some(y), None, None)
         .size(wide, high);
@@ -54,13 +56,13 @@ pub fn picture(
         .pin(Some(0.0), Some(0.0), None, None)
         .size(wide, high)
         .pixels_fit(&pixels, SurfaceFit::Fill)
-        .image_filter(if each * place.pixel_ratio >= SQUARES {
+        .image_filter(if has_squares {
             ImageFilter::Nearest
         } else {
             ImageFilter::Linear
         });
-    el.child(picture)
-        .children(grid(look, place, [x, y], each, seen.size))
+    let lines = has_squares.then(|| grid(look, place, [x, y], each, seen.of.size));
+    el.child(picture).children(lines.into_iter().flatten())
 }
 
 /// Whether something can be seen through a picture.
@@ -165,7 +167,7 @@ pub fn map(
     place: &Place,
     camera: &Camera,
 ) -> Option<(El, [f32; 2])> {
-    let [x, y, wide, high] = rect(place, camera, seen.size);
+    let [x, y, wide, high] = rect(place, camera, seen.of);
     let is_whole = wide <= place.size[0] + 1.0 && high <= place.size[1] + 1.0;
     if is_whole || place.size[0] < MAP * 2.0 || place.size[1] < MAP * 1.6 {
         return None;
@@ -210,17 +212,15 @@ mod tests {
     #[test]
     fn a_picture_lies_in_the_middle_until_it_is_moved() {
         let mut camera = Camera::default();
-        assert_eq!(
-            rect(&PLACE, &camera, [800, 200]),
-            [0.0, 100.0, 400.0, 100.0]
-        );
-        assert_eq!(percent(&PLACE, &camera, [800, 200]), 100.0);
+        let wide = Original {
+            size: [800, 200],
+            is_drawing: false,
+        };
+        assert_eq!(rect(&PLACE, &camera, wide), [0.0, 100.0, 400.0, 100.0]);
+        assert_eq!(percent(&PLACE, &camera, wide), 100.0);
         camera.zoom = 2.0;
         camera.offset = [10.0, -5.0];
-        assert_eq!(
-            rect(&PLACE, &camera, [800, 200]),
-            [-190.0, 45.0, 800.0, 200.0]
-        );
+        assert_eq!(rect(&PLACE, &camera, wide), [-190.0, 45.0, 800.0, 200.0]);
     }
 
     #[test]

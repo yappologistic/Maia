@@ -19,8 +19,6 @@ use crate::app::App;
 use crate::panels::Id;
 use crate::popup::Lines;
 
-/// The height of the row with the buttons.
-const ROW: f32 = 44.0;
 /// Seconds that a key goes on or back.
 const STEP: f64 = 5.0;
 /// How often the place in the film is drawn anew while it plays.
@@ -150,14 +148,14 @@ impl Film {
         }
     }
 
-    fn controls(&self, app: &App, at: Place, known: &Known) -> El {
+    fn controls(&self, app: &App, at: Place, known: &Known) -> Vec<El> {
         let look = &app.look;
         let c = &look.colors;
         let id = at.panel;
         let button = |name: &str, icon, label: &str, keys: &str, deed: fn(&mut Self)| {
             IconButton::new(look, at.key(name), icon, label)
                 .keys(vec![keys.to_owned()])
-                .size(30.0)
+                .size(24.0)
                 .on_press(move |app: &mut App, _: &mut Tx| {
                     if let Some(film) = app.inspect.show_as::<Self>(id) {
                         deed(film);
@@ -181,15 +179,12 @@ impl Film {
         });
         let clock = |seconds: f64| time::length(seconds.max(0.0) as u64);
         let times = format!("{} / {}", clock(self.now.position), clock(known.duration));
-        rune::row()
-            .size(at.size[0], ROW)
-            .px(8.0)
-            .gap(8.0)
-            .items_center()
-            .child(play)
-            .child(self.slide(app, at, known.duration))
-            .children((at.size[0] > 260.0).then(|| line(times, style::META, c.quiet)))
-            .children(mute)
+        let times = line(times, style::META, c.quiet).mx(6.0);
+        [play, self.slide(app, at, known.duration)]
+            .into_iter()
+            .chain((at.size[0] > 260.0).then_some(times))
+            .chain(mute)
+            .collect()
     }
 
     /// Where one is, which can be dragged.
@@ -215,6 +210,7 @@ impl Film {
             .grow(1.0)
             .min_w(0.0)
             .h(24.0)
+            .mx(6.0)
             .items_center()
             .role("slider")
             .label("Place in it")
@@ -275,14 +271,13 @@ impl Film {
 impl Show for Film {
     fn view(&self, app: &App, at: Place) -> El {
         let c = &app.look.colors;
-        let [wide, high] = at.size;
         if self.is_lost {
             return said(app, at.size, "This file cannot be played");
         }
         let Some(known) = &self.known else {
             return self.wait.el(app, at.size, "");
         };
-        let room = [wide, (high - ROW).max(0.0)];
+        let room = at.size;
         let is_film = known.size.is_some();
         let has_words = !is_film && room[1] > 120.0;
         let told = has_words.then(|| {
@@ -308,7 +303,7 @@ impl Show for Film {
             [(room[0] - 48.0).max(0.0), (room[1] - below).max(24.0)]
         };
         let id = at.panel;
-        let stage = rune::col()
+        rune::col()
             .key(at.key("stage"))
             .size(room[0], room[1])
             .center()
@@ -323,11 +318,13 @@ impl Show for Film {
             })
             .tab_index(-1)
             .a11y_hidden()
-            .child(self.picture(app, known, for_picture));
-        rune::col()
-            .size(wide, high)
-            .child(stage.children(told))
-            .child(self.controls(app, at, known))
+            .child(self.picture(app, known, for_picture))
+            .children(told)
+    }
+
+    fn bar(&self, app: &App, at: Place) -> Vec<El> {
+        let known = self.known.as_ref();
+        known.map_or_else(Vec::new, |known| self.controls(app, at, known))
     }
 
     fn facts(&self, _: &App) -> Vec<Fact> {
