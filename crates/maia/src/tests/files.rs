@@ -1,0 +1,106 @@
+use super::*;
+
+#[test]
+fn a_new_folder_is_made_and_named() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::NewFolder);
+    assert!(stage.app().rename.is_some(), "its name is not asked for");
+    stage.write("Lamps");
+    stage.press("enter");
+    assert!(stage.is("Lamps") && !stage.is("New folder"));
+    assert_eq!(stage.chosen(), ["Lamps"]);
+}
+
+#[test]
+fn a_name_that_is_taken_is_refused_where_it_is_typed() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.press("down");
+    stage.run(Command::Rename);
+    // The end of the name is not chosen, so it stays.
+    stage.write("b");
+    stage.press("enter");
+    assert!(stage.app().rename.is_some());
+    stage.write("c");
+    stage.press("enter");
+    assert!(
+        stage.is("bc.txt") && !stage.is("a.txt"),
+        "{:?}",
+        stage.app().rename
+    );
+}
+
+#[test]
+fn the_trash_takes_files_and_gives_them_back() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.press("down");
+    stage.press("delete");
+    assert!(!stage.is("a.txt"));
+    assert_eq!(stage.names(), ["b.txt"]);
+    assert!(stage.shows("Moved a.txt to the trash"));
+    stage.run(Command::Undo);
+    assert!(stage.is("a.txt"));
+}
+
+#[test]
+fn deleting_for_good_asks_first() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.press("down");
+    stage.run(Command::DeletePermanent);
+    assert!(stage.is("a.txt") && stage.shows("This cannot be undone"));
+    stage.click("ask/no");
+    assert!(stage.is("a.txt"));
+    stage.run(Command::DeletePermanent);
+    stage.click("ask/0");
+    assert!(!stage.is("a.txt") && stage.is("b.txt"));
+}
+
+#[test]
+fn what_is_copied_can_be_pasted_beside_itself() {
+    let mut stage = Stage::new(&["a.txt", "into/"]);
+    let file = stage.path("a.txt");
+    stage.app().tab_mut().choose_path(&file);
+    stage.run(Command::Duplicate);
+    assert_eq!(stage.names().len(), 3);
+    assert_eq!(std::fs::read(stage.path("a (1).txt")).unwrap(), b"a.txt");
+}
+
+#[test]
+fn what_comes_after_is_chosen_when_something_is_taken_away() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt", "d.txt"]);
+    stage.select(&["b.txt"]);
+    stage.press("delete");
+    stage.comes_to("it is gone", |stage| !stage.is("b.txt"));
+    assert_eq!(
+        (stage.names().len(), stage.chosen()),
+        (3, vec!["c.txt".to_owned()])
+    );
+    // One that is asked about goes only once that is answered.
+    stage.press("shift delete");
+    assert_eq!(stage.chosen(), ["c.txt"]);
+    stage.click("ask/0");
+    stage.comes_to("it is gone", |stage| !stage.is("c.txt"));
+    assert_eq!(stage.chosen(), ["d.txt"]);
+    stage.press("delete");
+    stage.comes_to("it is gone", |stage| !stage.is("d.txt"));
+    assert_eq!(
+        stage.chosen(),
+        ["a.txt"],
+        "the last one hands on to the one before"
+    );
+}
+
+#[test]
+fn a_list_of_everything_below_has_what_was_made_there() {
+    let mut stage = Stage::new(&["in/deep/one.txt", "two.txt", "three.txt"]);
+    stage.run(Command::ToggleFlatten);
+    assert_eq!(stage.names(), ["one.txt", "three.txt", "two.txt"]);
+    stage.select(&["three.txt"]);
+    let (from, into) = (stage.path("two.txt"), stage.path("in/deep"));
+    let app = stage.app();
+    app.transfer(vec![from], into, false, maia_ops::Conflict::KeepBoth);
+    stage.comes_to("both are listed", |stage| {
+        stage.names() == ["one.txt", "three.txt", "two.txt", "two.txt"]
+    });
+    assert_eq!(stage.chosen(), ["three.txt"], "the rest stays as it is");
+    assert!(stage.app().tab().flat);
+}

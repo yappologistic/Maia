@@ -1,0 +1,169 @@
+//! Whether a command has something to do with what is chosen and where it is.
+
+use maia_config::Command;
+use maia_desktop::send::print;
+use maia_desktop::wallpaper;
+use maia_fs::kind::Kind;
+use maia_ops::convert;
+
+use super::chosen::{Chosen, Where};
+use crate::app::App;
+
+impl App {
+    /// Whether `command` fits the place and what is chosen there. What a command needs besides,
+    /// a program or a repository, its own area knows.
+    pub fn fits(&self, command: Command) -> bool {
+        let place = self.place();
+        self.fits_tabs(command)
+            .or_else(|| self.fits_place(command, place))
+            .or_else(|| fits_chosen(self, command, place))
+            .unwrap_or(true)
+    }
+
+    fn fits_tabs(&self, command: Command) -> Option<bool> {
+        let panel = self.panels.now();
+        let (front, tabs) = (panel.front(), panel.tabs());
+        let pinned = |at: usize| tabs.get(at).map(|tab| tab.pinned);
+        Some(match command {
+            // Pinned tabs stand together: one does not leave them.
+            Command::MoveTabLeft => front > 0 && pinned(front - 1) == pinned(front),
+            Command::MoveTabRight => pinned(front + 1) == pinned(front),
+            Command::ComparePanels | Command::SelectDifferences | Command::SyncPanels => {
+                self.panels.count() > 1
+            }
+            Command::InspectorLineNumbers
+            | Command::InspectorWrap
+            | Command::InspectorSource
+            | Command::InspectorBlame
+            | Command::InspectorFollow
+            | Command::InspectorMinimap
+            | Command::EditInPreview
+            | Command::FindInPreview => panel.inspector,
+            Command::LoadLayout | Command::DeleteLayout => !self.saved.layouts.is_empty(),
+            Command::GoToMark => !self.saved.marks.is_empty(),
+            _ => return None,
+        })
+    }
+
+    fn fits_place(&self, command: Command, place: Where) -> Option<bool> {
+        let tab = self.tab();
+        let listed = !matches!(place, Where::Computer | Where::Page);
+        Some(match command {
+            Command::GroupDeleted | Command::GroupOriginal => place == Where::Trash,
+            Command::GroupItems
+            | Command::GroupUsage
+            | Command::GroupName
+            | Command::GroupType
+            | Command::GroupDate
+            | Command::GroupCreated
+            | Command::GroupAccessed
+            | Command::GroupSize
+            | Command::GroupTag
+            | Command::GroupTaken
+            | Command::GroupOrigin => listed && !tab.is_tree(),
+            Command::GroupFree
+            | Command::GroupFs
+            | Command::GroupFull
+            | Command::SortFullAsc
+            | Command::SortFullDesc => place == Where::Computer,
+            Command::SortTags
+            | Command::SortTaken
+            | Command::SortDimensions
+            | Command::SortDuration
+            | Command::SortColour => listed,
+            Command::SaveSmart => {
+                matches!(place, Where::Folder)
+                    && tab.smart.is_none()
+                    && !tab.filter.text.trim().is_empty()
+            }
+            Command::ZoomIn | Command::ZoomOut => tab.mode().has_sizes(),
+            Command::TidyFolder => place == Where::Folder && tab.smart.is_none(),
+            Command::CodeSearch
+            | Command::FindTodos
+            | Command::RunTask
+            | Command::QuickOpen
+            | Command::CleanBuilds
+            | Command::FindDuplicates
+            | Command::SpaceUsed
+            | Command::ViewPictures
+            | Command::ViewCalendar
+            | Command::OpenTerminal
+            | Command::ToggleFlatten
+            | Command::PasteEarlier
+            | Command::ShelfMoveHere
+            | Command::ShelfCopyHere => tab.is_real(),
+            Command::SetMark | Command::SavedView | Command::SubfolderMenu => {
+                tab.archive.is_none() && place != Where::Page
+            }
+            _ => return None,
+        })
+    }
+}
+
+fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
+    let tab = app.tab();
+    let chosen = || Chosen::of(tab);
+    let real = tab.is_real();
+    // Things in the trash are put back before anything is done with them.
+    let kept = real && place != Where::Trash;
+    let pictures = || kept && chosen().converts_as() == Some(convert::Kind::Picture);
+    let converts = |kind| kept && chosen().converts_as() == Some(kind);
+    Some(match command {
+        Command::SendToPhone | Command::MoveTo | Command::WhatsUsing | Command::CopyCodeBlocks => {
+            real && app.has_targets()
+        }
+        // The folder itself, when nothing in it is chosen.
+        Command::OpenInEditor => real,
+        Command::BatchRename => (kept || tab.archive.is_some()) && app.has_targets(),
+        Command::AddToShelf
+        | Command::CreateLink
+        | Command::PinToTop
+        | Command::CompressZip
+        | Command::CompressTarGz
+        | Command::CompressTarXz
+        | Command::Compress7z
+        | Command::CompressLocked => kept && app.has_targets(),
+        Command::CopyTo => (real || tab.archive.is_some()) && app.has_targets(),
+        Command::OpenInNewTab => app.has_targets(),
+        Command::RestoreTrash => place == Where::Trash && app.has_targets(),
+        Command::OpenWith => real && chosen().any(|one| !one.is_folder),
+        Command::ExtractHere => {
+            tab.archive.is_some() || real && chosen().any(|one| one.kind == Kind::Archive)
+        }
+        Command::OpenLinkTarget => real && chosen().one().is_some_and(|one| one.is_link),
+        Command::Email => kept && chosen().is_files(),
+        Command::Print => {
+            let types = app.engines.catalogue.types();
+            kept && chosen().all(|one| !one.is_folder && print::is_printable(&types, &one.name))
+        }
+        Command::RotateLeft
+        | Command::RotateRight
+        | Command::ResizeHalf
+        | Command::ResizeQuarter
+        | Command::ResizeFit
+        | Command::ResizeCustom
+        | Command::ConvertJpg
+        | Command::ConvertPng
+        | Command::ConvertWebp
+        | Command::ConvertPdf => pictures(),
+        Command::CropPicture => pictures() && chosen().count == 1,
+        Command::ConvertMp3 | Command::ConvertOpus | Command::ConvertFlac => {
+            converts(convert::Kind::Sound)
+        }
+        Command::ConvertMp4 | Command::ConvertWebm | Command::ConvertSoundMp3 => {
+            converts(convert::Kind::Video)
+        }
+        Command::MergePdfs => converts(convert::Kind::Pdf) && chosen().count > 1,
+        Command::SplitPdf => converts(convert::Kind::Pdf) && chosen().count == 1,
+        Command::EditTags => kept && chosen().all(|one| one.kind == Kind::Audio),
+        Command::SetWallpaper => {
+            let fits = |one: &super::chosen::One| wallpaper::is_wallpaper(&one.extension);
+            kept && chosen().one_file().is_some_and(fits)
+        }
+        Command::CompareFiles => real && chosen().count == 2 && chosen().is_files(),
+        Command::PreviousVersions => kept && chosen().one_file().is_some(),
+        Command::GitIgnoreExt => kept && chosen().extension().is_some(),
+        Command::CopyWebLink | Command::OpenWebLink | Command::GitIgnore => kept,
+        _ => return None,
+    })
+}

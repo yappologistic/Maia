@@ -1,0 +1,228 @@
+//! Short questions: whether to go on, and what something is to be called.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use maia_ui::{Button, Dialog as Sheet, Kind, TextField, style, words};
+use rune::{Cx, El, Icon, TextEdit, Tx};
+
+use crate::app::App;
+use crate::dialog::{Dialog, News, edit_in};
+use crate::files::names;
+
+/// The names that are listed. The rest are counted.
+const SEEN: usize = 6;
+
+type Deed = Rc<dyn Fn(&mut App, &mut Tx)>;
+
+/// Asks whether to go on, in one way or in several.
+pub struct Ask {
+    title: String,
+    about: String,
+    icon: &'static Icon,
+    /// What it is about, listed when there are several.
+    paths: Vec<PathBuf>,
+    kind: Kind,
+    width: f32,
+    /// What can be done, the last one the one meant. Each closes the question first.
+    answers: Vec<(String, Deed)>,
+}
+
+impl Ask {
+    /// Asks `title`; `about` says what will happen.
+    pub fn new(icon: &'static Icon, title: impl Into<String>, about: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            about: about.into(),
+            icon,
+            paths: Vec::new(),
+            kind: Kind::Main,
+            width: 440.0,
+            answers: Vec::new(),
+        }
+    }
+
+    /// Names what it is about.
+    pub fn about(mut self, paths: Vec<PathBuf>) -> Self {
+        self.paths = paths;
+        self
+    }
+
+    /// Has room for many answers.
+    pub fn wide(mut self) -> Self {
+        self.width = 560.0;
+        self
+    }
+
+    /// Something is lost by saying yes.
+    pub fn danger(mut self) -> Self {
+        self.kind = Kind::Danger;
+        self
+    }
+
+    /// Adds the button `label` that does `deed`.
+    pub fn answer(
+        mut self,
+        label: impl Into<String>,
+        deed: impl Fn(&mut App, &mut Tx) + 'static,
+    ) -> Self {
+        self.answers.push((label.into(), Rc::new(deed)));
+        self
+    }
+}
+
+impl Dialog for Ask {
+    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+        let look = &app.look;
+        let last = self.answers.len().saturating_sub(1);
+        let answers = self.answers.iter().enumerate().map(|(at, (label, deed))| {
+            let deed = Rc::clone(deed);
+            let button = Button::new(look, format!("ask/{at}"), label.clone())
+                .kind(if at == last { self.kind } else { Kind::Quiet })
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    app.close_dialog();
+                    deed(app, tx);
+                })
+                .el();
+            // Return does what is meant, but never what cannot be made good again.
+            if at == last && self.kind != Kind::Danger {
+                button.autofocus()
+            } else {
+                button
+            }
+        });
+        let no = Button::new(look, "ask/no", "Cancel")
+            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el();
+        let no = if self.kind == Kind::Danger {
+            no.autofocus()
+        } else {
+            no
+        };
+        let listed = (self.paths.len() > 1).then(|| names(look, &self.paths, SEEN));
+        Sheet::new(look, "ask", self.title.clone())
+            .icon(self.icon)
+            .about(self.about.clone())
+            .width(self.width)
+            .alert()
+            .body(listed)
+            .foot(std::iter::once(no).chain(answers))
+            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+    }
+}
+
+/// Takes the name that was typed, or says why it can't be that.
+type Named = Box<dyn Fn(&mut App, &str, &mut Tx) -> Result<(), String>>;
+
+const FIELD: &str = "name/field";
+/// Letters a name may have. More is a slip of the clipboard.
+const LONGEST: usize = 200;
+
+/// Asks for a name.
+pub struct Name {
+    title: String,
+    about: String,
+    hint: String,
+    yes: &'static str,
+    edit: TextEdit,
+    wrong: String,
+    then: Option<Named>,
+}
+
+impl Name {
+    /// Asks `title`, with `first` in the field, all of it chosen so that typing replaces it.
+    pub fn new(
+        title: impl Into<String>,
+        first: &str,
+        yes: &'static str,
+        then: impl Fn(&mut App, &str, &mut Tx) -> Result<(), String> + 'static,
+    ) -> Self {
+        let mut edit = TextEdit::new(first);
+        edit.anchor = 0;
+        edit.focus = edit.text.len();
+        Self {
+            title: title.into(),
+            about: String::new(),
+            hint: "Name".into(),
+            yes,
+            edit,
+            wrong: String::new(),
+            then: Some(Box::new(then)),
+        }
+    }
+
+    /// With a line under the question.
+    #[must_use]
+    pub fn about(mut self, words: impl Into<String>) -> Self {
+        self.about = words.into();
+        self
+    }
+
+    /// With what the empty field says.
+    #[must_use]
+    pub fn hint(mut self, words: impl Into<String>) -> Self {
+        self.hint = words.into();
+        self
+    }
+
+    /// Opens it, with the keyboard in the field.
+    pub fn open(self, app: &mut App, tx: &mut Tx) {
+        app.show_next(self);
+        tx.focus_when_shown(FIELD, false);
+    }
+
+    fn done(app: &mut App, tx: &mut Tx) {
+        let Some(it) = app.dialog_as::<Self>() else {
+            return;
+        };
+        let typed: String = it.edit.text.trim().chars().take(LONGEST).collect();
+        if typed.is_empty() {
+            it.wrong = "Type a name".into();
+            return;
+        }
+        let Some(then) = it.then.take() else { return };
+        // What it does may open a dialog of its own, which then stays.
+        app.in_dialog(|it: &mut Self, app| match then(app, &typed, tx) {
+            Ok(()) => News::Close,
+            Err(why) => {
+                (it.wrong, it.then) = (why, Some(then));
+                News::Some
+            }
+        });
+    }
+}
+
+impl Dialog for Name {
+    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+        let look = &app.look;
+        let c = &look.colors;
+        let field = TextField::new(look, FIELD, &self.edit, self.title.clone())
+            .hint(self.hint.clone())
+            .wrong(!self.wrong.is_empty())
+            .el(
+                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.edit),
+                |app: &mut App, _: &mut Tx| {
+                    if let Some(it) = app.dialog_as::<Self>() {
+                        it.wrong.clear();
+                    }
+                },
+                Self::done,
+            );
+        let wrong =
+            (!self.wrong.is_empty()).then(|| words(self.wrong.clone(), style::TEXT, c.danger));
+        Sheet::new(look, "name", self.title.clone())
+            .about(self.about.clone())
+            .width(400.0)
+            .body(std::iter::once(field).chain(wrong))
+            .foot([
+                Button::new(look, "name/no", "Cancel")
+                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+                    .el(),
+                Button::new(look, "name/yes", self.yes)
+                    .kind(Kind::Main)
+                    .on_press(Self::done)
+                    .el(),
+            ])
+            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+    }
+}

@@ -1,0 +1,264 @@
+//! What is done with a drive: it is mounted, ejected, locked or unlocked, and formatted.
+
+use std::path::{Path, PathBuf};
+
+use maia_desktop::drives::{Act, Drive, Encryption, IN_USE, WRONG_PASSPHRASE};
+use rune::Tx;
+
+use super::format::Format;
+use super::in_use::InUse;
+use super::unlock::Unlock;
+use crate::app::App;
+use crate::panel::Panel;
+use crate::panels::{Edge, Id};
+use crate::place;
+use crate::tab::Moment;
+
+/// Where a drive is shown once it is mounted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Way {
+    /// In the tab that asked for it.
+    Here,
+    /// In a tab of its own, in front or not.
+    Tab(bool),
+    /// In a panel of its own.
+    Split(Edge),
+}
+
+/// A place in the window that waits for a drive.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Landing {
+    panel: Id,
+    way: Way,
+    /// The tab that was in front, and what it showed. Who has gone elsewhere meanwhile stays
+    /// there.
+    from: (u64, PathBuf),
+}
+
+/// Something that was done with a drive, or was not.
+pub struct Done {
+    drive: Drive,
+    act: Act,
+    to: Option<Landing>,
+    result: Result<Option<PathBuf>, String>,
+}
+
+/// What is said when `act` worked on `drive`.
+fn worked(act: &Act, drive: &Drive) -> String {
+    let name = drive.title();
+    match act {
+        Act::Mount => format!("Mounted {name}"),
+        Act::Unlock(_) => format!("Unlocked {name}"),
+        Act::Unmount if matches!(drive.encryption, Encryption::Inside(_)) => {
+            format!("Unmounted and locked {name}")
+        }
+        Act::Unmount => format!("Unmounted {name}"),
+        Act::Lock => format!("Locked {name}"),
+        Act::Eject => format!("{name} can be safely removed"),
+        Act::Format(filesystem, label) if label.is_empty() => {
+            format!("Formatted {name} as {}", filesystem.name())
+        }
+        Act::Format(filesystem, label) => {
+            format!("Formatted {name} as {} “{label}”", filesystem.name())
+        }
+    }
+}
+
+impl App {
+    /// The drive `device` as it is now.
+    pub fn drive(&self, device: &str) -> Option<Drive> {
+        let now = self.engines.devices.now();
+        now.drives
+            .iter()
+            .find(|drive| drive.device == device)
+            .cloned()
+    }
+
+    /// Every drive on the disk that `drive` is on, itself too.
+    pub(super) fn on_the_disk(&self, drive: &Drive) -> Vec<Drive> {
+        let now = self.engines.devices.now();
+        let same = |other: &&Drive| other.disk.device == drive.disk.device;
+        now.drives.iter().filter(same).cloned().collect()
+    }
+
+    /// Mounts the drive `device` and shows it in the panel `id`.
+    pub fn open_drive(&mut self, device: &str, id: Id, way: Way) {
+        let from = self
+            .tab_of(id)
+            .map(|tab| (tab.id, tab.path.clone()))
+            .unwrap_or_default();
+        let to = Landing {
+            panel: id,
+            way,
+            from,
+        };
+        self.drive_act(device, &Act::Mount, Some(to));
+    }
+
+    /// Does `act` with the drive `device`, and shows what it holds at `to` when it is there.
+    pub fn drive_act(&mut self, device: &str, act: &Act, to: Option<Landing>) {
+        let Some(drive) = self.drive(device) else {
+            self.notices.complain("That drive is no longer connected");
+            self.engines.devices.look_again();
+            return;
+        };
+        if matches!(act, Act::Mount) {
+            if drive.encryption == Encryption::Locked {
+                self.show(Unlock::new(drive, to));
+                return;
+            }
+            if let (Some(folder), Some(to)) = (drive.mounts.first(), &to) {
+                self.land_at(to, folder.clone());
+                return;
+            }
+        }
+        self.drive_begins(&drive, act, to);
+    }
+
+    /// The same with a drive as it was shown. The engine looks again whether it still is that
+    /// one before anything is written.
+    pub(super) fn drive_begins(&mut self, drive: &Drive, act: &Act, to: Option<Landing>) {
+        match act {
+            Act::Mount | Act::Unlock(_) => {}
+            Act::Unmount | Act::Lock => self.leave(&drive.mounts),
+            Act::Eject | Act::Format(..) => {
+                let on_it = self.on_the_disk(drive);
+                let folders: Vec<PathBuf> = on_it.into_iter().flat_map(|it| it.mounts).collect();
+                self.leave(&folders);
+            }
+        }
+        let (tell, wake) = (self.places.tell.clone(), self.engines.bell.wake());
+        let (shown, what) = (drive.clone(), act.clone());
+        let begun = self.engines.disks.begin(drive, act.clone(), move |result| {
+            let done = Done {
+                drive: shown,
+                act: what,
+                to,
+                result,
+            };
+            if tell.send(done).is_ok() {
+                wake.wake();
+            }
+        });
+        if let Err(why) = begun {
+            self.drive_failed(drive, act, &why);
+        }
+    }
+
+    /// Whether something is done with `drive` now.
+    pub fn is_drive_busy(&self, drive: &Drive) -> bool {
+        self.engines.disks.is_busy(drive)
+    }
+
+    /// Tabs in `folders` show the drives instead: what a tab shows is in use.
+    pub(super) fn leave(&mut self, folders: &[PathBuf]) {
+        if folders.is_empty() {
+            return;
+        }
+        // Folders on it may be being added up.
+        self.engines.totals.stop();
+        let computer = Path::new(place::COMPUTER);
+        let view = self.view_of(computer);
+        for tab in self.panels.iter_mut().flat_map(Panel::tabs_mut) {
+            if folders.iter().any(|folder| tab.path.starts_with(folder)) {
+                let to = Moment::new(computer.into());
+                tab.go(to, view.clone(), &self.rules, &self.engines.shop);
+            }
+        }
+        self.rewatch();
+    }
+
+    pub(super) fn drive_done(&mut self, done: Done, tx: &mut Tx) {
+        self.engines.devices.look_again();
+        self.sidebar.look(&self.engines);
+        let Done {
+            drive,
+            act,
+            to,
+            result,
+        } = done;
+        let device = drive.device.as_str();
+        match result {
+            Ok(folder) => {
+                if self.asks_about::<Unlock>(device) || self.asks_about::<Format>(device) {
+                    self.close_dialog();
+                }
+                match folder.zip(to) {
+                    Some((folder, to)) if self.waits(&to) => self.land_at(&to, folder),
+                    _ => self.notices.say(worked(&act, &drive)),
+                }
+            }
+            Err(why) => {
+                if let Some(unlock) = self.dialog_about::<Unlock>(device) {
+                    unlock.refused(why);
+                    tx.focus_when_shown(Unlock::FIELD, false);
+                } else if let Some(format) = self
+                    .dialog_about::<Format>(device)
+                    .filter(|_| why != IN_USE)
+                {
+                    format.refused(why);
+                } else if matches!(act, Act::Unlock(_)) && why == WRONG_PASSPHRASE {
+                    // The question was closed before the answer came.
+                    self.notices
+                        .complain(format!("Wrong passphrase for {}", drive.title()));
+                } else {
+                    if self.asks_about::<Format>(device) {
+                        self.close_dialog();
+                    }
+                    self.drive_failed(&drive, &act, &why);
+                }
+            }
+        }
+    }
+
+    /// Says why `act` was not done. When programs keep the drive, it shows which.
+    fn drive_failed(&mut self, drive: &Drive, act: &Act, why: &str) {
+        if why == IN_USE && self.dialog.is_none() {
+            let whole = matches!(act, Act::Eject | Act::Format(..));
+            let folders = if whole {
+                let on_it = self.on_the_disk(drive).into_iter();
+                on_it.flat_map(|it| it.mounts).collect()
+            } else {
+                drive.mounts.clone()
+            };
+            let wake = self.engines.bell.wake();
+            self.show(InUse::new(drive.clone(), act.clone(), folders, wake));
+            return;
+        }
+        let (verb, name) = (act.verb(), drive.title());
+        self.notices
+            .complain(format!("Couldn’t {verb} {name}: {why}"));
+    }
+
+    /// Whether the place `to` still is as it was when the drive was asked for.
+    fn waits(&self, to: &Landing) -> bool {
+        let tab = self.tab_of(to.panel);
+        to.way != Way::Here || tab.is_some_and(|tab| (tab.id, &tab.path) == (to.from.0, &to.from.1))
+    }
+
+    fn land_at(&mut self, to: &Landing, folder: PathBuf) {
+        let moment = Moment::new(folder);
+        match to.way {
+            Way::Here => self.go(to.panel, moment),
+            Way::Tab(front) => self.new_tab(to.panel, moment, front),
+            Way::Split(edge) => self.split(to.panel, moment, edge),
+        }
+    }
+}
+
+/// A dialog that is about one drive.
+pub(super) trait AboutDrive: crate::dialog::Dialog {
+    /// The device it is about.
+    fn device(&self) -> &str;
+}
+
+impl App {
+    fn dialog_about<T: AboutDrive>(&mut self, device: &str) -> Option<&mut T> {
+        self.dialog_as::<T>()
+            .filter(|dialog| dialog.device() == device)
+    }
+
+    fn asks_about<T: AboutDrive>(&mut self, device: &str) -> bool {
+        self.dialog_about::<T>(device).is_some()
+    }
+}

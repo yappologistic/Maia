@@ -1,0 +1,153 @@
+//! Maia, a file manager: the window and what happens in it.
+
+#![expect(
+    unreachable_pub,
+    reason = "nobody uses a program from outside; `pub` marks what its other modules may"
+)]
+
+mod act;
+mod app;
+mod ask;
+mod astray;
+mod chrome;
+mod clipboard;
+mod dialog;
+mod dress;
+mod engines;
+mod files;
+mod find;
+mod finder;
+mod frame;
+mod git;
+mod hints;
+mod input;
+mod inside;
+mod inspect;
+mod jobs;
+mod keep;
+mod keys;
+mod knowledge;
+mod later;
+mod list;
+mod menus;
+mod missing;
+mod notches;
+mod notice;
+mod options;
+
+mod page;
+mod palette;
+mod panel;
+mod panels;
+mod place;
+mod places;
+mod pointer;
+mod popup;
+mod rename;
+mod repeat;
+#[cfg(any(test, feature = "pictures"))]
+mod scenes;
+mod setup;
+mod sidebar;
+mod signs;
+mod start;
+mod tab;
+mod terminal;
+#[cfg(test)]
+mod tests;
+mod view;
+mod views;
+mod welcome;
+mod windows;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use maia_desktop::single::Listener;
+use rune::{App as Window, AppSpec, Waker};
+
+use app::App;
+use engines::Surroundings;
+
+/// The size of the first window, and the least one can be made.
+const SIZE: (f32, f32) = (1180.0, 760.0);
+const LEAST: (f32, f32) = (420.0, 320.0);
+/// What the desktop knows Maia by: the name of its entry in the menus.
+const ID: &str = "io.github.yappologistic.Maia";
+
+fn main() -> ExitCode {
+    maia_base::memory::tune();
+    // The tools that make pictures have a command line of their own; with this it is Maia's.
+    #[cfg(feature = "pictures")]
+    if std::env::var_os("MAIA_START").is_none() {
+        dressed(Window::new(spec(App::begin))).run();
+        return ExitCode::SUCCESS;
+    }
+    start::start()
+}
+
+/// Opens a window on `places` and blocks until it is closed. Later launches come to it when it
+/// has their `listener`.
+fn window(
+    around: Surroundings,
+    places: &[PathBuf],
+    listener: Option<Listener>,
+) -> Result<(), String> {
+    let mut app = App::open(around, places);
+    app.stand_by(listener);
+    app.greet();
+    let placed = app.placed.placement(LEAST);
+    let known = Rc::clone(&app.requests.window);
+    let mut window = dressed(Window::new(spec(App::begin)).with_state(app)).args([]);
+    // Nothing else sets it.
+    let _ = known.set(window.handle());
+    if let Some(placed) = placed {
+        window = window.window_placement(placed);
+    }
+    window.try_run()
+}
+
+fn spec(begin: fn() -> App) -> AppSpec<App> {
+    AppSpec::<App> {
+        min_size: Some(LEAST),
+        setup: Some(|app: &mut App, waker: Waker| app.engines.bell.hang(waker)),
+        poll: Some(App::poll),
+        // Letters they do not have come from the system.
+        fonts: &[
+            include_bytes!("../../../assets/fonts/GoogleSansFlex.ttf"),
+            include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf"),
+        ],
+        families: dress::FAMILIES,
+        #[cfg(feature = "pictures")]
+        scenes: scenes::ALL,
+        ..AppSpec::new("Maia", SIZE, begin, view::view)
+    }
+}
+
+fn dressed(app: Window<App>) -> Window<App> {
+    app.app_id(ID)
+        .titlebar(chrome::titlebar())
+        .on_key_capture(input::key)
+        .on_modifiers(|app, mods, tx| {
+            if !app.keys_held(mods) {
+                terminal::held(app, mods, tx);
+            }
+        })
+        .on_ime(terminal::composed)
+        .on_quit_request(|app, _| app.may_quit())
+        .on_quit(|app, _| app.finish())
+        .on_placement(|app, at, _| {
+            app.placed_at(&at);
+            false
+        })
+}
+
+impl App {
+    /// The window that pictures are made in.
+    fn begin() -> Self {
+        let mut app = Self::open(Surroundings::real(), &[]);
+        app.keep.leave_nothing();
+        app
+    }
+}

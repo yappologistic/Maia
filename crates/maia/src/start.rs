@@ -1,0 +1,277 @@
+//! What Maia was started for: a window, or something that is done in the terminal.
+
+pub(crate) mod chores;
+mod requests;
+
+use std::ffi::{OsStr, OsString};
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use maia_config::Settings;
+use maia_desktop::single::{self, Launch, Listener, Request, clean_token};
+use maia_desktop::{manager, portal};
+
+use crate::engines::Surroundings;
+
+pub use chores::Chore;
+pub use requests::{Requests, gathered, shown};
+
+/// What `maia --help` prints.
+const HELP: &str = "\
+Maia, a file manager
+
+Usage: maia [OPTIONS] [PATH...]
+
+Folders open as tabs, in the window that is open when there is one. Files are
+shown in their folder.
+
+Options:
+  --window PATH    Open a new window on PATH
+  --install        Install to ~/.local/bin and add Maia to the applications
+  --uninstall      Take both away again; settings stay
+  --set-default    Open folders in Maia
+  --set-picker     Have Maia ask which file to open or save, for other programs
+  --unset-picker   Give that back to the desktop
+  --update         Get the latest version, if there is a newer one
+  --which FILE...  Say which program opens each file
+  -h, --help       Show this
+  -V, --version    Show the version
+  --               Everything after it is a path
+";
+
+/// The version of this Maia.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What the command line asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// A window on these places.
+    Window {
+        /// Folders, and files to show in theirs.
+        places: Vec<PathBuf>,
+        /// One of its own, though another is open.
+        apart: bool,
+    },
+    /// Words to print.
+    Help,
+    /// The same.
+    Version,
+    /// Something that is done without a window.
+    Chore(Chore),
+    /// Which program opens each of these.
+    Which(Vec<PathBuf>),
+    /// To stand by for programs that open and save files. The session bus starts this.
+    Portal,
+    /// To stand by for "Show in folder". The session bus starts this too.
+    Manager,
+    /// To ask for a file: what is wanted comes in, and the answer goes out.
+    Pick,
+}
+
+impl Start {
+    /// Reads the command line `arguments`, given in the folder `here`.
+    pub fn read(
+        arguments: impl IntoIterator<Item = OsString>,
+        here: &Path,
+    ) -> Result<Self, String> {
+        let mut arguments = arguments.into_iter();
+        let (mut places, mut apart) = (Vec::new(), false);
+        while let Some(argument) = arguments.next() {
+            // The name of a file need not be text, and an option always is.
+            let option = argument.to_str().filter(|text| text.starts_with('-'));
+            let chore = match option {
+                None => {
+                    places.push(place(&argument, here));
+                    continue;
+                }
+                Some("--") => {
+                    places.extend(arguments.map(|path| place(&path, here)));
+                    break;
+                }
+                Some("--window") => {
+                    apart = true;
+                    continue;
+                }
+                Some("-h" | "--help") => return Ok(Self::Help),
+                Some("-V" | "--version") => return Ok(Self::Version),
+                Some("--which") => {
+                    let files = arguments.filter(|file| file != "--");
+                    return Ok(Self::Which(files.map(|file| place(&file, here)).collect()));
+                }
+                Some("--portal") => return Ok(Self::Portal),
+                Some("--fm1") => return Ok(Self::Manager),
+                Some("--pick") => return Ok(Self::Pick),
+                Some("--install") => Chore::Install,
+                Some("--uninstall") => Chore::Uninstall,
+                Some("--set-default") => Chore::SetDefault,
+                Some("--set-picker") => Chore::SetPicker,
+                Some("--unset-picker") => Chore::UnsetPicker,
+                Some("--update") => Chore::Update,
+                Some(other) => {
+                    return Err(format!(
+                        "there is no option {other}; maia --help lists them"
+                    ));
+                }
+            };
+            return Ok(Self::Chore(chore));
+        }
+        Ok(Self::Window { places, apart })
+    }
+
+    /// Does it, and says how it went. Words go to `out`, which is the program's output.
+    pub fn run(self, out: &mut impl Write) -> Result<(), String> {
+        let around = Surroundings::real();
+        let bus = around.session.bus.clone().unwrap_or_default();
+        let words = match self {
+            Self::Window { places, apart } => {
+                return match first(&around, &places, apart) {
+                    First::Handed => Ok(()),
+                    First::Window(listener) => crate::window(around, &places, listener),
+                };
+            }
+            Self::Pick => return crate::places::picker::ask(around),
+            Self::Portal => {
+                let maia = chores::program()?;
+                let ran = portal::run_backend(&bus, maia.starts());
+                let why = "there is no session bus, or the portal's backend runs already";
+                return ran.then_some(()).ok_or_else(|| why.into());
+            }
+            Self::Manager => {
+                let maia = chores::program()?;
+                let socket = single::socket_path(&around.folders, &around.session);
+                let ran = manager::headless(&bus, &socket, |request| {
+                    manager::open_window(maia.starts(), &socket, request);
+                });
+                let why = "there is no session bus, or a window answers for files already";
+                return ran.then_some(()).ok_or_else(|| why.into());
+            }
+            Self::Help => HELP.to_owned(),
+            Self::Version => format!("maia {VERSION}\n"),
+            Self::Which(files) => {
+                let words = chores::which(&around, &files);
+                // A script gets the names as they are.
+                if std::io::stdout().is_terminal() {
+                    chores::harmless(&words)
+                } else {
+                    words
+                }
+            }
+            Self::Chore(chore) => chore.run(&around)? + "\n",
+        };
+        // Whoever reads it may have gone, as `head` does.
+        let _ = out.write_all(words.as_bytes()).and_then(|()| out.flush());
+        Ok(())
+    }
+}
+
+/// An argument that is a path, or the address of a file as a desktop gives them.
+fn place(argument: &OsStr, here: &Path) -> PathBuf {
+    let path = argument.to_str().and_then(maia_base::uri::to_path);
+    here.join(path.unwrap_or_else(|| argument.into()))
+}
+
+/// Whether a window opens, or one that is open took the places.
+enum First {
+    Window(Option<Listener>),
+    Handed,
+}
+
+fn first(around: &Surroundings, places: &[PathBuf], apart: bool) -> First {
+    if apart || !Settings::load(&around.config).single_instance {
+        return First::Window(None);
+    }
+    let token = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
+        .iter()
+        .find_map(|name| clean_token(std::env::var(name).ok()?.as_str()));
+    let request = Request::launch(places.to_vec(), token);
+    match single::launch(
+        &single::socket_path(&around.folders, &around.session),
+        &request,
+    ) {
+        Launch::Handed => First::Handed,
+        Launch::First(listener) => First::Window(Some(listener)),
+        Launch::Alone => First::Window(None),
+    }
+}
+
+/// Reads the command line and does what it says.
+pub fn start() -> ExitCode {
+    let here = std::env::current_dir().unwrap_or_else(|_| "/".into());
+    let start = Start::read(std::env::args_os().skip(1), &here);
+    match start.and_then(|start| start.run(&mut std::io::stdout().lock())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            let _ = writeln!(std::io::stderr(), "maia: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::ffi::OsStringExt;
+
+    fn read(arguments: &[&str]) -> Result<Start, String> {
+        let arguments = arguments.iter().map(OsString::from);
+        Start::read(arguments, Path::new("/here"))
+    }
+
+    fn window(places: &[&str], apart: bool) -> Start {
+        let places = places.iter().map(PathBuf::from).collect();
+        Start::Window { places, apart }
+    }
+
+    #[test]
+    fn paths_of_every_form_open_in_a_window() {
+        let read = |arguments: &[&str]| read(arguments).unwrap();
+        assert_eq!(read(&[]), window(&[], false));
+        assert_eq!(
+            read(&["/a", "b/c", "file:///d%20e", "."]),
+            window(&["/a", "/here/b/c", "/d e", "/here/."], false)
+        );
+        assert_eq!(read(&["--window", "/a"]), window(&["/a"], true));
+        assert_eq!(read(&["--window"]), window(&[], true));
+        assert_eq!(
+            read(&["/a", "--", "--help", "-x"]),
+            window(&["/a", "/here/--help", "/here/-x"], false)
+        );
+        let odd = OsString::from_vec(b"/\xff".to_vec());
+        assert_eq!(
+            Start::read([odd.clone()], Path::new("/")),
+            Ok(Start::Window {
+                places: vec![odd.into()],
+                apart: false
+            })
+        );
+    }
+
+    #[test]
+    fn every_option_is_known_and_no_other() {
+        for (option, start) in [
+            ("--help", Start::Help),
+            ("-h", Start::Help),
+            ("--version", Start::Version),
+            ("-V", Start::Version),
+            ("--install", Start::Chore(Chore::Install)),
+            ("--uninstall", Start::Chore(Chore::Uninstall)),
+            ("--set-default", Start::Chore(Chore::SetDefault)),
+            ("--set-picker", Start::Chore(Chore::SetPicker)),
+            ("--unset-picker", Start::Chore(Chore::UnsetPicker)),
+            ("--update", Start::Chore(Chore::Update)),
+            ("--portal", Start::Portal),
+            ("--fm1", Start::Manager),
+            ("--pick", Start::Pick),
+        ] {
+            assert_eq!(read(&[option]), Ok(start));
+            let inner = ["--portal", "--fm1", "--pick"].contains(&option);
+            assert_eq!(HELP.contains(option), !inner, "{option}");
+        }
+        assert_eq!(
+            read(&["--which", "a", "/b"]),
+            Ok(Start::Which(vec!["/here/a".into(), "/b".into()]))
+        );
+        assert!(read(&["--instal"]).unwrap_err().contains("--instal"));
+    }
+}

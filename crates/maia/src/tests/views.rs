@@ -1,0 +1,260 @@
+//! Columns, the stack and pictures by day.
+
+use maia_config::Command;
+
+use super::{FRAME, Stage};
+
+/// The names in the column of the folder at `path` below the home folder, from the top.
+fn column(stage: &Stage, path: &str) -> Vec<String> {
+    let number = stage.window.state.tab().id;
+    let folder = stage.path(path);
+    let folder = folder.to_str().unwrap().trim_end_matches('/').to_owned();
+    let within = format!("column/{number}/{folder}").replace('/', "%2F") + "/";
+    let all = stage.window.elements();
+    let rows = all.iter().filter(|el| {
+        let row = el.path.split(&within).nth(1);
+        !el.exiting && el.role == "option" && row.is_some_and(|row| row.starts_with("rows/"))
+    });
+    rows.filter_map(|el| el.label.clone()).collect()
+}
+
+/// The key of the item `name` in the column of `path`.
+fn cell(stage: &Stage, path: &str, name: &str) -> String {
+    let folder = stage.path(path);
+    let folder = folder.to_str().unwrap().trim_end_matches('/').to_owned();
+    let all = stage.window.elements();
+    let within = folder.replace('/', "%2F") + "/rows";
+    let mut found = all
+        .iter()
+        .filter(|el| !el.exiting && el.label.as_deref() == Some(name) && el.path.contains(&within));
+    found.next().unwrap().path.clone()
+}
+
+impl Stage {
+    /// The home folder as tabs have it.
+    fn home(&self) -> std::path::PathBuf {
+        self.folder.path().join("home")
+    }
+}
+
+fn stage() -> Stage {
+    let mut stage = Stage::sized(
+        (1180.0, 760.0),
+        &[
+            "Work/Plans/house.txt",
+            "Work/Plans/Old/first.txt",
+            "Work/letter.txt",
+            "Work/.hidden/inside.txt",
+            "Music/song.txt",
+        ],
+    );
+    stage.run(Command::ViewColumns);
+    stage
+}
+
+#[test]
+fn keys_go_through_the_columns() {
+    let mut stage = stage();
+    assert_eq!(stage.names(), ["Music", "Work"]);
+    stage.press("down");
+    assert_eq!(column(&stage, "Music"), ["song.txt"], "what is ahead");
+    stage.press("down");
+    assert_eq!(column(&stage, "Work"), ["Plans", "letter.txt"]);
+    stage.press("right");
+    assert_eq!(stage.window.state.tab().path, stage.path("Work"));
+    assert_eq!(stage.chosen(), ["Plans"], "the first is chosen");
+    assert_eq!(column(&stage, ""), ["Music", "Work"], "where it came from");
+    assert_eq!(column(&stage, "Work/Plans"), ["Old", "house.txt"]);
+    stage.press("down");
+    stage.press("right");
+    assert_eq!(
+        stage.window.state.tab().path,
+        stage.path("Work"),
+        "a file stays"
+    );
+    stage.press("left");
+    assert_eq!(stage.window.state.tab().path, stage.home());
+    assert_eq!(stage.chosen(), ["Work"]);
+}
+
+#[test]
+fn the_keys_go_on_from_the_first_item_before_one_is_chosen() {
+    let mut stage = stage();
+    stage.press("right");
+    assert_eq!(stage.window.state.tab().path, stage.path("Music"));
+    stage.press("left");
+    stage.run(Command::ViewTree);
+    stage.go("Work");
+    stage.press("right");
+    let plans = stage.path("Work/Plans");
+    assert!(stage.window.state.tab().open.contains(&plans));
+    stage.go("Music");
+    stage.run(Command::ToggleSelection);
+    assert_eq!(stage.chosen(), ["song.txt"]);
+}
+
+#[test]
+fn a_press_in_another_column_goes_there_and_a_second_opens() {
+    let mut stage = stage();
+    stage.press("end");
+    let work = stage.path("Work");
+    let plans = cell(&stage, "Work", "Plans");
+    let before = stage.at(&plans);
+    stage.click(&plans);
+    assert_eq!(stage.window.state.tab().path, work);
+    assert_eq!(stage.chosen(), ["Plans"]);
+    assert_eq!(stage.at(&plans), before, "it stays under the pointer");
+    // Twice, as fast as people do, and long after the last press.
+    stage.press("left");
+    for _ in 0..60 {
+        stage.window.frame(FRAME);
+    }
+    let plans = cell(&stage, "Work", "Plans");
+    let (x, y) = stage.at(&plans);
+    stage.window.pointer_move(x, y);
+    for _ in 0..2 {
+        stage.window.pointer_down(x, y);
+        stage.window.frame(FRAME);
+        stage.window.pointer_up(x, y);
+        stage.window.frame(FRAME);
+    }
+    stage.rest();
+    assert_eq!(stage.window.state.tab().path, stage.path("Work/Plans"));
+    // To the left again.
+    let music = cell(&stage, "", "Music");
+    stage.click(&music);
+    assert_eq!(stage.chosen(), ["Music"]);
+}
+
+#[test]
+fn a_hidden_folder_on_the_way_is_listed_where_the_way_goes_through_it() {
+    let mut stage = stage();
+    let inside = stage.path("Work/.hidden");
+    stage.window.update(|app, _| {
+        let id = app.panels.active();
+        app.go(id, crate::tab::Moment::new(inside));
+    });
+    stage.rest();
+    assert_eq!(column(&stage, "Work"), [".hidden", "Plans", "letter.txt"]);
+}
+
+#[test]
+fn columns_follow_what_happens_in_their_folders() {
+    let mut stage = stage();
+    stage.press("end");
+    std::fs::write(stage.path("Work/new.txt"), "x").unwrap();
+    for _ in 0..200 {
+        stage.rest();
+        if column(&stage, "Work").contains(&"new.txt".to_owned()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("{:?}", column(&stage, "Work"));
+}
+
+#[test]
+fn the_stack_goes_one_at_a_time() {
+    let mut stage = Stage::new(&[
+        "a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt", "g.txt", "h.txt", "i.txt", "j.txt",
+        "k.txt", "l.txt", "m.txt",
+    ]);
+    stage.run(Command::ViewStack);
+    let middle = |stage: &Stage| {
+        let tab = stage.window.state.tab();
+        let id = tab.choice.cursor?;
+        tab.item(id).map(|item| item.text().into_owned())
+    };
+    assert!(stage.shows("a.txt"), "the first until something is chosen");
+    assert_eq!(middle(&stage), None);
+    stage.press("right");
+    assert_eq!(middle(&stage).as_deref(), Some("a.txt"));
+    stage.press("down");
+    stage.press("right");
+    assert_eq!(middle(&stage).as_deref(), Some("c.txt"));
+    stage.press("left");
+    stage.press("up");
+    assert_eq!(middle(&stage).as_deref(), Some("a.txt"));
+    stage.press("pagedown");
+    assert_eq!(middle(&stage).as_deref(), Some("k.txt"));
+    stage.press("home");
+    let beside = stage.item("b.txt");
+    stage.click(&beside);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    // A notch of the wheel is one item, and the rail leads to any.
+    let (x, y) = stage.at("row");
+    stage.window.pointer_move(x, y);
+    let mut turn = rune::WheelEvent::new(0.0, -40.0).at(x, y);
+    turn.ticks = Some(-1.0);
+    stage.window.wheel_event(turn);
+    stage.rest();
+    assert_eq!(middle(&stage).as_deref(), Some("c.txt"));
+    let (x, y) = stage.at("rail");
+    let x = x + 330.0;
+    stage.window.pointer_move(x, y);
+    stage.rest();
+    assert!(stage.labels("option").contains(&"c.txt".to_owned()));
+    assert!(stage.window.find("peek").is_some(), "what is there");
+    stage.window.pointer_down(x, y);
+    stage.window.pointer_up(x, y);
+    stage.rest();
+    assert_eq!(middle(&stage).as_deref(), Some("m.txt"));
+    stage.press("enter");
+    stage.run(Command::ViewStack);
+    assert!(!stage.window.state.tab().settings.stack_view);
+}
+
+/// Pictures of three days, by when they were changed.
+fn three_days() -> Stage {
+    let mut stage = Stage::new(&["a.jpg", "b.jpg", "c.jpg", "notes.txt", "d.jpg"]);
+    for (name, day) in [("a.jpg", 3), ("b.jpg", 3), ("c.jpg", 5), ("d.jpg", 20)] {
+        let at = maia_base::time::from_local(2024, 5, day, 12, 0, 0).unwrap();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(stage.path(name))
+            .unwrap();
+        file.set_modified(maia_base::time::from_seconds(at))
+            .unwrap();
+    }
+    stage.run(Command::Refresh);
+    stage.run(Command::ViewCalendar);
+    stage.window.update(|app, _| app.calendar_ready(false));
+    stage.rest();
+    stage
+}
+
+#[test]
+fn a_day_of_the_calendar_chooses_its_pictures() {
+    let mut stage = three_days();
+    assert!(stage.shows("May 2024"));
+    assert!(stage.shows("4 pictures"));
+    assert_eq!(stage.window.state.is_on(Command::ViewCalendar), Some(true));
+    let day = |day: u32| {
+        let date = maia_media::calendar::Date::new(2024, 5, day).unwrap();
+        format!("day/{}", date.day())
+    };
+    stage.click(&day(3));
+    assert_eq!(stage.chosen(), ["a.jpg", "b.jpg"]);
+    stage.press("shift right");
+    assert_eq!(stage.chosen(), ["a.jpg", "b.jpg"], "nothing on the fourth");
+    stage.press("shift right");
+    assert_eq!(stage.chosen(), ["a.jpg", "b.jpg", "c.jpg"]);
+    stage.press("down");
+    stage.press("down");
+    stage.press("down");
+    assert_eq!(stage.chosen(), ["d.jpg"], "not beyond the last");
+    stage.press("pageup");
+    assert!(stage.shows("April 2024"));
+    stage.press("pagedown");
+    stage.press("escape");
+    assert_eq!(stage.window.state.is_on(Command::ViewCalendar), Some(false));
+    assert_eq!(stage.chosen(), ["d.jpg"]);
+}
+
+#[test]
+fn without_pictures_there_is_no_calendar() {
+    let mut stage = Stage::new(&["notes.txt"]);
+    stage.run(Command::ViewCalendar);
+    assert!(stage.shows("No pictures here"));
+    assert!(stage.window.state.tab().page.is_none());
+}

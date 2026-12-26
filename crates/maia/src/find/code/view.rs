@@ -1,0 +1,334 @@
+//! How Search Code looks.
+
+use maia_base::say;
+use maia_find::code::{FileHits, Hit};
+use maia_ui::{Finder, IconButton, Segments, TextField, icons, line, spinner, style, words};
+use rune::{Color, Cx, El, Icon, Mods, Span, Tx};
+
+use super::{Choice, Code, FIELD, FILES, LIST, Line};
+use crate::app::App;
+use crate::dialog::News;
+use crate::find::name_of;
+use crate::find::rows::{self, hints, nothing, row, rows, status};
+
+const FILE: f32 = 34.0;
+const CODE: f32 = 24.0;
+const BESIDE: f32 = 20.0;
+/// Before the lines around the next hit in a file.
+const GAP: f32 = 8.0;
+/// Room for the numbers of the lines.
+const NUMBERS: f32 = 48.0;
+
+pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
+    let look = &app.look;
+    let wide = rows::wide(cx);
+    let count = code.lines.len();
+    let choices = [
+        (
+            Choice::Case,
+            "case",
+            &icons::CASE_SENSITIVE,
+            "Match Case",
+            "C",
+        ),
+        (Choice::Word, "word", &icons::WHOLE_WORD, "Whole Words", "W"),
+        (
+            Choice::Regex,
+            "regex",
+            &icons::REGEX,
+            "Regular Expression",
+            "R",
+        ),
+    ];
+    let hint = if code.query.todo {
+        "Search in what is left to do…"
+    } else {
+        "Search code…"
+    };
+    let field = TextField::new(look, FIELD, &code.typed, "Search code")
+        .hint(hint)
+        .icon(&icons::CODE)
+        .wrong(code.wrong.is_some())
+        .bare()
+        .large()
+        .follows(rows::lead(LIST, count, code.at))
+        .end(choices.map(|it| choice(app, code, it)))
+        .el(
+            |app: &mut App| app.field_in(|code: &mut Code| &mut code.typed),
+            rows::on(|code: &mut Code, _, tx| code.changed(tx)),
+            |_: &mut App, _: &mut Tx| {},
+        );
+    let place = Segments::new(
+        look,
+        "code/place",
+        "Where to look",
+        ["Project", "This Folder"],
+        usize::from(!code.project),
+    )
+    .el(|app: &mut App, place, _: &mut Tx| {
+        app.in_dialog::<Code>(|code, app| {
+            if code.project == (place == 0) {
+                return News::None;
+            }
+            code.switch(app, Choice::Project)
+        });
+    });
+    let files = TextField::new(look, FILES, &code.files, "In which files")
+        .hint("All files: rust, *.toml, src/**, !tests/")
+        .icon(&icons::FUNNEL)
+        .el(
+            |app: &mut App| app.field_in(|code: &mut Code| &mut code.files),
+            rows::on(|code: &mut Code, _, tx| code.changed(tx)),
+            |_: &mut App, _: &mut Tx| {},
+        );
+    let more = [
+        (
+            Choice::Todo,
+            "todo",
+            &icons::LIST_TODO,
+            "Left to Do: TODO, FIXME, HACK, XXX",
+            "T",
+        ),
+        (
+            Choice::All,
+            "all",
+            &icons::EYE,
+            "Ignored, Hidden and Binary Files Too",
+            "A",
+        ),
+    ];
+    let list = if count > 0 {
+        rows(LIST, count, high, one)
+    } else if let Some(why) = &code.wrong {
+        let why = words(
+            format!("Not a regular expression: {why}"),
+            style::TEXT,
+            look.colors.danger,
+        );
+        rune::row().w_full().px(18.0).py(16.0).child(why)
+    } else if code.search.is_none() {
+        nothing(look, "Type what to look for in the files of the project")
+    } else if code.is_busy() || code.old {
+        rune::el()
+    } else {
+        nothing(look, "Nothing found")
+    };
+    let keys: [(&[&str], &str); 3] = [
+        (&["Enter"], "Edit"),
+        (&["Ctrl", "Enter"], "Show"),
+        (&["Ctrl", "Shift", "C"], "Copy place"),
+    ];
+    let busy = code
+        .is_busy()
+        .then(|| spinner(look, 14.0, look.colors.quiet));
+    Finder::new(look, "code", "Search Code", field)
+        .width(920.0)
+        .height(680.0)
+        .top(40.0)
+        .bar([place, files.grow(1.0).min_w(160.0)])
+        .bar(more.map(|it| choice(app, code, it)))
+        .body([list])
+        .foot(busy)
+        .foot([status(look, code.told(app))])
+        .foot(hints(look, wide, &keys))
+        .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+}
+
+fn choice(
+    app: &App,
+    code: &Code,
+    (choice, key, icon, label, letter): (Choice, &str, &'static Icon, &str, &str),
+) -> El {
+    IconButton::new(&app.look, format!("code/{key}"), icon, label)
+        .keys(vec!["Alt".into(), letter.into()])
+        .on(code.is_on(choice))
+        .on_press(rows::on(move |code: &mut Code, app, _| {
+            code.switch(app, choice)
+        }))
+        .el()
+}
+
+fn high(app: &App, at: usize) -> f32 {
+    let code = app.dialog_ref::<Code>();
+    match code.and_then(|code| code.lines.get(at)) {
+        Some(Line::File(_)) => FILE,
+        Some(Line::Beside(_, hit, true)) if *hit > 0 => BESIDE + GAP,
+        Some(Line::Beside(..)) => BESIDE,
+        _ => CODE,
+    }
+}
+
+fn one(app: &App, at: usize) -> El {
+    let Some(code) = app.dialog_ref::<Code>() else {
+        return rune::el();
+    };
+    let Some(line) = code.lines.get(at).copied() else {
+        return rune::el();
+    };
+    let here = at == code.at;
+    let file = match line {
+        Line::File(file)
+        | Line::Binary(file)
+        | Line::More(file, _)
+        | Line::Hit(file, _)
+        | Line::Beside(file, ..) => file,
+    };
+    let Some(found) = code.found.get(file) else {
+        return rune::el();
+    };
+    let c = &app.look.colors;
+    let el = match line {
+        Line::File(_) => return heading(app, code, file, found, here),
+        Line::Hit(_, hit) => match found.hits.get(hit) {
+            Some(hit) => hit_row(app, code, found, hit, here),
+            None => return rune::el(),
+        },
+        Line::Beside(_, hit, before) => {
+            let Some(hit) = found.hits.get(hit) else {
+                return rune::el();
+            };
+            return beside(app, code, found, hit, before);
+        }
+        Line::Binary(_) => {
+            let words = "A binary file: it matches, but has no lines to show";
+            row(&app.look, CODE, here)
+                .pl(NUMBERS + 10.0)
+                .child(maia_ui::line(
+                    words,
+                    style::META,
+                    rows::inks(&app.look, here).1,
+                ))
+        }
+        Line::More(_, more) => {
+            let words = format!(
+                "{} in this file",
+                say::count(more, "more line", "more lines")
+            );
+            return rune::row()
+                .h(CODE)
+                .pl(NUMBERS + 20.0)
+                .items_center()
+                .child(maia_ui::line(words, style::META, c.quiet));
+        }
+    };
+    el.on_press(rows::on(move |code: &mut Code, app, _| {
+        code.choose(app, at, false)
+    }))
+    .on_press_with(
+        Mods::CTRL,
+        rows::on(move |code: &mut Code, app, _| code.choose(app, at, true)),
+    )
+}
+
+/// The name of a file, which folds what was found in it.
+fn heading(app: &App, code: &Code, file: usize, found: &FileHits, here: bool) -> El {
+    let look = &app.look;
+    let open = !code.closed.contains(&found.path);
+    let (ink, faint) = rows::inks(look, here);
+    let folder = found.relative.rsplit_once('/').map(|(folder, _)| folder);
+    let arrow = if open {
+        &icons::CHEVRON_DOWN
+    } else {
+        &icons::CHEVRON_RIGHT
+    };
+    let count = (!found.binary).then(|| {
+        rune::text(say::number(found.total as u64))
+            .font(style::META)
+            .color(faint)
+            .nowrap()
+    });
+    row(look, FILE, here)
+        .role("button")
+        .expanded(open)
+        .child(rune::icon(arrow, 14.0).color(faint))
+        .child(rows::sign(look, &found.path, false, 16.0))
+        .child(line(name_of(&found.path), style::LABEL, ink))
+        .child(
+            line(folder.unwrap_or_default(), style::META, faint)
+                .truncate_middle()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .children(count)
+        .on_press(rows::on(move |code: &mut Code, _, _| code.fold(file)))
+}
+
+fn number(at: u32, color: Color) -> El {
+    rune::row().w(NUMBERS - 10.0).justify_end().child(
+        rune::text(at.to_string())
+            .font(style::META)
+            .color(color)
+            .nowrap(),
+    )
+}
+
+fn hit_row(app: &App, code: &Code, found: &FileHits, hit: &Hit, here: bool) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let (ink, faint) = rows::inks(look, here);
+    let lead = if hit.cut.0 { "…" } else { "" };
+    let tail = if hit.cut.1 { "…" } else { "" };
+    let mut spans = if here {
+        // The selection has its own ink, which these colours are not made for.
+        Vec::new()
+    } else {
+        code.pen.spans(&c.code, &found.path, &hit.text)
+    };
+    let ground = c.accent.alpha(if c.dark { 0.34 } else { 0.22 });
+    let marks = hit.spans.iter();
+    spans.extend(marks.map(|(from, to)| Span::new(*from, *to).bg(ground, 2.0).weight(650.0)));
+    let by = if hit.cut.0 { "…".len() as u32 } else { 0 };
+    for span in &mut spans {
+        span.start += by;
+        span.end += by;
+    }
+    let text = format!("{lead}{}{tail}", hit.text);
+    let shown = rune::rich(text, spans)
+        .font(style::CODE)
+        .color(ink)
+        .truncate()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    row(look, CODE, here)
+        .gap(14.0)
+        .child(number(hit.line, faint))
+        .child(shown)
+}
+
+/// The line before a hit or after it, fainter.
+fn beside(app: &App, code: &Code, found: &FileHits, hit: &Hit, before: bool) -> El {
+    let c = &app.look.colors;
+    let (at, text) = if before {
+        (hit.line.saturating_sub(1), &hit.before)
+    } else {
+        (hit.line + 1, &hit.after)
+    };
+    let text = text.clone().unwrap_or_default();
+    let spans = code.pen.spans(&c.code, &found.path, &text);
+    let shown = rune::rich(text, spans)
+        .font(style::CODE)
+        .color(c.quiet)
+        .truncate()
+        .opacity(0.72)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    let first = found
+        .hits
+        .first()
+        .is_some_and(|first| first.line == hit.line);
+    rune::row()
+        .h(if before && !first {
+            BESIDE + GAP
+        } else {
+            BESIDE
+        })
+        .pt(if before && !first { GAP } else { 0.0 })
+        .px(10.0)
+        .gap(14.0)
+        .items_center()
+        .child(number(at, c.faint))
+        .child(shown)
+}

@@ -1,0 +1,179 @@
+//! What is found by typing besides commands and places: tabs, used folders, marks, layouts and
+//! what is in a folder of the path.
+
+use maia_config::Command;
+
+use super::Stage;
+
+#[test]
+fn a_tab_is_found_by_its_name_or_its_folder() {
+    let mut stage = Stage::new(&["One/deep/", "Two/"]);
+    let (deep, two) = (stage.path("One/deep"), stage.path("Two"));
+    stage.window.update(move |app, _| {
+        let id = app.panels.active();
+        app.new_tab(id, crate::tab::Moment::new(deep), true);
+        app.new_tab(id, crate::tab::Moment::new(two), true);
+    });
+    stage.rest();
+    stage.press("ctrl shift e");
+    assert_eq!(stage.labels("option").len(), 3);
+    stage.write("one");
+    assert_eq!(stage.labels("option"), ["deep, ~/One"]);
+    stage.press("enter");
+    let deep = stage.path("One/deep");
+    assert_eq!(stage.app().tab().path, deep);
+    stage.press("ctrl w");
+    stage.press("ctrl shift e");
+    assert!(stage.shows("Closed lately"));
+    stage.write("deep");
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, deep, "it is open again");
+    assert!(stage.app().closed.is_empty());
+}
+
+#[test]
+fn jump_offers_the_most_used_folder_first() {
+    let mut stage = Stage::new(&["Often/", "Once/", "Gone/"]);
+    let (often, once, gone) = (stage.path("Often"), stage.path("Once"), stage.path("Gone"));
+    std::fs::remove_dir(&gone).unwrap();
+    for (path, times) in [(&often, 5), (&once, 1), (&gone, 9)] {
+        let visits = &mut stage.app().saved.visits;
+        (0..times).for_each(|_| maia_config::visits::note(visits, path, 0));
+    }
+    stage.press("ctrl g");
+    // They are looked for on a thread of their own.
+    let mut rows = Vec::new();
+    for _ in 0..500 {
+        stage.rest();
+        rows = stage.labels("option");
+        if rows.len() > 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    assert_eq!(
+        rows.len(),
+        2,
+        "the folder that is gone is not offered: {rows:?}"
+    );
+    assert!(rows.first().unwrap().ends_with("Often"));
+    stage.write("onc");
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, once);
+}
+
+#[test]
+fn a_letter_marks_a_place_and_goes_back_to_it() {
+    let mut stage = Stage::new(&["Work/a.txt", "Work/b.txt"]);
+    let work = stage.path("Work");
+    stage.go("Work");
+    stage.press("down");
+    stage.press("down");
+    stage.press("ctrl m");
+    assert!(stage.shows("Press a letter for ~/Work/b.txt"));
+    stage.press("B");
+    assert!(stage.app().dialog.is_none());
+    assert_eq!(stage.app().saved.marks.get("b"), Some(&work.join("b.txt")));
+    stage.press("alt up");
+    stage.press("ctrl '");
+    stage.press("z");
+    assert!(stage.shows("Nothing is marked Z"));
+    stage.press("b");
+    assert_eq!(stage.app().tab().path, work);
+    assert_eq!(stage.app().tab().cursor_path(), Some(work.join("b.txt")));
+    stage.press("ctrl '");
+    stage.press("delete");
+    assert!(stage.shows("No marks yet: Ctrl+M and a letter sets one"));
+    assert!(stage.app().saved.marks.is_empty());
+}
+
+#[test]
+fn a_mark_that_is_gone_is_said() {
+    let mut stage = Stage::new(&[]);
+    let gone = stage.path("gone");
+    stage.app().saved.marks.insert("g".into(), gone);
+    stage.press("ctrl '");
+    assert!(stage.shows("Not there any more"));
+    stage.press("enter");
+    assert!(stage.shows("“gone” is not there any more"));
+}
+
+#[test]
+fn a_layout_is_laid_out_or_deleted_from_the_list() {
+    let mut stage = Stage::new(&["Work/"]);
+    stage.app().keep_layout("Alone".into());
+    stage.press("ctrl shift p");
+    stage.write("split right");
+    stage.press("enter");
+    assert_eq!(stage.app().panels.count(), 2);
+    stage.app().keep_layout("Both".into());
+    stage.run(Command::LoadLayout);
+    assert!(stage.shows("2 panels, 2 tabs"));
+    stage.write("alo");
+    stage.press("enter");
+    assert_eq!(stage.app().panels.count(), 1);
+    stage.run(Command::DeleteLayout);
+    stage.write("both");
+    stage.press("enter");
+    assert!(stage.shows("Delete the layout “Both”?"));
+    stage.click("ask/0");
+    assert!(stage.shows("No layout matches"), "the list is there again");
+    let left: Vec<_> = stage.app().saved.layouts.keys().cloned().collect();
+    assert_eq!(left, ["Alone"]);
+}
+
+#[test]
+fn folders_below_are_reached_from_the_path() {
+    let mut stage = Stage::new(&["Work/plans/x/", "Work/zeta/", "Work/note.txt"]);
+    let work = stage.path("Work");
+    stage.go("Work");
+    stage.press("alt down");
+    assert_eq!(stage.labels("option"), ["plans", "zeta", "note.txt"]);
+    // To the folder above and back, with the one that was left marked.
+    stage.press("alt left");
+    assert_eq!(stage.labels("option"), ["Work"]);
+    stage.press("alt right");
+    stage.write("ze");
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, work.join("zeta"));
+    // The sign after a step of the path opens the same, for that step.
+    let home = stage.path("");
+    let home = home.components().collect::<std::path::PathBuf>();
+    let id = stage.app().panels.active();
+    stage.click(&format!("below/{id}/{}", home.display()));
+    assert_eq!(stage.labels("option"), ["Work"]);
+    stage.press("escape");
+    assert!(stage.app().dialog.is_none());
+}
+
+#[test]
+fn folders_below_hang_from_the_panel_they_are_about() {
+    let mut stage = Stage::new(&["Work/"]);
+    stage.run(Command::SplitRight);
+    let id = stage.app().panels.active();
+    let find = |stage: &Stage, key: &str| {
+        let elements = stage.window.elements();
+        let found = elements
+            .into_iter()
+            .find(|it| it.key.as_deref() == Some(key));
+        found.unwrap_or_else(|| panic!("no {key}")).rect[0]
+    };
+    let left = find(&stage, &format!("tools/{id}"));
+    assert!(left > 300.0, "the new panel is beside the other one");
+    stage.run(Command::SubfolderMenu);
+    assert!(find(&stage, "below") >= left);
+}
+
+#[test]
+fn a_path_can_be_plain_or_from_the_top() {
+    let mut stage = Stage::new(&["Work/"]);
+    stage.go("Work");
+    let steps = stage.labels("link").len();
+    stage.app().settings.compact_paths = false;
+    stage.rest();
+    assert!(stage.labels("link").len() > steps);
+    stage.app().settings.compact_paths = true;
+    stage.app().settings.breadcrumbs = false;
+    stage.rest();
+    assert!(stage.shows("~/Work"));
+}

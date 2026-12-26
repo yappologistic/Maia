@@ -1,0 +1,338 @@
+//! Open With: the programs that open a file, all others, and any command that is typed. And what
+//! is asked before a program in a list is run.
+
+#[cfg(test)]
+mod tests;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use maia_base::say;
+use maia_desktop::action;
+use maia_desktop::mime::{Shape, set_default};
+use maia_fs::kind::Kind;
+use maia_fs::listing::Item;
+use maia_ui::{badge, icons, line, style, switch};
+use rune::{El, Icon, Tx};
+
+use super::common::{name, what};
+use crate::app::App;
+use crate::ask::Ask;
+use crate::dialog::News;
+use crate::finder::{self, Finder, Finds, How, Row};
+use crate::palette::Typed;
+
+/// Endings of files that are run though they are of a kind that is otherwise looked at.
+const SCRIPTS: [&[u8]; 11] = [
+    b"sh",
+    b"bash",
+    b"zsh",
+    b"fish",
+    b"py",
+    b"pl",
+    b"rb",
+    b"lua",
+    b"js",
+    b"php",
+    b"appimage",
+];
+
+/// Whether opening `item` would run it. On drives of other systems every file is marked as a
+/// program: photos and letters there are not taken for one.
+pub fn runs(item: &Item<'_>) -> bool {
+    let ending = item.extension();
+    let is_script = || SCRIPTS.iter().any(|one| ending.eq_ignore_ascii_case(one));
+    item.is_program()
+        && (Kind::of_extension(ending) == Kind::Other || is_script())
+        && ending != b"desktop"
+}
+
+/// A line of the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Line {
+    Head(&'static str, usize),
+    Program {
+        id: String,
+        name: String,
+        usual: bool,
+    },
+    /// What is typed, as a command.
+    Run(String),
+}
+
+/// The programs for some files.
+struct Programs {
+    files: Vec<PathBuf>,
+    /// The type of the first of them, and what it is called.
+    mime: String,
+    kind: String,
+    /// Whether what is chosen opens files of this type from now on.
+    always: bool,
+    /// Only that is asked; nothing is opened.
+    only_sets: bool,
+    lines: Vec<Line>,
+}
+
+impl Programs {
+    fn look(&mut self, app: &App, text: &str) {
+        let catalogue = &app.engines.catalogue;
+        let (types, all) = (catalogue.types(), catalogue.applications());
+        let usual = all.default_for(&self.mime, &types).map(|it| it.id.clone());
+        let typed = Typed::new(text);
+        let row = |id: &str, name: &str| {
+            let rank = typed.rank(name)?;
+            let line = Line::Program {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                usual: usual.as_deref() == Some(id),
+            };
+            Some((rank, line))
+        };
+        let group = |head: &'static str, mut rows: Vec<(i32, Line)>| {
+            // Those that fit alike stay in their order.
+            rows.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+            let head = (!rows.is_empty()).then_some(Line::Head(head, rows.len()));
+            head.into_iter()
+                .chain(rows.into_iter().map(|(_, line)| line))
+                .collect::<Vec<_>>()
+        };
+        let own = all.that_open(&self.mime, &types);
+        let others = all.all().iter().filter(|it| it.listed);
+        let others = others.filter(|it| own.iter().all(|known| known.id != it.id));
+        let mut others: Vec<_> = others.filter_map(|it| row(&it.id, &it.name)).collect();
+        others.sort_by_cached_key(|(_, line)| match line {
+            Line::Program { name, .. } => name.to_lowercase(),
+            _ => String::new(),
+        });
+        let own = own.iter().filter_map(|it| row(&it.id, &it.name)).collect();
+        self.lines = group("For this type", own);
+        self.lines.extend(group("Others", others));
+        let command = text.trim();
+        if !command.is_empty() && !self.only_sets {
+            self.lines.push(Line::Run(command.to_owned()));
+        }
+    }
+}
+
+impl Finds for Programs {
+    const KEY: &'static str = "programs";
+    const SIZE: [f32; 2] = [560.0, 408.0];
+    const FIXED: bool = true;
+
+    fn label(&self) -> String {
+        "Find a program, or type a command".into()
+    }
+
+    fn title(&self) -> Option<String> {
+        if self.only_sets {
+            return Some(format!("Always Open {} With", self.kind));
+        }
+        Some(match self.files.as_slice() {
+            [one] => format!("Open “{}” With", name(one)),
+            many => format!("Open {} With", what(many)),
+        })
+    }
+
+    fn icon(&self) -> &'static Icon {
+        &icons::EXTERNAL_LINK
+    }
+
+    fn count(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn is_row(&self, at: usize) -> bool {
+        !matches!(self.lines.get(at), None | Some(Line::Head(..)))
+    }
+
+    fn id(&self, at: usize) -> String {
+        match self.lines.get(at) {
+            Some(Line::Head(name, _)) => format!("head/{name}"),
+            Some(Line::Program { id, .. }) => id.clone(),
+            Some(Line::Run(_)) => "command".into(),
+            None => String::new(),
+        }
+    }
+
+    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
+        let look = &app.look;
+        let c = &look.colors;
+        let sign = |icon| rune::icon(icon, 16.0).color(c.quiet).a11y_hidden();
+        match self.lines.get(at) {
+            Some(Line::Program { name, usual, .. }) => {
+                let mark = usual.then(|| badge(look, "Usual", c.quiet));
+                let words = line(name.clone(), style::TEXT, c.ink).grow(1.0).min_w(0.0);
+                let parts = [sign(&icons::APP_WINDOW), words];
+                let label = if *usual {
+                    format!("{name}, usual")
+                } else {
+                    name.clone()
+                };
+                Row::new(label, parts.into_iter().chain(mark).collect())
+            }
+            Some(Line::Run(command)) => {
+                let label = format!("Run “{command}”");
+                let words = line(label.clone(), style::TEXT, c.ink).grow(1.0).min_w(0.0);
+                Row::new(label, vec![sign(&icons::TERMINAL), words])
+            }
+            Some(Line::Head(name, count)) => finder::heading(app, name, *count),
+            None => Row::new("", Vec::new()),
+        }
+    }
+
+    fn typed(&mut self, app: &mut App, text: &str) {
+        self.look(app, text);
+    }
+
+    fn choose(&mut self, app: &mut App, at: usize, _: How, _: &mut Tx) -> News {
+        match self.lines.get(at).cloned() {
+            Some(Line::Program { id, name, .. }) => {
+                if self.always || self.only_sets {
+                    app.always_open(&self.mime, &self.kind, id.clone(), name);
+                }
+                if !self.only_sets {
+                    app.open_files_by(&id, self.files.clone());
+                }
+            }
+            Some(Line::Run(command)) => app.run_on(command, self.files.clone()),
+            _ => return News::None,
+        }
+        News::Close
+    }
+
+    fn end(&self, app: &App) -> Vec<El> {
+        if self.only_sets {
+            return Vec::new();
+        }
+        let look = &app.look;
+        let label = format!("Always open {} with it", self.kind);
+        let set = |app: &mut App, on, _: &mut Tx| {
+            app.in_dialog(|finder: &mut Finder<Self>, _| {
+                finder.kind.always = on;
+                News::Some
+            });
+        };
+        let always = switch(look, "programs/always", &label, self.always, set);
+        vec![
+            line("Always", style::META, look.colors.quiet).a11y_hidden(),
+            look.told(always, &label, &[]).preserve_focus_on_press(true),
+        ]
+    }
+
+    fn about(&self, _: &App, _: Option<usize>) -> (String, bool) {
+        (self.kind.clone(), false)
+    }
+
+    fn nothing(&self, app: &App) -> El {
+        finder::nothing(app, "No program is installed. Type a command to run")
+    }
+}
+
+impl App {
+    /// Asks which program opens the files that are chosen.
+    pub(super) fn open_with(&mut self) {
+        if let Some(files) = self.files_on_disk("Choose files to open first") {
+            self.open_these_with(files);
+        }
+    }
+
+    /// Asks which program opens `files`.
+    pub fn open_these_with(&mut self, files: Vec<PathBuf>) {
+        if let Some(finder) = self.programs_for(files, false) {
+            self.show(finder);
+        }
+    }
+
+    /// Asks which program always opens files like this one, over the dialog that is open.
+    pub(super) fn programs_over(&mut self, file: PathBuf) {
+        if let Some(finder) = self.programs_for(vec![file], true) {
+            self.show_over(finder);
+        }
+    }
+
+    fn programs_for(&mut self, files: Vec<PathBuf>, only_sets: bool) -> Option<Finder<Programs>> {
+        let first = files.first()?;
+        let types = self.engines.catalogue.types();
+        let named = name(first);
+        let programs = Programs {
+            mime: types.of_name(&named, Shape::File).to_owned(),
+            kind: types.label(&named, Shape::File).into_owned(),
+            files,
+            always: false,
+            only_sets,
+            lines: Vec::new(),
+        };
+        Some(Finder::new(programs, self))
+    }
+
+    /// Has files of a type open with the application `id` from now on.
+    fn always_open(&mut self, mime: &str, kind: &str, id: String, name: String) {
+        let around = &self.engines.around;
+        let (folders, session) = (around.folders.clone(), around.session.clone());
+        let catalogue = Arc::clone(&self.engines.catalogue);
+        let (mime, kind) = (mime.to_owned(), kind.to_owned());
+        self.later(
+            move || {
+                let set = set_default(&folders, &session, &id, &mime);
+                catalogue.refresh();
+                set.map_err(|error| say::error(&error))
+            },
+            move |app, set, _| match set {
+                Ok(()) => app.notices.say(format!("{name} opens {kind} from now on")),
+                Err(why) => app
+                    .notices
+                    .complain(format!("Cannot have {name} open {kind}: {why}")),
+            },
+        );
+    }
+
+    /// Runs a command that was typed. The files go to its end, or where `%f` and `%F` are.
+    fn run_on(&mut self, command: String, files: Vec<PathBuf>) {
+        let whole = if command.contains('%') {
+            command.clone()
+        } else {
+            format!("{command} %F")
+        };
+        let folder = files.first().and_then(|file| file.parent());
+        let folder = folder.unwrap_or(Path::new("/")).to_path_buf();
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(self.engines.errand(move || {
+            let ran = action::run(&launcher, &whole, false, &folder, &files);
+            ran.err().map(|why| format!("Cannot run {command}: {why}"))
+        }));
+    }
+
+    /// A program was opened in a list: asks whether it is run, or only looked at.
+    pub fn ask_run(&mut self, program: &Path) {
+        let title = format!("Run “{}”?", name(program));
+        let about = "It is a program, and can do anything that you can. Open shows what is in it.";
+        let run = |in_terminal: bool| {
+            let program = program.to_path_buf();
+            move |app: &mut Self, _: &mut Tx| app.run_it(program.clone(), in_terminal)
+        };
+        let (file, other) = (program.to_path_buf(), program.to_path_buf());
+        let ask = Ask::new(&icons::TERMINAL, title, about)
+            .wide()
+            .answer("Open With…", move |app, _| {
+                app.open_these_with(vec![other.clone()]);
+            })
+            .answer("Open", move |app, _| app.open_files(vec![file.clone()]))
+            .answer("Run in Terminal", run(true))
+            .answer("Run", run(false));
+        self.show(ask);
+    }
+
+    fn run_it(&mut self, program: PathBuf, in_terminal: bool) {
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(self.engines.errand(move || {
+            let folder = program.parent().unwrap_or(Path::new("/"));
+            let ran = if in_terminal {
+                launcher.run_in_terminal(folder, &[program.clone().into()])
+            } else {
+                launcher.run_program(&program, &[])
+            };
+            let named = name(&program);
+            ran.err().map(|why| format!("Cannot run {named}: {why}"))
+        }));
+    }
+}

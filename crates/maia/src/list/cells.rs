@@ -1,0 +1,154 @@
+//! What the columns of the details view say, and how wide they are.
+
+use maia_base::{say, time};
+use maia_fs::facts::Facts;
+use maia_fs::listing::Item;
+use maia_fs::look::{Column, GroupBy, SortKey};
+use maia_ui::Look;
+
+use crate::app::App;
+use crate::place;
+use crate::tab::Tab;
+
+/// The least width of the names, also where folders open among them, and of any other column.
+pub(super) const NAMES: f32 = 180.0;
+pub(super) const NAMES_IN_TREE: f32 = 260.0;
+const LEAST: f32 = 48.0;
+/// What there is to say of a drive.
+const DRIVES: [Column; 4] = [Column::Name, Column::Type, Column::Size, Column::Usage];
+/// Of drives these say more than of files.
+const LEAST_OF_DRIVES: [(Column, f32); 2] = [(Column::Size, 150.0), (Column::Usage, 200.0)];
+
+/// The columns `tab` shows and the widths that were chosen for them: those the person picked, and
+/// what the trash and the Computer page say besides. The name is always one of them.
+pub fn shown_columns(tab: &Tab, trash: &std::path::Path) -> Vec<(Column, f32)> {
+    let mut columns = tab.settings.columns.clone();
+    if !columns.iter().any(|(column, _)| *column == Column::Name) {
+        columns.insert(0, (Column::Name, Column::Name.starting_width()));
+    }
+    let mut also = |new: &[Column]| {
+        for column in new {
+            if !columns.iter().any(|(known, _)| known == column) {
+                columns.push((*column, column.starting_width()));
+            }
+        }
+    };
+    if tab.path.starts_with(trash) {
+        also(&[Column::Original, Column::Deleted]);
+    }
+    if place::is_computer(&tab.path) {
+        also(&[Column::Type, Column::Size, Column::Usage]);
+        // Nothing else is known of a drive.
+        columns.retain(|(column, _)| DRIVES.contains(column));
+        for (column, width) in &mut columns {
+            if let Some((_, least)) = LEAST_OF_DRIVES.iter().find(|(known, _)| known == column) {
+                *width = width.max(*least);
+            }
+        }
+    }
+    // Counts of what is in folders say nothing where there are none.
+    if tab.view.shown.folders == 0 && !tab.view.items.is_empty() {
+        columns.retain(|(column, _)| {
+            !matches!(column, Column::Folders | Column::Files)
+                || matches!(tab.settings.sort, SortKey::Folders | SortKey::Files)
+        });
+    }
+    columns
+}
+
+/// The widths of `columns` in a list `wide` points wide: names take what the others leave. When
+/// that is less than `names` the columns are wider than the list, which then moves sideways.
+pub fn fit(mut columns: Vec<(Column, f32)>, wide: f32, names: f32) -> Vec<(Column, f32)> {
+    let others = columns.iter().filter(|(column, _)| *column != Column::Name);
+    let others: f32 = others.map(|(_, width)| width.max(LEAST)).sum();
+    for (column, width) in &mut columns {
+        *width = if *column == Column::Name {
+            (wide - others).max(names)
+        } else {
+            width.max(LEAST)
+        };
+    }
+    columns
+}
+
+/// What `column` says of `item`, as far as it is known.
+pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column) -> String {
+    if let Some(words) = app.say_of_drive(tab, id, column) {
+        return words;
+    }
+    let settings = &app.settings;
+    let facts = &app.engines.knowledge;
+    let path = || tab.path_of(id).unwrap_or_default();
+    let date = |at: Option<i64>| at.map(|at| time::date(at, &settings.date_format));
+    let nanos = |at: Option<i64>| date(at.map(|at| at.div_euclid(1_000_000_000)));
+    let total = || item.is_folder().then(|| facts.total(&path)).flatten();
+    let inside = || facts.inside_of(item, &path());
+    let text = match column {
+        Column::Type => Some(facts.short_type_name(item)),
+        Column::Size if item.is_folder() => total().map(|total| say::size(total.size)),
+        Column::Size => Some(say::size(item.size())),
+        Column::Folders => total().map(|total| say::number(total.folders)),
+        Column::Files => total().map(|total| say::number(total.files)),
+        Column::Modified => nanos(item.modified()),
+        Column::Created => nanos(item.created()),
+        Column::Accessed => nanos(item.accessed()),
+        Column::Deleted => date(facts.trashed(&path).and_then(|was| was.deleted)),
+        Column::Original => facts
+            .trashed(&path)
+            .map(|was| maia_base::paths::short(was.original.parent().unwrap_or(&was.original))),
+        Column::Permissions => Some(say::mode(item.mode(), item.is_folder())),
+        Column::Extension => {
+            (!item.is_folder()).then(|| String::from_utf8_lossy(item.extension()).into_owned())
+        }
+        // They are drawn, not written.
+        Column::Name | Column::Tags | Column::Usage => None,
+        Column::Taken => date(inside().and_then(|fact| fact.taken)),
+        Column::Dimensions => inside()
+            .and_then(|fact| fact.size)
+            .map(maia_media::facts::dimensions),
+        Column::Duration => inside()
+            .and_then(|fact| fact.duration)
+            .map(|seconds| time::length(seconds.round() as u64)),
+    };
+    text.unwrap_or_default()
+}
+
+/// Whether a list grouped by `group` has more to say about it in `column`.
+pub(super) fn is_ordered_by(tab: &Tab, column: Column) -> bool {
+    column.sort_key() == Some(tab.settings.sort)
+        || (column == Column::Type && tab.settings.group == GroupBy::Type)
+}
+
+/// The height of the line of titles.
+pub(super) fn head(look: &Look) -> f32 {
+    (30.0 * look.room.min(1.2)).round()
+}
+
+#[cfg(test)]
+mod tests {
+    use Column::{Files, Name, Size, Type};
+
+    use super::*;
+
+    fn columns(of: &[(Column, f32)]) -> Vec<(Column, f32)> {
+        of.to_vec()
+    }
+
+    #[test]
+    fn names_take_what_the_others_leave() {
+        let chosen = columns(&[(Name, 320.0), (Size, 90.0), (Type, 10.0)]);
+        let fitted = fit(chosen, 700.0, NAMES);
+        assert_eq!(fitted, [(Name, 562.0), (Size, 90.0), (Type, LEAST)]);
+    }
+
+    #[test]
+    fn a_narrow_list_keeps_every_column_and_names_that_can_be_read() {
+        let chosen = columns(&[(Type, 130.0), (Name, 320.0), (Files, 70.0), (Size, 90.0)]);
+        for wide in [0.0, 200.0, 469.0] {
+            let fitted = fit(chosen.clone(), wide, NAMES);
+            let still = [(Type, 130.0), (Name, NAMES), (Files, 70.0), (Size, 90.0)];
+            assert_eq!(fitted, still, "{wide}");
+        }
+        assert_eq!(fit(chosen, 480.0, NAMES).get(1), Some(&(Name, 190.0)));
+    }
+}

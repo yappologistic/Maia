@@ -1,0 +1,149 @@
+//! Servers and phones, by a `gio` that has one of each.
+
+use std::fs;
+
+use maia_config::Command;
+use maia_desktop::network::Login;
+
+use super::Stage;
+use crate::scenes::made_up;
+
+const NAS: &str = "smb://nas/media";
+const STUDIO: &str = "sftp://studio/";
+
+fn stage() -> Stage {
+    let mut stage = Stage::prepared((1100.0, 700.0), &["note.txt"], |folder| {
+        made_up::shares(&folder.join("tools")).unwrap();
+        for (name, file) in [
+            ("nas", "film.mkv"),
+            ("Pixel", "DCIM"),
+            ("studio", "take.wav"),
+        ] {
+            let folder = folder.join("shares").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(file), "x").unwrap();
+        }
+    });
+    stage.comes_to("the phone", |stage| stage.shows("Pixel 7"));
+    stage
+}
+
+impl Stage {
+    fn types(&mut self, field: &str, words: &str) {
+        self.click(field);
+        self.press("ctrl a");
+        self.write(words);
+    }
+
+    fn fails(&mut self) -> Option<String> {
+        let alert = self.window.elements().into_iter();
+        alert
+            .filter(|el| el.role == "alert" && !el.exiting)
+            .find_map(|el| el.text)
+    }
+}
+
+#[test]
+fn a_server_is_asked_for_and_opened() {
+    let mut stage = stage();
+    stage.run(Command::ConnectServer);
+    stage.types("connect/address", "nas");
+    stage.press("enter");
+    assert!(stage.shows("An address looks like smb://server/share"));
+    stage.run(Command::ConnectServer);
+    stage.types("connect/address", NAS);
+    stage.types("connect/user", "anna");
+    stage.types("connect/password", "wrong");
+    stage.press("enter");
+    stage.comes_to("it is refused", |stage| {
+        stage.shows("Wrong user name or password")
+    });
+    assert_eq!(stage.app().saved.servers, Vec::<String>::new());
+    stage.types("connect/password", "open sesame");
+    stage.press("enter");
+    stage.comes_to("it is open", |stage| stage.names() == ["film.mkv"]);
+    assert!(stage.app().dialog.is_none());
+    assert!(stage.says("Connected to"));
+    assert_eq!(stage.app().saved.servers, [NAS]);
+    stage.comes_to("its tab has its name", |stage| {
+        let app = &stage.window.state;
+        app.title_of(app.tab()) == "media on nas"
+    });
+    let saved = format!("{:?}", stage.app().saved);
+    assert!(!saved.contains("sesame"), "no password is kept");
+    // It is offered the next time.
+    stage.run(Command::ConnectServer);
+    assert!(stage.shows("Recent servers"));
+    stage.click("connect/recent/smb://nas/media");
+    let all = stage.window.elements();
+    let said = all.iter().filter(|el| el.text.as_deref() == Some(NAS));
+    assert_eq!(said.count(), 2, "in the list and in the field");
+}
+
+#[test]
+fn a_guest_needs_no_name() {
+    let mut stage = stage();
+    stage.run(Command::ConnectServer);
+    stage.types("connect/address", NAS);
+    stage.click("connect/guest");
+    assert!(stage.window.find("connect/user").is_none());
+    stage.click("connect/yes");
+    stage.comes_to("it is open", |stage| stage.names() == ["film.mkv"]);
+}
+
+#[test]
+fn a_server_never_seen_before_is_for_the_person_to_judge() {
+    for (answer, opens) in [("Log In Anyway", true), ("Cancel Login", false)] {
+        let mut stage = stage();
+        // From the Go to window, without the dialog.
+        stage.app().connect(STUDIO.into(), Login::default(), false);
+        stage.comes_to("it asks", |stage| stage.shows(answer));
+        stage.press_words(answer);
+        if opens {
+            stage.comes_to("it is open", |stage| stage.names() == ["take.wav"]);
+        } else {
+            stage.comes_to("it gives up", |stage| {
+                !stage.app().is_joining(STUDIO) && stage.fails().is_none()
+            });
+            assert_eq!(stage.names(), ["note.txt"]);
+        }
+    }
+}
+
+#[test]
+fn closing_the_question_gives_up() {
+    let mut stage = stage();
+    stage.app().connect(STUDIO.into(), Login::default(), false);
+    stage.comes_to("it asks", |stage| stage.shows("Log In Anyway"));
+    stage.press("escape");
+    stage.comes_to("nobody waits", |stage| !stage.app().is_joining(STUDIO));
+    assert_eq!(stage.names(), ["note.txt"]);
+    assert!(stage.app().dialog.is_none());
+}
+
+#[test]
+fn a_phone_opens_by_its_row_and_closes_by_its_button() {
+    let mut stage = stage();
+    stage.press_words("Pixel 7");
+    stage.comes_to("it is open", |stage| stage.names() == ["DCIM"]);
+    stage.comes_to("its button", |stage| {
+        let labels = stage.labels("button");
+        labels.iter().any(|label| label == "Disconnect Pixel 7")
+    });
+    stage.press_words("Disconnect Pixel 7");
+    stage.comes_to("it is closed", |stage| stage.says("Disconnected Pixel 7"));
+    let tab = stage.window.state.tab();
+    assert_eq!(stage.window.state.title_of(tab), "Computer");
+}
+
+#[test]
+fn a_server_that_is_off_says_so() {
+    let mut stage = stage();
+    stage
+        .app()
+        .connect("ftp://attic/".into(), Login::default(), false);
+    stage.comes_to("it fails", |stage| {
+        stage.says("Couldn’t connect to attic: ")
+    });
+    assert!(stage.app().dialog.is_none());
+}

@@ -1,0 +1,189 @@
+//! Small pictures in lists, the panel beside them, the viewer.
+
+use maia_config::Command;
+use maia_fs::look::{Column, SortKey};
+
+use super::Stage;
+use crate::list::STOPS;
+
+const PHOTO: &[u8] = include_bytes!("../../../maia-media/samples/grey.jpg");
+
+impl Stage {
+    /// Puts a file with these bytes into the home folder and waits until it is listed.
+    pub(super) fn put(&mut self, name: &str, bytes: &[u8]) {
+        std::fs::write(self.path(name), bytes).unwrap();
+        self.run(Command::Refresh);
+    }
+
+    /// How many elements on screen have a key that starts with `start`.
+    pub(crate) fn count(&self, start: &str) -> usize {
+        self.window
+            .elements()
+            .iter()
+            .filter(|el| !el.exiting && el.key.as_ref().is_some_and(|key| key.starts_with(start)))
+            .count()
+    }
+
+    /// Waits for what another thread finds out.
+    pub(crate) fn wait_until(&mut self, holds: impl Fn(&mut Self) -> bool) {
+        for _ in 0..1_000 {
+            self.rest();
+            if holds(self) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("what is waited for never comes");
+    }
+
+    pub(super) fn zoom_to(&mut self, stop: usize) {
+        self.window.update(|app, _| app.set_zoom(STOPS[stop]));
+        self.rest();
+    }
+}
+
+#[test]
+fn pictures_show_themselves_in_every_view_of_a_list() {
+    let mut stage = Stage::new(&["a.txt", "folder.png/"]);
+    stage.put("b.jpg", PHOTO);
+    stage.put("c.jpg", b"no picture");
+    for stop in 0..STOPS.len() {
+        stage.zoom_to(stop);
+        assert_eq!(stage.count("picture/"), 1, "zoom {stop}");
+    }
+    stage.window.update(|app, _| {
+        app.settings.thumbnails = maia_config::settings::ThumbMode::Never;
+        app.settings_changed();
+    });
+    stage.rest();
+    assert_eq!(stage.count("picture/"), 0);
+}
+
+#[test]
+fn only_what_is_in_sight_is_asked_for() {
+    let mut stage = Stage::new(&[]);
+    for number in 0..400 {
+        std::fs::write(stage.path(&format!("{number:03}.jpg")), PHOTO).unwrap();
+    }
+    stage.run(Command::Refresh);
+    let made = |stage: &mut Stage| {
+        let app = stage.app();
+        let tab = app.tab();
+        let known = |id: &&u32| {
+            let item = tab.item(**id).unwrap();
+            let path = tab.path_of(**id).unwrap();
+            let time = crate::inspect::pictures::time_of(item.modified());
+            let pictures = &app.engines.pictures;
+            pictures
+                .thumbnail(&path, time, crate::inspect::ROW)
+                .is_some()
+        };
+        tab.view.items.iter().filter(known).count()
+    };
+    let first = made(&mut stage);
+    assert!((10..100).contains(&first), "{first}");
+    stage.press("end");
+    assert!(made(&mut stage) > first, "the end is in sight now");
+}
+
+#[test]
+fn icons_come_from_the_theme_of_the_desktop_when_that_is_wanted() {
+    let mut stage = Stage::new(&["a.txt", "folder/"]);
+    let icons = stage.path(".local/share/icons/hicolor");
+    std::fs::create_dir_all(icons.join("16x16/mimetypes")).unwrap();
+    std::fs::write(
+        icons.join("index.theme"),
+        "[Icon Theme]\nName=Test\nDirectories=16x16/mimetypes\n[16x16/mimetypes]\nSize=16\n",
+    )
+    .unwrap();
+    let icon = icons.join("16x16/mimetypes/text-x-generic.png");
+    std::fs::write(
+        icon,
+        include_bytes!("../../../maia-media/samples/passes.png"),
+    )
+    .unwrap();
+    stage.rest();
+    assert_eq!(stage.count("icon/"), 0);
+    stage.window.update(|app, _| {
+        app.settings.system_icons = true;
+        app.settings_changed();
+    });
+    stage.wait_until(|stage| stage.count("icon/") == 1);
+}
+
+#[test]
+fn columns_and_orders_come_from_inside_pictures() {
+    let mut stage = Stage::new(&[]);
+    stage.put("a.jpg", PHOTO);
+    stage.put(
+        "b.png",
+        include_bytes!("../../../maia-media/samples/passes.png"),
+    );
+    stage.window.update(|app, _| {
+        app.tab_mut().settings.columns = vec![(Column::Name, 300.0), (Column::Dimensions, 120.0)];
+    });
+    stage.wait_until(|stage| stage.shows("96 × 64") && stage.shows("24 × 16"));
+    stage.window.update(|app, _| {
+        app.tab_mut().sort_by(SortKey::Dimensions, Some(false));
+    });
+    stage.wait_until(|stage| stage.names() == ["b.png", "a.jpg"]);
+}
+
+impl Stage {
+    /// Puts the keyboard at the item `name` in the list.
+    pub fn choose(&mut self, name: &str) {
+        let path = self.path(name);
+        self.window
+            .update(|app, _| app.tab_mut().choose_path(&path));
+        self.rest();
+    }
+}
+
+#[test]
+fn space_opens_the_preview_of_what_the_keyboard_is_at() {
+    let mut stage = Stage::new(&["inside/one.txt", "inside/two/", "inside/.secret"]);
+    stage.put("photo.jpg", PHOTO);
+    stage.press("space");
+    assert!(stage.app().panels.now().inspector);
+    stage.choose("inside");
+    assert!(stage.shows("two") && !stage.shows(".secret") && stage.shows("2 items · 1 hidden"));
+    stage.choose("photo.jpg");
+    assert!(!stage.shows("one.txt"));
+    assert!(stage.shows("96 × 64 · ") && stage.shows("Dimensions"));
+    stage.press("ctrl i");
+    assert!(!stage.app().panels.now().inspector && !stage.shows("Dimensions"));
+}
+
+#[test]
+fn a_file_that_changes_is_read_again_and_stays_as_it_is_zoomed() {
+    let mut stage = Stage::new(&[]);
+    stage.put("a.png", PHOTO);
+    stage.press("space");
+    stage.choose("a.png");
+    stage.click("inspector/2");
+    stage.press("+");
+    let zoomed = "125%";
+    assert!(stage.shows(zoomed));
+    stage.put(
+        "a.png",
+        include_bytes!("../../../maia-media/samples/passes.png"),
+    );
+    stage.wait_until(|stage| stage.shows("24 × 16"));
+    assert!(stage.shows(zoomed));
+    stage.press("0");
+    assert!(stage.shows("100%"));
+}
+
+#[test]
+fn what_a_picture_offers_is_in_its_menu() {
+    let mut stage = Stage::new(&[]);
+    stage.put("a.png", PHOTO);
+    assert!(!stage.app().can(Command::InspectorMinimap), "it is closed");
+    stage.press("space");
+    stage.choose("a.png");
+    assert_eq!(stage.app().is_on(Command::InspectorMinimap), Some(true));
+    stage.run(Command::InspectorMinimap);
+    assert_eq!(stage.app().is_on(Command::InspectorMinimap), Some(false));
+    stage.click("inspector/2/more");
+    assert!(stage.shows("Fill the Preview") && stage.shows("Details"));
+}

@@ -1,0 +1,455 @@
+//! The lines of a menu while it is put together: commands, deeds of their own, menus in the
+//! menu, and the row of signs at its top.
+
+use std::rc::Rc;
+
+use maia_config::Command;
+use maia_ui::Item;
+use rune::{Icon, Tx};
+
+use crate::app::App;
+use crate::keys;
+use crate::palette::{Typed, sign};
+
+type Deed = Rc<dyn Fn(&mut App, &mut Tx)>;
+
+/// Lines found at most. More are not read, and a word more finds the one that is meant.
+const FOUND: usize = 40;
+
+/// What a line of a menu does.
+#[derive(Clone)]
+pub(super) enum Act {
+    None,
+    Command(Command),
+    Do(Deed),
+    More(Rc<Lines>),
+}
+
+/// What a line does, and the name it is remembered by when it is put at the top.
+#[derive(Clone)]
+pub(super) struct Line {
+    pub act: Act,
+    pub id: String,
+}
+
+/// A sign in the row at the top of a menu.
+#[derive(Clone)]
+pub(super) struct Sign {
+    pub command: Command,
+    pub icon: &'static Icon,
+    pub label: String,
+    pub keys: Vec<String>,
+    pub off: bool,
+}
+
+/// Lines being put together for a menu.
+#[derive(Clone, Default)]
+pub struct Lines {
+    pub(super) items: Vec<Item>,
+    pub(super) deeds: Vec<Line>,
+    pub(super) bar: Vec<Sign>,
+    pub(super) searched: bool,
+    pub(super) pins: bool,
+    pub(super) sized: bool,
+}
+
+impl Lines {
+    /// No lines yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// With the size of the items at its top.
+    #[must_use]
+    pub fn sized(mut self) -> Self {
+        self.sized = true;
+        self
+    }
+
+    /// With a field at the top in which the person types what is wanted. A menu without one goes
+    /// to the line that begins with the letter typed.
+    #[must_use]
+    pub fn searched(mut self) -> Self {
+        self.searched = true;
+        self
+    }
+
+    /// The person can put lines of it at its top, where they stay in every menu like it.
+    #[must_use]
+    pub fn pinnable(mut self) -> Self {
+        self.pins = true;
+        self.searched()
+    }
+
+    fn add(&mut self, item: Item, act: Act, id: &str) -> &mut Self {
+        self.items.push(item);
+        self.deeds.push(Line { act, id: id.into() });
+        self
+    }
+
+    /// Whether there is nothing in it.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.bar.is_empty()
+    }
+
+    /// A line across, unless there is nothing above it.
+    pub fn rule(&mut self) -> &mut Self {
+        match self.items.last() {
+            None | Some(Item::Rule) => self,
+            Some(_) => self.add(Item::Rule, Act::None, ""),
+        }
+    }
+
+    /// The name of what follows.
+    pub fn head(&mut self, name: &str) -> &mut Self {
+        self.add(Item::Head(name.to_owned()), Act::None, "")
+    }
+
+    /// `command` under its own name.
+    pub fn command(
+        &mut self,
+        app: &App,
+        command: Command,
+        icon: Option<&'static Icon>,
+    ) -> &mut Self {
+        self.named(app, command, icon, command.info().title)
+    }
+
+    /// `command` under its own name, if there is something for it to do.
+    pub fn offer(&mut self, app: &App, command: Command, icon: Option<&'static Icon>) -> &mut Self {
+        if app.can(command) {
+            self.command(app, command, icon);
+        }
+        self
+    }
+
+    /// The same for several, each with its own sign.
+    pub fn offer_all(&mut self, app: &App, commands: &[Command]) -> &mut Self {
+        for command in commands {
+            self.offer(app, *command, Some(sign(*command)));
+        }
+        self
+    }
+
+    /// `command` called `name` here, if there is something for it to do.
+    pub fn offer_named(&mut self, app: &App, command: Command, name: &str) -> &mut Self {
+        if app.can(command) {
+            self.named(app, command, None, name);
+        }
+        self
+    }
+
+    /// `command` called `name` here.
+    pub fn named(
+        &mut self,
+        app: &App,
+        command: Command,
+        icon: Option<&'static Icon>,
+        name: &str,
+    ) -> &mut Self {
+        let mut item = Item::act(name).signed(icon).off_when(!app.can(command));
+        if let Some(on) = app.is_on(command) {
+            item = item.turned(on);
+        }
+        if matches!(command, Command::DeletePermanent | Command::EmptyTrash) {
+            item = item.dangerous();
+        }
+        if let Item::Act { keys, .. } = &mut item {
+            *keys = keys::caps(&app.keymap, command);
+        }
+        self.add(item, Act::Command(command), command.info().id)
+    }
+
+    /// A line of its own.
+    pub fn line(&mut self, item: Item, deed: impl Fn(&mut App, &mut Tx) + 'static) -> &mut Self {
+        self.add(item, Act::Do(Rc::new(deed)), "")
+    }
+
+    /// A line of its own that can be put at the top, where it is known as `id`.
+    pub fn known(
+        &mut self,
+        id: &str,
+        item: Item,
+        deed: impl Fn(&mut App, &mut Tx) + 'static,
+    ) -> &mut Self {
+        self.add(item, Act::Do(Rc::new(deed)), id)
+    }
+
+    /// The lines of `inner` in a menu that opens beside this one. Nothing when none of them can
+    /// be chosen.
+    pub fn more(&mut self, name: &str, icon: Option<&'static Icon>, mut inner: Self) -> &mut Self {
+        inner.trim();
+        if !inner.items.iter().any(Item::is_live) {
+            return self;
+        }
+        let mut item = Item::act(name).signed(icon);
+        if let Item::Act { more, .. } = &mut item {
+            *more = true;
+        }
+        self.add(item, Act::More(Rc::new(inner)), "")
+    }
+
+    /// `command` as a sign in the row at the top.
+    pub fn sign(&mut self, app: &App, command: Command, icon: &'static Icon) -> &mut Self {
+        self.bar.push(Sign {
+            command,
+            icon,
+            label: command.info().title.into(),
+            keys: keys::caps(&app.keymap, command),
+            off: !app.can(command),
+        });
+        self
+    }
+
+    /// Takes away a line across that has nothing below it.
+    pub(super) fn trim(&mut self) {
+        while matches!(self.items.last(), Some(Item::Rule)) {
+            self.items.pop();
+            self.deeds.pop();
+        }
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = (&Item, &Line)> {
+        self.items.iter().zip(&self.deeds)
+    }
+
+    /// As it opens: what is in `pins` first, and every line that can be told whether it is.
+    pub(super) fn arranged(&self, pins: &[String]) -> Self {
+        if !self.pins {
+            return self.clone();
+        }
+        let mut top = Self {
+            bar: self.bar.clone(),
+            searched: self.searched,
+            pins: true,
+            ..Self::default()
+        };
+        for pin in pins {
+            if let Some((item, line)) = self.known_as(pin) {
+                top.add(told(item, Some(true)), line.act, &line.id);
+            }
+        }
+        top.rule();
+        for (item, line) in self.pairs() {
+            match item {
+                Item::Rule => {
+                    top.rule();
+                }
+                _ if !line.id.is_empty() && pins.contains(&line.id) => {}
+                _ => {
+                    let can = !line.id.is_empty();
+                    let act = match &line.act {
+                        Act::More(inner) => Act::More(Rc::new(inner.told(pins))),
+                        act => act.clone(),
+                    };
+                    top.add(told(item.clone(), can.then_some(false)), act, &line.id);
+                }
+            }
+        }
+        top.trim();
+        top
+    }
+
+    fn told(&self, pins: &[String]) -> Self {
+        let mut own = self.clone();
+        for (item, line) in own.items.iter_mut().zip(&mut own.deeds) {
+            let can = !line.id.is_empty();
+            *item = told(item.clone(), can.then(|| pins.contains(&line.id)));
+            if let Act::More(inner) = &line.act {
+                line.act = Act::More(Rc::new(inner.told(pins)));
+            }
+        }
+        own
+    }
+
+    /// The line known as `id`, here or in a menu in it. One from there says which that is.
+    fn known_as(&self, id: &str) -> Option<(Item, Line)> {
+        let own = self.pairs().find(|(_, line)| line.id == id);
+        own.map(|(item, line)| (item.clone(), line.clone()))
+            .or_else(|| {
+                self.pairs().find_map(|(within, line)| match &line.act {
+                    Act::More(inner) => {
+                        let (item, line) = inner.known_as(id)?;
+                        Some((from_within(item, within), line))
+                    }
+                    _ => None,
+                })
+            })
+    }
+
+    /// Every line that can be chosen and fits `typed`, from the menus in it too, best first.
+    pub(super) fn find(&self, typed: &str, pins: &[String]) -> Self {
+        let typed = Typed::new(typed);
+        let mut found = Vec::new();
+        for sign in self.bar.iter().filter(|sign| !sign.off) {
+            if let Some(rank) = typed.rank(&sign.label) {
+                let mut item = Item::act(sign.label.clone()).signed(Some(sign.icon));
+                if let Item::Act { keys, .. } = &mut item {
+                    keys.clone_from(&sign.keys);
+                }
+                let line = Line {
+                    act: Act::Command(sign.command),
+                    id: String::new(),
+                };
+                found.push((rank, item, line));
+            }
+        }
+        self.gather(&typed, "", &mut found);
+        found.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
+        let mut lines = Self {
+            searched: self.searched,
+            pins: self.pins,
+            ..Self::default()
+        };
+        for (_, item, line) in found.into_iter().take(FOUND) {
+            let pinned = (self.pins && !line.id.is_empty()).then(|| pins.contains(&line.id));
+            lines.add(told(item, pinned), line.act, &line.id);
+        }
+        lines
+    }
+
+    fn gather(&self, typed: &Typed, inside: &str, found: &mut Vec<(i32, Item, Line)>) {
+        for (item, line) in self.pairs() {
+            let Item::Act { label, icon, .. } = item else {
+                continue;
+            };
+            if !item.is_live() {
+                continue;
+            }
+            if let Act::More(inner) = &line.act {
+                let inside = if inside.is_empty() {
+                    label.clone()
+                } else {
+                    format!("{inside} › {label}")
+                };
+                let from = found.len();
+                inner.gather(typed, &inside, found);
+                // One without a sign shows that of the menu it is in.
+                for (_, item, _) in found.iter_mut().skip(from) {
+                    if let Item::Act { icon: own, .. } = item {
+                        *own = own.or(*icon);
+                    }
+                }
+                continue;
+            }
+            let title = match line.act {
+                Act::Command(command) => command.info().title,
+                _ => "",
+            };
+            if let Some(rank) = typed.rank_with(label, &format!("{inside} {title}")) {
+                let mut item = item.clone();
+                if !inside.is_empty() {
+                    item = item.noted(inside);
+                }
+                found.push((rank, item, line.clone()));
+            }
+        }
+    }
+}
+
+/// `item` of the menu that `within` opens, for a place outside of it: with the name of that menu
+/// beside it, and its sign when it has none.
+fn from_within(item: Item, within: &Item) -> Item {
+    let Item::Act { label, icon, .. } = within else {
+        return item;
+    };
+    let mut item = item;
+    if let Item::Act {
+        note, icon: own, ..
+    } = &mut item
+    {
+        if note.is_empty() {
+            note.clone_from(label);
+        }
+        *own = own.or(*icon);
+    }
+    item
+}
+
+/// `item` that says whether it is pinned, or that it cannot be.
+fn told(mut item: Item, is: Option<bool>) -> Item {
+    if let Item::Act { pinned, .. } = &mut item {
+        *pinned = is;
+    }
+    item
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(lines: &Lines) -> Vec<String> {
+        let name = |item: &Item| match item {
+            Item::Rule => "-".to_owned(),
+            Item::Head(name) => format!("[{name}]"),
+            Item::Act { label, note, .. } if note.is_empty() => label.clone(),
+            Item::Act { label, note, .. } => format!("{label} ({note})"),
+        };
+        lines.items.iter().map(name).collect()
+    }
+
+    fn sample() -> Lines {
+        let mut inner = Lines::new();
+        inner.known("zip", Item::act("Zip"), |_, _| {});
+        inner.known("gz", Item::act("Tar.gz"), |_, _| {});
+        let mut lines = Lines::new().pinnable();
+        lines
+            .known("open", Item::act("Open"), |_, _| {})
+            .rule()
+            .more("Compress", None, inner)
+            .known("props", Item::act("Properties"), |_, _| {});
+        lines
+    }
+
+    #[test]
+    fn a_line_across_never_begins_a_menu_or_comes_twice() {
+        let mut lines = Lines::new();
+        lines
+            .rule()
+            .head("One")
+            .rule()
+            .rule()
+            .line(Item::act("Two"), |_, _| {})
+            .rule();
+        lines.trim();
+        assert_eq!(labels(&lines), ["[One]", "-", "Two"]);
+        assert_eq!(lines.items.len(), lines.deeds.len());
+    }
+
+    #[test]
+    fn pinned_lines_stand_first_and_only_there() {
+        let pins = ["props".to_owned(), "zip".to_owned(), "gone".to_owned()];
+        let whole = sample();
+        let shown = whole.arranged(&pins);
+        assert_eq!(
+            labels(&shown),
+            ["Properties", "Zip (Compress)", "-", "Open", "-", "Compress"]
+        );
+        // One from a menu in the menu is still there too.
+        assert_eq!(labels(&whole.arranged(&[])), labels(&whole));
+        // The only line of a part leaves no line across behind.
+        let shown = whole.arranged(&["open".to_owned()]);
+        assert_eq!(labels(&shown), ["Open", "-", "Compress", "Properties"]);
+    }
+
+    #[test]
+    fn a_search_looks_into_the_menus_in_the_menu() {
+        let found = |typed: &str| labels(&sample().find(typed, &[]));
+        assert_eq!(found("zip"), ["Zip (Compress)"]);
+        assert_eq!(found("compress"), ["Zip (Compress)", "Tar.gz (Compress)"]);
+        assert_eq!(found("comp tar"), ["Tar.gz (Compress)"]);
+        assert_eq!(found("op"), ["Open", "Properties"]);
+        assert_eq!(found("nothing"), [""; 0]);
+    }
+
+    #[test]
+    fn a_menu_with_nothing_to_choose_is_left_out() {
+        let mut inner = Lines::new();
+        inner
+            .head("Nothing")
+            .line(Item::act("Off").off_when(true), |_, _| {});
+        let mut lines = Lines::new();
+        lines.more("Empty", None, inner);
+        assert!(lines.is_empty());
+    }
+}

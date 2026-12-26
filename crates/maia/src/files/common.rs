@@ -1,0 +1,118 @@
+//! What several dialogs here share.
+
+use std::path::Path;
+
+use maia_base::names::extension_at;
+use maia_fs::kind::Kind;
+use maia_ui::{IconButton, Look, file_sign, folder_sign, icons, line, style, words};
+use rune::{El, Tx};
+
+use crate::app::App;
+use crate::signs;
+
+/// The sign of what is at `path`, by its name alone.
+pub fn sign(look: &Look, path: &Path, folder: bool, size: f32) -> El {
+    if folder {
+        return folder_sign(look, size, None, None);
+    }
+    let name = path.file_name().unwrap_or_default().as_encoded_bytes();
+    let ending = name.get(extension_at(name)..).unwrap_or_default();
+    file_sign(look, signs::of_kind(Kind::of_extension(ending)), size, None).a11y_hidden()
+}
+
+/// The name of what is at `path`, as it is read.
+pub fn name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// "letter.txt", or "3 items".
+pub fn what(paths: &[impl AsRef<Path>]) -> String {
+    match paths {
+        [one] => name(one.as_ref()),
+        many => maia_base::say::count(many.len(), "item", "items"),
+    }
+}
+
+/// A number with a button on each side of it that makes it one less and one more.
+pub fn stepper(
+    look: &Look,
+    key: &str,
+    label: &str,
+    now: u32,
+    range: std::ops::RangeInclusive<u32>,
+    set: impl Fn(&mut App, u32) + Clone + 'static,
+) -> El {
+    let button = |end: &str, icon, words: String, to: u32| {
+        let set = set.clone();
+        IconButton::new(look, format!("{key}/{end}"), icon, words)
+            .off(to == now)
+            .on_press(move |app: &mut App, _: &mut Tx| set(app, to))
+            .el()
+    };
+    let less = now.saturating_sub(1).max(*range.start());
+    let more = (now + 1).min(*range.end());
+    rune::row()
+        .key(key.to_owned())
+        .h(style::HIGH)
+        .items_center()
+        .radius(look.corner(style::CONTROL))
+        .fill(look.colors.field)
+        .role("group")
+        .label(format!("{label}: {now}"))
+        .child(button(
+            "less",
+            &icons::MINUS,
+            format!("Fewer {label}"),
+            less,
+        ))
+        .child(rune::row().w(32.0).center().child(line(
+            now.to_string(),
+            style::META,
+            look.colors.ink,
+        )))
+        .child(button("more", &icons::PLUS, format!("More {label}"), more))
+}
+
+/// A name that says what is beside it, in a column `wide` points wide.
+pub fn labelled(look: &Look, label: &str, wide: f32, value: El) -> El {
+    rune::row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(
+            line(label, style::TEXT, look.colors.quiet)
+                .truncate()
+                .w(wide),
+        )
+        .child(value.grow(1.0).shrink().min_w(0.0))
+}
+
+/// The names of `paths` one below the other, the first few of them, and how many more there are.
+pub fn names(look: &Look, paths: &[impl AsRef<Path>], most: usize) -> El {
+    let c = &look.colors;
+    let shown = paths.iter().take(most);
+    let more = paths.len().saturating_sub(most);
+    let rows = shown.map(|path| {
+        let path = path.as_ref();
+        rune::row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(sign(look, path, false, 16.0))
+            .child(
+                line(name(path), style::TEXT, c.ink)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            )
+    });
+    let more = (more > 0).then(|| {
+        words(
+            format!("and {} more", maia_base::say::number(more as u64)),
+            style::TEXT,
+            c.quiet,
+        )
+    });
+    rune::col().w_full().gap(4.0).children(rows).children(more)
+}

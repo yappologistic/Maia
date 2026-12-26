@@ -1,0 +1,412 @@
+//! What is found, and what is done with it.
+
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use maia_fs::tags;
+
+use super::*;
+use crate::find::demo;
+
+mod clear;
+mod sheets;
+
+/// Files with something in them, by their text.
+fn with_texts(stage: &mut Stage, files: &[(&str, &str)]) {
+    for (name, text) in files {
+        let path = stage.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    stage.run(Command::Refresh);
+}
+
+/// Says yes to the question at the foot of a sheet, once there was time to read it.
+fn confirm(stage: &mut Stage) {
+    // That is half a second on the clock of the window.
+    for _ in 0..30 {
+        stage.window.frame(FRAME);
+    }
+    stage.press("enter");
+}
+
+#[test]
+fn everything_is_found_by_name_and_shown_where_it_is() {
+    let mut stage = Stage::new(&["Documents/letters/harbor.txt", "Music/"]);
+    stage.run(Command::SearchEverywhere);
+    stage.write("harb");
+    stage.sees("harbor.txt");
+    stage.press("enter");
+    let file = stage.path("Documents/letters/harbor.txt");
+    stage.comes_to("the file is shown", |stage| {
+        stage.window.state.tab().cursor_path().as_ref() == Some(&file)
+    });
+    assert!(stage.app().dialog.is_none());
+    // With Ctrl in a tab of its own.
+    stage.run(Command::SearchEverywhere);
+    stage.write("music");
+    stage.sees("Music");
+    stage.press("ctrl enter");
+    assert_eq!(stage.app().panels.now().tabs().len(), 2);
+}
+
+#[test]
+fn files_opened_last_are_offered_before_anything_is_typed() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let (there, gone) = (stage.path("a.txt"), stage.path("gone.txt"));
+    stage.app().saved.note_recent(&there);
+    stage.app().saved.note_recent(&gone);
+    stage.run(Command::SearchEverywhere);
+    stage.sees("Opened last");
+    assert!(!stage.shows("gone.txt"));
+}
+
+#[test]
+fn what_files_are_about_is_found_once_it_is_turned_on() {
+    let mut stage = Stage::new(&["Documents/a.txt", "Documents/b.txt"]);
+    with_texts(
+        &mut stage,
+        &[
+            (
+                "Documents/a.txt",
+                "The keeper has a new wick, and it was dark no more.\n",
+            ),
+            (
+                "Documents/b.txt",
+                "What it will cost: the budget for next year, all the money.\n",
+            ),
+        ],
+    );
+    stage.app().find.ollama = demo::model::start();
+    stage.app().settings.semantic_folders = "~/Documents".into();
+    stage.run(Command::SearchEverywhere);
+    stage.click("everywhere/on");
+    assert!(stage.app().settings.semantic_search);
+    stage.sees("2 files read");
+    stage.write("lighthouse");
+    stage.sees("By meaning");
+    assert!(stage.shows("a.txt") && !stage.shows("b.txt"));
+}
+
+#[test]
+fn what_search_by_meaning_lacks_is_said() {
+    let mut stage = Stage::new(&["Documents/a.txt"]);
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = nobody.local_addr().unwrap().port();
+    drop(nobody);
+    stage.app().find.ollama = Some(maia_find::meaning::Local::at(port));
+    stage.run(Command::SearchEverywhere);
+    stage.click("everywhere/on");
+    stage.sees("Try Again");
+    // Turned off again nothing of it is left.
+    stage.app().settings.semantic_search = false;
+    stage.window.update(|app, _| app.settings_changed());
+    stage.sees("Turn On");
+}
+
+#[test]
+fn text_in_files_is_found_and_the_line_is_shown() {
+    let mut stage = Stage::new(&["c/"]);
+    with_texts(
+        &mut stage,
+        &[
+            ("a.txt", "one\nthe lamp is lit\n"),
+            ("b.txt", "nothing here\n"),
+            ("lamp.txt", "only its name says it\n"),
+            ("c/d.txt", "a lamp further down\n"),
+        ],
+    );
+    stage.run(Command::ContentSearch);
+    assert!(stage.app().tab().searches_contents());
+    stage.write("lamp");
+    stage.comes_to("only the file with it", |stage| stage.names() == ["a.txt"]);
+    stage.sees("the lamp is lit");
+    // In the flat list it goes below the folder.
+    stage.run(Command::ToggleFlatten);
+    stage.comes_to("those below too", |stage| {
+        stage.names() == ["a.txt", "d.txt"]
+    });
+    stage.press("escape");
+    stage.press("escape");
+    assert!(!stage.app().tab().searches_contents());
+    assert!(stage.names().contains(&"b.txt".to_owned()));
+}
+
+const LAMP: &str = "fn lamp() {\n    // TODO: light it\n    light(\"Lamp\");\n}\n";
+
+#[test]
+fn code_is_searched_and_what_is_found_can_be_shown() {
+    let mut stage = Stage::new(&["src/"]);
+    with_texts(
+        &mut stage,
+        &[
+            ("src/lamp.rs", LAMP),
+            ("src/other.rs", "fn lamps() {}\n"),
+            (".git/HEAD", "ref: refs/heads/main\n"),
+            (".gitignore", "target\n"),
+            ("target/lamp.rs", LAMP),
+        ],
+    );
+    stage.run(Command::CodeSearch);
+    stage.write("lamp");
+    stage.sees("3 lines in 2 files");
+    stage.press("alt c");
+    stage.sees("2 lines in 2 files");
+    stage.press("alt w");
+    stage.sees("1 line in 1 file");
+    stage.press("alt w");
+    stage.press("ctrl enter");
+    let file = stage.path("src/lamp.rs");
+    stage.comes_to("the file is shown", |stage| {
+        stage.window.state.tab().cursor_path().as_ref() == Some(&file)
+    });
+    // The same is there the next time.
+    stage.run(Command::CodeSearch);
+    stage.sees("2 lines in 2 files");
+}
+
+#[test]
+fn an_expression_that_is_none_is_said_to_be_none() {
+    let mut stage = Stage::new(&["a.rs"]);
+    stage.run(Command::CodeSearch);
+    stage.press("alt r");
+    stage.write("a(");
+    stage.sees("Not a regular expression");
+}
+
+#[test]
+fn a_line_of_code_is_opened_in_the_editor() {
+    let mut stage = Stage::new(&["src/"]);
+    with_texts(&mut stage, &[("src/lamp.rs", LAMP)]);
+    let told = stage.folder.path().join("told");
+    stage.tool("kate", &format!("echo \"$@\" > '{}'", told.display()));
+    stage.app().settings.editor = "kate".into();
+    stage.run(Command::FindTodos);
+    stage.sees("1 TODO");
+    stage.press("enter");
+    stage.comes_to("the editor runs", |_| told.exists());
+    stage.comes_to("it was told the line", |_| {
+        let told = std::fs::read_to_string(&told).unwrap();
+        told.contains("lamp.rs") && told.contains('2')
+    });
+    assert!(
+        stage.app().dialog.is_some(),
+        "the list of what is left stays"
+    );
+}
+
+#[test]
+fn a_file_of_the_project_opens_from_a_few_letters() {
+    let mut stage = Stage::new(&["lamp/.git/HEAD", "lamp/src/deep/keeper.rs", "lamp/b.rs"]);
+    let folder = stage.path("lamp/src");
+    let id = stage.app().panels.active();
+    stage
+        .window
+        .update(|app, _| app.go(id, crate::tab::Moment::new(folder.clone())));
+    stage.rest();
+    stage.run(Command::QuickOpen);
+    stage.write("kee");
+    stage.sees("keeper.rs");
+    stage.press("enter");
+    let file = stage.path("lamp/src/deep/keeper.rs");
+    stage.comes_to("the file is shown", |stage| {
+        stage.window.state.tab().cursor_path().as_ref() == Some(&file)
+    });
+}
+
+#[test]
+fn a_project_is_there_as_it_was_left() {
+    let mut stage = Stage::new(&["one/.git/HEAD", "one/src/", "two/.git/HEAD"]);
+    let id = stage.app().panels.active();
+    let deep = stage.path("one/src");
+    stage
+        .window
+        .update(|app, _| app.go(id, crate::tab::Moment::new(deep.clone())));
+    stage.rest();
+    for (typed, at) in [("two", "two"), ("one", "one/src")] {
+        stage.run(Command::RecentProjects);
+        stage.sees("2 projects");
+        stage.write(typed);
+        stage.comes_to("only that project", |stage| {
+            stage.shows(typed) && !stage.shows("2 projects")
+        });
+        stage.press("enter");
+        let at = stage.path(at);
+        assert_eq!(stage.app().tab().path, at);
+    }
+}
+
+#[test]
+fn a_task_runs_in_a_terminal() {
+    let mut stage = Stage::new(&["a.txt"]);
+    with_texts(
+        &mut stage,
+        &[("Makefile", "build:\n\tcc a.c\n\nclean:\n\trm a\n")],
+    );
+    let told = stage.folder.path().join("told");
+    stage.tool("xterm", &format!("echo \"$PWD $@\" > '{}'", told.display()));
+    stage.run(Command::RunTask);
+    stage.sees("clean");
+    stage.write("clea");
+    stage.press("enter");
+    stage.comes_to("the terminal runs", |_| {
+        std::fs::read_to_string(&told).is_ok_and(|told| told.contains("make clean"))
+    });
+    assert!(stage.app().dialog.is_none());
+}
+
+#[test]
+fn a_filter_is_kept_as_a_smart_folder() {
+    let mut stage = Stage::new(&["a.txt", "b.md", "in/c.md"]);
+    stage.app().tab_mut().set_filter("ext:md");
+    stage.rest();
+    stage.run(Command::SaveSmart);
+    stage.write("Notes");
+    stage.press("enter");
+    let smart = stage.app().saved.smart.clone();
+    assert_eq!(smart.len(), 1);
+    assert_eq!((&*smart[0].name, &*smart[0].query), ("Notes", "ext:md"));
+    stage.comes_to("it is searched", |stage| stage.names() == ["b.md", "c.md"]);
+    // Its row in the sidebar goes there too.
+    stage.run(Command::Home);
+    stage.click(&format!("smart/{}", smart[0].id));
+    stage.comes_to("it is searched", |stage| stage.names() == ["b.md", "c.md"]);
+}
+
+#[test]
+fn a_smart_folder_is_made_changed_renamed_and_removed() {
+    let mut stage = Stage::new(&["a.txt", "in/c.md"]);
+    stage.run(Command::NewSmart);
+    stage.write("Texts");
+    stage.press("tab");
+    stage.press("ctrl a");
+    stage.write("~/nowhere");
+    stage.press("enter");
+    assert!(stage.app().dialog.is_some(), "a folder that is not there");
+    stage.press("ctrl a");
+    stage.write("~/in");
+    stage.press("tab");
+    stage.write("ext:md");
+    stage.press("enter");
+    let root = stage.path("in");
+    let smart = stage.app().saved.smart.clone();
+    assert_eq!((smart.len(), &smart[0].root), (1, &root));
+    stage.comes_to("it is searched", |stage| stage.names() == ["c.md"]);
+    let id = smart[0].id;
+    let choose = |stage: &mut Stage, item: &str| {
+        stage
+            .window
+            .update(|app, tx| crate::find::smart_menu(app, id, tx));
+        stage.rest();
+        pick(stage, item);
+    };
+    choose(&mut stage, "Rename…");
+    stage.write("Notes");
+    stage.press("enter");
+    assert_eq!(stage.app().saved.smart[0].name, "Notes");
+    choose(&mut stage, "Edit…");
+    stage.press("tab");
+    stage.press("tab");
+    stage.press("ctrl a");
+    stage.write("ext:txt");
+    stage.press("enter");
+    assert_eq!(stage.app().saved.smart[0].query, "ext:txt");
+    stage.comes_to("the list follows", |stage| stage.names().is_empty());
+    choose(&mut stage, "Remove from Sidebar");
+    assert_eq!(stage.app().saved.smart, []);
+}
+
+/// Chooses the line of the open menu that says `item`.
+fn pick(stage: &mut Stage, item: &str) {
+    let elements = stage.window.elements();
+    let line = elements
+        .iter()
+        .find(|el| el.role.starts_with("menuitem") && el.label.as_deref() == Some(item));
+    let key = line.and_then(|el| el.key.clone());
+    stage.click(&key.unwrap_or_else(|| panic!("no {item}")));
+}
+
+#[test]
+fn a_tag_is_renamed_and_removed_on_every_file() {
+    let mut stage = Stage::new(&["a.txt", "in/b.txt", "c.txt"]);
+    for (name, given) in [("a.txt", "work"), ("in/b.txt", "Work"), ("c.txt", "home")] {
+        tags::write(&stage.path(name), &[given.to_owned()]).unwrap();
+    }
+    stage.app().saved.tags = vec!["work".into(), "Red".into()];
+    stage.rest();
+    let choose = |stage: &mut Stage, tag: &str, item: &str| {
+        stage
+            .window
+            .update(|app, tx| crate::find::tag_menu(app, tag, tx));
+        stage.rest();
+        pick(stage, item);
+    };
+    choose(&mut stage, "work", "Rename Tag…");
+    stage.write("office");
+    stage.press("enter");
+    let read = |stage: &Stage, name: &str| tags::read(&stage.path(name));
+    stage.comes_to("both files have it", |stage| {
+        read(stage, "a.txt") == ["office"] && read(stage, "in/b.txt") == ["office"]
+    });
+    stage.sees("2 files now tagged");
+    assert_eq!(read(&stage, "c.txt"), ["home"]);
+    assert_eq!(stage.app().saved.tags, ["office", "Red"]);
+    // The menu of a colour has no other name to give.
+    stage
+        .window
+        .update(|app, tx| crate::find::tag_menu(app, "Red", tx));
+    stage.rest();
+    assert!(!stage.shows("Rename Tag…"));
+    stage.press("escape");
+    choose(&mut stage, "office", "Remove from All Files…");
+    stage.sees("2 files");
+    assert_eq!(read(&stage, "a.txt"), ["office"], "it asks first");
+    stage.click("tag-remove/yes");
+    stage.comes_to("no file has it", |stage| {
+        read(stage, "a.txt").is_empty() && read(stage, "in/b.txt").is_empty()
+    });
+    assert_eq!(stage.app().saved.tags, ["Red"]);
+    stage.sees("Removed “office” from 2 files");
+    stage.run(Command::Undo);
+    stage.comes_to("they have it again", |stage| {
+        read(stage, "a.txt") == ["office"]
+    });
+}
+
+#[test]
+fn the_filter_offers_what_it_knows_and_says_what_it_does_not() {
+    let mut stage = Stage::new(&["a.txt", "b.md"]);
+    let id = stage.app().panels.active();
+    stage.run(Command::FocusFilter);
+    stage.click(&format!("{id}/known"));
+    pick(&mut stage, "Ending in, ext:jpg,png");
+    assert_eq!(stage.app().tab().filter.text, "ext:jpg,png");
+    // The example is chosen, to be typed over.
+    stage.write("md");
+    assert_eq!(stage.app().tab().filter.text, "ext:md");
+    assert_eq!(stage.names(), ["b.md"]);
+    stage.app().tab_mut().set_filter("/a(/");
+    stage.rest();
+    stage.sees("“/a(/” is not a regular expression");
+}
+
+#[test]
+fn the_timeline_has_what_changed_last() {
+    let mut stage = Stage::new(&["new.txt", "in/newer.txt", "old.txt"]);
+    let long_ago = SystemTime::now() - Duration::from_hours(90 * 24);
+    let old = std::fs::File::options()
+        .write(true)
+        .open(stage.path("old.txt"))
+        .unwrap();
+    old.set_modified(long_ago).unwrap();
+    stage.click("timeline");
+    stage.comes_to("both new ones", |stage| {
+        let mut names = stage.names();
+        names.sort();
+        names == ["new.txt", "newer.txt"]
+    });
+}
+
+fn is_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}

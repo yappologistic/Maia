@@ -1,0 +1,175 @@
+//! What the pointer does to the items of a list.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use maia_config::settings::MiddleClick;
+use rune::{Mods, Tx};
+
+use crate::app::App;
+use crate::panels::{Edge, Id};
+use crate::place;
+use crate::tab::{Moment, Tab};
+
+/// Files that are being dragged in Maia.
+#[derive(Clone, Debug)]
+pub struct Carried {
+    /// What they are.
+    pub paths: Vec<PathBuf>,
+    /// Whether they are on the disk. Other programs find nothing at a path inside an archive.
+    pub is_real: bool,
+}
+
+impl App {
+    /// The button went down on an item: it is chosen now, so that a drag that follows takes it.
+    pub fn item_down(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        self.inspect.hands.leave();
+        self.panels.focus(panel);
+        tx.blur();
+        if self.settings.act_on_press {
+            self.item_chosen(panel, id, tx.mods());
+        }
+    }
+
+    /// Chooses the item `id` as a click with `mods` held does.
+    fn item_chosen(&mut self, panel: Id, id: u32, mods: Mods) {
+        let Some(tab) = self.tab_of_mut(panel) else {
+            return;
+        };
+        let view = Arc::clone(&tab.view);
+        if mods.shift {
+            tab.choice.run_to(&view, id, mods.ctrl);
+        } else if mods.ctrl {
+            tab.choice.toggle(id);
+        } else if !tab.choice.marks.has(id) {
+            tab.choice.only(id);
+        } else {
+            // One of several: which of them stay is decided when the button comes up, since a
+            // drag takes them all.
+            tab.choice.cursor = Some(id);
+        }
+        self.choice_moved(panel);
+    }
+
+    /// The button came up on the item it went down on.
+    pub fn item_pressed(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        let mods = tx.mods();
+        if !self.settings.act_on_press {
+            self.item_chosen(panel, id, mods);
+        }
+        if mods.shift || mods.ctrl {
+            return;
+        }
+        let Some(tab) = self.tab_of_mut(panel) else {
+            return;
+        };
+        tab.choice.only(id);
+        let folder = tab.item(id).is_some_and(|item| item.is_folder());
+        if self.settings.single_click && (folder || !self.settings.single_click_folders_only) {
+            self.item_activated(panel, id, tx);
+        }
+    }
+
+    /// An item was pressed twice.
+    pub fn item_opened(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        let mods = tx.mods();
+        if !self.settings.single_click && !mods.shift && !mods.ctrl {
+            self.item_activated(panel, id, tx);
+        }
+    }
+
+    /// Opens an item, or answers with it when that is what the window is there for.
+    fn item_activated(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        if !self.pick_open(id, tx) {
+            self.open_items(panel, &[id], tx);
+        }
+    }
+
+    /// An item was pressed with the wheel.
+    pub fn item_middle(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        let Some(tab) = self.tab_of(panel) else {
+            return;
+        };
+        let folder = tab.item(id).is_some_and(|item| item.is_folder());
+        let Some(path) = tab.path_of(id) else { return };
+        // Among items from many folders one asks where it is, and goes on through the list.
+        if tab.flat
+            && let Some(within) = path.parent()
+        {
+            self.new_tab(panel, Moment::at(within.to_path_buf(), path), false);
+        } else if folder {
+            self.open_aside(panel, path);
+        } else {
+            self.open_items(panel, &[id], tx);
+        }
+    }
+
+    /// Opens a folder where a press with the wheel does.
+    pub fn open_aside(&mut self, panel: Id, path: PathBuf) {
+        let to = Moment::new(path);
+        match self.settings.middle_click {
+            MiddleClick::OpenInNewTab => self.new_tab(panel, to, false),
+            MiddleClick::OpenInSplit => self.split(panel, to, Edge::Right),
+        }
+    }
+
+    /// The menu of an item was asked for. It is about everything chosen when the item is part of
+    /// that, else about the item.
+    pub fn item_menu(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        self.panels.focus(panel);
+        let Some(tab) = self.tab_of_mut(panel) else {
+            return;
+        };
+        if tab.choice.marks.has(id) {
+            tab.choice.cursor = Some(id);
+        } else {
+            tab.choice.only(id);
+        }
+        self.menu_at(Some(id), tx);
+    }
+
+    /// A press beside the items.
+    pub fn blank_pressed(&mut self, panel: Id, tx: &mut Tx) {
+        let mods = tx.mods();
+        self.panels.focus(panel);
+        tx.blur();
+        if !mods.shift
+            && !mods.ctrl
+            && !self.is_banding()
+            && let Some(tab) = self.tab_of_mut(panel)
+        {
+            tab.choice.clear();
+        }
+        if self.settings.dblclick_bg_parent && tx.press_clicks() == 2 {
+            self.go_up(panel);
+        }
+    }
+
+    /// What a drag that begins on the item `id` carries.
+    fn carries(&self, panel: Id, id: u32) -> Option<Vec<PathBuf>> {
+        let tab = self
+            .tab_of(panel)
+            .filter(|tab| !place::is_drawn(&tab.path))?;
+        let paths = if tab.choice.marks.has(id) {
+            tab.targets()
+        } else {
+            vec![tab.path_of(id)?]
+        };
+        (!paths.is_empty()).then_some(paths)
+    }
+
+    /// The same, and where they come from.
+    pub fn carried(&self, panel: Id, id: u32) -> Option<Carried> {
+        Some(Carried {
+            paths: self.carries(panel, id)?,
+            is_real: self.tab_of(panel).is_some_and(Tab::is_real),
+        })
+    }
+
+    /// Whether the item is not quite there: it was cut and waits to be pasted, or it is a drive
+    /// that is not mounted.
+    pub fn is_cut(&self, tab: &Tab, id: u32) -> bool {
+        self.is_away(tab, id)
+            || !self.cut.is_empty() && tab.path_of(id).is_some_and(|path| self.cut.contains(&path))
+    }
+}

@@ -1,0 +1,206 @@
+//! Commands that change files, and the clipboard.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use maia_base::say;
+use maia_config::Command;
+use maia_ops::{Conflict, Task, destination};
+use rune::Tx;
+
+use crate::app::App;
+use crate::clipboard::{self, Files};
+use crate::files::{How, Order};
+
+impl App {
+    pub(super) fn run_files(&mut self, command: Command, tx: &mut Tx) -> bool {
+        match command {
+            Command::Copy => self.put_on_clipboard(false, tx),
+            Command::Cut => self.put_on_clipboard(true, tx),
+            Command::Paste => self.paste(tx),
+            Command::Trash => {
+                let paths = self.tab().targets();
+                if paths
+                    .iter()
+                    .any(|path| destination::is_trash(path, &self.engines.around.trash))
+                {
+                    self.ask_delete(paths);
+                } else {
+                    self.trash(paths);
+                }
+            }
+            Command::DeletePermanent => {
+                let paths = self.tab().targets();
+                self.ask_delete(paths);
+            }
+            Command::Duplicate => {
+                let paths = self.tab().targets();
+                let into = self.tab().path.clone();
+                self.transfer(paths, into, false, Conflict::KeepBoth);
+            }
+            Command::NewFolder => self.make(true),
+            Command::NewFile => self.make(false),
+            Command::Rename => {
+                let mut paths = self.tab().targets();
+                match paths.len() {
+                    0 => self.notices.say("Choose what to rename first"),
+                    1 => self.rename_here(paths.remove(0), tx),
+                    _ => self.rename_together(tx),
+                }
+            }
+            Command::Undo => self.take_back(true),
+            Command::Redo => self.take_back(false),
+            Command::SelectAll => {
+                let tab = self.tab_mut();
+                let view = Arc::clone(&tab.view);
+                tab.choice.add(&view, 0..view.items.len());
+            }
+            Command::SelectNone => self.tab_mut().choice.clear(),
+            Command::InvertSelection => {
+                let tab = self.tab_mut();
+                let view = Arc::clone(&tab.view);
+                tab.choice.invert(&view);
+            }
+            Command::ToggleSelection => {
+                let tab = self.tab_mut();
+                if let Some(id) = tab.choice.at(&tab.view) {
+                    tab.choice.toggle(id);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn put_on_clipboard(&mut self, cut: bool, tx: &mut Tx) {
+        let paths = self.tab().targets();
+        if paths.is_empty() {
+            return;
+        }
+        let what = say::count(paths.len(), "item", "items");
+        self.notices
+            .say(format!("{} {what}", if cut { "Cut" } else { "Copied" }));
+        self.note_copied(&paths, cut);
+        self.files.copies += 1;
+        tx.copy_formats(clipboard::offer(&paths, cut));
+        self.cut = if cut {
+            paths.into_iter().collect()
+        } else {
+            HashSet::default()
+        };
+    }
+
+    /// Pastes files that any app copied, else a picture or text as a file.
+    fn paste(&mut self, tx: &mut Tx) {
+        let into = self.paste_folder();
+        clipboard::read(tx, move |app: &mut Self, found| match found {
+            Files::Some { paths, cut } => {
+                if cut {
+                    app.cut.clear();
+                    app.forget_cut(&paths);
+                }
+                let otherwise = Conflict::Ask;
+                app.transfer(paths, into.clone(), cut, otherwise);
+            }
+            Files::Bytes { kind, bytes } => {
+                if let Some(name) = maia_ops::paste::name(&kind, &bytes) {
+                    let task = Task::Paste {
+                        into: into.clone(),
+                        name: name.into(),
+                        bytes: bytes.into(),
+                    };
+                    app.start_with(task, None, true);
+                }
+            }
+            Files::None => app.notices.say("There is nothing to paste"),
+        });
+    }
+
+    /// Where things are pasted: the folder that is chosen alone, else the one shown.
+    pub fn paste_folder(&self) -> PathBuf {
+        let tab = self.tab();
+        let alone = tab
+            .choice
+            .marks
+            .iter()
+            .next()
+            .filter(|_| tab.choice.marks.len() == 1);
+        let folder = alone.filter(|id| tab.item(*id).is_some_and(|item| item.is_folder()));
+        folder
+            .and_then(|id| tab.path_of(id))
+            .unwrap_or_else(|| tab.path.clone())
+    }
+
+    /// Copies or moves things into a folder.
+    pub fn transfer(
+        &mut self,
+        sources: Vec<PathBuf>,
+        into: PathBuf,
+        moving: bool,
+        otherwise: Conflict,
+    ) {
+        self.order(Order {
+            sources,
+            into,
+            how: How::Transfer { moving, otherwise },
+            began: self.begins(),
+            goes: Box::new(|_| {}),
+        });
+    }
+
+    /// Moves `paths` to the trash.
+    pub fn trash(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let what = match paths.as_slice() {
+            [one] => self.name_of_path(one),
+            _ => say::count(paths.len(), "item", "items"),
+        };
+        self.pass_over(&paths);
+        self.start(
+            Task::Trash(paths),
+            Some(format!("Moved {what} to the trash")),
+        );
+    }
+
+    /// The keyboard goes on to what comes after `gone`, which is about to go, so that one after
+    /// the other can be looked at and taken away.
+    pub fn pass_over(&mut self, gone: &[PathBuf]) {
+        let tab = self.tab_mut();
+        let ids = tab.listing.find(gone.iter().map(PathBuf::as_path));
+        if tab.choice.pass_over(&tab.view, &ids) {
+            tab.glance = Some(crate::tab::Glance::Cursor);
+        }
+    }
+
+    fn make(&mut self, folder: bool) {
+        let into = self.tab().path.clone();
+        let task = if folder {
+            Task::NewFolder(into, "New folder".into())
+        } else {
+            Task::NewFile(into, "New file".into())
+        };
+        self.start_with(task, None, true);
+    }
+
+    fn take_back(&mut self, undo: bool) {
+        let stack = &mut self.jobs.stack;
+        let what = if undo { stack.undo() } else { stack.redo() };
+        match what {
+            Some(undoing) => {
+                self.start(
+                    Task::Undo(undoing),
+                    Some(if undo { "Undone" } else { "Done again" }.into()),
+                );
+            }
+            None if self.jobs.stack.is_under_way() => {}
+            None => self.notices.say(if undo {
+                "Nothing to undo"
+            } else {
+                "Nothing to do again"
+            }),
+        }
+    }
+}

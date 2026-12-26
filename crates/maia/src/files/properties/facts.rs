@@ -1,0 +1,93 @@
+//! What is read from the disk for the dialog.
+
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+
+use maia_base::time;
+use maia_desktop::mime::Shape;
+use maia_fs::{mounts, tags};
+
+use crate::app::App;
+
+/// One of the items, as it is now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub path: PathBuf,
+    pub folder: bool,
+    /// A plain file, and no pipe or device.
+    pub file: bool,
+    pub size: u64,
+    pub mode: u32,
+    pub owner: u32,
+    pub group: u32,
+}
+
+/// All of it. The last ones are there only for one item alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// Those that are still there.
+    pub items: Vec<Item>,
+    /// How much its drive holds, and how much of that is free.
+    pub room: Option<(u64, u64)>,
+    /// "PDF document, application/pdf".
+    pub kind: String,
+    /// Where a link leads.
+    pub link: Option<String>,
+    pub tags: Vec<String>,
+    /// The program that opens it.
+    pub opens: Option<String>,
+    /// Made, changed and opened, in seconds since 1970.
+    pub dates: [Option<i64>; 3],
+}
+
+/// Has them read away from the window.
+pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
+    let paths = paths.to_vec();
+    let catalogue = std::sync::Arc::clone(&app.engines.catalogue);
+    app.engines.long_errand(move || {
+        let mut facts = Facts {
+            items: paths.iter().filter_map(|path| item(path)).collect(),
+            room: paths.first().and_then(|first| mounts::space(first)),
+            ..Facts::default()
+        };
+        let ([path], [item]) = (paths.as_slice(), facts.items.as_slice()) else {
+            return facts;
+        };
+        let (types, all) = (catalogue.types(), catalogue.applications());
+        let shape = match (item.folder, item.file && item.mode & 0o111 != 0) {
+            (true, _) => Shape::Folder,
+            (_, true) => Shape::Executable,
+            _ => Shape::File,
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mime = types.of_name(&name, shape);
+        facts.kind = format!("{} · {mime}", types.label(&name, shape));
+        facts.opens = all.default_for(mime, &types).map(|it| it.name.clone());
+        facts.link = fs::read_link(path).ok().map(|to| to.display().to_string());
+        facts.tags = tags::read(path);
+        if let Ok(about) = fs::symlink_metadata(path) {
+            let seconds = |at: std::io::Result<_>| at.ok().map(time::seconds);
+            facts.dates = [
+                seconds(about.created()),
+                seconds(about.modified()),
+                seconds(about.accessed()),
+            ];
+        }
+        facts
+    })
+}
+
+fn item(path: &Path) -> Option<Item> {
+    let about = fs::symlink_metadata(path).ok()?;
+    Some(Item {
+        path: path.to_path_buf(),
+        folder: about.is_dir(),
+        file: about.is_file(),
+        size: about.len(),
+        mode: about.mode() & 0o7777,
+        owner: about.uid(),
+        group: about.gid(),
+    })
+}

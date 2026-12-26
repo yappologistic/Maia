@@ -1,0 +1,163 @@
+//! What is known of files besides what their folder says, for the lists that sort, group and
+//! filter by it.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use maia_base::work::lock;
+use maia_config::Settings;
+use maia_desktop::mime::{Catalogue, Shape, Types};
+use maia_fs::facts::{Facts, Path, Room, Trashed, taken_key};
+use maia_fs::learn::Learned;
+use maia_fs::listing::Item;
+use maia_fs::look::SortKey;
+use maia_fs::mounts::DriveKinds;
+use maia_fs::origin::Origin;
+use maia_fs::stats::{Known, Total};
+use maia_fs::tags::Tags;
+use maia_media::colours::ColourOrder;
+use maia_media::facts::{Fact, Facts as Insides};
+
+/// Everything a list may ask.
+pub struct Knowledge {
+    /// What is in folders.
+    pub totals: Known,
+    /// What kind of drive a folder is on.
+    pub drives: DriveKinds,
+    /// On which of them folders are added up.
+    pub settings: Mutex<Arc<Settings>>,
+    /// The tags on files.
+    pub tags: Arc<Tags>,
+    /// Where downloads came from.
+    pub origins: Arc<Learned<Origin>>,
+    /// What types of files are called.
+    pub catalogue: Arc<Catalogue>,
+    /// What pictures, films and music say about themselves.
+    pub insides: Arc<Insides>,
+    /// The colours of pictures, to sort by.
+    pub colours: ColourOrder,
+    /// The drives on the Computer page.
+    pub rooms: Arc<Mutex<HashMap<PathBuf, Room>>>,
+    /// Where things in the trash come from.
+    pub trashed: Arc<Mutex<HashMap<PathBuf, Trashed>>>,
+    /// How often that was read.
+    pub trash_reads: AtomicU64,
+}
+
+/// What an item is to the types of files.
+pub fn shape(item: &Item<'_>) -> Shape {
+    if item.is_folder() {
+        Shape::Folder
+    } else if item.is_program() {
+        Shape::Executable
+    } else {
+        Shape::File
+    }
+}
+
+/// What the item's type is called, in full or as a row has room for.
+pub fn type_words(types: &Types, item: &Item<'_>, full: bool) -> String {
+    if let Some(special) = item.special() {
+        return special.to_owned();
+    }
+    let name = item.text();
+    if full {
+        types.label(&name, shape(item)).into_owned()
+    } else {
+        types.short(&name, shape(item)).into_owned()
+    }
+}
+
+impl Knowledge {
+    /// What a file says about itself, as far as it was read by now.
+    pub fn inside_of(&self, item: &Item<'_>, path: &std::path::Path) -> Option<Fact> {
+        (!item.is_folder())
+            .then(|| self.insides.get(path))
+            .flatten()
+    }
+
+    /// Takes in where the things in the trash come from.
+    pub fn learn_trash(&self, known: HashMap<PathBuf, Trashed>) {
+        *lock(&self.trashed) = known;
+        self.trash_reads.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Changes whenever anything was learned or forgotten.
+    pub fn generation(&self) -> u64 {
+        let parts = [
+            self.totals.generation(),
+            self.drives.generation(),
+            self.tags.generation(),
+            self.origins.generation(),
+            self.insides.generation(),
+            self.colours.generation(),
+            self.trash_reads.load(Ordering::Relaxed),
+        ];
+        parts.iter().fold(0, |sum, part| sum.wrapping_add(*part))
+    }
+}
+
+impl Facts for Knowledge {
+    fn total(&self, path: Path<'_>) -> Option<Total> {
+        let path = path();
+        // Adding up reads every folder below: only where the person wants that.
+        let drive = || self.drives.of(path.parent().unwrap_or(&path));
+        let adds_up = lock(&self.settings).sizes_on(drive());
+        if adds_up {
+            self.totals.ask(&path)
+        } else {
+            self.totals.get(&path)
+        }
+    }
+
+    fn has_tag(&self, path: Path<'_>, tag: &str) -> bool {
+        self.tags.has(&path(), tag)
+    }
+
+    fn leading_tag(&self, path: Path<'_>) -> Option<String> {
+        self.tags.leading(&path())
+    }
+
+    fn site(&self, path: Path<'_>) -> Option<String> {
+        self.origins.ask(&path())??.site.clone()
+    }
+
+    fn inside(&self, item: &Item<'_>, path: Path<'_>, key: SortKey) -> Option<u64> {
+        if item.is_folder() {
+            return None;
+        }
+        let path = path();
+        if key == SortKey::Colour {
+            return self.colours.number(&path);
+        }
+        let fact = self.insides.get(&path)?;
+        match key {
+            SortKey::Taken => fact.taken.map(taken_key),
+            SortKey::Dimensions => fact.pixels(),
+            SortKey::Duration => fact.milliseconds(),
+            _ => None,
+        }
+    }
+
+    fn trashed(&self, path: Path<'_>) -> Option<Trashed> {
+        lock(&self.trashed).get(&path()).cloned()
+    }
+
+    fn room(&self, path: Path<'_>) -> Option<Room> {
+        lock(&self.rooms).get(&path()).cloned()
+    }
+
+    fn type_name(&self, item: &Item<'_>) -> String {
+        type_words(&self.catalogue.types(), item, true)
+    }
+
+    fn short_type_name(&self, item: &Item<'_>) -> String {
+        type_words(&self.catalogue.types(), item, false)
+    }
+
+    fn is_named(&self, name: &[u8]) -> bool {
+        std::str::from_utf8(name).is_ok_and(|name| self.catalogue.types().is_named(name))
+    }
+}

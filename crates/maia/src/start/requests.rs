@@ -1,0 +1,299 @@
+//! What later launches and other programs ask of a window that is open.
+
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+use maia_base::say;
+use maia_config::Command;
+use maia_desktop::manager;
+use maia_desktop::single::{Ask, Door, Listener, Request};
+use rune::{AppHandle, Tx};
+
+use super::chores;
+use crate::app::App;
+use crate::tab::Moment;
+
+/// A window whose door is open to requests.
+#[derive(Default)]
+pub struct Requests {
+    asked: Option<Receiver<Request>>,
+    /// Requests whose paths are being looked at.
+    looking: Vec<Receiver<Found>>,
+    /// Files whose properties are shown once the list has them.
+    properties: Option<Vec<PathBuf>>,
+    /// What the window is called.
+    title: String,
+    /// The window as the system knows it.
+    pub window: Rc<OnceCell<AppHandle<App>>>,
+}
+
+/// What there is at the paths of a request.
+#[derive(Debug, Default, PartialEq)]
+struct Found {
+    /// Folders to show in tabs.
+    tabs: Vec<Moment>,
+    /// Whether a tab that shows the folder already does.
+    again: bool,
+    /// Whether properties are wanted.
+    properties: bool,
+    /// What cannot be shown, and why.
+    wrong: Vec<String>,
+}
+
+/// What a window shows for `path`: the folder there, or the one that the file is in.
+pub fn shown(path: &Path) -> Moment {
+    let file = path.metadata().is_ok_and(|about| !about.is_dir());
+    match path.parent().filter(|_| file) {
+        Some(folder) => Moment::at(folder.into(), path.into()),
+        None => Moment::new(path.into()),
+    }
+}
+
+/// Tabs that one launch opens. Each reads its folder, and more are nobody's intention.
+const TABS: usize = 30;
+
+/// What a window shows for all of `paths`.
+fn all_shown(paths: &[PathBuf]) -> (Vec<Moment>, Option<String>) {
+    gathered(paths.iter().map(|path| shown(path)))
+}
+
+/// What a window shows for what was [`shown`] of each path: a tab for each folder that was named,
+/// and one for each that files were named in, with all of those chosen. Says so when some are
+/// left out.
+pub fn gathered(all: impl IntoIterator<Item = Moment>) -> (Vec<Moment>, Option<String>) {
+    let mut tabs: Vec<Moment> = Vec::new();
+    // Where the tab with the files of a folder is.
+    let mut files: HashMap<PathBuf, usize> = HashMap::new();
+    let mut left_out = 0;
+    for moment in all {
+        let is_file = !moment.chosen.is_empty();
+        let known = files.get(&moment.path).filter(|_| is_file);
+        if let Some(tab) = known.and_then(|at| tabs.get_mut(*at)) {
+            tab.chosen.extend(moment.chosen);
+        } else if tabs.len() == TABS {
+            left_out += 1;
+        } else {
+            if is_file {
+                files.insert(moment.path.clone(), tabs.len());
+            }
+            tabs.push(moment);
+        }
+    }
+    let more = (left_out > 0).then(|| {
+        let left_out = say::count(left_out, "path", "paths");
+        format!("Opened the first {TABS} folders, without {left_out}")
+    });
+    (tabs, more)
+}
+
+/// Looks at what `ask` is about. A drive that does not answer keeps only this waiting.
+fn look(ask: Ask) -> Found {
+    let is_there = |path: &PathBuf| path.symlink_metadata().is_ok();
+    let gone = |path: &PathBuf| {
+        let path = path.display();
+        format!("Couldn't open {path}: it is not there")
+    };
+    match ask {
+        Ask::Focus => Found::default(),
+        Ask::Open(paths) => {
+            let (there, gone_ones): (Vec<_>, Vec<_>) = paths.into_iter().partition(is_there);
+            let (tabs, more) = all_shown(&there);
+            Found {
+                tabs,
+                wrong: gone_ones.iter().map(gone).chain(more).collect(),
+                ..Found::default()
+            }
+        }
+        Ask::Show(paths) | Ask::Properties(paths) if paths.is_empty() => Found::default(),
+        Ask::Show(ref paths) | Ask::Properties(ref paths) => {
+            let mut tabs: Vec<Moment> = Vec::new();
+            for path in paths.iter().filter(|path| is_there(path)) {
+                // What is above everything is shown as it is.
+                let folder = path.parent().unwrap_or(path);
+                match tabs.iter_mut().find(|tab| tab.path == folder) {
+                    Some(tab) => tab.chosen.push(path.clone()),
+                    None => tabs.push(Moment::at(folder.into(), path.clone())),
+                }
+            }
+            let nothing = tabs.is_empty().then(|| paths.first().map(gone)).flatten();
+            Found {
+                tabs,
+                again: true,
+                properties: matches!(ask, Ask::Properties(_)),
+                wrong: nothing.into_iter().collect(),
+            }
+        }
+    }
+}
+
+impl App {
+    /// Opens the door to later launches, when this window has their `listener`, and to other
+    /// programs. Brings what is installed in step besides.
+    pub fn stand_by(&mut self, listener: Option<Listener>) {
+        let (door, asked) = Door::new(self.engines.bell.wake());
+        self.requests.asked = Some(asked);
+        if let Some(listener) = listener {
+            listener.serve(door.clone());
+        }
+        let around = self.engines.around.clone();
+        if let Some(bus) = &around.session.bus {
+            manager::serve(bus.clone(), door);
+        }
+        let catalogue = Arc::clone(&self.engines.catalogue);
+        self.engines
+            .long
+            .run(move || chores::refresh(&around, catalogue));
+    }
+
+    /// Does what `request` asks, once it is known what is at its paths.
+    pub fn take_request(&mut self, request: Request) {
+        let Request { ask, token } = request;
+        let looking = self.engines.long_errand(move || look(ask));
+        self.requests.looking.push(looking);
+        if let Some(window) = self.requests.window.get() {
+            match token {
+                Some(token) => window.activate(token),
+                None => window.focus(),
+            }
+        }
+    }
+
+    pub(crate) fn poll_requests(&mut self, tx: &mut Tx) -> bool {
+        while let Some(request) = (self.requests.asked.as_ref()).and_then(|it| it.try_recv().ok()) {
+            self.take_request(request);
+        }
+        let mut found = Vec::new();
+        self.requests.looking.retain(|looking| {
+            let answer = looking.try_recv();
+            let waits = matches!(answer, Err(std::sync::mpsc::TryRecvError::Empty));
+            found.extend(answer);
+            waits
+        });
+        let changed = !found.is_empty();
+        for found in found {
+            self.found(found);
+        }
+        self.poll_properties(tx) || changed
+    }
+
+    /// The window is called after what it shows, for the list of windows of the desktop. One that
+    /// asks for a file is called what the program said.
+    pub(crate) fn poll_title(&mut self, tx: &mut Tx) {
+        if self.picking.is_some() {
+            return;
+        }
+        let title = format!("{} · Maia", self.title_of(self.tab()));
+        if title != self.requests.title {
+            tx.set_title(title.clone());
+            self.requests.title = title;
+        }
+    }
+
+    fn found(&mut self, found: Found) {
+        for why in &found.wrong {
+            self.notices.complain(why);
+        }
+        if found.properties {
+            self.requests.properties = found.tabs.last().map(|tab| tab.chosen.clone());
+        }
+        let id = self.panels.active();
+        for moment in found.tabs {
+            let tabs = self.panels.now().tabs();
+            let known = tabs.iter().position(|tab| {
+                found.again && tab.path == moment.path && !tab.flat && tab.page.is_none()
+            });
+            match known {
+                Some(at) => {
+                    let panel = self.panels.now_mut();
+                    panel.show(at);
+                    panel.tab_mut().choose_when_read(&moment.chosen);
+                    let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
+                    self.tab_mut().read_again(&rules, &shop);
+                }
+                None => self.new_tab(id, moment, true),
+            }
+        }
+    }
+
+    /// The properties of files that are shown are those of what is chosen in the list.
+    fn poll_properties(&mut self, tx: &mut Tx) -> bool {
+        let Some(paths) = &self.requests.properties else {
+            return false;
+        };
+        // What is asked already comes first.
+        if self.tab().is_busy() || self.tab().due_in().is_some() || self.dialog.is_some() {
+            return false;
+        }
+        let there = self.tab().targets() == *paths;
+        self.requests.properties = None;
+        if there {
+            self.run(Command::Properties, tx);
+        }
+        there
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_shown_for_a_path() {
+        let dir = maia_testkit::TempFolder::new();
+        let (folder, file) = (dir.path().join("a"), dir.path().join("a/b.zip"));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(shown(&folder), Moment::new(folder.clone()));
+        assert_eq!(shown(&file), Moment::at(folder.clone(), file.clone()));
+        assert_eq!(shown(Path::new("/nowhere")), Moment::new("/nowhere".into()));
+
+        let found = look(Ask::Show(vec![
+            file.clone(),
+            folder.join("gone"),
+            folder.clone(),
+        ]));
+        let expected = [
+            Moment::at(folder.clone(), file.clone()),
+            Moment::at(dir.path().into(), folder),
+        ];
+        assert_eq!(
+            (found.tabs.as_slice(), found.wrong.len()),
+            (&expected[..], 0)
+        );
+        let found = look(Ask::Open(vec!["/nowhere".into(), file]));
+        assert_eq!((found.tabs.len(), found.wrong.len()), (1, 1));
+        assert_eq!(look(Ask::Show(vec!["/nowhere/x".into()])).wrong.len(), 1);
+        assert_eq!(look(Ask::Focus), Found::default());
+    }
+
+    #[test]
+    fn files_of_one_folder_share_a_tab_and_there_is_an_end_to_tabs() {
+        let dir = maia_testkit::TempFolder::new();
+        let mut paths = Vec::new();
+        for folder in 0..TABS + 5 {
+            let folder = dir.path().join(folder.to_string());
+            std::fs::create_dir(&folder).unwrap();
+            for file in ["a", "b"] {
+                std::fs::write(folder.join(file), "").unwrap();
+                paths.push(folder.join(file));
+            }
+        }
+        // The folder by itself is another tab: nothing is chosen in it.
+        let (few, more) = all_shown(&[paths[0].clone(), dir.path().join("0"), paths[1].clone()]);
+        assert_eq!(more, None);
+        assert_eq!(few.len(), 2);
+        assert_eq!(few[0].chosen, paths[..2]);
+        assert_eq!(few[1].chosen, Vec::<PathBuf>::new());
+
+        let found = look(Ask::Open(paths));
+        assert_eq!(found.tabs.len(), TABS);
+        assert_eq!(
+            found.wrong,
+            ["Opened the first 30 folders, without 10 paths"]
+        );
+    }
+}

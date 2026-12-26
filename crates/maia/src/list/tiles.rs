@@ -1,0 +1,221 @@
+//! Items as pictures with their names below.
+
+use std::sync::Arc;
+
+use maia_fs::look::SortKey;
+use maia_fs::view::View;
+use maia_ui::{Look, line, style};
+use rune::{Align, El, ScrollSpec, Transition, Tx};
+
+use super::{
+    Flow, Laid, Line, Sizes, Ways, cells, glide::glides, handled, heading, item_key, keeps_place,
+    sign_of, tells_what_is_seen,
+};
+use crate::app::App;
+use crate::inspect::hand;
+use crate::panel::Panel;
+
+const EDGE: f32 = 8.0;
+/// Around the picture in its tile, and between it and the name.
+const INSIDE: f32 = 8.0;
+/// The height of a line of a name.
+const LINE: f32 = 16.0;
+
+/// How wide a tile is at least and how high it is, for pictures of `size`.
+fn tile(size: f32) -> [f32; 2] {
+    [
+        size * 1.17 + 34.0,
+        size + INSIDE * 2.0 + 4.0 + LINE * 2.0 + detail(size),
+    ]
+}
+
+/// The room for a line about the item: large tiles have it.
+fn detail(size: f32) -> f32 {
+    if size >= 88.0 { LINE } else { 0.0 }
+}
+
+pub(super) fn lay(view: &View, look: &Look, size: f32, room: [f32; 2]) -> Laid {
+    let inner = (room[0] - EDGE * 2.0).max(1.0);
+    let [least, high] = tile(size);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a screen has not that many tiles"
+    )]
+    let across = (inner / least).floor().max(1.0) as usize;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a screen has not that many tiles"
+    )]
+    let wide = inner / across as f32;
+    let gap = (6.0 * look.room).round();
+    let sizes = Sizes {
+        wide,
+        high: high + gap,
+        head: look.row() + 4.0,
+        across,
+    };
+    Laid {
+        flow: Flow::new(view, sizes),
+        sizes,
+        along: false,
+        inset: [EDGE, EDGE],
+    }
+}
+
+pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
+    let (tab, id) = (panel.tab(), panel.id);
+    let laid = Arc::new(lay(&tab.view, &app.look, size, room));
+    let (tab_id, count) = (tab.id, laid.flow.lines());
+    let (view, build) = (Arc::clone(&tab.view), Arc::clone(&laid));
+    let (keys, highs) = (Arc::clone(&laid), Arc::clone(&laid));
+    let beyond = if app.settings.scroll_beyond {
+        room[1] * 0.5
+    } else {
+        EDGE
+    };
+    let rows = rune::col()
+        .key("rows")
+        .w_full()
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            count,
+            laid.sizes.high,
+            move |_: &App, at| super::names::line_key(&keys.flow, &view, at).into(),
+            move |app: &App, at| {
+                let Some(panel) = app.panels.get(id).filter(|panel| panel.tab().id == tab_id)
+                else {
+                    return rune::el();
+                };
+                app.seek(shelf(app, panel, &build, at, size))
+            },
+        )
+        .virtual_rows_version((
+            tab_id,
+            tab.version,
+            app.learned,
+            app.presses.asked,
+            laid.sizes.across,
+        ))
+        .virtual_row_heights(move |_: &App, at| highs.flow.line_height(at));
+    let rows = tells_what_is_seen(rows, id, tab_id, &laid);
+    let list = rune::col()
+        .size(room[0], room[1])
+        .scroll(ScrollSpec::default())
+        .px(EDGE)
+        .pt(EDGE)
+        .pb(beyond)
+        .child(rows)
+        .on_background_press(move |app: &mut App, tx: &mut Tx| app.blank_pressed(id, tx));
+    keeps_place(
+        &app.look,
+        super::band::starts(list, id),
+        id,
+        tab,
+        Ways::Down,
+    )
+}
+
+fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
+    let (look, tab) = (&app.look, panel.tab());
+    let high = laid.flow.line_height(at);
+    match laid.flow.line(at) {
+        Some(Line::Head(group)) => heading(look, panel.id, tab, group, high),
+        Some(Line::Items(places)) => {
+            let items = tab.view.items.get(places).unwrap_or_default();
+            rune::row()
+                .h(high)
+                .w_full()
+                .children(items.iter().map(|id| {
+                    let item = rune::col()
+                        .w(laid.sizes.wide)
+                        .items_center()
+                        .child(one(app, panel, *id, size));
+                    glides(tab, *id, item)
+                }))
+        }
+        None => rune::el(),
+    }
+}
+
+fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
+    let (look, tab) = (&app.look, panel.tab());
+    let [wide, high] = tile(size);
+    let Some(item) = tab.item(id) else {
+        return rune::el().size(wide, high);
+    };
+    let c = &look.colors;
+    let chosen = tab.choice.marks.has(id);
+    let (ink, quiet) = if chosen {
+        (c.on_selected, c.quiet_on_selected)
+    } else {
+        (c.ink, c.quiet)
+    };
+    let font = style::META.lh(LINE);
+    let bar = app.meter_of_drive(tab, id);
+    let name = super::name_text(app, tab, &item, font, ink)
+        .wrap_anywhere()
+        .max_lines(if bar.is_some() { 1 } else { 2 })
+        .align(Align::Center)
+        .w_full();
+    let name = app.rename_field(tab, id).unwrap_or(name);
+    let words = (detail(size) > 0.0).then(|| {
+        let column = match tab.settings.sort {
+            SortKey::Modified => maia_fs::look::Column::Modified,
+            SortKey::Type => maia_fs::look::Column::Type,
+            _ => maia_fs::look::Column::Size,
+        };
+        cells::say(app, tab, id, &item, column)
+    });
+    let mark = crate::git::in_words(look, tab, id).map(str::to_owned);
+    let label = words
+        .iter()
+        .chain(&mark)
+        .fold(item.text().into_owned(), |label, words| {
+            format!("{label}, {words}")
+        });
+    let about = words.map(|words| {
+        line(words, style::SMALL.lh(LINE), quiet)
+            .align(Align::Center)
+            .w_full()
+    });
+    let picture = sign_of(app, tab, id, &item, size);
+    let body = rune::col()
+        .key(item_key(id))
+        .size(wide, high)
+        .px(INSIDE)
+        .pt(INSIDE)
+        .items_center()
+        .transition(Transition::none())
+        .child(crate::git::at_corner(look, tab, id, size, picture))
+        .child(
+            rune::col()
+                .w_full()
+                .mt(4.0)
+                .child(name)
+                .children(bar)
+                .children(about),
+        );
+    let body = if item.is_folder() && tab.is_real() {
+        let (panel, sign) = (panel.id, [(wide - size) / 2.0, INSIDE]);
+        hand::comes_out_of(
+            body,
+            hand::Folder {
+                panel,
+                id,
+                sign,
+                size,
+            },
+        )
+    } else {
+        body
+    };
+    handled(
+        app,
+        panel.id,
+        tab,
+        id,
+        super::dressed(app, panel, id, &item, body).label(label),
+        true,
+    )
+}

@@ -1,0 +1,138 @@
+//! Commands: what each does, whether it can be done now, and whether it is on.
+//!
+//! Every command is in one of the modules here, by what it is about. Each of them answers for its
+//! own and passes on the rest, so that a command that nobody does is found by a test.
+
+mod files;
+mod go;
+mod inspect;
+mod look;
+mod panes;
+mod places;
+
+use maia_config::Command;
+use rune::Tx;
+
+use crate::app::App;
+use crate::repeat::repeats;
+
+impl App {
+    /// Does `command`, once for each press of its keys unless it is one that goes on.
+    pub fn run(&mut self, command: Command, tx: &mut Tx) {
+        if tx.key_repeat() && !repeats(command) {
+            return;
+        }
+        self.popup_at = self.popup.take().map(|popup| popup.hook);
+        if self.run_in_archive(command, tx) || self.may(command) == Some(false) {
+            if let Some(why) = self.why_not_find(command) {
+                self.notices.say(why);
+            }
+            return;
+        }
+        self.hand_out(command, tx);
+    }
+
+    /// Gives `command` to the part of the window that does it. False when there is none.
+    pub fn hand_out(&mut self, command: Command, tx: &mut Tx) -> bool {
+        self.run_places(command, tx)
+            || self.run_go(command, tx)
+            || self.run_panes(command, tx)
+            || self.run_look(command, tx)
+            || self.run_inspect(command, tx)
+            || self.run_find(command, tx)
+            || self.run_git(command, tx)
+            || self.run_files(command, tx)
+            || self.run_terminal(command, tx)
+            || self.run_menus(command, tx)
+            || self.run_palette(command, tx)
+            || self.run_window(command, tx)
+            || self.run_options(command, tx)
+            || self.run_setup(command, tx)
+            || self.run_welcome(command, tx)
+            || self.run_more_files(command, tx)
+    }
+
+    /// Whether `command` has something to do now. Menus show the others faint.
+    pub fn can(&self, command: Command) -> bool {
+        self.may(command).unwrap_or_else(|| self.fits(command))
+    }
+
+    /// Whether `command` can be done at all. `None` for one that is run all the same when it does not
+    /// fit what is chosen: it then says what to choose, which a key without an effect would not.
+    fn may(&self, command: Command) -> Option<bool> {
+        if let Some(can) = self.can_terminal(command) {
+            return Some(can);
+        }
+        if let Some(can) = self.can_git(command) {
+            return Some(can);
+        }
+        if let Some(can) = self.can_find(command) {
+            return Some(can);
+        }
+        let tab = self.tab();
+        Some(match command {
+            Command::Back => self.can_go_back(self.panels.active()),
+            Command::Forward => tab.past.ahead().next().is_some(),
+            Command::Up => self.can_go_up(self.panels.active()),
+            Command::ReopenTab => !self.closed.is_empty(),
+            Command::CloseOtherTabs | Command::NextTab | Command::PrevTab => {
+                self.panels.now().tabs().len() > 1
+            }
+            Command::CloseRightTabs => {
+                self.panels.now().front() + 1 < self.panels.now().tabs().len()
+            }
+            Command::CloseLeftTabs => self.panels.now().front() > 0,
+            Command::ClosePanel
+            | Command::FocusNextPanel
+            | Command::FocusPrevPanel
+            | Command::CopyToOther
+            | Command::MoveToOther => self.panels.count() > 1,
+            Command::GroupExpandAll | Command::GroupCollapseAll => {
+                tab.is_tree() || !tab.view.groups.is_empty()
+            }
+            // What they make would come out of sight.
+            Command::NewFolder | Command::NewFile | Command::Paste if !tab.shows_choice() => false,
+            Command::NewFolder | Command::NewFile => {
+                tab.archive.is_some() || tab.is_real() && tab.smart.is_none()
+            }
+            Command::Paste => tab.is_real() || tab.archive.is_some(),
+            Command::Copy | Command::Trash | Command::DeletePermanent | Command::Rename
+                if tab.archive.is_some() =>
+            {
+                self.has_targets()
+            }
+            Command::Copy
+            | Command::Cut
+            | Command::Trash
+            | Command::DeletePermanent
+            | Command::Duplicate
+            | Command::Rename => tab.is_real() && self.has_targets(),
+            Command::Activate => self.has_targets() || tab.choice.first(&tab.view).is_some(),
+            Command::ToggleBookmark => !self.to_bookmark().is_empty(),
+            _ => return self.can_inspect(command),
+        })
+    }
+
+    /// Whether what `command` turns on is on; `None` for one that turns nothing on.
+    pub fn is_on(&self, command: Command) -> Option<bool> {
+        if command == Command::ToggleBookmark {
+            return Some(self.is_bookmarked(&self.to_bookmark()));
+        }
+        if command == Command::ComparePanels {
+            return Some(self.compares_panels());
+        }
+        self.on_look(command)
+            .or_else(|| self.on_panes(command))
+            .or_else(|| self.on_inspect(command))
+            .or_else(|| self.on_find(command))
+            .or_else(|| self.on_git(command))
+            .or_else(|| self.on_terminal(command))
+            .or_else(|| self.on_places(command))
+    }
+
+    /// Whether anything is chosen, or the keyboard is at something, where it can be seen.
+    pub fn has_targets(&self) -> bool {
+        let tab = self.tab();
+        tab.shows_choice() && (!tab.choice.marks.is_empty() || tab.choice.cursor.is_some())
+    }
+}

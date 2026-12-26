@@ -1,0 +1,340 @@
+use super::*;
+
+/// The lines of the menus that are open, from the first menu to the last.
+fn lines(stage: &Stage) -> Vec<String> {
+    let mut lines = stage.labels("menuitem");
+    lines.extend(stage.labels("menuitemcheckbox"));
+    lines
+}
+
+fn has(stage: &Stage, line: &str) -> bool {
+    lines(stage).iter().any(|label| label == line)
+}
+
+/// Goes to `name` and opens its menu with the keyboard.
+fn menu_of(stage: &mut Stage, name: &str) {
+    let path = stage.path(name);
+    stage.app().tab_mut().choose_path(&path);
+    stage.rest();
+    stage.run(Command::ContextMenu);
+}
+
+#[test]
+fn the_menu_of_a_file_is_found_by_typing() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    menu_of(&mut stage, "a.txt");
+    assert!(has(&stage, "Copy As") && has(&stage, "Properties"));
+    stage.write("rena");
+    assert_eq!(lines(&stage)[0], "Rename");
+    stage.press("escape");
+    assert!(has(&stage, "Copy As"), "the first Escape only clears it");
+    stage.write("dupl");
+    stage.press("enter");
+    assert!(stage.app().popup.is_none() && stage.is("a (1).txt"));
+}
+
+#[test]
+fn the_keyboard_goes_into_menus_and_out_again() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let id = stage.app().panels.active();
+    stage.window.update(|app, tx| app.view_menu(id, tx));
+    stage.rest();
+    // A letter goes to the line that begins with it.
+    stage.press("o");
+    assert!(!has(&stage, "Date Created"));
+    stage.press("right");
+    assert!(has(&stage, "Date Created"));
+    stage.press("left");
+    assert!(!has(&stage, "Date Created") && has(&stage, "Details"));
+    stage.press("enter");
+    stage.press("down");
+    stage.press("enter");
+    assert!(stage.app().popup.is_none());
+    assert_eq!(
+        stage.app().tab().settings.sort,
+        maia_fs::look::SortKey::Size
+    );
+    stage.window.update(|app, tx| app.view_menu(id, tx));
+    stage.rest();
+    stage.press("o");
+    stage.press("enter");
+    stage.press("escape");
+    assert!(stage.app().popup.is_some(), "Escape leaves one at a time");
+    stage.press("escape");
+    assert!(stage.app().popup.is_none());
+}
+
+#[test]
+fn a_menu_in_the_menu_opens_under_the_pointer() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let id = stage.app().panels.active();
+    stage.window.update(|app, tx| app.view_menu(id, tx));
+    stage.rest();
+    let order = stage.called("menuitem", "Order By");
+    stage.hover(&order, 0.3);
+    assert!(has(&stage, "Date Created"));
+    let size = stage.called("menuitemcheckbox", "Size");
+    // The way there passes over the line below, which does not close it.
+    let group = stage.called("menuitem", "Group By");
+    let (x, y) = stage.at(&group);
+    stage.window.pointer_move(x, y);
+    stage.window.frame(FRAME);
+    stage.hover(&size, 0.3);
+    assert!(has(&stage, "Date Created"));
+    stage.click(&size);
+    assert_eq!(
+        stage.app().tab().settings.sort,
+        maia_fs::look::SortKey::Size
+    );
+}
+
+#[test]
+fn the_view_menu_sets_the_size_and_stays_open() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let id = stage.app().panels.active();
+    stage.window.update(|app, tx| app.view_menu(id, tx));
+    stage.rest();
+    let size = stage.called("slider", "Icon size");
+    let (x, y) = stage.at(&size);
+    stage.window.pointer_move(x, y);
+    stage.window.pointer_down(x, y);
+    stage.window.pointer_move(x + 400.0, y);
+    stage.window.pointer_up(x + 400.0, y);
+    stage.rest();
+    assert_eq!(stage.app().tab().mode(), crate::list::Mode::Tiles(144.0));
+    assert!(has(&stage, "Extra Large Icons"), "the menu is still there");
+}
+
+#[test]
+fn a_line_that_is_pinned_stands_first_the_next_time() {
+    let mut stage = Stage::new(&["a.txt"]);
+    menu_of(&mut stage, "a.txt");
+    stage.write("7-zip");
+    stage.press("ctrl d");
+    assert_eq!(stage.app().saved.pinned_ctx, ["compress_7z"]);
+    stage.press("escape");
+    stage.press("escape");
+    menu_of(&mut stage, "a.txt");
+    assert_eq!(lines(&stage)[0], "7-Zip, Compress");
+    stage.press("down");
+    stage.press("ctrl d");
+    assert_eq!(stage.app().saved.pinned_ctx, [""; 0]);
+    assert_eq!(lines(&stage)[0], "Open");
+}
+
+#[test]
+fn the_row_of_signs_is_reached_with_the_keyboard() {
+    let mut stage = Stage::new(&["a.txt"]);
+    menu_of(&mut stage, "a.txt");
+    // Up from the first line goes to the signs, and right along them.
+    stage.press("up");
+    stage.press("right");
+    stage.press("right");
+    stage.press("right");
+    stage.press("enter");
+    assert!(stage.is("a (1).txt"), "Duplicate is the fourth");
+}
+
+#[test]
+fn a_folder_has_a_menu_of_its_own() {
+    let mut stage = Stage::new(&["a.txt", "d/"]);
+    stage.run(Command::ContextMenu);
+    for line in ["New Folder", "Show As", "Order By", "Group By", "Refresh"] {
+        assert!(has(&stage, line), "{line}");
+    }
+    assert!(!has(&stage, "Compress"));
+    stage.press("escape");
+    menu_of(&mut stage, "d");
+    assert!(has(&stage, "Open In") && has(&stage, "Add Bookmark"));
+    stage.write("bookm");
+    stage.press("enter");
+    let marked = stage.path("d");
+    assert!(stage.app().saved.bookmarks.contains(&marked));
+}
+
+#[test]
+fn menus_are_drawn_where_the_bar_has_no_room_for_their_button() {
+    let open: [fn(&mut Stage); 3] = [
+        |stage| stage.run(Command::ContextMenu),
+        |stage| stage.run(Command::QuickMenu),
+        |stage| {
+            let id = stage.app().panels.active();
+            stage.window.update(|app, tx| app.view_menu(id, tx));
+            stage.rest();
+        },
+    ];
+    for (size, open) in [(420.0, 320.0), (1180.0, 760.0)]
+        .into_iter()
+        .flat_map(|size| open.map(|open| (size, open)))
+    {
+        let mut stage = Stage::sized(size, &[]);
+        open(&mut stage);
+        let key = match stage.app().popup.as_ref().map(|popup| &popup.hook) {
+            Some(crate::popup::Hook::Under(key)) => key.clone(),
+            _ => panic!("no menu under a button"),
+        };
+        assert!(stage.window.find(&key).is_some(), "{size:?}: no {key}");
+    }
+}
+
+#[test]
+fn menus_offer_only_what_fits() {
+    let mut stage = Stage::new(&["a.png", "b.png", "c.flac", "d.zip"]);
+    let offered = |stage: &mut Stage, name: &str| {
+        menu_of(stage, name);
+        let lines = lines(stage);
+        stage.press("escape");
+        lines
+    };
+    let of = offered(&mut stage, "a.png");
+    assert!(of.contains(&"Picture".into()) && of.contains(&"Convert".into()));
+    let of = offered(&mut stage, "c.flac");
+    assert!(!of.contains(&"Picture".into()) && of.contains(&"Edit Music Tags…".into()));
+    let of = offered(&mut stage, "d.zip");
+    assert!(of.contains(&"Extract Here".into()) && !of.contains(&"Convert".into()));
+    stage.press("ctrl a");
+    stage.run(Command::ContextMenu);
+    let of = lines(&stage);
+    assert!(of.contains(&"Batch Rename…".into()) && !of.contains(&"Picture".into()));
+}
+
+#[test]
+fn a_press_with_the_other_button_opens_the_menu_there() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let name = stage.called("row", "b.txt");
+    stage.right_click(&name);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    let (_, y) = stage.at(&name);
+    let menu = stage.app().popup.is_some();
+    assert!(menu && y > 0.0 && has(&stage, "Properties"));
+}
+
+#[test]
+fn tags_are_put_on_from_the_menu_and_taken_back() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let file = stage.path("a.txt");
+    menu_of(&mut stage, "a.txt");
+    stage.write("green");
+    stage.press("enter");
+    assert_eq!(maia_fs::tags::read(&file), ["Green"]);
+    menu_of(&mut stage, "a.txt");
+    stage.write("new tag");
+    stage.press("enter");
+    stage.write("work");
+    stage.press("enter");
+    assert_eq!(maia_fs::tags::read(&file), ["Green", "work"]);
+    stage.run(Command::Undo);
+    assert_eq!(maia_fs::tags::read(&file), ["Green"]);
+    menu_of(&mut stage, "a.txt");
+    stage.write("green");
+    stage.press("enter");
+    assert_eq!(maia_fs::tags::read(&file), [""; 0]);
+}
+
+#[test]
+fn an_action_of_the_persons_own_is_in_the_menu_and_asks_first() {
+    let mut stage = Stage::new(&["a.txt", "b.png"]);
+    stage.app().settings.custom_actions = vec![maia_config::settings::CustomAction {
+        name: "Mark".into(),
+        command: "cp %f %f.marked".into(),
+        extensions: "txt".into(),
+        confirm: true,
+        ..Default::default()
+    }];
+    std::os::unix::fs::symlink("/bin/sh", stage.folder.path().join("tools/sh")).unwrap();
+    menu_of(&mut stage, "b.png");
+    assert!(!has(&stage, "Mark"));
+    stage.press("escape");
+    menu_of(&mut stage, "a.txt");
+    stage.write("mark");
+    stage.press("enter");
+    assert!(stage.shows("Run “Mark” on 1 item?") && !stage.is("a.txt.marked"));
+    stage.click("ask/0");
+    for _ in 0..200 {
+        if stage.is("a.txt.marked") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(stage.is("a.txt.marked"));
+}
+
+#[test]
+fn pictures_can_be_looked_at_when_nothing_can_change_them() {
+    let mut stage = Stage::new(&["a.png", "b.svg", "c.txt"]);
+    for name in ["a.png", "b.svg"] {
+        menu_of(&mut stage, name);
+        let picture = stage.called("menuitem", "Picture");
+        stage.click(&picture);
+        assert!(has(&stage, "View Pictures") && has(&stage, "View Calendar"));
+        // Nothing here changes an SVG, and few desktops show one behind everything.
+        for line in ["Set As Wallpaper", "Rotate Left"] {
+            assert_eq!(has(&stage, line), name == "a.png", "{line} of {name}");
+        }
+        stage.press("escape");
+        stage.press("escape");
+    }
+    menu_of(&mut stage, "c.txt");
+    assert!(!has(&stage, "Picture"));
+}
+
+#[test]
+fn a_terminal_opens_in_the_folder_the_menu_is_about() {
+    let mut stage = Stage::new(&["one/inner/", "one/a.txt"]);
+    let out = stage.folder.path().join("terminal.out");
+    let script = format!("pwd > '{0}.part'\nmv '{0}.part' '{0}'", out.display());
+    stage.tool("xterm", &script);
+    stage.go("one");
+    for (name, folder) in [("a.txt", "one"), ("inner", "one/inner")] {
+        let item = stage.item(name);
+        stage.right_click(&item);
+        let line = stage.called("menuitem", "Open Terminal Here");
+        stage.click(&line);
+        let folder = stage.path(folder).display().to_string();
+        assert_eq!(stage.written(&out).trim(), folder);
+        std::fs::remove_file(&out).unwrap();
+    }
+}
+
+/// A click on a line of a menu is for the line, whatever sheet the menu lies over and however
+/// that sheet came to be there.
+#[test]
+fn a_menu_over_a_sheet_that_came_back_gets_the_clicks() {
+    type Open = fn(&mut App, &mut rune::Tx);
+    let sheets: [(&str, Open); 4] = [
+        ("options", |app, tx| app.run(Command::Options, tx)),
+        ("palette", |app, tx| app.run(Command::Palette, tx)),
+        ("programs", |app, tx| app.run(Command::OpenWith, tx)),
+        ("tags", |app, _| app.open_labels()),
+    ];
+    for (name, open) in sheets {
+        for times in 0..3 {
+            let mut stage = Stage::new(&["a.txt"]);
+            stage.select(&["a.txt"]);
+            stage.window.update(open);
+            stage.rest();
+            for _ in 0..times {
+                stage.window.update(|app, _| {
+                    let over = crate::options::keys::KeyEditor::new(app, Command::Undo);
+                    app.show_over(over);
+                });
+                stage.rest();
+                stage.press("escape");
+            }
+            assert!(stage.app().dialog.is_some());
+            stage.window.update(|app, tx| {
+                let mut lines = crate::popup::Lines::new();
+                let greet = maia_ui::Item::act("Greet");
+                lines.line(greet, |app, _| app.notices.say("Hello"));
+                let at = crate::popup::Hook::Point([64.0, 91.0]);
+                app.open_menu(lines, Some(at), tx);
+            });
+            stage.rest();
+            let line = stage.called("menuitem", "Greet");
+            stage.click(&line);
+            let seen = format!("{name}, back {times} times");
+            assert!(stage.shows("Hello"), "{seen}: the line runs");
+            assert!(stage.app().dialog.is_some(), "{seen}: the sheet stays");
+        }
+    }
+}

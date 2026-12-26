@@ -1,0 +1,188 @@
+//! Commands for tabs and panels.
+
+use maia_config::Command;
+use maia_config::settings::NewTabShows;
+use rune::Tx;
+
+use crate::app::App;
+use crate::panel::Panel;
+use crate::panels::{Edge, Id};
+use crate::place;
+use crate::tab::Moment;
+
+impl App {
+    pub(super) fn run_panes(&mut self, command: Command, tx: &mut Tx) -> bool {
+        let id = self.panels.active();
+        let front = self.panels.now().front();
+        match command {
+            Command::NewTab => {
+                let to = match &self.settings.new_tab {
+                    NewTabShows::Current => self.tab().path.clone(),
+                    NewTabShows::Home => self.engines.around.folders.home.clone(),
+                    NewTabShows::Computer => place::COMPUTER.into(),
+                    NewTabShows::Custom(path) => path.clone(),
+                };
+                self.new_tab(id, Moment::new(to), true);
+            }
+            Command::DuplicateTab => {
+                let now = self.tab().moment();
+                self.new_tab(id, now, true);
+            }
+            Command::CloseTab => {
+                let tab = self.tab().id;
+                self.shut_tab(id, tab);
+            }
+            Command::CloseOtherTabs => self.shut_tabs(|at| at != front),
+            Command::CloseRightTabs => self.shut_tabs(|at| at > front),
+            Command::CloseLeftTabs => self.shut_tabs(|at| at < front),
+            Command::CloseAllTabs => {
+                // Pinned ones stay, unless they are all there is.
+                let all = self.panels.now().tabs().iter().all(|tab| tab.pinned);
+                for at in (0..self.panels.now().tabs().len()).rev() {
+                    let tabs = self.panels.get(id).map(Panel::tabs).unwrap_or_default();
+                    if all || tabs.get(at).is_some_and(|tab| !tab.pinned) {
+                        self.close_tab(id, at);
+                    }
+                }
+            }
+            Command::ReopenTab => {
+                self.reopen(self.closed.len().saturating_sub(1));
+            }
+            Command::PinTab => self.panels.now_mut().pin(front),
+            Command::NextTab => self.turn(1),
+            Command::PrevTab => self.turn(-1),
+            Command::MoveTabLeft => self.panels.now_mut().shift(front, front.saturating_sub(1)),
+            Command::MoveTabRight => self.panels.now_mut().shift(front, front + 1),
+            Command::Tab1 => self.nth(0),
+            Command::Tab2 => self.nth(1),
+            Command::Tab3 => self.nth(2),
+            Command::Tab4 => self.nth(3),
+            Command::Tab5 => self.nth(4),
+            Command::Tab6 => self.nth(5),
+            Command::Tab7 => self.nth(6),
+            Command::Tab8 => self.nth(7),
+            Command::LastTab => self.nth(self.panels.now().tabs().len() - 1),
+            Command::SplitRight | Command::SplitBottom => {
+                let right = command == Command::SplitRight;
+                let now = self.tab().moment();
+                self.split(id, now, if right { Edge::Right } else { Edge::Bottom });
+            }
+            Command::ClosePanel => {
+                self.close_panel(id);
+                self.rewatch();
+            }
+            Command::FocusNextPanel => self.focus_next(1),
+            Command::FocusPrevPanel => self.focus_next(-1),
+            Command::ToggleSidebar => {
+                self.sidebar.open = !self.sidebar.open;
+            }
+            Command::ToggleInspector => {
+                let panel = self.panels.now_mut();
+                panel.inspector = !panel.inspector;
+            }
+            Command::Quit => tx.quit(),
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn on_panes(&self, command: Command) -> Option<bool> {
+        Some(match command {
+            Command::PinTab => self.tab().pinned,
+            Command::ToggleSidebar => self.sidebar.open,
+            Command::ToggleInspector => self.panels.now().inspector,
+            _ => return None,
+        })
+    }
+
+    /// Closes a panel. Its tabs can be opened again.
+    pub fn close_panel(&mut self, id: Id) {
+        if let Some(panel) = self.panels.close(id) {
+            self.note_closed(panel.into_tabs());
+        }
+    }
+
+    /// Closes the tab with the number `tab`.
+    pub fn shut_tab(&mut self, panel: Id, tab: u64) {
+        let at = self
+            .panels
+            .get(panel)
+            .and_then(|panel| place_of(panel, tab));
+        if let Some(at) = at {
+            self.close_tab(panel, at);
+        }
+    }
+
+    /// Closes the tabs of the panel in use whose places `which` picks. Pinned ones stay.
+    fn shut_tabs(&mut self, which: impl Fn(usize) -> bool) {
+        let id = self.panels.active();
+        for at in (0..self.panels.now().tabs().len()).rev() {
+            if which(at)
+                && !self
+                    .panels
+                    .now()
+                    .tabs()
+                    .get(at)
+                    .is_some_and(|tab| tab.pinned)
+            {
+                self.close_tab(id, at);
+            }
+        }
+    }
+
+    /// Brings the tab with the number `tab` to the front.
+    pub fn show_tab(&mut self, panel: Id, tab: u64, tx: &mut Tx) {
+        let Some(known) = self.panels.get_mut(panel) else {
+            return;
+        };
+        if let Some(at) = place_of(known, tab) {
+            known.show(at);
+            tx.blur();
+            self.shown(panel);
+        }
+    }
+
+    fn nth(&mut self, at: usize) {
+        self.panels.now_mut().show(at);
+        self.shown(self.panels.active());
+    }
+
+    /// Opens the closed tab at `at` again, in the panel in use.
+    pub fn reopen(&mut self, at: usize) {
+        if at < self.closed.len() {
+            let tab = self.closed.remove(at);
+            self.panels.now_mut().insert(tab, None, true);
+            self.shown(self.panels.active());
+        }
+    }
+
+    fn turn(&mut self, by: isize) {
+        self.panels.now_mut().turn(by);
+        self.shown(self.panels.active());
+    }
+
+    /// Another tab is in front now.
+    fn shown(&mut self, panel: Id) {
+        if let Some(tab) = self.tab_of_mut(panel) {
+            // Its viewport is new and begins at the top.
+            tab.glance = Some(crate::tab::Glance::To(tab.scroll));
+        }
+        self.rewatch();
+    }
+
+    fn focus_next(&mut self, by: isize) {
+        let ids = self.panels.tree.leaves();
+        let active = self.panels.active();
+        let Some(at) = ids.iter().position(|id| *id == active) else {
+            return;
+        };
+        let next = (at.cast_signed() + by).rem_euclid(ids.len().cast_signed());
+        if let Some(id) = ids.get(next.cast_unsigned()) {
+            self.panels.focus(*id);
+        }
+    }
+}
+
+fn place_of(panel: &Panel, tab: u64) -> Option<usize> {
+    panel.tabs().iter().position(|known| known.id == tab)
+}

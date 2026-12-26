@@ -1,0 +1,155 @@
+//! Go To: finding places, typing paths, and picking a folder.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::Stage;
+use crate::palette::Pick;
+
+fn rows(stage: &Stage) -> Vec<String> {
+    let rows = stage.labels("option").into_iter();
+    // Behind the name is where it is.
+    rows.map(|row| row.split(", ").next().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn places_are_listed_by_what_they_are_and_fold() {
+    let mut stage = Stage::new(&["Work/", "letter.txt"]);
+    let (work, gone) = (stage.path("Work"), stage.path("gone"));
+    stage.app().saved.bookmarks = vec![work, gone];
+    stage.press("ctrl p");
+    assert!(stage.shows("Bookmarks"));
+    assert!(rows(&stage).contains(&"Work".to_owned()));
+    assert!(
+        !rows(&stage).contains(&"gone".to_owned()),
+        "it is not there any more"
+    );
+    stage.click("goto/row/head/Bookmarks");
+    assert!(!rows(&stage).contains(&"Work".to_owned()));
+    assert_eq!(stage.app().saved.collapsed_groups, ["goto:Bookmarks"]);
+}
+
+#[test]
+fn a_place_is_found_by_its_name_wherever_it_is_known_from() {
+    let mut stage = Stage::new(&["Projects/maia/", "Pictures/holiday/"]);
+    let holiday = stage.path("Pictures/holiday");
+    stage.app().saved.bookmarks = vec![holiday.clone()];
+    stage.press("ctrl p");
+    stage.write("hol");
+    assert_eq!(rows(&stage), ["holiday"]);
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, holiday);
+    assert!(stage.app().dialog.is_none());
+    stage.press("alt left");
+    // This folder is only known from the list in the open tab.
+    stage.press("ctrl p");
+    stage.write("proj");
+    stage.press("ctrl enter");
+    assert_eq!(stage.app().panels.now().tabs().len(), 2);
+    let projects = stage.path("Projects");
+    assert_eq!(stage.app().tab().path, projects);
+}
+
+#[test]
+fn a_path_is_typed_folder_by_folder() {
+    let mut stage = Stage::new(&["Work/plans/a.txt", "Work/plans2/", "Work/.hidden/", "x.txt"]);
+    let field = |stage: &mut Stage| {
+        let finder = stage
+            .app()
+            .dialog_as::<crate::finder::Finder<crate::palette::Places>>();
+        finder.unwrap().text().to_owned()
+    };
+    stage.press("ctrl p");
+    stage.write("~/wo");
+    assert_eq!(rows(&stage), ["Work"]);
+    stage.press("tab");
+    assert_eq!(field(&mut stage), "~/Work/");
+    assert_eq!(
+        rows(&stage),
+        ["plans", "plans2"],
+        "folders that are hidden stay so"
+    );
+    stage.press("down");
+    stage.press("up");
+    stage.press("tab");
+    assert_eq!(rows(&stage), ["a.txt"]);
+    stage.press("backspace");
+    assert_eq!(field(&mut stage), "~/Work/");
+    stage.press("alt up");
+    assert_eq!(field(&mut stage), "~/");
+    stage.press("alt left");
+    assert_eq!(field(&mut stage), "~/Work/");
+    stage.press("alt right");
+    assert_eq!(field(&mut stage), "~/");
+    stage.press("tab");
+    stage.write(".h");
+    assert_eq!(
+        rows(&stage),
+        [".hidden"],
+        "going back marked the folder that was left"
+    );
+    stage.press("enter");
+    let hidden = stage.path("Work/.hidden");
+    assert_eq!(stage.app().tab().path, hidden);
+}
+
+#[test]
+fn a_path_that_is_not_there_is_said() {
+    let mut stage = Stage::new(&["Work/"]);
+    stage.press("ctrl p");
+    stage.write("~/Nowhere/");
+    assert!(stage.shows("Nothing in that folder matches"));
+    stage.press("enter");
+    assert!(stage.app().dialog.is_some());
+    assert!(stage.shows("No such file"));
+    // An empty folder is there, though nothing is in it.
+    stage.press("escape");
+    stage.press("ctrl p");
+    stage.write("~/Work/");
+    stage.press("enter");
+    let work = stage.path("Work");
+    assert_eq!(stage.app().tab().path, work);
+}
+
+#[test]
+fn a_folder_is_picked_unless_it_is_refused() {
+    let mut stage = Stage::new(&["To/", "Not/", "file.txt"]);
+    let (into, not) = (stage.path("To"), stage.path("Not"));
+    let refused = not;
+    stage.window.update(move |app, _| {
+        app.pick_folder(Pick {
+            title: "Move to".into(),
+            yes: "Move here",
+            refuses: Arc::new(move |path| (path == refused).then(|| "Not there".to_owned())),
+            then: Box::new(|app, path: PathBuf, _| {
+                app.notices
+                    .say(format!("took {}", path.file_name().unwrap().display()));
+            }),
+        });
+    });
+    stage.rest();
+    stage.write("~/");
+    assert_eq!(rows(&stage), ["Home", "Not", "To"], "files are not offered");
+    stage.press("down");
+    stage.press("enter");
+    assert!(stage.shows("Not there"));
+    stage.write("To/");
+    assert!(!stage.shows("Not there"));
+    stage.press("enter");
+    assert!(stage.shows("took To"));
+    assert!(stage.app().dialog.is_none());
+    assert_eq!(stage.app().saved.destinations, [into]);
+}
+
+#[test]
+fn an_address_is_connected_to() {
+    let mut stage = Stage::new(&[]);
+    stage.press("ctrl p");
+    stage.write("smb://nas/media");
+    assert!(stage.shows("Press Enter to connect"));
+    stage.press("enter");
+    assert!(stage.app().dialog.is_none());
+    // Nothing on this computer can: that is said.
+    assert_ne!(stage.app().notices.all(), []);
+}

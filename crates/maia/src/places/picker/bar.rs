@@ -1,0 +1,301 @@
+//! The bar along the foot of the window that asks for a file.
+
+use maia_desktop::portal::{Choice, Mode};
+use maia_ui::{Button, IconButton, Item, Kind, Look, TextField, check, icons, line, style};
+use rune::{El, Tx};
+
+use super::Picking;
+use crate::app::App;
+use crate::popup::{Hook, Lines};
+
+/// How high the bar is.
+pub const HIGH: f32 = 50.0;
+/// The key of the field for the name.
+pub const NAME: &str = "pick/name";
+
+/// The least room for the name to save under, or for what is said about the choice.
+const NAMED: f32 = 150.0;
+const SAID: f32 = 90.0;
+const PAD: f32 = 12.0;
+/// The width of a window from which on the bar of a dialog to save says what is saved.
+const TITLED: f32 = 720.0;
+
+/// About how wide `text` is in the type of buttons. What is laid out by it is cut off in the
+/// worst case, not placed wrong.
+#[expect(clippy::cast_precision_loss, reason = "a label of some letters")]
+fn width(text: &str) -> f32 {
+    text.chars().count() as f32 * 7.2
+}
+
+/// What a part that asks something opens: a list, above it.
+#[derive(Clone, Copy)]
+enum Opens {
+    Filters,
+    Question(usize),
+    All,
+}
+
+/// The bar of a window that is `size` large.
+pub fn bar(app: &App, picking: &Picking, size: (f32, f32)) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let picker = &picking.picker;
+    let pick = picker.pick();
+    let (said, can) = picking.summary(app.tab());
+    let label = picker.accept_label().to_owned();
+    let answer = (width(&label) + 28.0).clamp(80.0, 180.0);
+    let top = size.1 - HIGH;
+    // From the right: what is always there, then the filter, then questions as long as the name
+    // keeps its room.
+    let mut right = size.0 - PAD - answer - 8.0 - 80.0 - PAD;
+    let saving = pick.mode == Mode::Save;
+    let keep = PAD + if saving { NAMED } else { SAID } + 8.0;
+    let mut place = |wide: f32| {
+        let left = right - wide;
+        (left >= keep).then(|| right = left - 8.0).map(|()| left)
+    };
+    let mut parts = Vec::new();
+    if let Some(filter) = picker.filter().and_then(|at| pick.filters.get(at)) {
+        let wide = (width(&filter.name) + 34.0).clamp(80.0, 220.0);
+        if let Some(left) = place(wide) {
+            let label = format!("Filter: {}", filter.name);
+            let at = [left, top];
+            parts.push(chooser(
+                look,
+                "filter",
+                &label,
+                &filter.name,
+                wide,
+                at,
+                Opens::Filters,
+            ));
+        }
+    }
+    let mut left_out = parts.is_empty() && !pick.filters.is_empty();
+    // Room for the button that has those that do not fit.
+    let more = 30.0;
+    for (at, question) in pick.choices.iter().enumerate().rev() {
+        let is_last = at == 0;
+        let on = picker.chosen().get(at).map_or("", String::as_str);
+        let words = answer_of(question, on);
+        let wide = if question.options.is_empty() {
+            (width(&question.label) + 34.0).min(240.0)
+        } else {
+            (width(&question.label) + width(&words) + 44.0).clamp(80.0, 260.0)
+        };
+        let spare = if is_last { 0.0 } else { more + 8.0 };
+        // Asked with what comes after it in mind.
+        let fits = place(wide + spare).map(|left| left + spare);
+        let Some(left) = fits.filter(|_| !left_out) else {
+            left_out = true;
+            break;
+        };
+        parts.push(if question.options.is_empty() {
+            tick(look, at, &question.label, on == "true", wide)
+        } else {
+            let words = format!("{}: {words}", question.label);
+            let key = format!("question/{at}");
+            chooser(
+                look,
+                &key,
+                &words,
+                &words,
+                wide,
+                [left, top],
+                Opens::Question(at),
+            )
+        });
+    }
+    let more = left_out.then(|| {
+        IconButton::new(look, "pick/more", &icons::ELLIPSIS, "More Choices")
+            .size(more)
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.pick_choices(Opens::All, [PAD, top], tx);
+            })
+            .el()
+    });
+    let title = line(picker.title(), style::LABEL, c.ink)
+        .role("heading")
+        .truncate();
+    let left = if saving {
+        let field = TextField::new(look, NAME, &picking.name, "Name").el(
+            |app: &mut App| match &mut app.picking {
+                Some(picking) => &mut picking.name,
+                None => &mut app.nowhere,
+            },
+            |_: &mut App, _: &mut Tx| {},
+            |app: &mut App, tx: &mut Tx| app.pick_go(tx),
+        );
+        let title = (size.0 > TITLED).then(|| title.max_w(240.0));
+        rune::row()
+            .gap(12.0)
+            .items_center()
+            .children(title)
+            .child(field.grow(1.0).shrink().max_w(460.0))
+    } else {
+        let said = (!said.is_empty()).then(|| line(said, style::META, c.quiet).truncate());
+        rune::col().justify_center().child(title).children(said)
+    };
+    rune::row()
+        .key("pick")
+        .role("group")
+        .label(picker.title())
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(HIGH)
+        .px(PAD)
+        .gap(8.0)
+        .items_center()
+        .child(left.grow(1.0).shrink().min_w(0.0))
+        .children(more)
+        .children(parts.into_iter().rev())
+        .child(
+            Button::new(look, "pick/cancel", "Cancel")
+                .on_press(|app: &mut App, tx: &mut Tx| app.pick_nothing(tx))
+                .el()
+                .w(80.0),
+        )
+        .child(
+            Button::new(look, "pick/go", label)
+                .kind(Kind::Main)
+                .off(!can)
+                .on_press(|app: &mut App, tx: &mut Tx| app.pick_go(tx))
+                .el()
+                .w(answer),
+        )
+}
+
+/// The words of the option with the id `on`.
+fn answer_of(question: &Choice, on: &str) -> String {
+    let known = question.options.iter().find(|(id, _)| id == on);
+    known.map_or(on, |(_, words)| words).to_owned()
+}
+
+/// Something that says what is chosen, and opens the list of what can be.
+fn chooser(
+    look: &Look,
+    key: &str,
+    label: &str,
+    words: &str,
+    wide: f32,
+    at: [f32; 2],
+    opens: Opens,
+) -> El {
+    let c = &look.colors;
+    let row = rune::row()
+        .key(format!("pick/{key}"))
+        .size(wide, style::HIGH)
+        .pl(10.0)
+        .pr(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(look.corner(style::CONTROL))
+        .role("combobox")
+        .label(label)
+        .child(
+            line(words, style::TEXT, c.ink)
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(rune::icon(&icons::CHEVRON_UP, 14.0).color(c.quiet));
+    look.answers(row, Some(c.field))
+        .on_press(move |app: &mut App, tx: &mut Tx| app.pick_choices(opens, at, tx))
+}
+
+/// A question that is a yes or no.
+fn tick(look: &Look, at: usize, label: &str, on: bool, wide: f32) -> El {
+    let c = &look.colors;
+    let row = rune::row()
+        .key(format!("pick/question/{at}"))
+        .size(wide, style::HIGH)
+        .px(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(look.corner(style::CONTROL))
+        .role("checkbox")
+        .label(label)
+        .checked(on)
+        .child(check(look, on, false))
+        .child(
+            line(label, style::TEXT, c.ink)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        );
+    look.answers(row, None)
+        .on_press(move |app: &mut App, _: &mut Tx| app.pick_tick(at, !on))
+}
+
+/// A line of a list of which one holds, or that is on or off.
+fn choice(words: &str, holds: bool) -> Item {
+    let mut item = Item::act(words);
+    if let Item::Act { on, .. } = &mut item {
+        *on = Some(holds);
+    }
+    item
+}
+
+impl App {
+    fn pick_tick(&mut self, question: usize, yes: bool) {
+        if let Some(picking) = &mut self.picking {
+            picking.picker.answer_yes_or_no(question, yes);
+        }
+    }
+
+    /// Opens the list of the program's filters, over the bar.
+    pub fn pick_filters(tx: &mut Tx) {
+        tx.read_layout("pick", |_: &mut Self, bar, tx| {
+            let filter = move |app: &mut Self, at: Option<[f32; 4]>, tx: &mut Tx| {
+                if let Some([x, y, ..]) = at.or(bar) {
+                    app.pick_choices(Opens::Filters, [x, y], tx);
+                }
+            };
+            tx.read_layout("pick/filter", filter);
+        });
+    }
+
+    fn pick_choices(&mut self, opens: Opens, at: [f32; 2], tx: &mut Tx) {
+        let Some(picking) = &self.picking else { return };
+        let picker = &picking.picker;
+        let mut lines = Lines::new();
+        let all = matches!(opens, Opens::All);
+        let filters = &picker.pick().filters;
+        if !filters.is_empty() && !matches!(opens, Opens::Question(_)) {
+            lines.head("Filter");
+            for (at, filter) in filters.iter().enumerate() {
+                let item = choice(&filter.name, picker.filter() == Some(at));
+                lines.line(item, move |app, _| app.pick_filter(at));
+            }
+        }
+        for (question, asked) in picker.pick().choices.iter().enumerate() {
+            if !all && !matches!(opens, Opens::Question(at) if at == question) {
+                continue;
+            }
+            let on = picker.chosen().get(question).map_or("", String::as_str);
+            if asked.options.is_empty() {
+                let yes = on == "true";
+                let item = choice(&asked.label, yes);
+                lines
+                    .rule()
+                    .line(item, move |app, _| app.pick_tick(question, !yes));
+                continue;
+            }
+            lines.rule().head(&asked.label);
+            for (option, (id, words)) in asked.options.iter().enumerate() {
+                lines.line(choice(words, id == on), move |app, _| {
+                    if let Some(picking) = &mut app.picking {
+                        picking.picker.choose(question, option);
+                    }
+                });
+            }
+        }
+        self.open_menu(lines, Some(Hook::Point(at)), tx);
+    }
+}
+
+/// What is typed as the name, for tests.
+#[cfg(test)]
+pub fn name(picking: &Picking) -> &rune::TextEdit {
+    &picking.name
+}

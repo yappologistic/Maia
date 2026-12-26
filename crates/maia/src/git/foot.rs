@@ -1,0 +1,83 @@
+//! The branch at the foot of a panel, and what git is doing there.
+
+use maia_base::say;
+use maia_git::status::Status;
+use maia_ui::{icons, line, spinner, style};
+use rune::{El, Tx};
+
+use crate::app::App;
+use crate::panel::Panel;
+
+/// Points a panel needs for the branch to be there beside the rest.
+const LEAST: f32 = 300.0;
+
+/// How far a branch and its remote are apart: "↑2 ↓1", or nothing.
+pub fn apart(ahead: u32, behind: u32) -> String {
+    let part = |sign: &str, count: u32| (count > 0).then(|| format!("{sign}{count}"));
+    let parts = [part("\u{2191}", ahead), part("\u{2193}", behind)];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+/// The same in words: "2 commits to push, 1 commit to pull".
+pub fn apart_in_words(ahead: u32, behind: u32) -> String {
+    let part = |count: u32, what: &str| {
+        let commits = say::count(count as usize, "commit", "commits");
+        (count > 0).then(|| format!("{commits} to {what}"))
+    };
+    let parts = [part(ahead, "push"), part(behind, "pull")];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// What HEAD is on, for people.
+pub fn branch_name(status: &Status) -> &str {
+    match status.branch() {
+        "HEAD" => "No branch",
+        name => name,
+    }
+}
+
+/// The branch of what `panel` shows; nothing outside of a work tree or without the room.
+pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
+    let look = &app.look;
+    let c = &look.colors;
+    let status = panel.tab().status()?;
+    if wide < LEAST {
+        return None;
+    }
+    let doing = app.git.changes.doing(status.root());
+    let counts = apart(status.ahead(), status.behind());
+    let told = match apart_in_words(status.ahead(), status.behind()) {
+        none if none.is_empty() => "Branches".to_owned(),
+        some => some,
+    };
+    let sign = if app.git.changes.is_busy(status.root()) {
+        spinner(look, 12.0, c.quiet)
+    } else {
+        rune::icon(&icons::GIT_BRANCH, 13.0).color(c.quiet)
+    };
+    let name = branch_name(status);
+    let shown = doing.unwrap_or(name).to_owned();
+    let id = panel.id;
+    let chip = rune::row()
+        .key(format!("branch/{id}"))
+        .h(24.0)
+        .px(6.0)
+        .gap(6.0)
+        .max_w((wide * 0.4).min(260.0))
+        .items_center()
+        .radius(look.corner(style::TINY))
+        .role("button")
+        .child(sign)
+        .child(
+            line(shown.clone(), style::META, c.quiet)
+                .shrink()
+                .min_w(0.0),
+        )
+        .children((!counts.is_empty()).then(|| line(counts.clone(), style::META, c.ink)));
+    let label = format!("{shown} {counts}, {told}");
+    let chip = look.told(look.answers(chip, None), &told, &[]).label(label);
+    Some(chip.on_press(move |app: &mut App, tx: &mut Tx| {
+        app.panels.focus(id);
+        app.branch_menu(tx);
+    }))
+}

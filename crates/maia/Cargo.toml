@@ -1,0 +1,39 @@
+[package]
+name = "maia"
+description = "A file manager for Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-base.workspace = true
+maia-config.workspace = true
+maia-desktop.workspace = true
+maia-find.workspace = true
+maia-fs.workspace = true
+maia-git.workspace = true
+maia-media.workspace = true
+maia-ops.workspace = true
+maia-term.workspace = true
+maia-text.workspace = true
+maia-theme.workspace = true
+maia-ui.workspace = true
+rune.workspace = true
+rune-highlights = { workspace = true, features = ["generated"] }
+rune-kit.workspace = true
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+rune = { workspace = true, features = ["test-support"] }
+maia-testkit.workspace = true
+
+[features]
+# Draws pictures of made-up windows from the command line. Never in a release.
+pictures = ["rune/tooling", "maia-ui/tooling", "dep:serde_json"]
+
+[lints]
+workspace = true

@@ -1,0 +1,223 @@
+//! What is asked or shown over the window. Each dialog is a type of its own that keeps its own
+//! state; the window knows only that one is open.
+
+use std::any::Any;
+use std::collections::VecDeque;
+
+use rune::{Cx, El, KeyEvent, TextEdit, Tx};
+
+use crate::app::App;
+
+/// Something over the window.
+pub trait Dialog: Any {
+    /// How it is drawn.
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El;
+
+    /// A key before anything else gets it: [`News::None`] leaves it to the fields and buttons.
+    /// Escape closes a dialog by itself. `app` has no dialog open meanwhile, as in `poll`.
+    fn key(&mut self, _app: &mut App, _event: &KeyEvent, _tx: &mut Tx) -> News {
+        News::None
+    }
+
+    /// Takes in what came in the background. `app` has no dialog open meanwhile; one that it
+    /// opens replaces this one.
+    fn poll(&mut self, _app: &mut App, _tx: &mut Tx) -> News {
+        News::None
+    }
+
+    /// Whether something it shows is still on its way.
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        false
+    }
+}
+
+/// What came of asking a dialog for something new.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum News {
+    /// Nothing.
+    None,
+    /// There is something to draw.
+    Some,
+    /// It is done and goes away.
+    Close,
+}
+
+/// The text of a field in the dialog that is open, for the field to write to. What is typed while
+/// the dialog goes away is lost with it.
+pub fn edit_in<T: Dialog>(
+    app: &mut App,
+    pick: impl FnOnce(&mut T) -> &mut TextEdit,
+) -> &mut TextEdit {
+    let dialog = app.dialog.as_deref_mut();
+    let dialog = dialog.and_then(|dialog| (dialog as &mut dyn Any).downcast_mut());
+    match dialog {
+        Some(dialog) => pick(dialog),
+        None => &mut app.nowhere,
+    }
+}
+
+/// Dialogs under the one that is open, which come back when it closes. Few are ever opened from
+/// each other; more than this is a circle.
+const BENEATH: usize = 4;
+
+/// A dialog over another, before it is there.
+#[derive(Default)]
+pub struct Beneath {
+    all: Vec<Box<dyn Dialog>>,
+    /// The next one opened leaves the one that is open under it.
+    keeps: bool,
+    /// Those that came while the person was at another one. Each opens when no other is.
+    next: VecDeque<Box<dyn Dialog>>,
+}
+
+impl App {
+    /// Opens `dialog` in place of all that are open.
+    pub fn show(&mut self, dialog: impl Dialog) {
+        self.popup = None;
+        self.beneath = Beneath::default();
+        self.dialog = Some(Box::new(dialog));
+    }
+
+    /// Opens `dialog` over the one that is open, which comes back when it closes.
+    pub fn show_over(&mut self, dialog: impl Dialog) {
+        self.popup = None;
+        match self.dialog.take() {
+            Some(under) => self.beneath.put(under),
+            // It is at work now, and is put there once it is done.
+            None => self.beneath.keeps = true,
+        }
+        self.dialog = Some(Box::new(dialog));
+    }
+
+    /// Opens `dialog`, or once the one that is open is closed: for what was asked for a while ago
+    /// and is known only now. Nobody loses what they type meanwhile.
+    pub fn show_next(&mut self, dialog: impl Dialog) {
+        if self.dialog.is_none() {
+            self.show(dialog);
+        } else if self.beneath.next.len() < BENEATH {
+            self.beneath.next.push_back(Box::new(dialog));
+        }
+    }
+
+    /// The dialog that is open, when it is a `T`.
+    pub fn dialog_as<T: Dialog>(&mut self) -> Option<&mut T> {
+        let dialog: &mut dyn Any = self.dialog.as_deref_mut()?;
+        dialog.downcast_mut()
+    }
+
+    /// The same, to draw it.
+    pub fn dialog_ref<T: Dialog>(&self) -> Option<&T> {
+        let dialog: &dyn Any = self.dialog.as_deref()?;
+        dialog.downcast_ref()
+    }
+
+    /// What is typed in a field of the dialog that is open. A field that is on its way out still
+    /// asks, and gets one that nobody sees.
+    pub fn field_in<T: Dialog>(
+        &mut self,
+        of: impl FnOnce(&mut T) -> &mut TextEdit,
+    ) -> &mut TextEdit {
+        let dialog = self.dialog.as_deref_mut();
+        let dialog = dialog.and_then(|dialog| (dialog as &mut dyn Any).downcast_mut());
+        match dialog {
+            Some(dialog) => of(dialog),
+            None => &mut self.nowhere,
+        }
+    }
+
+    /// Closes the dialog that is open.
+    pub fn close_dialog(&mut self) {
+        self.dialog = self.beneath.all.pop();
+    }
+
+    /// Lets the dialog that is open work on the window, when it is a `T`.
+    pub fn in_dialog<T: Dialog>(&mut self, work: impl FnOnce(&mut T, &mut Self) -> News) -> bool {
+        self.with_dialog(|dialog, app| {
+            let dialog = (dialog as &mut dyn Any).downcast_mut();
+            dialog.map_or(News::None, |dialog| work(dialog, app))
+        })
+    }
+
+    pub(crate) fn poll_dialog(&mut self, tx: &mut Tx) -> bool {
+        // Not as one closes: what closed it may open another.
+        let comes = self.dialog.is_none() && !self.beneath.next.is_empty();
+        if comes {
+            self.popup = None;
+            self.dialog = self.beneath.next.pop_front();
+        }
+        self.with_dialog(|dialog, app| dialog.poll(app, tx)) || comes
+    }
+
+    /// Gives a key to the dialog that is open. True when it took it.
+    pub(crate) fn dialog_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        self.with_dialog(|dialog, app| dialog.key(app, event, tx))
+    }
+
+    fn with_dialog(&mut self, with: impl FnOnce(&mut dyn Dialog, &mut Self) -> News) -> bool {
+        let Some(mut dialog) = self.dialog.take() else {
+            return false;
+        };
+        let news = with(dialog.as_mut(), self);
+        let keeps = std::mem::take(&mut self.beneath.keeps);
+        if self.dialog.is_some() {
+            if keeps && news != News::Close {
+                self.beneath.put(dialog);
+            }
+        } else if news == News::Close {
+            self.dialog = self.beneath.all.pop();
+        } else {
+            self.dialog = Some(dialog);
+        }
+        news != News::None
+    }
+}
+
+impl Beneath {
+    fn put(&mut self, dialog: Box<dyn Dialog>) {
+        if self.all.len() < BENEATH {
+            self.all.push(dialog);
+        }
+    }
+}
+
+/// `dialog`, when it is a `T`. Apart from the rest of the window, so that a field can fall back
+/// on something else there.
+pub fn within<T: Dialog>(dialog: &mut Option<Box<dyn Dialog>>) -> Option<&mut T> {
+    let dialog: &mut dyn Any = dialog.as_deref_mut()?;
+    dialog.downcast_mut()
+}
+
+/// `dialog`, to be looked at, when it is a `T`.
+pub fn seen<T: Dialog>(dialog: &dyn Dialog) -> Option<&T> {
+    let dialog: &dyn Any = dialog;
+    dialog.downcast_ref()
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_config::Command;
+
+    use crate::tests::Stage;
+
+    #[test]
+    fn a_late_answer_waits_until_the_dialog_that_is_open_is_closed() {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.run(Command::SaveLayout);
+        stage.write("work");
+        // Asked for before, it is known only now.
+        for (at, program) in ["git", "ffmpeg"].into_iter().enumerate() {
+            stage.app().show_missing(program);
+            stage.comes_to("the answer", |stage| stage.app().beneath.next.len() > at);
+        }
+        assert!(!stage.shows("git"), "nothing takes the place of the field");
+        stage.write("bench");
+        stage.press("enter");
+        assert!(stage.app().saved.layouts.contains_key("workbench"));
+        stage.sees("Install git");
+        stage.press("escape");
+        stage.sees("Install ffmpeg");
+        stage.press("escape");
+        assert!(stage.app().dialog.is_none());
+    }
+}
