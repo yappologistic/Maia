@@ -10,11 +10,11 @@ use maia_base::{bin, the_bin};
 use maia_base::{say, time};
 use maia_find::builds::{Found, News as Heard, Scan, is_still};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Kind, check, icons, line, spinner, style};
+use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check, icons, line, spinner, style};
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
 use super::ask::{self, Ask};
-use super::rows::{self, TWO, inks, nothing, row, rows_alone, status, step};
+use super::rows::{self, TWO, nothing, row, rows_alone, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
@@ -171,7 +171,23 @@ impl Builds {
         }
     }
 
-    fn sort(&mut self) {
+    fn take_in(&mut self, heard: Vec<Heard>) {
+        for news in heard {
+            match news {
+                Heard::Found(found) => self.found.push(found),
+                Heard::Size(path, size) => {
+                    let known = self.found.iter_mut().find(|found| found.path == path);
+                    if let Some(found) = known {
+                        found.size = Some(size);
+                    }
+                }
+            }
+        }
+    }
+
+    /// All is found and added up: the largest come first.
+    fn end(&mut self) {
+        self.done = true;
         // One that nobody moved stays at the first, whichever that is.
         let here = self.found.get(self.at).filter(|_| self.moved);
         let here = here.map(|found| found.path.clone());
@@ -347,20 +363,9 @@ impl Dialog for Builds {
         if self.found.is_empty() {
             rows::take_keyboard(tx, LIST);
         }
-        for news in heard {
-            match news {
-                Heard::Found(found) => self.found.push(found),
-                Heard::Size(path, size) => {
-                    let known = self.found.iter_mut().find(|found| found.path == path);
-                    if let Some(found) = known {
-                        found.size = Some(size);
-                    }
-                }
-            }
-        }
+        self.take_in(heard);
         if ends {
-            self.done = true;
-            self.sort();
+            self.end();
             rows::reveal(tx, LIST, self.at);
         }
         tx.instant();
@@ -382,21 +387,11 @@ impl Builds {
             return;
         };
         super::scenes::until(|| {
-            for news in it.scan.news().unwrap_or_default() {
-                match news {
-                    Heard::Found(found) => it.found.push(found),
-                    Heard::Size(path, size) => {
-                        let known = it.found.iter_mut().find(|found| found.path == path);
-                        if let Some(found) = known {
-                            found.size = Some(size);
-                        }
-                    }
-                }
-            }
+            let heard = it.scan.news().unwrap_or_default();
+            it.take_in(heard);
             it.scan.is_done()
         });
-        it.done = true;
-        it.sort();
+        it.end();
         it.toggle(0);
         if asks {
             it.toggle(1);
@@ -435,7 +430,11 @@ fn one(app: &App, at: usize) -> El {
     };
     let look = &app.look;
     let here = at == it.at;
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let on = it.checked.contains(&found.path);
     let below = found.path.strip_prefix(&it.root).unwrap_or(&found.path);
     let below = below.display().to_string();

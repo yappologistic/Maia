@@ -1,6 +1,7 @@
 //! What is particular to the trash of the freedesktop.org specification. What every trash does is
 //! tried in [`crate::trash`].
 
+use maia_testkit::{ADMINISTRATOR, has};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -25,7 +26,9 @@ fn info_of(item: &Item) -> PathBuf {
 #[test]
 fn another_disk_has_its_own_with_paths_from_its_top() {
     let f = Fixture::new("top");
-    let Some(far) = &f.far else { return };
+    let Some(far) = f.other_disk() else {
+        return;
+    };
     fs::create_dir(far.join("deep")).unwrap();
     let path = far.join("deep/film.mkv");
     fs::write(&path, "film").unwrap();
@@ -55,7 +58,9 @@ fn another_disk_has_its_own_with_paths_from_its_top() {
 #[test]
 fn a_trash_that_is_a_link_is_not_trusted() {
     let f = Fixture::new("planted");
-    let Some(far) = &f.far else { return };
+    let Some(far) = f.other_disk() else {
+        return;
+    };
     let user = rustix::process::getuid().as_raw();
     symlink(f.folder("theirs"), far.join(format!(".Trash-{user}"))).unwrap();
     let path = far.join("secret");
@@ -119,7 +124,9 @@ fn planted(f: &Fixture, far: &Path, link: &str) -> PathBuf {
 fn a_trash_that_leads_elsewhere_is_neither_shown_nor_emptied() {
     for link in ["files", "info", "bin"] {
         let f = Fixture::new("leads-away");
-        let Some(far) = &f.far else { return };
+        let Some(far) = f.other_disk() else {
+            return;
+        };
         let bin = planted(&f, far, link);
         let before = f.tree();
         assert!(!f.trash.folders().contains(&bin), "{link}");
@@ -170,12 +177,15 @@ fn a_trash_is_known_by_name_wherever_it_is() {
 #[test]
 fn the_trash_of_somebody_else_is_left_alone() {
     let f = Fixture::new("theirs");
-    let Some(far) = &f.far else { return };
+    let Some(far) = f.other_disk() else {
+        return;
+    };
     let path = far.join("x");
     fs::write(&path, "x").unwrap();
     let item = f.trash.put(&path).unwrap();
     let bin = item.file.ancestors().nth(2).unwrap();
-    if std::os::unix::fs::chown(bin, Some(12345), None).is_err() {
+    let given = std::os::unix::fs::chown(bin, Some(12345), None);
+    if !has(ADMINISTRATOR, given.is_ok()) {
         return;
     }
     assert_eq!(f.trash.list(), []);
@@ -200,7 +210,9 @@ fn an_info_file_without_a_name_does_not_stand_for_everything() {
 #[test]
 fn what_a_disk_says_of_where_things_were_stays_on_it() {
     let f = Fixture::new("outside");
-    let Some(far) = &f.far else { return };
+    let Some(far) = f.other_disk() else {
+        return;
+    };
     let path = far.join("in/holiday.jpg");
     let outside = f.path("autostart/holiday.jpg");
     for (said, back) in [
@@ -231,7 +243,9 @@ fn open_below(top: &Path) -> Vec<PathBuf> {
 #[test]
 fn nothing_is_held_open_on_another_disk_once_a_job_is_over() {
     let f = Fixture::new("held");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     let film = far.join("film.mkv");
     write(&film, "film");
     let done = f.run(Task::Trash(vec![film.clone()]));
@@ -251,7 +265,9 @@ fn nothing_is_held_open_on_another_disk_once_a_job_is_over() {
 #[test]
 fn a_disk_swapped_for_another_gets_its_own_trash() {
     let f = Fixture::new("swapped");
-    let Some(far) = &f.far else { return };
+    let Some(far) = f.other_disk() else {
+        return;
+    };
     write(&far.join("one"), "one");
     write(&far.join("two"), "two");
     let mut throwing = f.trash.throwing();
@@ -267,7 +283,9 @@ fn a_disk_swapped_for_another_gets_its_own_trash() {
 #[test]
 fn what_is_thrown_away_through_a_link_goes_to_the_trash_of_its_disk() {
     let f = Fixture::new("through-link");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     write(&far.join("photos/a.jpg"), "a");
     write(&far.join("photos/b.jpg"), "b");
     symlink("a.jpg", far.join("photos/link")).unwrap();
@@ -303,7 +321,9 @@ fn what_is_thrown_away_through_a_link_goes_to_the_trash_of_its_disk() {
 #[test]
 fn the_disk_of_a_linked_folder_is_that_of_the_folder() {
     let f = Fixture::new("linked-disk");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     write(&far.join("photos/a.jpg"), "a");
     symlink(far.join("photos"), f.path("Pictures")).unwrap();
     // Asks the system which disks there are, and goes no further than looking.

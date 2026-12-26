@@ -358,10 +358,9 @@ mod tests {
         use std::os::linux::net::SocketAddrExt;
         use std::os::unix::net::{SocketAddr, UnixListener};
         // Perl, for a shell cannot do it.
-        let Ok(perl) = Tools::system().tool("perl") else {
+        if !maia_testkit::needs(&["perl"]) {
             return;
-        };
-        drop(perl);
+        }
         let name = format!("maia-desktop-{}", std::process::id());
         let path = std::env::temp_dir().join(&name);
         let _ = fs::remove_file(&path);

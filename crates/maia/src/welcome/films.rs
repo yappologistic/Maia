@@ -455,7 +455,7 @@ pub const MENU: Film = Film {
                 .items_center()
                 .radius(look.corner(style::CONTROL))
                 .child(rune::icon(sign_of(*command), 14.0).color(c.quiet))
-                .child(found(look, command.info().title, &marks, style::TEXT, c.ink).grow(1.0))
+                .child(found(command.info().title, &marks, style::TEXT, c.inks(false)).grow(1.0))
                 .child(key_caps(look, &caps(&it.app.keymap, *command)));
             if at == 0 { row.fill(c.hover) } else { row }
         });

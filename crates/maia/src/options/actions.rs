@@ -7,7 +7,7 @@ use maia_ui::{
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 
 /// Actions there can be. A menu with more is a list to search, not to read.
 const MOST: usize = 64;
@@ -238,6 +238,7 @@ impl Actions {
                 .role("tab")
                 .label(format!("{name}, {}", at + 1))
                 .a11y_selected(on)
+                .focus_selected(on)
                 .radius(look.corner(style::CONTROL));
             look.answers(row, on.then_some(c.press))
                 .child(line(name, style::TEXT, if on { c.ink } else { c.quiet }).grow(1.0))
@@ -254,6 +255,7 @@ impl Actions {
             .padding(8.0)
             .role("tablist")
             .label("Your actions")
+            .focus_group()
             .scroll(ScrollSpec::default())
             .children(rows);
         if beside {
@@ -359,7 +361,7 @@ fn written(look: &Look, field: Field, edit: &TextEdit) -> El {
     }
     let input = input
         .el(
-            move |app: &mut App| edit_in(app, |it: &mut Actions| it.edit(field)),
+            move |app: &mut App| app.field_in(|it: &mut Actions| it.edit(field)),
             move |app: &mut App, _: &mut Tx| {
                 app.in_dialog(|it: &mut Actions, app| {
                     let text: String = it.edit(field).text.chars().take(LONGEST).collect();

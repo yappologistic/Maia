@@ -13,7 +13,7 @@ use maia_base::work::lock;
 use super::lock::Locked;
 use super::names::{ends, ends_in};
 use super::programs::bsdtar;
-use super::{Names, Secret, gather, literal, seven, unpack, work_with};
+use super::{Names, Secret, gather, literal, seven, streams, unpack, work_with};
 use crate::job::Work;
 use crate::job::program::Program;
 use crate::landing;
@@ -105,14 +105,14 @@ impl Level {
 }
 
 /// What bsdtar is told to make an archive of the kind its name asks for.
-struct Making {
+pub(super) struct Making {
     format: &'static str,
     /// The flag for the compression around it, and what that is called among the options.
     filter: Option<(&'static str, &'static str)>,
 }
 
 impl Making {
-    fn of(name: &OsStr) -> Self {
+    pub(super) fn of(name: &OsStr) -> Self {
         let any = |endings: &[&[u8]]| ends_in(name, endings);
         let format = if any(&[b".zip", b".cbz"]) {
             "zip"
@@ -135,7 +135,13 @@ impl Making {
         Self { format, filter }
     }
 
-    fn args(&self, level: Level, locked: Locked) -> Vec<OsString> {
+    /// What it is told when it gets what goes in as a stream, whose names are in every script.
+    pub(super) fn args_for_streams(&self, level: Level) -> Vec<OsString> {
+        let names = (self.format == "zip").then_some("zip:hdrcharset=UTF-8");
+        self.args(level, names)
+    }
+
+    fn args(&self, level: Level, more: Option<&str>) -> Vec<OsString> {
         let mut args: Vec<OsString> = vec!["--format".into(), self.format.into()];
         args.extend(self.filter.map(|(flag, _)| flag.into()));
         let presses = match (self.format, self.filter) {
@@ -148,17 +154,17 @@ impl Making {
             let number = level.number(presses == "zstd");
             options.push(format!("{presses}:compression-level={number}"));
         }
-        match locked {
-            Locked::ZipAes => options.push("zip:encryption=aes256".into()),
-            Locked::ZipCrypto => options.push("zip:encryption=zipcrypt".into()),
-            Locked::No | Locked::Seven { .. } => {}
-        }
+        options.extend(more.map(str::to_owned));
         if !options.is_empty() {
             args.extend(["--options".into(), options.join(",").into()]);
         }
         args
     }
 }
+
+/// What the folder is named after that an archive is made in: not after the archive, as a program
+/// has to be told of it, and that may be long or in letters it does not know.
+pub(super) const STAGED: &str = "archive";
 
 /// What goes into an archive and how.
 #[derive(Clone, Copy, Debug)]
@@ -183,24 +189,36 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
     let from = state.bytes.get().done;
     let name = archive.file_name().unwrap_or_default();
     let program = |tool| Program::new(state, tool).reads(from, packing.bytes);
-    if let (Locked::Seven { names }, Some(password)) = (packing.locked, packing.password) {
+    let by_stream = work.archives.by_stream;
+    let locked = packing.locked;
+    let is_for_seven = by_stream || matches!(locked, Locked::Seven { .. });
+    if let Some(password) = packing
+        .password
+        .filter(|_| locked != Locked::No && is_for_seven)
+    {
         let level = format!("-mx={}", packing.level.number(false));
         let tool = seven(work.tools)?
             .within(packing.folder)
-            .args(["a", "-bso0", "-bsp0", "-y", "-t7z", "-snl", "-spd", "-p"])
-            .arg(level)
-            .args(names.then_some("-mhe=on"))
+            .args(["a", "-bso0", "-bsp0", "-y", "-snl", "-spd", level.as_str()])
+            .arg(match locked {
+                Locked::Seven { .. } => "-t7z",
+                _ => "-tzip",
+            })
+            .args(locked.args())
             .arg("--")
             .arg(archive)
             .args(packing.names);
         return work_with(program(tool), state, Some((password, 4)));
+    }
+    if by_stream {
+        return streams::pack(work, archive, packing);
     }
     let names = Names::new(packing.names, 0);
     let temporary = std::env::temp_dir();
     let tool = bsdtar(work.tools)?
         .arg("-cvf")
         .arg(archive)
-        .args(Making::of(name).args(packing.level, packing.locked))
+        .args(Making::of(name).args(packing.level, locked.option()))
         .arg("-C")
         .arg(packing.folder)
         .args(["--null", "-T"])
@@ -222,8 +240,7 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
     } else {
         tool
     };
-    let locked = packing.locked != Locked::No;
-    let password = packing.password.filter(|_| locked);
+    let password = packing.password.filter(|_| locked != Locked::No);
     work_with(program(tool), state, password.map(|password| (password, 1)))
 }
 
@@ -268,7 +285,7 @@ fn compress_all(
     };
     let bytes = gather::bytes_of(work, sources);
     work.state.bytes.set_total(bytes);
-    let stage = Stage::new(&to, name)?;
+    let stage = Stage::new(&to, STAGED.as_ref())?;
     let first = sources.first().and_then(|source| source.parent());
     let folder = first.ok_or(io::ErrorKind::InvalidInput)?;
     let inside = sources
@@ -301,11 +318,14 @@ fn compress_all(
     pack(work, &archive.path(), &packing)?;
     work.state.check()?;
     if from_there {
-        let tar = Making::of(name).format == "pax";
+        let tar = Making::of(name).format == "pax" && !work.archives.by_stream;
         gather::note_left_out(work, sources, tar);
     }
     work.state.settling();
-    fs::File::open(archive.path())?.sync_data()?;
+    // Only somebody who may write to a file can have all of it reach the disk everywhere.
+    let made = fs::File::options().write(true).open(archive.path())?;
+    made.sync_data()?;
+    drop(made);
     landing::beside(&archive, &to, name)
 }
 
@@ -362,8 +382,8 @@ mod tests {
 
     #[test]
     fn a_name_says_what_is_made() {
-        let args = |name: &str, level, locked| {
-            let args = Making::of(OsStr::new(name)).args(level, locked);
+        let args = |name: &str, level, locked: Locked| {
+            let args = Making::of(OsStr::new(name)).args(level, locked.option());
             args.join(OsStr::new(" ")).into_string().unwrap()
         };
         let (no, normal) = (Locked::No, Level::Normal);
@@ -374,6 +394,11 @@ mod tests {
         assert_eq!(args("a.tar.gz", Level::Fast, no), gz);
         let zip = "--format zip --options zip:compression-level=6,zip:encryption=aes256";
         assert_eq!(args("a.zip", normal, Locked::ZipAes), zip);
+        let stream = Making::of(OsStr::new("a.zip")).args_for_streams(normal);
+        assert_eq!(
+            stream.last().unwrap(),
+            "zip:compression-level=6,zip:hdrcharset=UTF-8"
+        );
         assert_eq!(Format::of("x.TAR.XZ"), Some(Format::TarXz));
         assert_eq!((Format::of("x.rar"), Format::of(".zip")), (None, None));
     }

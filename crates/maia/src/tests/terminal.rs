@@ -1,6 +1,5 @@
 //! The terminal under the files.
 
-#[cfg(target_os = "linux")]
 use std::path::Path;
 
 use maia_config::Command;
@@ -60,7 +59,7 @@ impl Stage {
 fn a_terminal_opens_takes_what_is_typed_and_closes() {
     let mut it = Stage::new(&["a.txt", "b.txt"]);
     it.terminal_prints("ready\\n");
-    it.press("ctrl `");
+    it.press("apart `");
     it.terminal_shows("ready");
     assert!(it.terminal_has_keys());
     it.write("abc");
@@ -73,9 +72,9 @@ fn a_terminal_opens_takes_what_is_typed_and_closes() {
     let above = (x + w * 0.5, y - 60.0);
     it.drag(above, above);
     assert!(!it.terminal_has_keys());
-    it.press("ctrl `");
+    it.press("apart `");
     assert!(it.terminal_has_keys() && it.app().terminal.is_open());
-    it.press("ctrl `");
+    it.press("apart `");
     assert!(!it.app().terminal.is_open());
     assert!(!it.shows("ready"));
     it.press("down");
@@ -105,15 +104,9 @@ fn letters_of_a_third_level_are_only_letters() {
     it.run(Command::NewTerminal);
     it.terminal_shows("ready");
     // Windows has the key for them held as Ctrl and Alt.
-    let mods = Mods {
-        ctrl: true,
-        alt: true,
-        cmd: true,
-        ..Mods::default()
-    };
     it.window.key(rune::KeyEvent {
         key: rune::Key::Text("@".to_owned()),
-        mods,
+        mods: Stage::mods_of("apart alt"),
     });
     it.press("enter");
     it.terminal_shows("@\n@");
@@ -255,8 +248,13 @@ fn text_is_selected_copied_and_pasted() {
 fn links_open_where_they_lead() {
     let mut it = Stage::new(&["Letters/bank.txt", "notes.md"]);
     let letters = it.path("Letters");
-    let shown = letters.display().to_string().replace('\\', "\\\\");
-    it.terminal_prints(&format!("{shown}\\nnotes.md\\n"));
+    let written = |path: &Path| path.display().to_string().replace('\\', "\\\\");
+    // The folder it is in is told as shells do.
+    it.terminal_prints(&format!(
+        "\\033]9;9;{}\\033\\\\{}\\nnotes.md\\n",
+        written(&it.path("")),
+        written(&letters)
+    ));
     it.run(Command::NewTerminal);
     it.terminal_shows("notes.md");
     let ctrl = Stage::mods_of("ctrl");
@@ -280,6 +278,56 @@ fn links_open_where_they_lead() {
     it.held(Mods::default());
     assert_eq!(it.names(), ["Letters", "notes.md"]);
     assert_eq!(it.chosen(), ["notes.md"], "a file is shown in its folder");
+}
+
+#[test]
+fn lines_that_a_shell_would_run_are_asked_about() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.terminal_prints("ready\\n");
+    it.run(Command::NewTerminal);
+    it.terminal_shows("ready");
+    let pastes = |it: &mut Stage, text: &str| {
+        it.board.set_text(text);
+        it.press("ctrl shift v");
+    };
+    // One waits for Enter.
+    pastes(&mut it, "one\r\n");
+    it.terminal_shows("one");
+    assert!(it.app().over.dialog.is_none());
+    it.press("enter");
+    it.terminal_shows("one\none");
+    pastes(&mut it, "two\nthree\n");
+    assert!(it.shows("Paste 2 lines?"));
+    it.press("escape");
+    assert!(it.terminal_has_keys(), "and one types on");
+    assert!(!it.app().terminal_text().contains("two"));
+    pastes(&mut it, "two\nthree\n");
+    it.click("paste/yes");
+    it.terminal_shows("two\nthree");
+    assert!(it.terminal_has_keys() && it.app().over.dialog.is_none());
+}
+
+#[test]
+fn a_link_says_where_it_leads_when_its_words_do_not() {
+    let mut it = Stage::new(&[]);
+    it.terminal_prints(
+        "\\033]8;;https://harbor.example/x\\033\\\\my bank\\033]8;;\\033\\\\\\nhttps://lamp.example\\n",
+    );
+    it.run(Command::NewTerminal);
+    it.terminal_shows("lamp.example");
+    let over = |it: &mut Stage, row: f32| {
+        let at = it.cell(3.0, row);
+        it.window.pointer_move(at.0, at.1);
+        it.held(Stage::mods_of("ctrl"));
+        it.rest();
+        it.window.find("terminal/leads").is_some()
+    };
+    assert!(over(&mut it, 0.0) && it.shows("https://harbor.example/x"));
+    assert!(!over(&mut it, 1.0), "that one can be read");
+    assert!(over(&mut it, 0.0));
+    it.held(Mods::default());
+    it.rest();
+    assert!(it.window.find("terminal/leads").is_none());
 }
 
 #[test]
@@ -355,7 +403,7 @@ fn the_persons_own_terminal_opens_in_the_folder() {
     let id = it.app().panels.active();
     it.app().go(id, crate::tab::Moment::new(letters.clone()));
     it.rest();
-    it.press("ctrl shift `");
+    it.press("apart shift `");
     let text = wait_for(&said);
     assert_eq!(Path::new(text.trim()), letters);
 }

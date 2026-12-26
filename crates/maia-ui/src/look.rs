@@ -1,6 +1,7 @@
 //! What a view has to know to draw itself.
 
 use maia_theme::Colors;
+pub use maia_theme::Inks;
 use rune::{Color, El};
 
 use crate::show::cap;

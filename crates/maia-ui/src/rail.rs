@@ -1,6 +1,6 @@
 //! Parts of something one under the other, to go to one of them.
 
-use rune::{El, Icon, ScrollSpec};
+use rune::{El, FocusGroupAxis, Icon, ScrollSpec};
 
 use crate::look::Look;
 use crate::show::line;
@@ -44,6 +44,7 @@ impl Part {
             .items_center()
             .role("tab")
             .a11y_selected(self.on)
+            .focus_selected(self.on)
             .radius(look.corner(style::CONTROL));
         let row = look.answers(row, self.on.then_some(c.press)).child(sign);
         if !wide {
@@ -56,7 +57,8 @@ impl Part {
     }
 }
 
-/// The rail that `parts` are in.
+/// The rail that `parts` are in. Tab goes to the one that is shown and then past the rail; the
+/// arrows go from part to part.
 pub fn rail(look: &Look, key: &str, label: &str, wide: bool, parts: Vec<El>) -> El {
     let [with, without] = RAIL;
     let parts = rune::col()
@@ -67,6 +69,8 @@ pub fn rail(look: &Look, key: &str, label: &str, wide: bool, parts: Vec<El>) -> 
         .gap(2.0)
         .role("tablist")
         .label(label)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
         .scroll(ScrollSpec::default())
         .children(parts);
     let edge = rune::el().w(1.0).h_full().fill(look.colors.line);

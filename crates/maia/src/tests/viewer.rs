@@ -147,8 +147,7 @@ fn a_label_is_put_on_and_taken_off() {
             .unwrap_or_default()
     };
     stage.press("ctrl 1");
-    if stage.shows("can't") {
-        // The disk that tests run on keeps no tags.
+    if !maia_testkit::has(maia_testkit::TAGS, !stage.shows("can't")) {
         return;
     }
     stage.comes_to("it is red", |stage| tags(stage) == ["Red"]);
@@ -166,7 +165,7 @@ fn turning_needs_a_program_and_says_so() {
 #[test]
 fn a_picture_is_turned_where_it_is() {
     let mut stage = viewing();
-    if !stage.lend(&["magick"]) && !stage.lend(&["convert"]) {
+    if !stage.lend_magick() {
         return;
     }
     stage.press("l");

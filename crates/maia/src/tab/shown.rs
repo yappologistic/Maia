@@ -116,6 +116,7 @@ impl Tab {
         if self.filter.text.trim().is_empty() {
             // What was found stays in front among all the others.
             self.choice.go_on_from(self.in_front());
+            self.glance = Some(Glance::Ordered);
         } else {
             // Enter opens the first that is found.
             self.choice.start_at_first(true);
@@ -160,21 +161,26 @@ impl Tab {
         }
     }
 
+    /// Works the list out anew. What the keyboard is at stays in sight wherever it goes.
+    fn rearrange(&mut self) {
+        self.glance = Some(Glance::Ordered);
+        self.refresh();
+    }
+
     /// Orders by `key`, or the other way round.
     pub fn sort_by(&mut self, key: SortKey, desc: Option<bool>) {
         match desc {
             Some(desc) => (self.settings.sort, self.settings.desc) = (key, desc),
             None => self.settings.sort_by(key),
         }
-        self.glance = Some(Glance::Cursor);
-        self.refresh();
+        self.rearrange();
     }
 
     /// Groups by `by`, with every group open.
     pub fn group_by(&mut self, by: GroupBy) {
         self.settings.group = by;
         self.closed = Arc::default();
-        self.refresh();
+        self.rearrange();
     }
 
     /// Folds the group called `label`, or opens it.

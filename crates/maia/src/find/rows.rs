@@ -1,13 +1,12 @@
 //! What the sheets that find something have in common: a list the keys of the field move through,
 //! and how a row of it looks.
 
-use std::ops::Range;
 use std::path::Path;
 
 use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
-use maia_ui::{Look, file_sign, folder_sign, hint, line, live_text, style};
-use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
+use maia_ui::{Inks, Look, file_sign, folder_sign, hint, line, live_text, style};
+use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
 use crate::dialog::Dialog;
@@ -50,7 +49,7 @@ pub fn step(at: &mut usize, count: usize, event: &KeyEvent, empty: bool) -> bool
 
 /// Whether a key is for the list: a button that has the focus keeps its own.
 pub fn is_free(tx: &Tx) -> bool {
-    let on_list = |key: &str| key.contains("/list");
+    let on_list = |key: &str| key.contains("/list") || key.contains("/row/");
     tx.text_focused() || tx.focused().is_none_or(on_list)
 }
 
@@ -92,18 +91,6 @@ pub fn rows(
     high: impl Fn(&App, usize) -> f32 + 'static,
     row: impl Fn(&App, usize) -> El + 'static,
 ) -> El {
-    rows_seen(app, key, count, high, row, |_, _| {})
-}
-
-/// The same, which tells `seen` what rows are on screen.
-pub fn rows_seen(
-    app: &App,
-    key: &'static str,
-    count: usize,
-    high: impl Fn(&App, usize) -> f32 + 'static,
-    row: impl Fn(&App, usize) -> El + 'static,
-    seen: impl Fn(&mut App, Range<usize>) + 'static,
-) -> El {
     let whole = whole((0..count).map(|at| high(app, at)));
     let inside = rune::col()
         .key(format!("{key}/rows"))
@@ -115,11 +102,7 @@ pub fn rows_seen(
             move |_: &App, at| row_key(key, at).into(),
             move |app: &App, at| row(app, at),
         )
-        .virtual_row_heights(high)
-        .on_visible_rows(move |app: &mut App, rows| {
-            seen(app, rows);
-            false
-        });
+        .virtual_row_heights(high);
     rune::col()
         .key(key)
         .w_full()
@@ -192,23 +175,10 @@ pub fn sign(look: &Look, path: &Path, folder: bool, size: f32) -> El {
 
 /// `name` with the letters that `typed` finds in the accent, cut at its end where there is no
 /// room.
-pub fn found(look: &Look, name: &str, typed: &str, font: rune::TextStyle, ink: Color) -> El {
-    let places = (!typed.trim().is_empty())
-        .then(|| Needle::new(typed).places(name))
-        .flatten()
-        .map(|(_, places)| places)
-        .unwrap_or_default();
-    maia_ui::found(look, name, &places, font, ink)
-}
-
-/// The inks of a row's name and of the rest, where the keyboard is and elsewhere.
-pub fn inks(look: &Look, here: bool) -> (Color, Color) {
-    let c = &look.colors;
-    if here {
-        (c.on_selected, c.quiet_on_selected)
-    } else {
-        (c.ink, c.quiet)
-    }
+pub fn found(name: &str, typed: &str, font: rune::TextStyle, inks: Inks) -> El {
+    let places = Needle::new(typed.trim()).places(name);
+    let places = places.map(|(_, places)| places).unwrap_or_default();
+    maia_ui::found(name, &places, font, inks)
 }
 
 /// The words at the left of the foot of a sheet, which are read out when they change.

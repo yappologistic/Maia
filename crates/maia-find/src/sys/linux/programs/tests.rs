@@ -10,9 +10,9 @@ const SOON: Duration = Duration::from_secs(5);
 
 /// Runs a copy of `sleep` called `name`, in `folder`, with `input` open.
 fn sleeper(tree: &Tree, name: &str, folder: &str, input: Stdio) -> Option<Running> {
-    let sleep = ["/usr/bin/sleep", "/bin/sleep"]
-        .iter()
-        .find(|path| Path::new(path).exists())?;
+    let sleep = ["/usr/bin/sleep", "/bin/sleep"].map(Path::new);
+    let sleep = sleep.into_iter().find(|path| path.exists());
+    let sleep = maia_testkit::found("sleep", sleep)?;
     let program = tree.path("bin").join(name);
     std::fs::create_dir_all(tree.path("bin")).unwrap();
     std::fs::copy(sleep, &program).unwrap();

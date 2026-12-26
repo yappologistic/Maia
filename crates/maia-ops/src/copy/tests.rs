@@ -4,7 +4,7 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::time::Duration;
 
-use maia_testkit::{link, no_text, pipe};
+use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
 use super::*;
 use crate::fixture::{Disk, Fixture, until};
@@ -206,7 +206,7 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
     // Deeper than a path may be long.
     let mut place = f.place("from");
     let name = &no_text(&"x".repeat(199), "");
-    if !f.takes(name) {
+    if !has(NO_TEXT, f.takes(name)) {
         return;
     }
     place.folder().new_folder(place.name()).unwrap();

@@ -106,6 +106,12 @@ fn a_paste_cannot_type() {
         assert_eq!(sent.matches('\x1b').count(), 2, "{sent:?}");
         assert!(!sent.contains('\u{9b}'));
     }
+    // Ctrl+C ends the paste for the shell, and the rest would run.
+    for bracketed in [true, false] {
+        let sent = paste_bytes("a\x03\x04\x1a\x7f\u{85}\tb\n", bracketed);
+        let sent = String::from_utf8(sent).unwrap();
+        assert!(sent.contains("a\tb\r"), "{sent:?}");
+    }
 }
 
 #[test]
@@ -336,7 +342,9 @@ fn links_in_text() {
     );
     let folder = TempFolder::new();
     let file = file(&folder, "sub/file.rs", "");
-    let found = |path: &str, base: Option<&Path>| resolve(Path::new(path), base, folder.path());
+    let found = |path: &str, base: Option<&Path>| {
+        resolve(Path::new(path), base, folder.path(), folder.path())
+    };
     assert_eq!(
         found("sub/file.rs", Some(folder.path())),
         Some((file, false))

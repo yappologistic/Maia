@@ -109,17 +109,15 @@ pub fn text_bytes(text: &str, alt: bool) -> Vec<u8> {
 }
 
 /// Pasted text, with line breaks as Enter sends them, and marked as pasted when the program
-/// asked for that.
+/// asked for that. Of what is no text only tabs stay: a page can put what a key sends in between
+/// its words. The end mark within the text, or Ctrl+C, which ends the paste for the shell, would
+/// have what follows run as if it was typed.
 pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
-    if !bracketed {
-        return text.into_bytes();
+    let text = text.replace(|c: char| c.is_control() && !matches!(c, '\t' | '\r'), "");
+    if bracketed {
+        format!("\x1b[200~{text}\x1b[201~").into_bytes()
+    } else {
+        text.into_bytes()
     }
-    // Text that holds the end mark would have what follows it run as if it was typed. Without
-    // escape characters there is no mark, however the pieces around one come together.
-    let inside: String = text
-        .chars()
-        .filter(|c| !matches!(c, '\x1b' | '\u{9b}'))
-        .collect();
-    format!("\x1b[200~{inside}\x1b[201~").into_bytes()
 }

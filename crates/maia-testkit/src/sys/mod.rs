@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use maia_base::tool::Tools;
 
+use crate::needs::{JUNCTIONS, PIPES, found, has};
+
 #[cfg(target_os = "linux")]
 pub use linux::SilentDisk;
 #[cfg(not(target_os = "linux"))]
@@ -60,24 +62,24 @@ pub fn lend(folder: &Path, name: &str) -> bool {
 
 /// As [`lend`], with variables that the program finds set.
 pub fn lend_with(folder: &Path, name: &str, variables: &[(&str, &OsStr)]) -> bool {
-    let real = Tools::system().find(name);
-    if let Some(real) = &real {
-        std::fs::create_dir_all(folder).expect("a folder for programs");
-        link_program(folder, name, real, variables);
-    }
-    real.is_some()
+    let Some(real) = found(name, Tools::system().find(name)) else {
+        return false;
+    };
+    std::fs::create_dir_all(folder).expect("a folder for programs");
+    link_program(folder, name, &real, variables);
+    true
 }
 
 /// Makes a link at `at` that leads to `to`, in place of one that is there. False when the system
 /// does not let this person make any: Windows asks for a right that not everybody has.
 pub fn link(to: impl AsRef<Path>, at: &Path) -> bool {
-    make_link(to.as_ref(), at)
+    has("links", make_link(to.as_ref(), at))
 }
 
 /// Has the empty name `at` lead to the folder `to` the way Windows does for anybody, which is no
 /// link and yet leads elsewhere. False on other systems.
 pub fn junction(to: &Path, at: &Path) -> bool {
-    make_junction(to, at)
+    has(JUNCTIONS, make_junction(to, at))
 }
 
 /// Has the system hide what is at `at`. Its name begins with a dot, which is all it takes on Linux
@@ -89,7 +91,7 @@ pub fn hide(at: &Path) {
 /// Makes a named pipe, which whoever opens it the usual way waits for. False on a system that has
 /// none among its files.
 pub fn pipe(at: &Path) -> bool {
-    make_pipe(at)
+    has(PIPES, make_pipe(at))
 }
 
 /// A name with something that is no text between `before` and `after`. The disks of macOS take no
@@ -179,7 +181,6 @@ mod tests {
     fn programs_of_the_system_can_be_lent() {
         let folder = TempFolder::new();
         let tools = Tools::stand_ins(folder.path());
-        assert!(!lend(folder.path(), "nobody-has-this"));
         assert!(!tools.have("sh"));
         assert!(lend(folder.path(), "sh"));
         let answer = tools.tool("sh").unwrap().args(["-c", "echo here"]);

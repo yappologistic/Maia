@@ -9,11 +9,11 @@ use std::sync::mpsc::Receiver;
 use maia_base::{mounts, say, the_bin, time};
 use maia_find::versions::{Version, Versions, copy_name};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Kind, hairline, icons, line, style, words};
+use maia_ui::{Button, Dialog as Sheet, Inks, Kind, hairline, icons, line, style, words};
 use rune::{Cx, El, KeyEvent, Tx};
 
 use super::name_of;
-use super::rows::{self, TWO, inks, nothing, row, rows_alone, status, step};
+use super::rows::{self, TWO, nothing, row, rows_alone, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use preview::Preview;
@@ -253,7 +253,11 @@ fn one(app: &App, at: usize) -> El {
     };
     let look = &app.look;
     let here = at == it.at;
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let day = day(app, version);
     let kept = if version.label.is_empty() {
         version.keeper.name()

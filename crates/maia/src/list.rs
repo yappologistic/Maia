@@ -21,7 +21,7 @@ use std::sync::Arc;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
-use maia_ui::{Look, dot, icons, style};
+use maia_ui::{Inks, Look, dot, found, icons, style};
 use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
@@ -229,9 +229,9 @@ pub fn about_item(app: &App, tab: &Tab, id: u32, item: &Item<'_>) -> String {
 }
 
 /// A name with the letters that the filter found in the accent.
-pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, ink: Color) -> El {
+pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, inks: Inks) -> El {
     let (name, places) = name_found(app, tab, item);
-    maia_ui::found(&app.look, &name, &places, font, ink)
+    found(&name, &places, font, inks)
 }
 
 /// The name as it is shown, and which of its letters the filter found.
@@ -377,8 +377,11 @@ pub fn tells_what_is_seen(rows: El, panel: Id, tab: u64, laid: &Arc<Laid>) -> El
 /// `el`, the viewport of the list of `tab`, keeps its place in the tab and has bars that show it.
 pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El {
     let (id, along, on) = (tab.id, ways == Ways::Along, panel);
-    let el = el.key(key(tab)).on_scroll_offset_state(
-        move |app: &mut App, at: ScrollPos, tx: &mut Tx| {
+    // At its top it stays there, whatever comes in above what was first.
+    let el = el
+        .scroll_anchor_off_top()
+        .key(key(tab))
+        .on_scroll_offset_state(move |app: &mut App, at: ScrollPos, tx: &mut Tx| {
             let far = if along { at.offset[0] } else { at.offset[1] };
             let Some(panel) = app.panels.get_mut(panel) else {
                 return;
@@ -395,8 +398,7 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
             // Nothing drawn depends on it: the list moves by itself.
             app.ribbon_moved(on, &at);
             tx.live_only();
-        },
-    );
+        });
     // What is found later may belong before what is there. That stays under the eyes of whoever
     // has moved the list, and everyone else sees the first of all.
     with_bars(look, el.scroll_anchor_off_top(), ways)

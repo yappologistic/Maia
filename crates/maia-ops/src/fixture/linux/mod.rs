@@ -2,6 +2,7 @@
 
 mod caseless;
 
+use maia_testkit::{MOUNTING, found};
 use std::ffi::CString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,19 +26,20 @@ impl Disk {
     /// One of so many kilobytes. `None` where this may not be mounted.
     pub(crate) fn small(at: &Path, size: u32) -> Option<Self> {
         let size = CString::new(format!("size={size}k")).unwrap();
-        mount("tmpfs", at, "tmpfs", MountFlags::empty(), Some(&*size)).ok()?;
+        let made = mount("tmpfs", at, "tmpfs", MountFlags::empty(), Some(&*size));
+        found(MOUNTING, made.ok())?;
         Some(Self(at.to_owned()))
     }
 
     /// What is in `from` shown a second time.
     pub(crate) fn again(from: &Path, at: &Path) -> Option<Self> {
-        mount(from, at, "", MountFlags::BIND, None).ok()?;
+        found(MOUNTING, mount(from, at, "", MountFlags::BIND, None).ok())?;
         Some(Self(at.to_owned()))
     }
 
     /// One that takes "a" and "A" for one name. `None`, said, where that cannot be mounted.
     pub(super) fn caseless(at: &Path) -> Option<Self> {
-        caseless::mount_at(at)?;
+        found(MOUNTING, caseless::mount_at(at))?;
         Some(Self(at.to_owned()))
     }
 

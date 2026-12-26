@@ -176,8 +176,7 @@ impl Places {
                     it.reading = None;
                     it.folder = Some((folder, names));
                     it.look(app);
-                    finder.mark(0);
-                    finder.find_again();
+                    finder.begin();
                     News::Some
                 });
             },

@@ -47,6 +47,24 @@ fn thrown_away_listed_restored_and_deleted() {
     assert!(!item.file.exists() && f.trash.list().is_empty());
 }
 
+/// A list that is looked at for a while may be old: by then something else can lie in the trash
+/// under the name that is remembered.
+#[test]
+fn a_newer_thing_of_the_same_name_is_not_taken_for_the_one_that_was_listed() {
+    let f = Fixture::new("stale");
+    let item = f.trash.put(&f.write("a.txt", "newer")).unwrap();
+    assert_eq!(f.trash.list(), std::slice::from_ref(&item));
+    let stale = Item {
+        deleted: item.deleted.map(|at| at - 60),
+        ..item.clone()
+    };
+    for refused in [f.trash.purge(&stale), f.trash.restore(&stale)] {
+        assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+    assert_eq!(read(&item.file), "newer");
+    f.trash.restore(&item).unwrap();
+}
+
 #[test]
 fn one_name_thrown_away_often_keeps_every_version() {
     let f = Fixture::new("versions");

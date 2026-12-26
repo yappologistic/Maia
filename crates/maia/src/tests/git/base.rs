@@ -91,7 +91,7 @@ fn ignored_files_are_faint_or_gone_or_like_others_as_the_settings_say() {
 fn only_changed_files_are_listed_until_it_is_asked_again() {
     let mut stage = Stage::harbor(demo::changed);
     let all = stage.names();
-    stage.press("ctrl shift g");
+    stage.press("apart shift g");
     assert_eq!(stage.names(), ["data", "docs", "src", "notes.txt"]);
     assert_eq!(stage.said(), "Showing only changed files");
     assert_eq!(stage.app().is_on(Command::OnlyChanged), Some(true));
@@ -288,13 +288,12 @@ fn what_is_chosen_is_shared_and_ignored() {
 #[test]
 fn a_web_link_is_opened_with_the_desktops_own_tool() {
     let mut stage = Stage::harbor(demo::clean);
-    let folder = stage.folder.path().to_owned();
-    program(&folder, "xdg-open", "echo \"$1\" > \"$0.asked\"");
+    let Some(asked) = opens_pages(&stage) else {
+        return;
+    };
     stage.pick("src");
     stage.run(Command::OpenWebLink);
-    let asked = folder.join("tools/xdg-open.asked");
-    until(&mut stage, |_| asked.exists());
-    let asked = std::fs::read_to_string(asked).unwrap();
+    let asked = stage.written(&asked);
     assert!(
         asked.starts_with("https://github.com/example/harbor/tree/"),
         "{asked}"

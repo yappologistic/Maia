@@ -27,9 +27,11 @@ sensitive() {
     keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects" /s
     keys "$hive\\Software\\RegisteredApplications" /s
   done
-  # Without what Windows itself remembers there, of texts it has shown for one. No kind of file and
-  # no extension is registered in that part.
-  keys 'HKCU\Software\Classes' /s | grep -vF 'Software\Classes\Local Settings' || true
+  # Without what Windows itself remembers there, of texts it has shown for one, and of icons that
+  # programs of the computer put beside the clock meanwhile. No kind of file and no extension is
+  # registered in those parts.
+  keys 'HKCU\Software\Classes' /s | grep -vF 'Software\Classes\Local Settings' \
+    | grep -vE 'Software\\Classes\\AppUserModelId($|\\NotifyIconGeneratedAumid_)' || true
   keys 'HKCU\Environment' /s
   keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts' /s
   keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths' /s
@@ -44,7 +46,8 @@ sensitive() {
 traces() {
   keys HKCU /s /f Maia | grep -i maia \
     | grep -viE 'MuiCache|UserAssist|AppCompatFlags|FeatureUsage|SessionInfo|SearchSettings' \
-    | grep -vF 'Microsoft\Windows\CurrentVersion\Start\' || true
+    | grep -vF -e 'Microsoft\Windows\CurrentVersion\Start\' \
+      -e 'Microsoft\Windows\CurrentVersion\UFH\SHC' || true
 }
 
 # The programs of this person. The key itself is made by Windows when a first one comes.

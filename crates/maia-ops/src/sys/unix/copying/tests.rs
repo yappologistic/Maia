@@ -1,5 +1,6 @@
 //! What comes along with a copy here: bytes by every way, holes, permissions and attributes.
 
+use maia_testkit::{ADMINISTRATOR, has};
 use std::fs::{self, Permissions};
 use std::hash::RandomState;
 use std::io::{Read, Seek, Write};
@@ -136,8 +137,8 @@ fn a_copy_takes_its_new_places_label_and_a_move_keeps_its_own() {
     let f = Fixture::new("labels");
     let key = f.write("key.pub", "k");
     let name = "security.maia-test";
-    if rustix::fs::lsetxattr(&key, name, b"ssh_home_t", XattrFlags::empty()).is_err() {
-        // Only an administrator can set one.
+    let labelled = rustix::fs::lsetxattr(&key, name, b"ssh_home_t", XattrFlags::empty());
+    if !has(ADMINISTRATOR, labelled.is_ok()) {
         return;
     }
     for (purpose, to, kept) in [
@@ -155,7 +156,8 @@ fn a_copy_does_not_lend_out_its_makers_rights() {
     let f = Fixture::new("setuid");
     let tool = f.write("tool", "x");
     let someone = Some(12_345);
-    if std::os::unix::fs::chown(&tool, someone, someone).is_err() {
+    let given = std::os::unix::fs::chown(&tool, someone, someone);
+    if !has(ADMINISTRATOR, given.is_ok()) {
         return;
     }
     fs::set_permissions(&tool, Permissions::from_mode(0o6755)).unwrap();

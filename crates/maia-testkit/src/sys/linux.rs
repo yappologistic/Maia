@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use rustix::mount::{MountFlags, UnmountFlags, mount, unmount};
 
+use crate::needs::{MOUNTING, found};
+
 /// How long something may take that does not wait for the disk.
 const SOON: Duration = Duration::from_secs(1);
 /// After this the disk is gone, so that a test that waits for it comes to its end.
@@ -27,6 +29,10 @@ pub struct SilentDisk {
 impl SilentDisk {
     /// Puts one over the folder `at`. `None` where this may not be mounted.
     pub fn mount(at: &Path) -> Option<Self> {
+        found(MOUNTING, Self::over(at))
+    }
+
+    fn over(at: &Path) -> Option<Self> {
         let mut how = File::options();
         let fuse = how.read(true).write(true).open("/dev/fuse").ok()?;
         let number = fuse.as_raw_fd();

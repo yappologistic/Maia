@@ -255,6 +255,8 @@ fn system(kind: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use maia_base::can;
+
     use super::*;
 
     fn drive(device: &str, mounts: &[&str]) -> Drive {
@@ -301,22 +303,31 @@ mod tests {
             .collect();
         let size = say::size(31 << 30);
         let (plain, shut) = (format!("{size} Volume"), format!("Encrypted {size}"));
-        assert_eq!(
-            said,
-            [
-                ("System", On::System, "ext4"),
-                ("Trip", On::Stick, "FAT32"),
-                ("far", On::Share, "SFTP"),
-                (plain.as_str(), On::Stick, "FAT32"),
-                (shut.as_str(), On::Stick, "Encrypted"),
-            ]
-        );
-        let [system, trip, _, unmounted, locked] = &all[..] else {
+        let mounted = [
+            ("System", On::System, "ext4"),
+            ("Trip", On::Stick, "FAT32"),
+            ("far", On::Share, "SFTP"),
+        ];
+        let unmounted = [
+            (plain.as_str(), On::Stick, "FAT32"),
+            (shut.as_str(), On::Stick, "Encrypted"),
+        ];
+        assert!(said.starts_with(&mounted), "{said:?}");
+        // They are for those systems where Maia mounts drives.
+        let expected: &[_] = if can::MOUNT { &unmounted } else { &[] };
+        assert_eq!(said.get(mounted.len()..), Some(expected));
+        let [system, trip, _, others @ ..] = &all[..] else {
             panic!("{all:?}");
         };
         assert!(system.is_mounted() && system.room.is_some());
         assert_eq!(trip.about(), "4 B free");
         assert_eq!(trip.size(), "96 B of 100 B");
+        if !can::MOUNT {
+            return;
+        }
+        let [unmounted, locked] = others else {
+            panic!("{others:?}");
+        };
         assert_eq!(unmounted.path, Path::new("maia:drive:/dev/sdc1"));
         assert_eq!(unmounted.about(), format!("{size}, not mounted"));
         assert_eq!(locked.about(), format!("{size}, locked"));

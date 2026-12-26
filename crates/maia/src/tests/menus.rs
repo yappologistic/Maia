@@ -1,5 +1,4 @@
-use maia_base::can;
-use maia_base::words::BIN;
+use maia_base::{bin, can};
 
 use super::*;
 
@@ -34,6 +33,28 @@ fn the_menu_of_a_file_is_found_by_typing() {
     stage.write("dupl");
     stage.press("enter");
     assert!(stage.app().over.popup.is_none() && stage.is("a (1).txt"));
+}
+
+#[test]
+fn the_menu_of_all_that_is_chosen_needs_no_cursor() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.press("ctrl a");
+    stage.press("shift f10");
+    assert!(has(&stage, "Copy As") && !has(&stage, "New Folder"));
+    // It hangs at the first of them.
+    let [_, top, ..] = place(&stage);
+    let first = stage.item("a.txt");
+    assert!(top - stage.at(&first).1 < 40.0);
+}
+
+#[test]
+fn the_keys_for_it_open_the_menu_of_what_is_chosen() {
+    for key in ["menu", "shift f10"] {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.press("down");
+        stage.press(key);
+        assert!(has(&stage, "Copy As"), "{key}");
+    }
 }
 
 #[test]
@@ -242,9 +263,9 @@ fn a_press_with_the_other_button_opens_the_menu_there() {
 #[test]
 fn a_menu_moves_up_to_show_all_of_it_and_stays_there_while_it_is_searched() {
     let mut stage = Stage::sized((1000.0, 760.0), &["a.txt", "b.txt"]);
-    let side = stage.called("link", BIN);
+    let side = stage.called("link", bin!());
     stage.right_click(&side);
-    assert_eq!(has(&stage, "Empty Trash"), can::TRASH);
+    assert_eq!(has(&stage, concat!("Empty ", bin!())), can::TRASH);
     let [left, top, ..] = place(&stage);
     assert!(
         left > 20.0 && top > 100.0,
@@ -304,13 +325,7 @@ fn an_action_of_the_persons_own_is_in_the_menu_and_asks_first() {
     stage.press("enter");
     assert!(stage.shows("Run “Mark” on 1 item?") && !stage.is("a.txt.marked"));
     stage.click("ask/0");
-    for _ in 0..200 {
-        if stage.is("a.txt.marked") {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(stage.is("a.txt.marked"));
+    stage.comes_to("it ran", |stage| stage.is("a.txt.marked"));
 }
 
 #[test]
@@ -335,13 +350,7 @@ fn pictures_can_be_looked_at_when_nothing_can_change_them() {
 #[test]
 fn a_terminal_opens_in_the_folder_the_menu_is_about() {
     let mut stage = Stage::new(&["one/inner/", "one/a.txt"]);
-    let out = stage.folder.path().join("terminal.out");
-    // It is started in the folder, or told of it.
-    let script = "printf '%s\\n' \"$PWD\" \"$@\"";
-    let script = format!("{script} > '{0}.part'\nmv '{0}.part' '{0}'", out.display());
-    for terminal in ["xterm", "wt", "open"] {
-        stage.tool(terminal, &script);
-    }
+    let out = stage.terminal_tool();
     stage.go("one");
     for (name, folder) in [("a.txt", "one"), ("inner", "one/inner")] {
         let item = stage.item(name);

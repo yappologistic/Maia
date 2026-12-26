@@ -5,6 +5,7 @@
 //! archive with one file in it.
 
 mod alike;
+mod contents;
 mod edit;
 mod gather;
 mod listing;
@@ -12,6 +13,8 @@ mod lock;
 mod make;
 mod names;
 mod programs;
+mod streams;
+mod tar;
 #[cfg(test)]
 mod tests;
 mod unpack;
@@ -33,18 +36,20 @@ use crate::job::state::State;
 use crate::place::Place;
 use crate::renew::Version;
 use crate::stage::Stage;
+use crate::sys::archives::ONLY_STREAMS;
 
 pub use edit::{Change, can_change, name_problem};
 pub use listing::{Item, Listing};
 pub use make::{Format, Level};
 pub use names::{group, is_archive, is_single, split, stem};
-pub use programs::{Lock, NEEDS, Secret, available, can_lock_seven};
+pub use programs::{Lock, NEEDS, Secret, available, can_lock};
 
 pub(crate) use edit::change;
 pub(crate) use make::{compress, free};
 pub(crate) use unpack::{extract, what};
 
-use programs::{Names, complaint, is_for_seven, literal, reading, seven, suits_seven, unpacker};
+use programs::{Names, complaint, is_for_seven, literal, reading, seven, unpacker};
+use unpack::Packed;
 
 /// Listings kept: as many as there are likely to be tabs in archives.
 const MOST_LISTINGS: usize = 8;
@@ -82,6 +87,8 @@ struct Memory {
 pub struct Archives {
     tools: Tools,
     memory: Arc<Mutex<Memory>>,
+    /// bsdtar is told no names, as it would not take every one.
+    by_stream: bool,
 }
 
 impl Archives {
@@ -90,6 +97,23 @@ impl Archives {
         Self {
             tools,
             memory: Arc::default(),
+            by_stream: ONLY_STREAMS,
+        }
+    }
+
+    /// As on a system whose bsdtar takes only some names.
+    #[cfg(test)]
+    pub(crate) fn by_stream(mut self) -> Self {
+        self.by_stream = true;
+        self
+    }
+
+    fn packed<'a>(&'a self, archive: &'a Path, password: Option<&'a Secret>) -> Packed<'a> {
+        Packed {
+            tools: &self.tools,
+            archive,
+            password,
+            by_stream: self.by_stream,
         }
     }
 
@@ -153,13 +177,21 @@ impl Archives {
     fn list_several(&self, archive: &Path, cancel: &Cancel) -> io::Result<Listing> {
         let password = self.password(archive);
         let password = password.as_ref();
-        let tool = reading(&self.tools, password)?.arg("-tvf").arg(archive);
-        let answer = run(tool, password, LONGEST_LISTING, cancel)?;
-        // At one unreadable name it goes on with the rest and says at the end that it failed.
-        if answer.ok() || !answer.out.is_empty() {
-            return Ok(listing::of_bsdtar(&answer.out, SystemTime::now()));
-        }
-        let error = complaint(&answer.complaint, password);
+        let error = if self.by_stream {
+            // Names are seen without a password, or only by 7z.
+            match streams::list(&self.packed(archive, None), cancel) {
+                Err(error) => error,
+                listing => return listing,
+            }
+        } else {
+            let tool = reading(&self.tools, password)?.arg("-tvf").arg(archive);
+            let answer = run(tool, password, LONGEST_LISTING, cancel)?;
+            // At one unreadable name it goes on with the rest and says at the end that it failed.
+            if answer.ok() || !answer.out.is_empty() {
+                return Ok(listing::of_bsdtar(&answer.out, SystemTime::now()));
+            }
+            complaint(&answer.complaint, password)
+        };
         if !is_for_seven(&error) {
             return Err(error);
         }
@@ -237,12 +269,17 @@ impl Archives {
             }
             Err(seven_complaint(&answer.complaint, password))
         };
-        if password.is_some() && suits_seven(archive) && seven(&self.tools).is_ok() {
+        if self.packed(archive, password).starts_with_seven() {
             return with_seven();
         }
-        let tool = reading(&self.tools, password)?.arg("-xOf").arg(archive);
-        let tool = tool.arg("--").arg(unpack::stored(item));
-        match answer_or(run(tool, password, most, cancel)?, password) {
+        let bytes = if self.by_stream {
+            streams::read(&self.packed(archive, password), item, most, cancel)
+        } else {
+            let tool = reading(&self.tools, password)?.arg("-xOf").arg(archive);
+            let tool = tool.arg("--").arg(unpack::stored(item));
+            answer_or(run(tool, password, most, cancel)?, password)
+        };
+        match bytes {
             Err(error) if is_for_seven(&error) => with_seven(),
             other => other,
         }
@@ -268,11 +305,7 @@ impl Archives {
         let stage = Stage::new(&at, at.name())?;
         let state = State::cancelled_by(Wake::none(), cancel);
         let password = self.password(archive);
-        let packed = unpack::Packed {
-            tools: &self.tools,
-            archive,
-            password: password.as_ref(),
-        };
+        let packed = self.packed(archive, password.as_ref());
         let listing = self.list(archive, cancel)?;
         let paths = [path.to_path_buf()];
         unpack::unpack(&packed, &state, Some((&paths, &listing)), &stage.path())?;

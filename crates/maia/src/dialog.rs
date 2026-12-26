@@ -43,17 +43,10 @@ pub enum News {
     Close,
 }
 
-/// The text of a field in the dialog that is open, for the field to write to. What is typed while
-/// the dialog goes away is lost with it.
-pub fn edit_in<T: Dialog>(
-    app: &mut App,
-    pick: impl FnOnce(&mut T) -> &mut TextEdit,
-) -> &mut TextEdit {
-    let dialog = app.over.dialog.as_deref_mut();
-    let dialog = dialog.and_then(|dialog| (dialog as &mut dyn Any).downcast_mut());
-    match dialog {
-        Some(dialog) => pick(dialog),
-        None => &mut app.input.nowhere,
+impl News {
+    /// Something to draw when `there_is`.
+    pub fn when(there_is: bool) -> Self {
+        if there_is { Self::Some } else { Self::None }
     }
 }
 

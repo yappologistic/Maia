@@ -59,7 +59,7 @@ fn a_confined_program_changes_only_what_it_may() {
 
 #[test]
 fn a_confined_program_reaches_nobody() {
-    if !crate::can::CONFINE || !Tools::system().have("bash") {
+    if !crate::can::CONFINE || !maia_testkit::needs(&["bash"]) {
         return;
     }
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

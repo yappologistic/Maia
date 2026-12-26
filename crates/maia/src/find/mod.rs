@@ -17,7 +17,7 @@ mod holders;
 mod matching;
 mod projects;
 mod quick;
-mod rows;
+pub mod rows;
 #[cfg(any(test, feature = "pictures"))]
 pub mod scenes;
 mod smart;
@@ -39,6 +39,8 @@ use maia_git::Repository;
 use rune::Tx;
 
 use crate::app::App;
+use crate::dialog::News;
+use crate::finder::How;
 use crate::tab::{Moment, Tab};
 
 pub use contents::{Inside, found_line};
@@ -206,18 +208,13 @@ impl App {
         ))
     }
 
-    /// Shows `path` in its folder, or the folder that it is: here, or in a tab of its own.
-    fn show_found(&mut self, path: PathBuf, folder: bool, apart: bool) {
-        let id = self.panels.active();
+    /// Shows `path` in its folder, or the folder that it is.
+    pub fn show_found(&mut self, path: PathBuf, folder: bool, how: How) -> News {
         let to = match path.parent().filter(|_| !folder) {
             Some(above) => Moment::at(above.to_path_buf(), path),
             None => Moment::new(path),
         };
-        if apart {
-            self.new_tab(id, to, true);
-        } else {
-            self.go(id, to);
-        }
+        self.go_as(self.panels.active(), to, how)
     }
 
     /// A folder in a title or a sentence: `home` for the home folder, else its path.
@@ -236,15 +233,6 @@ impl App {
         } else {
             self.name_of_path(path)
         }
-    }
-}
-
-/// `path` with `~` for `home`.
-fn short(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
     }
 }
 

@@ -41,7 +41,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg imagemagick exiv2 \
-            poppler-utils 7zip zip libarchive-tools sqlite3 dbus fontconfig git
+            poppler-utils 7zip zip libarchive-tools sqlite3 dbus fontconfig git perl \
+            xdg-desktop-portal libreoffice-writer-nogui
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # As it is released, without what only tests and pictures use.
       - run: cargo clippy --locked --workspace -- -D warnings
@@ -92,6 +93,20 @@ jobs:
         with:
           key: ${{ matrix.part }}
           cache-on-failure: true
+      # A test that finds none of what it needs fails here.
+      - name: Programs that Maia runs
+        if: runner.os == 'macOS'
+        run: |
+          brew install --quiet ffmpeg imagemagick exiv2 poppler sevenzip coreutils
+          command -v 7z || ln -s "$(command -v 7zz)" "$(brew --prefix)/bin/7z"
+      - name: Programs that Maia runs
+        if: runner.os == 'Windows'
+        run: |
+          of=mingw-w64-ucrt-x86_64
+          /c/msys64/usr/bin/pacman -Sy --noconfirm --needed \
+            $of-ffmpeg $of-imagemagick $of-exiv2 $of-poppler $of-sqlite3
+          # Last, so that nothing else is taken from there.
+          echo "PATH=$(cygpath -wp "$PATH:/c/msys64/ucrt64/bin")" >> "$GITHUB_ENV"
       - run: cargo clippy --locked $WHICH --all-targets --all-features -- -D warnings
       # Also when the lints found something: a run on another system should say all there is to say.
       - if: ${{ !cancelled() }}

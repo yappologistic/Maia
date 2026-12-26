@@ -240,7 +240,7 @@ pub fn shelf(app: &App, wide: f32) -> Option<El> {
     if count == 0 {
         return Some(card.child(head));
     }
-    let head = carried(head, None);
+    let head = carried(head, None, false);
     let rows = shelf.items.iter().map(|it| row(app, it));
     let list = rune::col()
         .key("shelf/list")
@@ -367,11 +367,11 @@ fn row(app: &App, it: &Kept) -> El {
         .answers(row, None)
         .help(it.path.display().to_string())
         .on_press(move |app: &mut App, _: &mut Tx| app.show_file(&path));
-    carried(row, Some(it.path.clone()))
+    carried(row, Some(it.path.clone()), it.folder == Some(true))
 }
 
-/// `el`, which carries `path` when it is dragged, or all that is on the shelf.
-fn carried(el: El, path: Option<PathBuf>) -> El {
+/// `el`, which carries `path`, a folder or not, when it is dragged, or all that is on the shelf.
+fn carried(el: El, path: Option<PathBuf>, is_folder: bool) -> El {
     super::carry::carries_what(el, move |app| {
         Some(Carried {
             paths: match &path {
@@ -379,6 +379,7 @@ fn carried(el: El, path: Option<PathBuf>) -> El {
                 None => app.files.shelf.paths(),
             },
             is_real: true,
+            is_folder,
         })
     })
 }

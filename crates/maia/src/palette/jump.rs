@@ -4,10 +4,9 @@ use maia_find::jump::{Jump, Visit};
 use maia_ui::{folder_sign, found, style};
 use rune::{El, Tx};
 
-use super::Typed;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finds, How, Row};
+use crate::finder::{self, Finds, How, Row, Shown};
 use crate::tab::Moment;
 
 /// Bars that show how used a folder is.
@@ -65,12 +64,13 @@ impl Finds for Jumps {
             .unwrap_or_default()
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
-        let (look, c) = (&app.look, &app.look.colors);
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let inks = shown.inks;
+        let look = &app.look;
         let Some(row) = self.jump.rows().get(at) else {
             return finder::heading(app, "", 0);
         };
-        let name = found(look, &row.text, &self.jump.typed(row), style::TEXT, c.ink);
+        let name = found(&row.text, &self.jump.typed(row), style::TEXT, inks);
         let parts = vec![
             folder_sign(look, 16.0, None, None),
             name.truncate_head().shrink(),
@@ -89,11 +89,7 @@ impl Finds for Jumps {
             return News::None;
         };
         let (id, to) = (app.panels.active(), Moment::new(row.path.clone()));
-        match how {
-            How::Here => app.go(id, to),
-            How::Aside => app.new_tab(id, to, true),
-        }
-        News::Close
+        app.go_as(id, to, how)
     }
 
     fn poll(&mut self, _: &mut App, _: &mut Tx) -> News {

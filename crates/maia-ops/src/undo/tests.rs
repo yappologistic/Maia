@@ -154,7 +154,9 @@ fn an_undo_that_was_cancelled_can_go_on() {
 #[test]
 fn a_move_to_another_disk_is_taken_back_and_done_again() {
     let f = Fixture::new("far-undo");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     f.write("a.txt", "new a");
     f.write("box/inner.txt", "inner");
     write(&far.join("a.txt"), "old a");
