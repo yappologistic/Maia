@@ -183,7 +183,7 @@ fn first(around: &Surroundings, places: &[PathBuf], apart: bool) -> First {
 
 /// Reads the command line and does what it says.
 pub fn start() -> ExitCode {
-    let here = std::env::current_dir().unwrap_or_else(|_| "/".into());
+    let here = std::env::current_dir().unwrap_or_else(|_| maia_base::paths::home());
     let start = Start::read(std::env::args_os().skip(1), &here);
     match start.and_then(|start| start.run(&mut std::io::stdout().lock())) {
         Ok(()) => ExitCode::SUCCESS,

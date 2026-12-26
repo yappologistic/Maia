@@ -86,6 +86,15 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_vec(bytes)
 }
 
+/// The same, as they are.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "not all bytes are names on other systems"
+)]
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    Some(OsStr::from_bytes(bytes))
+}
+
 pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
     let bytes = name.as_encoded_bytes();
     let stands = bytes.iter().find(|byte| matches!(byte, b'/' | 0));
@@ -121,15 +130,6 @@ pub(crate) fn is_in_use(error: &io::Error) -> bool {
         Errno::from_io_error(error),
         Some(Errno::BUSY | Errno::TXTBSY)
     )
-}
-
-/// The same, as they are.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "not all bytes are names on other systems"
-)]
-pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
-    Some(OsStr::from_bytes(bytes))
 }
 
 /// Whether the file at `path` is a program.

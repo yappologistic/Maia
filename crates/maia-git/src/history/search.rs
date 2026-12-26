@@ -192,7 +192,7 @@ fn tidy_path(path: &str) -> String {
 
 /// What a search begins with when a folder below the top of the work tree is shown: that folder.
 pub fn starting_text(within: &Path) -> String {
-    let path = tidy_path(&within.to_string_lossy());
+    let path = tidy_path(&crate::paths::text(within));
     if path.is_empty() {
         path
     } else if path.contains(char::is_whitespace) {

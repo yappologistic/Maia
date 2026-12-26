@@ -1,6 +1,3 @@
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::symlink;
-
 use super::*;
 use crate::act::{Op, run};
 use crate::diff::{Direction, LineKind};
@@ -32,7 +29,7 @@ fn numbered(from: u32, to: u32) -> String {
 
 #[test]
 fn both_lists_have_their_files_and_counts() {
-    let at = Fixture::new("lists");
+    let at = Fixture::new();
     at.write("both.txt", numbered(1, 9));
     at.write("gone.txt", "x\n");
     at.write("a name.txt", numbered(20, 40));
@@ -46,7 +43,6 @@ fn both_lists_have_their_files_and_counts() {
     at.write("new.txt", "one\ntwo");
     at.write("folder/x.txt", "x\n");
     at.write("data.bin", b"\0\0");
-    symlink("/etc/passwd", at.root().join("link")).unwrap();
     let work = read(&at);
     assert_eq!(work.head, Some(head));
     assert_eq!(
@@ -67,23 +63,29 @@ fn both_lists_have_their_files_and_counts() {
             (Change::Deleted, "gone.txt".into(), Some((0, 1))),
             (Change::Untracked, "data.bin".into(), None),
             (Change::Untracked, "folder/".into(), None),
-            (Change::Untracked, "link".into(), None),
             (Change::Untracked, "new.txt".into(), Some((2, 0))),
         ]
     );
-    assert_eq!(work.summary(), "2 staged \u{b7} 6 not staged");
+    assert_eq!(work.summary(), "2 staged \u{b7} 5 not staged");
     let new = diff_of(&at, "new.txt", List::Unstaged).diff;
     assert_eq!((new.lines().len(), new.text(1).as_ref()), (2, "two"));
     let nothing = |path| diff_of(&at, path, List::Unstaged).diff.nothing;
     assert_eq!(nothing("folder/"), Some(Nothing::Folder));
     assert_eq!(nothing("data.bin"), Some(Nothing::Binary));
-    let link = diff_of(&at, "link", List::Unstaged).diff;
-    assert_eq!(link.text(0), "/etc/passwd", "the link, not the file");
+}
+
+#[test]
+fn of_a_link_it_is_said_where_it_leads() {
+    let at = Fixture::new();
+    if maia_testkit::link("../settings", &at.root().join("link")) {
+        let link = diff_of(&at, "link", List::Unstaged).diff;
+        assert_eq!(link.text(0).replace('\\', "/"), "../settings");
+    }
 }
 
 #[test]
 fn before_the_first_commit_everything_is_new() {
-    let at = Fixture::new("first");
+    let at = Fixture::new();
     assert!(read(&at).is_empty());
     at.write("a.txt", "a\n");
     at.git(&["add", "a.txt"]);
@@ -101,7 +103,7 @@ fn before_the_first_commit_everything_is_new() {
 
 #[test]
 fn a_file_in_conflict_shows_its_two_sides() {
-    let at = Fixture::new("conflict");
+    let at = Fixture::new();
     at.commit("a.txt", "base\n", "Start");
     at.git(&["checkout", "-qb", "topic"]);
     at.commit("a.txt", "theirs\n", "Theirs");
@@ -121,14 +123,15 @@ fn a_file_in_conflict_shows_its_two_sides() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn names_that_are_not_text_can_be_staged() {
-    let at = Fixture::new("rawnames");
-    let name = std::ffi::OsStr::from_bytes(b"caf\xe9 *.txt");
-    fs::write(at.root().join(name), "x\n").unwrap();
+    let at = Fixture::new();
+    let name = maia_base::names::from_bytes(b"caf\xe9 *.txt".to_vec());
+    fs::write(at.root().join(&name), "x\n").unwrap();
     let work = read(&at);
     let op = Op::Stage(vec![work.unstaged[0].path.clone()]);
     run(&at.repository(), &op, &[], &|_| Ok(())).unwrap();
-    assert_eq!(read(&at).staged[0].path, Path::new(name));
+    assert_eq!(read(&at).staged[0].path, Path::new(&name));
 }
 
 /// What the index has of a file.
@@ -173,7 +176,7 @@ fn expected(diff: &Diff, old: &[u8], picked: &[usize]) -> Vec<u8> {
 
 #[test]
 fn any_lines_go_in_and_come_out_again() {
-    let at = Fixture::new("lines");
+    let at = Fixture::new();
     let mut seed = 11_u64;
     let mut next = move |below: usize| {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);

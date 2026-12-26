@@ -7,7 +7,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::say;
+use maia_base::{paths, say};
 use maia_desktop::action;
 use maia_desktop::mime::{Application, Shape, set_default};
 use maia_fs::kind::Kind;
@@ -307,8 +307,8 @@ impl App {
         } else {
             format!("{command} %F")
         };
-        let folder = files.first().and_then(|file| file.parent());
-        let folder = folder.unwrap_or(Path::new("/")).to_path_buf();
+        let folder = files.first().map(|file| paths::above(file).to_path_buf());
+        let folder = folder.unwrap_or_else(paths::home);
         let launcher = Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
             let ran = action::run(&launcher, &whole, false, &folder, &files);
@@ -339,7 +339,7 @@ impl App {
     fn run_it(&mut self, program: PathBuf, in_terminal: bool) {
         let launcher = Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
-            let folder = program.parent().unwrap_or(Path::new("/"));
+            let folder = paths::above(&program);
             let ran = if in_terminal {
                 launcher.run_in_terminal(folder, &[program.clone().into()])
             } else {

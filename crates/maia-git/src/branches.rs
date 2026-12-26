@@ -1,12 +1,13 @@
 //! What there is to switch to: branches, the remotes', stashes and other work trees.
 
 use std::collections::HashSet;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::changed::path;
+use maia_base::paths::real as real_path;
+
 use crate::git::Git;
+use crate::paths::from_git;
 use crate::repository::Repository;
 
 /// Branches that are read, the ones last worked on. Nobody scrolls through more.
@@ -154,7 +155,7 @@ fn parse_stashes(told: &str) -> Vec<Stash> {
 /// `git worktree list --porcelain -z` without the one at `root` and without those that have no
 /// files.
 fn parse_work_trees(told: &[u8], root: &Path) -> Vec<WorkTree> {
-    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let real = |path: &Path| real_path(path).unwrap_or_else(|_| path.to_owned());
     let root = real(root);
     // An empty piece ends each of them.
     let mut found = Vec::new();
@@ -162,7 +163,7 @@ fn parse_work_trees(told: &[u8], root: &Path) -> Vec<WorkTree> {
     let mut is_bare = false;
     for piece in told.split(|&byte| byte == 0) {
         if let Some(at) = piece.strip_prefix(b"worktree ") {
-            tree.path = path(at);
+            tree.path = from_git(at);
         } else if let Some(branch) = piece.strip_prefix(b"branch refs/heads/") {
             tree.branch = String::from_utf8_lossy(branch).into_owned();
         } else if let Some(hash) = piece.strip_prefix(b"HEAD ") {
@@ -190,7 +191,7 @@ mod tests {
 
     #[test]
     fn the_menu_has_everything_there_is_to_switch_to() {
-        let at = Fixture::new("branches");
+        let at = Fixture::new();
         at.commit("a.txt", "a\n", "Start\n\nAnd why.\nIndeed.");
         at.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
         at.git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);
@@ -252,7 +253,7 @@ mod tests {
 
     #[test]
     fn a_repository_without_commits_has_none() {
-        let at = Fixture::new("nobranch");
+        let at = Fixture::new();
         assert_eq!(branches(&at.repository()).unwrap(), Branches::default());
         assert!(last_message(&at.repository()).is_err());
     }

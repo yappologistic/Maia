@@ -2,7 +2,7 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, is_separator};
 
 /// The folder of ours in each base directory. All but the settings are in one, which stays on
 /// this computer.
@@ -124,10 +124,40 @@ pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
     Some(path).filter(|path| super::disk::is_program(path))
 }
 
+/// What the name of a variable begins with.
+pub(crate) const VARIABLE: char = '%';
+
+/// Whether `typed` begins with a drive: `C:`, `c:\Users`.
+pub(crate) fn begins_drive(typed: &str) -> bool {
+    let mut letters = typed.chars();
+    letters
+        .next()
+        .is_some_and(|letter| letter.is_ascii_alphabetic())
+        && letters.next() == Some(':')
+        && letters.next().is_none_or(is_separator)
+}
+
+/// `path` with every part of it written: one from the top of the drive names the drive, and a
+/// drive alone is the folder at its top.
+pub(crate) fn whole(path: PathBuf) -> PathBuf {
+    let mut parts = path.components();
+    match (parts.next(), parts.next()) {
+        (Some(Component::Prefix(_)), None) => {
+            let mut top = path.into_os_string();
+            top.push("\\");
+            top.into()
+        }
+        (Some(Component::RootDir), _) => std::path::absolute(&path).unwrap_or(path),
+        _ => path,
+    }
+}
+
 /// `text` with the variables that it names, as `%NAME%`, replaced by what they hold.
+/// Whoever writes `/` between folders means `\`.
 pub(crate) fn expand(text: &str) -> OsString {
+    let text = &text.replace('/', "\\");
     let mut out = OsString::new();
-    let mut rest = text;
+    let mut rest = text.as_str();
     while let Some((before, after)) = rest.split_once('%') {
         out.push(before);
         rest = after;
@@ -153,8 +183,26 @@ mod tests {
         assert_eq!(expand(r"%SystemRoot%\x"), format!(r"{root}\x").as_str());
         assert_eq!(
             expand("100% of %NOBODY_SET_THIS%/b"),
-            "100% of %NOBODY_SET_THIS%/b"
+            r"100% of %NOBODY_SET_THIS%\b"
         );
+    }
+
+    #[test]
+    fn drives_and_shares_are_typed_with_either_line() {
+        let typed = |text: &str| whole(expand(text).into());
+        for (text, path) in [
+            ("c:", r"c:\"),
+            ("C:/", r"C:\"),
+            ("C:/Users/ann", r"C:\Users\ann"),
+            ("//server/share/a", r"\\server\share\a"),
+            (r"\\server\share", r"\\server\share"),
+            ("notes", "notes"),
+        ] {
+            assert_eq!(typed(text), PathBuf::from(path), "{text}");
+        }
+        assert!(typed("/Windows").is_absolute() && typed("/Windows").ends_with("Windows"));
+        assert!(begins_drive("d:") && begins_drive(r"d:\x") && begins_drive("d:/"));
+        assert!(!begins_drive("d") && !begins_drive("d:x") && !begins_drive("1:"));
     }
 
     #[test]

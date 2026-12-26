@@ -1,13 +1,12 @@
 //! Files that changed, in a commit, between two commits or in the work tree.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::io;
-use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 
 use crate::git::{Git, settled};
 use crate::guard::split_at;
+use crate::paths::{from_git, to_git};
 
 /// The names and counts of the largest commits there are.
 const MOST_OUTPUT: usize = 64 << 20;
@@ -143,10 +142,6 @@ pub(crate) fn files(git: &Git, command: &[&str]) -> io::Result<Vec<ChangedFile>>
     Ok(parse(&settled(tool.run()?)?))
 }
 
-pub(crate) fn path(bytes: &[u8]) -> PathBuf {
-    OsString::from_vec(bytes.to_vec()).into()
-}
-
 /// The output of `--raw --numstat -z`: first `:modes hashes letter NUL path NUL` for every
 /// file, then `added TAB removed TAB path NUL`. One that was renamed has two paths.
 fn parse(out: &[u8]) -> Vec<ChangedFile> {
@@ -165,11 +160,10 @@ fn parse(out: &[u8]) -> Vec<ChangedFile> {
             let moved = matches!(change, Change::Renamed | Change::Copied);
             let second = if moved { pieces.next() } else { None };
             // Unmerged files are listed twice.
-            let path = path(second.unwrap_or(first));
             files.push(ChangedFile {
                 change,
-                path,
-                from: second.map(|_| self::path(first)),
+                path: from_git(second.unwrap_or(first)),
+                from: second.map(|_| from_git(first)),
                 lines: Some(Lines::default()),
             });
         } else if let Some((added, rest)) = split_at(piece, memchr::memchr(b'\t', piece))
@@ -195,15 +189,14 @@ fn parse(out: &[u8]) -> Vec<ChangedFile> {
 /// Puts the counts to their files. Both lists are of one diff and in one order, but for files
 /// that have no count.
 fn join(files: &mut [ChangedFile], counts: &[(&[u8], Option<Lines>)]) {
-    use std::os::unix::ffi::OsStrExt;
     let mut by_path: Option<HashMap<&[u8], Option<Lines>>> = None;
     for (at, file) in files.iter_mut().enumerate() {
-        let path = file.path.as_os_str().as_bytes();
+        let path = to_git(&file.path);
         file.lines = match counts.get(at) {
-            Some((name, lines)) if *name == path => *lines,
+            Some((name, lines)) if **name == *path => *lines,
             _ => by_path
                 .get_or_insert_with(|| counts.iter().copied().collect())
-                .get(path)
+                .get(&*path)
                 .copied()
                 .unwrap_or(Some(Lines::default())),
         };

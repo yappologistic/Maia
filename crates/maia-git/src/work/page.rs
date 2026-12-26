@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn lines_are_picked_and_staged_from_the_page() {
-        let at = Fixture::new("page");
+        let at = Fixture::new();
         at.commit("a.txt", "1\n2\n3\n4\n5\n", "Start");
         at.write("a.txt", "1\nA\nB\nC\n5\n");
         let mut page = Page::new(&at.repository(), Wake::none());
@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn what_is_open_and_picked_goes_when_it_is_no_longer_there() {
-        let at = Fixture::new("pagestale");
+        let at = Fixture::new();
         at.write("b.txt", "1\n");
         at.commit("a.txt", "1\n2\n", "Start");
         at.write("a.txt", "A\n2\n");
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn a_repository_that_cannot_be_read_says_so() {
-        let at = Fixture::new("pagetrouble");
+        let at = Fixture::new();
         at.write(".git/config", "[broken");
         let mut page = Page::new(&at.repository(), Wake::none());
         wait(&mut page, |page| page.trouble().is_some());

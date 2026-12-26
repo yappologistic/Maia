@@ -144,6 +144,17 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_wide(&wide)
 }
 
+/// The name that these bytes already are.
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Some(OsStr::new(text));
+    }
+    let made = name(bytes.to_vec());
+    // SAFETY: they are the very bytes of a name that is there.
+    (made.as_encoded_bytes() == bytes)
+        .then(|| unsafe { OsStr::from_encoded_bytes_unchecked(bytes) })
+}
+
 pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
     let bytes = name.as_encoded_bytes();
     let stands = |byte: &&u8| matches!(byte, 0..32 | b'/') || br#"<>:"|?*\"#.contains(byte);
@@ -227,17 +238,6 @@ pub(crate) fn is_in_use(error: &io::Error) -> bool {
     error
         .raw_os_error()
         .is_some_and(|code| known.contains(&code))
-}
-
-/// The name that these bytes already are.
-pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        return Some(OsStr::new(text));
-    }
-    let made = name(bytes.to_vec());
-    // SAFETY: they are the very bytes of a name that is there.
-    (made.as_encoded_bytes() == bytes)
-        .then(|| unsafe { OsStr::from_encoded_bytes_unchecked(bytes) })
 }
 
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,

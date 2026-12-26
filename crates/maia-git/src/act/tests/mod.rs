@@ -58,8 +58,8 @@ fn head(at: &Fixture) -> String {
 }
 
 /// Files with one changed, one gone and one new.
-fn changed(name: &str) -> Fixture {
-    let at = Fixture::new(name);
+fn changed() -> Fixture {
+    let at = Fixture::new();
     at.write("gone.txt", "x\n");
     at.commit("a.txt", "one\ntwo\n", "Start");
     at.write("a.txt", "one\nTWO\n");
@@ -70,7 +70,7 @@ fn changed(name: &str) -> Fixture {
 
 #[test]
 fn files_go_into_the_index_and_out() {
-    let at = changed("stage");
+    let at = changed();
     let one = Op::Stage(paths(&["a.txt"]));
     assert_eq!(does(&at, &one), "Staged a.txt");
     assert_eq!(
@@ -98,7 +98,7 @@ fn files_go_into_the_index_and_out() {
 
 #[test]
 fn before_the_first_commit_files_come_out_as_well() {
-    let at = Fixture::new("fresh");
+    let at = Fixture::new();
     at.write("a.txt", "a\n");
     at.write("b.txt", "b\n");
     does(&at, &Op::StageAll);
@@ -114,7 +114,7 @@ fn before_the_first_commit_files_come_out_as_well() {
 
 #[test]
 fn a_patch_of_a_file_that_changed_since_is_refused() {
-    let at = Fixture::new("stale");
+    let at = Fixture::new();
     at.commit("a.txt", "one\ntwo\n", "Start");
     at.write("a.txt", "one\nTWO\n");
     let file = read(&at).unstaged.remove(0);
@@ -127,7 +127,7 @@ fn a_patch_of_a_file_that_changed_since_is_refused() {
 
 #[test]
 fn what_is_discarded_can_be_found_again() {
-    let at = changed("discard");
+    let at = changed();
     at.git(&["add", "gone.txt"]);
     let work = read(&at);
     let discard = |path: &str| {
@@ -171,7 +171,7 @@ fn what_is_discarded_can_be_found_again() {
 
 #[test]
 fn commits_say_what_was_typed() {
-    let at = changed("commit");
+    let at = changed();
     does(&at, &Op::StageAll);
     assert_eq!(refuses(&at, &commit("  ")), "Write a summary first");
     let op = Op::Commit {
@@ -204,9 +204,9 @@ fn commits_say_what_was_typed() {
 
 #[test]
 fn a_hook_that_says_no_is_heard() {
-    let at = changed("hook");
+    let at = changed();
     at.write(".git/hooks/pre-commit", "");
-    let hook = at.program("hook", "echo 'tests failed: 3'; exit 1");
+    let hook = at.script("hook", "echo 'tests failed: 3'; exit 1");
     fs::copy(hook, at.root().join(".git/hooks/pre-commit")).unwrap();
     // Staging and unstaging run none.
     fs::copy(
@@ -227,9 +227,9 @@ fn a_hook_that_says_no_is_heard() {
 
 #[test]
 fn a_change_that_is_stopped_leaves_no_lock_behind() {
-    let at = changed("stopped");
+    let at = changed();
     does(&at, &Op::StageAll);
-    let hook = at.program("hook", "echo started > ../started; sleep 60");
+    let hook = at.script("hook", "echo started > ../started; sleep 60");
     at.write(".git/hooks/pre-commit", "");
     fs::copy(hook, at.root().join(".git/hooks/pre-commit")).unwrap();
     let mut changes = Changes::new(|_| Ok(()), Wake::none());
@@ -262,7 +262,7 @@ fn a_change_that_is_stopped_leaves_no_lock_behind() {
 
 #[test]
 fn branches_are_made_and_named_and_switched_to() {
-    let at = Fixture::new("branching");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "a\n", "Start");
     let second = at.commit("a.txt", "b\n", "Next");
     assert_eq!(
@@ -309,7 +309,7 @@ fn branches_are_made_and_named_and_switched_to() {
 
 #[test]
 fn a_branch_with_its_own_commits_is_deleted_only_when_seen() {
-    let at = Fixture::new("delete");
+    let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");
     at.git(&["branch", "same"]);
     at.git(&["checkout", "-qb", "topic"]);
@@ -348,7 +348,7 @@ fn a_branch_with_its_own_commits_is_deleted_only_when_seen() {
 
 #[test]
 fn tags_have_a_message_or_none() {
-    let at = Fixture::new("tags");
+    let at = Fixture::new();
     let hash = at.commit("a.txt", "a\n", "Start");
     let tag = |name: &str, message: &str| Op::Tag {
         name: name.into(),
@@ -371,7 +371,7 @@ fn tags_have_a_message_or_none() {
 
 #[test]
 fn a_reset_loses_nothing() {
-    let at = Fixture::new("reset");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "one\n", "Start");
     at.commit("a.txt", "two\n", "Next");
     let last = at.commit("later.txt", "later\n", "Later");
@@ -406,7 +406,7 @@ fn a_reset_loses_nothing() {
 
 #[test]
 fn a_reset_minds_folders_and_files_in_the_way() {
-    let at = Fixture::new("way");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "one\n", "Start");
     let last = at.commit("x/y/z.txt", "z\n", "Deep");
     does(&at, &Op::ResetFiles(first));
@@ -426,7 +426,7 @@ fn a_reset_minds_folders_and_files_in_the_way() {
 
 #[test]
 fn stashes_are_the_ones_that_were_listed() {
-    let at = Fixture::new("stashes");
+    let at = Fixture::new();
     at.commit("a.txt", "one\n", "Start");
     at.write("a.txt", "two\n");
     at.git(&["stash", "-q"]);
@@ -453,7 +453,7 @@ fn stashes_are_the_ones_that_were_listed() {
 
 #[test]
 fn a_change_is_for_the_branch_that_was_named() {
-    let at = Fixture::new("named");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "one\n", "Start");
     at.git(&["branch", "other"]);
     let last = at.commit("a.txt", "two\n", "Next");

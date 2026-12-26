@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use maia_base::files::free_name;
 use maia_base::the_bin;
-use maia_base::{say, time};
+use maia_base::{paths, say, time};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
@@ -189,7 +189,7 @@ impl Taken {
             .filter(|side| !side.folder)
             .map(|side| say::size(side.size));
         let facts: Vec<String> = size.into_iter().chain(date).collect();
-        let folder = path.parent().unwrap_or(Path::new("/"));
+        let folder = paths::above(path);
         let place = app.name_of_path(folder);
         let is_folder = this.is_some_and(|side| side.folder) || self.clash.folders;
         let sign = || sign(look, path, is_folder, SIGN);
@@ -486,7 +486,7 @@ impl App {
     pub fn ask_clash(&mut self, job: u64, clash: Clash) {
         let (from, there): (PathBuf, PathBuf) = (clash.from.clone(), clash.there.clone());
         let looking = self.engines.errand(move || {
-            let folder = there.parent().unwrap_or(Path::new("/"));
+            let folder = paths::above(&there);
             let name = there.file_name().unwrap_or_default();
             Seen {
                 free: super::common::name(&free_name(folder, name)),

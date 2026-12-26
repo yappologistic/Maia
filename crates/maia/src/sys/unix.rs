@@ -3,8 +3,8 @@
 use std::fs::Metadata;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
+use maia_base::people;
 use maia_base::say;
-use maia_fs::people;
 
 use super::Owned;
 

@@ -190,7 +190,7 @@ pub(super) fn push(
         let behind = lower.contains("fetch first") || lower.contains("non-fast-forward");
         let there = git.commit("@{upstream}")?;
         let merged = git.settings.value(&format!("branch.{name}.merge"));
-        let merged = merged.and_then(|merged| merged.to_str()?.strip_prefix("refs/heads/"));
+        let merged = merged.and_then(|merged| merged.strip_prefix("refs/heads/"));
         return Err(
             match (behind && lower.contains("rejected"), there, merged) {
                 (true, Some(at), Some(branch)) => Refused::Behind(Replace {

@@ -152,7 +152,7 @@ impl Compress {
         self.format.takes_password() && (self.format != Format::Seven || self.locks_seven)
     }
 
-    fn name_trouble(&self) -> Option<&'static str> {
+    fn name_trouble(&self) -> Option<String> {
         let stem = self.stem();
         crate::rename::wrong_name(if stem.is_empty() { "" } else { &self.name.text })
     }
@@ -160,7 +160,7 @@ impl Compress {
     /// Why it cannot be made yet; the words are empty when that goes without saying.
     fn trouble(&self) -> Option<String> {
         if let Some(why) = self.name_trouble() {
-            return Some(why.into());
+            return Some(why);
         }
         if let Some(name) = &self.twice {
             return Some(format!(

@@ -1,7 +1,8 @@
 //! What a tab can show besides a folder: the drives, the GitHub page, and drives that are not
-//! mounted. Their paths begin with a word no folder can, since a folder's path begins with `/`.
+//! mounted. Their paths begin with a word that no folder's does, since that begins at the top or with the
+//! letter of a drive.
 
-use std::path::Path;
+use std::path::{Path, is_separator};
 
 /// The drives of this computer.
 pub const COMPUTER: &str = "maia:computer";
@@ -65,7 +66,16 @@ pub fn name(path: &Path) -> String {
         return "Home".into();
     }
     path.file_name().map_or_else(
-        || path.display().to_string(),
+        // "/", or "C:" without the line that ends it.
+        || {
+            let top = path.display().to_string();
+            let short = top.trim_end_matches(is_separator);
+            if short.is_empty() {
+                top
+            } else {
+                short.to_owned()
+            }
+        },
         |name| name.to_string_lossy().into_owned(),
     )
 }
