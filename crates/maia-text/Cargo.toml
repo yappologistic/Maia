@@ -11,8 +11,13 @@ publish.workspace = true
 maia-base.workspace = true
 memchr.workspace = true
 rune-markdown.workspace = true
-rustix = { workspace = true, features = ["event", "fs"] }
 saphyr-parser.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["event", "fs"] }
+
+[dev-dependencies]
+maia-testkit.workspace = true
 
 [lints]
 workspace = true

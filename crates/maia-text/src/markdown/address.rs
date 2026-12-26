@@ -1,9 +1,8 @@
 //! Where the links and pictures of a document lead.
 
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use maia_base::names;
 use maia_base::uri::unescape;
 
 /// Where a link leads.
@@ -64,7 +63,11 @@ pub(super) fn local(address: &str, folder: &Path) -> Option<PathBuf> {
         .split(['#', '?'])
         .next()
         .filter(|path| !path.is_empty())?;
-    Some(folder.join(OsString::from_vec(unescape(path))))
+    let path = PathBuf::from(names::from_bytes(unescape(path)));
+    // Only asking for a file of another computer tells that one who the person is, so a document
+    // names no other computer and no other disk.
+    let is_here = !matches!(path.components().next(), Some(Component::Prefix(_)));
+    is_here.then(|| folder.join(path))
 }
 
 /// The name by which links lead to a heading.

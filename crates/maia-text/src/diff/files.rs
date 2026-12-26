@@ -7,10 +7,11 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use maia_base::files::open_plain;
+use maia_base::paths;
+use maia_base::pipes::{self, Ending, Listener};
 use maia_base::say;
 use maia_base::tool::{Running, Tools};
 use maia_base::work::Cancel;
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::{Diff, MOST_LINES};
 
@@ -55,7 +56,7 @@ impl fmt::Display for Refused {
 /// difference there is nothing in the diff. For a worker.
 pub fn compare(old: &Path, new: &Path, tools: &Tools, cancel: &Cancel) -> Result<Diff, Refused> {
     // What a link leads to, not the link itself.
-    let whole = |path: &Path| path.canonicalize().map_err(|_| Refused::Unreadable);
+    let whole = |path: &Path| paths::real(path).map_err(|_| Refused::Unreadable);
     let (old, new) = (whole(old)?, whole(new)?);
     for path in [&old, &new] {
         // It would wait for a pipe without end.
@@ -68,12 +69,14 @@ pub fn compare(old: &Path, new: &Path, tools: &Tools, cancel: &Cancel) -> Result
     let tool = tools.tool("git").map_err(|_| Refused::NoGit)?;
     // No repository: its settings could name programs to run.
     let tool = tool
-        .within(Path::new("/"))
+        .within(old.ancestors().last().unwrap_or(&old))
         .without_env("GIT_DIR")
         .without_env("GIT_WORK_TREE")
         .args([
             "-c",
             "core.quotePath=false",
+            "-c",
+            "core.autocrlf=false",
             "diff",
             "--no-index",
             "--no-color",
@@ -122,10 +125,13 @@ pub fn compare(old: &Path, new: &Path, tools: &Tools, cancel: &Cancel) -> Result
 /// Reads what git prints, up to as much as is shown.
 fn read(git: &mut Running, cancel: &Cancel) -> Result<Vec<u8>, Refused> {
     let begun = Instant::now();
-    let Some(mut pipe) = git.child.stdout.take() else {
+    let failed = |error: io::Error| Refused::Failed(say::error(&error));
+    let Some(pipe) = git.child.stdout.take() else {
         return Ok(Vec::new());
     };
-    let nap = Timespec::try_from(Duration::from_millis(50)).ok();
+    let mut pipe = Listener::new(pipe).map_err(failed)?;
+    let mut ending = Ending::of(&git.child);
+    let nap = Duration::from_millis(50);
     let (mut out, mut part, mut lines) = (Vec::new(), vec![0; 64 << 10], 0);
     while out.len() < MOST_BYTES && lines <= MOST_LINES + 100 {
         if cancel.is_cancelled() {
@@ -134,14 +140,14 @@ fn read(git: &mut Running, cancel: &Cancel) -> Result<Vec<u8>, Refused> {
         if begun.elapsed() > PATIENCE {
             return Err(Refused::Failed("Comparing them takes too long".to_owned()));
         }
-        // An interrupted wait is only a shorter one.
-        if !matches!(
-            poll(&mut [PollFd::new(&pipe, PollFlags::IN)], nap.as_ref()),
-            Ok(1..)
-        ) {
-            continue;
-        }
-        let read = pipe.read(&mut part).unwrap_or(0);
+        let read = match pipe.read(&mut part) {
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                pipes::wait(None, [&pipe], &mut ending, nap).map_err(failed)?;
+                continue;
+            }
+            Err(_) => break,
+        };
         if read == 0 {
             break;
         }

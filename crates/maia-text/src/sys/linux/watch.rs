@@ -12,37 +12,28 @@ use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use rustix::io::Errno;
 
+use super::Event;
+
 /// How often a file is looked at where the system does not tell of changes, as on some network
 /// disks.
 const LOOK: Duration = Duration::from_secs(1);
 
 /// Ends the waiting from another thread. Clones are the same signal.
 #[derive(Clone)]
-pub(super) struct Stop(Arc<OwnedFd>);
-
-/// What ended the waiting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Event {
-    /// Something was done to the file.
-    Changed,
-    /// There is another file by this name.
-    Replaced,
-    /// Nobody wants to know any more.
-    Stopped,
-}
+pub(crate) struct Stop(Arc<OwnedFd>);
 
 impl Stop {
-    pub(super) fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         let flags = EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK;
         Some(Self(Arc::new(eventfd(0, flags).ok()?)))
     }
 
-    pub(super) fn stop(&self) {
+    pub(crate) fn stop(&self) {
         let _ = rustix::io::write(&*self.0, &1_u64.to_ne_bytes());
     }
 
     /// Waits; `true` when it was told to stop meanwhile.
-    pub(super) fn wait(&self, time: Duration) -> bool {
+    pub(crate) fn wait(&self, time: Duration) -> bool {
         let mut fds = [PollFd::new(&*self.0, PollFlags::IN)];
         let time = Timespec::try_from(time).ok();
         // A signal cuts the rest short, which does no harm.
@@ -52,7 +43,7 @@ impl Stop {
 
 /// Watches one path: the file it leads to, and the folders where that and the path itself have
 /// their names, so that a new file is noticed too.
-pub(super) struct Watch {
+pub(crate) struct Watch {
     path: PathBuf,
     /// What the file may be called in one of the folders.
     names: Vec<OsString>,
@@ -61,7 +52,7 @@ pub(super) struct Watch {
 }
 
 impl Watch {
-    pub(super) fn new(path: &Path, stop: Stop) -> Self {
+    pub(crate) fn new(path: &Path, stop: Stop) -> Self {
         let flags = CreateFlags::CLOEXEC | CreateFlags::NONBLOCK;
         let mut watch = Self {
             path: path.to_owned(),
@@ -73,13 +64,13 @@ impl Watch {
         watch
     }
 
-    pub(super) fn stop(&self) -> &Stop {
+    pub(crate) fn stop(&self) -> &Stop {
         &self.stop
     }
 
     /// Watches what the path leads to now. Call it before looking at the file, so that nothing
     /// that is done to it after that is missed.
-    pub(super) fn renew(&mut self) {
+    pub(crate) fn renew(&mut self) {
         let Some(notes) = &self.notes else {
             return;
         };
@@ -109,7 +100,7 @@ impl Watch {
     }
 
     /// Waits for the next change.
-    pub(super) fn wait(&mut self) -> Event {
+    pub(crate) fn wait(&mut self) -> Event {
         let Some(notes) = &self.notes else {
             return if self.stop.wait(LOOK) {
                 Event::Stopped
@@ -169,7 +160,7 @@ mod tests {
 
     #[test]
     fn only_what_is_done_to_the_file_ends_the_waiting() {
-        let folder = Folder::new("watch");
+        let folder = Folder::new();
         let path = folder.file("a.log", "x");
         let mut watch = Watch::new(&path, Stop::new().unwrap());
         let next = |watch: &Watch| read(watch.notes.as_ref().expect("it is watched"), &watch.names);

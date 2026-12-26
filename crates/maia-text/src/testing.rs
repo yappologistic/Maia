@@ -2,25 +2,23 @@
 
 use std::path::{Path, PathBuf};
 
+use maia_testkit::TempFolder;
+
 /// It goes when the test ends.
-pub(crate) struct Folder(PathBuf);
+pub(crate) struct Folder(TempFolder);
 
 impl Folder {
-    pub(crate) fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("maia-text-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        // The folder for temporary files may be a link itself.
-        Self(path.canonicalize().unwrap())
+    pub(crate) fn new() -> Self {
+        Self(TempFolder::new())
     }
 
     pub(crate) fn path(&self) -> &Path {
-        &self.0
+        self.0.path()
     }
 
     /// Where `name` is or would be, with the folders above it made.
     pub(crate) fn at(&self, name: &str) -> PathBuf {
-        let path = self.0.join(name);
+        let path = self.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         path
     }
@@ -33,19 +31,13 @@ impl Folder {
 
     /// The names of what is right in it, sorted.
     pub(crate) fn names(&self) -> Vec<String> {
-        let entries = std::fs::read_dir(&self.0).unwrap();
+        let entries = std::fs::read_dir(self.path()).unwrap();
         let name = |entry: std::io::Result<std::fs::DirEntry>| entry.unwrap().file_name();
         let mut names: Vec<_> = entries
             .map(|entry| name(entry).into_string().unwrap())
             .collect();
         names.sort();
         names
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

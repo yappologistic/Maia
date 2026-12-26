@@ -85,7 +85,7 @@ fn two_files_are_compared() {
     if !tools.have("git") {
         return;
     }
-    let folder = Folder::new("diff");
+    let folder = Folder::new();
     let compare = |old: &Path, new: &Path| compare(old, new, &tools, &Cancel::new());
     let old = folder.file("-old é.txt", "one\n--- two\nthree\n");
     let new = folder.file("new.txt", "one\nthree\r\nfour\n");
@@ -100,11 +100,10 @@ fn two_files_are_compared() {
     assert!(compare(&old, &old).unwrap().is_empty());
 
     let link = folder.at("link");
-    std::os::unix::fs::symlink(&new, &link).unwrap();
-    assert!(
-        compare(&link, &new).unwrap().is_empty(),
-        "a link is what it leads to"
-    );
+    if maia_testkit::link(&new, &link) {
+        let diff = compare(&link, &new).unwrap();
+        assert!(diff.is_empty(), "a link is what it leads to");
+    }
     let picture = folder.file("a.png", b"\x89PNG\0\0");
     assert!(matches!(compare(&old, &picture), Err(Refused::Binary)));
     assert!(matches!(
@@ -112,7 +111,7 @@ fn two_files_are_compared() {
         Err(Refused::Unreadable)
     ));
     let pipe = folder.at("pipe");
-    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, rustix::fs::Mode::RWXU).unwrap();
+    maia_testkit::pipe(&pipe);
     assert!(matches!(compare(&old, &pipe), Err(Refused::Unreadable)));
     let empty = folder.file("empty", "");
     let long = folder.file("long.txt", "line\n".repeat(200_000));

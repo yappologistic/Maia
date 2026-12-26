@@ -3,7 +3,6 @@
 mod filter;
 #[cfg(test)]
 mod tests;
-mod watch;
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -17,8 +16,9 @@ use maia_base::work::{self, lock};
 use crate::encoding::{Decoder, Encoding};
 use crate::lines::Lines;
 use crate::stamp::Stamp;
+use crate::sys::Event;
+use crate::sys::watch::{Stop, Watch};
 pub use filter::Filter;
-use watch::{Event, Stop, Watch};
 
 /// How much of a file is read when there is nothing to go on from: its end.
 pub const TAIL: u64 = 1 << 20;
