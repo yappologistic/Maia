@@ -1,5 +1,6 @@
 //! Folders that go away while they are shown.
 
+use maia_base::files::rename_new;
 use maia_config::Command;
 
 use super::Stage;
@@ -73,7 +74,7 @@ fn tabs_that_are_put_back_wait_for_a_drive_that_is_away() {
     stage.app().finish();
 
     let (usb, away) = (stage.path("usb"), stage.folder.path().join("away"));
-    std::fs::rename(&usb, &away).unwrap();
+    rename_new(&usb, &away).unwrap();
     // The window opens again without it, and once more when it is there.
     let around = stage.app().engines.around.clone();
     *stage.app() = App::open(around.clone(), &[]);
@@ -82,18 +83,18 @@ fn tabs_that_are_put_back_wait_for_a_drive_that_is_away() {
     let expected = [stage.path("usb/photos"), films];
     assert_eq!(paths(&mut stage), expected);
     stage.app().finish();
-    std::fs::rename(&away, &usb).unwrap();
+    rename_new(&away, &usb).unwrap();
     *stage.app() = App::open(around, &[]);
     stage.rest();
     assert_eq!(paths(&mut stage), expected);
     assert_eq!(stage.names(), ["b.txt"]);
 
     // The one that is pinned stays while it is open, too, and comes back when asked.
-    std::fs::rename(&usb, &away).unwrap();
+    rename_new(&usb, &away).unwrap();
     stage.app().panels.now_mut().show(0);
     stage.run(Command::Refresh);
     assert!(stage.shows("This folder is not there"));
-    std::fs::rename(&away, &usb).unwrap();
+    rename_new(&away, &usb).unwrap();
     stage.click("look-again");
     assert_eq!(stage.names(), ["a.jpg"]);
 }
