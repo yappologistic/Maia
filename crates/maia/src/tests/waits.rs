@@ -357,3 +357,18 @@ fn names_are_given_without_asking_the_disk() {
         go_on(&mut stage);
     });
 }
+
+/// A sheet that comes empty and grows a moment later makes the eye start twice.
+#[test]
+fn a_dialog_is_complete_in_its_first_picture() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.select(&["a.txt"]);
+    // The types and programs of the desktop are read once, which takes longer than a moment.
+    stage.press("alt enter");
+    stage.press("escape");
+    stage.strike("alt enter");
+    stage.window.frame(FRAME);
+    for words in ["TXT File ·", "Permissions", "0644"] {
+        assert!(stage.shows(words), "no {words}");
+    }
+}

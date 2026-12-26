@@ -60,7 +60,7 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
             None => folder_sign(look, size, tint, folder_icon(app, tab, &path)),
         }
     } else {
-        match thumbnail(app, tab, item, &path, size) {
+        match small_picture(app, tab, item, &path, size) {
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
             _ => themed().unwrap_or_else(|| {
                 file_sign(look, signs::of_kind(item.kind()), size, signs::word(item))
@@ -76,13 +76,20 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     sign.a11y_hidden()
 }
 
-/// Whether [`sign_of`] draws a picture of the file itself.
-pub fn has_picture(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> bool {
-    let path = tab.path_of(id).unwrap_or_default();
-    !item.is_folder() && thumbnail(app, tab, item, &path, size).is_some()
+/// The small picture of an item for a square of `size` points, as far as it is there: also of a
+/// folder, where the list asks for those.
+pub fn thumbnail(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> Option<Thumbnail> {
+    let path = tab.path_of(id)?;
+    small_picture(app, tab, item, &path, size)
 }
 
-fn thumbnail(app: &App, tab: &Tab, item: &Item<'_>, path: &Path, size: f32) -> Option<Thumbnail> {
+fn small_picture(
+    app: &App,
+    tab: &Tab,
+    item: &Item<'_>,
+    path: &Path,
+    size: f32,
+) -> Option<Thumbnail> {
     let pictures = &app.engines.pictures;
     (item.special().is_none() && pictures.shows_in(tab.id))
         .then(|| pictures.thumbnail(path, time_of(item.modified()), size))
@@ -142,6 +149,18 @@ fn is_cut_out(thumbnail: &Thumbnail) -> bool {
 }
 
 impl App {
+    /// The folder at `path`, in the colour the person gave it and with its sign when it is one of
+    /// the places everyone has.
+    pub fn folder_at(&self, path: &Path, size: f32) -> El {
+        let tag = self.engines.tags.leading(path);
+        let tint = tag.and_then(|tag| label_color(&self.look, &tag));
+        let mut places = self.sidebar.places.iter();
+        let icon = places
+            .find(|place| place.path == path)
+            .map(|place| place.icon);
+        folder_sign(&self.look, size, tint, icon).a11y_hidden()
+    }
+
     /// The picture of the file at `path` in a square of `size` points, as far as it is there. Ask
     /// for it with [`App::want_over`].
     pub fn picture_of(&self, path: &Path, modified: Option<SystemTime>, size: f32) -> Option<El> {

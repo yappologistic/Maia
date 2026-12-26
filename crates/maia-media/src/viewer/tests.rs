@@ -54,19 +54,11 @@ fn the_name_goes_once_the_pointer_rests() {
     let now = Instant::now();
     let mut viewer = viewer(1, 0, now);
     let at = |milliseconds| now + Duration::from_millis(milliseconds);
-    assert_eq!(viewer.name_opacity(at(1000), true), 1.0);
-    assert!((viewer.name_opacity(at(2200), true) - 0.5).abs() < 1e-3);
-    assert_eq!(viewer.name_opacity(at(3000), true), 0.0);
-    assert_eq!(
-        viewer.name_opacity(at(2100), false),
-        0.0,
-        "at once without animations"
-    );
+    assert!(viewer.is_stirred(at(1000)) && !viewer.is_stirred(at(2000)));
     assert_eq!(viewer.next_in(at(500)), Some(Duration::from_millis(1500)));
-    assert_eq!(viewer.next_in(at(2100)), Some(Duration::ZERO));
     assert_eq!(viewer.next_in(at(5000)), None, "nothing moves any more");
     viewer.stir(at(5000));
-    assert_eq!(viewer.name_opacity(at(5000), true), 1.0);
+    assert!(viewer.is_stirred(at(5000)));
 }
 
 #[test]
@@ -75,20 +67,34 @@ fn going_on_stops_at_the_ends_and_fits_the_window() {
     let mut viewer = viewer(3, 9, now);
     assert_eq!(viewer.at(), 2);
     viewer.camera.zoom = 3.0;
-    viewer.step(1, now, true);
+    viewer.step(1, now);
     assert_eq!(
         (viewer.at(), viewer.camera.zoom),
         (2, 3.0),
         "there is no next"
     );
-    viewer.step(-1, now, true);
+    viewer.step(-1, now);
     assert_eq!((viewer.at(), viewer.camera), (1, Camera::default()));
-    assert!(viewer.fading.is_some());
-    viewer.go_to(0, now, false);
-    assert!(viewer.fading.is_none(), "no fading without animations");
-    viewer.step(-5, now, false);
+    viewer.step(-5, now);
     assert_eq!(viewer.at(), 0);
     assert!(Viewer::new(vec![], 0, now, 0, Wake::none()).is_none());
+}
+
+#[test]
+fn one_that_is_alone_can_know_its_neighbours() {
+    let mut viewer = viewer(1, 0, Instant::now());
+    let [before, after] = [shots(3).remove(1), shots(3).remove(2)];
+    viewer.read_ahead(Some(before), Some(after));
+    assert_eq!(names(&viewer.wanted(512, 512)), "0:512 2:512 1:512");
+    assert_eq!(viewer.current(), shots(1).first());
+}
+
+#[test]
+fn a_key_brings_the_next_one_without_a_fade() {
+    let now = Instant::now();
+    let mut viewer = viewer(3, 0, now);
+    viewer.step(1, now);
+    assert_eq!(viewer.next_in(now), Some(NAMED), "only the name waits");
 }
 
 #[test]
@@ -97,10 +103,10 @@ fn what_is_seen_is_read_first_and_the_neighbours_after() {
     let mut viewer = viewer(5, 1, now);
     assert_eq!(names(&viewer.wanted(1024, 2048)), "1:2048 2:1024 0:1024");
     viewer.toggle_pin();
-    viewer.go_to(3, now, true);
+    viewer.go_to(3, now);
     assert_eq!(
         names(&viewer.wanted(1024, 1024)),
-        "3:1024 1:1024 1:1024 4:1024 2:1024"
+        "3:1024 1:1024 4:1024 2:1024"
     );
 }
 
@@ -150,7 +156,7 @@ fn two_pictures_are_compared_next_to_or_over_each_other() {
     let now = Instant::now();
     let mut viewer = viewer(3, 0, now);
     viewer.toggle_pin();
-    viewer.step(1, now, false);
+    viewer.step(1, now);
     assert_eq!(viewer.compare(), Some(&Compare::Beside(shots(1).remove(0))));
     viewer.toggle_wipe();
     viewer.move_line(7.0);
@@ -161,7 +167,7 @@ fn two_pictures_are_compared_next_to_or_over_each_other() {
     viewer.toggle_wipe();
     assert!(matches!(viewer.compare(), Some(Compare::Beside(_))));
     // The pinned one goes to the trash.
-    viewer.go_to(0, now, false);
+    viewer.go_to(0, now);
     viewer.remove();
     assert_eq!(viewer.compare(), None);
 }
@@ -219,11 +225,14 @@ fn pictures_are_read_and_those_that_move_play() {
     viewer.camera.drag([500.0, 0.0]);
     viewer.scene(&PLACE, now, true, &thumbnails, 1);
     assert_eq!(viewer.camera.offset, [0.0; 2]);
-    viewer.step(1, now, true);
-    let scene = viewer.scene(&PLACE, now + FADE / 2, true, &thumbnails, 1);
+    viewer.toggle_slides(now);
+    let gone = now + SLIDE;
+    viewer.scene(&PLACE, gone, true, &thumbnails, 1);
+    let scene = viewer.scene(&PLACE, gone + FADE / 2, true, &thumbnails, 1);
     let (last, left) = scene.fading.unwrap();
     assert!(last.id == seen.id && (left - 0.5).abs() < 1e-3);
-    let mut later = now + FADE;
+    viewer.toggle_slides(gone);
+    let mut later = gone + FADE;
     assert!(
         viewer
             .scene(&PLACE, later, true, &thumbnails, 1)
@@ -238,7 +247,7 @@ fn pictures_are_read_and_those_that_move_play() {
         }
         (ids.len() >= 3).then_some(())
     });
-    viewer.step(1, now, false);
+    viewer.step(1, now);
     wait(|| {
         let scene = viewer.scene(&PLACE, later, true, &thumbnails, 1);
         matches!(scene.current, Sight::Failed).then_some(())

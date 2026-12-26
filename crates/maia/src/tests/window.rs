@@ -101,6 +101,11 @@ fn wrong_with(name: &str, scene: fn(&mut App)) -> String {
             if on.contains("/line/") {
                 continue;
             }
+            // A task in a document is read, not ticked, like the rest of it.
+            let is_task = on == "control" && issue.detail.ends_with("check-box is not focusable");
+            if is_task && name.starts_with("look-") {
+                continue;
+            }
             writeln!(wrong, "{name} {size:?} {on}: {}", issue.detail).unwrap();
         }
     }

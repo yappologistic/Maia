@@ -13,7 +13,7 @@ use crate::dialog::News;
 use crate::panel::Panel;
 use crate::panels::{Id, Panels};
 
-pub use aside::{Pages, Stand, beside, buttons};
+pub use aside::{Pages, Stand, beside, buttons, head};
 
 /// A page in a tab. Each is a type of its own that keeps its own state.
 pub trait Page: Any {

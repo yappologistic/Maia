@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
@@ -10,18 +11,16 @@ use maia_base::say;
 use maia_base::work::Cancel;
 use maia_text::diff::Kind as Line;
 use maia_text::diff::{self, Diff, Row};
-use maia_ui::{Dialog as Sheet, IconButton, Look, Segments, empty, icons, spinner, style, words};
-use rune::{Align, Color, Cx, El, Tx};
+use maia_ui::{IconButton, Look, Segments, empty, hairline, icons, spinner, style, words};
+use rune::{Align, Color, El, Icon, KeyEvent, ScrollPos, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News};
-use crate::inspect::paper::{Letters, Paper};
+use crate::dialog::News;
+use crate::inspect::paper::{Letters, Paper, scroll_key};
+use crate::page::{Page, head};
+use crate::panel::Panel;
+use crate::panels::Id;
 
-/// The size of the sheet where the window has the room.
-const SIZE: [f32; 2] = [980.0, 640.0];
-/// What the sheet has above the lines, and the room around it.
-const HEAD: f32 = 74.0;
-const AROUND: f32 = 48.0;
 /// Below this width two sides have no room beside each other.
 const NARROW: f32 = 640.0;
 
@@ -33,7 +32,7 @@ struct Read {
     longest: usize,
 }
 
-/// The dialog.
+/// The page.
 struct Differs {
     old: PathBuf,
     new: PathBuf,
@@ -42,6 +41,7 @@ struct Differs {
     cancel: Cancel,
     /// Counts the times the files were turned round, so that no row of before stays.
     turn: u64,
+    at: Cell<ScrollPos>,
 }
 
 impl Drop for Differs {
@@ -170,7 +170,7 @@ impl Read {
 }
 
 impl Differs {
-    fn lines(&self, app: &App, read: &Read, size: [f32; 2], side: bool) -> El {
+    fn lines(&self, app: &App, id: Id, read: &Read, size: [f32; 2], side: bool) -> El {
         let letters = Letters::of(app);
         let text = (read.longest + 1) as f32 * letters.wide;
         let numbers = read.numbers(&letters);
@@ -181,7 +181,7 @@ impl Differs {
             (read.diff.text().len(), 2.0 * numbers + 40.0 + text)
         };
         let paper = Paper {
-            key: format!("differs/lines/{}/{side}", self.turn),
+            key: self.paper(id),
             label: "What is different",
             size,
             rows,
@@ -194,7 +194,7 @@ impl Differs {
         };
         let row = move |app: &App, at: usize| {
             let read = app
-                .dialog_ref::<Self>()
+                .page_ref::<Self>(id)
                 .and_then(|it| it.read.as_ref()?.as_ref().ok());
             let Some(read) = read else { return rune::el() };
             let letters = Letters::of(app);
@@ -204,10 +204,52 @@ impl Differs {
                 read.row(&app.look, &letters, at)
             }
         };
-        paper
-            .el(row, |_, _| {})
-            .selection_group(true)
-            .role("document")
+        let moved = move |app: &mut App, at| {
+            if let Some(it) = app.page_ref::<Self>(id) {
+                it.at.set(at);
+            }
+        };
+        paper.el(row, moved).selection_group(true).role("document")
+    }
+
+    /// The key of what scrolls.
+    fn paper(&self, id: Id) -> String {
+        format!("differs/{id}/lines/{}", self.turn)
+    }
+
+    /// The names of both, what it comes to, and the ways to look at it.
+    fn bar(&self, app: &App, id: Id, wide: f32, side: bool) -> El {
+        let look = &app.look;
+        let ways = (wide >= NARROW).then(|| {
+            Segments::new(
+                look,
+                "differs/way",
+                "How the lines are shown",
+                ["One List", "Side by Side"],
+                usize::from(side),
+            )
+            .el(|app: &mut App, at, _: &mut Tx| {
+                app.settings.diff_side = at == 1;
+                app.keep_settings();
+            })
+        });
+        let turn = IconButton::new(
+            look,
+            "differs/turn",
+            &icons::ARROW_UP_DOWN,
+            "Swap the Files",
+        )
+        .on_press(move |app: &mut App, _: &mut Tx| {
+            app.in_page(id, |it: &mut Self, app| {
+                std::mem::swap(&mut it.old, &mut it.new);
+                it.reading = read(app, &it.old, &it.new, &it.cancel);
+                it.turn += 1;
+                News::Some
+            });
+        })
+        .el();
+        let what = (self.icon(), self.title(), self.about());
+        head(app, id, wide, what, ways.into_iter().chain([turn]))
     }
 
     /// What it comes to.
@@ -229,15 +271,25 @@ impl Differs {
     }
 }
 
-impl Dialog for Differs {
-    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
+impl Page for Differs {
+    fn title(&self) -> String {
+        diff::title(&self.old, &self.new)
+    }
+
+    fn icon(&self) -> &'static Icon {
+        &icons::GIT_COMPARE
+    }
+
+    fn stands_aside(&self) -> bool {
+        true
+    }
+
+    fn view(&self, app: &App, panel: &Panel, size: [f32; 2]) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let window = cx.window_size();
-        let wide = (window.0 - AROUND).clamp(280.0, SIZE[0]);
-        let high = (window.1 - AROUND).clamp(200.0, SIZE[1]);
-        let room = [wide, high - HEAD];
-        let side = app.settings.diff_side && wide >= NARROW;
+        let id = panel.id;
+        let room = [size[0], (size[1] - style::TOOLS - 1.0).max(0.0)];
+        let side = app.settings.diff_side && size[0] >= NARROW;
         let blank = |el: El| rune::col().size(room[0], room[1]).center().child(el);
         let body = match &self.read {
             None => blank(spinner(look, 20.0, c.faint)),
@@ -249,61 +301,42 @@ impl Dialog for Differs {
                 "Not a byte of them differs.",
                 None,
             )),
-            Some(Ok(read)) => self.lines(app, read, room, side),
+            Some(Ok(read)) => self.lines(app, id, read, room, side),
         };
-        let ways = (wide >= NARROW).then(|| {
-            Segments::new(
-                look,
-                "differs/way",
-                "How the lines are shown",
-                ["One List", "Side by Side"],
-                usize::from(side),
-            )
-            .el(|app: &mut App, at, _: &mut Tx| {
-                app.settings.diff_side = at == 1;
-                app.keep_settings();
-            })
-        });
-        let turn = IconButton::new(
-            look,
-            "differs/turn",
-            &icons::ARROW_UP_DOWN,
-            "Swap the Files",
-        )
-        .on_press(|app: &mut App, _: &mut Tx| {
-            app.in_dialog(|it: &mut Self, app| {
-                std::mem::swap(&mut it.old, &mut it.new);
-                it.reading = read(app, &it.old, &it.new, &it.cancel);
-                it.turn += 1;
-                News::Some
-            });
-        })
-        .el();
-        Sheet::new(look, "differs", diff::title(&self.old, &self.new))
-            .icon(&icons::GIT_COMPARE)
-            .about(self.about())
-            .width(wide)
-            .height(high)
-            .flush()
-            .head(ways.into_iter().chain([turn]))
-            .body([body])
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+        rune::col()
+            .size(size[0], size[1])
+            .fill(c.sheet)
+            .child(self.bar(app, id, size[0], side))
+            .child(hairline(look))
+            .child(body)
     }
 
-    fn poll(&mut self, _: &mut App, tx: &mut Tx) -> News {
+    fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
+        let paper = self.paper(app.panels.active());
+        let high = Letters::of(app).high;
+        if scroll_key(event, &paper, self.at.get(), high, tx) {
+            News::Some
+        } else {
+            News::None
+        }
+    }
+
+    fn poll(&mut self, _: &mut App, _: &mut Tx) -> News {
         match self.reading.try_recv() {
             Ok(read) => {
                 self.read = Some(read);
-                tx.instant();
                 News::Some
             }
             Err(_) => News::None,
         }
     }
 
-    #[cfg(test)]
-    fn is_busy(&self) -> bool {
-        self.read.is_none()
+    #[cfg(any(test, feature = "pictures"))]
+    fn rests(&mut self, _: &mut App) -> bool {
+        if let Ok(read) = self.reading.try_recv() {
+            self.read = Some(read);
+        }
+        self.read.is_some()
     }
 }
 
@@ -319,13 +352,14 @@ impl App {
         };
         let cancel = Cancel::new();
         let reading = read(self, old, new, &cancel);
-        self.show(Differs {
+        self.open_page(Differs {
             old: old.clone(),
             new: new.clone(),
             read: None,
             reading,
             cancel,
             turn: 0,
+            at: Cell::default(),
         });
     }
 }

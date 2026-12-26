@@ -29,15 +29,6 @@ impl Stage {
             arguments: ["-c".into(), script.into()].to_vec(),
         });
     }
-
-    pub(super) fn rect(&self, key: &str) -> [f32; 4] {
-        let known = self.window.elements();
-        let found = known
-            .iter()
-            .find(|it| it.key.as_deref() == Some(key) && !it.exiting);
-        found.unwrap_or_else(|| panic!("no {key}")).rect
-    }
-
     /// The middle of a cell of the terminal, in the window.
     fn cell(&mut self, column: f32, row: f32) -> (f32, f32) {
         let [x, y, ..] = self.rect("terminal/text");

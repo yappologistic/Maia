@@ -47,7 +47,7 @@ fn what_is_chosen_is_taken_out_beside_the_archive() {
     choose(&mut stage, "old.zip/top.txt");
     stage.run(Command::ExtractHere);
     assert!(stage.is("top.txt") && !stage.is("notes"));
-    assert!(stage.shows("Extracted 1 item to Home"));
+    assert!(stage.shows("Extracted top.txt to Home"));
     stage.run(Command::Undo);
     assert!(!stage.is("top.txt"));
 }
@@ -70,7 +70,7 @@ fn things_are_deleted_and_come_back_with_undo() {
     choose(&mut stage, "old.zip/top.txt");
     stage.run(Command::Trash);
     assert_eq!(stage.names(), ["notes"]);
-    assert!(stage.shows("Deleted 1 item from old.zip"));
+    assert!(stage.shows("Deleted top.txt from old.zip"));
     stage.run(Command::Undo);
     assert_eq!(stage.names(), ["notes", "top.txt"]);
 }

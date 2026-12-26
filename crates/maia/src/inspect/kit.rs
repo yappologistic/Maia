@@ -79,6 +79,16 @@ pub fn page(look: &Look, letters: &Letters, size: f32, wide: f32) -> MarkdownSty
         .code_block_radius(look.corner(maia_ui::style::CONTROL))
         .table_radius(look.corner(maia_ui::style::CONTROL))
         .text_width(wide)
+        .task_checkbox(
+            (size + 1.0).round(),
+            look.corner(4.0),
+            5.0,
+            None,
+            c.accent,
+            c.on_accent,
+            Color::TRANSPARENT,
+            c.faint,
+        )
         .heading_font(1, head(1.6, 650.0))
         .heading_font(2, head(1.3, 650.0))
         .heading_font(3, head(1.1, 650.0));

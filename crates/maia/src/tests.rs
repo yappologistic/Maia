@@ -15,6 +15,7 @@ use crate::engines::Surroundings;
 use crate::jobs::Asked;
 
 mod astray;
+mod bars;
 mod commands;
 mod drives;
 mod edit;
@@ -413,12 +414,7 @@ impl Stage {
 
     /// Presses the middle of the element `key` with another button than the left one.
     fn press_with(&mut self, key: &str, button: PointerButton) {
-        let all = self.window.elements();
-        let el = all.iter().find(|el| {
-            let is_it = |own: &String| own == key || own.ends_with(&format!("/{key}"));
-            !el.exiting && el.key.as_ref().is_some_and(is_it)
-        });
-        let [x, y, w, h] = el.unwrap_or_else(|| panic!("no {key}")).rect;
+        let [x, y, w, h] = self.rect(key);
         let (x, y) = (x + w * 0.5, y + h * 0.5);
         self.window.button_down(x, y, button);
         self.window.button_up(x, y, button);
@@ -431,6 +427,16 @@ impl Stage {
         let mut items = tab.view.items.iter();
         let id = items.find(|id| tab.item(**id).is_some_and(|item| item.text() == name));
         crate::list::item_key(*id.expect("it is listed"))
+    }
+
+    /// The left, the top, the width and the height of the element `key`.
+    pub fn rect(&self, key: &str) -> [f32; 4] {
+        let all = self.window.elements();
+        let el = all.iter().find(|el| {
+            let is_it = |own: &String| own == key || own.ends_with(&format!("/{key}"));
+            !el.exiting && el.key.as_ref().is_some_and(is_it)
+        });
+        el.unwrap_or_else(|| panic!("no {key}")).rect
     }
 
     /// Where the element `key` is, in the window.

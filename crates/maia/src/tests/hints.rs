@@ -55,6 +55,25 @@ fn letters_press_what_they_are_on() {
 }
 
 #[test]
+fn a_tag_is_on_what_it_presses_whatever_the_size_of_the_font() {
+    let mut stage = Stage::new(&["Work/", "a.txt", "b.txt"]);
+    for font in [12.0, 18.0, 9.0] {
+        stage.app().settings.font_size = font;
+        stage.app().settings_changed();
+        stage.rest();
+        let row = crate::list::item_key(stage.app().tab().view.items[2]);
+        stage.press("ctrl j");
+        let tag = stage.app().hints.as_ref().unwrap().tag_of(&row).unwrap();
+        let elements = stage.window.elements();
+        let rect = |key: &str| elements.iter().find(|el| el.key.as_deref() == Some(key));
+        let [_, top, _, high] = rect(&row).unwrap().rect;
+        let [_, y, _, tall] = rect(&format!("hint/{tag}")).unwrap().rect;
+        assert!(y + tall > top && y < top + high, "{font}: {y} for {top}");
+        stage.press("escape");
+    }
+}
+
+#[test]
 fn a_line_of_a_menu_is_pressed_by_its_letters() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::MainMenu);

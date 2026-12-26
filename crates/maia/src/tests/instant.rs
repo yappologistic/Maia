@@ -36,7 +36,7 @@ fn gliding(stage: &mut Stage) -> Vec<String> {
         stage.window.frame(FRAME);
         let all = stage.window.elements().into_iter();
         let all = all.filter(|el| !el.path.contains("/scroll-bar"));
-        let now = all.map(|el| (el.path, (el.rect, el.effective_fill, el.layer_opacity)));
+        let now = all.map(|el| (el.path, (el.rect, el.effective_fill, el.opacity)));
         let now: HashMap<_, _> = now.collect();
         for (path, look) in &now {
             if last.get(path).is_some_and(|last| last != look) {
@@ -47,4 +47,31 @@ fn gliding(stage: &mut Stage) -> Vec<String> {
     }
     let glides = steps.into_iter().filter(|(_, steps)| *steps > 2);
     glides.map(|(path, _)| path).collect()
+}
+
+#[test]
+fn a_ring_says_only_that_something_takes_long() {
+    let view = |waits: &bool, cx: &mut rune::Cx<bool>| {
+        let look = maia_ui::Look::new(maia_theme::by_id("").colors());
+        cx.reduced_motion(true);
+        let ring = maia_ui::spinner(&look, 20.0, look.colors.ink);
+        rune::el()
+            .instant_changes()
+            .children(waits.then(|| ring.key("ring")))
+    };
+    let mut window = Runtime::new(false, view, (100.0, 100.0), Env::new(false, 1.0));
+    let seen = |window: &Runtime<bool>| {
+        let ring = window.elements().into_iter();
+        let mut ring = ring.filter(|el| el.key.as_deref() == Some("ring"));
+        ring.next().unwrap().opacity
+    };
+    window.frame(FRAME);
+    window.update(|waits, _| *waits = true);
+    window.frame(FRAME);
+    window.frame(0.1);
+    assert_eq!(seen(&window), 0.0);
+    for _ in 0..20 {
+        window.frame(FRAME);
+    }
+    assert_eq!(seen(&window), 1.0);
 }

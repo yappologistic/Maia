@@ -174,6 +174,28 @@ pub const ALL: &[Scene] = &[
         space::open(app, home);
         SpaceUsed::ready(app, space::Shown::Contents);
     }),
+    ("find-space-grew", |app| {
+        let home = at_home(app, "");
+        let sizes = [
+            ("Videos", 2_100_000_000),
+            ("Downloads", 2_950_000_000),
+            ("Pictures", 388_000_000),
+            ("Projects", 90_000_000),
+            ("Music", 219_000_000),
+        ];
+        let then = time::now() - 7 * 86_400;
+        let before = maia_find::growth::Reading {
+            day: time::local_day(then),
+            at: then,
+            folder: home.clone(),
+            sizes: sizes.map(|(name, size)| (name.into(), size)).into(),
+        };
+        let kept = maia_find::growth::note(&app.engines.around.state.join("growth"), &before);
+        if kept.is_ok() {
+            space::open(app, home);
+            SpaceUsed::ready(app, space::Shown::Contents);
+        }
+    }),
     ("find-space-ask", |app| {
         let home = at_home(app, "");
         space::open(app, home);
