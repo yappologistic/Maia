@@ -110,21 +110,21 @@ impl App {
     /// Follows the tab `tab` of the panel `from` that the pointer carries.
     pub(super) fn dock_drag(&mut self, from: Id, tab: u64, drag: &Drag, tx: &mut Tx) {
         match drag.phase {
-            Phase::Down => self.docking = None,
+            Phase::Down => self.underway.docking = None,
             Phase::Move => {
                 let at = drag.window_point();
                 let copies = keys::dragging(tx.mods()).0;
                 tx.elements_at(at[0], at[1], move |app: &mut Self, found, _| {
                     let over = match strip_of(&found) {
                         // Among its own neighbours it only changes places with them.
-                        Some(id) if id == from && !copies => return app.docking = None,
+                        Some(id) if id == from && !copies => return app.underway.docking = None,
                         Some(id) => app.panels.get(id).map(|panel| slot(panel, &found, at[0])),
                         None => panel_of(&found).map(|(id, rect)| spot(id, rect, at)),
                     };
                     let over = over.filter(|(spot, _)| app.can_dock(from, *spot, copies));
                     // The button may be up already.
-                    if app.docking.is_some() || drag_began(app, from, tab) {
-                        app.docking = Some(Docking {
+                    if app.underway.docking.is_some() || drag_began(app, from, tab) {
+                        app.underway.docking = Some(Docking {
                             from,
                             tab,
                             at,
@@ -136,7 +136,7 @@ impl App {
                 tx.instant();
             }
             Phase::Up => {
-                let Some(docking) = self.docking.take() else {
+                let Some(docking) = self.underway.docking.take() else {
                     return;
                 };
                 if !drag.cancelled()
@@ -213,7 +213,7 @@ fn drag_began(app: &App, from: Id, tab: u64) -> bool {
 
 /// The tab that is carried, and the room it would have.
 pub fn docking(app: &App, (wide, high): (f32, f32)) -> Option<El> {
-    let docking = app.docking.as_ref()?;
+    let docking = app.underway.docking.as_ref()?;
     let look = &app.look;
     let c = &look.colors;
     let tabs = app.panels.get(docking.from)?.tabs();
@@ -291,7 +291,7 @@ impl App {
     /// Shows the tab in front carried to the right side of its panel at `rect`.
     pub fn show_docking(&mut self, rect: Rect) {
         let at = [rect.x + rect.w * 0.85, rect.y + rect.h * 0.4];
-        self.docking = Some(Docking {
+        self.underway.docking = Some(Docking {
             from: self.panels.active(),
             tab: self.tab().id,
             at,

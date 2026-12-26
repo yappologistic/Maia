@@ -37,7 +37,7 @@ pub fn repeats(command: Command) -> bool {
 impl App {
     /// Whether what has the keyboard hears `event` again while it is held.
     pub(crate) fn goes_on(&self, event: &KeyEvent, tx: &Tx) -> bool {
-        let is_over = self.popup.is_some() || self.dialog.is_some();
+        let is_over = self.over.popup.is_some() || self.over.dialog.is_some();
         // Programs in the terminal hear a held key as they do in any other.
         if !is_over && !self.is_viewing() && self.terminal_listens(tx) {
             return true;
@@ -71,10 +71,10 @@ impl App {
     /// otherwise a field may still go on with it, which deletes letter after letter.
     pub(crate) fn key_again(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // A field behind them must not get it.
-        if self.popup.is_some() || self.is_viewing() {
+        if self.over.popup.is_some() || self.is_viewing() {
             return true;
         }
-        if self.dialog.is_some() {
+        if self.over.dialog.is_some() {
             return false;
         }
         let Some(chord) = keys::chord(event) else {

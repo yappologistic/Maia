@@ -36,11 +36,11 @@ impl App {
         } else {
             paths.clone()
         };
-        let trash = self.engines.around.trash.clone();
+        let bin = self.engines.around.bin.clone();
         self.pick_folder(Pick {
             title: format!("{} {what} To", if moving { "Move" } else { "Copy" }),
             yes: if moving { "Move here" } else { "Copy here" },
-            refuses: Arc::new(move |into| destination::refusal(&sources, into, moving, &trash)),
+            refuses: Arc::new(move |into| destination::refusal(&sources, into, moving, &bin)),
             then: Box::new(move |app, into, _| {
                 let Some(archive) = archive else {
                     return app.transfer(paths, into, moving, Conflict::Ask);

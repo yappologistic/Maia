@@ -38,11 +38,11 @@ fn the_funnel_filters_and_the_rest_of_the_title_orders() {
     };
     press(&mut stage, (x + 16.0, y + h * 0.5));
     assert_eq!(stage.app().tab().settings.sort, SortKey::Type);
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     let desc = stage.app().tab().settings.desc;
     let funnel = stage.at("funnel");
     press(&mut stage, funnel);
-    assert!(stage.app().dialog.is_some());
+    assert!(stage.app().over.dialog.is_some());
     assert_eq!(
         stage.app().tab().settings.desc,
         desc,

@@ -100,7 +100,7 @@ pub fn comes_out_of(el: El, folder: Folder) -> El {
 impl App {
     /// Moves the cards. True when they are to be drawn anew.
     pub(crate) fn poll_hands(&mut self, tx: &mut Tx) -> bool {
-        let is_free = self.popup.is_none() && self.dialog.is_none() && !self.is_viewing();
+        let is_free = self.over.popup.is_none() && self.over.dialog.is_none() && !self.is_viewing();
         let now = Instant::now();
         let hands = &mut self.inspect.hands;
         let rests = hands.rests.clone().filter(|_| is_free);

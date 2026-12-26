@@ -26,7 +26,7 @@ fn seen(stage: &mut Stage) -> String {
     write!(
         out,
         "{:?} {:?} {:?} {chosen:?} {:?} {:?} {copied:?} {:?}",
-        app.settings, app.saved, tab.settings, tab.choice.cursor, tab.path, app.cut
+        app.settings, app.saved, tab.settings, tab.choice.cursor, tab.path, app.underway.cut
     )
     .unwrap();
     // The checks in menus.

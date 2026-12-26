@@ -165,7 +165,7 @@ impl Places {
             || folder
                 && !place::is_drawn(path)
                 && place::unmounted(path).is_none()
-                && !maia_ops::destination::is_trash(path, &app.engines.around.trash)
+                && !app.engines.around.bin.holds(path)
     }
 
     fn made(&self, app: &App, path: &Path, group: &'static str) -> Spot {

@@ -147,7 +147,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         row = look.helped(row, dress.help);
     }
     // While its menu is open it is plain which row that is about.
-    let asked = app.popup.is_some() && app.sidebar.asked == spot.key;
+    let asked = app.over.popup.is_some() && app.sidebar.asked == spot.key;
     let ground = if here {
         Some(c.press)
     } else {

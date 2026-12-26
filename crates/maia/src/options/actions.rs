@@ -292,12 +292,12 @@ impl Actions {
                     .min_h(0.0)
                     .child(self.list(app, beside))
                     .child(edge.fill(look.colors.line))
-                    .child(self.form(app, action))
+                    .child(self.form(app, action, beside))
             }
         }
     }
 
-    fn form(&self, app: &App, action: &CustomAction) -> El {
+    fn form(&self, app: &App, action: &CustomAction, beside: bool) -> El {
         let look = &app.look;
         let fields = self.edits.iter().zip(Field::ALL);
         let fields = fields.map(|(edit, field)| written(look, field, edit));
@@ -327,23 +327,26 @@ impl Actions {
                     },
                 ))
         });
-        rune::col()
+        let form = rune::col()
             .key("actions/form")
-            .grow(1.0)
             .shrink()
             .min_w(0.0)
-            .min_h(0.0)
-            .h_full()
-            .scroll(ScrollSpec::default())
-            .child(
-                rune::col()
-                    .w_full()
-                    .px(20.0)
-                    .py(14.0)
-                    .gap(14.0)
-                    .children(fields)
-                    .child(rune::col().w_full().children(switches)),
-            )
+            .min_h(0.0);
+        // Under the list it is as high as what is in it.
+        let form = if beside {
+            form.grow(1.0).h_full()
+        } else {
+            form.w_full()
+        };
+        form.scroll(ScrollSpec::default()).child(
+            rune::col()
+                .w_full()
+                .px(20.0)
+                .py(14.0)
+                .gap(14.0)
+                .children(fields)
+                .child(rune::col().w_full().children(switches)),
+        )
     }
 }
 
@@ -414,7 +417,6 @@ impl Dialog for Actions {
         Sheet::new(look, "actions", "Your Actions")
             .about("Commands of your own in the menu of files and folders.")
             .width(720.0)
-            .height(560.0)
             .flush()
             .body([maia_ui::hairline(look), self.body(app, wide >= NARROW)])
             .foot(

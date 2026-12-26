@@ -12,9 +12,10 @@ use maia_base::say;
 use maia_config::Command;
 use maia_text::large::{Copied, LargeFile, MOST_COPIED, hex, readable};
 use maia_text::select::copied;
-use maia_ui::{Item, icons, line, style};
+use maia_ui::{Item, icons};
 use rune::{Drag, El, Key, KeyEvent, Phase, TextHighlight, Tx, WheelEvent};
 
+use super::bar;
 use super::facts::EDGE;
 use super::paper::Letters;
 use super::show::{Place, Show};
@@ -438,8 +439,7 @@ impl Show for Bytes {
             }
             None => say::count(self.file.size() as usize, "byte", "bytes"),
         };
-        let words = line(words, style::META, app.look.colors.quiet);
-        vec![words.grow(1.0).min_w(0.0).shrink()]
+        bar::told(app, words)
     }
 
     fn has_letters(&self) -> bool {
@@ -448,7 +448,7 @@ impl Show for Bytes {
 
     fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
         lines.named(app, Command::FindInPreview, Some(&icons::SEARCH), "Find");
-        super::text::text_sizes(app, lines);
+        bar::text_sizes(app, lines);
     }
 
     fn can(&self, command: Command) -> bool {

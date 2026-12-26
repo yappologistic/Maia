@@ -67,7 +67,7 @@ fn the_menu_of_a_file_says_where_it_opens() {
     stage.click(&line);
     let line = stage.called("menuitem", "New Tab");
     stage.click(&line);
-    assert_eq!(tabs(&mut stage)[1], tab("one", &["a.txt"]));
+    stage.wait_until(|stage| tabs(stage).get(1) == Some(&tab("one", &["a.txt"])));
 }
 
 #[test]

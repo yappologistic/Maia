@@ -167,7 +167,7 @@ impl App {
                 at += 1;
             }
         }
-        if self.dialog.is_none() {
+        if self.over.dialog.is_none() {
             changed |= self.put_question(writes);
         }
         changed
@@ -203,7 +203,7 @@ impl App {
     }
 
     fn job_over(&mut self, running: &Running, mut outcome: Outcome) {
-        if let Some(locked) = outcome.locked.take_if(|_| self.dialog.is_none()) {
+        if let Some(locked) = outcome.locked.take_if(|_| self.over.dialog.is_none()) {
             // It is started again with the password, so that it failed is no news.
             let after = After::job(running);
             return self.ask_password(locked.archive, locked.wrong, after);
@@ -304,7 +304,7 @@ impl App {
         }
         tab.choose_when_read(made);
         if running.name_it {
-            self.name_next = made.first().cloned();
+            self.underway.name_next = made.first().cloned();
         }
     }
 }

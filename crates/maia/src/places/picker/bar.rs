@@ -177,7 +177,7 @@ fn name_field(look: &Look, picking: &Picking, is_titled: bool) -> El {
     let field = TextField::new(look, NAME, &picking.name, "Name").el(
         |app: &mut App| match &mut app.picking {
             Some(picking) => &mut picking.name,
-            None => &mut app.nowhere,
+            None => &mut app.input.nowhere,
         },
         |_: &mut App, _: &mut Tx| {},
         |app: &mut App, tx: &mut Tx| app.pick_go(tx),

@@ -44,7 +44,7 @@ fn an_option_is_found_turned_and_put_back() {
     stage.press("enter");
     assert!(!stage.app().settings.show_ext);
     stage.press("escape");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]
@@ -354,4 +354,13 @@ fn a_sheet_has_the_room_that_a_large_font_leaves_it() {
         assert!(find.unwrap().rect[2] >= 240.0);
         stage.press("escape");
     }
+}
+
+#[test]
+fn an_action_can_be_edited_in_a_small_window() {
+    let mut stage = Stage::sized((520.0, 420.0), &["a.txt"]);
+    stage.app().settings.custom_actions = vec![maia_config::settings::CustomAction::default()];
+    stage.run(Command::CustomActions);
+    let [.., high] = stage.rect("actions/form");
+    assert!(high > 100.0, "{high}");
 }

@@ -136,9 +136,9 @@ impl Dialog for Naming {
         let field = TextField::new(look, NAME, &self.name, "Name")
             .wrong(trouble.is_some())
             .el(
-                |app: &mut App| match dialog::within::<Self>(&mut app.dialog) {
+                |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
                     Some(it) => &mut it.name,
-                    None => &mut app.nowhere,
+                    None => &mut app.input.nowhere,
                 },
                 |_: &mut App, _: &mut Tx| {},
                 |app: &mut App, _: &mut Tx| done(app, false),
@@ -147,9 +147,9 @@ impl Dialog for Naming {
             TextField::new(look, "naming/message", &self.message, "Message")
                 .hint("Message, if it needs one")
                 .el(
-                    |app: &mut App| match dialog::within::<Self>(&mut app.dialog) {
+                    |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
                         Some(it) => &mut it.message,
-                        None => &mut app.nowhere,
+                        None => &mut app.input.nowhere,
                     },
                     |_: &mut App, _: &mut Tx| {},
                     |app: &mut App, _: &mut Tx| done(app, false),

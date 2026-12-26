@@ -77,6 +77,24 @@ impl Trash {
         self.0.let_go();
     }
 
+    /// Where the person's trash is seen: the folder with its things or, where
+    /// [`TRASH`](maia_base::can::TRASH) says that it can't be listed, what stands for it. The system
+    /// shows that.
+    pub fn front(&self) -> PathBuf {
+        self.0.front()
+    }
+
+    /// The folder with the things of a trash that `path` is in, or is. Told by the names alone.
+    pub fn around<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+        path.ancestors().find(|above| self.0.has_things_in(above))
+    }
+
+    /// Whether `path` is a trash or in one, by the names alone. Things go there by being thrown
+    /// away, which keeps where they came from.
+    pub fn holds(&self, path: &Path) -> bool {
+        path.ancestors().any(|above| self.0.is_trash(above))
+    }
+
     /// The trash folders there are, the one for the disk of the home folder first.
     pub fn folders(&self) -> Vec<PathBuf> {
         self.0.folders()
@@ -87,13 +105,13 @@ impl Trash {
         let folders = self.folders();
         folders
             .iter()
-            .flat_map(|folder| self.list_in(folder))
+            .flat_map(|folder| self.0.list_in(folder))
             .collect()
     }
 
-    /// What is in the trash folder at `folder`, one of [`folders`](Self::folders).
-    pub fn list_in(&self, folder: &Path) -> Vec<Item> {
-        self.0.list_in(folder)
+    /// What is in the trash that has its things in `folder`, which [`around`](Self::around) tells.
+    pub fn list_around(&self, folder: &Path) -> Vec<Item> {
+        self.0.list_around(folder)
     }
 
     /// `item` as it lies in the trash, and what the trash knows of it.

@@ -5,6 +5,7 @@
 //! that read on another thread, and keeps what came of it, a [`Show`]. Each kind of file has a
 //! module here with a type of its own.
 
+mod bar;
 mod base;
 mod book;
 mod bytes;

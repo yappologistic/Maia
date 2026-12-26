@@ -12,22 +12,17 @@ use maia_config::{Keymap, Saved, Session, Settings};
 use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::smart::SmartFolder;
 use maia_ui::{Look, icons};
-use rune::{Icon, TextEdit, Tx, WakeKey};
+use rune::{Icon, Tx, WakeKey};
 
-use crate::dialog::{Beneath, Dialog};
 use crate::dress::dress;
 use crate::engines::{Engines, Surroundings};
 use crate::find::Kept;
 use crate::frame::Frame;
 use crate::git::Git;
-use crate::hints::{Hints, Presses};
-use crate::input::Typing;
 use crate::inspect::Inspect;
 use crate::jobs::Jobs;
 use crate::keep::{self, Keep, Placed};
-use crate::keys::Pressed;
 use crate::later::Later;
-use crate::list::band::Band;
 use crate::notice::Notices;
 use crate::options::Part;
 use crate::page::Pages;
@@ -39,11 +34,10 @@ use crate::places::drives::Way;
 use crate::places::picker::{self, Picking};
 use crate::places::share_sign;
 use crate::places::volumes::Volume;
-use crate::popup::{Hook, Popup};
-use crate::rename::Rename;
 use crate::setup::Setup;
 use crate::sidebar::Sidebar;
 use crate::start::Requests;
+use crate::state::{Input, Over, Underway};
 use crate::tab::{Moment, Rules, Tab};
 use crate::terminal::{self, Terminal};
 use crate::views::Views;
@@ -65,8 +59,8 @@ pub struct App {
     pub keymap: Keymap,
     /// What finding things keeps.
     pub find: Kept,
-    /// The keys pressed of one that takes several.
-    pub pressed: Pressed,
+    /// What the keyboard and the pointer are in the middle of.
+    pub input: Input,
     /// Colours and choices for what is drawn.
     pub look: Rc<Look>,
     /// What works in the background.
@@ -77,37 +71,16 @@ pub struct App {
     pub sidebar: Sidebar,
     /// What is said at the foot of the window.
     pub notices: Notices,
-    /// The tags of Click By Letters while they are shown, and what is pressed by them.
-    pub hints: Option<Hints>,
-    pub presses: Presses,
     /// What is open over the window.
-    pub dialog: Option<Box<dyn Dialog>>,
-    /// What it was opened over.
-    pub beneath: Beneath,
-    /// The menu that is open.
-    pub popup: Option<Popup>,
-    /// Where the last one was, for a menu that comes in its place.
-    pub popup_at: Option<Hook>,
-    /// Where the pointer was pressed, until a key is.
-    pub pointed: Option<[f32; 2]>,
+    pub over: Over,
+    /// What the person has begun in the lists.
+    pub underway: Underway,
     /// Changes to files.
     pub jobs: Jobs,
     /// What else is done to files.
     pub files: crate::files::Files,
     /// What is shown of single files.
     pub inspect: Inspect,
-    /// Files that were cut and wait to be pasted.
-    pub cut: HashSet<PathBuf>,
-    /// The tab that is carried.
-    pub docking: Option<crate::chrome::Docking>,
-    /// The rubber band.
-    pub band: Option<Band>,
-    /// The panel whose filter has the keyboard though it is empty.
-    pub filtering: Option<Id>,
-    /// The panel whose path is being typed, and what is typed.
-    pub typing_path: Option<(Id, TextEdit)>,
-    /// The name being changed in a list.
-    pub rename: Option<Rename>,
     /// What has to be written down.
     pub keep: Keep,
     /// Where the window is.
@@ -130,16 +103,10 @@ pub struct App {
     pub setup: Setup,
     /// The part of Options that was shown last.
     pub options_part: Part,
-    /// Letters typed over the list.
-    pub typing: Typing,
-    /// What was made just now and is given a name.
-    pub name_next: Option<PathBuf>,
     /// Programs being started, and what went wrong with it.
     pub launching: Vec<Receiver<Option<String>>>,
     /// Work whose answers are waited for.
     pub later: Later,
-    /// Takes what is typed in a field whose panel is gone.
-    pub nowhere: TextEdit,
     /// What is known of git, and done with it.
     pub git: Git,
     /// Tabs that were closed, the last one last.
@@ -175,28 +142,17 @@ impl App {
         let mut app = Self {
             keymap: Keymap::new(&settings.hotkeys),
             find: Kept::default(),
-            pressed: Pressed::default(),
+            input: Input::default(),
             look: Rc::new(dress(&settings, session.dark)),
             panels: Panels::new(Panel::new(2, first)),
             sidebar: Sidebar::new(&session),
             notices: Notices::default(),
-            hints: None,
-            presses: Presses::default(),
-            dialog: None,
-            beneath: Beneath::default(),
-            popup: None,
-            popup_at: None,
-            pointed: None,
+            over: Over::default(),
+            underway: Underway::default(),
             jobs: Jobs::new(&engines),
             files: crate::files::Files::default(),
             inspect: Inspect::new(engines.around.tools.clone(), engines.bell.wake()),
-            cut: HashSet::new(),
-            docking: None,
             font: String::new(),
-            band: None,
-            filtering: None,
-            typing_path: None,
-            rename: None,
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
             terminal: Terminal::new(engines.around.shell.clone(), engines.bell.wake()),
@@ -208,11 +164,8 @@ impl App {
             picking: None,
             setup: Setup::default(),
             options_part: Part::default(),
-            typing: Typing::default(),
-            name_next: None,
             launching: Vec::new(),
             later: Later::default(),
-            nowhere: TextEdit::default(),
             git,
             closed: Vec::new(),
             rules,
@@ -293,8 +246,8 @@ impl App {
 
     /// Shows `to` in the tab in front of the panel `id`.
     pub fn go(&mut self, id: Id, to: Moment) {
-        if let Some(device) = place::unmounted(&to.path) {
-            return self.open_drive(device, id, Way::Here);
+        if self.opens_otherwise(&to.path, id, Way::Here) {
+            return;
         }
         let view = self.view_of(&to.path);
         let Some(panel) = self.panels.get_mut(id) else {
@@ -358,8 +311,8 @@ impl App {
 
     /// Opens a tab on `to` in the panel `id`.
     pub fn new_tab(&mut self, id: Id, to: Moment, show: bool) {
-        if let Some(device) = place::unmounted(&to.path) {
-            return self.open_drive(device, id, Way::Tab(show));
+        if self.opens_otherwise(&to.path, id, Way::Tab(show)) {
+            return;
         }
         let number = self.number();
         let view = self.view_of(&to.path);
@@ -406,8 +359,8 @@ impl App {
 
     /// Opens a panel on `to` at an edge of the panel `id`.
     pub fn split(&mut self, id: Id, to: Moment, edge: crate::panels::Edge) {
-        if let Some(device) = place::unmounted(&to.path) {
-            return self.open_drive(device, id, Way::Split(edge));
+        if self.opens_otherwise(&to.path, id, Way::Split(edge)) {
+            return;
         }
         let (tab, panel) = (self.number(), self.number());
         let view = self.view_of(&to.path);
@@ -569,7 +522,7 @@ impl App {
         let place = self.sidebar.places.iter().find(|place| place.path == path);
         let drive = || self.volume_at(path).map(Volume::icon);
         let share = || self.share_at(path).map(|it| share_sign(it.kind));
-        let bin = || place::bin(path, &self.engines.around.trash) == Some(path);
+        let bin = || self.engines.around.bin.around(path) == Some(path);
         place
             .map(|place| place.icon)
             .or_else(share)
@@ -649,12 +602,12 @@ impl App {
         changed |= self.poll_dialog(tx);
         changed |= self.notices.poll(tx);
         changed |= self.poll_hints(tx);
-        if let Some(command) = self.pressed.alone(clock) {
+        if let Some(command) = self.input.pressed.alone(clock) {
             self.run(command, tx);
             changed = true;
         }
-        changed |= self.pressed.forget(clock);
-        if let Some(due) = self.pressed.due() {
+        changed |= self.input.pressed.forget(clock);
+        if let Some(due) = self.input.pressed.due() {
             tx.wake_at_key(KEYS, due);
         }
         let (new, due) = self.poll_keep(clock);
@@ -670,13 +623,13 @@ impl App {
     /// What was just made gets its name once it is in the list.
     fn poll_name_next(&mut self, tx: &mut Tx) {
         let here = |path: &PathBuf| self.tab().cursor_path().as_ref() == Some(path);
-        if self.name_next.as_ref().is_some_and(here)
-            && let Some(path) = self.name_next.take()
+        if self.underway.name_next.as_ref().is_some_and(here)
+            && let Some(path) = self.underway.name_next.take()
         {
             self.rename_here(path, tx);
         } else if !self.tab().awaits() {
             // Something else was chosen meanwhile, and that is no moment to ask for a name.
-            self.name_next = None;
+            self.underway.name_next = None;
         }
     }
 
@@ -697,7 +650,7 @@ impl App {
         !wrong.is_empty()
     }
 
-    fn poll_watch(&mut self) -> bool {
+    pub fn poll_watch(&mut self) -> bool {
         let changes = self.engines.watch.poll();
         if !changes.folders.is_empty() {
             self.stirred();
@@ -730,7 +683,7 @@ impl App {
 
     /// Takes in what tabs read. Whether one in front has changed, and how soon one wants to be
     /// asked again.
-    fn poll_tabs(&mut self) -> (bool, Option<Duration>) {
+    pub fn poll_tabs(&mut self) -> (bool, Option<Duration>) {
         let (mut changed, mut due, mut opened) = (false, None, false);
         for panel in self.panels.iter_mut() {
             let front = panel.front();
@@ -745,33 +698,6 @@ impl App {
             self.rewatch();
         }
         (changed, due)
-    }
-
-    /// Waits until everything that is on its way is there, for pictures and tests.
-    #[cfg(any(test, feature = "pictures"))]
-    pub fn settle(&mut self) {
-        for _ in 0..400 {
-            self.poll_watch();
-            self.see_devices();
-            self.sidebar.poll_marks();
-            let (_, due) = self.poll_tabs();
-            self.poll_astray();
-            self.engines.totals.poll();
-            self.poll_statuses();
-            self.poll_pictures(self.engines.pictures.density());
-            let busy = self.panels.iter().any(|panel| panel.tab().is_busy());
-            let looks = self.sidebar.is_looking() || !self.engines.devices.is_known();
-            let made = self.engines.pictures.is_idle()
-                && self.engines.totals.is_idle()
-                && !self.git.is_busy()
-                && self.pages_rest();
-            let told = self.engines.watch.is_quiet();
-            let still = !busy && due.is_none() && !looks && made && told && self.views_settled();
-            if still && self.inspect_settled() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
     }
 }
 

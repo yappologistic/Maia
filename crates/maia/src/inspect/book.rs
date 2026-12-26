@@ -12,7 +12,6 @@ use super::show::{Place, Show};
 use super::wait::{Wait, said};
 use crate::app::App;
 use crate::panels::Id;
-use crate::popup::Lines;
 
 /// A book.
 pub struct Book {
@@ -75,10 +74,6 @@ impl Show for Book {
 
     fn has_letters(&self) -> bool {
         true
-    }
-
-    fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
-        super::text::text_sizes(app, lines);
     }
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {

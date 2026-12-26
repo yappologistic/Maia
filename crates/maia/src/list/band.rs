@@ -109,7 +109,7 @@ impl App {
             let scroll = scroll_of(tab, &app.look);
             let at = [pointer[0] - x, pointer[1] - y];
             let keep = mods.cmd || mods.shift;
-            app.band = Some(Band {
+            app.underway.band = Some(Band {
                 panel,
                 from: [at[0] + scroll[0], at[1] + scroll[1]],
                 at,
@@ -125,7 +125,9 @@ impl App {
     }
 
     fn band_moved(&mut self, pointer: [f32; 2], far: f32, tx: &mut Tx) {
-        let Some(band) = &mut self.band else { return };
+        let Some(band) = &mut self.underway.band else {
+            return;
+        };
         band.begun |= far >= SLACK;
         band.at = [pointer[0] - band.corner[0], pointer[1] - band.corner[1]];
         self.band_choose();
@@ -134,7 +136,7 @@ impl App {
 
     /// Chooses what the band touches.
     fn band_choose(&mut self) {
-        let Some(band) = self.band.as_ref().filter(|band| band.begun) else {
+        let Some(band) = self.underway.band.as_ref().filter(|band| band.begun) else {
             return;
         };
         let Some(panel) = self.panels.get_mut(band.panel) else {
@@ -166,7 +168,9 @@ impl App {
     }
 
     fn band_up(&mut self, cancelled: bool) {
-        let Some(band) = self.band.take() else { return };
+        let Some(band) = self.underway.band.take() else {
+            return;
+        };
         let Some(tab) = self.tab_of_mut(band.panel) else {
             return;
         };
@@ -177,12 +181,12 @@ impl App {
 
     /// Whether a band is being drawn, not only begun.
     pub fn is_banding(&self) -> bool {
-        self.band.as_ref().is_some_and(|band| band.begun)
+        self.underway.band.as_ref().is_some_and(|band| band.begun)
     }
 
     /// Moves the list under a band whose pointer is at its edge. True when it did.
     pub fn poll_band(&mut self, seconds: f32, tx: &mut Tx) -> bool {
-        let Some(band) = self.band.as_ref().filter(|band| band.begun) else {
+        let Some(band) = self.underway.band.as_ref().filter(|band| band.begun) else {
             return false;
         };
         let Some(panel) = self.panels.get(band.panel) else {

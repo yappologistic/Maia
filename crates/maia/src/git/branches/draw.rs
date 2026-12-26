@@ -245,9 +245,9 @@ impl BranchMenu {
             .bare()
             .follows(marked)
             .el(
-                |app: &mut App| match dialog::within::<Self>(&mut app.dialog) {
+                |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
                     Some(menu) => &mut menu.filter,
-                    None => &mut app.nowhere,
+                    None => &mut app.input.nowhere,
                 },
                 |app: &mut App, _: &mut Tx| {
                     if let Some(menu) = app.dialog_as::<Self>() {

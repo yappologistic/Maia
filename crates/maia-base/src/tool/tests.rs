@@ -275,6 +275,10 @@ fn a_confined_program_has_its_file_and_ends_with_all_it_started() {
 /// The test runs itself once more, as the Maia that ends.
 #[cfg(unix)]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "this program once more, which ends without a word to what it started"
+)]
 fn what_a_program_started_ends_with_us() {
     const FOLDER: &str = "MAIA_TEST_ENDS_IN";
     let comes = |file: &Path| {
@@ -303,14 +307,13 @@ fn what_a_program_started_ends_with_us() {
     }
     let folder = std::env::temp_dir().join(format!("maia-ends-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let ended = Tool::program(&std::env::current_exe().unwrap())
-        .unwrap()
+    let ended = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "tool::tests::what_a_program_started_ends_with_us",
         ])
         .env(FOLDER, &folder)
-        .run()
+        .output()
         .unwrap();
     assert!(ended.status.success(), "{ended:?}");
     comes(&folder.join("told"));

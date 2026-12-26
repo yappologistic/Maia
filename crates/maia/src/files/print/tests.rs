@@ -33,7 +33,7 @@ fn files_go_to_the_printer_that_is_chosen() {
     let given = stage.written(&out);
     assert!(given.contains("Hall") && given.contains("a.pdf"), "{given}");
     assert!(given.contains('2'), "{given}");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn what_cannot_be_printed_is_not_sent() {
     stage.select(&["song.mp3"]);
     stage.run(Command::Print);
     assert!(stage.shows("song.mp3 cannot be printed as it is"));
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn without_a_printer_there_is_nothing_to_send() {
     stage.rest();
     assert!(stage.shows("No printer is set up"));
     stage.click("print/yes");
-    assert!(stage.app().dialog.is_some());
+    assert!(stage.app().over.dialog.is_some());
     stage.click("print/no");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }

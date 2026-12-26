@@ -62,7 +62,7 @@ fn a_server_is_asked_for_and_opened() {
     stage.types("connect/password", "open sesame");
     stage.press("enter");
     stage.comes_to("it is open", |stage| stage.names() == ["film.mkv"]);
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     assert!(stage.says("Connected to"));
     assert_eq!(stage.app().saved.servers, [NAS]);
     stage.comes_to("its tab has its name", |stage| {
@@ -118,7 +118,7 @@ fn closing_the_question_gives_up() {
     stage.press("escape");
     stage.comes_to("nobody waits", |stage| !stage.app().is_joining(STUDIO));
     assert_eq!(stage.names(), ["note.txt"]);
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]
@@ -145,5 +145,5 @@ fn a_server_that_is_off_says_so() {
     stage.comes_to("it fails", |stage| {
         stage.says("Couldn’t connect to attic: ")
     });
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }

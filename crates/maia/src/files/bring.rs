@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use maia_base::the_bin;
 use maia_base::tool::Tools;
 use maia_ops::archive::{self, Change};
-use maia_ops::{Conflict, Task, Transfer, destination};
+use maia_ops::{Conflict, Task, Transfer, Trash, destination};
 use maia_ui::icons;
 
 use super::common::{name, what};
@@ -115,7 +116,7 @@ impl Waiting {
 }
 
 /// Asks the disk what becomes of `sources` that are to go into `into`.
-fn look(sources: &[PathBuf], into: &Path, how: &How, trash: &Path, tools: &Tools) -> Found {
+fn look(sources: &[PathBuf], into: &Path, how: &How, bin: &Trash, tools: &Tools) -> Found {
     if let How::Transfer { moving, .. } = *how {
         if (into.is_file() || !into.exists())
             && let Some((archive, folder)) = archive::split(into)
@@ -129,13 +130,13 @@ fn look(sources: &[PathBuf], into: &Path, how: &How, trash: &Path, tools: &Tools
         if sources.iter().any(packed) {
             return Found::OutOf(archive::group(sources));
         }
-        return refused(sources, into, moving, trash);
+        return refused(sources, into, moving, bin);
     }
-    refused(sources, into, false, trash)
+    refused(sources, into, false, bin)
 }
 
-fn refused(sources: &[PathBuf], into: &Path, moving: bool, trash: &Path) -> Found {
-    destination::refusal(sources, into, moving, trash).map_or(Found::Plain, Found::Refused)
+fn refused(sources: &[PathBuf], into: &Path, moving: bool, bin: &Trash) -> Found {
+    destination::refusal(sources, into, moving, bin).map_or(Found::Plain, Found::Refused)
 }
 
 /// Why `sources` cannot go into `archive`.
@@ -173,7 +174,7 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let is_trash = destination::is_trash(&into, &self.engines.around.trash);
+        let is_trash = self.engines.around.bin.holds(&into);
         if way == Way::Move && is_trash {
             goes(self);
             return self.trash(paths);
@@ -221,9 +222,9 @@ impl App {
         });
         let (sources, into, how) = (order.sources.clone(), order.into.clone(), order.how.clone());
         let around = &self.engines.around;
-        let (trash, tools) = (around.trash.clone(), around.tools.clone());
+        let (bin, tools) = (around.bin.clone(), around.tools.clone());
         self.later(
-            move || look(&sources, &into, &how, &trash, &tools),
+            move || look(&sources, &into, &how, &bin, &tools),
             move |app, found, _| {
                 let mut waiting = app.files.orders.waiting.iter_mut();
                 if let Some(waiting) = waiting.find(|it| it.number == number) {
@@ -331,8 +332,11 @@ impl App {
             [one] => format!("“{}” is in the archive already", name(one)),
             many => format!("{} names are in the archive already", many.len()),
         };
-        let about = "Keep Both gives what comes a free name. Either way the archive as it is now goes \
-                     to the trash, where Undo finds it.";
+        let about = concat!(
+            "Keep Both gives what comes a free name. Either way the archive as it is now goes to ",
+            the_bin!(),
+            ", where Undo finds it."
+        );
         let (keep, replace) = (
             (sources.clone(), archive.clone(), into.clone()),
             (sources, archive, into),

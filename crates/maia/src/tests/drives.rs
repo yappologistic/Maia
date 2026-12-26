@@ -181,7 +181,7 @@ fn a_locked_drive_asks_for_its_passphrase() {
     stage.write("open sesame");
     stage.press("enter");
     stage.comes_to("it is open", |stage| stage.names() == ["inside.txt"]);
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     let asked = stage.asked();
     assert!(
         asked.contains("unlock -b /dev/sdc1") && !asked.contains("sesame"),
@@ -277,7 +277,7 @@ fn a_format_that_is_asked_for_is_off_when_the_drive_is_another() {
         rows.replace("SanDisk Ultra", "Kingston")
             .replace("31000000000", "64000000000")
     });
-    stage.comes_to("it is gone", |stage| stage.app().dialog.is_none());
+    stage.comes_to("it is gone", |stage| stage.app().over.dialog.is_none());
     assert!(stage.says("Trip to Norway is no longer connected. Nothing was erased."));
     assert_eq!(stage.asked(), "");
 }
@@ -287,7 +287,7 @@ fn only_what_comes_out_can_be_formatted() {
     let mut stage = stage();
     for device in ["/dev/nvme0n1p2", "/dev/sda1", "/dev/sda2"] {
         stage.window.update(|app, _| app.ask_format(device));
-        assert!(stage.app().dialog.is_none(), "{device}");
+        assert!(stage.app().over.dialog.is_none(), "{device}");
     }
     assert!(stage.says("Only a removable drive can be formatted here"));
 }

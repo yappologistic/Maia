@@ -98,7 +98,8 @@ version since 0.1 wrote them.
 ## The window's own parts
 
 - `app.rs` is the state. A feature keeps its state in a module of its own, and plugs in with a field in
-  `App`, an arm in `act.rs` and a line in `poll`.
+  `App`, an arm in `act.rs` and a line in `poll`. What is open over the window, held in the hand or
+  begun in the lists is in three groups of fields in `state.rs`.
 - `panels.rs` is the tree of splits, `panel.rs` a panel with tabs, `tab.rs` a place with what was read
   of it. `frame.rs` works out where everything lies; drawing, dragging and keys all read it there.
 - `list/` has one module for each way to show a list. All of them ask `flow.rs` where an item is.
