@@ -147,6 +147,18 @@ fn is_cut_out(thumbnail: &Thumbnail) -> bool {
 }
 
 impl App {
+    /// The folder at `path`, in the colour the person gave it and with its sign when it is one of
+    /// the places everyone has.
+    pub fn folder_at(&self, path: &Path, size: f32) -> El {
+        let tag = self.engines.tags.leading(path);
+        let tint = tag.and_then(|tag| label_color(&self.look, &tag));
+        let mut places = self.sidebar.places.iter();
+        let icon = places
+            .find(|place| place.path == path)
+            .map(|place| place.icon);
+        folder_sign(&self.look, size, tint, icon).a11y_hidden()
+    }
+
     /// The picture of the file at `path` in a square of `size` points, as far as it is there. Ask
     /// for it with [`App::want_over`].
     pub fn picture_of(&self, path: &Path, modified: Option<SystemTime>, size: f32) -> Option<El> {

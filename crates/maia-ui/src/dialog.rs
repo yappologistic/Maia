@@ -25,7 +25,7 @@ pub struct Dialog<'a> {
     key: String,
     title: String,
     about: String,
-    icon: Option<&'static Icon>,
+    sign: Option<El>,
     width: f32,
     height: Option<f32>,
     alert: bool,
@@ -43,7 +43,7 @@ impl<'a> Dialog<'a> {
             key: key.into(),
             title: title.into(),
             about: String::new(),
-            icon: None,
+            sign: None,
             width: 460.0,
             height: None,
             alert: false,
@@ -63,8 +63,16 @@ impl<'a> Dialog<'a> {
 
     /// A sign before the title.
     #[must_use]
-    pub fn icon(mut self, icon: &'static Icon) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(self, icon: &'static Icon) -> Self {
+        let sign = rune::icon(icon, 18.0).color(self.look.colors.quiet);
+        // In the middle of the title's line, whatever follows below it.
+        self.sign(rune::row().h(24.0).items_center().child(sign))
+    }
+
+    /// The same drawn some other way: a picture of what the dialog is about.
+    #[must_use]
+    pub fn sign(mut self, sign: El) -> Self {
+        self.sign = Some(sign);
         self
     }
 
@@ -141,11 +149,6 @@ impl<'a> Dialog<'a> {
             .keys(vec!["Esc".into()])
             .on_press(move |state: &mut S, tx: &mut Tx| at_corner(state, tx))
             .el();
-        let sign = self.icon.map(|icon| {
-            rune::icon(icon, 18.0)
-                .color(c.quiet)
-                .mt(if about_is_none { 0.0 } else { 3.0 })
-        });
         let head = if about_is_none {
             rune::row().items_center()
         } else {
@@ -158,7 +161,7 @@ impl<'a> Dialog<'a> {
             .pt(14.0)
             .pb(if self.body.is_empty() { 16.0 } else { 10.0 })
             .gap(10.0)
-            .children(sign)
+            .children(self.sign)
             .child(title)
             .children(self.head)
             .child(shut);

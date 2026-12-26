@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use maia_desktop::mime::Shape;
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
-use maia_ui::{Look, file_sign, folder_sign};
+use maia_ui::{Look, file_sign};
 use rune::El;
 
 use crate::app::App;
@@ -113,11 +113,7 @@ impl Subject {
     pub fn sign(&self, app: &App, size: f32) -> El {
         let look: &Look = &app.look;
         if self.folder {
-            let tag = app.engines.tags.leading(&self.path);
-            let tint = tag.and_then(|tag| crate::list::label_color(look, &tag));
-            let places = &app.sidebar.places;
-            let place = places.iter().find(|place| place.path == self.path);
-            return folder_sign(look, size, tint, place.map(|place| place.icon)).a11y_hidden();
+            return app.folder_at(&self.path, size);
         }
         let end = Path::new(&self.name)
             .extension()
