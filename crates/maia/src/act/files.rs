@@ -185,9 +185,7 @@ impl App {
     }
 
     fn take_back(&mut self, undo: bool) {
-        let stack = &mut self.jobs.stack;
-        let what = if undo { stack.undo() } else { stack.redo() };
-        match what {
+        match self.next_change(!undo) {
             Some(undoing) => {
                 self.start(
                     Task::Undo(undoing),

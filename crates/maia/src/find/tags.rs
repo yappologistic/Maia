@@ -183,9 +183,7 @@ impl App {
                 edit => format!("Removing the tag “{}”", of(edit)),
             };
             let kind = Changed::Tagged(changes.into_iter().map(tagged).collect());
-            self.jobs
-                .stack
-                .record(Record::New(Undoable { label, kind }));
+            self.changed(Record::New(Undoable { label, kind }));
         }
         if failed.is_empty() {
             self.tag_known(edit);

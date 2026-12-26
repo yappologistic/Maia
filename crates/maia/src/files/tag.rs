@@ -277,24 +277,24 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
         });
         for (label, done, outcome) in &mut over {
+            let is_changed = !outcome.changes.is_empty();
+            if is_changed {
+                let files = outcome.changes.drain(..);
+                let files = files.map(|it| (it.path, it.before, it.after)).collect();
+                self.changed(Record::New(Change {
+                    label: std::mem::take(label),
+                    kind: Kind::Tagged(files),
+                }));
+            }
             if let Some((path, why)) = outcome.failed.first() {
                 let more = outcome.failed.len() - 1;
                 let more = (more > 0).then(|| format!(", and {more} more"));
                 let words = format!("Cannot tag {}: {why}", name(path));
                 self.notices.complain(words + &more.unwrap_or_default());
-            } else if outcome.changes.is_empty() {
-                self.notices.say("That is so already");
-                continue;
-            } else {
+            } else if is_changed {
                 self.notices.offer(done.clone(), "Undo", Command::Undo);
-            }
-            if !outcome.changes.is_empty() {
-                let files = outcome.changes.drain(..);
-                let files = files.map(|it| (it.path, it.before, it.after)).collect();
-                self.jobs.stack.record(Record::New(Change {
-                    label: std::mem::take(label),
-                    kind: Kind::Tagged(files),
-                }));
+            } else {
+                self.notices.say("That is so already");
             }
         }
         !over.is_empty()
