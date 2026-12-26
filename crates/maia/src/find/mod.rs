@@ -32,6 +32,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_base::work::Cancel;
 use maia_config::Command;
 use maia_find::project::Git;
@@ -239,5 +240,5 @@ impl App {
 /// A name to show, whatever its bytes are.
 fn name_of(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
+    shown(name)
 }

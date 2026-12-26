@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use maia_base::files::{read_start, write_whole};
+use maia_base::names::shown;
 use maia_base::say;
 
 use crate::git::{Git, settled};
@@ -180,7 +181,7 @@ fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
             .collect();
         let is_tracked = |path: &&PathBuf| files.iter().any(|file| file.starts_with(path));
         let names = some.iter().filter(is_tracked);
-        found.extend(names.map(|path| path.to_string_lossy().into_owned()));
+        found.extend(names.map(shown));
     }
     Ok(found)
 }

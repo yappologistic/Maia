@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use maia_base::Wake;
+use maia_base::names;
 use maia_base::tool::Tools;
 use maia_base::work::{lock, start};
 
@@ -327,5 +328,5 @@ impl<'a> Work<'a> {
 pub(crate) fn name_of(path: impl AsRef<Path>) -> String {
     let path = path.as_ref();
     let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
+    names::shown(name)
 }

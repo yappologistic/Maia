@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
+use maia_base::names;
 use maia_base::say;
 use maia_config::Command;
 use maia_desktop::join;
@@ -93,10 +94,7 @@ pub fn gathered(all: impl IntoIterator<Item = Moment>) -> (Vec<Moment>, Option<S
 /// Looks at what `ask` is about. A drive that does not answer keeps only this waiting.
 fn look(ask: Ask) -> Found {
     let is_there = |path: &PathBuf| path.symlink_metadata().is_ok();
-    let gone = |path: &PathBuf| {
-        let path = path.display();
-        format!("Couldn't open {path}: it is not there")
-    };
+    let gone = |path: &PathBuf| format!("Couldn't open {}: it is not there", names::shown(path));
     match ask {
         Ask::Focus => Found::default(),
         Ask::Open(paths) => {
@@ -184,7 +182,7 @@ impl App {
         if self.picking.is_some() {
             return;
         }
-        let title = format!("{} · Maia", self.title_of(self.tab()));
+        let title = names::shown(format!("{} · Maia", self.title_of(self.tab())));
         if title != self.requests.title {
             tx.set_title(title.clone());
             self.requests.title = title;

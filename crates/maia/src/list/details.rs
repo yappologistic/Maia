@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_config::Command;
 use maia_fs::listing::Item;
 use maia_fs::look::Column;
@@ -410,7 +411,7 @@ fn names(
     };
     let within = (!tab.is_tree() && item.depth() > 0).then(|| {
         // The sign keeps it apart from a name that has spaces in it.
-        let folder = format!("› {}", item.folder().display());
+        let folder = format!("› {}", shown(item.folder()));
         line(folder, style::META, c.faint)
             .truncate_head()
             .shrink()

@@ -1,5 +1,6 @@
 //! What the columns of the details view say, and how wide they are.
 
+use maia_base::names::shown;
 use maia_base::{say, time};
 use maia_fs::facts::Facts;
 use maia_fs::listing::Item;
@@ -126,7 +127,7 @@ pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column
             .map(|was| maia_base::paths::short(was.original.parent().unwrap_or(&was.original))),
         Column::Permissions => Some(say::mode(item.mode(), item.is_folder())),
         Column::Extension => {
-            (!item.is_folder()).then(|| String::from_utf8_lossy(item.extension()).into_owned())
+            (!item.is_folder()).then(|| shown(&*String::from_utf8_lossy(item.extension())))
         }
         // They are drawn, not written.
         Column::Name | Column::Tags | Column::Usage => None,

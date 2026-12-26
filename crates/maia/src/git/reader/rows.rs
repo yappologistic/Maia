@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use maia_base::names::shown;
 use maia_base::{say, time};
 use maia_fs::kind::Kind;
 use maia_git::changed::{BLOCKS, Change, ChangedFile, Lines};
@@ -433,10 +434,7 @@ pub fn fold_row(look: &Look, key: String, words: &str, folded: bool) -> El {
 }
 
 fn name(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
-        .into_owned()
+    shown(path.file_name().unwrap_or(path.as_os_str()))
 }
 
 /// The sign of the file at `path`, by its name.
@@ -484,7 +482,7 @@ pub fn file_name(look: &Look, file: &ChangedFile, with_folder: bool, width: f32)
     let folder = file.path.parent().filter(|it| !it.as_os_str().is_empty());
     let folder = folder.filter(|_| with_folder && width >= 360.0);
     let folder = folder.map(|folder| {
-        line(folder.to_string_lossy().into_owned(), style::META, c.quiet)
+        line(shown(folder), style::META, c.quiet)
             .truncate_head()
             .shrink()
             .min_w(0.0)

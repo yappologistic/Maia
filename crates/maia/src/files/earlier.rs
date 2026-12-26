@@ -6,6 +6,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
+use maia_base::names::shown;
 use maia_base::{say, time};
 use maia_ops::Conflict;
 use maia_ui::{badge, icons, line, style};
@@ -131,7 +132,7 @@ fn end_of(path: &Path) -> String {
     match parts.as_slice() {
         [.., one, two] if parts.len() > 2 => {
             let end: PathBuf = [one, two].into_iter().collect();
-            end.display().to_string()
+            shown(end)
         }
         _ => short,
     }

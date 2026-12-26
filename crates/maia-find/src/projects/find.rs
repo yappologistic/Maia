@@ -104,7 +104,7 @@ pub fn read(root: &Path) -> Option<Project> {
     let name = root.file_name().unwrap_or(root.as_os_str());
     Some(Project {
         root: root.to_path_buf(),
-        name: name.to_string_lossy().into_owned(),
+        name: names::shown(name),
         branch: branch(&head),
         active: ["HEAD", "index"].into_iter().filter_map(written).max(),
     })

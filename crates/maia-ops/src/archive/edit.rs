@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use maia_base::Sockets;
+use maia_base::names;
 use maia_base::tool::{Tool, Tools};
 use maia_base::work;
 
@@ -86,7 +87,7 @@ impl Change {
             Self::Delete(paths) => format!("{} from {archive}", named(paths)),
             Self::Rename(pairs) => match pairs.as_slice() {
                 [(from, to)] => {
-                    let to = to.to_string_lossy();
+                    let to = names::shown(to);
                     format!("{} to {to} in {archive}", name_of(from))
                 }
                 _ => format!("{} in {archive}", named(pairs.iter().map(|(from, _)| from))),
@@ -130,7 +131,8 @@ fn shape(archive: &Path) -> Result<Shape, String> {
     let name = name.to_string_lossy();
     if is_single(name.as_ref()) {
         return Err(format!(
-            "“{name}” is one compressed file: extract it to change it"
+            "“{}” is one compressed file: extract it to change it",
+            names::shown(name.as_ref())
         ));
     }
     let kind = Path::new(name.as_ref()).extension().unwrap_or_default();
@@ -151,7 +153,7 @@ pub fn can_change(archive: &Path, tools: &Tools) -> Result<(), String> {
 
 /// Why something at `path` in the archive cannot have the name `name`, if it cannot.
 pub fn name_problem(listing: &Listing, folder: &Path, name: &OsStr) -> Option<String> {
-    let shown = name.to_string_lossy();
+    let shown = names::shown(name);
     if valid(name).is_err() {
         return Some(format!("“{shown}” can't be a name"));
     }
@@ -212,7 +214,7 @@ fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
 /// Whether what the change is about is there, and what it makes is not.
 fn check(change: &Change, listing: &Listing) -> io::Result<()> {
     let wrong = |text: String| Err(io::Error::other(text));
-    let missing = |path: &Path| wrong(format!("{} isn't in it", path.display()));
+    let missing = |path: &Path| wrong(format!("{} isn't in it", names::shown(path)));
     let folder = |path: &Path| path.parent().unwrap_or(Path::new("")).to_path_buf();
     match change {
         Change::Delete(paths) => match paths.iter().find(|path| listing.get(path).is_none()) {
@@ -229,7 +231,7 @@ fn check(change: &Change, listing: &Listing) -> io::Result<()> {
                     return wrong(problem);
                 }
                 if !new.insert(from.with_file_name(to)) {
-                    let to = to.to_string_lossy();
+                    let to = names::shown(to);
                     return wrong(format!("Two things can't both be “{to}”"));
                 }
             }
@@ -241,7 +243,7 @@ fn check(change: &Change, listing: &Listing) -> io::Result<()> {
             problem.map_or(Ok(()), wrong)
         }
         Change::Add { into, .. } if !listing.is_folder(into) => {
-            wrong(format!("No folder {} in it", into.display()))
+            wrong(format!("No folder {} in it", names::shown(into)))
         }
         Change::Add { .. } => Ok(()),
     }

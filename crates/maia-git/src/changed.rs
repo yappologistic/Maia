@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use crate::git::{Git, settled};
 use crate::guard::split_at;
 use crate::paths::{from_git, to_git};
+use maia_base::names;
 
 /// The names and counts of the largest commits there are.
 const MOST_OUTPUT: usize = 64 << 20;
@@ -99,12 +100,12 @@ pub struct ChangedFile {
 impl ChangedFile {
     /// Its path as it is shown.
     pub fn shown(&self) -> String {
-        self.path.to_string_lossy().into_owned()
+        names::shown(&self.path)
     }
 
     /// What the mark beside it means, for a tip.
     pub fn explained(&self) -> String {
-        let from = self.from.as_ref().map(|from| from.to_string_lossy());
+        let from = self.from.as_ref().map(names::shown);
         let word = match (self.change, from) {
             (Change::Renamed, Some(from)) => return format!("Renamed from {from}"),
             (Change::Copied, Some(from)) => return format!("Copied from {from}"),
@@ -229,7 +230,7 @@ mod tests {
             ]
         );
         assert_eq!(files[1].from.as_deref(), Some("old\tname".as_ref()));
-        assert_eq!(files[1].explained(), "Renamed from old\tname");
+        assert_eq!(files[1].explained(), "Renamed from old<U+0009>name");
     }
 
     #[test]

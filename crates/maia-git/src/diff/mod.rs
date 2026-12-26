@@ -9,6 +9,8 @@ use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 
+use maia_base::names::{spelled, turns_text};
+
 pub use patch::{Direction, Patch};
 
 /// The most that is read of a file's change.
@@ -201,18 +203,7 @@ impl Diff {
 /// Bytes of a line as they are shown. What only turns the direction of text is named, as it can
 /// have code read as other code than it is.
 pub(crate) fn shown(raw: &[u8]) -> Cow<'_, str> {
-    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let text = match String::from_utf8_lossy(raw) {
-        // All of them begin with this byte, and nearly no line has it.
-        text if memchr::memchr(0xe2, raw).is_some() && text.contains(turns) => {
-            let named = |c: char| match c {
-                c if turns(c) => format!("<U+{:X}>", u32::from(c)),
-                c => c.to_string(),
-            };
-            Cow::Owned(text.chars().map(named).collect())
-        }
-        text => text,
-    };
+    let text = spelled(String::from_utf8_lossy(raw), turns_text);
     if text.len() > LONGEST_SHOWN {
         let start = text.get(..text.floor_char_boundary(LONGEST_SHOWN));
         return Cow::Owned(start.unwrap_or_default().replace('\t', "    ") + "\u{2026}");

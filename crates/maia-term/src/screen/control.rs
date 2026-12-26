@@ -3,14 +3,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use maia_base::names::from_bytes;
+use maia_base::names::{from_bytes, turns_text};
 use vte::{Params, ParamsIter, Perform};
 
 use super::{CursorShape, Letters, Modes, Screen, Toward};
 use crate::cell::{Colour, Looks, Style};
 use crate::link::file_address;
 use crate::mouse::{Encoding, Tracking};
-use crate::screen::write::turns_text;
 
 /// Characters of a title that are kept.
 const TITLE: usize = 200;

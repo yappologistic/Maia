@@ -2,6 +2,7 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_find::space::{Key as Piece, Ring, Slice, percent};
 use maia_ui::{Look, line, style};
@@ -247,8 +248,7 @@ impl SpaceUsed {
             Some(Piece::Row(row)) => {
                 let item = self.space.row(row);
                 [
-                    item.map(|item| item.name.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
+                    item.map(|item| shown(&item.name)).unwrap_or_default(),
                     say::size(item.and_then(|item| item.size).unwrap_or(0)),
                     share(Piece::Row(row)),
                 ]

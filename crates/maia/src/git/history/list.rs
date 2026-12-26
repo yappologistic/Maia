@@ -1,5 +1,6 @@
 //! The list of commits.
 
+use maia_base::names::shown;
 use maia_ui::{IconButton, Look, empty, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx};
 
@@ -44,7 +45,7 @@ impl History {
         let name = file.file_name().unwrap_or(file.as_os_str());
         let folder = file.parent().filter(|it| !it.as_os_str().is_empty());
         let folder = folder.map(|folder| {
-            line(folder.to_string_lossy().into_owned(), style::META, c.quiet)
+            line(shown(folder), style::META, c.quiet)
                 .truncate_head()
                 .shrink()
                 .min_w(0.0)
@@ -73,7 +74,7 @@ impl History {
                 .items_center()
                 .child(rune::icon(sign.icon, 16.0).color(sign.color(look)))
                 .child(
-                    line(name.to_string_lossy().into_owned(), style::SECTION, c.ink)
+                    line(shown(name), style::SECTION, c.ink)
                         .truncate_middle()
                         .role("heading"),
                 )

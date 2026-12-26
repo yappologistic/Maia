@@ -1,5 +1,6 @@
 //! How the menu of branches looks.
 
+use maia_base::names::shown;
 use maia_config::Command;
 use maia_git::act::{Op, Pull};
 use maia_ui::{
@@ -90,7 +91,7 @@ impl BranchMenu {
                     icon: &icons::FOLDER_GIT_2,
                     name: maia_base::paths::short(&tree.path),
                     note: tree.branch.clone(),
-                    told: format!("Open {} in a new tab", tree.path.display()),
+                    told: format!("Open {} in a new tab", shown(&tree.path)),
                 }
             }
             Line::New(name) => Shown {

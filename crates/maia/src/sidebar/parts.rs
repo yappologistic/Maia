@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use maia_base::names::shown;
 use maia_desktop::network::{self, Login, is_address};
 use maia_fs::fuzzy::Needle;
 use maia_fs::smart::{SmartFolder, TIMELINE};
@@ -160,8 +161,7 @@ fn bookmarks(app: &App) -> Vec<Spot<'_>> {
         .map(|(at, path)| {
             let mark = app.sidebar.mark(path);
             let name = if mark == Mark::File && !app.settings.show_ext {
-                path.file_stem()
-                    .map(|name| name.to_string_lossy().into_owned())
+                path.file_stem().map(shown)
             } else {
                 None
             };
@@ -332,7 +332,7 @@ impl App {
 pub fn about_share(share: &network::Place) -> String {
     let address = is_address(&share.address).then_some(share.address.as_str());
     let state = match &share.folder {
-        Some(folder) => folder.display().to_string(),
+        Some(folder) => shown(folder),
         None if share.is_mounted => "It cannot be shown as a folder without gvfs-fuse".into(),
         None => "Press to connect".into(),
     };

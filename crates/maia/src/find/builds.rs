@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use maia_base::names::shown;
 use maia_base::words::{BIN, THE_BIN};
 use maia_base::{bin, the_bin};
 use maia_base::{say, time};
@@ -437,7 +438,7 @@ fn one(app: &App, at: usize) -> El {
     } = look.colors.inks(here);
     let on = it.checked.contains(&found.path);
     let below = found.path.strip_prefix(&it.root).unwrap_or(&found.path);
-    let below = below.display().to_string();
+    let below = shown(below);
     let mut about = found.build.title().to_owned();
     if let Some(at) = found.modified {
         about.push_str(" · changed ");

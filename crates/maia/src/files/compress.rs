@@ -15,7 +15,7 @@ use maia_ui::{
 };
 use rune::{Cx, El, SecretInput, TextEdit, Tx};
 
-use super::common::{labelled, name};
+use super::common::{labelled, name, true_name};
 use super::secret_in;
 use crate::app::App;
 use crate::dialog::{Dialog, News};
@@ -69,7 +69,7 @@ impl Compress {
                 let stem = one.file_stem().unwrap_or_default();
                 stem.to_string_lossy().into_owned()
             }
-            [one] => name(one),
+            [one] => true_name(one).into_owned(),
             _ => "Archive".to_owned(),
         };
         let to = into.join(format!("{first}{}", format.ending()));
@@ -125,7 +125,7 @@ impl Compress {
             }
             self.free = None;
             if let Some(to) = answer.ok().filter(|to| !self.asks && *to != self.to) {
-                if self.is_first && self.name.text == name(&self.to) {
+                if self.is_first && self.name.text == true_name(&self.to) {
                     self.name = first_name(&to, self.format);
                 }
                 self.to = to;

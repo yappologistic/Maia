@@ -69,6 +69,40 @@ pub fn unfit(name: &OsStr) -> Option<Unfit> {
     crate::sys::disk::unfit(name)
 }
 
+/// Whether `mark` is not seen itself and only turns the direction of the text around it. It can
+/// have a name end in "gpj" that ends in "exe". Letters of a script that goes from right to left
+/// need none of them.
+pub fn turns_text(mark: char) -> bool {
+    matches!(
+        mark,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// `text` with every letter that is `odd` written out by its number: `<U+202E>`.
+pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
+    if !text.contains(&odd) {
+        return text;
+    }
+    let written = |letter| {
+        if odd(letter) {
+            format!("<U+{:04X}>", u32::from(letter))
+        } else {
+            letter.to_string()
+        }
+    };
+    text.chars().map(written).collect::<String>().into()
+}
+
+/// The name or the path of a file as it is shown to be read. What is not seen in it is written
+/// out: what turns text round, ends a line or is no letter at all. Only for the eyes: what is
+/// typed over, compared or copied is the name as it is.
+pub fn shown(name: impl AsRef<OsStr>) -> String {
+    let ends_line = |letter| matches!(letter, '\u{2028}' | '\u{2029}');
+    let odd = |letter: char| letter.is_control() || turns_text(letter) || ends_line(letter);
+    spelled(name.as_ref().to_string_lossy(), odd).into_owned()
+}
+
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a
 /// backslash a meaning within the quotes too, so none is left there.
 pub fn shell_word(text: &str) -> String {
@@ -216,6 +250,27 @@ fn number(s: &[u8]) -> (&[u8], &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_not_seen_in_a_name_is_written_out() {
+        for (name, read) in [
+            ("photo\u{202e}gpj.exe", "photo<U+202E>gpj.exe"),
+            ("a\nb\u{7}\u{2028}", "a<U+000A>b<U+0007><U+2028>"),
+            (
+                "\u{61c}\u{200e}\u{200f}\u{2069}",
+                "<U+061C><U+200E><U+200F><U+2069>",
+            ),
+            ("حساب.txt", "حساب.txt"),
+            // Joins the letters of one picture, and of some scripts.
+            (
+                "👩\u{200d}💻 می\u{200c}خواهم",
+                "👩\u{200d}💻 می\u{200c}خواهم",
+            ),
+            ("Café 2.txt", "Café 2.txt"),
+        ] {
+            assert_eq!(shown(name), read);
+        }
+    }
 
     #[test]
     fn a_number_goes_before_all_that_says_what_it_is() {

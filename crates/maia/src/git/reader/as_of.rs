@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use maia_base::names::shown;
 use maia_base::{Wake, say};
 use maia_git::Repository;
 use maia_git::changed::{Change, ChangedFile};
@@ -132,7 +133,7 @@ impl AsOf {
             .child(super::bar::back(look, id))
             .child(rune::icon(sign.icon, 16.0).color(sign.color(look)))
             .child(
-                line(name.to_string_lossy().into_owned(), style::SECTION, c.ink)
+                line(shown(name), style::SECTION, c.ink)
                     .truncate_middle()
                     .shrink()
                     .min_w(48.0),

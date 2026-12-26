@@ -153,8 +153,8 @@ impl Dialog for Edit {
             app.keep_smart(smart);
             return News::Close;
         }
-        let typed = app.short(&smart.root);
-        self.wrong = Some(Wrong::Root(format!("There is no folder at {typed}")));
+        let there = app.short(&smart.root);
+        self.wrong = Some(Wrong::Root(format!("There is no folder at {there}")));
         News::Some
     }
 
@@ -297,7 +297,7 @@ impl App {
             id,
             title,
             name: all_of(&smart.name),
-            root: TextEdit::new(self.short(&smart.root)),
+            root: TextEdit::new(self.typed_as(&smart.root)),
             query: TextEdit::new(smart.query_text()),
             wrong: None,
             saving: None,

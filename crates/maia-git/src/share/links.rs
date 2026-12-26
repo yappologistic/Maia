@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_base::uri::escape;
 
@@ -103,7 +104,7 @@ fn missing(git: &Git, places: &[Place]) -> io::Result<Vec<String>> {
         let told = settled(tool.args(some).run()?)?;
         let there: HashSet<PathBuf> = told.split(|&byte| byte == 0).map(from_git).collect();
         let gone = some.iter().filter(|path| !there.contains(**path));
-        missing.extend(gone.map(|path| path.to_string_lossy().into_owned()));
+        missing.extend(gone.map(shown));
     }
     Ok(missing)
 }

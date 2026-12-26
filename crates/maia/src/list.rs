@@ -18,6 +18,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
@@ -212,11 +213,11 @@ fn zooms(el: El, panel: Id) -> El {
 pub fn name_of(item: &Item<'_>, extensions: bool) -> String {
     let name = item.text();
     if extensions || item.is_folder() || item.is_hidden() {
-        return name.into_owned();
+        return shown(&*name);
     }
     match name.rsplit_once('.') {
-        Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
-        _ => name.into_owned(),
+        Some((stem, _)) if !stem.is_empty() => shown(stem),
+        _ => shown(&*name),
     }
 }
 

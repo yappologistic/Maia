@@ -1,5 +1,6 @@
 //! What is in the folder, the biggest first, beside the ring.
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_find::growth;
 use maia_find::space::{Item, Key as Piece, percent};
@@ -116,7 +117,7 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
         more: faint,
         ..
     } = look.colors.inks(here);
-    let name = item.name.to_string_lossy().into_owned();
+    let name = shown(&item.name);
     let on_it = page.space.is_checked(item);
     // What takes nothing has no slice.
     let color = item.size.filter(|size| *size > 0);

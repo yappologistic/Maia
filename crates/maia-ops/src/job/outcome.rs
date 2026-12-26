@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use maia_base::files::is_in_use;
+use maia_base::names::shown;
 use maia_base::{say, the_bin};
 
 use crate::permissions::Permitted;
@@ -51,7 +52,7 @@ impl Problem {
 
 impl std::fmt::Display for Problem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.path.display(), self.text)
+        write!(f, "{}: {}", shown(&self.path), self.text)
     }
 }
 
@@ -112,7 +113,7 @@ impl std::fmt::Display for Remark {
                  hold"
             }
         };
-        write!(f, "{}: {what}", self.path.display())
+        write!(f, "{}: {what}", shown(&self.path))
     }
 }
 
