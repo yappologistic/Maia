@@ -151,3 +151,27 @@ fn typing_on_finds_what_asking_at_once_does() {
         assert!(!found.is_empty() && found.len() <= SHOWN);
     }
 }
+
+#[test]
+fn nothing_is_said_of_a_question_before_its_answer() {
+    let tree = tree();
+    let root = tree.root().to_path_buf();
+    let mut quick = QuickOpen::start(root, HOME.into(), None, Vec::new(), Wake::none());
+    quick.ask("main");
+    // They are listed on another thread, and count once they can be shown.
+    until(|| quick.shared.listed.get().map(|_| ()));
+    assert_eq!((quick.count(), quick.root()), (None, None));
+    assert_eq!(quick.empty_note(), "Listing the project's files…");
+    quick.poll();
+    if quick.hits.is_none() {
+        assert_eq!((quick.count(), quick.empty_note()), (Some(FILES.len()), ""));
+        until(|| quick.poll().then_some(()));
+    }
+    assert_eq!(rows(&quick), ["src/main.rs", "docs/main notes.md"]);
+    // What was found for one question is not offered for another that has nothing to do with it.
+    quick.ask("");
+    quick.ask("list");
+    assert_eq!(rows(&quick), [""; 0]);
+    until(|| quick.poll().then_some(()));
+    assert_eq!(rows(&quick), ["src/view/list.rs"]);
+}

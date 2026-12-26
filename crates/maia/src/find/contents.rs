@@ -63,12 +63,12 @@ impl Tab {
         self.refresh();
     }
 
-    /// Starts, stops and takes in the search in files. True when the list has to be worked out
-    /// again.
+    /// Starts, stops and takes in the search in files. True when something on screen has changed.
     pub fn poll_inside(&mut self, rules: &Rules, shop: &Workshop) -> bool {
         let Some(mut inside) = self.inside.take() else {
             return false;
         };
+        let was_busy = inside.is_busy();
         let now = Asked {
             words: self.wanted().words.clone(),
             flat: self.flat,
@@ -99,13 +99,16 @@ impl Tab {
             }
         }
         changed |= self.take_inside(&mut inside);
+        // That the last files had nothing changes no row, but it is the end of the wait.
+        let ended = was_busy && !inside.is_busy();
         self.inside = Some(inside);
         if changed {
             self.refresh();
         }
-        changed
+        changed || ended
     }
 
+    /// True when the list has to be worked out again.
     fn take_inside(&mut self, inside: &mut Inside) -> bool {
         let Some(search) = &inside.search else {
             return false;

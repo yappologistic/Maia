@@ -246,5 +246,6 @@ fn draw(path: &Path, side: u32) -> Option<Pixels> {
     } else {
         picture::load(path, side)
     };
-    Some(picture?.pixels)
+    // Of a drawing that is all letters nothing is left, and an empty place is no icon.
+    Some(picture?.pixels).filter(|pixels| !pixels.is_clear())
 }

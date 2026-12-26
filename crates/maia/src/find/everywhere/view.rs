@@ -132,7 +132,7 @@ fn key(path: Option<&PathBuf>) -> String {
 }
 
 fn empty_words(it: &Everywhere, app: &App) -> &'static str {
-    if it.names.walking() {
+    if it.walking {
         "Nothing by that name so far"
     } else if it.answered == it.text && app.meaning().is_some() {
         "Nothing by that name, and nothing that stands out by meaning"
@@ -143,8 +143,8 @@ fn empty_words(it: &Everywhere, app: &App) -> &'static str {
 
 /// The line at the foot: how much was looked through.
 fn told(it: &Everywhere, app: &App) -> String {
-    let names = say::number(it.names.len() as u64);
-    let names = if it.names.walking() {
+    let names = say::number(it.seen as u64);
+    let names = if it.walking {
         format!("{names} names so far")
     } else {
         format!("{names} names")
