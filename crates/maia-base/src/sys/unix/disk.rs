@@ -51,6 +51,10 @@ pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
 }
 
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize()
+}
+
 /// Swaps the two where the file system can, so that there is a file at `old` at every moment.
 pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
     if swap(new, old).is_ok() {

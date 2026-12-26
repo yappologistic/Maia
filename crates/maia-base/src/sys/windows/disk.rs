@@ -69,6 +69,10 @@ pub(crate) fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize().map(|path| wide::plain(&path))
+}
+
 /// The system has a call for exactly this. It moves over all that is not the content: rights,
 /// attributes, streams and the time the file was made.
 pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
@@ -241,6 +245,14 @@ mod tests {
             let there = OsString::from_wide(wide);
             assert_eq!(name(there.as_encoded_bytes().to_vec()), there);
         }
+    }
+
+    #[test]
+    fn a_real_path_is_written_plainly() {
+        let folder = std::env::temp_dir();
+        let path = real(&folder.join(".")).unwrap();
+        assert!(path.is_absolute() && !path.to_str().unwrap().starts_with(r"\\?\"));
+        assert!(real(&folder.join("nothing is called this")).is_err());
     }
 
     #[test]

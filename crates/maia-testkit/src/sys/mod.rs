@@ -16,11 +16,11 @@ pub use linux::SilentDisk;
 #[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
-use unix::{link_program, write_program};
+use unix::{link_program, make_link, make_pipe, write_program};
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
-use windows::{link_program, write_program};
+use windows::{link_program, make_link, make_pipe, write_program};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
@@ -39,6 +39,18 @@ pub fn lend(folder: &Path, name: &str) -> bool {
         link_program(folder, name, real);
     }
     real.is_some()
+}
+
+/// Makes a link at `at` that leads to `to`, in place of one that is there. False when the system
+/// does not let this person make any: Windows asks for a right that not everybody has.
+pub fn link(to: impl AsRef<Path>, at: &Path) -> bool {
+    make_link(to.as_ref(), at)
+}
+
+/// Makes a named pipe, which whoever opens it the usual way waits for. False on a system that has
+/// none among its files.
+pub fn pipe(at: &Path) -> bool {
+    make_pipe(at)
 }
 
 #[cfg(test)]
@@ -62,6 +74,20 @@ mod tests {
         stand_in(folder.path(), "say", "echo \"${0%/*}\" > \"${0%/*}/where\"");
         assert!(run().unwrap().ok(), "it can be made anew");
         assert!(folder.path().join("where").exists());
+    }
+
+    #[test]
+    fn a_link_leads_to_a_file_or_a_folder() {
+        let folder = TempFolder::new();
+        let at = |name: &str| folder.path().join(name);
+        std::fs::create_dir(at("sub")).unwrap();
+        std::fs::write(at("sub/file"), "it").unwrap();
+        if link("sub", &at("link")) {
+            assert_eq!(std::fs::read_to_string(at("link/file")).unwrap(), "it");
+            assert!(link(at("sub/file"), &at("link")));
+            assert_eq!(std::fs::read_to_string(at("link")).unwrap(), "it");
+        }
+        assert_eq!(pipe(&at("pipe")), at("pipe").exists());
     }
 
     #[test]
