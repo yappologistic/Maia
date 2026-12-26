@@ -1,0 +1,281 @@
+//! Lines for a project's `.gitignore`.
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use maia_base::files::{read_start, write_whole};
+use maia_base::say;
+
+use crate::changed::path;
+use crate::git::{Git, settled};
+use crate::repository::{Repository, odd};
+
+/// No list of patterns is as long.
+const LARGEST: u64 = 4 << 20;
+/// Paths asked about at once, well below what a command line holds.
+const AT_ONCE: usize = 200;
+
+/// What came of adding lines.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ignored {
+    /// The lines that were asked for.
+    pub lines: Vec<String>,
+    /// How many of them were not there yet.
+    pub added: usize,
+    /// What git tracks all the same, because it did before.
+    pub tracked: Vec<String>,
+}
+
+impl Ignored {
+    /// "Added /build/ to .gitignore"
+    pub fn note(&self) -> String {
+        let what = match self.lines.as_slice() {
+            [one] => one.clone(),
+            several => say::count(several.len(), "line", "lines"),
+        };
+        let mut note = if self.added == 0 {
+            format!(".gitignore already has {what}")
+        } else {
+            format!("Added {what} to .gitignore")
+        };
+        match self.tracked.as_slice() {
+            [] => {}
+            [one] => {
+                let _ = write!(
+                    note,
+                    "; git still tracks {one} until it's removed with git rm --cached"
+                );
+            }
+            several => {
+                let _ = write!(
+                    note,
+                    "; git still tracks {} of them until they're removed with git rm --cached",
+                    several.len()
+                );
+            }
+        }
+        note
+    }
+}
+
+/// A name with what git would read as a pattern escaped. `None` for one that no line can hold.
+fn escaped(name: &str) -> Option<String> {
+    if name.is_empty() || name.contains(['\n', '\r', '\0', '\u{fffd}']) {
+        return None;
+    }
+    let mut line = String::with_capacity(name.len() + 2);
+    for letter in name.chars() {
+        if matches!(letter, '*' | '?' | '[' | '\\') {
+            line.push('\\');
+        }
+        line.push(letter);
+    }
+    Some(line)
+}
+
+/// The line that ignores one file or folder and nothing else: "/build/". `path` is from the
+/// top of the work tree. `None` for a name that can't be in a line.
+pub fn line_for(path: &Path, is_folder: bool) -> Option<String> {
+    let name = escaped(&path.to_string_lossy())?;
+    // git drops spaces at the end unless they are escaped.
+    let bare = name.trim_end_matches(' ');
+    let spaces = "\\ ".repeat(name.len() - bare.len());
+    let end = if is_folder { "/" } else { "" };
+    Some(format!("/{bare}{spaces}{end}"))
+}
+
+/// The line that ignores every file with an extension: "*.log".
+pub fn line_for_extension(extension: &str) -> Option<String> {
+    let extension = escaped(extension)?;
+    (!extension.ends_with(' ')).then(|| format!("*.{extension}"))
+}
+
+/// The extension that all of them have, when they are all files (`false` says so) and there is
+/// one.
+pub fn shared_extension<'a>(mut items: impl Iterator<Item = (&'a Path, bool)>) -> Option<String> {
+    let extension = |(path, is_folder): (&Path, bool)| {
+        let extension = path.extension().filter(|_| !is_folder)?;
+        let extension = extension.to_str().filter(|extension| !extension.is_empty());
+        extension.map(str::to_owned)
+    };
+    let first = extension(items.next()?)?;
+    items
+        .all(|item| extension(item).as_ref() == Some(&first))
+        .then_some(first)
+}
+
+/// Adds lines to the `.gitignore` at the top of a work tree, but for those it has. `paths` are
+/// what they are for. Blocks: for a worker.
+pub fn ignore(
+    repository: &Repository,
+    lines: Vec<String>,
+    paths: &[PathBuf],
+) -> io::Result<Ignored> {
+    let file = repository.root().join(".gitignore");
+    let old = match std::fs::symlink_metadata(&file) {
+        // git reads none through a link either.
+        Ok(about) if !about.is_file() => return Err(odd("The .gitignore here is no plain file")),
+        Ok(about) if about.len() > LARGEST => return Err(odd("The .gitignore is too large")),
+        Ok(_) => {
+            let old = read_start(&file, LARGEST);
+            Some(old.ok_or_else(|| odd("The .gitignore can't be read"))?)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    let had = old.as_deref().unwrap_or_default();
+    let had: HashSet<&[u8]> = had
+        .split(|&byte| byte == b'\n')
+        .flat_map(|line| [line, line.trim_ascii_end()])
+        .collect();
+    let mut new: Vec<&str> = Vec::new();
+    for line in &lines {
+        if !had.contains(line.as_bytes()) && !new.contains(&line.as_str()) {
+            new.push(line);
+        }
+    }
+    let added = new.len();
+    if added > 0 {
+        let mut text = old.clone().unwrap_or_default();
+        if text.last().is_some_and(|&byte| byte != b'\n') {
+            text.push(b'\n');
+        }
+        for line in new {
+            text.extend_from_slice(line.as_bytes());
+            text.push(b'\n');
+        }
+        if old.is_some() {
+            write_whole(&file, &text)?;
+        } else {
+            // With the permissions of any new file: others work on the project too.
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file)?;
+            file.write_all(&text)?;
+        }
+    }
+    let tracked = tracked(&Git::open(repository)?, paths)?;
+    Ok(Ignored {
+        lines,
+        added,
+        tracked,
+    })
+}
+
+/// Those that git tracks, or something in them.
+fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for some in paths.chunks(AT_ONCE) {
+        let tool = git.read()?.args(["ls-files", "-z", "--"]).args(some);
+        let told = settled(tool.run()?)?;
+        let files: Vec<PathBuf> = told
+            .split(|&byte| byte == 0)
+            .filter(|name| !name.is_empty())
+            .map(path)
+            .collect();
+        let is_tracked = |path: &&PathBuf| files.iter().any(|file| file.starts_with(path));
+        let names = some.iter().filter(is_tracked);
+        found.extend(names.map(|path| path.to_string_lossy().into_owned()));
+    }
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::testing::Fixture;
+
+    #[test]
+    fn git_reads_the_lines_as_the_names_they_are_for() {
+        let at = Fixture::new("ignore");
+        at.commit("tracked.env", "A=1\n", "Start");
+        at.write(".gitignore", "target/");
+        let names = [
+            "notes [draft]*.txt",
+            "back\\slash",
+            "end  ",
+            "!x",
+            "#y",
+            "logs/",
+            "tracked.env",
+        ];
+        let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+        for name in [
+            "notes d.txt",
+            "end",
+            "notes [draft]*.txt",
+            "end  ",
+            "logs/a.log",
+            "!x",
+            "#y",
+        ] {
+            at.write(name, "x\n");
+        }
+        let lines = names.iter().map(|name| {
+            line_for(Path::new(name.trim_end_matches('/')), name.ends_with('/')).unwrap()
+        });
+        let lines: Vec<String> = lines.collect();
+        let told = ignore(&at.repository(), lines.clone(), &paths).unwrap();
+        assert_eq!(
+            (told.added, &*told.tracked),
+            (7, &["tracked.env".to_owned()][..])
+        );
+        assert_eq!(
+            told.note(),
+            "Added 7 lines to .gitignore; git still tracks tracked.env until it's removed with \
+             git rm --cached"
+        );
+        assert_eq!(
+            at.text(".gitignore"),
+            "target/\n/notes \\[draft]\\*.txt\n/back\\\\slash\n/end\\ \\ \n/!x\n/#y\n/logs/\n\
+             /tracked.env\n"
+        );
+        let left = at.git(&["ls-files", "--others", "--exclude-standard"]);
+        assert_eq!(left, ".gitignore\nend\nnotes d.txt");
+        let again = ignore(&at.repository(), lines[..3].to_vec(), &paths[..3]).unwrap();
+        assert_eq!(again.note(), ".gitignore already has 3 lines");
+    }
+
+    #[test]
+    fn a_new_file_is_for_everyone_and_a_link_is_left_alone() {
+        let at = Fixture::new("newignore");
+        let lines = || vec!["*.log".to_owned()];
+        let told = ignore(&at.repository(), lines(), &[]).unwrap();
+        assert_eq!(told.note(), "Added *.log to .gitignore");
+        let file = at.root().join(".gitignore");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_ne!(mode & 0o044, 0, "{mode:o}");
+        std::fs::remove_file(&file).unwrap();
+        let elsewhere = at.outside("precious");
+        std::fs::write(&elsewhere, "x\n").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+        assert!(ignore(&at.repository(), lines(), &[]).is_err());
+        assert_eq!(std::fs::read_to_string(elsewhere).unwrap(), "x\n");
+    }
+
+    #[test]
+    fn an_extension_is_offered_when_all_have_it() {
+        let shared = |items: &[(&str, bool)]| {
+            shared_extension(
+                items
+                    .iter()
+                    .map(|&(path, folder)| (Path::new(path), folder)),
+            )
+        };
+        assert_eq!(
+            shared(&[("/a/x.log", false), ("/a/y.log", false)]),
+            Some("log".into())
+        );
+        assert_eq!(shared(&[("/a/x.log", false), ("/a/y.txt", false)]), None);
+        assert_eq!(shared(&[("/a/.env", false)]), None);
+        assert_eq!(shared(&[("/a/x.log", true)]), None);
+        assert_eq!(line_for_extension("log").as_deref(), Some("*.log"));
+        assert_eq!(line_for(Path::new("two\nlines"), false), None);
+    }
+}
