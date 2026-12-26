@@ -1,6 +1,13 @@
 //! File names: how they sort, and what their extension is.
 
 use std::cmp::Ordering;
+use std::ffi::OsString;
+
+/// The name that `bytes` are, as [`std::ffi::OsStr::as_encoded_bytes`] gives them: any at all on
+/// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
+pub fn from_bytes(bytes: Vec<u8>) -> OsString {
+    crate::sys::disk::name(bytes)
+}
 
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a
 /// backslash a meaning within the quotes too, so none is left there.

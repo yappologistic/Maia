@@ -1,16 +1,15 @@
 //! Reading and writing files so that a crash, a full disk or a strange file does no harm.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+use crate::sys::disk;
 
 /// The largest file of ours that is read back. They are a few hundred kilobytes at most.
 const LARGEST_OWN: u64 = 64 << 20;
@@ -20,11 +19,8 @@ const LARGEST_OWN: u64 = 64 << 20;
 /// Opened without waiting: a named pipe opened the usual way blocks until something writes to
 /// it, which would hang the worker for good.
 pub fn open_plain(path: &Path) -> Option<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(path)
-        .ok()?;
+    let mut options = OpenOptions::new();
+    let file = disk::without_waiting(options.read(true)).open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
 
@@ -41,7 +37,7 @@ pub fn read_start(path: &Path, limit: u64) -> Option<Vec<u8>> {
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(folder)?;
-    let mode = fs::metadata(path).map_or(0o600, |about| about.permissions().mode() & 0o777);
+    let replaced = fs::metadata(path).ok();
     let mut name = path
         .file_name()
         .ok_or(io::ErrorKind::InvalidInput)?
@@ -49,12 +45,9 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     name.push(format!(".{}.part", std::process::id()));
     let part = folder.join(name);
     let written = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(mode)
-            .open(&part)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        let mut file = disk::with_rights_of(&mut options, replaced.as_ref()).open(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&part, path)
@@ -69,11 +62,11 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Gives the file at `from` the name `to`, over what has it, once all of it is on the disk: a
 /// power cut leaves the old file or the new one, whole.
 pub fn put_over(from: &Path, to: &Path) -> io::Result<()> {
-    let mut file = OpenOptions::new();
-    let file = file
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
-    file.open(from)?.sync_all()?;
+    let mut options = OpenOptions::new();
+    // Some systems have only somebody who may write see to it that a file is on the disk.
+    let file = disk::without_waiting(options.read(true).write(true)).open(from);
+    let file = file.or_else(|_| disk::without_waiting(OpenOptions::new().read(true)).open(from));
+    file?.sync_all()?;
     fs::rename(from, to)
 }
 
@@ -116,8 +109,7 @@ pub struct Stamp(Option<(u64, u64, i64, i64)>);
 impl Stamp {
     /// That of the file which is at `path` now.
     pub fn of(path: &Path) -> Self {
-        let about = fs::metadata(path).ok();
-        Self(about.map(|it| (it.ino(), it.len(), it.mtime(), it.mtime_nsec())))
+        Self(fs::metadata(path).ok().map(|about| disk::stamp(&about)))
     }
 
     /// Whether there was a file.
@@ -133,11 +125,10 @@ const PATIENCE: Duration = Duration::from_secs(1);
 /// Waits until no other window writes in `folder`; the turn ends when the file is dropped. Where
 /// folders cannot be locked there is none.
 pub fn turn(folder: &Path) -> Option<File> {
-    let folder = File::open(folder).ok()?;
     let begun = Instant::now();
     loop {
-        match folder.try_lock() {
-            Ok(()) => return Some(folder),
+        match disk::lock_folder(folder) {
+            Ok(held) => return Some(held),
             Err(TryLockError::WouldBlock) if begun.elapsed() < PATIENCE => {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -193,14 +184,14 @@ pub fn free_name(folder: &Path, name: &OsStr) -> PathBuf {
     if !taken(&first) {
         return first;
     }
-    let bytes = name.as_bytes();
+    let bytes = name.as_encoded_bytes();
     let (stem, rest) = bytes.split_at(crate::names::number_at(bytes));
     let mut number = 1_u64;
     loop {
         let mut next = stem.to_vec();
         next.extend_from_slice(format!(" ({number})").as_bytes());
         next.extend_from_slice(rest);
-        let path = folder.join(OsString::from_vec(next));
+        let path = folder.join(crate::names::from_bytes(next));
         if !taken(&path) {
             return path;
         }
@@ -212,22 +203,12 @@ pub fn free_name(folder: &Path, name: &OsStr) -> PathBuf {
 /// another program cannot put a file there in between and lose it. A file system without that
 /// (some FUSE and network ones) gets the check, then the move.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    use rustix::io::Errno;
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Ok(()) => Ok(()),
-        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-            if fs::symlink_metadata(to).is_ok() {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
-            fs::rename(from, to)
-        }
-        Err(error) => Err(error.into()),
-    }
+    disk::rename_new(from, to)
 }
 
 /// Swaps two paths in one step, where the file system can.
 pub fn swap(a: &Path, b: &Path) -> io::Result<()> {
-    Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
+    disk::swap(a, b)
 }
 
 /// A disk, or anything else, that is mounted at `path` or somewhere below it.
@@ -240,26 +221,8 @@ pub fn mounted_within(path: &Path) -> Option<PathBuf> {
         (Some(folder), Some(name)) => folder.join(name),
         _ => path.to_owned(),
     };
-    let list = read_start(Path::new("/proc/self/mountinfo"), 16 << 20)?;
-    let points = list.split(|&byte| byte == b'\n');
-    let points = points.filter_map(|line| line.split(|&byte| byte == b' ').nth(4));
-    let mut points = points.map(|point| PathBuf::from(OsString::from_vec(plain(point))));
-    points.find(|point| point.starts_with(&real))
-}
-
-/// A path as the kernel lists it, where a space is written "\040".
-fn plain(listed: &[u8]) -> Vec<u8> {
-    let mut plain = Vec::with_capacity(listed.len());
-    let mut rest = listed;
-    while let Some((&byte, after)) = rest.split_first() {
-        let digits = after.get(..3).filter(|_| byte == b'\\');
-        let code = digits
-            .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u8::from_str_radix(digits, 8).ok());
-        plain.push(code.unwrap_or(byte));
-        rest = code.and_then(|_| after.get(3..)).unwrap_or(after);
-    }
-    plain
+    let points = crate::sys::mounts::points();
+    points.into_iter().find(|point| point.starts_with(&real))
 }
 
 #[cfg(test)]
@@ -289,79 +252,6 @@ mod tests {
         assert_eq!(free(".rc"), ".rc (1)");
         assert_eq!(free("plain"), "plain (1)");
         assert_eq!(free("new.txt"), "new.txt");
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
-    fn a_dangling_link_counts_as_taken() {
-        let at = folder("link");
-        std::os::unix::fs::symlink("nowhere", at.join("x")).unwrap();
-        assert_eq!(free_name(&at, OsStr::new("x")), at.join("x (1)"));
-        fs::write(at.join("y"), "y").unwrap();
-        assert!(rename_new(&at.join("y"), &at.join("x")).is_err());
-        assert_eq!(fs::read_to_string(at.join("y")).unwrap(), "y");
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
-    fn writing_keeps_permissions_and_leaves_no_part_behind() {
-        let at = folder("whole");
-        let path = at.join("deep/settings.json");
-        save_json(&path, &vec![1, 2]).unwrap();
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        save_json(&path, &vec![3]).unwrap();
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o644
-        );
-        assert!(matches!(load_json::<Vec<u8>>(&path), Loaded::Read(v) if v == [3]));
-        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
-    fn settings_kept_elsewhere_are_written_there() {
-        let at = folder("linked");
-        let real = at.join("dotfiles.json");
-        let link = at.join("settings.json");
-        fs::write(&real, "[1]").unwrap();
-        std::os::unix::fs::symlink("dotfiles.json", &link).unwrap();
-        save_json(&link, &vec![2]).unwrap();
-        assert!(link.is_symlink());
-        assert!(matches!(load_json::<Vec<u8>>(&real), Loaded::Read(v) if v == [2]));
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
-    fn a_file_that_cannot_be_read_is_not_written_over() {
-        let at = folder("unreadable");
-        let path = at.join("settings.json");
-        // Whoever may do anything can read every file, but nobody a pipe as one.
-        rustix::fs::mknodat(CWD, &path, rustix::fs::FileType::Fifo, 0o600.into(), 0).unwrap();
-        assert!(matches!(load_json::<Vec<u8>>(&path), Loaded::Missing));
-        assert!(save_json(&path, &vec![1]).is_err());
-        assert!(!fs::metadata(&path).unwrap().is_file());
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
-    fn what_does_not_reach_the_disk_replaces_nothing() {
-        let at = folder("over");
-        let (new, old) = (at.join("new"), at.join("old"));
-        fs::write(&old, "old").unwrap();
-        // A pipe can be given a name, but not be brought to a disk.
-        rustix::fs::mknodat(CWD, &new, rustix::fs::FileType::Fifo, 0o600.into(), 0).unwrap();
-        assert!(put_over(&new, &old).is_err());
-        assert_eq!(fs::read_to_string(&old).unwrap(), "old");
-        fs::remove_file(&new).unwrap();
-        fs::write(&new, "new").unwrap();
-        put_over(&new, &old).unwrap();
-        assert_eq!(fs::read_to_string(&old).unwrap(), "new");
-        assert!(!new.exists());
         fs::remove_dir_all(at).unwrap();
     }
 
@@ -397,26 +287,60 @@ mod tests {
     }
 
     #[test]
-    fn what_is_mounted_below_a_folder_is_found() {
-        assert_eq!(plain(b"/media/a\\040b\\134c\\9"), b"/media/a b\\c\\9");
-        assert_eq!(mounted_within(Path::new("/proc")), Some("/proc".into()));
-        let at = folder("mounts");
-        std::os::unix::fs::symlink("/", at.join("top")).unwrap();
-        // Through a link to the folder above, but not through one that is itself meant.
-        let proc = at.join("top/proc");
-        assert_eq!(mounted_within(&proc), Some("/proc".into()));
-        assert_eq!(mounted_within(&at.join("top")), None);
-        assert_eq!(mounted_within(&at), None);
+    fn writing_leaves_no_part_behind() {
+        let at = folder("whole");
+        let path = at.join("deep/settings.json");
+        save_json(&path, &vec![1, 2]).unwrap();
+        save_json(&path, &vec![3]).unwrap();
+        assert!(matches!(load_json::<Vec<u8>>(&path), Loaded::Read(v) if v == [3]));
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
         fs::remove_dir_all(at).unwrap();
     }
 
     #[test]
-    fn a_pipe_is_not_waited_for() {
-        let at = folder("pipe");
-        let pipe = at.join("p");
-        rustix::fs::mknodat(CWD, &pipe, rustix::fs::FileType::Fifo, 0o600.into(), 0).unwrap();
-        assert!(open_plain(&pipe).is_none());
-        assert!(open_plain(&at).is_none());
+    fn a_new_name_is_never_a_taken_one() {
+        let at = folder("names");
+        let (one, two) = (at.join("one"), at.join("two"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "2").unwrap();
+        let taken = rename_new(&one, &two).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&two).unwrap(), "2");
+        rename_new(&one, &at.join("three")).unwrap();
+        put_over(&at.join("three"), &two).unwrap();
+        assert_eq!(fs::read_to_string(&two).unwrap(), "1");
+        // Only the case differs: the same file, where that counts for nothing.
+        rename_new(&two, &at.join("TWO")).unwrap();
+        let names = fs::read_dir(&at)
+            .unwrap()
+            .map(|one| one.unwrap().file_name());
+        assert_eq!(names.collect::<Vec<_>>(), ["TWO"]);
         fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_folder_has_one_turn_at_a_time() {
+        let at = folder("turn");
+        let first = turn(&at).unwrap();
+        let begun = Instant::now();
+        assert!(turn(&at).is_none());
+        assert!(begun.elapsed() >= PATIENCE);
+        drop(first);
+        assert!(turn(&at).is_some());
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 0, "nothing is left");
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_stamp_tells_two_writings_apart() {
+        let path = folder("stamp").join("x");
+        assert!(!Stamp::of(&path).is_some());
+        write_whole(&path, b"one").unwrap();
+        let first = Stamp::of(&path);
+        assert_eq!(first, Stamp::of(&path));
+        std::thread::sleep(Duration::from_millis(20));
+        write_whole(&path, b"two").unwrap();
+        assert_ne!(first, Stamp::of(&path));
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

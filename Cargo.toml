@@ -66,6 +66,7 @@ fdeflate = "0.3.7"
 saphyr-parser = "0.2.2"
 unicode-width = { version = "0.2.3", default-features = false }
 vte = { version = "0.15.0", default-features = false }
+windows = { version = "0.101.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 # System calls that rustix does not wrap live in `maia-base/src/sys`, and nowhere else.
