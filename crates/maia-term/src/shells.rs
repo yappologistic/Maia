@@ -71,7 +71,12 @@ impl Shells {
         self.shown
     }
 
-    /// The one shown.
+    /// The one shown, to be looked at.
+    pub fn front(&self) -> Option<&Shell> {
+        self.list.get(self.shown)
+    }
+
+    /// The same, to do something with it.
     pub fn shown(&mut self) -> Option<&mut Shell> {
         self.list.get_mut(self.shown)
     }
