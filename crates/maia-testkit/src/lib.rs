@@ -30,11 +30,12 @@ impl TempFolder {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
             let name = format!("maia-test-{}-{number}", std::process::id());
             let path = std::env::temp_dir().join(name);
-            match std::fs::create_dir(&path) {
-                Ok(()) => break path,
-                // Left by a run that was ended, whose number this one got.
-                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
-                Err(why) => panic!("a folder for the test: {why}"),
+            let made = std::fs::create_dir(&path);
+            // A run that was ended left its own, and this one got its number.
+            let is_taken = |why: &std::io::Error| why.kind() == ErrorKind::AlreadyExists;
+            if !made.as_ref().is_err_and(is_taken) {
+                made.expect("a folder for the test");
+                break path;
             }
         };
         // What watches folders reports real paths.
