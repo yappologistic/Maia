@@ -260,7 +260,7 @@ fn one(app: &App, at: usize) -> El {
         .map(|process| process.uid)
         .or(port.as_ref().map(|port| port.uid));
     let owner = uid.filter(|_| !mine).map(|uid| {
-        let name = maia_fs::people::name(maia_fs::people::users(), uid);
+        let name = maia_base::people::name(maia_base::people::users(), uid);
         maia_ui::badge(look, name, faint)
     });
     let number = port.as_ref().map(|port| {

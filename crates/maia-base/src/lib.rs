@@ -14,6 +14,7 @@ pub mod mounts;
 pub mod names;
 pub mod output;
 pub mod paths;
+pub mod people;
 pub mod say;
 mod sys;
 pub mod text;

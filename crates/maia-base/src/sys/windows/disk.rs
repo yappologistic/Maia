@@ -1,6 +1,6 @@
 //! Files, where the systems differ.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
@@ -139,6 +139,17 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_wide(&wide)
 }
 
+/// The name that these bytes already are.
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Some(OsStr::new(text));
+    }
+    let made = name(bytes.to_vec());
+    // SAFETY: they are the very bytes of a name that is there.
+    (made.as_encoded_bytes() == bytes)
+        .then(|| unsafe { OsStr::from_encoded_bytes_unchecked(bytes) })
+}
+
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,
 /// which takes their arguments apart in its own way.
 pub(crate) fn is_program(path: &Path) -> bool {
@@ -212,6 +223,15 @@ mod tests {
         ] {
             let there = OsString::from_wide(wide);
             assert_eq!(name(there.as_encoded_bytes().to_vec()), there);
+            assert_eq!(borrowed(there.as_encoded_bytes()), Some(there.as_os_str()));
+        }
+    }
+
+    #[test]
+    fn bytes_that_are_no_name_are_not_taken_for_one() {
+        // A letter of another alphabet, and one letter in two halves.
+        for bytes in [&b"a\xe9b"[..], b"\xed\xa0\xbc\xed\xbc\x8a", b"\xed\xa0"] {
+            assert_eq!(borrowed(bytes), None);
         }
     }
 

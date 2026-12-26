@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
+use maia_base::people;
 use maia_base::say;
-use maia_fs::people;
 use maia_ops::Task;
 use maia_ops::permissions::Change;
 use maia_ui::{Look, Select, check, line, mono, style, words};

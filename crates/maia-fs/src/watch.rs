@@ -266,7 +266,8 @@ mod tests {
 
     #[test]
     fn a_burst_is_one_change_and_an_unwatched_folder_none() {
-        let root = std::env::temp_dir().join(format!("maia-watch-{}", std::process::id()));
+        let folder = TempFolder::new();
+        let root = folder.path().to_path_buf();
         for name in ["a", "b"] {
             fs::create_dir_all(root.join(name)).unwrap();
         }
@@ -292,7 +293,6 @@ mod tests {
         assert!(changes.files.contains(&root.join("a/7")));
         std::thread::sleep(SETTLE);
         assert_eq!(watch.poll(), Changes::default());
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

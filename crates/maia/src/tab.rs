@@ -17,13 +17,13 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
+use maia_base::people;
 use maia_base::work::{Cancel, Pool};
 use maia_fs::facts::Facts;
 use maia_fs::gather::{Branches, Gather, Piece};
 use maia_fs::kind::Kind;
 use maia_fs::listing::{Batch, Item, Listing};
 use maia_fs::look::{SaveScope, ViewSettings};
-use maia_fs::people;
 use maia_fs::query::Filter;
 use maia_fs::smart::{Skip, SmartFolder};
 use maia_fs::tags::Tags;

@@ -15,6 +15,7 @@
 //! - `mounts`: where disks are, and how full
 //! - `network`: the addresses of this computer
 //! - `output`: the program's own output
+//! - `people`: who has an account
 //! - `pictures` (Windows only): what the system knows of films and photos
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
@@ -57,6 +58,7 @@ pub use system::memory;
 pub(crate) use system::mounts;
 pub use system::network;
 pub(crate) use system::output;
+pub(crate) use system::people;
 pub use system::pipes;
 pub(crate) use system::places;
 pub(crate) use system::process;
