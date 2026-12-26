@@ -115,6 +115,8 @@ impl Command {
     pub fn is_here(self) -> bool {
         match self {
             Self::Install | Self::Uninstall | Self::SetDefault => can::JOIN,
+            Self::ConnectServer => can::NETWORK_PLACES,
+            Self::Email => can::MAIL_FILES,
             _ => true,
         }
     }

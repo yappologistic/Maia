@@ -6,7 +6,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 
-use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group};
+use rustix::process::{Pid, Signal, kill_process_group};
 
 /// A running program with all that it started.
 #[derive(Debug)]
