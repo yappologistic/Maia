@@ -8,7 +8,7 @@ use maia_ui::{Look, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
 use super::{
-    Flow, Laid, Line, Sizes, Ways, cells, handled, heading, item_key, keeps_place, sign_of,
+    Flow, Laid, Line, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place, sign_of,
     tells_what_is_seen,
 };
 use crate::app::App;
@@ -185,6 +185,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
         .px(INSIDE)
         .pt(INSIDE)
         .items_center()
+        .hover_group_pointer()
         .child(crate::git::at_corner(look, tab, id, size, picture))
         .child(
             rune::col()
@@ -193,7 +194,8 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
                 .child(name)
                 .children(bar)
                 .children(about),
-        );
+        )
+        .children(boxes::at_corner(app, panel.id, tab, id, &item));
     let body = if item.is_folder() && tab.is_real() {
         let (panel, sign) = (panel.id, [(wide - size) / 2.0, INSIDE]);
         hand::comes_out_of(

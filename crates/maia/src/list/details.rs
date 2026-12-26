@@ -6,11 +6,12 @@ use maia_config::Command;
 use maia_fs::listing::Item;
 use maia_fs::look::Column;
 use maia_fs::view::{Row, View};
-use maia_ui::{IconButton, Look, dot, icons, line, style};
+use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
+use super::named::{APART, named};
 use super::{
-    Flow, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place, sign_of,
+    Flow, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
     tells_what_is_seen,
 };
 use crate::app::App;
@@ -22,8 +23,7 @@ use crate::tab::Tab;
 /// Between the edge of the sheet and the rows, and inside a row at its ends.
 const EDGE: f32 = 6.0;
 const INSIDE: f32 = 10.0;
-/// Between the sign and the name, and one level of the tree.
-const APART: f32 = 8.0;
+/// One level of the tree.
 const LEVEL: f32 = 18.0;
 /// The width of the arrow that opens a folder: enough to hit it.
 const ARROW: f32 = 24.0;
@@ -139,7 +139,8 @@ fn titles(
 ) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let boxes = app.settings.selection_boxes;
+    // It is over the names, with the box of all over the signs.
+    let before = if tab.is_tree() { ARROW } else { 0.0 };
     let cells = columns.iter().map(|&(column, width)| {
         let ordered = cells::is_ordered_by(tab, column);
         let ends = column.is_number();
@@ -162,13 +163,18 @@ fn titles(
         let types = column == Column::Type && !place::is_computer(&tab.path);
         let types = types.then(|| funnel(look, panel, !tab.settings.only_types.is_empty()));
         let name = column == Column::Name;
-        let all = (name && boxes).then(|| boxes::for_all(look, tab, panel));
+        let all = name.then(|| {
+            rune::row()
+                .size(ROW, ROW)
+                .children(boxes::for_all(app, tab, panel))
+        });
         let mut cell = rune::row()
             .key(format!("title/{column:?}"))
             .size(width, high - 6.0)
             .shrink()
-            .gap(4.0)
+            .gap(if name { APART } else { 4.0 })
             .px(if name { 0.0 } else { INSIDE })
+            .pl(if name { before } else { INSIDE })
             .items_center()
             .radius(look.corner(style::TINY))
             .hover_group()
@@ -357,6 +363,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .w_full()
         .px(INSIDE)
         .items_center()
+        .hover_group_pointer()
         .role("row")
         .label(item.text())
         .a11y_selected(chosen)
@@ -397,16 +404,12 @@ fn names(app: &App, panel: &Panel, id: u32, item: &Item<'_>, width: f32, ink: ru
         c.quiet
     };
     let high = look.row();
-    let boxed = app.settings.selection_boxes;
-    let boxed = boxed.then(|| boxes::of(look, tab, panel.id, id, item, high));
     let opens = tab.is_tree().then(|| arrow(app, panel, id, item, high));
     let below = if tab.is_tree() {
         f32::from(item.depth()) * LEVEL
     } else {
         0.0
     };
-    let name = super::name_text(app, tab, item, style::TEXT, ink).truncate_middle();
-    let name = app.rename_field(tab, id).unwrap_or(name);
     let within = (!tab.is_tree() && item.depth() > 0).then(|| {
         let folder = item.folder().display().to_string();
         line(folder, style::META, c.faint)
@@ -415,38 +418,14 @@ fn names(app: &App, panel: &Panel, id: u32, item: &Item<'_>, width: f32, ink: ru
             .min_w(0.0)
             .ml(4.0)
     });
-    let link = item.is_link().then(|| {
-        let ink = if item.is_broken() { c.danger } else { c.faint };
-        rune::icon(&icons::ARROW_UP_RIGHT, 11.0).color(ink)
-    });
-    let path = tab.path_of(id).unwrap_or_default();
-    let pinned = app.rules.pinned.contains(&path);
-    let pin = pinned.then(|| rune::icon(&icons::PIN, 11.0).color(c.faint));
-    // A dot after what was opened lately.
-    let recent = app.settings.highlight_recents && !pinned && app.saved.recents.contains(&path);
-    let recent = recent.then(|| dot(c.accent_text, 5.0));
     let marks = tags(app, tab, id, false, c.quiet);
-    // The words carry the item when they are dragged, the empty rest of the row does not.
-    let grip = rune::row()
-        .key("name")
-        .h(high)
-        .shrink()
-        .min_w(0.0)
-        .items_center()
-        .gap(APART)
-        .child(sign_of(app, tab, id, item, ROW))
-        .child(name.shrink().min_w(0.0))
-        .children(link)
-        .children(pin)
-        .children(recent.map(|dot| dot.key("recent")));
     rune::row()
         .size(width, high)
         .shrink()
         .items_center()
         .pl(below)
-        .children(boxed)
         .children(opens)
-        .child(handled(app, panel.id, tab, id, grip, true))
+        .child(named(app, panel.id, tab, (id, item), high, ink))
         .children(within)
         .children(crate::find::found_line(app, tab, id, quiet))
         .child(rune::row().gap(3.0).pl(8.0).items_center().children(marks))
