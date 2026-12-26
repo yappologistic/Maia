@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use maia_base::files::free_name;
 use maia_base::the_bin;
-use maia_base::{say, time};
+use maia_base::{names, paths, say, time};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
@@ -22,7 +22,6 @@ use crate::dialog::{Dialog, News, edit_in};
 use crate::find::ask;
 use crate::jobs::Asked;
 use crate::keys;
-use crate::rename::wrong_name;
 
 const NAME: &str = "taken/name";
 /// The side of the sign of each of the two.
@@ -189,7 +188,7 @@ impl Taken {
             .filter(|side| !side.folder)
             .map(|side| say::size(side.size));
         let facts: Vec<String> = size.into_iter().chain(date).collect();
-        let folder = path.parent().unwrap_or(Path::new("/"));
+        let folder = paths::above(path);
         let place = app.name_of_path(folder);
         let is_folder = this.is_some_and(|side| side.folder) || self.clash.folders;
         let sign = || sign(look, path, is_folder, SIGN);
@@ -242,7 +241,7 @@ impl Taken {
 
     /// The field for another name, and what is wrong with what is in it.
     fn naming(look: &Look, edit: &TextEdit) -> Vec<El> {
-        let wrong = wrong_name(&edit.text);
+        let wrong = names::wrong(&edit.text);
         let field = TextField::new(look, NAME, edit, "New name")
             .wrong(wrong.is_some())
             .el(
@@ -330,7 +329,7 @@ impl Dialog for Taken {
                         .el(),
                     Button::new(look, "taken/use", "Use This Name")
                         .kind(Kind::Main)
-                        .off(wrong_name(&edit.text).is_some())
+                        .off(names::wrong(&edit.text).is_some())
                         .on_press(|app: &mut App, _: &mut Tx| app.answer_name())
                         .el(),
                 ])
@@ -486,7 +485,7 @@ impl App {
     pub fn ask_clash(&mut self, job: u64, clash: Clash) {
         let (from, there): (PathBuf, PathBuf) = (clash.from.clone(), clash.there.clone());
         let looking = self.engines.errand(move || {
-            let folder = there.parent().unwrap_or(Path::new("/"));
+            let folder = paths::above(&there);
             let name = there.file_name().unwrap_or_default();
             Seen {
                 free: super::common::name(&free_name(folder, name)),
@@ -528,7 +527,7 @@ impl App {
             .dialog_as::<Taken>()
             .and_then(|it| it.name.as_ref())
             .map(|edit| edit.text.clone());
-        if let Some(name) = name.filter(|name| wrong_name(name).is_none()) {
+        if let Some(name) = name.filter(|name| names::wrong(name).is_none()) {
             self.answer_clash(Conflict::Rename(name.into()));
         }
     }

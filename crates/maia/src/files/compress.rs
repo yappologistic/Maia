@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use maia_base::files::free_name;
+use maia_base::names;
 use maia_ops::Task;
 use maia_ops::archive::{Format, Level, Secret, can_lock_seven, stem};
 use maia_ui::{
@@ -154,7 +155,7 @@ impl Compress {
 
     fn name_trouble(&self) -> Option<&'static str> {
         let stem = self.stem();
-        crate::rename::wrong_name(if stem.is_empty() { "" } else { &self.name.text })
+        names::wrong(if stem.is_empty() { "" } else { &self.name.text })
     }
 
     /// Why it cannot be made yet; the words are empty when that goes without saying.

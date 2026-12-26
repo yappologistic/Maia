@@ -2,9 +2,9 @@
 //! found by their names anywhere.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
 
-use maia_base::names;
+use maia_base::{names, paths};
 use maia_fs::fuzzy::{Needle, Scratch};
 
 use super::{Line, Places, Spot, fold_key, read_names};
@@ -97,13 +97,14 @@ impl Places {
     /// The folder that is typed, and what its last part begins with.
     pub(super) fn typed_folder(&self, app: &App) -> (PathBuf, String) {
         let path = app.expand(&self.text);
-        if self.text.ends_with('/') || self.text.trim() == "~" {
+        let is_whole = path.parent().is_none() || self.text.trim() == "~";
+        if self.text.ends_with(is_separator) || is_whole {
             return (path, String::new());
         }
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned());
-        let above = path.parent().map_or_else(|| "/".into(), Path::to_path_buf);
+        let above = paths::above(&path).to_path_buf();
         (above, name.unwrap_or_default())
     }
 
@@ -137,7 +138,7 @@ impl Places {
                 .then_with(|| names::natural(name.as_bytes(), second.as_bytes()))
         });
         // A folder typed to its end is itself what is meant when one is picked.
-        let itself = (self.pick.is_some() && self.text.ends_with('/'))
+        let itself = (self.pick.is_some() && self.text.ends_with(is_separator))
             .then(|| self.made(app, &folder, "itself"));
         let below = ranked
             .into_iter()

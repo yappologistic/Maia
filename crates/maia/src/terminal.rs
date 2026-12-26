@@ -392,7 +392,8 @@ impl App {
     /// The person's own terminal, in the folder shown.
     pub(crate) fn open_own_terminal(&mut self) {
         let (path, real) = shown_folder(self);
-        let folder = if real { path } else { PathBuf::from("/") };
+        let home = &self.engines.around.folders.home;
+        let folder = if real { path } else { home.clone() };
         let launcher = Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
             let why = launcher.open_terminal(&folder, None).err()?;

@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use maia_base::names;
 use maia_ops::Task;
 use maia_ui::TextField;
 use rune::{El, TextEdit, Tx};
@@ -28,24 +29,11 @@ pub struct Rename {
     pub wrong: Option<&'static str>,
 }
 
-/// Why nothing can be called `name`, wherever it is.
-pub fn wrong_name(name: &str) -> Option<&'static str> {
-    const LONGEST: usize = 255;
-    match name {
-        "" => Some("A name is needed"),
-        "." | ".." => Some("This name means a folder itself"),
-        _ if name.contains('/') => Some("A name cannot have a / in it"),
-        _ if name.contains('\0') => Some("A name cannot have a zero byte in it"),
-        _ if name.len() > LONGEST => Some("This name is too long"),
-        _ => None,
-    }
-}
-
 /// Why nothing can be called `name` in the folder of `path`, which has another name now. `tab`
 /// lists it, and knows the names there without asking the disk. A name that came since, or that
 /// is not listed, is refused when the file gets it.
 fn trouble(tab: &Tab, path: &Path, name: &str) -> Option<&'static str> {
-    wrong_name(name).or_else(|| {
+    names::wrong(name).or_else(|| {
         let there = path.with_file_name(name);
         let is_taken = there != path && !tab.listing.find([there.as_path()]).is_empty();
         is_taken.then_some("There is something with this name")

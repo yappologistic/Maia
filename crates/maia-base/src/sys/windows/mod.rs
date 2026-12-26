@@ -9,6 +9,7 @@ pub(crate) mod folder;
 pub(crate) mod links;
 pub mod memory;
 pub(crate) mod mounts;
+pub(crate) mod names;
 pub mod network;
 pub(crate) mod output;
 pub mod pipes;

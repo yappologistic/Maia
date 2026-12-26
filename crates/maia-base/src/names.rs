@@ -3,10 +3,24 @@
 use std::cmp::Ordering;
 use std::ffi::OsString;
 
+use crate::sys::names as system;
+
 /// The name that `bytes` are, as [`std::ffi::OsStr::as_encoded_bytes`] gives them: any at all on
 /// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
 pub fn from_bytes(bytes: Vec<u8>) -> OsString {
     crate::sys::disk::name(bytes)
+}
+
+/// Why nothing can be called `name` on this system, wherever it is.
+pub fn wrong(name: &str) -> Option<&'static str> {
+    match name {
+        "" => Some("A name is needed"),
+        "." | ".." => Some("This name means a folder itself"),
+        _ if name.contains('/') => Some("A name cannot have a / in it"),
+        _ if name.contains('\0') => Some("A name cannot have a zero byte in it"),
+        _ if system::is_too_long(name) => Some("This name is too long"),
+        _ => system::wrong(name),
+    }
 }
 
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a

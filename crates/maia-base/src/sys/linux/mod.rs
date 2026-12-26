@@ -11,7 +11,7 @@ pub(crate) mod process;
 pub mod random;
 mod words;
 
-pub(crate) use super::unix::{clock, disk, output};
+pub(crate) use super::unix::{clock, disk, names, output};
 pub use super::unix::{network, pipes, signals};
 
 /// Where the number of the last error is.

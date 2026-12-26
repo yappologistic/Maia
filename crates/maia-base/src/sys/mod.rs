@@ -11,6 +11,7 @@
 //! - `folder`: an open folder, and what is done in it
 //! - `memory`: the allocator
 //! - `mounts`: where disks are
+//! - `names`: what a file cannot be called
 //! - `network`: the addresses of this computer
 //! - `output`: the program's own output
 //! - `pipes`: listening to a program without waiting for it
@@ -41,7 +42,7 @@ mod system;
 #[cfg(all(test, windows))]
 pub(crate) use system::links;
 pub use system::{can, extents, memory, network, pipes, random, signals};
-pub(crate) use system::{clock, confine, disk, folder, mounts, output, places, process};
+pub(crate) use system::{clock, confine, disk, folder, mounts, names, output, places, process};
 
 /// Whom a confined program may still talk to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
