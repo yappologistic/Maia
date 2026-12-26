@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use maia_fs::kind::Kind;
 use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::smart::SmartFolder;
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,8 @@ pub struct Saved {
     pub pinned: Vec<PathBuf>,
     /// Folders whose README was closed.
     pub readme_hidden: Vec<PathBuf>,
+    /// Kinds of files whose facts were opened or closed below their preview.
+    pub facts: BTreeMap<Kind, bool>,
 }
 
 /// Puts `new` first and drops what is too many.
@@ -197,6 +200,13 @@ impl Saved {
     /// Notes that the README of `folder` is not to be shown.
     pub fn hide_readme(&mut self, folder: &Path) {
         put_first(&mut self.readme_hidden, folder.to_path_buf(), READMES);
+    }
+
+    /// Whether the facts about a file of this kind are open below its preview. Most previews need
+    /// the room themselves; the rest say little without them.
+    pub fn shows_facts(&self, kind: Kind) -> bool {
+        let is_usual = matches!(kind, Kind::Audio | Kind::Disk | Kind::Program | Kind::Other);
+        self.facts.get(&kind).copied().unwrap_or(is_usual)
     }
 
     /// `path` was used just now.

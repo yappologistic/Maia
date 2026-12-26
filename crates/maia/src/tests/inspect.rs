@@ -149,9 +149,42 @@ fn space_opens_the_preview_of_what_the_keyboard_is_at() {
     assert!(stage.shows("two") && !stage.shows(".secret") && stage.shows("2 items · 1 hidden"));
     stage.choose("photo.jpg");
     assert!(!stage.shows("one.txt"));
-    assert!(stage.shows("96 × 64 · ") && stage.shows("Dimensions"));
+    assert!(stage.shows("96 × 64 · "));
     stage.press("ctrl i");
-    assert!(!stage.app().panels.now().inspector && !stage.shows("Dimensions"));
+    assert!(!stage.app().panels.now().inspector && !stage.shows("96 × 64 · "));
+}
+
+#[test]
+fn the_facts_are_open_for_the_kinds_one_opened_them_for() {
+    let mut stage = Stage::new(&["b.txt", "c.xyz"]);
+    for name in ["a.jpg", "d.jpg"] {
+        stage.put(name, PHOTO);
+    }
+    stage.press("space");
+    let has_facts = |stage: &mut Stage, name: &str| {
+        stage.choose(name);
+        stage.shows("Permissions")
+    };
+    assert!(!has_facts(&mut stage, "b.txt") && has_facts(&mut stage, "c.xyz"));
+    assert!(!has_facts(&mut stage, "a.jpg"));
+    let button = stage.called("button", "Details");
+    stage.click(&button);
+    assert!(has_facts(&mut stage, "d.jpg") && !has_facts(&mut stage, "b.txt"));
+    assert!(stage.app().saved.shows_facts(maia_fs::kind::Kind::Picture));
+}
+
+#[test]
+fn a_text_that_can_be_edited_has_a_button_for_it() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.put("b.jpg", PHOTO);
+    stage.put("c.txt", &vec![b'a'; 300 << 10]);
+    stage.press("space");
+    let offers = |stage: &mut Stage, name: &str| {
+        stage.choose(name);
+        stage.labels("button").contains(&"Edit here".to_owned())
+    };
+    assert!(offers(&mut stage, "a.txt"));
+    assert!(!offers(&mut stage, "b.jpg") && !offers(&mut stage, "c.txt"));
 }
 
 #[test]

@@ -24,9 +24,7 @@ pub struct Options {
     pub follows: bool,
     /// Whether a zoomed picture shows where one is in it.
     pub minimap: bool,
-    /// Whether the facts about the file are open.
-    pub facts: bool,
-    /// Whether they are all there, and not only those one looks for.
+    /// Whether all facts about a file are there, and not only those one looks for.
     pub all_facts: bool,
     /// Where the inspector is, when not as the settings say.
     pub place: Option<InspectorLayout>,
@@ -47,7 +45,6 @@ impl Default for Options {
             blame: false,
             follows: true,
             minimap: true,
-            facts: true,
             all_facts: false,
             place: None,
             share: 0.42,

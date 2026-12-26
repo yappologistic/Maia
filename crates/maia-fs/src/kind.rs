@@ -2,7 +2,9 @@
 //! preview. The precise type comes from the desktop's database.
 
 /// A broad kind of file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Kind {
     /// A folder.
     Folder,
