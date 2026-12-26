@@ -81,6 +81,29 @@ impl Group {
         }
     }
 
+    /// Whether nothing of it runs any more.
+    pub(crate) fn is_over(&self) -> bool {
+        self.counts()
+            .is_none_or(|counts| counts.BasicInfo.ActiveProcesses == 0)
+    }
+
+    fn counts(&self) -> Option<JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION> {
+        let job = self.job.as_ref()?;
+        let mut counts = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the job is open, and `counts` is of the type that its kind asks for.
+        unsafe {
+            QueryInformationJobObject(
+                Some(HANDLE(job.as_raw_handle())),
+                JobObjectBasicAndIoAccountingInformation,
+                (&raw mut counts).cast(),
+                size_of::<JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION>() as u32,
+                None,
+            )
+        }
+        .ok()?;
+        Some(counts)
+    }
+
     /// Has it stand still.
     pub(crate) fn pause(&self) {
         // SAFETY: the function is called with an open thread.
@@ -170,20 +193,7 @@ pub(crate) fn come_last() {
 
 /// Bytes a program has read, with all it started.
 pub(crate) fn bytes_read(_: &Child, group: &Group) -> Option<u64> {
-    let job = group.job.as_ref()?;
-    let mut counts = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
-    // SAFETY: the job is open, and `counts` is of the type that its kind asks for.
-    unsafe {
-        QueryInformationJobObject(
-            Some(HANDLE(job.as_raw_handle())),
-            JobObjectBasicAndIoAccountingInformation,
-            (&raw mut counts).cast(),
-            size_of::<JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION>() as u32,
-            None,
-        )
-    }
-    .ok()?;
-    Some(counts.IoInfo.ReadTransferCount)
+    Some(group.counts()?.IoInfo.ReadTransferCount)
 }
 
 /// A file that a program is given, there for as long as this is.
