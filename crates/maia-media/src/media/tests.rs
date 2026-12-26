@@ -76,14 +76,15 @@ fn a_page_of_a_pdf_comes_from_poppler() {
     assert_eq!(pdf.draw(4, 100, &tools, &cancel), None);
 }
 
-/// Programs that play: each notes how it was started and that it runs. The film has pictures of
-/// 2 × 2 that count up, one in a hundredth of a second.
+/// Programs that play: each notes how it was started, that it runs, and what goes wrong in it. The
+/// film has pictures of 2 × 2 that count up, one in a hundredth of a second.
 fn programs(folder: &Folder, frames: u32) -> Tools {
     let log = shell(&folder.join("log"));
+    let notes = format!("exec 2>> {log}.notes; echo \"${{0##*/}} $$ $*\" >&2\n");
     folder.program(
         "ffmpeg",
         &format!(
-            "case \"$*\" in *\" -vn \"*) echo \"samples $*\" >> {log}.read; echo samples; exec sleep 30;; esac
+            "{notes}case \"$*\" in *\" -vn \"*) echo \"samples $*\" >> {log}.read; echo samples; exec sleep 30;; esac
 echo \"ffmpeg $*\" >> {log}; echo $$ >> {log}.film
 n=0; while [ $n -lt {frames} ]; do printf \"\\\\$(printf %03o $n)bcdefghijklmnop\"
 n=$((n+1)); sleep 0.01; done"
@@ -92,7 +93,7 @@ n=$((n+1)); sleep 0.01; done"
     folder.program(
         "ffplay",
         &format!(
-            "read sent; echo \"ffplay $* < $sent\" >> {log}; echo $$ >> {log}.sound; exec sleep 30"
+            "{notes}read sent; echo \"ffplay $* < $sent\" >> {log}; echo $$ >> {log}.sound; exec sleep 30"
         ),
     );
     Tools::stand_ins(&folder.join("bin"))
@@ -110,6 +111,30 @@ fn film(duration: f64) -> Probe {
 fn lines(folder: &Folder, name: &str) -> Vec<String> {
     let text = fs::read_to_string(folder.join(name)).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
+}
+
+/// Waits until `found` has something. When that never comes, all that is known is said.
+fn until<T>(
+    what: &str,
+    folder: &Folder,
+    player: &mut Player,
+    mut found: impl FnMut(&mut Player) -> Option<T>,
+) -> T {
+    let begun = Instant::now();
+    loop {
+        if let Some(value) = found(player) {
+            return value;
+        }
+        if begun.elapsed() > Duration::from_secs(20) {
+            let noted = lines(folder, "log.notes");
+            let [film, sound] = ["log.film", "log.sound"].map(|log| {
+                let all = lines(folder, log).into_iter();
+                all.map(|it| (is_running(&it), it)).collect::<Vec<_>>()
+            });
+            panic!("never: {what}\n{noted:#?}\nfilm {film:?}, sound {sound:?}\n{player:#?}");
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
 
 /// Whether the program that wrote its number last is still there.
@@ -180,15 +205,19 @@ fn a_film_nobody_looks_at_is_not_decoded() {
     let path = folder.file("film.mp4", "film");
     let mut player = Player::new(&path, &film(1000.0), 1280, &tools, Wake::none());
     player.play();
-    wait(|| player.frame());
+    until("a picture", &folder, &mut player, Player::frame);
     let begun = Instant::now();
-    wait(|| (!runs(&folder, "log.film")).then_some(()));
+    until("the film ends", &folder, &mut player, |_| {
+        (!runs(&folder, "log.film")).then_some(())
+    });
     assert!(begun.elapsed() >= UNSEEN_FOR);
     // The sound goes on. Its program may take longer to start than the film was looked at.
-    wait(|| runs(&folder, "log.sound").then_some(()));
+    until("the sound goes on", &folder, &mut player, |_| {
+        runs(&folder, "log.sound").then_some(())
+    });
     assert!(player.is_playing());
     // Looked at again, it goes on where it is by now.
-    wait(|| player.frame());
+    until("a picture again", &folder, &mut player, Player::frame);
     let started = lines(&folder, "log");
     let from = started.last().unwrap().split_whitespace().nth(5).unwrap();
     assert!(from.parse::<f64>().unwrap() >= 1.0, "{from}");
