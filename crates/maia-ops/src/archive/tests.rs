@@ -791,6 +791,8 @@ fn one_compressed_file_is_an_archive_of_it() {
         // Only later versions of 7z know the last.
         if ending != "zst" {
             readers.push(&seven);
+        } else if !["bsdcat", "zstd"].iter().any(|it| Tools::system().have(it)) {
+            continue;
         }
         if ending == "gz" && Tools::system().have("gzip") {
             readers.push(&gzip);
