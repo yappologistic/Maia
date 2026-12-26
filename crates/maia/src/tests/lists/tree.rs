@@ -14,7 +14,7 @@ fn deep() -> Stage {
         &["a/x/deep/leaf", "a/y", "b/c/d.txt", "e.txt"],
     );
     assert!(maia_testkit::link(stage.path("a"), &stage.path("b/round")));
-    fs::create_dir_all(stage.path("b/.dark/night")).unwrap();
+    maia_testkit::fill(&stage.path("b"), &[".dark/night/"]);
     stage.app().set_zoom(0.1);
     stage.rest();
     assert_eq!(rows(&stage), ["a", "b", "e.txt"]);

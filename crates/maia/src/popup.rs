@@ -62,6 +62,8 @@ struct Due {
 pub struct Popup {
     /// Where it hangs.
     pub hook: Hook,
+    /// The key of the row in the sidebar that it is about.
+    pub row: Option<String>,
     /// As it was given, before pinned lines were put first.
     whole: Lines,
     /// How high its lines are when nothing is typed.
@@ -230,6 +232,7 @@ impl App {
         let id = self.number();
         let mut popup = Popup {
             hook,
+            row: None,
             whole: lines,
             high: 0.0,
             levels: Vec::new(),

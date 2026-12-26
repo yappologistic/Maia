@@ -96,6 +96,12 @@ fn an_alias_finds_its_command_first_and_belongs_to_one() {
 #[test]
 fn keys_are_heard_and_taken_over() {
     let mut stage = Stage::new(&["letter.txt"]);
+    let keys = |stage: &mut Stage| {
+        let bindings = stage.app().keymap.bindings(Command::ToggleHidden).to_vec();
+        let written = bindings.iter().map(|it| maia_config::keys::write(it));
+        written.collect::<Vec<_>>()
+    };
+    let before = keys(&mut stage);
     stage.press("ctrl shift p");
     stage.write("toggle hidden");
     stage.press("ctrl enter");
@@ -107,14 +113,8 @@ fn keys_are_heard_and_taken_over() {
     stage.press("ctrl k");
     stage.press("ctrl h");
     stage.press("enter");
-    let keys = |stage: &mut Stage| {
-        let bindings = stage.app().keymap.bindings(Command::ToggleHidden).to_vec();
-        bindings
-            .iter()
-            .map(|it| maia_config::keys::write(it))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(keys(&mut stage), ["Ctrl+H", "Ctrl+K, Ctrl+H"]);
+    let new = ["Ctrl+K, Ctrl+H".to_owned()];
+    assert_eq!(keys(&mut stage), [&before[..], &new].concat());
     let hidden = stage.app().settings.show_hidden;
     stage.press("escape");
     stage.press("escape");
@@ -132,15 +132,16 @@ fn keys_are_heard_and_taken_over() {
     assert!(stage.shows("F2 already runs “Rename”."));
     let here = stage.called("button", "Use Them Here Instead");
     stage.click(&here);
-    assert_eq!(keys(&mut stage), ["Ctrl+H", "Ctrl+K, Ctrl+H", "F2"]);
+    let more = [new[0].clone(), "F2".to_owned()];
+    assert_eq!(keys(&mut stage), [&before[..], &more].concat());
     assert_eq!(stage.app().keymap.first(Command::Rename), None);
 
-    let gone = stage.called("button", "Remove Ctrl+H");
+    let gone = stage.called("button", &format!("Remove {}", before[0]));
     stage.click(&gone);
-    assert_eq!(keys(&mut stage), ["Ctrl+K, Ctrl+H", "F2"]);
+    assert_eq!(keys(&mut stage), more);
     let reset = stage.called("button", "Reset Keys");
     stage.click(&reset);
-    assert_eq!(keys(&mut stage), ["Ctrl+H"]);
+    assert_eq!(keys(&mut stage), before);
 }
 
 #[test]

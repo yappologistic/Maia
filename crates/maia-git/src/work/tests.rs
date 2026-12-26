@@ -162,7 +162,8 @@ fn expected(diff: &Diff, old: &[u8], picked: &[usize]) -> Vec<u8> {
             }
             at += 1;
         } else if is_picked {
-            all.push([diff.text(n).as_bytes(), b"\n"].concat());
+            let text = diff.text(n).replace('\u{240d}', "\r");
+            all.push([text.as_bytes(), b"\n"].concat());
         }
     }
     all.extend(old[at..].iter().map(|line| line.to_vec()));
@@ -176,9 +177,31 @@ fn expected(diff: &Diff, old: &[u8], picked: &[usize]) -> Vec<u8> {
     all.concat()
 }
 
+/// How the lines of a file end, in the work tree and in the index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    Plain,
+    /// `\r\n` in the files alone: what git for Windows sets for everybody.
+    ConvertedByGit,
+    /// `\r\n` in some lines, which git takes as they are.
+    Mixed,
+}
+
 #[test]
 fn any_lines_go_in_and_come_out_again() {
+    lines_go_in_and_out(Ends::Plain);
+}
+
+#[test]
+fn lines_that_end_as_on_windows_go_in_byte_for_byte() {
+    lines_go_in_and_out(Ends::ConvertedByGit);
+    lines_go_in_and_out(Ends::Mixed);
+}
+
+fn lines_go_in_and_out(ends: Ends) {
     let at = Fixture::new();
+    let converts = (ends == Ends::ConvertedByGit).to_string();
+    at.git(&["config", "core.autocrlf", &converts]);
     let mut seed = 11_u64;
     let mut next = move |below: usize| {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
@@ -186,14 +209,18 @@ fn any_lines_go_in_and_come_out_again() {
     };
     let trash = |_: &Path| Ok(());
     for round in 0..15 {
-        let old: Vec<String> = (0..12).map(|n| format!("line {n}")).collect();
+        let end = |text: String, coin: usize| match ends {
+            Ends::Mixed if coin == 0 => text + "\r",
+            _ => text,
+        };
+        let old: Vec<String> = (0..12).map(|n| end(format!("line {n}"), next(2))).collect();
         let mut new = old.clone();
         for change in 0..=next(6) {
             let place = next(new.len());
             match next(3) {
                 0 => drop(new.remove(place)),
-                1 => new[place] = format!("changed {change}"),
-                _ => new.insert(place, format!("added {change}")),
+                1 => new[place] = end(format!("changed {change}"), next(2)),
+                _ => new.insert(place, end(format!("added {change}"), next(2))),
             }
         }
         let end =
@@ -202,7 +229,12 @@ fn any_lines_go_in_and_come_out_again() {
         let new = end(new, next(2) == 0);
         at.commit("a.txt", &format!("{old}{round}"), "Other");
         at.commit("a.txt", &old, "Old");
-        at.write("a.txt", &new);
+        // The person's own tools write them so.
+        let written = match ends {
+            Ends::ConvertedByGit => new.replace('\n', "\r\n"),
+            Ends::Plain | Ends::Mixed => new.clone(),
+        };
+        at.write("a.txt", &written);
         if old == new {
             continue;
         }
@@ -226,9 +258,9 @@ fn any_lines_go_in_and_come_out_again() {
         assert_eq!(
             String::from_utf8_lossy(&now).trim_end(),
             String::from_utf8_lossy(&wanted).trim_end(),
-            "round {round}: {picked:?} of {diff:?}"
+            "{ends:?}, round {round}: {picked:?} of {diff:?}"
         );
-        assert_eq!(at.text("a.txt"), new, "the file itself stays");
+        assert_eq!(at.text("a.txt"), written, "the file itself stays");
         // Out again, a line at a time: the index is as it was.
         for _ in 0..100 {
             let work = read(&at);
@@ -255,4 +287,30 @@ fn any_lines_go_in_and_come_out_again() {
         assert_eq!(read(&at).staged, []);
         assert_eq!(indexed(&at, "a.txt"), old.as_bytes());
     }
+}
+
+/// Every file of Windows is written so, and only a change of it is worth a sign.
+#[test]
+fn a_new_file_says_nothing_of_line_ends_that_git_converts() {
+    let at = Fixture::new();
+    at.commit("a.txt", "a\n", "Start");
+    at.git(&["config", "core.autocrlf", "true"]);
+    at.write("new.txt", "one\r\ntwo\r\n");
+    let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
+    assert_eq!((diff.text(0).as_ref(), diff.counts()), ("one", (2, 0)));
+    at.git(&["config", "core.autocrlf", "false"]);
+    for (attributes, shown) in [
+        ("", "one\u{240d}"),
+        ("* text=auto", "one"),
+        ("*.txt eol=crlf", "one"),
+        ("*.txt -text", "one\u{240d}"),
+    ] {
+        at.write(".gitattributes", attributes);
+        let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
+        assert_eq!(diff.text(0), shown, "{attributes}");
+    }
+    // What a person keeps as it is stays so where all else is converted.
+    at.git(&["config", "core.autocrlf", "true"]);
+    let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
+    assert_eq!(diff.text(0), "one\u{240d}");
 }

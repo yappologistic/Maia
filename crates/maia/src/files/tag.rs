@@ -5,7 +5,7 @@ mod tests;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use maia_config::Command;
 use maia_fs::tags::{self, Edit, LABELS};
@@ -15,7 +15,7 @@ use rune::{Cx, El, TextEdit, Tx};
 
 use super::common::{name, what};
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::list::label_color;
 use crate::writes::Written;
 
@@ -27,6 +27,8 @@ const LONGEST: usize = 100;
 pub struct Tagging {
     label: String,
     done: String,
+    /// The change, when it is made to every file with the tag.
+    everywhere: Option<Edit>,
     outcome: Written<tags::Outcome>,
 }
 
@@ -115,7 +117,7 @@ impl Dialog for Labels {
             .icon(&icons::PLUS)
             .wrong(trouble.is_some())
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.new),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.new),
                 |_: &mut App, _: &mut Tx| {},
                 |app: &mut App, _: &mut Tx| app.label_new(),
             );
@@ -231,6 +233,7 @@ impl App {
         self.write_tags(
             paths,
             Edit::Add(tag.to_owned()),
+            false,
             [
                 format!("Tag {what} “{tag}”"),
                 format!("Tagging {what}"),
@@ -245,6 +248,7 @@ impl App {
         self.write_tags(
             paths,
             Edit::Remove(tag.to_owned()),
+            false,
             [
                 format!("Take “{tag}” off {what}"),
                 format!("Taking “{tag}” off {what}"),
@@ -253,14 +257,22 @@ impl App {
         );
     }
 
-    /// `words` say that it is to be done, that it is done now, and that it was.
-    fn write_tags(&mut self, paths: Vec<PathBuf>, edit: Edit, words: [String; 3]) {
-        let [label, doing, done] = words;
+    /// `everywhere` is for all files with a tag: what else knows of it follows then. The words say
+    /// that it is to be done, that it is done now, and that it was.
+    pub fn write_tags(
+        &mut self,
+        paths: Vec<PathBuf>,
+        edit: Edit,
+        everywhere: bool,
+        [label, doing, done]: [String; 3],
+    ) {
         let tags = Arc::clone(&self.engines.tags);
+        let known = everywhere.then(|| edit.clone());
         let outcome = self.engines.write(doing, move || tags.edit(&paths, &edit));
         self.files.tagging.push(Tagging {
             label,
             done,
+            everywhere: known,
             outcome,
         });
     }
@@ -268,35 +280,40 @@ impl App {
     /// Takes in tags that were written. True when there are any.
     pub fn poll_tagging(&mut self) -> bool {
         let mut over = Vec::new();
-        self.files.tagging.retain(|it| match it.outcome.try_recv() {
-            Ok(outcome) => {
-                over.push((it.label.clone(), it.done.clone(), outcome));
-                false
+        for it in std::mem::take(&mut self.files.tagging) {
+            match it.outcome.try_recv() {
+                Ok(outcome) => over.push((it, outcome)),
+                Err(TryRecvError::Empty) => self.files.tagging.push(it),
+                Err(TryRecvError::Disconnected) => {}
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
-        });
-        for (label, done, outcome) in &mut over {
-            if let Some((path, why)) = outcome.failed.first() {
-                let more = outcome.failed.len() - 1;
+        }
+        let changed = !over.is_empty();
+        for (it, tags::Outcome { changes, failed }) in over {
+            if let Some((path, why)) = failed.first() {
+                let more = failed.len() - 1;
                 let more = (more > 0).then(|| format!(", and {more} more"));
                 let words = format!("Cannot tag {}: {why}", name(path));
                 self.notices.complain(words + &more.unwrap_or_default());
-            } else if outcome.changes.is_empty() {
+            } else if changes.is_empty() {
                 self.notices.say("That is so already");
-                continue;
             } else {
-                self.notices.offer(done.clone(), "Undo", Command::Undo);
+                self.notices.offer(it.done, "Undo", Command::Undo);
             }
-            if !outcome.changes.is_empty() {
-                let files = outcome.changes.drain(..);
+            if !changes.is_empty() {
+                let files = changes.into_iter();
                 let files = files.map(|it| (it.path, it.before, it.after)).collect();
                 self.jobs.stack.record(Record::New(Change {
-                    label: std::mem::take(label),
+                    label: it.label,
                     kind: Kind::Tagged(files),
                 }));
             }
+            if let Some(edit) = it.everywhere {
+                if failed.is_empty() {
+                    self.tag_known(&edit);
+                }
+                self.rules_changed();
+            }
         }
-        !over.is_empty()
+        changed
     }
 }

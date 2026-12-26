@@ -9,12 +9,12 @@ use maia_base::work::{Cancel, CancelOnDrop};
 use maia_base::{say, time};
 use maia_find::dupes::{Checked, Duplicates, check as compare};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Kind, check, icons, line, meter, spinner, style};
+use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check, icons, line, meter, spinner, style};
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
 use super::ask::{self, Ask};
-use super::rows::{self, ONE, inks, nothing, row, rows_alone, status, step};
-use super::{name_of, short};
+use super::name_of;
+use super::rows::{self, ONE, nothing, row, rows_alone, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
@@ -356,11 +356,15 @@ fn one(app: &App, at: usize) -> El {
             .child(line(about, style::META, c.quiet));
     };
     let here = at == it.at;
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let on = it.found.checked.contains(&copy.path);
     let below = match copy.path.strip_prefix(&it.root) {
         Ok(below) => below.display().to_string(),
-        Err(_) => short(&copy.path, &app.engines.around.folders.home),
+        Err(_) => app.short(&copy.path),
     };
     let kept =
         (set.first() == Some(copy.path.as_path())).then(|| line("oldest", style::META, faint));

@@ -49,6 +49,10 @@ enum Seen {
 }
 
 impl Shelf {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
     /// Where everything on it is.
     pub fn paths(&self) -> Vec<PathBuf> {
         self.items.iter().map(|it| it.path.clone()).collect()
@@ -78,7 +82,7 @@ impl Shelf {
 impl App {
     /// Whether there is anything of the shelf to see.
     fn shows_shelf(&self) -> bool {
-        !self.files.shelf.items.is_empty() || self.files.carry.is_some()
+        !self.files.shelf.is_empty() || self.files.carry.is_some()
     }
 
     /// What it takes of the height of the sidebar.
@@ -121,7 +125,7 @@ impl App {
     /// Brings all that is on the shelf into the folder shown. What is moved leaves the shelf, what
     /// is copied stays for the next folder.
     pub fn shelf_here(&mut self, way: Way) {
-        if self.files.shelf.items.is_empty() {
+        if self.files.shelf.is_empty() {
             return self.notices.say("The shelf is empty");
         }
         let into = self.tab().path.clone();
@@ -169,7 +173,7 @@ impl App {
     /// Looks whether what is on the shelf is still there.
     pub fn look_at_shelf(&mut self) {
         let shelf = &mut self.files.shelf;
-        if shelf.items.is_empty() || shelf.looking.is_some() {
+        if shelf.is_empty() || shelf.looking.is_some() {
             return;
         }
         let paths = shelf.paths();
@@ -240,7 +244,7 @@ pub fn shelf(app: &App, wide: f32) -> Option<El> {
     if count == 0 {
         return Some(card.child(head));
     }
-    let head = carried(head, None);
+    let head = carried(head, None, false);
     let rows = shelf.items.iter().map(|it| row(app, it));
     let list = rune::col()
         .key("shelf/list")
@@ -367,11 +371,11 @@ fn row(app: &App, it: &Kept) -> El {
         .answers(row, None)
         .help(it.path.display().to_string())
         .on_press(move |app: &mut App, _: &mut Tx| app.show_file(&path));
-    carried(row, Some(it.path.clone()))
+    carried(row, Some(it.path.clone()), it.folder == Some(true))
 }
 
-/// `el`, which carries `path` when it is dragged, or all that is on the shelf.
-fn carried(el: El, path: Option<PathBuf>) -> El {
+/// `el`, which carries `path`, a folder or not, when it is dragged, or all that is on the shelf.
+fn carried(el: El, path: Option<PathBuf>, is_folder: bool) -> El {
     super::carry::carries_what(el, move |app| {
         Some(Carried {
             paths: match &path {
@@ -379,6 +383,7 @@ fn carried(el: El, path: Option<PathBuf>) -> El {
                 None => app.files.shelf.paths(),
             },
             is_real: true,
+            is_folder,
         })
     })
 }

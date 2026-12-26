@@ -617,7 +617,7 @@ commands! {
     CleanBuildsHome, "clean_build_folders_home", Files, "Clean Build Folders In Home…",
         "Find build output and installed packages in every project under your home folder.", [];
     ContextMenu, "context_menu", Files, "Context Menu",
-        "Open the action menu at the file cursor.", ["Shift+F10"];
+        "Open the action menu at the file cursor.", ["Shift+F10", "Menu"];
     RestoreTrash, "restore_trash", Files, concat!("Restore From ", bin!()),
         "Put what was deleted back where it came from.", [];
     Undo, "undo", Files, "Undo",

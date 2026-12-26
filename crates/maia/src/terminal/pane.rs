@@ -7,7 +7,8 @@ use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent}
 
 use super::draw::{PAD, rows};
 use super::keys::HELD;
-use super::{FIND, SCREEN, modifiers, paste};
+use super::paste::paste;
+use super::{FIND, SCREEN, modifiers};
 use crate::app::App;
 use crate::frame::Rect;
 use crate::keys;
@@ -317,6 +318,30 @@ fn screen(app: &App, room: [f32; 2]) -> El {
         .on_wheel(turned)
         .on_secondary_press(|app: &mut App, _, tx: &mut Tx| app.terminal_menu(tx))
         .child(text)
+        .children(
+            app.terminal
+                .leads()
+                .map(|(to, is_high)| leads(app, to, is_high)),
+        )
+}
+
+/// Where a link leads whose words do not say it, on the other half of the screen than the link.
+fn leads(app: &App, to: &str, is_high: bool) -> El {
+    let look = &app.look;
+    let [top, bottom] = [(!is_high).then_some(6.0), is_high.then_some(6.0)];
+    rune::row()
+        .key("terminal/leads")
+        .pin(Some(6.0), top, None, bottom)
+        .max_w(app.terminal.room[0] - 12.0)
+        .h(26.0)
+        .px(9.0)
+        .items_center()
+        .radius(look.corner(style::TINY + 1.0))
+        .fill(look.colors.raised)
+        .border(1.0, look.colors.line)
+        .role("status")
+        .child(line(to.to_owned(), style::META, look.colors.ink).shrink())
+        .instant_changes()
 }
 
 /// The room between the files and the terminal, which is `high` now: it moves its upper edge.

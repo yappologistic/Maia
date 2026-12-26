@@ -66,16 +66,12 @@ impl Base {
         let entries = entries.iter().flat_map(|entries| entries.iter());
         let rows = entries.enumerate().map(|(number, entry)| {
             let is_chosen = number == self.chosen;
-            let (ink, quiet) = if is_chosen {
-                (c.on_selected, c.quiet_on_selected)
-            } else {
-                (c.ink, c.quiet)
-            };
+            let inks = c.inks(is_chosen);
             let icon = match entry.kind {
                 Kind::Table => &icons::TABLE,
                 Kind::View => &icons::EYE,
             };
-            let name = line(entry.name.clone(), style::TEXT, ink).truncate();
+            let name = line(entry.name.clone(), style::TEXT, inks.name).truncate();
             let count = entry.rows.map(say::number);
             let row = rune::row()
                 .key(format!("t{number}"))
@@ -94,9 +90,9 @@ impl Base {
                         base.choose(number);
                     }
                 })
-                .child(rune::icon(icon, 14.0).color(quiet))
+                .child(rune::icon(icon, 14.0).color(inks.more))
                 .child(name.min_w(0.0).grow(1.0).shrink())
-                .children(count.map(|count| line(count, style::META, quiet)));
+                .children(count.map(|count| line(count, style::META, inks.more)));
             if is_chosen {
                 row.fill(c.selected)
             } else {

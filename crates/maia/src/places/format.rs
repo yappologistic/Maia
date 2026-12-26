@@ -12,7 +12,7 @@ use rune::{Cx, El, TextEdit, Tx};
 
 use super::drives::AboutDrive;
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 
 const LABEL: &str = "format/label";
 const NAME: &str = "format/name";
@@ -195,7 +195,7 @@ impl Dialog for Format {
             .hint("No name")
             .wrong(label.is_err())
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.label),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.label),
                 |_: &mut App, _: &mut Tx| {},
                 |_: &mut App, tx: &mut Tx| tx.focus(NAME, true),
             );
@@ -205,7 +205,7 @@ impl Dialog for Format {
         let confirm = TextField::new(look, NAME, &self.typed, format!("Type {title} to confirm"))
             .hint("Name of the drive")
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.typed),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
                 |_: &mut App, _: &mut Tx| {},
                 |app: &mut App, _: &mut Tx| Self::go(app),
             );

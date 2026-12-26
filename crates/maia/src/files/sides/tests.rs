@@ -133,7 +133,8 @@ fn an_exact_copy_takes_away_what_is_only_there_when_that_was_asked_for() {
     let mut stage = stage();
     stage.run(Command::SyncPanels);
     stage.click("sync/mirror");
-    assert!(stage.shows("gone.txt") && stage.shows(concat!("To ", the_bin!())));
+    stage.sees("gone.txt");
+    assert!(stage.shows(concat!("To ", the_bin!())));
     stage.click("sync/yes");
     assert!(!stage.is("there/gone.txt") && !stage.is("there/deep/a/y.txt"));
     assert!(stage.is("here/new.txt"));

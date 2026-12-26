@@ -52,7 +52,7 @@ fn scripts_run_with_the_package_manager_of_the_project() {
 
 #[test]
 fn a_name_is_never_an_option() {
-    let text = r#"{"scripts":{"--prefix=/x":"a","ok":"b","a\nb":"c","":"d","ok":"again"}}"#;
+    let text = r#"{"scripts":{"--prefix=/x":"a","ok":"b","a\nb":"c","":"d","b&calc":"e","%PATH%":"f","ok":"again"}}"#;
     assert_eq!(
         names(&json::scripts(text, "scripts", &["npm", "run"])),
         ["ok"]

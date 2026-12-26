@@ -8,19 +8,17 @@ use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf, is_separator}
 use std::sync::Arc;
 
 use maia_base::{mounts, paths, say};
-use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
-use maia_ui::{IconButton, file_sign, folder_sign, found, icons, line, style};
+use maia_ui::{IconButton, file_sign, folder_sign, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
-use super::Typed;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, How, Row};
+use crate::find::rows;
+use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::place;
 use crate::places::computer::room_meter;
 use crate::signs;
-use crate::tab::Moment;
 
 /// Names read of a folder that is typed.
 const NAMES: usize = 50_000;
@@ -248,7 +246,6 @@ impl Places {
             );
             return News::Some;
         }
-        let id = app.panels.active();
         let Some(folder) = folder else {
             // Typed by hand: it is looked at first.
             app.later(
@@ -265,16 +262,11 @@ impl Places {
             );
             return News::Some;
         };
-        match (folder, how) {
-            (true, How::Here) => app.go(id, Moment::new(path)),
-            (false, How::Here) => app.open_files(vec![path]),
-            (true, How::Aside) => app.new_tab(id, Moment::new(path), true),
-            (false, How::Aside) => {
-                let within = paths::above(&path).to_path_buf();
-                app.new_tab(id, Moment::at(within, path), true);
-            }
+        if !folder && how == How::Here {
+            app.open_files(vec![path]);
+            return News::Close;
         }
-        News::Close
+        app.show_found(path, folder, how)
     }
 
     fn picked(app: &mut App, path: PathBuf, why: Option<String>, tx: &mut Tx) {
@@ -298,7 +290,7 @@ impl Places {
         let Some((address, login)) = maia_desktop::network::typed(&self.text) else {
             return News::Some;
         };
-        app.connect(address, login, how == How::Aside);
+        app.connect(address, login, how != How::Here);
         News::Close
     }
 }
@@ -398,7 +390,8 @@ impl Finds for Places {
         }
     }
 
-    fn row(&self, app: &App, at: usize, typed: &Typed, _: bool) -> Row {
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let Shown { typed, inks, .. } = shown;
         let look = &app.look;
         let c = &look.colors;
         let spot = match self.lines.get(at) {
@@ -408,32 +401,28 @@ impl Finds for Places {
             }
             None => return finder::heading(app, "", 0),
         };
-        let places = if self.is_path() {
-            let last = self.text.rsplit(is_separator).next().unwrap_or_default();
-            Needle::new(last).places(&spot.name)
-        } else if typed.is_empty() {
-            None
+        let typed = if self.is_path() {
+            typed.rsplit(is_separator).next().unwrap_or_default()
         } else {
-            Needle::new(&self.text).places(&spot.name)
+            typed
         };
-        let places = places.map(|(_, places)| places).unwrap_or_default();
         let sign = if spot.room.is_some() {
-            rune::icon(&icons::HARD_DRIVE, 16.0).color(c.quiet)
+            rune::icon(&icons::HARD_DRIVE, 16.0).color(inks.more)
         } else if !spot.folder {
             let kind = Kind::of(spot.name.as_bytes(), false, false);
             file_sign(look, signs::of_kind(kind), 16.0, None)
         } else {
             match app.icon_of_path(&spot.path) {
                 icon if icon.name == icons::FOLDER.name => folder_sign(look, 16.0, None, None),
-                icon => rune::icon(icon, 16.0).color(c.quiet),
+                icon => rune::icon(icon, 16.0).color(inks.more),
             }
         };
         let mut parts = vec![
             sign.a11y_hidden(),
-            found(look, &spot.name, &places, style::TEXT, c.ink).shrink(),
+            rows::found(&spot.name, typed, style::TEXT, inks).shrink(),
         ];
         if !spot.within.is_empty() {
-            let within = line(spot.within.clone(), style::META, c.quiet)
+            let within = line(spot.within.clone(), style::META, inks.more)
                 .truncate_head()
                 .shrink_by(4.0)
                 .a11y_hidden();
@@ -445,7 +434,7 @@ impl Finds for Places {
             let free = format!("{} free", say::size(room[1]));
             parts.extend([
                 rune::spacer(),
-                line(free, style::META, c.quiet).a11y_hidden(),
+                line(free, style::META, inks.more).a11y_hidden(),
                 rune::row().w(60.0).child(bar),
             ]);
         }
@@ -511,14 +500,12 @@ impl Finds for Places {
                 self.above(app);
             }
             Key::Enter if maia_desktop::network::is_address(&self.text) => {
-                let how = if mods.cmd { How::Aside } else { How::Here };
-                return self.connect(app, how);
+                return self.connect(app, How::of(mods));
             }
             // Nothing in the list: what is typed may be there all the same.
             Key::Enter if at.is_none() && self.is_path() => {
-                let how = if mods.cmd { How::Aside } else { How::Here };
                 let path = app.expand(&self.text);
-                return self.take(app, path, None, how);
+                return self.take(app, path, None, How::of(mods));
             }
             _ => return News::None,
         }
@@ -561,12 +548,14 @@ impl Finds for Places {
                 .off(off)
                 .on_press(move |app: &mut App, _: &mut Tx| {
                     app.in_dialog(|finder: &mut Finder<Self>, app| {
-                        match way {
-                            Way::Back => finder.kind.turn(true, app),
-                            Way::On => finder.kind.turn(false, app),
-                            Way::Up => finder.kind.above(app),
-                        }
-                        finder.after(app, News::Some)
+                        finder.work(app, |places, app| {
+                            match way {
+                                Way::Back => places.turn(true, app),
+                                Way::On => places.turn(false, app),
+                                Way::Up => places.above(app),
+                            }
+                            News::Some
+                        })
                     });
                 })
                 .el()

@@ -21,8 +21,8 @@ use std::sync::Arc;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
-use maia_ui::{Look, dot, icons, style};
-use rune::{Color, El, ScrollPos, Span, Tx, WheelEvent};
+use maia_ui::{Inks, Look, dot, found, icons, style};
+use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
@@ -229,7 +229,7 @@ pub fn about_item(app: &App, tab: &Tab, id: u32, item: &Item<'_>) -> String {
 }
 
 /// A name with the letters that the filter found in the accent.
-pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, ink: Color) -> El {
+pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, inks: Inks) -> El {
     let name = name_of(item, app.settings.show_ext);
     let typed = tab.filter.text.as_str();
     let places = (!typed.is_empty())
@@ -237,34 +237,7 @@ pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, i
         .flatten()
         .filter(|(_, places)| !places.is_empty());
     let places = places.map(|(_, places)| places).unwrap_or_default();
-    lit(name, &places, font, ink, app.look.colors.accent_text)
-}
-
-/// `name` with the letters at `places`, counted in letters and in order, in the colour `found`.
-pub fn lit(name: String, places: &[usize], font: rune::TextStyle, ink: Color, found: Color) -> El {
-    if places.is_empty() {
-        return rune::text(name).font(font).color(ink).nowrap();
-    }
-    let mut spans: Vec<Span> = Vec::new();
-    let mut run: Option<(usize, usize)> = None;
-    let mut push = |run: Option<(usize, usize)>| {
-        if let Some((from, to)) = run {
-            spans.push(Span::new(from, to).color(found).weight(650.0));
-        }
-    };
-    let mut places = places.iter().peekable();
-    for (n, (at, letter)) in name.char_indices().enumerate() {
-        let hit = places.next_if_eq(&&n).is_some();
-        let end = at + letter.len_utf8();
-        match (&mut run, hit) {
-            (Some((_, to)), true) => *to = end,
-            (None, true) => run = Some((at, end)),
-            (Some(_), false) => push(run.take()),
-            (None, false) => {}
-        }
-    }
-    push(run);
-    rune::rich(name, spans).font(font).color(ink).nowrap()
+    found(&name, &places, font, inks)
 }
 
 /// A dot for each colour that the file at `path` was given.
@@ -399,8 +372,11 @@ pub fn tells_what_is_seen(rows: El, panel: Id, tab: u64, laid: &Arc<Laid>) -> El
 /// `el`, the viewport of the list of `tab`, keeps its place in the tab and has bars that show it.
 pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El {
     let (id, along, on) = (tab.id, ways == Ways::Along, panel);
-    let el = el.key(key(tab)).on_scroll_offset_state(
-        move |app: &mut App, at: ScrollPos, tx: &mut Tx| {
+    // At its top it stays there, whatever comes in above what was first.
+    let el = el
+        .scroll_anchor_off_top()
+        .key(key(tab))
+        .on_scroll_offset_state(move |app: &mut App, at: ScrollPos, tx: &mut Tx| {
             let far = if along { at.offset[0] } else { at.offset[1] };
             let Some(panel) = app.panels.get_mut(panel) else {
                 return;
@@ -417,9 +393,10 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
             // Nothing drawn depends on it: the list moves by itself.
             app.ribbon_moved(on, &at);
             tx.live_only();
-        },
-    );
-    with_bars(look, el, ways)
+        });
+    // What is found later may belong before what is there. That stays under the eyes of whoever
+    // has moved the list, and everyone else sees the first of all.
+    with_bars(look, el.scroll_anchor_off_top(), ways)
 }
 
 #[cfg(test)]

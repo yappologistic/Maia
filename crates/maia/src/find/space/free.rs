@@ -2,14 +2,14 @@
 
 use maia_base::say;
 use maia_find::free_up::{FreeUp, Part, Row, Section, reach};
-use maia_ui::{Button, Kind, Look, check, icons, line, live_text, spinner, style};
+use maia_ui::{Button, Inks, Kind, Look, check, icons, line, live_text, spinner, style};
 use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use super::{LIST, SpaceUsed, on};
 use crate::app::App;
 use crate::dialog::News;
 use crate::find::duplicates;
-use crate::find::rows::{self, inks, row, status, step};
+use crate::find::rows::{self, row, status, step};
 use crate::panels::Id;
 
 const SECTION: f32 = 52.0;
@@ -223,7 +223,11 @@ fn one(app: &App, id: Id, at: usize) -> El {
         return rune::el();
     };
     let here = at == free.cursor();
-    let (ink, faint) = inks(&app.look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = app.look.colors.inks(here);
     let line = Drawn {
         look: &app.look,
         id,

@@ -4,7 +4,7 @@ use rune::{Align, Color, El, Icon, LiveRegion, LoopSpec, Span, TextStyle, Transi
 
 use crate::button::Button;
 use crate::icons;
-use crate::look::Look;
+use crate::look::{Inks, Look};
 use crate::style;
 use crate::sys::{CAPS, TOGETHER};
 
@@ -27,18 +27,14 @@ pub fn words(words: impl Into<String>, font: TextStyle, color: Color) -> El {
 
 /// Text on one line whose letters at `places`, counted in `char`s and in order, are in the accent:
 /// those that a search found.
-pub fn found(look: &Look, words: &str, places: &[usize], font: TextStyle, ink: Color) -> El {
+pub fn found(words: &str, places: &[usize], font: TextStyle, inks: Inks) -> El {
     if places.is_empty() {
-        return line(words, font, ink);
+        return line(words, font, inks.name);
     }
     let mut spans: Vec<Span> = Vec::new();
     let mut run: Option<(usize, usize)> = None;
     let mut places = places.iter().peekable();
-    let lit = |(from, to): (usize, usize)| {
-        Span::new(from, to)
-            .color(look.colors.accent_text)
-            .weight(650.0)
-    };
+    let lit = |(from, to): (usize, usize)| Span::new(from, to).color(inks.found).weight(650.0);
     for (n, (at, letter)) in words.char_indices().enumerate() {
         let end = at + letter.len_utf8();
         run = match (run, places.next_if_eq(&&n).is_some()) {
@@ -53,7 +49,7 @@ pub fn found(look: &Look, words: &str, places: &[usize], font: TextStyle, ink: C
     spans.extend(run.map(lit));
     rune::rich(words.to_owned(), spans)
         .font(font)
-        .color(ink)
+        .color(inks.name)
         .truncate()
 }
 

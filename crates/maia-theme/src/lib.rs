@@ -203,6 +203,10 @@ impl Theme {
                     on_selected
                 }
             },
+            found_on_selected: {
+                let light = on_selected.luminance() > selected.luminance();
+                readable(accent, &[selected], READABLE, light)
+            },
             accent: readable(accent, &grounds, VISIBLE, dark),
             accent_text: readable(accent, &grounds, READABLE, dark),
             on_accent: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
@@ -261,6 +265,8 @@ pub struct Colors {
     pub on_selected: Color,
     /// Quiet text there.
     pub quiet_on_selected: Color,
+    /// The letters there that were typed to find it.
+    pub found_on_selected: Color,
     /// What is on, what the keyboard is at, how far something is.
     pub accent: Color,
     /// Text in the accent.
@@ -289,6 +295,40 @@ pub struct Colors {
     pub shadow: Color,
     /// Code.
     pub code: Code,
+}
+
+impl Colors {
+    /// The inks of a row, which are others on the ground of one that is selected.
+    pub fn inks(&self, selected: bool) -> Inks {
+        if selected {
+            Inks {
+                name: self.on_selected,
+                found: self.found_on_selected,
+                more: self.quiet_on_selected,
+                off: self.quiet_on_selected,
+            }
+        } else {
+            Inks {
+                name: self.ink,
+                found: self.accent_text,
+                more: self.quiet,
+                off: self.faint,
+            }
+        }
+    }
+}
+
+/// The colours of what is written in a row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inks {
+    /// Its name.
+    pub name: Color,
+    /// The letters of the name that were typed to find it.
+    pub found: Color,
+    /// What else is said.
+    pub more: Color,
+    /// What can't be had now, and signs that only have to be found.
+    pub off: Color,
 }
 
 /// The colours of code.
@@ -437,12 +477,12 @@ mod tests {
                 read("accent", c.accent, ground, VISIBLE);
             }
             read("on_selected", c.on_selected, c.selected, READABLE);
-            read(
-                "quiet_on_selected",
-                c.quiet_on_selected,
-                c.selected,
-                READABLE,
-            );
+            for (what, ink) in [
+                ("quiet_on_selected", c.quiet_on_selected),
+                ("found_on_selected", c.found_on_selected),
+            ] {
+                read(what, ink, c.selected, READABLE);
+            }
             read("on_accent", c.on_accent, c.accent, READABLE);
             read("faint", c.faint, c.sheet, VISIBLE);
             for code in [c.code, theme.plain_code()] {

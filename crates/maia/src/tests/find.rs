@@ -166,6 +166,33 @@ fn code_is_searched_and_what_is_found_can_be_shown() {
 }
 
 #[test]
+fn folding_a_file_leaves_the_keyboard_at_its_line() {
+    let mut stage = Stage::new(&["src/"]);
+    with_texts(
+        &mut stage,
+        &[("src/a.rs", "lamp\n"), ("src/b.rs", "lamp\n")],
+    );
+    stage.run(Command::CodeSearch);
+    stage.write("lamp");
+    stage.sees("2 lines in 2 files");
+    let place = |stage: &mut Stage| {
+        stage.press("ctrl shift c");
+        stage.copied()
+    };
+    stage.press("down");
+    let second = place(&mut stage);
+    assert!(second.ends_with(":1"), "{second}");
+    // The file above it, which is a row less then.
+    stage.click("code/list/0");
+    assert_eq!(place(&mut stage), second);
+    // The one it is in, folded and unfolded again.
+    stage.click("code/list/1");
+    assert_eq!(place(&mut stage), second.trim_end_matches(":1"));
+    stage.click("code/list/1");
+    assert_eq!(place(&mut stage), second);
+}
+
+#[test]
 fn an_expression_that_is_none_is_said_to_be_none() {
     let mut stage = Stage::new(&["a.rs"]);
     stage.run(Command::CodeSearch);
@@ -215,6 +242,38 @@ fn a_file_of_the_project_opens_from_a_few_letters() {
 }
 
 #[test]
+fn a_file_of_the_project_is_edited_or_opened_behind() {
+    let mut stage = Stage::new(&["lamp/.git/HEAD", "lamp/a.rs", "lamp/b.rs"]);
+    let told = stage.folder.path().join("told");
+    stage.tool("kate", &format!("echo \"$@\" > '{}'", told.display()));
+    stage.app().settings.editor = "kate".into();
+    stage.go("lamp");
+    stage.run(Command::QuickOpen);
+    stage.sees("2 files");
+    for name in ["a.rs", "b.rs"] {
+        stage.middle_click(&format!("quick/row/{name}"));
+    }
+    assert!(stage.app().over.dialog.is_some(), "for more of them");
+    let tabs = stage.app().panels.now();
+    assert_eq!((tabs.tabs().len(), tabs.front()), (3, 0));
+    stage.write("b.rs");
+    for by_key in [true, false] {
+        if by_key {
+            stage.press("shift enter");
+        } else {
+            stage.run(Command::QuickOpen);
+            stage.sees("2 files");
+            stage.hold("shift");
+            stage.click("quick/row/b.rs");
+            stage.hold("");
+        }
+        assert!(stage.written(&told).contains("b.rs"));
+        assert!(stage.app().over.dialog.is_none());
+        std::fs::remove_file(&told).unwrap();
+    }
+}
+
+#[test]
 fn a_project_is_there_as_it_was_left() {
     let mut stage = Stage::new(&["one/.git/HEAD", "one/src/", "two/.git/HEAD"]);
     let id = stage.app().panels.active();
@@ -237,6 +296,19 @@ fn a_project_is_there_as_it_was_left() {
 }
 
 #[test]
+fn return_on_a_button_of_a_finder_is_for_the_button() {
+    let mut stage = Stage::new(&["one/.git/HEAD"]);
+    stage.run(Command::RecentProjects);
+    stage.sees("1 project");
+    stage
+        .window
+        .update(|_, tx| tx.focus("projects/which/1", true));
+    stage.press("enter");
+    assert!(stage.app().over.dialog.is_some());
+    assert!(!stage.shows("1 project"), "only what is unsaved");
+}
+
+#[test]
 fn a_project_says_what_is_unsaved_in_it() {
     let mut stage = Stage::harbor(crate::git::demo::clean);
     stage.write_file("README.md", "changed\n");
@@ -254,15 +326,13 @@ fn a_task_runs_in_a_terminal() {
         &mut stage,
         &[("Makefile", "build:\n\tcc a.c\n\nclean:\n\trm a\n")],
     );
-    let told = stage.folder.path().join("told");
-    stage.tool("xterm", &format!("echo \"$PWD $@\" > '{}'", told.display()));
+    let out = stage.terminal_tool();
     stage.run(Command::RunTask);
     stage.sees("clean");
     stage.write("clea");
     stage.press("enter");
-    stage.comes_to("the terminal runs", |_| {
-        std::fs::read_to_string(&told).is_ok_and(|told| told.contains("make clean"))
-    });
+    let told = stage.written(&out);
+    assert!(told.contains("make") && told.contains("clean"), "{told}");
     assert!(stage.app().over.dialog.is_none());
 }
 
@@ -388,6 +458,22 @@ fn a_tag_is_renamed_and_removed_on_every_file() {
 }
 
 #[test]
+fn a_question_that_comes_late_waits_for_the_dialog_that_is_open() {
+    let mut stage = Stage::new(&["a.txt"]);
+    tags::write(&stage.path("a.txt"), &["work".to_owned()]).unwrap();
+    stage.run(Command::SaveLayout);
+    stage.write("wo");
+    stage.app().drop_tag("work".into());
+    stage.comes_to("the files are found", |stage| {
+        stage.window.state.later.is_empty()
+    });
+    stage.write("rk");
+    stage.press("enter");
+    assert!(stage.app().saved.layouts.contains_key("work"));
+    stage.sees("Remove the tag “work”?");
+}
+
+#[test]
 fn the_filter_offers_what_it_knows_and_says_what_it_does_not() {
     let mut stage = Stage::new(&["a.txt", "b.md"]);
     let id = stage.app().panels.active();
@@ -419,4 +505,18 @@ fn the_timeline_has_what_changed_last() {
         names.sort();
         names == ["new.txt", "newer.txt"]
     });
+    stage.called("button", "Today, 2 items");
+}
+
+/// They are found in any order, and those that come first are not the newest.
+#[test]
+fn the_timeline_begins_with_the_newest_however_many_there_are() {
+    let names: Vec<String> = (0..4_000)
+        .map(|at| format!("{}/{at}.txt", at / 100))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    stage.click("timeline");
+    stage.comes_to("all of them", |stage| stage.names().len() == 4_000);
+    stage.called("button", "Today, 4,000 items");
 }

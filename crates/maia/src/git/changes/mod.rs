@@ -351,19 +351,16 @@ impl Changes {
 #[cfg(test)]
 impl Changes {
     /// Whether the file the keyboard is at is staged, and its path.
-    pub fn at_named(&self) -> Option<(bool, String)> {
+    pub fn at_named(&self) -> Option<(bool, &Path)> {
         let (list, path) = self.at.as_ref()?;
-        Some((*list == List::Staged, path.to_string_lossy().into_owned()))
+        Some((*list == List::Staged, path))
     }
 
     /// The files listed as staged.
-    pub fn staged(&self) -> Vec<String> {
+    pub fn staged(&self) -> Vec<&Path> {
         let work = self.page.work();
         let files = work.map(|work| work.list(List::Staged)).unwrap_or_default();
-        files
-            .iter()
-            .map(|it| it.path.display().to_string())
-            .collect()
+        files.iter().map(|it| it.path.as_path()).collect()
     }
 
     /// The first line of the open change that has `words`.

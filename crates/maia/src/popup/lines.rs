@@ -393,8 +393,8 @@ mod tests {
 
     fn sample() -> Lines {
         let mut inner = Lines::new();
-        inner.known("zip", Item::act("Zip"), |_, _| {});
         inner.known("gz", Item::act("Tar.gz"), |_, _| {});
+        inner.known("zip", Item::act("Zip"), |_, _| {});
         let mut lines = Lines::new().pinnable();
         lines
             .known("open", Item::act("Open"), |_, _| {})
@@ -439,7 +439,8 @@ mod tests {
     fn a_search_looks_into_the_menus_in_the_menu() {
         let found = |typed: &str| labels(&sample().find(typed, &[]));
         assert_eq!(found("zip"), ["Zip (Compress)"]);
-        assert_eq!(found("compress"), ["Zip (Compress)", "Tar.gz (Compress)"]);
+        // They stand as in the menu, whatever their names are like.
+        assert_eq!(found("compress"), ["Tar.gz (Compress)", "Zip (Compress)"]);
         assert_eq!(found("comp tar"), ["Tar.gz (Compress)"]);
         assert_eq!(found("op"), ["Open", "Properties"]);
         assert_eq!(found("nothing"), [""; 0]);

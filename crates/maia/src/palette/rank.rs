@@ -69,7 +69,8 @@ impl Typed {
             let also = lower(also);
             let fits =
                 |word: &Vec<char>| begins(&name, word).is_some() || begins(&also, word).is_some();
-            self.words.iter().all(fits).then_some(BESIDE)?
+            // Their own names say nothing of how well these fit, so they keep their order.
+            return self.words.iter().all(fits).then_some(BESIDE);
         };
         Some(rank - length)
     }

@@ -6,7 +6,7 @@ use rune::{El, Span, TextEdit, Tx};
 
 use super::{Naming, Typed};
 use crate::app::App;
-use crate::dialog::{News, edit_in};
+use crate::dialog::News;
 
 /// The key of the field with the pattern.
 pub const NAME: &str = "naming/name";
@@ -162,7 +162,7 @@ fn field(
     of: fn(&mut Typed) -> &mut TextEdit,
 ) -> El {
     TextField::new(look, key, edit, label).hint(hint).el(
-        move |app: &mut App| edit_in(app, |it: &mut Naming| of(&mut it.typed)),
+        move |app: &mut App| app.field_in(|it: &mut Naming| of(&mut it.typed)),
         |app: &mut App, _: &mut Tx| change(app, |_| {}),
         |app: &mut App, _: &mut Tx| app.rename_all(),
     )

@@ -166,7 +166,6 @@ impl App {
     /// Takes in what was written and can be taken back. True when that has more written.
     fn take_written(&mut self) -> bool {
         self.poll_tagging();
-        self.poll_tag();
         self.take_saves()
     }
 }

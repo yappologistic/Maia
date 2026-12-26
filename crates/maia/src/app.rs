@@ -602,7 +602,6 @@ impl App {
         self.reveal_tabs(tx);
         changed |= self.poll_later(tx);
         changed |= self.poll_menu(clock);
-        changed |= self.poll_tag();
         changed |= self.poll_pages(tx);
         changed |= self.poll_dialog(tx);
         changed |= self.notices.poll(tx);

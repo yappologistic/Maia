@@ -9,7 +9,7 @@ use maia_ui::{
 use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, WakeKey};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::keys::{bare, chord, of_mouse};
 
 /// Seconds without another key after which the keys pressed are taken.
@@ -229,7 +229,7 @@ impl KeyEditor {
             field = field.first();
         }
         let field = field.el(
-            |app: &mut App| edit_in(app, |it: &mut Self| &mut it.alias),
+            |app: &mut App| app.field_in(|it: &mut Self| &mut it.alias),
             |app: &mut App, _: &mut Tx| {
                 if let Some(it) = app.dialog_as::<Self>() {
                     it.wrong.clear();

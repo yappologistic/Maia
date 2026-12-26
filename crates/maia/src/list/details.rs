@@ -144,64 +144,8 @@ fn titles(
     is_wider: bool,
 ) -> El {
     let look = &app.look;
-    let c = &look.colors;
-    // It is over the names, with the box of all over the signs.
-    let before = if tab.is_tree() { ARROW } else { 0.0 };
-    let cells = columns.iter().map(|&(column, width)| {
-        let ordered = cells::is_ordered_by(tab, column);
-        let ends = column.is_number();
-        let arrow = ordered.then(|| {
-            let sign = if tab.settings.desc {
-                &icons::ARROW_DOWN
-            } else {
-                &icons::ARROW_UP
-            };
-            rune::icon(sign, 11.0).color(c.quiet)
-        });
-        let ink = if ordered { c.ink } else { c.quiet };
-        let title = if column == Column::Usage && place::is_computer(&tab.path) {
-            "Space"
-        } else {
-            column.title()
-        };
-        let label = format!("Sort by {title}");
-        let title = line(title, style::META, ink);
-        let types = column == Column::Type && !place::is_computer(&tab.path);
-        let types = types.then(|| funnel(look, panel, !tab.settings.only_types.is_empty()));
-        let name = column == Column::Name;
-        let all = name.then(|| {
-            rune::row()
-                .size(ROW, ROW)
-                .children(boxes::for_all(app, tab, panel))
-        });
-        let mut cell = rune::row()
-            .key(format!("title/{column:?}"))
-            .size(width, high - 6.0)
-            .shrink()
-            .gap(if name { APART } else { 4.0 })
-            .px(if name { 0.0 } else { INSIDE })
-            .pl(if name { before } else { INSIDE })
-            .items_center()
-            .radius(look.corner(style::TINY))
-            .hover_group()
-            .label(label)
-            .children(all);
-        cell = if ends {
-            cell.justify_end().children(arrow).child(title)
-        } else {
-            cell.child(title).children(arrow).children(types)
-        };
-        let Some(key) = column.sort_key() else {
-            return cell;
-        };
-        look.answers(cell.role("button"), None)
-            .on_press(move |app: &mut App, _: &mut Tx| {
-                if let Some(tab) = app.tab_of_mut(panel) {
-                    tab.sort_by(key, None);
-                }
-            })
-            .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.columns_menu(panel, tx))
-    });
+    let cells = columns.iter();
+    let cells = cells.map(|&(column, width)| title(app, tab, panel, column, [width, high - 6.0]));
     let grips = grips(look, panel, columns, high, is_wider);
     let line = rune::row()
         .size(wide, high)
@@ -224,8 +168,64 @@ fn titles(
             rune::el()
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
                 .h(1.0)
-                .fill(c.line),
+                .fill(look.colors.line),
         )
+}
+
+/// The title of `column`, with an arrow when the list is ordered by it.
+fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let ordered = cells::is_ordered_by(tab, column);
+    let arrow = ordered.then(|| {
+        let sign = if tab.settings.desc {
+            &icons::ARROW_DOWN
+        } else {
+            &icons::ARROW_UP
+        };
+        rune::icon(sign, 11.0).color(c.quiet)
+    });
+    let is_computer = place::is_computer(&tab.path);
+    let name = if column == Column::Usage && is_computer {
+        "Space"
+    } else {
+        column.title()
+    };
+    let words = line(name, style::META, if ordered { c.ink } else { c.quiet });
+    let cell = rune::row()
+        .key(format!("title/{column:?}"))
+        .size(wide, high)
+        .shrink()
+        .items_center()
+        .radius(look.corner(style::TINY))
+        .hover_group()
+        .label(format!("Sort by {name}"));
+    let cell = if column == Column::Name {
+        // It is over the names, with the box of all over the signs.
+        let before = if tab.is_tree() { ARROW } else { 0.0 };
+        let all = rune::row().size(ROW, ROW);
+        let all = all.children(boxes::for_all(app, tab, panel));
+        cell.gap(APART).pl(before).child(all)
+    } else {
+        cell.gap(4.0).px(INSIDE)
+    };
+    let types = column == Column::Type && !is_computer;
+    let types = types.then(|| funnel(look, panel, !tab.settings.only_types.is_empty()));
+    let cell = if column.is_number() {
+        cell.justify_end().children(arrow).child(words)
+    } else {
+        cell.child(words).children(arrow).children(types)
+    };
+    let Some(key) = column.sort_key() else {
+        return cell;
+    };
+    look.answers(cell.role("button"), None)
+        .on_press(move |app: &mut App, _: &mut Tx| {
+            if let Some(tab) = app.tab_of_mut(panel) {
+                tab.sort_by(key, None);
+            }
+        })
+        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.columns_menu(panel, tx))
 }
 
 /// The button in the title of the types that chooses which of them are listed. While some are left
@@ -319,30 +319,10 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
     let dim = tab.is_faint(id) || app.is_cut(tab, id);
-    // Rows next to each other that are chosen are one piece.
-    let beside = |row: Option<usize>| match row.and_then(|row| tab.view.row(row)) {
-        Some(Row::Item(id)) => tab.choice.marks.has(id),
-        _ => false,
-    };
-    let round = look.corner(style::CONTROL);
-    let top = if beside(row.checked_sub(1)) {
-        0.0
-    } else {
-        round
-    };
-    let bottom = if beside(row.checked_add(1)) {
-        0.0
-    } else {
-        round
-    };
-    let (ink, quiet) = if chosen {
-        (c.on_selected, c.quiet_on_selected)
-    } else {
-        (c.ink, c.quiet)
-    };
+    let inks = c.inks(chosen);
     let cells = columns.iter().map(|&(column, width)| {
         if column == Column::Name {
-            return names(app, panel, id, &item, width, ink);
+            return names(app, panel, id, &item, width, inks);
         }
         let cell = rune::row()
             .size(width, high)
@@ -350,11 +330,11 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             .px(INSIDE)
             .items_center();
         match column {
-            Column::Tags => cell.gap(6.0).children(tags(app, tab, id, true, quiet)),
-            Column::Usage => cell.children(usage(app, tab, id, quiet)),
+            Column::Tags => cell.gap(6.0).children(tags(app, tab, id, true, inks.more)),
+            Column::Usage => cell.children(usage(app, tab, id, inks.more)),
             _ => {
                 let text = cells::say(app, tab, id, &item, column);
-                let text = line(text, style::META, quiet).truncate();
+                let text = line(text, style::META, inks.more).truncate();
                 if column.is_number() {
                     cell.justify_end().child(text.align(Align::End))
                 } else {
@@ -363,7 +343,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             }
         }
     });
-    let mut body = rune::row()
+    let body = rune::row()
         .key(item_key(id))
         .h(high)
         .w_full()
@@ -374,15 +354,15 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .label(item.text())
         .a11y_selected(chosen)
         .children(cells);
-    body = if chosen {
-        let ground = if active {
+    let mut body = if chosen {
+        body.fill(if active {
             c.selected
         } else {
             c.selected.alpha(c.selected.a * 0.6)
-        };
-        body.fill(ground).corners([top, top, bottom, bottom])
+        })
+        .corners(corners(look, tab, row))
     } else {
-        let body = body.radius(round).hover_fill(c.hover);
+        let body = body.radius(look.corner(style::CONTROL)).hover_fill(c.hover);
         if app.settings.alt_rows && row % 2 == 1 {
             body.fill(c.stripe)
         } else {
@@ -400,15 +380,27 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     rune::row().h(high).w_full().px(EDGE).child(body)
 }
 
+/// The corners of a chosen `row`: chosen rows next to each other are one piece.
+fn corners(look: &Look, tab: &Tab, row: usize) -> [f32; 4] {
+    let corner = |beside: Option<usize>| match beside.and_then(|row| tab.view.row(row)) {
+        Some(Row::Item(id)) if tab.choice.marks.has(id) => 0.0,
+        _ => look.corner(style::CONTROL),
+    };
+    let (top, bottom) = (corner(row.checked_sub(1)), corner(row.checked_add(1)));
+    [top, top, bottom, bottom]
+}
+
 /// The name with its sign before it and its marks after it.
-fn names(app: &App, panel: &Panel, id: u32, item: &Item<'_>, width: f32, ink: rune::Color) -> El {
+fn names(
+    app: &App,
+    panel: &Panel,
+    id: u32,
+    item: &Item<'_>,
+    width: f32,
+    inks: maia_ui::Inks,
+) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let c = &look.colors;
-    let quiet = if tab.choice.marks.has(id) {
-        c.quiet_on_selected
-    } else {
-        c.quiet
-    };
     let high = look.row();
     let opens = tab.is_tree().then(|| arrow(app, panel, id, item, high));
     let below = if tab.is_tree() {
@@ -424,16 +416,16 @@ fn names(app: &App, panel: &Panel, id: u32, item: &Item<'_>, width: f32, ink: ru
             .min_w(0.0)
             .ml(4.0)
     });
-    let marks = tags(app, tab, id, false, c.quiet);
+    let marks = tags(app, tab, id, false, inks.more);
     rune::row()
         .size(width, high)
         .shrink()
         .items_center()
         .pl(below)
         .children(opens)
-        .child(named(app, panel.id, tab, (id, item), high, ink))
+        .child(named(app, panel.id, tab, (id, item), high, inks))
         .children(within)
-        .children(crate::find::found_line(app, tab, id, quiet))
+        .children(crate::find::found_line(app, tab, id, inks.more))
         .child(rune::row().gap(3.0).pl(8.0).items_center().children(marks))
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id))

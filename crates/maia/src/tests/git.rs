@@ -1,5 +1,6 @@
 //! Marks, the branch at the foot, the sheet of branches and what is shared.
 
+use maia_base::can;
 use maia_base::tool::Tools;
 use maia_config::Command;
 use maia_config::settings::IgnoredFiles;
@@ -40,6 +41,24 @@ pub(super) fn with_git(folder: &std::path::Path) {
 /// Puts a shell script where the window looks for tools.
 fn program(folder: &std::path::Path, name: &str, script: &str) {
     maia_testkit::stand_in(&folder.join("tools"), name, script);
+}
+
+/// Has a program open pages that writes their addresses to the returned file. `None` where the
+/// system opens them itself, which no test asks for.
+fn opens_pages(stage: &Stage) -> Option<std::path::PathBuf> {
+    if can::LIST_OF_PROGRAMS {
+        return None;
+    }
+    let asked = stage.folder.path().join("opened");
+    for name in ["xdg-open", "open"] {
+        let script = format!(
+            "for last; do :; done; echo \"$last\" >> '{0}.all'\n\
+             cp '{0}.all' '{0}.part'; mv '{0}.part' '{0}'",
+            asked.display()
+        );
+        stage.tool(name, &script);
+    }
+    Some(asked)
 }
 
 impl Stage {

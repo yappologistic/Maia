@@ -78,6 +78,38 @@ impl Needle {
     }
 }
 
+/// What is typed for something that has a name and a path: each of its words is in the name, or
+/// stands as it is in the path. Letters that are merely in order there would
+/// be in almost any long path.
+#[derive(Clone, Debug, Default)]
+pub struct Words(Vec<(Needle, String)>);
+
+impl Words {
+    /// The words of `typed`.
+    pub fn new(typed: &str) -> Self {
+        let words = typed.split_whitespace();
+        Self(
+            words
+                .map(|word| (Needle::new(word), word.to_lowercase()))
+                .collect(),
+        )
+    }
+
+    /// How well what is called `name` and is at `path` fits, or `None` when it does not. A name counts for more.
+    pub fn score(&self, name: &str, path: &str, scratch: &mut Scratch) -> Option<i32> {
+        let path = path.to_lowercase();
+        self.0
+            .iter()
+            .map(|(needle, word)| {
+                let score = needle.score(name.as_bytes(), scratch);
+                score
+                    .map(|score| score + NAMED)
+                    .or_else(|| path.contains(word).then_some(0))
+            })
+            .sum()
+    }
+}
+
 /// Tells in one pass over a name whether it fits and how well it can at most, for a search
 /// through many that shows only the best: most need no score then.
 #[derive(Clone, Debug)]
@@ -300,6 +332,8 @@ fn fits<N: Name>(letters: &[N::Letter], name: &N, from: usize) -> bool {
 
 /// What a match at the very start is worth.
 const FIRST: i32 = 60;
+/// For a word that is in the name and not only above it.
+const NAMED: i32 = 1000;
 /// What a letter right after the one before it is worth.
 const BESIDE: i32 = 25;
 /// What a letter that begins a word is worth.
@@ -334,6 +368,19 @@ mod tests {
 
     fn score(typed: &str, name: &str) -> Option<i32> {
         Needle::new(typed).score(name.as_bytes(), &mut Scratch::default())
+    }
+
+    #[test]
+    fn a_long_path_does_not_fit_what_only_has_its_letters() {
+        let score =
+            |typed: &str, name, path| Words::new(typed).score(name, path, &mut Scratch::default());
+        let far = "/private/var/folders/moon/stage/two";
+        assert_eq!(score("one", "Home", far), None);
+        assert_eq!(score("Moon", "Home", far), Some(0));
+        assert!(score("hm stage", "Home", far) > score("stage", "Home", far));
+        assert_eq!(score("stage/two", "Home", far), Some(0));
+        assert_eq!(score("home sun", "Home", far), None);
+        assert_eq!(score(" ", "Home", far), Some(0));
     }
 
     #[test]

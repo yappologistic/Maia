@@ -1,6 +1,8 @@
+use std::path::{Path, PathBuf};
+
 use super::*;
 
-fn changes(make: fn(&std::path::Path, &Tools) -> std::io::Result<()>) -> Stage {
+fn changes(make: fn(&Path, &Tools) -> std::io::Result<()>) -> Stage {
     let mut stage = Stage::harbor(make);
     stage.app().pages.fills = true;
     stage.run(Command::GitChanges);
@@ -20,22 +22,23 @@ fn until_staged(stage: &mut Stage, check: impl Fn(&str) -> bool) {
         let listed = changes
             .map(crate::git::ChangesPart::staged)
             .unwrap_or_default();
-        check(&staged) && listed == staged.lines().collect::<Vec<_>>()
+        check(&staged) && listed == staged.lines().map(Path::new).collect::<Vec<_>>()
     });
 }
 
 /// Whether the file the keyboard is at is staged, and its name.
-fn at(stage: &Stage) -> Option<(bool, String)> {
+fn at(stage: &Stage) -> Option<(bool, PathBuf)> {
     let app = &stage.window.state;
     let changes = crate::git::changes_in(app, app.panels.active());
-    changes.and_then(crate::git::ChangesPart::at_named)
+    let (is_staged, path) = changes?.at_named()?;
+    Some((is_staged, path.to_owned()))
 }
 
 /// Goes down until the keyboard is at the file `name` that is not staged.
 fn go_down_to(stage: &mut Stage, name: &str) {
     stage.press("home");
     for _ in 0..20 {
-        if at(stage) == Some((false, name.to_owned())) {
+        if at(stage) == Some((false, name.into())) {
             return;
         }
         stage.press("down");
@@ -341,7 +344,7 @@ fn lines_are_picked_with_the_keyboard() {
 fn a_hook_of_the_repository_is_asked_about_once() {
     let mut stage = changes(demo::changed);
     let hooks = stage.path("harbor/.git/hooks");
-    maia_testkit::stand_in(
+    maia_testkit::script(
         &hooks,
         "pre-commit",
         "echo ran >> \"$(git rev-parse --git-dir)/ran\"",
@@ -377,7 +380,7 @@ fn a_hook_of_the_repository_is_asked_about_once() {
     // Unless it is another one by then.
     until(&mut stage, |stage| !stage.shows("README.md"));
     let before = count(&stage);
-    maia_testkit::stand_in(
+    maia_testkit::script(
         &hooks,
         "pre-commit",
         "echo other >> \"$(git rev-parse --git-dir)/other\"",

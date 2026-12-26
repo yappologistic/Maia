@@ -145,14 +145,10 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let (ink, quiet) = if chosen {
-        (c.on_selected, c.quiet_on_selected)
-    } else {
-        (c.ink, c.quiet)
-    };
+    let inks = c.inks(chosen);
     let font = style::META.lh(LINE);
     let bar = app.meter_of_drive(tab, id);
-    let name = super::name_text(app, tab, &item, font, ink)
+    let name = super::name_text(app, tab, &item, font, inks)
         .wrap_anywhere()
         .max_lines(if bar.is_some() { 1 } else { 2 })
         .align(Align::Center)
@@ -174,7 +170,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
             format!("{label}, {words}")
         });
     let about = words.map(|words| {
-        line(words, style::SMALL.lh(LINE), quiet)
+        line(words, style::SMALL.lh(LINE), inks.more)
             .align(Align::Center)
             .w_full()
     });

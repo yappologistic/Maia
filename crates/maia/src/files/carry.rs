@@ -84,6 +84,8 @@ pub struct Carry {
     paths: Arc<[PathBuf]>,
     /// They come from this window, not from another program.
     own: bool,
+    /// It is one, and known to be a folder.
+    is_folder: bool,
     /// Where they were picked up, when that was in this window.
     from: Option<[f32; 2]>,
     mounts: Vec<Mount>,
@@ -107,12 +109,21 @@ impl Carry {
         Self {
             paths,
             own,
+            is_folder: false,
             from: None,
             bin: app.engines.around.bin.clone(),
             mounts: mounts::all(),
             over: None,
             since: Instant::now(),
             right: None,
+        }
+    }
+
+    /// What was picked up in this window.
+    fn picked_up(app: &App, carried: &Carried) -> Self {
+        Self {
+            is_folder: carried.is_folder,
+            ..Self::new(app, carried.paths.as_slice().into(), true)
         }
     }
 
@@ -280,7 +291,7 @@ pub fn carries_what(el: El, what: impl Fn(&App) -> Option<Carried> + 'static) ->
         .drag_preview(App::carry_tile)
         .on_payload_drag_start(|app: &mut App, payload, _: &mut Tx| {
             if let Some(carried) = payload.downcast_ref::<Carried>() {
-                let carry = Carry::new(app, carried.paths.as_slice().into(), true);
+                let carry = Carry::picked_up(app, carried);
                 let from = app.input.pointed;
                 app.files.carry = Some(Carry { from, ..carry });
             }
@@ -382,7 +393,7 @@ impl App {
             tab.choice.only(id);
         }
         let carried = self.carried(panel, id);
-        self.files.carry = carried.map(|it| Carry::new(self, it.paths.into(), true));
+        self.files.carry = carried.map(|it| Carry::picked_up(self, &it));
     }
 
     fn right_over(&mut self, found: &[Picked], tx: &mut Tx) {
@@ -609,7 +620,7 @@ impl App {
         let c = &look.colors;
         let first = carry.paths.first().map(PathBuf::as_path);
         let sign = first.map(|path| match carry.paths.len() {
-            1 => sign(look, path, false, 16.0),
+            1 => sign(look, path, carry.is_folder, 16.0),
             _ => rune::icon(&icons::COPY, 16.0).color(c.quiet),
         });
         rune::col()

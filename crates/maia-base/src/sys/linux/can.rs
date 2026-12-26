@@ -37,3 +37,6 @@ pub const SNAPSHOTS: bool = true;
 /// What is in the trash can be listed. Where not, the system shows it, empties it and puts things
 /// back, and Maia only throws away and undoes that.
 pub const TRASH: bool = true;
+/// To look for a file of another computer is to sign in there, so what comes from a stranger may not
+/// name one.
+pub const LOOKING_SIGNS_IN: bool = false;

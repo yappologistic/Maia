@@ -14,7 +14,7 @@ use rune::{El, Icon, Key, KeyEvent, Mods, Tx};
 use super::common::name;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, How, Row};
+use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::palette::Typed;
 
 /// Sets remembered: as many as there are digits to press.
@@ -85,9 +85,14 @@ impl App {
             .retain(|set| !(set.cut && set.paths == paths));
     }
 
+    /// Whether anything was copied that can be pasted again.
+    pub fn has_earlier(&self) -> bool {
+        !self.files.copied.is_empty()
+    }
+
     /// Shows what was copied earlier.
     pub(super) fn show_earlier(&mut self) {
-        if self.files.copied.is_empty() {
+        if !self.has_earlier() {
             return self.notices.say("Nothing was copied yet");
         }
         if !self.tab().is_real() {
@@ -160,9 +165,9 @@ impl Finds for Earlier {
         at.to_string()
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let inks = shown.inks;
         let look = &app.look;
-        let c = &look.colors;
         let Some(set) = self.sets.get(at) else {
             return Row::new("", Vec::new());
         };
@@ -174,11 +179,11 @@ impl Finds for Earlier {
             .grow(1.0)
             .shrink()
             .min_w(0.0)
-            .child(line(title, style::TEXT, c.ink))
-            .child(line(set.names(), style::META, c.quiet));
-        let digit = badge(look, (at + 1).to_string(), c.quiet).w(22.0);
-        let cut = set.cut.then(|| badge(look, "Cut", c.quiet));
-        let ago = line(ago, style::META, c.quiet);
+            .child(line(title, style::TEXT, inks.name))
+            .child(line(set.names(), style::META, inks.more));
+        let digit = badge(look, (at + 1).to_string(), inks.more).w(22.0);
+        let cut = set.cut.then(|| badge(look, "Cut", inks.more));
+        let ago = line(ago, style::META, inks.more);
         Row::new(
             label,
             [digit, words].into_iter().chain(cut).chain([ago]).collect(),
