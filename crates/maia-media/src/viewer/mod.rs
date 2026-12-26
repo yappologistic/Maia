@@ -16,7 +16,7 @@ use maia_base::Wake;
 
 use crate::animation::{self, Animation};
 use crate::calendar::Shot;
-use crate::camera::{Camera, Fit, Place};
+use crate::camera::{Camera, Fit, Original, Place};
 use crate::colours::Colours;
 use crate::pixels::Pixels;
 use crate::thumbnail::{Thumbnails, Wanted, side_for};
@@ -49,8 +49,8 @@ pub struct Seen {
     pub id: u64,
     /// Its pixels, as many as there are by now. Sharper ones may follow.
     pub pixels: Pixels,
-    /// How large the original is.
-    pub size: [u32; 2],
+    /// What it was read from.
+    pub of: Original,
     /// Its colours, for what is painted around it.
     pub colours: Option<Arc<Colours>>,
 }
@@ -205,31 +205,31 @@ impl Viewer {
         now.saturating_duration_since(self.stirred) < NAMED
     }
 
-    /// Zooms by `factor` around `point`, which is counted from the middle of `place`. `size` is
-    /// that of the picture.
-    pub fn zoom(&mut self, factor: f32, point: [f32; 2], place: &Place, size: [u32; 2]) {
-        let most = LARGEST_PIXEL * Self::actual(place, size);
+    /// Zooms by `factor` around `point`, which is counted from the middle of `place`. `of` is
+    /// the picture.
+    pub fn zoom(&mut self, factor: f32, point: [f32; 2], place: &Place, of: Original) {
+        let most = LARGEST_PIXEL * Self::actual(place, of);
         let limits = [SMALLEST_ZOOM, most.max(1.0)];
         self.camera.zoom_around(factor, point, limits);
     }
 
     /// Shows one pixel of the picture for one of the screen.
-    pub fn zoom_to_pixels(&mut self, place: &Place, size: [u32; 2]) {
-        self.camera.zoom = Self::actual(place, size);
+    pub fn zoom_to_pixels(&mut self, place: &Place, of: Original) {
+        self.camera.zoom = Self::actual(place, of);
     }
 
     /// Changes between a picture that fits and one pixel for one.
-    pub fn toggle_zoom(&mut self, place: &Place, size: [u32; 2]) {
+    pub fn toggle_zoom(&mut self, place: &Place, of: Original) {
         let fits = (self.camera.zoom - 1.0).abs() < 1e-3;
         self.camera = Camera::default();
         if fits {
-            self.zoom_to_pixels(place, size);
+            self.zoom_to_pixels(place, of);
         }
     }
 
     /// The zoom at which pixels match.
-    fn actual(place: &Place, size: [u32; 2]) -> f32 {
-        place.scale(size, Fit::Actual) / place.scale(size, Fit::Inside)
+    fn actual(place: &Place, of: Original) -> f32 {
+        place.scale(of, Fit::Actual) / place.scale(of, Fit::Inside)
     }
 
     /// What the picture is compared with.
@@ -348,7 +348,10 @@ impl Viewer {
                 Some(thumbnail) => Sight::Ready(Seen {
                     id: thumbnail.id,
                     pixels: thumbnail.pixels,
-                    size: thumbnail.size,
+                    of: Original {
+                        size: thumbnail.size,
+                        is_drawing: is_drawing(&shot.path),
+                    },
                     colours: Some(thumbnail.colours),
                 }),
                 None if thumbnails.failed(&shot.path, shot.modified) => Sight::Failed,
@@ -358,8 +361,8 @@ impl Viewer {
         let mut current = self.current().map_or(Sight::Failed, &sight);
         self.animate(fits, now, &mut current);
         if let Sight::Ready(seen) = &current {
-            let scale = place.scale(seen.size, Fit::Inside) * self.camera.zoom;
-            let shown = seen.size.map(|side| side as f32 * scale);
+            let scale = place.scale(seen.of, Fit::Inside) * self.camera.zoom;
+            let shown = seen.of.size.map(|side| side as f32 * scale);
             self.camera.stay_inside(place, shown);
         }
         let fading = self.fading.as_ref().and_then(|(shot, since)| {
@@ -425,7 +428,10 @@ impl Viewer {
             *current = Sight::Ready(Seen {
                 id: frame.id,
                 pixels: frame.pixels,
-                size: frame.size,
+                of: Original {
+                    size: frame.size,
+                    is_drawing: false,
+                },
                 colours,
             });
         }
@@ -446,4 +452,9 @@ impl Viewer {
         let name = NAMED.checked_sub(idle);
         [slide, frame, name].into_iter().flatten().min()
     }
+}
+
+fn is_drawing(path: &Path) -> bool {
+    let end = path.extension().and_then(|end| end.to_str());
+    end.is_some_and(crate::picture::is_drawing)
 }
