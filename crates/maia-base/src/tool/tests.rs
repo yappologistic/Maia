@@ -271,3 +271,48 @@ fn a_confined_program_has_its_file_and_ends_with_all_it_started() {
     // It held the other end of the pipe.
     assert!(said.next().is_none(), "{started} is still there");
 }
+
+/// The test runs itself once more, as the Maia that ends.
+#[cfg(unix)]
+#[test]
+fn what_a_program_started_ends_with_us() {
+    const FOLDER: &str = "MAIA_TEST_ENDS_IN";
+    let comes = |file: &Path| {
+        let begun = Instant::now();
+        while !file.exists() {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{file:?}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    if let Some(folder) = std::env::var_os(FOLDER).map(PathBuf::from) {
+        let at = folder.display();
+        let started = format!(
+            "trap 'echo > \"{at}/told\"; exit' TERM; echo > '{at}/begun'; n=0
+             while [ $n -lt 200 ]; do n=$((n+1)); sleep 0.1; done"
+        );
+        let run = || {
+            sh("sh -c \"$STARTED\" & wait")
+                .env("STARTED", started)
+                .run()
+        };
+        std::thread::scope(|threads| {
+            threads.spawn(run);
+            comes(&folder.join("begun"));
+            std::process::exit(0);
+        });
+    }
+    let folder = std::env::temp_dir().join(format!("maia-ends-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ended = Tool::program(&std::env::current_exe().unwrap())
+        .unwrap()
+        .args([
+            "--exact",
+            "tool::tests::what_a_program_started_ends_with_us",
+        ])
+        .env(FOLDER, &folder)
+        .run()
+        .unwrap();
+    assert!(ended.status.success(), "{ended:?}");
+    comes(&folder.join("told"));
+    fs::remove_dir_all(folder).unwrap();
+}
