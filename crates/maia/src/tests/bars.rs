@@ -71,3 +71,11 @@ fn the_filter_tells_how_much_it_found() {
     stage.write("d");
     assert!(stage.labels("text").contains(&"1 item fits".into()));
 }
+
+#[test]
+fn a_path_can_be_typed_in_a_narrow_window_that_is_filtered() {
+    let mut stage = Stage::sized((420.0, 500.0), &["birch.txt", "Work/"]);
+    stage.write("bir");
+    stage.run(Command::AddressBar);
+    assert!(stage.labels("textbox").contains(&"Path".into()));
+}
