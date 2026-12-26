@@ -293,16 +293,15 @@ impl Stage {
             } else {
                 ("ctrl", "ctrl shift")
             };
-            mods = mods
-                | match key {
-                    "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
-                    "ctrl" => Mods::CMD | Mods::CTRL,
-                    "shift" => Mods::SHIFT,
-                    "alt" => Mods::ALT,
-                    "copying" => Self::mods_of(copying),
-                    "linking" => Self::mods_of(linking),
-                    _ => Mods::NONE,
-                };
+            mods |= match key {
+                "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
+                "ctrl" => Mods::CMD | Mods::CTRL,
+                "shift" => Mods::SHIFT,
+                "alt" => Mods::ALT,
+                "copying" => Self::mods_of(copying),
+                "linking" => Self::mods_of(linking),
+                _ => Mods::NONE,
+            };
         }
         mods
     }
