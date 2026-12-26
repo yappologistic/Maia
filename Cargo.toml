@@ -67,6 +67,10 @@ saphyr-parser = "0.2.2"
 unicode-width = { version = "0.2.3", default-features = false }
 vte = { version = "0.15.0", default-features = false }
 windows = { version = "0.101.0", default-features = false, features = ["std"] }
+# What the macro for objects of ours that the system calls writes out.
+windows-core = { version = "0.101.0", default-features = false, features = ["std", "proc-macros"] }
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 # System calls that rustix does not wrap live in `maia-base/src/sys`, and nowhere else.

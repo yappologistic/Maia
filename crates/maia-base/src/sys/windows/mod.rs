@@ -23,6 +23,7 @@ pub(crate) mod process;
 pub mod random;
 pub mod signals;
 pub mod terminal;
+pub mod trash;
 pub(crate) mod watch;
 mod wide;
 mod words;
