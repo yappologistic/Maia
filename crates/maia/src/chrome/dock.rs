@@ -1,7 +1,7 @@
 //! A tab that is carried: into another panel, or to the side of one, where it becomes a panel of
 //! its own.
 
-use maia_ui::{icons, line, style};
+use maia_ui::{Look, icons, line, style};
 use rune::{Drag, El, Phase, Picked, Tx};
 
 use crate::app::App;
@@ -214,45 +214,72 @@ fn drag_began(app: &App, from: Id, tab: u64) -> bool {
 /// The tab that is carried, and the room it would have.
 pub fn docking(app: &App, (wide, high): (f32, f32)) -> Option<El> {
     let docking = app.underway.docking.as_ref()?;
-    let look = &app.look;
-    let c = &look.colors;
     let tabs = app.panels.get(docking.from)?.tabs();
     let tab = tabs.iter().find(|it| it.id == docking.tab)?;
-    let does = docking.over.map(|(spot, _)| match (spot, docking.copies) {
-        (Spot::In(..), false) => "Move into this panel",
-        (Spot::In(..), true) => "Copy into this panel",
-        (Spot::At(..), false) => "Move to a new panel",
-        (Spot::At(..), true) => "Copy to a new panel",
-    });
-    let room = docking
-        .over
-        .filter(|(_, rect)| rect.w > 0.0)
-        .map(|(_, rect)| {
-            rune::el()
-                .key("dock/room")
-                .pin(Some(rect.x + 4.0), Some(rect.y + 4.0), None, None)
-                .size(rect.w - 8.0, rect.h - 8.0)
-                .radius(look.corner(style::SHEET - 4.0))
-                .fill(c.accent.alpha(0.12))
-                .border(1.5, c.accent)
-        });
-    // Between two tabs there is room for a line.
-    let line_at = docking
-        .over
-        .filter(|(_, rect)| rect.w == 0.0 && rect.h > 0.0);
-    let slot = line_at.map(|(_, rect)| {
-        rune::el()
-            .key("dock/slot")
-            .pin(Some(rect.x - 1.0), Some(rect.y + 3.0), None, None)
-            .size(2.0, rect.h - 6.0)
-            .radius(1.0)
-            .fill(c.accent)
-    });
+    let room = docking.over.and_then(|(_, rect)| room(&app.look, rect));
     // Within the window, also where it ends.
     let x = (docking.at[0] + BESIDE[0]).min(wide - TILE[0] - 8.0);
     let y = (docking.at[1] + BESIDE[1]).min(high - TILE[1] - 8.0);
-    let tile = rune::col()
-        .pin(Some(x.max(0.0)), Some(y.max(0.0)), None, None)
+    let tile = tile(&app.look, app.title_of(tab), docking.does());
+    Some(
+        rune::el()
+            .key("dock")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .inert()
+            .a11y_hidden()
+            .children(room)
+            .child(tile.pin(Some(x.max(0.0)), Some(y.max(0.0)), None, None)),
+    )
+}
+
+impl Docking {
+    /// What letting go does.
+    fn does(&self) -> Option<&'static str> {
+        self.over.map(|(spot, _)| match (spot, self.copies) {
+            (Spot::In(..), false) => "Move into this panel",
+            (Spot::In(..), true) => "Copy into this panel",
+            (Spot::At(..), false) => "Move to a new panel",
+            (Spot::At(..), true) => "Copy to a new panel",
+        })
+    }
+}
+
+/// The part of a panel that the tab would have. Between two tabs there is room for a line.
+fn room(look: &Look, Rect { x, y, w, h }: Rect) -> Option<El> {
+    let accent = look.colors.accent;
+    if w > 0.0 {
+        let room = rune::el()
+            .key("dock/room")
+            .pin(Some(x + 4.0), Some(y + 4.0), None, None)
+            .size(w - 8.0, h - 8.0)
+            .radius(look.corner(style::SHEET - 4.0))
+            .fill(accent.alpha(0.12))
+            .border(1.5, accent);
+        return Some(room);
+    }
+    (h > 0.0).then(|| {
+        rune::el()
+            .key("dock/slot")
+            .pin(Some(x - 1.0), Some(y + 3.0), None, None)
+            .size(2.0, h - 6.0)
+            .radius(1.0)
+            .fill(accent)
+    })
+}
+
+/// What the pointer carries.
+fn tile(look: &Look, title: String, does: Option<&'static str>) -> El {
+    let c = &look.colors;
+    let title = line(title, style::LABEL, c.ink)
+        .truncate()
+        .shrink()
+        .min_w(0.0);
+    let name = rune::row()
+        .gap(8.0)
+        .items_center()
+        .child(rune::icon(&icons::FOLDER, 15.0).color(c.accent_text))
+        .child(title);
+    rune::col()
         .w(TILE[0])
         .px(10.0)
         .py(6.0)
@@ -261,29 +288,8 @@ pub fn docking(app: &App, (wide, high): (f32, f32)) -> Option<El> {
         .fill(c.raised)
         .border(1.0, c.line)
         .shadow(4.0, 14.0, c.shadow)
-        .child(
-            rune::row()
-                .gap(8.0)
-                .items_center()
-                .child(rune::icon(&icons::FOLDER, 15.0).color(c.accent_text))
-                .child(
-                    line(app.title_of(tab), style::LABEL, c.ink)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0),
-                ),
-        )
-        .children(does.map(|does| line(does, style::META, c.accent_text)));
-    Some(
-        rune::el()
-            .key("dock")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .inert()
-            .a11y_hidden()
-            .children(room)
-            .children(slot)
-            .child(tile),
-    )
+        .child(name)
+        .children(does.map(|does| line(does, style::META, c.accent_text)))
 }
 
 #[cfg(any(test, feature = "pictures"))]

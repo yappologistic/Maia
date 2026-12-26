@@ -1,5 +1,6 @@
 //! Options, the themes, the person's own actions and what Maia is to this computer.
 
+use maia_base::can;
 use maia_config::settings::{NewTabShows, Startup};
 use maia_config::{Command, Settings};
 use maia_desktop::update::State;
@@ -256,6 +257,12 @@ fn the_file_of_the_settings_is_written_before_it_is_opened() {
 #[test]
 fn maia_is_installed_made_the_default_and_taken_away() {
     let mut stage = Stage::new(&["a.txt"]);
+    if !can::JOIN {
+        stage.run(Command::Options);
+        finding(&mut stage, "open folders in maia");
+        assert!(!stage.shows("Open folders in Maia"));
+        return;
+    }
     let maia = stage.app().engines.around.program.clone().unwrap().file;
     std::fs::write(&maia, "a program, io.github.yappologistic.Maia").unwrap();
     // Folders have to open in something once Maia gives them back.

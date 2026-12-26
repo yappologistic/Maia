@@ -63,6 +63,16 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     made.is_ok() && at.symlink_metadata().is_ok()
 }
 
+/// A shell for a terminal: the one that stand-ins are run by, or else that of the system.
+pub fn shell() -> PathBuf {
+    static FOUND: LazyLock<PathBuf> = LazyLock::new(|| {
+        let tools = Tools::system();
+        let found = tools.find("sh").or_else(|| tools.find("cmd"));
+        found.expect("a shell")
+    });
+    FOUND.clone()
+}
+
 /// How every program that runs was called. `None` where the system does not say soon.
 pub fn command_lines() -> Option<Vec<String>> {
     None

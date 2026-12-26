@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use maia_base::Wake;
 use maia_base::work::{Pool, lock};
@@ -40,6 +40,8 @@ struct Known<T> {
     with: HashMap<u64, (PathBuf, Arc<T>)>,
     /// Paths by their hash alone: big folders are mostly these.
     without: HashSet<u64>,
+    /// Files that changed since they were read, or while they are.
+    old: HashSet<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -60,13 +62,9 @@ fn number(path: &Path) -> u64 {
 impl<T: Send + Sync + 'static> Learned<T> {
     /// Learns with `read`, which gives `None` for a file that has nothing.
     pub fn new(name: &'static str, read: fn(&Path) -> Option<T>, wake: Wake) -> Self {
-        let known = Known {
-            with: HashMap::new(),
-            without: HashSet::new(),
-        };
         let shared = Shared {
             read,
-            known: RwLock::new(known),
+            known: RwLock::new(Known::nothing()),
             asked: Mutex::default(),
             generation: AtomicU64::new(0),
             wake,
@@ -78,12 +76,13 @@ impl<T: Send + Sync + 'static> Learned<T> {
     }
 
     /// What is known of `path`: `None` while it is not read yet, which is then on its way;
-    /// `Some(None)` when it has nothing.
+    /// `Some(None)` when it has nothing. Of a file that changed it is what was known before,
+    /// until it is read again.
     pub fn ask(&self, path: &Path) -> Option<Option<Arc<T>>> {
-        let known = self.peek(path);
-        if known.is_none() {
+        let (known, number) = (self.peek(path), number(path));
+        if known.is_none() || self.shared.known().old.contains(&number) {
             let mut asked = lock(&self.shared.asked);
-            if asked.open.insert(number(path)) {
+            if asked.open.insert(number) {
                 asked.paths.push(path.to_path_buf());
             }
             if !asked.working {
@@ -97,12 +96,7 @@ impl<T: Send + Sync + 'static> Learned<T> {
 
     /// What is known of `path`, without having it read.
     pub fn peek(&self, path: &Path) -> Option<Option<Arc<T>>> {
-        let number = number(path);
-        let known = self
-            .shared
-            .known
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let (known, number) = (self.shared.known(), number(path));
         match known.with.get(&number) {
             Some((of, what)) if of == path => Some(Some(Arc::clone(what))),
             _ => known.without.contains(&number).then_some(None),
@@ -117,12 +111,10 @@ impl<T: Send + Sync + 'static> Learned<T> {
     /// `path` changed on the disk: it is read again when next asked for.
     pub fn forget(&self, path: &Path) {
         let number = number(path);
-        let mut known = self
-            .shared
-            .known
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        if known.with.remove(&number).is_some() | known.without.remove(&number) {
+        let is_read = lock(&self.shared.asked).open.contains(&number);
+        let mut known = self.shared.change();
+        if is_read || known.with.contains_key(&number) || known.without.contains(&number) {
+            known.old.insert(number);
             self.shared.generation.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -137,20 +129,36 @@ impl<T: Send + Sync + 'static> Learned<T> {
         lock(&self.shared.asked).working
     }
 
-    /// Calls `each` with everything known.
+    /// Calls `each` with everything known that has not changed since: a file may be gone.
     pub fn each(&self, mut each: impl FnMut(&Path, &T)) {
-        let known = self
-            .shared
-            .known
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        for (path, what) in known.with.values() {
-            each(path, what);
+        let known = self.shared.known();
+        for (number, (path, what)) in &known.with {
+            if !known.old.contains(number) {
+                each(path, what);
+            }
+        }
+    }
+}
+
+impl<T> Known<T> {
+    fn nothing() -> Self {
+        Self {
+            with: HashMap::new(),
+            without: HashSet::new(),
+            old: HashSet::new(),
         }
     }
 }
 
 impl<T> Shared<T> {
+    fn known(&self) -> RwLockReadGuard<'_, Known<T>> {
+        self.known.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn change(&self) -> RwLockWriteGuard<'_, Known<T>> {
+        self.known.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Reads what was asked for until nothing is left.
     fn answer(&self) {
         loop {
@@ -164,6 +172,12 @@ impl<T> Shared<T> {
                 let keep = asked.paths.len().saturating_sub(TOGETHER);
                 asked.paths.split_off(keep)
             };
+            // A change from here on may be missed by the reading, and has it read once more.
+            let mut known = self.change();
+            for path in &paths {
+                known.old.remove(&number(path));
+            }
+            drop(known);
             self.land(
                 paths
                     .into_iter()
@@ -177,18 +191,15 @@ impl<T> Shared<T> {
 
     fn land(&self, learned: Vec<(PathBuf, Option<T>)>) {
         let numbers: Vec<u64> = learned.iter().map(|(path, _)| number(path)).collect();
-        let mut known = self.known.write().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.change();
+        if known.with.len() >= MOST || known.without.len() >= MOST_BARE {
+            *known = Known::nothing();
+        }
         for (&number, (path, what)) in numbers.iter().zip(learned) {
             if let Some(what) = what {
-                if known.with.len() >= MOST {
-                    known.with.clear();
-                }
                 known.without.remove(&number);
                 known.with.insert(number, (path, Arc::new(what)));
             } else {
-                if known.without.len() >= MOST_BARE {
-                    known.without.clear();
-                }
                 known.with.remove(&number);
                 known.without.insert(number);
             }
@@ -239,7 +250,42 @@ mod tests {
         assert_eq!(wait(&learned, "/ab"), Some(9));
         assert!(learned.generation() > before);
         learned.forget(Path::new("/ab"));
-        assert_eq!(wait(&learned, "/ab"), None);
+        let begun = Instant::now();
+        while learned.ask(Path::new("/ab")) != Some(None) {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn what_was_known_of_a_changed_file_stands_until_it_is_read_again() {
+        let learned = Learned::new("test", length, Wake::none());
+        let path = Path::new("/ab");
+        learned.learn(path, Some(9));
+        // The one thread that reads is kept busy.
+        let (gate, opens) = std::sync::mpsc::channel::<()>();
+        learned.pool.run(move || _ = opens.recv());
+        let before = learned.generation();
+        learned.forget(path);
+        assert!(learned.generation() > before, "views ask again");
+        assert_eq!(learned.ask(path), Some(Some(Arc::new(9))));
+        assert!(learned.is_busy());
+        drop(gate);
+    }
+
+    #[test]
+    fn a_change_while_a_file_is_read_has_it_read_once_more() {
+        let learned = Learned::new("test", length, Wake::none());
+        let path = Path::new("/abc");
+        lock(&learned.shared.asked).open.insert(number(path));
+        learned.forget(path);
+        // What was read before the change.
+        learned.shared.land(vec![(path.to_path_buf(), Some(9))]);
+        assert_eq!(learned.ask(path), Some(Some(Arc::new(9))));
+        let begun = Instant::now();
+        while wait(&learned, "/abc") != Some(4) {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
+        }
     }
 
     #[test]
