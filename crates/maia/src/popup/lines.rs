@@ -139,7 +139,7 @@ impl Lines {
         self
     }
 
-    /// `command` called `name` here.
+    /// `command` called `name` here. Nothing where the system has no such command.
     pub fn named(
         &mut self,
         app: &App,
@@ -147,6 +147,9 @@ impl Lines {
         icon: Option<&'static Icon>,
         name: &str,
     ) -> &mut Self {
+        if !command.is_here() {
+            return self;
+        }
         let mut item = Item::act(name)
             .signed(icon)
             .keyed(keys::caps(&app.keymap, command))

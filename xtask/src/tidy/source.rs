@@ -68,9 +68,8 @@ const SYSTEMS: [&str; 10] = [
 ];
 
 /// Crates that still have such code between the rest. None may join them.
-const MIXED: [&str; 9] = [
+const MIXED: &[&str] = &[
     "crates/maia/",
-    "crates/maia-config/",
     "crates/maia-desktop/",
     "crates/maia-find/",
     "crates/maia-fs/",

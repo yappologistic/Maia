@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use maia_base::words::THE_BIN;
+use maia_base::{bin, the_bin};
 use maia_git::Repository;
 use maia_git::act::{Discard, Op, Side};
 use maia_git::changed::Change;
@@ -109,17 +111,21 @@ impl Changes {
                 let name = name.trim_end_matches('/');
                 (
                     if is_untracked {
-                        format!("Move {name} to the trash?")
+                        format!("Move {name} to {THE_BIN}?")
                     } else {
                         format!("Discard the changes to {name}?")
                     },
                     if is_untracked {
-                        "git does not know it yet. You can bring it back from the trash."
+                        concat!(
+                            "git does not know it yet. You can bring it back from ",
+                            the_bin!(),
+                            "."
+                        )
                     } else {
                         "They are kept in a stash, so you can bring them back."
                     },
                     if is_untracked {
-                        "Move to Trash"
+                        concat!("Move to ", bin!())
                     } else {
                         "Discard Changes"
                     },

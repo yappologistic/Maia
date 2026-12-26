@@ -16,6 +16,7 @@ use super::picture::ZOOM;
 use super::show::{Place, Show};
 use super::wait::Wait;
 use crate::app::App;
+use crate::keys;
 use crate::panels::Id;
 use crate::popup::Lines;
 
@@ -105,7 +106,7 @@ impl Leaves {
 
     /// The wheel moves a page that is larger than its place, and turns to the next at its end.
     fn wheel(&mut self, wheel: &WheelEvent, middle: [f32; 2]) {
-        if wheel.mods.ctrl {
+        if wheel.mods.cmd {
             let point = [wheel.x - middle[0], wheel.y - middle[1]];
             self.zoom(wheel_factor(wheel.dy), point);
             return;
@@ -308,7 +309,7 @@ impl Show for Leaves {
     }
 
     fn key(&mut self, app: &mut App, _: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if event.mods.ctrl || event.mods.alt {
+        if !keys::plain(event.mods) {
             return false;
         }
         let step = self

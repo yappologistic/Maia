@@ -1,7 +1,12 @@
 //! Everything Maia can be told to do, by name. The palette, the menus, the keys and the
 //! person's own files all refer to commands by the same id, so an id never changes.
 
+use std::sync::LazyLock;
+
+use maia_base::{bin, can, command_key, terminal_key, the_bin};
 use maia_fs::look::{GroupBy, SortKey};
+
+use crate::sys::KEYS;
 
 /// Where a command is listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -70,7 +75,7 @@ pub struct Info {
 }
 
 macro_rules! commands {
-    ($($name:ident, $id:literal, $category:ident, $title:literal, $about:literal, [$($key:literal),*];)*) => {
+    ($($name:ident, $id:literal, $category:ident, $title:expr, $about:expr, [$($key:literal),*];)*) => {
         /// A command.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[expect(missing_docs, reason = "`Info::about` says what each does")]
@@ -81,17 +86,39 @@ macro_rules! commands {
             pub const ALL: &'static [Self] = &[$(Self::$name),*];
         }
 
-        static INFOS: &[Info] = &[$(Info {
+        static INFOS: LazyLock<Vec<Info>> = LazyLock::new(|| vec![$(Info {
             id: $id,
             category: Category::$category,
             title: $title,
             about: $about,
-            keys: &[$($key),*],
-        }),*];
+            keys: keys(Command::$name, &[$($key),*]),
+        }),*]);
     };
 }
 
+/// The keys of `command` on this system, which are `usual` when it has no others.
+fn keys(command: Command, usual: &'static [&'static str]) -> &'static [&'static str] {
+    let own = KEYS.iter().find(|(known, _)| *known == command);
+    own.map_or(usual, |(_, keys)| keys)
+}
+
 impl Command {
+    /// Those that this system has, in the order they are listed.
+    pub fn here() -> impl Iterator<Item = Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|command| command.is_here())
+    }
+
+    /// Whether this system has it.
+    pub fn is_here(self) -> bool {
+        match self {
+            Self::Install | Self::Uninstall | Self::SetDefault => can::INSTALL_ITSELF,
+            _ => true,
+        }
+    }
+
     /// What is known of it.
     pub fn info(self) -> &'static Info {
         #[expect(
@@ -302,15 +329,15 @@ commands! {
     TerminalPanel, "terminal_panel", Panels, "Terminal Panel",
         "Show a terminal under the files that follows the folder shown.", ["Ctrl+Backtick"];
     NewTerminal, "new_terminal", Panels, "New Terminal",
-        "Open another shell in the terminal panel, in the folder shown. Ctrl+Shift+T does it too while the terminal has the keyboard.", [];
+        concat!("Open another shell in the terminal panel, in the folder shown. ", terminal_key!(), "T does it too while the terminal has the keyboard."), [];
     CloseTerminal, "close_terminal", Panels, "Close Terminal",
-        "Close the shell shown in the terminal panel; the panel closes with the last one. Ctrl+Shift+W in the terminal.", [];
+        concat!("Close the shell shown in the terminal panel; the panel closes with the last one. ", terminal_key!(), "W in the terminal."), [];
     NextTerminal, "next_terminal", Panels, "Next Terminal",
-        "Show the next shell in the terminal panel. Ctrl+Shift+PageDown in the terminal.", [];
+        concat!("Show the next shell in the terminal panel. ", terminal_key!(), "PageDown in the terminal."), [];
     PrevTerminal, "prev_terminal", Panels, "Previous Terminal",
-        "Show the shell before in the terminal panel. Ctrl+Shift+PageUp in the terminal.", [];
+        concat!("Show the shell before in the terminal panel. ", terminal_key!(), "PageUp in the terminal."), [];
     FindInTerminal, "find_in_terminal", Panels, "Find in Terminal",
-        "Search what the shell shown wrote, scrollback included: Enter for the next match, Shift+Enter for the one before. Ctrl+Shift+F in the terminal.", [];
+        concat!("Search what the shell shown wrote, scrollback included: Enter for the next match, Shift+Enter for the one before. ", terminal_key!(), "F in the terminal."), [];
     ToggleFlatten, "toggle_flatten", View, "Toggle Expand Folder",
         "Show every file under this folder in one flat, searchable list. In the tree every folder opens, or all of them fold.", ["Ctrl+E"];
     FocusFilter, "focus_filter", View, "Focus Filter",
@@ -350,9 +377,9 @@ commands! {
     FilterSidebar, "filter_sidebar", View, "Filter Sidebar",
         "Narrow the sidebar's places by name. Typing while pointing at the sidebar does it too.", [];
     ZoomIn, "zoom_in", View, "Zoom In",
-        "Step toward bigger icons (also Ctrl+wheel).", ["Ctrl+Equals", "Ctrl+Plus"];
+        concat!("Step toward bigger icons (also ", command_key!(), "wheel)."), ["Ctrl+Equals", "Ctrl+Plus"];
     ZoomOut, "zoom_out", View, "Zoom Out",
-        "Step toward denser views (also Ctrl+wheel).", ["Ctrl+Minus"];
+        concat!("Step toward denser views (also ", command_key!(), "wheel)."), ["Ctrl+Minus"];
     ViewDetails, "view_details", View, "View Details",
         "A table with sortable columns.", ["Ctrl+Shift+1", "Ctrl+0"];
     ViewTree, "view_tree", View, "View Tree",
@@ -388,9 +415,9 @@ commands! {
     GroupUsage, "group_folder_usage", Group, "Group By Folder Usage",
         "By each item's share of this folder's size.", [];
     GroupDeleted, "group_date_deleted", Group, "Group By Date Deleted",
-        "By when items were trashed (Trash only).", [];
+        concat!("By when items were deleted (", bin!(), " only)."), [];
     GroupOriginal, "group_original_location", Group, "Group By Original Location",
-        "By the folder items were trashed from (Trash only).", [];
+        concat!("By the folder items were deleted from (", bin!(), " only)."), [];
     GroupFree, "group_free_space", Group, "Group By Free Space",
         "Drives by free space (Computer only).", [];
     GroupFs, "group_file_system", Group, "Group By File System",
@@ -456,11 +483,11 @@ commands! {
     InspectorFollow, "inspector_follow", Inspector, "Toggle Inspector Follow",
         "Keep the preview of a growing file, such as a log, at its end as lines arrive.", [];
     EditInPreview, "edit_in_preview", Inspector, "Edit in Preview",
-        "Change a text file right in the preview, with find and replace; Ctrl+S saves, and Undo brings back the file as it was.", ["Shift+F4"];
+        concat!("Change a text file right in the preview, with find and replace; ", command_key!(), "S saves, and Undo brings back the file as it was."), ["Shift+F4"];
     CustomActions, "custom_actions", General, "Custom Actions",
         "Make and change your own commands for the right-click menu.", [];
     FindInPreview, "find_in_preview", Inspector, "Find in Preview",
-        "Search the text shown in the preview: Enter for the next match, Shift+Enter for the one before. Ctrl+F does it too once the preview was clicked.", [];
+        concat!("Search the text shown in the preview: Enter for the next match, Shift+Enter for the one before. ", command_key!(), "F does it too once the preview was clicked."), [];
     InspectorMinimap, "inspector_minimap", Inspector, "Toggle Inspector Image Minimap",
         "Show or hide the overview while zoomed into an image.", [];
     WidenPage, "widen_page", Inspector, "Whole Panel For Page",
@@ -474,7 +501,7 @@ commands! {
     GitChanges, "git_changes", Inspector, "Show Git Changes",
         "Stage, discard and commit this repository's changes, in the inspector.", [];
     GitSearch, "search_git_history", Inspector, "Search Git History",
-        "The commits whose message, author or hash has the words typed; author:, path:, since: and until: narrow them further. Ctrl+F does it too in an open history.", [];
+        concat!("The commits whose message, author or hash has the words typed; author:, path:, since: and until: narrow them further. ", command_key!(), "F does it too in an open history."), [];
     Properties, "properties", Inspector, "Properties",
         "Details, sizes and permissions of the selection.", ["Alt+Enter"];
     Copy, "copy", Files, "Copy",
@@ -516,9 +543,9 @@ commands! {
     Print, "print", Files, "Print…",
         "Print the selected files on one of your printers.", [];
     RotateLeft, "rotate_left", Files, "Rotate Left",
-        "Turn the selected pictures a quarter to the left, in place; the originals go to the trash.", [];
+        concat!("Turn the selected pictures a quarter to the left, in place; the originals go to ", the_bin!(), "."), [];
     RotateRight, "rotate_right", Files, "Rotate Right",
-        "Turn the selected pictures a quarter to the right, in place; the originals go to the trash.", [];
+        concat!("Turn the selected pictures a quarter to the right, in place; the originals go to ", the_bin!(), "."), [];
     ResizeHalf, "resize_half", Files, "Resize To Half",
         "Save a copy of each selected picture at half its size, beside it.", [];
     ResizeQuarter, "resize_quarter", Files, "Resize To A Quarter",
@@ -545,10 +572,10 @@ commands! {
         "Copy everything on the shelf into this folder, keeping the shelf.", [];
     ClearShelf, "clear_shelf", Files, "Clear Shelf",
         "Take everything off the shelf; the files stay where they are.", [];
-    Trash, "trash", Files, "Move To Trash",
-        "Move the selection to the trash.", ["Delete"];
+    Trash, "trash", Files, concat!("Move To ", bin!()),
+        concat!("Move the selection to ", the_bin!(), "."), ["Delete"];
     DeletePermanent, "delete_permanent", Files, "Delete Permanently",
-        "Delete the selection without using the trash (asks first).", ["Shift+Delete"];
+        concat!("Delete the selection without using ", the_bin!(), " (asks first)."), ["Shift+Delete"];
     EditTags, "edit_tags", Files, "Edit Music Tags…",
         "Title, artist, album, track, year, genre and cover of the selected sound files; a picture selected with them can be their cover.", [];
     BatchRename, "batch_rename", Files, "Batch Rename…",
@@ -570,7 +597,7 @@ commands! {
     WhatsUsing, "whats_using", Files, "What's Using This…",
         "List the programs that have the selection open or work inside it, and stop your own.", [];
     FindDuplicates, "find_duplicates", Files, "Find Duplicates…",
-        "Find files with the same contents under this folder, whatever their names, and trash the extra copies.", [];
+        concat!("Find files with the same contents under this folder, whatever their names, and put the extra copies in ", the_bin!(), "."), [];
     TidyFolder, "tidy_folder", Files, "Tidy Folder…",
         "Sort this folder's loose files into folders by kind, or its photos into a folder a month by when they were taken, seeing every move first.", [];
     Transfers, "transfers", Files, "Show Transfers",
@@ -578,25 +605,25 @@ commands! {
     SpaceUsed, "space_used", Files, "Show Space Used",
         "This folder's contents biggest first, each with its share, to find what fills the disk.", [];
     FreeUpSpace, "free_up_space", Files, "Free Up Space…",
-        "What could go to make room on this folder's disk: build output, download caches, thumbnails, the trash.", [];
+        concat!("What could go to make room on this folder's disk: build output, download caches, thumbnails, ", the_bin!(), "."), [];
     PreviousVersions, "previous_versions", Files, "Previous Versions…",
         "Earlier copies of the file kept in the disk's snapshots, to look at and restore.", [];
     CleanBuilds, "clean_build_folders", Files, "Clean Build Folders…",
-        "Find build output and installed packages under this folder and trash the ones you pick.", [];
+        concat!("Find build output and installed packages under this folder and put the ones you pick in ", the_bin!(), "."), [];
     CleanBuildsHome, "clean_build_folders_home", Files, "Clean Build Folders In Home…",
         "Find build output and installed packages in every project under your home folder.", [];
     ContextMenu, "context_menu", Files, "Context Menu",
         "Open the action menu at the file cursor.", ["Shift+F10"];
-    RestoreTrash, "restore_trash", Files, "Restore From Trash",
-        "Put trashed items back where they came from.", [];
+    RestoreTrash, "restore_trash", Files, concat!("Restore From ", bin!()),
+        "Put what was deleted back where it came from.", [];
     Undo, "undo", Files, "Undo",
-        "Reverse the last rename, move, copy, create or trash.", ["Ctrl+Z"];
+        "Reverse the last rename, move, copy, creation or deletion.", ["Ctrl+Z"];
     Redo, "redo", Files, "Redo",
         "Do again what Undo took back.", ["Ctrl+Shift+Z", "Ctrl+Y"];
     UndoHistory, "undo_history", Files, "Undo History…",
         "The changes Undo can take back, newest first; take back several at once.", ["Ctrl+Alt+Z"];
-    EmptyTrash, "empty_trash", Files, "Empty Trash",
-        "Permanently remove everything in the trash (asks first).", [];
+    EmptyTrash, "empty_trash", Files, concat!("Empty ", bin!()),
+        concat!("Permanently remove everything in ", the_bin!(), " (asks first)."), [];
     ExtractHere, "extract_here", Files, "Extract Here",
         "Unpack the selected archives (or what is selected inside one) beside them.", [];
     CompressZip, "compress_zip", Files, "Compress To Zip",

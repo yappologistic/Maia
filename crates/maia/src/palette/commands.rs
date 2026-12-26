@@ -1,5 +1,6 @@
 //! The palette: every command, by name, with its keys.
 
+use maia_base::command_key;
 use maia_config::Command;
 use maia_config::commands::Category;
 use maia_ui::{IconButton, Part, badge, found, icons, key_caps, line, rail, style};
@@ -75,9 +76,8 @@ impl Commands {
     /// The commands that `text` finds, best first.
     fn found(app: &App, text: &str) -> Vec<Command> {
         let typed = Typed::new(text);
-        let mut ranked: Vec<(rank::Rank, Command)> = Command::ALL
-            .iter()
-            .filter_map(|&command| {
+        let mut ranked: Vec<(rank::Rank, Command)> = Command::here()
+            .filter_map(|command| {
                 let info = command.info();
                 let alias = app.saved.aliases.get(info.id);
                 if alias.is_some_and(|alias| alias.eq_ignore_ascii_case(text.trim())) {
@@ -100,7 +100,7 @@ impl Commands {
         let all = if searching {
             Self::found(app, &self.text)
         } else {
-            Command::ALL.to_vec()
+            Command::here().collect()
         };
         let count = |shelf| {
             let on = all.iter().filter(|it| Self::holds(app, shelf, **it));
@@ -322,13 +322,13 @@ impl Finds for Commands {
         let command = at.and_then(|at| self.at(at));
         match (&event.key, command) {
             (Key::Tab, _) => self.turn(!mods.shift, app),
-            (Key::PageDown, _) if mods.ctrl => self.turn(true, app),
-            (Key::PageUp, _) if mods.ctrl => self.turn(false, app),
+            (Key::PageDown, _) if mods.cmd => self.turn(true, app),
+            (Key::PageUp, _) if mods.cmd => self.turn(false, app),
             (Key::Command('d'), Some(command)) => {
                 app.star(command);
                 self.look(app);
             }
-            (Key::Enter, Some(command)) if mods.ctrl => {
+            (Key::Enter, Some(command)) if mods.cmd => {
                 app.show_over(KeyEditor::hearing(app, command));
             }
             (Key::Function(2), Some(command)) => {
@@ -341,7 +341,11 @@ impl Finds for Commands {
 
     fn nothing(&self, app: &App) -> El {
         let words = if self.text.trim().is_empty() {
-            "Star a command, or press Ctrl+D on it, to keep it here."
+            concat!(
+                "Star a command, or press ",
+                command_key!(),
+                "D on it, to keep it here."
+            )
         } else {
             "No command matches"
         };

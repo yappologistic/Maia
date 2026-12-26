@@ -340,16 +340,20 @@ fn any_text_can_be_read() {
 
 #[test]
 fn hostile_text_takes_no_time() {
-    let start = std::time::Instant::now();
     let long = |piece: &str| piece.repeat(MOST_BYTES / piece.len());
+    let mut took = Vec::new();
     for piece in [
         "<a \"", "<div <", "<svg>", "<b>", "<br>", "</a", "[^1]", "[^a]:b\n", "<h1>a", "[", "[a](",
         "*a ", "**a", "_", "`a``", "> ", "- ", "|a", "![", "~~a ", "&", "\\",
     ] {
+        let start = std::time::Instant::now();
         Page::read(&long(piece), None);
         Page::read(&format!("<div>{}", long(piece)), None);
+        took.push((start.elapsed(), piece));
     }
-    assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
+    took.sort_unstable();
+    let all: std::time::Duration = took.iter().map(|(time, _)| time).sum();
+    assert!(all.as_secs() < 15, "{all:?}, the slowest last: {took:?}");
 }
 
 #[test]

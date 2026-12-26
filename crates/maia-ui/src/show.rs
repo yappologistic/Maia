@@ -6,6 +6,7 @@ use crate::button::Button;
 use crate::icons;
 use crate::look::Look;
 use crate::style;
+use crate::sys::{CAPS, TOGETHER};
 
 /// Seconds that are waited for something before it is said that it takes long.
 const LATE: f32 = 0.2;
@@ -83,6 +84,19 @@ pub fn dot(color: Color, size: f32) -> El {
     rune::el().size(size, size).radius(size * 0.5).fill(color)
 }
 
+/// `key` as it is written on this system.
+pub(crate) fn cap(key: &str) -> &str {
+    let known = CAPS.iter().find(|(name, _)| *name == key);
+    known.map_or(key, |(_, sign)| sign)
+}
+
+/// Keys that are held together, written as "Ctrl+Enter", as this system writes them in a line of
+/// text.
+pub fn chord(keys: &str) -> String {
+    let keys: Vec<&str> = keys.split('+').map(cap).collect();
+    keys.join(TOGETHER)
+}
+
 /// `keys` as they are on a keyboard.
 pub fn key_caps(look: &Look, keys: &[String]) -> El {
     let c = &look.colors;
@@ -96,7 +110,7 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
             .fill(c.field)
             .border(1.0, c.line)
             .child(
-                rune::text(key.clone())
+                rune::text(cap(key).to_owned())
                     .font(style::SMALL)
                     .color(c.quiet)
                     .nowrap(),

@@ -12,6 +12,7 @@ use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
 
 use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
+use crate::keys;
 use crate::palette::Typed;
 
 const FIND: &str = "themes/find";
@@ -409,7 +410,7 @@ impl Dialog for Themes {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        if tx.focused().is_some_and(|key| key != FIND) || event.mods.ctrl || event.mods.alt {
+        if tx.focused().is_some_and(|key| key != FIND) || !keys::plain(event.mods) {
             return News::None;
         }
         let (at, wide) = (self.at, self.wide.get().max(1));

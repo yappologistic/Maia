@@ -297,7 +297,7 @@ impl Page for Cropping {
         {
             return News::None;
         }
-        let by = if event.mods.ctrl { 10.0 * STEP } else { STEP };
+        let by = if event.mods.cmd { 10.0 * STEP } else { STEP };
         let by = match event.key {
             Key::Left => [-by, 0.0],
             Key::Right => [by, 0.0],

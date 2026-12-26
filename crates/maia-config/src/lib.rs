@@ -11,6 +11,7 @@ pub mod saved;
 pub mod session;
 pub mod settings;
 pub mod shared;
+mod sys;
 pub mod visits;
 
 pub use commands::{Category, Command};

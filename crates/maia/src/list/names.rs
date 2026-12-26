@@ -85,7 +85,7 @@ pub(super) fn names(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
             let wheel = app.wheel_way(wheel);
             // A wheel that only turns one way moves the list the way it goes.
-            let way = wheel.dy.abs() > wheel.dx.abs() && !wheel.mods.ctrl;
+            let way = wheel.dy.abs() > wheel.dx.abs() && !wheel.mods.cmd;
             let Some(tab) = app.tab_of(id).filter(|_| way) else {
                 return false;
             };

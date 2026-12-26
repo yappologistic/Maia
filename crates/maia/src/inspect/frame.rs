@@ -154,7 +154,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
             .key(at.key("body"))
             .size(size[0], size[1])
             .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
-                let sizes = has_letters && wheel.mods.ctrl;
+                let sizes = has_letters && wheel.mods.cmd;
                 if sizes {
                     let wheel = app.wheel_way(wheel);
                     let options = &mut app.inspect.options;

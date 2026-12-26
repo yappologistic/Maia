@@ -524,12 +524,12 @@ impl Finds for Places {
                 self.above(app);
             }
             Key::Enter if maia_desktop::network::is_address(&self.text) => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 return self.connect(app, how);
             }
             // Nothing in the list: what is typed may be there all the same.
             Key::Enter if at.is_none() && self.is_path() => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 let path = app.expand(&self.text);
                 return self.take(app, path, None, how);
             }
