@@ -72,5 +72,10 @@ well on a system is not on screen there:
 | Opening folders for other programs | no | no | when you turn it on |
 | Updating itself | it shows where the new version is | it shows where the new version is | yes |
 
+On Windows a folder that another program renames while Maia shows it goes on being shown under its old name until you
+do something in it or refresh, unless the folder above it is on screen too, as in the tree and the columns: Windows
+says nothing of it. And while Maia shows a folder, other programs cannot rename or move one that it is in. Maia itself
+can.
+
 Git, ffmpeg, ImageMagick and others are used when they are installed, on every system. Setup in Maia says which
 are there.
