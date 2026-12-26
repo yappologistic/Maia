@@ -231,6 +231,24 @@ mod tests {
     }
 
     #[test]
+    fn nothing_leads_to_another_computer_but_what_is_there() {
+        use crate::paths::leads_away;
+        let leads = |from: &str, to: &str| leads_away(Path::new(from), Path::new(to));
+        for to in [
+            r"\\nas\share\x",
+            "//nas/share",
+            r"\\?\UNC\nas\share",
+            r"\\.\pipe\x",
+        ] {
+            assert!(leads(r"C:\work", to), "{to}");
+        }
+        assert!(leads(r"\\other\share\y", r"\\nas\share\x"));
+        assert!(!leads(r"\\NAS\share\y", r"\\nas\share\x"));
+        assert!(!leads(r"C:\work", r"D:\x") && !leads(r"\\nas\share", r"C:\x"));
+        assert!(!leads(r"C:\work", r"\\?\C:\x") && !leads(r"C:\work", r"a\b"));
+    }
+
+    #[test]
     fn drives_and_shares_are_typed_with_either_line() {
         let typed = |text: &str| whole(expand(text).into());
         for (text, path) in [

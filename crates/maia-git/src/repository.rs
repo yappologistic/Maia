@@ -2,12 +2,12 @@
 
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::paths::from_git;
 use maia_base::files::read_start;
-use maia_base::paths::real;
+use maia_base::paths::{leads_away, real};
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
@@ -132,25 +132,15 @@ fn is_work_tree(folder: &Path) -> bool {
         let has = |name: &str| fs::symlink_metadata(own.join(name)).is_ok();
         let shared = read_start(&own.join("commondir"), LONGEST_POINTER);
         let shared = shared.and_then(|told| path_line(&told));
-        has("HEAD") && shared.map_or_else(|| has("objects") && has("refs"), |to| stays(folder, &to))
+        has("HEAD")
+            && shared.map_or_else(
+                || has("objects") && has("refs"),
+                |to| !leads_away(folder, &to),
+            )
     } else {
         let told = read_start(&own, LONGEST_POINTER).and_then(|told| pointer(&told));
-        told.is_some_and(|to| stays(folder, &to))
+        told.is_some_and(|to| !leads_away(folder, &to))
     }
-}
-
-/// Whether `to`, which a file in `folder` names, is not on some other computer. Windows signs in
-/// to every computer whose files are opened, so a folder from somewhere could have it show its
-/// password there. Only what is on that computer already may lead to it.
-fn stays(folder: &Path, to: &Path) -> bool {
-    let share = |path: &Path| match path.components().next() {
-        Some(Component::Prefix(prefix)) => match prefix.kind() {
-            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
-            _ => Some(prefix.as_os_str().to_ascii_lowercase()),
-        },
-        _ => None,
-    };
-    share(to).is_none_or(|there| share(folder) == Some(there))
 }
 
 /// The folder a `.git` file names.
@@ -206,9 +196,6 @@ mod tests {
             fs::write(folder.path().join(".git"), format!("gitdir: {to}\n")).unwrap();
             assert_eq!(is_work_tree(folder.path()), may, "{to}");
         }
-        let there = |path| stays(Path::new(r"\\SERVER\share\sub"), Path::new(path));
-        assert!(there(r"\\server\share\x"));
-        assert!(!there(r"\\other\share\x"));
     }
 
     #[test]

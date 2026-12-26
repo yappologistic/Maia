@@ -336,7 +336,9 @@ fn links_in_text() {
     );
     let folder = TempFolder::new();
     let file = file(&folder, "sub/file.rs", "");
-    let found = |path: &str, base: Option<&Path>| resolve(Path::new(path), base, folder.path());
+    let found = |path: &str, base: Option<&Path>| {
+        resolve(Path::new(path), base, folder.path(), folder.path())
+    };
     assert_eq!(
         found("sub/file.rs", Some(folder.path())),
         Some((file, false))

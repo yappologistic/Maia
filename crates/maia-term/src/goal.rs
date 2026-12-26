@@ -1,7 +1,7 @@
 //! What is under the pointer while a person looks for something to open: links that programs
 //! made, addresses, and paths that are really there.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use maia_base::Wake;
@@ -36,6 +36,8 @@ struct Question {
     path: PathBuf,
     /// The folder the shell said it is in, where a relative path starts from.
     folder: Option<PathBuf>,
+    /// The folder that the person had it go to.
+    own: PathBuf,
 }
 
 /// The answer once there is one, and then the path with whether it is a folder.
@@ -63,12 +65,13 @@ impl Goals {
     }
 
     /// The link at a cell and the text it takes, once it is known to lead somewhere. `wake` is
-    /// called when that was found out, and `here` tells where a relative path starts from when the
-    /// shell never said so.
+    /// called when that was found out, `own` is the folder that the person had the shell go to, and
+    /// `here` tells where a relative path starts from when the shell never said so.
     pub(crate) fn at(
         &mut self,
         screen: &Screen,
         place: Place,
+        own: &Path,
         here: impl FnOnce() -> Option<PathBuf>,
         wake: &Wake,
     ) -> Option<(Span, Goal)> {
@@ -89,6 +92,7 @@ impl Goals {
                 let question = Question {
                     path,
                     folder: screen.folder().map(PathBuf::from),
+                    own: own.to_owned(),
                 };
                 let (path, is_folder) = lock(&self.ask(question, here, wake)).clone()??;
                 Goal::Path {
@@ -118,7 +122,8 @@ impl Goals {
         let (slot, wake) = (Arc::clone(&answer), wake.clone());
         let folder = question.folder.or_else(here);
         work::start("terminal link", move || {
-            let found = resolve(&question.path, folder.as_deref(), &maia_base::paths::home());
+            let home = maia_base::paths::home();
+            let found = resolve(&question.path, folder.as_deref(), &home, &question.own);
             *lock(&slot) = Some(found);
             wake.wake();
         });

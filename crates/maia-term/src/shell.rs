@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use maia_base::paths::leads_away;
 use maia_base::{Wake, work};
 
 use crate::Program;
@@ -328,7 +329,7 @@ impl Shell {
         let (goals, pty, wake) = (&mut self.goals, &self.pty, &self.wake);
         let here = || pty.process_folder();
         self.pty
-            .screen(|screen| goals.at(screen, place, here, wake))
+            .screen(|screen| goals.at(screen, place, &self.folder, here, wake))
     }
 
     /// Looks for the files behind links anew: called when the person starts to look for some.
@@ -367,12 +368,14 @@ impl Shell {
         let number = self.moves.fetch_add(1, Ordering::AcqRel) + 1;
         let (shell, moves) = (self.pty.shared(), Arc::clone(&self.moves));
         let folder = folder.to_owned();
-        self.folder.clone_from(&folder);
+        let before = std::mem::replace(&mut self.folder, folder.clone());
         // On a thread, as a folder on a far disk can take its time to say that it is one.
         work::start("terminal folder", move || {
-            // It may be there already, by another path.
+            // It may be there already, by another path. What is printed can name any folder as that
+            // of the shell.
             let real = |path: &Path| path.canonicalize().ok();
-            let is_there = shell.folder().as_deref().and_then(real) == real(&folder);
+            let there = shell.folder().filter(|there| !leads_away(&before, there));
+            let is_there = there.as_deref().and_then(real) == real(&folder);
             let wanted = folder.is_dir() && !is_there;
             if wanted && shell.is_idle() && moves.load(Ordering::Acquire) == number {
                 shell.send(command.as_bytes());
