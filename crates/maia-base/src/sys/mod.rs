@@ -17,6 +17,10 @@
 //! - `process`: a program with all it started, as one thing that can be ended
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
+//!
+//! Some are there only where they are needed: `desktop`, what the system itself does for programs
+//! where no D-Bus is asked for it; `peer`, who is at the other end of a socket; and `door`, a named
+//! pipe where sockets do not say that.
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
@@ -36,6 +40,12 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
+#[cfg(not(target_os = "linux"))]
+pub use system::desktop;
+#[cfg(windows)]
+pub use system::door;
+#[cfg(unix)]
+pub use system::peer;
 pub use system::{can, extents, memory, network, pipes, random, signals};
 pub(crate) use system::{clock, confine, disk, mounts, output, places, process};
 

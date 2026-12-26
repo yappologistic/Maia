@@ -21,5 +21,11 @@ pub mod uri;
 mod wake;
 pub mod work;
 
+#[cfg(not(target_os = "linux"))]
+pub use sys::desktop;
+#[cfg(windows)]
+pub use sys::door;
+#[cfg(unix)]
+pub use sys::peer;
 pub use sys::{Sockets, can, extents, memory, network, pipes, random, signals};
 pub use wake::Wake;

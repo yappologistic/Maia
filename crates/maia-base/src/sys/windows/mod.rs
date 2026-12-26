@@ -3,7 +3,9 @@
 pub mod can;
 pub(crate) mod clock;
 pub(crate) mod confine;
+pub mod desktop;
 pub(crate) mod disk;
+pub mod door;
 pub mod extents;
 pub mod memory;
 pub(crate) mod mounts;

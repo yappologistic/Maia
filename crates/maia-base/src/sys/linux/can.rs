@@ -8,3 +8,19 @@ pub const PERMISSIONS: bool = true;
 pub const ADMINISTRATOR: bool = true;
 /// Maia installs itself among the programs of the desktop and answers for files there.
 pub const JOIN: bool = true;
+/// A disk can be erased and made ready for files.
+pub const FORMAT: bool = true;
+/// Maia opens shares of other computers, phones and cameras itself. Elsewhere the system does, and
+/// they are drives or paths.
+pub const NETWORK_PLACES: bool = true;
+/// A new mail can be opened with files attached.
+pub const MAIL_FILES: bool = true;
+/// Printers have names, and one of them can be chosen.
+pub const PRINTERS: bool = true;
+/// Maia may choose which program opens a kind of file from now on. Elsewhere only the person
+/// does, in the settings of the system.
+pub const SET_PROGRAMS: bool = true;
+/// Maia puts a newer version in its own place. Elsewhere it says where that is.
+pub const UPDATE_ITSELF: bool = true;
+/// The system has a list of programs of its own to open a file with.
+pub const LIST_OF_PROGRAMS: bool = false;

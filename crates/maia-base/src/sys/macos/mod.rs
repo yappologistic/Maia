@@ -2,9 +2,11 @@
 
 pub mod can;
 pub(crate) mod confine;
+pub mod desktop;
 pub mod extents;
 pub mod memory;
 pub(crate) mod mounts;
+pub mod peer;
 pub(crate) mod places;
 pub(crate) mod process;
 pub mod random;
