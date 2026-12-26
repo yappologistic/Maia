@@ -157,7 +157,7 @@ impl Sidebar {
         let (rooms, now) = (engines.rooms.clone(), engines.devices.now());
         self.looking = Some(engines.long_errand(move || Found {
             places: places(&around.folders, &around.trash.join("files")),
-            volumes: volumes(&now, &around.kernel.mounts, &rooms),
+            volumes: volumes(&now, around.kernel.mounted(), &rooms),
         }));
     }
 
@@ -322,7 +322,7 @@ mod tests {
         let trash = dir.path().join("trash");
         let found = places(&folders, &trash);
         let names: Vec<_> = found.iter().map(|place| place.name.as_str()).collect();
-        assert_eq!(names, ["Computer", "Home", "Downloads", "Trash"]);
+        assert_eq!(names, ["Computer", "Home", "Downloads", BIN]);
     }
 
     #[test]

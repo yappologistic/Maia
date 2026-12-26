@@ -170,10 +170,9 @@ impl Rooms {
     }
 }
 
-/// Every volume: those in the table of mounts `table` as they are there, then those of
-/// `snapshot` that could be mounted. Asks the disk.
-pub fn volumes(snapshot: &Snapshot, table: &Path, rooms: &Rooms) -> Vec<Volume> {
-    let mounted = mounts::drives(mounts::written(table))
+/// Every volume: those of `mounted` as they are there, then those of `snapshot` that could be mounted. Asks the disk.
+pub fn volumes(snapshot: &Snapshot, mounted: Vec<Mount>, rooms: &Rooms) -> Vec<Volume> {
+    let mounted = mounts::drives(mounted)
         .into_iter()
         .map(|mount| volume(mount, snapshot, rooms));
     let others = snapshot
@@ -193,7 +192,7 @@ pub fn volumes(snapshot: &Snapshot, table: &Path, rooms: &Rooms) -> Vec<Volume> 
 
 fn volume(mount: Mount, snapshot: &Snapshot, rooms: &Rooms) -> Volume {
     let drive = mounted_at(&snapshot.drives, &mount.path).cloned();
-    let is_share = drive.is_none() && !mount.is_disk;
+    let is_share = mount.is_remote || drive.is_none() && !mount.is_disk;
     let is_root = mount.path == Path::new("/");
     let label = drive.as_ref().map(|drive| drive.label.trim().to_owned());
     let name = match label {
@@ -211,8 +210,8 @@ fn volume(mount: Mount, snapshot: &Snapshot, rooms: &Rooms) -> Volume {
         system: system(&mount.kind),
         on: match &drive {
             _ if is_root => On::System,
+            _ if is_share => On::Share,
             Some(drive) if drive.removable => On::Stick,
-            None if is_share => On::Share,
             _ => On::Disk,
         },
         path: mount.path,
@@ -230,13 +229,13 @@ fn system(kind: &str) -> String {
         "btrfs" => "Btrfs",
         "zfs" => "ZFS",
         "f2fs" => "F2FS",
-        "hfsplus" => "HFS+",
+        "hfs" | "hfsplus" => "HFS+",
         "apfs" => "APFS",
         "iso9660" => "ISO 9660",
         "udf" => "UDF",
         "crypto_LUKS" => "Encrypted",
         "nfs" | "nfs4" => "NFS",
-        "cifs" | "smb3" => "SMB",
+        "cifs" | "smb3" | "smbfs" => "SMB",
         "fuse.sshfs" => "SFTP",
         other => other.strip_prefix("fuse.").unwrap_or(other),
     }
@@ -284,7 +283,7 @@ mod tests {
         };
         let rooms = Rooms::new(Wake::none());
         rooms.pretend(Path::new("/run/media/ann/STICK"), [100, 4]);
-        let all = volumes(&snapshot, &table, &rooms);
+        let all = volumes(&snapshot, mounts::written(&table), &rooms);
         let said: Vec<_> = all
             .iter()
             .map(|volume| (volume.name.as_str(), volume.on, volume.system.as_str()))
@@ -311,5 +310,27 @@ mod tests {
         assert_eq!(unmounted.about(), format!("{size}, not mounted"));
         assert_eq!(locked.about(), format!("{size}, locked"));
         assert_eq!(locked.icon().name, "LOCK");
+    }
+
+    #[test]
+    fn a_share_with_a_letter_of_its_own_is_a_share() {
+        let far = Mount {
+            path: "/far".into(),
+            is_whole: true,
+            is_drive: true,
+            is_remote: true,
+            ..Mount::default()
+        };
+        let snapshot = Snapshot {
+            drives: vec![drive("films", &["/far"])],
+            places: Vec::new(),
+        };
+        let rooms = Rooms::new(Wake::none());
+        // Its server may be gone, so it is asked for its room apart.
+        rooms.pretend(Path::new("/far"), [100, 4]);
+        let [volume] = &volumes(&snapshot, vec![far], &rooms)[..] else {
+            panic!("one volume");
+        };
+        assert_eq!(volume.on, On::Share);
     }
 }

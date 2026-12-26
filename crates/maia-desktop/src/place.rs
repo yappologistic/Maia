@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use maia_base::mounts::{self, Mount};
 use maia_base::paths;
 
 use crate::sys;
@@ -95,6 +96,15 @@ impl Kernel {
             mounts: "/proc/self/mountinfo".into(),
             disks: "/sys/block".into(),
             usb: "/sys/bus/usb/devices".into(),
+        }
+    }
+
+    /// What is mounted, as it says now. This asks no disk.
+    pub fn mounted(&self) -> Vec<Mount> {
+        if *self == Self::system() {
+            mounts::all()
+        } else {
+            mounts::written(&self.mounts)
         }
     }
 
