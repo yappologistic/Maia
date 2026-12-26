@@ -6,7 +6,7 @@
   <name>Maia</name>
   <summary>Fast, keyboard-first file manager</summary>
   <description>
-    <p>A file manager for Linux, drawn on the GPU, with split panels, tabs, live filtering,
+    <p>A file manager for Linux with split panels, tabs, live filtering,
     previews of pictures, video, PDFs, Office documents, books and code, git history and
     staging, and background file operations that Undo takes back.</p>
   </description>
@@ -26,6 +26,12 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.0" date="2026-12-26">
+      <description>
+        <p>Written anew: a new window that opens faster, uses less memory and also works without
+        a graphics driver. Everything Maia could do is still there.</p>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-11-01"/>
     <release version="0.6.0" date="2026-10-26"/>
     <release version="0.5.0" date="2026-10-21"/>

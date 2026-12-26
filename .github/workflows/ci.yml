@@ -1,6 +1,5 @@
-# Every push and pull request: the build (with and without the screen reader), the
-# unit tests, and the simulated users in their sandbox, with the tools the previews,
-# conversions and archives use installed as a desktop would have them.
+# Every push and pull request: formatting, lints, the rules of xtask, the tests of every crate with
+# the programs installed that Maia runs, and a build of the release.
 name: CI
 
 on:
@@ -8,46 +7,75 @@ on:
     branches: ["**"]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
 jobs:
-  test:
+  look:
+    name: Format and rules
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
-      - name: Tools
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - run: cargo xtask tidy
+      - run: cargo test --locked -p xtask
+
+  test:
+    name: Lints and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Programs that Maia runs
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg imagemagick exiv2 poppler-utils \
-            p7zip-full zip libarchive-tools sqlite3 woff2 dbus libglib2.0-bin fontconfig ffmpegthumbnailer
-          # Thumbnailers a desktop has: music covers (no Ubuntu package installs one alone)
-          # and PDFs (evince's is held to AppArmor's paths, which the sandbox is not on).
-          printf '#!/bin/sh\npdftoppm -png -singlefile -scale-to "$1" "$2" "$3.p" && mv "$3.p.png" "$3"\n' | sudo tee /usr/local/bin/pdf-thumbnail >/dev/null
-          sudo chmod +x /usr/local/bin/pdf-thumbnail
-          printf '[Thumbnailer Entry]\nTryExec=pdf-thumbnail\nExec=pdf-thumbnail %%s %%i %%o\nMimeType=application/pdf;\n' | sudo tee /usr/share/thumbnailers/pdf.thumbnailer >/dev/null
-          printf '[Thumbnailer Entry]\nTryExec=ffmpeg\nExec=ffmpeg -loglevel quiet -y -i %%i -an -frames:v 1 -vf scale=%%s:-2 -f image2 -c:v png %%o\nMimeType=audio/mpeg;audio/flac;audio/ogg;audio/mp4;\n' \
-            | sudo tee /usr/share/thumbnailers/ffmpeg-audio.thumbnailer >/dev/null
-          # Ubuntu's ImageMagick 6 has no magick command; the app and tests call it so,
-          # also as `magick identify` and the like, which are commands of their own there.
-          if ! command -v magick; then
-            printf '#!/bin/sh\ncase "$1" in identify|mogrify|composite|compare|montage|stream) t=$1; shift; exec "$t" "$@" ;; esac\nexec convert "$@"\n' | sudo tee /usr/local/bin/magick >/dev/null
-            sudo chmod +x /usr/local/bin/magick
-          fi
-          git config --global user.name CI
-          git config --global user.email ci@example.invalid
-      - name: Build
+          sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg imagemagick exiv2 \
+            poppler-utils 7zip zip libarchive-tools sqlite3 dbus fontconfig git
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      # As it is released, without what only tests and pictures use.
+      - run: cargo clippy --locked --workspace -- -D warnings
+      - run: cargo test --locked --workspace --all-features
+      - name: The licence notices are up to date
+        run: tools/notices.py --check
+
+  build:
+    name: Release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --release
+      - run: ./target/release/maia --version
+
+  # The one check to ask for in the rules of the branch: it passes only when all the others have.
+  all:
+    name: Everything passed
+    if: ${{ !cancelled() }}
+    needs: [look, test, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          cargo build --locked
-          cargo check --locked --features screen-reader
-      - name: Unit tests
-        run: cargo test --locked --features testkit -- --skip "sim::"
-      - name: Simulated users
-        run: |
-          # Ubuntu 24.04 keeps unprivileged namespaces, which bwrap needs, behind AppArmor.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          tools/sim.sh "sim::"
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "not every check passed: $RESULTS"; exit 1; }
+          done

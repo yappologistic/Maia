@@ -1,0 +1,17 @@
+# Keeps the pinned actions of .github/workflows current. Crates are not updated here: the maintainer
+# does that by hand, and Rune stays at the commit that was tried (see Cargo.toml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A release that turns out to be bad has a week to be noticed.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "CI"
+    open-pull-requests-limit: 2
