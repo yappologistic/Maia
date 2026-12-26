@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use maia_config::keys::Keymap;
 use maia_config::settings::CharKeyAction;
 use rune::{PhysicalInput, PhysicalKeyCode};
 
@@ -29,7 +30,7 @@ fn letters_over_the_list_do_what_the_settings_say() {
     assert_eq!(stage.names(), ["birch.txt"]);
     let mut stage = Stage::new(&files);
     stage.app().settings.hotkeys = [("new_folder".to_owned(), vec!["C".to_owned()])].into();
-    stage.app().keymap = maia_config::Keymap::new(&stage.app().settings.hotkeys.clone());
+    stage.app().keymap = Keymap::new(&stage.app().settings.hotkeys.clone());
     stage.app().settings.char_key_action = CharKeyAction::Jump;
     stage.write("c");
     assert_eq!(stage.names().len(), 3);
@@ -50,6 +51,13 @@ fn letters_over_the_list_do_what_the_settings_say() {
 #[test]
 fn keys_with_shift_are_known_by_what_they_type_without_it() {
     let mut stage = Stage::new(&["a.txt"]);
+    // Not every system comes with keys like these.
+    let own = [
+        ("view_tree", "Ctrl+Shift+2"),
+        ("view_details", "Ctrl+Shift+1"),
+    ];
+    let own = own.map(|(command, keys)| (command.to_owned(), vec![keys.to_owned()]));
+    stage.app().keymap = Keymap::new(&own.into());
     let mut hold = |key, sign, base| {
         let held = Stage::mods_of("ctrl shift");
         let press = PhysicalInput::Key {

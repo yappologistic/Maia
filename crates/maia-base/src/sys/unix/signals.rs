@@ -91,6 +91,7 @@ pub fn install(quit: impl Fn() + Send + 'static) {
             }
             quit();
             std::thread::sleep(GRACE);
+            crate::tool::leave();
             std::process::exit(128 + i32::from(signal[0]));
         });
         for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {

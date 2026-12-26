@@ -118,6 +118,8 @@ mod tests {
         let (all, free) = space(&here).unwrap();
         assert!(all > 0 && all >= free);
         assert_eq!(space(&here.join("none/at/all")), None);
+        let file = std::env::current_exe().unwrap();
+        assert!(space(&file).is_some(), "a file is on a drive too");
     }
 
     #[test]

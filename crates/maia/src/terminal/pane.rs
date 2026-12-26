@@ -18,7 +18,7 @@ pub const USUAL: f32 = 240.0;
 pub const LEAST: f32 = 90.0;
 
 /// How high it is when it was `left` high before; nobody had one yet when that is nothing.
-pub fn height(left: f32) -> f32 {
+pub(super) fn height(left: f32) -> f32 {
     if left > 0.0 { left.max(LEAST) } else { USUAL }
 }
 
@@ -333,11 +333,11 @@ pub fn edge(app: &App, rect: Rect, high: f32) -> El {
             move |app: &mut App, drag: &mut Drag, tx: &mut Tx| match drag.phase {
                 Phase::Down => drag.data = high,
                 Phase::Move if !drag.cancelled() => {
-                    app.terminal_height = (drag.data - drag.dy).max(LEAST);
+                    app.terminal.height = (drag.data - drag.dy).max(LEAST);
                     tx.instant();
                 }
-                Phase::Up if drag.cancelled() => app.terminal_height = drag.data,
-                Phase::Up if drag.clicks == 2 => app.terminal_height = USUAL,
+                Phase::Up if drag.cancelled() => app.terminal.height = drag.data,
+                Phase::Up if drag.clicks == 2 => app.terminal.height = USUAL,
                 _ => {}
             },
         )

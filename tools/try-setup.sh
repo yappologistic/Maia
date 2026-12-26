@@ -12,39 +12,46 @@ folder=$(cygpath "$LOCALAPPDATA")/Programs/Maia
 shortcut=$(cygpath "$APPDATA")/Microsoft/Windows/"Start Menu"/Programs/Maia.lnk
 entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia'
 
-keys() { reg query "$1" /s 2> /dev/null || true; }
+# All below a key, a value to a line with its key before it.
+keys() {
+  { reg query "$@" 2> /dev/null || true; } | tr -d '\r' \
+    | awk '/^HKEY_/ { key = $0; print key; next } NF { print key " |" $0 }'
+}
 
 # Everything through which a program can put itself into other people's business.
 sensitive() {
   for hive in HKCU HKLM; do
-    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce"
-    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellIconOverlayIdentifiers"
-    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects"
-    keys "$hive\\Software\\RegisteredApplications"
+    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /s
+    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce" /s
+    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellIconOverlayIdentifiers" /s
+    keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects" /s
+    keys "$hive\\Software\\RegisteredApplications" /s
   done
-  # Without the names that Windows remembers of texts it has shown.
-  keys 'HKCU\Software\Classes' | grep -vE 'MuiCache|^ +@' || true
-  keys 'HKCU\Environment'
-  keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts'
-  keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths'
-  keys 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+  # Without what Windows itself remembers there, of texts it has shown for one, and of icons that
+  # programs of the computer put beside the clock meanwhile. No kind of file and no extension is
+  # registered in those parts.
+  keys 'HKCU\Software\Classes' /s | grep -vF 'Software\Classes\Local Settings' \
+    | grep -vE 'Software\\Classes\\AppUserModelId($|\\NotifyIconGeneratedAumid_)' || true
+  keys 'HKCU\Environment' /s
+  keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts' /s
+  keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths' /s
+  keys 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' /s
   reg query 'HKLM\SYSTEM\CurrentControlSet\Services' | sort
   schtasks /query /fo csv /nh | cut -d, -f1 | sort -u
   ls "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Startup"
 }
 
 # Where the name of Maia stands in the registry of this person. Windows keeps lists of its own of
-# what was started; those are not ours to write or to clean.
+# what was started and what is in the start menu; those are not ours to write or to clean.
 traces() {
-  reg query HKCU /s /f Maia 2> /dev/null | grep -i maia \
-    | grep -viE 'MuiCache|UserAssist|AppCompatFlags|FeatureUsage|SessionInfo|SearchSettings' || true
+  keys HKCU /s /f Maia | grep -i maia \
+    | grep -viE 'MuiCache|UserAssist|AppCompatFlags|FeatureUsage|SessionInfo|SearchSettings' \
+    | grep -vF -e 'Microsoft\Windows\CurrentVersion\Start\' \
+      -e 'Microsoft\Windows\CurrentVersion\UFH\SHC' || true
 }
 
-# An empty line for a key with nothing in it: Windows makes that one when a first program comes.
-installed() {
-  reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' 2> /dev/null | grep '[^[:space:]]' || true
-}
+# The programs of this person. The key itself is made by Windows when a first one comes.
+installed() { keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' | grep -F 'Uninstall\' || true; }
 
 sensitive > "$work/before"; installed > "$work/apps-before"; traces > "$work/traces-before"
 

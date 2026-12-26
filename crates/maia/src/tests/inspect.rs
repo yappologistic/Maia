@@ -142,6 +142,7 @@ impl Stage {
 #[test]
 fn space_opens_the_preview_of_what_the_keyboard_is_at() {
     let mut stage = Stage::new(&["inside/one.txt", "inside/two/", "inside/.secret"]);
+    maia_testkit::hide(&stage.path("inside/.secret"));
     stage.put("photo.jpg", PHOTO);
     stage.press("space");
     assert!(stage.app().panels.now().inspector);
@@ -163,7 +164,9 @@ fn the_facts_are_open_for_the_kinds_one_opened_them_for() {
     stage.press("space");
     let has_facts = |stage: &mut Stage, name: &str| {
         stage.choose(name);
-        stage.shows("Permissions")
+        let elements = stage.window.elements().into_iter();
+        let mut keys = elements.filter_map(|el| el.key);
+        keys.any(|key| key.ends_with("facts/Modified"))
     };
     assert!(!has_facts(&mut stage, "b.txt") && has_facts(&mut stage, "c.xyz"));
     assert!(!has_facts(&mut stage, "a.jpg"));

@@ -55,7 +55,9 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
     } else {
         cells::NAMES
     };
-    let columns = cells::fit(columns, room[0] - (EDGE + INSIDE) * 2.0, names);
+    let columns = cells::fit(columns, room[0] - (EDGE + INSIDE) * 2.0, names, |column| {
+        cells::is_ordered_by(tab, column)
+    });
     let wide = columns.iter().map(|(_, width)| width).sum::<f32>() + (EDGE + INSIDE) * 2.0;
     // Halves of points add up to a little more than there is.
     let is_wider = wide > room[0] + 0.5;

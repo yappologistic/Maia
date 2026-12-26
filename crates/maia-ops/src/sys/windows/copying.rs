@@ -16,6 +16,7 @@ pub(crate) struct Ways {}
 
 impl Ways {
     /// Nor does it say which it took.
+    #[expect(clippy::unused_self, reason = "elsewhere there is a way to leave out")]
     pub(crate) fn never_share(&self) {}
 }
 

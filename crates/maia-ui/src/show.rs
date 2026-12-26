@@ -138,7 +138,10 @@ pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
 /// A ring that turns. It is only seen once it was waited for a while: what is quick needs no
 /// sign.
 pub fn spinner(look: &Look, size: f32, color: Color) -> El {
-    let ring = rune::icon(&icons::SPINNER, size).color(color).a11y_hidden();
+    let ring = rune::icon(&icons::SPINNER, size)
+        .key("spinner")
+        .color(color)
+        .a11y_hidden();
     if look.still {
         return ring;
     }

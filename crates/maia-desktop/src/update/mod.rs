@@ -148,14 +148,18 @@ impl Updater {
     }
 
     /// Downloads `release`, checks it, and puts it in place of the installed program. Where Maia
-    /// does not replace itself, the page of the release opens, and it stays available.
-    pub fn install(&self, release: Release) {
+    /// does not replace itself, the page of the release opens, and it stays available. What is `held`
+    /// is let go of when it is over.
+    pub fn install(&self, release: Release, held: impl Send + 'static) {
         let state = if can::UPDATE_ITSELF {
             State::Downloading(release.version.clone())
         } else {
             State::Available(release.clone())
         };
-        self.begin(state, move |updater| updater.apply(release));
+        self.begin(state, move |updater| {
+            let _held = held;
+            updater.apply(release)
+        });
     }
 
     fn apply(&self, release: Release) -> State {

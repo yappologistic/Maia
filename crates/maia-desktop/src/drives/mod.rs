@@ -100,7 +100,8 @@ impl Drive {
             "squashfs",
         ];
         let is_part = PARTS.contains(&self.filesystem.as_str());
-        !self.is_mounted()
+        can::MOUNT
+            && !self.is_mounted()
             && !self.filesystem.is_empty()
             && (self.encryption == Encryption::Locked || !is_part)
             && (self.removable || self.size >= 1 << 30)

@@ -3,7 +3,8 @@
 use maia_config::Command;
 use maia_config::keys::{Binding, Chord, write};
 use maia_ui::{
-    Button, Dialog as Sheet, IconButton, Kind, TextField, icons, key_caps, line, notice, style,
+    Button, Dialog as Sheet, IconButton, Kind, Look, TextField, icons, key_caps, line, notice,
+    style,
 };
 use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, WakeKey};
 
@@ -218,6 +219,50 @@ impl KeyEditor {
             )
     }
 
+    /// The word that finds the command, in a field.
+    fn alias(&self, look: &Look) -> El {
+        let c = &look.colors;
+        let mut field = TextField::new(look, "keys/alias", &self.alias, "Alias")
+            .hint("A short word that finds it")
+            .wrong(!self.wrong.is_empty());
+        if self.names {
+            field = field.first();
+        }
+        let field = field.el(
+            |app: &mut App| app.field_in(|it: &mut Self| &mut it.alias),
+            |app: &mut App, _: &mut Tx| {
+                if let Some(it) = app.dialog_as::<Self>() {
+                    it.wrong.clear();
+                }
+            },
+            Self::done,
+        );
+        let wrong = (!self.wrong.is_empty())
+            .then(|| maia_ui::words(self.wrong.clone(), style::TEXT, c.danger));
+        rune::col()
+            .w_full()
+            .gap(6.0)
+            .child(line("Alias", style::LABEL, c.quiet))
+            .child(field)
+            .children(wrong)
+    }
+
+    fn foot(&self, app: &App) -> Vec<El> {
+        let (look, command) = (&app.look, self.command);
+        let reset = Button::new(look, "keys/reset", "Reset Keys")
+            .kind(Kind::Quiet)
+            .on_press(move |app: &mut App, _: &mut Tx| app.reset_keys(command));
+        let done = Button::new(look, "keys/done", "Done")
+            .kind(Kind::Main)
+            .on_press(Self::done);
+        let own = app.settings.hotkeys.contains_key(command.info().id);
+        let reset = own.then(|| reset.el());
+        reset
+            .into_iter()
+            .chain([rune::spacer(), done.el()])
+            .collect()
+    }
+
     fn taken(&self, app: &App, keys: &Binding, other: Command) -> Vec<El> {
         let look = &app.look;
         let words = format!("{} already runs “{}”.", write(keys), other.info().title);
@@ -302,73 +347,24 @@ impl App {
 impl Dialog for KeyEditor {
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let info = self.command.info();
-        let command = self.command;
         let sheet = Sheet::new(look, "keys", info.title)
             .about(info.about)
             .icon(crate::palette::sign(self.command))
             .width(440.0);
-        let close = |app: &mut App, tx: &mut Tx| Self::done(app, tx);
         let body = match &self.state {
             State::Shows => {
-                let mut body = vec![
-                    rune::col()
-                        .w_full()
-                        .role("list")
-                        .label("Keys")
-                        .children(self.known(app)),
-                ];
-                let mut alias = TextField::new(look, "keys/alias", &self.alias, "Alias")
-                    .hint("A short word that finds it")
-                    .wrong(!self.wrong.is_empty());
-                if self.names {
-                    alias = alias.first();
-                }
-                let alias = alias.el(
-                    |app: &mut App| app.field_in(|it: &mut Self| &mut it.alias),
-                    |app: &mut App, _: &mut Tx| {
-                        if let Some(it) = app.dialog_as::<Self>() {
-                            it.wrong.clear();
-                        }
-                    },
-                    Self::done,
-                );
-                let wrong = (!self.wrong.is_empty())
-                    .then(|| maia_ui::words(self.wrong.clone(), style::TEXT, c.danger));
-                body.push(
-                    rune::col()
-                        .w_full()
-                        .gap(6.0)
-                        .child(line("Alias", style::LABEL, c.quiet))
-                        .child(alias)
-                        .children(wrong),
-                );
-                body
+                let known = rune::col().w_full().role("list").label("Keys");
+                vec![known.children(self.known(app)), self.alias(look)]
             }
             State::Hears(keys, _) => vec![Self::hears(app, keys)],
             State::Taken(keys, other) => self.taken(app, keys, *other),
         };
-        let own = app.settings.hotkeys.contains_key(info.id);
-        let reset = own.then(|| {
-            Button::new(look, "keys/reset", "Reset Keys")
-                .kind(Kind::Quiet)
-                .on_press(move |app: &mut App, _: &mut Tx| app.reset_keys(command))
-                .el()
-        });
-        let foot = matches!(self.state, State::Shows).then(|| {
-            reset.into_iter().chain([
-                rune::spacer(),
-                Button::new(look, "keys/done", "Done")
-                    .kind(Kind::Main)
-                    .on_press(Self::done)
-                    .el(),
-            ])
-        });
+        let foot = matches!(self.state, State::Shows).then(|| self.foot(app));
         sheet
             .body(body)
             .foot(foot.into_iter().flatten())
-            .el(close)
+            .el(Self::done)
             // The buttons of the mouse can be bound too.
             .on_button(|app: &mut App, button, tx: &mut Tx| {
                 let Some(chord) = of_mouse(button, tx.mods()) else {

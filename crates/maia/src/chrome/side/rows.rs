@@ -1,9 +1,10 @@
 //! The rows of the sidebar.
 
 use maia_base::say;
+use maia_desktop::drives::Drive;
 use maia_desktop::network;
-use maia_ui::{IconButton, dot, found, icons, line, spinner, style};
-use rune::{Current, Drag, El, Phase, Tx};
+use maia_ui::{IconButton, Look, dot, found, icons, line, spinner, style};
+use rune::{Color, Current, Drag, El, Icon, Phase, Tx};
 
 use crate::app::App;
 use crate::files::{self, Target};
@@ -55,26 +56,24 @@ impl Dress {
 /// The row of `spot` in a sidebar that is `wide`, lit when one is `here`.
 pub(super) fn row(app: &App, spot: &Spot<'_>, here: bool, wide: f32) -> El {
     let look = &app.look;
-    let c = &look.colors;
-    let ink = if here { c.accent_text } else { c.quiet };
     let dress = match &spot.about {
         About::Folder(icon) => Dress {
             help: match &spot.goal {
                 Goal::Path(path) if !place::is_drawn(path) => app.short(path),
                 _ => String::new(),
             },
-            ..Dress::new(rune::icon(icon, 16.0).color(ink))
+            ..Dress::new(sign(look, icon, here))
         },
         About::Mark(_, mark) => bookmark(app, spot, *mark, here),
         About::Timeline => Dress {
             help: "Files changed in the last month, anywhere in your home folder".into(),
-            ..Dress::new(rune::icon(&icons::CLOCK, 16.0).color(ink))
+            ..Dress::new(sign(look, &icons::CLOCK, here))
         },
         About::Drive(volume) => drive(app, volume, here, wide),
         About::Share(place) => share(app, place, here),
         About::Smart(smart) => Dress {
             help: find::summary(app, smart),
-            ..Dress::new(rune::icon(&icons::FOLDER_SEARCH, 16.0).color(ink))
+            ..Dress::new(sign(look, &icons::FOLDER_SEARCH, here))
         },
         About::Tag(tag) => tagged(app, tag, here),
     };
@@ -176,7 +175,6 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
 
 fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
     let look = &app.look;
-    let c = &look.colors;
     let Goal::Mark(path) = &spot.goal else {
         return Dress::new(rune::el());
     };
@@ -189,7 +187,7 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
         Mark::Folder => app.icon_of_path(path),
         Mark::Gone => &icons::FOLDER_X,
     };
-    let ink = if here { c.accent_text } else { c.quiet };
+    let ink = label.unwrap_or_else(|| ink(look, here));
     let where_it_is = app.short(path);
     Dress {
         faint: mark == Mark::Gone,
@@ -198,19 +196,18 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
         } else {
             where_it_is
         },
-        ..Dress::new(rune::icon(icon, 16.0).color(label.unwrap_or(ink)))
+        ..Dress::new(rune::icon(icon, 16.0).color(ink))
     }
 }
 
 fn tagged(app: &App, tag: &str, here: bool) -> Dress {
     let look = &app.look;
-    let c = &look.colors;
     let sign = match label_color(look, tag) {
         Some(color) => rune::row()
             .size(16.0, 16.0)
             .center()
             .child(dot(color, 10.0)),
-        None => rune::icon(&icons::TAG, 16.0).color(if here { c.accent_text } else { c.quiet }),
+        None => sign(look, &icons::TAG, here),
     };
     Dress {
         help: format!("Everything in your home folder tagged “{tag}”"),
@@ -221,112 +218,94 @@ fn tagged(app: &App, tag: &str, here: bool) -> Dress {
 /// A drive: its name, how full it is, and the button that takes it out.
 fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
     let look = &app.look;
-    let c = &look.colors;
-    let busy = volume
-        .drive
-        .as_ref()
-        .is_some_and(|drive| app.is_drive_busy(drive));
-    let end = if busy {
-        Some(waits(app))
-    } else {
-        volume.drive.as_ref().and_then(|drive| {
-            let (act, verb) = way_out(drive)?;
-            let device = drive.device.clone();
-            let button = IconButton::new(
-                look,
-                format!("out/{device}"),
-                &icons::EJECT,
-                format!("{verb} {}", volume.name),
-            )
-            .size(24.0)
-            .on_press(move |app: &mut App, _: &mut Tx| {
-                app.drive_act(&device, &act, None);
-            })
-            .el();
-            // A drive that stays is seldom unmounted.
-            let rests = if drive.removable { 1.0 } else { 0.0 };
-            Some(button.group_opacity(rests, 1.0))
-        })
-    };
     let about = volume.about();
-    let small = |words: String| line(words, style::SMALL, c.quiet);
-    let full = volume.room;
-    let full = full.and_then(|room| room_meter(look, room, c.accent));
-    let second = match (full, volume.room) {
-        (Some(full), Some([_, free])) => {
-            let free = if wide < WORDY {
-                say::size(free)
-            } else {
-                format!("{} free", say::size(free))
-            };
-            Some(
-                rune::row()
-                    .w_full()
-                    .gap(8.0)
-                    .items_center()
-                    .child(rune::row().grow(1.0).min_w(20.0).child(full))
-                    .child(small(free)),
-            )
-        }
-        _ if volume.is_mounted() => None,
-        _ => Some(small(about.clone()).truncate()),
+    let second = if volume.is_mounted() {
+        fullness(look, volume, wide)
+    } else {
+        Some(small(look, about.clone()).truncate())
     };
-    let help = match (&volume.drive, volume.room) {
-        (_, Some([total, free])) => format!(
-            "{}\n{} free of {}",
-            volume.path.display(),
-            say::size(free),
-            say::size(total)
-        ),
-        (Some(drive), None) if !volume.is_mounted() => {
-            let deed = if volume.is_locked() {
-                "unlock"
-            } else {
-                "mount"
-            };
-            format!("{}\nPress to {deed}", drive.device)
-        }
-        _ => volume.path.display().to_string(),
-    };
-    let ink = if here { c.accent_text } else { c.quiet };
     Dress {
         faint: !volume.is_mounted(),
         second,
         about,
-        end,
-        help,
-        ..Dress::new(rune::icon(volume.icon(), 16.0).color(ink))
+        end: volume
+            .drive
+            .as_ref()
+            .and_then(|drive| exit(app, drive, &volume.name)),
+        help: volume.help(),
+        ..Dress::new(sign(look, volume.icon(), here))
     }
+}
+
+/// How full a drive is, as a bar and in words.
+fn fullness(look: &Look, volume: &Volume, wide: f32) -> Option<El> {
+    let room = volume.room?;
+    let bar = room_meter(look, room, look.colors.accent)?;
+    let [_, free] = room.map(say::size);
+    let free = if wide < WORDY {
+        free
+    } else {
+        format!("{free} free")
+    };
+    let row = rune::row().w_full().gap(8.0).items_center();
+    let bar = rune::row().grow(1.0).min_w(20.0).child(bar);
+    Some(row.child(bar).child(small(look, free)))
+}
+
+/// The button that takes a drive out, or the ring while something is done with it.
+fn exit(app: &App, drive: &Drive, name: &str) -> Option<El> {
+    if app.is_drive_busy(drive) {
+        return Some(waits(app));
+    }
+    let (act, verb) = way_out(drive)?;
+    let device = drive.device.clone();
+    let button = out(&app.look, &drive.device, format!("{verb} {name}"));
+    let button = button.on_press(move |app: &mut App, _: &mut Tx| {
+        app.drive_act(&device, &act, None);
+    });
+    // A drive that stays is seldom unmounted.
+    let rests = if drive.removable { 1.0 } else { 0.0 };
+    Some(button.el().group_opacity(rests, 1.0))
 }
 
 /// A share or a device, and the button that closes it.
 fn share(app: &App, place: &network::Place, here: bool) -> Dress {
     let look = &app.look;
-    let c = &look.colors;
-    let icon = share_sign(place.kind);
     let end = if app.is_joining(&place.address) {
         Some(waits(app))
     } else {
         place.is_mounted.then(|| {
             let own = place.clone();
-            IconButton::new(
-                look,
-                format!("out/{}", place.address),
-                &icons::EJECT,
-                format!("Disconnect {}", place.name),
-            )
-            .size(24.0)
-            .on_press(move |app: &mut App, _: &mut Tx| app.disconnect(&own))
-            .el()
+            out(look, &place.address, format!("Disconnect {}", place.name))
+                .on_press(move |app: &mut App, _: &mut Tx| app.disconnect(&own))
+                .el()
         })
     };
-    let ink = if here { c.accent_text } else { c.quiet };
     Dress {
         faint: !place.is_mounted,
         end,
         help: about_share(place),
-        ..Dress::new(rune::icon(icon, 16.0).color(ink))
+        ..Dress::new(sign(look, share_sign(place.kind), here))
     }
+}
+
+/// The button that closes what is at `address`.
+fn out<'a>(look: &'a Look, address: &str, does: String) -> IconButton<'a> {
+    IconButton::new(look, format!("out/{address}"), &icons::EJECT, does).size(24.0)
+}
+
+/// The sign of a row, lit when one is `here`.
+fn sign(look: &Look, icon: &'static Icon, here: bool) -> El {
+    rune::icon(icon, 16.0).color(ink(look, here))
+}
+
+fn ink(look: &Look, here: bool) -> Color {
+    let c = &look.colors;
+    if here { c.accent_text } else { c.quiet }
+}
+
+fn small(look: &Look, words: String) -> El {
+    line(words, style::SMALL, look.colors.quiet)
 }
 
 /// Something is done with it.

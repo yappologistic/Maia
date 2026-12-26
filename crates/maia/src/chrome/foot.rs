@@ -1,5 +1,7 @@
 //! The line at the foot of a panel: what is in the folder, what is chosen, and the room left.
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use maia_base::say;
@@ -16,22 +18,19 @@ use crate::tab::Tab;
 /// A panel less wide than this has no room for more than words.
 const NARROW: f32 = 420.0;
 
+/// Folders whose sizes are added up for the foot, which is written anew with every picture.
+const MANY: usize = 200;
+
 /// The foot of `panel`.
 pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let look = &app.look;
     let c = &look.colors;
     let tab = panel.tab();
-    let (count, size) = chosen(tab);
-    let left = if count > 0 {
-        let of = say::number(tab.view.items.len() as u64);
-        let mut words = format!("{} of {of} selected", say::number(count as u64));
-        if size > 0 {
-            words.push_str(" · ");
-            words.push_str(&say::size(size));
-        }
-        words
+    let is_chosen = !tab.choice.marks.is_empty();
+    let left = if is_chosen {
+        chosen(app, tab)
     } else {
-        listed(tab)
+        listed(app, tab)
     };
     let busy = tab.is_busy().then(|| spinner(look, 12.0, c.quiet));
     let room = app
@@ -46,7 +45,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .then(|| waiting(app))
         .flatten();
     let ring = (wide >= NARROW).then(|| kinds::ring(look, panel)).flatten();
-    let ink = if count > 0 { c.ink } else { c.quiet };
+    let ink = if is_chosen { c.ink } else { c.quiet };
     rune::row()
         .key(format!("foot/{}", panel.id))
         .size(wide, style::FOOT)
@@ -80,18 +79,79 @@ fn waiting(app: &App) -> Option<El> {
     })
 }
 
-/// How many items are chosen, and what the files among them take.
-fn chosen(tab: &Tab) -> (usize, u64) {
-    let sizes = tab.choice.marks.iter().filter_map(|id| tab.item(id));
-    let size = sizes
-        .filter(|item| !item.is_folder())
-        .map(|item| item.size())
-        .sum();
-    (tab.choice.marks.len(), size)
+/// "3 of 40 selected · 5.6 GB".
+fn chosen(app: &App, tab: &Tab) -> String {
+    let marks = &tab.choice.marks;
+    let of = say::number(tab.view.items.len() as u64);
+    let mut words = format!("{} of {of} selected", say::number(marks.len() as u64));
+    let items = marks.iter().filter_map(|id| Some((id, tab.item(id)?)));
+    let (mut folders, mut files) = (Vec::new(), Vec::new());
+    for (id, item) in items {
+        if item.is_folder() {
+            folders.push(id);
+        } else {
+            files.push((id, item.size()));
+        }
+    }
+    let is_few = folders.len() <= MANY;
+    let folders: Option<HashSet<PathBuf>> = is_few.then(|| {
+        folders
+            .into_iter()
+            .filter_map(|id| tab.path_of(id))
+            .collect()
+    });
+    // In a tree a file can be chosen with the folder that it is in, and counts once.
+    let within = |path: &Path| {
+        let folders = folders.as_ref().filter(|it| !it.is_empty());
+        folders.is_some_and(|it| path.ancestors().skip(1).any(|above| it.contains(above)))
+    };
+    if !tab.open.is_empty() {
+        files.retain(|(id, _)| !tab.path_of(*id).is_some_and(|path| within(&path)));
+    }
+    let size = files.iter().map(|(_, size)| size).sum();
+    let tops = folders
+        .as_ref()
+        .map(|all| all.iter().filter(|path| !within(path)));
+    if let Some(size) = taken(app, size, tops) {
+        words.push_str(" · ");
+        words.push_str(&size);
+    }
+    words
+}
+
+/// What files of this size take together with `folders`. What is in those is not known at first,
+/// or never, and too many are not looked at: then it is said of the files alone.
+fn taken<'a>(
+    app: &App,
+    files: u64,
+    folders: Option<impl Iterator<Item = &'a PathBuf>>,
+) -> Option<String> {
+    let totals = &app.engines.knowledge.totals;
+    let folders =
+        folders.and_then(|mut all| all.try_fold(0, |sum, path| Some(sum + totals.get(path)?.size)));
+    match folders {
+        Some(folders) => (files + folders > 0).then(|| say::size(files + folders)),
+        None => (files > 0).then(|| format!("{} in files", say::size(files))),
+    }
+}
+
+/// The folders listed, unless there are too many. Those of open folders are in these.
+fn folders(tab: &Tab) -> Option<Vec<PathBuf>> {
+    if tab.view.shown.folders > MANY || tab.view.items.len() > MANY * 100 {
+        return None;
+    }
+    let items = tab.view.items.iter();
+    let folders = items.filter(|id| tab.item(**id).is_some_and(|item| item.is_folder()));
+    let paths = folders.filter_map(|id| tab.path_of(*id));
+    Some(
+        paths
+            .filter(|path| path.parent() == Some(&tab.path))
+            .collect(),
+    )
 }
 
 /// "12 folders, 34 files · 5.6 GB · 3 hidden".
-fn listed(tab: &Tab) -> String {
+fn listed(app: &App, tab: &Tab) -> String {
     let (shown, all) = (tab.view.shown, tab.view.all);
     if place::is_computer(&tab.path) {
         return if tab.is_busy() {
@@ -123,8 +183,9 @@ fn listed(tab: &Tab) -> String {
         words.push_str(" · ");
         words.push_str(&more);
     };
-    if shown.bytes > 0 {
-        add(say::size(shown.bytes));
+    let folders = folders(tab);
+    if let Some(size) = taken(app, shown.bytes, folders.as_ref().map(|all| all.iter())) {
+        add(size);
     }
     // A list of what is in all folders never has the folders themselves.
     let settings = &tab.settings;

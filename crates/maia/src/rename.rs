@@ -182,8 +182,11 @@ mod tests {
         ] {
             assert!(trouble(tab, &path, wrong).is_some(), "{wrong:?} was taken");
         }
-        for right in ["here.txt", "HERE.txt", "new.txt", " a ", ".hidden", "ü"] {
+        for right in ["here.txt", "HERE.txt", "new.txt", " a", ".hidden", "ü"] {
             assert_eq!(trouble(tab, &path, right), None, "{right:?}");
         }
+        // Not every system keeps a space at the end.
+        let why = names::unfit("a ".as_ref()).map(|why| why.to_string());
+        assert_eq!(trouble(tab, &path, "a "), why);
     }
 }

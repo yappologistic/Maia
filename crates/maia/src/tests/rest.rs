@@ -121,7 +121,6 @@ impl Stage {
             ("a change by git", app.git.is_changing()),
             ("a preview", app.inspect_reads()),
             ("the places", app.sidebar.is_looking()),
-            ("something that is written", !app.engines.writes.is_empty()),
             ("an answer", !app.later.is_empty()),
             ("a program that is started", !app.launching.is_empty()),
             ("a name that is asked for", app.underway.name_next.is_some()),
@@ -133,6 +132,12 @@ impl Stage {
 
     /// Draws until it is so, for what works out of sight.
     pub fn comes_to(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
+        self.soon(what, is);
+        self.rest();
+    }
+
+    /// The same without the rest, while something else is still at work.
+    pub(super) fn soon(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
         let begun = Instant::now();
         let mut still_since = begun;
         while begun.elapsed() < LONGEST_UNSEEN && still_since.elapsed() < LONGEST_STILL {
@@ -140,7 +145,7 @@ impl Stage {
                 still_since = Instant::now();
             }
             if is(self) {
-                return self.rest();
+                return;
             }
             thread::sleep(Duration::from_millis(2));
         }

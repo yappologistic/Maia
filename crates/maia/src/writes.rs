@@ -1,9 +1,9 @@
-//! What is written that is no job: a text that is saved, a tag that files get. The window does not
-//! close before it is done.
+//! What is written that is no job: a text that is saved, a tag that files get, a commit. The
+//! window does not close before it is done.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use maia_base::work::lock;
 
@@ -28,6 +28,9 @@ struct UnderWay {
     number: u64,
     /// Such as "Saving “notes.txt”".
     doing: String,
+    since: Instant,
+    /// Whether it may take long and can be stopped without harm.
+    can_stop: bool,
     is_written: bool,
     /// Somebody took in what came of it, or nobody will.
     is_taken: bool,
@@ -50,12 +53,24 @@ pub struct Written<T> {
 impl Writes {
     /// Begins one that is known as `doing`: the end for who writes, and that for its answer.
     pub fn begin(&self, doing: String) -> (End, End) {
+        self.begin_with(doing, false)
+    }
+
+    /// The same for one that may take long and can be stopped without harm. The person is asked
+    /// which, once it lasts.
+    pub fn begin_long(&self, doing: String) -> (End, End) {
+        self.begin_with(doing, true)
+    }
+
+    fn begin_with(&self, doing: String, can_stop: bool) -> (End, End) {
         let mut list = lock(&self.0.list);
         list.last += 1;
         let number = list.last;
         list.under_way.push(UnderWay {
             number,
             doing,
+            since: Instant::now(),
+            can_stop,
             is_written: false,
             is_taken: false,
         });
@@ -71,6 +86,15 @@ impl Writes {
     pub fn first(&self) -> Option<String> {
         let list = lock(&self.0.list);
         list.under_way.first().map(|it| it.doing.clone())
+    }
+
+    /// What those that can be stopped are known as, and how long the oldest of them takes already.
+    pub fn long(&self) -> (Vec<String>, Duration) {
+        let list = lock(&self.0.list);
+        let long = || list.under_way.iter().filter(|it| it.can_stop);
+        let oldest = long().map(|it| it.since.elapsed()).max();
+        let doing = long().map(|it| it.doing.clone()).collect();
+        (doing, oldest.unwrap_or_default())
     }
 
     /// Whether nothing is being written, and all answers were taken in.

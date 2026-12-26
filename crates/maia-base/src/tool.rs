@@ -7,6 +7,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf, is_separator};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,40 @@ use crate::work::{Cancel, lock};
 const LONGEST_NAP: Duration = Duration::from_millis(25);
 /// The last words of a program that failed, for a message. More is never kept.
 const LAST_WORDS: usize = 4 << 10;
+
+/// The programs that are run to their end now.
+static RUNS: AtomicUsize = AtomicUsize::new(0);
+/// Whether they are not any more, as Maia ends.
+static LEAVES: AtomicBool = AtomicBool::new(false);
+/// How long Maia waits for them then: more than one that changes things is given to tidy up.
+const LAST_WAIT: Duration = Duration::from_secs(6);
+
+/// Ends the programs that still run, each in its way, and waits for that. No other runs from then
+/// on: this is the last thing before Maia ends. By itself the system ends at most the programs, and
+/// what they started would go on without them.
+pub fn leave() {
+    LEAVES.store(true, Ordering::SeqCst);
+    let begun = Instant::now();
+    while RUNS.load(Ordering::SeqCst) > 0 && begun.elapsed() < LAST_WAIT {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Counts a program for as long as it runs.
+struct Run;
+
+impl Run {
+    fn begin() -> Self {
+        RUNS.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        RUNS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// For [`Tool::confined`]: a program that only reads, and answers through its output.
 pub const NOWHERE: [&str; 0] = [];
@@ -101,6 +136,18 @@ impl Tools {
     /// Whether `name` is there.
     pub fn have(&self, name: &str) -> bool {
         self.find(name).is_some()
+    }
+
+    /// For what the system is asked to do itself, without a program: an error among stand-ins, so
+    /// that no test opens a window, prints or changes the wallpaper of whoever runs it.
+    pub fn reach_the_system(&self) -> io::Result<()> {
+        match self.source {
+            Source::System => Ok(()),
+            Source::StandIns(_) | Source::Nowhere => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "there are only stand-ins here",
+            )),
+        }
     }
 
     /// `name`, ready to be given arguments. The error says that it is missing.
@@ -337,6 +384,7 @@ impl Tool {
         let told = self.input.take().unwrap_or_default();
         let (cancel, timeout) = (self.cancel.clone(), self.timeout);
         let (patience, most_output) = (self.patience, self.most_output);
+        let _run = Run::begin();
         let mut running = self.spawn()?;
         let mut talk = Talk::with(&mut running.child, told)?;
         let begun = Instant::now();
@@ -345,7 +393,7 @@ impl Tool {
             if let Some(status) = running.child.try_wait()? {
                 break Ok(status);
             }
-            if cancel.is_cancelled() {
+            if cancel.is_cancelled() || LEAVES.load(Ordering::SeqCst) {
                 break Err(io::ErrorKind::Interrupted.into());
             }
             if begun.elapsed() > timeout {
@@ -361,7 +409,7 @@ impl Tool {
         let status = match ended {
             Ok(status) => status,
             Err(error) => {
-                running.ask_to_end(patience);
+                running.ask_to_end(&mut talk, patience);
                 return Err(error);
             }
         };
@@ -485,6 +533,13 @@ impl Talk {
         Ok(())
     }
 
+    /// Reads what nobody wants to know any more.
+    fn pass_over(&mut self) {
+        let _ = self.serve();
+        self.out.clear();
+        self.complaint.clear();
+    }
+
     /// Reads what is left, once the program has ended.
     fn rest(&mut self) -> io::Result<()> {
         self.teller = None;
@@ -550,16 +605,21 @@ impl Running {
         process::bytes_read(&self.child, &self.group)
     }
 
-    /// Asks it to end, with all it started, and waits for that no longer than `patience`.
-    fn ask_to_end(&mut self, patience: Duration) {
+    /// Asks it to end, with all it started, waits for that no longer than `patience`, and kills
+    /// what is left then. What it still says goes nowhere, but there is somebody it can say it to:
+    /// one that finds its pipe closed ends there and then, with its lock files in place.
+    fn ask_to_end(&mut self, talk: &mut Talk, patience: Duration) {
+        // Not once it was waited for, as in `end`.
+        if patience.is_zero() || !matches!(self.child.try_wait(), Ok(None)) {
+            return;
+        }
+        self.group.ask_to_end();
         let begun = Instant::now();
-        let mut asked = false;
-        while begun.elapsed() < patience && matches!(self.child.try_wait(), Ok(None)) {
-            // Not once it was waited for, as in `end`.
-            if !asked {
-                self.group.ask_to_end();
-                asked = true;
+        while matches!(self.child.try_wait(), Ok(None)) || !self.group.is_over() {
+            if begun.elapsed() > patience {
+                return self.group.kill();
             }
+            talk.pass_over();
             std::thread::sleep(Duration::from_millis(2));
         }
     }

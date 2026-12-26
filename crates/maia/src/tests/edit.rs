@@ -105,14 +105,15 @@ fn a_file_is_not_saved_when_the_one_before_cannot_be_kept() {
     let mut stage = editing();
     let trash = stage.folder.path().join("trash");
     // Something else has the place of the folder for what is thrown away.
-    std::fs::write(trash.join("files"), "").unwrap();
+    std::fs::remove_dir_all(&trash).unwrap();
+    std::fs::write(&trash, "").unwrap();
     stage.press("ctrl home");
     stage.write("x");
     stage.press("ctrl s");
     assert!(stage.shows("Couldn't save notes.txt: "));
     assert!(stage.shows("Not saved"));
     assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
-    std::fs::remove_file(trash.join("files")).unwrap();
+    std::fs::remove_file(&trash).unwrap();
     stage.press("ctrl s");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
     assert!(stage.shows("Saved notes.txt"));

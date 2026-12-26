@@ -137,7 +137,7 @@ fn tabs_are_closed_one_after_the_other_under_a_still_pointer() {
 #[test]
 fn narrow_tabs_change_places_once_the_pointer_is_halfway_into_the_next() {
     let names = ["one", "two", "three", "four", "five", "six", "seven"];
-    let mut stage = with_tabs((900.0, 500.0), &names);
+    let mut stage = with_tabs((1000.0, 500.0), &names);
     let id = stage.app().panels.now().tabs()[1].id;
     let key = format!("tab/{id}");
     assert!(stage.rect(&key)[2] < 120.0);
