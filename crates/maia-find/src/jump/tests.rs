@@ -55,7 +55,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     let tree = Tree::new();
     for folder in [
         "work/maia",
-        "maia-old/docs",
+        "maia-old/quay",
         "music",
         "here",
         "rare",
@@ -76,7 +76,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     );
     let visits = [
         ("work/maia", visit(9, 10)),
-        ("maia-old/docs", visit(20, 10)),
+        ("maia-old/quay", visit(20, 10)),
         ("music", visit(5, 10)),
         ("rare", visit(1, 10_000_000)),
         ("here", visit(500, 10)),
@@ -98,7 +98,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     };
     assert_eq!(
         names(&jump),
-        ["work/maia", "maia-old/docs", "music", "from-zoxide", "rare"]
+        ["work/maia", "maia-old/quay", "music", "from-zoxide", "rare"]
     );
     let levels: Vec<u8> = jump.rows().iter().map(|row| row.level).collect();
     assert_eq!(
@@ -106,15 +106,16 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
         [2, 2, 1, 1, 1],
         "against the most used, which is the folder shown"
     );
-    jump.ask("docs");
-    assert_eq!(names(&jump), ["maia-old/docs"]);
+    // Letters that the path of no throw-away folder has in this order.
+    jump.ask("quay");
+    assert_eq!(names(&jump), ["maia-old/quay"]);
     let row = jump.rows()[0].clone();
     let typed: String = jump
         .typed(&row)
         .into_iter()
         .filter_map(|at| row.text.chars().nth(at))
         .collect();
-    assert_eq!(typed, "docs");
+    assert_eq!(typed, "quay");
     jump.ask("maia");
     assert_eq!(
         names(&jump)[0],
@@ -123,6 +124,22 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     );
     jump.ask("no such folder");
     assert_eq!(names(&jump), [""; 0]);
+}
+
+#[test]
+fn a_folder_is_found_by_its_path_with_slashes() {
+    let tree = Tree::new();
+    let paths = ["old/quay", "new/quay"].map(|path| tree.folder(path));
+    let visits = paths.map(|path| (path, visit(1, 10))).into();
+    let tools = Tools::stand_ins(&tree.path("bin"));
+    let mut jump = Jump::start(&visits, tree.path("here"), NOW, &tools, Wake::none());
+    until(|| {
+        jump.poll();
+        (jump.rows().len() == 2).then_some(())
+    });
+    jump.ask("old/quay");
+    let paths: Vec<_> = jump.rows().iter().map(|row| row.path.clone()).collect();
+    assert_eq!(paths, [tree.path("old/quay")]);
 }
 
 #[test]

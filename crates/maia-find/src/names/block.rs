@@ -18,7 +18,7 @@ pub(super) struct Words {
 
 impl Words {
     pub(super) fn new(query: &str) -> Option<Self> {
-        let words: Vec<String> = query
+        let words: Vec<String> = maia_base::paths::typed(query)
             // The blocks part their names with it.
             .split(|c: char| c.is_whitespace() || c == '\0')
             .filter(|word| !word.is_empty())

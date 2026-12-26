@@ -210,7 +210,7 @@ impl Jump {
     pub fn ask(&mut self, query: &str) {
         if self.query != query {
             query.clone_into(&mut self.query);
-            self.needle = Needle::new(query);
+            self.needle = Needle::new(&maia_base::paths::typed(query));
             self.rank();
         }
     }
