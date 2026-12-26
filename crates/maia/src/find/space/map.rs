@@ -32,11 +32,19 @@ impl SpaceUsed {
             height: (high - EDGE * 2.0).max(0.0),
         };
         let blocks = self.space.map(area);
-        let shown = blocks.len();
+        let own = blocks.iter().filter_map(|(piece, _)| match piece {
+            Piece::Row(row) => self.space.row(*row)?.size,
+            Piece::Others => None,
+        });
+        // What has no block of its own: how many there are, and their bytes.
+        let rest = (
+            (self.space.count() + 1).saturating_sub(blocks.len()),
+            self.space.total().saturating_sub(own.sum()),
+        );
         let blocks = blocks
             .into_iter()
             .filter(|(_, area)| area.width >= THIN && area.height >= THIN)
-            .map(|(piece, area)| self.block(app, id, piece, area, shown));
+            .map(|(piece, area)| self.block(app, id, piece, area, rest));
         rune::el()
             .key(format!("{id}/map"))
             .role("group")
@@ -49,7 +57,7 @@ impl SpaceUsed {
             )
     }
 
-    fn block(&self, app: &App, id: Id, piece: Piece, area: Area, shown: usize) -> El {
+    fn block(&self, app: &App, id: Id, piece: Piece, area: Area, rest: (usize, u64)) -> El {
         let look = &app.look;
         let c = &look.colors;
         let (name, size) = match piece {
@@ -59,20 +67,23 @@ impl SpaceUsed {
                 let size = item.and_then(|item| item.size).unwrap_or(0);
                 (name.unwrap_or_default(), size)
             }
-            Piece::Others => {
-                let more = (self.space.count() + 1).saturating_sub(shown);
-                (
-                    format!("{} more", say::number(more as u64)),
-                    self.rest(shown),
-                )
-            }
+            Piece::Others => (format!("{} more", say::number(rest.0 as u64)), rest.1),
         };
         #[expect(
             clippy::cast_precision_loss,
             reason = "it is written as whole percents"
         )]
         let share = percent(size as f32 / self.space.total().max(1) as f32);
-        let ground = shade(look, piece);
+        let row = match piece {
+            Piece::Row(row) => Some(row),
+            Piece::Others => None,
+        };
+        // Softer than on the ring, where the same colour covers less: a large block must not
+        // shout. The one under the pointer comes up a step.
+        let shade = shade(look, self.space.ring(), row);
+        let (calm, lit) = if c.dark { (0.5, 0.64) } else { (0.42, 0.56) };
+        let ground = maia_theme::between(c.sheet, shade, calm);
+        let lit = maia_theme::between(c.sheet, shade, lit);
         let ink = [c.on_accent, c.ink, c.sheet]
             .into_iter()
             .max_by(|one, other| {
@@ -92,10 +103,6 @@ impl SpaceUsed {
                 .child(line(name.clone(), style::LABEL, ink).truncate_middle())
                 .children(both.then(|| line(about.clone(), style::META, ink).truncate()))
         });
-        let row = match piece {
-            Piece::Row(row) => Some(row),
-            Piece::Others => None,
-        };
         let here = row == Some(self.space.cursor());
         let checked = row
             .and_then(|row| self.space.row(row))
@@ -106,11 +113,12 @@ impl SpaceUsed {
             .size(wide, high)
             .radius(look.corner(style::TINY))
             .fill(ground)
+            .hover_fill(lit)
             .label(format!("{name}, {about}"))
             .help(format!("{name}\n{about}"))
             .children(words);
         let block = if here || checked {
-            block.border(2.0, if checked { c.danger } else { c.cursor })
+            block.border(2.0, if checked { c.danger } else { ink })
         } else {
             block
         };
@@ -121,13 +129,5 @@ impl SpaceUsed {
                 .on_press(on(id, move |page, _, _| page.enter(row))),
             None => block.role("img"),
         }
-    }
-
-    /// Bytes in the items that have no block of their own.
-    fn rest(&self, shown: usize) -> u64 {
-        let own = (0..shown.saturating_sub(1))
-            .filter_map(|row| self.space.row(row)?.size)
-            .sum();
-        self.space.total().saturating_sub(own)
     }
 }

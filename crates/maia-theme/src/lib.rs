@@ -17,6 +17,8 @@ const VISIBLE: f32 = 3.0;
 const STANDS_OUT: f32 = 1.2;
 /// The same for a field on its sheet, which is only just seen.
 const FIELD: f32 = 1.07;
+/// Colours nearer to each other than this are taken for the same.
+const ALIKE: f32 = 0.07;
 
 /// The theme called `id`. An empty or unknown name is the plain light one.
 pub fn by_id(id: &str) -> &'static Theme {
@@ -43,6 +45,33 @@ impl Colors {
     /// One of two colours: the first is for light grounds, the other for dark ones.
     pub fn either(&self, [light, dark]: [u32; 2]) -> Color {
         Color::srgb(if self.dark { dark } else { light })
+    }
+
+    /// Colours for the parts of a whole that lie side by side, from the most important on: the
+    /// accent, then those of code, which a theme chooses to go together. One that looks like an
+    /// earlier one is left out, so there are eight at most, and two at least.
+    pub fn series(&self) -> Vec<Color> {
+        let code = &self.code;
+        let all = [
+            self.accent,
+            code.string,
+            code.number,
+            code.keyword,
+            code.function,
+            code.kind,
+            code.property,
+            code.meta,
+        ];
+        let mut series: Vec<Color> = Vec::with_capacity(all.len());
+        for color in all {
+            if series.iter().all(|other| difference(*other, color) > ALIKE) {
+                series.push(color);
+            }
+        }
+        if series.len() < 2 {
+            series.push(self.quiet);
+        }
+        series
     }
 }
 
@@ -304,9 +333,18 @@ pub fn contrast(one: Color, other: Color) -> f32 {
     one.max(other) / one.min(other)
 }
 
+/// How different two colours look: 0 for the same, 1 for black and white.
+fn difference(one: Color, other: Color) -> f32 {
+    let parts = one.to_oklab().into_iter().zip(other.to_oklab());
+    parts
+        .map(|(one, other)| (one - other).powi(2))
+        .sum::<f32>()
+        .sqrt()
+}
+
 /// The colour that looks `share` of the way from one colour to another. `Color::mix` counts light:
 /// a small share of a light colour is a long way from a dark one to the eye.
-fn between(from: Color, to: Color, share: f32) -> Color {
+pub fn between(from: Color, to: Color, share: f32) -> Color {
     let mut mixed = from.to_oklab();
     for (part, to) in mixed.iter_mut().zip(to.to_oklab()) {
         *part += (to - *part) * share;
@@ -390,6 +428,27 @@ mod tests {
                 read("string", code.string, c.sheet, READABLE);
             }
             assert_eq!(c.sheet.luminance() < 0.2, theme.is_dark(), "{}", theme.id);
+        }
+    }
+
+    #[test]
+    fn parts_of_a_whole_can_be_told_apart_in_every_theme() {
+        for theme in &THEMES {
+            let c = theme.colors();
+            let series = c.series();
+            assert!(series.len() >= 2, "{}", theme.id);
+            assert_eq!(series.first(), Some(&c.accent));
+            for (at, one) in series.iter().enumerate() {
+                assert!(contrast(*one, c.sheet) >= VISIBLE, "{}", theme.id);
+                let others = series.iter().skip(at + 1);
+                assert!(
+                    others
+                        .map(|other| difference(*one, *other))
+                        .all(|it| it > ALIKE),
+                    "{}",
+                    theme.id
+                );
+            }
         }
     }
 

@@ -1,11 +1,11 @@
 //! What several dialogs here share.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use maia_base::names::extension_at;
 use maia_fs::kind::Kind;
 use maia_ui::{IconButton, Look, file_sign, folder_sign, icons, line, style, words};
-use rune::{El, Tx};
+use rune::{El, TextEdit, Tx};
 
 use crate::app::App;
 use crate::signs;
@@ -24,6 +24,30 @@ pub fn sign(look: &Look, path: &Path, folder: bool, size: f32) -> El {
 pub fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
+}
+
+/// What a new file is called until it is given a name.
+pub const NEW_FILE: &str = "New file.txt";
+
+/// `name` to be typed over. The part before the extension is chosen, since that is what one wants
+/// to change; a folder has no extension.
+pub fn to_be_typed(name: String, folder: bool) -> TextEdit {
+    let stem = if folder {
+        name.len()
+    } else {
+        extension_at(name.as_bytes())
+    };
+    let stem = name
+        .get(..stem)
+        .map_or(name.len(), |stem| stem.trim_end_matches('.').len());
+    let mut edit = TextEdit::new(name);
+    (edit.anchor, edit.focus) = (0, stem);
+    edit
+}
+
+/// What is said when `paths` went on the clipboard.
+pub fn on_clipboard(paths: &[PathBuf], cut: bool) -> String {
+    format!("{} {}", if cut { "Cut" } else { "Copied" }, what(paths))
 }
 
 /// "letter.txt", or "3 items".

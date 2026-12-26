@@ -110,7 +110,7 @@ impl BranchMenu {
             look.float(menu, style::MENU).clip_soft(0.0)
         } else {
             // They are there in an instant. A menu that grows twice is worse than one that is late.
-            late(look, self.waits(app))
+            late(look, Self::waits(app))
         };
         rune::el()
             .key("branches/over")
@@ -119,7 +119,7 @@ impl BranchMenu {
             .child(menu.anchored_fit(self.hook.clone(), Side::Top, Align::Start, EDGE))
     }
 
-    fn waits(&self, app: &App) -> El {
+    fn waits(app: &App) -> El {
         let look = &app.look;
         let c = &look.colors;
         let row = rune::row()
@@ -196,12 +196,12 @@ impl BranchMenu {
                 &icons::ELLIPSIS,
                 format!("More for {}", shown.name),
             )
-            .size(22.0)
+            .size(24.0)
             .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_menu(at, tx))
             .el()
             .group_opacity(if is_at { 1.0 } else { 0.0 }, 1.0)
         } else {
-            rune::el().size(22.0, 22.0)
+            rune::el().size(24.0, 24.0)
         };
         let name = line(shown.name.clone(), style::TEXT, c.ink);
         // The end of a branch tells it from its neighbours; what a stash is about comes first.
