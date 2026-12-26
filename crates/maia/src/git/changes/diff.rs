@@ -1,6 +1,7 @@
 //! The change of the file that is chosen, with what can be staged of it.
 
 use maia_git::act::Discard;
+use maia_git::diff::LineKind;
 use maia_git::work::List;
 use maia_ui::{Button, IconButton, Look, empty, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
@@ -8,7 +9,7 @@ use rune::{El, ScrollSpec, Tx, WheelEvent};
 use super::Changes;
 use super::deeds::Deed;
 use crate::app::App;
-use crate::git::diff::{Draw, HIGH, note};
+use crate::git::diff::{Draw, HIGH, across, note};
 use crate::git::page::{changes_mut, changes_of};
 use crate::git::reader::{BAR, counts, file_name, letter};
 use crate::panels::Id;
@@ -192,14 +193,9 @@ impl Changes {
             .pb(16.0)
             .child(rows)
             .on_wheel(move |app: &mut App, wheel: WheelEvent, _: &mut Tx| {
-                let wheel = app.wheel_way(wheel);
-                let by = if wheel.mods.shift {
-                    -wheel.dy
-                } else {
-                    -wheel.dx
-                };
-                let is_across = by.abs() > wheel.dy.abs() || wheel.mods.shift;
-                is_across && changes_mut(app, id).is_some_and(|it| it.move_across(by, room[0]))
+                across(app, wheel)
+                    .zip(changes_mut(app, id))
+                    .is_some_and(|(by, changes)| changes.move_across(by, room[0]))
             })
     }
 
@@ -217,7 +213,6 @@ impl Changes {
 
     fn change_row(&self, app: &App, id: Id, row: usize) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let (Some(shown), Some(laid)) = (self.work_diff(), &self.laid) else {
             return rune::el().h(HIGH);
         };
@@ -227,71 +222,23 @@ impl Changes {
                 "The rest is not shown. Stage the whole file to stage all of it",
             );
         }
-        let list = self.at.as_ref().map(|(list, _)| *list);
         let picked = self.shown().and_then(|open| open.picked());
         let dress = |at: usize, cell: El| {
             let kind = shown.diff.lines().get(at).map(|line| line.kind);
-            if kind.is_none_or(|kind| kind == maia_git::diff::LineKind::Same) {
+            if kind.is_none_or(|kind| kind == LineKind::Same) {
                 return cell;
             }
             let is_picked = picked.is_some_and(|picked| picked.lines.contains(&at));
-            let bar = rune::el()
-                .pin(Some(0.0), Some(0.0), None, Some(0.0))
-                .w(3.0)
-                .fill(c.accent);
-            let cell = if is_picked { cell.child(bar) } else { cell };
-            let cell = if self.is_inside && self.line == Some(at) {
-                cell.border(1.0, c.cursor)
-            } else {
-                cell.hover_border(c.accent.alpha(0.35))
-            };
-            cell.key(format!("git/{id}/line/{at}"))
-                .a11y_selected(is_picked)
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    let is_range = tx.mods().shift;
-                    if let Some(changes) = changes_mut(app, id)
-                        && let Some((list, path)) = changes.at.clone()
-                    {
-                        changes.line = Some(at);
-                        changes.page.pick(list, &path, at, is_range);
-                    }
-                })
+            self.pickable(look, id, at, is_picked, cell)
         };
         let end = |hunk: usize| {
-            let verb = if list == Some(List::Staged) {
-                "Unstage"
-            } else {
-                "Stage"
-            };
-            let many = picked
-                .filter(|picked| picked.hunk == hunk)
-                .map(|picked| picked.lines.len())
-                .filter(|many| *many > 0);
-            let name = match many {
-                Some(1) => format!("{verb} 1 Line"),
-                Some(many) => format!("{verb} {many} Lines"),
-                None => format!("{verb} Hunk"),
-            };
-            let ink = if many.is_some() {
-                c.on_accent
-            } else {
-                c.accent_text
-            };
-            let button = rune::row()
-                .key(format!("git/{id}/hunk/{hunk}"))
-                .h(24.0)
-                .px(8.0)
-                .items_center()
-                .radius(look.corner(style::TINY))
-                .role("button")
-                .child(line(name.clone(), style::META, ink));
-            let is_here = self.is_inside && self.hunk_at() == Some(hunk);
-            let keys = is_here.then(|| "Enter".to_owned());
-            let button = look.told(button, &name, keys.as_slice());
-            let button = look
-                .answers(button, many.is_some().then_some(c.accent))
-                .on_press(move |app: &mut App| app.do_with_changes(id, Deed::MoveHunk(hunk)));
-            Some(button)
+            let picked = picked.filter(|picked| picked.hunk == hunk);
+            Some(self.hunk_button(
+                look,
+                id,
+                hunk,
+                picked.map_or(0, |picked| picked.lines.len()),
+            ))
         };
         Draw {
             look,
@@ -303,5 +250,62 @@ impl Changes {
             end: &end,
         }
         .row(row)
+    }
+
+    /// The cell of a line that was added or removed, which a press picks.
+    fn pickable(&self, look: &Look, id: Id, at: usize, is_picked: bool, cell: El) -> El {
+        let c = &look.colors;
+        let bar = is_picked.then(|| {
+            rune::el()
+                .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .w(3.0)
+                .fill(c.accent)
+        });
+        let cell = if self.is_inside && self.line == Some(at) {
+            cell.border(1.0, c.cursor)
+        } else {
+            cell.hover_border(c.accent.alpha(0.35))
+        };
+        cell.children(bar)
+            .key(format!("git/{id}/line/{at}"))
+            .a11y_selected(is_picked)
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                let is_range = tx.mods().shift;
+                if let Some(changes) = changes_mut(app, id)
+                    && let Some((list, path)) = changes.at.clone()
+                {
+                    changes.line = Some(at);
+                    changes.page.pick(list, &path, at, is_range);
+                }
+            })
+    }
+
+    /// Moves a hunk to the other list, or the `picked` lines of it when there are any.
+    fn hunk_button(&self, look: &Look, id: Id, hunk: usize, picked: usize) -> El {
+        let c = &look.colors;
+        let is_staged = matches!(self.at, Some((List::Staged, _)));
+        let verb = if is_staged { "Unstage" } else { "Stage" };
+        let name = match picked {
+            0 => format!("{verb} Hunk"),
+            1 => format!("{verb} 1 Line"),
+            many => format!("{verb} {many} Lines"),
+        };
+        let (ink, ground) = if picked > 0 {
+            (c.on_accent, Some(c.accent))
+        } else {
+            (c.accent_text, None)
+        };
+        let button = rune::row()
+            .key(format!("git/{id}/hunk/{hunk}"))
+            .h(24.0)
+            .px(8.0)
+            .items_center()
+            .radius(look.corner(style::TINY))
+            .role("button")
+            .child(line(name.clone(), style::META, ink));
+        let is_here = self.is_inside && self.hunk_at() == Some(hunk);
+        let keys = is_here.then(|| "Enter".to_owned());
+        look.answers(look.told(button, &name, keys.as_slice()), ground)
+            .on_press(move |app: &mut App| app.do_with_changes(id, Deed::MoveHunk(hunk)))
     }
 }

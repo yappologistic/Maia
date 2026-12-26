@@ -220,7 +220,11 @@ fn a_commit_is_picked_reverted_tagged_and_branched_from() {
         stage.git(&["log", "-1", "--format=%s", "stable"]),
         "Release 0.2.0"
     );
-    until(&mut stage, |stage| stage.shows("stable"));
+    // A notice says it before the list has it.
+    until(&mut stage, |stage| {
+        let all = stage.window.elements();
+        all.iter().any(|el| el.text.as_deref() == Some("stable"))
+    });
     from_menu(&mut stage, "Delete Tag stable");
     until(&mut stage, |stage| stage.git(&["tag"]) == "v0.1.0\nv0.2.0");
     from_menu(&mut stage, "Create Branch Here");
