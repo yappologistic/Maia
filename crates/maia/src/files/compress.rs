@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use maia_base::files::free_name;
 use maia_ops::Task;
-use maia_ops::archive::{Format, Level, Secret, can_lock_seven, stem};
+use maia_ops::archive::{Format, Level, Secret, can_lock, stem};
 use maia_ui::{
     Button, Dialog as Sheet, Kind, Look, Segments, TextField, icons, secret_field, style, words,
 };
@@ -50,8 +50,8 @@ struct Compress {
     level: Level,
     password: SecretInput,
     again: SecretInput,
-    /// Whether a 7z can be locked here.
-    locks_seven: bool,
+    /// The kinds that can have a password here.
+    locked: Vec<Format>,
     /// Whether it is still to be asked if that name is free, and the answer to the last time.
     asks: bool,
     free: Option<Receiver<PathBuf>>,
@@ -89,7 +89,7 @@ impl Compress {
             level: Level::default(),
             password: SecretInput::empty(),
             again: SecretInput::empty(),
-            locks_seven: false,
+            locked: Vec::new(),
             twice,
         }
     }
@@ -149,7 +149,7 @@ impl Compress {
     }
 
     fn locks(&self) -> bool {
-        self.format.takes_password() && (self.format != Format::Seven || self.locks_seven)
+        self.locked.contains(&self.format)
     }
 
     fn name_trouble(&self) -> Option<String> {
@@ -181,10 +181,11 @@ impl Compress {
     fn password_row(&self, app: &App) -> El {
         let look = &app.look;
         if !self.locks() {
-            let why = if self.format == Format::Seven {
-                "To lock a 7-Zip archive, 7z has to be installed."
+            let why = if self.format.takes_password() {
+                let kind = self.format.label();
+                format!("To lock a {kind} archive, 7z has to be installed.")
             } else {
-                "Only Zip and 7-Zip archives can have one."
+                "Only Zip and 7-Zip archives can have one.".to_owned()
             };
             let why = words(why, style::TEXT, look.colors.quiet)
                 .min_h(style::HIGH)
@@ -363,7 +364,11 @@ impl App {
         let is_folder = first.and_then(|path| self.kind_here(path)) == Some(true);
         let mut dialog = Compress::new(sources, into, format, is_folder);
         dialog.level = self.files.level;
-        dialog.locks_seven = can_lock_seven(&self.engines.around.tools);
+        let tools = &self.engines.around.tools;
+        dialog.locked = Format::ALL
+            .into_iter()
+            .filter(|it| can_lock(*it, tools))
+            .collect();
         self.show(dialog);
     }
 

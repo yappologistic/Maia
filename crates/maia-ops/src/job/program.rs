@@ -1,13 +1,13 @@
 //! A program that works for a job: it stands still while the job is paused, ends when it is
 //! cancelled, and what it says and reads tells how far it is.
 
-use std::fs;
 use std::io::{self, Read, Write};
 use std::process::{ChildStdin, Stdio};
 use std::time::Duration;
 
 use maia_base::pipes::{self, Ending, Listener};
 use maia_base::tool::Tool;
+use maia_base::work::Cancel;
 
 use super::state::State;
 
@@ -39,9 +39,10 @@ pub(crate) struct Program<'a> {
     input: Option<Stdio>,
     /// Written to its input, which must have room for it at once: a password, not more.
     told: Vec<u8>,
-    output: Option<fs::File>,
+    output: Option<Stdio>,
     /// What it reads counts as the job's bytes from the first number on, up to the second more.
     reads: Option<(u64, u64)>,
+    stop: Option<Cancel>,
 }
 
 /// How it ended.
@@ -61,7 +62,14 @@ impl<'a> Program<'a> {
             told: Vec::new(),
             output: None,
             reads: None,
+            stop: None,
         }
+    }
+
+    /// It ends with `stop` too, and not only with the job.
+    pub(crate) fn ended_by(mut self, stop: &Cancel) -> Self {
+        self.stop = Some(stop.clone());
+        self
     }
 
     pub(crate) fn input(mut self, file: impl Into<Stdio>) -> Self {
@@ -74,8 +82,8 @@ impl<'a> Program<'a> {
         self
     }
 
-    pub(crate) fn output(mut self, file: fs::File) -> Self {
-        self.output = Some(file);
+    pub(crate) fn output(mut self, file: impl Into<Stdio>) -> Self {
+        self.output = Some(file.into());
         self
     }
 
@@ -88,10 +96,7 @@ impl<'a> Program<'a> {
     /// complaint, which then is not one.
     pub(crate) fn run(mut self, mut hear: impl FnMut(Said<'_>) -> bool) -> io::Result<Ended> {
         let input = self.input.take().unwrap_or_else(Stdio::piped);
-        let output = match self.output.take() {
-            Some(file) => file.into(),
-            None => Stdio::piped(),
-        };
+        let output = self.output.take().unwrap_or_else(Stdio::piped);
         let mut running = self.tool.start(input, output, Stdio::piped())?;
         if let Some(input) = running.child.stdin.take() {
             tell(input, &mut self.told);
@@ -135,7 +140,8 @@ impl<'a> Program<'a> {
                 self.state.stop();
                 running.resume();
             }
-            if self.state.cancelled() {
+            let is_stopped = self.stop.as_ref().is_some_and(Cancel::is_cancelled);
+            if is_stopped || self.state.cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
             if let Some((from, most)) = self.reads
@@ -231,6 +237,7 @@ impl Lines {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::Arc;
     use std::time::Instant;
 

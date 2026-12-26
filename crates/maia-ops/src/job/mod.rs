@@ -66,6 +66,13 @@ impl Engine {
         }
     }
 
+    /// One that goes about archives as a system does whose bsdtar takes only some names.
+    #[cfg(test)]
+    pub(crate) fn by_stream(mut self) -> Self {
+        self.archives = self.archives.by_stream();
+        self
+    }
+
     /// Starts `task`. When it moves data and another job uses the disk, it waits for its turn.
     /// With `check`, what it copies is read back from the disk and compared.
     pub fn start(&self, task: Task, check: bool) -> Job {
