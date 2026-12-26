@@ -3,13 +3,14 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use maia_base::files::free_name;
 use maia_base::say;
 use maia_base::words::THE_BIN;
-use maia_base::{bin, the_bin};
+use maia_base::{bin, can, the_bin};
 use maia_fs::facts::Trashed;
 use maia_ops::Item;
 use maia_ops::Task;
@@ -19,6 +20,7 @@ use rune::{Tx, WakeKey};
 use super::common::{name, what};
 use crate::app::App;
 use crate::ask::Ask;
+use crate::panel::Panel;
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -57,40 +59,40 @@ impl Sweep {
 /// Whether what the trash says of its things was read.
 #[derive(Default)]
 pub struct Known {
-    /// A panel shows the trash.
-    is_shown: bool,
+    /// The trash folders that a panel shows.
+    shown: BTreeSet<PathBuf>,
     /// Something in it changed since it was read.
     is_old: bool,
 }
 
 impl App {
-    /// The folder with what is in the person's trash.
-    fn trash_files(&self) -> PathBuf {
-        self.engines.around.trash.join("files")
+    /// Whether `path` is the trash and only the system shows what is in it.
+    pub fn is_shown_by_system(&self, path: &Path) -> bool {
+        !can::TRASH && path == self.engines.around.bin.front()
     }
 
     /// Something in `folder` has changed.
     pub fn trash_changed(&mut self, folder: &Path) {
-        if self.files.trash.is_shown && self.trash_files() == folder {
-            self.files.trash.is_old = true;
-        }
+        self.files.trash.is_old |= self.files.trash.shown.contains(folder);
     }
 
     /// Has it read where the things in the trash come from, while a panel shows them.
     pub(super) fn know_trash(&mut self) {
-        let folder = self.trash_files();
-        let is_shown = self.panels.iter().any(|panel| panel.tab().path == folder);
+        let bin = &self.engines.around.bin;
+        let tabs = self.panels.iter().map(Panel::tab);
+        let shown: BTreeSet<PathBuf> = tabs
+            .filter_map(|tab| bin.around(&tab.path).map(Path::to_path_buf))
+            .collect();
         let known = &mut self.files.trash;
-        known.is_old |= is_shown && !known.is_shown;
-        known.is_shown = is_shown;
-        if !is_shown || !std::mem::take(&mut known.is_old) {
+        known.is_old |= !shown.is_subset(&known.shown);
+        known.shown = shown;
+        if known.shown.is_empty() || !std::mem::take(&mut known.is_old) {
             return;
         }
-        let around = &self.engines.around;
-        let (trash, folder) = (around.bin.clone(), around.trash.clone());
+        let (bin, shown) = (bin.clone(), known.shown.clone());
         self.later(
             move || {
-                let items = trash.list_in(&folder).into_iter();
+                let items = shown.iter().flat_map(|folder| bin.list_around(folder));
                 let told = items.map(|item| {
                     let was = Trashed {
                         original: item.original,
@@ -161,8 +163,12 @@ impl App {
             Ask::new(
                 &icons::TRASH_2,
                 title,
-                "Keep Both gives what comes back a free name. Replace puts what is there now \
-                 into the trash.",
+                concat!(
+                    "Keep Both gives what comes back a free name. Replace puts what is there now ",
+                    "into ",
+                    the_bin!(),
+                    "."
+                ),
             )
             .about(paths)
             .answer("Replace", move |app, _| {
@@ -195,7 +201,7 @@ impl App {
             move || trash.list(),
             |app, items, _| {
                 if items.is_empty() {
-                    return app.notices.say("The trash is empty");
+                    return app.notices.say(concat!("Nothing is in ", the_bin!()));
                 }
                 let count = say::count(items.len(), "item", "items");
                 let about =
@@ -204,7 +210,7 @@ impl App {
                     Ask::new(&icons::TRASH_2, concat!("Empty ", the_bin!(), "?"), about)
                         .danger()
                         .answer(concat!("Empty ", bin!()), move |app, _| {
-                            let done = Some("The trash is empty".to_owned());
+                            let done = Some(concat!("Nothing is in ", the_bin!()).to_owned());
                             app.start(Task::Purge(items.clone()), done);
                         }),
                 );
@@ -221,7 +227,7 @@ impl App {
             Some(rest) if !rest.is_zero() => return tx.wake_after_key(SWEEP, rest),
             Some(_) => self.files.sweep.done = Some(days),
         }
-        if days == 0 {
+        if days == 0 || !can::TRASH {
             return;
         }
         let trash = self.engines.around.bin.clone();

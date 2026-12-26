@@ -120,7 +120,6 @@ impl Stage {
             kernel: Kernel::stand_in(&at("kernel")),
             tools: Tools::stand_ins(&at("tools")),
             shell: maia_term::Program::new("/bin/sh"),
-            trash: at("trash"),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
             cache: home.join(".cache"),
             ours: home.join(".cache/maia"),

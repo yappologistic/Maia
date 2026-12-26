@@ -222,7 +222,7 @@ impl Dialog for Sheets {
         Sheet::new(look, "duplicates", "Duplicate files")
             .about(format!(
                 "In {}. The oldest copy in each set is the one to keep. Checked copies go to \
-                 the trash.",
+                 {THE_BIN}.",
                 app.place_words(&self.root, "your home folder")
             ))
             .icon(&icons::COPY)

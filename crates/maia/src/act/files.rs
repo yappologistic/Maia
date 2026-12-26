@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use maia_base::words::THE_BIN;
 use maia_config::Command;
-use maia_ops::{Conflict, Task, destination};
+use maia_ops::{Conflict, Task};
 use rune::Tx;
 
 use crate::app::App;
@@ -21,10 +21,7 @@ impl App {
             Command::Paste => self.paste(tx),
             Command::Trash => {
                 let paths = self.tab().targets();
-                if paths
-                    .iter()
-                    .any(|path| destination::is_trash(path, &self.engines.around.trash))
-                {
+                if paths.iter().any(|path| self.engines.around.bin.holds(path)) {
                     self.ask_delete(paths);
                 } else {
                     self.trash(paths);

@@ -32,3 +32,6 @@ pub const DOTS_HIDE: bool = true;
 pub const MENU_BAR: bool = true;
 /// Snapshots of a disk can be looked into for earlier copies of a file.
 pub const SNAPSHOTS: bool = false;
+/// What is in the trash can be listed. Where not, the system shows it, empties it and puts things
+/// back, and Maia only throws away and undoes that.
+pub const TRASH: bool = false;

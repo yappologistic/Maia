@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use maia_base::say;
+use maia_base::{bin, say};
 use maia_media::camera::{Place as Frame, wheel_factor};
 use maia_media::thumbnail::{Wanted, side_for};
 use maia_media::viewer::{Compare, Seen, Sight, Viewer};
@@ -190,7 +190,13 @@ impl App {
                 button(&icons::TAG, "Tags", "T", Deed::Tags).el(),
                 button(&icons::ROTATE_CCW, "Turn left", "L", Deed::Left).el(),
                 button(&icons::ROTATE_CW, "Turn right", "R", Deed::Right).el(),
-                button(&icons::TRASH_2, "Move to trash", "Del", Deed::Trash).el(),
+                button(
+                    &icons::TRASH_2,
+                    concat!("Move to ", bin!()),
+                    "Del",
+                    Deed::Trash,
+                )
+                .el(),
             ]);
         }
         buttons.push(more.el());

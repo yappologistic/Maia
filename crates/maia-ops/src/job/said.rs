@@ -4,6 +4,8 @@ use super::name_of;
 use super::outcome::{Note, Outcome};
 use super::task::Task;
 use super::words::{Verb, arrived, counted, named};
+use maia_base::words::THE_BIN;
+
 use crate::picture::Edit;
 
 impl Task {
@@ -71,7 +73,9 @@ impl Outcome {
         if more == 0 {
             return Some(match note {
                 Note::NotKept => {
-                    format!("The old “{name}” was not kept, as its disk has no trash")
+                    format!(
+                        "The old “{name}” was not kept, as {THE_BIN} takes nothing from its disk"
+                    )
                 }
                 Note::Arrived => format!("“{name}” was kept, as it is what was just copied"),
                 Note::Stayed => {
@@ -91,7 +95,9 @@ impl Outcome {
         }
         Some(match note {
             Note::NotKept => {
-                format!("The {all} that were replaced were not kept, as their disk has no trash")
+                format!(
+                    "The {all} that were replaced were not kept, as {THE_BIN} takes nothing from their disk"
+                )
             }
             Note::Arrived => format!("{all} were kept, as they are what was just copied"),
             Note::Stayed => format!("{all} were kept, as not everything could be copied"),

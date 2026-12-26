@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use maia_base::files::is_in_use;
-use maia_base::say;
+use maia_base::{say, the_bin};
 
 use crate::permissions::Permitted;
 use crate::undo::{Made, Record};
@@ -94,7 +94,11 @@ pub struct Remark {
 impl std::fmt::Display for Remark {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match self.what {
-            Note::NotKept => "what it replaced was not kept, as its disk has no trash",
+            Note::NotKept => concat!(
+                "what it replaced was not kept, as ",
+                the_bin!(),
+                " takes nothing from its disk"
+            ),
             Note::Arrived => {
                 "it was kept, as it is the file that was just copied: its disk takes capital and \
                  small letters for the same"

@@ -81,8 +81,27 @@ impl App {
         now.drives.iter().filter(same).cloned().collect()
     }
 
+    /// Whether `path` is no folder that a tab can go to as it is: it stands for a drive that is not
+    /// mounted, or for the trash where only the system shows it.
+    pub fn is_no_folder_yet(&self, path: &Path) -> bool {
+        place::unmounted(path).is_some() || self.is_shown_by_system(path)
+    }
+
+    /// Opens what [`is_no_folder_yet`](Self::is_no_folder_yet) for the panel `id`, and says whether
+    /// `path` was that.
+    pub fn opens_otherwise(&mut self, path: &Path, id: Id, way: Way) -> bool {
+        if let Some(device) = place::unmounted(path) {
+            self.open_drive(device, id, way);
+        } else if self.is_shown_by_system(path) {
+            self.launch(vec![path.to_path_buf()]);
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Mounts the drive `device` and shows it in the panel `id`.
-    pub fn open_drive(&mut self, device: &str, id: Id, way: Way) {
+    fn open_drive(&mut self, device: &str, id: Id, way: Way) {
         let from = self
             .tab_of(id)
             .map(|tab| (tab.id, tab.path.clone()))

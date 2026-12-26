@@ -126,7 +126,7 @@ impl App {
             Where::Computer
         } else if place::is_drawn(&tab.path) {
             Where::Page
-        } else if maia_ops::destination::is_trash(&tab.path, &self.engines.around.trash) {
+        } else if self.engines.around.bin.holds(&tab.path) {
             Where::Trash
         } else {
             Where::Folder

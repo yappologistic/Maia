@@ -6,7 +6,7 @@
 
 use std::time::SystemTime;
 
-use maia_base::{say, time};
+use maia_base::{say, the_bin, time};
 
 use super::Kind;
 use super::stack::{Entry, Stack};
@@ -71,7 +71,7 @@ fn what(kind: &Kind) -> &'static str {
         Kind::Rename(_) => "Renamed",
         Kind::Move(_) => "Moved",
         Kind::Created(_) => "Made",
-        Kind::Trashed(_) => "Moved to the trash",
+        Kind::Trashed(_) => concat!("Moved to ", the_bin!()),
         Kind::Replaced(_) => "Changed in place",
         Kind::Sorted(..) => "Sorted into folders",
         Kind::Copied(..) => "Copied, replacing",

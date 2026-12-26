@@ -293,8 +293,8 @@ impl App {
 
     /// Shows `to` in the tab in front of the panel `id`.
     pub fn go(&mut self, id: Id, to: Moment) {
-        if let Some(device) = place::unmounted(&to.path) {
-            return self.open_drive(device, id, Way::Here);
+        if self.opens_otherwise(&to.path, id, Way::Here) {
+            return;
         }
         let view = self.view_of(&to.path);
         let Some(panel) = self.panels.get_mut(id) else {
@@ -358,8 +358,8 @@ impl App {
 
     /// Opens a tab on `to` in the panel `id`.
     pub fn new_tab(&mut self, id: Id, to: Moment, show: bool) {
-        if let Some(device) = place::unmounted(&to.path) {
-            return self.open_drive(device, id, Way::Tab(show));
+        if self.opens_otherwise(&to.path, id, Way::Tab(show)) {
+            return;
         }
         let number = self.number();
         let view = self.view_of(&to.path);
@@ -406,8 +406,8 @@ impl App {
 
     /// Opens a panel on `to` at an edge of the panel `id`.
     pub fn split(&mut self, id: Id, to: Moment, edge: crate::panels::Edge) {
-        if let Some(device) = place::unmounted(&to.path) {
-            return self.open_drive(device, id, Way::Split(edge));
+        if self.opens_otherwise(&to.path, id, Way::Split(edge)) {
+            return;
         }
         let (tab, panel) = (self.number(), self.number());
         let view = self.view_of(&to.path);
@@ -569,7 +569,7 @@ impl App {
         let place = self.sidebar.places.iter().find(|place| place.path == path);
         let drive = || self.volume_at(path).map(Volume::icon);
         let share = || self.share_at(path).map(|it| share_sign(it.kind));
-        let bin = || place::bin(path, &self.engines.around.trash) == Some(path);
+        let bin = || self.engines.around.bin.around(path) == Some(path);
         place
             .map(|place| place.icon)
             .or_else(share)
