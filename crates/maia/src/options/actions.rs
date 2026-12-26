@@ -2,7 +2,7 @@
 
 use maia_config::settings::CustomAction;
 use maia_ui::{
-    Button, Dialog as Sheet, IconButton, Look, TextField, icons, line, style, switch, words,
+    Button, Dialog as Sheet, IconButton, Kind, Look, TextField, icons, line, style, switch, words,
 };
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx};
 
@@ -112,6 +112,8 @@ pub struct Actions {
     /// What it says. Another window may put others before it, change it, or take it out.
     shown: CustomAction,
     edits: [TextEdit; 3],
+    /// The one that was deleted last and where it stood, to be put back.
+    deleted: Option<(usize, CustomAction)>,
 }
 
 impl Actions {
@@ -121,6 +123,7 @@ impl Actions {
             at: 0,
             shown: CustomAction::default(),
             edits: Default::default(),
+            deleted: None,
         };
         it.turn(app, 0);
         it
@@ -190,6 +193,31 @@ impl Actions {
         });
     }
 
+    fn delete(app: &mut App, _: &mut Tx) {
+        app.in_dialog(|it: &mut Self, app| {
+            if it.follow(app) {
+                let gone = app.settings.custom_actions.remove(it.at);
+                it.deleted = Some((it.at, gone));
+                app.keep.settings();
+            }
+            it.turn(app, it.at);
+            News::Some
+        });
+    }
+
+    fn put_back(app: &mut App, _: &mut Tx) {
+        app.in_dialog(|it: &mut Self, app| {
+            let all = &mut app.settings.custom_actions;
+            if let Some((at, action)) = it.deleted.take_if(|_| all.len() < MOST) {
+                let at = at.min(all.len());
+                all.insert(at, action);
+                app.keep.settings();
+                it.turn(app, at);
+            }
+            News::Some
+        });
+    }
+
     fn list(&self, app: &App, beside: bool) -> El {
         let look = &app.look;
         let c = &look.colors;
@@ -232,6 +260,40 @@ impl Actions {
             list.w(190.0).h_full()
         } else {
             list.w_full().max_h(116.0)
+        }
+    }
+
+    /// The list and the fields of the one that is shown, or what to do when there is none.
+    fn body(&self, app: &App, beside: bool) -> El {
+        let look = &app.look;
+        match app.settings.custom_actions.get(self.at) {
+            None => rune::col()
+                .w_full()
+                .grow(1.0)
+                .center()
+                .child(maia_ui::empty(
+                    look,
+                    &icons::SQUARE_TERMINAL,
+                    "No actions yet",
+                    "Make one, then right-click files to run it.",
+                    None,
+                )),
+            Some(action) => {
+                let edge = if beside {
+                    rune::el().w(1.0).h_full()
+                } else {
+                    rune::el().w_full().h(1.0)
+                };
+                let whole = if beside { rune::row() } else { rune::col() };
+                whole
+                    .w_full()
+                    .grow(1.0)
+                    .shrink()
+                    .min_h(0.0)
+                    .child(self.list(app, beside))
+                    .child(edge.fill(look.colors.line))
+                    .child(self.form(app, action))
+            }
         }
     }
 
@@ -327,43 +389,12 @@ impl Dialog for Actions {
 
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let (wide, _) = cx.window_size();
-        let beside = wide >= NARROW;
         let add = Button::new(look, "actions/add", "Add action")
             .icon(&icons::PLUS)
             .off(app.settings.custom_actions.len() >= MOST)
             .on_press(Self::add)
             .el();
-        let body = match app.settings.custom_actions.get(self.at) {
-            None => rune::col()
-                .w_full()
-                .grow(1.0)
-                .center()
-                .child(maia_ui::empty(
-                    look,
-                    &icons::SQUARE_TERMINAL,
-                    "No actions yet",
-                    "Make one, then right-click files to run it.",
-                    None,
-                )),
-            Some(action) => {
-                let edge = if beside {
-                    rune::el().w(1.0).h_full()
-                } else {
-                    rune::el().w_full().h(1.0)
-                };
-                let whole = if beside { rune::row() } else { rune::col() };
-                whole
-                    .w_full()
-                    .grow(1.0)
-                    .shrink()
-                    .min_h(0.0)
-                    .child(self.list(app, beside))
-                    .child(edge.fill(c.line))
-                    .child(self.form(app, action))
-            }
-        };
         let gone = (!app.settings.custom_actions.is_empty()).then(|| {
             IconButton::new(
                 look,
@@ -371,26 +402,23 @@ impl Dialog for Actions {
                 &icons::TRASH_2,
                 "Delete this action",
             )
-            .on_press(|app: &mut App, _: &mut Tx| {
-                app.in_dialog(|it: &mut Self, app| {
-                    if it.follow(app) {
-                        app.settings.custom_actions.remove(it.at);
-                        app.keep.settings();
-                    }
-                    it.turn(app, it.at);
-                    News::Some
-                });
-            })
+            .on_press(Self::delete)
             .el()
+        });
+        let back = self.deleted.as_ref().map(|_| {
+            Button::new(look, "actions/back", "Undo delete")
+                .kind(Kind::Plain)
+                .on_press(Self::put_back)
+                .el()
         });
         Sheet::new(look, "actions", "Your Actions")
             .about("Commands of your own in the menu of files and folders.")
             .width(720.0)
             .height(560.0)
             .flush()
-            .body([maia_ui::hairline(look), body])
+            .body([maia_ui::hairline(look), self.body(app, wide >= NARROW)])
             .foot(
-                [add].into_iter().chain(gone).chain([
+                [add].into_iter().chain(gone).chain(back).chain([
                     rune::spacer(),
                     Button::new(look, "actions/done", "Done")
                         .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
