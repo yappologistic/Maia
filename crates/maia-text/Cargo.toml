@@ -1,0 +1,18 @@
+[package]
+name = "maia-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-base.workspace = true
+memchr.workspace = true
+rune-markdown.workspace = true
+rustix = { workspace = true, features = ["event", "fs"] }
+saphyr-parser.workspace = true
+
+[lints]
+workspace = true
