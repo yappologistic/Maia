@@ -303,6 +303,12 @@ pub fn listed() -> impl Iterator<Item = (usize, &'static Opt)> {
     ALL.iter().enumerate().filter(|(_, opt)| opt.here)
 }
 
+const HIDDEN: &str = if can::DOTS_HIDE {
+    "Those whose names begin with a dot."
+} else {
+    "Those that are marked as hidden."
+};
+
 /// All of them, in the order they stand.
 #[rustfmt::skip]
 pub static ALL: &[Opt] = &[
@@ -323,7 +329,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::Look, "Icons and paths", "Path as buttons", "Each folder of the path can be pressed.", "breadcrumbs", switch!(breadcrumbs)),
     opt(Part::Look, "Icons and paths", "Short paths", "Begins at the home folder or the drive instead of at the top.", "compact", switch!(compact_paths)),
 
-    opt(Part::Files, "List", "Hidden files", "Those whose names begin with a dot.", "show dotfiles", switch!(show_hidden)),
+    opt(Part::Files, "List", "Hidden files", HIDDEN, "show dotfiles", switch!(show_hidden)),
     opt(Part::Files, "List", "System files", "Backups (*~, *.bak), sockets and devices.", "show", switch!(show_system)),
     opt(Part::Files, "List", "File extensions", "Names with what comes after the last dot.", "show", switch!(show_ext)),
     opt(Part::Files, "List", "Folders first", "Before the files, whatever the order.", "sort", switch!(folders_first)),
