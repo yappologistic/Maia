@@ -259,7 +259,7 @@ mod tests {
             listed
         };
         assert_eq!(listed(&notes), items);
-        assert_eq!(notes.folders(), [bin.clone()]);
+        assert_eq!(notes.folders(), std::slice::from_ref(&bin));
         fs::remove_file(&items[0].file).unwrap();
         // Another file under the old name is not the one that was meant.
         fs::write(bin.join("other"), "y").unwrap();
@@ -269,14 +269,7 @@ mod tests {
         for notes in [notes.clone(), Notes::beside(&bin)] {
             assert_eq!(listed(&notes), items[2..]);
         }
-        assert_eq!(
-            fs::read(&notes.path)
-                .unwrap()
-                .iter()
-                .filter(|&&b| b == b'\n')
-                .count(),
-            1
-        );
+        assert_eq!(fs::read_to_string(&notes.path).unwrap().lines().count(), 1);
         fs::remove_dir_all(folder).unwrap();
     }
 }

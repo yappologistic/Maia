@@ -89,3 +89,32 @@ pub(crate) fn finish_folder(
     let _ = to.set_dates(about);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use crate::fixture::Fixture;
+    use crate::job::Task;
+    use crate::transfer::Transfer;
+
+    /// A name that ends in a dot can be there, though most programs make another of it.
+    #[test]
+    fn what_is_done_with_a_name_that_ends_in_a_dot_is_not_done_with_another() {
+        let f = Fixture::new("dots");
+        f.write("notes", "the other");
+        f.folder("to");
+        let dotted = f.path("notes.");
+        let whole = PathBuf::from(format!(r"\\?\{}", dotted.display()));
+        fs::write(&whole, "dotted").unwrap();
+        let copied = f.run(Task::Copy(Transfer::new(
+            vec![dotted.clone()],
+            f.path("to"),
+        )));
+        assert_eq!(copied.problems.len(), 1, "{:?}", copied.made);
+        assert!(f.run(Task::Delete(vec![dotted])).is_ok());
+        assert!(fs::metadata(whole).is_err());
+        assert_eq!(f.tree(), ["notes: the other", "to/"]);
+    }
+}

@@ -236,4 +236,29 @@ mod tests {
         }
         fs::remove_dir_all(folder).unwrap();
     }
+
+    /// What is reached over the network has no bin, and this computer can be reached so too.
+    #[test]
+    fn what_no_bin_takes_stays() {
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let folder = folder("refused");
+        let here = folder.join("precious.txt");
+        fs::write(&here, "precious").unwrap();
+        let (drive, rest) = here.to_str().unwrap().split_once(r":\").unwrap();
+        let there = PathBuf::from(format!(r"\\localhost\{drive}$\{rest}"));
+        if !there.exists() {
+            eprintln!("this computer shares nothing with itself: skipped");
+            return;
+        }
+        let refused = throw(&[there, folder.join("not there")]);
+        let kinds: Vec<_> = refused
+            .iter()
+            .map(|one| one.as_ref().unwrap_err().kind())
+            .collect();
+        assert_eq!(kinds, [io::ErrorKind::Unsupported, io::ErrorKind::NotFound]);
+        assert_eq!(fs::read(&here).unwrap(), b"precious");
+        fs::remove_dir_all(folder).unwrap();
+    }
 }

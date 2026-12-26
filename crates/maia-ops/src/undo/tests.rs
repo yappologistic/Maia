@@ -2,6 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use maia_base::{Wake, time};
+use maia_fs::tags;
 
 use super::keep::Keeper;
 use super::stack::MOST;
@@ -179,14 +180,10 @@ fn a_move_to_another_disk_is_taken_back_and_done_again() {
 fn tags_go_back_unless_they_changed_since() {
     let f = Fixture::new("tags");
     let paths = ["a", "b"].map(|name| f.write(name, name));
-    let set = |path: &PathBuf, tags: &str| {
-        let empty = rustix::fs::XattrFlags::empty();
-        rustix::fs::setxattr(path, "user.xdg.tags", tags.as_bytes(), empty).unwrap();
-    };
-    set(&paths[0], "red, work");
-    set(&paths[1], "changed since");
-    let tags = |tags: &[&str]| tags.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let change = |path: &PathBuf| (path.clone(), tags(&[]), tags(&["red", "work"]));
+    let named = |tags: &[&str]| tags.iter().map(ToString::to_string).collect::<Vec<_>>();
+    tags::write(&paths[0], &named(&["red", "work"])).unwrap();
+    tags::write(&paths[1], &named(&["changed since"])).unwrap();
+    let change = |path: &PathBuf| (path.clone(), named(&[]), named(&["red", "work"]));
     let mut stack = Stack::default();
     stack.record(new(
         "Tag 2 items",
@@ -194,17 +191,11 @@ fn tags_go_back_unless_they_changed_since() {
     ));
     let outcome = f.undo(&mut stack);
     assert_eq!(outcome.problems.len(), 1);
-    let get = |path: &PathBuf| {
-        let mut value = [0; 64];
-        let length = rustix::fs::getxattr(path, "user.xdg.tags", &mut value[..]).ok()?;
-        Some(String::from_utf8_lossy(&value[..length]).into_owned())
-    };
-    assert_eq!(
-        (get(&paths[0]), get(&paths[1]).unwrap().as_str()),
-        (None, "changed since")
-    );
+    let read = |path: &PathBuf| tags::read(path);
+    assert_eq!(read(&paths[0]), named(&[]));
+    assert_eq!(read(&paths[1]), named(&["changed since"]));
     assert!(f.redo(&mut stack).is_ok());
-    assert_eq!(get(&paths[0]).unwrap(), "red,work");
+    assert_eq!(read(&paths[0]), named(&["red", "work"]));
 }
 
 #[test]

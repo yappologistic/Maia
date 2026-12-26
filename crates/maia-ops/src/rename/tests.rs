@@ -102,3 +102,18 @@ fn a_circle_that_breaks_leaves_every_file() {
     assert_eq!(outcome.problems.len(), 1);
     assert_eq!(f.tree(), ["b: b", "c: a"]);
 }
+
+#[test]
+fn a_name_can_change_only_its_large_and_small_letters() {
+    let f = Fixture::new("rename-case");
+    f.write("a.txt", "a");
+    f.write("box/x", "x");
+    let mut stack = crate::undo::Stack::default();
+    let pairs = [("a.txt", "A.TXT"), ("box", "Box")];
+    let pairs = pairs.map(|(from, to)| (f.path(from), to.into())).to_vec();
+    f.done(Task::Rename(pairs), &mut stack);
+    assert_eq!(f.tree(), ["A.TXT: a", "Box/", "Box/x: x"]);
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), ["a.txt: a", "box/", "box/x: x"]);
+    assert_eq!(f.trash.list().len(), 0);
+}

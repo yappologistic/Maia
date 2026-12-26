@@ -1,8 +1,9 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+
+use maia_testkit::{link, stand_in};
 
 use super::*;
-use crate::fixture::Fixture;
+use crate::fixture::{Fixture, has_mode, set_mode};
 use crate::job::Task;
 use crate::undo::Stack;
 
@@ -79,8 +80,7 @@ fn a_selection_of_sounds_and_one_picture_can_be_edited() {
     let none = Tools::stand_ins(f.root());
     assert_eq!(of(&["/a.MP3"], &none), Err("Editing tags needs ffmpeg"));
     for name in ["ffmpeg", "ffprobe"] {
-        fs::write(f.path(name), "").unwrap();
-        fs::set_permissions(f.path(name), fs::Permissions::from_mode(0o755)).unwrap();
+        stand_in(f.root(), name, "");
     }
     assert_eq!(of(&["/a.MP3", "/b.opus", "/c.jpg"], &none), Ok((2, true)));
     for wrong in [
@@ -152,10 +152,13 @@ fn tags_are_written_and_the_sound_stays() {
         .unwrap()
     };
     let before = names.map(|name| (fs::read(f.path(name)).unwrap(), sound(name)));
-    fs::set_permissions(f.path(names[0]), fs::Permissions::from_mode(0o600)).unwrap();
+    set_mode(&f.path(names[0]), 0o600);
     // A link to one of them stays a link.
     fs::rename(f.path(names[1]), f.path("real.flac")).unwrap();
-    std::os::unix::fs::symlink("real.flac", f.path(names[1])).unwrap();
+    let is_link = link("real.flac", &f.path(names[1]));
+    if !is_link {
+        fs::rename(f.path("real.flac"), f.path(names[1])).unwrap();
+    }
     let files = names.map(|name| f.path(name)).to_vec();
     let task = |tags: &[(Tag, &str)], cover| {
         let tags = tags
@@ -184,9 +187,8 @@ fn tags_are_written_and_the_sound_stays() {
         assert_eq!(after.cover, holds_cover(Path::new(name)), "{name}");
         assert_eq!(&sound(name), before, "{name}: the sound itself");
     }
-    assert!(fs::symlink_metadata(f.path(names[1])).unwrap().is_symlink());
-    let mode = fs::metadata(f.path(names[0])).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(f.path(names[1]).is_symlink(), is_link);
+    assert!(has_mode(&f.path(names[0]), 0o600));
     f.done(task(&[], Cover::Remove), &mut stack);
     assert!(
         names

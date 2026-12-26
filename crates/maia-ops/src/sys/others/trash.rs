@@ -159,8 +159,10 @@ impl Folders {
         let bin = disk.map_or_else(|| self.home.clone(), |disk| bin_on(disk));
         let out_of_order = |error: io::Error| {
             let why = say::error(&error);
-            io::Error::other(format!("the trash can't be used ({why})"))
+            io::Error::other(format!("the trash of its disk can't be used ({why})"))
         };
+        #[cfg(test)]
+        tests::refuse(disk.unwrap_or(&self.home), out_of_order)?;
         files::private_folder(&bin).map_err(out_of_order)?;
         let at = Place::new(path)?;
         let into = Place::new(&bin.join("x")).map_err(out_of_order)?;
@@ -216,5 +218,23 @@ impl Throwing<'_> {
         let one =
             |looked: io::Result<_>| looked.and_then(|_| thrown.next().unwrap_or_else(nothing));
         looked.into_iter().map(one).collect()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Where the trash is on the disk with the highest folder `top`.
+    pub(crate) fn on_disk(top: &Path) -> PathBuf {
+        bin_on(top)
+    }
+
+    /// Says what the system would of a disk that has room for no trash, or for none just now.
+    pub(super) fn refuse(top: &Path, now: fn(io::Error) -> io::Error) -> io::Result<()> {
+        crate::trash::tests::refuse(top).map_err(|error| match error.kind() {
+            io::ErrorKind::PermissionDenied => io::ErrorKind::Unsupported.into(),
+            _ => now(error),
+        })
     }
 }

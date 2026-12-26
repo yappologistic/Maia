@@ -1,9 +1,10 @@
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
 use std::time::Duration;
 
+use maia_testkit::link;
+
 use super::*;
-use crate::fixture::{Fixture, tree, unmount};
+use crate::fixture::{Disk, Fixture, tree};
 
 fn state() -> State {
     State::new(maia_base::Wake::none())
@@ -13,15 +14,60 @@ fn state() -> State {
 fn a_link_goes_and_what_it_leads_to_stays() {
     let f = Fixture::new("links");
     f.write("real/keep.txt", "keep");
-    symlink(f.path("real"), f.path("link")).unwrap();
     f.write("box/x", "x");
-    symlink(f.path("real"), f.path("box/link")).unwrap();
+    if !link(f.path("real"), &f.path("link")) || !link(f.path("real"), &f.path("box/link")) {
+        return;
+    }
     let state = state();
     for name in ["link", "box"] {
         everything(&f.place(name), &state).unwrap();
     }
     assert_eq!(f.tree(), ["real/", "real/keep.txt: keep"]);
     assert_eq!(state.progress().files.done, 2);
+}
+
+#[test]
+fn a_junction_goes_and_what_it_leads_to_stays() {
+    let f = Fixture::new("junctions");
+    f.write("real/keep.txt", "keep");
+    f.write("box/inner/x", "x");
+    let made = ["door", "box/door", "box/inner/door"]
+        .map(|name| maia_testkit::junction(&f.path("real"), &f.path(name)));
+    if made != [true; 3] {
+        return;
+    }
+    everything(&f.place("door"), &state()).unwrap();
+    assert!(!f.path("door").exists());
+    f.trash.put(&f.path("box/door")).unwrap();
+    everything(&f.place("box"), &state()).unwrap();
+    for item in f.trash.list() {
+        f.trash.purge(&item).unwrap();
+    }
+    assert_eq!(f.tree(), ["real/", "real/keep.txt: keep"]);
+}
+
+/// Something that is mounted, so that nothing would come of it if it were not refused.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_the_computer_needs_is_neither_moved_nor_deleted() {
+    use crate::administrator::Errand;
+    use crate::job::Task;
+    let f = Fixture::new("needed");
+    let needed = PathBuf::from("/proc");
+    let tasks = [
+        Task::Delete(vec![needed.clone()]),
+        Task::Trash(vec![needed.clone()]),
+        Task::Rename(vec![(needed.clone(), "other".into())]),
+        Task::Move(crate::Transfer::new(vec![needed.clone()], f.root())),
+        Task::Administrator(Errand::Delete(vec![needed])),
+    ];
+    for task in tasks {
+        let outcome = f.run(task.clone());
+        let said = outcome.problems.first().map(ToString::to_string);
+        let is_said = said.is_some_and(|said| said.contains("can't do without it"));
+        assert!(is_said, "{task:?}: {:?}", outcome.problems);
+    }
+    assert_eq!(f.tree().len(), 0);
 }
 
 #[test]
@@ -37,26 +83,17 @@ fn wide_and_deep_folders_go_whole() {
 
 #[test]
 fn what_cannot_go_stays_with_the_folders_above_it() {
-    use rustix::mount::MountFlags;
     let f = Fixture::new("mounted");
     f.write("box/a/x", "x");
     f.write("box/b/x", "x");
     let mount = f.folder("box/b/disk");
-    if rustix::mount::mount(
-        "tmpfs",
-        &mount,
-        "tmpfs",
-        MountFlags::empty(),
-        Some(c"size=64k"),
-    )
-    .is_err()
-    {
+    let Some(disk) = Disk::small(&mount, 64) else {
         return;
-    }
+    };
     crate::fixture::write(&mount.join("precious"), "precious");
     let failure = everything(&f.place("box"), &state()).unwrap_err();
     let left = tree(f.root());
-    unmount(&mount);
+    drop(disk);
     assert_eq!(failure.path, mount);
     assert!(failure.error.to_string().contains("mounted here"));
     let stays = [
@@ -68,8 +105,10 @@ fn what_cannot_go_stays_with_the_folders_above_it() {
     assert_eq!(left, stays);
 }
 
+#[cfg(unix)]
 #[test]
 fn read_only_folders_go_only_when_they_are_ours() {
+    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new("read-only");
     f.write("box/inner/x", "x");
     let mode = |name: &str, mode| {
