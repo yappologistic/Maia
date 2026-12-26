@@ -7,7 +7,7 @@ use maia_base::tool::Tools;
 use maia_git::act::{Finished, Op, Pull, Refused};
 use maia_git::{OwnProgram, Repository, Runs, Versions};
 
-use super::branches::BranchSheet;
+use super::branches::BranchMenu;
 use super::changes::Deed;
 use super::demo;
 use super::history::Reset;
@@ -106,14 +106,14 @@ fn tree(app: &mut App) {
 
 fn branches(app: &mut App) {
     list(app);
-    app.open_branches();
+    app.open_branches(None);
 }
 
 /// A branch is asked about before it goes.
 fn branch_delete(app: &mut App) {
     branches(app);
-    if let Some(sheet) = app.dialog_as::<BranchSheet>() {
-        sheet.ask_delete("feature/tides", 0.0);
+    if let Some(menu) = app.dialog_as::<BranchMenu>() {
+        menu.ask_delete("feature/tides", 0.0);
     }
 }
 

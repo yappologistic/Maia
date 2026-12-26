@@ -5,7 +5,7 @@ use maia_git::branches::{Branch, Stash};
 use maia_ui::{Item, Look, icons};
 use rune::{El, Tx};
 
-use super::{BranchSheet, Line};
+use super::{BranchMenu, Line};
 use crate::app::App;
 use crate::dialog::News;
 use crate::find::ask::{self, Ask};
@@ -18,7 +18,7 @@ fn act(name: impl Into<String>, icon: &'static rune::Icon, danger: bool) -> Item
     if danger { item.dangerous() } else { item }
 }
 
-impl BranchSheet {
+impl BranchMenu {
     /// The menu of the line `at`: everything that can be done with it.
     pub(super) fn line_menu(&self, app: &mut App, at: usize, point: Option<[f32; 2]>, tx: &mut Tx) {
         let mut lines = Lines::new();
@@ -97,8 +97,8 @@ impl BranchSheet {
             lines.line(
                 act("Delete\u{2026}", &icons::TRASH_2, true),
                 move |app: &mut App, tx: &mut Tx| {
-                    if let Some(sheet) = app.dialog_as::<Self>() {
-                        sheet.ask_delete(&name, tx.clock());
+                    if let Some(menu) = app.dialog_as::<Self>() {
+                        menu.ask_delete(&name, tx.clock());
                     }
                 },
             );
@@ -151,13 +151,13 @@ impl BranchSheet {
     }
 }
 
-/// A branch to be deleted, and the question at the foot of the sheet.
+/// A branch to be deleted, and the question at the foot of the menu.
 pub(super) struct Deletes {
     name: String,
     pub(super) ask: Ask,
 }
 
-impl BranchSheet {
+impl BranchMenu {
     /// Asks whether the branch `name` is deleted. `now` is the window's clock.
     pub(in crate::git) fn ask_delete(&mut self, name: &str, now: f64) {
         self.deletes = Some(Deletes {
@@ -180,18 +180,18 @@ impl BranchSheet {
         }
     }
 
-    /// The question, as the foot of the sheet.
+    /// The question, as the foot of the menu.
     pub(super) fn question(&self, look: &Look) -> Option<Vec<El>> {
         let asked = &self.deletes.as_ref()?.ask;
         let yes = |app: &mut App, _: &mut Tx| {
-            app.in_dialog(|sheet: &mut Self, app| {
-                sheet.delete(app);
+            app.in_dialog(|menu: &mut Self, app| {
+                menu.delete(app);
                 News::Some
             });
         };
         let no = |app: &mut App, _: &mut Tx| {
-            if let Some(sheet) = app.dialog_as::<Self>() {
-                sheet.deletes = None;
+            if let Some(menu) = app.dialog_as::<Self>() {
+                menu.deletes = None;
             }
         };
         Some(ask::foot(look, "branches", asked, false, yes, no))
