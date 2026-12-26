@@ -13,7 +13,6 @@ use crate::app::App;
 use crate::dialog::Dialog;
 use crate::finder::whole;
 use crate::keys;
-use crate::list::lit;
 use crate::signs;
 
 /// Rows a page is, when the list does not say.
@@ -199,7 +198,7 @@ pub fn found(look: &Look, name: &str, typed: &str, font: rune::TextStyle, ink: C
         .flatten()
         .map(|(_, places)| places)
         .unwrap_or_default();
-    lit(name.to_owned(), &places, font, ink, look.colors.accent_text).truncate()
+    maia_ui::found(look, name, &places, font, ink)
 }
 
 /// The inks of a row's name and of the rest, where the keyboard is and elsewhere.

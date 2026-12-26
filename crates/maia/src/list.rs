@@ -22,7 +22,7 @@ use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
 use maia_ui::{Look, dot, icons, style};
-use rune::{Color, El, ScrollPos, Span, Tx, WheelEvent};
+use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
@@ -230,41 +230,19 @@ pub fn about_item(app: &App, tab: &Tab, id: u32, item: &Item<'_>) -> String {
 
 /// A name with the letters that the filter found in the accent.
 pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, ink: Color) -> El {
+    let (name, places) = name_found(app, tab, item);
+    maia_ui::found(&app.look, &name, &places, font, ink)
+}
+
+/// The name as it is shown, and which of its letters the filter found.
+fn name_found(app: &App, tab: &Tab, item: &Item<'_>) -> (String, Vec<usize>) {
     let name = name_of(item, app.settings.show_ext);
     let typed = tab.filter.text.as_str();
     let places = (!typed.is_empty())
         .then(|| Needle::new(&tab.wanted().words).places(&name))
         .flatten()
-        .filter(|(_, places)| !places.is_empty());
-    let places = places.map(|(_, places)| places).unwrap_or_default();
-    lit(name, &places, font, ink, app.look.colors.accent_text)
-}
-
-/// `name` with the letters at `places`, counted in letters and in order, in the colour `found`.
-pub fn lit(name: String, places: &[usize], font: rune::TextStyle, ink: Color, found: Color) -> El {
-    if places.is_empty() {
-        return rune::text(name).font(font).color(ink).nowrap();
-    }
-    let mut spans: Vec<Span> = Vec::new();
-    let mut run: Option<(usize, usize)> = None;
-    let mut push = |run: Option<(usize, usize)>| {
-        if let Some((from, to)) = run {
-            spans.push(Span::new(from, to).color(found).weight(650.0));
-        }
-    };
-    let mut places = places.iter().peekable();
-    for (n, (at, letter)) in name.char_indices().enumerate() {
-        let hit = places.next_if_eq(&&n).is_some();
-        let end = at + letter.len_utf8();
-        match (&mut run, hit) {
-            (Some((_, to)), true) => *to = end,
-            (None, true) => run = Some((at, end)),
-            (Some(_), false) => push(run.take()),
-            (None, false) => {}
-        }
-    }
-    push(run);
-    rune::rich(name, spans).font(font).color(ink).nowrap()
+        .map(|(_, places)| places);
+    (name, places.unwrap_or_default())
 }
 
 /// A dot for each colour that the file at `path` was given.
