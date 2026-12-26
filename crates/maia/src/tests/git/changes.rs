@@ -47,7 +47,9 @@ fn a_narrow_page_goes_from_change_to_change() {
     stage.press("enter");
     assert!(stage.shows("Ask the pilots about the new buoy.") && !stage.shows("Stage All"));
     tap(&mut stage, "step/-1");
-    until(&mut stage, |stage| stage.shows("for _ in 0..3 {"));
+    until(&mut stage, |stage| {
+        stage.shows("use std::time::{Duration, SystemTime};")
+    });
     tap(&mut stage, "step/1");
     until(&mut stage, |stage| {
         stage.shows("Ask the pilots about the new buoy.")

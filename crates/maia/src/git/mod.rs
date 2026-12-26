@@ -30,6 +30,7 @@ use maia_config::settings::IgnoredFiles;
 use maia_git::OwnProgram;
 use maia_git::Repository;
 use maia_git::act::{Changes, Finished, Op, Refused};
+use maia_git::branches::Branches;
 use maia_git::status::{Ignored, Statuses};
 use rune::Tx;
 
@@ -90,6 +91,8 @@ pub struct Git {
     agreed: Vec<(PathBuf, Vec<OwnProgram>)>,
     /// Messages of commits that were typed and not yet used, by work tree.
     drafts: Vec<(PathBuf, [String; 2])>,
+    /// The branches as the menu had them last, to show while they are read again.
+    branches: Option<(PathBuf, Branches)>,
     github: github::GitHub,
     /// A commit to show once the repository at the path is known.
     wanted: Option<(PathBuf, String)>,
@@ -110,6 +113,7 @@ impl Git {
             made: Vec::new(),
             agreed: Vec::new(),
             drafts: Vec::new(),
+            branches: None,
             github: github::GitHub::default(),
             wanted: None,
         }
