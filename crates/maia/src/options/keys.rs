@@ -4,7 +4,7 @@ use maia_config::Command;
 use maia_config::keys::{Binding, Chord, write};
 use maia_ui::{
     Button, Dialog as Sheet, IconButton, Kind, Look, TextField, icons, key_caps, line, notice,
-    style,
+    style, to_be_replaced,
 };
 use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, WakeKey};
 
@@ -44,9 +44,7 @@ impl KeyEditor {
     /// About `command`.
     pub fn new(app: &App, command: Command) -> Self {
         let alias = app.saved.aliases.get(command.info().id);
-        let mut alias = TextEdit::new(alias.map_or("", String::as_str));
-        alias.anchor = 0;
-        alias.focus = alias.text.len();
+        let alias = to_be_replaced(alias.map_or("", String::as_str));
         Self {
             command,
             state: State::Shows,
