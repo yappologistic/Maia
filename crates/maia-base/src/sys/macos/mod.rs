@@ -8,6 +8,7 @@ pub(crate) mod copying;
 pub mod desktop;
 pub mod extents;
 pub(crate) mod folder;
+pub(crate) mod internet;
 pub(crate) mod known;
 pub(crate) mod letters;
 pub mod memory;

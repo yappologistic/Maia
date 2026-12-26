@@ -274,6 +274,7 @@ impl Archives {
         let listing = self.list(archive, cancel)?;
         let paths = [path.to_path_buf()];
         unpack::unpack(&packed, &state, Some((&paths, &listing)), &stage.path())?;
+        unpack::pass_mark_on(archive, &stage.path(), &state)?;
         let unpacked = unpack::found(stage.inside(), path)?;
         private_folder(opened.parent().unwrap_or(&folder))?;
         match unpacked.move_to(&Place::new(&opened)?) {

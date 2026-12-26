@@ -7,7 +7,7 @@
 use maia_base::tool::Tools;
 
 /// What those machines cannot have: the system, what it is, and why.
-const ABSENT: [(&str, &str, &str); 11] = [
+const ABSENT: [(&str, &str, &str); 12] = [
     (
         "linux",
         MOUNTING,
@@ -15,6 +15,7 @@ const ABSENT: [(&str, &str, &str); 11] = [
     ),
     ("linux", ADMINISTRATOR, "the tests do not run as one"),
     ("linux", JUNCTIONS, "only Windows has them"),
+    ("linux", MARKS, "it asks about no program"),
     (
         "macos",
         MOUNTING,
@@ -49,6 +50,8 @@ pub const ADMINISTRATOR: &str = "the rights of the administrator";
 pub const JUNCTIONS: &str = "junctions";
 /// Pipes that have a name in a folder.
 pub const PIPES: &str = "pipes with a name";
+/// What came from the internet is marked, so that the system asks before it is started.
+pub const MARKS: &str = "marks of what came from the internet";
 /// Words that files are marked with. Not every disk keeps them.
 pub const TAGS: &str = "a disk that keeps tags";
 /// Names of files that are no text.
