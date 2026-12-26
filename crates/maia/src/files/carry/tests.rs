@@ -48,10 +48,10 @@ fn files_go_into_the_folder_they_are_let_go_on_and_come_back() {
 fn keys_say_whether_things_are_copied_or_linked() {
     let mut stage = stage();
     let into = stage.item("into");
-    stage.hold("ctrl");
+    stage.hold("copying");
     drag(&mut stage, "a.txt", &into);
     assert!(stage.is("into/a.txt") && stage.is("a.txt"));
-    stage.hold("ctrl shift");
+    stage.hold("linking");
     drag(&mut stage, "b.txt", &into);
     let link = fs::read_link(stage.path("into/b.txt")).unwrap();
     assert_eq!(link, stage.path("b.txt"));
@@ -335,7 +335,7 @@ fn keys_pressed_on_the_way_change_what_is_said() {
     stage.window.frame(0.02);
     stage.window.frame(0.02);
     assert_eq!(stage.app().carry_does().as_deref(), Some("Move to into"));
-    stage.hold("ctrl");
+    stage.hold("copying");
     stage.window.frame(0.02);
     assert_eq!(stage.app().carry_does().as_deref(), Some("Copy to into"));
     stage.window.pointer_up(to.0, to.1);
@@ -348,7 +348,7 @@ fn nothing_is_copied_into_the_trash() {
     let mut stage = stage();
     let trash = stage.folder.path().join("trash/files");
     let place = format!("place/{}", trash.display());
-    stage.hold("ctrl");
+    stage.hold("copying");
     drag(&mut stage, "a.txt", &place);
     stage.hold("");
     assert!(stage.is("a.txt"), "the original was moved there");

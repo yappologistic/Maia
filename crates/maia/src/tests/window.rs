@@ -51,12 +51,7 @@ fn letters_over_the_list_do_what_the_settings_say() {
 fn keys_with_shift_are_known_by_what_they_type_without_it() {
     let mut stage = Stage::new(&["a.txt"]);
     let mut hold = |key, sign, base| {
-        let held = Mods {
-            ctrl: true,
-            cmd: true,
-            shift: true,
-            ..Mods::default()
-        };
+        let held = Stage::mods_of("ctrl shift");
         let press = PhysicalInput::Key {
             key,
             mods: held,
