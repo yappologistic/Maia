@@ -131,11 +131,17 @@ impl Stage {
 
     /// Draws until it is so, for what works out of sight.
     pub fn comes_to(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
+        self.soon(what, is);
+        self.rest();
+    }
+
+    /// The same without the rest, while something else is still at work.
+    pub(super) fn soon(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
         let end = Instant::now() + LONGEST_UNSEEN;
         while Instant::now() < end {
             self.window.frame(FRAME);
             if is(self) {
-                return self.rest();
+                return;
             }
             thread::sleep(Duration::from_millis(2));
         }
