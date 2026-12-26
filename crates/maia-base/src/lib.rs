@@ -4,9 +4,10 @@
 //! Nothing here knows the interface. Background work holds a [`Wake`] and calls it when it
 //! has something new; who is woken is not its business.
 //!
-//! The system calls that `rustix` does not wrap are in `sys`, the only place in the
-//! workspace where `unsafe` is allowed. Each use says why it is sound.
+//! What differs between Linux, macOS and Windows is in `sys`, the only place in the workspace
+//! where `unsafe` is allowed. Each use says why it is sound.
 
+pub mod crash;
 pub mod files;
 pub mod names;
 pub mod output;
@@ -20,6 +21,5 @@ pub mod uri;
 mod wake;
 pub mod work;
 
-pub use sys::confine::Sockets;
-pub use sys::{extents, memory, network, signals};
+pub use sys::{Sockets, can, extents, memory, network, pipes, signals};
 pub use wake::Wake;

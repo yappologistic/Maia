@@ -35,7 +35,7 @@ fn sleeper(tree: &Tree, name: &str, folder: &str, input: Stdio) -> Option<Runnin
             })
             .and_then(Result::ok)
     });
-    until(|| Process::read(running.0.id()).filter(|process| process.name == name));
+    until(|| Process::read(running.child.id()).filter(|process| process.name == name));
     Some(running)
 }
 
@@ -61,7 +61,7 @@ fn programs_are_found_by_how_they_hold_a_path() {
     let Some(one) = sleeper(&tree, "napper with a long name", "Photos", notes.into()) else {
         return;
     };
-    let one = one.0.id();
+    let one = one.child.id();
     let pids = [one, std::process::id()];
     let of = |path: &str| holds(&[tree.path(path)], &pids);
     assert_eq!(of("Photos"), [(one, How::Inside, "".into())]);
@@ -88,7 +88,7 @@ fn only_the_program_asked_about_is_stopped() {
     let Some(mut running) = sleeper(&tree, "napper", "", Stdio::null()) else {
         return;
     };
-    let process = Process::read(running.0.id()).unwrap();
+    let process = Process::read(running.child.id()).unwrap();
     let stale = Process {
         start: process.start + 1,
         ..process.clone()
@@ -97,7 +97,7 @@ fn only_the_program_asked_about_is_stopped() {
     assert!(process.is_alive(), "and the one with its number is let be");
     assert!(process.stop(false, SOON));
     assert!(!process.is_alive());
-    running.0.wait().unwrap();
+    running.child.wait().unwrap();
     assert!(process.stop(false, SOON));
     let own = Process::read(std::process::id()).unwrap();
     assert!(!own.stop(false, SOON));
@@ -126,7 +126,7 @@ fn a_program_that_stays_is_made_to_end() {
     until(|| holders.poll().then_some(()));
     assert_eq!(holders.count(), 1);
     let process = holders.row(0).unwrap().process.clone().unwrap();
-    assert_eq!(process.pid, running.0.id());
+    assert_eq!(process.pid, running.child.id());
     holders.stop(&process, false);
     assert!(holders.is_stopping(&process));
     let outlasted = until(|| {

@@ -14,20 +14,7 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
-/// Whom a confined program may still talk to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sockets {
-    /// Nobody.
-    None,
-    /// Its own parts, over sockets it makes itself. It cannot connect to one, which is what it
-    /// takes to have the desktop start a program for it. A message to one that takes them from
-    /// anybody, such as the log of the system, still gets through.
-    Own,
-    /// Programs on this computer: one that plays sound or has a window needs them. That goes for
-    /// every one that listens at a path, those that start other programs too, so this stops a
-    /// program that means harm only from reaching the network.
-    Local,
-}
+use super::super::Sockets;
 
 // The ways to change files that Landlock knows, by the version that brought them.
 const WRITE_FILE: u64 = 1 << 1;
@@ -207,12 +194,16 @@ fn filter(processor: u32, sockets: Sockets) -> [libc::sock_filter; LENGTH] {
 }
 
 /// Has the child start with what this module takes away already gone. Only `writable`, which are
-/// folders that exist, and what is below them can be changed by it.
+/// folders that exist, and what is below them can be changed by it. A program that a snap or firejail
+/// stands for is left alone: it is shut in already, and needs rights to do that to itself.
 pub(crate) fn confine(
     command: &mut Command,
     writable: &[&Path],
     sockets: Sockets,
 ) -> io::Result<()> {
+    if shuts_itself_in(Path::new(command.get_program())) {
+        return Ok(());
+    }
     let rules = landlock(writable)?;
     let filter = PROCESSOR.map(|processor| filter(processor, sockets));
     // SAFETY: the closure runs between fork and exec, where only async-signal-safe calls are
@@ -251,9 +242,18 @@ pub(crate) fn confine(
     Ok(())
 }
 
+/// Whether the program at `path` starts through one that confines it: `/snap/bin/ffmpeg` leads to
+/// `snap`, and firejail puts links to itself where programs are looked for first.
+fn shuts_itself_in(path: &Path) -> bool {
+    let real = std::fs::canonicalize(path).unwrap_or_default();
+    path.starts_with("/snap/bin")
+        || real.starts_with("/snap")
+        || matches!(real.file_name(), Some(name) if name == "snap" || name == "firejail")
+}
+
 /// Whether the kernel can keep a program from changing files.
 #[cfg(test)]
-pub(crate) fn has_landlock() -> bool {
+pub(crate) fn keeps_files() -> bool {
     landlock(&[]).is_ok_and(|rules| rules.is_some())
 }
 
@@ -265,7 +265,10 @@ pub(crate) fn keeps_to_own_names() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::tool::{NOWHERE, Tools};
 
     const HERE: u32 = 0xc000_003e;
 
@@ -334,5 +337,79 @@ mod tests {
             let other = answer(sockets, HERE ^ 1, libc::SYS_read, 0);
             assert_eq!(other, refuse, "another processor");
         }
+    }
+
+    #[test]
+    fn a_program_in_a_jail_of_its_own_is_known() {
+        let folder = std::env::temp_dir().join(format!("maia-jail-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        for name in ["firejail", "ffmpeg"] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        std::os::unix::fs::symlink("firejail", folder.join("ffplay")).unwrap();
+        assert!(shuts_itself_in(&folder.join("ffplay")));
+        assert!(shuts_itself_in(Path::new("/snap/bin/ffmpeg")));
+        assert!(!shuts_itself_in(&folder.join("ffmpeg")));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_confined_program_does_not_get_at_the_desktop() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener};
+        // Perl, for a shell cannot do it.
+        let Ok(perl) = Tools::system().tool("perl") else {
+            return;
+        };
+        drop(perl);
+        let name = format!("maia-desktop-{}", std::process::id());
+        let path = std::env::temp_dir().join(&name);
+        let _ = fs::remove_file(&path);
+        let _by_path = UnixListener::bind(&path).unwrap();
+        let address = SocketAddr::from_abstract_name(&name).unwrap();
+        let _by_name = UnixListener::bind_addr(&address).unwrap();
+        let connects = |address: &str, confined: Option<Sockets>| {
+            let script = "use Socket; socket(my $s, AF_UNIX, SOCK_STREAM, 0) or exit 1; \
+                          my $at = $ARGV[0]; $at =~ s/^@/\\0/; \
+                          connect($s, pack('S a*', AF_UNIX, $at)) or exit 1;";
+            let mut perl = Tools::system().tool("perl").unwrap();
+            perl = perl.args(["-e", script, address]);
+            if let Some(sockets) = confined {
+                perl = perl.confined(NOWHERE, sockets);
+            }
+            perl.run().unwrap().ok()
+        };
+        let (path_name, name) = (path.to_str().unwrap(), format!("@{name}"));
+        for address in [path_name, &name] {
+            assert!(connects(address, None), "without it, it could: {address}");
+            for sockets in [Sockets::None, Sockets::Own] {
+                assert!(!connects(address, Some(sockets)), "{address} {sockets:?}");
+            }
+        }
+        assert!(connects(path_name, Some(Sockets::Local)), "sound needs it");
+        if keeps_to_own_names() {
+            assert!(!connects(&name, Some(Sockets::Local)));
+        }
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn it_has_no_terminal_to_ask_on() {
+        let answer = Tools::system()
+            .tool("cat")
+            .unwrap()
+            .arg("/proc/self/stat")
+            .run()
+            .unwrap()
+            .text();
+        let after = answer.rsplit_once(") ").unwrap().1;
+        let fields: Vec<&str> = after.split(' ').collect();
+        let (session, terminal) = (fields[3], fields[4]);
+        assert_eq!((terminal, session), ("0", fields[2]), "{answer}");
+        let ours = fs::read_to_string("/proc/self/stat").unwrap();
+        assert_ne!(
+            ours.rsplit_once(") ").unwrap().1.split(' ').nth(3),
+            Some(session)
+        );
     }
 }
