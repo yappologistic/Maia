@@ -372,7 +372,7 @@ impl Picker {
         }
         let path = match (name.strip_prefix("~/"), shown.folder) {
             (Some(rest), _) => self.home.join(rest),
-            (None, _) if name.starts_with('/') => name.into(),
+            (None, _) if Path::new(name).is_absolute() => name.into(),
             (None, Some(folder)) => folder.join(name),
             (None, None) => {
                 return Step::Say("Choose a folder on this computer to save in".into());
