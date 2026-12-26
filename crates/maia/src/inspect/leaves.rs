@@ -8,7 +8,7 @@ use maia_media::office;
 use maia_media::preview::{Page, Pages, Shown, page_side};
 use maia_media::viewer::Seen;
 use maia_ui::{IconButton, Item, icons, line, style, words};
-use rune::{Align, Cursor, Drag, El, Key, KeyEvent, Phase, Tx, WheelEvent};
+use rune::{Align, Cursor, Drag, El, Key, KeyEvent, Tx, WheelEvent};
 
 use super::canvas;
 use super::facts::Fact;
@@ -204,16 +204,10 @@ impl Show for Leaves {
                     true
                 })
                 .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
-                    let Some(leaves) = app.inspect.show_as::<Self>(id) else {
-                        return;
-                    };
-                    if drag.phase == Phase::Down {
-                        drag.data_xy = leaves.camera.offset;
-                    } else {
-                        let [x, y] = drag.data_xy;
-                        leaves.camera.offset = [x + drag.dx, y + drag.dy];
+                    if let Some(leaves) = app.inspect.show_as::<Self>(id)
+                        && canvas::drag(&mut leaves.camera, drag, tx)
+                    {
                         leaves.stay();
-                        tx.instant();
                     }
                 }),
         }
