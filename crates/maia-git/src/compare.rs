@@ -102,7 +102,7 @@ pub fn compare(
     let git = Git::open(repository)?;
     let commit = |name: &str| {
         let found = git.commit(name)?;
-        found.ok_or_else(|| odd(&format!("git doesn't know {name}")))
+        found.ok_or_else(|| odd(format!("git doesn't know {name}")))
     };
     let (mut old, mut new) = (commit(old)?, commit(new)?);
     let split = git.line(["merge-base", &old, &new])?;
