@@ -4,6 +4,7 @@ use maia_ops::{Clash, Conflict, Job, Phase};
 use maia_ui::{Button, IconButton, Kind, Look, icons, line, meter, style, words};
 use rune::{Color, Cursor, Drag, El, Phase as Press, TextStyle, Tx};
 
+use super::super::common::GONE_FOR_GOOD;
 use super::Ended;
 use super::panel::{Moving, Panel, pause};
 use crate::app::App;
@@ -115,6 +116,8 @@ fn question(app: &App, id: u64, clash: &Clash) -> El {
         clash.name(),
         folder.unwrap_or_default()
     );
+    let gone =
+        (!clash.no_trash.is_empty()).then(|| words(GONE_FOR_GOOD, style::META, look.colors.danger));
     let both = ("Keep Both", Conflict::KeepBoth);
     let other = if clash.folders {
         ("Merge", Conflict::Merge)
@@ -148,6 +151,7 @@ fn question(app: &App, id: u64, clash: &Clash) -> El {
         .gap(8.0)
         .mt(4.0)
         .child(words(what, style::TEXT, look.colors.ink))
+        .children(gone)
         .child(rune::row().gap(8.0).children(answers).child(more))
 }
 

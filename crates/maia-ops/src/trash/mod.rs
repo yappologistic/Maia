@@ -3,6 +3,7 @@
 //! [`sys::trash`](crate::sys::trash).
 
 mod index;
+mod missing;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -16,6 +17,7 @@ use crate::remove;
 pub(crate) use crate::sys::trash::{AT_ONCE, Throwing};
 use crate::sys::trash::{Bins, Kept};
 pub(crate) use index::{Index, real};
+pub use missing::NoTrash;
 
 /// Something in the trash.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +50,12 @@ impl Trash {
     /// A trash at `home` for everything but what is below one of `disks`, which are treated as
     /// disks of their own. For tests, which must not touch the person's.
     pub fn at(home: &Path, disks: &[PathBuf]) -> Self {
-        Self(Bins::at(home, disks))
+        Self(Bins::at(home, disks, &[]))
+    }
+
+    /// The same, for tests, where what is below one of `disks` is on a disk that can have none.
+    pub fn missing_at(home: &Path, disks: &[PathBuf]) -> Self {
+        Self(Bins::at(home, disks, disks))
     }
 
     /// Puts `path` in the trash. A link goes itself, not what it points to; those on the way to

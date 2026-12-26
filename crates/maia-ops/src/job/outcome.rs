@@ -8,6 +8,7 @@ use maia_base::files::is_in_use;
 use maia_base::{say, the_bin};
 
 use crate::permissions::Permitted;
+use crate::trash::NoTrash;
 use crate::undo::{Made, Record};
 
 /// The problems, and the remarks, kept word for word. Of a folder of a million unreadable files
@@ -223,6 +224,9 @@ pub struct Outcome {
     pub record: Option<Record>,
     /// Asked for before the job can be done; it is then started again.
     pub locked: Option<Locked>,
+    /// Where what it replaces would be gone for good. The person has to be told of that before it is
+    /// done; it is then [started again](super::Engine::start_told).
+    pub unkept: NoTrash,
 }
 
 impl Outcome {

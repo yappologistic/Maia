@@ -75,6 +75,19 @@ impl Edit {
         Label::new(verb, crate::job::counted(pictures, "pictures"))
     }
 
+    /// Those whose place another takes, but for the ones we made ourselves a moment ago.
+    pub(crate) fn replaced(&self) -> Vec<PathBuf> {
+        let Self::Turn {
+            pictures, again, ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let is_ours = |path: &PathBuf| again.iter().any(|(ours, _)| ours == path);
+        let theirs = pictures.iter().filter(|path| !is_ours(path));
+        theirs.cloned().collect()
+    }
+
     /// What it is done to.
     pub fn pictures(&self) -> &[PathBuf] {
         match self {

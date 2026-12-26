@@ -6,7 +6,6 @@ use std::time::{Duration, SystemTime};
 
 use maia_base::Wake;
 use maia_base::tool::Tools;
-use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
 use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
@@ -15,10 +14,10 @@ use super::*;
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
 use crate::copy::tests::{SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, read, tree, until, write};
-use crate::job::{Engine, Note, Outcome, Remark, Task};
+use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
-use crate::trash::tests::{FORBIDDEN, FULL};
+use crate::trash::tests::FULL;
 use crate::undo::{Kind, Record};
 
 fn copying(f: &Fixture, names: &[&str], into: &str) -> Transfer {
@@ -671,23 +670,95 @@ fn what_cannot_go_to_the_trash_just_now_is_not_replaced() {
     }
 }
 
+/// A disk without a trash with "a.txt" on it, and "a.txt" and "b.txt" that are to go there.
+fn without_a_trash(name: &str) -> (Fixture, Engine) {
+    let f = Fixture::new(name);
+    f.write("disk/in/a.txt", "old");
+    f.write("disk/src/a.txt", "new");
+    f.write("disk/src/b.txt", "b");
+    let trash = Trash::missing_at(&f.path("Trash"), &[f.path("disk")]);
+    let engine = Engine::new(trash, Tools::system(), Wake::none());
+    (f, engine)
+}
+
 #[test]
-fn what_is_replaced_on_a_disk_without_a_trash_is_said_to_be_gone() {
-    let f = Fixture::new("trash-never");
-    let (outcome, said, now, trashed) = replaced_at(&f, FORBIDDEN);
-    assert!(outcome.is_ok(), "{}", texts(&outcome));
-    assert_eq!((now.as_str(), trashed), ("new", 0));
-    let lost = Remark {
-        path: f.path(FORBIDDEN).join("in/a.txt"),
-        what: Note::NotKept,
+fn what_the_person_was_not_told_of_is_not_deleted_for_something_else() {
+    let (f, engine) = without_a_trash("untold");
+    let old = f.path("disk/in/a.txt");
+    for task in [Task::Copy, Task::Move] {
+        f.write("disk/src/b.txt", "b");
+        let both = copying(&f, &["disk/src/a.txt", "disk/src/b.txt"], "disk/in");
+        let outcome = engine
+            .start(task(all(both, Conflict::Replace)), false)
+            .wait();
+        assert_eq!(outcome.problems.len(), 1, "{outcome:?}");
+        assert!(
+            texts(&outcome).contains("it was not replaced"),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            (read(&old), f.read("disk/src/a.txt")),
+            ("old".into(), "new".into())
+        );
+        // The others go on.
+        assert_eq!(f.read("disk/in/b.txt"), "b");
+        assert_eq!(fs::read_dir(f.path("disk/in")).unwrap().count(), 2);
+        fs::remove_file(f.path("disk/in/b.txt")).unwrap();
+    }
+}
+
+#[test]
+fn a_question_tells_where_there_is_no_trash_and_the_answer_holds() {
+    let (f, engine) = without_a_trash("told");
+    for (into, is_told) in [("here", false), ("disk/in", true)] {
+        f.write(&format!("{into}/a.txt"), "old");
+        let task = Task::Copy(all(copying(&f, &["disk/src/a.txt"], into), Conflict::Ask));
+        let job = engine.start(task.clone(), false);
+        let mut asked = None;
+        until("the question", || {
+            if let Phase::Asking(clash) = job.progress().phase {
+                asked = Some(clash);
+            }
+            asked.is_some()
+        });
+        assert_eq!(!asked.unwrap().no_trash.is_empty(), is_told, "{into}");
+        job.answer(Answer {
+            conflict: Conflict::Replace,
+            for_all: false,
+        });
+        let outcome = job.wait();
+        assert!(outcome.is_ok(), "{}", texts(&outcome));
+        assert_eq!(f.read(&format!("{into}/a.txt")), "new");
+        assert_eq!(engine.trash().list().len(), 1);
+        let said = task.said(&outcome).unwrap();
+        let gone = "The old “a.txt” was not kept";
+        assert_eq!(said.contains(gone), is_told, "{said}");
+    }
+}
+
+#[test]
+fn a_job_that_would_delete_what_it_replaces_waits_for_the_person_to_know() {
+    let (f, engine) = without_a_trash("sync-untold");
+    let to = f.path("disk/in/a.txt");
+    let sync = |name: &str| Task::Sync {
+        copies: vec![(f.path("disk/src/a.txt"), f.path("disk/in").join(name))],
+        remove: Vec::new(),
     };
-    assert_eq!(outcome.remarks, [lost]);
-    assert_eq!(
-        said.unwrap(),
-        format!(
-            "Copied a.txt to in. The old “a.txt” was not kept, as {THE_BIN} takes nothing from its disk"
-        )
-    );
+    let put_back = Task::PutBack {
+        version: f.path("disk/src/a.txt"),
+        to: to.clone(),
+    };
+    for task in [sync("a.txt"), put_back] {
+        fs::write(&to, "old").unwrap();
+        let refused = engine.start(task.clone(), false).wait();
+        assert!(!refused.is_ok() && !refused.unkept.is_empty());
+        assert_eq!(read(&to), "old");
+        let done = engine.start_told(task, false, refused.unkept).wait();
+        assert!(done.is_ok() && done.unkept.is_empty(), "{}", texts(&done));
+        assert_eq!(read(&to), "new");
+    }
+    // Nothing is replaced, so there is nothing to tell.
+    assert!(engine.start(sync("new.txt"), false).wait().is_ok());
 }
 
 /// Windows moves no folder that is worked in.

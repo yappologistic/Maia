@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::name_of;
+use crate::trash::NoTrash;
 
 /// What to do when the name something would get is taken.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,6 +41,9 @@ pub struct Clash {
     pub folders: bool,
     /// Further things of the job whose names are taken too, and are still to be asked about.
     pub others: usize,
+    /// Where the one there would be gone for good if it were replaced, which the person must read
+    /// before that is chosen.
+    pub no_trash: NoTrash,
 }
 
 impl Clash {
@@ -63,6 +67,7 @@ impl Clash {
             note: compared(here.modified().ok(), modified),
             folders: here.is_dir() && ours.is_some_and(|about| about.is_dir()),
             others: 0,
+            no_trash: NoTrash::default(),
         })
     }
 }

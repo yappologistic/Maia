@@ -33,6 +33,8 @@ struct Folders {
     home: PathBuf,
     /// Each has a trash of its own, for what is below it.
     disks: Vec<PathBuf>,
+    /// Those of them that can have none.
+    barren: Vec<PathBuf>,
 }
 
 impl Bins {
@@ -45,13 +47,15 @@ impl Bins {
     }
 
     /// A trash at `home` for everything but what is below one of `disks`, which are treated as
-    /// disks of their own. For tests, which must not touch the person's.
-    pub(crate) fn at(home: &Path, disks: &[PathBuf]) -> Self {
+    /// disks of their own; those that are `barren` can have none. For tests, which must not touch the
+    /// person's.
+    pub(crate) fn at(home: &Path, disks: &[PathBuf], barren: &[PathBuf]) -> Self {
         Self {
             notes: Notes::beside(home),
             folders: Some(Arc::new(Folders {
                 home: home.to_owned(),
                 disks: disks.to_owned(),
+                barren: barren.to_owned(),
             })),
         }
     }
@@ -81,6 +85,16 @@ impl Bins {
             seen.move_to(at)?;
         }
         done
+    }
+
+    /// Whether there can be no trash for what is in `folder`, whose path has no links.
+    pub(crate) fn is_missing(&self, folder: &Path) -> bool {
+        match &self.folders {
+            None => trash::is_missing(folder),
+            Some(folders) => folders
+                .disk_of(folder)
+                .is_some_and(|it| folders.barren.contains(it)),
+        }
     }
 
     fn put(&self, path: &Path, original: Option<&Path>) -> io::Result<Item> {
@@ -174,17 +188,25 @@ fn bin_on(disk: &Path) -> PathBuf {
 }
 
 impl Folders {
+    /// The disk that `path` is on, none for the one with the home trash.
+    fn disk_of(&self, path: &Path) -> Option<&PathBuf> {
+        let within = self.disks.iter().filter(|disk| path.starts_with(disk));
+        within.max_by_key(|disk| disk.as_os_str().len())
+    }
+
     /// Does what the system would with what is at `path`.
     fn throw(&self, path: &Path) -> io::Result<PathBuf> {
-        let within = self.disks.iter().filter(|disk| path.starts_with(disk));
-        let disk = within.max_by_key(|disk| disk.as_os_str().len());
+        let disk = self.disk_of(path);
+        if disk.is_some_and(|disk| self.barren.contains(disk)) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         let bin = disk.map_or_else(|| self.home.clone(), |disk| bin_on(disk));
         let out_of_order = |error: io::Error| {
             let why = say::error(&error);
             io::Error::other(format!("the trash of its disk can't be used ({why})"))
         };
         #[cfg(test)]
-        tests::refuse(disk.unwrap_or(&self.home), out_of_order)?;
+        crate::trash::tests::refuse(disk.unwrap_or(&self.home)).map_err(out_of_order)?;
         files::private_folder(&bin).map_err(out_of_order)?;
         let at = Place::new(path)?;
         let into = Place::new(&bin.join("x")).map_err(out_of_order)?;
@@ -297,13 +319,5 @@ pub(crate) mod tests {
     /// Where the trash is on the disk with the highest folder `top`.
     pub(crate) fn on_disk(top: &Path) -> PathBuf {
         bin_on(top)
-    }
-
-    /// Says what the system would of a disk that has room for no trash, or for none just now.
-    pub(super) fn refuse(top: &Path, now: fn(io::Error) -> io::Error) -> io::Result<()> {
-        crate::trash::tests::refuse(top).map_err(|error| match error.kind() {
-            io::ErrorKind::PermissionDenied => io::ErrorKind::Unsupported.into(),
-            _ => now(error),
-        })
     }
 }

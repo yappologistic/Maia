@@ -17,7 +17,7 @@ use crate::permissions::{self, Permitted};
 use crate::place::Place;
 use crate::rename;
 use crate::transfer::{Mover, Target, make_folders};
-use crate::trash::{Index, Item, gone};
+use crate::trash::{Index, Item, NoTrash, gone};
 
 /// Does it, and gives back as much of the change as was done.
 pub(crate) fn run(work: &Work<'_>, undoing: &Undoing) -> Option<Kind> {
@@ -212,7 +212,7 @@ impl Hand<'_> {
         let swapped = self.each(paths, |hand, path| {
             let item = hand.find(path)?;
             let (kept, target) = (hand.work.trash.find(&item)?, Place::new(path)?);
-            let old = landing::over(&kept.at, &target, hand.work.trash)?;
+            let old = landing::over(&kept.at, &target, hand.work.trash, &NoTrash::default())?;
             // It has left the trash, whose new entry is the other version.
             let _ = kept.forget();
             match old {
