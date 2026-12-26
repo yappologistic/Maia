@@ -1,5 +1,6 @@
 use std::fs;
 
+use maia_base::{bin, the_bin};
 use maia_config::Command;
 use rune::DragOperations;
 
@@ -81,7 +82,7 @@ fn what_will_happen_is_said_and_a_folder_never_goes_into_itself() {
     stage.window.pointer_move(to.0, to.1);
     stage.window.frame(0.02);
     stage.window.frame(0.02);
-    assert_eq!(stage.app().carry_does().as_deref(), Some("Move to Trash"));
+    assert_eq!(stage.app().carry_does().as_deref(), Some(concat!("Move to ", bin!())));
     stage.window.pointer_up(to.0, to.1);
     stage.rest();
     assert!(!stage.is("a.txt") && !stage.is("Music"));
@@ -356,7 +357,7 @@ fn nothing_is_copied_into_the_trash() {
     let paths = vec![stage.path("a.txt")];
     stage.app().bring(paths, trash, Way::Copy);
     stage.rest();
-    assert!(stage.is("a.txt") && stage.shows("Not into the trash"));
+    assert!(stage.is("a.txt") && stage.shows(concat!("Not into ", the_bin!())));
     drag(&mut stage, "a.txt", &place);
     assert!(!stage.is("a.txt"));
 }

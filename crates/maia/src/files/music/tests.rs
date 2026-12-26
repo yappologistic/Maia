@@ -1,5 +1,6 @@
 use std::fs;
 
+use maia_base::the_bin;
 use maia_config::Command;
 
 use crate::tests::Stage;
@@ -75,7 +76,7 @@ fn a_picture_chosen_with_them_becomes_their_cover() {
     stage.select(&["one.mp3", "cover.jpg"]);
     stage.run(Command::EditTags);
     assert!(stage.shows("Use cover.jpg") && stage.shows("First"));
-    assert!(stage.shows("The files as they were go to the trash"));
+    assert!(stage.shows(concat!("The files as they were go to ", the_bin!())));
     stage.click("music/cover/0");
-    assert!(!stage.shows("The files as they were go to the trash"));
+    assert!(!stage.shows(concat!("The files as they were go to ", the_bin!())));
 }
