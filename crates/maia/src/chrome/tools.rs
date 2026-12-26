@@ -76,13 +76,12 @@ impl Fit {
                 FILTER
             });
         }
-        // Where the filter has no field it is a button.
-        let more = if is_list && fit.filter.is_none() {
-            2.0
-        } else {
-            1.0
+        let filter = match fit.filter {
+            Some(wide) => wide,
+            None if is_list => BUTTON,
+            None => 0.0,
         };
-        let left = wide - fit.taken() - more * BUTTON - fit.filter.unwrap_or_default();
+        let left = wide - ways - filter;
         fit.path = Some(left.max(80.0));
         fit
     }
