@@ -168,11 +168,24 @@ type Told<S> = Rc<dyn Fn(&mut S, usize, &mut Tx)>;
 /// The height of a line, and the room at the edge of a menu.
 const LINE: f32 = 28.0;
 const EDGE: f32 = 4.0;
+/// The height of a name of what follows, and of a line that parts.
+const HEAD: f32 = 24.0;
+const RULE: f32 = 9.0;
 
 impl<'a> Menu<'a> {
     /// How far a menu that opens beside a line of another stands above that line, so that its
     /// first line is level with it.
     pub const RISE: f32 = EDGE + 1.0;
+
+    /// How high a menu with `items` and nothing above them is where there is room for it.
+    pub fn height(items: &[Item]) -> f32 {
+        let high = |item: &Item| match item {
+            Item::Rule => RULE,
+            Item::Head(_) => HEAD,
+            Item::Act { .. } => LINE,
+        };
+        items.iter().map(high).sum::<f32>() + Self::RISE * 2.0
+    }
 
     /// A menu with `items`. `key` is its own in the window.
     pub fn new(look: &'a Look, key: impl Into<String>, items: &'a [Item]) -> Self {
@@ -262,12 +275,13 @@ impl<'a> Menu<'a> {
             let el = match item {
                 Item::Rule => rune::el()
                     .w_full()
+                    .h(RULE)
                     .px(8.0)
-                    .py(4.0)
+                    .py((RULE - 1.0) / 2.0)
                     .child(rune::el().w_full().h(1.0).fill(c.line)),
                 Item::Head(name) => rune::row()
                     .w_full()
-                    .h(24.0)
+                    .h(HEAD)
                     .px(8.0)
                     .items_center()
                     .child(line(name.clone(), style::SMALL, c.quiet)),

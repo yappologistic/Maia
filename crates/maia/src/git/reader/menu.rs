@@ -62,8 +62,8 @@ impl Reader {
 
 impl App {
     /// What can be done with the file `at` of what the panel `id` shows.
-    pub(in crate::git) fn changed_file_menu(&mut self, id: Id, at: usize, tx: &mut Tx) {
-        let point = tx.press_point().map(|at| Hook::Point([at.x, at.y]));
+    pub(in crate::git) fn changed_file_menu(&mut self, id: Id, at: usize) {
+        let point = self.pointed.map(Hook::Point);
         if let Some(path) = reader_of(self, id).and_then(|reader| reader.path_at(at)) {
             self.file_menu(id, at, path, point);
         }

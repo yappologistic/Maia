@@ -198,15 +198,58 @@ fn menus_offer_only_what_fits() {
     assert!(of.contains(&"Batch Rename…".into()) && !of.contains(&"Picture".into()));
 }
 
+/// Where the menu that is open is: its left and top edge, its width and its height.
+fn place(stage: &Stage) -> [f32; 4] {
+    let elements = stage.window.elements();
+    let menu = elements.iter().find(|el| {
+        let key = el.key.as_deref().unwrap_or_default();
+        !el.exiting && key.starts_with("menu/") && key.ends_with("/0")
+    });
+    menu.expect("a menu is open").rect
+}
+
 #[test]
 fn a_press_with_the_other_button_opens_the_menu_there() {
-    let mut stage = Stage::new(&["a.txt", "b.txt"]);
-    let name = stage.called("row", "b.txt");
-    stage.right_click(&name);
-    assert_eq!(stage.chosen(), ["b.txt"]);
-    let (_, y) = stage.at(&name);
-    let menu = stage.app().popup.is_some();
-    assert!(menu && y > 0.0 && has(&stage, "Properties"));
+    for size in [13.0, 18.0] {
+        let mut stage = Stage::new(&["a.txt", "b.txt"]);
+        stage.app().settings.font_size = size;
+        stage.rest();
+        let name = stage.called("row", "b.txt");
+        stage.right_click(&name);
+        assert_eq!(stage.chosen(), ["b.txt"]);
+        let (x, y) = stage.at(&name);
+        let [left, top, wide, high] = place(&stage);
+        // It opens to the left where it has no room to the right.
+        let right = left + wide;
+        assert!((x - left).abs() < 2.0 || (x - right).abs() < 2.0, "{x}");
+        assert!((top - 2.0..top + high).contains(&y));
+        let zoom = stage.app().zoom();
+        assert!(right * zoom <= 1000.0 && top >= 0.0 && (top + high) * zoom <= 700.0);
+    }
+}
+
+#[test]
+fn a_menu_moves_up_to_show_all_of_it_and_stays_there_while_it_is_searched() {
+    let mut stage = Stage::sized((1000.0, 760.0), &["a.txt", "b.txt"]);
+    let side = stage.called("link", "Trash");
+    stage.right_click(&side);
+    assert!(has(&stage, "Empty Trash"));
+    let [left, top, ..] = place(&stage);
+    assert!(
+        left > 20.0 && top > 100.0,
+        "beside the place, not in a corner"
+    );
+    stage.press("escape");
+    menu_of(&mut stage, "b.txt");
+    let last = stage.at(&stage.called("menuitem", "Properties"));
+    let [_, top, _, high] = place(&stage);
+    assert!(
+        last.1 < top + high - 10.0 && top + high < 756.0,
+        "all of it"
+    );
+    stage.write("prop");
+    assert_eq!(place(&stage)[1].round(), top.round());
+    assert!(place(&stage)[3] < high / 2.0);
 }
 
 #[test]

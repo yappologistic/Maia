@@ -34,8 +34,10 @@ const WAKE: WakeKey = WakeKey::new(31);
 pub enum Hook {
     /// At a point of the window.
     Point([f32; 2]),
-    /// Under the element with this key.
+    /// Under the element with this key, in the room that there is.
     Under(String),
+    /// Under the item of a list with this key, or over it where that shows more.
+    Item(String),
 }
 
 /// One of the menus that are open beside each other.
@@ -61,6 +63,8 @@ pub struct Popup {
     pub hook: Hook,
     /// As it was given, before pinned lines were put first.
     whole: Lines,
+    /// How high its lines are when nothing is typed.
+    high: f32,
     /// The menu itself and those that are open beside it. The first is always there.
     levels: Vec<Level>,
     /// What is typed to find a line.
@@ -124,6 +128,9 @@ impl Popup {
         } else {
             self.whole.find(typed, pins)
         };
+        if typed.is_empty() {
+            self.high = Menu::height(&lines.items);
+        }
         let first = Item::step(&lines.items, None, true);
         self.levels = vec![Level {
             marked: first.filter(|_| !typed.is_empty()),
@@ -195,21 +202,23 @@ impl Popup {
 }
 
 impl App {
-    /// Opens a menu of `lines` at `hook`, or where the pointer pressed.
+    /// Opens a menu of `lines` at `hook`, else where the pointer was pressed. When a key asked for
+    /// it, it comes where the menu was that offered it, or under the bar.
     pub fn open_menu(&mut self, mut lines: Lines, hook: Option<Hook>, tx: &mut Tx) {
         lines.trim();
         if lines.is_empty() {
             return;
         }
-        let pressed = || {
-            tx.press_point()
-                .map(|point| Hook::Point([point.x, point.y]))
-        };
-        let hook = hook.or_else(pressed).unwrap_or(Hook::Point([60.0, 60.0]));
+        let last = self.popup_at.take();
+        let hook = hook
+            .or_else(|| self.pointed.map(Hook::Point))
+            .or(last)
+            .unwrap_or_else(|| self.under_bar());
         let id = self.number();
         let mut popup = Popup {
             hook,
             whole: lines,
+            high: 0.0,
             levels: Vec::new(),
             query: TextEdit::new(""),
             sign: None,
