@@ -133,14 +133,7 @@ fn without_swap(part: &Place, target: &Place, trash: &Trash) -> io::Result<Old> 
     let old = match trash.put_as(target, None) {
         Ok(item) => Old::Trashed(item),
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            // Not in the trash, then: set aside until the new one is in its place.
-            let aside = target.part_for(target.name());
-            target.move_to(&aside)?;
-            if let Err(error) = part.move_to(target) {
-                aside.move_to(target)?;
-                return Err(error);
-            }
-            return remove::ours(&aside).map(|()| Old::Gone);
+            return set_aside(part, target).map(|()| Old::Gone);
         }
         Err(error) => return Err(error),
     };
@@ -151,6 +144,27 @@ fn without_swap(part: &Place, target: &Place, trash: &Trash) -> io::Result<Old> 
         return Err(error);
     }
     Ok(old)
+}
+
+/// Puts what is at `part` in the place of something of ours at `target`, which nobody will miss.
+pub(crate) fn over_ours(part: &Place, target: &Place) -> io::Result<()> {
+    match part.swap_with(target) {
+        Ok(()) => remove::ours(part),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => set_aside(part, target),
+        Err(error) => Err(error),
+    }
+}
+
+/// Puts what is at `part` in the place of what is at `target`, which is taken away once the new one
+/// is there.
+fn set_aside(part: &Place, target: &Place) -> io::Result<()> {
+    let aside = target.part_for(target.name());
+    target.move_to(&aside)?;
+    if let Err(error) = part.move_to(target) {
+        aside.move_to(target)?;
+        return Err(error);
+    }
+    remove::ours(&aside)
 }
 
 #[cfg(test)]
@@ -217,7 +231,12 @@ mod tests {
     fn an_old_one_that_can_go_nowhere_is_not_cleared_away() {
         let f = Fixture::new("over-kept");
         f.write("a.txt", "new");
-        let target = Place::new(&f.write("gone/a.txt", "")).unwrap();
+        let target = Place::new(&f.folder("gone").join("a.txt")).unwrap();
+        if cfg!(windows) {
+            // A folder that is worked in stays there.
+            assert!(fs::remove_dir(f.path("gone")).is_err());
+            return;
+        }
         fs::remove_dir_all(f.path("gone")).unwrap();
         let stage = Stage::new(&f.place("a.txt"), OsStr::new("a.txt")).unwrap();
         let part = stage.place("new");

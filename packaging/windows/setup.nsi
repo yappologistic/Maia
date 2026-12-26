@@ -45,7 +45,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define MUI_WELCOMEPAGE_TEXT "Maia ${VERSION} is installed for you alone, into$\r$\n$INSTDIR$\r$\n$\r$\nNothing else on this computer is changed: no file types, nothing that starts with Windows, no administrator."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\maia.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Maia"
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Maia is removed from this computer. Your settings stay, in case you come back; docs/platforms.md says where they are."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Maia is removed from this computer. Your settings stay in case you come back, in$\r$\n$APPDATA\Maia and $LOCALAPPDATA\Maia. Delete those two yourself if you do not want them."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES

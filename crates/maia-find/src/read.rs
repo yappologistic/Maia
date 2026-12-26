@@ -9,12 +9,13 @@ use maia_base::folder::Folder;
 /// The first read of a file. Most are smaller, and are read in one go.
 pub(crate) const BLOCK: usize = 64 << 10;
 
-/// Opens the file at `path`. A link is refused, and nothing is waited for.
-pub(crate) fn open_itself(path: &Path) -> io::Result<File> {
+/// Opens the file at `path`, which nobody is to write to before it is closed (see
+/// [`Folder::file_at_rest`]). A link is refused, and nothing is waited for.
+pub(crate) fn open_at_rest(path: &Path) -> io::Result<File> {
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
-    Folder::open(folder, true)?.file(name)
+    Folder::open(folder, true)?.file_at_rest(name)
 }
 
 /// Memory to read into, used again for every file.
@@ -81,7 +82,7 @@ mod tests {
         let tree = Tree::new();
         let text: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
         let path = tree.file("a", &text);
-        let mut file = open_itself(&path).unwrap();
+        let mut file = open_at_rest(&path).unwrap();
         let mut buffer = Buffer::default();
         assert!(!buffer.fill(&mut file, 1000).unwrap());
         assert_eq!(buffer.bytes(), &text[..1000]);
@@ -97,10 +98,10 @@ mod tests {
         let tree = Tree::new();
         tree.file("a", "x");
         if tree.link("a", "link") {
-            assert!(open_itself(&tree.path("link")).is_err());
+            assert!(open_at_rest(&tree.path("link")).is_err());
         }
         if maia_testkit::pipe(&tree.path("pipe")) {
-            let mut pipe = open_itself(&tree.path("pipe")).unwrap();
+            let mut pipe = open_at_rest(&tree.path("pipe")).unwrap();
             assert!(Buffer::default().fill(&mut pipe, 10).unwrap(), "at its end");
         }
     }

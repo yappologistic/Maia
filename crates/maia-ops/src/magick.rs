@@ -35,11 +35,16 @@ impl Picture {
         let file = open_plain(path).ok_or_else(|| io::Error::other("it can't be read"))?;
         let mut start = Vec::new();
         (&file).take(START).read_to_end(&mut start)?;
-        (&file).seek(SeekFrom::Start(0))?;
         let format = format(&start).ok_or_else(|| {
             io::Error::other("it is not a picture, or not of a kind that can be read")
         })?;
         Ok(Self { file, format })
+    }
+
+    /// Its file, to be read from the start.
+    fn input(mut self) -> io::Result<File> {
+        self.file.seek(SeekFrom::Start(0))?;
+        Ok(self.file)
     }
 
     /// Whether a file of its kind can hold several pictures: pages, or the steps of one that
@@ -156,7 +161,7 @@ pub(crate) fn write(
     let tool = tool.arg(format!("{}:{of}", picture.format)).args(args);
     let tool = tool.arg(format!("{format}:-"));
     let written = to.try_clone()?;
-    let program = Program::new(state, tool).input(picture.file).output(to);
+    let program = Program::new(state, tool).input(picture.input()?).output(to);
     let ended = program.run(|_| false)?;
     if !ended.ok {
         return Err(complaint(&ended.complaint));
@@ -173,10 +178,12 @@ pub(crate) fn count(tools: &Tools, state: &State, picture: Picture) -> io::Resul
     let tool = tool.arg(format!("{}:-", picture.format));
     let tool = tool.args(["-format", "%s\n", "info:"]);
     let mut count = 0;
-    let ended = Program::new(state, tool).input(picture.file).run(|line| {
-        count += usize::from(matches!(line, Said::Out(line) if !line.is_empty()));
-        false
-    })?;
+    let ended = Program::new(state, tool)
+        .input(picture.input()?)
+        .run(|line| {
+            count += usize::from(matches!(line, Said::Out(line) if !line.is_empty()));
+            false
+        })?;
     if count == 0 {
         return Err(complaint(&ended.complaint));
     }
@@ -189,15 +196,17 @@ pub(crate) fn size(tools: &Tools, state: &State, picture: Picture) -> io::Result
     let tool = tool.arg(format!("{}:-[0]", picture.format));
     let tool = tool.args(["-format", "%w %h %[orientation]\n", "info:"]);
     let mut said = Vec::new();
-    let ended = Program::new(state, tool).input(picture.file).run(|line| {
-        if let Said::Out(line) = line
-            && said.len() + line.len() < MOST_PRINTED
-        {
-            said.extend_from_slice(line);
-            said.push(b'\n');
-        }
-        false
-    })?;
+    let ended = Program::new(state, tool)
+        .input(picture.input()?)
+        .run(|line| {
+            if let Said::Out(line) = line
+                && said.len() + line.len() < MOST_PRINTED
+            {
+                said.extend_from_slice(line);
+                said.push(b'\n');
+            }
+            false
+        })?;
     let said = String::from_utf8_lossy(&said);
     let mut words = said.split_whitespace();
     let mut side = || words.next()?.parse::<u32>().ok().filter(|&side| side > 0);

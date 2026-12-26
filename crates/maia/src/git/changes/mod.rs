@@ -38,6 +38,8 @@ pub struct Changes {
     page: work::Page,
     /// The file the keyboard is at.
     at: Option<(List, PathBuf)>,
+    /// Its place in its list, which the next one gets when it leaves.
+    place: usize,
     /// The keyboard is at the change of that file. In a narrow panel only one of the two is
     /// shown.
     pub is_inside: bool,
@@ -78,6 +80,7 @@ impl Changes {
             repository: repository.clone(),
             page,
             at: None,
+            place: 0,
             is_inside: false,
             line: None,
             summary: TextEdit::default(),
@@ -162,17 +165,26 @@ impl Changes {
         lines
     }
 
-    /// The file moved to the other list, or is gone: the keyboard goes to it, or to the one
-    /// that is in its place.
+    /// The file moved to the other list, or is gone. Who reads its change goes on reading; in the
+    /// lists the keyboard is at the one that came in its place, so that one key after another
+    /// takes file after file.
     fn stay(&mut self) {
         let Some(work) = self.page.work() else { return };
         let is_in = |list: List, path: &Path| work.list(list).iter().any(|it| it.path == path);
         let at = match self.at.take() {
             Some((list, path)) if is_in(list, &path) => Some((list, path)),
-            Some((_, path)) => LISTS
-                .into_iter()
-                .find(|&list| is_in(list, &path))
-                .map(|list| (list, path)),
+            Some((list, path)) => {
+                let moved = LISTS.into_iter().find(|&list| is_in(list, &path));
+                let moved = moved.map(|list| (list, path));
+                let last = work.list(list).len().checked_sub(1);
+                let next = last.and_then(|last| work.list(list).get(self.place.min(last)));
+                let next = next.map(|file| (list, file.path.clone()));
+                if self.is_inside {
+                    moved.or(next)
+                } else {
+                    next.or(moved)
+                }
+            }
             None => None,
         };
         let first = || {
@@ -207,6 +219,11 @@ impl Changes {
             self.page.toggle(*list, path);
         }
         self.at = at;
+        let place = self.at.as_ref().and_then(|(list, path)| {
+            let files = self.page.work()?.list(*list);
+            files.iter().position(|it| it.path == *path)
+        });
+        self.place = place.unwrap_or(self.place);
         if is_new {
             self.across = 0.0;
             self.line = None;

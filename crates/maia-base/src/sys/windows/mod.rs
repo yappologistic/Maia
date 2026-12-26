@@ -7,6 +7,7 @@ pub(crate) mod cloud;
 pub(crate) mod confine;
 mod copying;
 pub mod desktop;
+pub mod digest;
 pub(crate) mod disk;
 pub mod door;
 pub mod extents;

@@ -101,17 +101,24 @@ fn copies_of_another_size_are_made_beside_pictures() {
     let Some(photo) = photo(&f) else { return };
     magick(f.root(), &["-size", "400x300", "gradient:", "big.png"]);
     magick(f.root(), &["-size", "300x600", "gradient:", "shot.jpg"]);
-    fs::rename(f.path("shot.jpg"), f.path("shot [1]: x%d.jpg")).unwrap();
+    // Not every system takes such a name.
+    let odd = ["shot [1]: x%d", "shot [1] x%d"];
+    let odd = odd.into_iter().find(|name| f.takes(name.as_ref())).unwrap();
+    let shot = format!("{odd}.jpg");
+    fs::rename(f.path("shot.jpg"), f.path(&shot)).unwrap();
     let mut stack = Stack::default();
     let resize = |names: &[&str], size| {
         let pictures = names.iter().map(|name| f.path(name)).collect();
         Task::Picture(Edit::Resize { pictures, size })
     };
-    let both = ["big.png", "shot [1]: x%d.jpg"];
+    let both = ["big.png", &shot];
     let task = resize(&both, Size::Percent(50.0));
     assert_eq!(task.label().change(), "Resize 2 pictures");
     let outcome = f.done(task.clone(), &mut stack);
-    let made = ["big (200 px).png", "shot [1]: x%d (300 px).jpg"].map(|name| f.path(name));
+    let made = [
+        f.path("big (200 px).png"),
+        f.path(&format!("{odd} (300 px).jpg")),
+    ];
     assert_eq!(outcome.made, made);
     assert_eq!(task.said(&outcome).unwrap(), "Saved 2 resized copies");
     assert!(stored(&made[0]).starts_with("200 150 ") && stored(&made[1]).starts_with("150 300 "));
@@ -237,7 +244,7 @@ fn every_page_of_a_picture_is_turned_or_none() {
         let one = |path: &Path| {
             let format = ["-format", "%w %h\n", "info:"];
             let args: Vec<_> = [path.to_str().unwrap()].into_iter().chain(format).collect();
-            magick(f.root(), &args).unwrap()
+            magick(f.root(), &args).unwrap().replace('\r', "")
         };
         assert_eq!(one(&picture), "40 20\n40 20\n", "{name}");
         // By its name it could hold only one.

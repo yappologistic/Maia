@@ -1,5 +1,3 @@
-use maia_base::folder::About;
-
 use super::*;
 use crate::testing::{Tree, slashed, until};
 
@@ -198,7 +196,7 @@ fn a_file_written_to_meanwhile_is_noticed() {
     let tree = Tree::new();
     let path = tree.file("a", "some words");
     let file = std::fs::File::open(&path).unwrap();
-    let before = About::of(&file).unwrap();
+    let before = find::settled(&file, &Cancel::new()).unwrap();
     assert!(find::stayed(&file, &before));
     // The time is set back, as some programs do: the time of the change itself can't be.
     std::fs::write(&path, "same words").unwrap();

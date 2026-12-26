@@ -15,7 +15,6 @@ use maia_base::files::open_plain;
 use maia_base::{paths, say};
 
 use crate::encoding::{Encoding, Written};
-use crate::stamp::Stamp;
 use crate::sys::replace::Replacement;
 
 /// The largest file that is edited here, in bytes. In a longer one, typing would lag.
@@ -40,7 +39,6 @@ pub struct Edit {
     target: PathBuf,
     written: Written,
     breaks: Breaks,
-    stamp: Stamp,
     /// The text as it was read or last saved.
     saved: String,
     /// The file is what was saved last, so that there is nothing in it to keep.
@@ -140,7 +138,6 @@ impl Edit {
         let target = paths::real(path).map_err(Refused::Unreadable)?;
         let missing = || Refused::Unreadable(io::ErrorKind::InvalidInput.into());
         let file = open_plain(&target).ok_or_else(missing)?;
-        let stamp = Stamp::of(&file).map_err(Refused::Unreadable)?;
         let mut bytes = Vec::new();
         // One that grows while it is read is not read without end.
         file.take(LARGEST + 1)
@@ -161,7 +158,6 @@ impl Edit {
             target,
             written,
             breaks,
-            stamp,
             saved: text.clone(),
             is_ours: false,
         };
@@ -203,7 +199,7 @@ impl Edit {
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
         let bytes = self.bytes(text)?;
-        if anyway == Anyway::No && self.changed_since()? {
+        if anyway == Anyway::No && self.changed_since() {
             return Err(Unsaved::Ask(Doubt::Changed));
         }
         let new = Replacement::write(&self.target, &bytes, anyway)?;
@@ -218,11 +214,9 @@ impl Edit {
         anyway: Anyway,
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
-        let new_stamp = new.stamp()?;
         let mut before = Before::Nothing;
         if let Some(old) = new.put_in_place()? {
-            let is_known = |stamp| self.is_known(stamp, &old.path());
-            let is_known = old.stamp().is_ok_and(is_known);
+            let is_known = self.is_known(&old.path());
             // Someone may have written it in the last moment. Then theirs goes back.
             if anyway == Anyway::No && !is_known {
                 old.put_back()?;
@@ -240,7 +234,6 @@ impl Edit {
             }
         }
         self.is_ours = true;
-        self.stamp = new_stamp;
         Ok(before)
     }
 
@@ -255,20 +248,15 @@ impl Edit {
         self.written.write(&text).map_err(unknown)
     }
 
-    fn changed_since(&self) -> Result<bool, Unsaved> {
-        // The link leads to another file now, or to none.
-        if paths::real(&self.path).ok().as_ref() != Some(&self.target) {
-            return Ok(true);
-        }
-        let stamp = Stamp::at(&self.target)?;
-        Ok(!self.is_known(stamp, &self.target))
+    /// Whether the link leads to another file now, or to none, or the file has another text.
+    fn changed_since(&self) -> bool {
+        let leads_there = paths::real(&self.path).ok().as_ref() == Some(&self.target);
+        !leads_there || !self.is_known(&self.target)
     }
 
-    /// Whether the file has the text that is known. One that was only touched has.
-    fn is_known(&self, stamp: Stamp, path: &Path) -> bool {
-        if stamp == self.stamp {
-            return true;
-        }
+    /// Whether the file has the text that is known. Its times would not say so for sure: two
+    /// changes in one moment get the same ones, and some programs set them back.
+    fn is_known(&self, path: &Path) -> bool {
         let bytes = maia_base::files::read_start(path, LARGEST + 4);
         bytes.is_some_and(|bytes| self.bytes(&self.saved).is_ok_and(|saved| saved == bytes))
     }

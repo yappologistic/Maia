@@ -237,7 +237,7 @@ impl App {
     fn tree_key(&mut self, open: bool, all: bool) -> bool {
         let id = self.panels.active();
         let tab = self.tab();
-        let Some(at) = tab.choice.at(&tab.view) else {
+        let Some(at) = tab.at() else {
             return false;
         };
         let (Some(item), Some(path)) = (tab.item(at), tab.path_of(at)) else {

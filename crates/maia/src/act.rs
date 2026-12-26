@@ -110,7 +110,7 @@ impl App {
             | Command::DeletePermanent
             | Command::Duplicate
             | Command::Rename => tab.is_real() && self.has_targets(),
-            Command::Activate => self.has_targets() || tab.choice.first(&tab.view).is_some(),
+            Command::Activate => self.has_targets() || tab.first().is_some(),
             Command::ToggleBookmark => !self.to_bookmark().is_empty(),
             _ => return self.can_inspect(command),
         })

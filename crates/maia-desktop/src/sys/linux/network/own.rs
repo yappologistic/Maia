@@ -23,6 +23,55 @@ use crate::sys::drives::octal;
 /// A server far away or a phone with many files may take this long.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// A program that mounts phones or cameras.
+struct Mounter {
+    name: &'static str,
+    /// The arguments that choose the device, when the program can be told of it.
+    args: fn(&Device) -> Option<Vec<String>>,
+    /// Whether it goes on running where it was started.
+    stays: bool,
+    /// Whether it only counts devices, so that it is asked only when there is one to count.
+    only_counts: bool,
+}
+
+impl Mounter {
+    const fn new(name: &'static str, args: fn(&Device) -> Option<Vec<String>>) -> Self {
+        Self {
+            name,
+            args,
+            stays: false,
+            only_counts: false,
+        }
+    }
+}
+
+/// The first that is there is taken.
+const PHONES: [Mounter; 4] = [
+    Mounter::new("jmtpfs", |device| {
+        let (bus, number) = device.numbers?;
+        Some(vec![format!("-device={bus},{number}")])
+    }),
+    Mounter {
+        stays: true,
+        ..Mounter::new("go-mtpfs", |device| {
+            Some(vec!["-dev".into(), plain(&device.serial)?])
+        })
+    },
+    Mounter::new("aft-mtp-mount", |device| {
+        Some(vec!["-D".into(), plain(&device.serial)?])
+    }),
+    Mounter {
+        only_counts: true,
+        ..Mounter::new("simple-mtpfs", |_| {
+            Some(vec!["--device".into(), "1".into()])
+        })
+    },
+];
+const CAMERAS: [Mounter; 1] = [Mounter::new("gphotofs", |device| {
+    let (bus, number) = device.numbers?;
+    Some(vec!["--port".into(), format!("usb:{bus:03},{number:03}")])
+})];
+
 impl Network {
     /// The points in the list of mounts that are in the folder of ours.
     fn own_mounts(&self) -> Vec<PathBuf> {
@@ -150,48 +199,7 @@ impl Network {
 
     /// Mounts a phone or a camera with the first program there is for it.
     pub(super) fn mount_device(&self, device: &Device) -> Result<PathBuf, Failure> {
-        type Args = fn(&Device) -> Option<Vec<String>>;
-        /// The programs with the arguments that choose the device. The last says whether it
-        /// goes on running where it was started.
-        const PHONES: [(&str, Args, bool); 4] = [
-            (
-                "jmtpfs",
-                |device| {
-                    let numbers = device
-                        .numbers
-                        .map(|(bus, number)| format!("-device={bus},{number}"));
-                    numbers.map(|numbers| vec![numbers])
-                },
-                false,
-            ),
-            (
-                "go-mtpfs",
-                |device| Some(vec!["-dev".into(), plain(&device.serial)?]),
-                true,
-            ),
-            (
-                "aft-mtp-mount",
-                |device| Some(vec!["-D".into(), plain(&device.serial)?]),
-                false,
-            ),
-            // It counts devices, so it is asked only when there is one to count.
-            (
-                "simple-mtpfs",
-                |_| Some(vec!["--device".into(), "1".into()]),
-                false,
-            ),
-        ];
-        const CAMERAS: [(&str, Args, bool); 1] = [(
-            "gphotofs",
-            |device| {
-                let port = device
-                    .numbers
-                    .map(|(bus, number)| format!("usb:{bus:03},{number:03}"));
-                port.map(|port| vec!["--port".into(), port])
-            },
-            false,
-        )];
-        let programs: &[(&str, Args, bool)] = if device.is_camera { &CAMERAS } else { &PHONES };
+        let programs: &[Mounter] = if device.is_camera { &CAMERAS } else { &PHONES };
         let phones = || {
             usb::plugged(&self.usb)
                 .iter()
@@ -199,19 +207,19 @@ impl Network {
                 .count()
         };
         let mut refused = None;
-        for (program, args, stays) in programs {
-            let Ok(tool) = self.tools.tool(program) else {
+        for program in programs {
+            let Ok(tool) = self.tools.tool(program.name) else {
                 continue;
             };
-            if *program == "simple-mtpfs" && phones() > 1 {
+            if program.only_counts && phones() > 1 {
                 continue;
             }
-            let Some(args) = args(device) else {
+            let Some(args) = (program.args)(device) else {
                 continue;
             };
             let mounted = self.mount_own(&device.address(), &device.name, |folder| {
                 let tool = tool.args(args).arg(folder);
-                if *stays {
+                if program.stays {
                     tool.launch().map(|()| None)
                 } else {
                     tool.timeout(PATIENCE).run().map(Some)
@@ -235,72 +243,54 @@ impl Network {
         if login.user.starts_with('-') || login.user.contains(char::is_control) {
             return Err(Failure::Login);
         }
-        let mounted = if parts.scheme == "sftp" {
-            let sshfs = self
-                .tools
-                .tool("sshfs")
-                .map_err(|_| "Opening this needs gvfs or sshfs")?;
-            self.mount_own(address, &label(address), |folder| {
-                sftp(sshfs, &parts, login, folder)
-                    .timeout(PATIENCE)
-                    .run()
-                    .map(Some)
-            })
+        if parts.scheme == "sftp" {
+            self.with_sshfs(address, &parts, login)
         } else {
-            let remote = remote(&parts, login).ok_or("Opening this needs gvfs")?;
-            let have = self.tools.have("rclone");
-            if !have {
-                return Err("Opening this needs gvfs or rclone".into());
-            }
-            let password = self.obscured(login)?;
-            let rclone = || {
-                let tool = self.tools.tool("rclone")?;
-                // Its own settings are not needed, and what is asked for here is not kept.
-                let tool = tool.env("RCLONE_CONFIG", "/dev/null");
-                let tool = remote
-                    .settings
-                    .iter()
-                    .fold(tool, |tool, (name, value)| tool.env(name, value));
-                io::Result::Ok(match &password {
-                    Some(password) => tool.env(&format!("RCLONE_{}_PASS", remote.kind), password),
-                    None => tool,
-                })
+            self.with_rclone(address, &parts, login)
+        }
+    }
+
+    fn with_sshfs(&self, address: &str, parts: &Parts, login: &Login) -> Result<PathBuf, Failure> {
+        let sshfs = self
+            .tools
+            .tool("sshfs")
+            .map_err(|_| "Opening this needs gvfs or sshfs")?;
+        let mounted = self.mount_own(address, &label(address), |folder| {
+            let tool = sftp(sshfs, parts, login, folder);
+            tool.timeout(PATIENCE).run().map(Some)
+        });
+        mounted.map_err(|words| refused(&words))
+    }
+
+    fn with_rclone(&self, address: &str, parts: &Parts, login: &Login) -> Result<PathBuf, Failure> {
+        let remote = remote(parts, login).ok_or("Opening this needs gvfs")?;
+        if !self.tools.have("rclone") {
+            return Err("Opening this needs gvfs or rclone".into());
+        }
+        let password = self.obscured(login)?;
+        let rclone = |args: &[&str]| {
+            let tool = self.tools.tool("rclone")?.args(args);
+            // Its own settings are not needed, and what is asked for here is not kept.
+            let tool = tool.env("RCLONE_CONFIG", "/dev/null").timeout(PATIENCE);
+            let settings = remote.settings.iter();
+            let tool = settings.fold(tool, |tool, (name, value)| tool.env(name, value));
+            let tool = match &password {
+                Some(password) => tool.env(&format!("RCLONE_{}_PASS", remote.kind), password),
+                None => tool,
             };
-            self.mount_own(address, &label(address), |folder| {
-                // It would mount what it cannot read, so that is tried before.
-                let look = rclone()?.args(["lsf", "--max-depth", "1", "--retries", "1"]);
-                let look = look.args(["--contimeout", "15s", "--", &remote.path]);
-                let look = look.timeout(PATIENCE).run()?;
-                if !look.ok() {
-                    return Ok(Some(look));
-                }
-                let mount =
-                    rclone()?.args(["mount", "--daemon", "--vfs-cache-mode", "writes", "--"]);
-                mount
-                    .arg(&remote.path)
-                    .arg(folder)
-                    .timeout(PATIENCE)
-                    .run()
-                    .map(Some)
-            })
+            io::Result::Ok(tool.arg("--").arg(&remote.path))
         };
-        mounted.map_err(|words| {
-            let signs = [
-                "Permission denied",
-                "nauthorized",
-                "LOGON_FAILURE",
-                "ogin incorrect",
-                "530 ",
-            ];
-            if signs.iter().any(|sign| words.contains(sign)) {
-                Failure::Login
-            } else if words.contains("Host key verification failed") {
-                "This server was never seen before. Connect to it once with ssh in a terminal"
-                    .into()
-            } else {
-                words.into()
+        let mounted = self.mount_own(address, &label(address), |folder| {
+            // It would mount what it cannot read, so that is tried before.
+            let quick = ["--max-depth", "1", "--retries", "1", "--contimeout", "15s"];
+            let look = rclone(&[&["lsf"], &quick[..]].concat())?.run()?;
+            if !look.ok() {
+                return Ok(Some(look));
             }
-        })
+            let mount = rclone(&["mount", "--daemon", "--vfs-cache-mode", "writes"])?;
+            mount.arg(folder).run().map(Some)
+        });
+        mounted.map_err(|words| refused(&words))
     }
 
     /// The password the way rclone reads it.
@@ -325,6 +315,24 @@ impl Network {
 fn plain(serial: &str) -> Option<String> {
     let is_plain = serial.len() >= 4 && serial.bytes().all(|byte| byte.is_ascii_alphanumeric());
     is_plain.then(|| serial.to_owned())
+}
+
+/// What sshfs or rclone complained about, as something to do about it where that is known.
+fn refused(words: &str) -> Failure {
+    let signs = [
+        "Permission denied",
+        "nauthorized",
+        "LOGON_FAILURE",
+        "ogin incorrect",
+        "530 ",
+    ];
+    if signs.iter().any(|sign| words.contains(sign)) {
+        Failure::Login
+    } else if words.contains("Host key verification failed") {
+        "This server was never seen before. Connect to it once with ssh in a terminal".into()
+    } else {
+        words.into()
+    }
 }
 
 /// The last line of a complaint, without the time that some begin with.

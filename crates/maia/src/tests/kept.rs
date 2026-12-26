@@ -273,6 +273,9 @@ fn the_action_that_is_edited_is_followed_when_another_window_takes_one_out() {
     assert_eq!(actions(&stage), [("Two", "two -v"), ("Three", "three")]);
     stage.click("actions/delete");
     assert_eq!(actions(&stage), [("Three", "three")]);
+    stage.click("actions/back");
+    assert_eq!(actions(&stage), [("Two", "two -v"), ("Three", "three")]);
+    assert!(!stage.shows("Undo delete"), "it is back once");
 }
 
 #[test]

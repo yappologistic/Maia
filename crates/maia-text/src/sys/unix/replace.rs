@@ -15,7 +15,6 @@ use rustix::fs::{
 use rustix::io::Errno;
 
 use crate::edit::{Anyway, Doubt, Unsaved};
-use crate::stamp::Stamp;
 
 /// Bytes read of a file's attributes: their names, and the value of each. The kernel allows 64 KB,
 /// which nothing that goes with a text comes near.
@@ -102,10 +101,6 @@ impl Replacement {
         fchmod(&self.file, mode).map_err(io::Error::from)?;
         copy_attributes(old, &self.file, takes);
         Ok(())
-    }
-
-    pub(crate) fn stamp(&self) -> io::Result<Stamp> {
-        Stamp::of(&self.file)
     }
 
     /// Takes the place of the old file. Gives that, when there was one.
@@ -198,10 +193,6 @@ impl Old {
     /// Where it is now.
     pub(crate) fn path(&self) -> PathBuf {
         self.at.join(&self.name)
-    }
-
-    pub(crate) fn stamp(&self) -> io::Result<Stamp> {
-        Stamp::at(&self.path())
     }
 
     /// Puts it where it was, in place of the new one, which goes. When that fails it stays where
