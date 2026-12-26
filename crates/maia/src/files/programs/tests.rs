@@ -99,13 +99,8 @@ fn a_photo_that_is_marked_as_a_program_is_none() {
 #[test]
 fn a_program_is_run_only_after_a_yes() {
     let mut stage = Stage::new(&["tool", "a.txt"]);
-    let (program, out) = (stage.path("tool"), stage.folder.path().join("ran"));
-    std::fs::write(
-        &program,
-        format!("#!/bin/sh\necho yes > {}\n", out.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (home, out) = (stage.path(""), stage.folder.path().join("ran"));
+    maia_testkit::stand_in(&home, "tool", &format!("echo yes > '{}'", out.display()));
     stage.run(Command::Refresh);
     stage.select(&["tool"]);
     stage.run(Command::Activate);

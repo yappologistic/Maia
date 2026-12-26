@@ -296,9 +296,12 @@ fn lines_are_picked_with_the_keyboard() {
 #[test]
 fn a_hook_of_the_repository_is_asked_about_once() {
     let mut stage = changes(demo::changed);
-    let hook = stage.path("harbor/.git/hooks/pre-commit");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    program_at(&hook, "echo ran >> \"$(git rev-parse --git-dir)/ran\"");
+    let hooks = stage.path("harbor/.git/hooks");
+    maia_testkit::stand_in(
+        &hooks,
+        "pre-commit",
+        "echo ran >> \"$(git rev-parse --git-dir)/ran\"",
+    );
     let count = |stage: &Stage| stage.git(&["rev-list", "--count", "HEAD"]);
     let before = count(&stage);
     let commit = |stage: &mut Stage| {
@@ -330,7 +333,11 @@ fn a_hook_of_the_repository_is_asked_about_once() {
     // Unless it is another one by then.
     until(&mut stage, |stage| !stage.shows("README.md"));
     let before = count(&stage);
-    program_at(&hook, "echo other >> \"$(git rev-parse --git-dir)/other\"");
+    maia_testkit::stand_in(
+        &hooks,
+        "pre-commit",
+        "echo other >> \"$(git rev-parse --git-dir)/other\"",
+    );
     stage.write_file("README.md", "# The harbor\n");
     stage.git(&["add", "README.md"]);
     until(&mut stage, |stage| stage.shows("Staged"));
