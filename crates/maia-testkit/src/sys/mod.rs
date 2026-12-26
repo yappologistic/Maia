@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(not(target_os = "linux"))]
+mod others;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -14,6 +16,8 @@ use maia_base::tool::Tools;
 
 #[cfg(target_os = "linux")]
 pub use linux::SilentDisk;
+#[cfg(not(target_os = "linux"))]
+pub use others::SilentDisk;
 #[cfg(unix)]
 pub use unix::is_private;
 #[cfg(unix)]

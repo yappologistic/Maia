@@ -150,7 +150,7 @@ fn a_paste_waits_for_those_before_it_only_when_they_meet() {
         go_on(&mut stage);
         assert_eq!(*done.borrow(), ["third"]);
     });
-    drop(disk);
+    disk.take_away();
     stage.rest();
     assert_eq!(done.borrow().last(), Some(&"second"));
     assert_eq!(names(&stage, "other"), ["b.txt"]);
@@ -203,7 +203,7 @@ fn a_share_that_does_not_answer_is_gone_to_without_a_wait() {
         stage.app().go(id, crate::tab::Moment::new(dead));
         go_on(&mut stage);
     });
-    drop(disk);
+    disk.take_away();
     stage.rest();
 }
 
@@ -310,7 +310,7 @@ fn a_smart_folder_on_a_share_that_does_not_answer_keeps_nobody_waiting() {
         stage.app().open_smart(id, smart("near", docs.clone()));
         stage.soon("the last one", |stage| stage.app().tab().path == docs);
     });
-    drop(disk);
+    disk.take_away();
     stage.rest();
     assert!(
         stage
@@ -336,7 +336,7 @@ fn the_shelf_and_bookmarks_take_what_is_on_a_share_that_does_not_answer() {
         go_on(&mut stage);
         assert_eq!(stage.app().files.shelf.paths().len(), 2);
     });
-    drop(disk);
+    disk.take_away();
     stage.comes_to("the folder is marked", |stage| {
         stage.app().saved.bookmarks.contains(&dead)
     });

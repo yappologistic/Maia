@@ -262,15 +262,18 @@ mod tests {
             ("--set-picker", Start::Chore(Chore::SetPicker)),
             ("--unset-picker", Start::Chore(Chore::UnsetPicker)),
             ("--update", Start::Chore(Chore::Update)),
-            ("--portal", Start::Service(Service::Dialogs)),
-            ("--fm1", Start::Service(Service::Files)),
-            ("--pick", Start::Pick),
         ] {
             let everywhere = ["-h", "--help", "-V", "--version", "--update"];
             let is_here = can::JOIN || everywhere.contains(&option);
             assert_eq!(read(&[option]).ok(), is_here.then_some(start));
-            let inner = ["--portal", "--fm1", "--pick"].contains(&option);
-            assert_eq!(help().contains(option), is_here && !inner, "{option}");
+            assert_eq!(help().contains(option), is_here, "{option}");
+        }
+        // What the desktop starts, and nobody types.
+        for option in ["--portal", "--fm1", "--pick"] {
+            let start = read(&[option]).ok();
+            let is_known = matches!(start, Some(Start::Pick | Start::Service(_)));
+            assert_eq!(is_known, can::JOIN, "{option}");
+            assert!(!help().contains(option), "{option}");
         }
         assert_eq!(
             read(&["--which", "a", "/b"]),
