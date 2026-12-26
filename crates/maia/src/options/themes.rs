@@ -238,6 +238,8 @@ pub fn small(look: &Look, theme: &Theme) -> El {
     ];
     let sheet = rune::col()
         .grow(1.0)
+        .shrink()
+        .min_w(0.0)
         .h_full()
         .padding(5.0)
         .gap(1.0)
@@ -251,7 +253,7 @@ pub fn small(look: &Look, theme: &Theme) -> El {
                 .px(6.0)
                 .pt(8.0)
                 .gap(4.0)
-                .children(code.map(|color| bar(12.0, color))),
+                .children(code.map(|color| bar(12.0, color).shrink().min_w(0.0))),
         );
     rune::row()
         .padding(8.0)

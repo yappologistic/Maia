@@ -186,12 +186,12 @@ impl Welcome {
         let dots = (0..count).map(|at| {
             let on = at == self.at;
             rune::el()
-                .size(if on { 16.0 } else { 6.0 }, 6.0)
-                .radius(look.corner(3.0))
+                .size(if on { 15.0 } else { 5.0 }, 5.0)
+                .radius(look.corner(2.5))
                 .fill(if on { c.accent } else { c.faint })
         });
         rune::row()
-            .gap(6.0)
+            .gap(5.0)
             .items_center()
             .role("img")
             .label(format!("Page {} of {count}", self.at + 1))
@@ -208,8 +208,7 @@ impl Welcome {
                 .el()
         });
         let next = match (self.at, self.is_last(), self.pages) {
-            (_, true, Pages::Tour) => "Start using Maia",
-            (_, true, Pages::News) => "Done",
+            (_, true, _) => "Done",
             (0, _, Pages::Tour) => "Get started",
             _ => "Continue",
         };
@@ -303,12 +302,13 @@ impl Welcome {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
+            .pr(20.0)
             .child(words);
         let left = rune::col()
             .w(side)
             .h_full()
             .pl(44.0)
-            .pr(36.0)
+            .pr(EDGE)
             .pb(EDGE)
             .child(words)
             .child(self.foot(app));
