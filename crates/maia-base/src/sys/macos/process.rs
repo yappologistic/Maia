@@ -1,9 +1,13 @@
 use std::fs::OpenOptions;
 use std::io::{self, Seek, Write};
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use rustix::event::kqueue::{Event, EventFilter, EventFlags, ProcessEvents, kevent, kqueue};
+use rustix::process::Pid;
 
 pub(crate) use super::super::unix::process::{Group, on_its_own};
 use super::super::unix::process::{keep_open, own_session};
@@ -18,19 +22,31 @@ pub(crate) fn bytes_read(_: &Child, _: &Group) -> Option<u64> {
     None
 }
 
-/// The end of a program. Nothing wakes for it, so it is looked at every now and then.
+/// Becomes readable when a program ends. There is none for one that has ended already.
 #[derive(Debug)]
-pub(crate) struct End;
+pub(crate) struct End(Option<OwnedFd>);
 
 impl End {
-    pub(crate) fn of(_: &Child) -> Self {
-        Self
+    pub(crate) fn of(child: &Child) -> Self {
+        let pid = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
+        Self(pid.and_then(|pid| end_of(pid).ok()))
     }
 
-    #[expect(clippy::unused_self, reason = "on other systems it is asked for")]
     pub(crate) fn wakes(&self) -> Option<BorrowedFd<'_>> {
-        None
+        self.0.as_ref().map(AsFd::as_fd)
     }
+}
+
+/// A queue that holds one event from the moment the process ends.
+fn end_of(pid: Pid) -> io::Result<OwnedFd> {
+    let queue = kqueue()?;
+    let flags = ProcessEvents::EXIT;
+    let filter = EventFilter::Proc { pid, flags };
+    let event = Event::new(filter, EventFlags::ADD, std::ptr::null_mut());
+    let none: &mut [Event] = &mut [];
+    // SAFETY: the event names a process and no descriptor that could be closed too early.
+    unsafe { kevent(&queue, &[event], none, Some(Duration::ZERO)) }?;
+    Ok(queue)
 }
 
 /// What a program is given besides its arguments lives in the command here.

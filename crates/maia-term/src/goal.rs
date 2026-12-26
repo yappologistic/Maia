@@ -8,7 +8,6 @@ use maia_base::Wake;
 use maia_base::work::{self, lock};
 
 use crate::link::{Target, link_at, resolve, target_of};
-use crate::pty::folder_link;
 use crate::screen::Screen;
 use crate::screen::read::{Place, Span};
 
@@ -64,12 +63,13 @@ impl Goals {
     }
 
     /// The link at a cell and the text it takes, once it is known to lead somewhere. `wake` is
-    /// called when that was found out.
+    /// called when that was found out, and `here` tells where a relative path starts from when the
+    /// shell never said so.
     pub(crate) fn at(
         &mut self,
         screen: &Screen,
         place: Place,
-        pid: u32,
+        here: impl FnOnce() -> Option<PathBuf>,
         wake: &Wake,
     ) -> Option<(Span, Goal)> {
         let changes = screen.changes();
@@ -90,7 +90,7 @@ impl Goals {
                     path,
                     folder: screen.folder().map(PathBuf::from),
                 };
-                let (path, is_folder) = lock(&self.ask(question, pid, wake)).clone()??;
+                let (path, is_folder) = lock(&self.ask(question, here, wake)).clone()??;
                 Goal::Path {
                     path,
                     is_folder,
@@ -101,7 +101,12 @@ impl Goals {
         Some((span, goal))
     }
 
-    fn ask(&mut self, question: Question, pid: u32, wake: &Wake) -> Answer {
+    fn ask(
+        &mut self,
+        question: Question,
+        here: impl FnOnce() -> Option<PathBuf>,
+        wake: &Wake,
+    ) -> Answer {
         if let Some((_, answer)) = self.asked.iter().find(|(asked, _)| *asked == question) {
             return Arc::clone(answer);
         }
@@ -111,10 +116,8 @@ impl Goals {
         }
         self.asked.push((question.clone(), Arc::clone(&answer)));
         let (slot, wake) = (Arc::clone(&answer), wake.clone());
+        let folder = question.folder.or_else(here);
         work::start("terminal link", move || {
-            let folder = question
-                .folder
-                .or_else(|| std::fs::read_link(folder_link(pid)).ok());
             let found = resolve(&question.path, folder.as_deref(), &maia_base::paths::home());
             *lock(&slot) = Some(found);
             wake.wake();

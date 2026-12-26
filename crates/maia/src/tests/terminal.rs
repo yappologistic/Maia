@@ -24,10 +24,8 @@ impl Stage {
     /// Gives new terminals a program that prints `text` and then repeats what is typed.
     fn terminal_prints(&mut self, text: &str) {
         let script = format!("printf '{text}'; exec cat");
-        self.app().terminal_runs(maia_term::Program {
-            path: "/bin/sh".into(),
-            arguments: ["-c".into(), script.into()].to_vec(),
-        });
+        self.app()
+            .terminal_runs(maia_term::Program::new("/bin/sh").args(["-c", &script]));
     }
     /// The middle of a cell of the terminal, in the window.
     fn cell(&mut self, column: f32, row: f32) -> (f32, f32) {

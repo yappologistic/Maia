@@ -16,5 +16,6 @@ pub(crate) mod places;
 pub(crate) mod process;
 pub mod random;
 pub mod signals;
+pub mod terminal;
 mod wide;
 mod words;

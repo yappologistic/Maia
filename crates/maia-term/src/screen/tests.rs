@@ -429,11 +429,8 @@ fn answers_and_modes() {
         screen.application_cursor() && screen.bracketed_paste() && screen.shape == CursorShape::Bar
     );
     assert_eq!(screen.view().cursor, None);
-    t.feed(b"\x1b]0;my\x01 title\x07\x1b]7;file://host/tmp/a%20b\x1b\\");
-    assert_eq!(
-        (t.screen.title(), t.screen.folder()),
-        ("my title", Some(Path::new("/tmp/a b")))
-    );
+    t.feed(b"\x1b]0;my\x01 title\x07");
+    assert_eq!(t.screen.title(), "my title");
     assert_eq!(
         rows(&terminal(10, 1, "\x1b(0lqk\x1b(Bq")),
         ["┌─┐q"],
@@ -457,16 +454,50 @@ fn nothing_a_program_wrote_is_sent_back() {
     );
 }
 
+/// The address of `folder`, on a computer with a name.
+fn address_of(folder: &Path) -> String {
+    maia_base::uri::from_path(folder).replacen("file://", "file://host", 1)
+}
+
+#[test]
+fn a_shell_says_its_folder() {
+    let folder = std::env::temp_dir().join("a b;c");
+    let said = |command: String| {
+        let screen = terminal(20, 2, format!("\x1b]{command}\x1b\\")).screen;
+        screen.folder().map(Path::to_owned)
+    };
+    assert_eq!(
+        said(format!("7;{}", address_of(&folder))),
+        Some(folder.clone())
+    );
+    assert_eq!(said(format!("9;9;{}", folder.display())), Some(folder));
+    assert_eq!(said("9;9;docs".to_owned()), None);
+}
+
+/// A prompt that comes over the network, say, is none of the shell that was started here.
+#[test]
+fn only_our_own_prompt_asks_for_certain() {
+    let mut t = terminal(20, 2, "\x1b]133;A;aid=maia\x07");
+    assert!(t.screen.is_asked_by_ours());
+    assert_eq!(t.screen.command_sent(), 1);
+    assert!(!t.screen.is_asked_by_ours());
+    t.feed(b"\x1b]133;A;aid=other\x07");
+    assert!(!t.screen.is_asked_by_ours());
+    assert_eq!(t.screen.command_sent(), 2);
+}
+
 /// A command longer than the parser keeps comes cut off. Half a folder is another folder.
 #[test]
 fn commands_that_were_cut_off_do_nothing() {
     let long = "x".repeat(9000);
+    let folder = std::env::temp_dir().join("ok");
+    let address = address_of(&folder);
     let t = terminal(
         20,
         2,
-        format!("\x1b]7;file://h/ok\x07\x1b]7;file://h/{long}\x07\x1b]8;;http://h/{long}\x07a"),
+        format!("\x1b]7;{address}\x07\x1b]7;{address}{long}\x07\x1b]8;;http://h/{long}\x07a"),
     );
-    assert_eq!(t.screen.folder(), Some(Path::new("/ok")));
+    assert_eq!(t.screen.folder(), Some(folder.as_path()));
     assert_eq!(t.screen.hyperlink(at(0, 0)), None);
     let many = ";a".repeat(40);
     assert_eq!(

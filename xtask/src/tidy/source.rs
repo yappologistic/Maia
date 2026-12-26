@@ -76,7 +76,6 @@ const MIXED: &[&str] = &[
     "crates/maia-git/",
     "crates/maia-media/",
     "crates/maia-ops/",
-    "crates/maia-term/",
 ];
 
 /// Whether `path` may know the system: below a folder `sys`, which has one interface for all.

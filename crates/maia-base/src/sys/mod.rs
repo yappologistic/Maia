@@ -19,6 +19,7 @@
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
 //! - `words`: what a person calls things there
+//! - `terminal`: a program on a terminal of its own
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
@@ -40,7 +41,7 @@ mod system;
 
 #[cfg(all(test, windows))]
 pub(crate) use system::links;
-pub use system::{can, extents, memory, network, pipes, random, signals};
+pub use system::{can, extents, memory, network, pipes, random, signals, terminal};
 pub(crate) use system::{clock, confine, disk, folder, mounts, output, places, process};
 
 /// Whom a confined program may still talk to.
@@ -56,4 +57,15 @@ pub enum Sockets {
     /// every one that listens at a path, those that start other programs too, so this stops a
     /// program that means harm only from reaching the network.
     Local,
+}
+
+/// Who reads what is typed on a [`terminal`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InFront {
+    /// The program that was started on it.
+    Itself,
+    /// One that this has started.
+    Another,
+    /// One of them. The system does not say which.
+    Either,
 }

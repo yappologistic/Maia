@@ -24,5 +24,5 @@ mod wake;
 pub mod words;
 pub mod work;
 
-pub use sys::{Sockets, can, extents, memory, network, pipes, random, signals};
+pub use sys::{InFront, Sockets, can, extents, memory, network, pipes, random, signals, terminal};
 pub use wake::Wake;
