@@ -183,8 +183,8 @@ pub trait Finds: Sized + 'static {
         Vec::new()
     }
 
-    /// What stands under the list.
-    fn note(&self, _: &App) -> Option<El> {
+    /// What stands under the list while the one at `at` is marked.
+    fn note(&self, _: &App, _: Option<usize>) -> Option<El> {
         None
     }
 
@@ -579,7 +579,7 @@ impl<T: Finds> Dialog for Finder<T> {
             .width(T::WIDTH)
             .title(title)
             .body([middle])
-            .body(self.kind.note(app))
+            .body(self.kind.note(app, self.marked()))
             .foot([about])
             .foot(self.kind.deeds(app))
             .foot(keys.take(if wide < NARROW { 2 } else { usize::MAX }));

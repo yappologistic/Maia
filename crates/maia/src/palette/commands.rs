@@ -3,7 +3,7 @@
 use maia_base::command_key;
 use maia_config::Command;
 use maia_config::commands::Category;
-use maia_ui::{IconButton, Inks, Part, badge, found, icons, key_caps, line, rail, style};
+use maia_ui::{IconButton, Inks, Part, badge, found, hairline, icons, key_caps, line, rail, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
 use super::signs::{of_category, sign};
@@ -395,16 +395,25 @@ impl Finds for Commands {
         ]
     }
 
-    fn about(&self, app: &App, at: Option<usize>) -> (String, bool) {
-        let Some(command) = at.and_then(|at| self.at(at)) else {
-            return Default::default();
-        };
-        let about = command.info().about;
-        let words = if app.can(command) {
-            about.to_owned()
-        } else {
-            format!("Not possible here. {about}")
-        };
-        (words, false)
+    /// What the marked one does, on a line of its own: beside the keys most would be cut off.
+    fn note(&self, app: &App, at: Option<usize>) -> Option<El> {
+        let look = &app.look;
+        let told = at.and_then(|at| self.at(at)).map(|command| {
+            let about = command.info().about;
+            if app.can(command) {
+                about.to_owned()
+            } else {
+                format!("Not possible here. {about}")
+            }
+        });
+        let told = line(told.unwrap_or_default(), style::META, look.colors.quiet);
+        let told = told.role("status").shrink().min_w(0.0);
+        let row = rune::row().w_full().h(ROW).px(18.0).items_center();
+        Some(
+            rune::col()
+                .w_full()
+                .child(hairline(look))
+                .child(row.child(told)),
+        )
     }
 }

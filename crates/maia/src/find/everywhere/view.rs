@@ -111,7 +111,7 @@ impl Finds for Everywhere {
         finder::nothing(app, words)
     }
 
-    fn note(&self, app: &App) -> Option<El> {
+    fn note(&self, app: &App, _: Option<usize>) -> Option<El> {
         note(self, app)
     }
 
