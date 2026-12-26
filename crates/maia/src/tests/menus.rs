@@ -36,6 +36,18 @@ fn the_menu_of_a_file_is_found_by_typing() {
 }
 
 #[test]
+fn the_menu_of_all_that_is_chosen_needs_no_cursor() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.press("ctrl a");
+    stage.press("shift f10");
+    assert!(has(&stage, "Copy As") && !has(&stage, "New Folder"));
+    // It hangs at the first of them.
+    let [_, top, ..] = place(&stage);
+    let first = stage.item("a.txt");
+    assert!(top - stage.at(&first).1 < 40.0);
+}
+
+#[test]
 fn the_keys_for_it_open_the_menu_of_what_is_chosen() {
     for key in ["menu", "shift f10"] {
         let mut stage = Stage::new(&["a.txt"]);

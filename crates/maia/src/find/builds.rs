@@ -171,7 +171,23 @@ impl Builds {
         }
     }
 
-    fn sort(&mut self) {
+    fn take_in(&mut self, heard: Vec<Heard>) {
+        for news in heard {
+            match news {
+                Heard::Found(found) => self.found.push(found),
+                Heard::Size(path, size) => {
+                    let known = self.found.iter_mut().find(|found| found.path == path);
+                    if let Some(found) = known {
+                        found.size = Some(size);
+                    }
+                }
+            }
+        }
+    }
+
+    /// All is found and added up: the largest come first.
+    fn end(&mut self) {
+        self.done = true;
         // One that nobody moved stays at the first, whichever that is.
         let here = self.found.get(self.at).filter(|_| self.moved);
         let here = here.map(|found| found.path.clone());
@@ -347,20 +363,9 @@ impl Dialog for Builds {
         if self.found.is_empty() {
             rows::take_keyboard(tx, LIST);
         }
-        for news in heard {
-            match news {
-                Heard::Found(found) => self.found.push(found),
-                Heard::Size(path, size) => {
-                    let known = self.found.iter_mut().find(|found| found.path == path);
-                    if let Some(found) = known {
-                        found.size = Some(size);
-                    }
-                }
-            }
-        }
+        self.take_in(heard);
         if ends {
-            self.done = true;
-            self.sort();
+            self.end();
             rows::reveal(tx, LIST, self.at);
         }
         tx.instant();
@@ -382,21 +387,11 @@ impl Builds {
             return;
         };
         super::scenes::until(|| {
-            for news in it.scan.news().unwrap_or_default() {
-                match news {
-                    Heard::Found(found) => it.found.push(found),
-                    Heard::Size(path, size) => {
-                        let known = it.found.iter_mut().find(|found| found.path == path);
-                        if let Some(found) = known {
-                            found.size = Some(size);
-                        }
-                    }
-                }
-            }
+            let heard = it.scan.news().unwrap_or_default();
+            it.take_in(heard);
             it.scan.is_done()
         });
-        it.done = true;
-        it.sort();
+        it.end();
         it.toggle(0);
         if asks {
             it.toggle(1);

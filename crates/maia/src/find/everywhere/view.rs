@@ -111,7 +111,7 @@ impl Finds for Everywhere {
         finder::nothing(app, words)
     }
 
-    fn note(&self, app: &App) -> Option<El> {
+    fn note(&self, app: &App, _: Option<usize>) -> Option<El> {
         note(self, app)
     }
 
@@ -292,14 +292,13 @@ fn place(app: &App, path: &Path, folder: bool, shown: Shown<'_>) -> Row {
 fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
     let name = name_of(&hit.path);
     let above = app.short(hit.path.parent().unwrap_or(&hit.path));
-    let label = format!("{name}, in {above}");
     let head = rune::row()
         .w_full()
         .gap(10.0)
         .items_center()
-        .child(line(name, style::LABEL, inks.name).max_w(360.0))
+        .child(line(name.clone(), style::LABEL, inks.name).max_w(360.0))
         .child(
-            line(above, style::META, inks.more)
+            line(above.clone(), style::META, inks.more)
                 .truncate_middle()
                 .shrink()
                 .min_w(0.0),
@@ -309,6 +308,7 @@ fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
     } else {
         around(&hit.passage, &terms(asked), inks.name)
     };
+    let label = format!("{name}, in {above}: {text}");
     let passage = rune::rich(text, marks)
         .font(style::META)
         .color(inks.more)
