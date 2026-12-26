@@ -10,17 +10,17 @@ use maia_base::say;
 use maia_base::work::lock;
 use maia_media::thumbnail::Wanted;
 use maia_text::markdown::{self, Destination};
-use maia_ui::{icons, line, notice, style, words};
+use maia_ui::{icons, notice, style, words};
 use rune::image::Image;
 use rune::{Cursor, El, Key, KeyEvent, ScrollPos, ScrollSpec, Tx};
 use rune_kit::Markdown;
 
+use super::bar;
 use super::kit;
 use super::paper::{Letters, scroll_key};
 use super::show::{Place, Show};
 use crate::app::App;
 use crate::panels::Id;
-use crate::popup::Lines;
 
 /// Points at the sides of a document, and above and below it.
 const PAD: [f32; 2] = [18.0, 14.0];
@@ -263,17 +263,11 @@ impl Show for Page {
     }
 
     fn bar(&self, app: &App, _: Place) -> Vec<El> {
-        let count = say::count(self.words, "word", "words");
-        let words = line(count, style::META, app.look.colors.quiet);
-        vec![words.grow(1.0).min_w(0.0).shrink()]
+        bar::told(app, say::count(self.words, "word", "words"))
     }
 
     fn has_letters(&self) -> bool {
         true
-    }
-
-    fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
-        super::text::text_sizes(app, lines);
     }
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {

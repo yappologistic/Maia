@@ -11,7 +11,7 @@ use super::facts::{EDGE, facts};
 use super::options::USUAL;
 use super::show::{Place, Show};
 use super::subject::Subject;
-use super::turn::Inspector;
+use super::turn::{Inspector, Now};
 use crate::app::App;
 use crate::beside::{Beside, Line};
 use crate::frame::Rect;
@@ -114,17 +114,8 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
         .fill(c.sheet)
         .clip_soft(0.0)
         .on_any_press(move |app: &mut App, _, at: PointerEvent, _: &mut Tx| {
-            // What lies over the window is not beside a list.
-            if app.popup.is_some() || app.dialog.is_some() {
-                return;
-            }
             let is_in = (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y);
-            if is_in {
-                app.panels.focus(id);
-                app.inspect.focus = Some(id);
-            } else if app.inspect.focus == Some(id) {
-                app.inspect.focus = None;
-            }
+            app.pressed_at_preview(id, is_in);
         });
     let Some(subject) = subject else {
         let why = "What the keyboard is at in the list is shown here.";
@@ -146,48 +137,56 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
         serial: now.serial,
         size: room,
     };
+    body.child(main(app, now, show, at))
+        .child(hairline(look))
+        .child(bar_of(app, now.subject.kind, show, at))
+}
+
+/// The preview, and what is known about the file beside it or below it.
+fn main(app: &App, now: &Now, show: &dyn Show, at: Place) -> El {
+    let room = at.size;
     let sized = |size: [f32; 2]| Place { size, ..at };
+    let shown = |size: [f32; 2]| enlarging(show, app, sized(size));
     let has_facts = app.saved.shows_facts(now.subject.kind);
-    let has_letters = show.has_letters();
-    let picture = |size: [f32; 2]| {
-        rune::el()
-            .key(at.key("body"))
-            .size(size[0], size[1])
-            .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
-                let sizes = has_letters && wheel.mods.cmd;
-                if sizes {
-                    let wheel = app.wheel_way(wheel);
-                    let options = &mut app.inspect.options;
-                    let by = options.notches.take(&wheel);
-                    options.enlarge(Some(by));
-                    tx.instant();
-                }
-                sizes
-            })
-            .child(show.view(app, sized(size)))
-    };
     // The facts take what they need, and leave the preview the larger part.
-    let main = if has_facts && room[0] > FACTS_BESIDE {
+    if has_facts && room[0] > FACTS_BESIDE {
         let left = room[0] - FACTS - 1.0;
         let (known, high) = facts(app, now, sized([FACTS, room[1]]));
         rune::row()
             .size(room[0], room[1])
-            .child(picture([left, room[1]]))
-            .child(rune::el().size(1.0, room[1]).fill(c.line))
+            .child(shown([left, room[1]]))
+            .child(rune::el().size(1.0, room[1]).fill(app.look.colors.line))
             .child(rune::col().size(FACTS, room[1]).child(known.h(high)))
     } else if has_facts && room[1] > 230.0 {
         let (known, high) = facts(app, now, sized([room[0], room[1] * 0.44]));
         rune::col()
             .size(room[0], room[1])
-            .child(picture([room[0], room[1] - high - 1.0]))
-            .child(hairline(look))
+            .child(shown([room[0], room[1] - high - 1.0]))
+            .child(hairline(&app.look))
             .child(known)
     } else {
-        picture(room)
-    };
-    body.child(main)
-        .child(hairline(look))
-        .child(bar_of(app, now.subject.kind, show, sized(room)))
+        shown(room)
+    }
+}
+
+/// The preview in its place. Ctrl and the wheel make its text larger and smaller.
+fn enlarging(show: &dyn Show, app: &App, at: Place) -> El {
+    let has_letters = show.has_letters();
+    rune::el()
+        .key(at.key("body"))
+        .size(at.size[0], at.size[1])
+        .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
+            let sizes = has_letters && wheel.mods.cmd;
+            if sizes {
+                let wheel = app.wheel_way(wheel);
+                let options = &mut app.inspect.options;
+                let by = options.notches.take(&wheel);
+                options.enlarge(Some(by));
+                tx.instant();
+            }
+            sizes
+        })
+        .child(show.view(app, at))
 }
 
 /// The name of the file, what it is, and what can be done with all of them.
@@ -288,6 +287,21 @@ fn bar_of(app: &App, kind: Kind, show: &dyn Show, at: Place) -> El {
 }
 
 impl App {
+    /// The mouse was pressed in the preview of the panel `id`, which has the keyboard then, or
+    /// somewhere else.
+    fn pressed_at_preview(&mut self, id: Id, is_in: bool) {
+        // What lies over the window is not beside a list.
+        if self.popup.is_some() || self.dialog.is_some() {
+            return;
+        }
+        if is_in {
+            self.panels.focus(id);
+            self.inspect.focus = Some(id);
+        } else if self.inspect.focus == Some(id) {
+            self.inspect.focus = None;
+        }
+    }
+
     /// Opens or closes the facts, for this kind of file from now on.
     fn toggle_facts(&mut self, kind: Kind) {
         let shows = !self.saved.shows_facts(kind);

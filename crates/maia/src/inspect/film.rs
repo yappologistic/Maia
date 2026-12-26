@@ -9,9 +9,10 @@ use maia_media::facts::dimensions;
 use maia_media::media::Player;
 use maia_media::preview::{Answer, Media};
 use maia_media::thumbnail::Wanted;
-use maia_ui::{IconButton, Item, icons, line, style, words};
+use maia_ui::{icons, line, style, words};
 use rune::{Align, Drag, El, Key, KeyEvent, Phase, Pixels, Tx};
 
+use super::bar::Deed;
 use super::facts::Fact;
 use super::show::{Place, Show};
 use super::wait::{Wait, said};
@@ -152,31 +153,21 @@ impl Film {
     fn controls(&self, app: &App, at: Place, known: &Known) -> Vec<El> {
         let look = &app.look;
         let c = &look.colors;
-        let id = at.panel;
-        let button = |name: &str, icon, label: &str, keys: &str, deed: fn(&mut Self)| {
-            IconButton::new(look, at.key(name), icon, label)
-                .keys(vec![keys.to_owned()])
-                .size(24.0)
-                .on_press(move |app: &mut App, _: &mut Tx| {
-                    if let Some(film) = app.inspect.show_as::<Self>(id) {
-                        deed(film);
-                    }
-                })
-                .el()
-        };
         let (icon, label) = if self.now.is_playing {
             (&icons::PAUSE, "Pause")
         } else {
             (&icons::PLAY, "Play")
         };
-        let play = button("play", icon, label, "Space", Self::toggle);
+        let play = Deed::new(label, "Space", Self::toggle);
+        let play = play.button(look, at, "play", icon).el();
         let mute = known.has_sound.then(|| {
             let (icon, label) = if self.now.is_muted {
                 (&icons::VOLUME_X, "Turn the sound on")
             } else {
                 (&icons::VOLUME_2, "Mute")
             };
-            button("sound", icon, label, "M", Self::mute)
+            let mute = Deed::new(label, "M", Self::mute);
+            mute.button(look, at, "sound", icon).el()
         });
         let clock = |seconds: f64| time::length(seconds.max(0.0) as u64);
         let times = format!("{} / {}", clock(self.now.position), clock(known.duration));
@@ -346,24 +337,21 @@ impl Show for Film {
     }
 
     fn menu(&self, _: &App, id: Id, lines: &mut Lines) {
-        let mut line = |label: &str, keys: &str, deed: fn(&mut Self)| {
-            let item = Item::act(label).keyed(vec![keys.to_owned()]);
-            lines.line(item, move |app: &mut App, _| {
-                if let Some(film) = app.inspect.show_as::<Self>(id) {
-                    deed(film);
-                }
-            });
-        };
         let play = if self.now.is_playing { "Pause" } else { "Play" };
-        line(play, "Space", Self::toggle);
-        line("Go Back 5 Seconds", "←", |film| film.go_on(-STEP));
-        line("Go On 5 Seconds", "→", |film| film.go_on(STEP));
         let sound = if self.now.is_muted {
             "Turn the Sound On"
         } else {
             "Mute"
         };
-        line(sound, "M", Self::mute);
+        let all: [Deed<Self>; 4] = [
+            Deed::new(play, "Space", Self::toggle),
+            Deed::new("Go Back 5 Seconds", "←", |it| it.go_on(-STEP)),
+            Deed::new("Go On 5 Seconds", "→", |it| it.go_on(STEP)),
+            Deed::new(sound, "M", Self::mute),
+        ];
+        for deed in all {
+            deed.line(id, None, lines);
+        }
     }
 
     fn key(&mut self, app: &mut App, _: Id, event: &KeyEvent, _: &mut Tx) -> bool {

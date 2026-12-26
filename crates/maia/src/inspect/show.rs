@@ -5,6 +5,7 @@ use std::any::Any;
 use maia_config::Command;
 use rune::{El, KeyEvent, Tx};
 
+use super::bar;
 use super::facts::Fact;
 use super::subject::Subject;
 use crate::app::App;
@@ -50,7 +51,11 @@ pub trait Show: Any + Send {
     }
 
     /// What the menu of the preview offers for it.
-    fn menu(&self, _app: &App, _panel: Id, _lines: &mut Lines) {}
+    fn menu(&self, app: &App, _panel: Id, lines: &mut Lines) {
+        if self.has_letters() {
+            bar::text_sizes(app, lines);
+        }
+    }
 
     /// Whether it does something at `command`.
     fn can(&self, _command: Command) -> bool {

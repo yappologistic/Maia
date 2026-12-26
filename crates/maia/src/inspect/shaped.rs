@@ -3,15 +3,15 @@
 use maia_config::Command;
 use maia_config::settings::SourceViews;
 use maia_text::preview::Kind;
-use maia_ui::{IconButton, icons};
+use maia_ui::icons;
 use rune::{El, KeyEvent, Tx};
 
+use super::bar;
 use super::facts::Fact;
 use super::show::{Place, Show};
 use super::subject::Subject;
 use super::text::Text;
 use crate::app::App;
-use crate::keys;
 use crate::panels::Id;
 use crate::popup::Lines;
 
@@ -74,19 +74,8 @@ impl Show for Shaped {
         if parts.is_empty() {
             parts.push(rune::el().grow(1.0));
         }
-        let command = Command::InspectorSource;
-        let id = at.panel;
-        parts.push(
-            IconButton::new(&app.look, at.key("source"), &icons::CODE, "Source")
-                .size(24.0)
-                .keys(keys::caps(&app.keymap, command))
-                .on(self.is_source(app))
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    app.panels.focus(id);
-                    app.run(command, tx);
-                })
-                .el(),
-        );
+        let source = bar::command(app, at, Command::InspectorSource, &icons::CODE, "Source");
+        parts.push(source.on(self.is_source(app)).el());
         parts
     }
 
