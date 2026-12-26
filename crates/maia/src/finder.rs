@@ -322,8 +322,6 @@ impl<T: Finds> Finder<T> {
         let rows = rune::col()
             .key(format!("{}/rows", T::KEY))
             .w_full()
-            .role("listbox")
-            .label(self.kind.label())
             .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
@@ -352,8 +350,10 @@ impl<T: Finds> Finder<T> {
             })
             .reveal_selected(true)
             .virtual_selected_row(marked.as_deref());
-        rune::col()
+        let list = rune::col()
             .key(format!("{}/list", T::KEY))
+            .role("listbox")
+            .label(self.kind.label())
             .h_full()
             .grow(1.0)
             .min_w(0.0)
@@ -361,7 +361,16 @@ impl<T: Finds> Finder<T> {
             .padding(EDGE)
             .scroll(ScrollSpec::default())
             .scroll_margin(EDGE)
-            .child(rows)
+            .child(rows);
+        match marked {
+            // Without a field the list has the keyboard.
+            Some(marked) if !T::TYPES => list
+                .focusable(true)
+                .autofocus()
+                .no_focus_ring()
+                .active_descendant(marked),
+            _ => list,
+        }
     }
 
     fn high(&self, at: usize) -> f32 {
@@ -433,12 +442,11 @@ impl<T: Finds> Finder<T> {
 
     fn row(&self, app: &App, at: usize) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let marked = self.marked() == Some(at);
         let shown = Shown {
             typed: &self.edit.text,
             marked,
-            inks: c.inks(marked),
+            inks: look.colors.inks(marked),
         };
         let Row {
             label,
@@ -447,48 +455,41 @@ impl<T: Finds> Finder<T> {
             checked,
         } = self.kind.row(app, at, shown);
         let id = self.kind.id(at);
-        let row = rune::row()
-            .key(Self::key_of(&id))
-            .w_full()
-            .h(self.high(at))
-            .px(10.0)
-            .gap(10.0)
-            .items_center()
-            .label(label)
-            .radius(look.corner(style::CONTROL))
-            .hover_group()
-            .children(parts);
-        let (press, behind) = (id.clone(), id);
-        if !self.kind.is_row(at) {
-            let Some(open) = open else {
-                return row.role("presentation");
-            };
-            return look
-                .answers(row.role("button").expanded(open), None)
-                .preserve_focus_on_press(true)
+        let (key, press, behind) = (Self::key_of(&id), id.clone(), id);
+        let row = if self.kind.is_row(at) {
+            let row = rows::row(look, self.high(at), marked)
                 .on_press(move |app: &mut App, tx: &mut Tx| {
-                    Self::press(app, &press, How::Here, tx);
+                    Self::press(app, &press, How::of(tx.mods()), tx);
+                })
+                .on_middle_press(move |app: &mut App, tx: &mut Tx| {
+                    Self::press(app, &behind, How::Behind, tx);
                 });
-        }
-        let row = match checked {
-            Some(on) => row.role("checkbox").checked(on),
-            None => row.role("option"),
-        };
-        let row = row
-            .a11y_selected(marked)
-            .preserve_focus_on_press(true)
-            .on_press(move |app: &mut App, tx: &mut Tx| {
-                Self::press(app, &press, How::of(tx.mods()), tx);
-            })
-            .on_middle_press(move |app: &mut App, tx: &mut Tx| {
-                Self::press(app, &behind, How::Behind, tx);
-            });
-        let row = if marked {
-            row.fill(c.selected)
+            match checked {
+                Some(on) => row.role("checkbox").checked(on),
+                None => row,
+            }
         } else {
-            row.hover_fill(c.hover)
+            let row = rune::row()
+                .w_full()
+                .h(self.high(at))
+                .px(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(look.corner(style::CONTROL));
+            match open {
+                Some(open) => look
+                    .answers(row.role("button").expanded(open), None)
+                    .on_press(move |app: &mut App, tx: &mut Tx| {
+                        Self::press(app, &press, How::Here, tx);
+                    }),
+                None => row.role("presentation"),
+            }
         };
-        row.press_fill(c.press).focusable(true).no_focus_ring()
+        row.key(key)
+            .label(label)
+            .hover_group()
+            .preserve_focus_on_press(true)
+            .children(parts)
     }
 
     /// The row called `id` was pressed: it is looked for again, since rows move while a list is
