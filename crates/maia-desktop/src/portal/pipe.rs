@@ -3,10 +3,11 @@
 //! is. A backend runs for days while an update may replace the picker, so a kind one side does
 //! not know is passed over.
 
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use super::request::{Answer, Choice, Ending, Filter, Mode, Pick, Rule, os};
+use maia_base::names::from_bytes;
+
+use super::request::{Answer, Choice, Ending, Filter, Mode, Pick, Rule};
 
 fn record(out: &mut Vec<u8>, kind: &str, fields: &[&[u8]]) {
     for part in std::iter::once(&kind.as_bytes()).chain(fields) {
@@ -72,7 +73,7 @@ impl Pick {
                 record(&mut out, kind, &[b"1"]);
             }
         }
-        let path = |path: &Path| path.as_os_str().as_bytes().to_vec();
+        let path = |path: &Path| path.as_os_str().as_encoded_bytes().to_vec();
         for (kind, value) in [
             ("folder", &self.current_folder),
             ("file", &self.current_file),
@@ -103,7 +104,7 @@ impl Pick {
             }
         }
         for file in &self.files {
-            record(&mut out, "save", &[file.as_bytes()]);
+            record(&mut out, "save", &[file.as_encoded_bytes()]);
         }
         out
     }
@@ -127,8 +128,8 @@ impl Pick {
                 b"name" => pick.current_name = text(first),
                 b"multiple" => pick.multiple = first == b"1",
                 b"directory" => pick.directory = first == b"1",
-                b"folder" => pick.current_folder = Some(os(first).into()),
-                b"file" => pick.current_file = Some(os(first).into()),
+                b"folder" => pick.current_folder = Some(from_bytes(first.to_vec()).into()),
+                b"file" => pick.current_file = Some(from_bytes(first.to_vec()).into()),
                 b"filter" => pick.filters.push(Filter {
                     name: text(first),
                     rules: Vec::new(),
@@ -153,7 +154,7 @@ impl Pick {
                         choice.options.push((text(first), text(second)));
                     }
                 }
-                b"save" => pick.files.push(os(first)),
+                b"save" => pick.files.push(from_bytes(first.to_vec())),
                 _ => {}
             }
         }

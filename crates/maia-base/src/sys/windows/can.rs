@@ -6,3 +6,5 @@ pub const CONFINE: bool = false;
 pub const PERMISSIONS: bool = false;
 /// A job can be done again as the administrator.
 pub const ADMINISTRATOR: bool = false;
+/// Maia installs itself among the programs of the desktop and answers for files there.
+pub const JOIN: bool = false;

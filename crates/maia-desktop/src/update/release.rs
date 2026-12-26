@@ -17,7 +17,7 @@ const DEBIAN: &str = "arm64";
 const DEBIAN: &str = "amd64";
 
 /// The sums of every download.
-pub(super) const SUMS: &str = "SHA256SUMS";
+pub(crate) const SUMS: &str = "SHA256SUMS";
 /// The longest description that is kept, in characters. Only its first lines are shown.
 const LONGEST_NOTES: usize = 20_000;
 /// More files than this no release has.
@@ -30,22 +30,22 @@ pub struct Release {
     pub version: String,
     /// What is new, in its own words.
     pub notes: String,
-    pub(super) files: Vec<Download>,
+    pub(crate) files: Vec<Download>,
 }
 
 /// A file of a release.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Download {
-    pub(super) name: String,
-    pub(super) address: String,
+pub(crate) struct Download {
+    pub(crate) name: String,
+    pub(crate) address: String,
     /// What the server says of it, when it does.
-    pub(super) size: Option<u64>,
-    pub(super) sum: Option<String>,
+    pub(crate) size: Option<u64>,
+    pub(crate) sum: Option<String>,
 }
 
 /// What an answer is about.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Found {
+pub(crate) enum Found {
     Release(Release),
     /// One of this version without a program for this processor.
     Incomplete(String),
@@ -53,7 +53,7 @@ pub(super) enum Found {
 
 /// The names of the files for this computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Program,
     Image,
     Deb,
@@ -62,7 +62,7 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub(super) fn file(self, number: &str) -> String {
+    pub(crate) fn file(self, number: &str) -> String {
         match self {
             Self::Program => format!("maia-linux-{PROCESSOR}"),
             Self::Image => format!("Maia-{number}-{PROCESSOR}.AppImage"),
@@ -79,7 +79,7 @@ impl Release {
         self.version.trim_start_matches(['v', 'V'])
     }
 
-    pub(super) fn file(&self, name: &str) -> Option<&Download> {
+    pub(crate) fn file(&self, name: &str) -> Option<&Download> {
         self.files.iter().find(|file| file.name == name)
     }
 }
@@ -114,7 +114,7 @@ fn version(text: &str) -> Option<Version> {
 }
 
 /// Whether `candidate` is a finished version later than `current`.
-pub(super) fn is_newer(current: &str, candidate: &str) -> bool {
+pub(crate) fn is_newer(current: &str, candidate: &str) -> bool {
     let (Some(current), Some(candidate)) = (version(current), version(candidate)) else {
         return false;
     };
@@ -124,7 +124,7 @@ pub(super) fn is_newer(current: &str, candidate: &str) -> bool {
 }
 
 /// Reads the answer for the latest release. `None` when it is about none.
-pub(super) fn parse(answer: &[u8]) -> Option<Found> {
+pub(crate) fn parse(answer: &[u8]) -> Option<Found> {
     #[derive(Deserialize)]
     struct Answer {
         tag_name: String,
@@ -189,13 +189,13 @@ pub(super) fn parse(answer: &[u8]) -> Option<Found> {
 }
 
 /// A SHA-256 in hexadecimal, in lower case.
-pub(super) fn sum(text: &str) -> Option<String> {
+pub(crate) fn sum(text: &str) -> Option<String> {
     let fits = text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
     fits.then(|| text.to_ascii_lowercase())
 }
 
 /// The sum that a list as `sha256sum` writes it has for the file called `name`.
-pub(super) fn sum_of(list: &str, name: &str) -> Option<String> {
+pub(crate) fn sum_of(list: &str, name: &str) -> Option<String> {
     list.lines().find_map(|line| {
         let mut words = line.split_whitespace();
         let (first, second) = (words.next()?, words.next()?);
