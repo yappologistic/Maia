@@ -91,6 +91,11 @@ pub fn cache_dir() -> PathBuf {
     cache_home().join(places::OUR_CACHE)
 }
 
+/// `path` without links in it, as a person knows it. An error when nothing is there.
+pub fn real(path: &Path) -> std::io::Result<PathBuf> {
+    crate::sys::disk::real(path)
+}
+
 /// A path as a person writes it: `~`, `~/…` and the names of variables, written as the system has
 /// them, stand for what they mean.
 pub fn expand(typed: &str) -> PathBuf {

@@ -221,7 +221,7 @@ pub fn mounted_within(path: &Path) -> Option<PathBuf> {
         (Some(folder), Some(name)) => folder.join(name),
         _ => path.to_owned(),
     };
-    let points = crate::sys::mounts::points();
+    let points = crate::mounts::all().into_iter().map(|mount| mount.path);
     points.into_iter().find(|point| point.starts_with(&real))
 }
 

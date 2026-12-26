@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use maia_fs::view::View;
-use maia_ui::{Look, style};
+use maia_ui::Look;
 use rune::{Cursor, El, Tx, WheelEvent};
 
+use super::named::named;
 use super::{
-    Flow, Laid, Line, ROW, Sizes, Ways, handled, heading, item_key, keeps_place, sign_of,
-    tells_what_is_seen,
+    Flow, Laid, Line, Sizes, Ways, handled, heading, item_key, keeps_place, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::panel::Panel;
@@ -154,17 +154,6 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let ink = if chosen { c.on_selected } else { c.ink };
-    let name = super::name_text(app, tab, &item, style::TEXT, ink);
-    let name = app.rename_field(tab, id).unwrap_or(name);
-    let grip = rune::row()
-        .key("name")
-        .h(high)
-        .shrink()
-        .min_w(0.0)
-        .gap(8.0)
-        .items_center()
-        .child(sign_of(app, tab, id, &item, ROW))
-        .child(name.truncate_middle().shrink().min_w(0.0));
     let row = rune::row()
         .key(item_key(id))
         .h(high)
@@ -172,7 +161,8 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .px(8.0)
         .items_center()
         .cursor(Cursor::Default)
-        .child(handled(app, panel.id, tab, id, grip, true))
+        .hover_group_pointer()
+        .child(named(app, panel.id, tab, (id, &item), high, ink))
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id));
     handled(

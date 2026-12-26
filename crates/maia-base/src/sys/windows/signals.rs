@@ -13,7 +13,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Diagnostics::Debug::{
-    EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
+    EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SEM_FAILCRITICALERRORS, SetErrorMode,
+    SetUnhandledExceptionFilter,
 };
 use windows::core::{BOOL, HSTRING};
 
@@ -88,5 +89,8 @@ pub fn install(quit: impl Fn() + Send + Sync + 'static) {
         // Without a console there is nobody to ask, which is no error.
         let _ = SetConsoleCtrlHandler(Some(on_quit), true);
         SetUnhandledExceptionFilter(Some(on_crash));
+        // A drive with nothing in it is an error for whoever asked, not a box of the system that
+        // waits for an answer.
+        SetErrorMode(SEM_FAILCRITICALERRORS);
     }
 }
