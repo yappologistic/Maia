@@ -8,3 +8,5 @@ pub const PERMISSIONS: bool = false;
 pub const ADMINISTRATOR: bool = false;
 /// All that was written to a disk can be made to reach it at once. Where not, each file is.
 pub const FLUSH: bool = false;
+/// Maia installs itself among the programs of the desktop and answers for files there.
+pub const JOIN: bool = false;

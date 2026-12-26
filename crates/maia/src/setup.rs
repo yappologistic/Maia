@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use maia_config::{Command, Known, Settings};
 use maia_desktop::editor::{self, Editor};
+use maia_desktop::join;
 use maia_desktop::update::{State, Updater};
 use maia_ui::icons;
 use rune::{Pixels, Tx};
@@ -23,14 +24,8 @@ const MARK: u32 = 256;
 /// How Maia stands to this computer. Reading it asks the disk and the bus.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
-    /// Whether the program that runs is the installed one.
-    pub installed: bool,
-    /// Whether folders open in it.
-    pub default: bool,
-    /// Whether it asks which file to open or save for other programs.
-    pub picker: bool,
-    /// What the desktop lacks for that.
-    pub missing: Option<&'static str>,
+    /// How it stands to the desktop.
+    pub desktop: join::Standing,
     /// The editor that is taken when none is set.
     pub editor: Option<String>,
     /// Whether there is curl, which pictures of authors come with.
@@ -62,13 +57,9 @@ impl Setup {
 }
 
 fn read(around: &Surroundings, app: &Arc<maia_desktop::mime::Catalogue>) -> Option<Standing> {
-    let installer = chores::installer(around, around.program.clone()?, Arc::clone(app));
-    let routing = chores::routing(around);
+    let joined = chores::joined(around, around.program.clone()?, Arc::clone(app));
     Some(Standing {
-        installed: installer.is_installed(),
-        default: installer.is_default(),
-        picker: routing.is_on(),
-        missing: routing.missing(),
+        desktop: joined.map(|it| it.standing()).unwrap_or_default(),
         editor: Editor::find("", &editor::from_environment(), &around.tools).map(|it| it.label),
         curl: around.tools.have("curl"),
     })
@@ -95,7 +86,7 @@ impl App {
     pub fn look_at_mark(&mut self) {
         if self.setup.mark.is_none() {
             self.later(
-                || maia_media::picture::decode(maia_desktop::install::ICON, MARK),
+                || maia_media::picture::decode(maia_desktop::program::ICON, MARK),
                 |app, sign, _| {
                     app.setup.mark = sign.map(|sign| crate::git::pixels(&sign.pixels));
                 },
@@ -115,9 +106,7 @@ impl App {
     fn set_up(
         &mut self,
         failed: &'static str,
-        work: impl FnOnce(&chores::Installer, &chores::Routing) -> Result<String, String>
-        + Send
-        + 'static,
+        work: impl FnOnce(&chores::Joined) -> Result<String, String> + Send + 'static,
     ) {
         if self.setup.busy {
             self.notices.say("Still at work on the last change");
@@ -127,12 +116,13 @@ impl App {
         let (around, catalogue) = self.own();
         self.later(
             move || {
-                let Some(maia) = around.program.clone() else {
+                let maia = around.program.clone();
+                let joined =
+                    maia.and_then(|maia| chores::joined(&around, maia, Arc::clone(&catalogue)));
+                let Some(joined) = joined else {
                     return (Err("Maia can't tell where it is".into()), None);
                 };
-                let installer = chores::installer(&around, maia, Arc::clone(&catalogue));
-                let went = work(&installer, &chores::routing(&around));
-                (went, read(&around, &catalogue))
+                (work(&joined), read(&around, &catalogue))
             },
             move |app, (went, known), _| {
                 app.setup.busy = false;
@@ -147,29 +137,16 @@ impl App {
 
     /// Has folders open in Maia, or in what opened them before.
     pub fn open_folders_here(&mut self, on: bool) {
-        self.set_up(
-            "Couldn't change the default file manager",
-            move |installer, _| {
-                if on {
-                    installer.set_default()
-                } else {
-                    installer.unset_default()
-                }
-            },
-        );
+        self.set_up("Couldn't change the default file manager", move |maia| {
+            maia.open_folders(on)
+        });
     }
 
     /// Has Maia ask which file to open or save for other programs, or gives that back.
     pub fn ask_for_files(&mut self, on: bool) {
-        self.set_up(
-            "Couldn't change who asks for files",
-            move |installer, routing| {
-                let maia = installer.starts();
-                let set = routing.set(on.then_some(maia.as_path()));
-                set.map(Into::into)
-                    .map_err(|error| maia_base::say::error(&error))
-            },
-        );
+        self.set_up("Couldn't change who asks for files", move |maia| {
+            maia.ask_for_files(on)
+        });
     }
 
     /// The one that looks for updates, which nothing starts before it is asked for.
@@ -213,7 +190,7 @@ impl App {
 
     pub(super) fn run_setup(&mut self, command: Command, tx: &mut Tx) -> bool {
         match command {
-            Command::Install => self.set_up("Install failed", |maia, _| maia.install()),
+            Command::Install => self.set_up("Install failed", |maia| maia.install()),
             Command::Uninstall => self.show_over(
                 Ask::new(
                     &icons::TRASH_2,
@@ -222,7 +199,7 @@ impl App {
                 )
                 .danger()
                 .answer("Uninstall", |app, _| {
-                    app.set_up("Uninstall failed", |maia, _| maia.uninstall());
+                    app.set_up("Uninstall failed", |maia| maia.uninstall());
                 }),
             ),
             Command::SetDefault => self.open_folders_here(true),

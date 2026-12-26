@@ -1,26 +1,11 @@
-//! What a file is, which applications open it, and starting them, as the desktop's own
-//! specifications have it: shared MIME info, desktop entries, MIME application lists.
+//! What a file is, which programs open it, and starting them.
 
-mod applications;
-mod defaults;
-mod entry;
-mod exec;
-mod launch;
 mod magic;
-mod terminal;
-#[cfg(test)]
-mod tests;
 mod types;
 
-pub use applications::{Applications, Catalogue};
-pub use defaults::{current_default, set_default};
-pub use entry::Application;
-#[cfg(test)]
-pub(crate) use entry::Entry;
-#[cfg(test)]
-pub(crate) use exec::commands;
-pub use launch::{Described, Launcher};
-pub use terminal::held;
+pub use crate::sys::programs::{
+    Application, Applications, Catalogue, Described, Launcher, current_default, held, set_default,
+};
 pub use types::{Shape, Types, short_kind};
 
 /// The type of folders.

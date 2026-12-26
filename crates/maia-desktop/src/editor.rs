@@ -230,7 +230,8 @@ fn words(command: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dbus::testing::{folder, stand_in};
+    use crate::sys::testing::stand_in;
+    use crate::testing::folder;
 
     fn line(editor: &Editor, file: &str, line: Option<u32>) -> String {
         let words = editor.command(Path::new(file), line);

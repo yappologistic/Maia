@@ -39,7 +39,7 @@ pub use password::{After, secret_in};
 pub use programs::runs;
 pub use shelf::{loose as loose_shelf, shelf};
 pub use tag::tag_trouble;
-pub use transfers::{Transfers, chip, seen as jobs_seen};
+pub use transfers::{Transfers, chip, seen as jobs_seen, work_into};
 
 pub use bring::{How, Order, Way};
 pub use common::{NEW_FILE, choose_next_part, names, on_clipboard, sign, to_be_typed, what};

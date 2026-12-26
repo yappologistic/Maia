@@ -24,7 +24,7 @@ const NOTES: usize = 8;
 /// What the option at a row is about, and whether that is a warning.
 pub fn about<'a>(app: &'a App, opt: &'a Opt) -> (Cow<'a, str>, bool) {
     let known = app.setup.known.as_ref();
-    let missing = known.and_then(|known| known.missing);
+    let missing = known.and_then(|known| known.desktop.missing);
     match &opt.deed {
         Deed::Own(Own::Picker) => match missing {
             Some(words) => (words.into(), true),
@@ -34,7 +34,7 @@ pub fn about<'a>(app: &'a App, opt: &'a Opt) -> (Cow<'a, str>, bool) {
             Some(name) => (format!("Empty for {name}. {}", opt.about).into(), false),
             None => (opt.about.into(), false),
         },
-        Deed::Own(Own::Install) if known.is_some_and(|known| known.installed) => (
+        Deed::Own(Own::Install) if known.is_some_and(|known| known.desktop.installed) => (
             "Maia is in ~/.local/bin and among the applications.".into(),
             false,
         ),
@@ -104,11 +104,19 @@ pub fn act(app: &mut App, own: Own, tx: &mut Tx) {
             app.show_over(actions);
         }
         Own::Default => {
-            let on = app.setup.known.as_ref().is_some_and(|known| known.default);
+            let on = app
+                .setup
+                .known
+                .as_ref()
+                .is_some_and(|known| known.desktop.default);
             app.open_folders_here(!on);
         }
         Own::Picker => {
-            let on = app.setup.known.as_ref().is_some_and(|known| known.picker);
+            let on = app
+                .setup
+                .known
+                .as_ref()
+                .is_some_and(|known| known.desktop.picker);
             app.ask_for_files(!on);
         }
         Own::Tour => app.run(Command::WhatsNew, tx),
@@ -118,7 +126,7 @@ pub fn act(app: &mut App, own: Own, tx: &mut Tx) {
                 .setup
                 .known
                 .as_ref()
-                .is_some_and(|known| known.installed);
+                .is_some_and(|known| known.desktop.installed);
             app.run(
                 if on {
                     Command::Uninstall
@@ -203,12 +211,12 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
         }
         Own::Default => turns(
             "Open folders in Maia",
-            known.is_some_and(|it| it.default),
+            known.is_some_and(|it| it.desktop.default),
             !ready,
         ),
         Own::Picker => {
-            let on = known.is_some_and(|it| it.picker);
-            let lacks = known.is_some_and(|it| it.missing.is_some());
+            let on = known.is_some_and(|it| it.desktop.picker);
+            let lacks = known.is_some_and(|it| it.desktop.missing.is_some());
             turns(
                 "Open and Save for other programs",
                 on,
@@ -238,7 +246,7 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
             button(&label).busy(busy).on_press(does).el()
         }
         Own::Install => {
-            let on = known.is_some_and(|it| it.installed);
+            let on = known.is_some_and(|it| it.desktop.installed);
             button(if on { "Uninstall" } else { "Install" })
                 .off(!ready)
                 .on_press(does)

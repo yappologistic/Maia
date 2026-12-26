@@ -16,6 +16,7 @@
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
+//! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
 #![expect(
     unsafe_code,
@@ -38,7 +39,7 @@ mod system;
 
 #[cfg(all(test, windows))]
 pub(crate) use system::links;
-pub use system::{can, extents, memory, network, pipes, signals};
+pub use system::{can, extents, memory, network, pipes, random, signals};
 pub(crate) use system::{clock, confine, disk, folder, mounts, output, places, process};
 
 /// Whom a confined program may still talk to.

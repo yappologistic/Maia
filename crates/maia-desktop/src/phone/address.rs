@@ -2,6 +2,8 @@
 
 use std::net::Ipv4Addr;
 
+use maia_base::random;
+
 /// Networks inside of this computer or to somewhere else: containers, virtual machines, VPNs.
 const VIRTUAL: [&str; 16] = [
     "docker",
@@ -53,14 +55,11 @@ pub(super) fn is_near(peer: Ipv4Addr, own: Ipv4Addr) -> bool {
     peer.is_private() || peer.is_link_local() || peer == own
 }
 
-/// 128 random bits as small letters and digits. `None` when the kernel has none to give.
+/// 128 random bits as small letters and digits. `None` when the system has none to give.
 pub(super) fn secret() -> Option<String> {
-    use rustix::rand::{GetRandomFlags, getrandom};
     const LETTERS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
     let mut bytes = [0u8; 16];
-    if getrandom(&mut bytes, GetRandomFlags::empty()).ok()? != bytes.len() {
-        return None;
-    }
+    random::fill(&mut bytes).ok()?;
     let number = u128::from_be_bytes(bytes);
     let letters = (0..26).map(|at| (number >> (at * 5) & 31) as usize);
     letters

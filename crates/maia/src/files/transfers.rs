@@ -7,6 +7,7 @@ mod card;
 mod tests;
 
 use std::collections::VecDeque;
+use std::path::Path;
 use std::time::Duration;
 
 use maia_ops::{Job, Label, Outcome, Phase, Problem, Reason, Remark, Task, administrator, summary};
@@ -93,6 +94,17 @@ pub fn seen(app: &App) -> impl Iterator<Item = &Running> {
     app.jobs.running.iter().filter(|it| {
         it.since.elapsed() >= SEEN_AFTER || matches!(it.job.progress().phase, Phase::Asking(_))
     })
+}
+
+/// How far the job is that puts something into `folder`, when it lasts.
+pub fn work_into(app: &App, folder: &Path) -> Option<f32> {
+    let mut jobs = seen(app).map(|it| &it.job);
+    let job = jobs.find(|job| match &*job.task {
+        Task::Copy(it) | Task::Move(it) => it.into == folder,
+        Task::Extract { into, .. } => into == folder,
+        _ => false,
+    })?;
+    summary(std::slice::from_ref(job)).map(|(_, part)| part)
 }
 
 /// What the panel and the chip show of a job, to tell whether that has changed.

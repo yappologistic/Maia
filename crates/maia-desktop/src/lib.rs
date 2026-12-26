@@ -1,16 +1,15 @@
-//! Maia's place in the Linux desktop.
+//! Maia's place in the desktop of the system it runs on.
+//!
+//! The modules here are the same everywhere. What differs is in `sys`: a folder for each system,
+//! all with the same functions.
 
 pub mod action;
-mod admin;
 pub mod appearance;
-pub mod dbus;
 pub mod devices;
 pub mod drives;
 pub mod editor;
 mod glob;
-pub mod install;
-mod keyfile;
-pub mod manager;
+pub mod join;
 pub mod mime;
 pub mod needs;
 pub mod network;
@@ -22,6 +21,8 @@ pub mod program;
 pub mod secret;
 pub mod send;
 pub mod single;
-mod socket;
+mod sys;
+#[cfg(test)]
+mod testing;
 pub mod update;
 pub mod wallpaper;

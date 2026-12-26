@@ -1,6 +1,8 @@
 //! The addresses this computer has on its networks.
 
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, TcpListener};
+use std::os::windows::io::AsRawSocket;
+use std::time::Duration;
 
 use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -8,7 +10,9 @@ use windows::Win32::NetworkManagement::IpHelper::{
     IP_ADAPTER_ADDRESSES_LH,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+use windows::Win32::Networking::WinSock::{
+    AF_INET, POLLRDNORM, SOCKADDR_IN, SOCKET, WSAPOLLFD, WSAPoll,
+};
 
 /// The IPv4 addresses of the interfaces that are up, with the interface's name; not loopback.
 pub fn addresses() -> Vec<(String, Ipv4Addr)> {
@@ -67,4 +71,17 @@ pub fn addresses() -> Vec<(String, Ipv4Addr)> {
         }
     }
     found
+}
+
+/// Whether somebody calls `listener` within `patience`. May return early.
+pub fn has_caller(listener: &TcpListener, patience: Duration) -> bool {
+    let mut waiting = [WSAPOLLFD {
+        fd: SOCKET(listener.as_raw_socket() as usize),
+        events: POLLRDNORM,
+        revents: Default::default(),
+    }];
+    let patience = i32::try_from(patience.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: the list is a live local, its length goes with it, and the socket in it is open for
+    // as long as `listener` is borrowed.
+    unsafe { WSAPoll(waiting.as_mut_ptr(), 1, patience) > 0 }
 }
