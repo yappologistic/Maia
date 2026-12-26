@@ -10,8 +10,9 @@ const PROBE: &str = r#"for last; do :; done
 last="${last#file:}"
 cat "$last""#;
 
-/// Writes the tags it is given to the new file.
+/// Writes the tags it is given to the new file. Of the sound in a file it says always the same.
 const FFMPEG: &str = r#"for last; do :; done
+[ "$last" = - ] && exit
 last="${last#file:}"
 while [ $# -gt 0 ]; do
   if [ "$1" = "-metadata" ]; then

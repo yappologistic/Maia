@@ -3,8 +3,9 @@
 use std::ffi::OsString;
 
 use maia_base::folder::About;
+use maia_base::internet::Mark;
 use maia_base::names::composed;
-use maia_testkit::{command_lines, lend, link, needs, no_text};
+use maia_testkit::{command_lines, from_the_internet, lend, link, needs, no_text};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode, over, read, set_mode, tree, until, write};
@@ -973,7 +974,8 @@ fn one_compressed_file_is_an_archive_of_it() {
 
 /// Until the job has read `bytes`.
 fn reads(job: &Job, bytes: u64) {
-    until("some progress", || job.progress().bytes.done > bytes);
+    let is_there = || job.progress().bytes.done > bytes || job.is_finished();
+    until("some progress", is_there);
     assert!(!job.is_finished());
 }
 
@@ -1000,7 +1002,10 @@ fn a_long_one_can_be_paused_and_cancelled() {
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(job.progress().bytes.done, held);
         job.resume();
-        reads(&job, held);
+        // Some programs take in all of it and only then begin.
+        if held < 48 << 20 {
+            reads(&job, held);
+        }
         job.cancel();
         let outcome = over(&job);
         assert!(outcome.cancelled && outcome.problems.is_empty() && outcome.made.is_empty());
@@ -1556,4 +1561,53 @@ fn zips_of_others_are_changed_without_a_loss() {
     went_well(&out, "out");
     let text = contents_below(&f.path("out"));
     assert_eq!(text, contents_below(&f.path("in"))[..1]);
+}
+
+/// Whoever unpacks it, so that the system asks before it starts a program from there.
+#[test]
+fn what_comes_out_of_an_archive_from_the_internet_is_marked_as_it_is() {
+    if !needs(&["7z"]) {
+        return;
+    }
+    for f in both("marked") {
+        f.write("in/tool/run.exe", "program");
+        let mut archives = Vec::new();
+        for kind in ["zip", "tar.gz", "7z"] {
+            let archive = f.path(&format!("x.{kind}"));
+            let sources = [f.path("in/tool")];
+            went_well(&f.run(compress_as(&sources, archive.clone(), None)), kind);
+            archives.push((archive, "tool/run.exe"));
+        }
+        let single = f.path("run.exe.gz");
+        tool(
+            "7z",
+            &f.path("in/tool"),
+            &["a", "-tgzip", single.to_str().unwrap(), "run.exe"],
+        );
+        archives.push((single, "run.exe"));
+        for (archive, path) in archives {
+            let what = archive.display().to_string();
+            let unpacked = |paths: &[&str], into: &str| {
+                let into = f.folder(into);
+                went_well(&f.run(extract_from(&archive, paths, &into)), &what);
+                assert_eq!(read(&into.join(path)), "program", "{what}");
+                let mark = Mark::of(&into.join(path)).unwrap();
+                fs::remove_dir_all(&into).unwrap();
+                mark.is_some()
+            };
+            assert!(!unpacked(&[], "before"), "{what}: a mark from nowhere");
+            if !from_the_internet(&archive) {
+                return;
+            }
+            assert!(unpacked(&[], "all"), "{what}");
+            let top = path.split('/').next().unwrap();
+            assert!(unpacked(&[top], "some"), "{what}");
+            let (cache, cancel) = (f.path("cache"), Cancel::new());
+            let opened = f
+                .engine
+                .archives()
+                .copy_to_open(&archive, path.as_ref(), &cache, &cancel);
+            assert!(Mark::of(&opened.unwrap()).unwrap().is_some(), "{what}");
+        }
+    }
 }

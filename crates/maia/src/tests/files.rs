@@ -195,3 +195,16 @@ fn undo_is_offered_for_the_last_change_only() {
     stage.press("escape");
     assert_eq!(offers(&stage), []);
 }
+
+#[test]
+fn a_folder_that_is_copied_and_pasted_at_once_stands_twice() {
+    let mut stage = Stage::new(&["in/b.txt", "to/c.txt"]);
+    stage.select(&["in"]);
+    stage.run(Command::Copy);
+    stage.run(Command::Paste);
+    stage.comes_to("a second one", |stage| stage.is("in (1)/b.txt"));
+    // Another folder that is chosen takes it in.
+    stage.select(&["to"]);
+    stage.run(Command::Paste);
+    stage.comes_to("one in the other", |stage| stage.is("to/in/b.txt"));
+}

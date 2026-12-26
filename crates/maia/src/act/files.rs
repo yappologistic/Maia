@@ -94,7 +94,7 @@ impl App {
 
     /// Pastes files that any app copied, else a picture or text as a file.
     fn paste(&mut self, tx: &mut Tx) {
-        let into = self.paste_folder();
+        let place = self.paste_place();
         clipboard::read(tx, move |app: &mut Self, found| match found {
             Files::Some { paths, cut } => {
                 if cut {
@@ -103,12 +103,13 @@ impl App {
                 }
                 // What becomes of them is told next.
                 app.notices.take_back(&on_clipboard(&paths, cut));
-                app.transfer(paths, into.clone(), cut, Conflict::Ask);
+                let into = place.for_files(&paths);
+                app.transfer(paths, into, cut, Conflict::Ask);
             }
             Files::Bytes { kind, bytes } => {
                 if let Some(name) = maia_ops::paste::name(&kind, &bytes) {
                     let task = Task::Paste {
-                        into: into.clone(),
+                        into: place.into.clone(),
                         name: name.into(),
                         bytes: bytes.into(),
                     };
@@ -119,8 +120,8 @@ impl App {
         });
     }
 
-    /// Where things are pasted: the folder that is chosen alone, else the one shown.
-    pub fn paste_folder(&self) -> PathBuf {
+    /// Where things are pasted.
+    pub fn paste_place(&self) -> PastePlace {
         let tab = self.tab();
         let alone = tab
             .choice
@@ -129,9 +130,13 @@ impl App {
             .next()
             .filter(|_| tab.choice.marks.len() == 1);
         let folder = alone.filter(|id| tab.item(*id).is_some_and(|item| item.is_folder()));
-        folder
-            .and_then(|id| tab.path_of(id))
-            .unwrap_or_else(|| tab.path.clone())
+        let shown = tab.path.clone();
+        PastePlace {
+            into: folder
+                .and_then(|id| tab.path_of(id))
+                .unwrap_or_else(|| shown.clone()),
+            shown,
+        }
     }
 
     /// Copies or moves things into a folder.
@@ -199,5 +204,21 @@ impl App {
                 "Nothing to do again"
             }),
         }
+    }
+}
+
+/// Where things are pasted.
+pub struct PastePlace {
+    /// The folder that is chosen alone, else the one that is shown.
+    into: PathBuf,
+    shown: PathBuf,
+}
+
+impl PastePlace {
+    /// Where `paths` go. A folder that is still chosen after it was copied is meant to stand
+    /// twice, since it can't go inside itself.
+    pub fn for_files(&self, paths: &[PathBuf]) -> PathBuf {
+        let is_itself = paths.contains(&self.into);
+        if is_itself { &self.shown } else { &self.into }.clone()
     }
 }

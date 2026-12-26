@@ -8,7 +8,8 @@ mod block;
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,7 @@ pub struct Found {
 #[derive(Debug, Default)]
 struct Shared {
     blocks: RwLock<Vec<Arc<Block>>>,
+    /// Names in them, counted once they are there.
     count: AtomicUsize,
     done: AtomicBool,
 }
@@ -82,9 +84,7 @@ impl Names {
         let (theirs, until) = (Arc::clone(&shared), cancel.clone());
         start("names", move || {
             gather(&root, &theirs, &until, &wake);
-            theirs
-                .done
-                .store(true, std::sync::atomic::Ordering::Release);
+            theirs.done.store(true, Release);
             wake.wake();
         });
         Self {
@@ -96,12 +96,13 @@ impl Names {
 
     /// Whether more may turn up.
     pub fn walking(&self) -> bool {
-        !self.shared.done.load(std::sync::atomic::Ordering::Acquire)
+        !self.shared.done.load(Acquire)
     }
 
-    /// How many names there are so far.
+    /// How many names there are so far. All of them are looked through by a [`find`](Self::find)
+    /// that comes after.
     pub fn len(&self) -> usize {
-        self.shared.count.load(Relaxed)
+        self.shared.count.load(Acquire)
     }
 
     /// Whether there are none yet.
@@ -240,16 +241,19 @@ fn gather(root: &Path, shared: &Shared, cancel: &Cancel, wake: &Wake) {
     };
     let hand_over = |held: &mut Held| {
         let mut block = std::mem::take(held).block;
-        if block.len() > 0 {
+        let new = block.len();
+        if new > 0 {
             block.finish();
             shared
                 .blocks
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(Arc::new(block));
+            shared.count.fetch_add(new, Release);
             wake.wake();
         }
     };
+    let walked = AtomicUsize::new(0);
     let visit = |folder: &mut Folder<'_>, (): &(), held: &mut Held| {
         let before = held.block.len();
         held.block.folder(folder.path, folder.below_root());
@@ -265,7 +269,7 @@ fn gather(root: &Path, shared: &Shared, cancel: &Cancel, wake: &Wake) {
             held.block.add(name, is_folder);
         }
         let new = held.block.len() - before;
-        if shared.count.fetch_add(new, Relaxed) + new > MOST {
+        if walked.fetch_add(new, Relaxed) + new > MOST {
             folder.skip_all();
         }
         if held.block.len() >= TOGETHER || held.since.elapsed() > PATIENCE {

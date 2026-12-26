@@ -67,11 +67,8 @@ impl Drop for Stage {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
-    use std::fs::OpenOptions;
-    use std::os::windows::fs::OpenOptionsExt;
-
     use super::*;
 
     #[test]
@@ -79,9 +76,7 @@ mod tests {
         let folder = maia_testkit::TempFolder::new();
         let beside = Place::new(&folder.path().join("a.txt")).unwrap();
         let stage = Stage::new(&beside, "a.txt".as_ref()).unwrap();
-        let mut looks = OpenOptions::new();
-        looks.write(true).create_new(true).share_mode(0);
-        let held = looks.open(stage.path().join("new")).unwrap();
+        let held = maia_testkit::only_ours(&stage.path().join("new"));
         std::thread::scope(|scope| {
             scope.spawn(move || {
                 std::thread::sleep(Duration::from_millis(60));

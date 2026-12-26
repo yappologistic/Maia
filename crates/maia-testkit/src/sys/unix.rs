@@ -1,6 +1,7 @@
 //! A script is a program when its first line names the shell.
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -47,9 +48,24 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     true
 }
 
+/// Makes the file `at` and opens it. Others may do so too.
+pub fn only_ours(at: &Path) -> File {
+    File::create_new(at).expect("a new file")
+}
+
 pub(super) fn hide_dotted(at: &Path) {
     let name = at.file_name().unwrap_or_default().as_encoded_bytes();
     assert!(name.starts_with(b"."), "only a dot hides a file");
+}
+
+/// macOS alone has the program or, where another system has one too, takes that name.
+pub(super) fn mark(at: &Path) -> bool {
+    let Ok(tool) = Tools::system().tool("xattr") else {
+        return false;
+    };
+    let mark = "0083;5f5e1000;Browser;";
+    let tool = tool.args(["-w", "com.apple.quarantine", mark]).arg(at);
+    tool.run().is_ok_and(|answer| answer.ok())
 }
 
 pub(super) fn make_pipe(at: &Path) -> bool {

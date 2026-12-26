@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use maia_ui::{Button, Dialog as Sheet, Kind, TextField, style, words};
+use maia_ui::{Button, Dialog as Sheet, Kind, TextField, style, to_be_replaced, words};
 use rune::{Cx, El, Icon, TextEdit, Tx};
 
 use crate::app::App;
@@ -138,15 +138,12 @@ impl Name {
         yes: &'static str,
         then: impl Fn(&mut App, &str, &mut Tx) -> Result<(), String> + 'static,
     ) -> Self {
-        let mut edit = TextEdit::new(first);
-        edit.anchor = 0;
-        edit.focus = edit.text.len();
         Self {
             title: title.into(),
             about: String::new(),
             hint: "Name".into(),
             yes,
-            edit,
+            edit: to_be_replaced(first),
             wrong: String::new(),
             then: Some(Box::new(then)),
         }

@@ -45,6 +45,24 @@ fn months(weeks: &[&[Option<&Day>]], step: f32) -> Vec<(f32, String)> {
     found
 }
 
+/// What the colours mean.
+fn scale(look: &Look) -> El {
+    let quiet = look.colors.quiet;
+    let days = (0..STRONG.len()).map(|level| {
+        rune::el()
+            .size(10.0, 10.0)
+            .radius(2.0)
+            .fill(heat(look, level as u8))
+    });
+    rune::row()
+        .gap(GAP)
+        .items_center()
+        .a11y_hidden()
+        .child(line("Less", style::SMALL, quiet).mr(3.0))
+        .children(days)
+        .child(line("More", style::SMALL, quiet).ml(3.0))
+}
+
 pub fn view(app: &App, profile: &Profile, width: f32) -> El {
     let look = &app.look;
     let c = &look.colors;
@@ -76,19 +94,6 @@ pub fn view(app: &App, profile: &Profile, width: f32) -> El {
         "contributions",
     );
     let title = format!("{all} in the last year");
-    let scale = (0..STRONG.len()).map(|level| {
-        rune::el()
-            .size(10.0, 10.0)
-            .radius(2.0)
-            .fill(heat(look, level as u8))
-    });
-    let scale = rune::row()
-        .gap(GAP)
-        .items_center()
-        .a11y_hidden()
-        .child(line("Less", style::SMALL, c.quiet).mr(3.0))
-        .children(scale)
-        .child(line("More", style::SMALL, c.quiet).ml(3.0));
     rune::col()
         .w(width)
         .pt(8.0)
@@ -104,7 +109,7 @@ pub fn view(app: &App, profile: &Profile, width: f32) -> El {
                         .grow(1.0)
                         .min_w(0.0),
                 )
-                .children((width > 360.0).then_some(scale)),
+                .children((width > 360.0).then(|| scale(look))),
         )
         .child(
             rune::el()

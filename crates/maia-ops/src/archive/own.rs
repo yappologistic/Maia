@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::thread::Builder;
 
 use maia_base::tool::NOWHERE;
 use maia_base::work::Cancel;
@@ -128,14 +129,16 @@ fn together<T>(
     let stop = Cancel::new();
     let program = program.ended_by(&stop);
     let (done, ended) = std::thread::scope(|scope| {
-        let program = scope.spawn(|| program.run(|_| false));
+        // One waits for the other, so with a single thread neither would get on.
+        let program = Builder::new().spawn_scoped(scope, || program.run(|_| false))?;
         let done = work();
         if done.as_ref().is_err_and(|error| error.kind() != cut_off) {
             stop.cancel();
         }
         let ended = program.join();
-        (done, ended.unwrap_or_else(|panic| resume_unwind(panic)))
-    });
+        let ended = ended.unwrap_or_else(|panic| resume_unwind(panic));
+        Ok::<_, io::Error>((done, ended))
+    })?;
     match (done, ended) {
         (Err(error), _) if error.kind() != cut_off => Err(error),
         (done, Ok(ended)) if ended.ok => done,

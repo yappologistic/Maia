@@ -30,6 +30,30 @@ fn rules_make_the_names_and_undo_brings_the_old_ones_back() {
     assert_eq!(stage.names(), ["a.txt", "b.txt", "c.jpg", "other.txt"]);
 }
 
+/// The folder may be read when some of the files have their new names and others not yet.
+#[test]
+fn all_that_was_renamed_is_chosen_however_it_comes() {
+    let mut stage = chosen(Command::Refresh);
+    let new = ["x.txt", "y.txt", "z.jpg"];
+    let paths = new.map(|name| stage.path(name));
+    stage.app().tab_mut().choose_when_read(&paths);
+    for (at, (old, new)) in ["a.txt", "b.txt", "c.jpg"].iter().zip(new).enumerate() {
+        fs::rename(stage.path(old), stage.path(new)).unwrap();
+        stage.run(Command::Refresh);
+        assert_eq!(stage.app().tab().targets(), paths[..=at]);
+    }
+    // Not when the person goes on in the middle of it.
+    let more = [stage.path("a.txt"), stage.path("b.txt")];
+    stage.app().tab_mut().choose_when_read(&more);
+    fs::write(&more[0], "").unwrap();
+    stage.run(Command::Refresh);
+    assert_eq!(stage.app().tab().targets(), more[..1]);
+    stage.select(&["other.txt"]);
+    fs::write(&more[1], "").unwrap();
+    stage.run(Command::Refresh);
+    assert_eq!(stage.app().tab().targets(), [stage.path("other.txt")]);
+}
+
 #[test]
 fn a_name_that_is_taken_stops_all_of_them() {
     let mut stage = chosen(Command::BatchRename);

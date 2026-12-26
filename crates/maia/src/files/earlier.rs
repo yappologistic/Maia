@@ -114,7 +114,7 @@ impl Earlier {
         let Some(set) = self.sets.get(at).cloned() else {
             return News::None;
         };
-        let into = app.paste_folder();
+        let into = app.paste_place().for_files(&set.paths);
         if set.cut {
             app.forget_cut(&set.paths);
             app.underway.cut.retain(|path| !set.paths.contains(path));

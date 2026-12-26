@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::files::is_socket;
 use maia_base::folder::{About, Folder};
+use maia_base::names;
 
 use crate::copy::{Failure, Piece, Purpose};
 use crate::job::Work;
@@ -85,7 +86,7 @@ fn folder(
     for entry in fs::read_dir(source).map_err(fail)? {
         let name = entry.map_err(fail)?.file_name();
         // The stage itself is in it when an archive is made in the folder it is made from.
-        if is_part(&name) {
+        if names::is_part(name.as_encoded_bytes()) {
             continue;
         }
         lay(work, &source.join(&name), &to.join(&name))?;
@@ -96,12 +97,6 @@ fn folder(
         let _ = folder.set_dates(&source);
     }
     Ok(())
-}
-
-/// Whether it is the hidden name of what a job is still making: ours, or another one's.
-fn is_part(name: &std::ffi::OsStr) -> bool {
-    let name = name.as_encoded_bytes();
-    name.starts_with(b".") && name.ends_with(crate::place::PART.as_bytes())
 }
 
 /// Notes what at or below `paths` a program leaves out that packs them from where they are, or

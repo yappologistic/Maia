@@ -1,7 +1,7 @@
 //! The card the terminal is on: its tabs, its search, and the pointer over its screen.
 
 use maia_config::Command;
-use maia_term::{Button as Held, MouseEvent, Place};
+use maia_term::{Button as Held, MouseEvent, Name, Place};
 use maia_ui::{IconButton, Item, icons, line, style};
 use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent};
 
@@ -155,52 +155,57 @@ fn tabs(app: &App, count: usize) -> El {
     row.role("tablist")
         .label("Terminals")
         .children(list.map(|(at, (shell, name))| {
-            let id = shell.id();
-            let front = at == front;
-            let ink = if front { c.ink } else { c.quiet };
-            let close = IconButton::new(
-                look,
-                format!("terminal/close/{id}"),
-                &icons::WINDOW_CLOSE,
-                format!("Close terminal {}", at + 1),
-            )
-            .size(24.0)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.close_terminal(at, tx))
-            .el()
-            .group_opacity(if front { 0.7 } else { 0.0 }, 1.0);
-            let body = rune::row()
-                .key(format!("terminal/tab/{id}"))
-                .h(26.0)
-                .w(TAB[1])
-                .shrink()
-                .min_w(TAB[0])
-                .pl(9.0)
-                .pr(1.0)
-                .gap(4.0)
-                .items_center()
-                .radius(look.corner(style::TINY + 1.0))
-                .hover_group()
-                .role("tab")
-                .a11y_selected(front)
-                .focusable(true)
-                .child(
-                    line(name.short.as_str(), style::LABEL, ink)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0),
-                )
-                .child(close);
-            let body = if front {
-                body.fill(c.press)
-            } else {
-                body.hover_fill(c.hover)
-            };
-            look.told(body, &name.full, &[])
-                .label(format!("{}, {} of {count}", name.full, at + 1))
-                .press_on_down()
-                .on_press(move |app: &mut App, tx: &mut Tx| app.show_terminal(at, tx))
-                .on_middle_press(move |app: &mut App, tx: &mut Tx| app.close_terminal(at, tx))
+            let label = format!("{}, {} of {count}", name.full, at + 1);
+            tab(app, at, shell.id(), name, at == front).label(label)
         }))
+}
+
+/// The tab of the shell `id`, the one at `at`. The tab in front has it on screen.
+fn tab(app: &App, at: usize, id: u64, name: &Name, front: bool) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let ink = if front { c.ink } else { c.quiet };
+    let close = IconButton::new(
+        look,
+        format!("terminal/close/{id}"),
+        &icons::WINDOW_CLOSE,
+        format!("Close terminal {}", at + 1),
+    )
+    .size(24.0)
+    .on_press(move |app: &mut App, tx: &mut Tx| app.close_terminal(at, tx))
+    .el()
+    .group_opacity(if front { 0.7 } else { 0.0 }, 1.0);
+    let body = rune::row()
+        .key(format!("terminal/tab/{id}"))
+        .h(26.0)
+        .w(TAB[1])
+        .shrink()
+        .min_w(TAB[0])
+        .pl(9.0)
+        .pr(1.0)
+        .gap(4.0)
+        .items_center()
+        .radius(look.corner(style::TINY + 1.0))
+        .hover_group()
+        .role("tab")
+        .a11y_selected(front)
+        .focusable(true)
+        .child(
+            line(name.short.as_str(), style::LABEL, ink)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(close);
+    let body = if front {
+        body.fill(c.press)
+    } else {
+        body.hover_fill(c.hover)
+    };
+    look.told(body, &name.full, &[])
+        .press_on_down()
+        .on_press(move |app: &mut App, tx: &mut Tx| app.show_terminal(at, tx))
+        .on_middle_press(move |app: &mut App, tx: &mut Tx| app.close_terminal(at, tx))
 }
 
 fn screen(app: &App, room: [f32; 2]) -> El {

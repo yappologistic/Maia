@@ -85,7 +85,6 @@ impl<'a> Parser<'a> {
         if let Some(&(_, from, to)) = self.stretches.get(self.at) {
             self.filter.conditions_at.push(from..to);
         }
-        self.filter.conditions = true;
         self.at += 1;
     }
 
@@ -180,7 +179,6 @@ impl<'a> Parser<'a> {
             }
             return Term::Word(from, to);
         };
-        self.filter.conditions = true;
         let Ok(test) = test else {
             self.filter.mistakes_at.push(from..to);
             return Term::Test(Test::Never);
