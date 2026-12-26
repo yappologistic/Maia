@@ -127,6 +127,14 @@ pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
 /// What the name of a variable begins with.
 pub(crate) const VARIABLE: char = '%';
 
+/// What a word of the shells is in quotes for. A backslash is part of every path.
+pub(crate) const SPEAKS: &str = "\"'`$%^!&;,|<>()[]{}#=@";
+
+/// Double quotes, as Explorer copies a path: no name has one, and every shell here knows them.
+pub(crate) fn quote(path: &str) -> String {
+    format!("\"{path}\"")
+}
+
 /// Whether `typed` begins with a drive: `C:`, `c:\Users`.
 pub(crate) fn begins_drive(typed: &str) -> bool {
     let mut letters = typed.chars();
@@ -176,6 +184,14 @@ pub(crate) fn expand(text: &str) -> OsString {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::path_word;
+
+    #[test]
+    fn a_path_is_quoted_when_a_shell_would_read_something_in_it() {
+        assert_eq!(path_word(r"C:\srv\a-b_c.txt"), r"C:\srv\a-b_c.txt");
+        assert_eq!(path_word(r"C:\a b"), r#""C:\a b""#);
+        assert_eq!(path_word(r"C:\a&b"), r#""C:\a&b""#);
+    }
 
     #[test]
     fn names_that_are_known_are_replaced() {

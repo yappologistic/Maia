@@ -4,6 +4,8 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 
+use crate::sys::places;
+
 /// The name that `bytes` are, as [`std::ffi::OsStr::as_encoded_bytes`] gives them: any at all on
 /// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
 pub fn from_bytes(bytes: Vec<u8>) -> OsString {
@@ -75,6 +77,22 @@ pub fn shell_word(text: &str) -> String {
     }
     word.push('\'');
     word
+}
+
+/// `path` in quotes, as the shells of this system take it.
+pub fn quote_path(path: &str) -> String {
+    places::quote(path)
+}
+
+/// `path` as the shells of this system take it, in quotes only when something in it would mean
+/// something there.
+pub fn path_word(path: &str) -> String {
+    let speaks = |c: char| c.is_whitespace() || c.is_control() || places::SPEAKS.contains(c);
+    if path.contains(speaks) {
+        quote_path(path)
+    } else {
+        path.to_owned()
+    }
 }
 
 /// Where the extension of `name` starts, without its dot; the length when it has none.

@@ -2,24 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use maia_base::names::shell_word;
+use maia_base::names::{path_word, quote_path};
 use maia_config::Command;
 use maia_find::project;
 use rune::Tx;
 
 use super::common::name;
 use crate::app::App;
-
-/// `path` as a shell takes it: in quotes when something in it would mean something there.
-pub fn quoted(path: &str) -> String {
-    let speaks =
-        |c: char| c.is_whitespace() || c.is_control() || "'\"$`\\!*?&;|<>()[]{}#~".contains(c);
-    if path.contains(speaks) {
-        shell_word(path)
-    } else {
-        path.to_owned()
-    }
-}
 
 impl App {
     /// Copies the paths or the names of what is chosen, or of the folder itself, one to a line.
@@ -69,7 +58,7 @@ impl App {
             Command::CopyName => name(path),
             Command::CopyPathRaw => path.to_string_lossy().into_owned(),
             Command::CopyPathRelative => project::relative(path, root),
-            _ => quoted(&path.to_string_lossy()),
+            _ => path_word(&path.to_string_lossy()),
         };
         let lines: Vec<String> = paths.iter().map(written).collect();
         let said = match (how, paths, lines.as_slice()) {
@@ -86,7 +75,7 @@ impl App {
         if self.are_text(&[path], false) {
             let words = path.to_string_lossy();
             let words = if in_quotes {
-                shell_word(&words)
+                quote_path(&words)
             } else {
                 words.into_owned()
             };
@@ -161,15 +150,6 @@ mod tests {
     }
 
     #[test]
-    fn a_path_is_quoted_when_a_shell_would_read_something_in_it() {
-        assert_eq!(quoted("/srv/a-b_c.txt"), "/srv/a-b_c.txt");
-        assert_eq!(quoted("/a b"), "'/a b'");
-        assert_eq!(quoted("/it's $5"), r"'/it'\''s $5'");
-        assert_eq!(quoted(r"/x\'; ls"), r"'/x'\\''\''; ls'");
-        assert_eq!(quoted("/new\nline"), "'/new\nline'");
-    }
-
-    #[test]
     fn each_way_to_write_a_path_is_copied() {
         let mut stage = Stage::new(&["work/.git/", "work/src/my main.rs"]);
         let file = stage.path("work/src/my main.rs");
@@ -183,26 +163,30 @@ mod tests {
         stage.app().tab_mut().choose_path(&file);
         let whole = file.display().to_string();
         assert_eq!(copied(&mut stage, Command::CopyPathRaw), whole);
-        assert_eq!(copied(&mut stage, Command::CopyPath), format!("'{whole}'"));
+        assert_eq!(copied(&mut stage, Command::CopyPath), quote_path(&whole));
         assert_eq!(copied(&mut stage, Command::CopyName), "my main.rs");
-        let relative = "src/my main.rs";
+        let relative = Path::new("src").join("my main.rs").display().to_string();
         assert_eq!(copied(&mut stage, Command::CopyPathRelative), relative);
-        assert!(stage.shows("Copied src/my main.rs"));
+        assert!(stage.shows(&format!("Copied {relative}")));
         stage.run(Command::CopyPathLine);
         assert!(stage.shows("No line is known of that"));
         stage.app().note_line(file, 12);
-        let line = "src/my main.rs:12";
+        let line = format!("{relative}:12");
         assert_eq!(copied(&mut stage, Command::CopyPathLine), line);
     }
 
     #[test]
     fn a_path_that_is_no_text_is_not_copied_as_another() {
-        use std::os::unix::ffi::OsStrExt;
         let mut stage = Stage::new(&["a.txt"]);
         stage.app().tab_mut().choice.clear();
-        let odd = std::ffi::OsStr::from_bytes(b"caf\xe9");
+        let odd = maia_base::names::from_bytes(b"caf\xed\xa0\x80".to_vec());
         let folder = stage.path("").join(odd);
-        std::fs::create_dir(&folder).unwrap();
+        // macOS takes no such name.
+        let made = std::fs::create_dir(&folder);
+        if cfg!(target_os = "macos") && made.is_err() {
+            return;
+        }
+        made.unwrap();
         std::fs::write(folder.join("b.txt"), "").unwrap();
         stage.run(Command::Refresh);
         stage.app().tab_mut().choose_path(&folder);
