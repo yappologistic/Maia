@@ -57,6 +57,19 @@ pub(super) fn make_pipe(at: &Path) -> bool {
     tool.arg(at).run().expect("a pipe").ok()
 }
 
+/// How every program that runs was called. `None` where the system does not say soon.
+pub fn command_lines() -> Option<Vec<String>> {
+    let text = |line: &[u8]| String::from_utf8_lossy(line).replace('\0', " ");
+    if let Ok(all) = std::fs::read_dir("/proc") {
+        let lines = all.flatten().map(|it| it.path().join("cmdline"));
+        let lines = lines.filter_map(|line| Some(text(&std::fs::read(line).ok()?)));
+        return Some(lines.collect());
+    }
+    let list = Tools::system().tool("ps").expect("ps");
+    let list = list.args(["-axww", "-o", "args="]).run().expect("a list");
+    Some(list.text().lines().map(str::to_owned).collect())
+}
+
 /// For the shell, about the program numbered `$0`.
 pub(super) const IS_THERE: &str = "case $(ps -o stat= -p \"$0\") in Z*|'') exit 1;; esac";
 
