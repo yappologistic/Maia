@@ -18,7 +18,7 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::palette::{Rank, Typed};
 use keys::KeyEditor;
-use table::{ALL, Deed, Opt, Own};
+use table::{ALL, Deed, Opt, Own, listed};
 
 pub use table::Part;
 pub use themes::small as sample;
@@ -124,8 +124,7 @@ impl Options {
         } else {
             let mut lines = Vec::new();
             let mut group = "";
-            let of = ALL.iter().enumerate();
-            for (at, opt) in of.filter(|(_, opt)| opt.part == self.part) {
+            for (at, opt) in listed().filter(|(_, opt)| opt.part == self.part) {
                 if opt.group != group {
                     group = opt.group;
                     lines.push(Line::Head(group));
@@ -292,9 +291,7 @@ fn text_of<'a>(opt: &Opt, settings: &'a Settings) -> Option<&'a str> {
 
 /// The options that fit, best first, and below them the commands whose keys can be changed.
 fn found(typed: &Typed) -> Vec<Line> {
-    let mut all: Vec<(Rank, usize)> = ALL
-        .iter()
-        .enumerate()
+    let mut all: Vec<(Rank, usize)> = listed()
         .filter_map(|(at, opt)| {
             let also = [opt.about, opt.also, opt.group, opt.part.name()].join(" ");
             Some((typed.rank_with(opt.title, &also)?, at))

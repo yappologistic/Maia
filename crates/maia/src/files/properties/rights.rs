@@ -58,7 +58,10 @@ pub struct Rights {
 
 /// How a bit is in `items`: on, off, or on in some.
 fn now(items: &[Item], bit: u32) -> Option<bool> {
-    let on = items.iter().filter(|item| item.mode & bit != 0).count();
+    let on = items
+        .iter()
+        .filter(|item| item.owned.mode & bit != 0)
+        .count();
     (on == 0 || on == items.len()).then_some(on > 0)
 }
 
@@ -182,7 +185,7 @@ impl Rights {
     /// The mode of one item as it will be: "0644", and in letters.
     fn written(&self, look: &Look, items: &[Item]) -> Option<El> {
         let [one] = items else { return None };
-        let mode = self.change.mode(one.mode, false);
+        let mode = self.change.mode(one.owned.mode, false);
         let words = format!("{mode:04o}  {}", say::mode(mode, one.folder));
         let row = rune::row()
             .w_full()
@@ -231,7 +234,7 @@ impl Rights {
                     "properties/owner",
                     people::users(),
                     self.change.owner,
-                    same(items, |item| item.owner),
+                    same(items, |item| item.owned.owner),
                 ),
                 Whose::Group => (
                     "Group",
@@ -239,7 +242,7 @@ impl Rights {
                     "properties/group",
                     people::groups(),
                     self.change.group,
-                    same(items, |item| item.group),
+                    same(items, |item| item.owned.group),
                 ),
             };
             let id = new.or(old);

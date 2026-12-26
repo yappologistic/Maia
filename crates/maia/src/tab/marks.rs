@@ -1,8 +1,7 @@
 //! What git says of the files in a tab: their marks, those it ignores, and the list of only
 //! those that changed.
 
-use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{PathBuf, is_separator};
 use std::sync::Arc;
 
 use maia_fs::listing::Item;
@@ -30,12 +29,17 @@ impl InTree {
     }
 }
 
-/// The path of `item` below the folder that is listed, as bytes.
+/// The path of `item` below the folder that is listed, as git writes it.
 fn below(item: &Item<'_>) -> Vec<u8> {
-    let folder = item.folder().as_os_str().as_bytes();
+    let folder = item.folder().as_os_str().as_encoded_bytes();
     let mut path = Vec::with_capacity(folder.len() + 1 + item.name().len());
     if !folder.is_empty() {
-        path.extend_from_slice(folder);
+        let is_between = |byte: &u8| is_separator(char::from(*byte));
+        path.extend(
+            folder
+                .iter()
+                .map(|byte| if is_between(byte) { b'/' } else { *byte }),
+        );
         path.push(b'/');
     }
     path.extend_from_slice(item.name());

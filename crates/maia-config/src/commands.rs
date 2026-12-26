@@ -114,7 +114,7 @@ impl Command {
     /// Whether this system has it.
     pub fn is_here(self) -> bool {
         match self {
-            Self::Install | Self::Uninstall | Self::SetDefault => can::INSTALL_ITSELF,
+            Self::Install | Self::Uninstall | Self::SetDefault => can::JOIN,
             _ => true,
         }
     }
