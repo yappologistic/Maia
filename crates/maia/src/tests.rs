@@ -51,10 +51,11 @@ mod window;
 
 const FRAME: f64 = 1.0 / 60.0;
 
-/// The keys for what is meant with the letter of a switch, and while something is dragged.
-const MEANT: [(&str, &str); 4] = if CONTROL_APART {
+/// The keys for what is meant with the letter of a switch, with Tab, and in a drag.
+const MEANT: [(&str, &str); 5] = if CONTROL_APART {
     [
         ("switch", "control"),
+        ("tabs", "control"),
         ("moving", "ctrl"),
         ("copying", "alt"),
         ("linking", "alt ctrl"),
@@ -62,6 +63,7 @@ const MEANT: [(&str, &str); 4] = if CONTROL_APART {
 } else {
     [
         ("switch", "alt"),
+        ("tabs", "ctrl"),
         ("moving", "shift"),
         ("copying", "ctrl"),
         ("linking", "ctrl shift"),
@@ -151,7 +153,7 @@ impl Stage {
             },
             kernel: Kernel::stand_in(&at("kernel")),
             tools: Tools::stand_ins(&at("tools")),
-            shell: maia_term::Program::new("/bin/sh"),
+            shell: maia_term::Program::new(maia_testkit::shell()),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
             cache: home.join(".cache"),
             ours: home.join(".cache/maia"),
@@ -349,7 +351,7 @@ impl Stage {
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" | "shift" | "alt" | "switch" => {}
+                "ctrl" | "shift" | "alt" | "switch" | "tabs" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,
