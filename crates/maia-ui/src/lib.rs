@@ -29,7 +29,7 @@ pub use look::Look;
 pub use menu::{Item, Menu};
 pub use rail::{Part, rail};
 pub use show::{
-    badge, dot, empty, found, hairline, key_caps, line, live_text, meter, mono, notice, spinner,
-    words,
+    badge, dot, empty, found, hairline, key_caps, late, line, live_text, meter, mono, notice,
+    spinner, words,
 };
 pub use slider::Slider;

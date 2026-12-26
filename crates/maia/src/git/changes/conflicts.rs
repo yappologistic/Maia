@@ -20,7 +20,9 @@ const THEIRS: [u32; 2] = [0x0093_35a8, 0x00d0_87e0];
 
 impl Changes {
     pub(super) fn conflicts(&self, app: &App, id: Id, all: &[Conflict], room: [f32; 2]) -> El {
-        let _ = app;
+        // Git calls the side that was there "HEAD"; a person knows it by its branch.
+        let status = app.tab_of(id).and_then(|tab| tab.status());
+        let branch = status.map_or("HEAD", |status| status.branch()).to_owned();
         let rows = rune::col()
             .key("rows")
             .w_full()
@@ -33,13 +35,14 @@ impl Changes {
                     let changes = changes_of(app, id);
                     let shown = changes.and_then(|changes| changes.work_diff());
                     match shown.and_then(|shown| Some((shown.conflicts.get(at)?, shown))) {
-                        Some((conflict, shown)) => one(
-                            &app.look,
-                            id,
-                            (at, shown.conflicts.len()),
-                            conflict,
-                            room[0],
-                        ),
+                        Some((conflict, shown)) => {
+                            let of = shown.conflicts.len();
+                            let name = |side| match conflict.label(side) {
+                                name if name == "HEAD" => branch.clone(),
+                                name => name,
+                            };
+                            one(&app.look, id, (at, of), conflict, name, room[0])
+                        }
                         None => rune::el().h(HIGH),
                     }
                 },
@@ -53,10 +56,17 @@ impl Changes {
     }
 }
 
-fn one(look: &Look, id: Id, (at, of): (usize, usize), conflict: &Conflict, width: f32) -> El {
+fn one(
+    look: &Look,
+    id: Id,
+    (at, of): (usize, usize),
+    conflict: &Conflict,
+    name: impl Fn(Side) -> String,
+    width: f32,
+) -> El {
     let c = &look.colors;
     let keep = |side: Side, key: &str| {
-        let name = format!("Keep {}", conflict.label(side));
+        let name = format!("Keep {}", name(side));
         Button::new(look, format!("git/{id}/keep/{at}/{key}"), name)
             .on_press(move |app: &mut App, _: &mut Tx| {
                 app.do_with_changes(id, Deed::Settle(at, side));
@@ -95,14 +105,14 @@ fn one(look: &Look, id: Id, (at, of): (usize, usize), conflict: &Conflict, width
         .child(head.px(16.0).py(12.0))
         .child(side(
             look,
-            &conflict.label(Side::Ours),
+            &name(Side::Ours),
             &conflict.our_lines,
             c.either(OURS),
         ))
         .child(rune::el().h(4.0))
         .child(side(
             look,
-            &conflict.label(Side::Theirs),
+            &name(Side::Theirs),
             &conflict.their_lines,
             c.either(THEIRS),
         ))

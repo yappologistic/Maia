@@ -13,11 +13,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use maia_base::time;
 use maia_config::Command;
 use maia_git::github::{self, Item, ItemFile, ItemKind, Profile, Trouble};
-use maia_ui::{Button, IconButton, Kind, empty, hairline, icons, live_text, spinner, style};
+use maia_ui::{Button, IconButton, Kind, empty, hairline, icons, late, live_text, spinner, style};
 use rune::{El, Icon, Key, KeyEvent, ScrollSpec, Tx};
 
 use super::Faces;
-use super::reader::late;
 use crate::app::App;
 use crate::dialog::News;
 use crate::keys;

@@ -10,7 +10,7 @@ use rune::{El, Tx};
 use super::GitHubPage;
 use crate::app::App;
 use crate::git::naming::short;
-use crate::git::reader::{counts, late};
+use crate::git::reader::counts;
 
 pub const HIGH: f32 = 48.0;
 /// Files of a commit that are named before the rest is only counted.
@@ -112,7 +112,7 @@ fn about(app: &App, page: &GitHubPage, profile: &Profile, item: &Item, at: usize
     let place: Vec<String> = hash.into_iter().chain(folder).collect();
     let place = (!place.is_empty()).then(|| place.join(" \u{b7} "));
     let files = item.hash.is_some().then(|| match &page.files {
-        None => late(look, spinner(look, 14.0, c.quiet)).h(24.0),
+        None => spinner(look, 14.0, c.quiet).h(24.0),
         Some(files) => {
             let rest = files.len().saturating_sub(MOST_FILES);
             let named = files.iter().take(MOST_FILES).map(|file| {

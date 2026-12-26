@@ -11,7 +11,6 @@ use maia_git::tree::TreeFolder;
 use maia_ui::{FileSign, IconButton, Look, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
 
-use super::head::late;
 use super::{About, Line, Reader};
 use crate::app::App;
 use crate::git::diff::{self, Draw, Seen};
@@ -336,7 +335,7 @@ impl Reader {
         let in_tree = self.tree.is_some() && self.is_by_folder;
         let is_coming = is_open && self.seen(at).is_none();
         let end = match file.lines {
-            _ if is_coming => vec![late(look, spinner(look, 14.0, c.quiet))],
+            _ if is_coming => vec![spinner(look, 14.0, c.quiet)],
             Some(lines) => counts(look, lines)
                 .into_iter()
                 .chain([blocks(look, lines)])

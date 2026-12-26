@@ -14,7 +14,7 @@ use crate::git::graph::{self, Node};
 use crate::git::naming::short;
 use crate::git::page::is_wide;
 use crate::git::pills::pills;
-use crate::git::reader::{late, refs};
+use crate::git::reader::refs;
 use crate::panels::Id;
 
 /// The height of a row.
@@ -28,11 +28,7 @@ impl History {
         }
         let Some(commit) = self.commit_at(row) else {
             let wait = spinner(look, 16.0, look.colors.quiet);
-            return rune::row()
-                .w_full()
-                .h(HIGH)
-                .center()
-                .child(late(look, wait));
+            return rune::row().w_full().h(HIGH).center().child(wait);
         };
         let refs = refs(commit);
         let is_head = refs

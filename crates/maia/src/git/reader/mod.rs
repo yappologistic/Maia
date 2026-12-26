@@ -19,7 +19,6 @@ use maia_git::tree::{Tree, TreeRow};
 
 pub use as_of::AsOf;
 pub use bar::{Around, BAR};
-pub use head::late;
 pub use keys::scroll_lines;
 pub use menu::{act, danger};
 pub use rows::{Place, counts, file_name, in_words, letter, sign, view};

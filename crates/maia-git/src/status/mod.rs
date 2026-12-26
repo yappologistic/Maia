@@ -150,17 +150,16 @@ impl Status {
                 to: from + path.len() as u32,
                 mark,
             };
-            match (x, y) {
-                (b'!', _) => status.ignored.push(entry(Mark::Inside)),
-                _ => {
-                    let mark = mark_of(*x, *y);
-                    let is_staged = !matches!(x, b' ' | b'?') && mark != Mark::Conflict;
-                    status.counts.paths += 1;
-                    status.counts.staged += usize::from(is_staged);
-                    status.counts.unstaged += usize::from(*y != b' ');
-                    status.changed.push(entry(mark));
-                }
+            if *x == b'!' {
+                status.ignored.push(entry(Mark::Inside));
+                continue;
             }
+            let mark = mark_of(*x, *y);
+            let is_staged = !matches!(x, b' ' | b'?') && mark != Mark::Conflict;
+            status.counts.paths += 1;
+            status.counts.staged += usize::from(is_staged);
+            status.counts.unstaged += usize::from(*y != b' ');
+            status.changed.push(entry(mark));
         }
         for list in [&mut status.changed, &mut status.ignored] {
             list.sort_unstable_by(|a, b| path_of(&text, *a).cmp(path_of(&text, *b)));
