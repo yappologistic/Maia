@@ -4,6 +4,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::time::SystemTime;
 
 use maia_base::time;
 use maia_desktop::mime::Shape;
@@ -22,6 +23,8 @@ pub struct Item {
     pub mode: u32,
     pub owner: u32,
     pub group: u32,
+    /// When it was changed.
+    pub modified: Option<SystemTime>,
 }
 
 /// All of it. The last ones are there only for one item alone.
@@ -30,7 +33,7 @@ pub struct Facts {
     /// Those that are still there.
     pub items: Vec<Item>,
     /// How much its drive holds, and how much of that is free.
-    pub room: Option<(u64, u64)>,
+    pub room: Option<[u64; 2]>,
     /// "PDF document, application/pdf".
     pub kind: String,
     /// Where a link leads.
@@ -49,7 +52,10 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
     app.engines.long_errand(move || {
         let mut facts = Facts {
             items: paths.iter().filter_map(|path| item(path)).collect(),
-            room: paths.first().and_then(|first| mounts::space(first)),
+            room: paths
+                .first()
+                .and_then(|first| mounts::space(first))
+                .map(|(total, free)| [total, free]),
             ..Facts::default()
         };
         let ([path], [item]) = (paths.as_slice(), facts.items.as_slice()) else {
@@ -89,5 +95,6 @@ fn item(path: &Path) -> Option<Item> {
         mode: about.mode() & 0o7777,
         owner: about.uid(),
         group: about.gid(),
+        modified: about.modified().ok(),
     })
 }

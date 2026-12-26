@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use maia_ui::{Look, icons, line, style};
+use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{El, Icon, Tx};
 
 use crate::app::App;
@@ -56,6 +56,8 @@ pub(super) fn steps(path: &Path, home: &Path, drives: &[PathBuf], compact: bool)
 
 /// The least room there is after the path.
 const REST: f32 = 26.0;
+/// The ribbon after the path, and the room around it.
+const RIBBON: f32 = 26.0;
 /// Room for the button that stands for the steps left out.
 const DOTS: f32 = 38.0;
 
@@ -132,13 +134,16 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
     let widths: Vec<f32> = steps.iter().map(width).collect();
     // Where even the last one is cut, nothing stands before it.
     let is_tight = room < least(app, panel);
-    let (has_first, from) = shown(&widths, room - REST);
+    let ribbon = ribbon(app, panel).filter(|_| room >= least(app, panel) + RIBBON);
+    let after = REST + if ribbon.is_some() { RIBBON } else { 0.0 };
+    let (has_first, from) = shown(&widths, room - after);
     let last = steps.len().saturating_sub(1);
     let mut row = rune::row()
         .key(format!("crumbs/{id}"))
         .w(room)
         .h(style::HIGH)
-        .items_center();
+        .items_center()
+        .hover_group();
     let first_left_out = usize::from(has_first);
     let left_out = (from > first_left_out && !is_tight)
         .then(|| steps.get(from - 1))
@@ -185,7 +190,35 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         .min_w(REST)
         .label("Type a path")
         .on_press(move |app: &mut App, tx: &mut Tx| app.edit_path(id, tx));
-    row.children((!is_tight).then_some(rest))
+    row.children(ribbon).children((!is_tight).then_some(rest))
+}
+
+/// The ribbon that adds the folder of `panel` to the bookmarks and takes it away again. Where the
+/// folder is none yet it is seen while the pointer is on the path.
+fn ribbon(app: &App, panel: &Panel) -> Option<El> {
+    let tab = panel.tab();
+    let has_place = app.sidebar.places.iter().any(|it| it.path == tab.path);
+    if !tab.is_real() || has_place {
+        return None;
+    }
+    let is_on = app.saved.bookmarks.contains(&tab.path);
+    let (icon, label) = if is_on {
+        (&icons::BOOKMARK_FILLED, "Remove Bookmark")
+    } else {
+        (&icons::BOOKMARK, "Add Bookmark")
+    };
+    let (folder, c) = (tab.path.clone(), &app.look.colors);
+    let button = IconButton::new(&app.look, format!("ribbon/{}", panel.id), icon, label)
+        .size(24.0)
+        .ink(if is_on { c.accent_text } else { c.quiet })
+        .on_press(move |app: &mut App, _: &mut Tx| app.flip_bookmarks(vec![folder.clone()]))
+        .el()
+        .ml(2.0);
+    Some(if is_on {
+        button
+    } else {
+        button.group_opacity(0.0, 1.0)
+    })
 }
 
 /// The path as it is written, for those who would rather read it.

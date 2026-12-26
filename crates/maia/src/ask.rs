@@ -9,6 +9,7 @@ use rune::{Cx, El, Icon, TextEdit, Tx};
 use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
 use crate::files::names;
+use crate::files::to_be_typed;
 
 /// The names that are listed. The rest are counted.
 const SEEN: usize = 6;
@@ -149,6 +150,13 @@ impl Name {
             wrong: String::new(),
             then: Some(Box::new(then)),
         }
+    }
+
+    /// The name of a file: its extension stays when it is typed over.
+    #[must_use]
+    pub fn of_file(mut self) -> Self {
+        self.edit = to_be_typed(std::mem::take(&mut self.edit.text), false);
+        self
     }
 
     /// With a line under the question.

@@ -4,13 +4,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use maia_base::say;
 use maia_base::tool::Tools;
 use maia_ops::archive::{self, Change};
 use maia_ops::{Conflict, Task, Transfer, destination};
 use maia_ui::icons;
 
-use super::common::name;
+use super::common::{name, what};
 use crate::app::App;
 use crate::ask::Ask;
 use crate::jobs::Began;
@@ -263,7 +262,7 @@ impl App {
             return self.notices.complain(why);
         }
         goes(self);
-        let what = say::count(sources.len(), "item", "items");
+        let what = what(&sources);
         let to = self.name_of_path(&into);
         let (task, done) = match (found, how) {
             (Found::Into(archive, folder), how) => {
@@ -304,7 +303,7 @@ impl App {
     }
 
     fn unpack(&mut self, began: Began, archive: PathBuf, paths: Vec<PathBuf>, into: PathBuf) {
-        let what = say::count(paths.len(), "item", "items");
+        let what = what(&paths);
         let done = format!("Extracted {what} to {}", self.name_of_path(&into));
         let task = Task::Extract {
             archive,
@@ -359,7 +358,7 @@ impl App {
         replace: bool,
         moving: bool,
     ) {
-        let what = say::count(sources.len(), "item", "items");
+        let what = what(&sources);
         let into_it = format!("Copied {what} into {}", name(&archive));
         let done = if moving {
             format!("{into_it}. The originals are still there")

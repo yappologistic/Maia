@@ -142,6 +142,15 @@ impl Drop for Coming {
     }
 }
 
+impl Inspector {
+    /// Whether it shows the file at `path`, or is about to.
+    pub fn is_about(&self, path: &Path) -> bool {
+        let coming = self.coming.as_ref().map(|coming| &coming.subject);
+        let subject = coming.or(self.now.as_ref().map(|now| &now.subject));
+        subject.is_some_and(|subject| subject.path == path)
+    }
+}
+
 impl Inspect {
     /// No panel has an inspector yet.
     pub fn new(tools: Tools, wake: Wake) -> Self {

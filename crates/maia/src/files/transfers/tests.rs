@@ -46,7 +46,8 @@ fn jobs_are_paused_put_in_order_and_given_up_from_their_panel() {
     stage.click("transfers");
     assert!(stage.shows("Paused") && stage.shows("Waiting · 2"));
     assert_eq!(labels(&mut stage).first().unwrap(), "Invoices 2025");
-    // The first goes behind the second.
+    // Past the one at work, the first in line goes behind the second.
+    stage.press("down");
     stage.press("down");
     stage.press("alt down");
     assert_eq!(labels(&mut stage).last().unwrap(), "Invoices 2025");
@@ -85,6 +86,20 @@ fn space_pauses_all_and_has_them_go_on() {
     stage.press("space");
     until(&mut stage, |stage| stage.app().jobs.running.is_empty());
     assert_eq!(count(into(&stage)), 3);
+}
+
+#[test]
+fn the_keys_reach_every_job() {
+    let mut stage = Stage::new(&["Documents/a.txt"]);
+    stage.window.update(|app, _| scenes::jobs(app));
+    stage.rest();
+    let running = phases(&mut stage).len();
+    // The first is paused, and Return has it go on.
+    stage.press("down");
+    stage.strike("enter");
+    until(&mut stage, |stage| {
+        stage.app().jobs.running.len() < running || !matches!(phases(stage)[0], Phase::Paused)
+    });
 }
 
 #[test]

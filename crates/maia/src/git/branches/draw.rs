@@ -1,13 +1,25 @@
-//! How the sheet of branches looks.
+//! How the menu of branches looks.
 
+use maia_config::Command;
 use maia_git::act::{Op, Pull};
-use maia_ui::{Button, IconButton, Kind, TextField, dot, icons, line, spinner, style, words};
-use rune::{El, Tx};
+use maia_ui::{
+    Button, IconButton, Kind, TextField, dot, hairline, icons, line, spinner, style, words,
+};
+use rune::{Align, El, ScrollSpec, Side, Tx};
 
-use super::{BranchSheet, FILTER, HIGH, Line, row_key};
+use super::{BranchMenu, FILTER, LIST, Line, row_key};
 use crate::app::App;
 use crate::dialog;
 use crate::git::foot::{apart, apart_in_words};
+use crate::git::reader::late;
+
+const WIDE: f32 = 348.0;
+/// As high as this it still is a menu; more branches than that are scrolled through or typed for.
+const TALLEST: f32 = 520.0;
+/// The height of a line, as in every menu.
+const HIGH: f32 = 28.0;
+/// Room around what is in it.
+const EDGE: f32 = 4.0;
 
 /// What a line shows: its sign, its name, what is said beside it, and a tooltip.
 struct Shown {
@@ -17,7 +29,7 @@ struct Shown {
     told: String,
 }
 
-impl BranchSheet {
+impl BranchMenu {
     fn shown(&self, of: &Line) -> Option<Shown> {
         let found = self.found()?;
         Some(match of {
@@ -69,14 +81,93 @@ impl BranchSheet {
             }
             Line::New(name) => Shown {
                 icon: &icons::PLUS,
-                name: format!("New branch “{name}”"),
+                name: if name.is_empty() {
+                    "New Branch\u{2026}".into()
+                } else {
+                    format!("New branch “{name}”")
+                },
                 note: String::new(),
                 told: "Create it here and switch to it".into(),
             },
         })
     }
 
-    pub(super) fn row(&self, app: &App, at: usize) -> El {
+    /// The menu, over the whole window.
+    pub(super) fn draw(&self, app: &App) -> El {
+        let look = &app.look;
+        let menu = if self.known.is_some() {
+            let menu = rune::col()
+                .key("branches")
+                .w(WIDE)
+                .max_h(TALLEST)
+                .role("dialog")
+                .label("Branches")
+                .child(self.field(app))
+                .child(hairline(look))
+                .child(self.list(app))
+                .child(hairline(look))
+                .child(self.foot(app));
+            look.float(menu, style::MENU).clip_soft(0.0)
+        } else {
+            // They are there in an instant. A menu that grows twice is worse than one that is late.
+            late(look, Self::waits(app))
+        };
+        rune::el()
+            .key("branches/over")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
+            .child(menu.anchored_fit(self.hook.clone(), Side::Top, Align::Start, EDGE))
+    }
+
+    fn waits(app: &App) -> El {
+        let look = &app.look;
+        let c = &look.colors;
+        let row = rune::row()
+            .h(40.0)
+            .px(12.0)
+            .gap(10.0)
+            .items_center()
+            .child(spinner(look, 13.0, c.quiet))
+            .child(line("Reading the branches", style::TEXT, c.quiet));
+        look.float(row, style::MENU)
+    }
+
+    fn list(&self, app: &App) -> El {
+        let look = &app.look;
+        if let Some(Err(why)) = &self.known {
+            return words(why.clone(), style::TEXT, look.colors.quiet)
+                .w_full()
+                .px(12.0)
+                .py(16.0)
+                .wrap_anywhere();
+        }
+        let rows = rune::col()
+            .key("rows")
+            .w_full()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                self.lines.len(),
+                HIGH,
+                |_: &App, at| row_key(at).into(),
+                |app: &App, at| {
+                    let menu = app.dialog_ref::<Self>();
+                    menu.map_or_else(|| rune::el().h(HIGH), |menu| menu.row(app, at))
+                },
+            )
+            .role("listbox")
+            .label("Branches");
+        rune::col()
+            .key(LIST)
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .padding(EDGE)
+            .scroll_margin(EDGE)
+            .scroll(ScrollSpec::default())
+            .child(rows)
+    }
+
+    fn row(&self, app: &App, at: usize) -> El {
         let look = &app.look;
         let c = &look.colors;
         let Some(of) = self.lines.get(at) else {
@@ -87,10 +178,9 @@ impl BranchSheet {
                 .key(row_key(at))
                 .h(HIGH)
                 .w_full()
-                .px(20.0)
-                .pt(8.0)
+                .px(8.0)
                 .items_center()
-                .child(line(*name, style::HEAD, c.quiet).role("heading"));
+                .child(line(*name, style::SMALL, c.quiet).role("heading"));
         }
         let Some(shown) = self.shown(of) else {
             return rune::el().h(HIGH);
@@ -99,7 +189,7 @@ impl BranchSheet {
         let current = matches!(of, Line::Local(at)
             if self.found().and_then(|found| found.local.get(*at)).is_some_and(|it| it.is_current));
         let has_menu = matches!(of, Line::Local(_) | Line::Remote(_) | Line::Stash(_));
-        let more = has_menu.then(|| {
+        let more = if has_menu {
             IconButton::new(
                 look,
                 format!("{}/more", row_key(at)),
@@ -109,7 +199,17 @@ impl BranchSheet {
             .size(24.0)
             .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_menu(at, tx))
             .el()
-        });
+            .group_opacity(if is_at { 1.0 } else { 0.0 }, 1.0)
+        } else {
+            rune::el().size(24.0, 24.0)
+        };
+        let name = line(shown.name.clone(), style::TEXT, c.ink);
+        // The end of a branch tells it from its neighbours; what a stash is about comes first.
+        let name = if matches!(of, Line::Stash(_)) {
+            name.truncate()
+        } else {
+            name.truncate_middle()
+        };
         let sign = if current {
             rune::row()
                 .size(15.0, 15.0)
@@ -127,54 +227,130 @@ impl BranchSheet {
             .key(row_key(at))
             .h(HIGH)
             .w_full()
-            .pl(12.0)
-            .pr(4.0)
-            .gap(10.0)
+            .pl(8.0)
+            .pr(3.0)
+            .gap(9.0)
             .items_center()
             .radius(look.corner(style::CONTROL))
             .role("option")
             .focusable(true)
             .tab_index(-1)
             .no_focus_ring()
+            .hover_group()
             .a11y_selected(is_at)
             .child(sign)
-            .child(
-                line(shown.name, style::TEXT, c.ink)
-                    .truncate_middle()
-                    .shrink()
-                    .min_w(0.0),
-            )
-            .child(rune::el().grow(1.0))
-            .child(line(shown.note.clone(), style::META, c.quiet))
-            .children(more);
+            .child(name.grow(1.0).flex_basis(0.0).min_w(0.0))
+            .child(line(shown.note.clone(), style::META, c.quiet).max_w(WIDE * 0.4))
+            .child(more);
         let label = format!("{label}, {}, {}", shown.note, shown.told);
         let row = look.told(row, &shown.told, &[]).label(label);
         let row = if is_at {
-            row.fill(c.selected)
+            row.fill(c.hover)
         } else {
             row.hover_fill(c.hover)
         };
-        let row = row
-            .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_pressed(at, tx))
+        row.on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_pressed(at, tx))
             .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
                 app.branch_line_menu(at, tx);
-            });
-        rune::row().h(HIGH).w_full().px(8.0).child(row)
+            })
     }
 
-    /// What HEAD is on, and the buttons that meet the remote.
-    pub(super) fn top(&self, app: &App) -> El {
+    fn field(&self, app: &App) -> El {
+        let marked = row_key(self.at);
+        TextField::new(&app.look, FILTER, &self.filter, "Find or create a branch")
+            .icon(&icons::SEARCH)
+            .bare()
+            .follows(marked)
+            .el(
+                |app: &mut App| match dialog::within::<Self>(&mut app.dialog) {
+                    Some(menu) => &mut menu.filter,
+                    None => &mut app.nowhere,
+                },
+                |app: &mut App, _: &mut Tx| {
+                    if let Some(menu) = app.dialog_as::<Self>() {
+                        menu.typed();
+                    }
+                },
+                |app: &mut App, tx: &mut Tx| {
+                    if let Some(at) = app.dialog_as::<Self>().map(|menu| menu.at) {
+                        app.branch_line_pressed(at, tx);
+                    }
+                },
+            )
+            .px(12.0)
+    }
+
+    /// What the remote is asked for and the way to the history, or what is under way, or a
+    /// question.
+    fn foot(&self, app: &App) -> El {
+        let look = &app.look;
+        let foot = rune::row()
+            .w_full()
+            .min_h(44.0)
+            .padding(6.0)
+            .gap(2.0)
+            .items_center();
+        if let Some(question) = self.question(look) {
+            return foot.padding(12.0).children(question);
+        }
+        let to = |key: &str, name: &str, icon, command| {
+            IconButton::new(look, format!("branches/{key}"), icon, name)
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    app.close_dialog();
+                    app.run(command, tx);
+                })
+                .el()
+        };
+        let asks = match app.git.changes.doing(self.repository.root()) {
+            Some(doing) => self.under_way(app, doing),
+            None => rune::row().children(self.asks(app)),
+        };
+        foot.child(asks.grow(1.0).min_w(0.0))
+            .child(to(
+                "history",
+                "History",
+                &icons::HISTORY,
+                Command::GitHistory,
+            ))
+            .child(to(
+                "changes",
+                "Changes",
+                &icons::GIT_COMMIT_HORIZONTAL,
+                Command::GitChanges,
+            ))
+    }
+
+    fn under_way(&self, app: &App, doing: &str) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let root = self.repository.root();
-        let doing = app.git.changes.doing(root);
-        let is_busy = app.git.changes.is_busy(root);
-        let current = self.current().cloned().unwrap_or_default();
-        let remotes = self.found().is_some_and(|found| !found.remotes.is_empty());
-        let on_branch = !current.name.is_empty();
-        let change = |key: &str, name: String, icon, told: &str, op: Op, title: &'static str| {
+        let root = self.repository.root().to_owned();
+        let stop = Button::new(look, "branches/stop", "Stop")
+            .kind(Kind::Plain)
+            .on_press(move |app: &mut App, _: &mut Tx| app.git.changes.stop(&root))
+            .el();
+        rune::row()
+            .pl(8.0)
+            .gap(8.0)
+            .items_center()
+            .child(spinner(look, 13.0, c.quiet))
+            .child(
+                line(doing.to_owned(), style::META, c.quiet)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(stop)
+    }
+
+    /// Pull, push and fetch, as far as there is a remote for them.
+    fn asks(&self, app: &App) -> Vec<El> {
+        let look = &app.look;
+        let is_busy = app.git.changes.is_busy(self.repository.root());
+        if self.found().is_none_or(|found| found.remotes.is_empty()) {
+            return Vec::new();
+        }
+        let ask = |key: &str, name: String, icon, told: &str, op: Op, title: &'static str| {
             Button::new(look, format!("branches/{key}"), name)
-                .kind(Kind::Quiet)
+                .kind(Kind::Plain)
                 .icon(icon)
                 .help(told, Vec::new())
                 .off(is_busy)
@@ -185,129 +361,38 @@ impl BranchSheet {
             0 => name.to_owned(),
             count => format!("{name} {count}"),
         };
-        let has_upstream = !current.upstream.is_empty();
-        let mut buttons = Vec::new();
-        if remotes && on_branch && has_upstream {
-            buttons.push(change(
+        let pull = |behind| {
+            ask(
                 "pull",
-                count("Pull", current.behind),
+                count("Pull", behind),
                 &icons::DOWNLOAD,
                 "Get what is new on the remote's branch",
                 Op::Pull(Pull::ForwardOnly),
                 "Couldn't pull",
-            ));
-        }
-        if remotes && on_branch {
-            let (name, told) = if has_upstream {
-                (count("Push", current.ahead), "Send commits to the remote")
-            } else {
-                (
-                    "Publish Branch".to_owned(),
-                    "Send this branch to the remote",
-                )
-            };
-            let icon = &icons::UPLOAD;
-            buttons.push(change("push", name, icon, told, Op::Push, "Couldn't push"));
-        }
-        if remotes {
-            buttons.push(change(
-                "fetch",
-                "Fetch".into(),
-                &icons::REFRESH_CW,
-                "Look for what is new, without changing any branch here",
-                Op::Fetch,
-                "Couldn't fetch",
-            ));
-        }
-        let progress = doing.map(|doing| {
-            let stop = Button::new(look, "branches/stop", "Stop")
-                .on_press(|app: &mut App, _: &mut Tx| {
-                    if let Some(sheet) = app.dialog_as::<Self>() {
-                        let root = sheet.repository.root().to_owned();
-                        app.git.changes.stop(&root);
-                    }
-                })
-                .el();
-            rune::row()
-                .gap(8.0)
-                .items_center()
-                .child(spinner(look, 13.0, c.quiet))
-                .child(line(doing, style::META, c.quiet))
-                .child(stop)
-        });
-        let new = Button::new(look, "branches/new", "New Branch\u{2026}")
-            .kind(Kind::Quiet)
-            .icon(&icons::PLUS)
-            .on_press(|app: &mut App, tx: &mut Tx| app.new_branch_here(tx))
-            .el();
-        let filter = TextField::new(look, FILTER, &self.filter, "Find or create a branch")
-            .icon(&icons::SEARCH)
-            .el(
-                |app: &mut App| match dialog::within::<Self>(&mut app.dialog) {
-                    Some(sheet) => &mut sheet.filter,
-                    None => &mut app.nowhere,
-                },
-                |app: &mut App, _: &mut Tx| {
-                    if let Some(sheet) = app.dialog_as::<Self>() {
-                        sheet.at = 0;
-                        sheet.lay();
-                    }
-                },
-                |app: &mut App, tx: &mut Tx| {
-                    if let Some(at) = app.dialog_as::<Self>().map(|sheet| sheet.at) {
-                        app.branch_line_pressed(at, tx);
-                    }
-                },
-            );
-        rune::col()
-            .w_full()
-            .px(20.0)
-            .pb(8.0)
-            .gap(12.0)
-            .child(
-                rune::row()
-                    .w_full()
-                    .gap(8.0)
-                    .flex_wrap()
-                    .items_center()
-                    .children(buttons)
-                    .child(new)
-                    .children(progress),
             )
-            .child(filter)
-    }
-
-    pub(super) fn list(&self, app: &App) -> El {
-        let look = &app.look;
-        let c = &look.colors;
-        match &self.known {
-            None => rune::col()
-                .grow(1.0)
-                .w_full()
-                .center()
-                .child(spinner(look, 20.0, c.faint)),
-            Some(Err(why)) => rune::col()
-                .grow(1.0)
-                .w_full()
-                .px(20.0)
-                .center()
-                .child(words(why.clone(), style::TEXT, c.quiet)),
-            Some(Ok(_)) => rune::col()
-                .key("rows")
-                .w_full()
-                .growth(rune::GrowthSpec::default())
-                .virtual_rows(
-                    self.lines.len(),
-                    HIGH,
-                    |_: &App, at| row_key(at).into(),
-                    |app: &App, at| {
-                        let dialog = app.dialog.as_deref();
-                        let sheet = dialog.and_then(|dialog| dialog::seen::<Self>(dialog));
-                        sheet.map_or_else(|| rune::el().h(HIGH), |sheet| sheet.row(app, at))
-                    },
-                )
-                .role("listbox")
-                .label("Branches"),
-        }
+        };
+        let push = |name, told| {
+            let icon = &icons::UPLOAD;
+            ask("push", name, icon, told, Op::Push, "Couldn't push")
+        };
+        let mut asks = match self.current() {
+            None => Vec::new(),
+            Some(branch) if branch.upstream.is_empty() => {
+                vec![push("Publish".into(), "Send this branch to the remote")]
+            }
+            Some(branch) => vec![
+                pull(branch.behind),
+                push(count("Push", branch.ahead), "Send commits to the remote"),
+            ],
+        };
+        asks.push(ask(
+            "fetch",
+            "Fetch".into(),
+            &icons::REFRESH_CW,
+            "Look for what is new, without changing any branch here",
+            Op::Fetch,
+            "Couldn't fetch",
+        ));
+        asks
     }
 }

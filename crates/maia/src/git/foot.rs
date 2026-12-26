@@ -7,6 +7,7 @@ use rune::{El, Tx};
 
 use crate::app::App;
 use crate::panel::Panel;
+use crate::panels::Id;
 
 /// Points a panel needs for the branch to be there beside the rest.
 const LEAST: f32 = 300.0;
@@ -36,6 +37,16 @@ pub fn branch_name(status: &Status) -> &str {
     }
 }
 
+/// Whether the branch is at the foot of `panel`.
+pub fn has_branch(panel: &Panel) -> bool {
+    panel.wide >= LEAST && !panel.tab().hides_list()
+}
+
+/// The key of the branch at the foot of the panel `id`.
+pub fn branch_key(id: Id) -> String {
+    format!("branch/{id}")
+}
+
 /// The branch of what `panel` shows; nothing outside of a work tree or without the room.
 pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
     let look = &app.look;
@@ -59,7 +70,7 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
     let shown = doing.unwrap_or(name).to_owned();
     let id = panel.id;
     let chip = rune::row()
-        .key(format!("branch/{id}"))
+        .key(branch_key(id))
         .h(24.0)
         .px(6.0)
         .gap(6.0)
@@ -78,6 +89,6 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
     let chip = look.told(look.answers(chip, None), &told, &[]).label(label);
     Some(chip.on_press(move |app: &mut App, tx: &mut Tx| {
         app.panels.focus(id);
-        app.branch_menu(tx);
+        app.branch_menu(Some(branch_key(id)), tx);
     }))
 }

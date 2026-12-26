@@ -2,7 +2,7 @@
 
 use maia_base::say;
 use maia_desktop::network;
-use maia_ui::{IconButton, dot, found, icons, line, meter, spinner, style};
+use maia_ui::{IconButton, dot, found, icons, line, spinner, style};
 use rune::{Current, Drag, El, Phase, Tx};
 
 use crate::app::App;
@@ -10,7 +10,7 @@ use crate::files::{self, Target};
 use crate::find;
 use crate::list::label_color;
 use crate::place;
-use crate::places::computer::meter_color;
+use crate::places::computer::room_meter;
 use crate::places::menu::way_out;
 use crate::places::share_sign;
 use crate::places::volumes::Volume;
@@ -144,7 +144,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         row = row.a11y_value(dress.about);
     }
     if !dress.help.is_empty() {
-        row = row.help(dress.help);
+        row = look.helped(row, dress.help);
     }
     // While its menu is open it is plain which row that is about.
     let asked = app.popup.is_some() && app.sidebar.asked == spot.key;
@@ -247,14 +247,15 @@ fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
     };
     let about = volume.about();
     let small = |words: String| line(words, style::SMALL, c.quiet);
-    let second = match (volume.used(), volume.room) {
-        (Some(used), Some([_, free])) => {
+    let full = volume.room;
+    let full = full.and_then(|room| room_meter(look, room, c.accent));
+    let second = match (full, volume.room) {
+        (Some(full), Some([_, free])) => {
             let free = if wide < WORDY {
                 say::size(free)
             } else {
                 format!("{} free", say::size(free))
             };
-            let full = meter(look, used, meter_color(look, volume.fill(), c.accent));
             Some(
                 rune::row()
                     .w_full()

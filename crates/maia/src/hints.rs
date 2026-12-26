@@ -104,7 +104,7 @@ fn names(count: usize) -> Vec<String> {
 }
 
 /// What can be pressed of what is drawn, in reading order.
-fn targets(elements: &[ElementInfo], zoom: f32) -> Vec<Target> {
+fn targets(elements: &[ElementInfo]) -> Vec<Target> {
     let window = elements.first().map_or([0.0; 4], |window| window.rect);
     let whole = window[2] * window[3];
     let is_target = |el: &&ElementInfo| {
@@ -119,7 +119,7 @@ fn targets(elements: &[ElementInfo], zoom: f32) -> Vec<Target> {
         .iter()
         .filter(is_target)
         .filter_map(|el| {
-            let [x, y, w, h] = el.visible.map(|part| part / zoom);
+            let [x, y, w, h] = el.visible;
             let mut above = el.parent;
             let mut within = None;
             while let Some(outer) = above.and_then(|at| elements.get(at)) {
@@ -180,17 +180,16 @@ fn tagged(targets: Vec<Target>, window: (f32, f32)) -> Vec<Tag> {
 
 impl App {
     /// Shows the tags.
-    pub fn show_hints(&mut self, tx: &mut Tx) {
-        let zoom = self.zoom();
+    pub fn show_hints(tx: &mut Tx) {
         tx.read_elements(move |app: &mut App, elements, _| {
-            let targets = targets(elements, zoom);
+            let targets = targets(elements);
             if targets.is_empty() {
                 app.notices.say("There is nothing to press here");
                 return;
             }
             let window = elements.first().map_or([0.0; 4], |window| window.rect);
             app.hints = Some(Hints {
-                tags: tagged(targets, (window[2] / zoom, window[3] / zoom)),
+                tags: tagged(targets, (window[2], window[3])),
                 typed: String::new(),
             });
         });
@@ -273,11 +272,7 @@ impl App {
         };
         let rect = wanted.target.rect;
         self.presses.wanted = None;
-        let zoom = self.zoom();
-        let (x, y) = (
-            (rect.x + rect.w * 0.5) * zoom,
-            (rect.y + rect.h * 0.5) * zoom,
-        );
+        let (x, y) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
         tx.read_elements_erased(move |state, _, tx| match press {
             Press::One(press) => press.call(state, tx),
             Press::Other(press) => {

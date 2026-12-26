@@ -94,6 +94,7 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
             .center()
             .radius(look.corner(style::TINY))
             .fill(c.field)
+            .border(1.0, c.line)
             .child(
                 rune::text(key.clone())
                     .font(style::SMALL)

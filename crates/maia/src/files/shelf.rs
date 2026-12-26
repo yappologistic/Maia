@@ -57,12 +57,11 @@ impl Shelf {
     /// Puts what is not there yet on it, and says how many those were.
     fn add(&mut self, items: Vec<Kept>) -> usize {
         let before = self.items.len();
-        for item in items {
-            let is_new = self.items.iter().all(|known| known.path != item.path);
-            if is_new && self.items.len() < MOST {
-                self.items.push(item);
-            }
-        }
+        let mut known: HashSet<PathBuf> = self.items.iter().map(|it| it.path.clone()).collect();
+        let new = items
+            .into_iter()
+            .filter(|item| known.insert(item.path.clone()));
+        self.items.extend(new.take(MOST.saturating_sub(before)));
         self.items.len() - before
     }
 

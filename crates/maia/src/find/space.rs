@@ -20,6 +20,7 @@ use super::ask::{self, Ask};
 use super::rows::{self, status, step};
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::what;
 use crate::page::Page;
 use crate::panel::Panel;
 use crate::panels::Id;
@@ -69,7 +70,12 @@ fn books(app: &App) -> Books {
 
 pub(super) fn open(app: &mut App, folder: PathBuf) {
     let space = Space::start(folder, books(app), app.engines.bell.wake());
-    app.open_page(SpaceUsed::new(space, Shown::Contents));
+    let shown = if app.find.space_as_map {
+        Shown::Map
+    } else {
+        Shown::Contents
+    };
+    app.open_page(SpaceUsed::new(space, shown));
 }
 
 pub(super) fn open_free_up(app: &mut App) {
@@ -103,8 +109,11 @@ impl SpaceUsed {
         }
     }
 
-    fn show(&mut self, shown: Shown) -> News {
+    fn show(&mut self, app: &mut App, shown: Shown) -> News {
         self.shown = shown;
+        if shown != Shown::FreeUp {
+            app.find.space_as_map = shown == Shown::Map;
+        }
         (self.pointed, self.day, self.ask) = (None, None, None);
         News::Some
     }
@@ -206,7 +215,7 @@ impl SpaceUsed {
         }
         let paths = self.space.take_checked();
         if !paths.is_empty() {
-            let what = say::count(paths.len(), "item", "items");
+            let what = what(&paths);
             let done = format!("Moved {what} to the trash");
             app.start(Task::Trash(paths), Some(done));
         }
@@ -317,8 +326,8 @@ impl SpaceUsed {
             at.unwrap_or(0),
         )
         .el(move |app: &mut App, at, tx: &mut Tx| {
-            on(id, move |page: &mut SpaceUsed, _, _| {
-                page.show(ALL.get(at).copied().unwrap_or(Shown::Contents))
+            on(id, move |page: &mut SpaceUsed, app, _| {
+                page.show(app, ALL.get(at).copied().unwrap_or(Shown::Contents))
             })(app, tx);
         });
         let close = maia_ui::IconButton::new(look, format!("{id}/space-close"), &icons::X, "Close")
@@ -473,7 +482,7 @@ impl SpaceUsed {
     pub(super) fn ready(app: &mut App, shown: Shown) {
         let id = app.panels.active();
         app.in_page::<Self>(id, |page, app| {
-            page.show(shown);
+            page.show(app, shown);
             super::scenes::until(|| {
                 app.engines.totals.poll();
                 let adds = shown != Shown::FreeUp;
@@ -548,7 +557,7 @@ impl Page for SpaceUsed {
             let at = ALL.iter().position(|shown| *shown == self.shown);
             let step = if event.mods.shift { 2 } else { 1 };
             let next = ALL.get((at.unwrap_or(0) + step) % 3);
-            return self.show(next.copied().unwrap_or(Shown::Contents));
+            return self.show(app, next.copied().unwrap_or(Shown::Contents));
         }
         match self.shown {
             Shown::Contents | Shown::Map => self.key_contents(app, event, tx),

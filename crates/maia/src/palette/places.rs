@@ -11,7 +11,7 @@ use maia_base::say;
 use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
 use maia_fs::mounts;
-use maia_ui::{IconButton, file_sign, folder_sign, found, icons, line, meter, style};
+use maia_ui::{IconButton, file_sign, folder_sign, found, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
 use super::Typed;
@@ -19,6 +19,7 @@ use crate::app::App;
 use crate::dialog::News;
 use crate::finder::{self, Finder, Finds, How, Row};
 use crate::place;
+use crate::places::computer::room_meter;
 use crate::signs;
 use crate::tab::Moment;
 
@@ -452,14 +453,14 @@ impl Finds for Places {
                 .a11y_hidden();
             parts.push(within);
         }
-        if let Some([total, free]) = spot.room.filter(|[total, _]| *total > 0) {
-            #[expect(clippy::cast_precision_loss, reason = "it is drawn sixty points wide")]
-            let share = 1.0 - free as f32 / total as f32;
-            let color = if share > 0.9 { c.danger } else { c.faint };
+        if let Some(room) = spot.room
+            && let Some(bar) = room_meter(look, room, c.faint)
+        {
+            let free = format!("{} free", say::size(room[1]));
             parts.extend([
                 rune::spacer(),
-                line(format!("{} free", say::size(free)), style::META, c.quiet).a11y_hidden(),
-                rune::row().w(60.0).child(meter(look, share, color)),
+                line(free, style::META, c.quiet).a11y_hidden(),
+                rune::row().w(60.0).child(bar),
             ]);
         }
         let mut label = spot.name.clone();
