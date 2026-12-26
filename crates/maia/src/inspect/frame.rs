@@ -4,17 +4,17 @@ use maia_base::say;
 use maia_config::Command;
 use maia_config::settings::InspectorLayout;
 use maia_ui::{IconButton, Item, empty, hairline, icons, line, spinner, style};
-use rune::{Cursor, Drag, El, Phase, PointerEvent, Transition, Tx, WheelEvent};
+use rune::{El, PointerEvent, Transition, Tx, WheelEvent};
 
 use super::facts::{EDGE, facts};
+use super::options::USUAL;
 use super::show::{Place, Show};
 use super::subject::Subject;
 use super::turn::{Inspector, STAYS, TAKES_LONG};
 use crate::app::App;
-use crate::chrome;
+use crate::beside::{Beside, Line};
 use crate::frame::Rect;
 use crate::keys;
-use crate::list;
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::popup::Lines;
@@ -28,8 +28,6 @@ const LEAST_HIGH: [f32; 2] = [96.0, 170.0];
 /// How wide the facts are beside a preview, and from which width on they are there.
 const FACTS: f32 = 300.0;
 const FACTS_BESIDE: f32 = 620.0;
-/// What there is of the line between them to take hold of.
-const HOLD: f32 = 9.0;
 
 /// Where a list and its inspector are in a panel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,102 +64,36 @@ fn split(room: [f32; 2], wanted: InspectorLayout, share: f32) -> Option<Split> {
     })
 }
 
-/// The list of `panel` with its foot, and its inspector when that is open. `rect` is the whole
-/// panel, and `top` how far down in it they begin.
-pub fn around(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
-    let room = [rect.w, (rect.h - top).max(0.0)];
-    let with_foot = |size: [f32; 2]| {
-        let room = [size[0], (size[1] - style::FOOT).max(0.0)];
-        let (readme, high) = super::readme::card(app, panel, room).unzip();
-        let list = [room[0], room[1] - high.unwrap_or(0.0)];
-        rune::col()
-            .size(size[0], size[1])
-            .child(list::list(app, panel, list))
-            .children(readme)
-            .child(chrome::foot(app, panel, size[0]))
-    };
-    let Some(inspector) = app.inspect.of(panel.id).filter(|_| panel.inspector) else {
-        return with_foot(room);
-    };
+/// The inspector of `panel` when it is open, beside its list or below it in `room` for both, or
+/// alone where that is too small for two.
+pub fn beside(app: &App, panel: &Panel, room: Rect) -> Option<Result<Beside, El>> {
+    let id = panel.id;
+    let inspector = app.inspect.of(id).filter(|_| panel.inspector)?;
     let options = &app.inspect.options;
     let wanted = options.place.unwrap_or(app.settings.inspector_layout);
-    let Some(split) = split(room, wanted, options.share()) else {
-        return view(app, panel.id, inspector, room);
+    let Some(split) = split([room.w, room.h], wanted, options.share()) else {
+        return Some(Err(view(app, id, inspector, [room.w, room.h])));
     };
-    let size = if split.beside {
-        [split.inspector, room[1]]
+    let (list, size) = if split.beside {
+        ([split.list, room.h], [split.inspector, room.h])
     } else {
-        [room[0], split.inspector]
+        ([room.w, split.list], [room.w, split.inspector])
     };
-    let shown = view(app, panel.id, inspector, size);
-    let line = divider(app, panel.id, rect, top, split);
-    if split.beside {
-        rune::row()
-            .size(room[0], room[1])
-            .child(with_foot([split.list, room[1]]))
-            .child(shown)
-            .child(line)
-    } else {
-        rune::col()
-            .size(room[0], room[1])
-            .child(with_foot([room[0], split.list]))
-            .child(shown)
-            .child(line)
-    }
-}
-
-/// The line between a list and its inspector, which can be dragged.
-fn divider(app: &App, id: Id, rect: Rect, top: f32, split: Split) -> El {
-    let c = &app.look.colors;
-    let beside = split.beside;
-    let high = rect.h - top;
-    let (start, long) = if beside {
-        (rect.x, rect.w)
-    } else {
-        (rect.y + top, high)
-    };
-    let hold = if beside {
-        rune::row()
-            .pin(Some(split.list - HOLD / 2.0), Some(0.0), None, None)
-            .size(HOLD, high)
-            .cursor(Cursor::ResizeColumn)
-    } else {
-        rune::row()
-            .pin(Some(0.0), Some(split.list - HOLD / 2.0), None, None)
-            .size(rect.w, HOLD)
-            .cursor(Cursor::ResizeRow)
-    };
-    let ground = rune::el().fill(c.line);
-    let lit = rune::el()
-        .radius(1.0)
-        .fill(c.accent)
-        .group_opacity(0.0, 1.0);
-    let laid = |el: El, thick: f32| {
-        let at = Some((HOLD - thick) / 2.0);
-        if beside {
-            el.pin(at, Some(0.0), None, None).size(thick, high)
-        } else {
-            el.pin(Some(0.0), at, None, None).size(rect.w, thick)
-        }
-    };
-    hold.key(format!("inspector/{id}/line"))
-        .hover_group()
-        .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
+    let line = Line {
+        key: format!("inspector/{id}/line"),
+        at: split.list,
+        beside: split.beside,
+        share: |app| app.inspect.options.share(),
+        give: |app, share| {
             let options = &mut app.inspect.options;
-            match drag.phase {
-                Phase::Down => drag.data = options.share(),
-                _ if drag.cancelled() => options.set_share(drag.data),
-                Phase::Move => {
-                    let [x, y] = drag.window_point();
-                    let at = if beside { x } else { y };
-                    options.set_share(1.0 - (at - start) / long.max(1.0));
-                    tx.instant();
-                }
-                Phase::Up => {}
-            }
-        })
-        .child(laid(ground, 1.0))
-        .child(laid(lit, 3.0))
+            options.set_share(share.unwrap_or(USUAL));
+        },
+    };
+    Some(Ok(Beside {
+        el: view(app, id, inspector, size),
+        list,
+        line,
+    }))
 }
 
 fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {

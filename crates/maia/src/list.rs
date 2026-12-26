@@ -402,7 +402,7 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     let (look, tab) = (&app.look, panel.tab());
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let active = app.panels.active() == panel.id;
+    let active = app.list_has_keys(panel.id);
     let el = el
         .radius(look.corner(style::CONTROL))
         .role("option")

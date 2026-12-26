@@ -514,7 +514,7 @@ impl App {
     /// Where the chip is when the panel at the corner has no foot.
     pub fn loose_chip(&self, panels: &[(crate::panels::Id, Rect)]) -> Option<El> {
         let (id, _) = panels.last()?;
-        self.panels.get(*id)?.tab().page.as_ref()?;
+        self.panels.get(*id).filter(|it| it.tab().hides_list())?;
         let chip = chip(self, false)?;
         let place = rune::row()
             .pin(None, None, Some(style::GAP + 8.0), Some(style::GAP + 8.0))

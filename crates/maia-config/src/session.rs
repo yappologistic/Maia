@@ -135,6 +135,10 @@ pub struct Session {
     pub sidebar_width: f32,
     /// The height of the terminal; 0 for the usual one.
     pub terminal_height: f32,
+    /// The share of a panel that a page beside its list takes; 0 for the usual one.
+    pub page_share: f32,
+    /// Whether a page has the whole panel.
+    pub page_fills: bool,
     /// Whether the desktop was dark. It says so only a moment after the window is there, and a
     /// window that begins as the last one ended does not flash.
     pub dark: bool,
@@ -147,6 +151,8 @@ impl Default for Session {
             sidebar: true,
             sidebar_width: 0.0,
             terminal_height: 0.0,
+            page_share: 0.0,
+            page_fills: false,
             dark: false,
         }
     }

@@ -15,12 +15,11 @@ impl App {
     fn git_page(&mut self, part: Part) -> Option<&mut GitPage> {
         let id = self.panels.active();
         if page_mut(self, id).is_none() {
-            let tab = self.tab();
-            let Some(status) = tab.status().cloned() else {
+            let Some(status) = self.tab().status().cloned() else {
                 self.not_in_a_repository();
                 return None;
             };
-            let mut page = GitPage::new(self, &status, &tab.path, id);
+            let mut page = GitPage::new(self, &status, id);
             page.turn_to(self, part);
             self.open_page(page);
         } else {
@@ -75,22 +74,25 @@ impl App {
     }
 
     pub(super) fn look_in_history(&mut self, id: Id, tx: &mut Tx) {
-        let Some(page) = page_mut(self, id) else {
+        let folder = self.tab_of(id).map(|tab| tab.path.clone());
+        let Some((page, folder)) = page_mut(self, id).zip(folder) else {
             return;
         };
-        let within = page.within.clone();
+        let within = page.repository.relative(&folder).unwrap_or(&folder);
         if let Some(history) = &mut page.history {
-            history.open_search(&within, id, tx);
+            history.open_search(within, id, tx);
         }
     }
 
-    /// Searches the history where a page is open, which has no list to filter. False when a
-    /// list is in front.
+    /// Searches the history when its page has the keyboard. False when a list has it.
     pub(crate) fn filters_history(&mut self, tx: &mut Tx) -> bool {
+        if self.lists_keys() {
+            return false;
+        }
         if page_mut(self, self.panels.active()).is_some() {
             self.search_history(tx);
         }
-        self.tab().page.is_some()
+        true
     }
 
     /// Reads the page in front anew, when there is one.

@@ -12,6 +12,8 @@ pub struct Panel {
     pub id: Id,
     /// Whether its inspector is open.
     pub inspector: bool,
+    /// How wide it was last drawn, in points.
+    pub wide: f32,
     /// The size of its list as it was last drawn, in points.
     pub room: [f32; 2],
     /// Turns of the wheel over its list with Ctrl held.
@@ -32,6 +34,7 @@ impl Panel {
         Self {
             id,
             inspector: false,
+            wide: 0.0,
             room: [0.0; 2],
             notches: Notches::default(),
             zoomed: None,

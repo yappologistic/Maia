@@ -2,6 +2,7 @@ use super::*;
 
 fn changes(make: fn(&std::path::Path, &Tools) -> std::io::Result<()>) -> Stage {
     let mut stage = Stage::harbor(make);
+    stage.app().pages.fills = true;
     stage.run(Command::GitChanges);
     stage
 }
@@ -252,6 +253,7 @@ fn a_commit_is_left_out_after_a_question() {
 #[test]
 fn stopping_at_conflicts_leads_to_the_changes() {
     let mut stage = Stage::harbor(demo::in_conflict);
+    stage.app().pages.fills = true;
     stage.git(&["merge", "--abort"]);
     until(&mut stage, |stage| {
         stage
