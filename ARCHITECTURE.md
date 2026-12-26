@@ -1,0 +1,97 @@
+# How Maia is built
+
+Maia is a Cargo workspace. One crate draws, the others work, and the crates that work know nothing of
+the window. This page says what is where, what may use what, and what has to stay true.
+
+## The crates
+
+| Crate | What it does |
+| --- | --- |
+| `maia` | the window: state, views, keys, dialogs, and the engines tied together |
+| `maia-ui` | buttons, fields, menus, dialogs, icons, type and spacing |
+| `maia-theme` | the themes, and every colour that comes from them |
+| `maia-fs` | folders: reading, sorting, grouping, filtering, watching, adding up |
+| `maia-ops` | everything that changes files, and taking it back |
+| `maia-find` | everything that looks through many files |
+| `maia-git` | git and GitHub |
+| `maia-text` | text: reading, changing, comparing, colouring, tables, trees, databases |
+| `maia-media` | pictures, films, sound, documents, fonts: thumbnails, previews, facts |
+| `maia-term` | the terminal: shells, what they print, what is typed |
+| `maia-desktop` | the Linux desktop: opening files, drives, shares, portals, updates |
+| `maia-config` | settings, bookmarks, sessions, commands and their keys |
+| `maia-base` | what all of them need: paths, workers, running programs, writing files safely |
+| `maia-testkit` | folders for tests |
+| `xtask` | the checks of this repository; it has no dependencies |
+
+`maia` uses all of them. The engines use `maia-base` and hardly ever each other. Nothing but `maia` and
+`maia-ui` may use Rune's window. `cargo xtask tidy` holds the order.
+
+## A frame
+
+[Rune](https://github.com/anomalyco/rune) keeps the state, `App`, and calls `view::view` for a tree of
+elements when something has changed. It draws nothing while nothing changes.
+
+1. A key, a press or an engine changes `App`. Keys come through `input.rs`, nearly everything a person
+   can do is a `Command`, and `act.rs` runs commands and says whether they are possible now.
+2. An engine that has something new calls its `Wake`. Rune then asks `App::poll`, which takes what is
+   there from each engine and says whether anything on the screen is different.
+3. The view builds only what can be seen. Lists are virtual: a folder with a million files builds
+   as many rows as one with fifty.
+
+Views read state. They do not read files, start programs or wait for a lock that work is done under.
+
+## Where work happens
+
+- **Lists.** `maia_fs::gather` reads a folder on several threads and hands over batches. A `Listing`
+  keeps them in columns, some 60 bytes an item with its name. `view::build` turns a listing and an `Ask`,
+  which is everything the list depends on, into a `View`: the numbers of the items in the order they are
+  shown. It is a pure function. Short lists are worked out at once, long ones on a worker, and the last
+  one asked for wins.
+- **Changes to files.** `maia_ops::Engine` takes a `Task` and gives a `Job`: progress, questions, pause,
+  cancel, and an `Outcome` with a `Record` that undoes it. The interface never touches a file itself.
+- **Everything else** is an errand on a small pool, or an engine with a thread of its own. Each can be
+  cancelled, each has a bound on what it keeps, and each is stopped by dropping it.
+
+## What must always hold
+
+**Nothing is lost.** What Maia writes goes to a new file beside the old one, reaches the disk, and only
+then takes its name. What would be replaced goes to the trash when a person says "replace"; only where a
+disk can have no trash is it deleted, and the outcome of the job says so. A move
+between disks deletes the original after the copy is complete and was checked. A path is opened from the
+folder it was found in and links in it are not followed, so that nobody can lead a job elsewhere while
+it runs.
+
+**Files are never trusted.** Every reader has a limit on size, depth and time. Names are shown with
+control and direction characters made visible. Archives cannot write outside of the folder they are
+extracted to. Programs run through `maia_base::tool`, by their full path and without a shell, with
+options that cannot be mistaken for names and with a time limit. Those that open a file which may come
+from a stranger are `confined`: no network, no other program to talk to, no new rights, and nothing to
+write but their own result, as far as the kernel can do that. They can still read what the person can.
+The one that plays sound has to reach the desktop, so it gets samples and never the file. Thumbnailers
+that other programs installed are the exception, since some of them build a sandbox of their own. Git
+runs without the hooks, filters and programs that a repository brings with it, until the person was
+shown them and agreed.
+
+**The window answers.** Nothing on the thread that draws takes longer than a frame, and work that a
+person no longer waits for is cancelled.
+
+**What was written stays readable.** The files in [docs/files.md](docs/files.md) are read as every
+version since 0.1 wrote them.
+
+## The window's own parts
+
+- `app.rs` is the state. A feature keeps its state in a module of its own, and plugs in with a field in
+  `App`, an arm in `act.rs` and a line in `poll`.
+- `panels.rs` is the tree of splits, `panel.rs` a panel with tabs, `tab.rs` a place with what was read
+  of it. `frame.rs` works out where everything lies; drawing, dragging and keys all read it there.
+- `list/` has one module for each way to show a list. All of them ask `flow.rs` where an item is.
+- `dialog.rs` is the trait of what opens over the window, `popup.rs` are menus.
+- `scenes.rs` puts the window into the states that pictures and tests look at.
+
+## Adding to it
+
+- **A command:** a line in `maia-config/src/commands.rs`, an arm in the module it belongs to. The palette,
+  the key editor and menus know it from there. A test fails while nothing runs it.
+- **A theme:** a row in `maia-theme/src/table.rs`. Tests check that its text can be read.
+- **A tool that Maia runs:** through `maia_base::tool::Tools`, with a limit, and a sentence for the person
+  when it is missing.
