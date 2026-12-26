@@ -227,6 +227,9 @@ impl App {
         };
         popup.look(&self.saved.pinned_ctx);
         if popup.whole.searched {
+            if self.pointed.is_none() {
+                popup.step(true, 1);
+            }
             tx.focus_when_shown(draw::field_key(id), false);
         }
         self.popup = Some(popup);

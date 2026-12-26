@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use maia_config::Command;
 use maia_fs::kind::Kind;
-use maia_ui::{Item, icons};
+use maia_ui::{Item, Sign, icons};
 
 use super::{Chosen, Where};
 use crate::app::App;
@@ -57,10 +57,10 @@ const CONVERT: [(Command, &str); 12] = [
     (Command::SplitPdf, "Split Into Pages"),
 ];
 
-const COPY_AS: [(Command, &str); 7] = [
-    (Command::CopyPath, "Path"),
-    (Command::CopyPathRaw, "Path Without Quotes"),
+/// The path as it is stands in the menu itself.
+const COPY_AS: [(Command, &str); 6] = [
     (Command::CopyName, "Name"),
+    (Command::CopyPath, "Path for a Shell"),
     (Command::CopyPathRelative, "Relative Path"),
     (Command::CopyPathLine, "Path With Line"),
     (Command::CopyCodeBlocks, "Code Blocks"),
@@ -159,22 +159,17 @@ impl App {
                 "Paste Into Folder",
             );
         }
-        lines
-            .offer_all(
-                self,
-                &[
-                    Command::CopyTo,
-                    Command::MoveTo,
-                    Command::CopyToOther,
-                    Command::MoveToOther,
-                ],
-            )
-            .more(
-                "Copy As",
-                Some(&icons::CLIPBOARD_COPY),
-                self.named_lines(&COPY_AS, false),
-            )
-            .rule();
+        lines.offer_all(
+            self,
+            &[
+                Command::CopyTo,
+                Command::MoveTo,
+                Command::CopyToOther,
+                Command::MoveToOther,
+            ],
+        );
+        self.taking_copies(lines);
+        lines.rule();
         self.change_lines(lines, chosen);
         lines
             .more("Tags", Some(&icons::TAG), self.tag_lines())
@@ -286,14 +281,19 @@ impl App {
             .offer_all(self, &[Command::OpenTerminal])
             .rule();
         self.deeds_of_chosen(lines);
-        lines
-            .rule()
-            .more(
-                "Copy As",
-                Some(&icons::CLIPBOARD_COPY),
-                self.named_lines(&COPY_AS, false),
-            )
-            .offer_all(self, &[Command::WhatsUsing, Command::Properties]);
+        lines.rule();
+        self.taking_copies(lines);
+        lines.offer_all(self, &[Command::WhatsUsing, Command::Properties]);
+    }
+
+    /// What is taken of files besides them.
+    fn taking_copies(&self, lines: &mut Lines) {
+        let raw = Command::CopyPathRaw;
+        lines.named(self, raw, Some(sign(raw)), "Copy Path").more(
+            "Copy As",
+            Some(&icons::CLIPBOARD_COPY),
+            self.named_lines(&COPY_AS, false),
+        );
     }
 
     /// The programs that open the first file that is chosen, its own first.
@@ -311,7 +311,8 @@ impl App {
             let usual = known.default_for(kind, &types).map(|app| app.id.clone());
             for program in known.that_open(kind, &types).into_iter().take(PROGRAMS) {
                 let id = program.id.clone();
-                let mut item = Item::act(program.name.clone());
+                let icon = Sign::Named(program.icon.clone());
+                let mut item = Item::act(program.name.clone()).behind(Some(icon));
                 if usual.as_ref() == Some(&id) {
                     item = item.noted("Usual");
                 }

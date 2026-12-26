@@ -116,7 +116,6 @@ fn a_line_that_is_pinned_stands_first_the_next_time() {
     stage.press("escape");
     menu_of(&mut stage, "a.txt");
     assert_eq!(lines(&stage)[0], "7-Zip, Compress");
-    stage.press("down");
     stage.press("ctrl d");
     assert_eq!(stage.app().saved.pinned_ctx, [""; 0]);
     assert_eq!(lines(&stage)[0], "Open");
@@ -380,4 +379,12 @@ fn a_menu_over_a_sheet_that_came_back_gets_the_clicks() {
             assert!(stage.app().dialog.is_some(), "{seen}: the sheet stays");
         }
     }
+}
+
+#[test]
+fn a_menu_asked_for_by_key_begins_at_its_first_line() {
+    let mut stage = Stage::new(&["inner/", "inner/deep.txt"]);
+    menu_of(&mut stage, "inner");
+    stage.press("enter");
+    stage.sees("deep.txt");
 }

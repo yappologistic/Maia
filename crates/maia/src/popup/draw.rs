@@ -45,11 +45,13 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
             Some(point.pin(Some(x), Some(y), None, None))
         }
     });
+    let icons = |name: &str| app.program_icon(name);
     for (at, level) in popup.levels.iter().enumerate() {
         let key = level_key(popup.id, at);
         let next = popup.levels.get(at + 1).map(|next| next.beside);
         let searched = at == 0 && popup.whole.searched;
         let menu = Menu::new(&app.look, key, &level.lines.items)
+            .icons(&icons)
             .marked(level.marked)
             .open(next)
             .width(if searched { SEARCHED } else { WIDE }.min(wide - 16.0))

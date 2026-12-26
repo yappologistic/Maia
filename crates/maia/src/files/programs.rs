@@ -9,11 +9,12 @@ use std::sync::Arc;
 
 use maia_base::say;
 use maia_desktop::action;
-use maia_desktop::mime::{Shape, set_default};
+use maia_desktop::mime::{Application, Shape, set_default};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
-use maia_ui::{badge, icons, line, style, switch};
-use rune::{El, Icon, Tx};
+use maia_media::icons::IconNames;
+use maia_ui::{badge, found, icons, line, style, switch};
+use rune::{El, Icon, Pixels, Tx};
 
 use super::common::{name, what};
 use crate::app::App;
@@ -54,6 +55,7 @@ enum Line {
     Program {
         id: String,
         name: String,
+        icon: String,
         usual: bool,
     },
     /// What is typed, as a command.
@@ -79,12 +81,13 @@ impl Programs {
         let (types, all) = (catalogue.types(), catalogue.applications());
         let usual = all.default_for(&self.mime, &types).map(|it| it.id.clone());
         let typed = Typed::new(text);
-        let row = |id: &str, name: &str| {
-            let rank = typed.rank(name)?;
+        let row = |it: &Application| {
+            let rank = typed.rank(&it.name)?;
             let line = Line::Program {
-                id: id.to_owned(),
-                name: name.to_owned(),
-                usual: usual.as_deref() == Some(id),
+                id: it.id.clone(),
+                name: it.name.clone(),
+                icon: it.icon.clone(),
+                usual: usual.as_ref() == Some(&it.id),
             };
             Some((rank, line))
         };
@@ -99,12 +102,12 @@ impl Programs {
         let own = all.that_open(&self.mime, &types);
         let others = all.all().iter().filter(|it| it.listed);
         let others = others.filter(|it| own.iter().all(|known| known.id != it.id));
-        let mut others: Vec<_> = others.filter_map(|it| row(&it.id, &it.name)).collect();
+        let mut others: Vec<_> = others.filter_map(row).collect();
         others.sort_by_cached_key(|(_, line)| match line {
             Line::Program { name, .. } => name.to_lowercase(),
             _ => String::new(),
         });
-        let own = own.iter().filter_map(|it| row(&it.id, &it.name)).collect();
+        let own = own.into_iter().filter_map(row).collect();
         self.lines = group("For this type", own);
         self.lines.extend(group("Others", others));
         let command = text.trim();
@@ -153,15 +156,21 @@ impl Finds for Programs {
         }
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
+    fn row(&self, app: &App, at: usize, typed: &Typed, _: bool) -> Row {
         let look = &app.look;
         let c = &look.colors;
         let sign = |icon| rune::icon(icon, 16.0).color(c.quiet).a11y_hidden();
         match self.lines.get(at) {
-            Some(Line::Program { name, usual, .. }) => {
+            Some(Line::Program {
+                name, icon, usual, ..
+            }) => {
                 let mark = usual.then(|| badge(look, "Usual", c.quiet));
-                let words = line(name.clone(), style::TEXT, c.ink).grow(1.0).min_w(0.0);
-                let parts = [sign(&icons::APP_WINDOW), words];
+                let words = found(look, name, &typed.places(name), style::TEXT, c.ink);
+                let icon = match app.program_icon(icon) {
+                    Some(pixels) => rune::el().size(16.0, 16.0).pixels(&pixels).a11y_hidden(),
+                    None => sign(&icons::APP_WINDOW),
+                };
+                let parts = [icon, words.grow(1.0).min_w(0.0)];
                 let label = if *usual {
                     format!("{name}, usual")
                 } else {
@@ -228,6 +237,12 @@ impl Finds for Programs {
 }
 
 impl App {
+    /// The icon of a program, by the name that the program gives it, as soon as it is there.
+    pub fn program_icon(&self, name: &str) -> Option<Pixels> {
+        let pictures = &self.engines.pictures;
+        pictures.icon(&IconNames::one(name), 16.0)
+    }
+
     /// Asks which program opens the files that are chosen.
     pub(super) fn open_with(&mut self) {
         if let Some(files) = self.files_on_disk("Choose files to open first") {

@@ -74,7 +74,8 @@ impl Typed {
         Some(rank - length)
     }
 
-    /// Which letters of `name` it is about, counted in `char`s, in order.
+    /// Which letters of `name` it is about, counted in `char`s, in order. Words that are found
+    /// elsewhere than in the name have none.
     pub fn places(&self, name: &str) -> Vec<usize> {
         if self.is_empty() {
             return Vec::new();
@@ -83,17 +84,16 @@ impl Typed {
         if name.starts_with(&self.text) {
             return (0..self.text.len()).collect();
         }
-        let words = self.words.iter().map(|word| {
+        let runs = self.words.iter().map(|word| {
             let at = begins(&name, word)?;
             Some(at..at + word.len())
         });
-        let mut places: Vec<usize> = match words.collect::<Option<Vec<_>>>() {
-            Some(runs) => runs.into_iter().flatten().collect(),
-            None => match find(&name, &self.text) {
-                Some(at) => (at..at + self.text.len()).collect(),
-                None => self.starts(&name).unwrap_or_default(),
-            },
-        };
+        let runs: Vec<_> = runs.collect();
+        let all = runs.iter().all(Option::is_some);
+        let whole = || find(&name, &self.text).map(|at| (at..at + self.text.len()).collect());
+        let other = (!all).then(|| whole().or_else(|| self.starts(&name)));
+        let words = || runs.into_iter().flatten().flatten().collect();
+        let mut places: Vec<usize> = other.flatten().unwrap_or_else(words);
         places.sort_unstable();
         places.dedup();
         places
