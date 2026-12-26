@@ -116,8 +116,7 @@ impl Programs {
 
 impl Finds for Programs {
     const KEY: &'static str = "programs";
-    const SIZE: [f32; 2] = [560.0, 408.0];
-    const FIXED: bool = true;
+    const WIDTH: f32 = 560.0;
 
     fn label(&self) -> String {
         "Find a program, or type a command".into()

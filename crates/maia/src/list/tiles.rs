@@ -127,11 +127,10 @@ fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
                 .h(high)
                 .w_full()
                 .children(items.iter().map(|id| {
-                    let item = rune::col()
+                    rune::col()
                         .w(laid.sizes.wide)
                         .items_center()
-                        .child(one(app, panel, *id, size));
-                    item
+                        .child(one(app, panel, *id, size))
                 }))
         }
         None => rune::el(),

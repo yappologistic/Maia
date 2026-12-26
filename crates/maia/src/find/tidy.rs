@@ -72,7 +72,7 @@ impl Dialog for Tidy {
                 rows::nothing_alone(LIST, nothing(look, &plans.status(self.by)))
             }
             // There is nothing to choose, so the keys scroll it.
-            Some(Ok(_)) => rows(LIST, count, |_, _| ONE, one)
+            Some(Ok(_)) => rows(app, LIST, count, |_, _| ONE, one)
                 .label("Where each file goes")
                 .focusable(true)
                 .autofocus(),
@@ -99,7 +99,6 @@ impl Dialog for Tidy {
         .about("Each file goes into the folder beside it. Undo puts them all back.")
         .icon(&icons::WAND_SPARKLES)
         .width(560.0)
-        .height(520.0)
         .flush()
         .body([
             rune::row().w_full().px(18.0).pb(12.0).child(by),

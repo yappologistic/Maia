@@ -16,7 +16,6 @@ use crate::dialog::{Dialog, News};
 use crate::tab::Moment;
 
 const LIST: &str = "projects/list";
-const ROWS: usize = 9;
 
 pub(super) struct Recent {
     projects: Projects,
@@ -141,7 +140,7 @@ impl Dialog for Recent {
         let list = if count == 0 {
             nothing(look, self.projects.empty_note())
         } else {
-            rows(LIST, count, |_, _| rows::TWO, one).on_visible_rows(|app: &mut App, seen| {
+            rows(app, LIST, count, |_, _| rows::TWO, one).on_visible_rows(|app: &mut App, seen| {
                 app.in_dialog::<Self>(|recent, _| {
                     recent.projects.on_screen(seen);
                     News::None
@@ -156,7 +155,6 @@ impl Dialog for Recent {
         ];
         Finder::new(look, "projects", "Recent Projects", field)
             .width(680.0)
-            .height(52.0 + 37.0 + rows::high(ROWS, rows::TWO))
             .body([list])
             .foot([status(look, self.told())])
             .foot(hints(look, rows::wide(cx), &keys))

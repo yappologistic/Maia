@@ -109,7 +109,7 @@ impl App {
 
 impl Finds for Below {
     const KEY: &'static str = "below";
-    const SIZE: [f32; 2] = [300.0, 380.0];
+    const WIDTH: f32 = 300.0;
 
     fn label(&self) -> String {
         match &self.names {

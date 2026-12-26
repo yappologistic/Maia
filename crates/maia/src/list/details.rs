@@ -384,8 +384,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     }
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(app, panel.id, tab, id, body, chosen);
-    let row = rune::row().h(high).w_full().px(EDGE).child(body);
-    row
+    rune::row().h(high).w_full().px(EDGE).child(body)
 }
 
 /// The name with its sign before it and its marks after it.

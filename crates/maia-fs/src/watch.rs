@@ -276,7 +276,9 @@ impl State {
         if events.contains(ReadFlags::QUEUE_OVERFLOW) {
             // Events were dropped, and nobody knows of which folders.
             let all: Vec<PathBuf> = self.folders.values().cloned().collect();
-            all.into_iter().for_each(|folder| self.mark(folder));
+            for folder in all {
+                self.mark(folder);
+            }
             return;
         }
         if events.contains(ReadFlags::IGNORED) {

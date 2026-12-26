@@ -159,10 +159,9 @@ impl Dialog for Tasks {
                 )
             }
             Some(_) if count == 0 => nothing(look, "No task by that name"),
-            Some(_) => rows(LIST, count, high, one),
+            Some(_) => rows(app, LIST, count, high, one),
         };
         Finder::new(look, "tasks", "Run Task", field)
-            .height(52.0 + 37.0 + rows::high(12, ONE))
             .body([list])
             .foot([status(look, self.told(app))])
             .foot(hints(
