@@ -71,10 +71,11 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use maia_desktop::single::Listener;
-use rune::{App as Window, AppSpec, Waker};
+use rune::{App as Window, AppSpec, RunOptions, Waker, WindowSpec};
 
 use app::App;
 use engines::Surroundings;
+use keep::Screen;
 
 /// The size of the first window, and the least one can be made.
 const SIZE: (f32, f32) = (1180.0, 760.0);
@@ -103,15 +104,18 @@ fn window(
     let mut app = App::open(around, places);
     app.stand_by(listener);
     app.greet();
-    let placed = app.placed.placement(LEAST);
+    let placed = app.placed;
     let known = Rc::clone(&app.requests.window);
-    let mut window = dressed(Window::new(spec(App::begin)).with_state(app)).args([]);
+    let mut window = dressed(Window::new(spec(App::begin)).with_state(app));
     // Nothing else sets it.
     let _ = known.set(window.handle());
-    if let Some(placed) = placed {
-        window = window.window_placement(placed);
-    }
-    window.try_run()
+    rune::try_run_windows_with_args(RunOptions::default(), [], move |displays| {
+        let screens: Vec<Screen> = displays.iter().filter_map(Screen::of).collect();
+        if let Some(placed) = placed.opening(&screens) {
+            window = window.window_placement(placed);
+        }
+        [WindowSpec::from_app("maia", window)]
+    })
 }
 
 fn spec(begin: fn() -> App) -> AppSpec<App> {
