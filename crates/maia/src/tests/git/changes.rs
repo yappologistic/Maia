@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-fn changes(make: fn(&std::path::Path, &Tools) -> std::io::Result<()>) -> Stage {
+fn changes(make: fn(&Path, &Tools) -> std::io::Result<()>) -> Stage {
     let mut stage = Stage::harbor(make);
     stage.app().pages.fills = true;
     stage.run(Command::GitChanges);

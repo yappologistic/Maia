@@ -7,7 +7,7 @@
 use maia_base::tool::Tools;
 
 /// What those machines cannot have: the system, what it is, and why.
-const ABSENT: [(&str, &str, &str); 9] = [
+const ABSENT: [(&str, &str, &str); 11] = [
     (
         "linux",
         MOUNTING,
@@ -22,11 +22,21 @@ const ABSENT: [(&str, &str, &str); 9] = [
     ),
     ("macos", ADMINISTRATOR, "the tests do not run as one"),
     ("macos", JUNCTIONS, "only Windows has them"),
+    (
+        "macos",
+        "LibreOffice",
+        "it is too large to fetch for one test",
+    ),
     ("macos", NO_TEXT, "its disks take none"),
     (
         "windows",
         MOUNTING,
         "only what Linux has is put there by a test",
+    ),
+    (
+        "windows",
+        "LibreOffice",
+        "it is too large to fetch for one test",
     ),
     ("windows", PIPES, "they are not among its files"),
 ];
