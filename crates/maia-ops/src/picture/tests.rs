@@ -101,9 +101,7 @@ fn copies_of_another_size_are_made_beside_pictures() {
     let Some(photo) = photo(&f) else { return };
     magick(f.root(), &["-size", "400x300", "gradient:", "big.png"]);
     magick(f.root(), &["-size", "300x600", "gradient:", "shot.jpg"]);
-    // Not every system takes such a name.
-    let odd = ["shot [1]: x%d", "shot [1] x%d"];
-    let odd = odd.into_iter().find(|name| f.takes(name.as_ref())).unwrap();
+    let odd = f.odd("shot [1]: x%d", "shot [1] x%d");
     let shot = format!("{odd}.jpg");
     fs::rename(f.path("shot.jpg"), f.path(&shot)).unwrap();
     let mut stack = Stack::default();
@@ -306,10 +304,12 @@ fn a_png_that_moves_is_left_as_it_is() {
         assert!(fs::read(&path).unwrap() == moving);
         assert_eq!(f.tree().len(), before);
     }
-    assert_eq!(stored(&still), "300 200 Undefined");
+    // Not every version of its reader has the same word for no direction.
+    let size = |path: &Path| stored(path).rsplit_once(' ').unwrap().0.to_owned();
+    assert_eq!(size(&still), "300 200");
     let fine = f.run(turn(&[still.clone(), photo], Turn::Left, Made::new()));
     assert!(fine.is_ok(), "{:?}", fine.problems);
-    assert_eq!(stored(&still), "200 300 Undefined");
+    assert_eq!(size(&still), "200 300");
 }
 
 /// What they write may have a time that is before ours, or come between the end of the job and

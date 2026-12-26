@@ -112,10 +112,8 @@ mod tests {
     #[test]
     fn known_values_come_out() {
         let f = Fixture::new("checksum");
-        // Not every system takes such a name.
-        let name = ["-we\nird\\ name.txt", "-weird name.txt"];
-        let name = name.into_iter().find(|name| f.takes(name.as_ref()));
-        let odd = f.write(name.unwrap(), "abc");
+        let name = f.odd("-we\nird\\ name.txt", "-weird name.txt");
+        let odd = f.write(name, "abc");
         let (tools, cancel) = (Tools::system(), Cancel::new());
         for (kind, digits) in ABC {
             assert_eq!(Kind::of(digits), Some(kind));
