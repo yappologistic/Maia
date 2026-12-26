@@ -249,7 +249,7 @@ fn a_paused_program_stands_still_with_what_it_started() {
 fn it_is_given_a_file() {
     let names = "a name\nanother\n".repeat(10_000);
     let tool = sh(r#"cat "$1"; cat "$1" | wc -l >&2"#).arg("sh");
-    let answer = tool.file(names.as_bytes()).unwrap().run().unwrap();
+    let answer = tool.file("", names.as_bytes()).unwrap().run().unwrap();
     assert_eq!(answer.text(), names);
     // There the second look goes on where the first one stopped.
     if !cfg!(target_os = "macos") {
@@ -261,7 +261,7 @@ fn it_is_given_a_file() {
 #[test]
 fn a_confined_program_has_its_file_and_ends_with_all_it_started() {
     let tool = sh(r#"cat "$1"; sleep 60 & echo $!; wait"#).arg("sh");
-    let tool = tool.file(b"a name\n").unwrap();
+    let tool = tool.file("", b"a name\n").unwrap();
     let tool = tool.confined(NOWHERE, Sockets::None);
     let mut running = tool
         .start(Stdio::null(), Stdio::piped(), Stdio::inherit())

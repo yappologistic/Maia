@@ -104,7 +104,7 @@ impl Names {
 
     /// Gives it to `tool`, as its next argument.
     pub(super) fn hand_to(self, tool: Tool) -> io::Result<Tool> {
-        tool.file(&self.0)
+        tool.file("", &self.0)
     }
 }
 
