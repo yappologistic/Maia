@@ -262,14 +262,10 @@ impl Stage {
 
     /// What was written to `path` by a program that was started, once it is there.
     pub fn written(&mut self, path: &Path) -> String {
-        for _ in 0..1_000 {
-            self.window.frame(FRAME);
-            if let Ok(text) = std::fs::read_to_string(path) {
-                return text;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        panic!("nothing was written to {}", path.display());
+        let read = || std::fs::read_to_string(path).unwrap_or_default();
+        let what = format!("something is written to {}", path.display());
+        self.soon(&what, |_| !read().is_empty());
+        read()
     }
 
     /// Chooses these in the list in front.

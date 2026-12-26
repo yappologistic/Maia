@@ -213,6 +213,38 @@ impl GitPage {
         beside(look, room, list, reader(room[0] - left - 1.0))
     }
 
+    /// Gives a key to the history, and does what that asks for. False when it was not for it.
+    fn history_key(
+        &mut self,
+        app: &mut App,
+        id: Id,
+        event: &KeyEvent,
+        is_wide: bool,
+        tx: &mut Tx,
+    ) -> bool {
+        let Some(history) = &mut self.history else {
+            return false;
+        };
+        match history.key_pressed(id, event, is_wide, tx) {
+            Asked::Done => {}
+            Asked::Changes => self.turn_to(app, Part::Changes),
+            Asked::Menu(row) => {
+                if let Some(told) = history.told_at(row) {
+                    app.open_commit_menu(id, history, row, &told, tx);
+                }
+            }
+            Asked::FileMenu(at) => {
+                let path = history.reader.as_ref().and_then(|it| it.path_at(at));
+                if let Some(path) = path {
+                    let under = Hook::Item(format!("git/{id}/file/{at}"));
+                    app.file_menu(id, at, path, Some(under));
+                }
+            }
+            Asked::Nothing => return false,
+        }
+        true
+    }
+
     fn changes_view(&self, app: &App, id: Id, room: [f32; 2], has_keys: bool) -> El {
         let Some(changes) = &self.changes else {
             return rune::el();
@@ -288,35 +320,7 @@ impl Page for GitPage {
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
         let (id, is_wide) = self.place.get();
         let taken = match self.part {
-            Part::History => {
-                let asked = self
-                    .history
-                    .as_mut()
-                    .map(|history| history.key_pressed(id, event, is_wide, tx));
-                match asked {
-                    Some(Asked::Done) => true,
-                    Some(Asked::Changes) => {
-                        self.turn_to(app, Part::Changes);
-                        true
-                    }
-                    Some(Asked::Menu(row)) => {
-                        let told = self.history.as_mut().and_then(|it| it.told_at(row));
-                        if let (Some(told), Some(history)) = (told, &self.history) {
-                            app.open_commit_menu(id, history, row, &told, tx);
-                        }
-                        true
-                    }
-                    Some(Asked::FileMenu(at)) => {
-                        let reader = self.history.as_ref().and_then(|it| it.reader.as_ref());
-                        if let Some(path) = reader.and_then(|it| it.path_at(at)) {
-                            let under = Hook::Item(format!("git/{id}/file/{at}"));
-                            app.file_menu(id, at, path, Some(under));
-                        }
-                        true
-                    }
-                    Some(Asked::Nothing) | None => false,
-                }
-            }
+            Part::History => self.history_key(app, id, event, is_wide, tx),
             Part::Changes => match &mut self.changes {
                 Some(changes) => app.changes_key(changes, id, event, tx),
                 None => false,

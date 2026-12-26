@@ -12,7 +12,7 @@ use crate::act::{Conflict, Op, Refused, Side};
 use crate::branches::last_message;
 use crate::changed::ChangedFile;
 use crate::diff::{Diff, Direction, LineKind};
-use crate::job::{Job, Outcome, take};
+use crate::job::{Job, take};
 use crate::repository::Repository;
 
 /// Files that are open at once. Each holds its lines, a megabyte at most.
@@ -217,16 +217,9 @@ impl Page {
                 work(&repository.until(cancel))
             }));
         }
-        if let Some(message) = &mut self.last_message {
-            match message.take() {
-                Outcome::Working => {}
-                Outcome::Done(Ok((summary, body))) => {
-                    self.draft.start_from(summary, body);
-                    self.last_message = None;
-                    is_new = true;
-                }
-                Outcome::Done(Err(_)) | Outcome::Lost => self.last_message = None,
-            }
+        if let Some(Ok((summary, body))) = take(&mut self.last_message) {
+            self.draft.start_from(summary, body);
+            is_new = true;
         }
         if let Some(work) = &self.work {
             let reading = Reading {

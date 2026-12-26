@@ -10,7 +10,8 @@ use super::ring::shade;
 use super::{LIST, SpaceUsed, on};
 use crate::app::App;
 use crate::dialog::News;
-use crate::find::rows::{self, nothing, row, rows_alone};
+use crate::files::sign;
+use crate::find::rows::{nothing, row, rows_alone};
 use crate::panels::Id;
 
 const HIGH: f32 = 34.0;
@@ -160,7 +161,7 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
     };
     row.child(boxed)
         .children((!slim).then(|| dot(color, 9.0)))
-        .child(rows::sign(look, &path, item.folder, 16.0))
+        .child(sign(look, &path, item.folder, 16.0))
         .child(
             line(name, style::TEXT, ink)
                 .truncate_middle()

@@ -241,6 +241,22 @@ fn the_shell_goes_along_with_the_panel() {
     );
 }
 
+/// It may be a shell within the shell, or one on another computer.
+#[test]
+fn lines_are_taken_one_by_one_by_whatever_is_not_told_of_them() {
+    let folder = TempFolder::new();
+    for (modes, taken) in [("", 2), ("\\033[?2004h", 0), ("\\033[?1049h", 0)] {
+        let script = format!("printf 'a{modes}b'; exec cat");
+        let program = maia_testkit::stand_in(folder.path(), "waits", &script);
+        let mut shells = Shells::new(Program::new(program), Wake::none());
+        shells.open(panel(folder.path())).unwrap();
+        let shell = shells.shown().unwrap();
+        wait_for("the program", || text(shell.pty()).ends_with('b'));
+        assert_eq!(shell.lines_taken("one\r\n\r\ntwo\n"), taken, "{modes}");
+        assert_eq!(shell.lines_taken("one"), 0);
+    }
+}
+
 /// The shell itself waits here as it does at its prompt, but what is typed is not a command.
 #[test]
 fn nothing_is_typed_into_a_command_that_goes_on() {

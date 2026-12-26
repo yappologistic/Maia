@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use maia_config::Command;
-use maia_ops::undo::{Keeper, Stack};
+use maia_ops::undo::{Keeper, Record, Stack, Undoing};
 use maia_ops::{Job, Outcome, Phase, Task, administrator};
 use rune::{Tx, WakeKey};
 
@@ -197,6 +197,22 @@ impl App {
         true
     }
 
+    /// Notes a change that can be taken back. What was offered about the one before is over.
+    pub fn changed(&mut self, record: Record) {
+        self.notices.end_undo();
+        self.jobs.stack.record(record);
+    }
+
+    /// The change that is taken back next or, with `again`, done again, for a job.
+    pub fn next_change(&mut self, again: bool) -> Option<Undoing> {
+        let stack = &mut self.jobs.stack;
+        let next = if again { stack.redo() } else { stack.undo() };
+        if next.is_some() {
+            self.notices.end_undo();
+        }
+        next
+    }
+
     fn job_over(&mut self, running: &Running, mut outcome: Outcome) {
         if let Some(locked) = outcome.locked.take_if(|_| self.over.dialog.is_none()) {
             // It is started again with the password, so that it failed is no news.
@@ -224,9 +240,9 @@ impl App {
             record,
             ..
         } = outcome;
-        let can_undo = record.is_some();
+        let offer = record.as_ref().and_then(offer);
         if let Some(record) = record {
-            self.jobs.stack.record(record);
+            self.changed(record);
         }
         self.look_again(&changed.arrived, &changed.left, &changed.gone);
         self.look_at_shelf();
@@ -245,10 +261,9 @@ impl App {
         } else if cancelled {
             self.notices.say(remarked("Cancelled".into()));
         } else if let Some(done) = done {
-            if can_undo {
-                self.notices.offer(done, "Undo", Command::Undo);
-            } else {
-                self.notices.say(done);
+            match offer {
+                Some((label, command)) => self.notices.offer(done, label, command),
+                None => self.notices.say(done),
             }
         }
     }
@@ -300,6 +315,17 @@ impl App {
         tab.choose_when_read(made);
         if running.name_it {
             self.underway.name_next = made.first().cloned();
+        }
+    }
+}
+
+/// What can be done about a change once it is noted: the words on the button, and the command.
+fn offer(record: &Record) -> Option<(&'static str, Command)> {
+    match record {
+        Record::Undone(None) | Record::Redone(None) => None,
+        Record::Undone(Some(_)) => Some(("Redo", Command::Redo)),
+        Record::New(_) | Record::Redone(Some(_)) | Record::Renewed(..) => {
+            Some(("Undo", Command::Undo))
         }
     }
 }

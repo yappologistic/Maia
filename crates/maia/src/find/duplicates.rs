@@ -17,6 +17,7 @@ use super::name_of;
 use super::rows::{self, ONE, nothing, row, rows_alone, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
+use crate::files::sign;
 
 const LIST: &str = "duplicates/list";
 const HEAD: f32 = 36.0;
@@ -373,7 +374,7 @@ fn one(app: &App, at: usize) -> El {
         .role("checkbox")
         .checked(on)
         .child(check(look, on, false))
-        .child(rows::sign(look, &copy.path, false, 16.0))
+        .child(sign(look, &copy.path, false, 16.0))
         .child(
             line(below, style::TEXT, ink)
                 .truncate_middle()

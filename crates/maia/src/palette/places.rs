@@ -8,17 +8,16 @@ use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf, is_separator}
 use std::sync::Arc;
 
 use maia_base::{mounts, paths, say};
-use maia_fs::kind::Kind;
-use maia_ui::{IconButton, file_sign, folder_sign, icons, line, style};
+use maia_ui::{IconButton, folder_sign, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::sign;
 use crate::find::rows;
 use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::place;
 use crate::places::computer::room_meter;
-use crate::signs;
 
 /// Names read of a folder that is typed.
 const NAMES: usize = 50_000;
@@ -409,8 +408,7 @@ impl Finds for Places {
         let sign = if spot.room.is_some() {
             rune::icon(&icons::HARD_DRIVE, 16.0).color(inks.more)
         } else if !spot.folder {
-            let kind = Kind::of(spot.name.as_bytes(), false, false);
-            file_sign(look, signs::of_kind(kind), 16.0, None)
+            sign(look, &spot.path, false, 16.0)
         } else {
             match app.icon_of_path(&spot.path) {
                 icon if icon.name == icons::FOLDER.name => folder_sign(look, 16.0, None, None),

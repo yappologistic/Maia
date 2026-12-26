@@ -1,4 +1,4 @@
-//! Pasting into the terminal, and the question before a shell runs what is pasted.
+//! Pasting into the terminal, and the question before several lines are.
 
 use maia_base::say;
 use maia_ui::{Button, Dialog as Sheet, Kind, icons, mono};
@@ -19,13 +19,14 @@ pub(super) fn paste(tx: &mut Tx) {
 
 impl App {
     /// Some shells do not tell what is pasted from what is typed and run each line of it. One line
-    /// waits there for Enter, as it does in the others, and more are asked about.
+    /// waits there for Enter, as it does in the others, and more are asked about: whatever runs in
+    /// the terminal, as it cannot be known for certain that it is no shell.
     pub(super) fn type_pasted(&mut self, text: &str, tx: &mut Tx) {
         let shell = self.terminal.shells.front();
-        match shell.map_or(0, |shell| shell.runs_of(text)) {
+        match shell.map_or(0, |shell| shell.lines_taken(text)) {
             0 => self.type_lines(text, tx),
             1 => self.type_lines(text.trim_end_matches(['\r', '\n']), tx),
-            count => self.show(Runs {
+            count => self.show(Lines {
                 text: text.to_owned(),
                 count,
             }),
@@ -47,13 +48,13 @@ impl App {
     }
 }
 
-/// The question whether to run what is pasted.
-struct Runs {
+/// The question whether to paste several lines.
+struct Lines {
     text: String,
     count: usize,
 }
 
-impl Dialog for Runs {
+impl Dialog for Lines {
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
         let lines = say::count(self.count, "line", "lines");
@@ -68,7 +69,7 @@ impl Dialog for Runs {
         }
         Sheet::new(look, "paste", format!("Paste {lines}?"))
             .icon(&icons::TERMINAL)
-            .about("This shell runs each line as soon as it is pasted.")
+            .about("Each is taken as if you had typed it and pressed Enter, so a shell runs it at once.")
             .width(520.0)
             .alert()
             .body([mono(look, shown.join("\n")).wrap_anywhere()])
@@ -79,7 +80,7 @@ impl Dialog for Runs {
                         app.type_in_terminal(tx);
                     })
                     .el(),
-                Button::new(look, "paste/yes", "Paste and Run")
+                Button::new(look, "paste/yes", "Paste")
                     .kind(Kind::Main)
                     .on_press(|app: &mut App, tx: &mut Tx| {
                         let text = app.dialog_as::<Self>().map(|it| it.text.clone());

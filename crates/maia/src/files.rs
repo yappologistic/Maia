@@ -42,7 +42,9 @@ pub use tag::tag_trouble;
 pub use transfers::{SEEN_AFTER as JOB_SEEN_AFTER, Transfers, chip, seen as jobs_seen, work_into};
 
 pub use bring::{How, Order, Way};
-pub use common::{NEW_FILE, choose_next_part, names, on_clipboard, sign, to_be_typed, what};
+pub use common::{
+    NEW_FILE, choose_next_part, name as name_of, names, on_clipboard, sign, to_be_typed, what,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 

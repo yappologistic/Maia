@@ -185,16 +185,16 @@ impl Shell {
         self.typed(&text_bytes(text, alt));
     }
 
-    /// How many lines of `text` the shell would run at once if it was pasted: it waits for a
-    /// command and never asked to be told what is pasted, so each line break is Enter to it.
-    pub fn runs_of(&self, text: &str) -> usize {
-        let breaks = text.contains(['\n', '\r']);
-        if breaks && self.pty.is_idle() && !self.pty.screen(|screen| screen.bracketed_paste()) {
-            let lines = text.split(['\n', '\r']);
-            lines.filter(|line| !line.trim().is_empty()).count().max(1)
-        } else {
-            0
+    /// How many lines of `text` would be taken as they come if it was pasted, as if Enter was
+    /// pressed after each: a shell runs them. 0 where it has no line break, and where what runs in
+    /// the terminal asked to be told what is pasted or fills the screen.
+    pub fn lines_taken(&self, text: &str) -> usize {
+        let is_told = |screen: &mut Screen| screen.bracketed_paste() || screen.is_alternate();
+        if !text.contains(['\n', '\r']) || self.pty.screen(is_told) {
+            return 0;
         }
+        let lines = text.split(['\n', '\r']);
+        lines.filter(|line| !line.trim().is_empty()).count().max(1)
     }
 
     /// Pastes text. `false` when it is too much for a program that does not read its input;

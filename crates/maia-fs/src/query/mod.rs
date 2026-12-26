@@ -84,7 +84,6 @@ pub struct Filter {
     pub words: String,
     test: Option<Test>,
     has_words: bool,
-    conditions: bool,
     /// Where conditions and operators are in the text, in bytes.
     pub conditions_at: Vec<Range<usize>>,
     /// Where patterns that are none are.
@@ -132,11 +131,6 @@ impl Filter {
     /// Whether it asks for nothing.
     pub fn is_empty(&self) -> bool {
         self.test.is_none()
-    }
-
-    /// Whether there is more to it than plain words.
-    pub fn has_conditions(&self) -> bool {
-        self.conditions
     }
 
     /// Whether better fits come first.

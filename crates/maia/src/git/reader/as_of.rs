@@ -6,11 +6,10 @@ use maia_base::{Wake, say};
 use maia_git::Repository;
 use maia_git::changed::{Change, ChangedFile};
 use maia_git::commit::{Between, Contents, Text, contents};
-use maia_git::job::Job;
+use maia_git::job::{Job, take};
 use maia_ui::{IconButton, icons, line, spinner, style};
 use rune::{El, ScrollSpec, TextStyle, Tx, WheelEvent};
 
-use super::finished;
 use crate::app::App;
 use crate::git::code::{self, Tint};
 use crate::git::diff::{self, HIGH, Shot, shifted};
@@ -85,7 +84,7 @@ impl AsOf {
     }
 
     pub(super) fn poll(&mut self) -> bool {
-        let held = finished(&mut self.reading);
+        let held = take(&mut self.reading);
         let is_new = held.is_some();
         self.held = held.or(self.held.take());
         is_new

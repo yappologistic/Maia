@@ -5,6 +5,13 @@ use rune::{El, Icon, SecretInput, Span, TextEdit, Tx};
 use crate::look::Look;
 use crate::style;
 
+/// `text` in a field with all of it chosen, so that typing replaces it.
+pub fn to_be_replaced(text: impl Into<String>) -> TextEdit {
+    let mut edit = TextEdit::new(text);
+    (edit.anchor, edit.focus) = (0, edit.text.len());
+    edit
+}
+
 /// A field with one line of text.
 pub struct TextField<'a> {
     look: &'a Look,
