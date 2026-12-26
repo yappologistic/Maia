@@ -2,6 +2,7 @@
 //! what is on screen and on the disk.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
 
 use maia_base::tool::Tools;
 use maia_config::Command;
@@ -54,6 +55,18 @@ pub(crate) struct Stage {
     pub folder: TempFolder,
     /// What programs put on for each other.
     pub board: rune::clipboard::MemoryClipboard,
+}
+
+/// Keeps what is written from the disk for as long as the answer lives.
+pub fn slow_disk(stage: &mut Stage) -> Vec<Sender<()>> {
+    let hold = |_| {
+        let (gate, opens) = channel::<()>();
+        stage.app().engines.writers.run(move || {
+            let _ = opens.recv();
+        });
+        gate
+    };
+    (0..64).map(hold).collect()
 }
 
 impl Stage {
@@ -263,6 +276,7 @@ impl Stage {
                 && !app.sidebar.is_looking()
                 && app.later.is_empty()
                 && app.launching.is_empty()
+                && app.engines.writes.is_empty()
                 && app.name_next.is_none()
             {
                 // Twice in a row: what was changed on the disk can be on its way here.

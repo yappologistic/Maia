@@ -114,7 +114,8 @@ impl App {
         }
         self.setup.busy = true;
         let (around, catalogue) = self.own();
-        self.later(
+        self.write_then(
+            "Setting up Maia".to_owned(),
             move || {
                 let maia = around.program.clone();
                 let joined =
@@ -264,7 +265,8 @@ impl App {
     fn reset_settings(&mut self) {
         let (file, now) = (self.settings_file(), self.settings.clone());
         let kept = file.with_extension("json.bak");
-        self.later(
+        self.write_then(
+            "Keeping the settings".to_owned(),
             move || maia_base::files::save_json(&kept, &now),
             |app, kept, _| match kept {
                 Ok(()) => {

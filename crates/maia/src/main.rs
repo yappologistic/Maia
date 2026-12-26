@@ -65,6 +65,7 @@ mod view;
 mod views;
 mod welcome;
 mod windows;
+mod writes;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

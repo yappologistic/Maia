@@ -17,6 +17,7 @@ use super::common::{name, what};
 use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
 use crate::list::label_color;
+use crate::writes::Written;
 
 const NEW: &str = "labels/new";
 /// The longest tag: as much as a list can show, and far below what a disk keeps of all of them.
@@ -26,7 +27,7 @@ const LONGEST: usize = 100;
 pub struct Tagging {
     label: String,
     done: String,
-    outcome: Receiver<tags::Outcome>,
+    outcome: Written<tags::Outcome>,
 }
 
 /// Which tags some files have.
@@ -230,8 +231,11 @@ impl App {
         self.write_tags(
             paths,
             Edit::Add(tag.to_owned()),
-            format!("Tag {what} “{tag}”"),
-            format!("Tagged {what} “{tag}”"),
+            [
+                format!("Tag {what} “{tag}”"),
+                format!("Tagging {what}"),
+                format!("Tagged {what} “{tag}”"),
+            ],
         );
     }
 
@@ -241,14 +245,19 @@ impl App {
         self.write_tags(
             paths,
             Edit::Remove(tag.to_owned()),
-            format!("Take “{tag}” off {what}"),
-            format!("Took “{tag}” off {what}"),
+            [
+                format!("Take “{tag}” off {what}"),
+                format!("Taking “{tag}” off {what}"),
+                format!("Took “{tag}” off {what}"),
+            ],
         );
     }
 
-    fn write_tags(&mut self, paths: Vec<PathBuf>, edit: Edit, label: String, done: String) {
+    /// `words` say that it is to be done, that it is done now, and that it was.
+    fn write_tags(&mut self, paths: Vec<PathBuf>, edit: Edit, words: [String; 3]) {
+        let [label, doing, done] = words;
         let tags = Arc::clone(&self.engines.tags);
-        let outcome = self.engines.long_errand(move || tags.edit(&paths, &edit));
+        let outcome = self.engines.write(doing, move || tags.edit(&paths, &edit));
         self.files.tagging.push(Tagging {
             label,
             done,

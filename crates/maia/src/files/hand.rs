@@ -127,7 +127,8 @@ impl App {
         let picture = picture.clone();
         let around = &self.engines.around;
         let (session, tools) = (around.session.clone(), around.tools.clone());
-        self.later(
+        self.write_then(
+            "Setting the wallpaper".to_owned(),
             move || wallpaper::set(&session, &tools, &picture),
             |app, set, _| match set {
                 Ok(()) => app.notices.say("The wallpaper is set"),

@@ -16,77 +16,125 @@ const STOPS: Duration = Duration::from_secs(10);
 /// How often it is looked whether they have stopped.
 pub(crate) const LOOK: Duration = Duration::from_millis(2);
 
-/// What becomes of the window when jobs are under way.
+/// What becomes of the window when something is under way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quits {
     /// It stays.
     #[default]
     No,
-    /// It goes as soon as they are done, and asks when that takes long enough to be noticed.
+    /// It goes as soon as all is done, and asks when a job takes long enough to be noticed.
     Soon,
-    /// It goes once they are done: the person said so.
+    /// It goes once all is done: the person said so.
     WhenDone,
-    /// It goes now, and they stop.
+    /// It goes now, and jobs stop.
     Now,
+}
+
+/// How the window closes.
+#[derive(Debug, Default)]
+pub struct Quitting {
+    pub quits: Quits,
+    /// The person said that it may close, whatever is not saved.
+    pub gives_up: bool,
+    /// How often something had not worked when it began to wait.
+    complaints: u64,
 }
 
 impl App {
     /// Whether the window may close, or something has to be asked or finished before that.
     pub fn may_quit(&mut self) -> QuitResponse {
         // It counts for this once: who goes back to the window has not given up a change.
-        let gives_up = std::mem::take(&mut self.inspect.may_quit);
+        let gives_up = std::mem::take(&mut self.quitting.gives_up);
+        let before = self.quitting.quits;
         if !gives_up && !self.edits_let_quit() {
-            self.jobs.quits = Quits::No;
+            self.stay();
             return QuitResponse::Defer;
         }
-        if self.jobs.running.is_empty() || self.jobs.quits == Quits::Now {
+        if self.is_all_done() || before == Quits::Now {
             return QuitResponse::Quit;
         }
-        self.jobs.quits = Quits::Soon;
-        self.inspect.may_quit = gives_up;
-        self.ask_to_quit();
+        self.wait_to_quit(Quits::Soon);
+        self.quitting.gives_up = gives_up;
+        // Asked for twice, it takes too long for the person.
+        if !self.ask_to_stop_jobs() && before != Quits::No {
+            self.ask_to_quit_at_once();
+        }
         QuitResponse::Defer
     }
 
-    /// Closes the window when that was only waiting for the jobs.
-    pub(crate) fn poll_quit(&mut self, tx: &mut Tx) {
-        match self.jobs.quits {
-            Quits::Soon | Quits::WhenDone if self.jobs.running.is_empty() => {
-                // What went wrong is to be seen.
-                self.jobs.quits = Quits::No;
-                if self.files.transfers.unseen == 0 {
-                    tx.request_quit();
-                } else {
-                    self.inspect.may_quit = false;
-                }
-            }
-            Quits::Soon => self.ask_to_quit(),
-            Quits::No | Quits::WhenDone | Quits::Now => {}
-        }
+    fn is_all_done(&self) -> bool {
+        self.jobs.running.is_empty() && self.engines.writes.is_empty()
     }
 
-    /// Asks what becomes of the jobs, once one of them lasts.
-    fn ask_to_quit(&mut self) {
-        if jobs_seen(self).next().is_none() {
+    /// The window closes once all is done.
+    pub(crate) fn wait_to_quit(&mut self, quits: Quits) {
+        self.quitting.quits = quits;
+        self.quitting.complaints = self.notices.complaints();
+    }
+
+    /// It does not close after all.
+    pub(crate) fn stay(&mut self) {
+        self.quitting.quits = Quits::No;
+        self.quitting.gives_up = false;
+    }
+
+    /// Closes the window when that was only waiting for what was under way.
+    pub(crate) fn poll_quit(&mut self, tx: &mut Tx) {
+        if matches!(self.quitting.quits, Quits::No | Quits::Now) {
             return;
         }
-        self.jobs.quits = Quits::No;
-        let gives_up = std::mem::take(&mut self.inspect.may_quit);
+        if !self.is_all_done() {
+            if self.quitting.quits == Quits::Soon {
+                self.ask_to_stop_jobs();
+            }
+            return;
+        }
+        // What went wrong is to be seen.
+        let has_failed = self.notices.complaints() != self.quitting.complaints;
+        if has_failed || self.files.transfers.unseen != 0 {
+            return self.stay();
+        }
+        self.quitting.quits = Quits::No;
+        tx.request_quit();
+    }
+
+    /// Asks what becomes of the jobs, once one of them lasts. False when none does.
+    fn ask_to_stop_jobs(&mut self) -> bool {
+        if jobs_seen(self).next().is_none() {
+            return false;
+        }
         let title = match self.jobs.running.as_slice() {
             [one] => format!("{} is not done yet", one.job.label.doing()),
             many => format!("{} are not done yet", say::count(many.len(), "job", "jobs")),
         };
         let about = "Stopping takes away again what is half done. What is whole stays.";
+        self.ask_whether_to_wait(title, about, "Stop and Quit");
+        true
+    }
+
+    /// Asks whether what is written is waited for.
+    fn ask_to_quit_at_once(&mut self) {
+        let Some(doing) = self.engines.writes.first() else {
+            return;
+        };
+        let about = "The disk has not answered yet. What is being written may be lost if you quit \
+                     now.";
+        self.ask_whether_to_wait(format!("{doing} is not done yet"), about, "Quit Anyway");
+    }
+
+    fn ask_whether_to_wait(&mut self, title: String, about: &'static str, now: &'static str) {
+        let gives_up = self.quitting.gives_up;
+        self.stay();
         self.show_over(
             Ask::new(&icons::ARROW_UP_DOWN, title, about)
-                .answer("Stop and Quit", move |app, tx| {
-                    app.inspect.may_quit = gives_up;
-                    app.jobs.quits = Quits::Now;
+                .answer(now, move |app, tx| {
+                    app.quitting.gives_up = gives_up;
+                    app.quitting.quits = Quits::Now;
                     tx.request_quit();
                 })
                 .answer("Quit When Done", move |app, _| {
-                    app.inspect.may_quit = gives_up;
-                    app.jobs.quits = Quits::WhenDone;
+                    app.quitting.gives_up = gives_up;
+                    app.wait_to_quit(Quits::WhenDone);
                     app.jobs.running.iter().for_each(|it| it.job.resume());
                 }),
         );
@@ -102,9 +150,17 @@ impl App {
         while self.jobs.running.iter().any(|it| !it.job.is_finished()) && Instant::now() < end {
             std::thread::sleep(LOOK);
         }
-        self.finish_saves(end);
+        // What is taken in can have something more written: a text that was typed on meanwhile.
+        while self.engines.writes.wait(end) && self.take_written() {}
         self.poll_jobs(true);
         self.jobs.finish();
+    }
+
+    /// Takes in what was written and can be taken back. True when that has more written.
+    fn take_written(&mut self) -> bool {
+        self.poll_tagging();
+        self.poll_tag();
+        self.take_saves()
     }
 }
 
@@ -114,7 +170,7 @@ mod tests {
 
     use super::*;
     use crate::files::scenes;
-    use crate::tests::Stage;
+    use crate::tests::{Stage, slow_disk};
 
     #[test]
     fn the_window_waits_for_jobs_when_it_is_told_to() {
@@ -126,7 +182,7 @@ mod tests {
         stage.rest();
         assert!(stage.shows("3 jobs are not done yet"));
         stage.click("ask/no");
-        assert_eq!(stage.app().jobs.quits, Quits::No);
+        assert_eq!(stage.app().quitting.quits, Quits::No);
         assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
         stage.rest();
         // The one that is paused goes on, or it would never be done.
@@ -174,5 +230,73 @@ mod tests {
         stage.rest();
         assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
         assert!(stage.app().dialog.is_none());
+    }
+
+    /// What was written is there and can be taken back, also when the window waits no longer.
+    #[test]
+    fn tags_are_written_before_the_window_goes() {
+        let mut stage = Stage::new(&["a.txt"]);
+        if maia_fs::tags::write(&stage.path("a.txt"), &["old".to_owned()]).is_err() {
+            return;
+        }
+        let tags = |stage: &Stage| maia_fs::tags::read(&stage.path("a.txt"));
+        let disk = slow_disk(&mut stage);
+        let paths = vec![stage.path("a.txt")];
+        stage.app().tag(paths.clone(), "new");
+        assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+        assert!(stage.app().dialog.is_none(), "it is only waited for");
+        assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+        assert!(stage.app().dialog.is_some());
+        drop(disk);
+        stage.rest();
+        assert!(stage.shows("Tagging a.txt is not done yet"));
+        stage.click("ask/no");
+        assert_eq!(tags(&stage), ["old", "new"]);
+        assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+
+        let disk = slow_disk(&mut stage);
+        stage.app().untag(paths, "old");
+        stage.app().quitting.quits = Quits::Now;
+        assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+        maia_base::work::start("a slow disk", move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(disk);
+        });
+        let before = stage
+            .app()
+            .jobs
+            .stack
+            .next_undo()
+            .map(|it| it.label.clone());
+        stage.app().finish_jobs();
+        assert_eq!(tags(&stage), ["new"]);
+        assert_ne!(
+            stage
+                .app()
+                .jobs
+                .stack
+                .next_undo()
+                .map(|it| it.label.clone()),
+            before
+        );
+    }
+
+    #[test]
+    fn the_window_stays_when_what_it_waited_for_failed() {
+        let mut stage = Stage::new(&["a.txt"]);
+        let disk = slow_disk(&mut stage);
+        stage.app().write_then(
+            "Trying".to_owned(),
+            || (),
+            |app, (), _| {
+                app.notices.complain("It did not work");
+            },
+        );
+        assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+        assert_eq!(stage.app().quitting.quits, Quits::Soon);
+        drop(disk);
+        stage.rest();
+        assert_eq!(stage.app().quitting.quits, Quits::No);
+        assert!(stage.shows("It did not work"));
     }
 }

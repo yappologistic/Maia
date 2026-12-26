@@ -226,7 +226,8 @@ impl App {
         }
         let trash = self.engines.around.bin.clone();
         let cutoff = maia_base::time::now() - i64::from(days) * DAY;
-        self.later(
+        self.write_then(
+            concat!("Emptying ", the_bin!()).to_owned(),
             move || trash.empty_older(cutoff),
             move |app, gone, _| {
                 if gone > 0 {

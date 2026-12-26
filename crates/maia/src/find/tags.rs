@@ -17,13 +17,14 @@ use super::smart::files;
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::panel::Panel;
+use crate::writes::Written;
 
 /// Work on a tag that is under way.
 pub(super) enum Work {
     /// Its files are looked for.
     Looking(Edit, Receiver<Vec<PathBuf>>),
     /// They are changed.
-    Changing(Edit, Receiver<Outcome>),
+    Changing(Edit, Written<Outcome>),
 }
 
 /// Asks before a tag is taken off its files.
@@ -125,7 +126,8 @@ impl App {
 
     fn change_tag(&mut self, edit: Edit, paths: Vec<PathBuf>) {
         let (tags, change) = (Arc::clone(&self.engines.tags), edit.clone());
-        let changed = self.engines.long_errand(move || tags.edit(&paths, &change));
+        let doing = "Changing a tag".to_owned();
+        let changed = (self.engines).write(doing, move || tags.edit(&paths, &change));
         self.find.tag = Some(Work::Changing(edit, changed));
     }
 

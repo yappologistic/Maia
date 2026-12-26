@@ -58,10 +58,6 @@ pub struct Inspect {
     pub hands: super::hand::Hands,
     /// The pictures that are looked at one after the other, over the whole window.
     pub(super) viewing: Option<super::viewing::Viewing>,
-    /// The window closes as soon as what is being saved is.
-    pub(super) quits: bool,
-    /// The person said that the window may close, whatever is not saved.
-    pub(crate) may_quit: bool,
     /// When the window is to be woken again.
     wakes: HashMap<WakeKey, Duration>,
     /// What is to be done to the window itself, such as scrolling.
@@ -169,8 +165,6 @@ impl Inspect {
             strays: Vec::new(),
             readmes: HashMap::new(),
             viewing: None,
-            quits: false,
-            may_quit: false,
             wakes: HashMap::new(),
             deeds: Vec::new(),
         }
@@ -499,7 +493,7 @@ impl App {
         self.poll_strays();
         self.poll_readmes();
         !self.inspect_reads()
-            && !self.saves_edits()
+            && self.engines.writes.is_empty()
             && self.inspect.open.values_mut().all(|inspector| {
                 let show = inspector.now.as_mut().and_then(|now| now.show.as_mut());
                 show.is_none_or(|show| !show.is_busy())

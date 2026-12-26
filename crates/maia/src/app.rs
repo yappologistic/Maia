@@ -40,6 +40,7 @@ use crate::places::picker::{self, Picking};
 use crate::places::share_sign;
 use crate::places::volumes::Volume;
 use crate::popup::{Hook, Popup};
+use crate::quit::Quitting;
 use crate::rename::Rename;
 use crate::setup::Setup;
 use crate::sidebar::Sidebar;
@@ -92,6 +93,8 @@ pub struct App {
     pub pointed: Option<[f32; 2]>,
     /// Changes to files.
     pub jobs: Jobs,
+    /// How the window closes.
+    pub quitting: Quitting,
     /// What else is done to files.
     pub files: crate::files::Files,
     /// What is shown of single files.
@@ -211,6 +214,7 @@ impl App {
             typing: Typing::default(),
             name_next: None,
             launching: Vec::new(),
+            quitting: Quitting::default(),
             later: Later::default(),
             nowhere: TextEdit::default(),
             git,
@@ -664,6 +668,8 @@ impl App {
         }
         self.poll_glances(tx);
         self.poll_name_next(tx);
+        // After all that takes answers in.
+        self.poll_quit(tx);
         changed
     }
 

@@ -1,12 +1,13 @@
 //! Changing a small text in the panel beside a list.
 
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use maia_config::Command;
 use rune::QuitResponse;
 
-use super::Stage;
+use super::{Stage, slow_disk};
+use crate::quit::Quits;
 
 /// A window where the text of `notes.txt` is being changed.
 fn editing() -> Stage {
@@ -131,16 +132,6 @@ fn the_window_does_not_close_over_a_change() {
     assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
 }
 
-/// Keeps what is saved from the disk for as long as the answer lives.
-fn slow_disk(stage: &mut Stage) -> Vec<Sender<()>> {
-    let hold = |_| {
-        let (gate, opens) = channel::<()>();
-        drop(stage.app().engines.errand(move || opens.recv().is_ok()));
-        gate
-    };
-    (0..64).map(hold).collect()
-}
-
 /// `notes.txt` with an `x` before its text, which is being saved on such a disk.
 fn saving() -> (Stage, Vec<Sender<()>>) {
     let mut stage = editing();
@@ -163,7 +154,7 @@ fn the_window_waits_for_what_is_being_saved() {
     assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
     drop(disk);
     stage.rest();
-    assert!(stage.shows("“notes.txt” is still being saved"));
+    assert!(stage.shows("Saving “notes.txt” is not done yet"));
     stage.click("ask/1");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
     assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
@@ -172,7 +163,7 @@ fn the_window_waits_for_what_is_being_saved() {
 #[test]
 fn a_window_that_goes_at_once_finishes_what_it_writes() {
     let (mut stage, disk) = saving();
-    stage.app().inspect.may_quit = true;
+    stage.app().quitting.quits = Quits::Now;
     assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
     maia_base::work::start("a slow disk", move || {
         std::thread::sleep(Duration::from_millis(50));

@@ -33,24 +33,41 @@ impl App {
         self.when(answer, then);
     }
 
+    /// The same for what is written, which the window calls `doing` when it waits for it.
+    pub fn write_then<T: Send + 'static>(
+        &mut self,
+        doing: String,
+        work: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(&mut Self, T, &mut Tx) + 'static,
+    ) {
+        let answer = self.engines.write(doing, work);
+        self.once(move || answer.try_recv(), then);
+    }
+
     /// Gives `answer` to `then` once it is there.
     pub fn when<T: 'static>(
         &mut self,
         answer: Receiver<T>,
         then: impl FnOnce(&mut Self, T, &mut Tx) + 'static,
     ) {
+        self.once(move || answer.try_recv(), then);
+    }
+
+    fn once<T: 'static>(
+        &mut self,
+        ask: impl Fn() -> Result<T, TryRecvError> + 'static,
+        then: impl FnOnce(&mut Self, T, &mut Tx) + 'static,
+    ) {
         let mut then = Some(then);
-        self.later
-            .0
-            .push(Box::new(move |app, tx| match answer.try_recv() {
-                Ok(value) => {
-                    if let Some(then) = then.take() {
-                        then(app, value, tx);
-                    }
-                    true
+        self.later.0.push(Box::new(move |app, tx| match ask() {
+            Ok(value) => {
+                if let Some(then) = then.take() {
+                    then(app, value, tx);
                 }
-                Err(why) => why == TryRecvError::Disconnected,
-            }));
+                true
+            }
+            Err(why) => why == TryRecvError::Disconnected,
+        }));
     }
 
     /// Runs `work` for the tab in front of the panel `id` and gives what comes of it to `then`,

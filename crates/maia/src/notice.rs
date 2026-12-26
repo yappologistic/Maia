@@ -62,6 +62,8 @@ impl Notice {
 pub struct Notices {
     list: Vec<Notice>,
     last: u64,
+    /// How often something did not work.
+    complaints: u64,
     /// The one the pointer is on, which stays as long as it is.
     held: Option<u64>,
 }
@@ -74,7 +76,13 @@ impl Notices {
 
     /// Says what did not work.
     pub fn complain(&mut self, words: impl Into<String>) {
+        self.complaints += 1;
         self.add(words.into(), Tone::Wrong, None);
+    }
+
+    /// How often it was said that something did not work.
+    pub fn complaints(&self) -> u64 {
+        self.complaints
     }
 
     /// Says `words` and offers `command` on a button that says `label`.

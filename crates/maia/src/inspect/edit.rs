@@ -3,7 +3,7 @@
 mod leave;
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 
 use maia_config::Command;
 use maia_ops::undo::{Change, Kind as Did, Record};
@@ -21,6 +21,7 @@ use super::text::search::{self, Hunt};
 use crate::app::App;
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::writes::Written;
 
 /// The height of the row with what comes in place of what is found.
 const ROW: f32 = 40.0;
@@ -37,7 +38,7 @@ struct Saving {
     text: String,
     /// It was asked for once more, with what was typed since.
     again: bool,
-    answer: Receiver<Saved>,
+    answer: Written<Saved>,
 }
 
 /// A file that is changed.
@@ -107,7 +108,8 @@ impl Editing {
         let text = self.text.text.clone();
         let written = text.clone();
         let trash = app.engines.around.bin.clone();
-        let answer = app.engines.errand(move || {
+        let doing = format!("Saving “{}”", self.name());
+        let answer = app.engines.write(doing, move || {
             let mut kept = None;
             let ended = edit.save(&written, anyway, |at, was| {
                 trash.put_named(at, was)?;
@@ -179,7 +181,7 @@ impl Editing {
     /// It was not saved, so neither it nor the window ends.
     fn goes_on(&mut self, app: &mut App) -> bool {
         self.ends = false;
-        app.inspect.quits = false;
+        app.stay();
         true
     }
 
