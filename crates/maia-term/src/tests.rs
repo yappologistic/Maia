@@ -26,15 +26,20 @@ fn subfolder(folder: &TempFolder, name: &str) -> PathBuf {
     path
 }
 
-fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+fn wait_for(what: &str, done: impl FnMut() -> bool) {
+    assert!(comes(done), "waited too long for {what}");
+}
+
+/// Whether it is done after a while.
+fn comes(mut done: impl FnMut() -> bool) -> bool {
     let begun = Instant::now();
     while !done() {
-        assert!(
-            begun.elapsed() < Duration::from_secs(10),
-            "waited too long for {what}"
-        );
+        if begun.elapsed() > Duration::from_secs(10) {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
+    true
 }
 
 const SIZE: Size = Size {
@@ -56,6 +61,26 @@ fn text(pty: &Pty) -> String {
         };
         screen.text(Span { from, to }).trim_end().to_owned()
     })
+}
+
+/// All that says whether a shell waits, for when it does not do as it should.
+fn state(pty: &Pty) -> String {
+    let known = pty.screen(|screen| {
+        let cursor = screen.view().cursor;
+        format!(
+            "is asked: {}, prompts: {}, folder: {:?}, cursor: {cursor:?}, before it: {:?}",
+            screen.is_asked_by_ours(),
+            screen.prompts(),
+            screen.folder(),
+            screen.before_cursor(),
+        )
+    });
+    format!(
+        "is idle: {}, {known}\n{}\nit printed: {}",
+        pty.is_idle(),
+        text(pty),
+        pty.heard()
+    )
 }
 
 fn panel(folder: &Path) -> Panel<'_> {
