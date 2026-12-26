@@ -1,5 +1,5 @@
 pub(crate) mod copying;
+pub(super) mod notes;
 pub(crate) mod permissions;
-pub(crate) mod trash;
 
-pub(crate) use super::others::{administrator, disks};
+pub(crate) use super::others::{administrator, disks, trash};

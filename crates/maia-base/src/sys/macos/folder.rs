@@ -4,7 +4,7 @@ use std::os::fd::{AsRawFd, BorrowedFd};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use rustix::fs::{AtFlags, Dir, FileType, Stat, StatFs, fstat, fstatfs, statat, statfs};
+use rustix::fs::{AtFlags, Dir, FileType, OFlags, Stat, StatFs, fstat, fstatfs, statat, statfs};
 use rustix::io::Errno;
 
 pub use super::super::unix::folder::Folder;
@@ -12,6 +12,10 @@ use super::super::unix::folder::kind;
 pub(crate) use super::super::unix::folder::{about, about_at, id_of, name};
 use crate::folder::{About, Id, Kind, Medium, Rights};
 use crate::time;
+
+/// How to open a folder only for what is in it, where the system has that: `O_SEARCH`. The Trash is
+/// one whose names are for few programs to read.
+pub(crate) const WITHOUT_READING: Option<OFlags> = Some(OFlags::from_bits_retain(0x4000_0000));
 
 /// How a name is looked at: itself, not what it leads to.
 pub(crate) const LOOK: AtFlags = AtFlags::SYMLINK_NOFOLLOW;

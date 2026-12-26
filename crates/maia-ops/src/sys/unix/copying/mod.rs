@@ -15,12 +15,12 @@ use rustix::fs::{Gid, Mode, Uid, fchmod, fchown, fstat};
 use rustix::io::Errno;
 
 use super::super::system::copying as system;
-use crate::copy::{Filled, Order, Purpose};
+use crate::copy::{Order, Purpose};
 
 pub(crate) use content::Ways;
 
 /// Copies one file. Whatever goes wrong, nothing is left of what was made.
-pub(crate) fn file(order: &Order<'_>) -> io::Result<Filled> {
+pub(crate) fn file(order: &Order<'_>) -> io::Result<Option<u64>> {
     let share = order.about.size > 0 && order.ways.may_share();
     // Never one that is there, nor through a link. Open to us alone until it is whole.
     let (target, shared) = system::begin(order, share)?;
@@ -33,13 +33,13 @@ pub(crate) fn file(order: &Order<'_>) -> io::Result<Filled> {
     filled
 }
 
-fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Filled> {
+fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Option<u64>> {
     let (source, about) = (order.source, order.about);
     let filled = if shared {
         // A copy that is checked counts each byte twice, and these need no check.
         let times = if order.keys.is_some() { 2 } else { 1 };
         order.state.add_bytes(times * about.size);
-        Filled::Shared
+        None
     } else {
         let mut hash = order.keys.map(BuildHasher::build_hasher);
         content::copy(
@@ -50,7 +50,7 @@ fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Filled> {
             order.state,
             hash.as_mut(),
         )?;
-        Filled::Written(hash.map(|hash| hash.finish()))
+        hash.map(|hash| hash.finish())
     };
     // First of all, while the new file is still open to us alone.
     copy_attributes(source, target, order.purpose == Purpose::Move);

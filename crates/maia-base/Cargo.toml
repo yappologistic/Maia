@@ -32,6 +32,7 @@ objc2-foundation = { workspace = true, features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
+windows-core.workspace = true
 windows = { workspace = true, features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Foundation",

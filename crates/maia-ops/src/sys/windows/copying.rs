@@ -8,18 +8,19 @@ use std::io;
 use maia_base::files::read_at;
 use maia_base::folder::{About, Folder};
 
-use crate::copy::{Filled, Order, Purpose};
+use crate::copy::{Order, Purpose};
 
 /// The system finds the quickest way for each file itself.
 #[derive(Debug, Default)]
-pub(crate) struct Ways;
+pub(crate) struct Ways {}
 
 /// Read at a time.
 const CHUNK: usize = 256 << 10;
 
 /// Copies one file. Whatever goes wrong, nothing is left of what was made.
-pub(crate) fn file(order: &Order<'_>) -> io::Result<Filled> {
+pub(crate) fn file(order: &Order<'_>) -> io::Result<Option<u64>> {
     let (to, source, about, state) = (order.to, order.source, order.about, order.state);
+    let Ways {} = order.ways;
     let mut hashing = order.keys.map(|keys| Hashing {
         hash: keys.build_hasher(),
         room: vec![0; CHUNK],
@@ -44,9 +45,7 @@ pub(crate) fn file(order: &Order<'_>) -> io::Result<Filled> {
         let _ = to.folder.remove_file(to.name);
         return Err(error);
     }
-    Ok(Filled::Written(
-        hashing.map(|hashing| hashing.hash.finish()),
-    ))
+    Ok(hashing.map(|hashing| hashing.hash.finish()))
 }
 
 /// The hash of what was copied so far.

@@ -314,9 +314,8 @@ impl Task {
             }
             Self::Rename(plan) => drop(rename::run(work, plan)),
             Self::Trash(paths) => {
-                let mut throwing = work.trash.throwing();
-                let put = |path: &PathBuf| throwing.put(path).map(drop);
-                small::each(work, paths, PathBuf::as_path, put);
+                let gone = small::throw_away(work, &mut work.trash.throwing(), paths);
+                lock(&state.ledger).gone = gone;
             }
             Self::Delete(paths) => small::delete(work, paths),
             Self::Restore(items) | Self::RestoreOver(items) => {
