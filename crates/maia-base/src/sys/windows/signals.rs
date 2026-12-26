@@ -37,6 +37,7 @@ unsafe extern "system" fn on_quit(_what: u32) -> BOOL {
     if let Some(quit) = QUIT.get() {
         quit();
         std::thread::sleep(GRACE);
+        crate::tool::leave();
     }
     false.into()
 }

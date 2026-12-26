@@ -6,32 +6,19 @@ use std::io::{self, Seek, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
-use std::sync::{Mutex, Once};
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
 
 use super::super::process::{OPEN_FILES, nameless};
-use crate::work::lock;
 
-/// Those that run now.
-static RUNNING: Mutex<Vec<Pid>> = Mutex::new(Vec::new());
-
-/// A running program with all that it started. When we end before it, all of it is asked to end:
-/// the system tells at most the program itself, and what that started would go on by itself.
+/// A running program with all that it started.
 #[derive(Debug)]
 pub(crate) struct Group(Option<Pid>);
 
 impl Group {
     /// That of a program which was started with [`own_session`].
     pub(crate) fn of(child: &Child) -> Self {
-        static AT_EXIT: Once = Once::new();
-        AT_EXIT.call_once(|| {
-            // SAFETY: the function lives as long as the process and does not unwind.
-            unsafe { libc::atexit(ask_all_to_end) };
-        });
-        let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
-        lock(&RUNNING).extend(group);
-        Self(group)
+        Self(i32::try_from(child.id()).ok().and_then(Pid::from_raw))
     }
 
     fn signal(&self, signal: Signal) {
@@ -51,6 +38,12 @@ impl Group {
         self.signal(Signal::KILL);
     }
 
+    /// Whether nothing of it runs any more.
+    pub(crate) fn is_over(&self) -> bool {
+        self.0
+            .is_none_or(|group| test_kill_process_group(group).is_err())
+    }
+
     /// Has it stand still.
     pub(crate) fn pause(&self) {
         self.signal(Signal::STOP);
@@ -59,18 +52,6 @@ impl Group {
     /// Lets it go on.
     pub(crate) fn resume(&self) {
         self.signal(Signal::CONT);
-    }
-}
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        lock(&RUNNING).retain(|&it| Some(it) != self.0);
-    }
-}
-
-extern "C" fn ask_all_to_end() {
-    for &group in &*lock(&RUNNING) {
-        let _ = kill_process_group(group, Signal::TERM);
     }
 }
 
