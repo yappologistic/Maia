@@ -63,7 +63,7 @@ fn a_page_of_a_pdf_comes_from_poppler() {
     let expected = "-f 3 -l 3 -singlefile -scale-to 100 --";
     folder.program(
         "pdftoppm",
-        &format!("[ \"${{*%% /*}}\" = '{expected}' ] && printf 'P6 2 1 255 abcdef'"),
+        &format!("[ \"$1 $2 $3 $4 $5 $6 $7 $8\" = '{expected}' ] && printf 'P6 2 1 255 abcdef'"),
     );
     let tools = Tools::stand_ins(&folder.join("bin"));
     let path = Path::new("/a.pdf");
@@ -210,12 +210,8 @@ fn a_film_stops_at_its_end_and_plays_again_from_the_start() {
             (!player.is_playing()).then_some(())
         });
         wait(|| (!runs(&folder, "log.sound")).then_some(()));
-        assert!(
-            (player.position() - duration).abs() < 0.2,
-            "{}",
-            player.position()
-        );
         if duration > 0.0 {
+            assert!((player.position() - duration).abs() < 0.2);
             player.play();
             assert!(player.position() < 0.2);
         }

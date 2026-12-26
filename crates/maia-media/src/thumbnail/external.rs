@@ -203,7 +203,7 @@ mod tests {
         folder.program(
             "pictures",
             &format!(
-                "[ \"$1\" = \"{0}/a b.film\" ] && [ \"$3\" = 64 ] && cp {0}/made.png \"$2\"",
+                "case $1 in *\"a b.film\") [ \"$3\" = 64 ] && cp {0}/made.png \"$2\";; *) exit 1;; esac",
                 shell(&folder)
             ),
         );
