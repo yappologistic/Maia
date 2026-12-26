@@ -145,10 +145,14 @@ fn a_program_that_uses_a_file_is_stopped_once_that_is_confirmed() {
     stage.press("enter");
     stage.sees("Cancel");
     confirm(&mut stage);
-    let ended = std::cell::RefCell::new(&mut program.child);
-    stage.comes_to("it ends", |_| {
-        ended.borrow_mut().try_wait().unwrap().is_some()
-    });
+    // One that can't be asked, as it has no window there, is only ended after another yes.
+    let child = std::cell::RefCell::new(&mut program.child);
+    let has_ended = || child.borrow_mut().try_wait().unwrap().is_some();
+    stage.comes_to("it ends", |stage| has_ended() || stage.shows("Force Stop"));
+    if !has_ended() {
+        confirm(&mut stage);
+        stage.comes_to("it is ended", |_| has_ended());
+    }
 }
 
 /// Elsewhere a program is not given a port of another one.

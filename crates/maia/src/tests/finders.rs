@@ -70,7 +70,7 @@ fn a_letter_marks_a_place_and_goes_back_to_it() {
     stage.go("Work");
     stage.press("down");
     stage.press("down");
-    stage.press("ctrl m");
+    stage.press("control m");
     let asked = format!("Press a letter for {}", stage.short("Work/b.txt"));
     assert!(stage.shows(&asked));
     stage.press("B");

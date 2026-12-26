@@ -72,7 +72,7 @@ fn a_held_key_closes_one_tab_and_goes_through_all() {
     stage.keep_down("ctrl w", 20);
     assert_eq!(tabs(&mut stage), 3);
     let front = stage.app().panels.now().front();
-    stage.keep_down("ctrl tab", 1);
+    stage.keep_down("control tab", 1);
     assert_eq!(stage.app().panels.now().front(), (front + 2) % 3);
     stage.go("sub/below");
     stage.keep_down("alt up", 1);
