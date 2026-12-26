@@ -30,6 +30,11 @@ pub(crate) fn with_rights_of<'a>(
     options
 }
 
+/// The person's own folders are for the person only already, and what is in them takes that over.
+pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
 /// What tells one writing of a file from the next, besides its length.
 pub(crate) fn stamp(about: &Metadata) -> (u64, u64, i64, i64) {
     let written = i64::try_from(about.last_write_time()).unwrap_or(i64::MAX);

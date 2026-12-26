@@ -1,9 +1,11 @@
 //! macOS.
 
 pub mod can;
+pub(crate) mod cloud;
 pub(crate) mod confine;
 pub mod extents;
 pub(crate) mod folder;
+pub(crate) mod known;
 pub mod memory;
 pub(crate) mod mounts;
 pub(crate) mod places;
