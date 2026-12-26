@@ -29,11 +29,14 @@ fn files_open_their_folder_in_a_tab_a_panel_and_a_window() {
     stage.press("ctrl enter");
     let own = tab("one", &["inner", "a.txt", "b.txt"]);
     let new = [own, tab("one", &["a.txt", "b.txt"]), tab("inner", &[])];
-    let mut found = tabs(&mut stage);
-    found.sort();
     let mut wanted = new.to_vec();
     wanted.sort();
-    assert_eq!(found, wanted);
+    // Tabs behind the one in front are read when there is time.
+    stage.wait_until(|stage| {
+        let mut found = tabs(stage);
+        found.sort();
+        found == wanted
+    });
 
     let mut stage = files();
     stage.go("one");
