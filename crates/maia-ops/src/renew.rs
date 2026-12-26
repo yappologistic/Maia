@@ -11,12 +11,12 @@ use maia_base::files::open_plain;
 use rustix::fs::{Access, access};
 use serde::{Deserialize, Serialize};
 
-use crate::copy::copy_attributes;
 use crate::job::state::State;
 use crate::job::{Work, name_of};
 use crate::landing::{self, Old};
 use crate::place::Place;
 use crate::remove;
+use crate::sys::copying::copy_attributes;
 
 /// What tells one version of a file from the next. One changed twice within a second is told
 /// apart too. All of it is what the disk says, whose clock may be another than ours.

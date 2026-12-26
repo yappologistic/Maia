@@ -11,7 +11,7 @@ use windows::Win32::NetworkManagement::IpHelper::{
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Networking::WinSock::{
-    AF_INET, POLLRDNORM, SOCKADDR_IN, SOCKET, WSAPOLLFD, WSAPoll,
+    AF_INET, POLLRDNORM, SOCKADDR_IN, SOCKET, WSAPOLL_EVENT_FLAGS, WSAPOLLFD, WSAPoll,
 };
 
 /// The IPv4 addresses of the interfaces that are up, with the interface's name; not loopback.
@@ -78,7 +78,7 @@ pub fn has_caller(listener: &TcpListener, patience: Duration) -> bool {
     let mut waiting = [WSAPOLLFD {
         fd: SOCKET(listener.as_raw_socket() as usize),
         events: POLLRDNORM,
-        revents: Default::default(),
+        revents: WSAPOLL_EVENT_FLAGS::default(),
     }];
     let patience = i32::try_from(patience.as_millis()).unwrap_or(i32::MAX);
     // SAFETY: the list is a live local, its length goes with it, and the socket in it is open for

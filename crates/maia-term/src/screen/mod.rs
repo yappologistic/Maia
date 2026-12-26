@@ -133,6 +133,9 @@ pub struct Screen {
     folder: Option<PathBuf>,
     /// How many prompts for a new command the shell marked.
     prompts: u64,
+    /// No command was sent since the last of them, and it was one of a shell that was started here
+    /// and asked to mark them.
+    is_asked_by_ours: bool,
     /// Answers to the program's questions, to be sent to it.
     replies: Vec<u8>,
     /// How many rows the view is scrolled back.
@@ -168,6 +171,7 @@ impl Screen {
             title: String::new(),
             folder: None,
             prompts: 0,
+            is_asked_by_ours: false,
             replies: Vec::new(),
             scrolled: 0,
             last: ' ',
@@ -203,6 +207,19 @@ impl Screen {
     /// How many prompts for a new command the shell marked; 0 for one that does not mark them.
     pub(crate) fn prompts(&self) -> u64 {
         self.prompts
+    }
+
+    /// A command was sent to the shell, so it asks for none until its next prompt. How many it
+    /// marked before.
+    pub(crate) fn command_sent(&mut self) -> u64 {
+        self.is_asked_by_ours = false;
+        self.prompts
+    }
+
+    /// Whether the shell on this terminal asks for a command for certain, and not one on another
+    /// computer or in a container.
+    pub(crate) fn is_asked_by_ours(&self) -> bool {
+        self.is_asked_by_ours
     }
 
     /// Whether arrow keys are to be sent the way full-screen programs ask for.

@@ -14,8 +14,8 @@ use super::*;
 use crate::copy::tests::{ELSEWHERE, FOLLOWING, SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, read, tree, until, write};
 use crate::job::{Engine, Note, Outcome, Remark, Task};
+use crate::sys::trash::tests::{FORBIDDEN, FULL};
 use crate::trash::Trash;
-use crate::trash::tests::{FORBIDDEN, FULL};
 use crate::undo::{Kind, Record};
 
 fn copying(f: &Fixture, names: &[&str], into: &str) -> Transfer {

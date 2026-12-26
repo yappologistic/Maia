@@ -192,3 +192,18 @@ fn the_disk_of_the_tests_is_here() {
     assert_eq!(Medium::of(&std::env::temp_dir()).unwrap(), Medium::Local);
     assert!(!folder.is_away());
 }
+
+#[test]
+fn a_file_is_known_by_every_name_it_has() {
+    let room = Room::new("names");
+    let [one, two, other] = ["one", "two", "other"].map(|name| room.0.join(name));
+    fs::write(&one, "same").unwrap();
+    fs::write(&other, "same").unwrap();
+    let about = |path: &Path| About::of(&File::open(path).unwrap()).unwrap();
+    assert_eq!(about(&one).links, 1);
+    fs::hard_link(&one, &two).unwrap();
+    assert_eq!((about(&one).links, about(&other).links), (2, 1));
+    assert_eq!(about(&one).id, about(&two).id);
+    assert_ne!(about(&one).id, about(&other).id);
+    assert_eq!(Id::of(&File::open(&one).unwrap()).unwrap(), about(&two).id);
+}

@@ -46,6 +46,9 @@ pub(super) struct Done {
 
 pub(super) struct Walk<'a> {
     text: &'a str,
+    /// Where its line breaks are. Looked for each time, a line without end would be read over and
+    /// over.
+    breaks: Vec<usize>,
     /// Where the document proper begins.
     start: usize,
     edits: Vec<Edit>,
@@ -89,6 +92,7 @@ impl<'a> Walk<'a> {
     ) -> Self {
         Self {
             text,
+            breaks: memchr::memchr_iter(b'\n', text.as_bytes()).collect(),
             start,
             edits,
             left: Some(MOST_WRITTEN),
@@ -503,14 +507,15 @@ impl<'a> Walk<'a> {
     // Lines of the document.
 
     fn line_start(&self, at: usize) -> usize {
-        let before = self.text.as_bytes().get(..at).unwrap_or_default();
-        memchr::memrchr(b'\n', before).map_or(0, |at| at + 1)
+        let before = self.breaks.partition_point(|end| *end < at);
+        let last = before.checked_sub(1).and_then(|last| self.breaks.get(last));
+        last.map_or(0, |end| end + 1)
     }
 
     /// Where the line ends that `at` is in: at its line break, or the end of the text.
     fn line_end(&self, at: usize) -> usize {
-        let after = self.text.as_bytes().get(at..).unwrap_or_default();
-        memchr::memchr(b'\n', after).map_or(self.text.len(), |length| at + length)
+        let next = self.breaks.partition_point(|end| *end < at);
+        self.breaks.get(next).copied().unwrap_or(self.text.len())
     }
 
     fn ends_line(&self, at: usize) -> bool {

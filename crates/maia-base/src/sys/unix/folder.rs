@@ -229,6 +229,10 @@ pub(crate) fn about(file: &File) -> io::Result<About> {
     Ok(system::from_stat(&fstat(file)?))
 }
 
+pub(crate) fn id_of(file: &File) -> io::Result<Id> {
+    system::id(file.as_fd())
+}
+
 /// The name that these bytes are. Every one is a name here.
 pub(crate) fn name(bytes: &[u8]) -> &OsStr {
     OsStr::from_bytes(bytes)

@@ -28,7 +28,15 @@ pub const NOWHERE: [&str; 0] = [];
 /// the work, so a test's stand-ins are known to every thread that serves it.
 #[derive(Clone, Debug, Default)]
 pub struct Tools {
-    stand_ins: Option<Arc<Path>>,
+    source: Source,
+}
+
+#[derive(Clone, Debug, Default)]
+enum Source {
+    #[default]
+    System,
+    StandIns(Arc<Path>),
+    Nowhere,
 }
 
 impl Tools {
@@ -41,20 +49,37 @@ impl Tools {
     /// they tell a test what they were asked.
     pub fn stand_ins(folder: &Path) -> Self {
         Self {
-            stand_ins: Some(folder.into()),
+            source: Source::StandIns(folder.into()),
+        }
+    }
+
+    /// Those that may be given a stranger's file without the person asking for it, as for a small
+    /// picture of it. Programs that read such files have a history, so where they cannot be shut
+    /// in, as [`Tool::confined`] does, there are none.
+    #[must_use]
+    pub fn for_strangers(&self) -> Self {
+        match self.source {
+            Source::System if !crate::can::CONFINE => Self {
+                source: Source::Nowhere,
+            },
+            _ => self.clone(),
         }
     }
 
     /// The full path of `name`, when it is there and can be run. An absolute path is taken as
     /// it is; a relative one is never run.
     pub fn find(&self, name: &str) -> Option<PathBuf> {
+        if matches!(self.source, Source::Nowhere) {
+            return None;
+        }
         if name.contains(is_separator) {
             let path = PathBuf::from(name);
             return Some(path).filter(|path| path.is_absolute() && disk::is_program(path));
         }
-        match &self.stand_ins {
-            Some(folder) => places::program_in(folder, name),
-            None => find(name),
+        match &self.source {
+            Source::System => find(name),
+            Source::StandIns(folder) => places::program_in(folder, name),
+            Source::Nowhere => None,
         }
     }
 
@@ -65,11 +90,11 @@ impl Tools {
         if name.contains(is_separator) {
             return None;
         }
-        match &self.stand_ins {
-            Some(_) => self.find(name),
-            None => places::trusted_programs()
+        match &self.source {
+            Source::System => places::trusted_programs()
                 .iter()
                 .find_map(|folder| places::program_in(folder, name)),
+            Source::StandIns(_) | Source::Nowhere => self.find(name),
         }
     }
 
@@ -84,8 +109,9 @@ impl Tools {
             io::Error::new(io::ErrorKind::NotFound, format!("{name} is not installed"))
         })?;
         let mut tool = Tool::at(&path);
-        let beside = self.stand_ins.as_ref().and_then(|folder| folder.parent());
-        tool.notes = beside.map(Path::to_owned);
+        if let Source::StandIns(folder) = &self.source {
+            tool.notes = folder.parent().map(Path::to_owned);
+        }
         Ok(tool)
     }
 }

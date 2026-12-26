@@ -6,8 +6,7 @@ mod preview;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use maia_base::the_bin;
-use maia_base::{mounts, say, time};
+use maia_base::{mounts, say, the_bin, time};
 use maia_find::versions::{Version, Versions, copy_name};
 use maia_ops::Task;
 use maia_ui::{Button, Dialog as Sheet, Kind, hairline, icons, line, style, words};

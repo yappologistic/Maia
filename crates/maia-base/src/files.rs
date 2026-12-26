@@ -1,7 +1,7 @@
 //! Reading and writing files so that a crash, a full disk or a strange file does no harm.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::sys::disk;
+use crate::sys::{cloud, disk};
 
 /// The largest file of ours that is read back. They are a few hundred kilobytes at most.
 const LARGEST_OWN: u64 = 64 << 20;
@@ -57,6 +57,22 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&part);
     }
     written
+}
+
+/// Has a file that `options` makes be for its owner only.
+pub fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    disk::with_rights_of(options, None)
+}
+
+/// Makes the folder at `path` and those above it, as far as they are missing, for the person only.
+pub fn private_folder(path: &Path) -> io::Result<()> {
+    disk::private_folder(path)
+}
+
+/// Whether what is in the file is not on this computer: only its name is, and reading it has a
+/// service on the network fetch it. Nothing does that on its own.
+pub fn is_elsewhere(about: &Metadata) -> bool {
+    cloud::is_elsewhere(about)
 }
 
 /// Gives the file at `from` the name `to`, over what has it, once all of it is on the disk: a
@@ -219,22 +235,6 @@ pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
     disk::take_place(new, old, aside)
 }
 
-/// Which file it is, by whatever name it was opened: its disk, and its number there.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Identity(u64, u128);
-
-impl Identity {
-    /// That of an open file.
-    pub fn of(file: &File) -> io::Result<Self> {
-        disk::identity(file).map(|(disk, number)| Self(disk, number))
-    }
-}
-
-/// How many names (hard links) an open file has.
-pub fn names_of(file: &File) -> io::Result<u64> {
-    disk::names_of(file)
-}
-
 /// Reads from the place `at` of a file, whatever other threads read of it meanwhile. Gives how
 /// much it was: less than asked for at the end, or at any time.
 pub fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
@@ -361,22 +361,6 @@ mod tests {
         assert!(take_place(&new, &old, &at.join("other")).is_err());
         assert_eq!(read(&old), "2", "without a new one nothing changes");
         assert_eq!(fs::read_dir(&at).unwrap().count(), 2);
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
-    fn a_file_is_known_by_every_name_it_has() {
-        let at = folder("identity");
-        let [one, two, other] = ["one", "two", "other"].map(|name| at.join(name));
-        fs::write(&one, "same").unwrap();
-        fs::write(&other, "same").unwrap();
-        let names = |path: &Path| names_of(&File::open(path).unwrap()).unwrap();
-        assert_eq!(names(&one), 1);
-        fs::hard_link(&one, &two).unwrap();
-        assert_eq!((names(&one), names(&other)), (2, 1));
-        let of = |path: &Path| Identity::of(&File::open(path).unwrap()).unwrap();
-        assert_eq!(of(&one), of(&two));
-        assert_ne!(of(&one), of(&other));
         fs::remove_dir_all(at).unwrap();
     }
 

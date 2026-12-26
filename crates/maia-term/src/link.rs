@@ -2,9 +2,7 @@
 //! compilers print it (`src/main.rs:12:5`). Only the line under the pointer is looked at, and a
 //! path only counts once it was found on disk.
 
-use std::ffi::OsString;
 use std::ops::Range;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 
 use maia_base::uri;
@@ -127,9 +125,7 @@ pub(crate) fn target_of(address: &str) -> Option<Target> {
 /// The path in a `file://host/path` address, as shells and `ls --hyperlink` write them.
 pub(crate) fn file_address(address: &[u8]) -> Option<PathBuf> {
     let rest = address.strip_prefix(b"file://")?;
-    let path = uri::unescape(rest.get(memchr::memchr(b'/', rest)?..)?);
-    // No path has one of these in it.
-    (!path.contains(&0)).then(|| OsString::from_vec(path).into())
+    uri::path_after_host(rest.get(memchr::memchr(b'/', rest)?..)?)
 }
 
 /// The end of a link, less what ends the sentence around it: a full stop, comma or colon after

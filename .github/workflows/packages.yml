@@ -43,6 +43,12 @@ jobs:
           ./dist/maia.exe --version
           # Nobody's folders in it, with either slash.
           ! grep -aqiE 'Users.runneradmin' dist/maia.exe
+      - run: tools/try-window.sh ./dist/maia.exe pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-windows-${{ matrix.arch }}
+          path: pictures/*.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: program-windows-${{ matrix.arch }}
@@ -123,6 +129,12 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           tools/package-macos.sh "$version" out dist/maia-aarch64 dist/maia-x86_64
           tools/try-dmg.sh "out/Maia-$version-macos.dmg" "$version"
+      - run: tools/try-window.sh ./dist/maia-aarch64 pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-macos
+          path: pictures/*.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maia-macos

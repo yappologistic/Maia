@@ -10,3 +10,4 @@ pub(crate) mod output;
 pub mod pipes;
 pub(crate) mod process;
 pub mod signals;
+pub(crate) mod terminal;

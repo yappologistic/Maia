@@ -1,56 +1,26 @@
 //! A shell in the terminal pane, with what the pane keeps of it while another one is shown: the
 //! text selected, a search, and what it is called.
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use maia_base::names::shell_word;
-use maia_base::tool::Tool;
 use maia_base::{Wake, work};
 
+use crate::Program;
 use crate::goal::{Goal, Goals};
 use crate::keys::{Key, key_bytes, paste_bytes, text_bytes};
 use crate::mouse::{Button, Modifiers, MouseEvent};
 use crate::prompt::Prompts;
 use crate::pty::Pty;
-use crate::screen::Size;
 use crate::screen::read::{Place, Span, View};
+use crate::screen::{Screen, Size};
 use crate::search::{Search, Updated};
 
 /// Notches of the wheel that are passed on at once. More is a wheel that spins freely.
 const MOST_NOTCHES: usize = 100;
-
-/// Which program a new shell is, and what it starts with.
-#[derive(Clone, Debug)]
-pub struct Program {
-    /// Its absolute path.
-    pub path: PathBuf,
-    /// Its arguments.
-    pub arguments: Vec<OsString>,
-}
-
-impl Program {
-    /// The person's shell, as `$SHELL` names it; `/bin/sh` when that is not a full path.
-    pub fn shell(variable: Option<OsString>) -> Self {
-        let named = variable
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute());
-        Self {
-            path: named.unwrap_or_else(|| "/bin/sh".into()),
-            arguments: Vec::new(),
-        }
-    }
-
-    fn tool(&self, folder: &Path) -> io::Result<Tool> {
-        Ok(Tool::program(&self.path)?
-            .args(&self.arguments)
-            .within(folder))
-    }
-}
 
 /// What a shell is called.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -73,6 +43,7 @@ struct Pointer {
 /// A shell in the terminal pane.
 #[derive(Debug)]
 pub struct Shell {
+    program: Program,
     pty: Pty,
     id: u64,
     wake: Wake,
@@ -108,6 +79,7 @@ impl Shell {
     ) -> io::Result<Self> {
         let pty = Pty::start(program.tool(&folder)?, size, wake.clone())?;
         Ok(Self {
+            program: program.clone(),
             pty,
             id,
             wake: wake.clone(),
@@ -221,8 +193,7 @@ impl Shell {
         self.drafts = !is_sent && (self.drafts || self.pty.is_idle());
         let taken = self.typed(&paste_bytes(text, bracketed));
         if taken && !bracketed && text.contains(['\n', '\r']) {
-            self.prompts
-                .entered(self.pty.screen(|screen| screen.prompts()));
+            self.prompts.entered(self.pty.screen(Screen::command_sent));
         }
         taken
     }
@@ -230,8 +201,7 @@ impl Shell {
     /// What was typed is a command now, or a part of one.
     fn entered(&mut self) {
         self.drafts = false;
-        self.prompts
-            .entered(self.pty.screen(|screen| screen.prompts()));
+        self.prompts.entered(self.pty.screen(Screen::command_sent));
     }
 
     /// Sends input and shows the newest rows again.
@@ -355,8 +325,10 @@ impl Shell {
     /// The link at a cell, once it is known to lead somewhere, and the text it takes. While a
     /// path is being looked for there is none, and the pane is woken once it was found.
     pub fn link(&mut self, place: Place) -> Option<(Span, Goal)> {
-        let (goals, pid, wake) = (&mut self.goals, self.pty.pid(), &self.wake);
-        self.pty.screen(|screen| goals.at(screen, place, pid, wake))
+        let (goals, pty, wake) = (&mut self.goals, &self.pty, &self.wake);
+        let here = || pty.process_folder();
+        self.pty
+            .screen(|screen| goals.at(screen, place, here, wake))
     }
 
     /// Looks for the files behind links anew: called when the person starts to look for some.
@@ -383,7 +355,7 @@ impl Shell {
         if self.drafts || !self.pty.is_idle() {
             return;
         }
-        let Some(command) = change_folder(folder) else {
+        let Some(command) = self.program.change_folder(folder) else {
             return;
         };
         let (marked, before) = self
@@ -393,17 +365,17 @@ impl Shell {
             return;
         }
         let number = self.moves.fetch_add(1, Ordering::AcqRel) + 1;
-        let (prompt, moves, folder) = (
-            self.pty.prompt(),
-            Arc::clone(&self.moves),
-            folder.to_owned(),
-        );
+        let (shell, moves) = (self.pty.shared(), Arc::clone(&self.moves));
+        let folder = folder.to_owned();
         self.folder.clone_from(&folder);
         // On a thread, as a folder on a far disk can take its time to say that it is one.
         work::start("terminal folder", move || {
-            let wanted = folder.is_dir() && !prompt.is_in(&folder);
-            if wanted && prompt.is_idle() && moves.load(Ordering::Acquire) == number {
-                prompt.send(command.as_bytes());
+            // It may be there already, by another path.
+            let real = |path: &Path| path.canonicalize().ok();
+            let is_there = shell.folder().as_deref().and_then(real) == real(&folder);
+            let wanted = folder.is_dir() && !is_there;
+            if wanted && shell.is_idle() && moves.load(Ordering::Acquire) == number {
+                shell.send(command.as_bytes());
             }
         });
     }
@@ -459,43 +431,9 @@ fn folder_name(folder: &Path, home: &Path) -> Name {
     }
 }
 
-/// What to type to send a shell to a folder: first Ctrl+E and Ctrl+U, which take away what a
-/// program left unread at the prompt, and a space, which keeps the command out of the history where
-/// shells are told so. `None` for a folder whose name cannot be typed.
-fn change_folder(folder: &Path) -> Option<String> {
-    let folder = folder
-        .to_str()
-        .filter(|folder| !folder.contains(char::is_control))?;
-    Some(format!("\x05\x15 cd -- {}\r", shell_word(folder)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_folder_is_quoted_for_the_shell() {
-        let typed = |folder: &str| change_folder(Path::new(folder));
-        assert_eq!(
-            typed("/tmp/a b; rm x").as_deref(),
-            Some("\x05\x15 cd -- '/tmp/a b; rm x'\r")
-        );
-        assert_eq!(
-            typed("/tmp/it's $HOME").as_deref(),
-            Some("\x05\x15 cd -- '/tmp/it'\\''s $HOME'\r")
-        );
-        // Within quotes fish reads \' as a quote, which would let out what follows.
-        assert_eq!(
-            typed(r"/tmp/x\'; rm x; #").as_deref(),
-            Some("\x05\x15 cd -- '/tmp/x'\\\\''\\''; rm x; #'\r")
-        );
-        assert_eq!(
-            typed("/tmp/a\nrm x"),
-            None,
-            "a line break would run what follows"
-        );
-        assert_eq!(typed("/tmp/a\u{9b}x"), None);
-    }
 
     #[test]
     fn a_folder_names_its_shell() {
@@ -511,15 +449,5 @@ mod tests {
         );
         assert_eq!(name("/srv/data"), both("/srv/data", "data"));
         assert_eq!(name("/"), both("/", "/"));
-    }
-
-    #[test]
-    fn a_shell_that_is_no_path_is_not_run() {
-        let path = |variable: Option<&str>| Program::shell(variable.map(OsString::from)).path;
-        assert_eq!(path(Some("/usr/bin/fish")), Path::new("/usr/bin/fish"));
-        assert_eq!(
-            [path(None), path(Some("")), path(Some("zsh"))],
-            ["/bin/sh"; 3].map(PathBuf::from)
-        );
     }
 }

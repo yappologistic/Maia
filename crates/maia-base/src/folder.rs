@@ -28,12 +28,19 @@ pub enum Kind {
 }
 
 /// Tells one file from every other, whatever it is called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Id {
     /// The number of its file system.
     pub disk: u64,
     /// Its number there.
     pub number: u128,
+}
+
+impl Id {
+    /// Of an open file.
+    pub fn of(file: &File) -> io::Result<Self> {
+        system::id_of(file)
+    }
 }
 
 /// What a disk is, as far as reading from it goes.
