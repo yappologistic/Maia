@@ -71,16 +71,22 @@ fn a_menu_in_the_menu_opens_under_the_pointer() {
     stage.window.update(|app, tx| app.view_menu(id, tx));
     stage.rest();
     let order = stage.called("menuitem", "Order By");
-    stage.hover(&order, 0.3);
-    assert!(has(&stage, "Date Created"));
+    stage.hover(&order, 0.0);
+    assert!(has(&stage, "Date Created"), "at once");
     let size = stage.called("menuitemcheckbox", "Size");
     // The way there passes over the line below, which does not close it.
     let group = stage.called("menuitem", "Group By");
     let (x, y) = stage.at(&group);
-    stage.window.pointer_move(x, y);
+    stage.window.pointer_move(x + 60.0, y);
     stage.window.frame(FRAME);
     stage.hover(&size, 0.3);
     assert!(has(&stage, "Date Created"));
+    // Straight down is on the way to nothing but the line itself.
+    stage.hover(&order, 0.3);
+    assert!(has(&stage, "Ascending"));
+    stage.hover(&group, 0.0);
+    assert!(!has(&stage, "Ascending"), "it is gone at once");
+    stage.hover(&order, 0.0);
     stage.click(&size);
     assert_eq!(
         stage.app().tab().settings.sort,

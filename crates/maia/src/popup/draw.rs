@@ -64,7 +64,10 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
                 move |app: &mut App, line, tx: &mut Tx| app.menu_point(at, line, tx),
                 move |app: &mut App, line, tx: &mut Tx| app.menu_choose(at, line, tx),
                 move |app: &mut App, line, tx: &mut Tx| app.menu_pin(at, line, tx),
-            );
+            )
+            .on_pointer_move_local(|app: &mut App, at, tx: &mut Tx| {
+                app.menu_moved([at.window_x, at.window_y], tx);
+            });
         layer = layer.child(if at == 0 {
             // As high as the menu is with all its lines, however few of them are found: what is
             // typed must not move it.
