@@ -426,7 +426,7 @@ fn names(
         .children(opens)
         .child(named(app, panel.id, tab, (id, item), high, inks))
         .children(within)
-        .children(crate::find::found_line(app, tab, id, inks.more))
+        .children(crate::find::found_line(tab, id, inks))
         .child(rune::row().gap(3.0).pl(8.0).items_center().children(marks))
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id))

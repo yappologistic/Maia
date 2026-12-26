@@ -113,8 +113,6 @@ impl Finds for Tabs {
 
     fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
         let Shown { typed, inks, .. } = shown;
-        let look = &app.look;
-        let c = &look.colors;
         let one = match self.lines.get(at) {
             Some(Line::Tab(one)) => one,
             Some(Line::Head(name, count)) => return finder::heading(app, name, *count),
@@ -125,7 +123,7 @@ impl Finds for Tabs {
         let within = line(one.within.clone(), style::META, inks.more)
             .truncate_head()
             .shrink_by(4.0);
-        let sign = rune::icon(one.icon, 16.0).color(if here { c.accent_text } else { inks.more });
+        let sign = rune::icon(one.icon, 16.0).color(if here { inks.found } else { inks.more });
         let label = format!("{}, {}", one.title, one.within);
         Row::new(label, vec![sign, name, within])
     }

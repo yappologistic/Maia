@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_find::contents::{Search, Where};
-use maia_ui::style;
-use rune::{Color, El, Span, Tx};
+use maia_ui::{Inks, style};
+use rune::{El, Span, Tx};
 
 use crate::app::App;
 use crate::tab::{Rules, Tab, Workshop};
@@ -155,19 +155,18 @@ impl App {
 }
 
 /// The line beside a name that says where the filter's words are in the file.
-pub fn found_line(app: &App, tab: &Tab, id: u32, ink: Color) -> Option<El> {
+pub fn found_line(tab: &Tab, id: u32, inks: Inks) -> Option<El> {
     if !tab.searches_contents() {
         return None;
     }
     let text = tab.line_in(&tab.path_of(id)?)?;
     let words = tab.wanted().words.trim();
-    let c = &app.look.colors;
     let found = maia_find::code::Matcher::new(words, false, false, false).ok()?;
     let mut places = Vec::new();
     found.find(text, &mut places);
     let spans = places.into_iter();
-    let lit = |(from, to)| Span::new(from, to).color(c.accent_text).weight(650.0);
+    let lit = |(from, to)| Span::new(from, to).color(inks.found).weight(650.0);
     let text = rune::rich(text.to_owned(), spans.map(lit).collect::<Vec<_>>());
-    let text = text.font(style::META).color(ink).nowrap();
+    let text = text.font(style::META).color(inks.more).nowrap();
     Some(text.truncate().shrink().min_w(0.0).ml(8.0))
 }
