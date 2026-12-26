@@ -38,6 +38,7 @@ use crate::inspect::pictures::Pictures;
 use crate::knowledge::Knowledge;
 use crate::places::volumes::Rooms;
 use crate::tab::{ReadArchive, Workshop};
+use crate::writes::{Writes, Written};
 
 /// Wakes the window once there is one. Engines start before it does.
 #[derive(Clone, Default)]
@@ -157,6 +158,8 @@ impl Surroundings {
 const ERRANDS: usize = 8;
 /// Long ones at once.
 const LONG: usize = 6;
+/// Things written at once.
+const WRITERS: usize = 4;
 /// Previews that are read at once. Going down a list leaves some that cannot be stopped.
 const PREVIEWS: usize = 3;
 
@@ -173,6 +176,10 @@ pub struct Engines {
     pub long: Arc<Pool>,
     /// Threads that read what is previewed, the latest first.
     previews: Pool,
+    /// Threads for what is written for the person, which waits for nothing that is read.
+    pub writers: Pool,
+    /// What they are at.
+    pub writes: Writes,
     /// The thread that writes what Maia keeps, one after the other.
     keeper: Pool,
     sent: Arc<Sent>,
@@ -287,6 +294,8 @@ impl Engines {
             errands: Arc::new(Pool::new("errands", ERRANDS)),
             long: Arc::new(Pool::new("long errands", LONG)),
             previews: Pool::new("previews", PREVIEWS),
+            writers: Pool::new("writers", WRITERS),
+            writes: Writes::default(),
             keeper: Pool::new("keeper", 1),
             sent: Arc::default(),
             around,
@@ -328,7 +337,7 @@ impl Engines {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        let (work, answer) = self.answered(work);
+        let (work, answer) = self.answered(work, ());
         self.errands.run(work);
         answer
     }
@@ -338,7 +347,7 @@ impl Engines {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        let (work, answer) = self.answered(work);
+        let (work, answer) = self.answered(work, ());
         self.long.run(work);
         answer
     }
@@ -348,9 +357,22 @@ impl Engines {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        let (work, answer) = self.answered(work);
+        let (work, answer) = self.answered(work, ());
         self.keeper.run(work);
         answer
+    }
+
+    /// The same for what is written for the person and is no job. The window waits for it before
+    /// it closes, and says that it is `doing` this: "Saving “notes.txt”".
+    pub fn write<T: Send + 'static>(
+        &self,
+        doing: String,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Written<T> {
+        let (writer, reader) = self.writes.begin(doing);
+        let (work, answer) = self.answered(work, writer);
+        self.writers.run(work);
+        Written::new(answer, reader)
     }
 
     /// The same for what is looked at now. It goes before what was asked for earlier, and is not
@@ -360,7 +382,7 @@ impl Engines {
         cancel: Cancel,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        let (work, answer) = self.answered(work);
+        let (work, answer) = self.answered(work, ());
         self.previews.run_first(move || {
             if !cancel.is_cancelled() {
                 work();
@@ -370,16 +392,19 @@ impl Engines {
     }
 
     /// `work` as a job whose answer is waited for, and which wakes the window when it is there.
+    /// `held` is let go of between the two.
     fn answered<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
+        held: impl Send + 'static,
     ) -> (impl FnOnce() + Send + 'static, Receiver<T>) {
         let (send, answer) = channel();
         let (wake, on_its_way) = (self.bell.wake(), OnItsWay::of(&self.sent));
         let job = move || {
-            if send.send(work()).is_ok() {
-                wake.wake();
-            }
+            // The window may wait for the end of it, whoever wants the answer.
+            let _ = send.send(work());
+            drop(held);
+            wake.wake();
             drop(on_its_way);
         };
         (job, answer)

@@ -4,6 +4,9 @@ use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::Path;
 
+/// What opens a compressed file that is no archive, for one who has nothing that does.
+pub(crate) const UNPACKER: &str = "bsdcat";
+
 /// What `7z` is told whatever it does.
 pub(crate) const SEVEN: &[&str] = &[];
 

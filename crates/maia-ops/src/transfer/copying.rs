@@ -150,6 +150,60 @@ pub(super) struct Landed {
 }
 
 impl Landed {
+    /// Puts `part` where the older `to` is. That one is in the trash then, or gone.
+    pub(super) fn over(
+        &mut self,
+        work: &Work<'_>,
+        part: &Place,
+        to: &Place,
+        from: &Path,
+    ) -> io::Result<Place> {
+        let (to, old) = landing::over_older(part, to, from, work)?;
+        if matches!(old, Old::Trashed(_)) {
+            self.replaced.push(to.path());
+        }
+        Ok(to)
+    }
+
+    /// Writes down that the copy `part` of `from` was `put` in its place. What fails is said, and
+    /// the copy taken away.
+    fn note(&mut self, work: &Work<'_>, part: &Place, from: PathBuf, put: io::Result<Place>) {
+        match put {
+            Ok(place) => {
+                work.state.came(&place.path());
+                self.pairs.push((from, place.path()));
+            }
+            Err(error) => {
+                let _ = remove::ours(part);
+                work.state.problem(&from, &error);
+                self.whole = false;
+            }
+        }
+    }
+
+    /// Writes down what was copied into a folder that was there, and puts what waits beside older
+    /// files in their places.
+    fn merge(&mut self, work: &Work<'_>, folder: &Place, copied: Copied) {
+        for (_, made) in &copied.made {
+            work.state.came(made);
+        }
+        for part in copied.parts {
+            let at = folder.near(&part.now);
+            match at.and_then(|at| at.near(&part.to).map(|to| (at, to))) {
+                Ok((at, to)) => {
+                    let put = self.over(work, &at, &to, &part.from);
+                    self.note(work, &at, part.from, put);
+                }
+                Err(error) => {
+                    // Its folder went somewhere else meanwhile, with the copy.
+                    work.state.problem(&part.from, &error);
+                    self.whole = false;
+                }
+            }
+        }
+        self.pairs.extend(copied.made);
+    }
+
     pub(super) fn write_down(self, work: &Work<'_>) {
         let mut ledger = lock(&work.state.ledger);
         ledger.pairs.extend(self.pairs);
@@ -166,45 +220,13 @@ impl Landed {
 
 /// Gives what was copied its name. What fails is said, and its copy taken away.
 pub(super) fn settle(work: &Work<'_>, piece: &Piece, target: &Target, copied: Copied) -> Landed {
-    let source = piece.from.path();
     let mut landed = Landed {
         whole: !copied.partial,
         ..Landed::default()
     };
-    let mut over = |from: PathBuf, part: &Place, to: &Place| match landing::over_older(
-        part, to, &from, work,
-    ) {
-        Ok((to, old)) => {
-            if matches!(old, Old::Trashed(_)) {
-                landed.replaced.push(to.path());
-            }
-            work.state.came(&to.path());
-            landed.pairs.push((from, to.path()));
-        }
-        Err(error) => {
-            let _ = remove::ours(part);
-            work.state.problem(&from, &error);
-            landed.whole = false;
-        }
-    };
+    let (part, source) = (&piece.to, piece.from.path());
     if let Target::Merge(_) = target {
-        for (_, made) in &copied.made {
-            work.state.came(made);
-        }
-        let mut missed = false;
-        for part in copied.parts {
-            let places = piece.to.near(&part.now);
-            match places.and_then(|at| at.near(&part.to).map(|to| (at, to))) {
-                Ok((at, to)) => over(part.from, &at, &to),
-                Err(error) => {
-                    // Its folder went somewhere else meanwhile, with the copy.
-                    work.state.problem(&part.from, &error);
-                    missed = true;
-                }
-            }
-        }
-        landed.pairs.extend(copied.made);
-        landed.whole &= !missed;
+        landed.merge(work, part, copied);
         return landed;
     }
     if copied.made.is_empty() {
@@ -212,34 +234,16 @@ pub(super) fn settle(work: &Work<'_>, piece: &Piece, target: &Target, copied: Co
         return landed;
     }
     let put = match target {
-        Target::Over(place) => {
-            over(source, &piece.to, place);
-            return landed;
-        }
         Target::Mirror(place) if work.state.is_fresh(&place.path()) => Err(io::Error::other(
             "what was just copied has this name already, or one that its disk takes for the same",
         )),
-        Target::Mirror(place) if place.taken() => {
-            over(source, &piece.to, place);
-            return landed;
-        }
+        Target::Mirror(place) if place.taken() => landed.over(work, part, place, &source),
+        Target::Over(place) => landed.over(work, part, place, &source),
         Target::Mirror(place) | Target::Exactly(place) => {
-            piece.to.move_to(place).map(|()| place.clone())
+            part.move_to(place).map(|()| place.clone())
         }
-        Target::Beside(place) | Target::Merge(place) => {
-            landing::beside(&piece.to, place, place.name())
-        }
+        Target::Beside(place) | Target::Merge(place) => landing::beside(part, place, place.name()),
     };
-    match put {
-        Ok(place) => {
-            work.state.came(&place.path());
-            landed.pairs.push((source, place.path()));
-        }
-        Err(error) => {
-            let _ = remove::ours(&piece.to);
-            work.state.problem(&source, &error);
-            landed.whole = false;
-        }
-    }
+    landed.note(work, part, source, put);
     landed
 }

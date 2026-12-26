@@ -11,6 +11,30 @@ use crate::job::Work;
 use crate::landing;
 use crate::place::{Place, valid};
 
+/// Those from `start` on that wait for each other, as each wants the name of the next in `nexts`,
+/// and whether the last wants that of the first. None that were `looked_at` before.
+fn line_from(start: usize, nexts: &[Option<usize>], looked_at: &mut [bool]) -> (Vec<usize>, bool) {
+    let mut line = Vec::new();
+    let mut next = Some(start);
+    while let Some(index) = next {
+        let Some(looked_at) = looked_at.get_mut(index) else {
+            break;
+        };
+        if std::mem::replace(looked_at, true) {
+            let circle = index == start && !line.is_empty();
+            return (line, circle);
+        }
+        line.push(index);
+        // One that wants its own name has nothing to do, which `one` sees.
+        next = nexts
+            .get(index)
+            .copied()
+            .flatten()
+            .filter(|&next| next != index);
+    }
+    (line, false)
+}
+
 /// Gives each path of `plan` its new name, and gives back from what to what those went that got
 /// it. The others keep theirs, and why is said.
 ///
@@ -26,30 +50,14 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
         .enumerate()
         .map(|(index, (from, _))| (from.as_path(), index))
         .collect();
+    let nexts: Vec<Option<usize>> = targets
+        .iter()
+        .map(|target| by_source.get(target.as_path()).copied())
+        .collect();
     let mut looked_at = vec![false; plan.len()];
     let mut done = vec![false; plan.len()];
     for start in 0..plan.len() {
-        // Those that wait for each other: each wants the name of the next.
-        let mut line = Vec::new();
-        let mut next = Some(start);
-        let mut circle = false;
-        while let Some(index) = next {
-            let Some(looked_at) = looked_at.get_mut(index) else {
-                break;
-            };
-            if std::mem::replace(looked_at, true) {
-                // Back at the first of this line, or at one that was dealt with before.
-                circle = index == start && !line.is_empty();
-                break;
-            }
-            line.push(index);
-            let target = targets.get(index).map(PathBuf::as_path);
-            next = target.and_then(|target| by_source.get(target).copied());
-            if next == Some(index) {
-                // Its own name: nothing to do, which `one` sees.
-                next = None;
-            }
-        }
+        let (line, circle) = line_from(start, &nexts, &mut looked_at);
         let mut aside = None;
         if circle && let Some((from, _)) = line.first().and_then(|&first| plan.get(first)) {
             let moved = Place::new(from).and_then(|from| {

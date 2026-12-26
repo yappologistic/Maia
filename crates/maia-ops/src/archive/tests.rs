@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 
 use maia_base::folder::About;
+use maia_base::names::composed;
 use maia_testkit::{command_lines, lend, link, no_text};
 
 use super::*;
@@ -21,7 +22,7 @@ fn installed(needed: &[&str]) -> bool {
 
 /// Only these programs of the system.
 fn only(f: &Fixture, names: &[&str]) -> Tools {
-    let folder = f.root().parent().unwrap().join("bin");
+    let folder = f.root().parent().unwrap().join(names.join("-"));
     fs::create_dir_all(&folder).unwrap();
     for name in names {
         assert!(lend(&folder, name), "{name}");
@@ -75,6 +76,22 @@ fn went_well(outcome: &Outcome, what: &str) {
     assert!(outcome.is_ok(), "{what}: {:?}", outcome.problems);
 }
 
+/// `text` as we write it: the archives of macOS have "é" as two letters.
+fn spelt(text: &str) -> String {
+    String::from_utf8(composed(text.as_bytes()).into_owned()).unwrap()
+}
+
+/// What is below `root`, spelt so.
+fn spelt_tree(root: &Path) -> Vec<String> {
+    tree(root).iter().map(|line| spelt(line)).collect()
+}
+
+/// The path of `item` as it is in the archive.
+fn stored(item: &Item) -> String {
+    let parts = item.path.iter().map(|part| part.to_str().unwrap());
+    spelt(&parts.collect::<Vec<_>>().join("/"))
+}
+
 /// What is in an archive, by the programs themselves.
 fn contents(archive: &Path, password: Option<&str>) -> Vec<String> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -124,8 +141,9 @@ fn what_is_compressed_comes_out_again() {
     let f = Fixture::new("archive");
     f.write("in/Trip photos/beach – é.txt", "sand");
     f.write("in/-notes.txt", "hello");
-    f.write("in/@odd [x]*.txt", "odd");
-    let mut names = vec!["Trip photos", "-notes.txt", "@odd [x]*.txt"];
+    let odd = f.odd("@odd [x]*.txt", "@odd [x].txt");
+    f.write(&format!("in/{odd}"), "odd");
+    let mut names = vec!["Trip photos", "-notes.txt", odd];
     if link("-notes.txt", &f.path("in/link")) {
         names.push("link");
     }
@@ -142,21 +160,22 @@ fn what_is_compressed_comes_out_again() {
             1,
             "{kind}: nothing beside it"
         );
-        assert_eq!(contents(&archive, None), tree(&f.path("in")), "{kind}");
+        let inside = contents(&archive, None).join("\n");
+        assert_eq!(spelt(&inside), tree(&f.path("in")).join("\n"), "{kind}");
         let listing = archives.list(&archive, &Cancel::new()).unwrap();
-        assert_eq!(listing.folder(Path::new("")).len(), 4, "{kind}");
+        assert_eq!(listing.folder(Path::new("")).len(), names.len(), "{kind}");
         let [inner] = listing.folder(Path::new("Trip photos")) else {
             panic!("{kind}: {listing:?}")
         };
         assert_eq!(
-            (inner.path.to_str(), inner.size),
-            (Some("Trip photos/beach – é.txt"), Some(4))
+            (stored(inner).as_str(), inner.size),
+            ("Trip photos/beach – é.txt", Some(4))
         );
         assert!(Arc::ptr_eq(&listing, &archives.listed(&archive).unwrap()));
         // One thing out of it, by a name full of what programs read something into.
-        let outcome = f.run(extract_from(&archive, &["@odd [x]*.txt"], &f.path("out")));
+        let outcome = f.run(extract_from(&archive, &[odd], &f.path("out")));
         went_well(&outcome, kind);
-        assert_eq!(f.read("out/@odd [x]*.txt"), "odd", "{kind}");
+        assert_eq!(f.read(&format!("out/{odd}")), "odd", "{kind}");
         let page = archives.read(&archive, &inner.path, 4, &Cancel::new());
         assert_eq!(page.unwrap(), b"sand", "{kind}");
         assert!(
@@ -167,7 +186,11 @@ fn what_is_compressed_comes_out_again() {
         // All of it: several things, so in a folder of their own.
         let mut stack = Stack::default();
         f.done(extract_from(&archive, &[], &f.path("out")), &mut stack);
-        assert_eq!(tree(&f.path("out/pack")), tree(&f.path("in")), "{kind}");
+        assert_eq!(
+            spelt_tree(&f.path("out/pack")),
+            tree(&f.path("in")),
+            "{kind}"
+        );
         f.undo(&mut stack);
         assert!(!f.path("out/pack").exists());
         fs::remove_dir_all(f.path("out")).unwrap();
@@ -454,14 +477,16 @@ fn a_password_is_on_no_command_line() {
 
 #[test]
 fn what_is_in_an_archive_changes_and_changes_back() {
-    if !installed(&["bsdtar", "7z", "bsdcat"]) {
+    if !installed(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("change");
     f.write("in/notes.txt", "the notes");
     f.write("in/docs/a.txt", "first doc");
-    f.write("in/docs/b*.txt", "star");
-    f.write("in/Trip – é/b.txt", "sand");
+    let star = f.odd("b*.txt", "b[1].txt");
+    f.write(&format!("in/docs/{star}"), "star");
+    let star = format!("docs/{star}: star");
+    f.write("in/Trip – ß/b.txt", "sand");
     let new = f.write("add/new.txt", "brand new");
     let more = f.path("add/more");
     f.write("add/more/c.txt", "more inside");
@@ -469,11 +494,7 @@ fn what_is_in_an_archive_changes_and_changes_back() {
     let docs = f.path("add/docs");
     f.write("add/docs/a.txt", "second doc");
     f.write("add/docs/e.txt", "extra");
-    let less = Engine::new(
-        f.trash.clone(),
-        only(&f, &["bsdtar", "bsdcat"]),
-        Wake::none(),
-    );
+    let less = Engine::new(f.trash.clone(), only(&f, &["bsdtar"]), Wake::none());
     for (engine, which) in [(&f.engine, "with 7z"), (&less, "without")] {
         for kind in KINDS {
             let what = format!("{kind} {which}");
@@ -495,7 +516,7 @@ fn what_is_in_an_archive_changes_and_changes_back() {
             };
             let names: Vec<&str> = match top {
                 "." => vec!["."],
-                _ => vec!["notes.txt", "docs", "Trip – é"],
+                _ => vec!["notes.txt", "docs", "Trip – ß"],
             };
             let path = archive.to_str().unwrap();
             let mut args = vec!["-cf", path, flag, "--"];
@@ -541,17 +562,17 @@ fn what_is_in_an_archive_changes_and_changes_back() {
                 "notes.txt: other notes",
                 "docs/a.txt: second doc",
                 "docs/e.txt: extra",
-                "docs/b*.txt: star",
+                &star,
             ] {
                 assert!(has(&tree, line), "{what}: {tree:?}");
             }
-            let tree = step(Change::Delete(vec!["docs/a.txt".into(), "Trip – é".into()]));
+            let tree = step(Change::Delete(vec!["docs/a.txt".into(), "Trip – ß".into()]));
             assert!(
                 !tree
                     .iter()
                     .any(|line| line.contains("a.txt") || line.contains("Trip"))
             );
-            assert!(has(&tree, "docs/b*.txt: star") && has(&tree, "docs/new.txt: brand new"));
+            assert!(has(&tree, &star) && has(&tree, "docs/new.txt: brand new"));
             let tree = step(Change::Rename(vec![
                 ("notes (1).txt".into(), "kept.txt".into()),
                 ("docs".into(), "papers".into()),
@@ -750,13 +771,14 @@ fn a_link_in_an_archive_does_not_lead_a_move_out_of_it() {
 
 #[test]
 fn one_compressed_file_is_an_archive_of_it() {
-    if !installed(&["bsdtar", "bsdcat"]) {
+    if !installed(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("single");
     let text = "a line – é\n".repeat(5000);
     f.write("in/server.log", &text);
-    let plain = Archives::new(only(&f, &["gzip", "xz", "bzip2"]));
+    let gzip = Archives::new(only(&f, &["gzip"]));
+    let seven = Archives::new(only(&f, &["7z"]));
     for (ending, flag) in [("gz", "-z"), ("bz2", "-j"), ("xz", "-J"), ("zst", "--zstd")] {
         let archive = f.path(&format!("server.log.{ending}"));
         let path = archive.to_str().unwrap();
@@ -765,11 +787,21 @@ fn one_compressed_file_is_an_archive_of_it() {
             &f.path("in"),
             &["-cf", path, "--format=raw", flag, "server.log"],
         );
-        for archives in [f.engine.archives(), &plain] {
-            if ending == "zst" && std::ptr::eq(archives, &raw const plain) {
-                assert!(archives.list(&archive, &Cancel::new()).is_err());
-                continue;
-            }
+        let mut readers = vec![f.engine.archives()];
+        // Only later versions of 7z know the last.
+        if ending != "zst" {
+            readers.push(&seven);
+        }
+        if ending == "gz" && Tools::system().have("gzip") {
+            readers.push(&gzip);
+        } else {
+            let refused = gzip.list(&archive, &Cancel::new()).unwrap_err().to_string();
+            assert!(
+                refused.starts_with("Opening this archive needs "),
+                "{refused}"
+            );
+        }
+        for archives in readers {
             let listing = archives.list(&archive, &Cancel::new()).unwrap();
             let [only] = listing.all() else {
                 panic!("{listing:?}")
@@ -992,25 +1024,34 @@ fn names_in_every_script_go_in_and_out() {
     let f = Fixture::new("scripts");
     let names = ["Zoë.txt", "Привет.txt", "日本.txt", "🎉.txt"];
     let sources = names.map(|name| f.write(&format!("in/{name}"), name));
+    let said = |listed: io::Result<Arc<Listing>>| {
+        let mut said: Vec<String> = match &listed {
+            Ok(listing) => listing.all().iter().map(stored).collect(),
+            Err(error) => vec![error.to_string()],
+        };
+        said.sort_unstable();
+        said
+    };
     let mut wrong = Vec::new();
     for kind in ["zip", "tar.gz", "7z"] {
         let archive = f.path(&format!("x.{kind}"));
         let made = f.run(compress_as(&sources, archive.clone(), None));
         let listed = f.engine.archives().list(&archive, &Cancel::new());
-        let mut listed: Vec<PathBuf> = match &listed {
-            Ok(listing) => listing.all().iter().map(|item| item.path.clone()).collect(),
-            Err(error) => vec![error.to_string().into()],
-        };
-        listed.sort_unstable();
+        let listed = said(listed);
         let all = f.run(extract_from(&archive, &[], &f.folder("all")));
         let some = f.run(extract_from(&archive, &names[1..], &f.folder("some")));
-        let mut expected = names.map(PathBuf::from).to_vec();
+        let mut expected = names.map(str::to_owned).to_vec();
         expected.sort_unstable();
         let out = [tree(&f.path("all")).len(), tree(&f.path("some")).len()];
+        // Put together anew without one of them, the others keep their names.
+        let changed = f.run(change_in(&archive, Change::Delete(vec![names[1].into()])));
+        let left = said(f.engine.archives().list(&archive, &Cancel::new()));
+        let mut fewer = expected.clone();
+        fewer.retain(|name| name != names[1]);
         let is_well = made.is_ok() && all.is_ok() && some.is_ok();
-        if !is_well || listed != expected || out != [5, 3] {
-            let problems = [made.problems, all.problems, some.problems];
-            wrong.push(format!("{kind}: {listed:?} {out:?} {problems:?}"));
+        if !is_well || listed != expected || left != fewer || out != [5, 3] {
+            let problems = [made.problems, all.problems, some.problems, changed.problems];
+            wrong.push(format!("{kind}: {listed:?} {left:?} {out:?} {problems:?}"));
         }
         fs::remove_dir_all(f.path("all")).unwrap();
         fs::remove_dir_all(f.path("some")).unwrap();

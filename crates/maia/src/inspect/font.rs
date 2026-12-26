@@ -1,7 +1,7 @@
 //! The preview of a font: lines written with it.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 
 use maia_base::say;
 use maia_media::Pixels;
@@ -16,6 +16,7 @@ use super::show::{Place, Show};
 use super::wait::{Wait, said};
 use crate::app::App;
 use crate::panels::Id;
+use crate::writes::Written;
 
 /// Room at the sides.
 const PAD: f32 = 18.0;
@@ -37,7 +38,7 @@ pub struct Font {
     names: Names,
     wrong: Option<String>,
     is_installed: bool,
-    installing: Option<Receiver<Result<Option<PathBuf>, String>>>,
+    installing: Option<Written<Result<Option<PathBuf>, String>>>,
     at: ScrollPos,
 }
 
@@ -99,11 +100,12 @@ impl Font {
         };
         let (path, tools) = (self.path.clone(), app.engines.around.tools.clone());
         let install = move || font::install(&path, &fonts, &tools);
-        self.installing = Some(app.engines.long_errand(install));
+        let doing = format!("Installing {}", self.names.family);
+        self.installing = Some(app.engines.write(doing, install));
     }
 
     fn poll_install(&mut self, app: &mut App) -> bool {
-        let Some(answer) = self.installing.as_ref().map(Receiver::try_recv) else {
+        let Some(answer) = self.installing.as_ref().map(Written::try_recv) else {
             return false;
         };
         match answer {

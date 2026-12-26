@@ -47,6 +47,11 @@ fn folder_and_name(path: &Path) -> (&[u8], &[u8]) {
     )
 }
 
+/// `path` with the same between its names as those of the items have.
+fn as_items_have_it(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 impl Listing {
     /// The items, with the folders that are there only as part of a longer path: many zips have
     /// no entry for them. Of two with one path the later counts, as when it is unpacked.
@@ -86,7 +91,8 @@ impl Listing {
 
     /// What is at `path`.
     pub fn get(&self, path: &Path) -> Option<&Item> {
-        let wanted = folder_and_name(path);
+        let path = as_items_have_it(path);
+        let wanted = folder_and_name(&path);
         let at = self
             .items
             .binary_search_by(|item| folder_and_name(&item.path).cmp(&wanted));
@@ -96,6 +102,7 @@ impl Listing {
     /// What is directly in the folder `path`, sorted by the bytes of its names; the empty path is
     /// the top.
     pub fn folder(&self, path: &Path) -> &[Item] {
+        let path = as_items_have_it(path);
         let wanted = path.as_os_str().as_encoded_bytes();
         let folder = |item: &Item| folder_and_name(&item.path).0.cmp(wanted);
         let start = self.items.partition_point(|item| folder(item).is_lt());

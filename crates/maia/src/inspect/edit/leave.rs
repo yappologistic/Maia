@@ -1,18 +1,15 @@
 //! What is asked before a change that is not saved would be lost.
 
-use std::time::Instant;
-
 use maia_text::edit::{Anyway, Doubt};
 use maia_ui::{Button, Dialog as Sheet, Kind, icons};
 use rune::{Cx, El, Tx};
 
 use super::Editing;
 use crate::app::App;
-use crate::ask::Ask;
 use crate::dialog::Dialog;
 use crate::inspect::turn::Inspector;
 use crate::panels::Id;
-use crate::quit::LOOK;
+use crate::quit::Quits;
 
 /// What a question is about.
 enum Asks {
@@ -117,7 +114,7 @@ impl Dialog for Quit {
                 Button::new(look, "quit/no", "Quit Without Saving")
                     .on_press(|app: &mut App, tx: &mut Tx| {
                         app.close_dialog();
-                        app.inspect.may_quit = true;
+                        app.quitting.gives_up = true;
                         tx.request_quit();
                     })
                     .el(),
@@ -251,11 +248,6 @@ impl App {
                 changed = true;
             }
         }
-        if self.inspect.quits && self.edits_that(Editing::is_saving).next().is_none() {
-            self.inspect.quits = false;
-            // What was typed meanwhile is asked about then.
-            self.inspect.then(Tx::request_quit);
-        }
         changed
     }
 
@@ -275,63 +267,31 @@ impl App {
     }
 
     fn save_all_edits(&mut self) {
-        self.inspect.quits = true;
+        self.wait_to_quit(Quits::Soon);
         let all: Vec<_> = self.edits_that(Editing::is_unsaved).collect();
         for (serial, _) in all {
             self.with_edit(serial, |editing, app| editing.save(app, Anyway::No));
         }
     }
 
-    /// Whether the window may close now. What becomes of a change that is not saved is asked. One
-    /// that is being saved is waited for: it could still fail, and then the person is told.
+    /// Whether no change is there that is not saved, nor being saved. What becomes of one is asked.
     pub(crate) fn edits_let_quit(&mut self) -> bool {
         let unsaved: Vec<_> = self.edits_that(Editing::is_unsaved).collect();
-        if !unsaved.is_empty() {
-            if self.dialog_ref::<Quit>().is_none() {
-                let names = unsaved.into_iter().map(|(_, name)| name).collect();
-                self.show_over(Quit { names });
-            }
-            return false;
+        if !unsaved.is_empty() && self.dialog_ref::<Quit>().is_none() {
+            let names = unsaved.iter().map(|(_, name)| name.clone()).collect();
+            self.show_over(Quit { names });
         }
-        let Some((_, name)) = self.edits_that(Editing::is_saving).next() else {
-            return true;
-        };
-        self.inspect.quits = !self.inspect.quits;
-        // Asked for twice, it takes too long for the person.
-        if !self.inspect.quits {
-            let title = format!("“{name}” is still being saved");
-            let about = "Its disk has not answered yet. The change may be lost if you quit now.";
-            self.show_over(
-                Ask::new(&icons::PENCIL, title, about)
-                    .answer("Quit Anyway", |app, tx| {
-                        app.inspect.may_quit = true;
-                        tx.request_quit();
-                    })
-                    .answer("Quit When Saved", |app, _| app.inspect.quits = true),
-            );
-        }
-        false
+        unsaved.is_empty()
     }
 
-    /// Whether a file is being saved.
-    #[cfg(any(test, feature = "pictures"))]
-    pub(in crate::inspect) fn saves_edits(&self) -> bool {
+    /// Takes in the saves that are done. True when what was typed meanwhile is saved now.
+    pub(crate) fn take_saves(&mut self) -> bool {
+        let saving: Vec<_> = self.edits_that(Editing::is_saving).collect();
+        for (serial, _) in &saving {
+            self.with_edit(*serial, |editing, app| {
+                editing.take_saved(app, *serial);
+            });
+        }
         self.edits_that(Editing::is_saving).next().is_some()
-    }
-
-    /// Waits until the files that are being saved are written, but not after `end`.
-    pub(crate) fn finish_saves(&mut self, end: Instant) {
-        loop {
-            let saving: Vec<_> = self.edits_that(Editing::is_saving).collect();
-            if saving.is_empty() || Instant::now() >= end {
-                return;
-            }
-            for (serial, _) in saving {
-                self.with_edit(serial, |editing, app| {
-                    editing.take_saved(app, serial);
-                });
-            }
-            std::thread::sleep(LOOK);
-        }
     }
 }

@@ -63,9 +63,30 @@ pub(crate) fn throw_away(
     done
 }
 
+/// Puts `items` back from the trash, `over` what has their place by now or else beside it.
+pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
+    let back = |item: &Item| restore_one(work, item, over);
+    let done = each_of(work, items, |item| &item.original, back);
+    let mut ledger = lock(&work.state.ledger);
+    // The trash shows them no more.
+    ledger.gone = items
+        .iter()
+        .filter(|item| done.contains(&item.original))
+        .map(|item| item.file.clone())
+        .collect();
+    ledger.restored = done;
+}
+
+/// Deletes `items` from the trash for good.
+pub(super) fn purge(work: &Work<'_>, items: &[Item]) {
+    let one = |item: &Item| work.trash.purge(item);
+    let done = each_of(work, items, |item| &item.file, one);
+    lock(&work.state.ledger).gone = done;
+}
+
 /// Puts `item` back where it was. With `over` what is there by now goes to the trash first, and
 /// comes back when the rest fails.
-pub(super) fn restore(work: &Work<'_>, item: &Item, over: bool) -> io::Result<()> {
+fn restore_one(work: &Work<'_>, item: &Item, over: bool) -> io::Result<()> {
     if !over || !Place::new(&item.original).is_ok_and(|place| place.taken()) {
         return work.trash.restore(item);
     }

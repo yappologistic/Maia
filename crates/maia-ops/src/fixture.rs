@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use maia_base::files::is_in_use;
 use maia_base::folder::Folder;
+use maia_base::names::unfit;
 use maia_base::tool::Tools;
 use maia_base::{Wake, paths};
 
@@ -95,12 +97,23 @@ impl Fixture {
         self.root.iter().chain(Path::new(name)).collect()
     }
 
+    /// The odder of two names, where the system takes it.
+    pub(crate) fn odd<'a>(&self, name: &'a str, otherwise: &'a str) -> &'a str {
+        if self.takes(name.as_ref()) {
+            name
+        } else {
+            otherwise
+        }
+    }
+
     /// Whether the disk has room for something called `name`.
     pub(crate) fn takes(&self, name: &OsStr) -> bool {
-        let at = self.root.join(name);
-        fs::write(&at, "")
-            .and_then(|()| fs::remove_file(at))
-            .is_ok()
+        unfit(name).is_none() && {
+            let at = self.root.join(name);
+            fs::write(&at, "")
+                .and_then(|()| fs::remove_file(at))
+                .is_ok()
+        }
     }
 
     pub(crate) fn place(&self, name: &str) -> Place {
@@ -204,7 +217,11 @@ pub(crate) fn tree(root: &Path) -> Vec<String> {
                     fs::read_link(&path).unwrap().display()
                 ));
             } else {
-                let bytes = fs::read(&path).unwrap();
+                let bytes = match fs::read(&path) {
+                    // Windows shows nobody what it is writing itself.
+                    Err(error) if is_in_use(&error) => b"in use".to_vec(),
+                    bytes => bytes.unwrap(),
+                };
                 let text = String::from_utf8_lossy(&bytes);
                 let short: String = text.chars().take(20).collect();
                 out.push(format!("{name}: {short}"));

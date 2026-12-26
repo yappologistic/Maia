@@ -175,35 +175,14 @@ impl Task {
             Self::Permissions { paths, .. } => {
                 Label::new(Verb::Change, format!("permissions of {}", named(paths)))
             }
-            Self::Administrator(errand) => {
-                let verb = match errand {
-                    Errand::Copy(..) => Verb::Copy,
-                    Errand::Move(..) => Verb::Move,
-                    Errand::Delete(_) => Verb::Delete,
-                    Errand::NewFolder(_) | Errand::NewFile(_) => Verb::Create,
-                    Errand::Rename(..) => Verb::Rename,
-                    Errand::Permissions { .. } => {
-                        let what = format!("permissions of {}", errand.what());
-                        return Label::new(Verb::Change, what);
-                    }
-                };
-                Label::new(verb, errand.what())
-            }
+            Self::Administrator(errand) => errand.label(),
             Self::Extract { archive, paths, .. } => {
                 Label::new(Verb::Extract, archive::what(archive, paths))
             }
             Self::Compress { to, .. } => {
                 Label::new(Verb::Compress, format!("into {}", name_of(to)))
             }
-            Self::ChangeArchive { archive, change } => {
-                let verb = match change {
-                    archive::Change::Add { .. } => Verb::Copy,
-                    archive::Change::Delete(_) => Verb::Delete,
-                    archive::Change::Rename(_) => Verb::Rename,
-                    archive::Change::Make { .. } => Verb::Create,
-                };
-                Label::new(verb, change.what(archive))
-            }
+            Self::ChangeArchive { archive, change } => change.label(archive),
             Self::Picture(edit) => edit.label(),
             Self::Convert(conversion) => conversion.label(),
             Self::MusicTags { files, .. } => {
@@ -319,28 +298,9 @@ impl Task {
                 lock(&state.ledger).gone = gone;
             }
             Self::Delete(paths) => small::delete(work, paths),
-            Self::Restore(items) | Self::RestoreOver(items) => {
-                let over = matches!(self, Self::RestoreOver(_));
-                let back = |item: &Item| small::restore(work, item, over);
-                let done = small::each_of(work, items, |item| &item.original, back);
-                let mut ledger = lock(&state.ledger);
-                // The trash shows them no more.
-                ledger.gone = items
-                    .iter()
-                    .filter(|item| done.contains(&item.original))
-                    .map(|item| item.file.clone())
-                    .collect();
-                ledger.restored = done;
-            }
-            Self::Purge(items) => {
-                let done = small::each_of(
-                    work,
-                    items,
-                    |item| &item.file,
-                    |item| work.trash.purge(item),
-                );
-                lock(&state.ledger).gone = done;
-            }
+            Self::Restore(items) => small::restore(work, items, false),
+            Self::RestoreOver(items) => small::restore(work, items, true),
+            Self::Purge(items) => small::purge(work, items),
             Self::Sort { moves, .. } => transfer::sort(work, moves),
             Self::Sync { copies, remove } => transfer::sync(work, copies, remove),
             Self::PutBack { version, to } => {
@@ -368,21 +328,24 @@ impl Task {
             Self::Picture(edit) => picture::run(work, edit),
             Self::Convert(conversion) => convert::run(work, conversion),
             Self::MusicTags { files, changes } => music::write(work, files, changes),
-            Self::Undo(undoing) => {
-                let done = undo::run(work, undoing).map(|kind| Change {
-                    label: undoing.change.label.clone(),
-                    kind,
-                });
-                let mut outcome = self.outcome(&lock(&state.ledger));
-                outcome.record = Some(if undoing.again {
-                    Record::Redone(done)
-                } else {
-                    Record::Undone(done)
-                });
-                return outcome;
-            }
+            Self::Undo(undoing) => return self.undone(work, undoing),
         }
         self.outcome(&lock(&state.ledger))
+    }
+
+    /// Goes back or on by one step, and writes down what is left of it to be taken back.
+    fn undone(&self, work: &Work<'_>, undoing: &Undoing) -> Outcome {
+        let done = undo::run(work, undoing).map(|kind| Change {
+            label: undoing.change.label.clone(),
+            kind,
+        });
+        let mut outcome = self.outcome(&lock(&work.state.ledger));
+        outcome.record = Some(if undoing.again {
+            Record::Redone(done)
+        } else {
+            Record::Undone(done)
+        });
+        outcome
     }
 
     /// What the listings and Undo get from what was written down.

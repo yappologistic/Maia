@@ -214,16 +214,16 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
         place = place.enter().unwrap().beside(name);
         place.folder().new_folder(place.name()).unwrap();
     }
-    let place = place.enter().unwrap().beside("last.txt");
+    place = place.enter().unwrap().beside("last.txt");
     drop(place.folder().new_file(place.name()).unwrap());
-    copy_one(&f, "from", "to", Purpose::Copy).unwrap();
+    // Windows takes no folder away that is open to be worked in.
     drop(place);
+    copy_one(&f, "from", "to", Purpose::Copy).unwrap();
     let mut place = f.place("to");
     for _ in 0..30 {
         place = place.enter().unwrap().beside(name);
     }
     assert!(place.enter().unwrap().beside("last.txt").look().is_ok());
-    // Windows takes no folder away that is open to be worked in.
     drop(place);
     // And gone again, for the end of this test too.
     for name in ["from", "to"] {

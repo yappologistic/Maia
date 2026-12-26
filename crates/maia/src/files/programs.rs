@@ -296,7 +296,8 @@ impl App {
     fn always_open(&mut self, mime: &str, kind: &str, id: String, name: String) {
         let catalogue = Arc::clone(&self.engines.catalogue);
         let (mime, kind) = (mime.to_owned(), kind.to_owned());
-        self.later(
+        self.write_then(
+            format!("Having {name} open {kind}"),
             move || {
                 let set = catalogue.always_open(&mime, &id);
                 set.map_err(|error| say::error(&error))
