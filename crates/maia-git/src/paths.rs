@@ -2,20 +2,16 @@
 //! system.
 
 use std::borrow::Cow;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use maia_base::names;
+use maia_base::{names, paths};
 
 /// How many paths one command is given at most. Windows takes the least: 32767 letters in all.
 pub(crate) const AT_ONCE: usize = 100;
 
 /// The path that git writes as `bytes`.
 pub(crate) fn from_git(bytes: &[u8]) -> PathBuf {
-    let mut bytes = bytes.to_vec();
-    if MAIN_SEPARATOR != '/' {
-        exchange(&mut bytes, b'/', MAIN_SEPARATOR as u8);
-    }
-    names::from_bytes(bytes).into()
+    paths::from_slashes(bytes)
 }
 
 /// `path` as git writes it.
@@ -25,22 +21,15 @@ pub(crate) fn to_git(path: &Path) -> Cow<'_, [u8]> {
 
 /// As [`to_git`], for a path by its bytes.
 pub(crate) fn bytes_to_git(bytes: &[u8]) -> Cow<'_, [u8]> {
-    let mut bytes = names::composed(bytes);
-    if MAIN_SEPARATOR != '/' && bytes.contains(&(MAIN_SEPARATOR as u8)) {
-        exchange(bytes.to_mut(), MAIN_SEPARATOR as u8, b'/');
+    match names::composed(bytes) {
+        Cow::Borrowed(bytes) => paths::with_slashes(bytes),
+        Cow::Owned(bytes) => paths::with_slashes(&bytes).into_owned().into(),
     }
-    bytes
 }
 
 /// `path` as git writes it, as text to be shown or put into a file.
 pub(crate) fn text(path: &Path) -> String {
     String::from_utf8_lossy(&to_git(path)).into_owned()
-}
-
-fn exchange(bytes: &mut [u8], old: u8, new: u8) {
-    for byte in bytes.iter_mut().filter(|byte| **byte == old) {
-        *byte = new;
-    }
 }
 
 #[cfg(test)]

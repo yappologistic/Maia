@@ -5,13 +5,12 @@
 //! folder the disk is mounted at, with tabs between. These functions read and write the disk.
 
 use std::io::{self, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use maia_base::folder::About;
 use maia_base::work::lock;
-use maia_base::{files, mounts, say, time};
+use maia_base::{files, mounts, paths, say, time};
 
 /// Readings kept of each disk: a little over a year.
 const KEEP: usize = 400;
@@ -42,8 +41,8 @@ static WRITING: Mutex<()> = Mutex::new(());
 
 /// The top of the disk that `path` is on: the highest folder above it on the same one.
 pub fn top(path: &Path) -> PathBuf {
-    let device = |path: &Path| std::fs::metadata(path).ok().map(|about| about.dev());
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let device = |path: &Path| About::at(path).ok().map(|about| about.id.disk);
+    let path = paths::real(path).unwrap_or_else(|_| path.to_path_buf());
     let own = device(&path);
     let top = path
         .ancestors()
@@ -86,7 +85,7 @@ pub fn look(book: &Path, path: &Path) -> Option<(u64, u64)> {
 
 /// Keeps a reading of the disk mounted at `top` in the file at `book`.
 pub fn note(book: &Path, top: &Path, day: Day) -> io::Result<()> {
-    let disk = top.as_os_str().as_bytes();
+    let disk = top.as_os_str().as_encoded_bytes();
     if disk.contains(&b'\n') || day.total == 0 {
         return Ok(());
     }
@@ -120,7 +119,7 @@ pub fn note(book: &Path, top: &Path, day: Day) -> io::Result<()> {
 
 /// The readings of the disk mounted at `top`, the oldest first.
 pub fn days(book: &Path, top: &Path) -> Vec<Day> {
-    let disk = top.as_os_str().as_bytes();
+    let disk = top.as_os_str().as_encoded_bytes();
     let own = read(book).into_iter().filter(|(_, other)| other == disk);
     own.map(|(day, _)| day).collect()
 }
@@ -226,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_disk_keeps_a_reading_a_day() {
-        let tree = Tree::new("disks");
+        let tree = Tree::new();
         let book = tree.path("maia/space-history");
         let (root, data) = (Path::new("/"), Path::new("/data"));
         let note = |disk: &Path, day: Day| note(&book, disk, day).unwrap();
@@ -260,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_disk_is_looked_at_and_its_top_found() {
-        let tree = Tree::new("disks-look");
+        let tree = Tree::new();
         let book = tree.path("book");
         let folder = tree.folder("a/b");
         let (total, free) = look(&book, &folder).unwrap();

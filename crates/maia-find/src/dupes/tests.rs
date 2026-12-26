@@ -1,3 +1,5 @@
+use maia_base::folder::About;
+
 use super::*;
 use crate::testing::{Tree, until};
 
@@ -19,7 +21,7 @@ fn names(tree: &Tree, set: &Set) -> Vec<String> {
 
 /// A photo with two copies, a file nearly like it, and small ones.
 fn tree() -> Tree {
-    let tree = Tree::new(&format!("dupes-{:?}", std::thread::current().id()));
+    let tree = Tree::new();
     let photo = vec![7_u8; 300_000];
     for path in [
         "Pictures/beach.jpg",
@@ -85,15 +87,13 @@ fn copies_are_found_by_what_is_in_them() {
     assert_eq!(found.progress().compared, found.progress().to_compare);
     // Hidden files are left alone, and so is what is no file.
     tree.file(".notes.txt", "same words\n");
-    let pipe = rustix::fs::FileType::Fifo;
-    let mode = rustix::fs::Mode::RUSR;
-    rustix::fs::mknodat(rustix::fs::CWD, tree.path("pipe"), pipe, mode, 0).unwrap();
+    maia_testkit::pipe(&tree.path("pipe"));
     assert_eq!(all(&tree).sets, found.sets);
 }
 
 #[test]
 fn a_file_with_another_name_frees_nothing() {
-    let tree = Tree::new("dupes-links");
+    let tree = Tree::new();
     for path in ["a", "bb"] {
         tree.file(path, "the same");
         tree.written(path, NOW);
@@ -169,7 +169,7 @@ fn a_copy_is_compared_again_before_it_goes() {
 
 #[test]
 fn many_sets_come_biggest_first_and_the_same_each_time() {
-    let tree = Tree::new("dupes-many");
+    let tree = Tree::new();
     for n in 0..1500 {
         for copy in ["a", "bb"] {
             let path = format!("{copy}/{n}");
@@ -195,10 +195,10 @@ fn many_sets_come_biggest_first_and_the_same_each_time() {
 
 #[test]
 fn a_file_written_to_meanwhile_is_noticed() {
-    let tree = Tree::new("dupes-stayed");
+    let tree = Tree::new();
     let path = tree.file("a", "some words");
     let file = std::fs::File::open(&path).unwrap();
-    let before = file.metadata().unwrap();
+    let before = About::of(&file).unwrap();
     assert!(find::stayed(&file, &before));
     // The time is set back, as some programs do: the time of the change itself can't be.
     std::fs::write(&path, "same words").unwrap();
@@ -206,7 +206,7 @@ fn a_file_written_to_meanwhile_is_noticed() {
         .write(true)
         .open(&path)
         .unwrap()
-        .set_modified(before.modified().unwrap())
+        .set_modified(before.modified)
         .unwrap();
     assert!(!find::stayed(&file, &before));
 }

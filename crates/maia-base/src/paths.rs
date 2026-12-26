@@ -1,9 +1,11 @@
 //! Where things are kept: by the XDG base directory rules on Linux, and where each of the other
 //! systems has them unless the environment follows those rules there too.
 
+use std::borrow::Cow;
 use std::env;
-use std::path::{Path, PathBuf, is_separator};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf, is_separator};
 
+use crate::names;
 use crate::sys::{known, places};
 
 /// The person's home folder; the top when the system names none.
@@ -170,6 +172,36 @@ pub fn is_path(typed: &str) -> bool {
     typed.starts_with(['~', places::VARIABLE])
         || typed.starts_with(is_separator)
         || places::begins_drive(typed)
+}
+
+/// The path that `bytes` are with `/` between its names, as programs write one that go by it on
+/// every system.
+pub fn from_slashes(bytes: &[u8]) -> PathBuf {
+    names::from_bytes(separated(bytes.to_vec())).into()
+}
+
+/// The bytes of a path, or of many, with what the system has between names in place of `/`.
+pub fn separated(mut bytes: Vec<u8>) -> Vec<u8> {
+    if MAIN_SEPARATOR != '/' {
+        exchange(&mut bytes, b'/', MAIN_SEPARATOR as u8);
+    }
+    bytes
+}
+
+/// The bytes of a path with `/` between its names.
+pub fn with_slashes(path: &[u8]) -> Cow<'_, [u8]> {
+    if MAIN_SEPARATOR == '/' || !path.contains(&(MAIN_SEPARATOR as u8)) {
+        return path.into();
+    }
+    let mut bytes = path.to_vec();
+    exchange(&mut bytes, MAIN_SEPARATOR as u8, b'/');
+    bytes.into()
+}
+
+fn exchange(bytes: &mut [u8], old: u8, new: u8) {
+    for byte in bytes.iter_mut().filter(|byte| **byte == old) {
+        *byte = new;
+    }
 }
 
 /// `path` with the home folder written as `~`, for showing.

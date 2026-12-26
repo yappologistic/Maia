@@ -4,8 +4,8 @@ use std::fs;
 use std::sync::Mutex;
 
 /// A home folder with everything that is looked for, and a project elsewhere on the disk.
-fn home(name: &str) -> (Tree, Places) {
-    let tree = Tree::new(name);
+fn home() -> (Tree, Places) {
+    let tree = Tree::new();
     for (path, size) in [
         ("home/proj/Cargo.toml", 1),
         ("home/proj/target/debug/maia", 40_000),
@@ -73,7 +73,7 @@ fn only(free: &mut FreeUp, group: Group) {
 
 #[test]
 fn what_comes_back_is_found_and_nothing_twice() {
-    let (tree, places) = home("free-find");
+    let (tree, places) = home();
     let got = all(&places.home, &places);
     let seen: Vec<(Group, PathBuf)> = got
         .iter()
@@ -111,7 +111,7 @@ fn what_comes_back_is_found_and_nothing_twice() {
 
 #[test]
 fn a_link_is_never_a_cache() {
-    let (tree, places) = home("free-link");
+    let (tree, places) = home();
     fs::rename(tree.path("home/.cache/pip"), tree.path("mine")).unwrap();
     tree.link(tree.path("mine"), "home/.cache/pip");
     assert!(
@@ -123,7 +123,7 @@ fn a_link_is_never_a_cache() {
 
 #[test]
 fn output_that_may_be_someones_is_not_chosen() {
-    let (tree, places) = home("free-output");
+    let (tree, places) = home();
     for path in [
         "home/a/package.json",
         "home/a/dist/x",
@@ -149,7 +149,7 @@ fn output_that_may_be_someones_is_not_chosen() {
 
 #[test]
 fn what_was_chosen_goes_and_the_rest_stays() {
-    let (tree, places) = home("free-choose");
+    let (tree, places) = home();
     let home = places.home.clone();
     let mut free = started(&tree, places);
     let chosen: Vec<(Group, bool)> = free
@@ -221,7 +221,7 @@ fn what_was_chosen_goes_and_the_rest_stays() {
 
 #[test]
 fn what_changed_since_it_was_found_stays() {
-    let (tree, places) = home("free-changed");
+    let (tree, places) = home();
     let home = places.home.clone();
     let mut free = started(&tree, places);
     // A link in place of one, a new folder in place of another, a repository inside a third.
@@ -237,7 +237,7 @@ fn what_changed_since_it_was_found_stays() {
 
 #[test]
 fn what_was_thrown_away_later_stays_in_the_trash() {
-    let (tree, places) = home("free-late");
+    let (tree, places) = home();
     let trash = places.trashes[0].clone();
     let mut free = started(&tree, places);
     tree.file("home/.local/share/Trash/files/movie.mkv", vec![0; 50_000]);
@@ -253,7 +253,7 @@ fn what_was_thrown_away_later_stays_in_the_trash() {
 
 #[test]
 fn another_thing_of_the_same_name_in_the_trash_stays() {
-    let (tree, places) = home("free-same");
+    let (tree, places) = home();
     let mut free = started(&tree, places);
     fs::rename(
         tree.path("home/.local/share/Trash/files/old"),
@@ -268,7 +268,7 @@ fn another_thing_of_the_same_name_in_the_trash_stays() {
 
 #[test]
 fn an_empty_home_says_so() {
-    let tree = Tree::new("free-empty");
+    let tree = Tree::new();
     let home = tree.folder("home");
     let trash = tree.folder("home/.local/share/Trash/files");
     let places = Places {

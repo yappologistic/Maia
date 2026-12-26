@@ -150,6 +150,7 @@ version = "0.8.0"
 dependencies = [
  "maia-base",
  "maia-fs",
+ "maia-testkit",
  "memchr",
  "regex-lite",
  "rustix",

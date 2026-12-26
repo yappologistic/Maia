@@ -1,13 +1,13 @@
+use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::ffi::OsStr;
 use std::ops::Range;
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path};
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 
 use maia_base::folder::Kind;
 use maia_base::work::{Cancel, lock};
+use maia_base::{names, paths};
 use maia_fs::fuzzy::{Gauge, Needle, Scratch};
 use maia_fs::walk::{Folder, Options, on_virtual};
 
@@ -16,6 +16,9 @@ use crate::builds::skip_in;
 use crate::gather::gather;
 use crate::parallel;
 use crate::project::{self, Git};
+
+/// What stands between the names of a path.
+const LINE: u8 = MAIN_SEPARATOR as u8;
 
 /// Paths looked at by one thread before it takes more.
 const SHARE: usize = 2048;
@@ -37,6 +40,15 @@ pub(super) struct Paths {
     letters: Vec<u64>,
 }
 
+/// A question, in which `/` stands between names on every system.
+fn typed(query: &str) -> Cow<'_, str> {
+    if LINE == b'/' {
+        query.into()
+    } else {
+        query.replace('/', MAIN_SEPARATOR_STR).into()
+    }
+}
+
 /// Everything that matched a question.
 #[derive(Debug)]
 pub(super) struct Matches {
@@ -54,7 +66,7 @@ fn letters(text: &[u8]) -> u64 {
             b'_' => 1 << 36,
             b'-' => 1 << 37,
             b'.' => 1 << 38,
-            b'/' => 1 << 39,
+            LINE => 1 << 39,
             other if other.is_ascii() => 1 << 40,
             _ => u64::MAX,
         }
@@ -78,7 +90,7 @@ impl Paths {
                 "--exclude-standard",
             ];
             if let Ok(out) = git(root, &ask, cancel) {
-                return Self::new(out.split(|&byte| byte == 0));
+                return Self::new(paths::separated(out).split(|&byte| byte == 0));
             }
         }
         Self::walk(root, cancel)
@@ -87,8 +99,10 @@ impl Paths {
     fn new<'a>(paths: impl Iterator<Item = &'a [u8]>) -> Self {
         let inside = |path: &&[u8]| {
             !path.is_empty()
-                && path.first() != Some(&b'/')
-                && !path.split(|&byte| byte == b'/').any(|part| part == b"..")
+                && path.first() != Some(&LINE)
+                && !path.split(|&byte| byte == LINE).any(|part| part == b"..")
+                // The letter of a drive.
+                && (LINE == b'/' || !path.contains(&b':'))
         };
         let mut paths: Vec<&[u8]> = paths.filter(inside).take(MAX_FILES).collect();
         // Mostly in order already, tracked files and then new ones.
@@ -97,9 +111,9 @@ impl Paths {
         paths.dedup();
         let mut out = Self::default();
         for path in paths {
-            let name = memchr::memrchr(b'/', path).map_or(0, |at| at + 1);
+            let name = memchr::memrchr(LINE, path).map_or(0, |at| at + 1);
             let start = u32::try_from(out.text.len() + name).unwrap_or(u32::MAX);
-            let depth = memchr::memchr_iter(b'/', path).count();
+            let depth = memchr::memchr_iter(LINE, path).count();
             out.text.extend_from_slice(path);
             let Ok(end) = u32::try_from(out.text.len()) else {
                 break;
@@ -121,7 +135,8 @@ impl Paths {
             skip_in(folder);
             let names = folder.names;
             wanted.extend(
-                (0..names.len()).filter(|&at| names.what(at) != Kind::Folder && !names.hidden(at)),
+                (0..names.len())
+                    .filter(|&at| names.what(at) != Kind::Folder && !names.is_private(at)),
             );
         };
         let Ok(files) = gather(root, &options, cancel, (), choose) else {
@@ -131,9 +146,9 @@ impl Paths {
         let mut ends = Vec::new();
         for at in 0..files.len() {
             let folder = files.folder(at).strip_prefix(root).unwrap_or(Path::new(""));
-            all.extend_from_slice(folder.as_os_str().as_bytes());
+            all.extend_from_slice(folder.as_os_str().as_encoded_bytes());
             if !folder.as_os_str().is_empty() {
-                all.push(b'/');
+                all.push(LINE);
             }
             all.extend_from_slice(files.name(at));
             ends.push(all.len());
@@ -161,12 +176,12 @@ impl Paths {
     }
 
     pub(super) fn get(&self, place: u32) -> &Path {
-        Path::new(OsStr::from_bytes(self.bytes(place)))
+        names::borrowed(self.bytes(place)).map_or(Path::new(""), Path::new)
     }
 
     /// The place of a path, if it is there.
     pub(super) fn find(&self, path: &Path) -> Option<u32> {
-        let wanted = path.as_os_str().as_bytes();
+        let wanted = path.as_os_str().as_encoded_bytes();
         let mut range: Range<usize> = 0..self.len();
         while !range.is_empty() {
             let middle = range.start.midpoint(range.end);
@@ -188,6 +203,7 @@ impl Paths {
         before: Option<&Matches>,
         cancel: &Cancel,
     ) -> Option<(Matches, Vec<u32>)> {
+        let query = &*typed(query);
         let small = query.to_lowercase();
         // The letters each path must have; one outside ASCII is looked for the long way.
         let wanted = if small.is_ascii() {
@@ -366,7 +382,7 @@ mod tests {
                 path.push_str(pieces[rest % pieces.len()]);
                 rest /= pieces.len();
             }
-            path.into_bytes()
+            paths::separated(path.into_bytes())
         };
         let all: Vec<Vec<u8>> = (0..12_000).map(path).collect();
         Paths::new(all.iter().map(Vec::as_slice))
@@ -390,8 +406,8 @@ mod tests {
             let mut all: Vec<Hit> = Vec::new();
             for place in 0..paths.len() as u32 {
                 let path = paths.bytes(place);
-                let name = path.rsplit(|&byte| byte == b'/').next().unwrap();
-                let depth = path.split(|&byte| byte == b'/').count() as i32 - 1;
+                let name = path.rsplit(|&byte| byte == LINE).next().unwrap();
+                let depth = path.split(|&byte| byte == LINE).count() as i32 - 1;
                 let own = needle.score(name, &mut scratch).map(|score| 1000 + score);
                 if let Some(whole) = needle.score(path, &mut scratch) {
                     all.push((own.unwrap_or(whole).max(whole) - depth, place));

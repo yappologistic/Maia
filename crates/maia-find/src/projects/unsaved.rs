@@ -1,8 +1,7 @@
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use maia_base::files;
+use maia_base::paths::from_slashes;
 use maia_base::work::Cancel;
 
 use super::find::{data, line};
@@ -85,10 +84,7 @@ fn stashes(root: &Path) -> u32 {
         let data = data(root)?;
         // All work trees of a repository share its stashes.
         let shared = line(&data.join("commondir"));
-        let shared = shared.map_or_else(
-            || data.clone(),
-            |to| data.join(Path::new(OsStr::from_bytes(&to))),
-        );
+        let shared = shared.map_or_else(|| data.clone(), |to| data.join(from_slashes(&to)));
         files::read_start(&shared.join("logs/refs/stash"), LONGEST)
     };
     let log = log().unwrap_or_default();

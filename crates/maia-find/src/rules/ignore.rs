@@ -119,7 +119,7 @@ impl Ignore {
         })))
     }
 
-    /// Whether `path`, written like the folders given before, is left out. The nearest file with
+    /// Whether `path`, from the top on and with `/` between its names, is left out. The nearest file with
     /// a rule about it decides.
     pub fn ignores(&self, path: &[u8], folder: bool) -> bool {
         let mut at = self;

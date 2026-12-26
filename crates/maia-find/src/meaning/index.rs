@@ -1,13 +1,12 @@
 //! What is known of the files: the fingerprints of their passages, with what is shown of each and
 //! the words in them. It is kept in one file in the cache folder.
 
-use std::ffi::OsStr;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use maia_base::files;
+use maia_base::names;
 
 use super::files::Candidate;
 use super::ollama::DIMS;
@@ -108,7 +107,7 @@ impl Index {
             io::Result::Ok(())
         };
         for known in &self.files {
-            text(&mut out, known.file.path.as_os_str().as_bytes())?;
+            text(&mut out, known.file.path.as_os_str().as_encoded_bytes())?;
             out.extend_from_slice(&known.file.modified.to_le_bytes());
             out.extend_from_slice(&known.file.size.to_le_bytes());
             out.extend_from_slice(&short(known.passages.len())?.to_le_bytes());
@@ -170,7 +169,7 @@ impl<'a> Reader<'a> {
 
     fn known(&mut self) -> Option<Known> {
         let file = Candidate {
-            path: PathBuf::from(OsStr::from_bytes(self.text()?)),
+            path: names::from_bytes(self.text()?.to_vec()).into(),
             modified: i64::from_le_bytes(self.long()?),
             size: u64::from_le_bytes(self.long()?),
         };
@@ -214,7 +213,7 @@ mod tests {
 
     #[test]
     fn it_comes_back_as_it_was_kept() {
-        let tree = Tree::new("meaning-index");
+        let tree = Tree::new();
         let path = tree.path("maia/meaning.idx");
         let index = Index {
             files: vec![known("/a", 3), known("/b", 1), known("/c", 0)],
@@ -227,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_damaged_file_is_no_index() {
-        let tree = Tree::new("meaning-damaged");
+        let tree = Tree::new();
         let path = tree.path("idx");
         Index {
             files: vec![known("/a", 2)],

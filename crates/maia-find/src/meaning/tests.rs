@@ -162,8 +162,8 @@ struct Bench {
 }
 
 impl Bench {
-    fn new(name: &str, fake: Arc<Fake>) -> Self {
-        let tree = Tree::new(name);
+    fn new(fake: Arc<Fake>) -> Self {
+        let tree = Tree::new();
         for (path, text) in [
             (
                 "at/letter from the bank.txt",
@@ -245,7 +245,7 @@ fn best(meaning: &mut Meaning, question: &str) -> String {
 
 #[test]
 fn files_are_found_by_what_they_are_about() {
-    let bench = Bench::new("meaning", Fake::start(true, ""));
+    let bench = Bench::new(Fake::start(true, ""));
     let mut meaning = bench.ready(true);
     assert_eq!(meaning.index().files(), 5);
     assert_eq!(bench.fake.count(), 4, "the copy was not read by the model");
@@ -272,7 +272,7 @@ fn files_are_found_by_what_they_are_about() {
 
 #[test]
 fn only_what_changed_is_read_again() {
-    let bench = Bench::new("meaning-again", Fake::start(true, ""));
+    let bench = Bench::new(Fake::start(true, ""));
     drop(bench.ready(true));
     assert_eq!(bench.fake.count(), 4);
     let saved = Index::load(&bench.tree.path("cache/meaning.idx"));
@@ -306,7 +306,7 @@ fn only_what_changed_is_read_again() {
 
 #[test]
 fn pictures_wait_for_power() {
-    let bench = Bench::new("meaning-power", Fake::start(true, ""));
+    let bench = Bench::new(Fake::start(true, ""));
     bench.battery.store(true, Relaxed);
     let meaning = bench.ready(true);
     assert_eq!((meaning.index().files(), meaning.waiting()), (3, 3));
@@ -317,7 +317,7 @@ fn pictures_wait_for_power() {
 
 #[test]
 fn the_model_comes_only_when_it_is_wanted() {
-    let bench = Bench::new("meaning-model", Fake::start(false, ""));
+    let bench = Bench::new(Fake::start(false, ""));
     let mut meaning = bench.start(true);
     reach(&meaning, &Phase::NoModel);
     assert!(!meaning.can_answer());
@@ -346,7 +346,7 @@ fn the_download_tells_how_far_it_is() {
 
 #[test]
 fn what_the_model_refuses_spoils_nothing_else() {
-    let bench = Bench::new("meaning-refused", Fake::start(true, "tomato"));
+    let bench = Bench::new(Fake::start(true, "tomato"));
     let meaning = bench.ready(true);
     assert_eq!(meaning.index().files(), 4);
     assert_eq!(bench.fake.count(), 3);
@@ -362,7 +362,7 @@ fn what_the_model_refuses_spoils_nothing_else() {
 
 #[test]
 fn pictures_of_the_same_name_and_size_may_differ() {
-    let bench = Bench::new("meaning-differ", Fake::start(true, ""));
+    let bench = Bench::new(Fake::start(true, ""));
     bench
         .tree
         .file("at/Backup/IMG_1.png", picture(640, "a pasta on the sand"));
@@ -388,7 +388,7 @@ fn without_ollama_it_says_so_and_goes_at_once() {
         asked: Mutex::default(),
         refuses: "",
     };
-    let bench = Bench::new("meaning-none", Arc::new(fake));
+    let bench = Bench::new(Arc::new(fake));
     let mut meaning = bench.start(true);
     reach(&meaning, &Phase::NotRunning);
     meaning.ask("food", 3);

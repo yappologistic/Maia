@@ -14,7 +14,7 @@ fn find(tree: &Tree, names: &Names, query: &str) -> Vec<String> {
 
 #[test]
 fn words_are_found_in_names_and_the_folders_above() {
-    let tree = Tree::new("names");
+    let tree = Tree::new();
     for path in [
         "Notes/Read Me.md",
         "Notes/readme-old.txt",
@@ -56,7 +56,7 @@ fn words_are_found_in_names_and_the_folders_above() {
 
 #[test]
 fn typing_on_finds_what_asking_at_once_does() {
-    let tree = Tree::new("names-narrow");
+    let tree = Tree::new();
     let words = ["alpha", "beta", "Gamma", "al_be", "ta.ga", "x"];
     for (n, a) in words.iter().enumerate() {
         for b in words {
@@ -91,7 +91,7 @@ fn typing_on_finds_what_asking_at_once_does() {
 
 #[test]
 fn the_best_are_kept_when_there_are_many() {
-    let tree = Tree::new("names-many");
+    let tree = Tree::new();
     for n in 0..3000 {
         tree.file(&format!("d{}/file {n}.txt", n % 40), "");
     }

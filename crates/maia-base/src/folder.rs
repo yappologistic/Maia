@@ -244,6 +244,12 @@ impl Names {
             || self.about.get(index).is_some_and(|about| about.is_hidden)
     }
 
+    /// Whether the name at `index` is hidden or begins with a dot. What does is a program's own on
+    /// every system, also where it is shown.
+    pub fn is_private(&self, index: usize) -> bool {
+        self.name(index).first() == Some(&b'.') || self.hidden(index)
+    }
+
     /// Whether the folder has something called `name`.
     pub fn has(&self, name: &[u8]) -> bool {
         (0..self.len()).any(|index| self.name(index) == name)
