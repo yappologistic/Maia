@@ -12,8 +12,8 @@ use maia_base::work::lock;
 
 use super::lock::Locked;
 use super::names::{ends, ends_in};
-use super::programs::bsdtar;
-use super::{Names, Secret, gather, literal, seven, streams, unpack, work_with};
+use super::programs::{bsdtar, tell_seven};
+use super::{Names, Secret, gather, literal, own, seven, unpack, work_with};
 use crate::job::Work;
 use crate::job::program::Program;
 use crate::landing;
@@ -93,7 +93,7 @@ impl Level {
     }
 
     /// The programs' own number: zstd counts to 19 and starts at 3, the others count to 9.
-    fn number(self, zstd: bool) -> u8 {
+    pub(super) fn number(self, zstd: bool) -> u8 {
         match (self, zstd) {
             (Self::Fast, _) => 1,
             (Self::Normal, true) => 3,
@@ -104,11 +104,11 @@ impl Level {
     }
 }
 
-/// What bsdtar is told to make an archive of the kind its name asks for.
+/// How an archive is made of the kind that its name asks for, in bsdtar's words.
 pub(super) struct Making {
-    format: &'static str,
-    /// The flag for the compression around it, and what that is called among the options.
-    filter: Option<(&'static str, &'static str)>,
+    pub(super) format: &'static str,
+    /// The flag for the compression around it, and the program for that.
+    pub(super) filter: Option<(&'static str, &'static str)>,
 }
 
 impl Making {
@@ -133,12 +133,6 @@ impl Making {
             None
         };
         Self { format, filter }
-    }
-
-    /// What it is told when it gets what goes in as a stream, whose names are in every script.
-    pub(super) fn args_for_streams(&self, level: Level) -> Vec<OsString> {
-        let names = (self.format == "zip").then_some("zip:hdrcharset=UTF-8");
-        self.args(level, names)
     }
 
     fn args(&self, level: Level, more: Option<&str>) -> Vec<OsString> {
@@ -175,12 +169,18 @@ pub(super) struct Packing<'a> {
     pub(super) names: &'a [OsString],
     /// An archive whose contents come along, but for these.
     pub(super) along: Option<(&'a Path, &'a [PathBuf])>,
+    /// Those of them that get other names. bsdtar cannot do that.
+    pub(super) renamed: &'a [(PathBuf, OsString)],
     pub(super) level: Level,
     pub(super) locked: Locked,
     pub(super) password: Option<&'a Secret>,
     /// How many bytes this is to be read.
     pub(super) bytes: u64,
 }
+
+/// What 7z is told to make a 7z or a zip, whose names are then in every script.
+pub(super) const SEVEN: &[&str] = &["-t7z"];
+pub(super) const ZIP: &[&str] = &["-tzip", "-mcu=on"];
 
 /// Packs into the new file `archive`, of the kind that its name says. Reading what goes in counts
 /// as bytes done.
@@ -189,36 +189,29 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
     let from = state.bytes.get().done;
     let name = archive.file_name().unwrap_or_default();
     let program = |tool| Program::new(state, tool).reads(from, packing.bytes);
-    let by_stream = work.archives.by_stream;
-    let locked = packing.locked;
-    let is_for_seven = by_stream || matches!(locked, Locked::Seven { .. });
-    if let Some(password) = packing
-        .password
-        .filter(|_| locked != Locked::No && is_for_seven)
-    {
+    let is_own = work.archives.is_own;
+    let (making, locked) = (Making::of(name), packing.locked);
+    let password = packing.password.filter(|_| locked != Locked::No);
+    let is_seven = making.format == "7zip" && (is_own || password.is_some());
+    if is_seven || (is_own && password.is_some()) {
         let level = format!("-mx={}", packing.level.number(false));
         let tool = seven(work.tools)?
             .within(packing.folder)
             .args(["a", "-bso0", "-bsp0", "-y", "-snl", "-spd", level.as_str()])
-            .arg(match locked {
-                Locked::Seven { .. } => "-t7z",
-                _ => "-tzip",
-            })
-            .args(locked.args())
-            .arg("--")
-            .arg(archive)
-            .args(packing.names);
-        return work_with(program(tool), state, Some((password, 4)));
+            .args(if is_seven { SEVEN } else { ZIP })
+            .args(locked.args());
+        let tool = tell_seven(tool, archive, packing.names)?;
+        return work_with(program(tool), state, password.map(|password| (password, 4)));
     }
-    if by_stream {
-        return streams::pack(work, archive, packing);
+    if is_own {
+        return own::pack(work, archive, packing);
     }
     let names = Names::new(packing.names, 0);
     let temporary = std::env::temp_dir();
     let tool = bsdtar(work.tools)?
         .arg("-cvf")
         .arg(archive)
-        .args(Making::of(name).args(packing.level, locked.option()))
+        .args(making.args(packing.level, locked.option()))
         .arg("-C")
         .arg(packing.folder)
         .args(["--null", "-T"])
@@ -240,7 +233,6 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
     } else {
         tool
     };
-    let password = packing.password.filter(|_| locked != Locked::No);
     work_with(program(tool), state, password.map(|password| (password, 1)))
 }
 
@@ -310,6 +302,7 @@ fn compress_all(
         folder,
         names: &names,
         along: None,
+        renamed: &[],
         level,
         locked,
         password,
@@ -318,7 +311,7 @@ fn compress_all(
     pack(work, &archive.path(), &packing)?;
     work.state.check()?;
     if from_there {
-        let tar = Making::of(name).format == "pax" && !work.archives.by_stream;
+        let tar = Making::of(name).format == "pax" && !work.archives.is_own;
         gather::note_left_out(work, sources, tar);
     }
     work.state.settling();
@@ -394,11 +387,6 @@ mod tests {
         assert_eq!(args("a.tar.gz", Level::Fast, no), gz);
         let zip = "--format zip --options zip:compression-level=6,zip:encryption=aes256";
         assert_eq!(args("a.zip", normal, Locked::ZipAes), zip);
-        let stream = Making::of(OsStr::new("a.zip")).args_for_streams(normal);
-        assert_eq!(
-            stream.last().unwrap(),
-            "zip:compression-level=6,zip:hdrcharset=UTF-8"
-        );
         assert_eq!(Format::of("x.TAR.XZ"), Some(Format::TarXz));
         assert_eq!((Format::of("x.rar"), Format::of(".zip")), (None, None));
     }

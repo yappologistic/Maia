@@ -12,6 +12,7 @@ maia-base.workspace = true
 maia-fs.workspace = true
 memchr.workspace = true
 regex-lite.workspace = true
+rune-deflate = { workspace = true, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 

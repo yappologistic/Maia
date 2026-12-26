@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use maia_base::files::free_name;
+use maia_base::tool::Tools;
 use maia_ops::Task;
-use maia_ops::archive::{Format, Level, Secret, can_lock, stem};
+use maia_ops::archive::{Format, Level, Secret, can_lock, can_make, stem};
 use maia_ui::{
     Button, Dialog as Sheet, Kind, Look, Segments, TextField, icons, secret_field, style, words,
 };
@@ -24,14 +25,7 @@ use crate::engines::Engines;
 const NAME: &str = "compress/name";
 const PASSWORD: &str = "compress/password";
 const AGAIN: &str = "compress/again";
-/// What each kind is good for, in the order of [`Format::ALL`].
-const KINDS: [&str; Format::ALL.len()] = [
-    "Opens on every computer. A password locks what is in the files, not their names",
-    "Keeps permissions and links. Quick",
-    "Keeps permissions and links. Smaller and slower",
-    "Small. A password locks the names too",
-];
-/// The same for [`Level::ALL`].
+/// What each does, in the order of [`Level::ALL`].
 const LEVELS: [&str; Level::ALL.len()] = [
     "The quickest, for a bigger archive",
     "What the tools do when nobody says anything",
@@ -39,6 +33,18 @@ const LEVELS: [&str; Level::ALL.len()] = [
 ];
 /// How wide the names of the fields are.
 const SIDE: f32 = 72.0;
+
+/// What a kind is good for.
+fn good_for(format: Format) -> &'static str {
+    match format {
+        Format::Zip => {
+            "Opens on every computer. A password locks what is in the files, not their names"
+        }
+        Format::TarGz => "Keeps permissions and links. Quick",
+        Format::TarXz => "Keeps permissions and links. Smaller and slower",
+        Format::Seven => "Small. A password locks the names too",
+    }
+}
 
 struct Compress {
     sources: Vec<PathBuf>,
@@ -50,7 +56,9 @@ struct Compress {
     level: Level,
     password: SecretInput,
     again: SecretInput,
-    /// The kinds that can have a password here.
+    /// The kinds that can be made here.
+    formats: Vec<Format>,
+    /// Those of them that can have a password.
     locked: Vec<Format>,
     /// Whether it is still to be asked if that name is free, and the answer to the last time.
     asks: bool,
@@ -89,6 +97,7 @@ impl Compress {
             level: Level::default(),
             password: SecretInput::empty(),
             again: SecretInput::empty(),
+            formats: Vec::new(),
             locked: Vec::new(),
             twice,
         }
@@ -105,7 +114,8 @@ impl Compress {
 
     /// The name was changed: an ending that is typed chooses the kind.
     fn named(&mut self) {
-        if let Some(format) = Format::of(self.name.text.trim()) {
+        let typed = Format::of(self.name.text.trim());
+        if let Some(format) = typed.filter(|format| self.formats.contains(format)) {
             self.format = format;
         }
         let name = format!("{}{}", self.stem(), self.format.ending());
@@ -233,17 +243,19 @@ impl Compress {
             look,
             "compress/format",
             "Format",
-            Format::ALL.map(Format::label),
-            Format::ALL
+            self.formats.iter().map(|format| format.label()),
+            self.formats
                 .iter()
                 .position(|it| *it == self.format)
                 .unwrap_or(0),
         )
-        .does(KINDS)
+        .does(self.formats.iter().copied().map(good_for))
         .fills()
         .el(|app: &mut App, at, _| {
-            if let Some((it, format)) = app.dialog_as::<Self>().zip(Format::ALL.get(at)) {
-                it.turn_into(*format);
+            if let Some(it) = app.dialog_as::<Self>()
+                && let Some(format) = it.formats.get(at).copied()
+            {
+                it.turn_into(format);
             }
         })
     }
@@ -365,10 +377,11 @@ impl App {
         let mut dialog = Compress::new(sources, into, format, is_folder);
         dialog.level = self.files.level;
         let tools = &self.engines.around.tools;
-        dialog.locked = Format::ALL
-            .into_iter()
-            .filter(|it| can_lock(*it, tools))
-            .collect();
+        let formats = |fits: fn(Format, &Tools) -> bool| {
+            let formats = Format::ALL.into_iter().filter(|it| fits(*it, tools));
+            formats.collect::<Vec<_>>()
+        };
+        (dialog.formats, dialog.locked) = (formats(can_make), formats(can_lock));
         self.show(dialog);
     }
 

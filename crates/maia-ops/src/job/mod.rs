@@ -66,10 +66,10 @@ impl Engine {
         }
     }
 
-    /// One that goes about archives as a system does whose bsdtar takes only some names.
+    /// One that reads and writes archives itself, as on a system whose bsdtar takes only some names.
     #[cfg(test)]
-    pub(crate) fn by_stream(mut self) -> Self {
-        self.archives = self.archives.by_stream();
+    pub(crate) fn own(mut self) -> Self {
+        self.archives = self.archives.own();
         self
     }
 

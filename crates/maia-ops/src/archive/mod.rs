@@ -5,19 +5,24 @@
 //! archive with one file in it.
 
 mod alike;
+mod along;
 mod contents;
 mod edit;
 mod gather;
+mod laying;
 mod listing;
 mod lock;
 mod make;
 mod names;
+mod own;
+mod pour;
 mod programs;
-mod streams;
+mod single;
 mod tar;
 #[cfg(test)]
 mod tests;
 mod unpack;
+mod zip;
 
 use std::fs;
 use std::io;
@@ -27,7 +32,7 @@ use std::time::{Duration, SystemTime};
 
 use maia_base::Sockets;
 use maia_base::Wake;
-use maia_base::files::{private_folder, read_exact_at};
+use maia_base::files::private_folder;
 use maia_base::tool::{Answer, NOWHERE, Tool, Tools};
 use maia_base::work::{Cancel, lock};
 
@@ -36,19 +41,19 @@ use crate::job::state::State;
 use crate::place::Place;
 use crate::renew::Version;
 use crate::stage::Stage;
-use crate::sys::archives::ONLY_STREAMS;
+use crate::sys::archives::IS_OWN;
 
 pub use edit::{Change, can_change, name_problem};
 pub use listing::{Item, Listing};
 pub use make::{Format, Level};
 pub use names::{group, is_archive, is_single, split, stem};
-pub use programs::{Lock, NEEDS, Secret, available, can_lock};
+pub use programs::{Lock, NEEDS, Secret, available, can_lock, can_make};
 
 pub(crate) use edit::change;
 pub(crate) use make::{compress, free};
 pub(crate) use unpack::{extract, what};
 
-use programs::{Names, complaint, is_for_seven, literal, reading, seven, unpacker};
+use programs::{Names, complaint, is_for_seven, literal, reading, seven};
 use unpack::Packed;
 
 /// Listings kept: as many as there are likely to be tabs in archives.
@@ -64,8 +69,6 @@ const MOST_OPENED: usize = 32;
 const LONGEST_LISTING: usize = 256 << 20;
 /// How long reading one may take. A compressed tar has to be unpacked to be listed.
 const LONGEST_READ: Duration = Duration::from_mins(10);
-/// How long the length of one compressed file is worked out before it is left unknown.
-const LONGEST_COUNT: Duration = Duration::from_secs(20);
 
 #[derive(Debug)]
 struct Kept {
@@ -87,8 +90,8 @@ struct Memory {
 pub struct Archives {
     tools: Tools,
     memory: Arc<Mutex<Memory>>,
-    /// bsdtar is told no names, as it would not take every one.
-    by_stream: bool,
+    /// Zips and tars are read and written here, as bsdtar would not take every name.
+    is_own: bool,
 }
 
 impl Archives {
@@ -97,14 +100,14 @@ impl Archives {
         Self {
             tools,
             memory: Arc::default(),
-            by_stream: ONLY_STREAMS,
+            is_own: IS_OWN,
         }
     }
 
     /// As on a system whose bsdtar takes only some names.
     #[cfg(test)]
-    pub(crate) fn by_stream(mut self) -> Self {
-        self.by_stream = true;
+    pub(crate) fn own(mut self) -> Self {
+        self.is_own = true;
         self
     }
 
@@ -113,7 +116,7 @@ impl Archives {
             tools: &self.tools,
             archive,
             password,
-            by_stream: self.by_stream,
+            is_own: self.is_own,
         }
     }
 
@@ -154,7 +157,7 @@ impl Archives {
         }
         drop(memory);
         let listing = if is_single(archive) {
-            self.list_single(archive, cancel)?
+            single::list(&self.tools, archive, cancel)?
         } else {
             self.list_several(archive, cancel)?
         };
@@ -177,11 +180,9 @@ impl Archives {
     fn list_several(&self, archive: &Path, cancel: &Cancel) -> io::Result<Listing> {
         let password = self.password(archive);
         let password = password.as_ref();
-        let error = if self.by_stream {
-            // Names are seen without a password, or only by 7z.
-            match streams::list(&self.packed(archive, None), cancel) {
-                Err(error) => error,
-                listing => return listing,
+        if self.is_own {
+            if let Some(listing) = own::list(&self.packed(archive, password), cancel)? {
+                return Ok(listing);
             }
         } else {
             let tool = reading(&self.tools, password)?.arg("-tvf").arg(archive);
@@ -190,54 +191,20 @@ impl Archives {
             if answer.ok() || !answer.out.is_empty() {
                 return Ok(listing::of_bsdtar(&answer.out, SystemTime::now()));
             }
-            complaint(&answer.complaint, password)
-        };
-        if !is_for_seven(&error) {
-            return Err(error);
+            let error = complaint(&answer.complaint, password);
+            if !is_for_seven(&error) {
+                return Err(error);
+            }
         }
-        // A 7z that hides its names too.
+        // A 7z that hides its names too, or whatever is not read here.
         let tool = seven(&self.tools)?
             .args(["l", "-slt", "-ba", "--"])
             .arg(archive);
         let answer = run(tool, password, LONGEST_LISTING, cancel)?;
         if !answer.ok() {
-            return Err(seven_complaint(&answer.complaint, password));
+            return Err(complaint(&answer.complaint, password));
         }
         Ok(listing::of_seven(&answer.out))
-    }
-
-    fn list_single(&self, archive: &Path, cancel: &Cancel) -> io::Result<Listing> {
-        let about = fs::metadata(archive)?;
-        let name = archive.file_name().unwrap_or_default();
-        let gzip = names::ends(name, b".gz") && about.len() >= 18;
-        let size = if gzip {
-            // It ends with its length, of which four bytes are kept.
-            let mut length = [0; 4];
-            read_exact_at(&fs::File::open(archive)?, &mut length, about.len() - 4)?;
-            (about.len() < 4 << 30).then_some(u64::from(u32::from_le_bytes(length)))
-        } else {
-            self.count_single(archive, cancel)?
-        };
-        Ok(Listing::new(vec![Item {
-            path: stem(name).into(),
-            folder: false,
-            link: false,
-            size,
-            modified: about.modified().ok(),
-            same_as: None,
-            dot: false,
-        }]))
-    }
-
-    /// How long one compressed file is once unpacked, found by doing so.
-    fn count_single(&self, archive: &Path, cancel: &Cancel) -> io::Result<Option<u64>> {
-        let script = unpacker(&self.tools, archive)?;
-        let counted = count_output(script, cancel)?;
-        match counted {
-            Counted::All(size) => Ok(Some(size)),
-            Counted::TooLong => Ok(None),
-            Counted::Failed(said) => Err(complaint(&said, None)),
-        }
     }
 
     /// The bytes of one file in an archive, without putting it on the disk: a page of a comic, a
@@ -256,8 +223,7 @@ impl Archives {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         if is_single(archive) {
-            let answer = run(unpacker(&self.tools, archive)?, None, most, cancel)?;
-            return answer_or(answer, None);
+            return single::read(&self.tools, archive, most, cancel);
         }
         let password = self.password(archive);
         let password = password.as_ref();
@@ -267,19 +233,18 @@ impl Archives {
             if answer.ok() {
                 return Ok(answer.out);
             }
-            Err(seven_complaint(&answer.complaint, password))
+            Err(complaint(&answer.complaint, password))
         };
         if self.packed(archive, password).starts_with_seven() {
             return with_seven();
         }
-        let bytes = if self.by_stream {
-            streams::read(&self.packed(archive, password), item, most, cancel)
-        } else {
-            let tool = reading(&self.tools, password)?.arg("-xOf").arg(archive);
-            let tool = tool.arg("--").arg(unpack::stored(item));
-            answer_or(run(tool, password, most, cancel)?, password)
-        };
-        match bytes {
+        if self.is_own {
+            let bytes = own::read(&self.packed(archive, password), item, most, cancel)?;
+            return bytes.map_or_else(with_seven, Ok);
+        }
+        let tool = reading(&self.tools, password)?.arg("-xOf").arg(archive);
+        let tool = tool.arg("--").arg(unpack::stored(item));
+        match answer_or(run(tool, password, most, cancel)?, password) {
             Err(error) if is_for_seven(&error) => with_seven(),
             other => other,
         }
@@ -338,54 +303,6 @@ fn answer_or(answer: Answer, password: Option<&Secret>) -> io::Result<Vec<u8>> {
         Ok(answer.out)
     } else {
         Err(complaint(&answer.complaint, password))
-    }
-}
-
-/// 7z is only asked about locked archives: without a password, any failure is for want of one.
-fn seven_complaint(said: &str, password: Option<&Secret>) -> io::Error {
-    match password {
-        None => Lock::error(None),
-        Some(_) => complaint(said, password),
-    }
-}
-
-enum Counted {
-    All(u64),
-    TooLong,
-    Failed(String),
-}
-
-/// Counts what a program writes, without keeping it.
-fn count_output(tool: Tool, cancel: &Cancel) -> io::Result<Counted> {
-    use std::io::Read;
-    let tool = tool.cancel(cancel).confined(NOWHERE, Sockets::None);
-    let mut running = tool.start(
-        std::process::Stdio::null(),
-        std::process::Stdio::piped(),
-        std::process::Stdio::null(),
-    )?;
-    let Some(mut out) = running.child.stdout.take() else {
-        return Ok(Counted::TooLong);
-    };
-    let begun = std::time::Instant::now();
-    let mut chunk = vec![0; 256 << 10];
-    let mut size = 0;
-    loop {
-        match out.read(&mut chunk)? {
-            0 => break,
-            read => size += read as u64,
-        }
-        if cancel.is_cancelled() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        if begun.elapsed() > LONGEST_COUNT {
-            return Ok(Counted::TooLong);
-        }
-    }
-    if running.child.wait()?.success() {
-        Ok(Counted::All(size))
-    } else {
-        Ok(Counted::Failed("It is not a compressed file".into()))
     }
 }
 
