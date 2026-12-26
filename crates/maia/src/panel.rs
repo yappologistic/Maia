@@ -1,6 +1,6 @@
 //! A panel: tabs, one of which is in front, and what is open beside its list.
 
-use crate::chrome::Kinds;
+use crate::chrome::{Held, Kinds, Revealed};
 use crate::list::{Ribbon, Spot};
 use crate::notches::Notches;
 use crate::panels::Id;
@@ -24,6 +24,10 @@ pub struct Panel {
     pub kinds: Kinds,
     /// The years beside its bar.
     pub ribbon: Ribbon,
+    /// How wide its tabs stay while the pointer closes some.
+    pub held: Option<Held>,
+    /// The tab that the strip was last scrolled to.
+    pub revealed: Option<Revealed>,
     tabs: Vec<Tab>,
     front: usize,
 }
@@ -40,6 +44,8 @@ impl Panel {
             zoomed: None,
             kinds: Kinds::default(),
             ribbon: Ribbon::default(),
+            held: None,
+            revealed: None,
             tabs: vec![tab],
             front: 0,
         }
