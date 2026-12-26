@@ -546,7 +546,8 @@ impl Entry<'_> {
             },
             size: length(self.long(offset_of!(FILE_ID_BOTH_DIR_INFO, EndOfFile))),
             used: length(self.long(offset_of!(FILE_ID_BOTH_DIR_INFO, AllocationSize))),
-            links: 1,
+            // Without a number nobody could tell that two names are of one file.
+            links: u64::from(number == [0; 16]),
             accessed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastAccessTime)),
             modified: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastWriteTime)),
             changed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, ChangeTime)),

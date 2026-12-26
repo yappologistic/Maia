@@ -195,7 +195,7 @@ fn the_disk_of_the_tests_is_here() {
 
 #[test]
 fn a_file_is_known_by_every_name_it_has() {
-    let room = Room::new("names");
+    let room = Room::new("other-names");
     let [one, two, other] = ["one", "two", "other"].map(|name| room.0.join(name));
     fs::write(&one, "same").unwrap();
     fs::write(&other, "same").unwrap();

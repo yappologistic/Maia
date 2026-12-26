@@ -278,21 +278,27 @@ mod tests {
         }));
         watch.set(&HashSet::from([root.join("a"), root.join("b")]));
         watch.set(&HashSet::from([root.join("a")]));
+        let begun = Instant::now();
         for n in 0..20 {
             fs::write(root.join(format!("a/{n}")), "x").unwrap();
         }
         fs::write(root.join("b/x"), "x").unwrap();
         // Whoever takes a change before it was told is not woken for it.
-        let begun = Instant::now();
         while woken.load(Ordering::SeqCst) == 0 {
             assert!(begun.elapsed() < Duration::from_secs(3), "nobody was woken");
             std::thread::sleep(Duration::from_millis(1));
         }
-        let changes = wait(&watch);
-        assert_eq!(changes.folders, [root.join("a")]);
-        assert!(changes.files.contains(&root.join("a/7")));
-        std::thread::sleep(SETTLE);
-        assert_eq!(watch.poll(), Changes::default());
+        let mut files = HashSet::new();
+        while !files.contains(&root.join("a/19")) {
+            let changes = wait(&watch);
+            assert_eq!(changes.folders, [root.join("a")]);
+            files.extend(changes.files);
+        }
+        assert!(files.contains(&root.join("a/7")));
+        // The first is told at once, all that follow it together, as long as it takes.
+        let most = 2 + begun.elapsed().as_millis() / SETTLE.as_millis();
+        let woken = woken.load(Ordering::SeqCst);
+        assert!(woken as u128 <= most, "woken {woken} times, not {most}");
     }
 
     #[test]

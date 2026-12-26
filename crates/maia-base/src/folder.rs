@@ -110,7 +110,8 @@ pub struct About {
     /// What it takes on the disk, in bytes. Less than its length means that parts of it are not
     /// there: holes, or shrunk.
     pub used: u64,
-    /// The names it has.
+    /// The names it has. 0 when that was not told, as Windows does not along with the names of a
+    /// folder.
     pub links: u64,
     /// When it was last read.
     pub accessed: SystemTime,
