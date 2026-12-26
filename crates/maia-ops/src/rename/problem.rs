@@ -2,11 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-/// The longest name a file can have, in bytes.
-const LONGEST: usize = 255;
+use maia_base::names::{Unfit, unfit};
 
 /// Whether something is at a path. The listing on screen can tell for its folder without the
 /// disk; for others `fs::symlink_metadata` does. The renaming itself never trusts it: it takes a
@@ -20,10 +18,8 @@ pub enum Problem {
     Empty,
     /// It is "." or "..".
     Folder,
-    /// It has a "/" or a zero byte in it.
-    Slash,
-    /// No disk takes one as long.
-    TooLong,
+    /// No file can have it on this system.
+    Unfit(Unfit),
     /// Another one of those renamed would have it too.
     Twin,
     /// Something that is not renamed has it.
@@ -32,14 +28,20 @@ pub enum Problem {
 
 impl Problem {
     /// In a few words, beside the name.
-    pub fn short(self) -> &'static str {
-        match self {
+    pub fn short(self) -> String {
+        let words = match self {
             Self::Empty | Self::Folder => "no name",
-            Self::Slash => "can't have /",
-            Self::TooLong => "too long",
+            Self::Unfit(Unfit::Letter(letter)) if !letter.is_control() => {
+                return format!("can't have {letter}");
+            }
+            Self::Unfit(Unfit::Letter(_)) => "has a letter that is not seen",
+            Self::Unfit(Unfit::End) => "can't end like that",
+            Self::Unfit(Unfit::Device) => "kept by the system",
+            Self::Unfit(Unfit::Length) => "too long",
             Self::Twin => "same as another",
             Self::Taken => "already there",
-        }
+        };
+        words.to_owned()
     }
 
     /// In a sentence, about the one `name` being typed.
@@ -47,8 +49,7 @@ impl Problem {
         match self {
             Self::Empty => "A name can't be empty".to_owned(),
             Self::Folder => format!("“{name}” is the folder itself"),
-            Self::Slash => "A name can't have “/” in it".to_owned(),
-            Self::TooLong => "That name is too long".to_owned(),
+            Self::Unfit(why) => why.to_string(),
             Self::Twin => format!("“{name}” is there twice"),
             Self::Taken => format!("“{name}” is already here"),
         }
@@ -80,16 +81,12 @@ pub(super) fn problems(plan: &[(&Path, OsString)], taken: &Taken<'_>) -> Vec<Opt
 }
 
 fn in_itself(name: &OsStr) -> Option<Problem> {
-    let bytes = name.as_bytes();
+    let bytes = name.as_encoded_bytes();
     if bytes.trim_ascii().is_empty() {
         Some(Problem::Empty)
     } else if matches!(bytes, b"." | b"..") {
         Some(Problem::Folder)
-    } else if bytes.contains(&b'/') || bytes.contains(&0) {
-        Some(Problem::Slash)
-    } else if bytes.len() > LONGEST {
-        Some(Problem::TooLong)
     } else {
-        None
+        unfit(name).map(Problem::Unfit)
     }
 }
