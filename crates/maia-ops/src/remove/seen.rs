@@ -1,19 +1,26 @@
 //! What was there before a move to another disk began, to know later what is not in the copy.
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::hash::{BuildHasher, RandomState};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use maia_base::folder::{About, Folder, Names};
 
 use crate::job::state::State;
 use crate::place::Place;
 
+/// How often a tree is looked at while something in it was written a moment ago.
+const LOOKS: usize = 3;
+
 /// How everything in a tree looked at one moment: a number for each name, made of its path, size
 /// and dates.
 ///
-/// Dates are only compared with what they were, never with a clock: a disk on the network has one
-/// of its own, and the times the kernel writes lag behind the one it tells.
+/// Whether something changed is told by its dates being others, never by a clock: a disk on the
+/// network has one of its own. Only what was written in the last moment is not taken as seen
+/// before it has stood still for a while, since a second change so soon may get the same dates.
 pub(crate) struct Seen {
     hash: RandomState,
     /// In order. Eight bytes for each file of what is moved.
@@ -21,20 +28,39 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    /// Looks at all of `at`. What it cannot look at counts as changed later.
+    /// Looks at all of `at`. What it cannot look at, and what is written to all the time, counts
+    /// as changed later.
     pub(crate) fn of(at: &Place, state: &State) -> Self {
         let mut seen = Self {
             hash: RandomState::new(),
             marks: Vec::new(),
         };
-        let mut marks = Vec::new();
+        for _ in 0..LOOKS {
+            let rest = seen.look(at, state);
+            if rest.is_zero() || state.check().is_err() {
+                break;
+            }
+            std::thread::sleep(rest);
+        }
+        seen
+    }
+
+    /// Looks once, and says how long to wait for what was left out as too new.
+    fn look(&mut self, at: &Place, state: &State) -> Duration {
+        let (mut marks, mut rest) = (Vec::new(), Duration::ZERO);
         walk(at, |folder, name, about| {
-            marks.extend(about.map(|about| seen.mark(folder, name, about, has_others(about))));
+            if let Some(about) = about {
+                let unsure = about.unsure_for();
+                rest = rest.max(unsure);
+                if unsure.is_zero() {
+                    marks.push(self.mark(folder, name, about, has_others(about)));
+                }
+            }
             state.check().is_ok()
         });
         marks.sort_unstable();
-        seen.marks = marks;
-        seen
+        self.marks = marks;
+        rest
     }
 
     /// The first thing found at or below `at` that is not as it was.
@@ -44,10 +70,19 @@ impl Seen {
         })
     }
 
-    /// Whether `name` in the folder that is open and at `path` is as it was.
-    pub(super) fn is_same(&self, open: &Folder, path: &Path, name: &OsStr) -> bool {
-        open.look(name)
-            .is_ok_and(|about| self.has(path, name, &about))
+    /// An error unless `name` in the folder that is open and at `path` is as it was. While what
+    /// comes back is there it stays so, where the system can see to that.
+    pub(super) fn hold(
+        &self,
+        open: &Folder,
+        path: &Path,
+        name: &OsStr,
+    ) -> io::Result<Option<File>> {
+        match open.look_and_hold(name) {
+            Ok((about, held)) if self.has(path, name, &about) => Ok(held),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Err(super::has_changed()),
+        }
     }
 
     fn has(&self, folder: &Path, name: &OsStr, about: &About) -> bool {

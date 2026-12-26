@@ -502,7 +502,7 @@ impl App {
             return self.go_up(id);
         }
         let tab = self.tab();
-        let Some(at) = tab.choice.at(&tab.view) else {
+        let Some(at) = tab.at() else {
             return;
         };
         let Some((item, path)) = tab.item(at).zip(tab.path_of(at)) else {

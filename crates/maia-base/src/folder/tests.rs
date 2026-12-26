@@ -174,6 +174,48 @@ fn a_folder_in_use_stays_the_same_one() {
     assert!(room.0.join(at).exists());
 }
 
+#[test]
+fn two_changes_in_one_moment_are_told_apart_after_a_while() {
+    let room = Room::new("moment");
+    let folder = Folder::hold(&room.0).unwrap();
+    for _ in 0..5 {
+        fs::write(room.0.join("a"), "one").unwrap();
+        let new = folder.look(os("a")).unwrap();
+        assert!(!new.unsure_for().is_zero(), "it was written just now");
+        std::thread::sleep(new.unsure_for());
+        let settled = folder.look(os("a")).unwrap();
+        assert!(settled.unsure_for().is_zero());
+        fs::write(room.0.join("a"), "two").unwrap();
+        assert_ne!(folder.look(os("a")).unwrap().changed, settled.changed);
+    }
+}
+
+#[test]
+fn nobody_writes_to_a_file_that_is_held_where_that_can_be() {
+    let room = Room::new("rest");
+    let folder = Folder::hold(&room.0).unwrap();
+    let path = room.0.join("a");
+    fs::write(&path, "words").unwrap();
+    let writes = || fs::File::options().write(true).open(&path);
+    let (about, held) = folder.look_and_hold(os("a")).unwrap();
+    assert_eq!((about.kind, about.size), (Kind::File, 5));
+    assert_eq!(writes().is_err(), cfg!(windows));
+    assert!(folder.file_at_rest(os("a")).is_ok(), "reading is no harm");
+    // It can still go while it is held, and whoever writes to it first is not disturbed.
+    drop(held);
+    let writer = writes().unwrap();
+    assert_eq!(folder.look_and_hold(os("a")).is_err(), cfg!(windows));
+    assert_eq!(folder.file_at_rest(os("a")).is_err(), cfg!(windows));
+    drop(writer);
+    let held = folder.look_and_hold(os("a")).unwrap();
+    folder.remove_file(os("a")).unwrap();
+    drop(held);
+    assert!(!path.exists());
+    fs::create_dir(room.0.join("b")).unwrap();
+    let (about, held) = folder.look_and_hold(os("b")).unwrap();
+    assert!(about.is_folder() && held.is_none());
+}
+
 /// Makes `at` lead to the folder `to`, in the way that anybody may on this system.
 fn lead(at: &Path, to: &Path) {
     #[cfg(unix)]

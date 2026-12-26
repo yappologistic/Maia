@@ -146,7 +146,8 @@ impl App {
     /// Looks at the pictures of the list, from the one at the keyboard on.
     pub(crate) fn view_pictures(&mut self) {
         let panel = self.panels.active();
-        let here = self.tab().choice.cursor;
+        let tab = self.tab();
+        let here = tab.choice.cursor.or_else(|| tab.in_front());
         self.view_from(panel, here);
     }
 
@@ -200,7 +201,8 @@ impl App {
         let Some(tab) = self.tab_of(id) else {
             return [None, None];
         };
-        let here = tab.choice.cursor.and_then(|id| tab.view.place(id));
+        let here = tab.choice.cursor.or_else(|| tab.in_front());
+        let here = here.and_then(|id| tab.view.place(id));
         let at = |place: Option<usize>| shot_of(tab, *tab.view.items.get(place?)?);
         [
             at(here.and_then(|here| here.checked_sub(1))),
