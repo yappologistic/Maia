@@ -1,5 +1,7 @@
 //! Columns, the stack and pictures by day.
 
+use std::path::is_separator;
+
 use maia_config::Command;
 
 use super::{FRAME, Stage};
@@ -8,7 +10,11 @@ use super::{FRAME, Stage};
 fn column(stage: &Stage, path: &str) -> Vec<String> {
     let number = stage.window.state.tab().id;
     let folder = stage.path(path);
-    let folder = folder.to_str().unwrap().trim_end_matches('/').to_owned();
+    let folder = folder
+        .to_str()
+        .unwrap()
+        .trim_end_matches(is_separator)
+        .to_owned();
     let within = format!("column/{number}/{folder}").replace('/', "%2F") + "/";
     let all = stage.window.elements();
     let rows = all.iter().filter(|el| {
@@ -21,7 +27,11 @@ fn column(stage: &Stage, path: &str) -> Vec<String> {
 /// The key of the item `name` in the column of `path`.
 fn cell(stage: &Stage, path: &str, name: &str) -> String {
     let folder = stage.path(path);
-    let folder = folder.to_str().unwrap().trim_end_matches('/').to_owned();
+    let folder = folder
+        .to_str()
+        .unwrap()
+        .trim_end_matches(is_separator)
+        .to_owned();
     let all = stage.window.elements();
     let within = folder.replace('/', "%2F") + "/rows";
     let mut found = all
