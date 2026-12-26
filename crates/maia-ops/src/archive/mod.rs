@@ -331,7 +331,7 @@ fn count_output(tool: Tool, cancel: &Cancel) -> io::Result<Counted> {
         std::process::Stdio::piped(),
         std::process::Stdio::null(),
     )?;
-    let Some(mut out) = running.0.stdout.take() else {
+    let Some(mut out) = running.child.stdout.take() else {
         return Ok(Counted::TooLong);
     };
     let begun = std::time::Instant::now();
@@ -349,7 +349,7 @@ fn count_output(tool: Tool, cancel: &Cancel) -> io::Result<Counted> {
             return Ok(Counted::TooLong);
         }
     }
-    if running.0.wait()?.success() {
+    if running.child.wait()?.success() {
         Ok(Counted::All(size))
     } else {
         Ok(Counted::Failed("It is not a compressed file".into()))

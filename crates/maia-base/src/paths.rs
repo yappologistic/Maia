@@ -1,44 +1,43 @@
-//! Where things are kept, by the XDG base directory rules.
+//! Where things are kept: by the XDG base directory rules on Linux, and where each of the other
+//! systems has them unless the environment follows those rules there too.
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
 
-/// The folder of ours inside each base directory.
-const OURS: &str = "maia";
+use crate::sys::places;
 
-/// The person's home folder; `/` when the system names none.
+/// The person's home folder; the top when the system names none.
 pub fn home() -> PathBuf {
-    env::home_dir()
-        .filter(|home| home.is_absolute())
-        .unwrap_or_else(|| PathBuf::from("/"))
+    let home = env::home_dir().filter(|home| home.is_absolute());
+    home.unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR_STR))
 }
 
 /// A base directory from the environment. The specification has relative ones ignored.
-fn base(variable: &str, below_home: &str) -> PathBuf {
+fn base(variable: &str, otherwise: impl FnOnce(&Path) -> PathBuf) -> PathBuf {
     env::var_os(variable)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home().join(below_home))
+        .unwrap_or_else(|| otherwise(&home()))
 }
 
 /// `$XDG_CONFIG_HOME`, shared with every program.
 pub fn config_home() -> PathBuf {
-    base("XDG_CONFIG_HOME", ".config")
+    base("XDG_CONFIG_HOME", places::config)
 }
 
 /// `$XDG_DATA_HOME`, shared with every program.
 pub fn data_home() -> PathBuf {
-    base("XDG_DATA_HOME", ".local/share")
+    base("XDG_DATA_HOME", places::data)
 }
 
 /// `$XDG_STATE_HOME`, shared with every program.
 pub fn state_home() -> PathBuf {
-    base("XDG_STATE_HOME", ".local/state")
+    base("XDG_STATE_HOME", places::state)
 }
 
 /// `$XDG_CACHE_HOME`, shared with every program.
 pub fn cache_home() -> PathBuf {
-    base("XDG_CACHE_HOME", ".cache")
+    base("XDG_CACHE_HOME", places::cache)
 }
 
 /// `$XDG_RUNTIME_DIR`, when the session has one.
@@ -55,17 +54,18 @@ pub fn bin_home() -> PathBuf {
 
 /// The data directories of the system, most important first (`$XDG_DATA_DIRS`).
 pub fn data_dirs() -> Vec<PathBuf> {
-    list("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    list("XDG_DATA_DIRS", places::system_data)
 }
 
 /// The configuration directories of the system, most important first (`$XDG_CONFIG_DIRS`).
 pub fn config_dirs() -> Vec<PathBuf> {
-    list("XDG_CONFIG_DIRS", "/etc/xdg")
+    list("XDG_CONFIG_DIRS", places::system_config)
 }
 
-fn list(variable: &str, otherwise: &str) -> Vec<PathBuf> {
-    let dirs = env::var_os(variable).filter(|dirs| !dirs.is_empty());
-    let dirs = dirs.unwrap_or_else(|| otherwise.into());
+fn list(variable: &str, otherwise: impl FnOnce() -> Vec<PathBuf>) -> Vec<PathBuf> {
+    let Some(dirs) = env::var_os(variable).filter(|dirs| !dirs.is_empty()) else {
+        return otherwise();
+    };
     env::split_paths(&dirs)
         .filter(|path| path.is_absolute())
         .collect()
@@ -73,56 +73,44 @@ fn list(variable: &str, otherwise: &str) -> Vec<PathBuf> {
 
 /// Settings.
 pub fn config_dir() -> PathBuf {
-    config_home().join(OURS)
+    config_home().join(places::OUR_CONFIG)
 }
 
 /// What the person made: bookmarks, layouts, smart folders.
 pub fn data_dir() -> PathBuf {
-    data_home().join(OURS)
+    data_home().join(places::OUR_DATA)
 }
 
 /// What a run leaves for the next one: the session, undo, the crash log.
 pub fn state_dir() -> PathBuf {
-    state_home().join(OURS)
+    state_home().join(places::OUR_STATE)
 }
 
 /// What can be made again.
 pub fn cache_dir() -> PathBuf {
-    cache_home().join(OURS)
+    cache_home().join(places::OUR_CACHE)
 }
 
-/// A path as a person writes it: `~`, `~/…` and `$NAME` stand for what they mean.
+/// A path as a person writes it: `~`, `~/…` and the names of variables, written as the system has
+/// them, stand for what they mean.
 pub fn expand(typed: &str) -> PathBuf {
     let typed = typed.trim();
-    let (mut out, rest) = match typed.strip_prefix('~') {
-        Some("") => return home(),
-        Some(rest) if rest.starts_with('/') => (home().into_os_string(), rest),
-        _ => (std::ffi::OsString::new(), typed),
-    };
-    let mut pieces = rest.split('$');
-    out.push(pieces.next().unwrap_or_default());
-    for piece in pieces {
-        let end = piece
-            .find(|c: char| !c.is_alphanumeric() && c != '_')
-            .unwrap_or(piece.len());
-        let (name, after) = piece.split_at(end);
-        match env::var_os(name) {
-            Some(value) if !name.is_empty() => out.push(value),
-            _ => {
-                out.push("$");
-                out.push(name);
-            }
+    match typed.strip_prefix('~') {
+        Some("") => home(),
+        Some(rest) if rest.starts_with(is_separator) => {
+            let mut path = home().into_os_string();
+            path.push(places::expand(rest));
+            path.into()
         }
-        out.push(after);
+        _ => places::expand(typed).into(),
     }
-    PathBuf::from(out)
 }
 
 /// `path` with the home folder written as `~`, for showing.
 pub fn short(path: &Path) -> String {
     match path.strip_prefix(home()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.display()),
+        Ok(rest) => Path::new("~").join(rest).display().to_string(),
         Err(_) => path.display().to_string(),
     }
 }
@@ -136,22 +124,29 @@ mod tests {
         let home = home();
         assert_eq!(expand(" ~ "), home);
         assert_eq!(expand("~/a b"), home.join("a b"));
-        assert_eq!(
-            expand("$HOME/x"),
-            PathBuf::from(env::var_os("HOME").unwrap()).join("x")
-        );
-        assert_eq!(
-            expand("/a/$NOT_A_NAME_ANYONE_SET/b"),
-            PathBuf::from("/a/$NOT_A_NAME_ANYONE_SET/b")
-        );
-        assert_eq!(expand("/price $"), PathBuf::from("/price $"));
         assert_eq!(expand("~other/x"), PathBuf::from("~other/x"));
+        assert_eq!(expand("/price $ 5%"), PathBuf::from("/price $ 5%"));
     }
 
     #[test]
     fn home_is_written_short() {
         assert_eq!(short(&home()), "~");
-        assert_eq!(short(&home().join("a/b")), "~/a/b");
+        let below = Path::new("~").join("a").join("b");
+        assert_eq!(
+            short(&home().join("a").join("b")),
+            below.display().to_string()
+        );
         assert_eq!(short(Path::new("/nowhere/at/all")), "/nowhere/at/all");
+    }
+
+    #[test]
+    fn every_kind_of_file_has_a_folder_of_its_own() {
+        let ours = [config_dir(), data_dir(), state_dir(), cache_dir()];
+        for (at, one) in ours.iter().enumerate() {
+            assert!(one.is_absolute(), "{}", one.display());
+            for other in ours.iter().skip(at + 1) {
+                assert_ne!(one, other);
+            }
+        }
     }
 }

@@ -359,7 +359,7 @@ fn a_tag_is_renamed_and_removed_on_every_file() {
     assert!(!stage.shows("Rename Tag…"));
     stage.press("escape");
     choose(&mut stage, "office", "Remove from All Files…");
-    stage.sees("2 files");
+    stage.sees("2 files in your home folder have it. The files stay as they are otherwise.");
     assert_eq!(read(&stage, "a.txt"), ["office"], "it asks first");
     stage.click("tag-remove/yes");
     stage.comes_to("no file has it", |stage| {
