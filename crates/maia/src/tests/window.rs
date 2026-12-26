@@ -375,3 +375,23 @@ fn a_page_beside_the_list_goes_along_as_far_as_it_says() {
     stage.run(Command::ToggleInspector);
     assert!(!stage.shows("A page") && stage.app().panels.now().inspector);
 }
+
+#[test]
+fn what_is_said_stands_in_the_middle_of_the_files() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.app().notices.say("Done");
+    let mut middles = || {
+        stage.rest();
+        let app = stage.app();
+        let files = app.frame((1000.0, 700.0)).files;
+        let key = format!("notice/{}", app.notices.all()[0].id);
+        let [x, _, wide, _] = stage.rect(&key);
+        let middles = [x + wide / 2.0, files.x + files.w / 2.0];
+        stage.run(Command::ToggleSidebar);
+        middles
+    };
+    let [beside, alone] = [middles(), middles()];
+    assert!((beside[0] - beside[1]).abs() < 1.0, "{beside:?}");
+    assert!((alone[0] - alone[1]).abs() < 1.0, "{alone:?}");
+    assert!(beside[0] > alone[0] + 50.0);
+}
