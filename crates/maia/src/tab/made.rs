@@ -19,7 +19,7 @@ pub(super) struct Awaited {
 
 impl Tab {
     /// Chooses what was just made, once it is there. It may be a listing or two away: the folder
-    /// was perhaps being read when the change began.
+    /// was perhaps being read when the change began, or in the middle of it.
     pub(super) fn choose_awaited(&mut self) {
         let Some(awaited) = &self.awaited else {
             return;
@@ -30,12 +30,20 @@ impl Tab {
         }
         let paths = awaited.paths.iter().map(PathBuf::as_path);
         let chosen = self.listing.find(paths);
-        if let Some(first) = chosen.first().copied() {
+        let is_whole = chosen.len() >= awaited.paths.len();
+        if let Some(first) = chosen.first().copied()
+            && (is_whole || chosen.iter().any(|id| !self.choice.marks.has(*id)))
+        {
             self.choice.put_back(chosen, Some(first));
             self.glance = Some(Glance::Cursor);
+        }
+        if is_whole || !self.awaits() {
             self.awaited = None;
-        } else if !self.awaits() {
-            self.awaited = None;
+            return;
+        }
+        let marked = self.marked();
+        if let Some(awaited) = &mut self.awaited {
+            awaited.before = marked;
         }
     }
 

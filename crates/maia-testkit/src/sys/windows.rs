@@ -93,6 +93,12 @@ pub(super) fn hide_dotted(at: &Path) {
     assert!(done.ok(), "{done:?}");
 }
 
+pub(super) fn mark(at: &Path) -> bool {
+    let mut stream = at.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").is_ok()
+}
+
 pub(super) fn make_pipe(_: &Path) -> bool {
     false
 }

@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use maia_base::Sockets;
 use maia_base::files::{may_write, writable};
+use maia_base::internet::Mark;
 use maia_base::tool::{Tool, Tools};
 use maia_base::work::lock;
 
@@ -124,6 +125,15 @@ fn by_name(
     Names::new(patterns, 0).hand_to(tool.args(["--null", "-T"]))
 }
 
+/// Marks all that was unpacked into `folder` as from the internet, if `archive` is. Whoever unpacks
+/// it, none does this.
+pub(super) fn pass_mark_on(archive: &Path, folder: &Path, state: &State) -> io::Result<()> {
+    match Mark::of(archive)? {
+        Some(mark) => mark.give(folder, &|| state.check()),
+        None => Ok(()),
+    }
+}
+
 /// What was unpacked at `path` in the folder of `inside`. No link on the way is followed: an
 /// archive could have one that leads into the person's own files, which would then be moved away as
 /// if unpacked.
@@ -206,6 +216,7 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
             state.remark(&archive.join(path), Note::Renamed);
         }
     }
+    pass_mark_on(archive, &folder, state)?;
     let land = if paths.is_empty() {
         vec![only_one(&folder)?.map_or_else(
             || (all.clone(), all.clone()),

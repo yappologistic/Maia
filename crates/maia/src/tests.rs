@@ -235,6 +235,13 @@ impl Stage {
         })
     }
 
+    /// Has one of the computer's own programs work in the folder that is shown. Whether it did.
+    pub fn done_by(&self, program: &str, args: &[&str]) -> bool {
+        let tool = Tools::system().tool(program).unwrap();
+        let tool = tool.within(&self.path("")).args(args);
+        tool.run().unwrap().ok()
+    }
+
     /// Makes an application that opens files of `kind` and writes what it was given to the
     /// returned file. None on a system that knows its programs itself: a test starts none of those.
     pub fn application(&self, id: &str, name: &str, kind: &str) -> Option<PathBuf> {

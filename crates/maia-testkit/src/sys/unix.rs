@@ -58,6 +58,16 @@ pub(super) fn hide_dotted(at: &Path) {
     assert!(name.starts_with(b"."), "only a dot hides a file");
 }
 
+/// macOS alone has the program or, where another system has one too, takes that name.
+pub(super) fn mark(at: &Path) -> bool {
+    let Ok(tool) = Tools::system().tool("xattr") else {
+        return false;
+    };
+    let mark = "0083;5f5e1000;Browser;";
+    let tool = tool.args(["-w", "com.apple.quarantine", mark]).arg(at);
+    tool.run().is_ok_and(|answer| answer.ok())
+}
+
 pub(super) fn make_pipe(at: &Path) -> bool {
     let tool = Tools::system().tool("mkfifo").expect("mkfifo");
     tool.arg(at).run().expect("a pipe").ok()
