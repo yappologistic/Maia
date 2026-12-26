@@ -53,9 +53,9 @@ pub fn more(about: &Metadata, moment: impl Fn(i64) -> String) -> Vec<(&'static s
     ]
 }
 
-/// Lets a file be run.
+/// Says who may do what with a file.
 #[cfg(any(test, feature = "pictures"))]
-pub fn make_runnable(path: &std::path::Path) -> std::io::Result<()> {
+pub fn set_mode(path: &std::path::Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
 }

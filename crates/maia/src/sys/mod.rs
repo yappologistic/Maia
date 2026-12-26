@@ -11,7 +11,7 @@ use unix as system;
 use windows as system;
 
 #[cfg(any(test, feature = "pictures"))]
-pub use system::make_runnable;
+pub use system::set_mode;
 pub use system::{more, owned, rights};
 
 /// Whose a file is, and what they may do with it. All of it is nothing where files have no such

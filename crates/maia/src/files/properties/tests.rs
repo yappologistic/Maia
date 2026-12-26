@@ -1,9 +1,10 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
+use maia_base::can;
 use maia_config::Command;
 
 use super::{LIVELY, Properties};
+use crate::sys;
 use crate::tests::Stage;
 
 /// The checksum of "a.txt", which is what `a.txt` has in it.
@@ -11,13 +12,13 @@ const SHA: &str = "18b7cb099a9ea3f50ba899b5ba81e0d377a5f3b16f8f6eeb8b3e58cd4692b
 
 fn mode(stage: &Stage, name: &str) -> u32 {
     let about = fs::metadata(stage.path(name)).unwrap();
-    about.permissions().mode() & 0o7777
+    sys::owned(&about).mode
 }
 
 fn open(files: &[&str], chosen: &[&str]) -> Stage {
     let mut stage = Stage::new(files);
     for name in files.iter().filter(|name| !name.ends_with('/')) {
-        fs::set_permissions(stage.path(name), fs::Permissions::from_mode(0o644)).unwrap();
+        sys::set_mode(&stage.path(name), 0o644).unwrap();
     }
     stage.select(chosen);
     stage.run(Command::Properties);
@@ -27,9 +28,10 @@ fn open(files: &[&str], chosen: &[&str]) -> Stage {
 #[test]
 fn the_facts_of_a_file_and_of_the_folder_when_nothing_is_chosen() {
     let mut stage = open(&["a.txt", "folder/"], &["a.txt"]);
-    for words in ["a.txt", "5 B", "Modified", "0644  -rw-r--r--", "free of"] {
+    for words in ["a.txt", "5 B", "Modified", "free of"] {
         assert!(stage.shows(words), "no {words}");
     }
+    assert_eq!(stage.shows("0644  -rw-r--r--"), can::PERMISSIONS);
     stage.click("properties/copy");
     let folder = stage.path("");
     assert_eq!(
@@ -46,6 +48,9 @@ fn the_facts_of_a_file_and_of_the_folder_when_nothing_is_chosen() {
 
 #[test]
 fn rights_change_on_the_disk_only_when_it_is_said() {
+    if !can::PERMISSIONS {
+        return;
+    }
     let mut stage = open(&["a.txt", "b.txt"], &["a.txt", "b.txt"]);
     assert!(stage.shows("2 files"));
     stage.click("properties/group/write");
@@ -64,6 +69,9 @@ fn rights_change_on_the_disk_only_when_it_is_said() {
 
 #[test]
 fn many_items_are_read_again_once_they_are_changed() {
+    if !can::PERMISSIONS {
+        return;
+    }
     let names: Vec<String> = (0..=LIVELY).map(|at| format!("{at:03}.txt")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut stage = open(&names, &names);
@@ -78,6 +86,9 @@ fn many_items_are_read_again_once_they_are_changed() {
 
 #[test]
 fn what_is_in_a_folder_changes_only_when_that_is_wanted() {
+    if !can::PERMISSIONS {
+        return;
+    }
     let mut stage = open(&["folder/a.txt"], &["folder"]);
     let before = mode(&stage, "folder/a.txt");
     stage.click("properties/others/read");

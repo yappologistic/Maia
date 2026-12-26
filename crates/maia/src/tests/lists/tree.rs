@@ -13,7 +13,7 @@ fn deep() -> Stage {
         (1000.0, 700.0),
         &["a/x/deep/leaf", "a/y", "b/c/d.txt", "e.txt"],
     );
-    std::os::unix::fs::symlink(stage.path("a"), stage.path("b/round")).unwrap();
+    assert!(maia_testkit::link(stage.path("a"), &stage.path("b/round")));
     fs::create_dir_all(stage.path("b/.dark/night")).unwrap();
     stage.app().set_zoom(0.1);
     stage.rest();
