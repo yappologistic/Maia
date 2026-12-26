@@ -211,49 +211,6 @@ pub fn card(app: &App, panel: &Panel, room: [f32; 2]) -> Option<(El, f32)> {
     }
     let document = readme.document.as_ref()?;
     let look = &app.look;
-    let c = &look.colors;
-    let name = readme.file.as_ref().map(|(path, _)| app.name_of_path(path));
-    let is_large = readme.is_large;
-    let (icon, says) = if is_large {
-        (&icons::MINIMIZE_2, "Show less")
-    } else {
-        (&icons::MAXIMIZE_2, "Show all")
-    };
-    let head = rune::row()
-        .size(room[0], HEAD)
-        .pl(PAD)
-        .pr(8.0)
-        .gap(8.0)
-        .items_center()
-        .child(rune::icon(&icons::BOOK_OPEN, 14.0).color(c.quiet))
-        .child(
-            line(name.unwrap_or_default(), style::META, c.quiet)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0)
-                .shrink(),
-        )
-        .child(
-            IconButton::new(look, format!("readme/{id}/size"), icon, says)
-                .size(24.0)
-                .on_press(move |app: &mut App, _: &mut Tx| {
-                    if let Some(readme) = app.inspect.readmes.get_mut(&id) {
-                        readme.is_large = !readme.is_large;
-                    }
-                })
-                .el(),
-        )
-        .child(
-            IconButton::new(
-                look,
-                format!("readme/{id}/hide"),
-                &icons::X,
-                "Hide this folder's README",
-            )
-            .size(24.0)
-            .on_press(move |app: &mut App, _: &mut Tx| app.hide_readme(id))
-            .el(),
-        );
     let column = (room[0] - 2.0 * PAD).min(WIDEST);
     let rest = document.is_cut().then(|| {
         let path = readme.file.as_ref().map(|(path, _)| path.clone());
@@ -290,14 +247,62 @@ pub fn card(app: &App, panel: &Panel, room: [f32; 2]) -> Option<(El, f32)> {
         .role("region")
         .label("README of this folder")
         .size(room[0], high)
-        .fill(c.sheet)
+        .fill(look.colors.sheet)
         .clip_soft(0.0)
         .child(hairline(look))
-        .child(head)
+        .child(head(app, id, readme, room[0]))
         .child(body)
         .child(hairline(look))
         .child(handle(app, id, room, high));
     Some((card, high))
+}
+
+/// The name of the file, and the buttons for all of the card.
+fn head(app: &App, id: Id, readme: &Readme, wide: f32) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let name = readme.file.as_ref().map(|(path, _)| app.name_of_path(path));
+    let is_large = readme.is_large;
+    let (icon, says) = if is_large {
+        (&icons::MINIMIZE_2, "Show less")
+    } else {
+        (&icons::MAXIMIZE_2, "Show all")
+    };
+    rune::row()
+        .size(wide, HEAD)
+        .pl(PAD)
+        .pr(8.0)
+        .gap(8.0)
+        .items_center()
+        .child(rune::icon(&icons::BOOK_OPEN, 14.0).color(c.quiet))
+        .child(
+            line(name.unwrap_or_default(), style::META, c.quiet)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0)
+                .shrink(),
+        )
+        .child(
+            IconButton::new(look, format!("readme/{id}/size"), icon, says)
+                .size(24.0)
+                .on_press(move |app: &mut App, _: &mut Tx| {
+                    if let Some(readme) = app.inspect.readmes.get_mut(&id) {
+                        readme.is_large = !readme.is_large;
+                    }
+                })
+                .el(),
+        )
+        .child(
+            IconButton::new(
+                look,
+                format!("readme/{id}/hide"),
+                &icons::X,
+                "Hide this folder's README",
+            )
+            .size(24.0)
+            .on_press(move |app: &mut App, _: &mut Tx| app.hide_readme(id))
+            .el(),
+        )
 }
 
 /// The upper edge of the card, which makes it higher and lower.

@@ -5,12 +5,12 @@ use maia_text::database::{Database, Kind, Unreadable};
 use maia_ui::{hairline, icons, line, style};
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx};
 
+use super::bar;
 use super::grid::Grid;
 use super::show::{Place, Show};
 use super::wait::{Wait, said};
 use crate::app::App;
 use crate::panels::Id;
-use crate::popup::Lines;
 
 /// The height of one table in the list.
 const ROW: f32 = 28.0;
@@ -157,16 +157,11 @@ impl Show for Base {
             Some((of, Ok(grid))) if *of == self.chosen => grid.words(),
             _ => say::count(self.count(), "table", "tables"),
         };
-        let words = line(words, style::META, app.look.colors.quiet);
-        vec![words.grow(1.0).min_w(0.0).shrink()]
+        bar::told(app, words)
     }
 
     fn has_letters(&self) -> bool {
         true
-    }
-
-    fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
-        super::text::text_sizes(app, lines);
     }
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {

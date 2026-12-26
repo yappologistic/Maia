@@ -186,7 +186,7 @@ impl App {
     }
 
     pub(crate) fn is_trash(&self, tab: &Tab) -> bool {
-        maia_ops::destination::is_trash(&tab.path, &self.engines.around.trash)
+        self.engines.around.bin.holds(&tab.path)
     }
 
     /// Git for the engines that ask it about projects; `None` where there is none.

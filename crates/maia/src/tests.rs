@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::tool::Tools;
 use maia_config::Command;
+use maia_config::keys::CONTROL_APART;
 use maia_desktop::place::{Display, Folders, Kernel, Session};
 use maia_desktop::program::Program;
 use maia_testkit::TempFolder;
@@ -12,7 +13,6 @@ use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 
 use crate::app::App;
 use crate::engines::Surroundings;
-use crate::jobs::Asked;
 
 mod astray;
 mod bars;
@@ -35,6 +35,7 @@ mod options;
 mod palette;
 mod panels;
 mod places;
+mod rest;
 mod servers;
 mod side;
 mod start;
@@ -120,7 +121,6 @@ impl Stage {
             kernel: Kernel::stand_in(&at("kernel")),
             tools: Tools::stand_ins(&at("tools")),
             shell: maia_term::Program::new("/bin/sh"),
-            trash: at("trash"),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
             cache: home.join(".cache"),
             ours: home.join(".cache/maia"),
@@ -240,65 +240,6 @@ impl Stage {
         self.rest();
     }
 
-    /// Waits until lists are read and changes to files are over, and draws until nothing moves.
-    pub fn rest(&mut self) {
-        let (mut moves, mut rested) = (true, 0);
-        for _ in 0..2_000 {
-            self.window.update(|app, _| app.settle());
-            moves = self.window.frame(FRAME);
-            let app = &self.window.state;
-            let open = app.dialog.as_deref();
-            let is_busy = app.views.is_busy() || open.is_some_and(crate::dialog::Dialog::is_busy);
-            // Behind a paused job, or one with an open question, others wait.
-            let stands = app.jobs.running.iter().any(|it| {
-                let asked = &it.asked;
-                it.job.is_paused() || matches!(asked, Asked::Left(_) | Asked::Waits(_))
-            });
-            let is_busy = is_busy || app.git.is_changing();
-            let over = open.is_some() || stands || app.jobs.running.is_empty();
-            if !moves
-                && over
-                && !is_busy
-                && !app.inspect_reads()
-                && !app.sidebar.is_looking()
-                && app.later.is_empty()
-                && app.launching.is_empty()
-                && app.name_next.is_none()
-            {
-                // Twice in a row: what was changed on the disk can be on its way here.
-                rested += 1;
-                if rested == 2 {
-                    return;
-                }
-            } else {
-                rested = 0;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        let app = &self.window.state;
-        panic!(
-            "it never comes to rest: moves {moves}, {} jobs, waits to name {:?}",
-            app.jobs.running.len(),
-            app.name_next
-        );
-    }
-
-    /// Draws until it is so, for what works out of sight.
-    pub fn comes_to(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
-        // Only what never comes takes this long, however busy the computer is.
-        let end = std::time::Instant::now() + std::time::Duration::from_mins(1);
-        while std::time::Instant::now() < end {
-            self.window.frame(FRAME);
-            if is(self) {
-                return self.rest();
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        let elements = self.window.elements();
-        let words: Vec<_> = elements.into_iter().filter_map(|el| el.text).collect();
-        panic!("it never comes to this: {what}\non screen: {words:?}");
-    }
-
     /// Waits until these words are on screen.
     pub fn sees(&mut self, words: &str) {
         self.comes_to(words, |stage| stage.shows(words));
@@ -335,21 +276,42 @@ impl Stage {
         for _ in 0..times {
             // What it did is over meanwhile, as jobs with small files are.
             std::thread::sleep(std::time::Duration::from_millis(3));
-            self.window.update(|app, _| app.settle());
+            self.window.update(|app, _| _ = app.settle());
             self.window.frame(2.0 * FRAME);
             self.window.repeat_key(Self::key_of(keys));
         }
         self.rest();
     }
 
-    fn key_of(keys: &str) -> KeyEvent {
+    /// The keys that are held with others: by their names, or for what they mean while something
+    /// is dragged. `ctrl` is the one that commands are given with, Command on macOS.
+    pub fn mods_of(keys: &str) -> Mods {
         let mut mods = Mods::default();
+        for key in keys.split(' ') {
+            let (copying, linking) = if CONTROL_APART {
+                ("alt", "alt ctrl")
+            } else {
+                ("ctrl", "ctrl shift")
+            };
+            mods |= match key {
+                "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
+                "ctrl" => Mods::CMD | Mods::CTRL,
+                "shift" => Mods::SHIFT,
+                "alt" => Mods::ALT,
+                "copying" => Self::mods_of(copying),
+                "linking" => Self::mods_of(linking),
+                _ => Mods::NONE,
+            };
+        }
+        mods
+    }
+
+    fn key_of(keys: &str) -> KeyEvent {
+        let mods = Self::mods_of(keys);
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" => (mods.ctrl, mods.cmd) = (true, true),
-                "shift" => mods.shift = true,
-                "alt" => mods.alt = true,
+                "ctrl" | "shift" | "alt" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,
@@ -369,7 +331,7 @@ impl Stage {
                     let number = named.trim_start_matches('f');
                     key = Key::Function(number.parse().unwrap());
                 }
-                letter if mods.ctrl => key = Key::Command(letter.chars().next().unwrap()),
+                letter if mods.cmd => key = Key::Command(letter.chars().next().unwrap()),
                 letter => key = Key::Text(letter.to_owned()),
             }
         }
@@ -477,12 +439,7 @@ impl Stage {
 
     /// Holds these keys down for the presses that follow, "" for none.
     pub fn hold(&mut self, keys: &str) {
-        let mods = Mods {
-            ctrl: keys.contains("ctrl"),
-            cmd: keys.contains("ctrl"),
-            shift: keys.contains("shift"),
-            ..Mods::default()
-        };
+        let mods = Self::mods_of(keys);
         self.window
             .physical_input(rune::PhysicalInput::Modifiers(mods));
         self.window.frame(FRAME);
@@ -497,8 +454,7 @@ impl Stage {
             let by = notches / notches.abs().ceil();
             let mut turn = rune::WheelEvent::new(0.0, by * 40.0).at(at.0, at.1);
             turn.ticks = Some(by);
-            (turn.mods.ctrl, turn.mods.cmd) = (keys.contains("ctrl"), keys.contains("ctrl"));
-            turn.mods.shift = keys.contains("shift");
+            turn.mods = Self::mods_of(keys);
             self.window.wheel_event(turn);
         }
         self.hold("");

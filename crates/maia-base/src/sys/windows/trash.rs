@@ -48,6 +48,9 @@ use guard::{Guard, Seen, place};
 use list::List;
 use net::Net;
 
+/// What stands for the bins of all disks together, as the shell writes it.
+pub const FRONT: &str = "shell:RecycleBinFolder";
+
 /// Where something is in the bin.
 type Thrown = io::Result<PathBuf>;
 

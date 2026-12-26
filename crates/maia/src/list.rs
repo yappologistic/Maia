@@ -13,6 +13,7 @@ mod ribbon;
 mod tiles;
 mod zoom;
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,7 +23,7 @@ use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
 use maia_ops::archive::Lock;
 use maia_ui::{Button, Look, dot, empty, icons, spinner, style};
-use rune::{Color, El, ScrollPos, Span, Tx, WheelEvent};
+use rune::{Color, El, Icon, ScrollPos, Span, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
@@ -162,6 +163,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     };
     let id = panel.id;
     let bands = app
+        .underway
         .band
         .as_ref()
         .filter(|band| band.panel == id)
@@ -206,58 +208,9 @@ fn zooms(el: El, panel: Id) -> El {
 
 /// What is said in place of a list that has nothing in it.
 pub fn nothing(app: &App, panel: &Panel) -> Option<El> {
-    let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    match &tab.trouble {
-        Some(Trouble::Gone) if tab.waits() => {
-            return Some(empty(
-                look,
-                &icons::FOLDER,
-                "This folder is not there",
-                "It may be on a drive that is not connected.",
-                Some(Button::new(look, "look-again", "Look Again").on_press(
-                    move |app: &mut App, _: &mut Tx| {
-                        app.panels.focus(id);
-                        app.look_for_lost();
-                    },
-                )),
-            ));
-        }
-        Some(Trouble::Gone) => {
-            let why = "It was moved, renamed or deleted.";
-            return Some(empty(
-                look,
-                &icons::FOLDER,
-                "This folder is not there any more",
-                why,
-                None,
-            ));
-        }
-        Some(Trouble::Said(why)) => {
-            return Some(empty(
-                look,
-                &icons::LOCK,
-                "This folder cannot be read",
-                why,
-                None,
-            ));
-        }
-        Some(Trouble::Locked(_, lock)) => {
-            let why = match lock {
-                Lock::NeedsPassword => "What is in it can be seen once its password is known.",
-                Lock::WrongPassword => "The password was not right.",
-            };
-            return Some(empty(
-                look,
-                &icons::LOCK,
-                "This archive is locked",
-                why,
-                Some(
-                    Button::new(look, "unlock", "Enter Password…")
-                        .on_press(|app: &mut App, _: &mut Tx| app.unlock_tab()),
-                ),
-            ));
-        }
-        None => {}
+    let (look, tab) = (&app.look, panel.tab());
+    if let Some(trouble) = &tab.trouble {
+        return Some(troubled(look, panel, trouble));
     }
     if !tab.view.items.is_empty() || !tab.view.groups.is_empty() {
         return None;
@@ -267,52 +220,85 @@ pub fn nothing(app: &App, panel: &Panel) -> Option<El> {
         let ring = spinner(look, 20.0, look.colors.faint);
         return Some(rune::col().w_full().h_full().center().child(ring));
     }
-    if crate::place::is_computer(&tab.path) && tab.filter.text.is_empty() {
-        let why = "Drives show up here when they are mounted or plugged in.";
-        return Some(empty(look, &icons::HARD_DRIVE, "No drives", why, None));
-    }
-    let hidden = tab.view.hidden;
-    let (icon, title, why) = if tab.contents.is_some() {
-        (
-            &icons::TEXT_SEARCH,
-            "No file here has that in it",
-            "Escape clears the filter.".to_owned(),
-        )
-    } else if tab.only_changed && tab.filter.text.is_empty() {
-        (
-            &icons::GIT_BRANCH,
-            "Nothing changed here",
-            "Every file is as it was in the last commit.".to_owned(),
-        )
-    } else if !tab.filter.text.is_empty() {
-        (
-            &icons::SEARCH,
-            "Nothing matches",
-            "Escape clears the filter.".to_owned(),
-        )
-    } else if !tab.settings.only_types.is_empty() {
-        (
-            &icons::FUNNEL,
-            "Nothing of the types you chose",
-            "Filter by Type in the menu of the Type column shows the others.".to_owned(),
-        )
-    } else if tab.smart.is_some() {
-        (
-            &icons::SEARCH,
-            "Nothing found",
-            "New files that fit show up here.".to_owned(),
-        )
-    } else if hidden > 0 {
-        let count = maia_base::say::count(hidden, "hidden item", "hidden items");
-        (
-            &icons::EYE_OFF,
-            "Nothing to show",
-            format!("There are {count} here."),
-        )
-    } else {
-        (&icons::FOLDER_OPEN, "Nothing here yet", String::new())
-    };
+    let (icon, title, why) = why_empty(tab);
     Some(empty(look, icon, title, why, None))
+}
+
+/// Why the folder could not be read, and what can be done.
+fn troubled(look: &Look, panel: &Panel, trouble: &Trouble) -> El {
+    let id = panel.id;
+    let (icon, title, why, button) = match trouble {
+        Trouble::Gone if panel.tab().waits() => (
+            &icons::FOLDER,
+            "This folder is not there",
+            "It may be on a drive that is not connected.",
+            Some(Button::new(look, "look-again", "Look Again").on_press(
+                move |app: &mut App, _: &mut Tx| {
+                    app.panels.focus(id);
+                    app.look_for_lost();
+                },
+            )),
+        ),
+        Trouble::Gone => (
+            &icons::FOLDER,
+            "This folder is not there any more",
+            "It was moved, renamed or deleted.",
+            None,
+        ),
+        Trouble::Said(why) => (
+            &icons::LOCK,
+            "This folder cannot be read",
+            why.as_str(),
+            None,
+        ),
+        Trouble::Locked(_, lock) => (
+            &icons::LOCK,
+            "This archive is locked",
+            match lock {
+                Lock::NeedsPassword => "What is in it can be seen once its password is known.",
+                Lock::WrongPassword => "The password was not right.",
+            },
+            Some(
+                Button::new(look, "unlock", "Enter Password…")
+                    .on_press(|app: &mut App, _: &mut Tx| app.unlock_tab()),
+            ),
+        ),
+    };
+    empty(look, icon, title, why, button)
+}
+
+/// Why the list that was read shows nothing: a sign, what is so, and what follows from it.
+fn why_empty(tab: &Tab) -> (&'static Icon, &'static str, Cow<'static, str>) {
+    let typed = !tab.filter.text.is_empty();
+    let clears = "Escape clears the filter.".into();
+    if !typed && crate::place::is_computer(&tab.path) {
+        let why = "Drives show up here when they are mounted or plugged in.";
+        return (&icons::HARD_DRIVE, "No drives", why.into());
+    }
+    if tab.contents.is_some() {
+        return (&icons::TEXT_SEARCH, "No file here has that in it", clears);
+    }
+    if typed {
+        return (&icons::SEARCH, "Nothing matches", clears);
+    }
+    if tab.only_changed {
+        let why = "Every file is as it was in the last commit.";
+        return (&icons::GIT_BRANCH, "Nothing changed here", why.into());
+    }
+    if !tab.settings.only_types.is_empty() {
+        let why = "Filter by Type in the menu of the Type column shows the others.";
+        return (&icons::FUNNEL, "Nothing of the types you chose", why.into());
+    }
+    if tab.smart.is_some() {
+        let why = "New files that fit show up here.";
+        return (&icons::SEARCH, "Nothing found", why.into());
+    }
+    if tab.view.hidden > 0 {
+        let count = maia_base::say::count(tab.view.hidden, "hidden item", "hidden items");
+        let why = format!("There are {count} here.");
+        return (&icons::EYE_OFF, "Nothing to show", why.into());
+    }
+    (&icons::FOLDER_OPEN, "Nothing here yet", "".into())
 }
 
 /// The name of `item` as the person wants it: with its extension or without.

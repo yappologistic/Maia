@@ -1,9 +1,9 @@
 //! Free Up Space: what on the disk comes back by itself or was thrown away, to be deleted.
 
 use maia_base::say;
-use maia_find::free_up::{FreeUp, Row, reach};
-use maia_ui::{Button, Kind, check, icons, line, live_text, spinner, style};
-use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
+use maia_find::free_up::{FreeUp, Part, Row, Section, reach};
+use maia_ui::{Button, Kind, Look, check, icons, line, live_text, spinner, style};
+use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use super::{LIST, SpaceUsed, on};
 use crate::app::App;
@@ -216,17 +216,60 @@ impl SpaceUsed {
 }
 
 fn one(app: &App, id: Id, at: usize) -> El {
-    let Some(page) = app.page_ref::<SpaceUsed>(id) else {
+    let free = app
+        .page_ref::<SpaceUsed>(id)
+        .and_then(|page| page.free.as_ref());
+    let Some(free) = free else {
         return rune::el();
     };
-    let Some(free) = &page.free else {
-        return rune::el();
-    };
-    let look = &app.look;
     let here = at == free.cursor();
-    let (ink, faint) = inks(look, here);
-    let press = move || on(id, move |page, app, _| page.press(app, at));
-    let boxed = |label: &str, on_it: bool, some: bool| {
+    let (ink, faint) = inks(&app.look, here);
+    let line = Drawn {
+        look: &app.look,
+        id,
+        at,
+        here,
+        ink,
+        faint,
+    };
+    let drawn = match free.rows().get(at) {
+        Some(Row::Section(section)) => free.sections().get(*section).map(|it| line.section(it)),
+        Some(Row::Part(section, part)) => {
+            let section = free.sections().get(*section);
+            section
+                .and_then(|section| section.parts.get(*part))
+                .map(|part| line.part(part))
+        }
+        Some(Row::Copies) => {
+            let home = &app.engines.around.folders.home;
+            let place = app.place_words(reach(free.root(), home), "your home folder");
+            Some(line.copies(&place))
+        }
+        None => None,
+    };
+    drawn.unwrap_or_else(rune::el)
+}
+
+/// A line of the list while it is drawn.
+struct Drawn<'a> {
+    look: &'a Look,
+    id: Id,
+    at: usize,
+    here: bool,
+    ink: Color,
+    faint: Color,
+}
+
+impl Drawn<'_> {
+    fn row(&self, high: f32) -> El {
+        let at = self.at;
+        row(self.look, high, self.here)
+            .on_press(on(self.id, move |page, app, _| page.press(app, at)))
+    }
+
+    /// The box that says whether it goes.
+    fn check(&self, label: &str, on_it: bool, some: bool) -> El {
+        let at = self.at;
         rune::row()
             .key("box")
             .size(24.0, PART)
@@ -237,92 +280,75 @@ fn one(app: &App, id: Id, at: usize) -> El {
             .focusable(true)
             .tab_index(-1)
             .no_focus_ring()
-            .on_press(on(id, move |page, _, _| page.choose(at)))
-            .child(check(look, on_it, some))
-    };
-    let two = |title: String, about: String| {
+            .on_press(on(self.id, move |page, _, _| page.choose(at)))
+            .child(check(self.look, on_it, some))
+    }
+
+    /// What it is over what is to be known of it.
+    fn words(&self, title: &str, about: String) -> El {
         rune::col()
             .grow(1.0)
             .shrink()
             .min_w(0.0)
             .gap(1.0)
-            .child(line(title, style::LABEL, ink).truncate())
-            .child(line(about, style::META, faint).truncate())
-    };
-    let Some(which) = free.rows().get(at).copied() else {
-        return rune::el();
-    };
-    match which {
-        Row::Section(section) => {
-            let Some(section) = free.sections().get(section) else {
-                return rune::el();
-            };
-            let title = section.group.title();
-            let chosen = section.parts.iter().filter(|part| part.chosen).count();
-            let all = chosen == section.parts.len();
-            let arrow = if section.open {
-                &icons::CHEVRON_DOWN
-            } else {
-                &icons::CHEVRON_RIGHT
-            };
-            let many = section.parts.len() > 1;
-            let arrow = rune::icon(arrow, 14.0)
-                .color(faint)
-                .opacity(if many { 1.0 } else { 0.0 });
-            row(look, SECTION, here)
-                .expanded(section.open)
-                .child(boxed(title, all, chosen > 0 && !all))
-                .child(two(title.to_owned(), section.text()))
-                .child(line(say::size(section.size()), style::META, ink))
-                .child(arrow)
-                .on_press(press())
-        }
-        Row::Part(section, part) => {
-            let section = free.sections().get(section);
-            let Some(part) = section.and_then(|section| section.parts.get(part)) else {
-                return rune::el();
-            };
-            let size = match part.size {
-                Some(size) => line(say::size(size), style::META, ink),
-                None => spinner(look, 12.0, faint),
-            };
-            let name = part.name();
-            row(look, PART, here)
-                .pl(40.0)
-                .child(boxed(&name, part.chosen, false))
-                .child(
-                    line(name, style::TEXT, ink)
-                        .truncate_middle()
-                        .shrink()
-                        .min_w(0.0),
-                )
-                .child(
-                    line(part.note(), style::META, faint)
-                        .truncate()
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0),
-                )
-                .child(size)
-                .child(rune::el().w(14.0))
-                .on_press(press())
-        }
-        Row::Copies => {
-            let home = &app.engines.around.folders.home;
-            let place = app.place_words(reach(free.root(), home), "your home folder");
-            row(look, SECTION, here)
-                .child(
-                    rune::row()
-                        .w(24.0)
-                        .child(rune::icon(&icons::COPY, 16.0).color(faint)),
-                )
-                .child(two(
-                    "Duplicate files".into(),
-                    format!("Copies with the same contents in {place}. You pick which go."),
-                ))
-                .child(line("Find…", style::META, ink))
-                .child(rune::icon(&icons::ARROW_RIGHT, 14.0).color(faint))
-                .on_press(press())
-        }
+            .child(line(title.to_owned(), style::LABEL, self.ink).truncate())
+            .child(line(about, style::META, self.faint).truncate())
+    }
+
+    fn section(&self, section: &Section) -> El {
+        let title = section.group.title();
+        let chosen = section.parts.iter().filter(|part| part.chosen).count();
+        let all = chosen == section.parts.len();
+        let arrow = if section.open {
+            &icons::CHEVRON_DOWN
+        } else {
+            &icons::CHEVRON_RIGHT
+        };
+        let many = section.parts.len() > 1;
+        let arrow = rune::icon(arrow, 14.0)
+            .color(self.faint)
+            .opacity(if many { 1.0 } else { 0.0 });
+        self.row(SECTION)
+            .expanded(section.open)
+            .child(self.check(title, all, chosen > 0 && !all))
+            .child(self.words(title, section.text()))
+            .child(line(say::size(section.size()), style::META, self.ink))
+            .child(arrow)
+    }
+
+    fn part(&self, part: &Part) -> El {
+        let size = match part.size {
+            Some(size) => line(say::size(size), style::META, self.ink),
+            None => spinner(self.look, 12.0, self.faint),
+        };
+        let name = part.name();
+        self.row(PART)
+            .pl(40.0)
+            .child(self.check(&name, part.chosen, false))
+            .child(
+                line(name, style::TEXT, self.ink)
+                    .truncate_middle()
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(
+                line(part.note(), style::META, self.faint)
+                    .truncate()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(size)
+            .child(rune::el().w(14.0))
+    }
+
+    fn copies(&self, place: &str) -> El {
+        let icon = rune::icon(&icons::COPY, 16.0).color(self.faint);
+        let about = format!("Copies with the same contents in {place}. You pick which go.");
+        self.row(SECTION)
+            .child(rune::row().w(24.0).child(icon))
+            .child(self.words("Duplicate files", about))
+            .child(line("Find…", style::META, self.ink))
+            .child(rune::icon(&icons::ARROW_RIGHT, 14.0).color(self.faint))
     }
 }

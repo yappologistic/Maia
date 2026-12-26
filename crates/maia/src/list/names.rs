@@ -70,7 +70,7 @@ pub(super) fn names(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             tab_id,
             tab.version,
             app.learned,
-            app.presses.asked,
+            app.input.presses.asked,
             laid.sizes.across,
         ))
         .virtual_row_heights(move |_: &App, at| wide.flow.line_height(at));

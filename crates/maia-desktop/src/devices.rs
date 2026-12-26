@@ -48,6 +48,8 @@ impl Devices {
     ) -> Self {
         let state = Arc::new(State::default());
         let Some((mut news, nudge)) = News::listen(kernel, session) else {
+            // There is nothing to look at, and that is known.
+            state.is_known.store(true, Ordering::Release);
             return Self { state, nudge: None };
         };
         let shared = Arc::clone(&state);

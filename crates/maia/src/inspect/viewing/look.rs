@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use maia_base::say;
+use maia_base::{bin, say};
 use maia_media::camera::{Camera, Place as Frame, wheel_factor};
 use maia_media::thumbnail::{Wanted, side_for};
 use maia_media::viewer::{Compare, Scene, Sight, Viewer};
@@ -415,7 +415,12 @@ fn buttons(look: &Look, viewer: &Viewer, is_roomy: bool) -> El {
             button(&icons::TAG, "Tags", "T", Deed::Tags),
             button(&icons::ROTATE_CCW, "Turn left", "L", Deed::Left),
             button(&icons::ROTATE_CW, "Turn right", "R", Deed::Right),
-            button(&icons::TRASH_2, "Move to trash", "Del", Deed::Trash),
+            button(
+                &icons::TRASH_2,
+                concat!("Move to ", bin!()),
+                "Del",
+                Deed::Trash,
+            ),
         ]);
     }
     let more = IconButton::new(look, "viewer/more", &icons::ELLIPSIS, "More")

@@ -161,7 +161,7 @@ pub fn chip(app: &App, narrow: bool) -> Option<El> {
     let look = &app.look;
     let c = &look.colors;
     let jobs: Vec<Job> = seen(app).map(|it| it.job.clone()).collect();
-    let is_open = app.dialog.as_ref().is_some_and(|dialog| {
+    let is_open = app.over.dialog.as_ref().is_some_and(|dialog| {
         let dialog: &dyn std::any::Any = dialog.as_ref();
         dialog.is::<Panel>()
     });

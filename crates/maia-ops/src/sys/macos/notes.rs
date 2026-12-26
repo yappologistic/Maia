@@ -95,6 +95,16 @@ impl Notes {
         }
     }
 
+    /// What the Finder shows as the Trash.
+    pub(in crate::sys) fn front(&self) -> PathBuf {
+        paths::home().join(".Trash")
+    }
+
+    /// Whether `folder` is the trash of one person on another disk.
+    pub(in crate::sys) fn are_on(&self, folder: &Path) -> bool {
+        folder.parent().is_some_and(|all| all.ends_with(".Trashes"))
+    }
+
     /// The folders with what we threw away.
     pub(in crate::sys) fn folders(&self) -> Vec<PathBuf> {
         let mut folders = Vec::new();

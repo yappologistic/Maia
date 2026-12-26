@@ -109,7 +109,7 @@ fn what_is_pasted_goes_where_it_was_pasted() {
     let stuck = Stuck::on(&stage.app().engines.errands);
     stage.strike("ctrl v");
     go_on(&mut stage);
-    assert!(stage.app().cut.is_empty() && stage.is("a.txt"));
+    assert!(stage.app().underway.cut.is_empty() && stage.is("a.txt"));
 
     // By the time the disk answers something else is shown, chosen and cut.
     let (id, home) = (stage.app().panels.active(), stage.path(""));
@@ -123,7 +123,7 @@ fn what_is_pasted_goes_where_it_was_pasted() {
     assert_eq!(names(&stage, "one"), ["a.txt"]);
     assert!(names(&stage, "two").is_empty() && stage.is("b.txt"));
     assert_eq!(stage.chosen(), ["b.txt"]);
-    assert_eq!(stage.app().cut.len(), 1);
+    assert_eq!(stage.app().underway.cut.len(), 1);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn a_share_that_does_not_answer_is_gone_to_without_a_wait() {
         return;
     };
     disk.is_not_waited_for("going there", || {
-        stage.app().typing_path = Some((id, rune::TextEdit::new("dead/in")));
+        stage.app().underway.typing_path = Some((id, rune::TextEdit::new("dead/in")));
         stage.window.update(|app, tx| app.path_done(id, tx));
         go_on(&mut stage);
         stage.app().go(id, crate::tab::Moment::new(dead));
@@ -237,7 +237,7 @@ fn a_path_leads_the_tab_it_was_typed_in_and_only_until_it_goes_elsewhere() {
     let to = |stage: &Stage, name: &str| crate::tab::Moment::new(stage.path(name));
     let type_path = |stage: &mut Stage, typed: &str| {
         let field = rune::TextEdit::new(typed);
-        stage.app().typing_path = Some((id, field));
+        stage.app().underway.typing_path = Some((id, field));
         stage.window.update(|app, tx| app.path_done(id, tx));
     };
     // Another tab comes to the front meanwhile: the path is for the one it was typed in.

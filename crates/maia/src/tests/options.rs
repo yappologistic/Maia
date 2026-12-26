@@ -44,7 +44,7 @@ fn an_option_is_found_turned_and_put_back() {
     stage.press("enter");
     assert!(!stage.app().settings.show_ext);
     stage.press("escape");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]

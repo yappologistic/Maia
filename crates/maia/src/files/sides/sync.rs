@@ -4,9 +4,9 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use maia_base::say;
 use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
+use maia_base::{say, the_bin};
 use maia_ops::compare::{self, Plan};
 use maia_ui::{
     Button, Dialog as Sheet, Kind, Look, badge, check, dot, icons, line, spinner, style, words,
@@ -113,7 +113,7 @@ impl Sync {
             Change::Newer => ("Newer", c.good),
             Change::Differs => ("Differs", c.warn),
             Change::Unread => ("Not read", c.warn),
-            Change::Trash => ("To trash", c.danger),
+            Change::Trash => (concat!("To ", the_bin!()), c.danger),
         };
         let short = path
             .strip_prefix(&self.to)

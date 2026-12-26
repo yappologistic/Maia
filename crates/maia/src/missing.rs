@@ -90,7 +90,7 @@ mod tests {
         stage.sees("sudo dnf install bsdtar");
         stage.press_words("Copy");
         assert_eq!(stage.copied(), "sudo dnf install bsdtar");
-        assert!(stage.app().dialog.is_none());
+        assert!(stage.app().over.dialog.is_none());
 
         // A system Maia does not know gets no command that may be wrong.
         std::fs::write(system.join("os-release"), "ID=new\n").unwrap();

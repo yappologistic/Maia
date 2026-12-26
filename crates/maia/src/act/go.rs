@@ -288,6 +288,11 @@ impl App {
     /// Opens files with the programs that are for them.
     pub fn open_files(&mut self, files: Vec<PathBuf>) {
         self.saved_recent(&files);
+        self.launch(files);
+    }
+
+    /// Has the system open these.
+    pub fn launch(&mut self, files: Vec<PathBuf>) {
         let launcher = std::sync::Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
             files
@@ -310,13 +315,13 @@ impl App {
         let mut edit = TextEdit::new(&text);
         edit.anchor = 0;
         edit.focus = edit.text.len();
-        self.typing_path = Some((id, edit));
+        self.underway.typing_path = Some((id, edit));
         tx.focus_when_shown(chrome::path_key(id), false);
     }
 
     /// Return in the field of the path.
     pub fn path_done(&mut self, id: Id, tx: &mut Tx) {
-        let Some((_, edit)) = self.typing_path.take() else {
+        let Some((_, edit)) = self.underway.typing_path.take() else {
             return;
         };
         tx.blur();

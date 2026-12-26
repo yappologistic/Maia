@@ -98,7 +98,8 @@ impl App {
         let mut done = Vec::new();
         let mut ask = None;
         // The server waits while the person is at another dialog.
-        let can_ask = |it: &Joining| self.dialog.is_none() || Connect::is_for(self, &it.address);
+        let can_ask =
+            |it: &Joining| self.over.dialog.is_none() || Connect::is_for(self, &it.address);
         let can_ask: Vec<bool> = self.places.joining.iter().map(can_ask).collect();
         let mut can_ask = can_ask.into_iter();
         self.places.joining.retain_mut(|it| {

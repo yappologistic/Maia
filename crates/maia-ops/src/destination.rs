@@ -3,30 +3,29 @@
 
 use std::path::{Path, PathBuf};
 
-use maia_base::paths;
+use maia_base::{bin, paths, the_bin};
+
+use crate::Trash;
 
 /// Folders remembered, newest first: enough for a week of sorting into the same few, and few
 /// enough to be seen at once.
 pub const REMEMBERED: usize = 8;
 
-/// Whether `path` is a trash folder or in one, by its name alone: `trash` is the person's own.
-/// Things go there by Move to Trash, which keeps where they came from.
-pub fn is_trash(path: &Path, trash: &Path) -> bool {
-    let named = |folder: &Path| {
-        let name = folder.file_name().unwrap_or_default().as_encoded_bytes();
-        name == b".Trash" || name.starts_with(b".Trash-")
-    };
-    path.ancestors().any(|above| above == trash || named(above))
-}
-
-/// Why `sources` cannot be put into the folder `into`, or `None` when they can. `trash` is the
-/// person's own. This reads the disk, so it is for when a folder was chosen.
-pub fn refusal(sources: &[PathBuf], into: &Path, moving: bool, trash: &Path) -> Option<String> {
+/// Why `sources` cannot be put into the folder `into`, or `None` when they can. This reads the
+/// disk, so it is for when a folder was chosen.
+pub fn refusal(sources: &[PathBuf], into: &Path, moving: bool, trash: &Trash) -> Option<String> {
     if !into.is_absolute() {
         return Some("Pick a folder".into());
     }
-    if is_trash(into, trash) {
-        return Some("Not into the trash: Move to Trash puts things there".into());
+    if trash.holds(into) {
+        let why = concat!(
+            "Not into ",
+            the_bin!(),
+            ": Move to ",
+            bin!(),
+            " puts things there"
+        );
+        return Some(why.into());
     }
     if !into.is_dir() {
         let mut above = into.ancestors().skip_while(|above| !above.exists());
@@ -78,7 +77,7 @@ mod tests {
         if !link(f.path("box"), &f.path("link")) {
             return;
         }
-        let trash = f.path("Trash");
+        let trash = Trash::at(&f.path("Trash"), &[]);
         let why = |sources: &[&str], into: &str, moving| {
             let sources: Vec<PathBuf> = sources.iter().map(|name| f.path(name)).collect();
             refusal(&sources, &f.path(into), moving, &trash).unwrap_or_default()
@@ -95,8 +94,7 @@ mod tests {
         assert!(why(&["box"], "bundle.zip/docs", false).starts_with("Archives are read-only"));
         assert!(why(&["box"], "nowhere", false).starts_with("No folder at "));
         assert!(why(&["box"], "f.txt", false).starts_with("No folder at "));
-        assert!(why(&["f.txt"], "Trash/files", true).contains("Move to Trash"));
-        assert!(why(&["f.txt"], "stick/.Trash-1000/files", false).contains("Move to Trash"));
+        assert!(why(&["f.txt"], "Trash/files", true).contains(concat!("Move to ", bin!())));
         assert_eq!(why(&["f.txt"], "", true), "Already in that folder");
         assert_eq!(why(&["f.txt", "box/inner/x.txt"], "", true), "");
         assert_eq!(why(&["f.txt"], "", false), "", "a second one beside it");

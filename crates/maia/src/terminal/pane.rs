@@ -237,7 +237,7 @@ fn search(app: &App, alone: bool, steps: bool) -> El {
         .el(
             |app: &mut App| match &mut app.terminal.find {
                 Some(edit) => edit,
-                None => &mut app.nowhere,
+                None => &mut app.input.nowhere,
             },
             |app: &mut App, _: &mut Tx| app.terminal_query(),
             |_: &mut App, _: &mut Tx| {},

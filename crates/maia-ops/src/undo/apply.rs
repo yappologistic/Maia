@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::the_bin;
 use maia_base::work::lock;
 use maia_fs::tags;
 
@@ -233,7 +234,10 @@ impl Hand<'_> {
         index
             .take_newest(path, Some(self.undoing.at))
             .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "it is not in the trash any more")
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    concat!("it is not in ", the_bin!(), " any more"),
+                )
             })
     }
 

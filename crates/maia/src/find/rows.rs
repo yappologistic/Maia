@@ -274,7 +274,7 @@ pub fn on_and_back<T: Dialog>(
     let run = on(with);
     move |app: &mut App, tx: &mut Tx| {
         run(app, tx);
-        if app.dialog.is_some() {
+        if app.over.dialog.is_some() {
             tx.focus(home, false);
         }
     }

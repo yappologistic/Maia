@@ -118,6 +118,7 @@ impl Command {
             Self::PreviousVersions => can::SNAPSHOTS,
             Self::ConnectServer => can::NETWORK_PLACES,
             Self::Email => can::MAIL_FILES,
+            Self::RestoreTrash | Self::EmptyTrash => can::TRASH,
             _ => true,
         }
     }

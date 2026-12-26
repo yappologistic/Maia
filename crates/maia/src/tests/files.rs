@@ -4,7 +4,10 @@ use super::*;
 fn a_new_folder_is_made_and_named() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::NewFolder);
-    assert!(stage.app().rename.is_some(), "its name is not asked for");
+    assert!(
+        stage.app().underway.rename.is_some(),
+        "its name is not asked for"
+    );
     stage.write("Lamps");
     stage.press("enter");
     assert!(stage.is("Lamps") && !stage.is("New folder"));
@@ -20,7 +23,7 @@ fn rename_pressed_again_chooses_the_next_part_of_the_name() {
     stage.write("b");
     let mut chosen = || {
         stage.press("f2");
-        let edit = &stage.app().rename.as_ref().unwrap().edit;
+        let edit = &stage.app().underway.rename.as_ref().unwrap().edit;
         let part = edit.anchor.min(edit.focus)..edit.anchor.max(edit.focus);
         edit.text.get(part).unwrap().to_owned()
     };
@@ -68,13 +71,13 @@ fn a_name_that_is_taken_is_refused_where_it_is_typed() {
     // The end of the name is not chosen, so it stays.
     stage.write("b");
     stage.press("enter");
-    assert!(stage.app().rename.is_some());
+    assert!(stage.app().underway.rename.is_some());
     stage.write("c");
     stage.press("enter");
     assert!(
         stage.is("bc.txt") && !stage.is("a.txt"),
         "{:?}",
-        stage.app().rename
+        stage.app().underway.rename
     );
 }
 

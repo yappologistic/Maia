@@ -239,7 +239,7 @@ impl App {
                 continue;
             };
             changed |= editing.take_saved(self, serial);
-            let asks = self.dialog.is_none() && !editing.is_saving();
+            let asks = self.over.dialog.is_none() && !editing.is_saving();
             if !editing.is_unsaved() && !editing.is_saving() {
                 changed = true;
                 continue;

@@ -34,7 +34,7 @@ fn sets_copied_before_are_pasted_from_the_list() {
     stage.press("3");
     assert!(stage.is("into/b.txt") && !stage.is("b.txt"));
     assert_eq!(stage.app().files.copied.len(), 2);
-    assert!(stage.app().cut.is_empty());
+    assert!(stage.app().underway.cut.is_empty());
     stage.run(Command::PasteEarlier);
     stage.press("enter");
     assert!(stage.is("into/a.txt") && stage.is("a.txt"));

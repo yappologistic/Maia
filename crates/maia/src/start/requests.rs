@@ -223,7 +223,7 @@ impl App {
             return false;
         };
         // What is asked already comes first.
-        if self.tab().is_busy() || self.tab().due_in().is_some() || self.dialog.is_some() {
+        if self.tab().is_busy() || self.tab().due_in().is_some() || self.over.dialog.is_some() {
             return false;
         }
         let there = self.tab().targets() == *paths;

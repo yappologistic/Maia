@@ -23,7 +23,7 @@ impl App {
             Goal::Smart(id) => return find::smart_menu(self, *id, tx),
             Goal::Tag(tag) => return find::tag_menu(self, tag, tx),
             Goal::Path(path) | Goal::Mark(path) => {
-                Self::ways_to(goal, path.clone(), &mut lines);
+                self.ways_to(goal, path.clone(), &mut lines);
                 lines.rule();
                 self.bookmark_deeds(path, &mut lines);
                 if let Some(volume) = self.volume_at(path) {
@@ -34,7 +34,7 @@ impl App {
             }
             Goal::Share(share) => {
                 if let Some(folder) = &share.folder {
-                    Self::ways_to(goal, folder.clone(), &mut lines);
+                    self.ways_to(goal, folder.clone(), &mut lines);
                     lines.rule();
                     self.bookmark_deeds(folder, &mut lines);
                     lines.rule();
@@ -46,20 +46,22 @@ impl App {
     }
 
     /// The ways to open `path`, and what one takes of it.
-    fn ways_to(goal: &Goal, path: PathBuf, lines: &mut Lines) {
+    fn ways_to(&self, goal: &Goal, path: PathBuf, lines: &mut Lines) {
         let open = |open: Open| {
             let goal = goal.clone();
             move |app: &mut Self, _: &mut Tx| app.go_to_goal(&goal, open)
         };
-        lines
-            .line(
-                Item::act("Open").signed(&icons::EXTERNAL_LINK),
-                open(Open::Here),
-            )
-            .line(
-                Item::act("Open in New Tab").signed(&icons::PLUS),
-                open(Open::Apart),
-            );
+        lines.line(
+            Item::act("Open").signed(&icons::EXTERNAL_LINK),
+            open(Open::Here),
+        );
+        if self.is_shown_by_system(&path) {
+            return;
+        }
+        lines.line(
+            Item::act("Open in New Tab").signed(&icons::PLUS),
+            open(Open::Apart),
+        );
         for (name, icon, edge) in [
             ("Open to the Right", &icons::PANEL_RIGHT, Edge::Right),
             ("Open Below", &icons::PANEL_BOTTOM, Edge::Bottom),
@@ -71,7 +73,7 @@ impl App {
             });
         }
         // The rest is about a folder that is there.
-        if place::unmounted(&path).is_some() {
+        if self.is_no_folder_yet(&path) {
             return;
         }
         let window = path.clone();
@@ -106,7 +108,7 @@ impl App {
         let marks = &self.saved.bookmarks;
         let own = path.to_path_buf();
         let Some(at) = marks.iter().position(|mark| mark == path) else {
-            if !place::is_drawn(path) && place::unmounted(path).is_none() {
+            if !place::is_drawn(path) && !self.is_no_folder_yet(path) {
                 let item = Item::act("Add Bookmark").signed(&icons::BOOKMARK);
                 lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
             }
@@ -127,7 +129,7 @@ impl App {
     }
 
     fn whole_trash(&self, path: &std::path::Path, lines: &mut Lines) {
-        if place::bin(path, &self.engines.around.trash) == Some(path) {
+        if path == self.engines.around.bin.front() {
             lines
                 .rule()
                 .offer_all(self, &[maia_config::Command::EmptyTrash]);

@@ -72,7 +72,7 @@ fn a_letter_marks_a_place_and_goes_back_to_it() {
     stage.press("ctrl m");
     assert!(stage.shows("Press a letter for ~/Work/b.txt"));
     stage.press("B");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     assert_eq!(stage.app().saved.marks.get("b"), Some(&work.join("b.txt")));
     stage.press("alt up");
     stage.press("ctrl '");
@@ -143,7 +143,7 @@ fn folders_below_are_reached_from_the_path() {
     stage.click(&format!("below/{id}/{}", home.display()));
     assert_eq!(stage.labels("option"), ["Work"]);
     stage.press("escape");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]

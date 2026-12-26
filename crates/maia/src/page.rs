@@ -66,7 +66,7 @@ impl App {
     pub fn open_page(&mut self, page: impl Page) {
         let tab = self.tab_mut();
         tab.page = Some(Box::new(page));
-        self.filtering = None;
+        self.underway.filtering = None;
         self.inspect.focus = None;
         self.place_pages();
         let id = self.panels.active();

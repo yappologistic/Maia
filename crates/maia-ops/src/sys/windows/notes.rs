@@ -46,6 +46,17 @@ impl Notes {
         Self
     }
 
+    /// What Explorer shows as the Recycle Bin.
+    pub(in crate::sys) fn front(&self) -> PathBuf {
+        trash::FRONT.into()
+    }
+
+    /// Whether `folder` is the bin of one person on a disk.
+    pub(in crate::sys) fn are_on(&self, folder: &Path) -> bool {
+        let all = folder.parent().and_then(Path::file_name);
+        all.is_some_and(|name| name.eq_ignore_ascii_case("$Recycle.Bin"))
+    }
+
     /// Where the system keeps what this person threw away.
     pub(in crate::sys) fn folders(&self) -> Vec<PathBuf> {
         trash::folders()

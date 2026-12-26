@@ -63,7 +63,7 @@ pub fn secret_in<T: Dialog>(
     app: &mut App,
     pick: impl FnOnce(&mut T) -> &mut SecretInput,
 ) -> &mut SecretInput {
-    let dialog = app.dialog.as_deref_mut();
+    let dialog = app.over.dialog.as_deref_mut();
     let dialog = dialog.and_then(|dialog| (dialog as &mut dyn Any).downcast_mut());
     match dialog {
         Some(dialog) => pick(dialog),
@@ -180,7 +180,7 @@ impl App {
             return false;
         };
         let now = Some((tab.id, archive.clone()));
-        if self.dialog.is_some() || self.popup.is_some() || self.files.asked == now {
+        if self.over.dialog.is_some() || self.over.popup.is_some() || self.files.asked == now {
             return false;
         }
         let (archive, lock, after) = (archive.clone(), *lock, After::Look(tab.id));

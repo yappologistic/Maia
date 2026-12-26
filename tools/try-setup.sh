@@ -23,7 +23,8 @@ sensitive() {
     keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects"
     keys "$hive\\Software\\RegisteredApplications"
   done
-  keys 'HKCU\Software\Classes'
+  # Without the names that Windows remembers of texts it has shown.
+  keys 'HKCU\Software\Classes' | grep -vE 'MuiCache|^ +@' || true
   keys 'HKCU\Environment'
   keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts'
   keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths'
@@ -40,7 +41,10 @@ traces() {
     | grep -viE 'MuiCache|UserAssist|AppCompatFlags|FeatureUsage|SessionInfo|SearchSettings' || true
 }
 
-installed() { reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' 2> /dev/null || true; }
+# An empty line for a key with nothing in it: Windows makes that one when a first program comes.
+installed() {
+  reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' 2> /dev/null | grep '[^[:space:]]' || true
+}
 
 sensitive > "$work/before"; installed > "$work/apps-before"; traces > "$work/traces-before"
 

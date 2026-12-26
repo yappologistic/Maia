@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use maia_base::Wake;
 use maia_base::tool::Tools;
+use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
 use maia_testkit::{link, no_text, pipe};
 
@@ -654,7 +655,9 @@ fn what_is_replaced_on_a_disk_without_a_trash_is_said_to_be_gone() {
     assert_eq!(outcome.remarks, [lost]);
     assert_eq!(
         said.unwrap(),
-        "Copied a.txt to in. The old “a.txt” was not kept, as its disk has no trash"
+        format!(
+            "Copied a.txt to in. The old “a.txt” was not kept, as {THE_BIN} takes nothing from its disk"
+        )
     );
 }
 

@@ -102,12 +102,12 @@ fn a_name_is_changed_in_the_list() {
     choose(&mut stage, "old.zip/top.txt");
     stage.run(Command::Rename);
     stage.write("notes");
-    let edit = &mut stage.app().rename.as_mut().unwrap().edit;
+    let edit = &mut stage.app().underway.rename.as_mut().unwrap().edit;
     assert_eq!(edit.text, "notes.txt");
     edit.text = "notes".into();
     stage.press("enter");
-    assert!(stage.app().rename.is_some(), "that name is taken");
-    stage.app().rename.as_mut().unwrap().edit.text = "end.txt".into();
+    assert!(stage.app().underway.rename.is_some(), "that name is taken");
+    stage.app().underway.rename.as_mut().unwrap().edit.text = "end.txt".into();
     stage.press("enter");
     stage.rest();
     assert_eq!(stage.names(), ["notes", "end.txt"]);

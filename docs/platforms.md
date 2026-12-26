@@ -52,3 +52,25 @@ the registry, services, tasks and environment have to be the same afterwards as 
 
 They stay when Maia is removed. Delete the folders to be rid of them. [files.md](files.md) says what each
 file is.
+
+## What differs
+
+Where Linux has `Ctrl`, a Mac has Command; Control in the terminal stays Control. What cannot be done
+well on a system is not on screen there:
+
+| | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Programs that open files from strangers are kept from your other files and the network | no, so Maia does not start them | yes | yes, with bubblewrap |
+| Films and music beside the list | no, for that reason; Enter opens them in your player | with ffmpeg | with ffmpeg |
+| Looking into the trash, putting back any item, emptying it | the Recycle Bin of Windows opens | the Trash of macOS opens | in Maia |
+| Undo of deleting | yes | yes | yes |
+| Owner and permissions of a file | no | yes | yes |
+| Trying again as the administrator | no | no | yes |
+| Shares, phones and cameras | those Windows shows as drives or paths | those macOS has mounted | opened by Maia |
+| Erasing a disk, previous versions from snapshots | no | no | yes |
+| Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |
+| Opening folders for other programs | no | no | when you turn it on |
+| Updating itself | it shows where the new version is | it shows where the new version is | yes |
+
+Git, ffmpeg, ImageMagick and others are used when they are installed, on every system. Setup in Maia says which
+are there.

@@ -49,11 +49,11 @@ pub fn edit_in<T: Dialog>(
     app: &mut App,
     pick: impl FnOnce(&mut T) -> &mut TextEdit,
 ) -> &mut TextEdit {
-    let dialog = app.dialog.as_deref_mut();
+    let dialog = app.over.dialog.as_deref_mut();
     let dialog = dialog.and_then(|dialog| (dialog as &mut dyn Any).downcast_mut());
     match dialog {
         Some(dialog) => pick(dialog),
-        None => &mut app.nowhere,
+        None => &mut app.input.nowhere,
     }
 }
 
@@ -76,46 +76,46 @@ pub struct Beneath {
 impl App {
     /// Opens `dialog` in place of all that are open.
     pub fn show(&mut self, dialog: impl Dialog) {
-        self.popup = None;
-        self.beneath = Beneath::default();
+        self.over.popup = None;
+        self.over.beneath = Beneath::default();
         self.uncover(Box::new(dialog));
     }
 
     /// Opens `dialog` over the one that is open, which comes back when it closes.
     pub fn show_over(&mut self, dialog: impl Dialog) {
-        self.popup = None;
-        match self.dialog.take() {
-            Some(under) => self.beneath.put(under),
+        self.over.popup = None;
+        match self.over.dialog.take() {
+            Some(under) => self.over.beneath.put(under),
             // It is at work now, and is put there once it is done.
-            None => self.beneath.keeps = true,
+            None => self.over.beneath.keeps = true,
         }
         self.uncover(Box::new(dialog));
     }
 
     fn uncover(&mut self, dialog: Box<dyn Dialog>) {
-        self.beneath.is_new = true;
-        self.dialog = Some(dialog);
+        self.over.beneath.is_new = true;
+        self.over.dialog = Some(dialog);
     }
 
     /// Opens `dialog`, or once the one that is open is closed: for what was asked for a while ago
     /// and is known only now. Nobody loses what they type meanwhile.
     pub fn show_next(&mut self, dialog: impl Dialog) {
-        if self.dialog.is_none() {
+        if self.over.dialog.is_none() {
             self.show(dialog);
-        } else if self.beneath.next.len() < BENEATH {
-            self.beneath.next.push_back(Box::new(dialog));
+        } else if self.over.beneath.next.len() < BENEATH {
+            self.over.beneath.next.push_back(Box::new(dialog));
         }
     }
 
     /// The dialog that is open, when it is a `T`.
     pub fn dialog_as<T: Dialog>(&mut self) -> Option<&mut T> {
-        let dialog: &mut dyn Any = self.dialog.as_deref_mut()?;
+        let dialog: &mut dyn Any = self.over.dialog.as_deref_mut()?;
         dialog.downcast_mut()
     }
 
     /// The same, to draw it.
     pub fn dialog_ref<T: Dialog>(&self) -> Option<&T> {
-        let dialog: &dyn Any = self.dialog.as_deref()?;
+        let dialog: &dyn Any = self.over.dialog.as_deref()?;
         dialog.downcast_ref()
     }
 
@@ -125,17 +125,17 @@ impl App {
         &mut self,
         of: impl FnOnce(&mut T) -> &mut TextEdit,
     ) -> &mut TextEdit {
-        let dialog = self.dialog.as_deref_mut();
+        let dialog = self.over.dialog.as_deref_mut();
         let dialog = dialog.and_then(|dialog| (dialog as &mut dyn Any).downcast_mut());
         match dialog {
             Some(dialog) => of(dialog),
-            None => &mut self.nowhere,
+            None => &mut self.input.nowhere,
         }
     }
 
     /// Closes the dialog that is open.
     pub fn close_dialog(&mut self) {
-        self.dialog = self.beneath.all.pop();
+        self.over.dialog = self.over.beneath.all.pop();
     }
 
     /// Lets the dialog that is open work on the window, when it is a `T`.
@@ -148,12 +148,12 @@ impl App {
 
     pub(crate) fn poll_dialog(&mut self, tx: &mut Tx) -> bool {
         // Not as one closes: what closed it may open another.
-        let comes = self.dialog.is_none() && !self.beneath.next.is_empty();
+        let comes = self.over.dialog.is_none() && !self.over.beneath.next.is_empty();
         if comes {
-            self.popup = None;
-            self.dialog = self.beneath.next.pop_front();
+            self.over.popup = None;
+            self.over.dialog = self.over.beneath.next.pop_front();
         }
-        let is_new = std::mem::take(&mut self.beneath.is_new);
+        let is_new = std::mem::take(&mut self.over.beneath.is_new);
         self.engines.end_errands(is_new);
         self.with_dialog(|dialog, app| dialog.poll(app, tx)) || comes
     }
@@ -164,19 +164,19 @@ impl App {
     }
 
     fn with_dialog(&mut self, with: impl FnOnce(&mut dyn Dialog, &mut Self) -> News) -> bool {
-        let Some(mut dialog) = self.dialog.take() else {
+        let Some(mut dialog) = self.over.dialog.take() else {
             return false;
         };
         let news = with(dialog.as_mut(), self);
-        let keeps = std::mem::take(&mut self.beneath.keeps);
-        if self.dialog.is_some() {
+        let keeps = std::mem::take(&mut self.over.beneath.keeps);
+        if self.over.dialog.is_some() {
             if keeps && news != News::Close {
-                self.beneath.put(dialog);
+                self.over.beneath.put(dialog);
             }
         } else if news == News::Close {
-            self.dialog = self.beneath.all.pop();
+            self.over.dialog = self.over.beneath.all.pop();
         } else {
-            self.dialog = Some(dialog);
+            self.over.dialog = Some(dialog);
         }
         news != News::None
     }
@@ -217,7 +217,9 @@ mod tests {
         // Asked for before, it is known only now.
         for (at, program) in ["git", "ffmpeg"].into_iter().enumerate() {
             stage.app().show_missing(program);
-            stage.comes_to("the answer", |stage| stage.app().beneath.next.len() > at);
+            stage.comes_to("the answer", |stage| {
+                stage.app().over.beneath.next.len() > at
+            });
         }
         assert!(!stage.shows("git"), "nothing takes the place of the field");
         stage.write("bench");
@@ -227,6 +229,6 @@ mod tests {
         stage.press("escape");
         stage.sees("Install ffmpeg");
         stage.press("escape");
-        assert!(stage.app().dialog.is_none());
+        assert!(stage.app().over.dialog.is_none());
     }
 }
