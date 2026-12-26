@@ -123,6 +123,68 @@ mod tests {
         });
     }
 
+    /// As a tree does in which everything is opened at once. Some systems keep files open for what
+    /// they watch, of which a program may have only so many.
+    #[test]
+    fn thousands_below_one_folder_are_each_told_of() {
+        let room = room("thousands");
+        let watcher = Watcher::new().unwrap();
+        let above = watcher.add(&room).unwrap();
+        let below: Vec<i32> = (0..3_000)
+            .map(|number| {
+                let folder = room.join(number.to_string());
+                fs::create_dir(&folder).unwrap();
+                watcher.add(&folder).unwrap()
+            })
+            .collect();
+        let name = Some(OsStr::new("file"));
+        for at in [0, 1_500, 2_999] {
+            fs::write(room.join(format!("{at}/file")), "x").unwrap();
+            assert!(until(&watcher, |number, told| number == below[at] && told == name));
+        }
+        // They are told of without the one above them too.
+        watcher.remove(above);
+        watcher.remove(below[0]);
+        fs::write(room.join("0/other"), "x").unwrap();
+        fs::write(room.join("7/other"), "x").unwrap();
+        let name = Some(OsStr::new("other"));
+        assert!(until(&watcher, |number, told| {
+            assert_ne!(number, below[0]);
+            number == below[7] && told == name
+        }));
+        drop(watcher);
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    /// The folder above shows the name, and whoever looks into the folder has to go elsewhere.
+    #[test]
+    fn a_new_name_is_told_to_the_folder_and_to_the_one_above() {
+        let room = room("renamed");
+        fs::create_dir(room.join("old")).unwrap();
+        let watcher = Watcher::new().unwrap();
+        let above = watcher.add(&room).unwrap();
+        let itself = watcher.add(&room.join("old")).unwrap();
+        if fs::rename(room.join("old"), room.join("new")).is_ok() {
+            let (mut above_is_told, mut is_told) = (false, false);
+            let begun = Instant::now();
+            while !(above_is_told && is_told) && begun.elapsed() < Duration::from_secs(5) {
+                let mut tell = |told: Told<'_>| match told {
+                    Told::In(number, name) if number == above => {
+                        above_is_told |= name == Some(OsStr::new("old"));
+                    }
+                    Told::In(number, _) => is_told |= number == itself,
+                    Told::Lost => {}
+                };
+                watcher
+                    .wait(Some(Duration::from_millis(50)), &mut tell)
+                    .unwrap();
+            }
+            assert!(above_is_told && is_told, "{above_is_told} {is_told}");
+        }
+        drop(watcher);
+        fs::remove_dir_all(room).unwrap();
+    }
+
     /// Each lets go while there is still something to tell. What others have open meanwhile stays
     /// theirs: a system that closes too much would close it.
     #[test]
