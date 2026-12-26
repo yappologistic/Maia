@@ -96,6 +96,17 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_watched_keeps_nobody_from_renaming_the_one_it_is_in() {
+        let room = room("above");
+        fs::create_dir_all(room.join("a/b")).unwrap();
+        let watcher = Watcher::new().unwrap();
+        watcher.add(&room.join("a/b")).unwrap();
+        crate::files::rename_new(&room.join("a"), &room.join("c")).unwrap();
+        assert!(room.join("c/b").exists());
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    #[test]
     fn whoever_waits_can_be_sent_home() {
         let watcher = Watcher::new().unwrap();
         std::thread::scope(|scope| {
@@ -110,5 +121,104 @@ mod tests {
             watcher.end();
             assert!(waits.join().unwrap() < Duration::from_secs(5));
         });
+    }
+
+    /// As a tree does in which everything is opened at once. Some systems keep files open for what
+    /// they watch, of which a program may have only so many.
+    #[test]
+    fn thousands_below_one_folder_are_each_told_of() {
+        let room = room("thousands");
+        let watcher = Watcher::new().unwrap();
+        let above = watcher.add(&room).unwrap();
+        let below: Vec<i32> = (0..3_000)
+            .map(|number| {
+                let folder = room.join(number.to_string());
+                fs::create_dir(&folder).unwrap();
+                watcher.add(&folder).unwrap()
+            })
+            .collect();
+        let name = Some(OsStr::new("file"));
+        for at in [0, 1_500, 2_999] {
+            fs::write(room.join(format!("{at}/file")), "x").unwrap();
+            assert!(until(&watcher, |number, told| number == below[at] && told == name));
+        }
+        // They are told of without the one above them too.
+        watcher.remove(above);
+        watcher.remove(below[0]);
+        fs::write(room.join("0/other"), "x").unwrap();
+        fs::write(room.join("7/other"), "x").unwrap();
+        let name = Some(OsStr::new("other"));
+        assert!(until(&watcher, |number, told| {
+            assert_ne!(number, below[0]);
+            number == below[7] && told == name
+        }));
+        drop(watcher);
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    /// The folder above shows the name, and whoever looks into the folder has to go elsewhere.
+    #[test]
+    fn a_new_name_is_told_to_the_folder_and_to_the_one_above() {
+        let room = room("renamed");
+        fs::create_dir(room.join("old")).unwrap();
+        let watcher = Watcher::new().unwrap();
+        let above = watcher.add(&room).unwrap();
+        let itself = watcher.add(&room.join("old")).unwrap();
+        if fs::rename(room.join("old"), room.join("new")).is_ok() {
+            let (mut above_is_told, mut is_told) = (false, false);
+            let begun = Instant::now();
+            while !(above_is_told && is_told) && begun.elapsed() < Duration::from_secs(5) {
+                let mut tell = |told: Told<'_>| match told {
+                    Told::In(number, name) if number == above => {
+                        above_is_told |= name == Some(OsStr::new("old"));
+                    }
+                    Told::In(number, _) => is_told |= number == itself,
+                    Told::Lost => {}
+                };
+                watcher
+                    .wait(Some(Duration::from_millis(50)), &mut tell)
+                    .unwrap();
+            }
+            assert!(above_is_told && is_told, "{above_is_told} {is_told}");
+        }
+        drop(watcher);
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    /// Each lets go while there is still something to tell. What others have open meanwhile stays
+    /// theirs: a system that closes too much would close it.
+    #[test]
+    fn many_come_and_go_while_things_happen() {
+        let room = room("many");
+        std::thread::scope(|threads| {
+            for number in 0..4 {
+                let room = room.join(format!("watched {number}"));
+                threads.spawn(move || {
+                    for round in 0..60 {
+                        let folders = ["a", "b"].map(|name| room.join(format!("{round} {name}")));
+                        let watcher = Watcher::new().unwrap();
+                        for folder in &folders {
+                            fs::create_dir_all(folder).unwrap();
+                            watcher.add(folder).unwrap();
+                            fs::write(folder.join("file"), "x").unwrap();
+                        }
+                        let elsewhere = room.join(format!("{round} elsewhere"));
+                        // Windows has nobody move a folder that is watched.
+                        let _ = fs::rename(&folders[0], elsewhere);
+                    }
+                });
+            }
+            for number in 0..2 {
+                let path = room.join(format!("own {number}"));
+                threads.spawn(move || {
+                    for round in 0..3_000 {
+                        let mine = format!("{number} {round}");
+                        fs::write(&path, &mine).unwrap();
+                        assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+                    }
+                });
+            }
+        });
+        fs::remove_dir_all(room).unwrap();
     }
 }

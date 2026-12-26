@@ -1,7 +1,9 @@
 //! Go To: finding places, typing paths, and picking a folder.
 
-use std::path::PathBuf;
+use std::path::{MAIN_SEPARATOR_STR, PathBuf, is_separator};
 use std::sync::Arc;
+
+use maia_base::can;
 
 use super::Stage;
 use crate::palette::Pick;
@@ -60,11 +62,16 @@ fn a_path_is_typed_folder_by_folder() {
             .dialog_as::<crate::finder::Finder<crate::palette::Places>>();
         finder.unwrap().text().to_owned()
     };
+    // As the system writes them, whatever was typed.
+    let [home, work] = ["", "Work"].map(|name| {
+        let path = stage.short(name);
+        path.trim_end_matches(is_separator).to_owned() + MAIN_SEPARATOR_STR
+    });
     stage.press("ctrl p");
     stage.write("~/wo");
     assert_eq!(rows(&stage), ["Work"]);
     stage.press("tab");
-    assert_eq!(field(&mut stage), "~/Work/");
+    assert_eq!(field(&mut stage), work);
     assert_eq!(
         rows(&stage),
         ["plans", "plans2"],
@@ -75,13 +82,13 @@ fn a_path_is_typed_folder_by_folder() {
     stage.press("tab");
     assert_eq!(rows(&stage), ["a.txt"]);
     stage.press("backspace");
-    assert_eq!(field(&mut stage), "~/Work/");
+    assert_eq!(field(&mut stage), work);
     stage.press("alt up");
-    assert_eq!(field(&mut stage), "~/");
+    assert_eq!(field(&mut stage), home);
     stage.press("alt left");
-    assert_eq!(field(&mut stage), "~/Work/");
+    assert_eq!(field(&mut stage), work);
     stage.press("alt right");
-    assert_eq!(field(&mut stage), "~/");
+    assert_eq!(field(&mut stage), home);
     stage.press("tab");
     stage.write(".h");
     assert_eq!(
@@ -102,7 +109,8 @@ fn a_path_that_is_not_there_is_said() {
     assert!(stage.shows("Nothing in that folder matches"));
     stage.press("enter");
     assert!(stage.app().over.dialog.is_some());
-    assert!(stage.shows("No such file"));
+    let nowhere = std::fs::metadata(stage.path("Nowhere/")).unwrap_err();
+    assert!(stage.shows(&maia_base::say::error(&nowhere)));
     // An empty folder is there, though nothing is in it.
     stage.press("escape");
     stage.press("ctrl p");
@@ -147,6 +155,11 @@ fn an_address_is_connected_to() {
     let mut stage = Stage::new(&[]);
     stage.press("ctrl p");
     stage.write("smb://nas/media");
+    if !can::NETWORK_PLACES {
+        assert!(!stage.shows("Press Enter to connect"));
+        assert!(stage.shows("No place matches"));
+        return;
+    }
     assert!(stage.shows("Press Enter to connect"));
     stage.press("enter");
     assert!(stage.app().over.dialog.is_none());

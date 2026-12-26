@@ -25,7 +25,7 @@ use crate::tab::Moment;
 pub use keys::{composed, held};
 #[cfg(test)]
 pub use pane::USUAL;
-pub use pane::{LEAST, edge, height, pane};
+pub use pane::{LEAST, edge, pane};
 
 /// Wakes the window for the cursor's next blink, and for a search that has to be brought up to
 /// date.
@@ -52,6 +52,8 @@ pub struct Terminal {
     numbered: draw::Numbered,
     /// What the shells are called, in the order of their tabs.
     names: Vec<Name>,
+    /// How high it is, in points.
+    pub height: f32,
     /// Whether keys go to it.
     pub has_keys: bool,
     /// The size of the part of the window that is its screen.
@@ -83,9 +85,11 @@ pub struct Terminal {
 const REFUSED: &str = "The terminal could not be started";
 
 impl Terminal {
-    /// Without a shell. `program` is what each new one runs.
-    pub fn new(program: Program, wake: Wake) -> Self {
+    /// Without a shell. `program` is what each new one runs. It was `left` this high before, or 0
+    /// when there was none yet.
+    pub fn new(program: Program, wake: Wake, left: f32) -> Self {
         Self {
+            height: pane::height(left),
             shells: Shells::new(program, wake),
             view: None,
             numbered: draw::Numbered::default(),
@@ -541,7 +545,7 @@ fn modifiers(mods: rune::Mods) -> Modifiers {
 impl App {
     /// Gives the terminal another program than the person's shell.
     pub fn terminal_runs(&mut self, program: Program) {
-        self.terminal = Terminal::new(program, self.engines.bell.wake());
+        self.terminal = Terminal::new(program, self.engines.bell.wake(), self.terminal.height);
     }
 
     /// The text on the terminal's screen, a line for each row.

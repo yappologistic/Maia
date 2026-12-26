@@ -65,6 +65,8 @@ fn a_set_says_what_is_in_it() {
     assert_eq!(set(2, 2).count(), "2 folders");
     assert_eq!(set(3, 1).count(), "3 items");
     assert_eq!(set(5, 0).names(), "0, 1, 2 and 2 more");
-    assert_eq!(end_of("/data/photos/2025/june".as_ref()), "2025/june");
+    let june = Path::new("2025").join("june");
+    let end = end_of(&Path::new("/data/photos").join(&june));
+    assert_eq!(end, june.display().to_string());
     assert_eq!(end_of("/data".as_ref()), "/data");
 }

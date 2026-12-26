@@ -1,5 +1,6 @@
 //! Keys that are held down: what goes on, and what happens once for each press.
 
+use maia_base::the_bin;
 use maia_config::Command;
 
 use super::Stage;
@@ -54,7 +55,7 @@ fn a_held_return_is_no_yes() {
     stage.press("ctrl a");
     // Two seconds, which is long after the question could have been read.
     stage.keep_down("enter", 60);
-    assert!(stage.shows("to the trash?"));
+    assert!(stage.shows(concat!("to ", the_bin!(), "?")));
     assert!(stage.is("one/target/debug/one"));
     stage.press("enter");
     stage.comes_to("it is gone", |stage| !stage.is("one/target"));

@@ -39,7 +39,7 @@ use windows::Win32::UI::Shell::{
 use windows::core::Result as Answer;
 
 use super::folder::itself;
-use super::wide;
+use super::{watch, wide};
 use crate::folder::Id;
 use crate::names::unfit;
 use crate::work::lock;
@@ -148,6 +148,7 @@ fn run(paths: &[PathBuf], which: &[usize], done: &mut [Option<Thrown>]) {
     lock(&seen).asked = asked.iter().map(|(_, path)| path.clone()).collect();
     // Without a list one could only stay behind, and nothing is lost by that.
     let _list = List::of(asked.iter().map(|(_, path)| path.as_path()));
+    let _aside: Vec<_> = asked.iter().map(|(_, path)| watch::aside(path)).collect();
     let nets: Vec<_> = asked.iter().map(|(_, path)| Net::below(path)).collect();
     // SAFETY: all of it was made on this thread. While it runs the system calls the guard, here.
     let ended = unsafe { operation.PerformOperations() };

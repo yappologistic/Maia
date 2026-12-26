@@ -150,11 +150,11 @@ fn code_is_searched_and_what_is_found_can_be_shown() {
     stage.run(Command::CodeSearch);
     stage.write("lamp");
     stage.sees("3 lines in 2 files");
-    stage.press("alt c");
+    stage.press("switch c");
     stage.sees("2 lines in 2 files");
-    stage.press("alt w");
+    stage.press("switch w");
     stage.sees("1 line in 1 file");
-    stage.press("alt w");
+    stage.press("switch w");
     stage.press("ctrl enter");
     let file = stage.path("src/lamp.rs");
     stage.comes_to("the file is shown", |stage| {
@@ -169,7 +169,7 @@ fn code_is_searched_and_what_is_found_can_be_shown() {
 fn an_expression_that_is_none_is_said_to_be_none() {
     let mut stage = Stage::new(&["a.rs"]);
     stage.run(Command::CodeSearch);
-    stage.press("alt r");
+    stage.press("switch r");
     stage.write("a(");
     stage.sees("Not a regular expression");
 }
@@ -419,8 +419,4 @@ fn the_timeline_has_what_changed_last() {
         names.sort();
         names == ["new.txt", "newer.txt"]
     });
-}
-
-fn is_file(path: &Path) -> bool {
-    path.symlink_metadata().is_ok()
 }

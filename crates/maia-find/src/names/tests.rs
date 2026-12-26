@@ -27,6 +27,7 @@ fn words_are_found_in_names_and_the_folders_above() {
     ] {
         tree.file(path, "");
     }
+    maia_testkit::hide(&tree.path(".hidden"));
     let names = names(&tree);
     let find = |query: &str| find(&tree, &names, query);
     assert_eq!(
