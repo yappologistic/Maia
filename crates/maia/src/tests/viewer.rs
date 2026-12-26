@@ -212,6 +212,18 @@ fn a_readme_stands_below_its_folder() {
 }
 
 #[test]
+fn a_readme_that_is_previewed_is_not_there_twice() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.put("README.md", b"# Lamp\n");
+    stage.sees("Lamp");
+    stage.choose("README.md");
+    stage.press("space");
+    assert!(stage.shows("Lamp") && stage.count("readme/") == 0);
+    stage.choose("a.txt");
+    assert!(stage.shows("Lamp") && stage.count("readme/") > 0);
+}
+
+#[test]
 fn an_empty_readme_takes_no_room() {
     let mut stage = Stage::new(&[]);
     stage.put("README", b" \n");
