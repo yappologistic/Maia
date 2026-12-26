@@ -66,6 +66,10 @@ pub(crate) fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize().map(|path| wide::plain(&path))
+}
+
 /// The name that these bytes are, as [`std::ffi::OsStr::as_encoded_bytes`] gave them: UTF-8 with
 /// the halves of letters that the system lets stand alone. What is neither becomes `�`.
 pub(crate) fn name(bytes: Vec<u8>) -> OsString {
@@ -171,6 +175,14 @@ mod tests {
             let there = OsString::from_wide(wide);
             assert_eq!(name(there.as_encoded_bytes().to_vec()), there);
         }
+    }
+
+    #[test]
+    fn a_real_path_is_written_plainly() {
+        let folder = std::env::temp_dir();
+        let path = real(&folder.join(".")).unwrap();
+        assert!(path.is_absolute() && !path.to_str().unwrap().starts_with(r"\\?\"));
+        assert!(real(&folder.join("nothing is called this")).is_err());
     }
 
     #[test]

@@ -51,6 +51,10 @@ pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
 }
 
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize()
+}
+
 /// The name that these bytes are. Every one is a name here.
 pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_vec(bytes)

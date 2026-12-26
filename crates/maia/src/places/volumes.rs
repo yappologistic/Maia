@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use maia_base::Wake;
+use maia_base::mounts::{self, Mount};
 use maia_base::say;
 use maia_base::work::{self, lock};
 use maia_desktop::devices::Snapshot;
 use maia_desktop::drives::{Drive, Encryption, mounted_at};
-use maia_fs::mounts::{self, Mount};
 use maia_ui::icons;
 use rune::Icon;
 
@@ -173,7 +173,7 @@ impl Rooms {
 /// Every volume: those in the table of mounts `table` as they are there, then those of
 /// `snapshot` that could be mounted. Asks the disk.
 pub fn volumes(snapshot: &Snapshot, table: &Path, rooms: &Rooms) -> Vec<Volume> {
-    let mounted = mounts::drives(table)
+    let mounted = mounts::drives(mounts::written(table))
         .into_iter()
         .map(|mount| volume(mount, snapshot, rooms));
     let others = snapshot
@@ -193,7 +193,7 @@ pub fn volumes(snapshot: &Snapshot, table: &Path, rooms: &Rooms) -> Vec<Volume> 
 
 fn volume(mount: Mount, snapshot: &Snapshot, rooms: &Rooms) -> Volume {
     let drive = mounted_at(&snapshot.drives, &mount.path).cloned();
-    let is_share = drive.is_none() && !mount.device.starts_with("/dev/");
+    let is_share = drive.is_none() && !mount.is_disk;
     let is_root = mount.path == Path::new("/");
     let label = drive.as_ref().map(|drive| drive.label.trim().to_owned());
     let name = match label {

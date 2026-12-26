@@ -8,7 +8,6 @@
 //! A version is a plain file at a path, so it is shown and copied like any other. To put one back
 //! is to copy it over the file, or beside it under [`copy_name`].
 
-mod mount;
 mod snapshot;
 
 use std::ffi::OsString;
@@ -16,12 +15,12 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
+use maia_base::mounts::Mount;
 use maia_base::names::extension_at;
 use maia_base::work::{Cancel, CancelOnDrop, start};
-use maia_base::{Wake, files, time};
+use maia_base::{Wake, time};
 
 use crate::dupes::find::same_bytes;
-pub use mount::Mount;
 
 /// What takes the snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,16 +138,18 @@ pub struct Versions {
 }
 
 impl Versions {
-    /// Starts looking for earlier copies of `file`, by the table of mounts at `table`, which is
-    /// [`Mount::TABLE`].
-    pub fn start(file: PathBuf, table: PathBuf, wake: Wake) -> Self {
+    /// Starts looking for earlier copies of `file`. `mounts` tells what is mounted, off the
+    /// frame.
+    pub fn start(
+        file: PathBuf,
+        mounts: impl FnOnce() -> Vec<Mount> + Send + 'static,
+        wake: Wake,
+    ) -> Self {
         let (tell, news) = channel();
         let cancel = Cancel::new();
         let until = cancel.clone();
         start("versions", move || {
-            let table = files::read_start(&table, Mount::LONGEST);
-            let mounts = Mount::table(&table.unwrap_or_default());
-            if tell.send(find(&file, &mounts, &until)).is_ok() {
+            if tell.send(find(&file, &mounts(), &until)).is_ok() {
                 wake.wake();
             }
         });
