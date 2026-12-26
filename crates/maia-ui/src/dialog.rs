@@ -15,8 +15,6 @@ pub fn scrim(look: &Look, key: impl Into<String>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .items_center()
         .fill(look.colors.shade)
-        .transition(rune::Transition::opacity())
-        .motion(look.calm())
 }
 
 /// A dialog: what it is, what is in it, and what can be done.

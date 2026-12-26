@@ -4,7 +4,7 @@ use maia_base::say;
 use maia_config::Command;
 use maia_config::settings::InspectorLayout;
 use maia_ui::{IconButton, Item, empty, hairline, icons, line, spinner, style};
-use rune::{Cursor, Drag, El, Phase, PointerEvent, Transition, Tx, WheelEvent};
+use rune::{Cursor, Drag, El, Phase, PointerEvent, Tx, WheelEvent};
 
 use super::facts::{EDGE, facts};
 use super::show::{Place, Show};
@@ -196,12 +196,6 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
                 app.inspect.focus = None;
             }
         });
-    let from = if look.still {
-        Transition::none()
-    } else {
-        Transition::opacity()
-    };
-    let body = body.transition(from).motion(look.calm());
     let Some(subject) = subject else {
         let why = "What the keyboard is at in the list is shown here.";
         let room = rune::col().size(size[0], size[1]);

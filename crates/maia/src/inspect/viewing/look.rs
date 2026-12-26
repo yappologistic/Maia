@@ -135,11 +135,6 @@ impl App {
                 .pin(Some(0.0), Some(0.0), None, None)
                 .size(size[0], size[1])
                 .fill(around_pictures())
-                .transition(if look.still {
-                    rune::Transition::none()
-                } else {
-                    rune::Transition::opacity().combined(rune::Transition::scale(0.98))
-                })
                 .modal(false, App::close_viewer)
                 .child(stage_answers(stage, size))
                 .children(names(look, &viewer, size, half))

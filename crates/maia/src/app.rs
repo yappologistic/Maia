@@ -618,7 +618,6 @@ impl App {
             // A list is there or it is not: rows do not fly in.
             tx.instant();
         }
-        self.poll_glides(tx);
         changed |= self.poll_pictures(tx.scale());
         changed |= self.poll_inspect(tx);
         changed |= self.poll_viewer(tx);
@@ -758,7 +757,8 @@ impl App {
                 && self.engines.totals.is_idle()
                 && !self.git.is_busy()
                 && self.pages_rest();
-            let still = !busy && due.is_none() && !looks && made && self.views_settled();
+            let told = self.engines.watch.is_quiet();
+            let still = !busy && due.is_none() && !looks && made && told && self.views_settled();
             if still && self.inspect_settled() {
                 return;
             }

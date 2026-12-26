@@ -1,7 +1,7 @@
 //! The window, drawn from what it knows.
 
 use maia_ui::{LISTS, dot, line, style};
-use rune::{Cursor, Cx, Drag, El, Phase, Transition, Tx};
+use rune::{Anim, Cursor, Cx, Drag, El, Phase, Spring, Tx};
 
 use crate::app::App;
 use crate::chrome;
@@ -20,7 +20,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let c = &look.colors;
     app.engines.pictures.textures.begin();
     cx.zoom(app.zoom());
-    cx.reduced_motion(look.still);
+    // Scrolling to something and all that changes its place is there at once. What moves so that
+    // it is not missed does so by a value of its own.
+    cx.reduced_motion(true);
     cx.focus_ring(2.0, 1.0, c.accent);
     let size = cx.window_size();
     let frame = app.frame(size);
@@ -29,6 +31,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .size(size.0, size.1)
         .fill(c.desk)
         .overlay_target(LISTS)
+        .instant_changes()
+        .motion(Spring::NONE)
+        .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
         .child(chrome::title(app, cx, &frame));
@@ -214,12 +219,6 @@ fn notices(app: &App) -> El {
             .items_center()
             .max_w(520.0)
             .role("status")
-            .motion(look.calm())
-            .transition(if look.still {
-                Transition::none()
-            } else {
-                Transition::opacity().combined(Transition::offset(0.0, 10.0))
-            })
             .children(mark)
             .child(
                 line(notice.words.clone(), style::TEXT, c.ink)

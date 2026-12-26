@@ -513,11 +513,7 @@ impl<T: Finds> Dialog for Finder<T> {
             .child(hairline(look))
             .child(middle)
             .children(foot.into_iter().flatten());
-        let panel = look
-            .float(panel, style::SHEET)
-            .clip_soft(0.0)
-            .transition(look.pops())
-            .motion(look.calm());
+        let panel = look.float(panel, style::SHEET).clip_soft(0.0);
         let layer = rune::col().key(format!("{}/layer", T::KEY)).pin(
             Some(0.0),
             Some(0.0),

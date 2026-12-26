@@ -2,7 +2,7 @@
 
 use maia_fs::listing::Item;
 use maia_ui::{line, style, words};
-use rune::{Align, Drag, El, Phase, Transition, Tx, WheelEvent};
+use rune::{Align, Drag, El, Phase, Tx, WheelEvent};
 
 use super::{ABOVE, BELOW, BESIDE, RAIL, TITLE, middle, runs, side};
 use crate::app::App;
@@ -146,14 +146,12 @@ impl Card<'_> {
         }
         .child(grip);
         let card = crate::files::lands_on_item(app, tab, id, item, card);
-        list::handled(app, panel.id, tab, id, card, true)
-            .pin(Some(x - size * 0.5), None, None, Some(0.0))
-            .motion(look.calm())
-            .transition(if look.still {
-                Transition::none()
-            } else {
-                Transition::opacity()
-            })
+        list::handled(app, panel.id, tab, id, card, true).pin(
+            Some(x - size * 0.5),
+            None,
+            None,
+            Some(0.0),
+        )
     }
 }
 
@@ -193,7 +191,7 @@ fn about(app: &App, tab: &Tab, at: usize, long: f32) -> El {
 
 /// The rail through all items, with a word where each run of the order begins.
 fn rail(app: &App, panel: Id, tab: &Tab, at: usize, long: f32) -> El {
-    let (look, c) = (&app.look, &app.look.colors);
+    let c = &app.look.colors;
     let count = tab.view.items.len();
     let track = long - END * 2.0;
     let share_of = move |x: f32| (x - END) / track.max(1.0);
@@ -240,14 +238,12 @@ fn rail(app: &App, panel: Id, tab: &Tab, at: usize, long: f32) -> El {
                 .pin(Some(start), Some(19.0), None, None)
                 .size(grip, 6.0)
                 .radius(3.0)
-                .motion(look.calm())
                 .fill(c.accent),
         )
         .children(said.into_iter().map(|(x, word)| {
             line(word.to_owned(), style::SMALL, c.quiet)
                 .key(format!("run/{x}"))
                 .pin(Some(END + x), Some(32.0), None, None)
-                .transition(Transition::none())
         }))
         .children(peek)
 }
@@ -283,7 +279,6 @@ fn peek_card(app: &App, tab: &Tab, place: usize, x: f32) -> Option<El> {
             .pin(Some(x - WIDE * 0.5), Some(-24.0), None, None)
             .w(WIDE)
             .justify_center()
-            .transition(Transition::none())
             .inert()
             .child(card),
     )

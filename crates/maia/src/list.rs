@@ -7,7 +7,6 @@ mod cells;
 mod details;
 mod flow;
 mod glance;
-mod glide;
 mod names;
 mod ribbon;
 mod tiles;
@@ -20,14 +19,12 @@ use std::sync::Arc;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
-use maia_fs::view::View;
 use maia_ops::archive::Lock;
 use maia_ui::{Button, Look, dot, empty, icons, spinner, style};
 use rune::{Color, El, ScrollPos, Span, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
-pub use glide::{Arranged, Glide};
 pub use ribbon::Ribbon;
 pub use zoom::Spot;
 
@@ -125,11 +122,7 @@ pub struct Laid {
 
 /// Lays out what `tab` lists in `room`.
 pub fn lay(tab: &Tab, look: &Look, room: [f32; 2]) -> Laid {
-    lay_view(tab, &tab.view, look, room)
-}
-
-/// Lays out `view` as `tab` lists things.
-fn lay_view(tab: &Tab, view: &View, look: &Look, room: [f32; 2]) -> Laid {
+    let view = &tab.view;
     match tab.mode() {
         Mode::Names => names::lay(view, look, room),
         Mode::Tiles(size) => tiles::lay(view, look, size, room),

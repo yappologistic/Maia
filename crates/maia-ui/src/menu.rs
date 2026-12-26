@@ -301,8 +301,6 @@ impl<'a> Menu<'a> {
             .w(self.width)
             .padding(EDGE)
             .raise()
-            .transition(look.pops())
-            .motion(look.quick())
             .children(self.top)
             .child(list);
         look.float(menu, style::MENU)

@@ -42,7 +42,7 @@ use marks::InTree;
 use tree::Deep;
 pub use tree::MOST_OPEN;
 
-use crate::list::{Arranged, Glide, Mode, Spot};
+use crate::list::{Mode, Spot};
 use crate::page::Page;
 use crate::place;
 
@@ -208,10 +208,6 @@ pub struct Tab {
     reads: u64,
     /// How often it went somewhere, or was about to.
     pub trips: u64,
-    /// How the list was arranged, what it was when that changed, and items on their way.
-    pub arranged: Option<Arranged>,
-    pub before: Option<Arc<View>>,
-    pub glide: Option<Glide>,
     branches: Branches,
     /// Everything below a folder being opened in the tree.
     pub deep: Deep,
@@ -282,9 +278,6 @@ impl Tab {
             reading: Reading::Done,
             reads: 0,
             trips: 0,
-            arranged: None,
-            before: None,
-            glide: None,
             branches: Branches::new(wake.clone()),
             deep: Deep::default(),
             building: None,

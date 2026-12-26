@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -252,4 +253,47 @@ fn back_and_up_leave_the_list_of_everything_below_first() {
     stage.run(Command::Timeline);
     stage.run(Command::Up);
     assert_eq!(here(&stage), (stage.path(""), false));
+}
+
+/// A file manager answers at once: what a key does is on the screen whole in the next picture.
+/// Only what has to be read can come after that, a thing at a time. What glides takes ten or more.
+#[test]
+fn nothing_goes_on_moving_after_a_key_or_under_the_pointer() {
+    let names: Vec<String> = (10..99).map(|n| format!("{n}/a.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    let keys = "down, end, home, shift end, ctrl a, escape, ctrl shift 5, right, end, \
+        ctrl shift 1, ctrl i, down, ctrl i, ctrl t, ctrl w, ctrl p, a, escape, ctrl shift p, \
+        down, escape, ctrl b, ctrl b, f1, escape, f2, escape, enter, alt up, ctrl j, ctrl j";
+    for key in keys.split(", ") {
+        stage.strike(key);
+        assert!(pictures(&mut stage) <= 3, "it goes on after {key}");
+        stage.rest();
+    }
+    for at in [(300.0, 200.0), (300.0, 240.0), (60.0, 200.0), (300.0, 20.0)] {
+        stage.window.pointer_move(at.0, at.1);
+        assert!(
+            pictures(&mut stage) <= 1,
+            "it fades with the pointer at {at:?}"
+        );
+    }
+}
+
+/// How many pictures that differ are drawn within a quarter of a second. Bars that show how far
+/// a list is come and go by themselves.
+fn pictures(stage: &mut Stage) -> usize {
+    let mut last = HashMap::new();
+    let mut count = 0;
+    for _ in 0..15 {
+        stage.window.frame(FRAME);
+        let all = stage.window.elements().into_iter();
+        let all = all.filter(|el| !el.path.contains("/scroll-bar"));
+        let now = all.map(|el| (el.path, (el.rect, el.effective_fill, el.layer_opacity)));
+        let now: HashMap<_, _> = now.collect();
+        if now != last {
+            count += 1;
+        }
+        last = now;
+    }
+    count
 }

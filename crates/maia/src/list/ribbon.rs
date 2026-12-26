@@ -255,11 +255,6 @@ pub(super) fn ribbon(app: &App, panel: &Panel, room: [f32; 2], above: f32) -> Op
             .pin(Some(0.0), Some(above), Some(0.0), Some(0.0))
             .inert()
             .a11y_hidden()
-            .transition(if look.still {
-                rune::Transition::none()
-            } else {
-                rune::Transition::opacity()
-            })
             .child(ground)
             .children(years)
             .children(month),

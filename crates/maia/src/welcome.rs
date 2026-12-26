@@ -128,7 +128,6 @@ impl Welcome {
                 .size(if on { 16.0 } else { 6.0 }, 6.0)
                 .radius(app.look.corner(3.0))
                 .fill(if on { c.accent } else { c.press })
-                .motion(app.look.calm())
         });
         rune::row()
             .gap(5.0)
