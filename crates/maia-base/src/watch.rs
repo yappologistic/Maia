@@ -111,4 +111,41 @@ mod tests {
             assert!(waits.join().unwrap() < Duration::from_secs(5));
         });
     }
+
+    /// Each lets go while there is still something to tell. What others have open meanwhile stays
+    /// theirs: a system that closes too much would close it.
+    #[test]
+    fn many_come_and_go_while_things_happen() {
+        let room = room("many");
+        std::thread::scope(|threads| {
+            for number in 0..4 {
+                let room = room.join(format!("watched {number}"));
+                threads.spawn(move || {
+                    for round in 0..60 {
+                        let folders = ["a", "b"].map(|name| room.join(format!("{round} {name}")));
+                        let watcher = Watcher::new().unwrap();
+                        for folder in &folders {
+                            fs::create_dir_all(folder).unwrap();
+                            watcher.add(folder).unwrap();
+                            fs::write(folder.join("file"), "x").unwrap();
+                        }
+                        let elsewhere = room.join(format!("{round} elsewhere"));
+                        // Windows has nobody move a folder that is watched.
+                        let _ = fs::rename(&folders[0], elsewhere);
+                    }
+                });
+            }
+            for number in 0..2 {
+                let path = room.join(format!("own {number}"));
+                threads.spawn(move || {
+                    for round in 0..3_000 {
+                        let mine = format!("{number} {round}");
+                        fs::write(&path, &mine).unwrap();
+                        assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+                    }
+                });
+            }
+        });
+        fs::remove_dir_all(room).unwrap();
+    }
 }

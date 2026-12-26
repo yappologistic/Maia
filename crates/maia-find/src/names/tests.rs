@@ -107,3 +107,16 @@ fn the_best_are_kept_when_there_are_many() {
     assert_eq!(names.find("e 2999", 9).len(), 1);
     assert_eq!(names.find("file", 0), []);
 }
+
+#[test]
+fn the_folders_above_are_typed_with_slashes() {
+    let tree = Tree::new();
+    for path in ["Code/maia/src/main.rs", "Code/maia/main.rs"] {
+        tree.file(path, "");
+    }
+    let names = names(&tree);
+    assert_eq!(
+        find(&tree, &names, "maia/src main"),
+        ["Code/maia/src/main.rs"]
+    );
+}

@@ -46,8 +46,15 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
             }
         }
     }
-    // Counts of what is in folders say nothing where there are none.
-    if tab.view.shown.folders == 0 && !tab.view.items.is_empty() {
+    // Counts of what is in folders say nothing where there are none. That a filter hides those
+    // there are does not make the columns jump.
+    let is_narrowed = !tab.filter.text.is_empty() && !tab.flat;
+    let counted = if is_narrowed {
+        &tab.view.all
+    } else {
+        &tab.view.shown
+    };
+    if counted.folders == 0 && (is_narrowed || !tab.view.items.is_empty()) {
         columns.retain(|(column, _)| {
             !matches!(column, Column::Folders | Column::Files)
                 || matches!(tab.settings.sort, SortKey::Folders | SortKey::Files)
