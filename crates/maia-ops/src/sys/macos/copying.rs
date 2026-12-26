@@ -28,7 +28,8 @@ pub(crate) fn begin(order: &Order<'_>, share: bool) -> io::Result<(File, bool)> 
 /// Whether the file is locked against every change. The other would be as well, and could not
 /// get its name.
 fn is_locked(file: &File) -> bool {
-    const LOCKS: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND | libc::SF_IMMUTABLE | libc::SF_APPEND;
+    // Immutable or only to be added to, for the person as for the system.
+    const LOCKS: u32 = 0x2 | 0x4 | 0x2_0000 | 0x4_0000;
     fstat(file).is_ok_and(|about| about.st_flags & LOCKS != 0)
 }
 

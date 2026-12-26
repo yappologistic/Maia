@@ -6,8 +6,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use rustix::fs::{
-    AtFlags, FileType, FsWord, RawDir, Stat, StatxAttributes, StatxFlags, fstatfs, statfs, statx,
-    syncfs,
+    AtFlags, FileType, FsWord, OFlags, RawDir, Stat, StatxAttributes, StatxFlags, fstatfs, statfs,
+    statx, syncfs,
 };
 use rustix::io::Errno;
 
@@ -16,6 +16,9 @@ use super::super::unix::folder::kind;
 pub(crate) use super::super::unix::folder::{about, about_at, id_of, name};
 use crate::folder::{About, Id, Kind, Medium, Rights};
 use crate::time;
+
+/// How to open a folder only for what is in it, where the system has that.
+pub(crate) const WITHOUT_READING: Option<OFlags> = None;
 
 /// How a name is looked at: itself, and without having anything mounted there.
 pub(crate) const LOOK: AtFlags = AtFlags::SYMLINK_NOFOLLOW.union(AtFlags::NO_AUTOMOUNT);

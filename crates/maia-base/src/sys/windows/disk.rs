@@ -145,6 +145,11 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_wide(&wide)
 }
 
+/// The path that the system answers with.
+pub(super) fn from_wide(path: &[u16]) -> PathBuf {
+    OsString::from_wide(path).into()
+}
+
 /// The name that these bytes already are.
 pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
     if let Ok(text) = std::str::from_utf8(bytes) {

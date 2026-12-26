@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::place::Place;
 use crate::remove;
-pub(crate) use crate::sys::trash::Throwing;
+pub(crate) use crate::sys::trash::{AT_ONCE, Throwing};
 use crate::sys::trash::{Bins, Kept};
 pub(crate) use index::{Index, real};
 

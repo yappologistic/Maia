@@ -22,6 +22,7 @@
 //! - `process`: a program with all it started, as one thing that can be ended
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
+//! - `trash` (not Linux, where programs do it themselves): the Recycle Bin and the Trash
 //! - `watch`: being told what is done in folders
 //! - `words`: what a person calls things there
 //! - `terminal`: a program on a terminal of its own
@@ -83,6 +84,8 @@ pub mod own {
     pub use super::system::peer;
     #[cfg(windows)]
     pub use super::system::pictures;
+    #[cfg(not(target_os = "linux"))]
+    pub use super::system::trash;
 }
 
 /// Whom a confined program may still talk to.

@@ -3,7 +3,7 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use windows::core::{HSTRING, PCWSTR};
 
@@ -27,6 +27,9 @@ pub(super) fn path(path: &Path) -> io::Result<HSTRING> {
 /// `path`, absolute and written so that it may be longer than 260 letters and a name such as
 /// `con` or one that ends in a dot is only a name.
 pub(super) fn whole(path: &Path) -> io::Result<PathBuf> {
+    if let Some(whole) = already_whole(path) {
+        return Ok(whole);
+    }
     let path = std::path::absolute(path)?;
     let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     let is = |start: &str| {
@@ -48,6 +51,47 @@ pub(super) fn whole(path: &Path) -> io::Result<PathBuf> {
         whole
     };
     Ok(whole.into())
+}
+
+/// The same of a path that only has to be written otherwise. The system is not asked: it would
+/// take the dot off the end of a name that has one, and so give the path of another file.
+fn already_whole(path: &Path) -> Option<PathBuf> {
+    let mut parts = path.components();
+    let Some(Component::Prefix(start)) = parts.next() else {
+        return None;
+    };
+    let start = match start.kind() {
+        Prefix::Disk(_) => {
+            let mut whole = OsString::from(r"\\?\");
+            whole.push(start.as_os_str());
+            whole
+        }
+        Prefix::UNC(server, share) => {
+            let mut whole = OsString::from(r"\\?\UNC\");
+            whole.push(server);
+            whole.push(r"\");
+            whole.push(share);
+            whole
+        }
+        _ => return Some(path.to_owned()),
+    };
+    if parts.next() != Some(Component::RootDir) {
+        return None;
+    }
+    let mut whole = start;
+    let mut is_bare = true;
+    for part in parts {
+        let Component::Normal(name) = part else {
+            return None;
+        };
+        whole.push(r"\");
+        whole.push(name);
+        is_bare = false;
+    }
+    if is_bare {
+        whole.push(r"\");
+    }
+    Some(whole.into())
 }
 
 /// A pointer to `text`, which has to live as long as it.
@@ -77,5 +121,29 @@ pub(super) fn error(error: &windows::core::Error) -> io::Error {
         io::Error::from_raw_os_error((code & 0xffff) as i32)
     } else {
         io::Error::other(error.message())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_written_whole_with_every_letter_of_its_names() {
+        for (path, expected) in [
+            (r"C:\x\notes.", r"\\?\C:\x\notes."),
+            (r"C:/x./y /con", r"\\?\C:\x.\y \con"),
+            (r"C:\", r"\\?\C:\"),
+            (r"C:\x\..\y", r"\\?\C:\y"),
+            (r"\\server\share\a.", r"\\?\UNC\server\share\a."),
+            (r"\\?\C:\x", r"\\?\C:\x"),
+        ] {
+            assert_eq!(
+                whole(Path::new(path)).unwrap(),
+                Path::new(expected),
+                "{path}"
+            );
+        }
+        assert!(whole(Path::new("x")).unwrap().is_absolute());
     }
 }

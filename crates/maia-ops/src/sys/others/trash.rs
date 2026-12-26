@@ -1,0 +1,220 @@
+//! The Recycle Bin and the Trash. Only the system puts things there; where they came from is in the
+//! [`Notes`] on them, which are the system's own on Windows and ours on macOS.
+//!
+//! A trash for tests is a folder of theirs. Things are moved there by us, and all the rest is
+//! done as in the real one.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use maia_base::own::trash;
+use maia_base::{files, say, time};
+
+use super::super::system::notes::{Notes, name_in_bin};
+use crate::landing;
+use crate::place::Place;
+use crate::trash::{Item, real as real_of};
+
+/// How many things are best put in at a time: the system takes a while for each call, and hardly
+/// longer for many things.
+pub(crate) const AT_ONCE: usize = 64;
+
+/// Every trash of one person, one for each disk.
+#[derive(Clone, Debug)]
+pub(crate) struct Bins {
+    notes: Notes,
+    /// The folders that stand for the system's, in tests.
+    folders: Option<Arc<Folders>>,
+}
+
+#[derive(Debug)]
+struct Folders {
+    home: PathBuf,
+    /// Each has a trash of its own, for what is below it.
+    disks: Vec<PathBuf>,
+}
+
+impl Bins {
+    /// The person's own.
+    pub(crate) fn system() -> Self {
+        Self {
+            notes: Notes::system(),
+            folders: None,
+        }
+    }
+
+    /// A trash at `home` for everything but what is below one of `disks`, which are treated as
+    /// disks of their own. For tests, which must not touch the person's.
+    pub(crate) fn at(home: &Path, disks: &[PathBuf]) -> Self {
+        Self {
+            notes: Notes::beside(home),
+            folders: Some(Arc::new(Folders {
+                home: home.to_owned(),
+                disks: disks.to_owned(),
+            })),
+        }
+    }
+
+    /// Nothing is held open between two things here.
+    #[expect(clippy::unused_self, reason = "on Linux folders are")]
+    pub(crate) fn let_go(&self) {}
+
+    /// For putting many things in the trash.
+    pub(crate) fn throwing(&self) -> Throwing<'_> {
+        Throwing(self)
+    }
+
+    /// Puts what is at `at` in the trash; it was called `original` until a moment ago.
+    pub(crate) fn put_as(&self, at: &Place, original: Option<&Path>) -> io::Result<Item> {
+        at.look()?.may_go()?;
+        let Some(original) = original else {
+            return self.put(&real_of(&at.path()), None);
+        };
+        let original = real_of(original);
+        // The system shows it by the name that it has now, which is one of ours and hidden. It
+        // is one that is seen from here on, should it not get there and not back either.
+        let name = original.file_name().unwrap_or(at.name());
+        let seen = landing::beside(at, at, name)?;
+        let done = self.put(&real_of(&seen.path()), Some(&original));
+        if done.is_err() {
+            seen.move_to(at)?;
+        }
+        done
+    }
+
+    fn put(&self, path: &Path, original: Option<&Path>) -> io::Result<Item> {
+        let mut done = self.put_all(&[(path.to_owned(), original)]);
+        let nothing = || Err(io::ErrorKind::NotFound.into());
+        done.pop().unwrap_or_else(nothing)
+    }
+
+    /// Puts all of `things` in the trash, each at its path with the links followed. One that was
+    /// called otherwise before comes with that path.
+    fn put_all(&self, things: &[(PathBuf, Option<&Path>)]) -> Vec<io::Result<Item>> {
+        let paths: Vec<PathBuf> = things.iter().map(|(path, _)| path.clone()).collect();
+        let now = time::now();
+        let thrown = match &self.folders {
+            None => trash::throw(&paths),
+            Some(folders) => paths.iter().map(|path| folders.throw(path)).collect(),
+        };
+        let one = |(thrown, (path, original)): (io::Result<_>, &(PathBuf, Option<&Path>))| {
+            let item = Item {
+                file: match thrown? {
+                    Some(file) => file,
+                    // It is there, and what is said of it by the system has to tell which it is.
+                    None => self.notes.newest_of(path).unwrap_or_else(|| path.clone()),
+                },
+                original: original.unwrap_or(path).to_owned(),
+                deleted: Some(now),
+            };
+            // The system noted what it did itself, and nothing else.
+            let is_noted = self.folders.is_none() && original.is_none();
+            // Without a note it cannot be put back from here, and is in the trash all the same.
+            let _ = self.notes.add(&item, is_noted);
+            Ok(item)
+        };
+        thrown.into_iter().zip(things).map(one).collect()
+    }
+
+    /// The trash folders there are.
+    pub(crate) fn folders(&self) -> Vec<PathBuf> {
+        match &self.folders {
+            None => self.notes.folders(),
+            Some(own) => {
+                let disks = own.disks.iter().map(|disk| bin_on(disk));
+                let there = disks.filter(|bin| bin.is_dir());
+                std::iter::once(own.home.clone()).chain(there).collect()
+            }
+        }
+    }
+
+    /// What is in the trash folder at `folder`, one of [`folders`](Self::folders).
+    pub(crate) fn list_in(&self, folder: &Path) -> Vec<Item> {
+        self.notes.list_in(folder)
+    }
+
+    /// `item` as it lies in its trash.
+    pub(crate) fn find(&self, item: &Item) -> io::Result<Kept> {
+        if !self.notes.has(&item.file) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(Kept {
+            at: Place::new(&item.file)?,
+            notes: self.notes.clone(),
+        })
+    }
+}
+
+/// The trash of a test on the disk whose highest folder is `disk`.
+fn bin_on(disk: &Path) -> PathBuf {
+    disk.join(".Trashes")
+}
+
+impl Folders {
+    /// Does what the system would with what is at `path`.
+    fn throw(&self, path: &Path) -> io::Result<Option<PathBuf>> {
+        let within = self.disks.iter().filter(|disk| path.starts_with(disk));
+        let disk = within.max_by_key(|disk| disk.as_os_str().len());
+        let bin = disk.map_or_else(|| self.home.clone(), |disk| bin_on(disk));
+        let out_of_order = |error: io::Error| {
+            let why = say::error(&error);
+            io::Error::other(format!("the trash can't be used ({why})"))
+        };
+        files::private_folder(&bin).map_err(out_of_order)?;
+        let at = Place::new(path)?;
+        let into = Place::new(&bin.join("x")).map_err(out_of_order)?;
+        for number in 1.. {
+            let to = into.beside(name_in_bin(at.name(), number));
+            match at.move_to(&to) {
+                Ok(()) => return Ok(Some(to.path())),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                    return Err(out_of_order(error));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+}
+
+/// Something in a trash, as it lies there.
+pub(crate) struct Kept {
+    pub(crate) at: Place,
+    notes: Notes,
+}
+
+impl Kept {
+    /// Takes away what the trash knows of it, once it is gone.
+    pub(crate) fn forget(self) -> io::Result<()> {
+        self.notes.forget(self.at.folder(), self.at.name())
+    }
+}
+
+/// Puts things in the trash.
+pub(crate) struct Throwing<'a>(&'a Bins);
+
+impl Throwing<'_> {
+    /// As [`Trash::put`](crate::Trash::put).
+    pub(crate) fn put(&mut self, path: &Path) -> io::Result<Item> {
+        let nothing = || Err(io::ErrorKind::NotFound.into());
+        self.put_all(&[path]).pop().unwrap_or_else(nothing)
+    }
+
+    /// The same with several, [`AT_ONCE`] at most, and an answer for each.
+    pub(crate) fn put_all(&mut self, paths: &[impl AsRef<Path>]) -> Vec<io::Result<Item>> {
+        let ready = |path: &Path| {
+            let path = std::path::absolute(path)?;
+            Place::new(&path)?.look()?.may_go()?;
+            Ok((real_of(&path), None))
+        };
+        let looked: Vec<io::Result<_>> = paths.iter().map(|path| ready(path.as_ref())).collect();
+        let going: Vec<_> = looked.iter().flatten().cloned().collect();
+        let mut thrown = self.0.put_all(&going).into_iter();
+        let nothing = || Err(io::ErrorKind::NotFound.into());
+        let one =
+            |looked: io::Result<_>| looked.and_then(|_| thrown.next().unwrap_or_else(nothing));
+        looked.into_iter().map(one).collect()
+    }
+}

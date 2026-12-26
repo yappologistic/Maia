@@ -14,10 +14,11 @@ use std::path::{Path, PathBuf};
 use maia_base::folder::Id;
 use maia_base::work::lock;
 
-use crate::job::Work;
 use crate::job::clash::Conflict;
 use crate::job::outcome::Note;
+use crate::job::{Work, throw_away};
 use crate::place::Place;
+use crate::trash::AT_ONCE;
 use copying::{Copying, Found};
 use decide::{Decided, Decider};
 pub(crate) use moving::Mover;
@@ -218,21 +219,25 @@ pub(crate) fn sync(work: &Work<'_>, copies: &[(PathBuf, PathBuf)], remove: &[Pat
     let is_short = !lock(&work.state.ledger).problems.is_empty();
     let mut arrived = Arrived::new(copies);
     let mut throwing = work.trash.throwing();
-    for path in remove {
+    for some in remove.chunks(AT_ONCE) {
         if work.state.stop() {
             return;
         }
-        if is_short {
-            work.state.remark(path, Note::Stayed);
-        } else if arrived.has(path) {
-            work.state.remark(path, Note::Arrived);
-        } else {
-            match throwing.put(path) {
-                Ok(_) => lock(&work.state.ledger).gone.push(path.clone()),
-                Err(error) => work.state.problem(path, &error),
-            }
+        let mut going = Vec::with_capacity(some.len());
+        for path in some {
+            let stays = if is_short {
+                Note::Stayed
+            } else if arrived.has(path) {
+                Note::Arrived
+            } else {
+                going.push(path.clone());
+                continue;
+            };
+            work.state.remark(path, stays);
+            work.state.item_done();
         }
-        work.state.item_done();
+        let gone = throw_away(work, &mut throwing, &going);
+        lock(&work.state.ledger).gone.extend(gone);
     }
 }
 
