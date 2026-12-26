@@ -38,13 +38,38 @@ const ENDINGS: [&[u8]; 28] = [
     b".zst",
 ];
 
-/// Compressions of one file, without a tar inside, and the program that undoes each when there
-/// is no `bsdcat`.
-pub(super) const SINGLE: [(&[u8], &str); 4] = [
-    (b".gz", "gzip"),
-    (b".bz2", "bzip2"),
-    (b".xz", "xz"),
-    (b".zst", "zstd"),
+/// A compression of one file.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Pressed {
+    /// What the name of one ends in.
+    pub(super) ending: &'static [u8],
+    /// What its bytes start with.
+    pub(super) start: &'static [u8],
+    /// The program that makes and undoes it.
+    pub(super) program: &'static str,
+}
+
+pub(super) const PRESSED: [Pressed; 4] = [
+    Pressed {
+        ending: b".gz",
+        start: b"\x1f\x8b",
+        program: "gzip",
+    },
+    Pressed {
+        ending: b".bz2",
+        start: b"BZh",
+        program: "bzip2",
+    },
+    Pressed {
+        ending: b".xz",
+        start: b"\xfd7zXZ\0",
+        program: "xz",
+    },
+    Pressed {
+        ending: b".zst",
+        start: b"\x28\xb5\x2f\xfd",
+        program: "zstd",
+    },
 ];
 
 /// Whether `name` ends in `ending`, in any case, and has something before it.
@@ -80,9 +105,9 @@ pub fn is_single(name: impl AsRef<OsStr>) -> bool {
     let name = name.as_ref();
     // The longest ending that fits is the whole of "tar.gz", or only the "gz".
     let ending = name.len() - stem(name).len();
-    SINGLE
+    PRESSED
         .iter()
-        .any(|(single, _)| ends(name, single) && single.len() == ending)
+        .any(|it| ends(name, it.ending) && it.ending.len() == ending)
 }
 
 /// The archive a path leads into and the path inside it, which is empty for the archive itself.

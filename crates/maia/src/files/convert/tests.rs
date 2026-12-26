@@ -96,7 +96,8 @@ fn sound_video_and_pdfs_go_to_their_own_programs() {
         assert!(asked.contains(wanted), "{command:?}: {asked}");
         stage.app().notices = crate::notice::Notices::default();
     }
-    assert_eq!(stage.names().len(), 4);
+    let left = ["film.mkv", "one.pdf", "song.wav", "two.pdf"];
+    assert_eq!(stage.names(), left, "nothing else is left");
 }
 
 #[test]

@@ -1,23 +1,17 @@
-//! A tar as it goes through a pipe, in the kind that names of every script fit into (pax). It is
-//! read as bsdtar writes it, and written for bsdtar to read.
+//! A tar, read and written as a stream. It is written in the kind that names of every script fit
+//! into (pax), and read as GNU's and older programs write it too.
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::ops::Range;
 use std::time::{Duration, SystemTime};
 
-use memchr::memmem;
+use super::pour::{count, damaged, pour};
+use crate::job::state::State;
 
-use super::programs::Lock;
-
-const BLOCK: usize = 512;
+pub(super) const BLOCK: usize = 512;
 /// The most that is known of one file: far more than any name.
 const MOST_KNOWN: u64 = 16 << 20;
-/// What the program that writes it asks when it needs a password. On some systems that goes the same
-/// way as the tar, over and over, as nobody answers.
-pub(super) const ASKS: &[u8] = b"Enter passphrase:";
-/// So often no file has it.
-const OFTEN: usize = 16;
 /// Longer than what the first header has room for.
 const LARGE: u64 = 1 << 33;
 
@@ -55,6 +49,8 @@ struct Known {
     modified: Option<SystemTime>,
     /// Its length, when what is stored are only the parts that are not empty.
     whole: Option<u64>,
+    /// Those parts are said in a way of older programs.
+    is_odd: bool,
 }
 
 /// Reads one, thing by thing. Reading from it gives the bytes of the last.
@@ -69,12 +65,32 @@ pub(super) struct Reader<R> {
     parts: VecDeque<Range<u64>>,
     at: u64,
     size: u64,
-    /// How often in a row nothing but the question for a password came.
-    asked: usize,
 }
 
-fn wrong() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "It could not be read")
+/// Whether the sum in a header is that of its bytes. Some old programs added them up as if half of
+/// them were below nothing.
+pub(super) fn adds_up(block: &[u8; BLOCK]) -> bool {
+    let sum = |value: fn(u8) -> i64| -> i64 {
+        let bytes = block.iter().enumerate();
+        bytes
+            .map(|(at, byte)| {
+                value(if (148..156).contains(&at) {
+                    b' '
+                } else {
+                    *byte
+                })
+            })
+            .sum()
+    };
+    let said = number(block, 148..156).and_then(|said| i64::try_from(said).ok());
+    said.is_some_and(|said| {
+        said == sum(i64::from) || said == sum(|byte| i64::from(byte.cast_signed()))
+    })
+}
+
+/// What is said of a file with empty parts that are told in an old way.
+fn odd() -> io::Error {
+    io::Error::other("A file in it has holes in a way that only GNU tar reads")
 }
 
 /// What fills up the last block of so many bytes.
@@ -117,19 +133,24 @@ fn moment(text: &str) -> Option<SystemTime> {
     }
 }
 
+/// The first record of "30 mtime=1798317643.149230818\n" and what follows: its key, its value, and
+/// the others.
+fn first_record(bytes: &[u8]) -> Option<([&[u8]; 2], &[u8])> {
+    let space = memchr::memchr(b' ', bytes)?;
+    let length = std::str::from_utf8(bytes.get(..space)?).ok()?;
+    let length: usize = length.parse().ok()?;
+    let record = bytes.get(space + 1..length.checked_sub(1)?)?;
+    let equals = memchr::memchr(b'=', record)?;
+    let (key, value) = (record.get(..equals)?, record.get(equals + 1..)?);
+    Some(([key, value], bytes.get(length..)?))
+}
+
 impl Known {
-    /// Takes in "30 mtime=1798317643.149230818\n" and what follows.
+    /// Takes in such records.
     fn read(&mut self, mut bytes: &[u8]) -> Option<()> {
         while !bytes.is_empty() {
-            let space = memchr::memchr(b' ', bytes)?;
-            let length: usize = std::str::from_utf8(bytes.get(..space)?)
-                .ok()?
-                .parse()
-                .ok()?;
-            let record = bytes.get(space + 1..length.checked_sub(1)?)?;
-            bytes = bytes.get(length..)?;
-            let equals = memchr::memchr(b'=', record)?;
-            let (key, value) = (record.get(..equals)?, record.get(equals + 1..)?);
+            let ([key, value], others) = first_record(bytes)?;
+            bytes = others;
             let text = || std::str::from_utf8(value).ok();
             match key {
                 b"path" if self.path.is_none() => self.path = Some(value.to_vec()),
@@ -138,11 +159,59 @@ impl Known {
                 b"size" => self.size = Some(text()?.parse().ok()?),
                 b"mtime" => self.modified = moment(text()?),
                 b"GNU.sparse.realsize" => self.whole = Some(text()?.parse().ok()?),
+                b"GNU.sparse.map" | b"GNU.sparse.offset" => self.is_odd = true,
                 _ => {}
             }
         }
         Some(())
     }
+}
+
+/// The headers `raw` of one thing with another path, or another target, where there is one.
+fn renamed(raw: &[u8], [path, target]: &[Option<Vec<u8>>; 2]) -> Option<Vec<u8>> {
+    let (mut before, mut records, mut rest) = (Vec::new(), Vec::new(), raw);
+    let own = loop {
+        let (block, after) = rest.split_first_chunk::<BLOCK>()?;
+        let kind = *block.get(156)?;
+        if !b"xgLK".contains(&kind) {
+            break block;
+        }
+        let size = number(block, 124..136)?;
+        let (known, after) = after.split_at_checked((size + padding(size)) as usize)?;
+        rest = after;
+        match kind {
+            b'x' => {
+                let mut known = known.get(..size as usize)?;
+                while !known.is_empty() {
+                    let ([key, value], others) = first_record(known)?;
+                    known = others;
+                    match (key, path, target) {
+                        (b"path", Some(_), _) | (b"linkpath", _, Some(_)) => {}
+                        (b"GNU.sparse.name", Some(path), _) => record(&mut records, key, path),
+                        _ => record(&mut records, key, value),
+                    }
+                }
+            }
+            b'L' if path.is_some() => {}
+            b'K' if target.is_some() => {}
+            _ => before.extend([&block[..], known].concat()),
+        }
+    };
+    for (key, value) in [(&b"path"[..], path), (b"linkpath", target)] {
+        if let Some(value) = value {
+            record(&mut records, key, value);
+        }
+    }
+    before.extend(extended(&records, 0));
+    before.extend(own);
+    Some(before)
+}
+
+/// `bytes` up to the first that is nothing.
+fn until_none(mut bytes: Vec<u8>) -> Vec<u8> {
+    let end = memchr::memchr(0, &bytes).unwrap_or(bytes.len());
+    bytes.truncate(end);
+    bytes
 }
 
 impl<R: Read> Reader<R> {
@@ -155,7 +224,6 @@ impl<R: Read> Reader<R> {
             parts: VecDeque::new(),
             at: 0,
             size: 0,
-            asked: 0,
         }
     }
 
@@ -171,16 +239,20 @@ impl<R: Read> Reader<R> {
                 io::copy(&mut self.from, &mut io::sink())?;
                 return Ok(None);
             }
-            if field(&block, 257..262) != b"ustar" {
-                let asks = memmem::find(&block, ASKS).is_some();
-                return Err(if asks { Lock::error(None) } else { wrong() });
+            if !adds_up(&block) {
+                return Err(damaged());
             }
-            let size = number(&block, 124..136).ok_or_else(wrong)?;
+            let size = number(&block, 124..136).ok_or_else(damaged)?;
             match block.get(156) {
                 Some(b'x') => {
                     let more = self.known(size)?;
-                    known.read(&more).ok_or_else(wrong)?;
+                    known.read(&more).ok_or_else(damaged)?;
                 }
+                // A name that is too long for the header after it, as GNU's writes one.
+                Some(b'L') => known.path = Some(until_none(self.known(size)?)),
+                Some(b'K') => known.target = Some(until_none(self.known(size)?)),
+                // Nothing here reads what it says of the empty parts of a file.
+                Some(b'S') => return Err(odd()),
                 // For all that follow. Nothing of it matters here.
                 Some(b'g') => drop(self.known(size)?),
                 _ => return self.begin(&block, size, known).map(Some),
@@ -189,8 +261,14 @@ impl<R: Read> Reader<R> {
     }
 
     fn begin(&mut self, block: &[u8; BLOCK], size: u64, known: Known) -> io::Result<Entry> {
+        if known.is_odd {
+            return Err(odd());
+        }
         let path = known.path.unwrap_or_else(|| {
-            let (name, above) = (field(block, 0..100), field(block, 345..500));
+            // GNU's own kind has something else there.
+            let is_posix = block.get(257..263) == Some(b"ustar\0");
+            let above = if is_posix { 345..500 } else { 0..0 };
+            let (name, above) = (field(block, 0..100), field(block, above));
             let above = (!above.is_empty()).then_some([above, b"/"].concat());
             [&above.unwrap_or_default(), name].concat()
         });
@@ -204,7 +282,9 @@ impl<R: Read> Reader<R> {
             Some(b'2') => Kind::Link(target),
             _ => Kind::Other,
         };
-        self.left = known.size.unwrap_or(size);
+        // Some say of others how long they would be, and nothing comes after them.
+        let has_bytes = matches!(kind, Kind::File | Kind::Other);
+        self.left = known.size.unwrap_or(if has_bytes { size } else { 0 });
         self.padding = padding(self.left);
         self.at = 0;
         self.parts.clear();
@@ -242,15 +322,15 @@ impl<R: Read> Reader<R> {
                     taken += end + 1;
                     return digits
                         .and_then(|digits| digits.parse().ok())
-                        .ok_or_else(wrong);
+                        .ok_or_else(damaged);
                 }
-                reader.left = reader.left.checked_sub(BLOCK as u64).ok_or_else(wrong)?;
+                reader.left = reader.left.checked_sub(BLOCK as u64).ok_or_else(damaged)?;
                 text.extend(reader.block()?);
             }
         };
         for _ in 0..number(self)? {
             let (start, length) = (number(self)?, number(self)?);
-            let end = start.checked_add(length).ok_or_else(wrong)?;
+            let end = start.checked_add(length).ok_or_else(damaged)?;
             self.parts.push_back(start..end);
         }
         Ok(())
@@ -266,7 +346,7 @@ impl<R: Read> Reader<R> {
     /// What is known of the next one, which takes `size` bytes.
     fn known(&mut self, size: u64) -> io::Result<Vec<u8>> {
         if size > MOST_KNOWN {
-            return Err(wrong());
+            return Err(damaged());
         }
         let mut known = vec![0; (size + padding(size)) as usize];
         self.from.read_exact(&mut known)?;
@@ -284,14 +364,19 @@ impl<R: Read> Reader<R> {
         }
     }
 
-    /// Writes the last thing and its bytes to `to` as they are. `step` is asked now and then
-    /// whether to go on.
+    /// Writes the last thing and its bytes to `to` as they are, but for the path and the target in
+    /// `new`. `step` is asked now and then whether to go on.
     pub(super) fn pass_on(
         &mut self,
         to: &mut impl Write,
+        new: &[Option<Vec<u8>>; 2],
         mut step: impl FnMut() -> io::Result<()>,
     ) -> io::Result<()> {
-        to.write_all(&self.raw)?;
+        if new.iter().any(Option::is_some) {
+            to.write_all(&renamed(&self.raw, new).ok_or_else(damaged)?)?;
+        } else {
+            to.write_all(&self.raw)?;
+        }
         let mut left = self.left + self.padding;
         (self.left, self.padding) = (0, 0);
         let mut chunk = vec![0; 64 << 10];
@@ -331,11 +416,6 @@ impl<R: Read> Read for Reader<R> {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             self.left -= read as u64;
-            let read_now = into.get(..read).unwrap_or_default();
-            self.asked = if read_now == ASKS { self.asked + 1 } else { 0 };
-            if self.asked == OFTEN || memmem::find(read_now, &ASKS.repeat(OFTEN)).is_some() {
-                return Err(Lock::error(None));
-            }
             read
         };
         self.at += read as u64;
@@ -344,15 +424,14 @@ impl<R: Read> Read for Reader<R> {
 }
 
 /// "30 mtime=1798317643.149230818\n", whose number counts itself.
-fn record(into: &mut Vec<u8>, key: &str, value: &[u8]) {
+fn record(into: &mut Vec<u8>, key: &[u8], value: &[u8]) {
     let rest = key.len() + value.len() + 3;
     let mut length = rest + 1;
     while length != rest + length.to_string().len() {
         length = rest + length.to_string().len();
     }
-    into.extend(format!("{length} {key}=").as_bytes());
-    into.extend(value);
-    into.push(b'\n');
+    into.extend(format!("{length} ").as_bytes());
+    into.extend([key, b"=", value, b"\n"].concat());
 }
 
 fn block(names: [&[u8]; 2], kind: u8, mode: u32, size: u64, seconds: u64) -> [u8; BLOCK] {
@@ -382,6 +461,45 @@ fn block(names: [&[u8]; 2], kind: u8, mode: u32, size: u64, seconds: u64) -> [u8
     block
 }
 
+/// What tells `records` of the thing after it.
+fn extended(records: &[u8], seconds: u64) -> Vec<u8> {
+    let length = records.len() as u64;
+    let head = block([b"PaxHeader", b""], b'x', 0o644, length, seconds);
+    [&head[..], records, fill(length)].concat()
+}
+
+/// Writes one, thing by thing.
+pub(super) struct Writer<W: Write>(pub(super) W);
+
+impl<W: Write> Writer<W> {
+    /// Adds `entry` with its bytes. Says how many there were.
+    pub(super) fn add(
+        &mut self,
+        state: &State,
+        entry: &Entry,
+        from: &mut dyn Read,
+    ) -> io::Result<u64> {
+        self.0.write_all(&header(entry))?;
+        if entry.kind != Kind::File {
+            return Ok(0);
+        }
+        let mut from = from;
+        let written = pour(state, &mut from, &mut self.0, |bytes| {
+            count(state, bytes);
+            Ok(())
+        })?;
+        self.0.write_all(fill(entry.size))?;
+        Ok(written)
+    }
+
+    /// Writes its end, and gives back what it was written to.
+    pub(super) fn finish(mut self) -> io::Result<W> {
+        self.0.write_all(END)?;
+        self.0.flush()?;
+        Ok(self.0)
+    }
+}
+
 /// The headers of `entry`. Its bytes and [`fill`] come after them.
 pub(super) fn header(entry: &Entry) -> Vec<u8> {
     let (kind, target) = match &entry.kind {
@@ -391,12 +509,12 @@ pub(super) fn header(entry: &Entry) -> Vec<u8> {
         Kind::Same(other) => (b'1', other.as_slice()),
     };
     let mut known = Vec::new();
-    record(&mut known, "path", &entry.path);
+    record(&mut known, b"path", &entry.path);
     if !target.is_empty() {
-        record(&mut known, "linkpath", target);
+        record(&mut known, b"linkpath", target);
     }
     if entry.size >= LARGE {
-        record(&mut known, "size", entry.size.to_string().as_bytes());
+        record(&mut known, b"size", entry.size.to_string().as_bytes());
     }
     let mut seconds = 0;
     if let Some(modified) = entry.modified {
@@ -406,7 +524,7 @@ pub(super) fn header(entry: &Entry) -> Vec<u8> {
             Err(before) => ("-", before.duration()),
         };
         let text = format!("{minus}{}.{:09}", length.as_secs(), length.subsec_nanos());
-        record(&mut known, "mtime", text.as_bytes());
+        record(&mut known, b"mtime", text.as_bytes());
         seconds = since.map_or(0, |length| length.as_secs());
     }
     let mode = match (entry.kind == Kind::Folder, entry.is_fixed) {
@@ -414,10 +532,7 @@ pub(super) fn header(entry: &Entry) -> Vec<u8> {
         (false, false) => 0o644,
         (false, true) => 0o444,
     };
-    let length = known.len() as u64;
-    let mut header = block([b"PaxHeader", b""], b'x', 0o644, length, seconds).to_vec();
-    header.extend(&known);
-    header.extend(fill(length));
+    let mut header = extended(&known, seconds);
     let size = if entry.size < LARGE { entry.size } else { 0 };
     header.extend(block([&entry.path, target], kind, mode, size, seconds));
     header
@@ -476,7 +591,9 @@ mod tests {
         // Passed on, it is the same.
         let (mut reader, mut passed) = (Reader::new(&tar[..]), Vec::new());
         while reader.next().unwrap().is_some() {
-            reader.pass_on(&mut passed, || Ok(())).unwrap();
+            reader
+                .pass_on(&mut passed, &[None, None], || Ok(()))
+                .unwrap();
         }
         passed.extend(END);
         assert!(passed == tar);
@@ -503,7 +620,7 @@ mod tests {
             ("GNU.sparse.realsize", "9"),
             ("path", "GNUSparseFile.0/holes"),
         ] {
-            record(&mut known, key, value.as_bytes());
+            record(&mut known, key.as_bytes(), value.as_bytes());
         }
         let map = b"2\n2\n3\n7\n1\n";
         let size = known.len() as u64;
@@ -525,34 +642,51 @@ mod tests {
         assert_eq!(reader.next().unwrap(), None);
     }
 
-    // As they come, one or many at a time.
-    struct Steps<'a>(&'a [u8], usize);
-    impl Read for Steps<'_> {
-        fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
-            let most = self.1.min(into.len());
-            self.0.read(&mut into[..most])
-        }
-    }
-
+    /// As other programs write them: a name too long for its header is in one of GNU's own before
+    /// it, and the oldest have no word of what kind they are.
     #[test]
-    fn a_question_in_the_place_of_a_file_is_seen() {
-        let head = header(&entry("a", Kind::File, &"x".repeat(1 << 20)));
-        for (start, step) in [(0, 17), (7, 17), (0, 4096)] {
-            let asks = ASKS.repeat(1 << 16);
-            let mut left = [&head, &b"text"[..start.min(4)]].concat();
-            left.extend(&asks[start..]);
-            let mut reader = Reader::new(Steps(&left, step));
-            let read = reader.next().and_then(|_| {
-                let read = io::copy(&mut reader, &mut io::sink());
-                read.and_then(|_| reader.next())
-            });
-            let error = read.unwrap_err();
-            assert_eq!(
-                Lock::of(&error),
-                Some(Lock::NeedsPassword),
-                "{start} {step}"
-            );
+    fn tars_of_others_are_read_and_written_again_by_other_names() {
+        let long = "d/".repeat(80) + "ß.txt";
+        let one = |names: [&[u8]; 2], kind: u8, magic: &[u8; 8], text: &[u8]| {
+            let mut head = block(names, kind, 0o600, text.len() as u64, 5);
+            head[257..265].copy_from_slice(magic);
+            head[148..156].fill(b' ');
+            let sum: u32 = head.iter().copied().map(u32::from).sum();
+            head[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+            [&head[..], text, fill(text.len() as u64)].concat()
+        };
+        let (gnu, old) = (b"ustar  \0", &[0; 8]);
+        let known = [long.as_bytes(), b"\0"].concat();
+        let mut tar = one([b"././@LongLink", b""], b'L', gnu, &known);
+        tar.extend(one([&long.as_bytes()[..100], b""], b'0', gnu, b"text"));
+        tar.extend(one([b"same", b"old"], b'1', old, b""));
+        tar.extend(one([b"old", b""], 0, old, b"more"));
+        tar.extend(END);
+        let read = |tar: &[u8]| {
+            let (mut reader, mut all) = (Reader::new(tar), Vec::new());
+            while let Some(entry) = reader.next().unwrap() {
+                let mut text = String::new();
+                reader.read_to_string(&mut text).unwrap();
+                let target = match entry.kind {
+                    Kind::Same(target) => String::from_utf8(target).unwrap(),
+                    _ => text,
+                };
+                all.push((String::from_utf8(entry.path).unwrap(), target));
+            }
+            all
+        };
+        let texts = [(long.as_str(), "text"), ("same", "old"), ("old", "more")];
+        assert_eq!(read(&tar), texts.map(|(a, b)| (a.into(), b.into())));
+        // All of them by other names, and what is the same as another still is.
+        let (mut reader, mut passed) = (Reader::new(&tar[..]), Vec::new());
+        for new in [["日本", ""], ["same", "new"], ["new", ""]] {
+            reader.next().unwrap().unwrap();
+            let new = new.map(|it| (!it.is_empty()).then(|| it.as_bytes().to_vec()));
+            reader.pass_on(&mut passed, &new, || Ok(())).unwrap();
         }
+        passed.extend(END);
+        let texts = [("日本", "text"), ("same", "new"), ("new", "more")];
+        assert_eq!(read(&passed), texts.map(|(a, b)| (a.into(), b.into())));
     }
 
     #[test]

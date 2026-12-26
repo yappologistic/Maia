@@ -224,6 +224,34 @@ fn a_webp_and_a_tiff_are_cleaned() {
     }
 }
 
+/// Some programs count the bytes of an IPTC record where its field counts in fours.
+#[test]
+fn a_field_that_says_it_is_longer_leaves_the_picture_alone() {
+    let mut tiff = b"II*\0\x08\0\0\0\x04\0".to_vec();
+    let (record, pixels, place) = (62_u32, 70, 78);
+    for (number, count, value) in [
+        (0x0111_u16, 1_u32, pixels),
+        (0x0117, 1, 8),
+        (0x83bb, 8, record),
+        (0x8825, 1, place),
+    ] {
+        tiff.extend(number.to_le_bytes());
+        tiff.extend(4_u16.to_le_bytes());
+        tiff.extend(count.to_le_bytes());
+        tiff.extend(value.to_le_bytes());
+    }
+    tiff.extend([0; 4]);
+    tiff.extend(b"\0\0Berlin\x01pixels\x01");
+    tiff.extend(b"\x01\0\x01\0\x02\0\x02\0\0\0N\0\0\0\0\0\0\0");
+    assert!(formats::clean(&mut tiff));
+    assert_eq!(&tiff[62..70], [0; 8]);
+    assert_eq!(&tiff[70..78], b"\x01pixels\x01");
+    assert!(tiff[78..].iter().all(|byte| *byte == 0), "the place");
+    // A list of no fields is none, so nothing leads to one.
+    assert_eq!(tiff[8..10], [3, 0]);
+    assert_eq!(&tiff[46..62], [0; 16]);
+}
+
 #[test]
 fn what_is_broken_or_hostile_does_no_harm() {
     let whole = [jpeg(true), exif(false)];
@@ -371,7 +399,11 @@ fn other_programs_find_nothing_either() {
     args.push("photo.tif");
     assert!(run("exiv2", &args).ok());
     for name in ["photo.jpg", "photo.png", "photo.webp", "photo.tif"] {
-        let pixels = |name: &str| run(magick, &[name, "-depth", "8", "rgb:-"]).out;
+        let pixels = |name: &str| {
+            let said = run(magick, &[name, "-depth", "8", "rgb:-"]);
+            assert!(!said.out.is_empty(), "{name}: {}", said.complaint);
+            said.out
+        };
         let before = pixels(name);
         assert!(
             run("exiv2", &["-pa", name]).text().contains("Canon"),
@@ -392,9 +424,8 @@ fn other_programs_find_nothing_either() {
             "{name}: the date stays"
         );
         assert_clean(&clean, name);
-        assert!(
-            !before.is_empty() && pixels(name) == before,
-            "{name}: the same picture"
-        );
+        let (after, differ) = (pixels(name), |pair: &(&u8, &u8)| pair.0 != pair.1);
+        let others = before.iter().zip(&after).filter(differ).count();
+        assert_eq!((after.len(), others), (before.len(), 0), "{name}");
     }
 }

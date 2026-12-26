@@ -80,13 +80,13 @@ pub(crate) fn on_its_own(command: &mut Command) {
 pub(crate) struct Given(File);
 
 impl Given {
-    /// Gives `command` a file that holds `bytes`, as its next argument.
-    pub(crate) fn to(command: &mut Command, bytes: &[u8]) -> io::Result<Self> {
+    /// Gives `command` a file that holds `bytes`, as its next argument after `before`.
+    pub(crate) fn to(command: &mut Command, before: &str, bytes: &[u8]) -> io::Result<Self> {
         let mut file = nameless()?;
         file.write_all(bytes)?;
         // Where it is opened by its number, reading may go on where we stopped.
         file.rewind()?;
-        command.arg(format!("{OPEN_FILES}/{}", file.as_raw_fd()));
+        command.arg(format!("{before}{OPEN_FILES}/{}", file.as_raw_fd()));
         Ok(Self(file))
     }
 

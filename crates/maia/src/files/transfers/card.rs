@@ -4,7 +4,8 @@ use maia_ops::{Clash, Conflict, Job, Phase};
 use maia_ui::{Button, IconButton, Kind, Look, icons, line, meter, style, words};
 use rune::{Color, Cursor, Drag, El, Phase as Press, TextStyle, Tx};
 
-use super::{Ended, Moving, Panel};
+use super::Ended;
+use super::panel::{Moving, Panel, pause};
 use crate::app::App;
 use crate::find::ask;
 
@@ -65,7 +66,7 @@ pub fn working(app: &App, job: &Job, marked: bool) -> El {
             .gap(2.0)
             .items_center()
             .child(title)
-            .child(pause(look, id, paused))
+            .child(pause_button(look, id, paused))
             .child(cancel(look, id)),
     )
     .child(meter(look, now.part(), color).a11y_hidden())
@@ -89,7 +90,7 @@ fn facts(look: &Look, left: String, right: String) -> El {
         .child(line(right, style::META, ink))
 }
 
-fn pause(look: &Look, id: u64, paused: bool) -> El {
+fn pause_button(look: &Look, id: u64, paused: bool) -> El {
     let (icon, what) = if paused {
         (&icons::PLAY, "Resume")
     } else {
@@ -99,7 +100,7 @@ fn pause(look: &Look, id: u64, paused: bool) -> El {
         .size(26.0)
         .on_press(move |app: &mut App, _: &mut Tx| {
             if let Some(job) = app.job(id) {
-                super::pause(job);
+                pause(job);
             }
         })
         .el()

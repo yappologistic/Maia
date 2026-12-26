@@ -151,6 +151,20 @@ fn tags_are_written_and_the_sound_stays() {
         .unwrap()
     };
     let before = names.map(|name| (fs::read(f.path(name)).unwrap(), sound(name)));
+    // Where ffmpeg itself does not keep one kind as it is, this says how.
+    let packets = |name: &str| {
+        let list = ["-map", "0:a", "-c", "copy", "-f", "framehash", "-"];
+        let said = ffmpeg_in(f.root(), &[&["-i", name][..], &list].concat()).unwrap();
+        let said = String::from_utf8(said).unwrap();
+        let lines = said.lines().filter(|line| !line.starts_with('#'));
+        let cut = |line: &str| line.split(',').take(5).collect::<String>();
+        lines.map(cut).collect::<Vec<_>>()
+    };
+    for name in ["tone.ogg", "tone.opus"] {
+        ffmpeg_in(f.root(), &["-i", name, "-c", "copy", "-y", "copy.ogg"]);
+        assert_eq!(packets("copy.ogg"), packets(name), "{name}");
+        fs::remove_file(f.path("copy.ogg")).unwrap();
+    }
     set_mode(&f.path(names[0]), 0o600);
     // A link to one of them stays a link.
     fs::rename(f.path(names[1]), f.path("real.flac")).unwrap();
