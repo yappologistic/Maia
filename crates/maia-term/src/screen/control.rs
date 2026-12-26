@@ -330,7 +330,7 @@ impl Screen {
                     .any(|kind| matches!(*kind, b"k=s" | b"k=c" | b"k=r")) =>
             {
                 self.prompts += 1;
-                self.is_asked_by_ours = kinds.contains(&OUR_PROMPTS);
+                self.asked = kinds.contains(&OUR_PROMPTS).then(|| self.cursor_row());
             }
             [b"8", _, address @ ..] => {
                 let address = address.join(&b';');

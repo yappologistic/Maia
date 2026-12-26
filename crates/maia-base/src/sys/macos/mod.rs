@@ -1,8 +1,10 @@
 //! macOS.
 
+pub(crate) mod attributes;
 pub mod can;
 pub(crate) mod cloud;
 pub(crate) mod confine;
+pub(crate) mod copying;
 pub mod desktop;
 pub mod extents;
 pub(crate) mod folder;
@@ -14,8 +16,10 @@ pub mod peer;
 pub(crate) mod people;
 pub(crate) mod places;
 pub(crate) mod process;
+pub mod programs;
 pub mod random;
 pub mod terminal;
+pub mod trash;
 pub(crate) mod watch;
 mod words;
 

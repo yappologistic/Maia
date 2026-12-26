@@ -221,8 +221,8 @@ pub fn find(root: &Path, cancel: &Cancel, found: impl Fn(Found) + Sync) {
     // What is passed down is what the parent makes of the names in it: a folder is judged once
     // it is open, by its name and by what it holds.
     let visit = |folder: &mut Folder<'_>, above: &Arc<[(Vec<u8>, Build)]>, (): &mut ()| {
-        let name =
-            std::os::unix::ffi::OsStrExt::as_bytes(folder.path.file_name().unwrap_or_default());
+        let name = folder.path.file_name().unwrap_or_default();
+        let name = name.as_encoded_bytes();
         let by_name = above.iter().find(|(known, _)| known == name);
         let build = by_name
             .map(|&(_, build)| build)
@@ -249,7 +249,7 @@ pub fn find(root: &Path, cancel: &Cancel, found: impl Fn(Found) + Sync) {
             let name = folder.names.name(at);
             if let Some(build) = Build::by_name(name, |name| folder.names.has(name)) {
                 below.push((name.to_vec(), build));
-            } else if folder.names.hidden(at) && !ENVIRONMENTS.contains(&name) {
+            } else if folder.names.is_private(at) && !ENVIRONMENTS.contains(&name) {
                 folder.skip(at);
             }
         }
@@ -279,7 +279,7 @@ pub fn is_still(path: &Path, build: Build) -> bool {
     if open.is_mounted() {
         return false;
     }
-    let name = std::os::unix::ffi::OsStrExt::as_bytes(name);
+    let name = name.as_encoded_bytes();
     let by_name = Build::by_name(name, |name| beside.has(name));
     by_name.is_some_and(|now| now == build && !now.is_belied_by(&names))
         || Build::by_contents(&open, &names) == Some(build)
@@ -350,13 +350,13 @@ impl Scan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Tree, until};
+    use crate::testing::{Tree, slashed, until};
     use std::collections::HashMap;
 
     const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# more";
 
     fn tree() -> Tree {
-        let tree = Tree::new(&format!("builds-{:?}", std::thread::current().id()));
+        let tree = Tree::new();
         for (path, text) in [
             ("rust/Cargo.toml", "[package]\n"),
             ("rust/target/debug/app", &"x".repeat(5000)),
@@ -419,7 +419,7 @@ mod tests {
         let mut got: Vec<(String, &str)> = found
             .iter()
             .map(|one| {
-                let path = crate::project::relative(&one.path, tree.root());
+                let path = slashed(crate::project::relative(&one.path, tree.root()));
                 (path, one.build.title())
             })
             .collect();
@@ -459,8 +459,9 @@ mod tests {
         assert!(!still("gone/node_modules", Build::NodePackages));
         assert!(!is_still(Path::new("/"), Build::Cache));
         // The folder it is in may be reached by a link, as a home on another disk is.
-        tree.link("web", "linked");
-        assert!(still("linked/dist", Build::Output));
+        if tree.link("web", "linked") {
+            assert!(still("linked/dist", Build::Output));
+        }
         tree.file("web/dist/.git/HEAD", "ref: refs/heads/main");
         assert!(!still("web/dist", Build::Output), "someone's work is in it");
         assert!(still("web/node_modules", Build::NodePackages));
@@ -469,6 +470,7 @@ mod tests {
         assert!(!still("borrowed/node_modules", Build::NodePackages));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_mounted_folder_is_told_from_another() {
         let is_mounted = |path| {

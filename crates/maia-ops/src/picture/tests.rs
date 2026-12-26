@@ -1,11 +1,10 @@
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use maia_base::Wake;
-use rustix::fs::{XattrFlags, getxattr, setxattr};
+use maia_fs::tags;
 
 use super::*;
-use crate::fixture::{Fixture, until};
+use crate::fixture::{Fixture, has_mode, set_mode, until};
 use crate::job::Task;
 use crate::undo::{Keeper, Stack};
 
@@ -54,15 +53,10 @@ fn a_picture_is_turned_and_one_undo_goes_back_over_all_turns() {
     let f = Fixture::new("turn");
     let Some(photo) = photo(&f) else { return };
     let original = fs::read(&photo).unwrap();
-    let tag = c"user.xdg.tags";
-    let tags = |path: &Path| {
-        let mut value = [0; 16];
-        let length = getxattr(path, tag, &mut value[..]);
-        length.map(|length| value[..length].to_vec())
-    };
     // Not every disk can keep them.
-    let tagged = setxattr(&photo, tag, b"sea", XattrFlags::empty()).is_ok();
-    fs::set_permissions(&photo, fs::Permissions::from_mode(0o640)).unwrap();
+    let sea = ["sea".to_owned()];
+    let tagged = tags::write(&photo, &sea).is_ok();
+    set_mode(&photo, 0o640);
     let pictures = [photo.clone()];
     let mut stack = Stack::default();
     assert_eq!(stack.just_replaced(&pictures), Made::new());
@@ -74,8 +68,8 @@ fn a_picture_is_turned_and_one_undo_goes_back_over_all_turns() {
         "40 20 TopLeft",
         "turned from upright, and not to be again"
     );
-    assert!(!tagged || tags(&photo).unwrap() == b"sea");
-    assert_eq!(fs::metadata(&photo).unwrap().mode() & 0o777, 0o640);
+    assert!(!tagged || tags::read(&photo) == sea);
+    assert!(has_mode(&photo, 0o640));
     for turns in 2..5 {
         let again = stack.just_replaced(&pictures);
         assert_eq!(again.len(), 1);

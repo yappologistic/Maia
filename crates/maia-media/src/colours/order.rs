@@ -27,14 +27,14 @@ pub struct ColourOrder {
 
 impl ColourOrder {
     /// `kept` is the file that the answers are kept in.
-    pub fn new(maker: Arc<Maker>, tools: Tools, kept: PathBuf, wake: Wake) -> Self {
+    pub fn new(maker: Arc<Maker>, tools: &Tools, kept: PathBuf, wake: Wake) -> Self {
         let numbers = Numbers {
             maker,
             kept: Kept::new(kept),
         };
         Self {
             answers: Answers::new("picture colours", WORKERS, numbers, wake),
-            tools,
+            tools: tools.for_strangers(),
         }
     }
 

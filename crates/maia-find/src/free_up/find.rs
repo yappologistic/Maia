@@ -2,14 +2,16 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use maia_base::files::may_write;
 use maia_base::folder::{Folder, Id, Kind, Names};
+use maia_base::paths::with_slashes;
 use maia_base::work::Cancel;
-use rustix::fs::{Access, AtFlags, CWD, accessat};
 
-use super::Group;
+use super::{Above, Group};
 use crate::builds::{self, Build};
 use crate::project::git_root;
 use crate::rules::above;
+use crate::sys::caches;
 
 /// Folders of build output listed at most: nobody chooses among more.
 const MOST: usize = 10_000;
@@ -17,50 +19,34 @@ const MOST: usize = 10_000;
 /// Things of one trash that are kept in mind at most. A trash with more is emptied in turns.
 const MOST_THINGS: usize = 500_000;
 
-/// What a tool downloaded and fetches again when it needs it.
-struct Kept {
-    /// Below the cache folder; else below the home folder.
-    in_cache: bool,
-    path: &'static str,
-    name: &'static str,
-}
-
-const fn in_cache(path: &'static str, name: &'static str) -> Kept {
-    Kept {
-        in_cache: true,
-        path,
-        name,
-    }
-}
-
-const fn in_home(path: &'static str, name: &'static str) -> Kept {
-    Kept {
-        in_cache: false,
-        path,
-        name,
-    }
-}
-
-const CACHES: [Kept; 8] = [
-    in_cache("pip", "pip downloads"),
-    in_cache("yarn", "Yarn downloads"),
-    in_cache("go-build", "Go build cache"),
-    in_cache("paru/clone", "paru builds"),
-    in_cache("yay", "yay builds"),
-    in_home(".npm/_cacache", "npm downloads"),
-    in_home(".cargo/registry/cache", "Cargo downloads"),
-    in_home(".gradle/caches", "Gradle downloads"),
-];
-
 /// Where the things are that have a fixed place.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
     /// The home folder.
     pub home: PathBuf,
-    /// The folder for caches.
-    pub cache: PathBuf,
+    /// The folders of what comes back when it is needed, each with what it is.
+    pub kept: Vec<(PathBuf, What)>,
     /// The trash folders of all disks, those with `files` and `info` in them.
     pub trashes: Vec<PathBuf>,
+}
+
+impl Places {
+    /// Those of this system, below the home folder and the folder for caches.
+    pub fn of(home: PathBuf, cache: &Path, trashes: Vec<PathBuf>) -> Self {
+        let thumbnails = caches::THUMBNAILS.map(|name| (cache.join(name), What::Thumbnails));
+        let of_tools = caches::OF_TOOLS.iter().map(|&(above, path, name)| {
+            let above = match above {
+                Above::Cache => cache,
+                Above::Home => &home,
+            };
+            (above.join(path), What::Cache(name))
+        });
+        Self {
+            kept: thumbnails.into_iter().chain(of_tools).collect(),
+            home,
+            trashes,
+        }
+    }
 }
 
 /// Something in the trash.
@@ -165,11 +151,6 @@ fn note(name: &OsStr) -> OsString {
     name
 }
 
-/// Whether this person may change what is in a folder.
-fn may_change(folder: &Path) -> bool {
-    accessat(CWD, folder, Access::WRITE_OK, AtFlags::EACCESS).is_ok()
-}
-
 /// Where the search for build output goes from `root`: to the home folder when that is below it,
 /// because the rest of a system disk holds nobody's projects.
 pub fn reach<'a>(root: &'a Path, home: &'a Path) -> &'a Path {
@@ -191,10 +172,10 @@ pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found)
     };
     let here = |path: &Path| {
         let above = path.parent()?;
-        on_disk(path).filter(|_| path.starts_with(root) && may_change(above))
+        on_disk(path).filter(|_| path.starts_with(root) && may_write(above))
     };
     for trash in &places.trashes {
-        if !trash.starts_with(root) || !may_change(trash) {
+        if !trash.starts_with(root) || !may_write(trash) {
             continue;
         }
         if let Some((open, identity)) = on_disk(trash)
@@ -208,17 +189,8 @@ pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found)
             });
         }
     }
-    let thumbnails = (places.cache.join("thumbnails"), What::Thumbnails);
-    let caches = CACHES.iter().map(|kept| {
-        let above = if kept.in_cache {
-            &places.cache
-        } else {
-            &places.home
-        };
-        (above.join(kept.path), What::Cache(kept.name))
-    });
     let mut taken = places.trashes.clone();
-    for (path, what) in std::iter::once(thumbnails).chain(caches) {
+    for (path, what) in places.kept.iter().cloned() {
         if let Some((_, identity)) = here(&path) {
             found(Found {
                 path: path.clone(),
@@ -256,7 +228,9 @@ pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found)
 /// Whether the repository a folder is in leaves it out.
 fn is_ignored(path: &Path, home: &Path) -> bool {
     git_root(path, home).is_some_and(|top| {
-        above(path, &top, None).ignores(path.as_os_str().as_encoded_bytes(), true)
+        let rules = above(path, &top, None);
+        let path = with_slashes(path.as_os_str().as_encoded_bytes());
+        rules.ignores(&path, true)
     })
 }
 

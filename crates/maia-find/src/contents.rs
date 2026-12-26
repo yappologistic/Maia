@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use maia_base::Wake;
+use maia_base::files::{is_elsewhere, open_plain};
 use maia_base::folder::Kind;
 use maia_base::work::{Cancel, CancelOnDrop, lock, start, threads};
 use maia_fs::walk::{Folder, Options, on_virtual, walk};
 
 use crate::code::{Matcher, Span};
-use crate::read::{BLOCK, Buffer, is_binary, open_behind};
+use crate::read::{BLOCK, Buffer, is_binary};
 
 /// Bigger files are passed over: to read a disk image for a word is never what was meant.
 pub const MAX_BYTES: u64 = 32 << 20;
@@ -122,8 +123,12 @@ impl Task {
                 if self.cancel.is_cancelled() {
                     return;
                 }
-                let file = open_behind(folder.open, names.os(at));
-                if let Some(line) = file.ok().and_then(|file| self.look(file, buffer)) {
+                let file = if names.what(at) == Kind::Link {
+                    behind(&folder.path.join(names.os(at)))
+                } else {
+                    folder.open.file_here(names.os(at)).ok()
+                };
+                if let Some(line) = file.and_then(|file| self.look(file, buffer)) {
                     let path = folder.path.join(names.os(at));
                     lock(&self.shared.found).push((path, line));
                     self.wake.wake();
@@ -163,6 +168,12 @@ impl Task {
     }
 }
 
+/// The plain file that a link leads to, unless its bytes would have to come over the network.
+fn behind(link: &Path) -> Option<File> {
+    let file = open_plain(link)?;
+    (!is_elsewhere(&file.metadata().ok()?)).then_some(file)
+}
+
 /// The line around a match, cut to what is near it; runs of blanks read as one. `goes_on` says
 /// that there is more before `text`.
 fn line_of(text: &str, (from, to): Span, goes_on: bool) -> String {
@@ -198,7 +209,7 @@ pub fn first_line(path: &Path, text: &str) -> Option<String> {
         shared: Arc::default(),
         wake: Wake::none(),
     };
-    task.look(maia_base::files::open_plain(path)?, &mut Buffer::default())
+    task.look(open_plain(path)?, &mut Buffer::default())
 }
 
 #[cfg(test)]
@@ -223,7 +234,7 @@ mod tests {
     }
 
     fn tree() -> Tree {
-        let tree = Tree::new(&format!("contents-{:?}", std::thread::current().id()));
+        let tree = Tree::new();
         tree.file(
             "a.txt",
             "Hello\n\tsecond   line has Needle here\nthird needle\n",
@@ -250,7 +261,6 @@ mod tests {
         let big = File::create(tree.path("big.log")).unwrap();
         std::io::Write::write_all(&mut &big, b"needle\n").unwrap();
         big.set_len(MAX_BYTES + 1).unwrap();
-        tree.link("sub/deep.txt", "link.txt");
         tree
     }
 
@@ -259,15 +269,13 @@ mod tests {
         let tree = tree();
         let here = || Where::In(vec![tree.root().to_path_buf()]);
         let all = found(&tree, "needle", here(), false);
-        assert_eq!(
-            names(&all),
-            ["a.txt", "link.txt", "long.txt", "seam.txt", "seams.txt"]
-        );
+        let wanted = ["a.txt", "long.txt", "seam.txt", "seams.txt"];
+        assert_eq!(names(&all), wanted);
         assert_eq!(all[0].1, "second line has Needle here");
-        let long = &all[2].1;
+        let long = &all[1].1;
         assert!(long.starts_with('…') && long.contains("needle"), "{long}");
         assert!(long.chars().count() < 140);
-        assert!(all[4].1.starts_with("…...") && all[4].1.ends_with("needle"));
+        assert!(all[3].1.starts_with("…...") && all[3].1.ends_with("needle"));
         assert!(names(&found(&tree, "needle", here(), true)).contains(&".hidden.txt"));
         let any_case = found(&tree, "ärger", here(), false);
         assert_eq!(any_case, [("grüße.txt".into(), "Viel ÄRGER heute".into())]);
@@ -278,19 +286,19 @@ mod tests {
         let tree = tree();
         let root = tree.root().to_path_buf();
         let below = found(&tree, "at depth", Where::Below(root.clone()), false);
-        assert_eq!(names(&below), ["link.txt", "sub/deep.txt"]);
+        assert_eq!(names(&below), ["sub/deep.txt"]);
         let below = found(&tree, "at depth", Where::Below(root.clone()), true);
-        assert_eq!(names(&below), [".sub/deep.txt", "link.txt", "sub/deep.txt"]);
+        assert_eq!(names(&below), [".sub/deep.txt", "sub/deep.txt"]);
         let both = Where::In(vec![root.clone(), root.join("sub")]);
         assert_eq!(
             names(&found(&tree, "at depth", both, false)),
-            ["link.txt", "sub/deep.txt"]
+            ["sub/deep.txt"]
         );
     }
 
     #[test]
     fn a_folder_of_many_files_is_looked_through_once() {
-        let tree = Tree::new("contents-many");
+        let tree = Tree::new();
         for n in 0..SHARE * 3 {
             tree.file(&format!("f{n}"), format!("needle {n}"));
         }
@@ -305,17 +313,24 @@ mod tests {
     }
 
     #[test]
+    fn a_link_here_is_looked_behind() {
+        let tree = tree();
+        if tree.link("sub/deep.txt", "link.txt") {
+            let root = tree.root().to_path_buf();
+            for place in [Where::In(vec![root.clone()]), Where::Below(root)] {
+                let all = found(&tree, "at depth", place, false);
+                assert_eq!(all[0].0, "link.txt");
+            }
+        }
+    }
+
+    #[test]
     fn a_pipe_is_not_waited_for() {
-        let tree = Tree::new("contents-pipe");
+        let tree = Tree::new();
         let at = tree.path("pipe");
-        rustix::fs::mknodat(
-            rustix::fs::CWD,
-            &at,
-            rustix::fs::FileType::Fifo,
-            rustix::fs::Mode::RWXU,
-            0,
-        )
-        .unwrap();
+        if !maia_testkit::pipe(&at) {
+            return;
+        }
         assert_eq!(first_line(&at, "needle"), None);
         tree.link("pipe", "link");
         let all = found(

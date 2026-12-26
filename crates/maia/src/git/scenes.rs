@@ -337,8 +337,7 @@ fn diverged(app: &mut App) {
 
 /// The page of an invented person, from answers as they are kept.
 fn github(app: &mut App) {
-    let cache = app.engines.around.cache.clone();
-    if demo::person(&cache.join("maia/github")).is_err() {
+    if demo::person(&app.engines.around.ours.join("github")).is_err() {
         return;
     }
     github_none(app);
@@ -346,8 +345,8 @@ fn github(app: &mut App) {
 
 /// The same without `gh`, and with nothing kept from before.
 fn github_none(app: &mut App) {
-    let (cache, wake) = (app.engines.around.cache.clone(), app.engines.bell.wake());
-    app.git.github.hold(&cache, wake);
+    let (ours, wake) = (app.engines.around.ours.clone(), app.engines.bell.wake());
+    app.git.github.hold(&ours, wake);
     app.show_github();
     app.settle();
 }

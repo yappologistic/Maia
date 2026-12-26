@@ -306,20 +306,31 @@ mod tests {
         let folder = TempFolder::new();
         let watch = Watch::new(Wake::none());
         watch.set(&HashSet::from([folder.path().to_owned()]));
-        let change = |name: &str| {
-            let begun = Instant::now();
-            fs::write(folder.path().join(name), "x").unwrap();
-            begun
-        };
-        let begun = change("a");
+        // How long the system takes to tell is its own; this hears it with nothing between.
+        let bare = Watcher::new().unwrap();
+        bare.add(folder.path()).unwrap();
+        let (tell, heard) = std::sync::mpsc::channel();
+        start("a bare watcher", move || {
+            let longest = Some(Duration::from_secs(3));
+            let _ = bare.wait(longest, &mut |_| {
+                let _ = tell.send(Instant::now());
+            });
+        });
+        let change = |name: &str| fs::write(folder.path().join(name), "x").unwrap();
+        change("a");
         assert_eq!(wait(&watch).folders, [folder.path()]);
-        assert!(begun.elapsed() < SETTLE / 2, "{:?}", begun.elapsed());
-        let begun = change("b");
+        let told = Instant::now();
+        change("b");
         change("c");
         let files = wait(&watch).files;
-        assert!(begun.elapsed() > SETTLE / 2, "{:?}", begun.elapsed());
-        let names: Vec<_> = files.iter().filter_map(|file| file.file_name()).collect();
-        assert_eq!(names, ["b", "c"]);
+        assert!(told.elapsed() > SETTLE / 2, "{:?}", told.elapsed());
+        let late = told.saturating_duration_since(heard.recv().unwrap());
+        assert!(late < SETTLE / 2, "{late:?}");
+        let names = files.iter().filter_map(|file| file.file_name());
+        // To make a file and to write to it are two events, and a system may tell the second one
+        // only now. The folder is read once either way.
+        let later: Vec<_> = names.filter(|name| *name != "a").collect();
+        assert_eq!(later, ["b", "c"]);
     }
 
     #[cfg(target_os = "linux")]

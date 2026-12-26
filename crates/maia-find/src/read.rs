@@ -2,32 +2,19 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::AsFd;
+use std::path::Path;
 
-use rustix::fs::{Mode, OFlags, openat};
-use rustix::path::Arg;
+use maia_base::folder::Folder;
 
 /// The first read of a file. Most are smaller, and are read in one go.
 pub(crate) const BLOCK: usize = 64 << 10;
 
-/// Opens the file `name` in `folder`. A link is refused, and nothing is waited for: a pipe that
-/// took the file's place since the folder was read does no harm.
-pub(crate) fn open_at(folder: impl AsFd, name: impl Arg) -> io::Result<File> {
-    let flags =
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
-    Ok(openat(folder, name, flags, Mode::empty())?.into())
-}
-
-/// Opens the file `name` in `folder`, or the one a link of that name leads to, when it is a plain
-/// one.
-pub(crate) fn open_behind(folder: impl AsFd, name: impl Arg) -> io::Result<File> {
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
-    let file = File::from(openat(folder, name, flags, Mode::empty())?);
-    if file.metadata()?.is_file() {
-        Ok(file)
-    } else {
-        Err(io::ErrorKind::InvalidInput.into())
-    }
+/// Opens the file at `path`. A link is refused, and nothing is waited for.
+pub(crate) fn open_itself(path: &Path) -> io::Result<File> {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    Folder::open(folder, true)?.file(name)
 }
 
 /// Memory to read into, used again for every file.
@@ -88,16 +75,13 @@ pub(crate) fn is_binary(start: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::testing::Tree;
-    use rustix::fs::CWD;
-    use std::ffi::CString;
 
     #[test]
     fn a_file_is_read_in_pieces_that_join() {
-        let tree = Tree::new("read");
+        let tree = Tree::new();
         let text: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
         let path = tree.file("a", &text);
-        let name = CString::new(path.to_str().unwrap()).unwrap();
-        let mut file = open_at(CWD, &name).unwrap();
+        let mut file = open_itself(&path).unwrap();
         let mut buffer = Buffer::default();
         assert!(!buffer.fill(&mut file, 1000).unwrap());
         assert_eq!(buffer.bytes(), &text[..1000]);
@@ -110,20 +94,14 @@ mod tests {
 
     #[test]
     fn links_and_pipes_are_no_trap() {
-        let tree = Tree::new("read-trap");
+        let tree = Tree::new();
         tree.file("a", "x");
-        tree.link("a", "link");
-        rustix::fs::mknodat(
-            CWD,
-            tree.path("pipe"),
-            rustix::fs::FileType::Fifo,
-            Mode::RUSR | Mode::WUSR,
-            0,
-        )
-        .unwrap();
-        let name = |path: &str| CString::new(tree.path(path).to_str().unwrap()).unwrap();
-        assert!(open_at(CWD, name("link")).is_err());
-        let mut pipe = open_at(CWD, name("pipe")).unwrap();
-        assert!(Buffer::default().fill(&mut pipe, 10).unwrap(), "at its end");
+        if tree.link("a", "link") {
+            assert!(open_itself(&tree.path("link")).is_err());
+        }
+        if maia_testkit::pipe(&tree.path("pipe")) {
+            let mut pipe = open_itself(&tree.path("pipe")).unwrap();
+            assert!(Buffer::default().fill(&mut pipe, 10).unwrap(), "at its end");
+        }
     }
 }

@@ -5,7 +5,6 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
@@ -109,7 +108,7 @@ pub fn is_picture(path: &Path) -> bool {
 
 /// What kind of file it is by its name; `None` for one that is not read.
 pub(super) fn kind(path: &Path) -> Option<Kind> {
-    of_name(path.file_name()?.as_bytes())
+    of_name(path.file_name()?.as_encoded_bytes())
 }
 
 fn of_name(name: &[u8]) -> Option<Kind> {
@@ -192,7 +191,7 @@ fn files(folder: &Folder<'_>, pictures: bool) -> Vec<Candidate> {
     let mut frames = (0, 0);
     for at in 0..folder.names.len() {
         let name = folder.names.name(at);
-        if folder.names.hidden(at) || folder.names.what(at) != folder::Kind::File {
+        if folder.names.is_private(at) || folder.names.what(at) != folder::Kind::File {
             continue;
         }
         let Some(kind) = of_name(name).filter(|_| !is_a_programs(name)) else {
@@ -207,7 +206,7 @@ fn files(folder: &Folder<'_>, pictures: bool) -> Vec<Candidate> {
         let Ok(about) = folder.names.look(folder.open, at) else {
             continue;
         };
-        if !sizes.contains(&about.size) {
+        if about.is_away || !sizes.contains(&about.size) {
             continue;
         }
         if kind == Kind::Picture {
@@ -306,7 +305,7 @@ pub(super) fn text(path: &Path, tools: &Tools, cancel: &Cancel) -> Option<String
     }
     // A page that a program wrote has lines without end.
     let is_page =
-        extension(path.file_name()?.as_bytes()).is_some_and(|text| text.starts_with("htm"));
+        extension(path.file_name()?.as_encoded_bytes()).is_some_and(|text| text.starts_with("htm"));
     if is_page
         && head
             .split(|&byte| byte == b'\n')
@@ -320,7 +319,7 @@ pub(super) fn text(path: &Path, tools: &Tools, cancel: &Cancel) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
+    use crate::testing::{Tree, slashed};
 
     #[test]
     fn frames_are_told_from_photos() {
@@ -352,7 +351,7 @@ mod tests {
 
     #[test]
     fn writing_and_someones_pictures_are_found() {
-        let tree = Tree::new("meaning-files");
+        let tree = Tree::new();
         for path in [
             "a.md",
             "sub/B.TXT",
@@ -390,13 +389,7 @@ mod tests {
             assert_eq!(found[0].path, tree.path("a.md"), "the newest first");
             let mut names: Vec<String> = found
                 .iter()
-                .map(|one| {
-                    one.path
-                        .strip_prefix(tree.root())
-                        .unwrap()
-                        .display()
-                        .to_string()
-                })
+                .map(|one| slashed(one.path.strip_prefix(tree.root()).unwrap()))
                 .collect();
             names.sort();
             names
@@ -416,8 +409,8 @@ mod tests {
 
     #[test]
     fn a_file_gives_its_text() {
-        let tree = Tree::new("meaning-text");
-        tree.program("bin/pdftotext", "echo \"$@\"");
+        let tree = Tree::new();
+        maia_testkit::stand_in(&tree.path("bin"), "pdftotext", "echo \"$@\"");
         let tools = Tools::stand_ins(&tree.path("bin"));
         let read = |path: &Path| text(path, &tools, &Cancel::new());
         let pdf = tree.file("-x.pdf", "%PDF");

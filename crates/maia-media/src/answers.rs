@@ -2,14 +2,13 @@
 //! read by a few threads, remembered.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use maia_base::Wake;
 use maia_base::work::{Cancel, Pool, lock};
+use maia_base::{Wake, files, time};
 
 /// Answers that are remembered. Past it, those about files that are not on show go.
 const MOST: usize = 200_000;
@@ -202,18 +201,7 @@ impl<R: Reader> Shared<R> {
 pub(crate) struct Stamp {
     length: u64,
     seconds: i64,
-    nanos: i64,
-}
-
-impl Stamp {
-    /// None for anything but a plain file.
-    pub(crate) fn of(about: &Metadata) -> Option<Self> {
-        about.is_file().then(|| Self {
-            length: about.len(),
-            seconds: about.mtime(),
-            nanos: about.mtime_nsec(),
-        })
-    }
+    nanos: u32,
 }
 
 /// Answers kept on the disk for the next time, one on each line: the stamp, the answer, and the
@@ -284,7 +272,7 @@ impl Kept {
                 .map_or(text.len(), |end| half + end + 1);
             text.drain(..start);
             // Written anew or not, what was read holds.
-            let _ = maia_base::files::write_whole(&self.place, &text);
+            let _ = files::write_whole(&self.place, &text);
         }
         let known = String::from_utf8_lossy(&text)
             .lines()
@@ -308,17 +296,10 @@ fn tail(path: &Path, most: u64) -> io::Result<Vec<u8>> {
 }
 
 fn open(place: &Path) -> io::Result<File> {
-    let options = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .mode(0o600)
-        .to_owned();
+    let mut options = OpenOptions::new();
+    files::private(options.append(true).create(true));
     options.open(place).or_else(|_| {
-        let folder = place.parent().unwrap_or(place);
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(folder)?;
+        files::private_folder(place.parent().unwrap_or(place))?;
         options.open(place)
     })
 }
@@ -334,16 +315,26 @@ fn parse(line: &str) -> Option<(PathBuf, (Stamp, String))> {
     Some((parts.next()?.into(), (stamp, answer)))
 }
 
-/// The stamp of a file, when it is a plain one that can be looked at.
+/// The stamp of a file, when it is a plain one that can be looked at, and is on this computer.
 pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
-    Stamp::of(&fs::metadata(path).ok()?)
+    let about = fs::metadata(path).ok()?;
+    if !about.is_file() || files::is_elsewhere(&about) {
+        return None;
+    }
+    let modified = about.modified().ok()?;
+    let seconds = time::seconds(modified);
+    let past = modified.duration_since(time::from_seconds(seconds));
+    Some(Stamp {
+        length: about.len(),
+        seconds,
+        nanos: past.map_or(0, |past| past.subsec_nanos()),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Folder, wait};
-    use std::os::unix::fs::PermissionsExt;
+    use crate::testing::{Folder, is_private, wait};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
@@ -407,16 +398,21 @@ mod tests {
     #[test]
     fn answers_are_kept_for_the_same_file_only() {
         let folder = Folder::new();
-        let place = folder.join("cache/answers");
-        let file = folder.file("a\tfilm.mp4", "film");
-        let before = stamp(&file).unwrap();
-        Kept::new(place.clone()).put(&file, before, "1 2".to_owned());
-        let again = Kept::new(place.clone());
-        assert_eq!(again.get(&file, before).as_deref(), Some("1 2"));
-        fs::write(&file, "another film").unwrap();
-        assert_eq!(again.get(&file, stamp(&file).unwrap()), None);
-        let mode = fs::metadata(&place).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        for name in ["a film.mp4", "a\tfilm.mp4"] {
+            let file = folder.join(name);
+            if fs::write(&file, "film").is_err() {
+                // Windows knows no such name.
+                continue;
+            }
+            let place = folder.join("cache/answers");
+            let before = stamp(&file).unwrap();
+            Kept::new(place.clone()).put(&file, before, "1 2".to_owned());
+            let again = Kept::new(place.clone());
+            assert_eq!(again.get(&file, before).as_deref(), Some("1 2"));
+            fs::write(&file, "another film").unwrap();
+            assert_eq!(again.get(&file, stamp(&file).unwrap()), None);
+            assert!(is_private(&place));
+        }
     }
 
     #[test]

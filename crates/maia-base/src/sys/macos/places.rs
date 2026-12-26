@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use super::super::unix::names::{VARIABLE, begins_drive, expand, whole};
+pub(crate) use super::super::unix::names::{SPEAKS, VARIABLE, begins_drive, expand, quote, whole};
 
 /// The folder of ours in each base directory.
 pub(crate) const OUR_CONFIG: &str = "Maia";
@@ -34,6 +34,10 @@ pub(crate) fn runtime() -> Option<PathBuf> {
 
 pub(crate) fn cache(home: &Path) -> PathBuf {
     home.join("Library/Caches")
+}
+
+pub(crate) fn thumbnails(cache: &Path) -> PathBuf {
+    cache.join(OUR_CACHE).join("Thumbnails")
 }
 
 /// The data and the configuration directories of the system, when the environment names none.

@@ -8,8 +8,8 @@ use crate::picture::Edit;
 
 impl Task {
     /// The line for a job of this kind that ended with `outcome`, to go with an offer of Undo:
-    /// "Moved 3 items to Backup", with what [`Outcome::remarks`] come down to. `None` when there is nothing to add to what is seen anyway; what went wrong is in
-    /// [`Outcome::problems`].
+    /// "Moved 3 items to Backup", with what [`Outcome::remarks`] come down to. `None` when there is
+    /// nothing to add to what is seen anyway; what went wrong is in [`Outcome::problems`].
     pub fn said(&self, outcome: &Outcome) -> Option<String> {
         outcome.with_remarks(self.deed(outcome))
     }

@@ -1,8 +1,9 @@
 //! Only an `.exe` is a program. One is made that gives the script beside it to the shell of Git, or
 //! starts the program that a list beside it names.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -39,12 +40,11 @@ pub(super) fn write_script(folder: &Path, name: &str, script: &str) -> PathBuf {
 /// The runner starts the program itself: a shell between them would take far longer than most
 /// programs do.
 pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[(&str, &OsStr)]) {
-    let text = |text: &OsStr| text.to_str().expect("a text").to_owned();
-    let set = variables
-        .iter()
-        .map(|(name, to)| format!("{name}={}", text(to)));
-    let lent: Vec<String> = [text(real.as_os_str())].into_iter().chain(set).collect();
-    std::fs::write(folder.join(format!("{name}.lent")), lent.join("\n")).expect("a file");
+    let mut lent = format!("{}\n", real.to_str().expect("a path that is text"));
+    for (name, value) in variables {
+        lent.extend([name, "=", value.to_str().expect("a text"), "\n"]);
+    }
+    std::fs::write(folder.join(format!("{name}.lent")), lent).expect("a file");
     copy_runner(folder, name);
 }
 
@@ -72,6 +72,15 @@ pub(super) fn hide_dotted(at: &Path) {
 
 pub(super) fn make_pipe(_: &Path) -> bool {
     false
+}
+
+/// For the shell, about the program numbered `$0`.
+pub(super) const IS_THERE: &str = "kill -0 \"$0\"";
+
+/// Whether only the person can read what is there, where that is a matter of its permissions. Here
+/// it is one of the folder it is in.
+pub fn is_private(path: &Path) -> bool {
+    path.exists()
 }
 
 /// The path without links in it, and without the `\\?\` that few programs take.
@@ -109,3 +118,18 @@ static BUILT: LazyLock<PathBuf> = LazyLock::new(|| {
     }
     built
 });
+
+/// The first half of a letter that takes two.
+pub(super) fn letter_alone() -> OsString {
+    OsString::from_wide(&[0xd800])
+}
+
+pub(super) fn make_junction(to: &Path, at: &Path) -> bool {
+    // It is a word of the shell and no program.
+    let words = ["/d", "/c", "mklink", "/j"].map(OsStr::new);
+    let shell = Tools::system()
+        .tool("cmd")
+        .expect("the shell of the system");
+    let shell = shell.args(words).args([at.as_os_str(), to.as_os_str()]);
+    shell.run().is_ok_and(|answer| answer.ok())
+}

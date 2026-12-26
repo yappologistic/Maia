@@ -7,6 +7,19 @@ use maia_testkit::link;
 use super::*;
 use crate::fixture::{Fixture, read};
 
+/// The top of a disk where this person can make no folder, and of one that is full.
+pub(crate) const FORBIDDEN: &str = "forbidden";
+pub(crate) const FULL: &str = "full";
+
+/// What the disk at `top` says when a trash is made on it.
+pub(crate) fn refuse(top: &Path) -> io::Result<()> {
+    match top.file_name().and_then(std::ffi::OsStr::to_str) {
+        Some(FORBIDDEN) => Err(io::ErrorKind::PermissionDenied.into()),
+        Some(FULL) => Err(io::ErrorKind::StorageFull.into()),
+        _ => Ok(()),
+    }
+}
+
 #[test]
 fn thrown_away_listed_restored_and_deleted() {
     let f = Fixture::new("trash");

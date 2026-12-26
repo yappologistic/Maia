@@ -1,26 +1,19 @@
 //! Previous versions: the earlier copies of a file that are in the snapshots of its disk.
 //!
-//! Snapper keeps them in `.snapshots/<number>/snapshot` of a subvolume. Timeshift keeps them in
-//! `timeshift-btrfs/snapshots/<date>/@…` at the top of a btrfs file system or, when it copies
-//! files, in `timeshift/snapshots/<date>/localhost` on the disk it copies to. The table of mounts
-//! says which subvolume a file is in and where the top of its file system is.
-//!
 //! A version is a plain file at a path, so it is shown and copied like any other. To put one back
 //! is to copy it over the file, or beside it under [`copy_name`].
 
-mod snapshot;
-
 use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
 use maia_base::mounts::Mount;
-use maia_base::names::extension_at;
+use maia_base::names::{extension_at, from_bytes};
 use maia_base::work::{Cancel, CancelOnDrop, start};
 use maia_base::{Wake, time};
 
 use crate::dupes::find::same_bytes;
+use crate::sys::snapshots;
 
 /// What takes the snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +64,8 @@ pub struct Found {
 }
 
 impl Found {
-    fn lock(&mut self, keeper: Keeper) {
+    /// Notes that snapshots of `keeper` are there and can only be read by an administrator.
+    pub fn lock(&mut self, keeper: Keeper) {
         if !self.locked.contains(&keeper) {
             self.locked.push(keeper);
         }
@@ -105,7 +99,7 @@ impl Found {
 /// of the same size through to tell whether they differ. Nothing is found once `cancel` is given.
 pub fn find(file: &Path, mounts: &[Mount], cancel: &Cancel) -> Found {
     let mut found = Found::default();
-    let mut copies = snapshot::copies(file, mounts, &mut found);
+    let mut copies = snapshots::copies(file, mounts, &mut found);
     copies.sort_by_key(|copy| std::cmp::Reverse(copy.taken));
     let about = |path: &Path| {
         let about = std::fs::symlink_metadata(path).ok()?;
@@ -177,13 +171,13 @@ impl Versions {
 /// The name for a copy of an earlier version of `file` beside it: "report (from 2026-10-12).txt".
 pub fn copy_name(file: &Path, taken: Option<i64>) -> OsString {
     let day = taken.map_or("a snapshot".into(), |at| time::format(at, "%Y-%m-%d"));
-    let name = file.file_name().unwrap_or_default().as_bytes();
+    let name = file.file_name().unwrap_or_default().as_encoded_bytes();
     let end = extension_at(name);
     // The dot goes with the extension.
     let end = if end < name.len() { end - 1 } else { end };
     let (stem, extension) = name.split_at_checked(end).unwrap_or((name, b""));
     let from = format!(" (from {day})");
-    OsString::from_vec([stem, from.as_bytes(), extension].concat())
+    from_bytes([stem, from.as_bytes(), extension].concat())
 }
 
 #[cfg(test)]

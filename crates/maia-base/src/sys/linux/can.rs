@@ -30,3 +30,5 @@ pub const ICON_THEMES: bool = true;
 pub const DOTS_HIDE: bool = true;
 /// Every program has its menus in a bar of the system.
 pub const MENU_BAR: bool = false;
+/// Snapshots of a disk can be looked into for earlier copies of a file.
+pub const SNAPSHOTS: bool = true;

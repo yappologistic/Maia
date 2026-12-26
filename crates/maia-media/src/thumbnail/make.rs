@@ -1,4 +1,5 @@
-//! One thumbnail: from the shared cache, from a decoder of ours, or from a program.
+//! One thumbnail: from the shared cache, from a decoder of ours, from the system, or from a
+//! program.
 
 use std::fmt;
 use std::fs;
@@ -6,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
-use maia_base::Sockets;
 use maia_base::tool::{NOWHERE, Tools};
 use maia_base::work::Cancel;
+use maia_base::{Sockets, files};
 
 use super::cache::{Cache, LARGEST, Subject};
 use super::cover;
@@ -16,7 +17,7 @@ use super::external::{Surroundings, Thumbnailers};
 use super::scratch::Scratch;
 use crate::picture::{self, Picture, scale};
 use crate::pixels::Pixels;
-use crate::{font, photo_tools};
+use crate::{font, photo_tools, sys};
 
 /// The largest font card. Larger ones say nothing more.
 const LARGEST_CARD: u32 = 512;
@@ -82,7 +83,8 @@ impl Made {
 
 impl Maker {
     /// Nothing is read yet.
-    pub fn new(sources: Sources) -> Self {
+    pub fn new(mut sources: Sources) -> Self {
+        sources.tools = sources.tools.for_strangers();
         Self {
             cache: Cache::new(sources.shared.clone()),
             scratch: Scratch::new(sources.scratch.clone()),
@@ -104,6 +106,7 @@ impl Maker {
         picture::is_picture(&end)
             || picture::is_drawing(&end)
             || font::is_font(&end)
+            || sys::pictures::can(&end)
             || photo_tools::can_read(&self.sources.tools, &end)
             || (self.thumbnailers.get())
                 .is_some_and(|thumbnailers| thumbnailers.has(&(self.sources.type_of)(name)))
@@ -131,7 +134,13 @@ impl Maker {
         most: u32,
         cancel: &Cancel,
     ) -> Option<Made> {
-        if !fs::metadata(path).ok()?.is_dir() {
+        let about = fs::metadata(path).ok()?;
+        if files::is_elsewhere(&about) && !about.is_dir() {
+            // To read it would fetch it. The system may have kept a picture.
+            let kept = sys::pictures::make(path, most, &self.with(cancel))?;
+            return Some(Made::as_it_is(kept));
+        }
+        if !about.is_dir() {
             return self.file(Subject { path, modified }, most, cancel);
         }
         let cover = cover::of(path, most, |path, most| {
@@ -187,12 +196,21 @@ impl Maker {
         })
     }
 
-    fn by_program(&self, path: &Path, end: &str, side: u32, cancel: &Cancel) -> Option<Picture> {
-        let with = Surroundings {
+    fn with<'a>(&'a self, cancel: &'a Cancel) -> Surroundings<'a> {
+        Surroundings {
             tools: &self.sources.tools,
             scratch: &self.scratch,
             cancel,
-        };
+        }
+    }
+
+    fn by_program(&self, path: &Path, end: &str, side: u32, cancel: &Cancel) -> Option<Picture> {
+        let with = self.with(cancel);
+        if sys::pictures::can(end)
+            && let Some(made) = sys::pictures::make(path, side, &with)
+        {
+            return Some(made);
+        }
         if holds_cover(end)
             && let Some(cover) = album_cover(path, side, &with)
         {

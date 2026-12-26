@@ -7,7 +7,7 @@ use maia_base::tool::Tools;
 
 use super::*;
 use crate::project::relative;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, top, until};
 
 const MAIN: &str = "ref: refs/heads/main\n";
 
@@ -16,8 +16,8 @@ fn repository(tree: &Tree, path: &str, head: &str) {
     tree.file(&format!("{path}/.git/index"), "");
 }
 
-fn home(name: &str) -> Tree {
-    let tree = Tree::new(name);
+fn home() -> Tree {
+    let tree = Tree::new();
     let commit = "3f2a9c41d7e8b0a1c2d3e4f5a6b7c8d9e0f1a2b3\n";
     repository(&tree, "Code/maia", MAIN);
     repository(&tree, "Work/client/site", commit);
@@ -72,11 +72,11 @@ fn ages(tree: &Tree) {
 
 #[test]
 fn repositories_are_found_with_their_branches() {
-    let tree = home("projects");
+    let tree = home();
     let found = find(tree.root(), &Cancel::new());
     let paths: Vec<String> = found
         .iter()
-        .map(|path| relative(path, tree.root()))
+        .map(|path| slashed(relative(path, tree.root())))
         .collect();
     assert_eq!(
         paths,
@@ -100,7 +100,7 @@ fn repositories_are_found_with_their_branches() {
 
 #[test]
 fn the_ones_visited_last_come_first() {
-    let tree = home("projects-rank");
+    let tree = home();
     ages(&tree);
     repository(&tree, "Code/maia/vendor/lib", MAIN);
     wrote(&tree.path("Code/maia/vendor/lib/.git/index"), 90 * 86_400);
@@ -129,7 +129,7 @@ fn the_ones_visited_last_come_first() {
 
 #[test]
 fn the_list_is_there_at_once_the_next_time() {
-    let tree = home("projects-list");
+    let tree = home();
     ages(&tree);
     let place = Place {
         home: tree.root().to_path_buf(),
@@ -156,13 +156,14 @@ fn the_list_is_there_at_once_the_next_time() {
     let mut list = Projects::start(place, None, Wake::none());
     until(|| list.poll().then_some(()));
     assert_eq!(shown(&list), ["maia", "tool", "spike"]);
-    tree.file("odd", "relative\n\n/a\n");
-    assert_eq!(find::kept(&tree.path("odd")), [Path::new("/a")]);
+    let whole = Path::new(&top()).join("a");
+    tree.file("odd", format!("relative\n\n{}\n", whole.display()));
+    assert_eq!(find::kept(&tree.path("odd")), [whole]);
 }
 
 #[test]
 fn only_the_unsaved_are_shown_once_git_has_said_so() {
-    let tree = home("projects-unsaved");
+    let tree = home();
     ages(&tree);
     let place = Place {
         home: tree.root().to_path_buf(),
@@ -224,7 +225,7 @@ fn what_is_unsaved_is_asked_of_git() {
     if !Tools::system().have("git") {
         return;
     }
-    let tree = Tree::new("projects-git");
+    let tree = Tree::new();
     let asked: Git = Arc::new(|at, args, _| {
         let git = Tools::system().tool("git")?.arg("-C").arg(at);
         git.args(args).run()?.or_complaint()

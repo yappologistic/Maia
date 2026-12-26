@@ -18,7 +18,7 @@ fn commands(tasks: &[Task]) -> Vec<String> {
 
 #[test]
 fn scripts_run_with_the_package_manager_of_the_project() {
-    let tree = Tree::new("tasks-js");
+    let tree = Tree::new();
     tree.file(
         "web/package.json",
         r#"{"name":"w","scripts":{"dev":"vite","build":"vite build","test":"vitest run"}}"#,
@@ -67,7 +67,7 @@ fn a_name_is_never_an_option() {
 
 #[test]
 fn cargo_runs_each_program_and_example() {
-    let tree = Tree::new("tasks-cargo");
+    let tree = Tree::new();
     let manifest = "[package]\nname = \"app\" # the name\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"helper\"\n\n\
         [dependencies]\nserde = { version = \"1\", features = [\n  \"derive\",\n] }\nname = \"no\"\n";
     for file in [
@@ -93,7 +93,7 @@ fn cargo_runs_each_program_and_example() {
     assert_eq!(names(&tasks), wanted);
     assert_eq!(tasks.0[2].command, ["cargo", "run", "--bin", "helper"]);
     assert_eq!(tasks.0[6].command, ["cargo", "run", "--example", "demo"]);
-    let one = Tree::new("tasks-cargo-one");
+    let one = Tree::new();
     one.file("src/main.rs", "");
     let of = |manifest| cargo::tasks(one.root(), manifest);
     assert_eq!(
@@ -141,7 +141,7 @@ fn a_justfile_gives_its_public_recipes() {
 
 #[test]
 fn python_scripts_run_with_their_tool() {
-    let tree = Tree::new("tasks-python");
+    let tree = Tree::new();
     tree.file(
         "pyproject.toml",
         "[project]\nname = \"p\"\n[project.scripts]\nserve = \"p.app:main\"\n\n[tool.poe.tasks]\n\
@@ -184,7 +184,7 @@ fn deno_go_task_and_composer_give_theirs() {
         told(&lines::taskfile(taskfile)),
         [("build", "Build the app"), ("lint", "")]
     );
-    let tree = Tree::new("tasks-go");
+    let tree = Tree::new();
     tree.file("go.mod", "module x\n");
     tree.file("main.go", "package main\n");
     tree.file(
@@ -206,7 +206,7 @@ fn deno_go_task_and_composer_give_theirs() {
 
 #[test]
 fn the_nearest_manifest_comes_first() {
-    let tree = Tree::new("tasks-up");
+    let tree = Tree::new();
     tree.folder("above/top/.git");
     tree.folder("above/top/web/src");
     tree.file("above/Makefile", "outside:\n");
@@ -221,5 +221,8 @@ fn the_nearest_manifest_comes_first() {
         .map(|group| (&*group.folder, &*group.source))
         .collect();
     let (web, top) = (tree.path("above/top/web"), tree.path("above/top"));
-    assert_eq!(found, [(&*web, "package.json · npm"), (&*top, "Makefile")]);
+    assert_eq!(found[0], (&*web, "package.json · npm"));
+    // Where a disk makes no difference, it is found by the first spelling that is tried.
+    assert!(found[1].0 == top && found[1].1.eq_ignore_ascii_case("Makefile"));
+    assert_eq!(found.len(), 2, "not outside");
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, until};
 
 fn bare(folder: PathBuf) -> Place {
     Place {
@@ -26,12 +26,12 @@ fn found(folder: PathBuf, query: &Query) -> Vec<String> {
     let search = Search::start(bare(folder), query, Wake::none()).unwrap();
     finish(&search)
         .into_iter()
-        .map(|file| file.relative)
+        .map(|file| slashed(file.relative))
         .collect()
 }
 
 fn project() -> Tree {
-    let tree = Tree::new(&format!("code-{:?}", std::thread::current().id()));
+    let tree = Tree::new();
     for (path, text) in [
         (".git/info/exclude", "secret.txt\n"),
         (".git/needle", "needle in git itself\n"),
@@ -59,15 +59,15 @@ fn project() -> Tree {
 fn ignored_hidden_and_binary_files_are_passed_over_unless_asked_for() {
     let tree = project();
     let root = tree.root().to_path_buf();
-    let mine = tree.file("../maia-find-mine", "mine\n");
+    let rules = Tree::new();
+    let mine = rules.file("mine", "mine\n");
     let mut place = bare(root.clone());
-    place.ignore = Some(mine.clone());
+    place.ignore = Some(mine);
     let search = Search::start(place, &query("needle"), Wake::none()).unwrap();
     let files: Vec<String> = finish(&search)
         .into_iter()
-        .map(|file| file.relative)
+        .map(|file| slashed(file.relative))
         .collect();
-    std::fs::remove_file(mine).unwrap();
     assert_eq!(
         files,
         ["docs/guide.md", "src/keep.log", "src/lib.rs", "src/main.rs"]
@@ -79,7 +79,7 @@ fn ignored_hidden_and_binary_files_are_passed_over_unless_asked_for() {
     };
     let search = Search::start(bare(root), &all, Wake::none()).unwrap();
     let files = finish(&search);
-    let names: Vec<&str> = files.iter().map(|file| &*file.relative).collect();
+    let names: Vec<String> = files.iter().map(|file| slashed(&file.relative)).collect();
     assert_eq!(
         names,
         [
@@ -145,7 +145,7 @@ fn inside_a_repository_the_rules_above_still_hold() {
 
 #[test]
 fn a_search_stops_at_its_bound_with_the_same_lines_each_time() {
-    let tree = Tree::new("code-cap");
+    let tree = Tree::new();
     tree.file("big.txt", "needle\n".repeat(PER_FILE + 50));
     let one = Search::start(
         bare(tree.root().to_path_buf()),
@@ -176,15 +176,15 @@ fn a_search_stops_at_its_bound_with_the_same_lines_each_time() {
             files.iter().map(|file| file.hits.len()).sum::<usize>(),
             MAX_MATCHES
         );
-        assert_eq!(files[1].relative, "many/f0000.txt");
-        assert_eq!(files.last().unwrap().relative, "many/f0047.txt");
+        assert_eq!(slashed(&files[1].relative), "many/f0000.txt");
+        assert_eq!(slashed(&files.last().unwrap().relative), "many/f0047.txt");
         assert_eq!(*before.get_or_insert(files.clone()), files);
     }
 }
 
 #[test]
 fn large_files_are_read_to_their_end_and_enormous_ones_not_at_all() {
-    let tree = Tree::new("code-large");
+    let tree = Tree::new();
     let mut text = "x\n".repeat(BLOCK);
     text += "needle\n";
     tree.file("large", &text);
@@ -197,7 +197,7 @@ fn large_files_are_read_to_their_end_and_enormous_ones_not_at_all() {
     )
     .unwrap();
     let files = finish(&search);
-    let names: Vec<&str> = files.iter().map(|file| &*file.relative).collect();
+    let names: Vec<String> = files.iter().map(|file| slashed(&file.relative)).collect();
     assert_eq!(names, ["exact", "large"]);
     assert_eq!(files[1].hits[0].line, BLOCK as u32 + 1);
     assert_eq!(search.searched(), 3);
@@ -205,7 +205,7 @@ fn large_files_are_read_to_their_end_and_enormous_ones_not_at_all() {
 
 #[test]
 fn what_is_left_to_do_is_counted_by_its_tag() {
-    let tree = Tree::new("code-tags");
+    let tree = Tree::new();
     tree.file(
         "a.rs",
         "// TODO: one\nfn x() {} // FIXME: two\n// todo: no\n// TODOS: no\n",

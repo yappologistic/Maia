@@ -5,10 +5,9 @@
 //! Maia itself is never listed, for it can't be stopped from here. Of other people's programs
 //! only the ports can be seen.
 
-mod ports;
+mod port;
 mod process;
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
@@ -17,7 +16,9 @@ use maia_base::Wake;
 use maia_base::say;
 use maia_base::work::{Cancel, CancelOnDrop, start};
 
-pub use ports::Port;
+use crate::sys::{ports, programs};
+
+pub use port::Port;
 pub use process::{Hold, How, Process};
 
 /// How long a program has to end before it is offered to be made to.
@@ -46,7 +47,8 @@ pub struct Row {
 }
 
 enum News {
-    Rows(Vec<Row>),
+    /// What the look of this number found.
+    Rows(u32, Vec<Row>),
     /// What was stopped, whether it was made to, and whether it is gone.
     Stopped(Process, bool, bool),
 }
@@ -59,6 +61,8 @@ pub struct Holders {
     shown: Vec<usize>,
     looked: bool,
     looking: Option<CancelOnDrop>,
+    /// Looks begun. Only what the last of them finds is news.
+    looks: u32,
     stopping: Vec<Process>,
     stubborn: Vec<Process>,
     outlasted: Option<Process>,
@@ -85,6 +89,7 @@ impl Holders {
             shown: Vec::new(),
             looked: false,
             looking: None,
+            looks: 0,
             stopping: Vec::new(),
             stubborn: Vec::new(),
             outlasted: None,
@@ -117,10 +122,12 @@ impl Holders {
         let cancel = Cancel::new();
         // One under way has seen less than there is now.
         self.looking = Some(CancelOnDrop(cancel.clone()));
+        self.looks += 1;
+        let look = self.looks;
         let (what, tell, wake) = (self.what.clone(), self.tell.clone(), self.wake.clone());
         start("holders", move || {
             let rows = match what {
-                What::Paths(paths) => process::holding(&paths, &process::all(), &cancel)
+                What::Paths(paths) => programs::holding(&paths, &cancel)
                     .into_iter()
                     .map(|(process, hold)| Row {
                         process: Some(process),
@@ -128,9 +135,9 @@ impl Holders {
                         port: None,
                     })
                     .collect(),
-                What::Ports => ports::rows(&process::all(), &cancel),
+                What::Ports => ports::rows(&cancel),
             };
-            if !cancel.is_cancelled() && tell.send(News::Rows(rows)).is_ok() {
+            if !cancel.is_cancelled() && tell.send(News::Rows(look, rows)).is_ok() {
                 wake.wake();
             }
         });
@@ -142,7 +149,8 @@ impl Holders {
         while let Ok(piece) = self.news.try_recv() {
             changed = true;
             match piece {
-                News::Rows(rows) => {
+                News::Rows(look, _) if look != self.looks => {}
+                News::Rows(_, rows) => {
                     self.rows = rows;
                     self.looked = true;
                     self.looking = None;
@@ -215,7 +223,7 @@ impl Holders {
     /// Asks one of the person's own programs to end, or with `force` ends it. The person has
     /// said yes to [`question`](Self::question) before.
     pub fn stop(&mut self, process: &Process, force: bool) {
-        if !process.is_mine() || self.is_stopping(process) {
+        if !process.is_mine || self.is_stopping(process) {
             return;
         }
         self.stubborn.retain(|one| one != process);
@@ -271,12 +279,6 @@ impl Holders {
             }
         }
     }
-}
-
-/// The programs by number, once each.
-fn once(pids: impl IntoIterator<Item = u32>) -> Vec<u32> {
-    let mut seen = HashSet::new();
-    pids.into_iter().filter(|&pid| seen.insert(pid)).collect()
 }
 
 #[cfg(test)]

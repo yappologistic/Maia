@@ -41,6 +41,7 @@ pub fn more(_: &Metadata, _: impl Fn(i64) -> String) -> Vec<(&'static str, Strin
 
 /// Everything can be run that has the name of a program.
 #[cfg(any(test, feature = "pictures"))]
-pub fn make_runnable(_: &std::path::Path) -> std::io::Result<()> {
+#[expect(clippy::unnecessary_wraps, reason = "the other systems can refuse")]
+pub fn set_mode(_: &std::path::Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }

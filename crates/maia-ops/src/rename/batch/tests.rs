@@ -1,8 +1,9 @@
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use maia_base::names::Unfit;
+
+use maia_testkit::no_text;
 
 use super::*;
 use crate::music::Tag;
@@ -216,12 +217,12 @@ fn what_tells_names_apart_lies_between_what_is_alike() {
 
 #[test]
 fn bytes_that_are_no_text_stay() {
-    let path = Path::new("/x").join(OsStr::from_bytes(b"caf\xe9 a.txt"));
+    let path = Path::new("/x").join(no_text("caf", " a.txt"));
     let mut batch = Batch::new([(path, false)]);
     let rules = Rules {
         name: "{name} #".into(),
         ..Rules::default()
     };
     batch.set_rules(rules, &|_| false);
-    assert_eq!(batch.plan()[0].1.as_bytes(), b"caf\xe9 a 1.txt");
+    assert_eq!(batch.plan()[0].1, no_text("caf", " a 1.txt"));
 }

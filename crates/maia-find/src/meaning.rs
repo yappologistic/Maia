@@ -24,7 +24,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use maia_base::tool::Tools;
-use maia_base::work::{Cancel, CancelOnDrop, lock, start};
+use maia_base::work::{Cancel, CancelOnDrop, come_last, lock, start};
 use maia_base::{Wake, say};
 
 pub use files::is_picture;
@@ -370,8 +370,8 @@ fn answer_to(
 /// The thread that reads: look at Ollama, get the model when it is wanted, bring the index up to
 /// date, rest, and again.
 fn run(settings: &Settings, shared: &Shared, cancel: &Cancel) {
-    // It has all night. Without this it is only a little less polite.
-    let _ = rustix::process::setpriority_process(None, 19);
+    // It has all night.
+    come_last();
     shared.show(Arc::new(Index::load(&settings.index)));
     let mut nothing = HashSet::new();
     while !cancel.is_cancelled() {

@@ -109,6 +109,10 @@ pub struct Surroundings {
     pub bin: Trash,
     /// The folder where programs keep what they can fetch or work out again.
     pub cache: PathBuf,
+    /// Maia's own in there.
+    pub ours: PathBuf,
+    /// The folder of small pictures, shared with other programs where the system has them so.
+    pub thumbnails: PathBuf,
     /// The folder of Maia's settings.
     pub config: PathBuf,
     /// The one for what it remembers for the person: bookmarks, tags, views.
@@ -133,6 +137,8 @@ impl Surroundings {
             trash: maia_base::paths::data_home().join("Trash"),
             bin: Trash::system(),
             cache: maia_base::paths::cache_home(),
+            ours: maia_base::paths::cache_dir(),
+            thumbnails: maia_base::paths::thumbnails(),
             config: maia_base::paths::config_dir(),
             data: maia_base::paths::data_dir(),
             state: maia_base::paths::state_dir(),
@@ -223,6 +229,7 @@ impl Engines {
             session,
             tools,
             bin,
+            ours,
             ..
         } = around.clone();
         let catalogue = Arc::new(Catalogue::new(
@@ -231,15 +238,10 @@ impl Engines {
             tools.clone(),
         ));
         let pictures = Pictures::new(&around, &catalogue, &wake);
-        let ours = around.cache.join("maia");
-        let insides = Arc::new(Insides::new(
-            tools.clone(),
-            ours.join("facts"),
-            wake.clone(),
-        ));
+        let insides = Arc::new(Insides::new(&tools, ours.join("facts"), wake.clone()));
         let colours = ColourOrder::new(
             Arc::clone(&pictures.maker),
-            tools.clone(),
+            &tools,
             ours.join("colours"),
             wake.clone(),
         );

@@ -47,7 +47,7 @@ impl Id {
     }
 
     /// Whether it is a folder that the system or the person cannot do without: the system's own,
-    /// those that hold everybody's programs and files, and the person's home.
+    /// those that hold everybody's programs and files, and the person's home with all it is in.
     pub fn is_needed(&self) -> bool {
         static NEEDED: LazyLock<Vec<Id>> = LazyLock::new(needed);
         NEEDED.contains(self)
@@ -56,7 +56,7 @@ impl Id {
 
 fn needed() -> Vec<Id> {
     let mut paths = places::needed();
-    paths.push(paths::home());
+    paths.extend(paths::home().ancestors().map(Path::to_owned));
     let ids = paths.iter().flat_map(|path| {
         // Some of them are links, and neither those nor what they lead to may go.
         let itself = path
@@ -141,6 +141,17 @@ impl About {
     /// Of what is at `path`, links followed. Nothing is opened that would have to wait.
     pub fn at(path: &Path) -> io::Result<Self> {
         system::about_at(path)
+    }
+
+    /// Refuses what must not be deleted, moved or renamed: see [`Id::is_needed`].
+    pub fn may_go(&self) -> io::Result<()> {
+        if self.id.is_needed() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the computer can't do without it, so it stays as it is",
+            ));
+        }
+        Ok(())
     }
 
     /// Whether it is a folder.
@@ -242,6 +253,12 @@ impl Names {
     pub fn hidden(&self, index: usize) -> bool {
         names::is_hidden(self.name(index))
             || self.about.get(index).is_some_and(|about| about.is_hidden)
+    }
+
+    /// Whether the name at `index` is hidden or begins with a dot. What does is a program's own on
+    /// every system, also where it is shown.
+    pub fn is_private(&self, index: usize) -> bool {
+        self.name(index).first() == Some(&b'.') || self.hidden(index)
     }
 
     /// Whether the folder has something called `name`.

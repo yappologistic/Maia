@@ -1,6 +1,4 @@
 use std::cmp::Ordering;
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use memchr::memmem::{Finder, FinderRev};
@@ -103,7 +101,7 @@ impl Block {
     /// The items added next are in this folder.
     pub(super) fn folder(&mut self, path: &Path, below: &Path) {
         let mut small = Vec::new();
-        add_small(below.as_os_str().as_bytes(), &mut small);
+        add_small(below.as_os_str().as_encoded_bytes(), &mut small);
         self.folders.push(Above {
             path: path.to_path_buf(),
             small: small.into(),
@@ -155,7 +153,7 @@ impl Block {
 
     pub(super) fn path(&self, place: u32) -> PathBuf {
         let folder = self.above(place).map_or(Path::new(""), |above| &above.path);
-        folder.join(OsStr::from_bytes(self.name(place)))
+        folder.join(maia_base::names::os(self.name(place)))
     }
 
     pub(super) fn is_folder(&self, place: u32) -> bool {

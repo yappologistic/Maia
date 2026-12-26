@@ -4,8 +4,8 @@ use std::fs;
 use std::sync::Mutex;
 
 /// A home folder with everything that is looked for, and a project elsewhere on the disk.
-fn home(name: &str) -> (Tree, Places) {
-    let tree = Tree::new(name);
+fn home() -> (Tree, Places) {
+    let tree = Tree::new();
     for (path, size) in [
         ("home/proj/Cargo.toml", 1),
         ("home/proj/target/debug/maia", 40_000),
@@ -25,7 +25,13 @@ fn home(name: &str) -> (Tree, Places) {
     }
     let home = tree.path("home");
     let places = Places {
-        cache: home.join(".cache"),
+        kept: [
+            (".cache/thumbnails", What::Thumbnails),
+            (".cache/pip", What::Cache("pip downloads")),
+            (".npm/_cacache", What::Cache("npm downloads")),
+        ]
+        .map(|(path, what)| (home.join(path), what))
+        .into(),
         trashes: vec![home.join(".local/share/Trash")],
         home,
     };
@@ -73,7 +79,7 @@ fn only(free: &mut FreeUp, group: Group) {
 
 #[test]
 fn what_comes_back_is_found_and_nothing_twice() {
-    let (tree, places) = home("free-find");
+    let (tree, places) = home();
     let got = all(&places.home, &places);
     let seen: Vec<(Group, PathBuf)> = got
         .iter()
@@ -110,8 +116,20 @@ fn what_comes_back_is_found_and_nothing_twice() {
 }
 
 #[test]
+fn every_system_has_caches_of_tools() {
+    let places = Places::of("home".into(), Path::new("caches"), Vec::new());
+    let has = |name: &'static str| {
+        let mut kept = places.kept.iter();
+        kept.any(|(path, what)| {
+            *what == What::Cache(name) && (path.starts_with("home") || path.starts_with("caches"))
+        })
+    };
+    assert!(has("npm downloads") && has("pip downloads") && has("Cargo downloads"));
+}
+
+#[test]
 fn a_link_is_never_a_cache() {
-    let (tree, places) = home("free-link");
+    let (tree, places) = home();
     fs::rename(tree.path("home/.cache/pip"), tree.path("mine")).unwrap();
     tree.link(tree.path("mine"), "home/.cache/pip");
     assert!(
@@ -123,7 +141,7 @@ fn a_link_is_never_a_cache() {
 
 #[test]
 fn output_that_may_be_someones_is_not_chosen() {
-    let (tree, places) = home("free-output");
+    let (tree, places) = home();
     for path in [
         "home/a/package.json",
         "home/a/dist/x",
@@ -149,7 +167,7 @@ fn output_that_may_be_someones_is_not_chosen() {
 
 #[test]
 fn what_was_chosen_goes_and_the_rest_stays() {
-    let (tree, places) = home("free-choose");
+    let (tree, places) = home();
     let home = places.home.clone();
     let mut free = started(&tree, places);
     let chosen: Vec<(Group, bool)> = free
@@ -191,10 +209,10 @@ fn what_was_chosen_goes_and_the_rest_stays() {
         "pip downloads, npm downloads · downloaded again when needed"
     );
     assert_eq!(free.sections()[4].text(), "1 item · gone for good");
-    assert!(!free.question().contains("trash"));
+    assert!(!free.question().contains(the_bin!()));
     free.toggle(Row::Part(2, 1));
     free.toggle(Row::Section(4));
-    assert!(free.question().contains("trash"));
+    assert!(free.question().contains(the_bin!()));
     let going = gone(&mut free);
     let paths = [
         ".cache/pip",
@@ -221,7 +239,7 @@ fn what_was_chosen_goes_and_the_rest_stays() {
 
 #[test]
 fn what_changed_since_it_was_found_stays() {
-    let (tree, places) = home("free-changed");
+    let (tree, places) = home();
     let home = places.home.clone();
     let mut free = started(&tree, places);
     // A link in place of one, a new folder in place of another, a repository inside a third.
@@ -237,7 +255,7 @@ fn what_changed_since_it_was_found_stays() {
 
 #[test]
 fn what_was_thrown_away_later_stays_in_the_trash() {
-    let (tree, places) = home("free-late");
+    let (tree, places) = home();
     let trash = places.trashes[0].clone();
     let mut free = started(&tree, places);
     tree.file("home/.local/share/Trash/files/movie.mkv", vec![0; 50_000]);
@@ -253,7 +271,7 @@ fn what_was_thrown_away_later_stays_in_the_trash() {
 
 #[test]
 fn another_thing_of_the_same_name_in_the_trash_stays() {
-    let (tree, places) = home("free-same");
+    let (tree, places) = home();
     let mut free = started(&tree, places);
     fs::rename(
         tree.path("home/.local/share/Trash/files/old"),
@@ -268,13 +286,13 @@ fn another_thing_of_the_same_name_in_the_trash_stays() {
 
 #[test]
 fn an_empty_home_says_so() {
-    let tree = Tree::new("free-empty");
+    let tree = Tree::new();
     let home = tree.folder("home");
     let trash = tree.folder("home/.local/share/Trash/files");
     let places = Places {
-        cache: home.join(".cache"),
         trashes: vec![trash.parent().unwrap().to_path_buf()],
         home,
+        ..Places::default()
     };
     let mut free = started(&tree, places);
     assert_eq!(free.status(), "Nothing here that comes back by itself");

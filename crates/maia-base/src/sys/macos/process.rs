@@ -17,6 +17,12 @@ pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
     own_session(command);
 }
 
+/// Has the calling thread, what it reads from disks too, wait for all others.
+pub(crate) fn come_last() {
+    // SAFETY: the call takes numbers only, and is about this thread.
+    let _ = unsafe { libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG) };
+}
+
 /// Bytes a program has read. The system counts only those that came from a disk.
 pub(crate) fn bytes_read(_: &Child, _: &Group) -> Option<u64> {
     None

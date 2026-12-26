@@ -241,7 +241,7 @@ fn the_theme_is_what_the_desktop_is_set_to() {
         configured_theme(&tools, &config).as_deref(),
         Some("Papirus")
     );
-    folder.script("bin/gsettings", "echo \"'Adwaita'\"");
+    folder.program("gsettings", "echo \"'Adwaita'\"");
     assert_eq!(
         configured_theme(&tools, &config).as_deref(),
         Some("Adwaita")

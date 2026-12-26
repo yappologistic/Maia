@@ -7,12 +7,11 @@
 use std::cmp::Ordering;
 use std::io;
 use std::ops::Range;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use maia_base::folder::{self, Kind};
-use maia_base::names::from_bytes;
+use maia_base::names;
 use maia_base::work::{Cancel, threads};
 use maia_fs::walk::{Folder, Options, walk};
 
@@ -74,8 +73,7 @@ impl Files {
     }
 
     pub(crate) fn path(&self, index: usize) -> PathBuf {
-        self.folder(index)
-            .join(from_bytes(self.name(index).to_vec()))
+        self.folder(index).join(names::os(self.name(index)))
     }
 
     /// Hands every file to `each` on several threads, a handful of neighbours at a time and those
@@ -131,7 +129,7 @@ impl Opener<'_> {
             _ => folder::Folder::open(files.folder(index), true)?,
         };
         let (_, open) = self.folder.insert((folder, open));
-        open.file(&from_bytes(files.name(index).to_vec()))
+        open.file_here(&names::os(files.name(index)))
     }
 }
 
@@ -160,7 +158,7 @@ struct Found {
 
 impl Found {
     fn name(&self) -> &[u8] {
-        self.path.file_name().unwrap_or_default().as_bytes()
+        self.path.file_name().unwrap_or_default().as_encoded_bytes()
     }
 }
 
@@ -319,7 +317,7 @@ mod tests {
 
     #[test]
     fn files_come_in_path_order_with_folders_among_them() {
-        let tree = Tree::new("gather");
+        let tree = Tree::new();
         for path in [
             "b/2",
             "b/10",
@@ -353,7 +351,7 @@ mod tests {
 
     #[test]
     fn every_file_is_read_once_and_a_stop_is_heard() {
-        let tree = Tree::new("gather-read");
+        let tree = Tree::new();
         for n in 0..500 {
             tree.file(&format!("d{}/f{n}", n % 7), n.to_string());
         }

@@ -1,5 +1,4 @@
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
+use maia_testkit::no_text;
 
 use super::*;
 
@@ -196,10 +195,10 @@ fn a_name_that_cannot_be_used_says_why() {
 
 #[test]
 fn bytes_that_are_no_text_stay_in_a_name() {
-    let path = Path::new("/x").join(OsStr::from_bytes(b"caf\xe9.txt"));
+    let path = Path::new("/x").join(no_text("caf", ".txt"));
     let mut names = Fields::new([(path, false)]);
     assert_eq!(names.plan(), [], "nothing typed, nothing renamed");
     names.edit(Edit::Home { select: false });
     names.insert("My ");
-    assert_eq!(names.plan()[0].1.as_bytes(), b"My caf\xe9.txt");
+    assert_eq!(names.plan()[0].1, no_text("My caf", ".txt"));
 }

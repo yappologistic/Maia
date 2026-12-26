@@ -1,14 +1,12 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::ffi::OsStr;
 use std::io;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::SystemTime;
 
-use maia_base::files;
 use maia_base::work::Cancel;
+use maia_base::{files, names, paths};
 use maia_fs::walk::{Folder, Options, walk};
 
 use crate::builds::skip_in;
@@ -83,7 +81,7 @@ pub(super) fn data(root: &Path) -> Option<PathBuf> {
     let line = line(&git)?;
     let named = line.strip_prefix(b"gitdir:")?.trim_ascii();
     // From the root on, when it is not a path of its own.
-    Some(root.join(OsStr::from_bytes(named)))
+    Some(root.join(paths::from_slashes(named)))
 }
 
 /// The branch that a `HEAD` names, or the first seven letters of its commit.
@@ -144,8 +142,8 @@ pub fn rank(mut projects: Vec<Project>, recent: &[PathBuf]) -> Vec<Project> {
 pub(super) fn kept(file: &Path) -> Vec<PathBuf> {
     let text = files::read_start(file, LONGEST).unwrap_or_default();
     text.split(|&byte| byte == b'\n')
-        .filter(|line| line.starts_with(b"/"))
-        .map(|line| std::ffi::OsString::from_vec(line.to_vec()).into())
+        .map(|line| PathBuf::from(names::from_bytes(line.to_vec())))
+        .filter(|root| root.is_absolute())
         .collect()
 }
 
@@ -153,7 +151,7 @@ pub(super) fn kept(file: &Path) -> Vec<PathBuf> {
 pub(super) fn keep(file: &Path, projects: &[Project]) -> io::Result<()> {
     let mut text = Vec::new();
     for project in projects {
-        let root = project.root.as_os_str().as_bytes();
+        let root = project.root.as_os_str().as_encoded_bytes();
         if !root.contains(&b'\n') {
             text.extend_from_slice(root);
             text.push(b'\n');

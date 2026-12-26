@@ -364,7 +364,7 @@ pub fn between(from: Color, to: Color, share: f32) -> Color {
 }
 
 /// `ink`, moved towards white or black no further than it takes to be read on all `grounds`.
-fn readable(ink: Color, grounds: &[Color], least: f32, dark: bool) -> Color {
+pub fn readable(ink: Color, grounds: &[Color], least: f32, dark: bool) -> Color {
     let end = if dark { Color::WHITE } else { Color::BLACK };
     let enough = |ink| grounds.iter().all(|ground| contrast(ink, *ground) >= least);
     (0..=20_u8)

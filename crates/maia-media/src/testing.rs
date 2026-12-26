@@ -1,52 +1,45 @@
 //! What the tests of several modules need.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+
+use maia_testkit::{TempFolder, stand_in};
+pub(crate) use maia_testkit::{is_private, is_running};
 
 use crate::pixels::Pixels;
 
 /// A folder for one test, removed with everything in it when dropped.
-pub(crate) struct Folder(PathBuf);
+pub(crate) struct Folder(TempFolder);
 
 impl Folder {
     pub(crate) fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("maia-media-{}-{number}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
-        fs::create_dir_all(&folder).unwrap();
-        Self(folder)
+        Self(TempFolder::new())
     }
 
     /// Writes a file in it, with the folders on the way.
     pub(crate) fn file(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
-        let path = self.0.join(name);
+        let path = self.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
         path
     }
 
-    /// Writes a shell script in it that can be run.
-    pub(crate) fn script(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.file(name, format!("#!/bin/sh\n{text}\n"));
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        path
+    /// Makes a program in its folder `bin` that does what `text` says to the shell.
+    pub(crate) fn program(&self, name: &str, text: &str) -> PathBuf {
+        stand_in(&self.join("bin"), name, text)
     }
+}
+
+/// A path as the shell writes it on every system.
+pub(crate) fn shell(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 impl std::ops::Deref for Folder {
     type Target = Path;
     fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        self.0.path()
     }
 }
 

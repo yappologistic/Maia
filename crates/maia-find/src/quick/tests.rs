@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, until};
 use std::fmt::Write as _;
 
 const HOME: &str = "/home/nobody";
@@ -12,7 +12,7 @@ fn open(folder: PathBuf, git: Option<Git>, recent: Vec<PathBuf>) -> QuickOpen {
 
 fn rows(quick: &QuickOpen) -> Vec<String> {
     let rows = quick.rows().into_iter();
-    rows.map(|path| path.display().to_string()).collect()
+    rows.map(slashed).collect()
 }
 
 fn ask(quick: &mut QuickOpen, query: &str) -> Vec<String> {
@@ -21,8 +21,8 @@ fn ask(quick: &mut QuickOpen, query: &str) -> Vec<String> {
     rows(quick)
 }
 
-fn tree(name: &str) -> Tree {
-    let tree = Tree::new(name);
+fn tree() -> Tree {
+    let tree = Tree::new();
     for path in [
         "src/main.rs",
         "src/view/list.rs",
@@ -47,7 +47,7 @@ const FILES: [&str; 5] = [
 
 #[test]
 fn a_folder_without_git_is_walked_from_its_projects_top() {
-    let tree = tree("quick-walk");
+    let tree = tree();
     let quick = open(tree.path("src/view"), None, Vec::new());
     assert_eq!(quick.root(), Some(tree.root()));
     assert_eq!(rows(&quick), FILES);
@@ -56,7 +56,7 @@ fn a_folder_without_git_is_walked_from_its_projects_top() {
 
 #[test]
 fn a_repository_is_listed_by_git() {
-    let tree = tree("quick-git");
+    let tree = tree();
     tree.folder(".git");
     let root = tree.root().to_path_buf();
     let git: Git = Arc::new(move |at, args, _| {
@@ -77,7 +77,7 @@ fn a_repository_is_listed_by_git() {
 
 #[test]
 fn letters_of_the_name_count_for_more_than_those_of_its_folders() {
-    let tree = tree("quick-rank");
+    let tree = tree();
     let mut quick = open(tree.root().to_path_buf(), None, Vec::new());
     assert_eq!(
         ask(&mut quick, "main"),
@@ -97,7 +97,7 @@ fn letters_of_the_name_count_for_more_than_those_of_its_folders() {
 
 #[test]
 fn files_opened_lately_come_first() {
-    let tree = tree("quick-recent");
+    let tree = tree();
     let recent = ["src/main.rs", "gone.rs", "../elsewhere", "package.json"];
     let recent = recent.map(|path| tree.path(path)).to_vec();
     let quick = open(tree.root().to_path_buf(), None, recent);
@@ -113,7 +113,7 @@ fn files_opened_lately_come_first() {
 
 #[test]
 fn typing_on_finds_what_asking_at_once_does() {
-    let tree = Tree::new("quick-many");
+    let tree = Tree::new();
     tree.folder(".git");
     let mut list = String::new();
     for n in 0..9_000 {

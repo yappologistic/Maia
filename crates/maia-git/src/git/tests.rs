@@ -672,6 +672,9 @@ fn names_of_settings_need_not_be_text() {
     fs::write(at.root().join(".git/info/attributes"), text).unwrap();
     read_everything(&at, at.root());
     assert!(!at.ran("raw"));
+    // Where a program can only be given text nothing keeps git from it but not to start it.
+    let can_be_told = maia_base::names::borrowed(b"\xff").is_some();
+    assert_eq!(read(&at.repository(), Ignored::Listed).is_ok(), can_be_told);
     at.git(&["add", "a.txt"]);
     assert!(at.ran("raw"), "it is no trap");
 }

@@ -1,60 +1,34 @@
+//! Ports, by the kernel's tables of sockets and by which programs have them.
+
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
-use maia_base::files;
 use maia_base::work::Cancel;
+use maia_base::{files, people};
 use rustix::process::getuid;
 
-use super::process::Process;
-use super::{Row, once};
+use super::programs;
+use crate::holders::{Port, Process, Row};
 use crate::parallel;
 
 /// A table of the kernel is read this far: some hundred thousand sockets.
 const LONGEST: u64 = 16 << 20;
 
-/// A port that something listens on.
+/// A socket that listens.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Port {
-    /// TCP, not UDP.
-    pub tcp: bool,
-    /// The address it listens at; the unspecified one is every address.
-    pub address: IpAddr,
-    /// Its number.
-    pub number: u16,
+struct Socket {
+    /// The kernel's number for it.
+    number: u64,
     /// Whose program listens.
-    pub uid: u32,
-    /// The kernel's number for the socket.
-    pub(super) socket: u64,
+    uid: u32,
+    port: Port,
 }
 
-impl Port {
-    /// A port that is told and was not read from the kernel, whose program is known by itself.
-    pub fn told(tcp: bool, address: IpAddr, number: u16, uid: u32) -> Self {
-        Self {
-            tcp,
-            address,
-            number,
-            uid,
-            socket: 0,
-        }
-    }
-}
-
-impl Port {
-    /// "TCP · 127.0.0.1", "UDP · any address".
-    pub fn text(&self) -> String {
-        let kind = if self.tcp { "TCP" } else { "UDP" };
-        if self.address.is_unspecified() {
-            format!("{kind} · any address")
-        } else {
-            format!("{kind} · {}", self.address)
-        }
-    }
-
+impl Socket {
     /// Reads a line of a table; `None` for a socket that does not listen. UDP has no listening:
     /// a server's socket is one that is connected to nobody.
-    pub(super) fn from_line(line: &str, tcp: bool) -> Option<Self> {
+    fn from_line(line: &str, tcp: bool) -> Option<Self> {
         let mut fields = line.split_whitespace().skip(1);
         let (local, remote, state) = (fields.next()?, fields.next()?, fields.next()?);
         let uid = fields.nth(3)?.parse().ok()?;
@@ -66,11 +40,14 @@ impl Port {
         };
         let (at, number) = local.split_once(':')?;
         (listens && socket != 0).then_some(Self {
-            tcp,
-            address: address(at)?,
-            number: u16::from_str_radix(number, 16).ok()?,
+            number: socket,
             uid,
-            socket,
+            port: Port {
+                tcp,
+                address: address(at)?,
+                number: u16::from_str_radix(number, 16).ok()?,
+                owner: Some(people::name(people::users(), uid)),
+            },
         })
     }
 }
@@ -92,9 +69,9 @@ fn address(hex: &str) -> Option<IpAddr> {
     }
 }
 
-/// Every port listened on, by number.
-pub(super) fn listening() -> Vec<Port> {
-    let mut ports = Vec::new();
+/// Every socket that listens, by the number of its port.
+fn listening() -> Vec<Socket> {
+    let mut sockets = Vec::new();
     for (table, tcp) in [
         ("tcp", true),
         ("tcp6", true),
@@ -104,15 +81,15 @@ pub(super) fn listening() -> Vec<Port> {
         let table = Path::new("/proc/self/net").join(table);
         let text = files::read_start(&table, LONGEST).unwrap_or_default();
         let text = String::from_utf8_lossy(&text);
-        ports.extend(text.lines().filter_map(|line| Port::from_line(line, tcp)));
+        sockets.extend(text.lines().filter_map(|line| Socket::from_line(line, tcp)));
     }
-    ports.sort_by_key(|port| (port.number, !port.tcp, port.address.is_ipv6()));
-    ports
+    sockets.sort_by_key(|Socket { port, .. }| (port.number, !port.tcp, port.address.is_ipv6()));
+    sockets
 }
 
 /// Which of `pids` have each socket.
-pub(super) fn owners(ports: &[Port], pids: &[u32], cancel: &Cancel) -> HashMap<u64, Vec<u32>> {
-    let wanted: HashSet<u64> = ports.iter().map(|port| port.socket).collect();
+fn owners(listening: &[Socket], pids: &[u32], cancel: &Cancel) -> HashMap<u64, Vec<u32>> {
+    let wanted: HashSet<u64> = listening.iter().map(|socket| socket.number).collect();
     let sockets = |(): &mut (), at: usize| {
         let pid = *pids.get(at)?;
         let open = std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
@@ -138,28 +115,37 @@ pub(super) fn owners(ports: &[Port], pids: &[u32], cancel: &Cancel) -> HashMap<u
 }
 
 /// The ports with the programs behind them.
-pub(super) fn rows(pids: &[u32], cancel: &Cancel) -> Vec<Row> {
-    let ports = listening();
-    let owners = owners(&ports, pids, cancel);
-    let known: HashMap<u32, Process> = once(owners.values().flatten().copied())
+pub(crate) fn rows(cancel: &Cancel) -> Vec<Row> {
+    rows_of(&programs::all(), cancel)
+}
+
+/// The same, where only `pids` are looked at.
+fn rows_of(pids: &[u32], cancel: &Cancel) -> Vec<Row> {
+    let sockets = listening();
+    let owners = owners(&sockets, pids, cancel);
+    let pids: HashSet<u32> = owners.values().flatten().copied().collect();
+    let known: HashMap<u32, Process> = pids
         .into_iter()
         .filter_map(|pid| Some((pid, Process::read(pid)?)))
         .collect();
-    let row = |port: Port| {
+    let row = |socket: Socket| {
         // The workers of a server share its socket; the first of them started the others.
         let process = owners
-            .get(&port.socket)
+            .get(&socket.number)
             .into_iter()
             .flatten()
             .filter_map(|pid| known.get(pid))
             .min_by_key(|process| process.start);
         // All of the person's own can be read, so a socket of theirs without one is Maia's.
-        let own = process.is_none() && port.uid == getuid().as_raw();
+        let own = process.is_none() && socket.uid == getuid().as_raw();
         (!own).then(|| Row {
             process: process.cloned(),
             hold: None,
-            port: Some(port),
+            port: Some(socket.port),
         })
     };
-    ports.into_iter().filter_map(row).collect()
+    sockets.into_iter().filter_map(row).collect()
 }
+
+#[cfg(test)]
+mod tests;

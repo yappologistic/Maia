@@ -88,11 +88,11 @@ pub fn with_line(path: &str, line: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
+    use crate::testing::{Tree, slashed};
 
     #[test]
     fn paths_are_written_from_the_projects_top() {
-        let tree = Tree::new("project");
+        let tree = Tree::new();
         let home = Path::new("/home/nobody");
         tree.folder("repo/.git");
         tree.file("repo/crates/a/Cargo.toml", "");
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(root(&at("nothing/here"), home), at("nothing/here"));
         assert_eq!(git_root(&at("nothing/here"), home), None);
         let file = at("repo/crates/a/src/lib.rs");
-        assert_eq!(relative(&file, &at("repo")), "crates/a/src/lib.rs");
+        assert_eq!(slashed(relative(&file, &at("repo"))), "crates/a/src/lib.rs");
         assert_eq!(with_line("src/lib.rs", 12), "src/lib.rs:12");
         assert_eq!(relative(&file, &at("other")), file.to_string_lossy());
         assert_eq!(relative(&file, &file), file.to_string_lossy());
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_home_kept_in_git_is_not_a_project() {
-        let tree = Tree::new("project-home");
+        let tree = Tree::new();
         tree.folder("home/.git");
         tree.folder("home/notes");
         let home = tree.path("home");

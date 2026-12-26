@@ -12,9 +12,14 @@ maia-base.workspace = true
 maia-fs.workspace = true
 memchr.workspace = true
 regex-lite.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["event", "fs", "process"] }
+
+[dev-dependencies]
+maia-testkit.workspace = true
 
 [lints]
 workspace = true

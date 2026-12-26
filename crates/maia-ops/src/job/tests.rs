@@ -98,9 +98,13 @@ fn waiting_jobs_go_in_the_order_they_are_put() {
     assert_eq!(summary(&jobs), None);
     // Each began to work when those before it were done.
     let changed = |name: &str| {
-        use std::os::unix::fs::MetadataExt;
-        let about = fs::metadata(f.path("out").join(name)).unwrap();
-        (about.ctime(), about.ctime_nsec())
+        f.place("out")
+            .enter()
+            .unwrap()
+            .beside(name)
+            .look()
+            .unwrap()
+            .changed
     };
     let order = ["d", "c", "b", "a"].map(changed);
     assert!(order.is_sorted(), "{order:?}");

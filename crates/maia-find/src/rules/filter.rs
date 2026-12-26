@@ -1,3 +1,5 @@
+use maia_base::paths::with_slashes;
+
 use super::Glob;
 
 /// Names a file filter takes for a set of extensions.
@@ -66,6 +68,8 @@ impl FileFilter {
     /// Reads what was written, its words apart by commas or spaces.
     pub fn parse(text: &str) -> Self {
         let mut filter = Self::default();
+        let text = with_slashes(text.as_bytes());
+        let text = String::from_utf8_lossy(&text);
         for word in text.split(|c: char| c == ',' || c.is_whitespace()) {
             let (into, word) = match word.strip_prefix('!') {
                 Some(word) => (&mut filter.exclude, word),
