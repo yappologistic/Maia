@@ -166,6 +166,33 @@ fn code_is_searched_and_what_is_found_can_be_shown() {
 }
 
 #[test]
+fn folding_a_file_leaves_the_keyboard_at_its_line() {
+    let mut stage = Stage::new(&["src/"]);
+    with_texts(
+        &mut stage,
+        &[("src/a.rs", "lamp\n"), ("src/b.rs", "lamp\n")],
+    );
+    stage.run(Command::CodeSearch);
+    stage.write("lamp");
+    stage.sees("2 lines in 2 files");
+    let place = |stage: &mut Stage| {
+        stage.press("ctrl shift c");
+        stage.copied()
+    };
+    stage.press("down");
+    let second = place(&mut stage);
+    assert!(second.ends_with(":1"), "{second}");
+    // The file above it, which is a row less then.
+    stage.click("code/list/0");
+    assert_eq!(place(&mut stage), second);
+    // The one it is in, folded and unfolded again.
+    stage.click("code/list/1");
+    assert_eq!(place(&mut stage), second.trim_end_matches(":1"));
+    stage.click("code/list/1");
+    assert_eq!(place(&mut stage), second);
+}
+
+#[test]
 fn an_expression_that_is_none_is_said_to_be_none() {
     let mut stage = Stage::new(&["a.rs"]);
     stage.run(Command::CodeSearch);
