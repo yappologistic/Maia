@@ -3,8 +3,8 @@
 use super::*;
 
 /// A work tree with a remote, and another clone of it.
-fn with_remote(name: &str) -> (Fixture, PathBuf) {
-    let at = Fixture::new(name);
+fn with_remote() -> (Fixture, PathBuf) {
+    let at = Fixture::new();
     at.commit("a.txt", "one\n", "Start");
     let (remote, other) = (at.outside("remote.git"), at.outside("other"));
     let (remote, other_name) = (remote.to_str().unwrap(), other.to_str().unwrap());
@@ -24,7 +24,7 @@ fn theirs(at: &Fixture, other: &Path, path: &str, subject: &str) {
 
 #[test]
 fn work_goes_to_the_remote_and_comes_from_it() {
-    let (at, other) = with_remote("sync");
+    let (at, other) = with_remote();
     assert_eq!(does(&at, &Op::Push), "Nothing to push");
     assert_eq!(
         does(&at, &Op::Pull(Pull::ForwardOnly)),
@@ -47,7 +47,7 @@ fn two_that_moved_on_are_joined_as_asked() {
         (Pull::Merge, "Merged origin/main", "4"),
         (Pull::Rebase, "Rebased onto origin/main", "3"),
     ] {
-        let (at, other) = with_remote("diverged");
+        let (at, other) = with_remote();
         theirs(&at, &other, "b.txt", "Theirs");
         at.commit("c.txt", "c\n", "Ours");
         let forward = try_op(&at, &Op::Pull(Pull::ForwardOnly));
@@ -59,7 +59,7 @@ fn two_that_moved_on_are_joined_as_asked() {
 
 #[test]
 fn a_pull_stops_at_conflicts() {
-    let (at, other) = with_remote("pullconflict");
+    let (at, other) = with_remote();
     theirs(&at, &other, "a.txt", "Theirs");
     at.commit("a.txt", "ours\n", "Ours");
     let result = try_op(&at, &Op::Pull(Pull::Rebase));
@@ -75,7 +75,7 @@ fn a_pull_stops_at_conflicts() {
 
 #[test]
 fn a_remote_is_replaced_only_as_it_was_seen() {
-    let (at, other) = with_remote("replace");
+    let (at, other) = with_remote();
     theirs(&at, &other, "b.txt", "Theirs");
     at.commit("c.txt", "c\n", "Ours");
     let behind = |at: &Fixture| match try_op(at, &Op::Push) {
@@ -99,7 +99,7 @@ fn a_remote_is_replaced_only_as_it_was_seen() {
 
 #[test]
 fn a_remote_branch_is_followed_by_a_new_one() {
-    let (at, other) = with_remote("track");
+    let (at, other) = with_remote();
     at.git_in(&other, &["checkout", "-qb", "topic/x"]);
     at.git_in(&other, &["push", "-q", "-u", "origin", "topic/x"]);
     does(&at, &Op::Fetch);
@@ -117,7 +117,7 @@ fn a_remote_branch_is_followed_by_a_new_one() {
 
 #[test]
 fn where_there_is_nothing_to_sync_with_it_is_said() {
-    let at = Fixture::new("noremote");
+    let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");
     let no_remote = "This repository has no remote to send it to.";
     assert_eq!(refuses(&at, &Op::Push), no_remote);
@@ -141,7 +141,7 @@ fn where_there_is_nothing_to_sync_with_it_is_said() {
 #[test]
 fn a_pull_leaves_ignored_files_alone() {
     for how in [Pull::ForwardOnly, Pull::Merge, Pull::Rebase] {
-        let (at, other) = with_remote("pullignored");
+        let (at, other) = with_remote();
         fs::write(at.root().join(".git/info/exclude"), "*.key\n").unwrap();
         theirs(&at, &other, "my.key", "Theirs");
         at.write("my.key", "mine\n");

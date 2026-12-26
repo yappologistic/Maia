@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn links_say_when_they_do_not_open_yet() {
-        let at = Fixture::new("links");
+        let at = Fixture::new();
         let hash = at.commit("src/a.rs", "a\n", "Start");
         let file = [place("src/a.rs", false, Some(2))];
         let links = |places: &[Place]| links(&at.repository(), places);

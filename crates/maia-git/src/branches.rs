@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn the_menu_has_everything_there_is_to_switch_to() {
-        let at = Fixture::new("branches");
+        let at = Fixture::new();
         at.commit("a.txt", "a\n", "Start\n\nAnd why.\nIndeed.");
         at.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
         at.git(&["update-ref", "refs/remotes/origin/other", "HEAD"]);
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn a_repository_without_commits_has_none() {
-        let at = Fixture::new("nobranch");
+        let at = Fixture::new();
         assert_eq!(branches(&at.repository()).unwrap(), Branches::default());
         assert!(last_message(&at.repository()).is_err());
     }

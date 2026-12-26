@@ -153,7 +153,7 @@ pub(crate) fn odd(why: &str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
+    use maia_testkit::link;
 
     use super::*;
     use crate::testing::Fixture;
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn the_root_is_where_this_path_reaches_it() {
-        let at = Fixture::new("around");
+        let at = Fixture::new();
         at.write("src/deep/a.txt", "a\n");
         at.write("empty/.git/note", "not a repository\n");
         let root = at.root();
@@ -173,16 +173,29 @@ mod tests {
         assert_eq!(root_of(&root.join("empty")).as_deref(), Some(root));
         assert_eq!(root_of(&root.join("gone")), None);
         assert_eq!(root_of(&root.join(".git/refs")), None, "inside .git itself");
-        let link = at.outside("link");
-        symlink(root, &link).unwrap();
-        assert_eq!(root_of(&link.join("src")), Some(link));
-        symlink(at.outside(""), root.join("out")).unwrap();
-        assert_eq!(root_of(&root.join("out")), None, "a link out of the tree");
+    }
+
+    #[test]
+    fn a_link_leads_into_a_tree_and_not_out_of_it() {
+        let at = Fixture::new();
+        at.write("src/a.txt", "a\n");
+        let there = at.outside("link");
+        if !link(at.root(), &there) {
+            return;
+        }
+        assert_eq!(root_of(&there.join("src")), Some(there));
+        let out = at.root().join("out");
+        assert!(link(at.outside(""), &out));
+        assert_eq!(root_of(&out), None);
+        let repository = at.repository();
+        let inside = |path: &str| repository.inside(Path::new(path));
+        assert_eq!(inside("out"), Some(out), "the link itself");
+        assert_eq!(inside("out/settings"), None);
     }
 
     #[test]
     fn a_question_is_answered_by_git_itself() {
-        let at = Fixture::new("asked");
+        let at = Fixture::new();
         at.write("src/main.rs", "fn main() {}\n");
         at.write("notes.txt", "a\n");
         at.git(&["add", "src/main.rs"]);
@@ -193,7 +206,7 @@ mod tests {
 
     #[test]
     fn a_linked_work_tree_has_its_own_notes_and_shared_commits() {
-        let at = Fixture::new("linked");
+        let at = Fixture::new();
         at.commit("a.txt", "a\n", "Start");
         let other = at.outside("other");
         at.git(&["worktree", "add", "-q", other.to_str().unwrap()]);
@@ -208,18 +221,12 @@ mod tests {
 
     #[test]
     fn paths_do_not_lead_out_of_the_tree() {
-        let at = Fixture::new("inside");
+        let at = Fixture::new();
         at.write("src/a.txt", "a\n");
-        symlink("/etc", at.root().join("link")).unwrap();
         let repository = at.repository();
         let inside = |path: &str| repository.inside(Path::new(path));
         assert_eq!(inside("src/a.txt"), Some(at.root().join("src/a.txt")));
-        assert_eq!(
-            inside("link"),
-            Some(at.root().join("link")),
-            "the link itself"
-        );
-        for out in ["link/passwd", "../x", "/etc/passwd", "src/../../x", ""] {
+        for out in ["../x", "/etc/passwd", "src/../../x", ""] {
             assert_eq!(inside(out), None, "{out}");
         }
     }

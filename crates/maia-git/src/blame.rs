@@ -151,11 +151,12 @@ fn parse(out: &[u8]) -> Option<Blame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths;
     use crate::testing::Fixture;
 
     #[test]
     fn every_line_has_its_commit() {
-        let at = Fixture::new("blame");
+        let at = Fixture::new();
         let first = at.commit("a.txt", "one\ntwo\nthree\n", "First");
         at.commit("a.txt", "one\nTWO\nthree\n", "Second\n\nWith more to say.");
         at.write("a.txt", "one\nTWO\nthree\nfour\n");
@@ -176,7 +177,7 @@ mod tests {
 
     #[test]
     fn what_has_no_blame_says_so() {
-        let at = Fixture::new("noblame");
+        let at = Fixture::new();
         at.commit("a.txt", "one\n", "First");
         at.write("new.txt", "x\n");
         let of = |path: &Path| blame(&at.repository(), path).unwrap_err().to_string();
@@ -186,24 +187,25 @@ mod tests {
 
     #[test]
     fn a_missing_list_of_commits_to_pass_over_is_passed_over() {
-        let at = Fixture::new("passover");
+        let at = Fixture::new();
         at.commit("a.txt", "one\n", "First");
-        // The stand-in for git goes by the settings it is told, as git does.
-        let real = at.tools().find("git").unwrap();
         let settings = at.outside("settings");
         let mut text = std::fs::read_to_string(&settings).unwrap();
         text += "[blame]\n\tignoreRevsFile = gone\n";
         std::fs::write(&settings, text).unwrap();
         let file = at.root().join("a.txt");
         assert!(blame(&at.repository(), &file).is_err());
-        let script = std::fs::read_to_string(&real).unwrap();
-        let told = format!("GIT_CONFIG_GLOBAL='{}'", settings.display());
-        let kept = format!(
-            "GIT_CONFIG_GLOBAL=\"${{GIT_CONFIG_GLOBAL:-{}}}\"",
-            settings.display()
+        // This one goes by the settings it is told, as git does.
+        let real = maia_base::tool::Tools::system().find("git").unwrap();
+        at.program(
+            "git",
+            &format!(
+                ": \"${{GIT_CONFIG_GLOBAL:={}}}\"\n\
+                 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM=1\nexec '{}' \"$@\"",
+                paths::text(&settings),
+                paths::text(&real)
+            ),
         );
-        assert!(script.contains(&told));
-        at.program("git", &script.replace(&told, &kept));
         assert_eq!(blame(&at.repository(), &file).unwrap().len(), 1);
     }
 

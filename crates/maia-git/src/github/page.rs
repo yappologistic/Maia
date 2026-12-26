@@ -433,7 +433,7 @@ fn files_there(
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
+    use maia_base::folder::Rights;
 
     use super::*;
     use crate::github::tests::{BADGES, LATELY_ANSWER, WHO_ANSWER};
@@ -453,7 +453,7 @@ mod tests {
             fs::write(at.outside(name), text).unwrap();
         }
         let folder = at.outside("");
-        let folder = folder.display();
+        let folder = paths::text(&folder);
         at.program(
             "gh",
             &format!(
@@ -487,7 +487,7 @@ mod tests {
 
     #[test]
     fn the_page_is_there_at_once_the_second_time() {
-        let at = Fixture::new("profile");
+        let at = Fixture::new();
         stand_ins(&at);
         let mut first = page(&at);
         wait(&mut first, &[], |page| page.profile().is_some());
@@ -496,8 +496,9 @@ mod tests {
         assert_eq!(first.status(maia_base::time::now()), "Updated just now");
         // Private names are in it: nobody else can read it.
         for name in ["who.json", "lately.json", "badges.json"] {
-            let about = fs::metadata(at.outside("cache").join(name)).unwrap();
-            assert_eq!(about.permissions().mode() & 0o777, 0o600, "{name}");
+            let about = crate::versions::look(&at.outside("cache").join(name)).unwrap();
+            let is_private = |rights: Rights| rights.mode & 0o777 == 0o600;
+            assert!(about.rights.is_none_or(is_private), "{name}");
         }
         fs::write(at.outside("offline"), "error connecting to api.github.com").unwrap();
         fs::write(at.outside("user"), "ana-lima\n").unwrap();
@@ -517,7 +518,7 @@ mod tests {
 
     #[test]
     fn what_is_missing_is_said() {
-        let at = Fixture::new("signedout");
+        let at = Fixture::new();
         let trouble = |at: &Fixture| {
             let mut page = page(at);
             wait(&mut page, &[], |page| page.trouble().is_some());
@@ -539,7 +540,7 @@ mod tests {
 
     #[test]
     fn files_of_a_commit_come_from_here_or_from_github() {
-        let at = Fixture::new("files");
+        let at = Fixture::new();
         stand_ins(&at);
         let hash = at.commit("here.txt", "a\nb\n", "Here");
         at.git(&[

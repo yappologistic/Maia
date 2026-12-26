@@ -184,14 +184,12 @@ fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
     use crate::testing::Fixture;
 
     #[test]
     fn git_reads_the_lines_as_the_names_they_are_for() {
-        let at = Fixture::new("ignore");
+        let at = Fixture::new();
         at.commit("tracked.env", "A=1\n", "Start");
         at.write(".gitignore", "target/");
         let names = [
@@ -242,17 +240,19 @@ mod tests {
 
     #[test]
     fn a_new_file_is_for_everyone_and_a_link_is_left_alone() {
-        let at = Fixture::new("newignore");
+        let at = Fixture::new();
         let lines = || vec!["*.log".to_owned()];
         let told = ignore(&at.repository(), lines(), &[]).unwrap();
         assert_eq!(told.note(), "Added *.log to .gitignore");
         let file = at.root().join(".gitignore");
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert_ne!(mode & 0o044, 0, "{mode:o}");
+        let rights = crate::versions::look(&file).unwrap().rights;
+        assert!(rights.is_none_or(|rights| rights.mode & 0o044 != 0));
         std::fs::remove_file(&file).unwrap();
         let elsewhere = at.outside("precious");
         std::fs::write(&elsewhere, "x\n").unwrap();
-        std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+        if !maia_testkit::link(&elsewhere, &file) {
+            return;
+        }
         assert!(ignore(&at.repository(), lines(), &[]).is_err());
         assert_eq!(std::fs::read_to_string(elsewhere).unwrap(), "x\n");
     }

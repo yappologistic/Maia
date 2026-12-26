@@ -13,5 +13,8 @@ maia-fs.workspace = true
 memchr.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+maia-testkit.workspace = true
+
 [lints]
 workspace = true

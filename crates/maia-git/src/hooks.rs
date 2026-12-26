@@ -12,7 +12,7 @@ use maia_base::folder::Kind;
 use maia_base::paths::real;
 
 use crate::guard::{OwnProgram, Runs, Settings, plain_git, submodules};
-use crate::paths::from_git;
+use crate::paths::{self, from_git};
 use crate::repository::{Repository, odd};
 use crate::versions::{Versions, look};
 
@@ -98,7 +98,7 @@ fn within(
         Some(OwnProgram {
             runs: Runs::OnHook,
             setting: (*name).to_owned(),
-            command: shown.display().to_string(),
+            command: paths::text(shown),
             submodule: submodule.map(Path::to_path_buf),
             versions: Versions::of_file(&hook),
         })
