@@ -113,6 +113,7 @@ impl Stage {
         let parts = [
             ("something that moves", moves),
             ("a job", works),
+            ("something that is written", !app.engines.writes.is_empty()),
             ("views", app.views.is_busy()),
             ("a dialog", open.is_some_and(Dialog::is_busy)),
             ("a change by git", app.git.is_changing()),
