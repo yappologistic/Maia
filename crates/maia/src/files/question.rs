@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use maia_base::files::free_name;
 use maia_base::{say, time};
+use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
@@ -22,8 +23,10 @@ use crate::jobs::Asked;
 use crate::rename::wrong_name;
 
 const NAME: &str = "taken/name";
-/// The side of the sign of each of the two, or of its picture.
+/// The side of the sign of each of the two.
 const SIGN: f32 = 40.0;
+/// The side of the pictures, which stand beside each other.
+const PICTURE: f32 = 150.0;
 
 /// What is known of one of the two.
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +139,25 @@ impl Taken {
         all
     }
 
+    /// Whether what is on the two tells them apart: photographs, films and printed pages.
+    fn is_pictured(&self) -> bool {
+        let kind = About::of(self.clash.name().as_bytes(), false, false);
+        !self.clash.folders && matches!(kind, About::Picture | About::Video | About::Pdf)
+    }
+
+    /// The two that have the name. Their pictures are beside each other, to be compared.
+    fn sides(&self, app: &App) -> El {
+        let sides = if self.is_pictured() {
+            rune::row().gap(12.0)
+        } else {
+            rune::col()
+        };
+        sides
+            .w_full()
+            .child(self.side(app, "Coming from", &self.clash.from, 0))
+            .child(self.side(app, "Now in", &self.clash.there, 1))
+    }
+
     /// One of the two: its sign, where it is, and what tells it from the other.
     fn side(&self, app: &App, label: &str, path: &Path, at: usize) -> El {
         let look = &app.look;
@@ -164,41 +186,52 @@ impl Taken {
         let folder = path.parent().unwrap_or(Path::new("/"));
         let place = app.name_of_path(folder);
         let is_folder = this.is_some_and(|side| side.folder) || self.clash.folders;
-        // Two photographs of one name are told apart by what is on them.
-        let picture = this
-            .filter(|_| !is_folder)
-            .and_then(|side| app.picture_of(path, side.modified, SIGN));
-        rune::row()
-            .w_full()
-            .h(48.0)
-            .gap(12.0)
-            .items_center()
-            .child(picture.unwrap_or_else(|| sign(look, path, is_folder, SIGN)))
+        let sign = || sign(look, path, is_folder, SIGN);
+        let told = rune::col()
+            .min_w(0.0)
+            .gap(1.0)
             .child(
-                rune::col()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .gap(1.0)
+                rune::row()
+                    .w_full()
+                    .gap(6.0)
+                    .items_center()
                     .child(
-                        rune::row()
-                            .w_full()
-                            .gap(6.0)
-                            .items_center()
-                            .child(
-                                line(format!("{label} {place}"), style::LABEL, c.ink)
-                                    .truncate()
-                                    .shrink()
-                                    .min_w(0.0),
-                            )
-                            .children(marks),
-                    )
-                    .child(
-                        line(facts.join(" · "), style::META, c.quiet)
+                        line(format!("{label} {place}"), style::LABEL, c.ink)
                             .truncate()
-                            .w_full(),
-                    ),
+                            .shrink()
+                            .min_w(0.0),
+                    )
+                    .children(marks),
             )
+            .child(
+                line(facts.join(" · "), style::META, c.quiet)
+                    .truncate()
+                    .w_full(),
+            );
+        if !self.is_pictured() {
+            return rune::row()
+                .w_full()
+                .h(48.0)
+                .gap(12.0)
+                .items_center()
+                .child(sign())
+                .child(told.grow(1.0).shrink());
+        }
+        let picture = this.and_then(|side| app.picture_of(path, side.modified, PICTURE));
+        let ground = rune::row()
+            .w_full()
+            .h(PICTURE + 16.0)
+            .center()
+            .radius(look.corner(style::CONTROL))
+            .fill(c.field)
+            .child(picture.unwrap_or_else(sign));
+        rune::col()
+            .grow(1.0)
+            .flex_basis(0.0)
+            .min_w(0.0)
+            .gap(8.0)
+            .child(ground)
+            .child(told.w_full())
     }
 
     /// The field for another name, and what is wrong with what is in it.
@@ -276,10 +309,7 @@ impl Dialog for Taken {
         let title = format!("“{}” is already there", clash.name());
         let running = app.jobs.running.iter().find(|it| it.job.id == self.job);
         let doing = running.map(|it| it.job.label.doing()).unwrap_or_default();
-        let sides = rune::col()
-            .w_full()
-            .child(self.side(app, "Coming from", &clash.from, 0))
-            .child(self.side(app, "Now in", &clash.there, 1));
+        let sides = self.sides(app);
         let sheet = Sheet::new(look, "taken", title)
             .about(doing)
             .width(500.0)
@@ -373,16 +403,12 @@ impl Dialog for Taken {
             return News::None;
         };
         (self.seen, self.looking) = (seen, None);
-        let both = [&self.clash.from, &self.clash.there];
-        let files: Vec<_> = both
-            .into_iter()
-            .zip(self.seen.sides)
-            .filter_map(|(path, side)| {
-                let side = side.filter(|side| !side.folder)?;
-                Some((path.clone(), side.modified))
-            })
-            .collect();
-        app.want_over(files, SIGN);
+        if self.is_pictured() {
+            let both = [&self.clash.from, &self.clash.there];
+            let both = both.into_iter().zip(self.seen.sides);
+            let files = both.filter_map(|(path, side)| Some((path.clone(), side?.modified)));
+            app.want_over(files.collect(), PICTURE);
+        }
         News::Some
     }
 
