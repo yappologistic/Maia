@@ -181,7 +181,14 @@ fn terminals() -> Stage {
     stage
 }
 
-const PLACES: [Place; 13] = [
+/// With the history of the repository beside the files.
+fn history() -> Stage {
+    let mut stage = Stage::harbor(demo::clean);
+    stage.run(Command::GitHistory);
+    stage
+}
+
+const PLACES: [Place; 14] = [
     ("files", files),
     ("folder", folder),
     ("below", below),
@@ -195,6 +202,7 @@ const PLACES: [Place; 13] = [
     ("picture", picture),
     ("untracked", untracked),
     ("terminals", terminals),
+    ("history", history),
 ];
 
 /// Commands that do what cannot be seen here, and why.

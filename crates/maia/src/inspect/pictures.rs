@@ -326,7 +326,7 @@ impl App {
         let front: Vec<(Id, u64)> = self
             .panels
             .iter()
-            .filter(|panel| panel.tab().page.is_none())
+            .filter(|panel| !panel.tab().hides_list())
             .map(|panel| (panel.id, panel.tab().id))
             .collect();
         let pictures = &mut self.engines.pictures;

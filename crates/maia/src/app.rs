@@ -30,6 +30,7 @@ use crate::later::Later;
 use crate::list::band::Band;
 use crate::notice::Notices;
 use crate::options::Part;
+use crate::page::Pages;
 use crate::panel::Panel;
 use crate::panels::{Id, Panels};
 use crate::place;
@@ -113,6 +114,8 @@ pub struct App {
     pub terminal: Terminal,
     /// How high it is.
     pub terminal_height: f32,
+    /// How pages stand beside lists.
+    pub pages: Pages,
     /// What later launches and other programs ask.
     pub requests: Requests,
     /// Drives and other places, and what is under way with them.
@@ -195,6 +198,7 @@ impl App {
             placed: Placed::default(),
             terminal: Terminal::new(engines.around.shell.clone(), engines.bell.wake()),
             terminal_height: terminal::height(session.terminal_height),
+            pages: Pages::new(session.page_share, session.page_fills),
             requests: Requests::default(),
             places: Places::default(),
             views: Views::default(),
@@ -546,7 +550,7 @@ impl App {
 
     /// The sign of what a tab shows.
     pub fn icon_of(&self, tab: &Tab) -> &'static Icon {
-        if let Some(page) = &tab.page {
+        if let Some(page) = tab.page.as_ref().filter(|_| tab.hides_list()) {
             return page.icon();
         }
         match &tab.smart {

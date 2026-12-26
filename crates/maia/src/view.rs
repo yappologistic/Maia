@@ -4,10 +4,10 @@ use maia_ui::{LISTS, dot, line, style};
 use rune::{Anim, Cursor, Cx, Drag, El, Phase, Spring, Tx};
 
 use crate::app::App;
+use crate::beside::body;
 use crate::chrome;
 use crate::files;
 use crate::frame::{Divider, Rect};
-use crate::inspect;
 use crate::notice::Tone;
 use crate::panel::Panel;
 use crate::places::picker;
@@ -102,17 +102,17 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
     let id = panel.id;
     let top = style::TOOLS + 1.0;
     let faint = many && app.panels.active() != id;
-    let body = match &panel.tab().page {
-        // A page has a foot of its own when it needs one.
-        Some(page) => page.view(app, panel, [rect.w, (rect.h - top).max(0.0)]),
-        None => inspect::around(app, panel, rect, top),
-    };
     rune::col()
         .key(format!("panel/{id}"))
         .role("region")
         .label(app.title_of(panel.tab()))
         .pin(Some(rect.x), Some(rect.y), None, None)
         .size(rect.w, rect.h)
+        .on_layout(move |app: &mut App, [_, _, wide, _]: [f32; 4]| {
+            if let Some(panel) = app.panels.get_mut(id) {
+                panel.wide = wide;
+            }
+        })
         .radius(look.corner(style::SHEET))
         .clip_rounded(look.corner(style::SHEET))
         .fill(c.sheet)
@@ -123,7 +123,7 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
         })
         .child(chrome::tools(app, panel, rect))
         .child(rune::el().w_full().h(1.0).fill(c.line))
-        .child(body)
+        .child(body(app, panel, rect, top))
 }
 
 /// The room between two panels, which moves the line between them.

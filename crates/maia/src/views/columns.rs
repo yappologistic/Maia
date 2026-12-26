@@ -267,7 +267,7 @@ impl App {
             return false;
         };
         let (number, path) = (tab.id, tab.path.clone());
-        if tab.mode() != Mode::Columns || tab.page.is_some() {
+        if tab.mode() != Mode::Columns || tab.hides_list() {
             return self.views.strips.remove(&number).is_some();
         }
         let has_way = tab.smart.is_none() && !place::is_drawn(&path);

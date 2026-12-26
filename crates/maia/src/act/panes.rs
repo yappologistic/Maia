@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::panel::Panel;
 use crate::panels::{Edge, Id};
 use crate::place;
-use crate::tab::Moment;
+use crate::tab::{Moment, Tab};
 
 impl App {
     pub(super) fn run_panes(&mut self, command: Command, tx: &mut Tx) -> bool {
@@ -77,9 +77,14 @@ impl App {
                 self.sidebar.open = !self.sidebar.open;
             }
             Command::ToggleInspector => {
+                // A page beside the list has its place, and gives it up.
+                let was_page = self.tab().has_page_aside() && self.close_page();
                 let panel = self.panels.now_mut();
-                panel.inspector = !panel.inspector;
+                panel.inspector = was_page || !panel.inspector;
+                // Where there is no room for both, it stood in place of the list.
+                panel.tab_mut().come_back();
             }
+            Command::WidenPage => self.pages.fills = !self.pages.fills,
             Command::Quit => tx.quit(),
             _ => return false,
         }
@@ -90,7 +95,8 @@ impl App {
         Some(match command {
             Command::PinTab => self.tab().pinned,
             Command::ToggleSidebar => self.sidebar.open,
-            Command::ToggleInspector => self.panels.now().inspector,
+            Command::ToggleInspector => self.panels.now().inspector && !self.tab().has_page_aside(),
+            Command::WidenPage => self.pages.fills,
             _ => return None,
         })
     }
@@ -164,21 +170,36 @@ impl App {
     /// Another tab is in front now.
     fn shown(&mut self, panel: Id) {
         if let Some(tab) = self.tab_of_mut(panel) {
-            // Its viewport is new and begins at the top.
-            tab.glance = Some(crate::tab::Glance::To(tab.scroll));
+            tab.come_back();
         }
         self.rewatch();
     }
 
+    /// Every list, and every page beside one, from the left: each can have the keyboard.
+    pub(super) fn stops(&self) -> Vec<(Id, bool)> {
+        let ids = self.panels.tree.leaves().into_iter();
+        ids.flat_map(|id| {
+            let page = self.tab_of(id).is_some_and(Tab::has_page_aside);
+            [Some((id, false)), page.then_some((id, true))]
+        })
+        .flatten()
+        .collect()
+    }
+
     fn focus_next(&mut self, by: isize) {
-        let ids = self.panels.tree.leaves();
-        let active = self.panels.active();
-        let Some(at) = ids.iter().position(|id| *id == active) else {
+        let stops = self.stops();
+        let tab = self.tab();
+        let now = (
+            self.panels.active(),
+            tab.has_page_aside() && tab.page_has_keys(),
+        );
+        let Some(at) = stops.iter().position(|stop| *stop == now) else {
             return;
         };
-        let next = (at.cast_signed() + by).rem_euclid(ids.len().cast_signed());
-        if let Some(id) = ids.get(next.cast_unsigned()) {
+        let next = (at.cast_signed() + by).rem_euclid(stops.len().cast_signed());
+        if let Some((id, to_page)) = stops.get(next.cast_unsigned()) {
             self.panels.focus(*id);
+            self.give_page_keys(*id, *to_page);
         }
     }
 }

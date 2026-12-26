@@ -46,7 +46,7 @@ impl App {
     /// a page has only that.
     fn under_bar(&self) -> Hook {
         let panel = self.panels.now();
-        let has_view = panel.tab().page.is_none() && panel.room[0] >= TINY;
+        let has_view = !panel.tab().hides_list() && panel.room[0] >= TINY;
         let button = if has_view { "view" } else { "more" };
         Hook::Under(format!("{}/{button}", panel.id))
     }

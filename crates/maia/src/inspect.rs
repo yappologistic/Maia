@@ -39,8 +39,9 @@ mod turn;
 mod viewing;
 mod wait;
 
-pub use frame::around;
+pub use frame::beside;
 pub use pictures::time_of;
+pub use readme::card as readme;
 pub use signs::{ROW, has_picture, plain_sign, sign_of};
 pub use turn::Inspect;
 pub use viewing::is_picture;

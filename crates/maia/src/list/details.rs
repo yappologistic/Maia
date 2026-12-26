@@ -305,7 +305,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let active = app.panels.active() == panel.id;
+    let active = app.list_has_keys(panel.id);
     let dim = tab.is_faint(id) || app.is_cut(tab, id);
     // Rows next to each other that are chosen are one piece.
     let beside = |row: Option<usize>| match row.and_then(|row| tab.view.row(row)) {

@@ -82,11 +82,11 @@ impl App {
                 self.panels.now().front() + 1 < self.panels.now().tabs().len()
             }
             Command::CloseLeftTabs => self.panels.now().front() > 0,
-            Command::ClosePanel
-            | Command::FocusNextPanel
-            | Command::FocusPrevPanel
-            | Command::CopyToOther
-            | Command::MoveToOther => self.panels.count() > 1,
+            Command::FocusNextPanel | Command::FocusPrevPanel => self.stops().len() > 1,
+            Command::WidenPage => self.can_widen(self.panels.active()),
+            Command::ClosePanel | Command::CopyToOther | Command::MoveToOther => {
+                self.panels.count() > 1
+            }
             Command::GroupExpandAll | Command::GroupCollapseAll => {
                 tab.is_tree() || !tab.view.groups.is_empty()
             }

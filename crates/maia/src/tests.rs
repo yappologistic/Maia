@@ -25,6 +25,7 @@ mod git;
 mod held;
 mod hints;
 mod inspect;
+mod instant;
 mod kept;
 mod lists;
 mod meant;
