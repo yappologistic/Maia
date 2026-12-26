@@ -347,6 +347,7 @@ fn pressed(el: El, panel: Id, path: &Path, folder: bool) -> El {
         Some(Carried {
             paths: vec![carried.clone()],
             is_real: app.tab_of(panel).is_some_and(Tab::is_real),
+            is_folder: folder,
         })
     })
 }

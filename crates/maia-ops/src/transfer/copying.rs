@@ -158,6 +158,9 @@ impl Landed {
         to: &Place,
         from: &Path,
     ) -> io::Result<Place> {
+        if is_beside(from, part) {
+            return Err(io::Error::other("it is in that folder already"));
+        }
         let (to, old) = landing::over_older(part, to, from, work)?;
         if matches!(old, Old::Trashed(_)) {
             self.replaced.push(to.path());
@@ -216,6 +219,13 @@ impl Landed {
         let made = self.pairs.into_iter().map(|(_, to)| to);
         lock(&work.state.ledger).left_both.extend(made);
     }
+}
+
+/// Whether the folder of `from` is the one that its copy `part` is in, reached another way: the same
+/// folder on the network can be there twice, with other numbers. A file would then take its own
+/// place, and be deleted as the original of itself. Nothing else has the name of a part.
+fn is_beside(from: &Path, part: &Place) -> bool {
+    from != part.path() && from.with_file_name(part.name()).symlink_metadata().is_ok()
 }
 
 /// Gives what was copied its name. What fails is said, and its copy taken away.

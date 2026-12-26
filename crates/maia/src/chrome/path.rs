@@ -93,17 +93,33 @@ fn shown(widths: &[f32], room: f32) -> (bool, usize) {
     (false, fits(room - DOTS).min(widths.len().saturating_sub(1)))
 }
 
-/// How wide a step is.
+/// Room for the sign of the first step.
+const SIGN: f32 = 21.0;
+/// The most room the name of a step takes.
+const NAME: f32 = 210.0;
+
+/// How wide a step is, or a little more: the name, what is around it and what stands before it.
 fn width(step: &Step) -> f32 {
-    #[expect(clippy::cast_precision_loss, reason = "it is cut at 28")]
-    let letters = step.name.chars().count().min(28) as f32;
-    letters * 7.4 + 30.0
+    step.name.chars().map(advance).sum::<f32>().min(NAME) + 30.0
+}
+
+/// How wide a letter of a path is, or a little more.
+fn advance(letter: char) -> f32 {
+    match letter {
+        'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | ' ' => 4.2,
+        'f' | 'r' | 't' | '-' | '(' | ')' | '[' | ']' | '/' | '\\' => 5.6,
+        'm' | 'w' | 'M' | 'W' | '@' | '%' => 12.0,
+        'A'..='Z' => 9.4,
+        // Signs of Asia and pictures are as wide as they are high.
+        '\u{1100}'.. => 14.0,
+        _ => 7.8,
+    }
 }
 
 /// The room in which the last folder of the path of `panel` is said whole.
 pub(super) fn least(app: &App, panel: &Panel) -> f32 {
     let steps = steps_of(app, panel);
-    let above = if steps.len() > 1 { DOTS } else { 0.0 };
+    let above = if steps.len() > 1 { DOTS } else { SIGN };
     steps.last().map_or(0.0, width) + above + REST
 }
 
@@ -142,7 +158,10 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         return plain(app, panel, room);
     }
     let steps = steps_of(app, panel);
-    let widths: Vec<f32> = steps.iter().map(width).collect();
+    let mut widths: Vec<f32> = steps.iter().map(width).collect();
+    if let Some(first) = widths.first_mut() {
+        *first += SIGN;
+    }
     // Where even the last one is cut, nothing stands before it.
     let is_tight = room < least(app, panel);
     let ribbon = ribbon(app, panel).filter(|_| room >= least(app, panel) + RIBBON);
@@ -306,7 +325,7 @@ fn crumb(
                 .truncate_middle()
                 .shrink()
                 .min_w(0.0)
-                .max_w(210.0),
+                .max_w(NAME),
         );
     look.answers(row, None)
         .on_press(move |app: &mut App, _: &mut Tx| app.go(panel, Moment::new(to.clone())))

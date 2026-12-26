@@ -33,11 +33,8 @@ fn the_facts_of_a_file_and_of_the_folder_when_nothing_is_chosen() {
     }
     assert_eq!(stage.shows("0644  -rw-r--r--"), can::PERMISSIONS);
     stage.click("properties/copy");
-    let folder = stage.path("");
-    assert_eq!(
-        stage.copied(),
-        folder.to_str().unwrap().trim_end_matches('/')
-    );
+    let folder = stage.folder.path().join("home");
+    assert_eq!(stage.copied(), folder.to_str().unwrap());
     stage.click("properties/no");
     stage.press("escape");
     stage.app().tab_mut().choice.clear();

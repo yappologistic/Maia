@@ -1,15 +1,12 @@
 //! A hidden folder for work in progress, beside the place its result goes to, so that the result
 //! gets there by a rename. It is gone with all that is left in it when the work is over, whatever
 //! came of that and whatever the programs that worked in it left behind, unless somebody's old
-//! file ended up in it.
+//! file ended up in it, which [`remove`] spares.
 
 use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
 
-use maia_base::folder::Names;
-
-use crate::landing::KEPT;
 use crate::place::Place;
 use crate::remove;
 
@@ -53,14 +50,8 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
-        let mut names = Names::default();
-        let _ = names.read(self.inside.folder());
-        let is_kept = |at: usize| names.name(at).ends_with(KEPT.as_bytes());
-        // An old file that has no other place. Its path was said.
-        if !(0..names.len()).any(is_kept) {
-            // Closed first: some systems keep a folder that is open.
-            self.inside = self.at.clone();
-            let _ = remove::ours(&self.at);
-        }
+        // Closed first: some systems keep a folder that is open.
+        self.inside = self.at.clone();
+        let _ = remove::ours(&self.at);
     }
 }

@@ -18,7 +18,6 @@ use crate::act::{Conflict, Doing, conflicts, doing, read_conflicted};
 use crate::changed::{Change, ChangedFile, Lines, files};
 use crate::diff::{self, Diff, Nothing, is_text};
 use crate::git::{Git, beginning, settled};
-use crate::guard::Settings;
 use crate::paths::{from_git, to_git};
 use crate::repository::Repository;
 
@@ -273,20 +272,28 @@ fn new_file(repository: &Repository, path: &Path) -> Diff {
     }
     let is_cut = contents.len() > diff::MOST;
     contents.truncate(diff::MOST);
-    if memchr::memmem::find(&contents, b"\r\n").is_some() && takes_returns(repository) {
+    if memchr::memmem::find(&contents, b"\r\n").is_some()
+        && takes_returns(repository, path).unwrap_or(false)
+    {
         contents = with_plain_ends(&contents);
     }
     Diff::of_new_file(&contents, is_cut)
 }
 
-/// Whether git writes the `\r\n` of files as `\n`, as it is set to for everybody on Windows.
-fn takes_returns(repository: &Repository) -> bool {
-    let settings = Settings::read(repository);
-    settings.is_ok_and(|all| {
-        let converts = all.value("core.autocrlf").unwrap_or_default();
-        ["true", "input", "yes", "on", "1"]
-            .iter()
-            .any(|it| converts.eq_ignore_ascii_case(it))
+/// Whether git takes the `\r\n` of a file as `\n`: because its attributes say so or, where they
+/// say nothing, for every text, as git for Windows is set up.
+fn takes_returns(repository: &Repository, path: &Path) -> io::Result<bool> {
+    let git = Git::open(repository)?;
+    let tool = git.read()?.args(["check-attr", "-z", "text", "eol", "--"]);
+    let said = settled(tool.arg(path).run()?)?;
+    // The path, an attribute and its value, over and over.
+    let mut values = said.split(|&byte| byte == 0).skip(2).step_by(3);
+    let (text, eol) = (values.next(), values.next());
+    let is_said = |value: Option<&[u8]>| value.is_some_and(|value| value != b"unspecified");
+    Ok(if is_said(text) {
+        text != Some(b"unset")
+    } else {
+        is_said(eol) || git.settings.converts_ends()
     })
 }
 

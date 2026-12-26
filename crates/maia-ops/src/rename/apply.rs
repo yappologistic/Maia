@@ -99,10 +99,8 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
 
 /// Gives the file that waited at `hidden` its new name.
 fn from_aside(hidden: &Place, from: &Place, name: &OsStr) -> io::Result<()> {
-    hidden.move_to(&from.beside(name)).inspect_err(|_| {
-        // Back to its old name, or beside whoever has that by now.
-        let _ = landing::beside(hidden, from, from.name());
-    })
+    let given = hidden.move_to(&from.beside(name));
+    given.map_err(|error| landing::back(hidden, from, said(&error, name)))
 }
 
 fn one(from: &Path, name: &OsString) -> io::Result<()> {
@@ -121,9 +119,7 @@ fn one(from: &Path, name: &OsString) -> io::Result<()> {
         {
             let hidden = from.part_for(name);
             from.move_to(&hidden)?;
-            hidden.move_to(&to).inspect_err(|_| {
-                let _ = hidden.move_to(&from);
-            })
+            from_aside(&hidden, &from, name)
         }
         other => other,
     }
@@ -137,7 +133,7 @@ fn is_one_file(a: &Place, b: &Place) -> bool {
     a.id == b.id && (a.is_folder() || a.links == 1)
 }
 
-fn said(error: &io::Error, name: &OsString) -> io::Error {
+fn said(error: &io::Error, name: &OsStr) -> io::Error {
     if error.kind() == io::ErrorKind::AlreadyExists {
         let text = format!("“{}” is already there", name.to_string_lossy());
         return io::Error::new(io::ErrorKind::AlreadyExists, text);
@@ -157,7 +153,8 @@ mod tests {
         for back in ["a", "a (1)"] {
             f.write(".hidden", "waited");
             let refused = from_aside(&f.place(".hidden"), &f.place("a"), OsStr::new("b"));
-            assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            let refused = refused.unwrap_err().to_string();
+            assert!(refused.contains("“b” is already there"), "{refused}");
             assert_eq!(f.read(back), "waited");
             assert!(!f.path(".hidden").exists());
         }

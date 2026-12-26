@@ -505,4 +505,18 @@ fn the_timeline_has_what_changed_last() {
         names.sort();
         names == ["new.txt", "newer.txt"]
     });
+    stage.called("button", "Today, 2 items");
+}
+
+/// They are found in any order, and those that come first are not the newest.
+#[test]
+fn the_timeline_begins_with_the_newest_however_many_there_are() {
+    let names: Vec<String> = (0..4_000)
+        .map(|at| format!("{}/{at}.txt", at / 100))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    stage.click("timeline");
+    stage.comes_to("all of them", |stage| stage.names().len() == 4_000);
+    stage.called("button", "Today, 4,000 items");
 }

@@ -16,6 +16,8 @@ pub(super) const NAMES_IN_TREE: f32 = 260.0;
 const LEAST: f32 = 48.0;
 /// What makes room, one after the other, where a list is too narrow for all.
 const GIVE_WAY: [Column; 3] = [Column::Files, Column::Folders, Column::Type];
+/// How much narrower names get before more than that has to go.
+const TIGHT: f32 = 0.75;
 /// What there is to say of a drive.
 const DRIVES: [Column; 4] = [Column::Name, Column::Type, Column::Size, Column::Usage];
 /// Of drives these say more than of files.
@@ -66,8 +68,9 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
 }
 
 /// The widths of `columns` in a list `wide` points wide: names take what the others leave. When
-/// that is less than `names`, what can be done without goes, but for what `stays`. When that is
-/// not enough either the columns are wider than the list, which then moves sideways.
+/// that is less than `names`, what can be done without goes, but for what `stays`; then names get
+/// tighter, and at last the date goes. When that is not enough either the columns are wider than
+/// the list, which then moves sideways.
 pub fn fit(
     mut columns: Vec<(Column, f32)>,
     wide: f32,
@@ -78,16 +81,17 @@ pub fn fit(
         let others = columns.iter().filter(|(column, _)| *column != Column::Name);
         others.map(|(_, width)| width.max(LEAST)).sum()
     };
-    for going in GIVE_WAY.into_iter().filter(|column| !stays(*column)) {
-        if others(&columns) + names <= wide {
-            break;
+    let tight = names * TIGHT;
+    let steps = GIVE_WAY.map(|column| (column, names)).into_iter();
+    for (going, least) in steps.chain([(Column::Modified, tight)]) {
+        if others(&columns) + least > wide && !stays(going) {
+            columns.retain(|(column, _)| *column != going);
         }
-        columns.retain(|(column, _)| *column != going);
     }
     let others = others(&columns);
     for (column, width) in &mut columns {
         *width = if *column == Column::Name {
-            (wide - others).max(names)
+            (wide - others).max(tight)
         } else {
             width.max(LEAST)
         };
@@ -150,7 +154,7 @@ pub(super) fn head(look: &Look) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use Column::{Files, Name, Size, Type};
+    use Column::{Files, Modified, Name, Size, Type};
 
     use super::*;
 
@@ -185,6 +189,18 @@ mod tests {
             at(390.0, Some(Files)),
             [(Name, 230.0), (Files, 70.0), (Size, 90.0)]
         );
-        assert_eq!(at(200.0, None), [(Name, NAMES), (Size, 90.0)]);
+        assert_eq!(at(200.0, None), [(Name, NAMES * TIGHT), (Size, 90.0)]);
+    }
+
+    #[test]
+    fn the_size_is_worth_more_than_the_date() {
+        let chosen = columns(&[(Name, 320.0), (Modified, 150.0), (Size, 90.0)]);
+        let at = |wide: f32| fit(chosen.clone(), wide, NAMES, |_| false);
+        assert_eq!(
+            at(400.0),
+            [(Name, 160.0), (Modified, 150.0), (Size, 90.0)],
+            "names get tighter first"
+        );
+        assert_eq!(at(340.0), [(Name, 250.0), (Size, 90.0)]);
     }
 }

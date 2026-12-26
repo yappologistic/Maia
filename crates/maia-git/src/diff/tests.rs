@@ -161,3 +161,10 @@ fn nothing_git_could_print_is_a_panic() {
         }
     }
 }
+
+#[test]
+fn what_turns_text_round_is_seen() {
+    let diff = read("@@ -1 +1 @@\n-“a”\n+a\u{202e}b\u{2066}\n");
+    assert_eq!(diff.text(0), "“a”");
+    assert_eq!(diff.text(1), "a<U+202E>b<U+2066>");
+}

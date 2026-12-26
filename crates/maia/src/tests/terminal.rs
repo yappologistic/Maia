@@ -281,6 +281,59 @@ fn links_open_where_they_lead() {
 }
 
 #[test]
+fn lines_that_a_shell_would_run_are_asked_about() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.terminal_prints("ready\\n");
+    it.run(Command::NewTerminal);
+    it.terminal_shows("ready");
+    let pastes = |it: &mut Stage, text: &str| {
+        it.board.set_text(text);
+        it.press("ctrl shift v");
+    };
+    // One waits for Enter.
+    pastes(&mut it, "one\r\n");
+    it.terminal_shows("one");
+    assert!(it.app().over.dialog.is_none());
+    it.press("enter");
+    it.terminal_shows("one\none");
+    pastes(&mut it, "two\nthree\n");
+    assert!(it.shows("Paste 2 lines?"));
+    it.press("escape");
+    assert!(it.terminal_has_keys(), "and one types on");
+    assert!(!it.app().terminal_text().contains("two"));
+    pastes(&mut it, &format!("two{}three\n", "\n".repeat(50)));
+    assert!(it.shows("two\nthree"), "nothing is out of sight");
+    it.press("escape");
+    pastes(&mut it, "two\nthree\n");
+    it.click("paste/yes");
+    it.terminal_shows("two\nthree");
+    assert!(it.terminal_has_keys() && it.app().over.dialog.is_none());
+}
+
+#[test]
+fn a_link_says_where_it_leads_when_its_words_do_not() {
+    let mut it = Stage::new(&[]);
+    it.terminal_prints(
+        "\\033]8;;https://harbor.example/x\\033\\\\my bank\\033]8;;\\033\\\\\\nhttps://lamp.example\\n",
+    );
+    it.run(Command::NewTerminal);
+    it.terminal_shows("lamp.example");
+    let over = |it: &mut Stage, row: f32| {
+        let at = it.cell(3.0, row);
+        it.window.pointer_move(at.0, at.1);
+        it.held(Stage::mods_of("ctrl"));
+        it.rest();
+        it.window.find("terminal/leads").is_some()
+    };
+    assert!(over(&mut it, 0.0) && it.shows("https://harbor.example/x"));
+    assert!(!over(&mut it, 1.0), "that one can be read");
+    assert!(over(&mut it, 0.0));
+    it.held(Mods::default());
+    it.rest();
+    assert!(it.window.find("terminal/leads").is_none());
+}
+
+#[test]
 fn the_wheel_goes_through_what_was_printed() {
     let mut it = Stage::new(&[]);
     let rows: Vec<String> = (1..=80).map(|n| format!("row {n}\\n")).collect();

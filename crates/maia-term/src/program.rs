@@ -23,6 +23,8 @@ pub struct Program {
 enum Kind {
     /// `sh` and all that understand its `cd`.
     Posix,
+    /// `csh` and `tcsh`, which put a command from before in the place of a `!`, in quotes too.
+    C,
     PowerShell,
     /// The one that Windows had from the start.
     Cmd,
@@ -87,6 +89,7 @@ impl Program {
         match name.to_string_lossy().to_ascii_lowercase().as_str() {
             "pwsh" | "powershell" => Kind::PowerShell,
             "cmd" => Kind::Cmd,
+            "csh" | "tcsh" => Kind::C,
             _ => Kind::Posix,
         }
     }
@@ -104,7 +107,8 @@ impl Program {
             .to_str()
             .filter(|folder| !folder.contains(char::is_control))?;
         Some(match self.kind() {
-            Kind::Posix => format!("{EMACS} cd -- {}\r", shell_word(folder)),
+            Kind::C if folder.contains('!') => return None,
+            Kind::Posix | Kind::C => format!("{EMACS} cd -- {}\r", shell_word(folder)),
             Kind::PowerShell => {
                 let word = powershell_word(folder);
                 format!("{WINDOWS} Set-Location -LiteralPath {word}\r")
@@ -186,6 +190,8 @@ mod tests {
             "a line break would run what follows"
         );
         assert_eq!(sh("/tmp/a\u{9b}x"), None);
+        assert_eq!(typed("/bin/tcsh", "/tmp/a!!"), None, "the command before");
+        assert_eq!(typed("/bin/tcsh", "/tmp/a"), sh("/tmp/a"));
     }
 
     #[test]

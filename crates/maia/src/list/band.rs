@@ -98,6 +98,8 @@ pub fn starts(el: El, panel: Id) -> El {
 
 impl App {
     fn band_down(&mut self, panel: Id, pointer: [f32; 2], tx: &mut Tx) {
+        // The keys that follow are meant for what the band chose.
+        self.panels.focus(panel);
         let Some(tab) = self.tab_of(panel) else {
             return;
         };

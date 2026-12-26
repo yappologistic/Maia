@@ -3,7 +3,9 @@
 //! like. Nothing is run here.
 //!
 //! A task is a program and its arguments, never a line for a shell, so nothing in a manifest is
-//! more than a name. A name that a program would take for an option is left out.
+//! more than a name. A name that a program would take for an option is left out, and so is one that
+//! a shell would read something in: npm and others are scripts for `cmd` on Windows, which reads
+//! their arguments once more.
 
 mod cargo;
 mod json;
@@ -52,7 +54,8 @@ struct List(Vec<Task>);
 impl List {
     /// Adds a task that is run as `words` with `name` behind them.
     fn add(&mut self, name: &str, words: &[&str], detail: &str) {
-        let fit = !name.is_empty() && !name.starts_with('-') && !name.contains(char::is_control);
+        let speaks = |c: char| c.is_control() || "\"%&|<>^".contains(c);
+        let fit = !name.is_empty() && !name.starts_with('-') && !name.contains(speaks);
         if !fit || self.0.len() >= MOST || self.0.iter().any(|task| task.name == name) {
             return;
         }

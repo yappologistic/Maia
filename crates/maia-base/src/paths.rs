@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 use std::env;
-use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf, is_separator};
+use std::path::{
+    Component, MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf, Prefix, is_separator,
+};
 
 use crate::names;
 use crate::sys::{known, places};
@@ -226,6 +228,21 @@ pub fn short_at(path: &Path, home: &Path) -> String {
         Ok(rest) => Path::new("~").join(rest).display().to_string(),
         Err(_) => path.display().to_string(),
     }
+}
+
+/// Whether `to`, which a file or a program from anywhere names, is on another computer than
+/// `from`. Windows signs in to every computer whose files are so much as looked for, so such a
+/// name could have it show the person's password there: only what is on that computer already may
+/// lead to it.
+pub fn leads_away(from: &Path, to: &Path) -> bool {
+    let share = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            _ => Some(prefix.as_os_str().to_ascii_lowercase()),
+        },
+        _ => None,
+    };
+    share(to).is_some_and(|there| share(from) != Some(there))
 }
 
 /// The folder that `path` is in. What is at the top is in itself.

@@ -238,6 +238,8 @@ pub struct Tab {
 pub enum Glance {
     /// To where the keyboard is, by no more than it takes.
     Cursor,
+    /// The same, once the list is in the order that was asked for.
+    Ordered,
     /// This far down.
     To(f32),
     /// So that an item stays under the pointer.

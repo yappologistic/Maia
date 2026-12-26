@@ -431,6 +431,10 @@ fn answers_and_modes() {
     assert_eq!(screen.view().cursor, None);
     t.feed(b"\x1b]0;my\x01 title\x07");
     assert_eq!(t.screen.title(), "my title");
+    t.feed("\x1b]0;a\u{202e}gpj\x07\x1b]8;;http://a/\u{202e}b\x07x".as_bytes());
+    assert_eq!(t.screen.title(), "agpj", "nothing turns it round");
+    assert!(t.screen.hyperlink(at(0, 0)).is_none());
+    t.feed(b"\x1b]0;my title\x07");
     assert_eq!(
         rows(&terminal(10, 1, "\x1b(0lqk\x1b(Bq")),
         ["┌─┐q"],

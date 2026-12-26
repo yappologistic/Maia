@@ -5,6 +5,7 @@
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
+use maia_base::paths::leads_away;
 use maia_base::uri;
 
 /// What a word points at, as it is written.
@@ -199,8 +200,15 @@ pub fn split_line(word: &str) -> (&str, Option<u32>, Option<u32>) {
 }
 
 /// The path a link names, with `~` for `home` and a relative one from `base`, without `.` and
-/// `..`, and whether it is a folder; `None` when nothing is there. Reads the disk: for a worker.
-pub fn resolve(path: &Path, base: Option<&Path>, home: &Path) -> Option<(PathBuf, bool)> {
+/// `..`, and whether it is a folder; `None` when nothing is there, or when it is on another
+/// computer than `home` and `own`, the folder that the person went to. Reads the disk: for a
+/// worker.
+pub fn resolve(
+    path: &Path,
+    base: Option<&Path>,
+    home: &Path,
+    own: &Path,
+) -> Option<(PathBuf, bool)> {
     let path = match path.strip_prefix("~") {
         Ok(rest) => home.join(rest),
         Err(_) if path.is_absolute() => path.to_owned(),
@@ -213,6 +221,9 @@ pub fn resolve(path: &Path, base: Option<&Path>, home: &Path) -> Option<(PathBuf
             Component::ParentDir => _ = plain.pop(),
             part => plain.push(part),
         }
+    }
+    if leads_away(own, &plain) && leads_away(home, &plain) {
+        return None;
     }
     let about = std::fs::metadata(&plain).ok()?;
     Some((plain, about.is_dir()))
