@@ -30,6 +30,8 @@ pub(super) const ZOOM: f32 = 1.25;
 
 /// From which width on its colours are told in the line below it, and how many of them.
 const COLOURED: f32 = 340.0;
+/// From which width on there are buttons for zooming. Keys, the wheel and the menu do it too.
+const ROOMY: f32 = 240.0;
 const MOST_COLOURS: usize = 5;
 
 /// One picture.
@@ -267,6 +269,9 @@ impl Show for Picture {
         let drawn = self.drawn.borrow();
         let colours = drawn.as_ref().and_then(|(_, seen)| seen.colours.as_deref());
         let colours = colours.filter(|_| at.size[0] >= COLOURED);
+        if at.size[0] < ROOMY {
+            return vec![words];
+        }
         vec![
             words,
             swatches(app, colours, at),
