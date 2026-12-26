@@ -68,9 +68,7 @@ const SYSTEMS: [&str; 10] = [
 ];
 
 /// Crates that still have such code between the rest. None may join them.
-    "crates/maia-find/",
-    "crates/maia-ops/",
-    "crates/maia/",
+const MIXED: &[&str] = &["crates/maia/", "crates/maia-find/", "crates/maia-ops/"];
 
 /// Whether `path` may know the system: below a folder `sys`, which has one interface for all.
 fn knows_the_system(path: &str) -> bool {
