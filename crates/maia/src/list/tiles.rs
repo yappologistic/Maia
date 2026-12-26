@@ -137,6 +137,21 @@ fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
     }
 }
 
+/// Lets a name go on in the next line before its ending, so that it is not broken inside of it.
+/// `places` are letters of the name.
+fn in_two((mut name, mut places): (String, Vec<usize>)) -> (String, Vec<usize>) {
+    /// It has no width, and a line may end there.
+    const BREAK: char = '\u{200b}';
+    if let Some(at) = name.rfind('.').filter(|at| *at > 0) {
+        let before = name.get(..at).map_or(0, |name| name.chars().count());
+        for place in places.iter_mut().filter(|place| **place >= before) {
+            *place += 1;
+        }
+        name.insert(at, BREAK);
+    }
+    (name, places)
+}
+
 fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let [wide, high] = tile(size);
@@ -152,7 +167,8 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     };
     let font = style::META.lh(LINE);
     let bar = app.meter_of_drive(tab, id);
-    let name = super::name_text(app, tab, &item, font, ink)
+    let (name, places) = in_two(super::name_found(app, tab, &item));
+    let name = maia_ui::found(look, &name, &places, font, ink)
         .wrap_anywhere()
         .max_lines(if bar.is_some() { 1 } else { 2 })
         .align(Align::Center)
@@ -218,4 +234,20 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
         super::dressed(app, panel, id, &item, body).label(label),
         true,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_may_go_on_before_its_ending() {
+        let in_two = |name: &str, places: &[usize]| in_two((name.into(), places.into()));
+        let (name, places) = in_two("\u{e9}t\u{e9}.tar.gz", &[0, 6, 7, 8]);
+        assert_eq!(name, "\u{e9}t\u{e9}.tar\u{200b}.gz");
+        assert_eq!(places, [0, 6, 8, 9]);
+        for name in ["Makefile", ".bashrc", ""] {
+            assert_eq!(in_two(name, &[0]), (name.to_owned(), vec![0]));
+        }
+    }
 }
