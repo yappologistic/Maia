@@ -125,7 +125,41 @@ impl Font {
     }
 }
 
+/// What was `written` with the font. What does not fit goes out of sight softly, and is no smaller
+/// for that.
+fn written(app: &App, id: u64, pixels: &Pixels, room: f32) -> El {
+    let pictures = &app.engines.pictures;
+    let density = pictures.density();
+    let size = [pixels.width(), pixels.height()].map(|side| side as f32 / density);
+    let el = rune::el()
+        .size(size[0], size[1])
+        .pixels(&pictures.textures.of(id, pixels))
+        .pixels_tint(app.look.colors.ink);
+    if size[0] <= room {
+        return el;
+    }
+    rune::row()
+        .size(room, size[1])
+        .clip_soft(0.0)
+        .mask_fade_x(0.0, (FADE / room.max(FADE)).min(1.0))
+        .child(el)
+}
+
 impl Font {
+    /// "Bold · version 2.1 · 1,204 glyphs"
+    fn told(&self) -> String {
+        let names = &self.names;
+        let mut parts = Vec::new();
+        if !names.style.is_empty() {
+            parts.push(names.style.clone());
+        }
+        if !names.version.is_empty() {
+            parts.push(format!("version {}", names.version));
+        }
+        parts.push(say::count(names.glyphs.into(), "glyph", "glyphs"));
+        parts.join(" · ")
+    }
+
     /// The button that installs it, or that it is.
     fn offer(&self, app: &App, at: Place) -> Option<El> {
         self.folder(app)?;
@@ -164,24 +198,6 @@ impl Show for Font {
         }
         let look = &app.look;
         let c = &look.colors;
-        let pictures = &app.engines.pictures;
-        let density = pictures.density();
-        // What does not fit goes out of sight softly, and is no smaller for that.
-        let written = |id: u64, pixels: &Pixels, room: f32| {
-            let size = [pixels.width(), pixels.height()].map(|side| side as f32 / density);
-            let el = rune::el()
-                .size(size[0], size[1])
-                .pixels(&pictures.textures.of(id, pixels))
-                .pixels_tint(c.ink);
-            if size[0] <= room {
-                return el;
-            }
-            rune::row()
-                .size(room, size[1])
-                .clip_soft(0.0)
-                .mask_fade_x(0.0, (FADE / room.max(FADE)).min(1.0))
-                .child(el)
-        };
         let room = (wide - 2.0 * PAD).max(1.0);
         let lines = self.lines.iter().map(|(size, id, pixels)| {
             let label = line(format!("{size:.0}"), style::META, c.faint);
@@ -189,25 +205,18 @@ impl Show for Font {
                 .gap(12.0)
                 .items_center()
                 .child(rune::row().w(SIZES).justify_end().child(label))
-                .child(written(*id, pixels, room - SIZES - 12.0))
+                .child(written(app, *id, pixels, room - SIZES - 12.0))
         });
         let names = &self.names;
-        let glyphs = say::count(names.glyphs.into(), "glyph", "glyphs");
-        let version = Some(&names.version).filter(|version| !version.is_empty());
-        let version = version.map(|version| format!("version {version}"));
-        let about = [Some(names.style.clone()), version, Some(glyphs)];
-        let about: Vec<String> = about.into_iter().flatten().collect();
-        let about = about.iter().filter(|part| !part.is_empty());
-        let about: Vec<&str> = about.map(String::as_str).collect();
         let title = match &self.title {
-            Some((id, title)) => written(*id, title, room),
+            Some((id, title)) => written(app, *id, title, room),
             None => line(names.family.clone(), style::TITLE, c.ink).truncate(),
         };
         let head = rune::col()
             .gap(6.0)
             .pb(16.0)
             .child(title.role("img").label(names.family.clone()))
-            .child(line(about.join(" · "), style::META, c.quiet).truncate())
+            .child(line(self.told(), style::META, c.quiet).truncate())
             .children(self.offer(app, at));
         let id = at.panel;
         rune::col()
