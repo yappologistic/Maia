@@ -7,7 +7,7 @@ mod view;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use maia_find::meaning::Hit;
+use maia_find::meaning::{Hit, Phase};
 use maia_find::names::{Found, Names};
 
 use crate::app::App;
@@ -28,6 +28,8 @@ pub(super) struct Everywhere {
     names: Names,
     /// Names looked through when `named` was made.
     seen: usize,
+    /// More names may turn up.
+    walking: bool,
     /// What is typed, without spaces around it.
     text: String,
     named: Vec<Found>,
@@ -38,6 +40,8 @@ pub(super) struct Everywhere {
     answered: String,
     /// What is typed is still to be asked.
     asks: bool,
+    /// Files that were read when it was asked.
+    read: usize,
     weak: bool,
     wrong: Option<String>,
     lines: Vec<Line>,
@@ -73,6 +77,7 @@ pub(super) fn open_with(app: &mut App, text: &str) {
     let everywhere = Everywhere {
         names,
         seen: 0,
+        walking: true,
         text: String::new(),
         named: Vec::new(),
         recent: Vec::new(),
@@ -80,6 +85,7 @@ pub(super) fn open_with(app: &mut App, text: &str) {
         hits: Vec::new(),
         answered: String::new(),
         asks: false,
+        read: 0,
         weak: false,
         wrong: None,
         lines: Vec::new(),
@@ -176,8 +182,14 @@ impl Everywhere {
         let Some(engine) = app.meaning_mut() else {
             return false;
         };
+        let read = engine.index().files();
+        // Asked while the files were still read, it was answered from the first few of them.
+        let is_ready = engine.phase() == Phase::Ready;
+        if !self.asks && !self.text.is_empty() && is_outdated(self.read, read, is_ready) {
+            self.asks = true;
+        }
         if self.asks && engine.can_answer() {
-            self.asks = false;
+            (self.asks, self.read) = (false, read);
             engine.ask(&self.text, HITS);
         }
         let Some(answer) = engine.answer().filter(|_| !self.text.is_empty()) else {
@@ -204,6 +216,9 @@ impl Everywhere {
             (self.recent, self.looking) = (recent, None);
             changed = true;
         }
+        // First whether that is all, or the last names could be missed.
+        let walking = self.names.walking();
+        changed |= std::mem::replace(&mut self.walking, walking) != walking;
         if self.names.len() != self.seen {
             self.look_for_names();
             changed = true;
@@ -216,3 +231,13 @@ impl Everywhere {
         changed
     }
 }
+
+/// Whether an answer from `then` files is worth another question now that `now` are read: once
+/// all are, and on the way there whenever they have doubled, since each question holds up the
+/// reading.
+fn is_outdated(then: usize, now: usize, is_ready: bool) -> bool {
+    now != then && (is_ready || now / 2 >= then)
+}
+
+#[cfg(test)]
+mod tests;
