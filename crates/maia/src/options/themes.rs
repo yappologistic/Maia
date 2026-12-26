@@ -143,11 +143,10 @@ fn card(app: &App, at: usize, theme: &'static Theme, on: bool, typed: &Typed) ->
         .items_center()
         .child(
             found(
-                look,
                 theme.name,
                 &typed.places(theme.name),
                 style::LABEL,
-                c.ink,
+                c.inks(false),
             )
             .grow(1.0)
             .shrink()

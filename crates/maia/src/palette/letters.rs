@@ -5,10 +5,9 @@ use std::path::PathBuf;
 use maia_ui::{IconButton, chord, icons, key_caps, line, style};
 use rune::{El, Key, KeyEvent, Tx};
 
-use super::Typed;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, How, Row};
+use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::keys;
 use crate::place;
 
@@ -156,8 +155,9 @@ impl Finds for Marks {
             .unwrap_or_default()
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
-        let (look, c) = (&app.look, &app.look.colors);
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let inks = shown.inks;
+        let look = &app.look;
         let Some((key, path, there)) = self.marks.get(at) else {
             return finder::heading(app, "", 0);
         };
@@ -167,7 +167,7 @@ impl Finds for Marks {
             .parent()
             .map(|above| app.short(above))
             .unwrap_or_default();
-        let ink = if *there { c.ink } else { c.faint };
+        let ink = if *there { inks.name } else { inks.off };
         let more = if *there {
             above
         } else {
@@ -198,7 +198,7 @@ impl Finds for Marks {
             // Letters are not all as wide.
             rune::row().w(24.0).child(key_caps(look, &[letter])),
             line(name, style::TEXT, ink).shrink(),
-            line(more, style::META, c.quiet)
+            line(more, style::META, inks.more)
                 .truncate_head()
                 .shrink_by(4.0),
             rune::spacer(),

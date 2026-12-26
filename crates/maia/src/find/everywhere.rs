@@ -9,15 +9,13 @@ use std::sync::mpsc::Receiver;
 
 use maia_find::meaning::Hit;
 use maia_find::names::{Found, Names};
-use rune::{Key, KeyEvent, TextEdit, Tx};
 
-use super::rows::{self, step};
 use crate::app::App;
-use crate::dialog::{Dialog, News};
+use crate::dialog::News;
+use crate::finder::{Finder, How};
 
 pub use meaning::Kept;
 
-const LIST: &str = "everywhere/list";
 /// Names shown, and how many stay when there are files that mean it as well.
 const NAMES: usize = 40;
 const FEW: usize = 5;
@@ -30,7 +28,8 @@ pub(super) struct Everywhere {
     names: Names,
     /// Names looked through when `named` was made.
     seen: usize,
-    typed: TextEdit,
+    /// What is typed, without spaces around it.
+    text: String,
     named: Vec<Found>,
     recent: Vec<PathBuf>,
     looking: Option<Receiver<Vec<PathBuf>>>,
@@ -42,13 +41,12 @@ pub(super) struct Everywhere {
     weak: bool,
     wrong: Option<String>,
     lines: Vec<Line>,
-    at: usize,
 }
 
 /// A row of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Line {
-    Head(&'static str),
+    Head(&'static str, usize),
     Recent(usize),
     Name(usize),
     Meant(usize),
@@ -72,57 +70,54 @@ pub(super) fn open_with(app: &mut App, text: &str) {
             .filter(|path| path.symlink_metadata().is_ok());
         still.collect()
     });
-    app.show(Everywhere {
+    let everywhere = Everywhere {
         names,
         seen: 0,
-        typed: TextEdit::new(text),
+        text: String::new(),
         named: Vec::new(),
         recent: Vec::new(),
         looking: Some(looking),
         hits: Vec::new(),
         answered: String::new(),
-        asks: !text.is_empty(),
+        asks: false,
         weak: false,
         wrong: None,
         lines: Vec::new(),
-        at: 0,
-    });
+    };
+    let finder = Finder::with(everywhere, text, app);
+    app.show(finder);
 }
 
 impl Everywhere {
-    fn asked(&self) -> &str {
-        self.typed.text.trim()
-    }
-
-    /// The text has changed.
-    fn changed(&mut self, app: &App, tx: &mut Tx) {
+    /// Looks for `text` from now on.
+    fn ask(&mut self, app: &App, text: &str) {
+        text.trim().clone_into(&mut self.text);
         self.look_for_names();
         self.wrong = None;
         self.weak = false;
-        self.asks = app.meaning().is_some() && !self.asked().is_empty();
+        self.asks = app.meaning().is_some() && !self.text.is_empty();
         if !self.asks {
             self.hits.clear();
         }
         self.lay();
-        self.at = self.first();
-        rows::reveal(tx, LIST, 0);
     }
 
     fn look_for_names(&mut self) {
         self.seen = self.names.len();
-        self.named = if self.asked().is_empty() {
+        self.named = if self.text.is_empty() {
             Vec::new()
         } else {
-            self.names.find(self.asked(), NAMES)
+            self.names.find(&self.text, NAMES)
         };
     }
 
     /// Works out the rows.
     fn lay(&mut self) {
         self.lines.clear();
-        if self.asked().is_empty() {
+        if self.text.is_empty() {
             if !self.recent.is_empty() {
-                self.lines.push(Line::Head("Opened last"));
+                self.lines
+                    .push(Line::Head("Opened last", self.recent.len()));
                 let recent = (0..self.recent.len()).map(Line::Recent);
                 self.lines.extend(recent);
             }
@@ -142,11 +137,11 @@ impl Everywhere {
             self.named.len()
         };
         if apart && names > 0 {
-            self.lines.push(Line::Head("Names"));
+            self.lines.push(Line::Head("Names", names));
         }
         self.lines.extend((0..names).map(Line::Name));
         if apart {
-            self.lines.push(Line::Head("By meaning"));
+            self.lines.push(Line::Head("By meaning", meant.len()));
             let shown = meant.iter().filter(|at| self.weak || strong(at));
             self.lines.extend(shown.map(|at| Line::Meant(*at)));
             if weak > 0 && !self.weak {
@@ -155,32 +150,7 @@ impl Everywhere {
         }
     }
 
-    /// The first row that can be opened.
-    fn first(&self) -> usize {
-        let is_row = |line: &Line| !matches!(line, Line::Head(_));
-        self.lines.iter().position(is_row).unwrap_or(0)
-    }
-
-    fn move_on(&mut self, event: &KeyEvent) -> bool {
-        let count = self.lines.len();
-        let bare = self.asked().is_empty();
-        if !step(&mut self.at, count, event, bare) {
-            return false;
-        }
-        // Headings are passed over, the way it goes.
-        if matches!(self.lines.get(self.at), Some(Line::Head(_))) {
-            let up = matches!(event.key, Key::Up | Key::PageUp);
-            self.at = match self.at {
-                0 if event.key == Key::Up => count.saturating_sub(1),
-                0 => 1,
-                at if up => at - 1,
-                at => at + 1,
-            };
-        }
-        true
-    }
-
-    fn choose(&mut self, app: &mut App, at: usize, apart: bool) -> News {
+    fn open(&mut self, app: &mut App, at: usize, how: How) -> News {
         let to = match self.lines.get(at) {
             Some(Line::Recent(at)) => self.recent.get(*at).cloned().map(|path| (path, false)),
             Some(Line::Name(at)) => {
@@ -193,13 +163,12 @@ impl Everywhere {
                 self.lay();
                 return News::Some;
             }
-            Some(Line::Head(_)) | None => None,
+            Some(Line::Head(..)) | None => None,
         };
         let Some((path, folder)) = to else {
             return News::Some;
         };
-        app.show_found(path, folder, apart);
-        News::Close
+        app.show_found(path, folder, how)
     }
 
     /// Asks the model as soon as it can answer, and takes in what it said.
@@ -209,9 +178,9 @@ impl Everywhere {
         };
         if self.asks && engine.can_answer() {
             self.asks = false;
-            engine.ask(self.asked(), HITS);
+            engine.ask(&self.text, HITS);
         }
-        let Some(answer) = engine.answer().filter(|_| !self.asked().is_empty()) else {
+        let Some(answer) = engine.answer().filter(|_| !self.text.is_empty()) else {
             return false;
         };
         // While somebody types this may be the answer to fewer letters: nearer than what was there.
@@ -225,25 +194,9 @@ impl Everywhere {
         }
         true
     }
-}
 
-impl Dialog for Everywhere {
-    fn view(&self, app: &App, cx: &mut rune::Cx<App>) -> rune::El {
-        view::view(self, app, cx)
-    }
-
-    fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        if self.move_on(event) {
-            rows::reveal(tx, LIST, self.at);
-            return News::Some;
-        }
-        if !rows::is_return(event, tx) {
-            return News::None;
-        }
-        self.choose(app, self.at, event.mods.cmd)
-    }
-
-    fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
+    /// Takes in what came in the background.
+    fn take(&mut self, app: &mut App) -> bool {
         let mut changed = false;
         if let Some(looking) = &self.looking
             && let Ok(recent) = looking.try_recv()
@@ -257,18 +210,9 @@ impl Dialog for Everywhere {
         }
         changed |= self.poll_meaning(app);
         changed |= app.meaning_moved();
-        if !changed {
-            return News::None;
+        if changed {
+            self.lay();
         }
-        // The same row stays under the keyboard when others come before it.
-        let now = self.lines.get(self.at).copied();
-        self.lay();
-        let same = |line: &Line| Some(*line) == now;
-        self.at = match self.lines.iter().position(same) {
-            Some(at) if self.at > self.first() => at,
-            _ => self.first(),
-        };
-        tx.instant();
-        News::Some
+        changed
     }
 }

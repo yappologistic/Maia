@@ -10,11 +10,11 @@ use maia_base::{bin, the_bin};
 use maia_base::{say, time};
 use maia_find::builds::{Found, News as Heard, Scan, is_still};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Kind, check, icons, line, spinner, style};
+use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check, icons, line, spinner, style};
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
 use super::ask::{self, Ask};
-use super::rows::{self, TWO, inks, nothing, row, rows_alone, status, step};
+use super::rows::{self, TWO, nothing, row, rows_alone, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
@@ -435,7 +435,11 @@ fn one(app: &App, at: usize) -> El {
     };
     let look = &app.look;
     let here = at == it.at;
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let on = it.checked.contains(&found.path);
     let below = found.path.strip_prefix(&it.root).unwrap_or(&found.path);
     let below = below.display().to_string();

@@ -1,13 +1,13 @@
 //! Search Tabs: every open tab, and those closed lately.
 
-use maia_fs::fuzzy::{Needle, Scratch};
-use maia_ui::{found, line, style};
+use maia_fs::fuzzy::{Scratch, Words};
+use maia_ui::{line, style};
 use rune::{El, Tx};
 
-use super::Typed;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finds, How, Row};
+use crate::find::rows;
+use crate::finder::{self, Finds, How, Row, Shown};
 use crate::panels::Id;
 use crate::place;
 use crate::tab::Tab;
@@ -22,6 +22,7 @@ struct One {
     /// The panel it is in; `None` for one that was closed.
     panel: Option<Id>,
     title: String,
+    path: String,
     within: String,
     icon: &'static rune::Icon,
 }
@@ -46,6 +47,7 @@ impl Tabs {
             tab: tab.id,
             panel,
             title: app.title_of(tab),
+            path: app.short(&tab.path),
             within: above.map(|above| app.short(above)).unwrap_or_default(),
             icon: app.icon_of(tab),
         }
@@ -58,12 +60,9 @@ impl Tabs {
         });
         let closed = app.closed.iter().rev().take(CLOSED);
         let closed = closed.map(|tab| Self::one(app, tab, None));
-        let needle = Needle::new(&self.text);
-        let mut fits = |one: &One| {
-            let mut scratch = Scratch::default();
-            let all = format!("{} {}", one.title, one.within);
-            needle.score(all.as_bytes(), &mut scratch).is_some()
-        };
+        let words = Words::new(&maia_base::paths::typed(&self.text));
+        let mut scratch = Scratch::default();
+        let mut fits = |one: &One| words.score(&one.title, &one.path, &mut scratch).is_some();
         let open: Vec<One> = open.filter(&mut fits).collect();
         let closed: Vec<One> = closed.filter(&mut fits).collect();
         self.lines.clear();
@@ -100,7 +99,8 @@ impl Finds for Tabs {
         }
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let Shown { typed, inks, .. } = shown;
         let look = &app.look;
         let c = &look.colors;
         let one = match self.lines.get(at) {
@@ -108,14 +108,12 @@ impl Finds for Tabs {
             Some(Line::Head(name, count)) => return finder::heading(app, name, *count),
             None => return finder::heading(app, "", 0),
         };
-        let places = Needle::new(&self.text).places(&one.title);
-        let places = places.map(|(_, places)| places).unwrap_or_default();
         let here = one.tab == app.tab().id;
-        let name = found(look, &one.title, &places, style::TEXT, c.ink).shrink();
-        let within = line(one.within.clone(), style::META, c.quiet)
+        let name = rows::found(&one.title, typed, style::TEXT, inks).shrink();
+        let within = line(one.within.clone(), style::META, inks.more)
             .truncate_head()
             .shrink_by(4.0);
-        let sign = rune::icon(one.icon, 16.0).color(if here { c.accent_text } else { c.quiet });
+        let sign = rune::icon(one.icon, 16.0).color(if here { c.accent_text } else { inks.more });
         let label = format!("{}, {}", one.title, one.within);
         Row::new(label, vec![sign, name, within])
     }

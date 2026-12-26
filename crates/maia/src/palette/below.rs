@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use maia_base::{names, say};
 use maia_fs::fuzzy::{Needle, Scratch};
-use maia_ui::{file_sign, folder_sign, found, style};
+use maia_ui::{file_sign, folder_sign, style};
 use rune::{El, Key, KeyEvent, Tx};
 
-use super::Typed;
 use super::places::read_names;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, How, Row};
+use crate::find::rows;
+use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::panels::Id;
 use crate::signs;
 use crate::tab::Moment;
@@ -65,8 +65,7 @@ impl Below {
                     }
                     finder.kind.names = Some(names);
                     finder.kind.look();
-                    finder.mark(0);
-                    finder.find_again();
+                    finder.begin();
                     News::Some
                 });
             },
@@ -136,18 +135,21 @@ impl Finds for Below {
             .unwrap_or_default()
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, _: bool) -> Row {
-        let (look, c) = (&app.look, &app.look.colors);
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let Shown {
+            typed, mut inks, ..
+        } = shown;
+        let look = &app.look;
         let Some((name, folder)) = self.one(at) else {
             return finder::heading(app, "", 0);
         };
-        let places = Needle::new(&self.text).places(name);
-        let places = places.map(|(_, places)| places).unwrap_or_default();
         let on = self
             .next
             .as_ref()
             .is_some_and(|next| *next == self.folder.join(name));
-        let ink = if on { c.accent_text } else { c.ink };
+        if on {
+            inks.name = inks.found;
+        }
         let sign = if folder {
             folder_sign(look, 16.0, None, None)
         } else {
@@ -157,7 +159,7 @@ impl Finds for Below {
         let font = if on { style::LABEL } else { style::TEXT };
         Row::new(
             name,
-            vec![sign, found(look, name, &places, font, ink).shrink()],
+            vec![sign, rows::found(name, typed, font, inks).shrink()],
         )
     }
 
@@ -171,11 +173,10 @@ impl Finds for Below {
             return News::None;
         };
         let path = self.folder.join(name);
-        match (folder, how) {
-            (true, How::Here) => app.go(self.panel, Moment::new(path)),
-            (true, How::Aside) => app.new_tab(self.panel, Moment::new(path), false),
-            (false, _) => app.open_files(vec![path]),
+        if folder {
+            return app.go_as(self.panel, Moment::new(path), how);
         }
+        app.open_files(vec![path]);
         News::Close
     }
 

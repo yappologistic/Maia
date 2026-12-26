@@ -43,6 +43,13 @@ pub enum News {
     Close,
 }
 
+impl News {
+    /// Something to draw when `there_is`.
+    pub fn when(there_is: bool) -> Self {
+        if there_is { Self::Some } else { Self::None }
+    }
+}
+
 /// The text of a field in the dialog that is open, for the field to write to. What is typed while
 /// the dialog goes away is lost with it.
 pub fn edit_in<T: Dialog>(

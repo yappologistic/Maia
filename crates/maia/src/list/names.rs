@@ -153,7 +153,7 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let ink = if chosen { c.on_selected } else { c.ink };
+    let inks = c.inks(chosen);
     let row = rune::row()
         .key(item_key(id))
         .h(high)
@@ -162,7 +162,7 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .items_center()
         .cursor(Cursor::Default)
         .hover_group_pointer()
-        .child(named(app, panel.id, tab, (id, &item), high, ink))
+        .child(named(app, panel.id, tab, (id, &item), high, inks))
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id));
     handled(

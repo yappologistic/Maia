@@ -20,7 +20,7 @@ use super::common::{name, what};
 use crate::app::App;
 use crate::ask::Ask;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, How, Row};
+use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::palette::Typed;
 
 /// Endings of files that are run though they are of a kind that is otherwise looked at.
@@ -163,16 +163,16 @@ impl Finds for Programs {
         }
     }
 
-    fn row(&self, app: &App, at: usize, typed: &Typed, _: bool) -> Row {
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let Shown { typed, inks, .. } = shown;
         let look = &app.look;
-        let c = &look.colors;
-        let sign = |icon| rune::icon(icon, 16.0).color(c.quiet).a11y_hidden();
+        let sign = |icon| rune::icon(icon, 16.0).color(inks.more).a11y_hidden();
         match self.lines.get(at) {
             Some(Line::Program {
                 name, icon, usual, ..
             }) => {
-                let mark = usual.then(|| badge(look, "Usual", c.quiet));
-                let words = found(look, name, &typed.places(name), style::TEXT, c.ink);
+                let mark = usual.then(|| badge(look, "Usual", inks.more));
+                let words = found(name, &Typed::new(typed).places(name), style::TEXT, inks);
                 let icon = match app.program_icon(icon) {
                     Some(pixels) => rune::el().size(16.0, 16.0).pixels(&pixels).a11y_hidden(),
                     None => sign(&icons::APP_WINDOW),
@@ -187,12 +187,14 @@ impl Finds for Programs {
             }
             Some(Line::Run(command)) => {
                 let label = format!("Run “{command}”");
-                let words = line(label.clone(), style::TEXT, c.ink).grow(1.0).min_w(0.0);
+                let words = line(label.clone(), style::TEXT, inks.name)
+                    .grow(1.0)
+                    .min_w(0.0);
                 Row::new(label, vec![sign(&icons::TERMINAL), words])
             }
             Some(Line::Others) => {
                 let label = "Choose Another Program…";
-                let words = line(label, style::TEXT, c.ink).grow(1.0).min_w(0.0);
+                let words = line(label, style::TEXT, inks.name).grow(1.0).min_w(0.0);
                 Row::new(label, vec![sign(&icons::APP_WINDOW), words])
             }
             Some(Line::Head(name, count)) => finder::heading(app, name, *count),

@@ -386,7 +386,10 @@ impl<'a> Menu<'a> {
         else {
             return rune::el();
         };
-        let ink = if *danger { c.danger } else { c.ink };
+        let mut inks = c.inks(false);
+        if *danger {
+            inks.name = c.danger;
+        }
         let here = self.marked == Some(place);
         let sign = self.sign(sign.as_ref(), *on, *danger);
         let mut row = rune::row()
@@ -412,7 +415,7 @@ impl<'a> Menu<'a> {
             .focusable(true)
             .no_focus_ring()
             .children(signs.then_some(sign))
-            .child(found(look, label, places, style::TEXT, ink).grow(1.0));
+            .child(found(label, places, style::TEXT, inks).grow(1.0));
         if let Some(on) = on {
             row = row.checked(*on);
         }

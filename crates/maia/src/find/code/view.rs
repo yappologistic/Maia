@@ -4,7 +4,9 @@ use std::path::Path;
 
 use maia_base::say;
 use maia_find::code::{FileHits, Hit};
-use maia_ui::{Finder, IconButton, Look, Segments, TextField, icons, line, spinner, style, words};
+use maia_ui::{
+    Finder, IconButton, Inks, Look, Segments, TextField, icons, line, spinner, style, words,
+};
 use rune::{Color, Cx, El, Icon, Mods, Span, Tx};
 
 use super::{Choice, Code, FIELD, FILES, LIST, Line};
@@ -227,7 +229,7 @@ fn one(app: &App, at: usize) -> El {
                 .child(maia_ui::line(
                     words,
                     style::META,
-                    rows::inks(&app.look, here).1,
+                    app.look.colors.inks(here).more,
                 ))
         }
         Line::More(_, more) => {
@@ -255,7 +257,11 @@ fn one(app: &App, at: usize) -> El {
 fn heading(app: &App, code: &Code, file: usize, found: &FileHits, here: bool) -> El {
     let look = &app.look;
     let open = !code.closed.contains(&found.path);
-    let (ink, faint) = rows::inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let folder = Path::new(&found.relative).parent().and_then(Path::to_str);
     let arrow = if open {
         &icons::CHEVRON_DOWN
@@ -297,7 +303,11 @@ fn number(at: u32, color: Color) -> El {
 fn hit_row(app: &App, code: &Code, found: &FileHits, hit: &Hit, here: bool) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let (ink, faint) = rows::inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let lead = if hit.cut.0 { "…" } else { "" };
     let tail = if hit.cut.1 { "…" } else { "" };
     let mut spans = if here {

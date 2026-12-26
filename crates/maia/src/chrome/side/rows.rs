@@ -100,8 +100,11 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     let look = &app.look;
     let c = &look.colors;
     let font = if here { style::LABEL } else { style::TEXT };
-    let ink = if dress.faint { c.quiet } else { c.ink };
-    let name = found(look, &spot.name, &spot.lit, font, ink)
+    let mut inks = c.inks(false);
+    if dress.faint {
+        inks.name = c.quiet;
+    }
+    let name = found(&spot.name, &spot.lit, font, inks)
         .truncate()
         .grow(1.0)
         .shrink()
