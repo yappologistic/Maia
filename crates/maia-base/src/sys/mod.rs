@@ -52,6 +52,7 @@ pub(crate) use system::disk;
 pub use system::extents;
 pub(crate) use system::folder;
 pub(crate) use system::known;
+pub(crate) use system::letters;
 #[cfg(all(test, windows))]
 pub(crate) use system::links;
 pub use system::memory;

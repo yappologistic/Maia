@@ -138,12 +138,15 @@ pub fn ignore(
     let added = new.len();
     if added > 0 {
         let mut text = old.clone().unwrap_or_default();
+        // As the lines end that are there.
+        let is_dos = memchr::memmem::find(&text, b"\r\n").is_some();
+        let end: &[u8] = if is_dos { b"\r\n" } else { b"\n" };
         if text.last().is_some_and(|&byte| byte != b'\n') {
-            text.push(b'\n');
+            text.extend_from_slice(end);
         }
         for line in new {
             text.extend_from_slice(line.as_bytes());
-            text.push(b'\n');
+            text.extend_from_slice(end);
         }
         if old.is_some() {
             write_whole(&file, &text)?;
@@ -236,6 +239,15 @@ mod tests {
         assert_eq!(left, ".gitignore\nend\nnotes d.txt");
         let again = ignore(&at.repository(), lines[..3].to_vec(), &paths[..3]).unwrap();
         assert_eq!(again.note(), ".gitignore already has 3 lines");
+    }
+
+    #[test]
+    fn new_lines_end_as_the_old_ones() {
+        let at = Fixture::new();
+        at.write(".gitignore", "a\r\nb");
+        let told = ignore(&at.repository(), vec!["a".into(), "c".into()], &[]).unwrap();
+        assert_eq!(told.added, 1);
+        assert_eq!(at.text(".gitignore"), "a\r\nb\r\nc\r\n");
     }
 
     #[test]

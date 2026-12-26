@@ -274,3 +274,15 @@ fn views_see_changes_and_share_one_reading() {
     statuses.changed(at.root());
     until(|| statuses.of(&sub).is_none());
 }
+
+/// A letter with a sign over it is one letter to git and may be two to the disk.
+#[test]
+fn letters_in_pieces_have_marks_too() {
+    let at = Fixture::new();
+    let name = "u\u{308}ber.txt";
+    at.write(name, "x\n");
+    let path = at.root().join(name);
+    assert_eq!(read_at(&at).mark(&path), Some(Mark::Untracked));
+    at.git(&["add", "-A"]);
+    assert_eq!(read_at(&at).mark(&path), Some(Mark::Staged));
+}
