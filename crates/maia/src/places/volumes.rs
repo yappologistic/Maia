@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use maia_base::Wake;
 use maia_base::mounts::{self, Mount};
-use maia_base::work::{self, lock};
 use maia_base::say;
+use maia_base::work::{self, lock};
 use maia_desktop::devices::Snapshot;
 use maia_desktop::drives::{Drive, Encryption, mounted_at};
 use maia_ui::icons;

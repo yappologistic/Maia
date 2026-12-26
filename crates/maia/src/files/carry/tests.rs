@@ -82,7 +82,10 @@ fn what_will_happen_is_said_and_a_folder_never_goes_into_itself() {
     stage.window.pointer_move(to.0, to.1);
     stage.window.frame(0.02);
     stage.window.frame(0.02);
-    assert_eq!(stage.app().carry_does().as_deref(), Some(concat!("Move to ", bin!())));
+    assert_eq!(
+        stage.app().carry_does().as_deref(),
+        Some(concat!("Move to ", bin!()))
+    );
     stage.window.pointer_up(to.0, to.1);
     stage.rest();
     assert!(!stage.is("a.txt") && !stage.is("Music"));
