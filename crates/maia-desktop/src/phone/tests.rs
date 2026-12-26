@@ -2,7 +2,10 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use maia_base::tool::Tool;
+
 use super::*;
+use crate::sys::program::packer;
 use crate::testing::{folder, put, until};
 
 /// Takes the word "SECRET" out of files called `.jpg`, and cannot do `.heic`.
@@ -183,10 +186,8 @@ fn unpacked(at: &Path, body: &[u8], name: &str) -> PathBuf {
     let (zip, to) = (at.join(format!("{name}.zip")), at.join(name));
     fs::write(&zip, body).unwrap();
     fs::create_dir_all(&to).unwrap();
-    let tool = Tools::system()
-        .tool("bsdtar")
-        .unwrap()
-        .env("LC_ALL", "C.UTF-8");
+    let tool = packer(&Tools::system()).and_then(|tar| Tool::program(&tar));
+    let tool = tool.unwrap().env("LC_ALL", "C.UTF-8");
     let answer = tool.arg("-xf").arg(zip).arg("-C").arg(&to).run().unwrap();
     assert!(answer.ok(), "{}", answer.complaint);
     to
@@ -236,6 +237,7 @@ fn pictures_go_without_their_place() {
     }
     put(&at.join("سفر trip/day 2/#1=\\.jpg"), "x SECRET");
     put(&at.join("سفر trip/notes.txt"), "a SECRET that stays");
+    #[cfg(unix)]
     std::os::unix::fs::symlink("notes.txt", at.join("سفر trip/latest")).unwrap();
     let trip = offer(&at, &["سفر trip"], true);
     let (_, body, sent) = get(&trip, "/s3cret/");
@@ -244,6 +246,7 @@ fn pictures_go_without_their_place() {
     let read = |name| fs::read_to_string(out.join(name)).unwrap();
     assert_eq!(read("day 2/#1=\\.jpg"), "x ");
     assert_eq!(read("notes.txt"), "a SECRET that stays");
+    #[cfg(unix)]
     assert_eq!(
         fs::read_link(out.join("latest")).unwrap(),
         Path::new("notes.txt")

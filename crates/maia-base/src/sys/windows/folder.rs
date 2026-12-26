@@ -34,7 +34,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::SystemServices::{IO_REPARSE_TAG_AF_UNIX, IO_REPARSE_TAG_APPEXECLINK};
 
-use super::{disk, links, wide};
+use super::{attributes, copying, disk, links, wide};
 use crate::folder::{About, Id, Kind, Medium};
 use crate::names::unfit;
 
@@ -263,6 +263,55 @@ impl Folder {
         Ok(())
     }
 
+    /// Copies the open file `source` to `name`, where nothing may be, with its other streams and
+    /// its marks. `step` is told how many bytes are there by now, and ends it with an error;
+    /// after any error nothing is left of it.
+    pub fn copy_file(
+        &self,
+        source: &File,
+        name: &OsStr,
+        step: &mut dyn FnMut(u64) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let to = self.fresh(name)?;
+        copying::copy(&real(source)?, &to, step).map_err(|(error, made)| {
+            // The system takes it away itself, but does not say when it could not.
+            if made.is_some() && self.look(name).ok().map(|there| there.id) == made {
+                let _ = self.remove_file(name);
+            }
+            error
+        })
+    }
+
+    /// Gives the file `name` the dates of `about` and, `moved`, the moment that `source` was made.
+    /// With `settle`, all of it is on the disk afterwards.
+    pub fn finish_file(
+        &self,
+        name: &OsStr,
+        (source, about): (&File, &About),
+        moved: bool,
+        settle: bool,
+    ) -> io::Result<()> {
+        let path = self.at(name)?;
+        if settle {
+            // Only somebody who may write to a file can have all of it reach the disk.
+            let rights = std::fs::metadata(&path)?.permissions();
+            if rights.readonly() {
+                std::fs::set_permissions(&path, disk::writable(&rights))?;
+            }
+            OpenOptions::new().write(true).open(&path)?.sync_all()?;
+        }
+        let _ = date(&path, about);
+        // Not every disk can keep all of that. The read only mark comes back with the others.
+        let _ = attributes::mark(source, &path, moved);
+        Ok(())
+    }
+
+    /// Gives it what the disk keeps of `from` besides names, dates and rights. `moved` when it
+    /// takes its place, and is no copy.
+    pub fn copy_attributes(&self, from: &Self, moved: bool) {
+        attributes::copy(&from.open, &self.open, moved);
+    }
+
     /// Gives it the dates of another.
     pub fn set_dates(&self, of: &About) -> io::Result<()> {
         date(&self.path, of)
@@ -281,7 +330,7 @@ impl Folder {
 }
 
 /// Opens what is at `path` itself, a link too, for `rights` and in nobody's way.
-fn itself(path: &Path, rights: u32) -> io::Result<File> {
+pub(super) fn itself(path: &Path, rights: u32) -> io::Result<File> {
     OpenOptions::new()
         .access_mode(rights)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
@@ -339,7 +388,7 @@ fn handle(file: &File) -> HANDLE {
 }
 
 /// Asks the system something about an open file. `T` is what it answers `class` with.
-fn ask<T: Default>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS) -> io::Result<T> {
+pub(super) fn ask<T: Default>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS) -> io::Result<T> {
     let mut answer = T::default();
     let at: *mut c_void = (&raw mut answer).cast();
     // SAFETY: the handle is open through the call, and no more is written than `answer` has room
@@ -350,7 +399,7 @@ fn ask<T: Default>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS) -> io::Result<
 }
 
 /// Sets something about an open file. `T` is what the system takes `class` with.
-fn tell<T>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS, what: &T) -> io::Result<()> {
+pub(super) fn tell<T>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS, what: &T) -> io::Result<()> {
     let at: *const c_void = std::ptr::from_ref(what).cast();
     // SAFETY: the handle is open through the call, and no more is read than `what` has.
     unsafe { SetFileInformationByHandle(handle(file), class, at, size_of::<T>() as u32) }
@@ -458,7 +507,7 @@ fn moment(ticks: i64) -> SystemTime {
 }
 
 /// Where an open file is, links followed. Some disks do not say.
-fn real(file: &File) -> io::Result<PathBuf> {
+pub(super) fn real(file: &File) -> io::Result<PathBuf> {
     // As long as a path can be.
     let mut path = vec![0; 32 << 10];
     // SAFETY: the handle is open through the call, which is told how much room there is.
@@ -546,7 +595,8 @@ impl Entry<'_> {
             },
             size: length(self.long(offset_of!(FILE_ID_BOTH_DIR_INFO, EndOfFile))),
             used: length(self.long(offset_of!(FILE_ID_BOTH_DIR_INFO, AllocationSize))),
-            links: 1,
+            // Without a number nobody could tell that two names are of one file.
+            links: u64::from(number == [0; 16]),
             accessed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastAccessTime)),
             modified: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastWriteTime)),
             changed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, ChangeTime)),

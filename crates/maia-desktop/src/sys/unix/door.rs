@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use rustix::fs::{FlockOperation, flock};
 use rustix::net::SocketAddrUnix;
 
-use super::socket::{is_ours, reach, read_all};
+use maia_base::own::peer::is_ours;
+
+use super::socket::{reach, read_all};
 use crate::place::{Folders, Session};
 use crate::single::{LONGEST, PATIENCE};
 

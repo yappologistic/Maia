@@ -56,7 +56,7 @@ pub(crate) fn explain(complaint: &str) -> String {
     ]) {
         "The remote isn't there, or you can't see it."
     } else if has(&["dubious ownership"]) {
-        "This repository belongs to another user, so git doesn't read it."
+        return somebody_elses(complaint);
     } else if has(&["index.lock"]) {
         "Another git is at work in this repository. Try again when it is done."
     } else if has(&[
@@ -69,6 +69,23 @@ pub(crate) fn explain(complaint: &str) -> String {
         return plain(complaint);
     };
     known.into()
+}
+
+/// Why git reads nothing in a repository that is not the person's, and the command with which it
+/// does, as git gives it.
+fn somebody_elses(complaint: &str) -> String {
+    // Memory cards and sticks have files without an owner.
+    let why = if complaint.contains("does not record ownership") {
+        "The disk doesn't say whose this repository is"
+    } else {
+        "This repository belongs to another user"
+    };
+    let is_way_out = |line: &&str| line.starts_with("git config --global --add safe.directory");
+    let way_out = complaint.lines().map(str::trim).find(is_way_out);
+    let way_out = way_out.map_or_else(String::new, |command| {
+        format!(" If you trust what is in it, run this in a terminal: {command}")
+    });
+    format!("{why}, so git doesn't read it.{way_out}")
 }
 
 /// Why git would not merge `what` into `into`: what is in the way, and what to do about it.
@@ -154,5 +171,18 @@ mod tests {
         assert_eq!(ssh, "The remote turned down your SSH key.");
         assert!(explain("fatal: could not read Username for 'x'").contains("sign in"));
         assert_eq!(explain("fatal: bad object x"), "bad object x");
+        let whose = "fatal: detected dubious ownership in repository at 'E:/x'\n'E:/x' is on a \
+                     file system that does not record ownership\nTo add an exception for this \
+                     directory, call:\n\n\tgit config --global --add safe.directory E:/x\n";
+        assert_eq!(
+            explain(whose),
+            "The disk doesn't say whose this repository is, so git doesn't read it. If you trust \
+             what is in it, run this in a terminal: git config --global --add safe.directory E:/x"
+        );
+        let other = "fatal: detected dubious ownership in repository at '/x'";
+        assert_eq!(
+            explain(other),
+            "This repository belongs to another user, so git doesn't read it."
+        );
     }
 }

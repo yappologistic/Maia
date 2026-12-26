@@ -1,11 +1,13 @@
 //! Opening a file at a line in the person's editor. Each editor is told the line its own way,
 //! and one that runs in a terminal gets one.
 
+use std::env::consts::EXE_SUFFIX;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use maia_base::tool::Tools;
 
+use crate::action::words;
 use crate::mime::Launcher;
 
 /// How an editor is told the line.
@@ -127,7 +129,9 @@ impl Editor {
     fn of(command: &str, in_terminal: bool) -> Option<Self> {
         let words = words(command);
         let program = words.first()?;
-        let name = program.rsplit('/').next().unwrap_or(program);
+        let name = Path::new(program).file_name().and_then(OsStr::to_str);
+        let name = name.unwrap_or(program);
+        let name = name.strip_suffix(EXE_SUFFIX).unwrap_or(name);
         let known = KNOWN
             .iter()
             .find(|(_, programs, ..)| programs.contains(&name));
@@ -175,10 +179,10 @@ impl Editor {
     /// Opens `file`, an absolute path, at `line`, or at its top.
     pub fn open(&self, launcher: &Launcher, file: &Path, line: Option<u32>) -> Result<(), String> {
         let folder = file.parent().filter(|folder| folder.is_dir());
-        let folder = folder.unwrap_or(Path::new("/"));
+        let folder = folder.unwrap_or(launcher.home());
         let command = self.command(file, line);
         if self.in_terminal {
-            launcher.run_in_terminal(folder, &command)
+            launcher.open_in_terminal(folder, &command)
         } else {
             launcher.run_command(folder, &command)
         }
@@ -207,31 +211,10 @@ fn filled(word: &str, file: &OsStr, line: &str) -> OsString {
     out
 }
 
-/// The words of a command, with quotes around those that hold blanks.
-fn words(command: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word: Option<String> = None;
-    let mut quote = None;
-    for c in command.chars() {
-        match quote {
-            Some(open) if c == open => quote = None,
-            None if matches!(c, '"' | '\'') => {
-                quote = Some(c);
-                word.get_or_insert_default();
-            }
-            None if c.is_whitespace() => words.extend(word.take()),
-            _ => word.get_or_insert_default().push(c),
-        }
-    }
-    words.extend(word);
-    words
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sys::testing::stand_in;
-    use crate::testing::folder;
+    use crate::testing::{folder, stand_in};
 
     fn line(editor: &Editor, file: &str, line: Option<u32>) -> String {
         let words = editor.command(Path::new(file), line);

@@ -1,6 +1,7 @@
 # The files Maia keeps
 
-Maia follows the XDG folders. Every file is written beside the old one first and then takes its name,
+The paths are those of Linux, where Maia follows the XDG folders; [platforms.md](platforms.md) says where
+the same folders are on Windows and macOS. Every file is written beside the old one first and then takes its name,
 so that a crash or a full disk leaves the old one as it was.
 
 | File | What is in it |

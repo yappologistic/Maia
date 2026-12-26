@@ -5,8 +5,7 @@ use std::path::Path;
 use super::*;
 use crate::network::Question;
 use crate::secret::Secret;
-use crate::sys::testing::{calls, stand_in};
-use crate::testing::{folder, put};
+use crate::testing::{calls, folder, put, stand_in};
 use gio::reason;
 
 fn network(at: &Path) -> Network {

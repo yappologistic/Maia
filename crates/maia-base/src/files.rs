@@ -266,6 +266,18 @@ pub fn new_private_folder(path: &Path) -> io::Result<()> {
     disk::new_private_folder(path)
 }
 
+/// Gives `to` what the disk keeps of `from` besides its bytes, name, dates and rights: tags, and
+/// where it came from. `moved` when it takes its place, and is no copy.
+pub fn copy_attributes(from: &File, to: &File, moved: bool) {
+    disk::copy_attributes(from, to, moved);
+}
+
+/// Opens the file at `path` so that reading it asks the disk: what is in memory would only say
+/// what was meant to be written. It is read in whole pages, into memory that begins at one.
+pub fn from_the_disk(path: &Path) -> io::Result<File> {
+    disk::from_the_disk(path)
+}
+
 /// Reads all of `into` from the place `at` of a file.
 pub fn read_exact_at(file: &File, mut into: &mut [u8], mut at: u64) -> io::Result<()> {
     while !into.is_empty() {

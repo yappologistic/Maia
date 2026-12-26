@@ -78,7 +78,7 @@ jobs:
     timeout-minutes: 90
     env:
       # The crates that build on every system.
-      CRATES: -p maia-base -p maia-testkit -p maia-text -p maia-term
+      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs
     defaults:
       run:
         shell: bash

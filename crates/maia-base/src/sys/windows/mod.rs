@@ -1,13 +1,18 @@
 //! Windows, from version 10 on.
 
+mod attributes;
 pub mod can;
 pub(crate) mod clock;
 pub(crate) mod cloud;
 pub(crate) mod confine;
+mod copying;
+pub mod desktop;
 pub(crate) mod disk;
+pub mod door;
 pub mod extents;
 pub(crate) mod folder;
 pub(crate) mod known;
+pub(crate) mod letters;
 pub(crate) mod links;
 pub mod memory;
 pub(crate) mod mounts;
