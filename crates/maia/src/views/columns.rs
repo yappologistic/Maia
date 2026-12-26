@@ -61,8 +61,6 @@ pub struct Strip {
     laid: (usize, f32),
     /// It is to be moved so that what matters is seen.
     due: bool,
-    /// It has been put in place once: only after that it glides.
-    placed: bool,
     /// A press in a column brought the tab there: the column stays under the pointer, for the
     /// second press of two, though the strip has become shorter.
     held: bool,
@@ -269,7 +267,7 @@ impl App {
             return false;
         };
         let (number, path) = (tab.id, tab.path.clone());
-        if tab.mode() != Mode::Columns || tab.page.is_some() {
+        if tab.mode() != Mode::Columns || tab.hides_list() {
             return self.views.strips.remove(&number).is_some();
         }
         let has_way = tab.smart.is_none() && !place::is_drawn(&path);
@@ -419,7 +417,6 @@ impl App {
     /// Moves the strip of the tab `number` so that what matters is seen. True when something else
     /// than its place has changed.
     fn place_strip(&mut self, number: u64, tx: &mut Tx) -> bool {
-        let still = self.look.still;
         let Some(strip) = self.views.strips.get_mut(&number) else {
             return false;
         };
@@ -445,11 +442,7 @@ impl App {
         let beyond = if strip.held { past } else { 0.0 };
         strip.held = false;
         let key = strip_key(number);
-        if still || !std::mem::replace(&mut strip.placed, true) {
-            tx.scroll_to_instant(key, to, 0.0);
-        } else if (to - strip.far).abs() > 0.5 {
-            tx.scroll_to(key, to, 0.0);
-        }
+        tx.scroll_to_instant(key, to, 0.0);
         (std::mem::replace(&mut strip.beyond, beyond) - beyond).abs() > f32::EPSILON
     }
 

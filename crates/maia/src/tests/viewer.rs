@@ -35,6 +35,10 @@ fn the_pictures_of_a_list_are_gone_through() {
     assert!(stage.shows("3 / 3"), "it stops at the end");
     stage.press("home");
     assert!(stage.shows("1 / 3"));
+    // The small ones come for the pointer.
+    let (x, y) = stage.at("viewer/strip");
+    stage.window.pointer_move(x, y);
+    stage.rest();
     stage.click("viewer/small/2");
     assert!(stage.shows("3 / 3"));
     let back = stage.called("button", "Previous picture");

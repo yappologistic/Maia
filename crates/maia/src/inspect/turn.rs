@@ -297,8 +297,6 @@ impl App {
             },
             _ => event,
         };
-        // Pages, matches and rows are gone to at once, however far they are.
-        tx.instant();
         self.with_show(id, |show, app| show.key(app, id, event, tx))
             .unwrap_or(false)
     }

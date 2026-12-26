@@ -132,6 +132,7 @@ pub fn spinner(look: &Look, size: f32, color: Color) -> El {
         return ring;
     }
     ring.looping(LoopSpec::rotation(0.9))
+        .animated_changes()
         .transition(Transition::opacity())
         .enter_delay(LATE)
         .enter_in_instant()
@@ -151,8 +152,7 @@ pub fn meter(look: &Look, share: f32, color: Color) -> El {
                 .h_full()
                 .w_frac(share)
                 .radius(look.corner(2.0))
-                .fill(color)
-                .motion(look.calm()),
+                .fill(color),
         )
 }
 

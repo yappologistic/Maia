@@ -14,7 +14,7 @@ use maia_media::facts::dimensions;
 use maia_media::thumbnail::side_for;
 use maia_media::viewer::{Seen, Sight, Viewer};
 use maia_ui::{IconButton, Item, empty, icons, line, spinner, style};
-use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Phase, Transition, Tx, WheelEvent};
+use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Phase, Tx, WheelEvent};
 
 use super::canvas;
 use super::facts::Fact;
@@ -114,8 +114,7 @@ fn swatches(app: &App, colours: Option<&Colours>, at: Place) -> El {
                     tx.copy(code.clone());
                     app.notices.say(format!("Copied {code}"));
                 });
-            // Those of the next picture are there at once.
-            look.told(spot, &told, &[]).transition(Transition::none())
+            look.told(spot, &told, &[])
         });
     rune::row().ml(8.0).gap(5.0).items_center().children(each)
 }

@@ -3,7 +3,7 @@
 use maia_base::{say, time};
 use maia_media::calendar::{Date, Month};
 use maia_ui::{Button, IconButton, Look, hairline, icons, line, spinner, style};
-use rune::{Align, Color, El, Transition, Tx};
+use rune::{Align, Color, El, Tx};
 
 use super::{Days, STRIP, on};
 use crate::app::App;
@@ -200,8 +200,7 @@ impl Days {
             .key(format!("day/{}", date.day()))
             .size(wide, high)
             .radius(corner)
-            .label(label)
-            .transition(Transition::none());
+            .label(label);
         let Some(shot) = shot else {
             let ink = if today { c.accent_text } else { c.faint };
             return cell.role("gridcell").fill(c.stripe).child(

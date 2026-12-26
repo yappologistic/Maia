@@ -5,7 +5,7 @@ mod commands;
 mod header;
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -49,8 +49,6 @@ pub enum Field {
 /// The page.
 pub struct GitPage {
     repository: Repository,
-    /// The folder it was opened from, below the top of the work tree.
-    within: PathBuf,
     part: Part,
     history: Option<History>,
     changes: Option<Changes>,
@@ -61,18 +59,15 @@ pub struct GitPage {
 }
 
 impl GitPage {
-    /// The page of `status`'s work tree, opened from a tab at `folder` in the panel `id`.
-    fn new(app: &App, status: &Arc<Status>, folder: &std::path::Path, id: Id) -> Self {
+    /// The page of `status`'s work tree in the panel `id`.
+    fn new(app: &App, status: &Arc<Status>, id: Id) -> Self {
         let repository = status.repository().clone();
-        let within = repository.relative(folder).map(PathBuf::from);
-        let is_wide = app.panels.get(id).is_some_and(|it| it.room[0] >= WIDE);
         Self {
-            within: within.unwrap_or_default(),
             repository,
             part: Part::History,
             history: None,
             changes: None,
-            place: Cell::new((id, is_wide)),
+            place: Cell::new((id, app.page_width(id) >= WIDE)),
             status: Some(Arc::clone(status)),
         }
     }
@@ -272,10 +267,18 @@ impl Page for GitPage {
         }
     }
 
+    fn stands_aside(&self) -> bool {
+        true
+    }
+
+    fn goes_along(&self, place: &Path) -> bool {
+        self.repository.relative(place).is_some()
+    }
+
     fn view(&self, app: &App, panel: &Panel, room: [f32; 2]) -> El {
         let id = panel.id;
         self.place.set((id, room[0] >= WIDE));
-        let has_keys = app.panels.active() == id;
+        let has_keys = app.page_has_keys(id);
         let below = [room[0], (room[1] - style::TOOLS - 1.0).max(0.0)];
         let part = match self.part {
             Part::History => self.history_view(app, id, below, has_keys),

@@ -22,8 +22,6 @@ impl App {
         if tx.key_repeat() && !repeats(command) {
             return;
         }
-        // What a command does is there with the next picture, and nothing of it flies in.
-        tx.instant();
         self.popup_at = self.popup.take().map(|popup| popup.hook);
         if self.run_in_archive(command, tx) || self.may(command) == Some(false) {
             if let Some(why) = self.why_not_find(command) {
@@ -84,11 +82,11 @@ impl App {
                 self.panels.now().front() + 1 < self.panels.now().tabs().len()
             }
             Command::CloseLeftTabs => self.panels.now().front() > 0,
-            Command::ClosePanel
-            | Command::FocusNextPanel
-            | Command::FocusPrevPanel
-            | Command::CopyToOther
-            | Command::MoveToOther => self.panels.count() > 1,
+            Command::FocusNextPanel | Command::FocusPrevPanel => self.stops().len() > 1,
+            Command::WidenPage => self.can_widen(self.panels.active()),
+            Command::ClosePanel | Command::CopyToOther | Command::MoveToOther => {
+                self.panels.count() > 1
+            }
             Command::GroupExpandAll | Command::GroupCollapseAll => {
                 tab.is_tree() || !tab.view.groups.is_empty()
             }

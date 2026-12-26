@@ -239,7 +239,7 @@ impl Dialog for Builds {
         let look = &app.look;
         let count = self.found.len();
         let list = if count > 0 {
-            rows_alone(LIST, count, self.at, |_, _| TWO, one)
+            rows_alone(app, LIST, count, self.at, |_, _| TWO, one)
         } else if self.done {
             rows::nothing_alone(LIST, nothing(look, "No build folders here"))
         } else {
@@ -285,7 +285,6 @@ impl Dialog for Builds {
             ))
             .icon(&icons::BRUSH_CLEANING)
             .width(720.0)
-            .height(560.0)
             .flush()
             .body(bar.into_iter().chain([maia_ui::hairline(look), list]))
             .foot(self.foot(app, rows::wide(cx) < rows::NARROW))

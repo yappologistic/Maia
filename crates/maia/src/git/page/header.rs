@@ -7,6 +7,7 @@ use rune::{El, Icon, Tx};
 use super::{GitPage, Part, page_mut};
 use crate::app::App;
 use crate::git::foot::{apart, apart_in_words, branch_name};
+use crate::page::buttons;
 use crate::panels::Id;
 
 /// Below this width the remote is asked from the sheet of branches only.
@@ -47,17 +48,6 @@ impl GitPage {
             .on_press(move |app: &mut App, tx: &mut Tx| app.look_in_history(id, tx))
             .el()
         });
-        let close = IconButton::new(
-            look,
-            format!("git/{id}/close"),
-            &icons::X,
-            "Back to the Files",
-        )
-        .on_press(move |app: &mut App| {
-            app.panels.focus(id);
-            app.close_page();
-        })
-        .el();
         rune::row()
             .w(width)
             .h(style::TOOLS)
@@ -69,7 +59,7 @@ impl GitPage {
             .child(rune::el().grow(1.0))
             .children(self.remote(app, id, is_roomy))
             .children(search)
-            .child(close)
+            .children(buttons(app, id))
     }
 
     fn signs_of_parts(&self, app: &App, id: Id, names: [String; 2]) -> El {

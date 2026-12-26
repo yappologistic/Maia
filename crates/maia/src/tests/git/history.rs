@@ -4,6 +4,7 @@ const NEWEST: &str = "Read when the ships are due";
 
 fn history(make: fn(&std::path::Path, &Tools) -> std::io::Result<()>) -> Stage {
     let mut stage = Stage::harbor(make);
+    stage.app().pages.fills = true;
     stage.run(Command::GitHistory);
     stage
 }
@@ -181,6 +182,7 @@ fn a_picture_is_shown_before_and_after() {
         stage.git(&["add", "gate.png"]);
         stage.git(&["commit", "--quiet", "-m", words]);
     }
+    stage.app().pages.fills = true;
     stage.run(Command::GitHistory);
     go_down_to(&mut stage, "Hang another");
     stage.press("enter");
@@ -337,4 +339,28 @@ fn a_commit_is_shown_from_elsewhere() {
     let hash = stage.git(&["rev-parse", "v0.1.0"]);
     stage.window.update(|app, tx| app.show_commit(&hash, tx));
     until(&mut stage, |stage| read(stage) == "Say what the tide does");
+}
+
+#[test]
+fn a_history_beside_the_files_goes_along_within_its_repository() {
+    let mut stage = Stage::harbor(demo::changed);
+    stage.run(Command::GitHistory);
+    assert!(stage.shows(NEWEST) && stage.shows("notes.txt"));
+    // A commit comes in place of the commits, and the files stay.
+    stage.press("enter");
+    assert!(stage.shows("1 file changed") && stage.shows("notes.txt"));
+    stage.press("escape");
+    // The files have the keyboard, and lead elsewhere in the repository.
+    stage.press("tab");
+    stage.go("harbor/src");
+    assert!(stage.shows("tide.rs") && stage.shows(NEWEST));
+    stage.press("shift tab");
+    stage.press("ctrl f");
+    assert!(
+        stage.shows("path:src"),
+        "a search begins in the folder shown"
+    );
+    stage.press("escape");
+    stage.go("");
+    assert!(!stage.shows(NEWEST));
 }

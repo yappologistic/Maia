@@ -2,26 +2,33 @@
 
 use rune::{El, Tx};
 
-use crate::dialog::scrim;
+use crate::dialog::stand;
 use crate::look::Look;
 use crate::show::{hairline, key_caps, line};
 use crate::style;
 
-/// From the top of the window to the sheet. It stays there while the list below grows.
-const TOP: f32 = 56.0;
+/// The height a list can have before it scrolls.
+const LIST: f32 = 440.0;
 
-/// A sheet near the top of the window. What is typed in its field says what is in the list.
+/// A sheet as high as what it found. What is typed in its field says what is in the list.
 pub struct Finder<'a> {
     look: &'a Look,
     key: String,
     label: String,
     width: f32,
-    height: Option<f32>,
-    top: f32,
+    list: Bound,
+    title: Option<String>,
     field: El,
     bar: Vec<El>,
     body: Vec<El>,
     foot: Vec<El>,
+}
+
+/// How high a list is.
+#[derive(Clone, Copy)]
+enum Bound {
+    Most(f32),
+    Always(f32),
 }
 
 impl<'a> Finder<'a> {
@@ -38,8 +45,8 @@ impl<'a> Finder<'a> {
             key: key.into(),
             label: label.into(),
             width: 640.0,
-            height: None,
-            top: TOP,
+            list: Bound::Most(LIST),
+            title: None,
             field,
             bar: Vec::new(),
             body: Vec::new(),
@@ -54,17 +61,24 @@ impl<'a> Finder<'a> {
         self
     }
 
-    /// As high as this where the window has the room, whatever is in it.
+    /// How high the list can be before it scrolls, 440 without this.
     #[must_use]
-    pub fn height(mut self, points: f32) -> Self {
-        self.height = Some(points);
+    pub fn most(mut self, points: f32) -> Self {
+        self.list = Bound::Most(points);
         self
     }
 
-    /// How far from the top of the window it is.
+    /// The list is as high as this whatever is in it, for one with something beside it.
     #[must_use]
-    pub fn top(mut self, points: f32) -> Self {
-        self.top = points;
+    pub fn always(mut self, points: f32) -> Self {
+        self.list = Bound::Always(points);
+        self
+    }
+
+    /// What it is for, over the field, where the field does not say it.
+    #[must_use]
+    pub fn title(mut self, title: Option<String>) -> Self {
+        self.title = title;
         self
     }
 
@@ -109,14 +123,20 @@ impl<'a> Finder<'a> {
                 .items_center()
                 .children(self.bar)
         });
+        let title = self.title.map(|title| {
+            line(title, style::SECTION, look.colors.ink)
+                .role("heading")
+                .px(18.0)
+                .pt(14.0)
+        });
         let body = (!self.body.is_empty()).then(|| {
-            rune::col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .child(hairline(look))
-                .children(self.body)
+            let list = rune::col().w_full().shrink().min_h(0.0);
+            match self.list {
+                Bound::Most(points) => list.max_h(points),
+                Bound::Always(points) => list.h(points),
+            }
+            .child(hairline(look))
+            .children(self.body)
         });
         let foot = (!self.foot.is_empty()).then(|| {
             let parts = rune::row()
@@ -128,27 +148,19 @@ impl<'a> Finder<'a> {
                 .children(self.foot);
             rune::col().w_full().child(hairline(look)).child(parts)
         });
-        let mut panel = rune::col()
+        let panel = rune::col()
             .key(self.key.clone())
             .w(self.width)
-            .max_w_full()
-            .max_h_full()
             .role("dialog")
             .label(self.label)
             .modal_tx(true, close)
+            .children(title)
             .child(field)
             .children(bar)
             .children(body)
             .children(foot);
-        if let Some(height) = self.height {
-            panel = panel.h(height);
-        }
         let panel = look.float(panel, style::SHEET).clip_soft(0.0);
-        scrim(look, format!("{}/scrim", self.key))
-            .px(16.0)
-            .pt(self.top)
-            .pb(24.0)
-            .child(panel)
+        stand(look, &self.key, panel)
     }
 }
 

@@ -234,7 +234,6 @@ pub fn docking(app: &App, (wide, high): (f32, f32)) -> Option<El> {
                 .radius(look.corner(style::SHEET - 4.0))
                 .fill(c.accent.alpha(0.12))
                 .border(1.5, c.accent)
-                .motion(look.quick())
         });
     // Between two tabs there is room for a line.
     let line_at = docking

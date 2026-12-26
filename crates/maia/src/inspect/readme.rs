@@ -48,7 +48,7 @@ impl App {
     /// The README among the files that the panel `id` lists, when its card is wanted.
     fn readme_of(&self, id: Id) -> Option<(PathBuf, Option<SystemTime>)> {
         let tab = self.tab_of(id)?;
-        let is_plain = tab.page.is_none() && tab.is_real() && tab.smart.is_none() && !tab.flat;
+        let is_plain = !tab.hides_list() && tab.is_real() && tab.smart.is_none() && !tab.flat;
         if !is_plain || self.saved.readme_hidden.contains(&tab.path) {
             return None;
         }

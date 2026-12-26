@@ -12,8 +12,6 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 
 const LIST: &str = "quick/list";
-/// The rows a sheet shows without scrolling.
-const ROWS: usize = 12;
 
 pub(super) struct Quick {
     files: QuickOpen,
@@ -120,7 +118,7 @@ impl Dialog for Quick {
         let list = if count == 0 {
             nothing(look, self.files.empty_note())
         } else {
-            rows(LIST, count, |_, _| rows::ONE, file)
+            rows(app, LIST, count, |_, _| rows::ONE, file)
         };
         let home = &app.engines.around.folders.home;
         let keys: [(&[&str], &str); 3] = [
@@ -129,7 +127,6 @@ impl Dialog for Quick {
             (&["Shift", "Enter"], "Edit"),
         ];
         Finder::new(look, "quick", "Quick Open", field)
-            .height(52.0 + 37.0 + rows::high(ROWS, rows::ONE))
             .body([list])
             .foot([status(look, self.told(home))])
             .foot(hints(look, rows::wide(cx), &keys))

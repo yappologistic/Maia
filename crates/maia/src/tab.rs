@@ -42,8 +42,8 @@ use marks::InTree;
 use tree::Deep;
 pub use tree::MOST_OPEN;
 
-use crate::list::{Arranged, Glide, Mode, Spot};
-use crate::page::Page;
+use crate::list::{Mode, Spot};
+use crate::page::{Page, Stand};
 use crate::place;
 
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
@@ -208,10 +208,6 @@ pub struct Tab {
     reads: u64,
     /// How often it went somewhere, or was about to.
     pub trips: u64,
-    /// How the list was arranged, what it was when that changed, and items on their way.
-    pub arranged: Option<Arranged>,
-    pub before: Option<Arc<View>>,
-    pub glide: Option<Glide>,
     branches: Branches,
     /// Everything below a folder being opened in the tree.
     pub deep: Deep,
@@ -224,8 +220,10 @@ pub struct Tab {
     took: Duration,
     /// What is chosen again once the place is read.
     restore: Option<Moment>,
-    /// What is shown in place of the list.
+    /// What is shown besides the list, or in place of it.
     pub page: Option<Box<dyn Page>>,
+    /// Where that stands.
+    pub stand: Stand,
     /// What was just made and is chosen when it is there, and since when.
     awaited: Option<Awaited>,
     again: Again,
@@ -282,9 +280,6 @@ impl Tab {
             reading: Reading::Done,
             reads: 0,
             trips: 0,
-            arranged: None,
-            before: None,
-            glide: None,
             branches: Branches::new(wake.clone()),
             deep: Deep::default(),
             building: None,
@@ -294,6 +289,7 @@ impl Tab {
             took: Duration::ZERO,
             restore: None,
             page: None,
+            stand: Stand::default(),
             awaited: None,
             again: Again::default(),
             read_archive,
@@ -302,13 +298,33 @@ impl Tab {
 
     /// What the tab is called.
     pub fn title(&self) -> String {
-        if let Some(page) = &self.page {
+        if let Some(page) = self.page.as_ref().filter(|_| self.hides_list()) {
             return page.title();
         }
         match &self.smart {
             Some(smart) => smart.name.clone(),
             None => place::name(&self.path),
         }
+    }
+
+    /// Whether a page stands in place of the list, which is out of sight.
+    pub fn hides_list(&self) -> bool {
+        self.page.is_some() && self.stand == Stand::Over
+    }
+
+    /// The list comes into sight: its viewport is new and begins at the top.
+    pub fn come_back(&mut self) {
+        self.glance = Some(Glance::To(self.scroll));
+    }
+
+    /// Whether a page stands beside the list.
+    pub fn has_page_aside(&self) -> bool {
+        self.page.is_some() && self.stand != Stand::Over
+    }
+
+    /// Whether keys are for the page, and not for the list.
+    pub fn page_has_keys(&self) -> bool {
+        self.page.is_some() && self.stand != Stand::Aside
     }
 
     /// Whether the page is what the place itself shows, not something opened over it.
@@ -387,7 +403,16 @@ impl Tab {
         self.wear(view);
         self.trips += 1;
         self.path.clone_from(&to.path);
-        self.page = crate::git::page_of_place(&self.path);
+        // The keyboard goes with the list, which is what goes there.
+        self.stand = match (self.stand, &self.page) {
+            (Stand::Aside | Stand::AsideWithKeys, Some(page)) if page.goes_along(&to.path) => {
+                Stand::Aside
+            }
+            _ => {
+                self.page = crate::git::page_of_place(&self.path);
+                Stand::Over
+            }
+        };
         self.smart = None;
         self.flat = false;
         self.filter = TextEdit::default();
@@ -669,9 +694,10 @@ impl Tab {
         self.choice.cursor.and_then(|id| self.path_of(id))
     }
 
-    /// Whether what is chosen can be seen: a page in place of the list may hide it.
+    /// Whether keys and commands are for what is chosen: a page may hide it, or have the
+    /// keyboard beside it.
     pub fn shows_choice(&self) -> bool {
-        self.page.as_ref().is_none_or(|page| page.shows_choice())
+        !self.page_has_keys() || self.page.as_ref().is_some_and(|page| page.shows_choice())
     }
 
     /// The items something is done to: the ones chosen, or the one the keyboard is at. None while

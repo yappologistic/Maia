@@ -15,8 +15,12 @@ use maia_base::Wake;
 use maia_base::work::{Pool, lock, start};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+use rustix::io::ioctl_fionread;
 
-/// A folder counts as changed this long after its first change, by when most bursts are over.
+/// What is done to a folder that was quiet is told this soon: both halves of a new name are there
+/// by then, and nobody sees a delay.
+const FIRST: Duration = Duration::from_millis(5);
+/// While a folder goes on changing, this long lies between two times that it is told.
 const SETTLE: Duration = Duration::from_millis(100);
 /// A folder on a disk that answers is watched long before this. Nobody waits longer for one on a
 /// disk that does not.
@@ -58,8 +62,10 @@ struct State {
     asking: HashMap<PathBuf, bool>,
     /// Watches that something happened to before it was known of which folder they are.
     early: HashSet<i32>,
-    /// When each folder first changed.
+    /// The folders that changed, and when that is to be told.
     changed: HashMap<PathBuf, Instant>,
+    /// When a folder was told last, for as long as it matters.
+    told: HashMap<PathBuf, Instant>,
     files: Vec<PathBuf>,
     ended: bool,
 }
@@ -76,7 +82,7 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Watches nothing yet. `wake` is called a moment after a change. A system without inotify to
+    /// Watches nothing yet. `wake` is called when there is something to [`Watch::poll`]. A system without inotify to
     /// spare gives one that never sees any.
     pub fn new(wake: Wake) -> Self {
         let state = Arc::new(Mutex::new(State::default()));
@@ -146,23 +152,25 @@ impl Watch {
     pub fn poll(&self) -> Changes {
         let mut state = lock(&self.state);
         let now = Instant::now();
-        let settled = |first: &Instant| now.duration_since(*first) >= SETTLE;
-        let folders: Vec<PathBuf> = state
-            .changed
-            .iter()
-            .filter(|(_, first)| settled(first))
-            .map(|(p, _)| p.clone())
-            .collect();
+        let is_due = |_: &PathBuf, due: &mut Instant| *due <= now;
+        let folders: Vec<PathBuf> = state.changed.extract_if(is_due).map(|it| it.0).collect();
         if folders.is_empty() {
             return Changes::default();
         }
-        for folder in &folders {
-            state.changed.remove(folder);
-        }
+        state.told.retain(|_, told| now - *told < SETTLE);
+        state
+            .told
+            .extend(folders.iter().map(|it| (it.clone(), now)));
         Changes {
             folders,
             files: std::mem::take(&mut state.files),
         }
+    }
+
+    /// Whether nothing has changed that was not told yet.
+    pub fn is_quiet(&self) -> bool {
+        let unread = |inotify: &Arc<OwnedFd>| ioctl_fionread(inotify).unwrap_or(0);
+        self.inotify.as_ref().map_or(0, unread) == 0 && lock(&self.state).changed.is_empty()
     }
 }
 
@@ -184,13 +192,14 @@ impl Drop for Watch {
 /// Reads events as they come, until the watch is dropped.
 fn follow(inotify: &OwnedFd, state: &Mutex<State>, wake: &Wake) {
     let mut buffer = [MaybeUninit::<u8>::uninit(); 16 << 10];
-    // When the changes seen will have settled. Later ones do not put it off, or a file that is
-    // written all the time would never be heard of.
-    let mut due: Option<Instant> = None;
+    let mut woken = Instant::now();
     loop {
-        let left = due.map(|due| due.saturating_duration_since(Instant::now()));
+        // What was due when somebody was woken last is theirs to ask for.
+        let due = lock(state).due_after(woken);
+        let now = Instant::now();
+        let left = due.map(|due| due.saturating_duration_since(now));
         if left.is_some_and(|left| left.is_zero()) {
-            due = None;
+            woken = now;
             wake.wake();
             continue;
         }
@@ -212,9 +221,7 @@ fn follow(inotify: &OwnedFd, state: &Mutex<State>, wake: &Wake) {
                     let name = event
                         .file_name()
                         .map(|name| OsStr::from_bytes(name.to_bytes()));
-                    if state.note(event.wd(), event.events(), name) {
-                        due = due.or_else(|| Some(Instant::now() + SETTLE));
-                    }
+                    state.note(event.wd(), event.events(), name);
                 }
                 Err(error) => {
                     if io::Error::from(error).kind() != io::ErrorKind::WouldBlock {
@@ -244,41 +251,52 @@ impl State {
         self.numbers.insert(path.clone(), number);
         self.folders.insert(number, path.clone());
         if is_late || is_early {
-            // It has settled by the time that somebody looks.
-            let then = Instant::now();
-            let then = then.checked_sub(SETTLE).unwrap_or(then);
-            self.changed.entry(path).or_insert(then);
+            self.changed.entry(path).or_insert_with(Instant::now);
         }
         is_late || is_early
     }
 
-    /// Takes in one event; true when it means a change.
-    fn note(&mut self, number: i32, events: ReadFlags, name: Option<&OsStr>) -> bool {
-        let now = Instant::now();
+    /// When something is to be told next, after `then`.
+    fn due_after(&self, then: Instant) -> Option<Instant> {
+        let dues = self.changed.values().copied();
+        dues.filter(|due| *due > then).min()
+    }
+
+    /// Marks `folder` as changed. More changes do not put off when that is told, or a file that is
+    /// written all the time would never be heard of.
+    fn mark(&mut self, folder: PathBuf) {
+        let soon = Instant::now() + FIRST;
+        let again = self.told.get(&folder).map(|told| *told + SETTLE);
+        let due = again.map_or(soon, |again| again.max(soon));
+        self.changed.entry(folder).or_insert(due);
+    }
+
+    /// Takes in one event.
+    fn note(&mut self, number: i32, events: ReadFlags, name: Option<&OsStr>) {
         if events.contains(ReadFlags::QUEUE_OVERFLOW) {
             // Events were dropped, and nobody knows of which folders.
-            for folder in self.folders.values() {
-                self.changed.entry(folder.clone()).or_insert(now);
+            let all: Vec<PathBuf> = self.folders.values().cloned().collect();
+            for folder in all {
+                self.mark(folder);
             }
-            return true;
+            return;
         }
         if events.contains(ReadFlags::IGNORED) {
-            return false;
+            return;
         }
-        let Some(folder) = self.folders.get(&number) else {
+        let Some(folder) = self.folders.get(&number).cloned() else {
             if !self.asking.is_empty() {
                 self.early.insert(number);
             }
-            return false;
+            return;
         };
-        self.changed.entry(folder.clone()).or_insert(now);
         if let Some(name) = name.filter(|_| self.files.len() < MOST_FILES) {
             let file = folder.join(name);
             if self.files.last() != Some(&file) {
                 self.files.push(file);
             }
         }
-        true
+        self.mark(folder);
     }
 }
 
@@ -327,6 +345,27 @@ mod tests {
     }
 
     #[test]
+    fn the_first_change_is_told_at_once_and_those_after_it_together() {
+        let folder = TempFolder::new();
+        let watch = Watch::new(Wake::none());
+        watch.set(&HashSet::from([folder.path().to_owned()]));
+        let change = |name: &str| {
+            let begun = Instant::now();
+            fs::write(folder.path().join(name), "x").unwrap();
+            begun
+        };
+        let begun = change("a");
+        assert_eq!(wait(&watch).folders, [folder.path()]);
+        assert!(begun.elapsed() < SETTLE / 2, "{:?}", begun.elapsed());
+        let begun = change("b");
+        change("c");
+        let files = wait(&watch).files;
+        assert!(begun.elapsed() > SETTLE / 2, "{:?}", begun.elapsed());
+        let names: Vec<_> = files.iter().filter_map(|file| file.file_name()).collect();
+        assert_eq!(names, ["b", "c"]);
+    }
+
+    #[test]
     fn a_disk_that_does_not_answer_keeps_nobody_waiting() {
         let folder = TempFolder::new();
         let at = |name: &str| folder.path().join(name);
@@ -356,7 +395,7 @@ mod tests {
             asking: HashMap::from([(path.clone(), false)]),
             ..State::default()
         };
-        assert!(!state.note(1, ReadFlags::CREATE, None));
+        state.note(1, ReadFlags::CREATE, None);
         assert!(state.answer(&inotify, path.clone(), Some(1)));
         assert!(state.changed.contains_key(&path) && state.early.is_empty());
         state.asking.insert(path.clone(), true);
@@ -373,9 +412,10 @@ mod tests {
             folders,
             ..State::default()
         };
-        assert!(state.note(-1, ReadFlags::QUEUE_OVERFLOW, None));
+        state.note(1, ReadFlags::IGNORED, None);
+        state.note(9, ReadFlags::CREATE, None);
+        assert_eq!(state.changed.len(), 0);
+        state.note(-1, ReadFlags::QUEUE_OVERFLOW, None);
         assert_eq!(state.changed.len(), 2);
-        assert!(!state.note(1, ReadFlags::IGNORED, None));
-        assert!(!state.note(9, ReadFlags::CREATE, None));
     }
 }

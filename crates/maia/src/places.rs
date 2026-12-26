@@ -122,7 +122,7 @@ impl App {
 
     /// What a tab is called.
     pub fn title_of(&self, tab: &Tab) -> String {
-        if tab.page.is_some() || tab.smart.is_some() {
+        if tab.hides_list() || tab.smart.is_some() {
             tab.title()
         } else {
             self.name_of_path(&tab.path)
