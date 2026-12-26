@@ -218,11 +218,11 @@ impl App {
         let tab = path.clone();
         lines
             .line(
-                Item::act("Open in New Tab").signed(&icons::PLUS),
+                Item::act("Open In New Tab").signed(&icons::PLUS),
                 move |app, _| app.new_tab(id, Moment::new(tab.clone()), true),
             )
             .line(
-                Item::act("Open in New Window").signed(&icons::APP_WINDOW),
+                Item::act("Open In New Window").signed(&icons::APP_WINDOW),
                 move |app, _| app.window_on(std::slice::from_ref(&path)),
             )
             .rule()
