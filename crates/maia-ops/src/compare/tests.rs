@@ -1,6 +1,6 @@
 use std::fs;
 
-use maia_testkit::{has, link};
+use maia_testkit::link;
 
 use super::*;
 use crate::fixture::{Fixture, tree};
@@ -161,7 +161,7 @@ fn what_may_not_be_read_is_not_taken_for_empty() {
     use std::os::unix::fs::PermissionsExt;
     // The administrator may read everything.
     let is_like_others = !rustix::process::geteuid().is_root();
-    if !has("a person whom rights keep out", is_like_others) {
+    if !maia_testkit::has("a person whom rights keep out", is_like_others) {
         return;
     }
     let f = Fixture::new("shut");
