@@ -108,12 +108,7 @@ impl App {
         let Some(at) = marks.iter().position(|mark| mark == path) else {
             if !place::is_drawn(path) && place::unmounted(path).is_none() {
                 let item = Item::act("Add Bookmark").signed(Some(&icons::BOOKMARK));
-                lines.line(item, move |app, _| {
-                    if !app.saved.bookmarks.contains(&own) {
-                        app.saved.bookmarks.push(own.clone());
-                        app.keep_saved();
-                    }
-                });
+                lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
             }
             return;
         };
@@ -128,10 +123,7 @@ impl App {
             });
         }
         let item = Item::act("Remove Bookmark").signed(Some(&icons::X));
-        lines.line(item, move |app, _| {
-            app.saved.bookmarks.retain(|mark| *mark != own);
-            app.keep_saved();
-        });
+        lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
     }
 
     fn whole_trash(&self, path: &std::path::Path, lines: &mut Lines) {

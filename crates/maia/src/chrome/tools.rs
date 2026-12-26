@@ -1,6 +1,7 @@
 //! The bar of a panel: the way back, its path, its filter and how it is shown.
 
 use maia_config::Command;
+use maia_fs::look::SaveScope;
 use maia_ui::{IconButton, TextField, icons, style};
 use rune::{El, Icon, Tx};
 
@@ -11,6 +12,7 @@ use crate::frame::Rect;
 use crate::keys;
 use crate::list::Mode;
 use crate::panel::Panel;
+use crate::panels::Id;
 
 /// The width of the filter, and while it is used.
 const FILTER: f32 = 190.0;
@@ -28,28 +30,20 @@ const BUTTON: f32 = 34.0;
 /// The bar of `panel` over its list.
 pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    let button = |command: Command, icon: &'static Icon| {
-        let key = format!("{id}/{}", command.info().id);
-        IconButton::new(look, key, icon, command.info().title)
-            .keys(keys::caps(&app.keymap, command))
-            .on_press(move |app: &mut App, tx: &mut Tx| {
-                app.panels.focus(id);
-                app.run(command, tx);
-            })
-    };
+    let button = |command: Command, icon: &'static Icon| bar_button(app, id, command, icon);
+    let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let narrow = rect.w < 520.0;
-    let back = button(Command::Back, &icons::ARROW_LEFT)
-        .off(!app.can_go_back(id))
-        .el()
-        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.way_menu(id, true, tx));
-    let on = button(Command::Forward, &icons::ARROW_RIGHT)
-        .off(tab.past.ahead().next().is_none())
-        .el()
-        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.way_menu(id, false, tx));
-    let up = button(Command::Up, &icons::ARROW_UP)
-        .off(!app.can_go_up(id))
-        .el();
+    let back = way(Command::Back, &icons::ARROW_LEFT);
+    let on = way(Command::Forward, &icons::ARROW_RIGHT);
+    let up = way(Command::Up, &icons::ARROW_UP);
+    let saved = match tab.scope {
+        None => "View",
+        Some(SaveScope::ThisFolder) => "View, saved for this folder",
+        Some(SaveScope::Subfolders) => "View, saved for this folder and those in it",
+    };
     let view = IconButton::new(look, format!("{id}/view"), mode_icon(tab.mode()), "View")
+        .help(saved)
+        .dotted(tab.scope.is_some())
         .on_press(move |app: &mut App, tx: &mut Tx| app.view_menu(id, tx))
         .el()
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
@@ -175,6 +169,36 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .children((is_list && !tight).then_some(beside))
         .child(more)
         .children(filter_note(app, panel).filter(|_| is_list))
+}
+
+/// The button of `command` in the bar of the panel `id`.
+fn bar_button<'a>(app: &'a App, id: Id, command: Command, icon: &'static Icon) -> IconButton<'a> {
+    let key = format!("{id}/{}", command.info().id);
+    IconButton::new(&app.look, key, icon, command.info().title)
+        .keys(keys::caps(&app.keymap, command))
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            app.panels.focus(id);
+            app.run(command, tx);
+        })
+}
+
+/// Back, Forward or Up, which says where it leads. Held or pressed with the other button, the
+/// first two show all places on that way.
+fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
+    let button = bar_button(app, id, command, icon);
+    let Some(to) = app.leads(id, command) else {
+        return button.off(true).el();
+    };
+    let to = app.name_of_path(&to);
+    let button = button.help(format!("{} to {to}", command.info().title));
+    if command == Command::Up {
+        return button.el();
+    }
+    let menu = move |app: &mut App, tx: &mut Tx| app.way_menu(id, command == Command::Back, tx);
+    button
+        .el()
+        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| menu(app, tx))
+        .on_long_press(move |app: &mut App, _, tx: &mut Tx| menu(app, tx))
 }
 
 /// The key of the filter of a panel.

@@ -71,9 +71,9 @@ impl App {
         }
         let tab = self.tab();
         Some(match command {
-            Command::Back => self.can_go_back(self.panels.active()),
-            Command::Forward => tab.past.ahead().next().is_some(),
-            Command::Up => self.can_go_up(self.panels.active()),
+            Command::Back | Command::Forward | Command::Up => {
+                self.leads(self.panels.active(), command).is_some()
+            }
             Command::ReopenTab => !self.closed.is_empty(),
             Command::CloseOtherTabs | Command::NextTab | Command::PrevTab => {
                 self.panels.now().tabs().len() > 1

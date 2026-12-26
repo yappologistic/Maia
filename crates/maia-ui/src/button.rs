@@ -3,7 +3,7 @@
 use rune::{Color, El, Icon, IntoPressHandler, TxHandler};
 
 use crate::look::Look;
-use crate::show::{key_caps, spinner};
+use crate::show::{dot, key_caps, spinner};
 use crate::style;
 
 /// How much a button asks for attention.
@@ -182,8 +182,10 @@ pub struct IconButton<'a> {
     key: String,
     icon: &'static Icon,
     label: String,
+    help: Option<String>,
     keys: Vec<String>,
     on: Option<bool>,
+    dotted: bool,
     off: bool,
     size: f32,
     ink: Option<Color>,
@@ -203,8 +205,10 @@ impl<'a> IconButton<'a> {
             key: key.into(),
             icon,
             label: label.into(),
+            help: None,
             keys: Vec::new(),
             on: None,
+            dotted: false,
             off: false,
             size: 28.0,
             ink: None,
@@ -216,6 +220,20 @@ impl<'a> IconButton<'a> {
     #[must_use]
     pub fn keys(mut self, keys: Vec<String>) -> Self {
         self.keys = keys;
+        self
+    }
+
+    /// What there is to say in place of its name, once the pointer rests on it.
+    #[must_use]
+    pub fn help(mut self, what: impl Into<String>) -> Self {
+        self.help = Some(what.into());
+        self
+    }
+
+    /// A dot at its corner when there is more to it than usual, which its help should tell.
+    #[must_use]
+    pub fn dotted(mut self, dotted: bool) -> Self {
+        self.dotted = dotted;
         self
     }
 
@@ -270,11 +288,16 @@ impl<'a> IconButton<'a> {
             .radius(look.corner(style::CONTROL.min(self.size * 0.3)))
             .role("button")
             .disabled(self.off)
-            .child(rune::icon(self.icon, sign).color(ink));
+            .child(rune::icon(self.icon, sign).color(ink))
+            .children(
+                self.dotted
+                    .then(|| dot(c.accent, 6.0).pin(None, Some(3.0), Some(3.0), None)),
+            );
         if let Some(on) = self.on {
             button = button.checked(on);
         }
-        let button = look.told(button, &self.label, &self.keys);
+        let help = self.help.as_ref().unwrap_or(&self.label);
+        let button = look.told(button, help, &self.keys).label(self.label);
         match self.press {
             Some(press) if !self.off => {
                 let ground = (lit || look.grounded).then_some(c.hover);

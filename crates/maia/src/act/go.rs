@@ -51,15 +51,23 @@ impl App {
             Command::OpenInRightSplit => self.aside(id, Edge::Right),
             Command::OpenInBottomSplit => self.aside(id, Edge::Bottom),
             Command::OpenLinkTarget => self.follow_link(id),
-            Command::ToggleBookmark => self.toggle_bookmark(),
+            Command::ToggleBookmark => self.flip_bookmarks(self.to_bookmark()),
             _ => return false,
         }
         true
     }
 
-    /// Whether there is a folder above the one the panel `id` shows.
-    pub fn can_go_up(&self, id: Id) -> bool {
-        self.above(id).is_some()
+    /// The place that Back, Forward or Up leads to from what the panel `id` shows. The first way
+    /// out of the list of everything below a folder is the folder itself.
+    pub fn leads(&self, id: Id, way: Command) -> Option<PathBuf> {
+        let tab = self.tab_of(id)?;
+        let flat = (tab.flat && tab.smart.is_none()).then(|| tab.path.clone());
+        let is = |moment: &Moment| moment.path.clone();
+        match way {
+            Command::Forward => tab.past.ahead().next().map(is),
+            Command::Up => flat.or_else(|| self.above(id)),
+            _ => flat.or_else(|| tab.past.behind().next().map(is)),
+        }
     }
 
     fn above(&self, id: Id) -> Option<PathBuf> {
@@ -91,13 +99,6 @@ impl App {
             return;
         };
         self.go(id, Moment::at(above, from));
-    }
-
-    /// Whether there is something to go back to: a place, or the folder itself while everything
-    /// below it is listed.
-    pub fn can_go_back(&self, id: Id) -> bool {
-        self.tab_of(id)
-            .is_some_and(|tab| tab.flat || tab.past.behind().next().is_some())
     }
 
     /// Goes back one step. What lies below a folder is no place of its own: from there the way
@@ -181,8 +182,8 @@ impl App {
         );
     }
 
-    fn toggle_bookmark(&mut self) {
-        let folders = self.to_bookmark();
+    /// Adds `folders` to the bookmarks, or takes them away when all of them are there.
+    pub fn flip_bookmarks(&mut self, folders: Vec<PathBuf>) {
         let is_on = self.is_bookmarked(&folders);
         let marks = &mut self.saved.bookmarks;
         for folder in folders {
