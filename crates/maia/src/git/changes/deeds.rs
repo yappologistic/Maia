@@ -1,6 +1,6 @@
 //! What is done with changes: staged, unstaged, given up, settled, committed.
 
-use std::path::Path;
+use std::path::{Path, is_separator};
 
 use maia_base::words::THE_BIN;
 use maia_base::{bin, the_bin};
@@ -108,7 +108,7 @@ impl Changes {
                 let discard = Discard::of(self.file(List::Unstaged, at)?)?;
                 let is_untracked = discard.is_untracked();
                 let name = self.file(List::Unstaged, at)?.shown();
-                let name = name.trim_end_matches('/');
+                let name = name.trim_end_matches(is_separator);
                 (
                     if is_untracked {
                         format!("Move {name} to {THE_BIN}?")
