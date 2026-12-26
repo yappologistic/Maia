@@ -38,7 +38,7 @@ pub use edit::{Change, can_change, name_problem};
 pub use listing::{Item, Listing};
 pub use make::{Format, Level};
 pub use names::{group, is_archive, is_single, split, stem};
-pub use programs::{Lock, Secret, available, can_lock_seven};
+pub use programs::{Lock, NEEDS, Secret, available, can_lock_seven};
 
 pub(crate) use edit::change;
 pub(crate) use make::{compress, free};

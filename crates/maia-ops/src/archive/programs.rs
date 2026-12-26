@@ -35,10 +35,13 @@ fn missing(text: &str) -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, text)
 }
 
+/// What is said when there is no program for archives.
+pub const NEEDS: &str =
+    "Archives need bsdtar, which most systems have as libarchive-tools or bsdtar";
+
 /// `bsdtar`, with English dates to be read and names left as they are.
 pub(super) fn bsdtar(tools: &Tools) -> io::Result<Tool> {
-    let needs = "Archives need bsdtar (in the package libarchive-tools or bsdtar)";
-    let tool = tools.tool("bsdtar").map_err(|_| missing(needs))?;
+    let tool = tools.tool("bsdtar").map_err(|_| missing(NEEDS))?;
     Ok(tool.env("LC_ALL", archives::LANGUAGE))
 }
 
@@ -68,9 +71,12 @@ pub(super) fn unpacker(tools: &Tools, archive: &Path) -> io::Result<Tool> {
     }
     let name = archive.file_name().unwrap_or_default();
     let known = SINGLE.iter().find(|(ending, _)| ends(name, ending));
-    let tool = known.and_then(|(_, program)| tools.tool(program).ok());
-    let tool = tool.ok_or_else(|| missing("Opening this archive needs bsdcat"))?;
-    Ok(tool.args(["-dc", "--"]).arg(archive))
+    if let Some(tool) = known.and_then(|(_, program)| tools.tool(program).ok()) {
+        return Ok(tool.args(["-dc", "--"]).arg(archive));
+    }
+    let needs = format!("Opening this archive needs {}", archives::UNPACKER);
+    let tool = seven(tools).map_err(|_| missing(&needs))?;
+    Ok(tool.args(["e", "-so", "-bsp0", "--"]).arg(archive))
 }
 
 /// Archives that 7z decrypts at once, where bsdtar takes seconds to refuse a wrong password.

@@ -771,13 +771,14 @@ fn a_link_in_an_archive_does_not_lead_a_move_out_of_it() {
 
 #[test]
 fn one_compressed_file_is_an_archive_of_it() {
-    if !installed(&["bsdtar", "bsdcat"]) {
+    if !installed(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("single");
     let text = "a line – é\n".repeat(5000);
     f.write("in/server.log", &text);
-    let plain = Archives::new(only(&f, &["gzip", "xz", "bzip2"]));
+    let gzip = Archives::new(only(&f, &["gzip"]));
+    let seven = Archives::new(only(&f, &["7z"]));
     for (ending, flag) in [("gz", "-z"), ("bz2", "-j"), ("xz", "-J"), ("zst", "--zstd")] {
         let archive = f.path(&format!("server.log.{ending}"));
         let path = archive.to_str().unwrap();
@@ -786,11 +787,21 @@ fn one_compressed_file_is_an_archive_of_it() {
             &f.path("in"),
             &["-cf", path, "--format=raw", flag, "server.log"],
         );
-        for archives in [f.engine.archives(), &plain] {
-            if ending == "zst" && std::ptr::eq(archives, &raw const plain) {
-                assert!(archives.list(&archive, &Cancel::new()).is_err());
-                continue;
-            }
+        let mut readers = vec![f.engine.archives()];
+        // Only later versions of 7z know the last.
+        if ending != "zst" {
+            readers.push(&seven);
+        }
+        if ending == "gz" && Tools::system().have("gzip") {
+            readers.push(&gzip);
+        } else {
+            let refused = gzip.list(&archive, &Cancel::new()).unwrap_err().to_string();
+            assert!(
+                refused.starts_with("Opening this archive needs "),
+                "{refused}"
+            );
+        }
+        for archives in readers {
             let listing = archives.list(&archive, &Cancel::new()).unwrap();
             let [only] = listing.all() else {
                 panic!("{listing:?}")

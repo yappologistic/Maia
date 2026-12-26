@@ -18,9 +18,6 @@ use super::password::After;
 use crate::app::App;
 use crate::ask::Name;
 
-/// What Maia says when there is no program for archives.
-const NEEDS: &str = "Archives need bsdtar, which most systems have as libarchive-tools or bsdtar";
-
 /// Where in `archive` something called `name` can be made: under that name, or the next that is
 /// free.
 fn free(listing: Option<&Listing>, folder: &Path, name: &str) -> String {
@@ -37,7 +34,7 @@ impl App {
     pub(super) fn has_archives(&mut self) -> bool {
         let has = archive::available(&self.engines.around.tools);
         if !has {
-            self.notices.complain(NEEDS);
+            self.notices.complain(archive::NEEDS);
         }
         has
     }
