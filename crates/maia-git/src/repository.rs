@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
 use crate::paths::from_git;
@@ -130,10 +130,27 @@ fn is_work_tree(folder: &Path) -> bool {
     };
     if about.is_dir() {
         let has = |name: &str| fs::symlink_metadata(own.join(name)).is_ok();
-        has("HEAD") && (has("objects") && has("refs") || has("commondir"))
+        let shared = read_start(&own.join("commondir"), LONGEST_POINTER);
+        let shared = shared.and_then(|told| path_line(&told));
+        has("HEAD") && shared.map_or_else(|| has("objects") && has("refs"), |to| stays(folder, &to))
     } else {
-        read_start(&own, LONGEST_POINTER).is_some_and(|told| pointer(&told).is_some())
+        let told = read_start(&own, LONGEST_POINTER).and_then(|told| pointer(&told));
+        told.is_some_and(|to| stays(folder, &to))
     }
+}
+
+/// Whether `to`, which a file in `folder` names, is not on some other computer. Windows signs in
+/// to every computer whose files are opened, so a folder from somewhere could have it show its
+/// password there. Only what is on that computer already may lead to it.
+fn stays(folder: &Path, to: &Path) -> bool {
+    let share = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            _ => Some(prefix.as_os_str().to_ascii_lowercase()),
+        },
+        _ => None,
+    };
+    share(to).is_none_or(|there| share(folder) == Some(there))
 }
 
 /// The folder a `.git` file names.
@@ -173,6 +190,25 @@ mod tests {
         assert_eq!(root_of(&root.join("empty")).as_deref(), Some(root));
         assert_eq!(root_of(&root.join("gone")), None);
         assert_eq!(root_of(&root.join(".git/refs")), None, "inside .git itself");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_folder_does_not_lead_to_another_computer() {
+        let folder = maia_testkit::TempFolder::new();
+        for (to, may) in [
+            ("//server/share/x", false),
+            (r"\\server\share\x", false),
+            (r"\\?\UNC\server\share\x", false),
+            ("C:/x", true),
+            ("../x", true),
+        ] {
+            fs::write(folder.path().join(".git"), format!("gitdir: {to}\n")).unwrap();
+            assert_eq!(is_work_tree(folder.path()), may, "{to}");
+        }
+        let there = |path| stays(Path::new(r"\\SERVER\share\sub"), Path::new(path));
+        assert!(there(r"\\server\share\x"));
+        assert!(!there(r"\\other\share\x"));
     }
 
     #[test]
