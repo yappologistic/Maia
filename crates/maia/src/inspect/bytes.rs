@@ -187,7 +187,7 @@ impl Bytes {
             .label("Bytes")
             .cursor(rune::Cursor::Text)
             .on_wheel(move |app: &mut App, wheel: WheelEvent, _: &mut Tx| {
-                if wheel.mods.ctrl {
+                if wheel.mods.cmd {
                     // That is for the size of the letters.
                     return false;
                 }
@@ -459,7 +459,7 @@ impl Show for Bytes {
         if event.mods.alt {
             return false;
         }
-        let ctrl = event.mods.ctrl;
+        let ctrl = event.mods.cmd;
         match &event.key {
             Key::Text(letter) if ctrl && letter == "c" => return self.copy(app),
             Key::Text(letter) if ctrl && letter == "a" => {

@@ -88,7 +88,7 @@ fn convert(
         }
         media::convert(work, encoders, source, to, &part.path(), alone)?;
     }
-    if part.stat()?.st_size == 0 {
+    if part.look()?.size == 0 {
         return Err(io::Error::other("nothing came out"));
     }
     landing::beside(&part, &from, &name)

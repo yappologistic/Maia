@@ -240,7 +240,7 @@ impl Dialog for Everywhere {
         if !rows::is_return(event, tx) {
             return News::None;
         }
-        self.choose(app, self.at, event.mods.ctrl)
+        self.choose(app, self.at, event.mods.cmd)
     }
 
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {

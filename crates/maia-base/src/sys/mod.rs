@@ -8,6 +8,7 @@
 //! - `confine`: takes from a program what it has no use for
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
+//! - `folder`: an open folder, and what is done in it
 //! - `memory`: the allocator
 //! - `mounts`: where disks are, and how full
 //! - `network`: the addresses of this computer
@@ -15,8 +16,10 @@
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
+//! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
 //! - `watch`: being told what is done in folders
+//! - `words`: what a person calls things there
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
@@ -36,9 +39,10 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
-pub use system::{can, extents, memory, network, pipes, signals};
-
-pub(crate) use system::{clock, confine, disk, mounts, output, places, process, watch};
+#[cfg(all(test, windows))]
+pub(crate) use system::links;
+pub use system::{can, extents, memory, network, pipes, random, signals};
+pub(crate) use system::{clock, confine, disk, folder, mounts, output, places, process, watch};
 
 /// Whom a confined program may still talk to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

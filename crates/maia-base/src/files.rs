@@ -211,6 +211,36 @@ pub fn swap(a: &Path, b: &Path) -> io::Result<()> {
     disk::swap(a, b)
 }
 
+/// Puts the file at `new` where the one at `old` is, which gets the name `aside`. No other file
+/// may have that. It is one step where the file system can, and when it fails, `old` is where it
+/// was. The systems that give a file its rights by its name have the new one take over those of
+/// the old one, with its attributes and the time it was made.
+pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
+    disk::take_place(new, old, aside)
+}
+
+/// Which file it is, by whatever name it was opened: its disk, and its number there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Identity(u64, u128);
+
+impl Identity {
+    /// That of an open file.
+    pub fn of(file: &File) -> io::Result<Self> {
+        disk::identity(file).map(|(disk, number)| Self(disk, number))
+    }
+}
+
+/// How many names (hard links) an open file has.
+pub fn names_of(file: &File) -> io::Result<u64> {
+    disk::names_of(file)
+}
+
+/// Reads from the place `at` of a file, whatever other threads read of it meanwhile. Gives how
+/// much it was: less than asked for at the end, or at any time.
+pub fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
+    disk::read_at(file, into, at)
+}
+
 /// A disk, or anything else, that is mounted at `path` or somewhere below it.
 ///
 /// Whoever deletes a folder with a tool that does not look would empty that disk as well.
@@ -315,6 +345,54 @@ mod tests {
             .unwrap()
             .map(|one| one.unwrap().file_name());
         assert_eq!(names.collect::<Vec<_>>(), ["TWO"]);
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_file_takes_the_place_of_another_one_which_is_kept() {
+        let at = folder("place");
+        let [new, old, aside] = ["new", "old", "aside"].map(|name| at.join(name));
+        fs::write(&new, "2").unwrap();
+        fs::write(&old, "1").unwrap();
+        take_place(&new, &old, &aside).unwrap();
+        let read = |path: &Path| fs::read_to_string(path).unwrap();
+        assert_eq!((read(&old), read(&aside)), ("2".into(), "1".into()));
+        assert!(!new.exists());
+        assert!(take_place(&new, &old, &at.join("other")).is_err());
+        assert_eq!(read(&old), "2", "without a new one nothing changes");
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 2);
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_known_by_every_name_it_has() {
+        let at = folder("identity");
+        let [one, two, other] = ["one", "two", "other"].map(|name| at.join(name));
+        fs::write(&one, "same").unwrap();
+        fs::write(&other, "same").unwrap();
+        let names = |path: &Path| names_of(&File::open(path).unwrap()).unwrap();
+        assert_eq!(names(&one), 1);
+        fs::hard_link(&one, &two).unwrap();
+        assert_eq!((names(&one), names(&other)), (2, 1));
+        let of = |path: &Path| Identity::of(&File::open(path).unwrap()).unwrap();
+        assert_eq!(of(&one), of(&two));
+        assert_ne!(of(&one), of(&other));
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_read_from_any_place() {
+        let at = folder("read");
+        let path = at.join("digits");
+        fs::write(&path, "0123456789").unwrap();
+        let file = File::open(&path).unwrap();
+        let mut some = [0; 4];
+        assert_eq!(read_at(&file, &mut some, 8).unwrap(), 2);
+        assert_eq!(some, *b"89\0\0");
+        assert_eq!(read_at(&file, &mut some, 2).unwrap(), 4);
+        assert_eq!(some, *b"2345");
+        assert_eq!(read_at(&file, &mut some, 99).unwrap(), 0);
+        drop(file);
         fs::remove_dir_all(at).unwrap();
     }
 

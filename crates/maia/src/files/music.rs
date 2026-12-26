@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use maia_base::say;
+use maia_base::the_bin;
 use maia_base::work::Cancel;
 use maia_ops::Task;
 use maia_ops::music::{self, Changes, Cover, Tag, Tags};
@@ -163,7 +164,7 @@ impl Dialog for Music {
         };
         let note = (!self.changes().is_empty()).then(|| {
             line(
-                "The files as they were go to the trash",
+                concat!("The files as they were go to ", the_bin!()),
                 style::META,
                 c.quiet,
             )

@@ -84,8 +84,9 @@ pub fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dbus::testing::{calls, folder, put, stand_in};
     use crate::place::Folders;
+    use crate::sys::testing::{calls, stand_in};
+    use crate::testing::{folder, put};
 
     #[test]
     fn printers_are_read() {

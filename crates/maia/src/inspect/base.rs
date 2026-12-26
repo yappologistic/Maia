@@ -171,7 +171,7 @@ impl Show for Base {
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
         if let Some((_, Ok(grid))) = &mut self.grid
-            && (grid.has_choice() || event.mods.ctrl)
+            && (grid.has_choice() || event.mods.cmd)
         {
             return grid.key(app, at, event, tx);
         }

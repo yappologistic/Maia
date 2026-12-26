@@ -152,34 +152,25 @@ impl Stage {
 
     /// Puts a program called `name` where Maia looks for programs.
     pub fn tool(&self, name: &str, script: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        let path = self.folder.path().join("tools").join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        maia_testkit::stand_in(&self.folder.path().join("tools"), name, script);
     }
 
     /// Lets the window use these programs of the computer. False when one is not there: then
     /// there is nothing to test.
     pub fn lend(&self, tools: &[&str]) -> bool {
-        tools.iter().all(|tool| {
-            let found = Tools::system().find(tool);
-            let there = self.folder.path().join("tools").join(tool);
-            found.is_some_and(|real| std::os::unix::fs::symlink(real, there).is_ok())
-        })
+        let there = self.folder.path().join("tools");
+        tools.iter().all(|tool| maia_testkit::lend(&there, tool))
     }
 
     /// Makes an application that opens files of `kind` and writes what it was given to the
     /// returned file.
     pub fn application(&self, id: &str, name: &str, kind: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let out = self.folder.path().join(format!("{id}.out"));
-        let script = self.folder.path().join(format!("tools/{id}"));
-        let text = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\n",
+        let script = format!(
+            "printf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'",
             out.display()
         );
-        std::fs::write(&script, text).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = maia_testkit::stand_in(&self.folder.path().join("tools"), id, &script);
         let folder = self.path(".local/share/applications");
         std::fs::create_dir_all(&folder).unwrap();
         let entry = format!(
@@ -504,7 +495,7 @@ impl Stage {
             let by = notches / notches.abs().ceil();
             let mut turn = rune::WheelEvent::new(0.0, by * 40.0).at(at.0, at.1);
             turn.ticks = Some(by);
-            turn.mods.ctrl = keys.contains("ctrl");
+            (turn.mods.ctrl, turn.mods.cmd) = (keys.contains("ctrl"), keys.contains("ctrl"));
             turn.mods.shift = keys.contains("shift");
             self.window.wheel_event(turn);
         }

@@ -6,6 +6,7 @@ use maia_ui::{IconButton, Item, TextField, icons, line, style};
 use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent};
 
 use super::draw::{PAD, rows};
+use super::keys::HELD;
 use super::{FIND, SCREEN, modifiers, paste};
 use crate::app::App;
 use crate::frame::Rect;
@@ -379,7 +380,7 @@ fn dragged(app: &mut App, drag: &mut Drag, tx: &mut Tx) {
     if drag.phase == Phase::Down {
         app.type_in_terminal(tx);
         // A link opens instead of whatever else a click does.
-        if button == PointerButton::Primary && mods.ctrl {
+        if button == PointerButton::Primary && mods.cmd {
             app.terminal.seeks = true;
             app.terminal.seek(cell);
             if let Some((_, goal)) = app.terminal.link.take() {
@@ -455,7 +456,7 @@ fn moved(app: &mut App, at: PointerEvent, tx: &mut Tx) {
     if let Some(shell) = terminal.shells.shown() {
         shell.mouse(MouseEvent::Move(None), column, row, modifiers(mods));
     }
-    terminal.seeks = mods.ctrl;
+    terminal.seeks = mods.cmd;
     if !terminal.seek(cell) {
         tx.live_only();
     }
@@ -507,14 +508,14 @@ impl App {
         let mut lines = Lines::new();
         lines
             .line(
-                act("Copy", &icons::COPY, &["Ctrl", "Shift", "C"], nothing),
+                act("Copy", &icons::COPY, &[HELD, &["C"]].concat(), nothing),
                 App::copy_from_terminal,
             )
             .line(
                 act(
                     "Paste",
                     &icons::CLIPBOARD_PASTE,
-                    &["Ctrl", "Shift", "V"],
+                    &[HELD, &["V"]].concat(),
                     false,
                 ),
                 |_, tx| paste(tx),

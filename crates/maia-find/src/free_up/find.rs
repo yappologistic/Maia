@@ -1,15 +1,13 @@
 use std::ffi::{OsStr, OsString};
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use maia_base::folder::{Folder, Id, Kind, Names};
 use maia_base::work::Cancel;
-use maia_fs::walk::{Names, open_folder};
-use rustix::fs::{Access, AtFlags, CWD, FileType, StatxFlags, accessat, fstat, statx};
+use rustix::fs::{Access, AtFlags, CWD, accessat};
 
 use super::Group;
-use crate::builds::{self, Build, is_mount};
+use crate::builds::{self, Build};
 use crate::project::git_root;
 use crate::rules::above;
 
@@ -65,29 +63,12 @@ pub struct Places {
     pub trashes: Vec<PathBuf>,
 }
 
-/// What a file is on its disk, whatever its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Identity {
-    device: u64,
-    inode: u64,
-}
-
-impl Identity {
-    fn of(folder: impl AsFd) -> Option<Self> {
-        let about = fstat(folder).ok()?;
-        Some(Self {
-            device: about.st_dev,
-            inode: about.st_ino,
-        })
-    }
-}
-
 /// Something in the trash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thing {
     /// Its name in the trash's `files`.
     name: OsString,
-    inode: u64,
+    number: u128,
     /// Whether there is a note of where it came from.
     noted: bool,
 }
@@ -118,7 +99,7 @@ pub struct Found {
     pub path: PathBuf,
     /// What it is.
     pub what: What,
-    identity: Identity,
+    identity: Id,
 }
 
 impl Found {
@@ -139,7 +120,7 @@ impl Found {
     /// What to delete, looked at just now; empty when the folder is no longer the one found.
     pub(super) fn still_there(&self) -> Vec<PathBuf> {
         let Some(open) = real(&self.path)
-            .filter(|open| Identity::of(open) == Some(self.identity) && !is_mount(open))
+            .filter(|open| open.id().ok() == Some(self.identity) && !open.is_mounted())
         else {
             return Vec::new();
         };
@@ -150,13 +131,13 @@ impl Found {
         }
     }
 
-    fn things_still_there(&self, trash: &OwnedFd, things: &[Thing]) -> Vec<PathBuf> {
+    fn things_still_there(&self, trash: &Folder, things: &[Thing]) -> Vec<PathBuf> {
         let mut paths = Vec::new();
-        let Ok(files) = open_folder(trash, Path::new("files"), false) else {
+        let Ok(files) = trash.enter(OsStr::new("files")) else {
             return paths;
         };
         for thing in things {
-            if inode(&files, &thing.name) != Some(thing.inode) {
+            if number(&files, &thing.name) != Some(thing.number) {
                 continue;
             }
             paths.push(self.path.join("files").join(&thing.name));
@@ -169,14 +150,12 @@ impl Found {
 }
 
 /// Opens a folder that is one itself, not a link to one.
-fn real(path: &Path) -> Option<OwnedFd> {
-    open_folder(CWD, path, false).ok()
+fn real(path: &Path) -> Option<Folder> {
+    Folder::open(path, false).ok()
 }
 
-fn inode(folder: impl AsFd, name: &OsStr) -> Option<u64> {
-    let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-    let about = statx(folder, name, flags, StatxFlags::INO).ok()?;
-    Some(about.stx_ino)
+fn number(folder: &Folder, name: &OsStr) -> Option<u128> {
+    Some(folder.look(name).ok()?.id.number)
 }
 
 /// The name of the note that goes with something in the trash.
@@ -201,14 +180,14 @@ pub fn reach<'a>(root: &'a Path, home: &'a Path) -> &'a Path {
 /// downloads first, then build output, from several threads. Only what is on the disk of `root`
 /// and in a folder this person may change, so never what the system installed.
 pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found) + Sync) {
-    let Some(disk) = open_folder(CWD, root, true).ok().and_then(Identity::of) else {
+    let Some(disk) = Folder::open(root, true).and_then(|root| root.id()).ok() else {
         return;
     };
     // The folder, when it is one that can go.
     let on_disk = |path: &Path| {
         let open = real(path)?;
-        let identity = Identity::of(&open)?;
-        (identity.device == disk.device && !is_mount(&open)).then_some((open, identity))
+        let identity = open.id().ok()?;
+        (identity.disk == disk.disk && !open.is_mounted()).then_some((open, identity))
     };
     let here = |path: &Path| {
         let above = path.parent()?;
@@ -276,14 +255,15 @@ pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found)
 
 /// Whether the repository a folder is in leaves it out.
 fn is_ignored(path: &Path, home: &Path) -> bool {
-    git_root(path, home)
-        .is_some_and(|top| above(path, &top, None).ignores(path.as_os_str().as_bytes(), true))
+    git_root(path, home).is_some_and(|top| {
+        above(path, &top, None).ignores(path.as_os_str().as_encoded_bytes(), true)
+    })
 }
 
 /// What is in an open trash.
-fn things(trash: &OwnedFd) -> Vec<Thing> {
+fn things(trash: &Folder) -> Vec<Thing> {
     let read = |name: &str| {
-        let open = open_folder(trash, Path::new(name), false).ok()?;
+        let open = trash.enter(OsStr::new(name)).ok()?;
         let mut names = Names::default();
         names.read(&open).ok()?;
         Some((open, names))
@@ -291,20 +271,16 @@ fn things(trash: &OwnedFd) -> Vec<Thing> {
     let Some((files, names)) = read("files") else {
         return Vec::new();
     };
-    let info = open_folder(trash, Path::new("info"), false).ok();
+    let info = trash.enter(OsStr::new("info")).ok();
     let is_noted = |name: &OsStr| {
-        let flags = AtFlags::SYMLINK_NOFOLLOW;
-        info.as_ref().is_some_and(|info| {
-            statx(info, note(name), flags, StatxFlags::TYPE).is_ok_and(|about| {
-                FileType::from_raw_mode(about.stx_mode.into()) == FileType::RegularFile
-            })
-        })
+        let kind = |info: &Folder| info.look(&note(name)).ok().map(|about| about.kind);
+        info.as_ref().and_then(kind) == Some(Kind::File)
     };
     let thing = |at: usize| {
-        let name = OsStr::from_bytes(names.name(at));
+        let name = names.os(at);
         Some(Thing {
             name: name.to_owned(),
-            inode: inode(&files, name)?,
+            number: number(&files, name)?,
             noted: is_noted(name),
         })
     };

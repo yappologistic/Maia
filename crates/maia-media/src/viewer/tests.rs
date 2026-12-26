@@ -137,17 +137,20 @@ fn slides_change_by_themselves_and_begin_again() {
 #[test]
 fn zooming_shows_pixels_and_goes_back() {
     let mut viewer = viewer(1, 0, Instant::now());
-    let size = [4000, 1000];
-    viewer.toggle_zoom(&PLACE, size);
+    let of = Original {
+        size: [4000, 1000],
+        is_drawing: false,
+    };
+    viewer.toggle_zoom(&PLACE, of);
     assert_eq!(viewer.camera.zoom, 4.0, "one pixel for one");
-    viewer.toggle_zoom(&PLACE, size);
+    viewer.toggle_zoom(&PLACE, of);
     assert_eq!(viewer.camera.zoom, 1.0);
-    viewer.zoom(1e9, [0.0; 2], &PLACE, size);
+    viewer.zoom(1e9, [0.0; 2], &PLACE, of);
     assert_eq!(
         viewer.camera.zoom, 64.0,
         "sixteen pixels for one and no more"
     );
-    viewer.zoom(1e-9, [0.0; 2], &PLACE, size);
+    viewer.zoom(1e-9, [0.0; 2], &PLACE, of);
     assert_eq!(viewer.camera.zoom, 0.1);
 }
 
@@ -220,7 +223,7 @@ fn pictures_are_read_and_those_that_move_play() {
             _ => None,
         },
     );
-    assert_eq!((seen.size, seen.colours.is_some()), ([40, 20], true));
+    assert_eq!((seen.of.size, seen.colours.is_some()), ([40, 20], true));
     // Dragged away it is held: there is nothing more to see of it.
     viewer.camera.drag([500.0, 0.0]);
     viewer.scene(&PLACE, now, true, &thumbnails, 1);

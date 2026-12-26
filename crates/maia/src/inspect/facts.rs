@@ -17,7 +17,7 @@ use super::turn::Now;
 use crate::app::App;
 
 /// The room for the names of facts.
-const NAMES: f32 = 92.0;
+const NAMES: f32 = 86.0;
 /// Between the edge of the inspector and what is written in it.
 pub(super) const EDGE: f32 = 14.0;
 /// The height of a fact, of the button below them, and the room above and below them all.

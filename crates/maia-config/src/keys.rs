@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::commands::Command;
+pub use crate::sys::CONTROL_APART;
 
 /// A key by what it types or is called, whatever the layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,8 +107,11 @@ pub enum Input {
 /// A key pressed while others are held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Chord {
-    /// Ctrl is held.
+    /// The key that commands are given with is held: Command on macOS, Ctrl elsewhere. It is
+    /// written `Ctrl` everywhere, so that the same settings do for each system.
     pub ctrl: bool,
+    /// Control is held where it is not that key, on macOS.
+    pub control: bool,
     /// Alt is held.
     pub alt: bool,
     /// Shift is held.
@@ -124,6 +128,7 @@ impl Chord {
     pub fn bare(input: Input) -> Self {
         Self {
             ctrl: false,
+            control: false,
             alt: false,
             shift: false,
             input,
@@ -138,14 +143,18 @@ impl Chord {
         let Input::Key(key) = self.input else {
             return false;
         };
+        let commands = self.ctrl || self.control;
         match key {
+            // In a field Control goes to the ends of the line, or cuts what is behind.
+            Key::Letter(letter) if self.control => letter.is_alphabetic() && !self.shift,
             Key::Letter(letter) if self.ctrl => {
                 let same = matches!(letter, 'a' | 'c' | 'v' | 'x' | 'y') && !self.shift;
                 !self.alt && (same || letter == 'z')
             }
             Key::Named(name) if MOVES.contains(&name) => !self.alt,
-            Key::Named(name) if PLAIN.contains(&name) => !self.alt && !self.ctrl,
-            key => key.types() && !self.alt && !self.ctrl,
+            Key::Named(name) if PLAIN.contains(&name) => !self.alt && !commands,
+            // Option types signs of its own.
+            key => key.types() && !commands && (CONTROL_APART || !self.alt),
         }
     }
 
@@ -173,6 +182,7 @@ impl Chord {
             .filter(|held| !held.is_empty())
         {
             match held {
+                "Control" if CONTROL_APART => chord.control = true,
                 "Ctrl" | "Control" | "Cmd" => chord.ctrl = true,
                 "Shift" => chord.shift = true,
                 "Alt" => chord.alt = true,
@@ -185,6 +195,7 @@ impl Chord {
     /// Its parts, as keycaps show them.
     pub fn parts(self) -> Vec<String> {
         let held = [
+            (self.control, "Control"),
             (self.ctrl, "Ctrl"),
             (self.alt, "Alt"),
             (self.shift, "Shift"),

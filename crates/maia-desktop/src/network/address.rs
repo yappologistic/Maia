@@ -23,10 +23,27 @@ const SCHEMES: [(&str, Kind); 13] = [
     ("gphoto2", Kind::Camera),
 ];
 
+/// Such a device in the addresses of its own places, with its port: "<usb-mtp://1-2>".
+pub(crate) const PHONE: &str = "usb-mtp://";
+pub(crate) const CAMERA: &str = "usb-ptp://";
+
+/// What `address` leads to when it is one of these.
+fn plugged_kind(address: &str) -> Option<Kind> {
+    if address.starts_with(PHONE) {
+        Some(Kind::Phone)
+    } else {
+        address.starts_with(CAMERA).then_some(Kind::Camera)
+    }
+}
+
+pub(crate) fn is_plugged(address: &str) -> bool {
+    plugged_kind(address).is_some()
+}
+
 impl Kind {
     /// What `address` leads to, if it is one that can be opened.
-    pub(super) fn of(address: &str) -> Option<Self> {
-        if let Some(kind) = super::usb::kind_of(address) {
+    pub(crate) fn of(address: &str) -> Option<Self> {
+        if let Some(kind) = plugged_kind(address) {
             Some(kind)
         } else {
             let (scheme, rest) = address.split_once("://")?;
@@ -41,7 +58,7 @@ impl Kind {
 
 /// Whether `text` is the address of a share: `smb://nas/media`, `sftp://me@host`.
 pub fn is_address(text: &str) -> bool {
-    Kind::of(text.trim()).is_some() && !super::usb::is_address(text.trim())
+    Kind::of(text.trim()).is_some() && !is_plugged(text.trim())
 }
 
 /// An address the way it is opened, and who asks. A password in what was typed goes into the
@@ -83,18 +100,18 @@ pub fn label(address: &str) -> String {
 }
 
 /// The parts of an address that a program wants one by one, unescaped.
-pub(super) struct Parts {
-    pub(super) scheme: String,
-    pub(super) user: String,
-    pub(super) host: String,
-    pub(super) port: Option<u16>,
+pub(crate) struct Parts {
+    pub(crate) scheme: String,
+    pub(crate) user: String,
+    pub(crate) host: String,
+    pub(crate) port: Option<u16>,
     /// Without a slash at its beginning.
-    pub(super) path: String,
+    pub(crate) path: String,
 }
 
 impl Parts {
     /// `None` when a part could be mistaken for something else: an option, or a second line.
-    pub(super) fn of(address: &str) -> Option<Self> {
+    pub(crate) fn of(address: &str) -> Option<Self> {
         let (scheme, rest) = address.split_once("://")?;
         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
         let (user, host) = host.rsplit_once('@').unwrap_or(("", host));
@@ -119,5 +136,58 @@ impl Parts {
                 .all(|c| c.is_alphanumeric() || "-._[]:%".contains(c));
         let is_odd = is_odd(&parts.user) || is_odd(&parts.host) || is_odd(&parts.path);
         (is_host && !is_odd).then_some(parts)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secret::Secret;
+
+    #[test]
+    fn addresses_are_told_from_paths_and_names() {
+        for text in [
+            "smb://nas/media",
+            "SFTP://me@host",
+            " dav://host/x ",
+            "mtp://Pixel/",
+        ] {
+            assert!(is_address(text), "{text}");
+        }
+        for text in [
+            "/home/me",
+            "smb://",
+            "http://x",
+            "file:///x",
+            "usb-mtp://1-2",
+            "smb://a\nb",
+            "--help",
+        ] {
+            assert!(!is_address(text), "{text}");
+        }
+        assert_eq!(
+            typed(" ssh://me@host/srv ").unwrap().0,
+            "sftp://me@host/srv"
+        );
+        let (address, login) = typed("SMB://me:p%40ss:w@nas/media").unwrap();
+        assert_eq!(address, "smb://me@nas/media", "the password is not in it");
+        assert!(login.user == "me" && login.password == Secret::new("p@ss:w".into()));
+        assert_eq!(typed("smb://nas/a@b").unwrap().0, "smb://nas/a@b");
+        assert_eq!(label("smb://nas/my%20media/"), "my media on nas");
+        assert_eq!(label("sftp://me@host/srv"), "me@host");
+        let parts = Parts::of("dav://me@[fe80::1]:8080/a%20b/").unwrap();
+        assert_eq!(
+            (parts.host.as_str(), parts.port, parts.path.as_str()),
+            ("[fe80::1]", Some(8080), "a b")
+        );
+        for odd in [
+            "sftp://-oProxyCommand=x/",
+            "sftp://-x@host/",
+            "sftp://ho st/",
+            "sftp://h:x/",
+            "ftp://h/%0Ax",
+        ] {
+            assert!(Parts::of(odd).is_none(), "{odd}");
+        }
     }
 }

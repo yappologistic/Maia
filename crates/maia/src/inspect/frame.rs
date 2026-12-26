@@ -154,7 +154,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
             .key(at.key("body"))
             .size(size[0], size[1])
             .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
-                let sizes = has_letters && wheel.mods.ctrl;
+                let sizes = has_letters && wheel.mods.cmd;
                 if sizes {
                     let wheel = app.wheel_way(wheel);
                     let options = &mut app.inspect.options;
@@ -251,7 +251,8 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
         .pr(8.0)
         .gap(2.0)
         .items_center()
-        .child(subject.sign(app, 28.0).mr(10.0))
+        // Where there is little room the name has it.
+        .children(has_room.then(|| subject.sign(app, 28.0).mr(10.0)))
         .child(words)
         .children(edit)
         .children(find)

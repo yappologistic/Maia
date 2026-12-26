@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use super::*;
-use crate::dbus::testing::{folder, put, until};
+use crate::testing::{folder, put, until};
 
 /// Takes the word "SECRET" out of files called `.jpg`, and cannot do `.heic`.
 struct Words;

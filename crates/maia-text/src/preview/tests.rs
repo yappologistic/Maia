@@ -44,7 +44,7 @@ fn names_tell_the_kind() {
 
 #[test]
 fn small_files_are_read_whole() {
-    let folder = Folder::new("preview");
+    let folder = Folder::new();
     let script = preview(&folder, "run", "#!/bin/sh\r\nls\r\n");
     assert_eq!(text(&script).lines.text(), "#!/bin/sh\nls\n");
     assert_eq!(
@@ -78,7 +78,7 @@ fn small_files_are_read_whole() {
 
 #[test]
 fn large_files_are_not() {
-    let folder = Folder::new("preview-large");
+    let folder = Folder::new();
     let over = |line: &str, limit: u64| line.repeat(limit as usize / line.len() + 1);
     let code = preview(&folder, "a.rs", over("let a = 1;\n", LARGEST_TEXT));
     assert_eq!(large(&code).view(), View::Lines(Encoding::Utf8));
@@ -112,7 +112,7 @@ fn large_files_are_not() {
 /// Nothing shows the secrets of a file, however odd that is.
 #[test]
 fn secrets_are_hidden_or_not_shown_at_all() {
-    let folder = Folder::new("preview-secrets");
+    let folder = Folder::new();
     let file = preview(&folder, ".env", "KEY=secret\n".repeat(200_000));
     let Some(Shape::Environment(shape)) = &file.shape else {
         panic!("hidden")
@@ -127,7 +127,7 @@ fn secrets_are_hidden_or_not_shown_at_all() {
 /// Following begins right where the preview was read to.
 #[test]
 fn a_log_is_read_from_its_end_and_goes_on() {
-    let folder = Folder::new("preview-log");
+    let folder = Folder::new();
     let line = "2024-01-01 a line of a log\n";
     let preview = preview(
         &folder,

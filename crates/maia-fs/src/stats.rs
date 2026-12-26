@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use maia_base::Wake;
+use maia_base::folder::{Id, Kind};
 use maia_base::work::{Cancel, Pool, lock};
-use rustix::fs::{AtFlags, FileType, StatxFlags, statx};
 
 use crate::walk::{Folder, Options, on_virtual, walk};
 
@@ -35,7 +35,7 @@ impl std::ops::AddAssign for Total {
 }
 
 /// Files with several names met so far.
-type Seen = Mutex<HashSet<(u64, u64)>>;
+type Seen = Mutex<HashSet<Id>>;
 
 /// Adds up a folder, and each folder directly in it on the way: that is where one goes next.
 /// Other disks mounted below are not counted.
@@ -98,19 +98,17 @@ pub fn count(root: &Path, threads: usize, cancel: &Cancel) -> (Total, Vec<(PathB
 /// What is directly in one folder.
 fn own(folder: &Folder<'_>, seen: &Seen) -> Total {
     let mut sum = Total::default();
-    let asked = StatxFlags::SIZE | StatxFlags::NLINK | StatxFlags::INO;
-    let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
     for index in 0..folder.names.len() {
-        if folder.names.what(index) == FileType::Directory {
+        if folder.names.what(index) == Kind::Folder {
             sum.folders += 1;
             continue;
         }
-        let Ok(about) = statx(folder.open, folder.names.name_c(index), flags, asked) else {
+        let Ok(about) = folder.names.look(folder.open, index) else {
             continue;
         };
         sum.files += 1;
-        if about.stx_nlink < 2 || lock(seen).insert((folder.device, about.stx_ino)) {
-            sum.size += about.stx_size;
+        if about.links < 2 || lock(seen).insert(about.id) {
+            sum.size += about.size;
         }
     }
     sum

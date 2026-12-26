@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use maia_base::bin;
+use maia_base::words::{BIN, THE_BIN};
 use maia_base::work::{Cancel, CancelOnDrop};
 use maia_base::{say, time};
 use maia_find::dupes::{Checked, Duplicates, check as compare};
@@ -123,9 +125,9 @@ impl Sheets {
         };
         let size = say::size(self.found.checked_size());
         self.ask = Some(Ask {
-            words: format!("Move {what} ({size}) to the trash?"),
+            words: format!("Move {what} ({size}) to {THE_BIN}?"),
             about: "Each is compared once more with a copy that stays.".into(),
-            yes: "Move to Trash",
+            yes: concat!("Move to ", bin!()),
             for_good: false,
             since: now,
         });
@@ -162,9 +164,9 @@ impl Sheets {
         }
         let some = !self.found.checked.is_empty();
         let label = if some {
-            format!("Move {} to Trash", say::size(self.found.checked_size()))
+            format!("Move {} to {BIN}", say::size(self.found.checked_size()))
         } else {
-            "Move to Trash".into()
+            concat!("Move to ", bin!()).into()
         };
         let told = match &self.refused {
             Some(why) => line(why.clone(), style::META, c.danger)
@@ -309,7 +311,7 @@ impl App {
             return;
         }
         let what = say::count(ready.len(), "copy", "copies");
-        let done = format!("Moved {what} to the trash");
+        let done = format!("Moved {what} to {THE_BIN}");
         self.start(Task::Trash(ready), Some(done));
     }
 }

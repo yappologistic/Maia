@@ -91,7 +91,7 @@ fn what_is_on_this_computer_opens_here_and_the_rest_on_the_web() {
         opened.contains(words)
     };
     stage.press("down");
-    until(&mut stage, |stage| stage.shows("On GitHub"));
+    until(&mut stage, |stage| !stage.shows("On this computer"));
     stage.press("enter");
     until(&mut stage, |_| was_opened("/tables/commit/7e14d3f5"));
     // And on the web when that is asked for.

@@ -9,7 +9,9 @@ mod ring;
 
 use std::path::PathBuf;
 
+use maia_base::bin;
 use maia_base::say;
+use maia_base::words::THE_BIN;
 use maia_find::free_up::{FreeUp, Places};
 use maia_find::space::{Books, Key as Piece, Space};
 use maia_ops::Task;
@@ -21,6 +23,7 @@ use super::rows::{self, status, step};
 use crate::app::App;
 use crate::dialog::News;
 use crate::files::what;
+use crate::keys;
 use crate::page::Page;
 use crate::panel::Panel;
 use crate::panels::Id;
@@ -193,9 +196,9 @@ impl SpaceUsed {
         let least = if known { "" } else { "more than " };
         let items = say::count(count, "item", "items");
         self.ask = Some(Ask {
-            words: format!("Move {items} ({least}{}) to the trash?", say::size(size)),
+            words: format!("Move {items} ({least}{}) to {THE_BIN}?", say::size(size)),
             about: "Undo brings it back.".into(),
-            yes: "Move to Trash",
+            yes: concat!("Move to ", bin!()),
             for_good: false,
             since: now,
         });
@@ -216,7 +219,7 @@ impl SpaceUsed {
         let paths = self.space.take_checked();
         if !paths.is_empty() {
             let what = what(&paths);
-            let done = format!("Moved {what} to the trash");
+            let done = format!("Moved {what} to {THE_BIN}");
             app.start(Task::Trash(paths), Some(done));
         }
         News::Some
@@ -384,11 +387,15 @@ impl SpaceUsed {
             let mut parts = vec![status(look, self.told())];
             parts.extend(show);
             parts.push(
-                Button::new(look, format!("{id}/space-trash"), "Move to Trash")
-                    .kind(maia_ui::Kind::Main)
-                    .off(count == 0)
-                    .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
-                    .el(),
+                Button::new(
+                    look,
+                    format!("{id}/space-trash"),
+                    concat!("Move to ", bin!()),
+                )
+                .kind(maia_ui::Kind::Main)
+                .off(count == 0)
+                .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
+                .el(),
             );
             parts
         };
@@ -511,7 +518,7 @@ impl SpaceUsed {
 }
 
 fn plain(event: &KeyEvent) -> bool {
-    !event.mods.ctrl && !event.mods.alt && !event.mods.logo
+    keys::plain(event.mods) && !event.mods.logo
 }
 
 impl Page for SpaceUsed {
@@ -553,7 +560,7 @@ impl Page for SpaceUsed {
         if event.key == Key::Escape && self.ask.take().is_some() {
             return News::Some;
         }
-        if event.key == Key::Tab && !event.mods.ctrl {
+        if event.key == Key::Tab && !event.mods.cmd {
             let at = ALL.iter().position(|shown| *shown == self.shown);
             let step = if event.mods.shift { 2 } else { 1 };
             let next = ALL.get((at.unwrap_or(0) + step) % 3);

@@ -213,7 +213,7 @@ pub fn program_in(message: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dbus::testing::{folder, put};
+    use crate::testing::{folder, put};
 
     #[test]
     fn the_family_is_told_from_the_system() {

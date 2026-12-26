@@ -6,10 +6,12 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use maia_base::files::open_plain;
+use maia_base::say;
 use maia_base::work::lock;
-use rustix::fs::{Advice, fadvise, syncfs};
+use rustix::fs::{Advice, fadvise};
 
 use super::{Copier, Failure, Item, Piece};
+use crate::job::outcome::worded;
 
 /// Read at a time.
 const CHUNK: usize = 1 << 20;
@@ -37,9 +39,12 @@ impl Copier<'_> {
         // a folder of photos is thousands.
         if let Some((_, piece)) = items.iter().zip(pieces).find(|(item, _)| written(item)) {
             self.state.settling();
-            if let Err(error) = syncfs(piece.to.folder()) {
+            if let Err(error) = piece.to.folder().flush() {
                 for (item, piece) in items.iter().zip(pieces) {
-                    item.fail(Failure::at(piece.from.path(), error));
+                    item.fail(Failure::at(
+                        piece.from.path(),
+                        worded(&error, say::error(&error)),
+                    ));
                 }
             }
             self.state.working();

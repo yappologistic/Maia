@@ -32,7 +32,7 @@ fn files(root: &Path, options: &Options) -> Vec<String> {
         (),
         |folder, (), found: &mut Vec<String>| {
             for index in 0..folder.names.len() {
-                if folder.names.what(index) != FileType::Directory {
+                if folder.names.what(index) != Kind::Folder {
                     let name = String::from_utf8_lossy(folder.names.name(index)).into_owned();
                     found.push(folder.below_root().join(name).display().to_string());
                 }

@@ -1,6 +1,7 @@
 //! Only an `.exe` is a program. One is made that gives the script beside it to the shell of Git.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -11,6 +12,8 @@ use maia_base::tool::Tools;
 const RUNNER: &str = include_str!("windows/runner.rs");
 
 pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf {
+    // What the runner was given. The shell would take a command line apart in its own way.
+    let script = format!("eval \"$STAND_IN\"\nunset STAND_IN\n{script}\n");
     std::fs::write(folder.join(format!("{name}.sh")), script).expect("a script");
     let path = folder.join(format!("{name}.exe"));
     if !path.exists() {
@@ -22,6 +25,25 @@ pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf 
 pub(super) fn link_program(folder: &Path, name: &str, real: &Path) {
     let real = real.display().to_string().replace('\\', "/");
     write_program(folder, name, &format!("exec '{real}' \"$@\""));
+}
+
+pub(super) fn make_link(to: &Path, at: &Path) -> bool {
+    // A link is taken as it is written, where `/` is a letter like others, and knows whether it
+    // leads to a folder.
+    let to: PathBuf = to.components().collect();
+    let real = at.parent().unwrap_or(at).join(&to);
+    let _ = std::fs::remove_file(at).or_else(|_| std::fs::remove_dir(at));
+    let made = if real.is_dir() {
+        symlink_dir(to, at)
+    } else {
+        symlink_file(to, at)
+    };
+    // Where Windows is only played, it is said to be made and is not.
+    made.is_ok() && at.symlink_metadata().is_ok()
+}
+
+pub(super) fn make_pipe(_: &Path) -> bool {
+    false
 }
 
 /// The path without links in it, and without the `\\?\` that few programs take.

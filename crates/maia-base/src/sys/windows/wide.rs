@@ -19,9 +19,14 @@ pub(super) fn text(text: &OsStr) -> io::Result<HSTRING> {
     Ok(HSTRING::from_wide(&wide))
 }
 
-/// `path` for the system: absolute, and written so that it may be longer than 260 letters and a
-/// name such as `con` or one that ends in a dot is only a name.
+/// `path` for the system: see [`whole`].
 pub(super) fn path(path: &Path) -> io::Result<HSTRING> {
+    text(whole(path)?.as_os_str())
+}
+
+/// `path`, absolute and written so that it may be longer than 260 letters and a name such as
+/// `con` or one that ends in a dot is only a name.
+pub(super) fn whole(path: &Path) -> io::Result<PathBuf> {
     let path = std::path::absolute(path)?;
     let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     let is = |start: &str| {
@@ -30,9 +35,10 @@ pub(super) fn path(path: &Path) -> io::Result<HSTRING> {
             .take(start.len())
             .eq(start.encode_utf16())
     };
-    let whole: OsString = if is(r"\\?\") || is(r"\\.\") {
-        path.into_os_string()
-    } else if is(r"\\") {
+    if is(r"\\?\") || is(r"\\.\") {
+        return Ok(path);
+    }
+    let whole = if is(r"\\") {
         let mut whole = OsString::from(r"\\?\UNC\");
         whole.push(OsString::from_wide(wide.get(2..).unwrap_or_default()));
         whole
@@ -41,7 +47,7 @@ pub(super) fn path(path: &Path) -> io::Result<HSTRING> {
         whole.push(path);
         whole
     };
-    text(&whole)
+    Ok(whole.into())
 }
 
 /// A pointer to `text`, which has to live as long as it.

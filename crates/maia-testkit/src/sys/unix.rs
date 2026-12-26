@@ -23,6 +23,17 @@ pub(super) fn link_program(folder: &Path, name: &str, real: &Path) {
     symlink(real, folder.join(name)).expect("a link");
 }
 
+pub(super) fn make_link(to: &Path, at: &Path) -> bool {
+    let _ = std::fs::remove_file(at);
+    symlink(to, at).expect("a link");
+    true
+}
+
+pub(super) fn make_pipe(at: &Path) -> bool {
+    let tool = Tools::system().tool("mkfifo").expect("mkfifo");
+    tool.arg(at).run().expect("a pipe").ok()
+}
+
 /// The path without links in it.
 pub(crate) fn real_path(path: &Path) -> PathBuf {
     path.canonicalize().expect("a real path")

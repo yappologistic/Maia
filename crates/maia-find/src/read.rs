@@ -1,18 +1,18 @@
 //! Reading files in the middle of a walk, with few system calls and little memory.
 
-use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::AsFd;
 
 use rustix::fs::{Mode, OFlags, openat};
+use rustix::path::Arg;
 
 /// The first read of a file. Most are smaller, and are read in one go.
 pub(crate) const BLOCK: usize = 64 << 10;
 
 /// Opens the file `name` in `folder`. A link is refused, and nothing is waited for: a pipe that
 /// took the file's place since the folder was read does no harm.
-pub(crate) fn open_at(folder: impl AsFd, name: &CStr) -> io::Result<File> {
+pub(crate) fn open_at(folder: impl AsFd, name: impl Arg) -> io::Result<File> {
     let flags =
         OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
     Ok(openat(folder, name, flags, Mode::empty())?.into())
@@ -20,7 +20,7 @@ pub(crate) fn open_at(folder: impl AsFd, name: &CStr) -> io::Result<File> {
 
 /// Opens the file `name` in `folder`, or the one a link of that name leads to, when it is a plain
 /// one.
-pub(crate) fn open_behind(folder: impl AsFd, name: &CStr) -> io::Result<File> {
+pub(crate) fn open_behind(folder: impl AsFd, name: impl Arg) -> io::Result<File> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
     let file = File::from(openat(folder, name, flags, Mode::empty())?);
     if file.metadata()?.is_file() {
@@ -122,8 +122,8 @@ mod tests {
         )
         .unwrap();
         let name = |path: &str| CString::new(tree.path(path).to_str().unwrap()).unwrap();
-        assert!(open_at(CWD, &name("link")).is_err());
-        let mut pipe = open_at(CWD, &name("pipe")).unwrap();
+        assert!(open_at(CWD, name("link")).is_err());
+        let mut pipe = open_at(CWD, name("pipe")).unwrap();
         assert!(Buffer::default().fill(&mut pipe, 10).unwrap(), "at its end");
     }
 }

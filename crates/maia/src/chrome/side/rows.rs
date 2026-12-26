@@ -161,7 +161,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     );
     look.answers(row, ground)
         .on_press(move |app: &mut App, tx: &mut Tx| {
-            let apart = tx.mods().ctrl;
+            let apart = tx.mods().cmd;
             app.go_to_goal(&go, if apart { Open::Apart } else { Open::Here });
         })
         .on_middle_press(move |app: &mut App, _: &mut Tx| app.go_to_goal(&aside, Open::Aside))

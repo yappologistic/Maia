@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use maia_base::the_bin;
 use maia_ops::Task;
 use maia_ops::administrator::Errand;
 use maia_ui::{Button, Dialog as Sheet, Kind, icons};
@@ -48,7 +49,7 @@ fn said(app: &App, errand: &Errand) -> (String, String, &'static str, Vec<PathBu
         ),
         Errand::Delete(paths) => (
             format!("Delete {} for good as administrator?", what(paths)),
-            "This cannot be undone. Nothing goes to the trash.".into(),
+            concat!("This cannot be undone. Nothing goes to ", the_bin!(), ".").into(),
             "Delete",
             paths.clone(),
         ),

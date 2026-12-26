@@ -26,7 +26,10 @@ impl GitPage {
     pub(super) fn header(&self, app: &App, id: Id, width: f32) -> El {
         let look = &app.look;
         let is_roomy = width >= ROOMY;
-        let many = self.status.as_ref().map_or(0, |status| status.changes());
+        let many = self
+            .status
+            .as_ref()
+            .map_or(0, |status| status.counts().paths);
         let changes = match many {
             0 => "Changes".to_owned(),
             many => format!("Changes {}", maia_base::say::number(many as u64)),

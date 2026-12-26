@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
+use maia_base::folder::Kind;
 use maia_base::work::{Cancel, CancelOnDrop, lock, start};
 use maia_fs::walk::{Folder, Options, on_virtual, walk};
-use rustix::fs::FileType;
 
 use crate::parallel;
 use block::{Block, Hit, Words};
@@ -258,7 +258,7 @@ fn gather(root: &Path, shared: &Shared, cancel: &Cancel, wake: &Wake) {
                 continue;
             }
             let name = folder.names.name(at);
-            let is_folder = folder.names.what(at) == FileType::Directory;
+            let is_folder = folder.names.what(at) == Kind::Folder;
             if is_folder && SKIPPED.contains(&name) {
                 folder.skip(at);
             }

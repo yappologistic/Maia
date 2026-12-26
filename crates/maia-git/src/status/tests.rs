@@ -149,7 +149,7 @@ fn names_that_are_not_text_have_marks_too() {
 }
 
 #[test]
-fn a_submodule_with_changes_is_modified() {
+fn what_changed_in_a_submodule_is_inside_it() {
     let at = Fixture::new("submodule");
     at.commit("a.txt", "a\n", "Start");
     let other = at.outside("other");
@@ -168,7 +168,8 @@ fn a_submodule_with_changes_is_modified() {
     assert_eq!(read_at(&at).mark(&path), None);
     at.write("lib/part/a.txt", "changed\n");
     let status = read_at(&at);
-    assert_eq!(status.mark(&path), Some(Mark::Modified));
+    assert_eq!(status.mark(&path), Some(Mark::Inside));
+    assert_eq!(status.counts(), Counts::default(), "nothing to commit here");
     assert_eq!(status.mark(&at.root().join("lib")), Some(Mark::Inside));
 }
 
@@ -189,6 +190,22 @@ fn what_is_ignored_below_a_folder_is_listed_with_full_paths() {
     assert_eq!(below("sub"), [full("sub/b.log"), full("sub/target")]);
     assert_eq!(below("").len(), 3);
     assert!(below("target").is_empty(), "everything in it is");
+}
+
+#[test]
+fn what_is_staged_and_what_is_not_is_counted() {
+    let at = Fixture::new("counted");
+    every_kind(&at);
+    let counts = read_at(&at).counts();
+    let expected = Counts {
+        paths: 7,
+        staged: 3,
+        unstaged: 4,
+    };
+    assert_eq!(counts, expected);
+    at.write("staged.txt", "staged, and then changed again\n");
+    let counts = read_at(&at).counts();
+    assert_eq!((counts.paths, counts.staged, counts.unstaged), (7, 3, 5));
 }
 
 /// Waits until `check` holds for what the service knows, or fails.
@@ -241,7 +258,7 @@ fn views_see_changes_and_share_one_reading() {
     let outer = statuses.of(&sub).unwrap();
     fs::write(inner.join("new.txt"), "x").unwrap();
     statuses.changed(&inner.join("new.txt"));
-    until(|| statuses.of(&inner).unwrap().changes() == 1);
+    until(|| statuses.of(&inner).unwrap().counts().paths == 1);
     assert!(Arc::ptr_eq(&outer, &statuses.of(&sub).unwrap()));
     // Many changes at once are all in the last reading.
     for i in 0..20 {

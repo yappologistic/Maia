@@ -136,6 +136,24 @@ fn the_foot_names_the_branch_and_opens_its_menu() {
 }
 
 #[test]
+fn the_menu_is_there_at_once_and_stays_at_its_line() {
+    let mut stage = Stage::harbor(demo::clean);
+    stage.run(Command::GitBranches);
+    stage.press("escape");
+    // One that is newer than all, which comes above them once it is read.
+    stage.git(&["branch", "aaa", "main"]);
+    stage.window.update(|app, tx| app.branch_menu(None, tx));
+    stage.strike("down");
+    stage.window.frame(1.0 / 60.0);
+    assert!(stage.shows("fix/lamp"));
+    until(&mut stage, |stage| stage.shows("aaa"));
+    stage.press("enter");
+    until(&mut stage, |stage| {
+        stage.git(&["branch", "--show-current"]) == "fix/lamp"
+    });
+}
+
+#[test]
 fn the_menu_switches_makes_renames_and_deletes_branches() {
     let mut stage = Stage::harbor(demo::clean);
     stage.run(Command::GitBranches);

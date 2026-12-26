@@ -2,7 +2,7 @@
 
 use maia_git::act::Discard;
 use maia_git::work::List;
-use maia_ui::{Button, IconButton, empty, icons, line, spinner, style};
+use maia_ui::{Button, IconButton, Look, empty, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
 
 use super::Changes;
@@ -10,7 +10,7 @@ use super::deeds::Deed;
 use crate::app::App;
 use crate::git::diff::{Draw, HIGH, note};
 use crate::git::page::{changes_mut, changes_of};
-use crate::git::reader::{BAR, counts, file_name, late, letter};
+use crate::git::reader::{BAR, counts, file_name, letter};
 use crate::panels::Id;
 
 impl Changes {
@@ -102,9 +102,29 @@ impl Changes {
             .child(file_name(look, file, has_room, (width - 300.0).max(72.0)).pl(6.0))
             .child(rune::el().grow(1.0))
             .children(numbers)
+            .children(has_back.then(|| self.steps(look, id)).into_iter().flatten())
             .children((self.laid.is_some() && width >= 380.0).then(|| self.ways(app, id)))
             .children(discard)
             .child(move_file.ml(4.0))
+    }
+
+    /// The ways to the other files while their list is not in sight.
+    fn steps(&self, look: &Look, id: Id) -> [El; 2] {
+        let step = |by: isize, icon, words, key: &str| {
+            IconButton::new(look, format!("git/{id}/step/{by}"), icon, words)
+                .keys(vec![key.to_owned()])
+                .off(self.neighbour(by).is_none())
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    if let Some(changes) = changes_mut(app, id) {
+                        changes.step(id, by, tx);
+                    }
+                })
+                .el()
+        };
+        [
+            step(-1, &icons::CHEVRON_UP, "Previous File", "["),
+            step(1, &icons::CHEVRON_DOWN, "Next File", "]"),
+        ]
     }
 
     fn ways(&self, app: &App, id: Id) -> El {
@@ -143,7 +163,7 @@ impl Changes {
         }
         let Some(shown) = self.work_diff() else {
             let wait = spinner(look, 18.0, look.colors.quiet).label("Loading");
-            return place.center().child(late(look, wait));
+            return place.center().child(wait);
         };
         if !shown.conflicts.is_empty() {
             return self.conflicts(app, id, &shown.conflicts, room);

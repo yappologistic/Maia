@@ -13,11 +13,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use maia_base::time;
 use maia_config::Command;
 use maia_git::github::{self, Item, ItemFile, ItemKind, Profile, Trouble};
-use maia_ui::{Button, IconButton, Kind, empty, hairline, icons, live_text, spinner, style};
+use maia_ui::{Button, IconButton, Kind, empty, hairline, icons, late, live_text, spinner, style};
 use rune::{El, Icon, Key, KeyEvent, ScrollSpec, Tx};
 
 use super::Faces;
-use super::reader::late;
 use crate::app::App;
 use crate::dialog::News;
 use crate::keys;
@@ -366,7 +365,7 @@ impl Page for GitHubPage {
         if tx.text_focused() {
             return News::None;
         }
-        let has_mods = event.mods.ctrl || event.mods.alt || event.mods.cmd;
+        let has_mods = !keys::plain(event.mods);
         match &event.key {
             Key::Up if !has_mods => self.step(-1, tx),
             Key::Down if !has_mods => self.step(1, tx),

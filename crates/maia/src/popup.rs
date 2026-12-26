@@ -14,6 +14,7 @@ use maia_ui::{Item, Menu};
 use rune::{Key, KeyEvent, TextEdit, Tx, WakeKey};
 
 use crate::app::App;
+use crate::keys;
 use lines::Act;
 
 pub use draw::popup;
@@ -257,7 +258,7 @@ impl App {
         };
         let front = popup.front();
         let typing = !popup.query.text.is_empty();
-        let edits = event.mods.ctrl || event.mods.alt;
+        let types = keys::types(event.mods);
         match &event.key {
             Key::Escape if typing => {
                 popup.query = TextEdit::new("");
@@ -297,7 +298,7 @@ impl App {
                 let typed = typed.to_lowercase();
                 self.menu_letter(front, &typed);
             }
-            Key::Text(typed) if !edits && !tx.text_focused() => {
+            Key::Text(typed) if types && !tx.text_focused() => {
                 // Typed before the field had the keyboard.
                 popup.query.insert(typed);
                 popup.look(&self.saved.pinned_ctx);

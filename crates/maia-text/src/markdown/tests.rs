@@ -150,7 +150,7 @@ fn html_in_a_line_becomes_markdown() {
 
 #[test]
 fn pictures_are_found_beside_the_document() {
-    let folder = Folder::new("markdown");
+    let folder = Folder::new();
     let file = folder.file("a b.png", "x");
     std::fs::create_dir(folder.at("docs")).unwrap();
     let read = |text: &str| Page::read(text, Some(folder.path()));
@@ -229,17 +229,22 @@ fn links_find_their_place() {
 
 #[test]
 fn addresses_lead_to_files_places_and_the_web() {
-    let folder = Folder::new("markdown-links");
+    let folder = Folder::new();
     let file = folder.file("a b.md", "x");
     std::fs::create_dir(folder.at("docs")).unwrap();
     let of = |address: &str| Destination::of(address, folder.path());
     let path = |path, is_folder| Some(Destination::Path { path, is_folder });
     assert_eq!(of("a%20b.md#part"), path(file.clone(), false));
     assert_eq!(of("docs/"), path(folder.at("docs/"), true));
-    assert_eq!(of(file.to_str().unwrap()), path(file.clone(), false));
+    let whole = file.to_str().unwrap();
+    let is_here = whole.starts_with('/');
+    let expected = is_here.then(|| path(file.clone(), false)).flatten();
+    assert_eq!(of(whole), expected, "no document names a disk");
     assert_eq!(of("gone.md"), None);
-    let odd = folder.file("a b: c.md", "x");
-    assert_eq!(of("a%20b:%20c.md"), path(odd, false), "that is no scheme");
+    let odd = folder.path().join("a b: c.md");
+    if std::fs::write(&odd, "x").is_ok() && folder.names().len() == 3 {
+        assert_eq!(of("a%20b:%20c.md"), path(odd, false), "that is no scheme");
+    }
     assert_eq!(
         of("#user-content-Gr%C3%B6%C3%9Fe"),
         Some(Destination::Anchor("größe".into()))
@@ -255,6 +260,9 @@ fn addresses_lead_to_files_places_and_the_web() {
         "javascript:x",
         "file:///etc",
         "//e.invalid/a",
+        "%2F%2Fe.invalid/a/b",
+        r"\\e.invalid\a\b",
+        "%5C%5Ce.invalid%5Ca%5Cb",
         "",
         "data:text/html,x",
     ] {
@@ -332,16 +340,20 @@ fn any_text_can_be_read() {
 
 #[test]
 fn hostile_text_takes_no_time() {
-    let start = std::time::Instant::now();
     let long = |piece: &str| piece.repeat(MOST_BYTES / piece.len());
+    let mut took = Vec::new();
     for piece in [
         "<a \"", "<div <", "<svg>", "<b>", "<br>", "</a", "[^1]", "[^a]:b\n", "<h1>a", "[", "[a](",
         "*a ", "**a", "_", "`a``", "> ", "- ", "|a", "![", "~~a ", "&", "\\",
     ] {
+        let start = std::time::Instant::now();
         Page::read(&long(piece), None);
         Page::read(&format!("<div>{}", long(piece)), None);
+        took.push((start.elapsed(), piece));
     }
-    assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
+    took.sort_unstable();
+    let all: std::time::Duration = took.iter().map(|(time, _)| time).sum();
+    assert!(all.as_secs() < 15, "{all:?}, the slowest last: {took:?}");
 }
 
 #[test]

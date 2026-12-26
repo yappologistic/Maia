@@ -8,11 +8,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::say;
+use maia_base::{bin, the_bin};
 use maia_config::Command;
 use maia_fs::kind::Kind;
 use maia_fs::tags::LABELS;
 use maia_media::calendar::Shot;
-use maia_media::camera::{Camera, Place as Frame};
+use maia_media::camera::{Camera, Original, Place as Frame};
 use maia_media::viewer::Viewer;
 use maia_ops::Task;
 use maia_ops::picture::{self, Turn};
@@ -23,6 +24,7 @@ use rune::{Key, KeyEvent, Tx, WakeKey};
 use super::picture::ZOOM;
 use super::pictures::time_of;
 use crate::app::App;
+use crate::keys;
 use crate::menus::Where;
 use crate::panels::Id;
 use crate::popup::Lines;
@@ -50,7 +52,7 @@ pub struct Viewing {
     serial: u64,
     strip: u64,
     /// Where the picture lies and its size, as it was drawn last.
-    drawn: Cell<Option<(Frame, [u32; 2])>>,
+    drawn: Cell<Option<(Frame, Original)>>,
     /// How far across the row of small pictures the pointer is.
     near: Option<f32>,
     /// It is dark around pictures, whatever the theme is.
@@ -84,7 +86,7 @@ enum Deed {
 impl Deed {
     /// What a key stands for.
     fn of(event: &KeyEvent) -> Option<Self> {
-        let is_plain = !event.mods.ctrl && !event.mods.alt;
+        let is_plain = keys::plain(event.mods);
         Some(match &event.key {
             Key::Escape => Self::Close,
             Key::Left if is_plain => Self::Back,
@@ -123,14 +125,14 @@ impl Viewing {
     }
 
     fn zoom(&mut self, factor: f32, point: [f32; 2]) {
-        if let Some((frame, size)) = self.drawn.get() {
-            self.viewer.get_mut().zoom(factor, point, &frame, size);
+        if let Some((frame, of)) = self.drawn.get() {
+            self.viewer.get_mut().zoom(factor, point, &frame, of);
         }
     }
 
     fn toggle_zoom(&mut self) {
-        if let Some((frame, size)) = self.drawn.get() {
-            self.viewer.get_mut().toggle_zoom(&frame, size);
+        if let Some((frame, of)) = self.drawn.get() {
+            self.viewer.get_mut().toggle_zoom(&frame, of);
         }
     }
 }
@@ -241,13 +243,13 @@ impl App {
             return true;
         }
         // What the window is asked, but nothing for the list behind it.
-        let command = crate::keys::chord(event).map(|chord| {
+        let command = keys::chord(event).map(|chord| {
             let clock = tx.clock();
             self.pressed.press(&self.keymap, chord, clock)
         });
-        if let Some(crate::keys::Meaning::Run(command)) = command {
+        if let Some(keys::Meaning::Run(command)) = command {
             match command {
-                Command::Quit => tx.quit(),
+                Command::Quit => tx.request_quit(),
                 Command::ViewPictures => self.close_viewer(),
                 _ => {}
             }
@@ -280,9 +282,9 @@ impl App {
             Deed::Smaller => viewing.zoom(1.0 / ZOOM, middle),
             Deed::Fits => viewer.camera = Camera::default(),
             Deed::Pixels => {
-                if let Some((frame, size)) = viewing.drawn.get() {
+                if let Some((frame, of)) = viewing.drawn.get() {
                     viewer.camera = Camera::default();
-                    viewer.zoom_to_pixels(&frame, size);
+                    viewer.zoom_to_pixels(&frame, of);
                 }
             }
             Deed::Pause => viewer.toggle_animation(),
@@ -306,7 +308,8 @@ impl App {
     /// Does something to the file of the picture that is shown.
     fn change_in_viewer(&mut self, deed: Deed) {
         if self.place() == Where::Trash {
-            self.notices.say("Pictures in the trash can't be changed");
+            self.notices
+                .say(concat!("Pictures in ", the_bin!(), " can't be changed"));
             return;
         }
         let Some(shot) = self.inspect.viewing.as_ref().and_then(Viewing::current) else {
@@ -462,7 +465,12 @@ impl App {
                 ("Tags…", &icons::TAG, "T", Deed::Tags),
                 ("Turn Left", &icons::ROTATE_CCW, "L", Deed::Left),
                 ("Turn Right", &icons::ROTATE_CW, "R", Deed::Right),
-                ("Move to Trash", &icons::TRASH_2, "Del", Deed::Trash),
+                (
+                    concat!("Move to ", bin!()),
+                    &icons::TRASH_2,
+                    "Del",
+                    Deed::Trash,
+                ),
             ],
             &[("Close", &icons::X, "Esc", Deed::Close)],
         ];
