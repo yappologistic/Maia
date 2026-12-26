@@ -62,15 +62,6 @@ impl Notes {
         entries.filter_map(one).collect()
     }
 
-    /// What was thrown away at `original` at the moment `since` or later.
-    pub(in crate::sys) fn find(&self, original: &Path, since: i64) -> Option<PathBuf> {
-        let folders = self.folders();
-        let all = folders.iter().flat_map(|folder| self.list_in(folder));
-        // One second for the two ways to round.
-        let of_it = all.filter(|item| item.original == original && item.deleted >= Some(since - 1));
-        of_it.max_by_key(|item| item.deleted).map(|item| item.file)
-    }
-
     /// Notes `item`, unless the system did.
     pub(in crate::sys) fn add(&self, item: &Item, is_noted: bool) -> io::Result<()> {
         if is_noted {

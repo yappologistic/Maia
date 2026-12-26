@@ -13,6 +13,7 @@ use maia_base::names::from_bytes;
 use maia_base::tool::{Tool, Tools};
 
 use super::names::{SINGLE, ends, ends_in};
+use crate::sys::archives;
 
 /// Given to bsdtar when there is no password: a locked archive then fails at once, where it
 /// would ask again and again, for seconds each time. It is no secret.
@@ -38,7 +39,7 @@ fn missing(text: &str) -> io::Error {
 pub(super) fn bsdtar(tools: &Tools) -> io::Result<Tool> {
     let needs = "Archives need bsdtar (in the package libarchive-tools or bsdtar)";
     let tool = tools.tool("bsdtar").map_err(|_| missing(needs))?;
-    Ok(tool.env("LC_ALL", "C.UTF-8"))
+    Ok(tool.env("LC_ALL", archives::LANGUAGE))
 }
 
 /// `bsdtar` for reading an archive that may be locked.
@@ -56,7 +57,8 @@ pub(super) fn seven(tools: &Tools) -> io::Result<Tool> {
         .into_iter()
         .find_map(|name| tools.tool(name).ok());
     let tool = found.ok_or_else(|| missing("Locked 7z archives need 7z"))?;
-    Ok(tool.env("LC_ALL", "C.UTF-8"))
+    let tool = tool.env("LC_ALL", archives::LANGUAGE);
+    Ok(tool.args(archives::SEVEN))
 }
 
 /// A program that writes what is in the one compressed file `archive` to its output.
@@ -100,8 +102,9 @@ impl Names {
 
 /// `path` as a pattern that fits only itself, and what is in it.
 pub(super) fn literal(path: &Path) -> OsString {
-    let mut out = Vec::with_capacity(path.as_os_str().len());
-    for &byte in path.as_os_str().as_encoded_bytes() {
+    let path = archives::stored(path);
+    let mut out = Vec::with_capacity(path.len());
+    for &byte in path.as_encoded_bytes() {
         if b"*?[]\\^$".contains(&byte) {
             out.push(b'\\');
         }
@@ -219,10 +222,8 @@ pub(super) fn complaint(said: &str, password: Option<&Secret>) -> io::Error {
     let first = said.lines().map(str::trim).find(|line| !line.is_empty());
     let first = first.unwrap_or("It could not be read");
     // It may come after the name the program was at: "x notes.txt", "a notes.txtbsdtar: ".
-    let first = match first
-        .split_once("bsdtar: ")
-        .or(first.split_once("bsdcat: "))
-    {
+    let named = ["bsdtar: ", "bsdcat: ", "tar.exe: "];
+    let first = match named.iter().find_map(|name| first.split_once(name)) {
         Some((_, after)) => after,
         None => first
             .strip_prefix("x ")
@@ -254,6 +255,7 @@ mod tests {
             "a.txt: No space left on device"
         );
         assert_eq!(said("a b.txtbsdtar: No room\n", None), "No room");
+        assert_eq!(said("a b.txttar.exe: No room\r\n", None), "No room");
         assert_eq!(said("x b.txt: No room\n", None), "b.txt: No room");
         assert_eq!(said("", None), "It could not be read");
         assert_eq!(

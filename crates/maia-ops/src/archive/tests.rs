@@ -987,6 +987,40 @@ fn names_a_locale_cannot_say_go_in_and_out() {
 }
 
 #[test]
+fn names_in_every_script_go_in_and_out() {
+    if !installed(&["bsdtar"]) {
+        return;
+    }
+    let f = Fixture::new("scripts");
+    let names = ["Zoë.txt", "Привет.txt", "日本.txt", "🎉.txt"];
+    let sources = names.map(|name| f.write(&format!("in/{name}"), name));
+    let mut wrong = Vec::new();
+    for kind in ["zip", "tar.gz", "7z"] {
+        let archive = f.path(&format!("x.{kind}"));
+        let made = f.run(compress_as(&sources, archive.clone(), None));
+        let listed = f.engine.archives().list(&archive, &Cancel::new());
+        let mut listed: Vec<PathBuf> = match &listed {
+            Ok(listing) => listing.all().iter().map(|item| item.path.clone()).collect(),
+            Err(error) => vec![error.to_string().into()],
+        };
+        listed.sort_unstable();
+        let all = f.run(extract_from(&archive, &[], &f.folder("all")));
+        let some = f.run(extract_from(&archive, &names[1..], &f.folder("some")));
+        let mut expected = names.map(PathBuf::from).to_vec();
+        expected.sort_unstable();
+        let out = [tree(&f.path("all")).len(), tree(&f.path("some")).len()];
+        let is_well = made.is_ok() && all.is_ok() && some.is_ok();
+        if !is_well || listed != expected || out != [5, 3] {
+            let problems = [made.problems, all.problems, some.problems];
+            wrong.push(format!("{kind}: {listed:?} {out:?} {problems:?}"));
+        }
+        fs::remove_dir_all(f.path("all")).unwrap();
+        fs::remove_dir_all(f.path("some")).unwrap();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn what_is_unpacked_is_not_looked_for_through_a_link_nor_runs_as_its_owner() {
     let f = Fixture::new("unpacked");
     f.write("outside/x", "not from the archive");
