@@ -19,9 +19,19 @@ const LARGEST_OWN: u64 = 64 << 20;
 /// Opened without waiting: a named pipe opened the usual way blocks until something writes to
 /// it, which would hang the worker for good.
 pub fn open_plain(path: &Path) -> Option<File> {
+    open_if(path, Metadata::is_file)
+}
+
+/// The same for what reads files that nobody asked for: `None` also for one whose content is
+/// elsewhere, see [`is_elsewhere`].
+pub fn open_here(path: &Path) -> Option<File> {
+    open_if(path, |about| about.is_file() && !is_elsewhere(about))
+}
+
+fn open_if(path: &Path, fits: impl FnOnce(&Metadata) -> bool) -> Option<File> {
     let mut options = OpenOptions::new();
     let file = disk::without_waiting(options.read(true)).open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
+    fits(&file.metadata().ok()?).then_some(file)
 }
 
 /// At most `limit` bytes from the start of a plain file.
