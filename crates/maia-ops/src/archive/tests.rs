@@ -973,7 +973,8 @@ fn one_compressed_file_is_an_archive_of_it() {
 
 /// Until the job has read `bytes`.
 fn reads(job: &Job, bytes: u64) {
-    until("some progress", || job.progress().bytes.done > bytes);
+    let is_there = || job.progress().bytes.done > bytes || job.is_finished();
+    until("some progress", is_there);
     assert!(!job.is_finished());
 }
 
@@ -1000,7 +1001,10 @@ fn a_long_one_can_be_paused_and_cancelled() {
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(job.progress().bytes.done, held);
         job.resume();
-        reads(&job, held);
+        // Some programs take in all of it and only then begin.
+        if held < 48 << 20 {
+            reads(&job, held);
+        }
         job.cancel();
         let outcome = over(&job);
         assert!(outcome.cancelled && outcome.problems.is_empty() && outcome.made.is_empty());
