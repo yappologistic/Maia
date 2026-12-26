@@ -281,6 +281,33 @@ fn links_open_where_they_lead() {
 }
 
 #[test]
+fn lines_that_a_shell_would_run_are_asked_about() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.terminal_prints("ready\\n");
+    it.run(Command::NewTerminal);
+    it.terminal_shows("ready");
+    let pastes = |it: &mut Stage, text: &str| {
+        it.board.set_text(text);
+        it.press("ctrl shift v");
+    };
+    // One waits for Enter.
+    pastes(&mut it, "one\r\n");
+    it.terminal_shows("one");
+    assert!(it.app().over.dialog.is_none());
+    it.press("enter");
+    it.terminal_shows("one\none");
+    pastes(&mut it, "two\nthree\n");
+    assert!(it.shows("Paste 2 lines?"));
+    it.press("escape");
+    assert!(it.terminal_has_keys(), "and one types on");
+    assert!(!it.app().terminal_text().contains("two"));
+    pastes(&mut it, "two\nthree\n");
+    it.click("paste/yes");
+    it.terminal_shows("two\nthree");
+    assert!(it.terminal_has_keys() && it.app().over.dialog.is_none());
+}
+
+#[test]
 fn a_link_says_where_it_leads_when_its_words_do_not() {
     let mut it = Stage::new(&[]);
     it.terminal_prints(
@@ -300,7 +327,7 @@ fn a_link_says_where_it_leads_when_its_words_do_not() {
     assert!(over(&mut it, 0.0));
     it.held(Mods::default());
     it.rest();
-    assert!(!it.window.find("terminal/leads").is_some());
+    assert!(it.window.find("terminal/leads").is_none());
 }
 
 #[test]

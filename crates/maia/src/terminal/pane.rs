@@ -7,7 +7,8 @@ use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent}
 
 use super::draw::{PAD, rows};
 use super::keys::HELD;
-use super::{FIND, SCREEN, modifiers, paste};
+use super::paste::paste;
+use super::{FIND, SCREEN, modifiers};
 use crate::app::App;
 use crate::frame::Rect;
 use crate::keys;

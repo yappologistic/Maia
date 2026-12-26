@@ -7,6 +7,7 @@
 mod draw;
 mod keys;
 mod pane;
+mod paste;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -391,20 +392,6 @@ impl App {
         }
     }
 
-    fn type_pasted(&mut self, text: &str, tx: &mut Tx) {
-        if text.is_empty() {
-            return;
-        }
-        let Some(shell) = self.terminal.shells.shown() else {
-            return;
-        };
-        if !shell.paste(text) {
-            self.notices
-                .complain("The program in the terminal takes no more text just now");
-        }
-        self.terminal.stir(tx.clock());
-    }
-
     /// The person's own terminal, in the folder shown.
     pub(crate) fn open_own_terminal(&mut self) {
         let (path, real) = shown_folder(self);
@@ -535,13 +522,6 @@ impl Terminal {
         tx.wake_after_key(PULL, Duration::from_millis(40));
         true
     }
-}
-
-/// Types the text that was copied.
-fn paste(tx: &mut Tx) {
-    tx.read_clipboard(|app: &mut App, held: &rune::ClipboardContent, tx| {
-        app.type_pasted(held.text(), tx);
-    });
 }
 
 /// The keys held, as programs in a terminal know them.
