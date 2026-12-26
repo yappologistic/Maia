@@ -683,7 +683,7 @@ commands! {
     Palette, "palette", General, "Command Palette",
         "Search every command and assign hotkeys.", ["Ctrl+Shift+P"];
     Options, "options", General, "Options",
-        "Change appearance, behavior and defaults.", ["Ctrl+Comma"];
+        "Change appearance, behavior, defaults and keyboard shortcuts.", ["Ctrl+Comma"];
     WhatsUsingPort, "whats_using_port", General, "What's Using a Port…",
         "List the network ports programs listen on, whose they are, and stop your own.", [];
     CheckUpdates, "check_updates", General, "Check for Updates",

@@ -51,6 +51,14 @@ fn tab_goes_through_the_categories_that_have_something() {
 }
 
 #[test]
+fn options_are_found_by_the_keys_that_are_set_there() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Palette);
+    stage.write("shortcuts");
+    assert_eq!(options(&stage), ["Options"]);
+}
+
+#[test]
 fn commands_get_stars() {
     let mut stage = Stage::new(&[]);
     stage.app().saved.quick.clear();

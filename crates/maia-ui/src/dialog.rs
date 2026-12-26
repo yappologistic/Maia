@@ -183,34 +183,6 @@ impl<'a> Dialog<'a> {
             .child(title)
             .children(self.head)
             .child(shut);
-        let body = rune::col().w_full().shrink().min_h(0.0);
-        let body = if self.flush {
-            Some(body.grow(1.0).children(self.body))
-        } else if self.body.is_empty() {
-            None
-        } else {
-            let inside = rune::col()
-                .w_full()
-                .px(20.0)
-                // Room for the ring around a field that has the keyboard.
-                .pt(2.0)
-                .pb(16.0)
-                .gap(12.0)
-                .children(self.body);
-            Some(body.scroll(ScrollSpec::default()).child(inside))
-        };
-        let foot = (!self.foot.is_empty()).then(|| {
-            let buttons = rune::row()
-                .w_full()
-                .flex_wrap()
-                .px(16.0)
-                .py(12.0)
-                .gap(8.0)
-                .items_center()
-                .justify_end()
-                .children(self.foot);
-            rune::col().w_full().child(hairline(look)).child(buttons)
-        });
         let mut panel = rune::col()
             .key(self.key.clone())
             .w(self.width)
@@ -220,8 +192,8 @@ impl<'a> Dialog<'a> {
                 dismiss(state, tx);
             })
             .child(head)
-            .children(body)
-            .children(foot);
+            .children(body(self.body, self.flush))
+            .children(foot(look, self.foot));
         panel = match self.height {
             Some(height) => panel.h(height),
             None if self.flush => panel.max_h(LONG),
@@ -230,4 +202,40 @@ impl<'a> Dialog<'a> {
         let panel = look.float(panel, style::SHEET).clip_soft(0.0);
         stand(look, &self.key, panel)
     }
+}
+
+/// What is between the head and the foot. It goes to the edges when it is `flush`, and has room
+/// around it and moves under the pointer's wheel otherwise.
+fn body(parts: Vec<El>, flush: bool) -> Option<El> {
+    let body = rune::col().w_full().shrink().min_h(0.0);
+    if flush {
+        return Some(body.grow(1.0).children(parts));
+    }
+    let inside = rune::col()
+        .w_full()
+        .px(20.0)
+        // Room for the ring around a field that has the keyboard.
+        .pt(2.0)
+        .pb(16.0)
+        .gap(12.0);
+    (!parts.is_empty()).then(|| {
+        body.scroll(ScrollSpec::default())
+            .child(inside.children(parts))
+    })
+}
+
+/// The buttons at the end, under a line.
+fn foot(look: &Look, buttons: Vec<El>) -> Option<El> {
+    let row = rune::row()
+        .w_full()
+        .flex_wrap()
+        .px(16.0)
+        .py(12.0)
+        .gap(8.0)
+        .items_center()
+        .justify_end();
+    (!buttons.is_empty()).then(|| {
+        let row = row.children(buttons);
+        rune::col().w_full().child(hairline(look)).child(row)
+    })
 }
