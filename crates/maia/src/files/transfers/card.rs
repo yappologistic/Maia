@@ -2,7 +2,7 @@
 
 use maia_ops::{Clash, Conflict, Job, Phase};
 use maia_ui::{Button, IconButton, Kind, Look, icons, line, meter, style, words};
-use rune::{Cursor, Drag, El, Phase as Press, Tx};
+use rune::{Color, Cursor, Drag, El, Phase as Press, TextStyle, Tx};
 
 use super::{Ended, Moving, Panel};
 use crate::app::App;
@@ -25,48 +25,23 @@ pub fn working(app: &App, job: &Job, marked: bool) -> El {
         _ => None,
     };
     let label = job.label.doing();
-    let title = line(label.clone(), style::LABEL, c.ink)
-        .truncate()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0);
-    let (icon, what) = if paused {
-        (&icons::PLAY, "Resume")
-    } else {
-        (&icons::PAUSE, "Pause")
-    };
-    let pause = IconButton::new(look, format!("job/{id}/pause"), icon, what)
-        .size(26.0)
-        .on_press(move |app: &mut App, _: &mut Tx| {
-            if let Some(job) = app.job(id) {
-                super::pause(job);
-            }
-        })
-        .el();
+    let title = flowing(label.clone(), style::LABEL, c.ink);
     let color = if paused || asking.is_some() {
         c.faint
     } else {
         c.accent
     };
     let pace = upper_first(&now.pace());
-    let facts = |left: String, right: String| {
-        rune::row()
-            .w_full()
-            .gap(12.0)
-            .child(
-                line(left, style::META, c.quiet)
-                    .truncate()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0),
-            )
-            .child(line(right, style::META, c.quiet))
-    };
     let amount = now.amount();
     let things = Some(now.things()).filter(|things| *things != amount);
     let current = Some(now.current.clone()).filter(|name| !label.contains(name.as_str()));
-    let more = (things.as_ref().is_some_and(|it| !it.is_empty()) || current.is_some())
-        .then(|| facts(current.unwrap_or_default(), things.unwrap_or_default()));
+    let more = (things.as_ref().is_some_and(|it| !it.is_empty()) || current.is_some()).then(|| {
+        facts(
+            look,
+            current.unwrap_or_default(),
+            things.unwrap_or_default(),
+        )
+    });
     let question = asking.map(|clash| question(app, id, &clash));
     let card = rune::col()
         .key(format!("job/{id}"))
@@ -90,13 +65,44 @@ pub fn working(app: &App, job: &Job, marked: bool) -> El {
             .gap(2.0)
             .items_center()
             .child(title)
-            .child(pause)
+            .child(pause(look, id, paused))
             .child(cancel(look, id)),
     )
     .child(meter(look, now.part(), color).a11y_hidden())
-    .child(facts(pace, amount).mt(2.0))
+    .child(facts(look, pace, amount).mt(2.0))
     .children(more)
     .children(question)
+}
+
+/// A line that takes the room there is, and ends in dots where that is too short.
+fn flowing(text: String, font: TextStyle, ink: Color) -> El {
+    line(text, font, ink).grow(1.0).shrink().min_w(0.0)
+}
+
+/// Two small words about a job, one at each end.
+fn facts(look: &Look, left: String, right: String) -> El {
+    let ink = look.colors.quiet;
+    rune::row()
+        .w_full()
+        .gap(12.0)
+        .child(flowing(left, style::META, ink))
+        .child(line(right, style::META, ink))
+}
+
+fn pause(look: &Look, id: u64, paused: bool) -> El {
+    let (icon, what) = if paused {
+        (&icons::PLAY, "Resume")
+    } else {
+        (&icons::PAUSE, "Pause")
+    };
+    IconButton::new(look, format!("job/{id}/pause"), icon, what)
+        .size(26.0)
+        .on_press(move |app: &mut App, _: &mut Tx| {
+            if let Some(job) = app.job(id) {
+                super::pause(job);
+            }
+        })
+        .el()
 }
 
 /// What the job asks, with the answers that are given most. The others are in the dialog.
@@ -208,13 +214,7 @@ pub fn waiting(look: &Look, job: &Job, place: Place) -> El {
         .label(label)
         .role("group")
         .child(grip)
-        .child(
-            line(job.label.doing(), style::TEXT, c.ink)
-                .truncate()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
+        .child(flowing(job.label.doing(), style::TEXT, c.ink))
         .children(size)
         .child(rune::row().gap(2.0).child(now).child(cancel(look, id)));
     match place.moving {
@@ -273,6 +273,29 @@ pub fn ended(look: &Look, it: &Ended) -> El {
         let more = maia_base::say::number(more as u64);
         line(format!("and {more} more"), style::META, c.quiet)
     });
+    rune::row()
+        .key(format!("ended/{id}"))
+        .w_full()
+        .py(6.0)
+        .gap(10.0)
+        .items_start()
+        .child(rune::icon(icon, 15.0).color(color).mt(1.0))
+        .child(
+            rune::col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(line(title, style::TEXT, c.ink).truncate().w_full())
+                .children(told)
+                .children(more)
+                .children(answers(look, it)),
+        )
+}
+
+/// What can be done about a job that did not go well.
+fn answers(look: &Look, it: &Ended) -> Option<El> {
+    let id = it.id;
     let again = it.again.is_some().then(|| {
         Button::new(look, format!("job/{id}/again"), "Try Again")
             .on_press(move |app: &mut App, _: &mut Tx| app.job_again(id))
@@ -290,31 +313,13 @@ pub fn ended(look: &Look, it: &Ended) -> El {
             })
             .el()
     });
-    let actions = (again.is_some() || refused.is_some()).then(|| {
+    (again.is_some() || refused.is_some()).then(|| {
         rune::row()
             .gap(8.0)
             .mt(4.0)
             .children(again)
             .children(refused)
-    });
-    rune::row()
-        .key(format!("ended/{id}"))
-        .w_full()
-        .py(6.0)
-        .gap(10.0)
-        .items_start()
-        .child(rune::icon(icon, 15.0).color(color).mt(1.0))
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(2.0)
-                .child(line(title, style::TEXT, c.ink).truncate().w_full())
-                .children(told)
-                .children(more)
-                .children(actions),
-        )
+    })
 }
 
 fn upper_first(words: &str) -> String {

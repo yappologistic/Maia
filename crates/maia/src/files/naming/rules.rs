@@ -27,10 +27,6 @@ impl Naming {
         let look = &app.look;
         let typed = &self.typed;
         let c = &look.colors;
-        let grow = |el: El| rune::col().grow(1.0).shrink().min_w(0.0).child(el);
-        let label = |text: &'static str| line(text, style::TEXT, c.quiet).w(SIDE);
-        let small = |text: &'static str| line(text, style::TEXT, c.quiet);
-        let row = |parts: Vec<El>| rune::row().w_full().gap(8.0).items_center().children(parts);
         let name = field(look, NAME, &typed.name, "New name", "As it is", |it| {
             &mut it.name
         });
@@ -42,6 +38,29 @@ impl Naming {
             "1",
             |it| &mut it.start,
         );
+        let [artist, title, track, album] = TAG_WORDS.map(|(word, _)| word);
+        let help = format!(
+            "# is a number, ### one with three digits, {{name}} the old name. Music files also have \
+             {artist}, {title}, {track} and {album}. Endings such as .jpg stay."
+        );
+        let help = words(help, style::META, c.quiet).pl(SIDE + 8.0);
+        rune::col()
+            .w_full()
+            .gap(8.0)
+            .child(row(vec![
+                label(look, "New name"),
+                grow(name),
+                small(look, "from"),
+                rune::col().w(56.0).child(start),
+            ]))
+            .child(help)
+            .children(self.replacing(look, roomy))
+            .child(row(vec![label(look, "Letters"), self.letters(look, roomy)]))
+    }
+
+    /// What is looked for in the names, and what comes in its place.
+    fn replacing(&self, look: &Look, roomy: bool) -> Vec<El> {
+        let typed = &self.typed;
         let find = field(look, "naming/find", &typed.find, "Find", "", |it| {
             &mut it.find
         });
@@ -65,13 +84,28 @@ impl Naming {
                 change(app, |it| it.rules.expression = !it.rules.expression);
             })
             .el();
+        if roomy {
+            let with = [small(look, "replace with"), grow(with), exact, expression];
+            let mut one = vec![label(look, "Find"), grow(find)];
+            one.extend(with);
+            vec![row(one)]
+        } else {
+            vec![
+                row(vec![label(look, "Find"), grow(find), exact, expression]),
+                row(vec![label(look, "Replace"), grow(with)]),
+            ]
+        }
+    }
+
+    fn letters(&self, look: &Look, roomy: bool) -> El {
+        let typed = &self.typed;
         let case = CASES.iter().position(|case| *case == typed.rules.case);
         let set = |app: &mut App, at: usize| {
             change(app, |it| it.rules.case = CASES.get(at).copied().flatten());
         };
         let names = ["As They Are", "lower", "UPPER", "Title", "Sentence"];
         let at = case.unwrap_or(0);
-        let cases = if roomy {
+        if roomy {
             Segments::new(look, "naming/case", "Letters", names, at)
                 .el(move |app: &mut App, at, _: &mut Tx| set(app, at))
         } else {
@@ -87,36 +121,7 @@ impl Naming {
                     },
                     move |app: &mut App, at, _| set(app, at),
                 )
-        };
-        let [artist, title, track, album] = TAG_WORDS.map(|(word, _)| word);
-        let help = format!(
-            "# is a number, ### one with three digits, {{name}} the old name. Music files also have \
-             {artist}, {title}, {track} and {album}. Endings such as .jpg stay."
-        );
-        let help = words(help, style::META, c.quiet).pl(SIDE + 8.0);
-        let replacing = if roomy {
-            let with = [small("replace with"), grow(with), exact, expression];
-            let mut one = vec![label("Find"), grow(find)];
-            one.extend(with);
-            vec![row(one)]
-        } else {
-            vec![
-                row(vec![label("Find"), grow(find), exact, expression]),
-                row(vec![label("Replace"), grow(with)]),
-            ]
-        };
-        rune::col()
-            .w_full()
-            .gap(8.0)
-            .child(row(vec![
-                label("New name"),
-                grow(name),
-                small("from"),
-                rune::col().w(56.0).child(start),
-            ]))
-            .child(help)
-            .children(replacing)
-            .child(row(vec![label("Letters"), cases]))
+        }
     }
 
     /// A name that the rules made. What tells it from the others is in the accent.
@@ -169,4 +174,20 @@ fn change(app: &mut App, with: impl FnOnce(&mut Typed)) {
         it.make(app);
         News::Some
     });
+}
+
+fn grow(el: El) -> El {
+    rune::col().grow(1.0).shrink().min_w(0.0).child(el)
+}
+
+fn small(look: &Look, text: &'static str) -> El {
+    line(text, style::TEXT, look.colors.quiet)
+}
+
+fn label(look: &Look, text: &'static str) -> El {
+    small(look, text).w(SIDE)
+}
+
+fn row(parts: Vec<El>) -> El {
+    rune::row().w_full().gap(8.0).items_center().children(parts)
 }
