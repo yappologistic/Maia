@@ -1,6 +1,7 @@
 //! A script is a program when its first line names the shell.
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -45,6 +46,11 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     let _ = std::fs::remove_file(at);
     symlink(to, at).expect("a link");
     true
+}
+
+/// Makes the file `at` and opens it. Others may do so too.
+pub fn only_ours(at: &Path) -> File {
+    File::create_new(at).expect("a new file")
 }
 
 pub(super) fn hide_dotted(at: &Path) {
