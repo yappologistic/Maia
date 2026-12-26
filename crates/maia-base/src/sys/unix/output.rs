@@ -7,3 +7,5 @@ pub(crate) fn take() -> io::Result<File> {
     rustix::stdio::dup2_stdout(&nowhere)?;
     Ok(output.into())
 }
+
+pub(crate) fn show() {}

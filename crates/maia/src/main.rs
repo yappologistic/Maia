@@ -1,5 +1,8 @@
 //! Maia, a file manager: the window and what happens in it.
 
+// Windows opens a console for every program that does not say this. What is written comes out in
+// the one Maia was started from, see `start`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![expect(
     unreachable_pub,
     reason = "nobody uses a program from outside; `pub` marks what its other modules may"
