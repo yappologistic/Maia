@@ -103,9 +103,7 @@ pub struct Surroundings {
     pub tools: Tools,
     /// What runs in the terminal.
     pub shell: maia_term::Program,
-    /// The folder of the person's trash.
-    pub trash: PathBuf,
-    /// The same, to put things in and take them out.
+    /// The person's trash.
     pub bin: Trash,
     /// The folder where programs keep what they can fetch or work out again.
     pub cache: PathBuf,
@@ -134,7 +132,6 @@ impl Surroundings {
             kernel: Kernel::system(),
             tools: Tools::system(),
             shell: maia_term::Program::shell(),
-            trash: maia_base::paths::data_home().join("Trash"),
             bin: Trash::system(),
             cache: maia_base::paths::cache_home(),
             ours: maia_base::paths::cache_dir(),

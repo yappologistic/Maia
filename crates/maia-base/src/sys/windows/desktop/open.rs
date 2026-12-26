@@ -13,14 +13,18 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
 
 use super::Shell;
+use crate::sys::system::trash;
 use crate::sys::system::wide::{error, pointer, text};
 
 /// Addresses that a link may lead to. Others start programs that were never made for what a
 /// stranger writes.
 const SCHEMES: [&str; 3] = ["http:", "https:", "mailto:"];
 
-/// Opens a file or folder with the program that is set for it.
+/// Opens a file or folder with the program that is set for it, or the Recycle Bin.
 pub fn open(path: &Path) -> io::Result<()> {
+    if path == Path::new(trash::FRONT) {
+        return execute(None, path.as_os_str(), None, None);
+    }
     let path = known(path)?;
     let folder = path.parent().map(Path::to_owned);
     execute(None, path.as_os_str(), None, folder.as_deref())

@@ -52,6 +52,8 @@ mod rename;
 mod repeat;
 #[cfg(any(test, feature = "pictures"))]
 mod scenes;
+#[cfg(any(test, feature = "pictures"))]
+mod settle;
 mod setup;
 mod sidebar;
 mod signs;

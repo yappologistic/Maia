@@ -288,6 +288,11 @@ impl App {
     /// Opens files with the programs that are for them.
     pub fn open_files(&mut self, files: Vec<PathBuf>) {
         self.saved_recent(&files);
+        self.launch(files);
+    }
+
+    /// Has the system open these.
+    pub fn launch(&mut self, files: Vec<PathBuf>) {
         let launcher = std::sync::Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
             files

@@ -424,7 +424,7 @@ impl App {
         }
         let folders = self.engines.around.folders.clone();
         let tools = self.engines.around.tools.clone();
-        let trash = self.engines.around.trash.join("files");
+        let trash = self.engines.around.bin.front();
         let reading = self.engines.long_errand(move || {
             let data: Vec<PathBuf> = std::iter::once(&folders.data)
                 .chain(&folders.data_dirs)

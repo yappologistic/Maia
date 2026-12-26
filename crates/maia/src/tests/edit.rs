@@ -102,7 +102,7 @@ fn a_file_that_something_else_wrote_is_not_lost() {
 #[test]
 fn a_file_is_not_saved_when_the_one_before_cannot_be_kept() {
     let mut stage = editing();
-    let trash = stage.app().engines.around.trash.clone();
+    let trash = stage.folder.path().join("trash");
     // Something else has the place of the folder for what is thrown away.
     std::fs::write(trash.join("files"), "").unwrap();
     stage.press("ctrl home");

@@ -82,7 +82,7 @@ impl App {
     /// The trash, the share or the device that `path` is in, and what it is called. The folders
     /// it lies in mean nothing to a person, so a path begins with it.
     pub fn begins_at(&self, path: &Path) -> Option<(PathBuf, String)> {
-        if let Some(bin) = place::bin(path, &self.engines.around.trash) {
+        if let Some(bin) = self.engines.around.bin.around(path) {
             return Some((bin.to_owned(), BIN.into()));
         }
         self.places.shares().find_map(|share| {

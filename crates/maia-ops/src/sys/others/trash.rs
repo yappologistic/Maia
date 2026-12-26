@@ -113,6 +113,24 @@ impl Bins {
         thrown.into_iter().zip(things).map(one).collect()
     }
 
+    /// What stands for the person's own, which the system shows.
+    pub(crate) fn front(&self) -> PathBuf {
+        match &self.folders {
+            None => self.notes.front(),
+            Some(own) => own.home.clone(),
+        }
+    }
+
+    /// Whether what `folder` has in it was thrown away.
+    pub(crate) fn has_things_in(&self, folder: &Path) -> bool {
+        self.is_trash(folder)
+    }
+
+    /// Whether `folder` is a trash.
+    pub(crate) fn is_trash(&self, folder: &Path) -> bool {
+        folder == self.front() || self.notes.are_on(folder)
+    }
+
     /// The trash folders there are.
     pub(crate) fn folders(&self) -> Vec<PathBuf> {
         match &self.folders {
@@ -123,6 +141,11 @@ impl Bins {
                 std::iter::once(own.home.clone()).chain(there).collect()
             }
         }
+    }
+
+    /// What is in the trash that has its things in `folder`.
+    pub(crate) fn list_around(&self, folder: &Path) -> Vec<Item> {
+        self.list_in(folder)
     }
 
     /// What is in the trash folder at `folder`, one of [`folders`](Self::folders).
