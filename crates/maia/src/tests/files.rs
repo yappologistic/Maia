@@ -1,3 +1,5 @@
+use maia_base::the_bin;
+
 use super::*;
 
 #[test]
@@ -88,7 +90,7 @@ fn the_trash_takes_files_and_gives_them_back() {
     stage.press("delete");
     assert!(!stage.is("a.txt"));
     assert_eq!(stage.names(), ["b.txt"]);
-    assert!(stage.shows("Moved a.txt to the trash"));
+    assert!(stage.shows(concat!("Moved a.txt to ", the_bin!())));
     stage.run(Command::Undo);
     assert!(stage.is("a.txt"));
 }

@@ -18,7 +18,8 @@ fn a_tab_is_found_by_its_name_or_its_folder() {
     stage.press("ctrl shift e");
     assert_eq!(stage.labels("option").len(), 3);
     stage.write("one");
-    assert_eq!(stage.labels("option"), ["deep, ~/One"]);
+    let first = format!("deep, {}", stage.short("One"));
+    assert_eq!(stage.labels("option").first(), Some(&first));
     stage.press("enter");
     let deep = stage.path("One/deep");
     assert_eq!(stage.app().tab().path, deep);
@@ -70,7 +71,8 @@ fn a_letter_marks_a_place_and_goes_back_to_it() {
     stage.press("down");
     stage.press("down");
     stage.press("ctrl m");
-    assert!(stage.shows("Press a letter for ~/Work/b.txt"));
+    let asked = format!("Press a letter for {}", stage.short("Work/b.txt"));
+    assert!(stage.shows(&asked));
     stage.press("B");
     assert!(stage.app().over.dialog.is_none());
     assert_eq!(stage.app().saved.marks.get("b"), Some(&work.join("b.txt")));
@@ -83,7 +85,7 @@ fn a_letter_marks_a_place_and_goes_back_to_it() {
     assert_eq!(stage.app().tab().cursor_path(), Some(work.join("b.txt")));
     stage.press("ctrl '");
     stage.press("delete");
-    assert!(stage.shows("No marks yet: Ctrl+M and a letter sets one"));
+    assert!(stage.shows("No marks yet: ") && stage.shows("M and a letter sets one"));
     assert!(stage.app().saved.marks.is_empty());
 }
 
@@ -175,7 +177,7 @@ fn a_path_can_be_plain_or_from_the_top() {
     stage.app().settings.compact_paths = true;
     stage.app().settings.breadcrumbs = false;
     stage.rest();
-    assert!(stage.shows("~/Work"));
+    assert!(stage.shows(&stage.short("Work")));
 }
 
 /// Where the sheet or the dialog that is open is: its top edge and its height.

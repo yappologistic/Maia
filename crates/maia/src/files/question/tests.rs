@@ -44,10 +44,6 @@ impl Asked {
     fn sizes(&self) -> [Option<u64>; 3] {
         NAMES.map(|name| self.size(name))
     }
-
-    fn trashed(&self) -> usize {
-        fs::read_dir(self.0.folder.path().join("trash/files")).map_or(0, Iterator::count)
-    }
 }
 
 const OLD: [Option<u64>; 3] = [Some(1_200), Some(1_201), Some(1_202)];
@@ -63,7 +59,7 @@ fn each_answer_does_what_it_says_and_undo_takes_all_back() {
     it.answer("r");
     assert_eq!(it.sizes(), [OLD[0], OLD[1], NEW[2]]);
     assert_eq!(it.size("Garden plan (1).pdf"), NEW[0]);
-    assert_eq!(it.trashed(), 1, "what was replaced is not in the trash");
+    assert_eq!(it.0.trashed(), 1, "what was replaced is not in the trash");
     it.0.run(maia_config::Command::Undo);
     assert_eq!(it.sizes(), OLD);
     assert_eq!(it.size("Garden plan (1).pdf"), None);
@@ -95,7 +91,7 @@ fn one_answer_is_enough_for_all() {
     it.0.click("taken/all");
     it.0.pause();
     it.0.click("taken/replace");
-    assert_eq!((it.sizes(), it.trashed()), (NEW, 3));
+    assert_eq!((it.sizes(), it.0.trashed()), (NEW, 3));
 }
 
 #[test]
@@ -157,7 +153,7 @@ fn a_question_left_open_waits_on_the_card_of_its_job() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(it.0.app().jobs.running.is_empty());
-    assert_eq!((it.sizes(), it.trashed()), (OLD, 0));
+    assert_eq!((it.sizes(), it.0.trashed()), (OLD, 0));
 }
 
 /// The most common answers are on the card itself, and a double click gives only one of them.
@@ -171,13 +167,13 @@ fn the_card_of_a_job_takes_an_answer() {
     let replace = it.0.at(&format!("job/{id}/Replace"));
     it.0.double_click(replace);
     it.0.rest();
-    assert_eq!((it.sizes(), it.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
+    assert_eq!((it.sizes(), it.0.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
     it.0.pause();
     it.0.click(&format!("job/{id}/Skip"));
     it.0.pause();
     it.0.click(&format!("job/{id}/Keep Both"));
     it.0.rest();
-    assert_eq!((it.sizes(), it.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
+    assert_eq!((it.sizes(), it.0.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
     assert_eq!(it.size("Seeds (1).csv"), NEW[2]);
 }
 
@@ -188,14 +184,14 @@ fn what_is_typed_as_it_comes_up_answers_nothing() {
         it.0.press(keys);
     }
     assert!(it.0.shows("“Garden plan.pdf” is already there"));
-    assert_eq!((it.sizes(), it.trashed()), (OLD, 0));
+    assert_eq!((it.sizes(), it.0.trashed()), (OLD, 0));
     it.answer("r");
     assert!(it.0.shows("“Letter to the council.txt” is already there"));
     // The next one is not answered with it, by a key or by a second press at the same place.
     it.0.press("r");
     it.0.click("taken/replace");
     it.0.click("taken/replace");
-    assert_eq!((it.sizes(), it.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
+    assert_eq!((it.sizes(), it.0.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
 }
 
 /// A window that was asked to copy `a.txt` over another while the person writes elsewhere.
@@ -232,9 +228,7 @@ fn it_does_not_take_the_keyboard_from_a_field() {
 #[test]
 fn it_does_not_take_the_keyboard_from_the_terminal() {
     let mut stage = copies_while(|stage| {
-        stage
-            .app()
-            .terminal_runs(maia_term::Program::new("/bin/cat"));
+        stage.terminal_prints("");
         stage.run(maia_config::Command::TerminalPanel);
     });
     stage.write("rks");
