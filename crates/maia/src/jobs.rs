@@ -12,6 +12,7 @@ use rune::{Tx, WakeKey};
 use crate::app::App;
 use crate::engines::Engines;
 use crate::files::After;
+use crate::quit::Quits;
 
 /// A question of a job, which waits until nobody types.
 const ASKS: WakeKey = WakeKey::new(5);
@@ -71,6 +72,8 @@ pub struct Jobs {
     pub running: Vec<Running>,
     /// What can be taken back.
     pub stack: Stack,
+    /// Whether the window goes once they are done.
+    pub quits: Quits,
     keeper: Keeper,
 }
 
@@ -82,6 +85,7 @@ impl Jobs {
         Self {
             running: Vec::new(),
             stack: Stack::default(),
+            quits: Quits::default(),
             keeper,
         }
     }
@@ -134,6 +138,7 @@ impl App {
     pub(crate) fn poll_work(&mut self, tx: &mut Tx) -> bool {
         let writes = tx.text_focused() || self.terminal_listens(tx);
         let changed = self.poll_jobs(writes);
+        self.poll_quit(tx);
         let mut all = self.jobs.running.iter();
         if all.any(|it| matches!(it.asked, Asked::Waits(_))) {
             // A field that is left tells nobody.

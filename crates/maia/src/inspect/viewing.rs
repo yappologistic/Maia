@@ -236,7 +236,7 @@ impl App {
         });
         if let Some(crate::keys::Meaning::Run(command)) = command {
             match command {
-                Command::Quit => tx.quit(),
+                Command::Quit => tx.request_quit(),
                 Command::ViewPictures => self.close_viewer(),
                 _ => {}
             }

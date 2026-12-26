@@ -177,7 +177,7 @@ impl App {
     pub fn finish(&mut self) {
         self.keep_workspace();
         self.finish_files();
-        self.jobs.finish();
+        self.finish_jobs();
         if let Some(picking) = &mut self.picking {
             // One window that asked for a file is not how the person left things.
             return picking.tell();

@@ -85,7 +85,7 @@ impl App {
                 panel.tab_mut().come_back();
             }
             Command::WidenPage => self.pages.fills = !self.pages.fills,
-            Command::Quit => tx.quit(),
+            Command::Quit => tx.request_quit(),
             _ => return false,
         }
         true
