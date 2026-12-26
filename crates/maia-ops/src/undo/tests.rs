@@ -1,0 +1,452 @@
+use std::fs;
+use std::path::PathBuf;
+
+use maia_base::{Wake, time};
+
+use super::keep::Keeper;
+use super::stack::MOST;
+use super::*;
+use crate::fixture::{Fixture, read, until, write};
+use crate::job::Task;
+use crate::job::clash::Conflict;
+use crate::transfer::Transfer;
+
+fn new(label: &str, kind: Kind) -> Record {
+    Record::New(Change {
+        label: label.into(),
+        kind,
+    })
+}
+
+#[test]
+fn every_change_is_taken_back_and_done_again_and_taken_back() {
+    let f = Fixture::new("undo");
+    f.write("a.txt", "a");
+    f.write("t.txt", "t");
+    f.write("pic", "original");
+    let pic = f.path("pic");
+    let mut stack = Stack::default();
+    let mut states = vec![f.tree()];
+    f.done(
+        Task::Rename(vec![(f.path("a.txt"), "b.txt".into())]),
+        &mut stack,
+    );
+    states.push(f.tree());
+    f.folder("to");
+    let mut transfer = Transfer::new(vec![f.path("b.txt")], f.path("to"));
+    f.done(Task::Copy(transfer.clone()), &mut stack);
+    states.push(f.tree());
+    transfer.otherwise = Conflict::Replace;
+    f.done(Task::Move(transfer), &mut stack);
+    states.push(f.tree());
+    f.done(Task::Trash(vec![f.path("t.txt")]), &mut stack);
+    states.push(f.tree());
+    // Changed in place, as a picture that is turned.
+    f.trash.put(&pic).unwrap();
+    f.write("pic", "turned");
+    stack.record(new("Rotate pic", Kind::Replaced(vec![pic])));
+    states.push(f.tree());
+    // The folder came between two of the changes.
+    states[0].insert(3, "to/".into());
+    states[1].insert(3, "to/".into());
+    for state in &mut states {
+        state.sort();
+    }
+    for _ in 0..2 {
+        for state in states.iter().rev().skip(1) {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), *state);
+        }
+        assert!(stack.next_undo().is_none());
+        for state in states.iter().skip(1) {
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), *state);
+        }
+        assert!(stack.next_redo().is_none());
+    }
+}
+
+#[test]
+fn what_is_in_the_way_stays_and_the_rest_is_taken_back() {
+    let f = Fixture::new("way");
+    for name in ["a", "b"] {
+        f.write(name, name);
+    }
+    let mut stack = Stack::default();
+    let both = Transfer::new(vec![f.path("a"), f.path("b")], f.folder("to"));
+    f.done(Task::Move(both), &mut stack);
+    f.write("a", "someone else's");
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 1);
+    assert_eq!(outcome.changed.gone, [f.path("to/b")]);
+    assert_eq!(f.tree(), ["a: someone else's", "b: b", "to/", "to/a: a"]);
+    // Redo has only what Undo did.
+    let expected = Kind::Move(vec![(f.path("b"), f.path("to/b"))]);
+    assert_eq!(stack.next_redo().unwrap().kind, expected);
+    // What is left waits for its place to be free.
+    let left = Kind::Move(vec![(f.path("a"), f.path("to/a"))]);
+    assert_eq!(stack.next_undo().unwrap().kind, left);
+    assert!(stack.has_rest(false) && !stack.has_rest(true));
+    fs::remove_file(f.path("a")).unwrap();
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), ["a: a", "b: b", "to/"]);
+    assert!(stack.next_undo().is_none());
+    // One that can't be done at all is tried twice, and then no longer in the way.
+    f.run(Task::Delete(vec![f.path("a")]));
+    for is_left in [true, false] {
+        assert_eq!(f.redo(&mut stack).problems.len(), 1);
+        assert_eq!(stack.next_redo().unwrap().kind == left, is_left);
+    }
+    assert!(f.redo(&mut stack).is_ok());
+    assert_eq!(f.tree(), ["to/", "to/b: b"]);
+    assert!(stack.next_redo().is_none());
+}
+
+#[test]
+fn an_undo_that_was_cancelled_can_go_on() {
+    let mut stack = Stack::default();
+    let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+    let (a, b) = (("/a".into(), "/to/a".into()), ("/b".into(), "/to/b".into()));
+    for (all, done, rest) in [
+        (
+            Kind::Trashed(paths(&["/a", "/b"])),
+            Some(Kind::Trashed(paths(&["/a"]))),
+            Some(Kind::Trashed(paths(&["/b"]))),
+        ),
+        (
+            Kind::Created(paths(&["/a"])),
+            None,
+            Some(Kind::Created(paths(&["/a"]))),
+        ),
+        (
+            Kind::Copied(paths(&["/a", "/b"]), paths(&["/b"])),
+            Some(Kind::Copied(paths(&["/b"]), paths(&["/b"]))),
+            Some(Kind::Copied(paths(&["/a"]), vec![])),
+        ),
+        // All moved back, but what one had replaced did not come.
+        (
+            Kind::MovedOver(vec![a.clone()], paths(&["/to/a"])),
+            Some(Kind::MovedOver(vec![a.clone()], vec![])),
+            Some(Kind::MovedOver(vec![], paths(&["/to/a"]))),
+        ),
+        // The folder has something else in it by now.
+        (
+            Kind::Sorted(vec![a.clone(), b.clone()], paths(&["/to"])),
+            Some(Kind::Sorted(vec![a, b], vec![])),
+            None,
+        ),
+    ] {
+        stack.record(new("It", all));
+        stack.undo().unwrap();
+        let done = done.map(|kind| Change {
+            label: "It".into(),
+            kind,
+        });
+        stack.record(Record::Undone(done));
+        assert_eq!(stack.next_undo().map(|change| &change.kind), rest.as_ref());
+        stack = Stack::default();
+    }
+}
+
+#[test]
+fn a_move_to_another_disk_is_taken_back_and_done_again() {
+    let f = Fixture::new("far-undo");
+    let Some(far) = f.far.clone() else { return };
+    f.write("a.txt", "new a");
+    f.write("box/inner.txt", "inner");
+    write(&far.join("a.txt"), "old a");
+    let mut transfer = Transfer::new(vec![f.path("a.txt"), f.path("box")], &far);
+    transfer.otherwise = Conflict::Replace;
+    let mut stack = Stack::default();
+    let before = f.tree();
+    f.done(Task::Move(transfer), &mut stack);
+    for _ in 0..2 {
+        assert_eq!(read(&far.join("a.txt")), "new a");
+        assert!(far.join("box/inner.txt").exists() && f.tree().is_empty());
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), before);
+        assert_eq!(read(&far.join("a.txt")), "old a");
+        assert!(!far.join("box").exists());
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+}
+
+#[test]
+fn tags_go_back_unless_they_changed_since() {
+    let f = Fixture::new("tags");
+    let paths = ["a", "b"].map(|name| f.write(name, name));
+    let set = |path: &PathBuf, tags: &str| {
+        let empty = rustix::fs::XattrFlags::empty();
+        rustix::fs::setxattr(path, "user.xdg.tags", tags.as_bytes(), empty).unwrap();
+    };
+    set(&paths[0], "red, work");
+    set(&paths[1], "changed since");
+    let tags = |tags: &[&str]| tags.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let change = |path: &PathBuf| (path.clone(), tags(&[]), tags(&["red", "work"]));
+    let mut stack = Stack::default();
+    stack.record(new(
+        "Tag 2 items",
+        Kind::Tagged(paths.iter().map(change).collect()),
+    ));
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 1);
+    let get = |path: &PathBuf| {
+        let mut value = [0; 64];
+        let length = rustix::fs::getxattr(path, "user.xdg.tags", &mut value[..]).ok()?;
+        Some(String::from_utf8_lossy(&value[..length]).into_owned())
+    };
+    assert_eq!(
+        (get(&paths[0]), get(&paths[1]).unwrap().as_str()),
+        (None, "changed since")
+    );
+    assert!(f.redo(&mut stack).is_ok());
+    assert_eq!(get(&paths[0]).unwrap(), "red,work");
+}
+
+#[test]
+fn a_new_change_ends_redo_and_one_goes_at_a_time() {
+    let mut stack = Stack::default();
+    for n in 0..MOST + 20 {
+        stack.record(new(&format!("Make {n}"), Kind::Created(vec!["/x".into()])));
+    }
+    let rows = rows(&stack);
+    assert_eq!(rows.len(), MOST);
+    assert_eq!(
+        (rows[0].label.as_str(), rows[MOST - 1].label.as_str()),
+        ("Make 119", "Make 20")
+    );
+    let undoing = stack.undo().unwrap();
+    assert!(stack.is_under_way() && stack.undo().is_none() && stack.redo().is_none());
+    stack.record(Record::Undone(Some(undoing.change)));
+    assert_eq!(stack.next_redo().unwrap().label, "Make 119");
+    stack.record(new(
+        "Rename",
+        Kind::Rename(vec![("/a".into(), "/b".into())]),
+    ));
+    assert!(stack.next_redo().is_none());
+}
+
+#[test]
+fn the_history_has_redo_on_top_and_counts_the_steps() {
+    let mut stack = Stack::default();
+    for name in ["one", "two", "three"] {
+        stack.record(new(name, Kind::Trashed(vec!["/a".into(), "/b".into()])));
+    }
+    for _ in 0..2 {
+        let undoing = stack.undo().unwrap();
+        stack.record(Record::Undone(Some(undoing.change)));
+    }
+    let rows = rows(&stack);
+    let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+    assert_eq!(labels, ["three", "two", "one"]);
+    assert_eq!(rows[1].detail, "Undone · Moved to the trash · 2 items");
+    assert_eq!(rows[2].detail, "Moved to the trash · 2 items");
+    let clock = rows[2].clock("");
+    assert!(clock.len() == 5 && clock.as_bytes()[2] == b':', "{clock}");
+    assert_eq!(rows[2].clock("%Y").len(), 4);
+    assert_eq!(steps_to(&stack, 0), Some((true, 2)));
+    assert_eq!(steps_to(&stack, 1), Some((true, 1)));
+    assert_eq!(steps_to(&stack, 2), Some((false, 1)));
+    assert_eq!(steps_to(&stack, 3), None);
+}
+
+fn kept(f: &Fixture, stack: &mut Stack) -> Keeper {
+    let mut keeper = Keeper::new(
+        f.root().parent().unwrap().join("undo.json"),
+        &f.trash,
+        &Wake::none(),
+    );
+    until("the lists to be read", || {
+        keeper.pump(stack);
+        !keeper.is_loading()
+    });
+    keeper
+}
+
+#[test]
+fn both_lists_outlast_a_restart() {
+    let f = Fixture::new("restart");
+    let mut stack = Stack::default();
+    let mut keeper = kept(&f, &mut stack);
+    f.write("a.txt", "a");
+    f.write("c.txt", "c");
+    f.write("over/c.txt", "old c");
+    stack.record(new(
+        "Gone",
+        Kind::Move(vec![(f.path("x"), f.path("nowhere/x"))]),
+    ));
+    f.done(
+        Task::Rename(vec![(f.path("a.txt"), "b.txt".into())]),
+        &mut stack,
+    );
+    f.done(
+        Task::NewFile(f.root().into(), "made.txt".into()),
+        &mut stack,
+    );
+    let mut over = Transfer::new(vec![f.path("c.txt")], f.path("over"));
+    over.otherwise = Conflict::Replace;
+    f.done(Task::Copy(over), &mut stack);
+    f.done(Task::Trash(vec![f.path("c.txt")]), &mut stack);
+    assert!(f.undo(&mut stack).is_ok());
+    keeper.finish(&mut stack);
+    let path = f.root().parent().unwrap().join("undo.json");
+    let written = fs::read(&path).unwrap();
+
+    let mut stack = Stack::default();
+    // Something done before the lists were read stays the newest.
+    stack.record(new("Fresh", Kind::Created(vec![f.write("fresh", "f")])));
+    kept(&f, &mut stack).finish(&mut stack);
+    let labels: Vec<String> = rows(&stack).into_iter().map(|row| row.label).collect();
+    let expected = [
+        "Fresh",
+        "Copy c.txt",
+        "Create made.txt",
+        "Rename a.txt to b.txt",
+    ];
+    assert_eq!(
+        labels, expected,
+        "without the one whose files are gone, nor Redo after a change"
+    );
+
+    // As if that had not been.
+    fs::write(&path, written).unwrap();
+    let mut stack = Stack::default();
+    kept(&f, &mut stack);
+    assert_eq!(stack.next_redo().unwrap().label, "Move c.txt to the trash");
+    // Its original went to the trash in the very second the change was written down.
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.read("over/c.txt"), "old c");
+    assert!(f.undo(&mut stack).is_ok() && f.undo(&mut stack).is_ok());
+    assert!(f.path("a.txt").exists() && !f.path("made.txt").exists());
+}
+
+#[test]
+fn windows_write_their_changes_to_one_file() {
+    let f = Fixture::new("windows");
+    let made = |name: &str| new(name, Kind::Created(vec![f.write(name, name)]));
+    let labels = |stack: &Stack| -> Vec<String> {
+        let label = |row: Row| format!("{}{}", if row.undone { "un" } else { "" }, row.label);
+        rows(stack).into_iter().map(label).collect()
+    };
+    let mut before = Stack::default();
+    let mut keeper = kept(&f, &mut before);
+    before.record(made("old"));
+    before.record(made("older"));
+    keeper.finish(&mut before);
+
+    let (mut a, mut b) = (Stack::default(), Stack::default());
+    let (mut keep_a, mut keep_b) = (kept(&f, &mut a), kept(&f, &mut b));
+    a.record(made("of a"));
+    assert!(!keep_a.pump(&mut a));
+    keep_a.finish(&mut a);
+    b.record(made("of b"));
+    keep_b.finish(&mut b);
+    assert_eq!(labels(&a), ["of a", "older", "old"], "its own only");
+    let mut next = Stack::default();
+    kept(&f, &mut next);
+    assert_eq!(labels(&next), ["of b", "of a", "older", "old"]);
+
+    // One takes back what both have. The other can't any more, nor does it bring it back.
+    for name in ["of a", "older"] {
+        assert!(f.undo(&mut a).is_ok(), "{name}");
+        assert!(!f.path(name).exists());
+    }
+    keep_a.finish(&mut a);
+    keep_b.look();
+    until("the other window to hear of it", || keep_b.pump(&mut b));
+    assert_eq!(labels(&b), ["of b", "old"]);
+    b.record(made("last"));
+    keep_b.finish(&mut b);
+    let mut next = Stack::default();
+    kept(&f, &mut next);
+    assert_eq!(
+        labels(&next),
+        ["unof a", "unolder", "last", "of b", "old"],
+        "what was undone can be done again"
+    );
+}
+
+#[test]
+fn what_another_window_took_back_is_known_with_the_next_change() {
+    let f = Fixture::new("late");
+    let mut a = Stack::default();
+    let mut keep_a = kept(&f, &mut a);
+    a.record(new("Make x", Kind::Created(vec![f.write("x", "x")])));
+    keep_a.finish(&mut a);
+    let mut b = Stack::default();
+    let mut keep_b = kept(&f, &mut b);
+    assert!(f.undo(&mut a).is_ok());
+    keep_a.finish(&mut a);
+    // Nobody told this one that the file was written.
+    b.record(new("Make y", Kind::Created(vec![f.write("y", "y")])));
+    keep_b.finish(&mut b);
+    assert!(keep_b.pump(&mut b));
+    assert_eq!(rows(&b).len(), 1);
+    let text = read(&f.root().parent().unwrap().join("undo.json"));
+    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(written["undo"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_file_has_its_old_shape_and_what_is_broken_in_it_is_left_out() {
+    let f = Fixture::new("shape");
+    let file = f.root().parent().unwrap().join("undo.json");
+    let there = f.write("b.txt", "b");
+    let (there, now) = (there.display(), time::now());
+    let text = format!(
+        r#"{{"undo":[
+            {{"at":1000,"label":"Too old","kind":{{"Created":["{there}"]}}}},
+            {{"at":{now},"label":"Move","kind":{{"MovedOver":[[["/no/b","{there}"]],["{there}"]]}}}},
+            {{"at":{now},"label":"Unknown","kind":{{"Shredded":["{there}"]}}}},
+            {{"at":"x"}},
+            {{"at":{now},"label":"Tag","kind":{{"Tagged":[["{there}",["red"],[]]]}}}}
+        ],"redo":[],"more":1}}"#
+    );
+    fs::write(&file, text).unwrap();
+    let mut stack = Stack::default();
+    let mut keeper = kept(&f, &mut stack);
+    let labels: Vec<String> = rows(&stack).into_iter().map(|row| row.label).collect();
+    assert_eq!(labels, ["Tag", "Move"]);
+    stack.record(new(
+        "Sync",
+        Kind::Synced(vec!["/a".into()], vec![], vec!["/b".into()]),
+    ));
+    keeper.finish(&mut stack);
+    let written: serde_json::Value = serde_json::from_str(&read(&file)).unwrap();
+    assert_eq!(
+        written["undo"][2]["kind"],
+        serde_json::json!({"Synced": [["/a"], [], ["/b"]]})
+    );
+    assert!(written["undo"][2]["at"].is_i64());
+    // Not JSON at all.
+    fs::write(&file, "{").unwrap();
+    let mut stack = Stack::default();
+    kept(&f, &mut stack);
+    assert_eq!(rows(&stack).len(), 0);
+}
+
+#[test]
+fn done_again_only_what_was_replaced_the_first_time_is_replaced() {
+    let f = Fixture::new("over-again");
+    f.write("a", "new a");
+    f.write("b", "new b");
+    f.write("to/a", "old a");
+    let mut transfer = Transfer::new(vec![f.path("a"), f.path("b")], f.path("to"));
+    transfer.otherwise = Conflict::Replace;
+    let mut stack = Stack::default();
+    f.done(Task::Move(transfer), &mut stack);
+    f.undo(&mut stack);
+    // Nothing was in the way of this one then.
+    f.write("to/b", "someone else's");
+    let outcome = f.redo(&mut stack);
+    assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+    assert_eq!(
+        f.tree(),
+        ["b: new b", "to/", "to/a: new a", "to/b: someone else's"]
+    );
+}

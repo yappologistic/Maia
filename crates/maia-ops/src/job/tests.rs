@@ -1,0 +1,364 @@
+//! Jobs as the interface sees them: their turns, their questions, pausing and cancelling.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use super::*;
+use crate::copy::tests::STUCK;
+use crate::fixture::{Fixture, over, until};
+use crate::transfer::Transfer;
+
+fn copy(f: &Fixture, name: &str, into: &str) -> Job {
+    let into = f.folder(into);
+    let transfer = Transfer::new(vec![f.path(name)], into);
+    f.engine.start(Task::Copy(transfer), false)
+}
+
+fn waits_for(job: &Job, label: &str) {
+    let behind = Phase::Waiting(label.to_owned());
+    until("its place in the line", || job.progress().phase == behind);
+}
+
+#[test]
+fn jobs_on_one_disk_take_turns() {
+    let f = Fixture::new("queue");
+    f.write(STUCK, "x");
+    f.write("small.txt", "small");
+    f.write("moved.txt", "moved");
+    let first = copy(&f, STUCK, "out1");
+    until("the first to hold the disk", || {
+        f.engine.running() == [first.id]
+    });
+    let second = copy(&f, "small.txt", "out2");
+    let label = format!("Copying {STUCK}");
+    waits_for(&second, &label);
+    // A rename on the same disk goes ahead.
+    let elsewhere = Transfer::new(vec![f.path("moved.txt")], f.folder("elsewhere"));
+    assert!(f.run(Task::Move(elsewhere)).is_ok());
+    // Told to start now, one does, though the first still has the disk.
+    let third = copy(&f, "small.txt", "out3");
+    waits_for(&third, &label);
+    third.start_now();
+    assert!(over(&third).is_ok());
+    assert_eq!(f.read("out3/small.txt"), "small");
+    // Cancelled while it waits: over, and nothing copied.
+    let fourth = copy(&f, "small.txt", "out4");
+    waits_for(&fourth, &label);
+    fourth.cancel();
+    assert!(over(&fourth).cancelled);
+    assert!(!f.path("out4/small.txt").exists());
+    if let Some(far) = &f.far {
+        // Another disk is another line.
+        fs::write(far.join("there.txt"), "there").unwrap();
+        let there = Transfer::new(vec![far.join("there.txt")], far.join("out"));
+        fs::create_dir(far.join("out")).unwrap();
+        assert!(f.run(Task::Copy(there)).is_ok());
+    }
+    assert!(!second.is_finished() && !f.path("out2/small.txt").exists());
+    first.cancel();
+    assert!(over(&second).is_ok());
+    assert_eq!(f.engine.running(), [0; 0]);
+}
+
+#[test]
+fn waiting_jobs_go_in_the_order_they_are_put() {
+    let f = Fixture::new("order");
+    f.write(STUCK, "x");
+    let first = copy(&f, STUCK, "out");
+    until("the first to hold the disk", || {
+        f.engine.running() == [first.id]
+    });
+    let mut jobs = Vec::new();
+    for name in ["a", "b", "c", "d"] {
+        f.write(name, name);
+        jobs.push(copy(&f, name, "out"));
+        let count = jobs.len();
+        until("it to stand in line", || f.engine.waiting().len() == count);
+    }
+    let ids: Vec<u64> = jobs.iter().map(|job| job.id).collect();
+    let [a, b, c, last] = ids[..] else { panic!() };
+    assert_eq!(f.engine.waiting(), [a, b, c, last]);
+    f.engine.move_to(last, Some(a));
+    assert_eq!(f.engine.waiting(), [last, a, b, c]);
+    f.engine.move_to(a, None);
+    assert_eq!(f.engine.waiting(), [last, b, c, a]);
+    f.engine.move_to(c, Some(b));
+    assert_eq!(f.engine.waiting(), [last, c, b, a]);
+    // One that runs, and one that is not there, stay out of it.
+    f.engine.move_to(first.id, Some(last));
+    f.engine.move_to(99, Some(last));
+    assert_eq!(f.engine.waiting(), [last, c, b, a]);
+    let (text, _) = summary(jobs.iter().chain([&first])).unwrap();
+    assert!(text.starts_with("5 jobs · "), "{text}");
+    first.cancel();
+    for job in &jobs {
+        assert!(over(job).is_ok());
+    }
+    assert_eq!(summary(&jobs), None);
+    // Each began to work when those before it were done.
+    let changed = |name: &str| {
+        use std::os::unix::fs::MetadataExt;
+        let about = fs::metadata(f.path("out").join(name)).unwrap();
+        (about.ctime(), about.ctime_nsec())
+    };
+    let order = ["d", "c", "b", "a"].map(changed);
+    assert!(order.is_sorted(), "{order:?}");
+}
+
+#[test]
+fn a_paused_job_stands_still_and_its_time_too() {
+    let f = Fixture::new("pause");
+    for n in 0..200 {
+        f.write(&format!("src/{n}"), "x");
+    }
+    f.folder("out");
+    let transfer = Transfer::new(vec![f.path("src")], f.path("out"));
+    let state = State::new(Wake::none());
+    state.pause(true);
+    let engine = Engine { ..f.engine.clone() };
+    let job = Job {
+        id: 1,
+        label: Label::new(Verb::Copy, "src"),
+        task: Arc::new(Task::Copy(transfer)),
+        state: Arc::new(state),
+        outcome: Arc::default(),
+        queue: Arc::default(),
+    };
+    let running = job.clone();
+    start("test", move || engine.run(&running, false)).unwrap();
+    until("it to stand still", || {
+        job.progress().phase == Phase::Paused
+    });
+    let before = job.progress();
+    std::thread::sleep(Duration::from_millis(80));
+    let after = job.progress();
+    assert_eq!((before.files.done, after.files.done), (0, 0));
+    assert!(
+        after.active.abs_diff(before.active) < Duration::from_millis(40),
+        "{after:?}"
+    );
+    assert_eq!(after.pace(), "paused");
+    assert!(job.is_paused());
+    job.resume();
+    assert!(over(&job).is_ok());
+    assert_eq!(job.progress().files.done, 200);
+    let ended = job.progress().active;
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(job.progress().active, ended);
+}
+
+fn asked(job: &Job, name: &str) -> Clash {
+    let mut found = None;
+    until("the question", || {
+        if let Phase::Asking(clash) = job.progress().phase
+            && clash.name() == name
+        {
+            found = Some(clash);
+        }
+        found.is_some()
+    });
+    found.unwrap()
+}
+
+#[test]
+fn a_job_asks_about_taken_names_when_it_comes_to_them() {
+    let f = Fixture::new("ask");
+    for name in ["a", "b", "c", "d"] {
+        f.write(&format!("src/{name}.txt"), &format!("new {name}"));
+    }
+    for name in ["a", "b", "c"] {
+        f.write(&format!("out/{name}.txt"), &format!("old {name}"));
+    }
+    f.write("src/box/new.txt", "new");
+    f.write("out/box/old.txt", "old");
+    let two_days = SystemTime::now() - Duration::from_mins(2 * 24 * 60 + 1);
+    let old = fs::File::options()
+        .write(true)
+        .open(f.path("out/a.txt"))
+        .unwrap();
+    old.set_modified(two_days).unwrap();
+    let asking = |names: &[&str], task: fn(Transfer) -> Task| {
+        let sources: Vec<PathBuf> = names.iter().map(|name| f.path("src").join(name)).collect();
+        let mut transfer = Transfer::new(sources, f.path("out"));
+        transfer.otherwise = Conflict::Ask;
+        f.engine.start(task(transfer), false)
+    };
+    let answer = |conflict: Conflict, for_all: bool| Answer { conflict, for_all };
+
+    let job = asking(&["a.txt", "b.txt", "c.txt", "d.txt"], Task::Copy);
+    let clash = asked(&job, "a.txt");
+    assert_eq!(
+        (clash.note.as_str(), clash.folders, clash.others),
+        ("older by 2 days", false, 2)
+    );
+    std::thread::sleep(Duration::from_millis(60));
+    let progress = job.progress();
+    assert!(progress.active < Duration::from_millis(50), "{progress:?}");
+    job.answer(answer(Conflict::Replace, false));
+    assert_eq!(asked(&job, "b.txt").others, 1);
+    assert_eq!(f.read("out/a.txt"), "new a");
+    assert_eq!(f.trash.list().len(), 1);
+    job.answer(answer(Conflict::Skip, true));
+    assert!(over(&job).is_ok());
+    let texts = ["b", "c", "d"].map(|name| f.read(&format!("out/{name}.txt")));
+    assert_eq!(texts, ["old b", "old c", "new d"]);
+
+    let job = asking(&["box"], Task::Copy);
+    assert!(asked(&job, "box").folders);
+    job.answer(answer(Conflict::Merge, false));
+    assert!(over(&job).is_ok());
+    assert!(f.path("out/box/old.txt").exists() && f.path("out/box/new.txt").exists());
+
+    let job = asking(&["b.txt"], Task::Move);
+    asked(&job, "b.txt");
+    job.answer(answer(Conflict::KeepBoth, false));
+    assert!(over(&job).is_ok());
+    assert!(!f.path("src/b.txt").exists());
+    assert_eq!(f.read("out/b (1).txt"), "new b");
+
+    f.write("src/z.txt", "z");
+    let job = asking(&["c.txt", "z.txt"], Task::Copy);
+    asked(&job, "c.txt");
+    job.cancel();
+    assert!(over(&job).cancelled);
+    assert!(!f.path("out/z.txt").exists());
+    assert_eq!(f.read("out/c.txt"), "old c");
+}
+
+#[test]
+fn an_answer_that_comes_late_answers_nothing() {
+    let state = State::new(Wake::none());
+    state.answer(Answer {
+        conflict: Conflict::Replace,
+        for_all: true,
+    });
+    let clash = Clash {
+        from: "/a".into(),
+        there: "/b".into(),
+        note: String::new(),
+        folders: false,
+        others: 0,
+    };
+    std::thread::scope(|scope| {
+        let asking = scope.spawn(|| state.ask(clash));
+        until("the question", || {
+            matches!(state.progress().phase, Phase::Asking(_))
+        });
+        state.answer(Answer {
+            conflict: Conflict::Skip,
+            for_all: false,
+        });
+        assert_eq!(asking.join().unwrap().unwrap().conflict, Conflict::Skip);
+    });
+}
+
+#[test]
+fn new_things_get_a_free_name_and_are_taken_back() {
+    let f = Fixture::new("create");
+    f.write("New folder/x", "x");
+    f.write("target.txt", "t");
+    let mut stack = crate::undo::Stack::default();
+    let root = f.root().to_path_buf();
+    let made = f.done(
+        Task::NewFolder(root.clone(), "New folder".into()),
+        &mut stack,
+    );
+    assert_eq!(made.made, [f.path("New folder (1)")]);
+    assert_eq!(stack.next_undo().unwrap().label, "Create New folder");
+    f.done(
+        Task::NewFile(root.clone(), "New file.txt".into()),
+        &mut stack,
+    );
+    assert_eq!(f.read("New file.txt"), "");
+    let link = |plain, into: PathBuf| Task::Link {
+        targets: vec![f.path("target.txt")],
+        into,
+        plain,
+    };
+    f.done(link(false, root.clone()), &mut stack);
+    f.done(link(true, f.folder("links")), &mut stack);
+    for name in ["target.txt (link)", "links/target.txt"] {
+        assert_eq!(fs::read_link(f.path(name)).unwrap(), f.path("target.txt"));
+    }
+    for _ in 0..4 {
+        assert!(f.undo(&mut stack).is_ok());
+    }
+    assert_eq!(
+        f.tree(),
+        ["New folder/", "New folder/x: x", "links/", "target.txt: t"]
+    );
+    for bad in ["", "a/b", ".."] {
+        assert_eq!(
+            f.run(Task::NewFolder(root.clone(), bad.into()))
+                .problems
+                .len(),
+            1
+        );
+    }
+    let nowhere = f.run(Task::NewFile(f.path("nowhere"), "a".into()));
+    assert_eq!(nowhere.problems.len(), 1);
+}
+
+#[test]
+fn what_is_restored_goes_back_to_the_trash_with_undo() {
+    let f = Fixture::new("back");
+    f.write("a", "old");
+    f.run(Task::Trash(vec![f.path("a")]));
+    let item = f.trash.list();
+    f.write("a", "new");
+    // Its place is taken: that is said, and nothing is lost.
+    let refused = f.run(Task::Restore(item.clone()));
+    assert_eq!(refused.problems.len(), 1);
+    assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("new", 1));
+
+    let mut stack = crate::undo::Stack::default();
+    let over = f.run(Task::RestoreOver(item));
+    assert!(over.is_ok());
+    assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("old", 1));
+    stack.record(over.record.unwrap());
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("new", 1));
+
+    fs::remove_file(f.path("a")).unwrap();
+    let plain = f.run(Task::Restore(f.trash.list()));
+    stack.record(plain.record.unwrap());
+    assert_eq!(f.read("a"), "old");
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!((f.tree().len(), f.trash.list().len()), (0, 1));
+}
+
+#[test]
+fn trashed_deleted_and_restored() {
+    let f = Fixture::new("away");
+    for name in ["a", "b", "c"] {
+        f.write(name, name);
+    }
+    let mut stack = crate::undo::Stack::default();
+    let some = vec![f.path("a"), f.path("missing"), f.path("b")];
+    let outcome = f.run(Task::Trash(some));
+    assert_eq!(outcome.problems.len(), 1);
+    assert_eq!(outcome.changed.gone, [f.path("a"), f.path("b")]);
+    let Some(crate::undo::Record::New(change)) = &outcome.record else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(change.label, "Move 3 items to the trash");
+    assert_eq!(change.kind.count(), 2, "only what went");
+    stack.record(outcome.record.unwrap());
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), ["a: a", "b: b", "c: c"]);
+
+    f.run(Task::Trash(vec![f.path("a"), f.path("b")]));
+    let items = f.trash.list();
+    let (a, b): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|item| item.original == f.path("a"));
+    let restored = f.run(Task::Restore(a));
+    assert!(restored.is_ok());
+    assert_eq!(f.read("a"), "a");
+    assert!(f.run(Task::Purge(b)).is_ok());
+    assert_eq!(f.trash.list().len(), 0);
+    let gone = f.run(Task::Delete(vec![f.path("c")]));
+    assert!(gone.is_ok() && gone.record.is_none());
+    assert_eq!(f.tree(), ["a: a"]);
+}

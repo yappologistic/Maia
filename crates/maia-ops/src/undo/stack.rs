@@ -1,0 +1,263 @@
+//! What Undo can take back and Redo can do again, the newest of each last.
+
+use std::collections::{HashSet, VecDeque};
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use super::{Change, Kind, Version};
+
+/// The most changes each list holds. Older ones go: nobody steps back a hundred times, and each
+/// may name thousands of files.
+pub(super) const MOST: usize = 100;
+
+/// A change and when it was made, or taken back. Shared with the thread that writes the lists,
+/// so that writing them copies nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Entry {
+    /// Tells it from every other, in the file and in other windows too.
+    pub(super) id: u64,
+    pub(super) change: Arc<Change>,
+    pub(super) at: SystemTime,
+    /// It is what an Undo or Redo left undone of a change.
+    is_rest: bool,
+    /// The files it made in the place of others, as they were then. Turned once more, those need
+    /// not be kept.
+    pub(super) made: Made,
+}
+
+/// Files, and which version of each it is.
+pub type Made = Vec<(PathBuf, Version)>;
+
+impl Entry {
+    pub(super) fn new(change: Change, at: SystemTime) -> Self {
+        Self {
+            id: fresh_id(),
+            change: Arc::new(change),
+            at,
+            is_rest: false,
+            made: Made::new(),
+        }
+    }
+}
+
+/// One that no other window makes: it is random.
+fn fresh_id() -> u64 {
+    RandomState::new().build_hasher().finish()
+}
+
+/// A change to be taken back or done again, as the task of a job.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Undoing {
+    /// The change.
+    pub change: Change,
+    /// When it was made, or taken back. A version of a file that went to the trash later is not
+    /// the one it is about.
+    pub at: SystemTime,
+    /// Do it again instead of taking it back.
+    pub again: bool,
+}
+
+/// What a job adds to the lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Record {
+    /// Something new was done. What was undone before it can't be done again.
+    New(Change),
+    /// As much of a change as could be taken back, for Redo; none when nothing could.
+    Undone(Option<Change>),
+    /// As much of a change as could be done again, for Undo.
+    Redone(Option<Change>),
+    /// Files were changed in place, and these are the new ones. With no change, the newest one was
+    /// carried further, and one Undo still goes back to what is in the trash.
+    Renewed(Option<Change>, Made),
+}
+
+/// Both lists.
+#[derive(Clone, Debug, Default)]
+pub struct Stack {
+    pub(super) undo: VecDeque<Entry>,
+    pub(super) redo: VecDeque<Entry>,
+    /// The one that is being taken back or, with `true`, done again. The next waits for what
+    /// comes of it.
+    under_way: Option<(Entry, bool)>,
+    /// Those that left the lists because of what was done, for other windows that have them too.
+    pub(super) gone: Vec<u64>,
+    /// Counts every change to the lists, for the file that keeps them.
+    pub(super) generation: u64,
+}
+
+impl Stack {
+    /// Adds what a job did. What it could not take back, or do again, stays where it was, to be
+    /// tried once more.
+    pub fn record(&mut self, record: Record) {
+        let entry = |change| Entry::new(change, SystemTime::now());
+        self.generation += 1;
+        match record {
+            Record::New(change) => {
+                self.end_redo();
+                add(&mut self.undo, entry(change));
+            }
+            Record::Renewed(Some(change), made) => {
+                self.end_redo();
+                let entry = entry(change);
+                add(&mut self.undo, Entry { made, ..entry });
+            }
+            Record::Renewed(None, made) => {
+                if let Some(newest) = self.undo.back_mut() {
+                    // Not what another window knows of it any more.
+                    self.gone
+                        .push(std::mem::replace(&mut newest.id, fresh_id()));
+                    newest.made = made;
+                }
+            }
+            Record::Undone(change) => {
+                self.keep_rest(change.as_ref());
+                if let Some(change) = change {
+                    add(&mut self.redo, entry(change));
+                }
+            }
+            Record::Redone(change) => {
+                self.keep_rest(change.as_ref());
+                if let Some(change) = change {
+                    add(&mut self.undo, entry(change));
+                }
+            }
+        }
+    }
+
+    fn end_redo(&mut self) {
+        self.gone.extend(self.redo.drain(..).map(|entry| entry.id));
+    }
+
+    /// Another window took these back, did them again, or did something after which they can't
+    /// be. True when one was here.
+    pub(super) fn forget(&mut self, gone: &HashSet<u64>) -> bool {
+        let before = self.undo.len() + self.redo.len();
+        for list in [&mut self.undo, &mut self.redo] {
+            list.retain(|entry| !gone.contains(&entry.id));
+        }
+        self.undo.len() + self.redo.len() != before
+    }
+
+    /// Puts back what is left of the change under way when `done` of it is done. A rest of which
+    /// nothing could be done the second time goes: it would be in the way of all that is older.
+    fn keep_rest(&mut self, done: Option<&Change>) {
+        let Some((entry, again)) = self.under_way.take() else {
+            return;
+        };
+        if entry.is_rest && done.is_none() {
+            return;
+        }
+        let rest = entry
+            .change
+            .kind
+            .without(done.map(|done| &done.kind), again);
+        let Some(kind) = rest else { return };
+        let list = if again {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        };
+        let change = Arc::new(Change {
+            label: entry.change.label.clone(),
+            kind,
+        });
+        let rest = Entry {
+            id: fresh_id(),
+            change,
+            is_rest: true,
+            ..entry
+        };
+        add(list, rest);
+    }
+
+    /// The newest change, to be taken back by a job whose record then has to come here. `None`
+    /// when there is none, or while another is under way.
+    pub fn undo(&mut self) -> Option<Undoing> {
+        self.take(false)
+    }
+
+    /// The change taken back last, to be done again. As [`undo`](Self::undo).
+    pub fn redo(&mut self) -> Option<Undoing> {
+        self.take(true)
+    }
+
+    fn take(&mut self, again: bool) -> Option<Undoing> {
+        if self.under_way.is_some() {
+            return None;
+        }
+        let list = if again {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        };
+        let entry = list.pop_back()?;
+        self.gone.push(entry.id);
+        self.generation += 1;
+        let undoing = Undoing {
+            change: Change::clone(&entry.change),
+            at: entry.at,
+            again,
+        };
+        self.under_way = Some((entry, again));
+        Some(undoing)
+    }
+
+    /// Whether one is being taken back or done again right now.
+    pub fn is_under_way(&self) -> bool {
+        self.under_way.is_some()
+    }
+
+    /// Whether the last Undo, or with `again` Redo, left something of a change that the next one
+    /// would go on with.
+    pub fn has_rest(&self, again: bool) -> bool {
+        let list = if again { &self.redo } else { &self.undo };
+        list.back().is_some_and(|entry| entry.is_rest)
+    }
+
+    /// What Undo would take back.
+    pub fn next_undo(&self) -> Option<&Change> {
+        self.undo.back().map(|entry| &*entry.change)
+    }
+
+    /// What Redo would do again.
+    pub fn next_redo(&self) -> Option<&Change> {
+        self.redo.back().map(|entry| &*entry.change)
+    }
+
+    /// What the newest change made in the place of just these files, if it did. Turning pictures
+    /// again then needs no second Undo: their originals are in the trash already.
+    pub fn just_replaced(&self, paths: &[PathBuf]) -> Made {
+        let newest = self.undo.back();
+        let newest = newest.filter(|entry| match &entry.change.kind {
+            Kind::Replaced(last) => last == paths,
+            _ => false,
+        });
+        newest.map_or_else(Made::new, |entry| entry.made.clone())
+    }
+
+    /// Puts what the last run left under what was done since this one began. A change made since
+    /// leaves nothing to do again.
+    pub(super) fn restore(&mut self, mut undo: VecDeque<Entry>, redo: VecDeque<Entry>) {
+        let fresh = !self.undo.is_empty();
+        undo.append(&mut self.undo);
+        cap(&mut undo);
+        self.undo = undo;
+        if !fresh && self.redo.is_empty() {
+            self.redo = redo;
+        } else {
+            self.gone.extend(redo.into_iter().map(|entry| entry.id));
+        }
+        self.generation += 1;
+    }
+}
+
+fn add(list: &mut VecDeque<Entry>, entry: Entry) {
+    list.push_back(entry);
+    cap(list);
+}
+
+fn cap(list: &mut VecDeque<Entry>) {
+    list.drain(..list.len().saturating_sub(MOST));
+}
