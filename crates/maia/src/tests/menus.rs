@@ -289,7 +289,7 @@ fn an_action_of_the_persons_own_is_in_the_menu_and_asks_first() {
         confirm: true,
         ..Default::default()
     }];
-    std::os::unix::fs::symlink("/bin/sh", stage.folder.path().join("tools/sh")).unwrap();
+    assert!(stage.lend(&["sh"]));
     menu_of(&mut stage, "b.png");
     assert!(!has(&stage, "Mark"));
     stage.press("escape");
