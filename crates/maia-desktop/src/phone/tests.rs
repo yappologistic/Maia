@@ -207,18 +207,30 @@ fn bsdtar() -> Option<Tool> {
     is_it.then(|| Tool::program(&found).unwrap().env("LC_ALL", "C.UTF-8"))
 }
 
+/// What unpacks `zip` into the folder `to`.
+#[cfg(not(windows))]
+fn unpacker(zip: &Path, to: &Path) -> Option<Tool> {
+    Some(bsdtar()?.arg("-xf").arg(zip).arg("-C").arg(to))
+}
+
+/// bsdtar gives up there on letters that the language of the system has not. This reads names
+/// as people's own programs do.
+#[cfg(windows)]
+fn unpacker(zip: &Path, to: &Path) -> Option<Tool> {
+    const UNPACK: &str = "$ErrorActionPreference = 'Stop'; \
+        Add-Type -AssemblyName System.IO.Compression.FileSystem; \
+        [IO.Compression.ZipFile]::ExtractToDirectory($env:ZIP, $env:TO)";
+    let tool = Tools::system().tool("powershell").ok()?;
+    let tool = tool.env("ZIP", zip).env("TO", to);
+    Some(tool.args(["-NoProfile", "-NonInteractive", "-Command", UNPACK]))
+}
+
 /// Unpacks what was sent.
 fn unpacked(at: &Path, body: &[u8], name: &str) -> Option<PathBuf> {
     let (zip, to) = (at.join(format!("{name}.zip")), at.join(name));
     fs::write(&zip, body).unwrap();
     fs::create_dir_all(&to).unwrap();
-    let answer = bsdtar()?
-        .arg("-xf")
-        .arg(zip)
-        .arg("-C")
-        .arg(&to)
-        .run()
-        .unwrap();
+    let answer = unpacker(&zip, &to)?.run().unwrap();
     assert!(answer.ok(), "{}", answer.complaint);
     Some(to)
 }
@@ -238,7 +250,11 @@ fn a_folder_goes_as_a_zip() {
         let inner = out.join("@bøx/inner.txt");
         assert_eq!(fs::read_to_string(&inner).unwrap(), "inside");
         let changed = |path: &Path| time::seconds(path.metadata().unwrap().modified().unwrap());
-        assert_eq!(changed(&inner), changed(&at.join("@bøx/inner.txt")));
+        let apart = changed(&inner) - changed(&at.join("@bøx/inner.txt"));
+        assert!(
+            apart.abs() <= 2,
+            "a zip of old counts in two seconds: {apart}"
+        );
     }
     let (_, body, sent) = ask(&one, "HEAD /s3cret/ HTTP/1.1\r\n\r\n");
     assert!(body.is_empty() && sent.is_none());
