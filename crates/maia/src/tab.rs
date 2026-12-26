@@ -469,15 +469,9 @@ impl Tab {
         self.read(rules, shop);
     }
 
-    /// Reads the place again. What is chosen stays, and what is listed until the new is there.
-    pub fn read_again(&mut self, rules: &Rules, shop: &Workshop) {
-        if self.restore.is_none() {
-            self.restore = Some(self.moment());
-        }
-        self.read(rules, shop);
-    }
-
-    fn read(&mut self, rules: &Rules, shop: &Workshop) {
+    /// Reads the place, again when it is listed already: that list stays until the new is there,
+    /// and what is chosen by then stays chosen.
+    pub fn read(&mut self, rules: &Rules, shop: &Workshop) {
         if self.newest().root() != self.path {
             self.forget_coming();
         }
@@ -541,7 +535,11 @@ impl Tab {
         self.unseen = None;
         self.reading = Reading::Done;
         let mut listing = Listing::new(&self.path);
-        listing.push(batch);
+        if self.is_tree() && self.newest().root() == self.path {
+            listing = self.newest().clone();
+        }
+        // The folders that are open in the list are on their way too.
+        listing.begin_again(batch, |below| self.open.contains(&self.path.join(below)));
         self.show(listing);
     }
 

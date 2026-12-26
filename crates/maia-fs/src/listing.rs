@@ -5,7 +5,7 @@
 //! so a copy for a worker costs next to nothing, and an item is a number.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -654,7 +654,7 @@ impl Listing {
                     );
                 });
             } else {
-                let names: std::collections::HashSet<&[u8]> =
+                let names: HashSet<&[u8]> =
                     names.iter().map(|name| name.as_encoded_bytes()).collect();
                 self.each(items, |id, item| {
                     found.extend(names.contains(item.name()).then_some(id));
@@ -712,17 +712,20 @@ impl Listing {
         true
     }
 
-    /// Drops the folders for which `keep` says no, by their path below the root. Item numbers
+    /// Puts what was read of the root in place of everything but the folders below it that `keep`
+    /// names by their path there: those stay until they are read again themselves. Item numbers
     /// change.
-    pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
+    pub fn begin_again(&mut self, root: impl Into<Arc<Batch>>, keep: impl Fn(&Path) -> bool) {
         let mut fresh = Self::new(&self.root);
-        for batch in std::mem::take(&mut self.batches) {
-            let stays = match &*batch.parents {
-                [only] => keep(batch.parent_path(only)),
-                _ => true,
-            };
-            if stays {
-                fresh.push(batch);
+        fresh.push(root);
+        let mut kept = HashSet::new();
+        for batch in &self.batches {
+            if let [only] = &*batch.parents {
+                let below = batch.parent_path(only);
+                // A walk may have read one in several pieces.
+                if below != Path::new("") && keep(below) && kept.insert(below) {
+                    fresh.push(Arc::clone(batch));
+                }
             }
         }
         *self = fresh;
@@ -846,8 +849,19 @@ mod tests {
         assert_eq!(listing.end(), 4);
         assert_eq!(listing.path(2).unwrap(), Path::new("/r/a/new"));
         assert_eq!(listing.path(3).unwrap(), Path::new("/r/a/b/x"));
-        listing.retain(|below| below != Path::new("a/b"));
-        assert_eq!(listing.end(), 3);
+    }
+
+    #[test]
+    fn a_root_that_is_read_again_keeps_the_folders_that_are_named() {
+        let mut listing = sample();
+        let mut root = Builder::default();
+        root.folder(Path::new(""), false);
+        root.item(b"other", &About::default());
+        listing.begin_again(root.finish(), |below| below == Path::new("a/b"));
+        let paths: Vec<_> = (0..listing.end())
+            .filter_map(|id| listing.path(id))
+            .collect();
+        assert_eq!(paths, [Path::new("/r/other"), Path::new("/r/a/b/x")]);
     }
 
     #[test]

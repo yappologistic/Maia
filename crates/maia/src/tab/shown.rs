@@ -146,7 +146,7 @@ impl Tab {
         if self.flat != flat {
             self.flat = flat;
             self.smart = None;
-            self.read_again(rules, shop);
+            self.read(rules, shop);
         }
     }
 

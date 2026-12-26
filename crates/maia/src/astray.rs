@@ -31,7 +31,7 @@ impl App {
     pub fn look_for_lost(&mut self) {
         for tab in self.panels.iter_mut().flat_map(Panel::tabs_mut) {
             if tab.waits() {
-                tab.read_again(&self.rules, &self.engines.shop);
+                tab.read(&self.rules, &self.engines.shop);
             }
         }
     }

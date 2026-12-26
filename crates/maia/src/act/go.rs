@@ -125,7 +125,7 @@ impl App {
         self.refresh_git_page();
         let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
         if let Some(tab) = self.tab_of_mut(id) {
-            tab.read_again(&rules, &shop);
+            tab.read(&rules, &shop);
         }
         self.sidebar.look(&self.engines);
     }

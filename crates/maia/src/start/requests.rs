@@ -208,7 +208,7 @@ impl App {
                     panel.show(at);
                     panel.tab_mut().choose_when_read(&moment.chosen);
                     let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
-                    self.tab_mut().read_again(&rules, &shop);
+                    self.tab_mut().read(&rules, &shop);
                 }
                 None => self.new_tab(id, moment, true),
             }

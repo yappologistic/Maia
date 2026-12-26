@@ -72,7 +72,7 @@ impl App {
     pub fn drives_changed(&mut self) {
         for tab in self.panels.iter_mut().flat_map(Panel::tabs_mut) {
             if place::is_computer(&tab.path) {
-                tab.read_again(&self.rules, &self.engines.shop);
+                tab.read(&self.rules, &self.engines.shop);
             }
         }
     }
