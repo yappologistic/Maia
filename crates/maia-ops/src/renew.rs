@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use maia_base::files::{may_write, open_plain};
+use maia_base::files::{copy_attributes, may_write, open_plain};
 use maia_base::folder::About;
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +16,6 @@ use crate::job::{Work, name_of};
 use crate::landing::{self, Old};
 use crate::place::Place;
 use crate::remove;
-use crate::sys::copying::copy_attributes;
 
 /// What tells one version of a file from the next. One changed twice within a second is told
 /// apart too. All of it is what the disk says, whose clock may be another than ours.
@@ -128,8 +127,9 @@ impl Renewal {
         // Only somebody who may write to a file can have all of it reach the disk everywhere.
         let mut options = fs::OpenOptions::new();
         let new = options.read(true).write(true).open(part.path())?;
+        // One that is read only would take none of them.
+        copy_attributes(&self.old, &new, true);
         new.set_permissions(self.old.metadata()?.permissions())?;
-        copy_attributes(&self.old, &new);
         state.settling();
         new.sync_data()?;
         if Version::of(&self.path)? != Version::from(&self.about) {

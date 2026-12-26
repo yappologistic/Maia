@@ -17,7 +17,8 @@ use windows::Win32::Storage::FileSystem::{
     ReplaceFileW,
 };
 
-use super::wide;
+pub(crate) use super::copying::from_the_disk;
+use super::{attributes, wide};
 use crate::names::Unfit;
 
 /// Nothing among the files of a folder makes opening wait here.
@@ -238,6 +239,10 @@ pub(crate) fn is_in_use(error: &io::Error) -> bool {
     error
         .raw_os_error()
         .is_some_and(|code| known.contains(&code))
+}
+
+pub(crate) fn copy_attributes(from: &File, to: &File, moved: bool) {
+    attributes::copy(from, to, moved);
 }
 
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,

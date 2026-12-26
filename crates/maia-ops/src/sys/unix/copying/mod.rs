@@ -9,6 +9,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 
+use maia_base::files::copy_attributes;
 use maia_base::folder::{About, Folder, Rights};
 use rustix::fs::{Gid, Mode, Uid, fchmod, fchown, fstat};
 use rustix::io::Errno;
@@ -51,7 +52,9 @@ fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Filled> {
         )?;
         Filled::Written(hash.map(|hash| hash.finish()))
     };
-    attributes(source, target, about, order.purpose)?;
+    // First of all, while the new file is still open to us alone.
+    copy_attributes(source, target, order.purpose == Purpose::Move);
+    rights(target.as_fd(), about, order.purpose)?;
     let dates = FileTimes::new().set_accessed(about.accessed);
     let _ = target.set_times(dates.set_modified(about.modified));
     if order.settle {
@@ -68,19 +71,19 @@ pub(crate) fn finish_folder(
     about: &About,
     purpose: Purpose,
 ) -> io::Result<()> {
-    let done = attributes(from, to, about, purpose);
+    to.copy_attributes(from, purpose == Purpose::Move);
+    let done = rights(to.as_fd(), about, purpose);
     let _ = to.set_dates(about);
     done
 }
 
-/// Gives `to` what `from` is, as far as its disk and our rights allow. `about` is `from`'s.
+/// Gives `to` the rights that `about` says the original has, as far as its disk and our own
+/// allow.
 ///
-/// Only a failure to set the permissions counts: a file that was private must not become less so
-/// in silence, while a disk without dates or attributes is an ordinary thing.
-fn attributes(from: &impl AsFd, to: &impl AsFd, about: &About, purpose: Purpose) -> io::Result<()> {
-    let (from, to) = (from.as_fd(), to.as_fd());
-    // First of all, while the new file is still open to us alone.
-    system::extended(from, to, purpose);
+/// Of all that belongs to a copy besides its bytes only this may fail it: a file that was private
+/// must not become less so in silence, while a disk without dates or attributes is an ordinary
+/// thing.
+fn rights(to: BorrowedFd<'_>, about: &About, purpose: Purpose) -> io::Result<()> {
     if let Some(rights) = about.rights {
         let owned = purpose == Purpose::Move && give(to, rights);
         permissions(to, rights, owned)?;
@@ -115,11 +118,4 @@ fn permissions(to: BorrowedFd<'_>, rights: Rights, owned: bool) -> io::Result<()
         Err(Errno::PERM | Errno::OPNOTSUPP | Errno::NOSYS | Errno::INVAL) => Ok(()),
         done => Ok(done?),
     }
-}
-
-/// Copies the extended attributes of the file at `from` to the one at `to`, the label of the
-/// system's policy too: for a program that writes a changed file anew and puts it in the old
-/// one's place.
-pub(crate) fn copy_attributes(from: &File, to: &File) {
-    system::extended(from.as_fd(), to.as_fd(), Purpose::Move);
 }

@@ -1,8 +1,10 @@
 //! Linux.
 
+pub(crate) mod attributes;
 pub mod can;
 pub(crate) mod cloud;
 pub(crate) mod confine;
+pub(crate) mod copying;
 pub mod extents;
 pub(crate) mod folder;
 pub(crate) mod known;
