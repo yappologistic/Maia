@@ -18,6 +18,8 @@ pub struct Carried {
     pub paths: Vec<PathBuf>,
     /// Whether they are on the disk. Other programs find nothing at a path inside an archive.
     pub is_real: bool,
+    /// Whether it is a folder, when it is only one.
+    pub is_folder: bool,
 }
 
 impl App {
@@ -160,9 +162,11 @@ impl App {
 
     /// The same, and where they come from.
     pub fn carried(&self, panel: Id, id: u32) -> Option<Carried> {
+        let tab = self.tab_of(panel)?;
         Some(Carried {
             paths: self.carries(panel, id)?,
-            is_real: self.tab_of(panel).is_some_and(Tab::is_real),
+            is_real: tab.is_real(),
+            is_folder: tab.item(id).is_some_and(|item| item.is_folder()),
         })
     }
 
