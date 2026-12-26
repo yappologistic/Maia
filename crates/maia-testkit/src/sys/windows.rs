@@ -11,6 +11,8 @@ use maia_base::tool::Tools;
 const RUNNER: &str = include_str!("windows/runner.rs");
 
 pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf {
+    // What the runner was given. The shell would take a command line apart in its own way.
+    let script = format!("eval \"$STAND_IN\"\nunset STAND_IN\n{script}\n");
     std::fs::write(folder.join(format!("{name}.sh")), script).expect("a script");
     let path = folder.join(format!("{name}.exe"));
     if !path.exists() {
