@@ -1,5 +1,6 @@
 //! The terminal under the files.
 
+#[cfg(target_os = "linux")]
 use std::path::Path;
 
 use maia_config::Command;
@@ -24,9 +25,10 @@ impl Stage {
     /// Gives new terminals a program that prints `text` and then repeats what is typed.
     fn terminal_prints(&mut self, text: &str) {
         let script = format!("printf '{text}'; exec cat");
-        self.app()
-            .terminal_runs(maia_term::Program::new("/bin/sh").args(["-c", &script]));
+        let program = maia_testkit::stand_in(self.folder.path(), "prints", &script);
+        self.app().terminal_runs(maia_term::Program::new(program));
     }
+
     /// The middle of a cell of the terminal, in the window.
     fn cell(&mut self, column: f32, row: f32) -> (f32, f32) {
         let [x, y, ..] = self.rect("terminal/text");
@@ -97,6 +99,28 @@ fn a_terminal_that_ends_closes() {
 }
 
 #[test]
+fn letters_of_a_third_level_are_only_letters() {
+    let mut it = Stage::new(&[]);
+    it.terminal_prints("ready\\n");
+    it.run(Command::NewTerminal);
+    it.terminal_shows("ready");
+    // Windows has the key for them held as Ctrl and Alt.
+    let mods = Mods {
+        ctrl: true,
+        alt: true,
+        cmd: true,
+        ..Mods::default()
+    };
+    it.window.key(rune::KeyEvent {
+        key: rune::Key::Text("@".to_owned()),
+        mods,
+    });
+    it.press("enter");
+    it.terminal_shows("@\n@");
+}
+
+#[test]
+#[cfg(unix)]
 fn a_shell_goes_where_the_files_go() {
     let mut it = Stage::new(&["one/", "two/x.txt"]);
     it.run(Command::TerminalPanel);
@@ -231,7 +255,8 @@ fn text_is_selected_copied_and_pasted() {
 fn links_open_where_they_lead() {
     let mut it = Stage::new(&["Letters/bank.txt", "notes.md"]);
     let letters = it.path("Letters");
-    it.terminal_prints(&format!("{}\\nnotes.md\\n", letters.display()));
+    let shown = letters.display().to_string().replace('\\', "\\\\");
+    it.terminal_prints(&format!("{shown}\\nnotes.md\\n"));
     it.run(Command::NewTerminal);
     it.terminal_shows("notes.md");
     let ctrl = Mods {
@@ -325,6 +350,7 @@ fn a_larger_window_has_more_cells() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn the_persons_own_terminal_opens_in_the_folder() {
     let mut it = Stage::new(&["Letters/"]);
     let said = it.folder.path().join("said");
@@ -338,6 +364,7 @@ fn the_persons_own_terminal_opens_in_the_folder() {
     assert_eq!(Path::new(text.trim()), letters);
 }
 
+#[cfg(target_os = "linux")]
 fn wait_for(file: &Path) -> String {
     for _ in 0..400 {
         if let Ok(text) = std::fs::read_to_string(file)
