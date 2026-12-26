@@ -1,7 +1,7 @@
 //! Reading and writing files so that a crash, a full disk or a strange file does no harm.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::sys::disk;
+use crate::sys::{cloud, disk};
 
 /// The largest file of ours that is read back. They are a few hundred kilobytes at most.
 const LARGEST_OWN: u64 = 64 << 20;
@@ -57,6 +57,22 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&part);
     }
     written
+}
+
+/// Has a file that `options` makes be for its owner only.
+pub fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    disk::with_rights_of(options, None)
+}
+
+/// Makes the folder at `path` and those above it, as far as they are missing, for the person only.
+pub fn private_folder(path: &Path) -> io::Result<()> {
+    disk::private_folder(path)
+}
+
+/// Whether what is in the file is not on this computer: only its name is, and reading it has a
+/// service on the network fetch it. Nothing does that on its own.
+pub fn is_elsewhere(about: &Metadata) -> bool {
+    cloud::is_elsewhere(about)
 }
 
 /// Gives the file at `from` the name `to`, over what has it, once all of it is on the disk: a

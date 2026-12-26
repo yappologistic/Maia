@@ -164,6 +164,19 @@ fn a_program_stopped_gently_can_clean_up_but_not_stay() {
 }
 
 #[test]
+fn strangers_files_go_to_programs_that_can_be_shut_in() {
+    let system = Tools::system();
+    let name = if cfg!(windows) { "cmd" } else { "sh" };
+    let path = system.find(name).unwrap();
+    let careful = system.for_strangers();
+    assert_eq!(careful.have(name), crate::can::CONFINE);
+    assert_eq!(careful.have(path.to_str().unwrap()), crate::can::CONFINE);
+    let folder = path.parent().unwrap();
+    let pretended = Tools::stand_ins(folder).for_strangers();
+    assert_eq!(pretended.find(name), Some(path), "those of a test stay");
+}
+
+#[test]
 fn stand_ins_hide_the_system() {
     let nothing = std::env::temp_dir().join("maia-no-such-tools");
     assert!(!Tools::stand_ins(&nothing).have("sh"));

@@ -1,10 +1,10 @@
 //! Files, where the systems differ.
 
 use std::ffi::OsString;
-use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
@@ -21,6 +21,10 @@ pub(crate) fn with_rights_of<'a>(
     replaced: Option<&Metadata>,
 ) -> &'a mut OpenOptions {
     options.mode(replaced.map_or(0o600, |about| about.permissions().mode() & 0o777))
+}
+
+pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
 /// What tells one writing of a file from the next, besides its length and time.

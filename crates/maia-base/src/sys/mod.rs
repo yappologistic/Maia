@@ -5,9 +5,11 @@
 //!
 //! - `can`: what the system can do at all
 //! - `clock`: the person's time zone and the names of their months and days
+//! - `cloud`: files whose content a service keeps
 //! - `confine`: takes from a program what it has no use for
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
+//! - `known`: the folders everybody has
 //! - `memory`: the allocator
 //! - `mounts`: where disks are
 //! - `network`: the addresses of this computer
@@ -36,7 +38,7 @@ mod system;
 mod system;
 
 pub use system::{can, extents, memory, network, pipes, signals};
-pub(crate) use system::{clock, confine, disk, mounts, output, places, process};
+pub(crate) use system::{clock, cloud, confine, disk, known, mounts, output, places, process};
 
 /// Whom a confined program may still talk to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -4,7 +4,7 @@
 use std::env;
 use std::path::{Path, PathBuf, is_separator};
 
-use crate::sys::places;
+use crate::sys::{known, places};
 
 /// The person's home folder; the top when the system names none.
 pub fn home() -> PathBuf {
@@ -91,6 +91,52 @@ pub fn cache_dir() -> PathBuf {
     cache_home().join(places::OUR_CACHE)
 }
 
+/// A folder that everybody has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "they say what they are for")]
+pub enum Known {
+    Desktop,
+    Downloads,
+    Documents,
+    Music,
+    Pictures,
+    Videos,
+    Templates,
+    Public,
+}
+
+impl Known {
+    /// All of them.
+    pub const ALL: [Self; 8] = [
+        Self::Desktop,
+        Self::Downloads,
+        Self::Documents,
+        Self::Music,
+        Self::Pictures,
+        Self::Videos,
+        Self::Templates,
+        Self::Public,
+    ];
+
+    /// Where the person with this home folder and this folder of settings (all programs', as
+    /// [`config_home`] is) has it, whether it is there or not. `None` when it is turned off, which
+    /// is written as the home folder itself. Reads the disk.
+    pub fn of(self, home: &Path, config: &Path) -> Option<PathBuf> {
+        let usual = match self {
+            Self::Desktop => "Desktop",
+            Self::Downloads => "Downloads",
+            Self::Documents => "Documents",
+            Self::Music => "Music",
+            Self::Pictures => "Pictures",
+            Self::Videos => known::FILMS,
+            Self::Templates => "Templates",
+            Self::Public => "Public",
+        };
+        let folder = known::folder(self, home, config).unwrap_or_else(|| home.join(usual));
+        (folder != home).then_some(folder)
+    }
+}
+
 /// `path` without links in it, as a person knows it. An error when nothing is there.
 pub fn real(path: &Path) -> std::io::Result<PathBuf> {
     crate::sys::disk::real(path)
@@ -131,6 +177,15 @@ mod tests {
         assert_eq!(expand("~/a b"), home.join("a b"));
         assert_eq!(expand("~other/x"), PathBuf::from("~other/x"));
         assert_eq!(expand("/price $ 5%"), PathBuf::from("/price $ 5%"));
+    }
+
+    #[test]
+    fn everybody_has_the_known_folders_in_a_home() {
+        let home = Path::new("/nobody's");
+        let known = |known: Known| known.of(home, Path::new("/nowhere"));
+        assert_eq!(known(Known::Music), Some(home.join("Music")));
+        let own = Known::ALL.map(|known| known.of(&super::home(), &config_home()));
+        assert!(own.iter().flatten().all(|path| path.is_absolute()));
     }
 
     #[test]
