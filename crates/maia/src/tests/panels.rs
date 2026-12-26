@@ -51,7 +51,7 @@ fn a_tab_let_go_at_a_side_becomes_a_panel_and_goes_back_into_the_other() {
     let from = tab(&mut stage, "one");
     stage.carry(from, (x + w * 0.95, y + h * 0.5));
     assert_eq!(tabs(&mut stage), [["two"], ["one"]]);
-    assert!(stage.app().docking.is_none());
+    assert!(stage.app().underway.docking.is_none());
 
     // Into the middle of the other: the panel that was left empty is gone.
     let [x, y, w, h] = panel(&mut stage, 0);
@@ -68,7 +68,7 @@ fn ctrl_leaves_the_tab_and_its_own_panel_takes_nothing() {
     let from = tab(&mut stage, "one");
     stage.carry(from, (x + w * 0.5, y + h * 0.5));
     assert_eq!(tabs(&mut stage), [["one", "two"]], "it is there already");
-    stage.hold("ctrl");
+    stage.hold("copying");
     stage.carry(from, (x + w * 0.5, y + h * 0.95));
     stage.hold("");
     assert_eq!(tabs(&mut stage), [vec!["one", "two"], vec!["one"]]);
@@ -249,7 +249,7 @@ fn ctrl_copies_a_tab_within_its_own_strip() {
     let from = tab(&mut stage, "two");
     let key = tab_key(&stage, "one");
     let [left, top, wide, high] = stage.rect(&key);
-    stage.hold("ctrl");
+    stage.hold("copying");
     stage.carry(from, (left + wide * 0.2, top + high * 0.5));
     stage.hold("");
     assert_eq!(tabs(&mut stage), [["two", "one", "two"]]);

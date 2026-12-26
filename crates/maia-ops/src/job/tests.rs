@@ -4,6 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use maia_base::the_bin;
+
 use super::*;
 use crate::copy::tests::STUCK;
 use crate::fixture::{Fixture, over, until};
@@ -346,7 +348,7 @@ fn trashed_deleted_and_restored() {
     let Some(crate::undo::Record::New(change)) = &outcome.record else {
         panic!("{outcome:?}")
     };
-    assert_eq!(change.label, "Move 3 items to the trash");
+    assert_eq!(change.label, concat!("Move 3 items to ", the_bin!()));
     assert_eq!(change.kind.count(), 2, "only what went");
     stack.record(outcome.record.unwrap());
     assert!(f.undo(&mut stack).is_ok());

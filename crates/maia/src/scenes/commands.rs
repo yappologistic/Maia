@@ -303,7 +303,7 @@ pub(super) const ALL: &[Scene] = &[
         app.soon(|app, tx| {
             let keys = app.keymap.first(Command::Properties).cloned();
             if let Some(key) = keys.and_then(|keys| keys.first().copied()) {
-                app.pressed.press(&app.keymap, key, tx.clock());
+                app.input.pressed.press(&app.keymap, key, tx.clock());
             }
         });
     }),

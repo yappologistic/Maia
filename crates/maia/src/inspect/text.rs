@@ -2,6 +2,7 @@
 
 mod blame;
 mod level;
+mod paint;
 mod row;
 pub(super) mod search;
 
@@ -23,19 +24,19 @@ use maia_text::large::{Copied, LargeFile, View};
 use maia_text::lines::{Lines, real_byte, shown};
 use maia_text::preview::{self, Body, Kind, Shape};
 use maia_text::select::{Place as Spot, Selection, copied};
-use maia_ui::{IconButton, Item, TextField, icons, line, style};
+use maia_ui::{TextField, icons, line, style};
 use rune::{El, Key, KeyEvent, ScrollPos, Tx, VirtualDocumentCopyRange};
 
 use self::blame::Who;
 use self::row::Laid;
 use self::search::Hunt;
+use super::bar;
 use super::code::Colours;
 use super::facts::Fact;
 use super::paper::end_of;
 use super::show::{Place, Show};
 use super::subject::Subject;
 use crate::app::App;
-use crate::keys;
 use crate::panels::Id;
 use crate::popup::Lines as Menu;
 
@@ -183,13 +184,7 @@ impl Text {
 
     /// Whether its long lines go on below.
     fn wraps(&self, app: &App) -> bool {
-        let options = &app.inspect.options;
-        self.can_wrap()
-            && if self.is_prose() {
-                options.wraps_prose
-            } else {
-                options.wraps_code
-            }
+        self.can_wrap() && app.inspect.options.wraps(self.is_prose())
     }
 
     fn can_wrap(&self) -> bool {
@@ -451,14 +446,8 @@ impl Show for Text {
             );
         }
         let button = |command: Command, icon, label: &str| {
-            IconButton::new(look, at.key(label), icon, label)
-                .size(24.0)
-                .keys(keys::caps(&app.keymap, command))
+            bar::command(app, at, command, icon, label)
                 .on(self.is_on(app, command) == Some(true))
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    app.panels.focus(id);
-                    app.run(command, tx);
-                })
                 .el()
         };
         if matches!(self.shaped, Shaped::Secrets(_)) {
@@ -501,16 +490,12 @@ impl Show for Text {
                 "Show Values",
             );
         }
-        lines
-            .named(app, Command::FindInPreview, Some(&icons::SEARCH), "Find")
-            .rule()
-            .named(app, Command::InspectorLineNumbers, None, "Line Numbers")
-            .named(app, Command::InspectorWrap, None, "Wrap Lines");
+        bar::for_lines(app, lines);
         if self.repository.is_some() {
             lines.named(app, Command::InspectorBlame, None, "Who Changed Each Line");
         }
         lines.named(app, Command::InspectorFollow, None, "Follow");
-        text_sizes(app, lines);
+        bar::text_sizes(app, lines);
     }
 
     fn can(&self, command: Command) -> bool {
@@ -548,8 +533,7 @@ impl Show for Text {
         let options = &mut app.inspect.options;
         match command {
             Command::InspectorLineNumbers => options.numbers = !options.numbers,
-            Command::InspectorWrap if is_prose => options.wraps_prose = !options.wraps_prose,
-            Command::InspectorWrap => options.wraps_code = !options.wraps_code,
+            Command::InspectorWrap => options.turn_wrap(is_prose),
             Command::InspectorBlame => options.blame = !options.blame,
             Command::InspectorSource => {
                 if let Shaped::Secrets(secrets) = &mut self.shaped {
@@ -669,29 +653,6 @@ impl Show for Text {
             || self.copying.is_some()
             || self.who.as_ref().is_some_and(Who::is_busy)
             || self.hunt.as_ref().is_some_and(Hunt::is_busy)
-    }
-}
-
-/// The lines of a menu that make the text of previews larger or smaller.
-pub(super) fn text_sizes(app: &App, lines: &mut Menu) {
-    let change = |by: Option<i32>| {
-        move |app: &mut App, tx: &mut Tx| {
-            app.inspect.options.enlarge(by);
-            tx.instant();
-        }
-    };
-    lines
-        .rule()
-        .line(
-            Item::act("Larger Text").signed(&icons::ZOOM_IN),
-            change(Some(1)),
-        )
-        .line(
-            Item::act("Smaller Text").signed(&icons::ZOOM_OUT),
-            change(Some(-1)),
-        );
-    if app.inspect.options.step() != 0 {
-        lines.line(Item::act("Usual Text Size"), change(None));
     }
 }
 

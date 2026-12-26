@@ -123,7 +123,10 @@ fn a_trash_that_leads_elsewhere_is_neither_shown_nor_emptied() {
         let bin = planted(&f, far, link);
         let before = f.tree();
         assert!(!f.trash.folders().contains(&bin), "{link}");
-        assert_eq!((f.trash.list(), f.trash.list_in(&bin)), (vec![], vec![]));
+        assert_eq!(
+            (f.trash.list(), f.trash.list_around(&bin.join("files"))),
+            (vec![], vec![])
+        );
         assert_eq!(f.trash.empty_older(time::now()), 0);
         // One that was listed before the link was put there.
         let item = Item {
@@ -134,6 +137,33 @@ fn a_trash_that_leads_elsewhere_is_neither_shown_nor_emptied() {
         assert!(f.trash.purge(&item).is_err(), "{link}");
         assert!(f.trash.restore(&item).is_err(), "{link}");
         assert_eq!(f.tree(), before, "{link}");
+    }
+}
+
+#[test]
+fn a_trash_is_known_by_name_wherever_it_is() {
+    let trash = Trash::at(Path::new("/t/Trash"), &[]);
+    for (path, things, holds) in [
+        ("/t/Trash/files", Some("/t/Trash/files"), true),
+        ("/t/Trash/files/old/files", Some("/t/Trash/files"), true),
+        (
+            "/m/stick/.Trash-1000/files/a",
+            Some("/m/stick/.Trash-1000/files"),
+            true,
+        ),
+        (
+            "/m/stick/.Trash/1000/files",
+            Some("/m/stick/.Trash/1000/files"),
+            true,
+        ),
+        ("/m/stick/.Trash/files", None, true),
+        ("/t/Trash", None, true),
+        ("/h/Trash/files", None, false),
+        ("/m/files/a", None, false),
+    ] {
+        let path = Path::new(path);
+        assert_eq!(trash.around(path), things.map(Path::new), "{path:?}");
+        assert_eq!(trash.holds(path), holds, "{path:?}");
     }
 }
 

@@ -403,7 +403,7 @@ impl App {
         for (panel, _) in front {
             self.want_pictures(panel);
         }
-        if self.dialog.is_none() {
+        if self.over.dialog.is_none() {
             self.engines.pictures.over.clear();
         }
         self.want_those_over();
@@ -424,7 +424,7 @@ impl App {
         }
         let folders = self.engines.around.folders.clone();
         let tools = self.engines.around.tools.clone();
-        let trash = self.engines.around.trash.join("files");
+        let trash = self.engines.around.bin.front();
         let reading = self.engines.long_errand(move || {
             let data: Vec<PathBuf> = std::iter::once(&folders.data)
                 .chain(&folders.data_dirs)

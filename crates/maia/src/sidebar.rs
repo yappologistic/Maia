@@ -156,7 +156,7 @@ impl Sidebar {
         let around = engines.around.clone();
         let (rooms, now) = (engines.rooms.clone(), engines.devices.now());
         self.looking = Some(engines.long_errand(move || Found {
-            places: places(&around.folders, &around.trash.join("files")),
+            places: places(&around.folders, &around.bin.front()),
             volumes: volumes(&now, around.kernel.mounted(), &rooms),
         }));
     }

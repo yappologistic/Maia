@@ -30,11 +30,11 @@ pub(super) fn field_key(id: u64) -> String {
 
 /// The menu that is open, over the whole window.
 pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
-    let popup = app.popup.as_ref()?;
+    let popup = app.over.popup.as_ref()?;
     let mut layer = rune::el()
         .key("popup")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .modal_tx(true, |app: &mut App, _: &mut Tx| app.popup = None);
+        .modal_tx(true, |app: &mut App, _: &mut Tx| app.over.popup = None);
     let corner = format!("menu/{}/at", popup.id);
     let point = rune::el().key(corner.clone()).size(1.0, 1.0);
     layer = layer.children(match &popup.hook {
@@ -122,7 +122,7 @@ fn size(app: &App, popup: &Popup) -> El {
     .el(|app: &mut App, to, _, _: &mut Tx| {
         app.set_zoom(to);
         let lines = app.view_lines();
-        if let Some(popup) = &mut app.popup {
+        if let Some(popup) = &mut app.over.popup {
             popup.renew(lines, &app.saved.pinned_ctx);
         }
     });
@@ -153,9 +153,9 @@ fn top(app: &App, popup: &Popup) -> El {
         .bare()
         .follows(marked)
         .el(
-            |app: &mut App| match &mut app.popup {
+            |app: &mut App| match &mut app.over.popup {
                 Some(popup) => &mut popup.query,
-                None => &mut app.nowhere,
+                None => &mut app.input.nowhere,
             },
             |app: &mut App, _: &mut Tx| app.menu_typed(),
             |_: &mut App, _: &mut Tx| {},

@@ -21,7 +21,7 @@ const LEAST_OF_DRIVES: [(Column, f32); 2] = [(Column::Size, 150.0), (Column::Usa
 
 /// The columns `tab` shows and the widths that were chosen for them: those the person picked, and
 /// what the trash and the Computer page say besides. The name is always one of them.
-pub fn shown_columns(tab: &Tab, trash: &std::path::Path) -> Vec<(Column, f32)> {
+pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
     let mut columns = tab.settings.columns.clone();
     if !columns.iter().any(|(column, _)| *column == Column::Name) {
         columns.insert(0, (Column::Name, Column::Name.starting_width()));
@@ -33,7 +33,7 @@ pub fn shown_columns(tab: &Tab, trash: &std::path::Path) -> Vec<(Column, f32)> {
             }
         }
     };
-    if tab.path.starts_with(trash) {
+    if bin.around(&tab.path).is_some() {
         also(&[Column::Original, Column::Deleted]);
     }
     if place::is_computer(&tab.path) {

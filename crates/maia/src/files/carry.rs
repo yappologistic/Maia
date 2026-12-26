@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use maia_base::mounts::{self, Mount};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
-use maia_ops::destination;
+use maia_ops::Trash;
 use maia_ui::{Item as Line, icons, line, style};
 use rune::{
     Drag, DragItem, DragPayload, DropFeedback, El, Mods, PayloadDragOutcome, Phase, Pick, Picked,
@@ -81,7 +81,7 @@ pub struct Carry {
     /// They come from this window, not from another program.
     own: bool,
     mounts: Vec<Mount>,
-    trash: PathBuf,
+    bin: Trash,
     over: Option<Over>,
     /// Since when they are over that.
     since: Instant,
@@ -101,7 +101,7 @@ impl Carry {
         Self {
             paths,
             own,
-            trash: app.engines.around.trash.clone(),
+            bin: app.engines.around.bin.clone(),
             mounts: mounts::all(),
             over: None,
             since: Instant::now(),
@@ -119,7 +119,7 @@ impl Carry {
 
     /// How they come into `folder` with the keys `mods` held.
     fn way(&self, folder: &Path, mods: Mods) -> Option<Way> {
-        let is_trash = destination::is_trash(folder, &self.trash);
+        let is_trash = self.bin.holds(folder);
         let way = match keys::dragging(mods) {
             // Whoever wants to keep the originals does not want this.
             (true, _) if is_trash => return None,
@@ -398,7 +398,7 @@ impl App {
         ));
         let there = |path: &PathBuf| path.parent() == Some(folder.as_path());
         let all_there = carry.paths.iter().all(there);
-        let is_trash = destination::is_trash(&folder, &self.engines.around.trash);
+        let is_trash = self.engines.around.bin.holds(&folder);
         for (way, icon) in [
             (Way::Move, &icons::ARROW_RIGHT),
             (Way::Copy, &icons::COPY),

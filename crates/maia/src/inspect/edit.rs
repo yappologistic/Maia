@@ -5,14 +5,16 @@ mod leave;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 
+use maia_base::words::THE_BIN;
 use maia_config::Command;
 use maia_ops::undo::{Change, Kind as Did, Record};
 use maia_text::edit::{Anyway, Before, Edit, Unsaved, indentation};
 use maia_text::language::language_for;
-use maia_ui::{Button, Kind, TextField, dot, hairline, icons, line, style};
+use maia_ui::{Button, Kind, TextField, dot, hairline, line, style};
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{CodeEditor, IndentStyle};
 
+use super::bar;
 use super::code::Colours;
 use super::kit;
 use super::paper::Letters;
@@ -153,7 +155,7 @@ impl Editing {
             Ok((before, kept)) => {
                 self.known = saving.text;
                 app.notices.say(if before == Before::Gone {
-                    format!("Saved {name}. The old one was not kept, as its disk has no trash")
+                    format!("Saved {name}. The old one was not kept, as {THE_BIN} takes nothing from its disk")
                 } else {
                     format!("Saved {name}")
                 });
@@ -341,12 +343,7 @@ impl Editing {
     }
 
     fn wraps(&self, app: &App) -> bool {
-        let options = &app.inspect.options;
-        if self.language.is_none() {
-            options.wraps_prose
-        } else {
-            options.wraps_code
-        }
+        app.inspect.options.wraps(self.language.is_none())
     }
 }
 
@@ -425,12 +422,8 @@ impl Show for Editing {
     }
 
     fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
-        lines
-            .named(app, Command::FindInPreview, Some(&icons::SEARCH), "Find")
-            .rule()
-            .named(app, Command::InspectorLineNumbers, None, "Line Numbers")
-            .named(app, Command::InspectorWrap, None, "Wrap Lines");
-        super::text::text_sizes(app, lines);
+        bar::for_lines(app, lines);
+        bar::text_sizes(app, lines);
     }
 
     fn can(&self, command: Command) -> bool {
@@ -452,10 +445,7 @@ impl Show for Editing {
         let options = &mut app.inspect.options;
         match command {
             Command::InspectorLineNumbers => options.numbers = !options.numbers,
-            Command::InspectorWrap if self.language.is_none() => {
-                options.wraps_prose = !options.wraps_prose;
-            }
-            Command::InspectorWrap => options.wraps_code = !options.wraps_code,
+            Command::InspectorWrap => options.turn_wrap(self.language.is_none()),
             _ => {}
         }
         tx.instant();

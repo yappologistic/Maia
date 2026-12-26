@@ -26,7 +26,7 @@ pub(super) struct Bin {
 }
 
 /// Where an administrator sets up one for all, at the top of a disk.
-const SHARED: &str = ".Trash";
+pub(super) const SHARED: &str = ".Trash";
 
 /// There can be no trash on that disk. Only this lets what is replaced be deleted instead.
 fn no_place(why: &io::Error) -> io::Error {

@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::the_bin;
 use maia_base::work::lock;
 
 use super::disks::{Disk, device_of, disks_of};
@@ -139,7 +140,7 @@ pub enum Task {
 impl Task {
     /// What it does, for its card and for Undo.
     pub fn label(&self) -> Label {
-        let to_trash = |what: String| Label::new(Verb::Move, what + " to the trash");
+        let to_trash = |what: String| Label::new(Verb::Move, what + concat!(" to ", the_bin!()));
         match self {
             Self::Copy(transfer) => Label::new(Verb::Copy, named(&transfer.sources)),
             Self::Move(transfer) => Label::new(Verb::Move, named(&transfer.sources)),

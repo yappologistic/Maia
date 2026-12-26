@@ -51,12 +51,7 @@ fn letters_over_the_list_do_what_the_settings_say() {
 fn keys_with_shift_are_known_by_what_they_type_without_it() {
     let mut stage = Stage::new(&["a.txt"]);
     let mut hold = |key, sign, base| {
-        let held = Mods {
-            ctrl: true,
-            cmd: true,
-            shift: true,
-            ..Mods::default()
-        };
+        let held = Stage::mods_of("ctrl shift");
         let press = PhysicalInput::Key {
             key,
             mods: held,
@@ -374,4 +369,24 @@ fn a_page_beside_the_list_goes_along_as_far_as_it_says() {
     stage.window.update(|app, _| app.open_page(Side));
     stage.run(Command::ToggleInspector);
     assert!(!stage.shows("A page") && stage.app().panels.now().inspector);
+}
+
+#[test]
+fn what_is_said_stands_in_the_middle_of_the_files() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.app().notices.say("Done");
+    let mut middles = || {
+        stage.rest();
+        let app = stage.app();
+        let files = app.frame((1000.0, 700.0)).files;
+        let key = format!("notice/{}", app.notices.all()[0].id);
+        let [x, _, wide, _] = stage.rect(&key);
+        let middles = [x + wide / 2.0, files.x + files.w / 2.0];
+        stage.run(Command::ToggleSidebar);
+        middles
+    };
+    let [beside, alone] = [middles(), middles()];
+    assert!((beside[0] - beside[1]).abs() < 1.0, "{beside:?}");
+    assert!((alone[0] - alone[1]).abs() < 1.0, "{alone:?}");
+    assert!(beside[0] > alone[0] + 50.0);
 }

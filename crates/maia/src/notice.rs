@@ -5,6 +5,7 @@ use maia_ui::{Button, Look, dot, style, words};
 use rune::{Easing, El, LoopSpec, Tx, WakeKey};
 
 use crate::app::App;
+use crate::frame::Rect;
 use crate::keys;
 
 const NOTICES: WakeKey = WakeKey::new(3);
@@ -13,6 +14,8 @@ const SHORT: f64 = 4.0;
 const LONG: f64 = 9.0;
 /// Kept on screen at once.
 const MOST: usize = 3;
+/// Files narrower than this leave it the whole window.
+const ROOM: f32 = 400.0;
 
 /// How much it matters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,11 +170,23 @@ impl Notices {
     }
 }
 
-/// What is said at the foot of the window.
-pub fn view(app: &App) -> El {
+/// What is said at the foot of the files, in their middle. Few words fit beside a sidebar in a
+/// small window: there it is in the middle of the window.
+pub fn view(app: &App, files: Rect, (wide, high): (f32, f32)) -> El {
+    let (left, right) = if files.w < ROOM {
+        (0.0, 0.0)
+    } else {
+        (files.x, wide - files.x - files.w)
+    };
+    let below = high - files.y - files.h - style::GAP;
     rune::col()
         .key("notices")
-        .pin(Some(0.0), None, Some(0.0), Some(style::FOOT + 22.0))
+        .pin(
+            Some(left),
+            None,
+            Some(right),
+            Some(below + style::FOOT + 22.0),
+        )
         .px(style::GAP)
         .items_center()
         .gap(8.0)

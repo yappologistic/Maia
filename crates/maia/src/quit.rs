@@ -225,11 +225,11 @@ mod tests {
         stage.app().start(Task::Copy(transfer), None);
         let quits = stage.app().may_quit();
         assert_eq!(quits, QuitResponse::Defer);
-        assert!(stage.app().dialog.is_none());
+        assert!(stage.app().over.dialog.is_none());
         stage.comes_to("it is there", |stage| stage.is("into/a.txt"));
         stage.rest();
         assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
-        assert!(stage.app().dialog.is_none());
+        assert!(stage.app().over.dialog.is_none());
     }
 
     /// What was written is there and can be taken back, also when the window waits no longer.
@@ -244,9 +244,9 @@ mod tests {
         let paths = vec![stage.path("a.txt")];
         stage.app().tag(paths.clone(), "new");
         assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
-        assert!(stage.app().dialog.is_none(), "it is only waited for");
+        assert!(stage.app().over.dialog.is_none(), "it is only waited for");
         assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
-        assert!(stage.app().dialog.is_some());
+        assert!(stage.app().over.dialog.is_some());
         drop(disk);
         stage.rest();
         assert!(stage.shows("Tagging a.txt is not done yet"));

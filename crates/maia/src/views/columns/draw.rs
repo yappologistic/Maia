@@ -149,6 +149,7 @@ fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
             app.menu_at(None, tx);
         });
     let bands = app
+        .underway
         .band
         .as_ref()
         .filter(|band| band.panel == id)

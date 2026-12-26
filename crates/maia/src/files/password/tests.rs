@@ -44,7 +44,7 @@ fn a_job_goes_on_once_the_password_is_right() {
     stage.write("sesame");
     stage.press("enter");
     stage.rest();
-    assert!(stage.app().dialog.is_none() && stage.is("letters/a.txt"));
+    assert!(stage.app().over.dialog.is_none() && stage.is("letters/a.txt"));
     assert!(
         stage.app().files.transfers.ended.is_empty(),
         "no failure is told"
@@ -64,7 +64,7 @@ fn a_locked_archive_asks_when_it_is_looked_into() {
     assert!(stage.shows("The password is needed to see what is in it."));
     // Closed, it stays closed until it is asked for.
     stage.press("escape");
-    assert!(stage.app().dialog.is_none() && stage.shows("This archive is locked"));
+    assert!(stage.app().over.dialog.is_none() && stage.shows("This archive is locked"));
     stage.click("unlock");
     for wrong in ["one", "two"] {
         stage.write(wrong);

@@ -65,7 +65,7 @@ impl App {
             .and_then(|id| tab.item(id))
             .is_some_and(|item| item.is_folder());
         let edit = to_be_typed(name, is_folder);
-        self.rename = Some(Rename {
+        self.underway.rename = Some(Rename {
             tab: self.tab().id,
             path,
             edit,
@@ -76,7 +76,7 @@ impl App {
 
     /// Gives the file the name that was typed.
     pub fn rename_done(&mut self, tx: &mut Tx) {
-        let Some(rename) = &mut self.rename else {
+        let Some(rename) = &mut self.underway.rename else {
             return;
         };
         let name = rename.edit.text.clone();
@@ -92,9 +92,17 @@ impl App {
         drop(tabs);
         if rename.wrong.is_none() && self.is_taken_in_archive(&path, &name) {
             let taken = || Some(TAKEN.to_owned());
-            self.rename.iter_mut().for_each(|it| it.wrong = taken());
+            self.underway
+                .rename
+                .iter_mut()
+                .for_each(|it| it.wrong = taken());
         }
-        if let Some(why) = self.rename.as_ref().and_then(|it| it.wrong.clone()) {
+        if let Some(why) = self
+            .underway
+            .rename
+            .as_ref()
+            .and_then(|it| it.wrong.clone())
+        {
             self.notices.complain(why);
             return;
         }
@@ -109,25 +117,25 @@ impl App {
 
     /// Leaves the name as it was.
     pub fn rename_never(&mut self, tx: &mut Tx) {
-        self.rename = None;
+        self.underway.rename = None;
         tx.blur();
     }
 
     /// The field in place of the name of the item `id`, while that is being changed.
     pub fn rename_field(&self, tab: &Tab, id: u32) -> Option<El> {
-        let rename = self.rename.as_ref()?;
+        let rename = self.underway.rename.as_ref()?;
         if rename.tab != tab.id || tab.path_of(id).as_ref() != Some(&rename.path) {
             return None;
         }
         let field = TextField::new(&self.look, FIELD, &rename.edit, "New name")
             .wrong(rename.wrong.is_some())
             .el(
-                |app: &mut Self| match &mut app.rename {
+                |app: &mut Self| match &mut app.underway.rename {
                     Some(rename) => &mut rename.edit,
-                    None => &mut app.nowhere,
+                    None => &mut app.input.nowhere,
                 },
                 |app: &mut Self, _| {
-                    if let Some(rename) = &mut app.rename {
+                    if let Some(rename) = &mut app.underway.rename {
                         rename.wrong = None;
                     }
                 },
@@ -138,9 +146,9 @@ impl App {
             .grow(1.0)
             .on_focus_within_change(|app: &mut Self, within, tx| {
                 // Going elsewhere takes the name, as in every other file manager.
-                if !within && app.rename.is_some() {
+                if !within && app.underway.rename.is_some() {
                     app.rename_done(tx);
-                    app.rename = None;
+                    app.underway.rename = None;
                 }
             });
         Some(match &rename.wrong {

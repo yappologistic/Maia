@@ -25,7 +25,7 @@ fn copies_and_moves_go_to_the_folder_that_is_picked() {
     assert!(stage.shows("Move 2 items To"));
     // It is there already: what then is asked.
     answer(&mut stage, "far/deep");
-    assert!(stage.app().dialog.is_some());
+    assert!(stage.app().over.dialog.is_some());
     stage.press("escape");
 }
 

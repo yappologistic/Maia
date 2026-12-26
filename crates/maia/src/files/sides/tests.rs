@@ -1,6 +1,7 @@
 use std::fs;
 use std::time::{Duration, SystemTime};
 
+use maia_base::the_bin;
 use maia_config::Command;
 
 use crate::tab::Moment;
@@ -115,7 +116,7 @@ fn a_sync_says_what_it_does_does_it_and_is_undone() {
     stage.run(Command::SyncPanels);
     assert!(stage.shows("2 new items are copied there"));
     assert!(stage.shows("1 newer file replaces the one there"));
-    assert!(!stage.shows("To trash"));
+    assert!(!stage.shows(concat!("To ", the_bin!())));
     stage.click("sync/yes");
     let read = |stage: &Stage, name: &str| fs::read_to_string(stage.path(name)).unwrap();
     assert_eq!(read(&stage, "there/new.txt"), "new");
@@ -132,7 +133,7 @@ fn an_exact_copy_takes_away_what_is_only_there_when_that_was_asked_for() {
     let mut stage = stage();
     stage.run(Command::SyncPanels);
     stage.click("sync/mirror");
-    assert!(stage.shows("gone.txt") && stage.shows("To trash"));
+    assert!(stage.shows("gone.txt") && stage.shows(concat!("To ", the_bin!())));
     stage.click("sync/yes");
     assert!(!stage.is("there/gone.txt") && !stage.is("there/deep/a/y.txt"));
     assert!(stage.is("here/new.txt"));
@@ -163,5 +164,5 @@ fn folders_that_cannot_be_compared_are_not() {
     go(&mut stage, "there/deep");
     stage.run(Command::SyncPanels);
     assert!(stage.shows("One of these folders is inside the other"));
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }

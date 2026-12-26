@@ -31,6 +31,32 @@ struct Codes<'a> {
     details: Option<&'a Huffman>,
 }
 
+impl<'a> Codes<'a> {
+    /// Those of a part of `scan` that uses the tables with these numbers. `None` when one that is
+    /// needed is not there.
+    fn of(scan: &Scan, pass: Pass, tables: &'a Tables, levels: u8, details: u8) -> Option<Self> {
+        let table = |tables: &'a [Option<Box<Huffman>>], number: u8| {
+            let table = tables.get(usize::from(number));
+            table.and_then(Option::as_deref)
+        };
+        let codes = Self {
+            pass,
+            first: usize::from(scan.first),
+            last: usize::from(scan.last),
+            shift: u32::from(scan.shift),
+            levels: table(&tables.levels, levels),
+            details: table(&tables.details, details),
+        };
+        let has_all = match pass {
+            Pass::Whole => codes.levels.is_some() && codes.details.is_some(),
+            Pass::Levels => codes.levels.is_some(),
+            Pass::FinerLevels => true,
+            Pass::Details | Pass::FinerDetails => codes.details.is_some(),
+        };
+        has_all.then_some(codes)
+    }
+}
+
 /// Reads `scan` into `layers`. It stops quietly where the file ends: what came is shown.
 pub(super) fn read(
     bits: &mut Bits<'_>,
@@ -47,90 +73,77 @@ pub(super) fn read(
         (true, _, 0) => Pass::Details,
         (true, ..) => Pass::FinerDetails,
     };
-    let codes: Vec<(usize, Codes<'_>)> = scan
-        .parts
-        .iter()
-        .map(|&(layer, levels, details)| {
-            let codes = Codes {
-                pass,
-                first: usize::from(scan.first),
-                last: usize::from(scan.last),
-                shift: u32::from(scan.shift),
-                levels: tables
-                    .levels
-                    .get(usize::from(levels))
-                    .and_then(Option::as_deref),
-                details: tables
-                    .details
-                    .get(usize::from(details))
-                    .and_then(Option::as_deref),
-            };
-            (layer, codes)
-        })
-        .collect();
-    let needs = |codes: &Codes<'_>| match codes.pass {
-        Pass::Whole => codes.levels.is_some() && codes.details.is_some(),
-        Pass::Levels => codes.levels.is_some(),
-        Pass::FinerLevels => true,
-        Pass::Details | Pass::FinerDetails => codes.details.is_some(),
-    };
-    if !codes.iter().all(|(_, codes)| needs(codes)) {
+    let codes = scan.parts.iter().map(|&(layer, levels, details)| {
+        let codes = Codes::of(scan, pass, tables, levels, details)?;
+        Some((layer, codes))
+    });
+    let Some(codes) = codes.collect::<Option<Vec<_>>>() else {
         return;
-    }
-    // A scan of one colour goes through its own blocks; one of several goes unit by unit.
-    let alone = codes.len() == 1;
-    let units = match (
-        alone,
-        scan.parts.first().and_then(|part| layers.get(part.0)),
-    ) {
-        (true, Some(layer)) => layer.blocks,
-        _ => units,
     };
+    // A scan of one colour goes through its own blocks; one of several goes unit by unit.
+    let alone = match &*codes {
+        [(layer, _)] => layers.get(*layer).map(|layer| layer.blocks),
+        _ => None,
+    };
+    let [wide, high] = alone.unwrap_or(units);
     let mut blank = 0_u32;
     let mut until_restart = tables.restart;
     let mut lost = false;
-    for down in 0..units[1] {
-        for across in 0..units[0] {
-            if tables.restart > 0 {
-                if until_restart == 0 {
-                    if !bits.restart() {
-                        return;
-                    }
-                    for layer in layers.iter_mut() {
-                        layer.level = 0;
-                    }
-                    (blank, until_restart, lost) = (0, tables.restart, false);
-                }
-                until_restart -= 1;
-            }
-            if lost {
-                continue;
-            }
-            for (index, codes) in &codes {
-                let Some(layer) = layers.get_mut(*index) else {
-                    return;
-                };
-                let part = layer.part;
-                if alone {
-                    codes.visit(bits, layer, [across, down], &mut blank);
-                    continue;
-                }
-                for line in 0..part.down {
-                    for column in 0..part.across {
-                        let at = [across * part.across + column, down * part.down + line];
-                        codes.visit(bits, layer, at, &mut blank);
-                    }
-                }
-            }
-            if bits.exhausted() {
-                if tables.restart == 0 {
+    for unit in (0..high).flat_map(|down| (0..wide).map(move |across| [across, down])) {
+        if tables.restart > 0 {
+            if until_restart == 0 {
+                if !bits.restart() {
                     return;
                 }
-                // The next restart may find the way again.
-                lost = true;
+                for layer in layers.iter_mut() {
+                    layer.level = 0;
+                }
+                (blank, until_restart, lost) = (0, tables.restart, false);
+            }
+            until_restart -= 1;
+        }
+        if lost {
+            continue;
+        }
+        if visit(bits, &codes, layers, unit, &mut blank).is_none() {
+            return;
+        }
+        if bits.exhausted() {
+            if tables.restart == 0 {
+                return;
+            }
+            // The next restart may find the way again.
+            lost = true;
+        }
+    }
+}
+
+/// Reads what the scan has for the unit at `at`, or for the one block when it is of one colour.
+/// `None` when it names a layer that is not there.
+#[inline]
+fn visit(
+    bits: &mut Bits<'_>,
+    codes: &[(usize, Codes<'_>)],
+    layers: &mut [Layer],
+    at: [u32; 2],
+    blank: &mut u32,
+) -> Option<()> {
+    let [across, down] = at;
+    for (layer, each) in codes {
+        let layer = layers.get_mut(*layer)?;
+        let part = layer.part;
+        if codes.len() == 1 {
+            each.visit(bits, layer, at, blank);
+            continue;
+        }
+        for line in 0..part.down {
+            for column in 0..part.across {
+                let at = [across * part.across + column, down * part.down + line];
+                each.visit(bits, layer, at, blank);
             }
         }
     }
+    Some(())
 }
 
 impl Codes<'_> {

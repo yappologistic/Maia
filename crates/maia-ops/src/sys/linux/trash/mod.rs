@@ -22,7 +22,7 @@ use maia_base::{mounts, paths, time};
 
 use crate::place::{Place, valid};
 use crate::trash::{Item, real as real_of};
-use bin::{Bin, mount_of, out_of_order, top_of};
+use bin::{Bin, SHARED, mount_of, out_of_order, top_of};
 
 /// How much of a name is kept in the trash: with a number and ".trashinfo" it has to fit in the
 /// 255 bytes a name has. The whole name is in the `.trashinfo` file.
@@ -52,6 +52,12 @@ pub(crate) struct Bins {
     /// The bins used so far, by the mount they are for: a thousand files thrown away look for
     /// their trash once. Those of other disks are let go after each job.
     known: Arc<Mutex<HashMap<PathBuf, Arc<Bin>>>>,
+}
+
+/// Whether `folder` is called as the trash of one person at the top of a disk.
+fn is_own_of_disk(folder: &Path) -> bool {
+    let name = folder.file_name().unwrap_or_default();
+    name.as_encoded_bytes().starts_with(b".Trash-")
 }
 
 impl Bins {
@@ -138,6 +144,25 @@ impl Bins {
         Ok(bin)
     }
 
+    /// The folder with the things in the person's own.
+    pub(crate) fn front(&self) -> PathBuf {
+        self.home.join("files")
+    }
+
+    /// Whether what `folder` has in it was thrown away.
+    pub(crate) fn has_things_in(&self, folder: &Path) -> bool {
+        folder.ends_with("files")
+            && folder.parent().is_some_and(|bin| {
+                let above = bin.parent().and_then(Path::file_name);
+                bin == self.home || is_own_of_disk(bin) || above.is_some_and(|name| name == SHARED)
+            })
+    }
+
+    /// Whether `folder` is the person's own trash or one of a disk.
+    pub(crate) fn is_trash(&self, folder: &Path) -> bool {
+        folder == self.home || folder.ends_with(SHARED) || is_own_of_disk(folder)
+    }
+
     /// The trash folders there are, the one in the home folder first.
     pub(crate) fn folders(&self) -> Vec<PathBuf> {
         let mut found = vec![self.home.clone()];
@@ -156,6 +181,13 @@ impl Bins {
             }
         }
         found
+    }
+
+    /// What is in the trash that has its things in `folder`.
+    pub(crate) fn list_around(&self, folder: &Path) -> Vec<Item> {
+        folder
+            .parent()
+            .map_or_else(Vec::new, |bin| self.list_in(bin))
     }
 
     /// What is in the trash folder at `folder`, one of [`folders`](Self::folders).

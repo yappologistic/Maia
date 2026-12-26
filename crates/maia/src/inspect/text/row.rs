@@ -1,19 +1,17 @@
 //! How the lines of a text are drawn, and which part of which line a row is.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
-use maia_base::text::{Needle, columns_of};
-use maia_text::diff::Kind as Change;
+use maia_base::text::columns_of;
 use maia_text::environment::Kind as Secret;
-use maia_text::lines::{ShownBytes, shown};
+use maia_text::lines::{Lines, ShownBytes, shown};
 use maia_text::preview;
 use maia_text::wrap::Rows;
 use maia_ui::icons;
-use rune::{Align, Color, ColorSpan, El, ScrollPos, TextHighlight};
+use rune::{Align, Color, El, ScrollPos};
 
 use super::blame::Who;
-use super::level::{self, Level};
+use super::paint::Piece;
 use super::{Shaped, Source, Text};
 use crate::app::App;
 use crate::inspect::facts::EDGE;
@@ -36,14 +34,17 @@ pub(super) struct Laid {
     pub gutter: f32,
     /// The width of what is said about who wrote each line.
     pub blame: f32,
-    /// The rows of long lines, with the text and the width they are for.
-    rows: Option<(u64, usize, usize, Arc<Rows>)>,
+    /// The rows of long lines, and what they are for.
+    rows: Option<(For, Rows)>,
     is_wrapped: bool,
     /// Lines found in a large file, and whether that is all of them.
     pub counted: (u64, bool),
     /// A line in sight was not read yet.
     pub is_waiting: bool,
 }
+
+/// The version of a text, its length and the columns that its lines are broken at.
+type For = (u64, usize, usize);
 
 /// The part of a line in one row.
 pub(super) struct Cut {
@@ -66,8 +67,16 @@ impl Laid {
     }
 
     fn wrapped(&self) -> Option<&Rows> {
-        let (_, _, _, rows) = self.rows.as_ref().filter(|_| self.is_wrapped)?;
+        let (_, rows) = self.rows.as_ref().filter(|_| self.is_wrapped)?;
         Some(rows)
+    }
+
+    /// Breaks the lines anew, when they are others or there is another width for them.
+    fn wrap(&mut self, version: u64, lines: &Lines, columns: usize) {
+        let wanted = (version, lines.text().len(), columns);
+        if self.rows.as_ref().is_none_or(|(now, _)| *now != wanted) {
+            self.rows = Some((wanted, Rows::new(lines, columns)));
+        }
     }
 
     /// What is in `row`.
@@ -115,13 +124,6 @@ impl Laid {
     }
 }
 
-/// How much of `range` is in the row from `start` with `length` bytes.
-fn within(range: (usize, usize), start: usize, length: usize) -> Option<(usize, usize)> {
-    let from = range.0.saturating_sub(start);
-    let to = range.1.saturating_sub(start).min(length);
-    (from < to).then_some((from, to))
-}
-
 impl Text {
     /// The lines in the room of `at`.
     pub(super) fn rows(&self, app: &App, at: Place) -> El {
@@ -135,16 +137,7 @@ impl Text {
             Source::Large(file) => file.lines().0 as usize,
         };
         let mut laid = self.laid.borrow_mut();
-        let digits = |count: usize| count.max(100).ilog10() as f32 + 1.0;
-        let numbers = if !app.inspect.options.numbers {
-            0.0
-        } else if let Shaped::Changes(_) = self.shaped {
-            digits(count) * 2.0 * letters.wide + 34.0
-        } else if let Some(first) = self.first {
-            digits(count + first) * letters.wide + 24.0
-        } else {
-            0.0
-        };
+        let numbers = self.numbers_width(app, count, letters.wide);
         laid.blame = self.blame_width(app, letters.wide, wide);
         laid.gutter = (numbers + laid.blame).max(if laid.blame > 0.0 { 0.0 } else { EDGE });
         laid.letters = Some(letters);
@@ -153,15 +146,7 @@ impl Text {
         if laid.is_wrapped
             && let Some(lines) = self.lines()
         {
-            let wanted = (self.version, lines.text().len(), columns);
-            if laid
-                .rows
-                .as_ref()
-                .is_none_or(|(version, length, width, _)| (*version, *length, *width) != wanted)
-            {
-                let rows = Arc::new(Rows::new(lines, columns));
-                laid.rows = Some((self.version, lines.text().len(), columns, rows));
-            }
+            laid.wrap(self.version, lines, columns);
         }
         let rows = match (laid.wrapped(), self.filter.len()) {
             (Some(rows), _) => rows.len(),
@@ -193,12 +178,7 @@ impl Text {
             at_end: self.kind == preview::Kind::Log,
         };
         drop(laid);
-        if let Source::Large(file) = &self.source {
-            let pos = self.at.get();
-            let first = (f64::from(pos.offset[1]) / f64::from(letters.high)) as u64;
-            let many = (high / letters.high) as u64 + 2;
-            file.want_lines(first.saturating_sub(many)..first + 2 * many);
-        }
+        self.want(self.at.get().offset[1], high, letters.high);
         let row = move |app: &App, row: usize| {
             let text = app.inspect.show(id).and_then(|show| show.as_a::<Self>());
             text.and_then(|text| text.row(app, id, row))
@@ -216,12 +196,31 @@ impl Text {
             .fill(app.look.colors.sheet)
     }
 
+    /// The room for the numbers of `count` lines, of which each digit is `digit` wide.
+    fn numbers_width(&self, app: &App, count: usize, digit: f32) -> f32 {
+        let digits = |count: usize| (count.max(100).ilog10() as f32 + 1.0) * digit;
+        if !app.inspect.options.numbers {
+            return 0.0;
+        }
+        match (&self.shaped, self.first) {
+            (Shaped::Changes(_), _) => digits(count) * 2.0 + 34.0,
+            (_, Some(first)) => digits(count + first) + 24.0,
+            (_, None) => 0.0,
+        }
+    }
+
     fn moved(&self, pos: ScrollPos) {
         self.at.set(pos);
+        let high = self.laid.borrow().letters.map_or(18.0, |it| it.high);
+        self.want(pos.offset[1], pos.viewport[1], high);
+    }
+
+    /// Has a large file read the lines in a window `high` points high whose top is at `top`, and
+    /// as many before and after it.
+    fn want(&self, top: f32, high: f32, line: f32) {
         if let Source::Large(file) = &self.source {
-            let high = f64::from(self.laid.borrow().letters.map_or(18.0, |it| it.high));
-            let first = (f64::from(pos.offset[1]) / high) as u64;
-            let many = (f64::from(pos.viewport[1]) / high) as u64 + 2;
+            let first = (f64::from(top) / f64::from(line)) as u64;
+            let many = (high / line) as u64 + 2;
             file.want_lines(first.saturating_sub(many)..first + 2 * many);
         }
     }
@@ -231,9 +230,7 @@ impl Text {
         let mut laid = self.laid.borrow_mut();
         let letters = laid.letters(app);
         let cut = laid.cut(self, row)?;
-        let c = &app.look.colors;
         let line = cut.line;
-        // The line as it is, where it begins in the text, and what of it is not hidden.
         let large;
         let (real, offset) = match &self.source {
             Source::Whole(log) => (log.lines().line(line), log.lines().range(line).start),
@@ -241,89 +238,43 @@ impl Text {
                 let read = file.line(line as u64);
                 laid.is_waiting |= read.is_none();
                 large = read.unwrap_or_default();
+                let wide = columns_of(&shown(&large)).max(FIRST_GUESS);
+                self.longest.set(self.longest.get().max(wide));
                 (large.as_str(), 0)
             }
         };
-        if self.lines().is_none() {
-            let wide = columns_of(&shown(real)).max(FIRST_GUESS);
-            self.longest.set(self.longest.get().max(wide));
-        }
         let whole = match &self.shaped {
             Shaped::Secrets(secrets) => secrets.row(self.lines()?, line),
             _ => shown(real),
         };
-        let part = whole.get(cut.start..cut.end.unwrap_or(whole.len()))?;
-        let mut spans: Vec<ColorSpan> = Vec::new();
-        let mut ink = c.ink;
-        let mut ground = None;
-        match &self.shaped {
-            Shaped::Secrets(secrets) => match secrets.kind(line) {
-                Secret::Open => ink = c.code.comment,
-                Secret::Hidden => ink = c.quiet,
-                Secret::Pair { key_end, .. } => {
-                    spans.push(ColorSpan::new(0, key_end as u32, c.code.property));
-                    if !secrets.is_shown(line) {
-                        ink = c.quiet;
-                    }
-                }
-            },
-            Shaped::Changes(diff) => match diff.kind(line) {
-                Change::Head | Change::Remark => ink = c.quiet,
-                Change::Hunk => {
-                    ink = c.accent_text;
-                    ground = Some(c.accent.alpha(0.07));
-                }
-                Change::Same => {}
-                Change::Added => ground = Some(c.good.alpha(0.14)),
-                Change::Removed => ground = Some(c.danger.alpha(0.12)),
-            },
-            Shaped::Nothing if self.kind == preview::Kind::Log => {
-                let log = level::of(&whole);
-                ink = match log.level {
-                    Level::Bad => c.danger,
-                    Level::Warning => c.warn,
-                    Level::Usual => c.ink,
-                    Level::Detail => c.quiet,
-                };
-                if let Some((from, to)) = within((0, log.time), cut.start, part.len()) {
-                    spans.push(ColorSpan::new(from as u32, to as u32, c.quiet));
-                }
-            }
-            Shaped::Nothing => {
-                let bytes = offset..offset + real.len();
-                let mut places = ShownBytes::new(real);
-                for (bytes, color) in self.colours.within(bytes, &c.code) {
-                    let from = places.at(bytes.start - offset);
-                    if from >= cut.start + part.len() {
-                        break;
-                    }
-                    let to = places.at(bytes.end - offset);
-                    if let Some((from, to)) = within((from, to), cut.start, part.len()) {
-                        spans.push(ColorSpan::new(from as u32, to as u32, color));
-                    }
-                }
-            }
-        }
-        let hits = self.hits(app, real, &whole, line, offset, &cut, part.len());
-        let mut words = rune::text(part.to_owned())
+        let piece = Piece {
+            line,
+            real,
+            offset,
+            shown: &whole,
+            part: cut.start..cut.end.unwrap_or(whole.len()),
+        };
+        let part = whole.get(piece.part.clone())?.to_owned();
+        let c = &app.look.colors;
+        let paint = self.paint(c, &piece);
+        let mut words = rune::text(part)
             .key("t")
             .font(letters.font)
-            .color(ink)
+            .color(paint.ink)
             .nowrap()
             .selectable(true)
-            .text_highlights(hits);
-        if !spans.is_empty() {
-            words = words.color_spans_shared(Rc::from(spans));
+            .text_highlights(self.hits(c, &piece));
+        if !paint.spans.is_empty() {
+            words = words.color_spans_shared(Rc::from(paint.spans));
         }
-        let before = self.before(app, id, &laid, &letters, &cut);
         let row = rune::row()
             .h(letters.high)
             .w_full()
             .items_center()
-            .child(before)
+            .child(self.before(app, id, &laid, &letters, &cut))
             .child(words)
             .children(self.lock(app, id, line));
-        Some(match ground {
+        Some(match paint.ground {
             Some(color) => row.fill(color),
             None => row,
         })
@@ -401,53 +352,5 @@ impl Text {
             .filter(|_| is_first)
             .map(|first| first + cut.line);
         all.child(number(of.map(|n| n.to_string()), room - 14.0, c.faint))
-    }
-
-    /// What was found in a row, tinted.
-    #[expect(clippy::too_many_arguments, reason = "each is a part of one row")]
-    fn hits(
-        &self,
-        app: &App,
-        real: &str,
-        whole: &str,
-        line: usize,
-        offset: usize,
-        cut: &Cut,
-        length: usize,
-    ) -> Vec<TextHighlight> {
-        let Some(hunt) = &self.hunt else {
-            return Vec::new();
-        };
-        let c = &app.look.colors;
-        let tint = |from: usize, to: usize, is_current: bool| {
-            let color = c.warn.alpha(if is_current { 0.55 } else { 0.24 });
-            let mut hit = TextHighlight::new(from..to, color);
-            hit.pad = 0.0;
-            hit.radius = 2.0;
-            hit.vpad = 0.0;
-            if is_current {
-                hit.ring = Some((c.warn, 1.0));
-            }
-            hit
-        };
-        let mut hits = Vec::new();
-        if let Some(finder) = hunt.finder() {
-            let mut places = ShownBytes::new(real);
-            for (bytes, is_current) in finder.within(offset..offset + real.len()) {
-                let from = places.at(bytes.start.saturating_sub(offset));
-                if from >= cut.start + length {
-                    break;
-                }
-                let to = places.at(bytes.end - offset);
-                if let Some((from, to)) = within((from, to), cut.start, length) {
-                    hits.push(tint(from, to, is_current));
-                }
-            }
-        } else if let Some(needle) = Needle::typed(hunt.query()) {
-            let is_current = hunt.line() == Some(line as u64);
-            let found = needle.find_all(whole.as_bytes()).take(200);
-            hits.extend(found.map(|at| tint(at, at + needle.len(), is_current)));
-        }
-        hits
     }
 }

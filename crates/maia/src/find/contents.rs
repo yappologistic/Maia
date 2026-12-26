@@ -148,7 +148,7 @@ impl App {
         let on = !self.tab().searches_contents();
         self.tab_mut().search_contents(on);
         if on {
-            self.filtering = Some(id);
+            self.underway.filtering = Some(id);
             tx.focus_when_shown(crate::chrome::filter_key(id), true);
         }
     }

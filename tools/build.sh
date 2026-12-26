@@ -19,12 +19,15 @@ name=maia
 
 # `RUSTFLAGS` takes the place of what .cargo/config.toml says.
 RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort -Zlocation-detail=none \
--Cllvm-args=-enable-machine-outliner=always \
 --remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/build/maia"
+
+# Shares repeated code between functions. Windows wants to know where each one begins and ends, which
+# the two together get wrong.
+outline="-Cforce-unwind-tables=no -Cllvm-args=-enable-machine-outliner=always"
 
 case "$target" in
   *-linux-*)
-    RUSTFLAGS="$RUSTFLAGS -Cforce-unwind-tables=no -Clink-arg=-fuse-ld=lld -Clink-arg=-Wl,--icf=all \
+    RUSTFLAGS="$RUSTFLAGS $outline -Clink-arg=-fuse-ld=lld -Clink-arg=-Wl,--icf=all \
 -Clink-arg=-Wl,--gc-sections -Clink-arg=-Wl,-O2 -Clink-arg=-Wl,-z,relro,-z,now"
     ;;
   *-windows-msvc)
@@ -37,7 +40,7 @@ case "$target" in
 --remap-path-prefix=$(cygpath -w "$HOME")=/build --remap-path-prefix=$(cygpath -w "$PWD")=/build/maia"
     ;;
   *-apple-darwin)
-    RUSTFLAGS="$RUSTFLAGS -Cforce-unwind-tables=no"
+    RUSTFLAGS="$RUSTFLAGS $outline"
     export MACOSX_DEPLOYMENT_TARGET=13.0
     ;;
 esac

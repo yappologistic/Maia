@@ -92,13 +92,13 @@ fn the_trash_is_emptied_only_after_a_clear_yes() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     let trash = stage.app().engines.around.bin.clone();
     stage.run(Command::EmptyTrash);
-    assert!(stage.shows("The trash is empty"));
+    assert!(stage.shows("Nothing is in the trash"));
     thrown(&mut stage, "a.txt");
     stage.run(Command::EmptyTrash);
     assert!(stage.shows("1 item will be deleted for good"));
     // Return does not do it.
     stage.press("enter");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     assert_eq!(trash.list().len(), 1);
     stage.run(Command::EmptyTrash);
     stage.click("ask/0");

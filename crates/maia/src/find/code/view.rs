@@ -223,7 +223,7 @@ fn one(app: &App, at: usize) -> El {
         code.choose(app, at, false)
     }))
     .on_press_with(
-        Mods::CTRL,
+        Mods::CMD,
         rows::on(move |code: &mut Code, app, _| code.choose(app, at, true)),
     )
 }

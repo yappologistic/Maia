@@ -179,7 +179,7 @@ impl App {
             colors: maia_theme::following("", true).colors(),
             ..Look::clone(&self.look)
         };
-        self.popup = None;
+        self.over.popup = None;
         self.inspect.viewing = Some(Viewing {
             viewer: RefCell::new(viewer),
             panel,
@@ -247,7 +247,7 @@ impl App {
         // What the window is asked, but nothing for the list behind it.
         let command = keys::chord(event).map(|chord| {
             let clock = tx.clock();
-            self.pressed.press(&self.keymap, chord, clock)
+            self.input.pressed.press(&self.keymap, chord, clock)
         });
         if let Some(keys::Meaning::Run(command)) = command {
             match command {
