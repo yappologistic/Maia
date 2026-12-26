@@ -4,12 +4,12 @@ use maia_base::say;
 use maia_config::Command;
 use maia_config::settings::InspectorLayout;
 use maia_ui::{IconButton, Item, empty, hairline, icons, line, spinner, style};
-use rune::{Cursor, Drag, El, Phase, PointerEvent, Transition, Tx, WheelEvent};
+use rune::{Cursor, Drag, El, Phase, PointerEvent, Tx, WheelEvent};
 
 use super::facts::{EDGE, facts};
 use super::show::{Place, Show};
 use super::subject::Subject;
-use super::turn::{Inspector, STAYS, TAKES_LONG};
+use super::turn::Inspector;
 use crate::app::App;
 use crate::chrome;
 use crate::frame::Rect;
@@ -167,10 +167,7 @@ fn divider(app: &App, id: Id, rect: Rect, top: f32, split: Split) -> El {
 fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let slow = inspector.coming.as_ref().filter(|coming| {
-        inspector.now.is_none() && coming.since.elapsed() >= TAKES_LONG
-            || coming.since.elapsed() >= STAYS
-    });
+    let slow = inspector.coming.as_ref().filter(|coming| coming.is_late);
     let subject = match (slow, &inspector.now) {
         (Some(coming), _) => Some(&coming.subject),
         (None, Some(now)) => Some(&now.subject),
@@ -196,12 +193,6 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
                 app.inspect.focus = None;
             }
         });
-    let from = if look.still {
-        Transition::none()
-    } else {
-        Transition::opacity()
-    };
-    let body = body.transition(from).motion(look.calm());
     let Some(subject) = subject else {
         let why = "What the keyboard is at in the list is shown here.";
         let room = rune::col().size(size[0], size[1]);
@@ -213,8 +204,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
     let room = [size[0], (size[1] - HEAD - 1.0).max(0.0)];
     let now = inspector.now.as_ref().filter(|_| slow.is_none());
     let Some((now, show)) = now.and_then(|now| Some((now, now.show.as_deref()?))) else {
-        let is_long = slow.is_some_and(|coming| coming.since.elapsed() >= TAKES_LONG);
-        let ring = is_long.then(|| spinner(look, 20.0, c.faint));
+        let ring = slow.map(|_| spinner(look, 20.0, c.faint));
         return body.child(rune::col().size(room[0], room[1]).center().children(ring));
     };
     let room = [room[0], (room[1] - style::FOOT - 1.0).max(0.0)];
