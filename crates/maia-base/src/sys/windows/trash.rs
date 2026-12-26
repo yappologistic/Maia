@@ -1,12 +1,20 @@
 //! The Recycle Bin, which only the system puts things in.
 //!
 //! The system deletes for good what its bin does not take, and asks no one when nobody can be
-//! asked. Three things stand before that: what the bin has no [`Room`] for never gets there, a
-//! [`Guard`] ends everything when the system says at the last moment that it will delete, and a
-//! [`Net`] holds a file that it deleted nevertheless.
+//! asked. Two things stand before that for whatever is thrown away, as seen on Windows Server 2025
+//! (10.0.26100) with things too large for the bin:
+//!
+//! - Nothing goes there that the bin has no [`room`] for.
+//! - A file was gone in spite of that promise of the system, with success and no word before, so
+//!   a [`Net`] holds it. A folder has none, but the system goes through one to delete it and says so
+//!   of the first thing in it, and there the [`Guard`] ends everything. It does so for a file as well
+//!   where the bin is turned off.
+//!
+//! The system can be told to warn first, but then waits for an answer that nobody gives.
 
 mod bins;
 mod guard;
+mod list;
 mod net;
 mod room;
 #[cfg(test)]
@@ -25,8 +33,8 @@ use windows::Win32::System::Com::{
     CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
-    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NO_UI, FOFX_RECYCLEONDELETE, FileOperation,
-    IFileOperation, IFileOperationProgressSink, IShellItem, SHCreateItemFromParsingName,
+    FOF_ALLOWUNDO, FOF_NO_UI, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
+    IFileOperationProgressSink, IShellItem, SHCreateItemFromParsingName,
 };
 use windows::core::Result as Answer;
 
@@ -37,14 +45,15 @@ use crate::names::unfit;
 use crate::work::lock;
 pub use bins::folders;
 use guard::{Guard, Seen, place};
+use list::List;
 use net::Net;
-use room::Room;
 
 /// Where something is in the bin.
 type Thrown = io::Result<PathBuf>;
 
 /// Puts each of `paths` in the Recycle Bin of its disk, and says where in it that is. A link goes
-/// itself. What the bin does not take stays where it is. The error is of kind `Unsupported` when its disk has no bin, or the person switched that off.
+/// itself. What the bin does not take stays where it is. The error is of kind `Unsupported` when its
+/// disk has no bin, or the person switched that off.
 pub fn throw(paths: &[PathBuf]) -> Vec<Thrown> {
     // The system wants a thread of a kind that ours may not be.
     on_own_thread(|| throw_from_here(paths)).unwrap_or_else(|error| failed(paths, &error))
@@ -79,10 +88,9 @@ fn on_own_thread<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
 fn throw_from_here(paths: &[PathBuf]) -> Vec<Thrown> {
     let paths: Vec<PathBuf> = paths.iter().map(|path| wide::plain(path)).collect();
     let mut done: Vec<Option<Thrown>> = paths.iter().map(|_| None).collect();
-    let mut room = Room::default();
     let mut all = Vec::new();
     for (index, path) in paths.iter().enumerate() {
-        match bins::is_in_use(path).and_then(|()| room.take(path)) {
+        match bins::is_in_use(path).and_then(|()| room::check(path)) {
             Ok(()) => all.push(index),
             Err(error) => set(&mut done, index, Err(error)),
         }
@@ -105,7 +113,7 @@ fn throw_from_here(paths: &[PathBuf]) -> Vec<Thrown> {
 /// known.
 fn run(paths: &[PathBuf], which: &[usize], done: &mut [Option<Thrown>]) {
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let started = start(&seen, HOW);
+    let started = start(&seen);
     let operation = match &started {
         Ok(operation) => operation,
         Err(error) => {
@@ -135,13 +143,17 @@ fn run(paths: &[PathBuf], which: &[usize], done: &mut [Option<Thrown>]) {
         return;
     }
     lock(&seen).asked = asked.iter().map(|(_, path)| path.clone()).collect();
+    // Without a list one could only stay behind, and nothing is lost by that.
+    let _list = List::of(asked.iter().map(|(_, path)| path.as_path()));
     let nets: Vec<_> = asked.iter().map(|(_, path)| Net::below(path)).collect();
     // SAFETY: all of it was made on this thread. While it runs the system calls the guard, here.
     let ended = unsafe { operation.PerformOperations() };
     note(&asked, &mut lock(&seen), ended.err(), done);
-    for ((index, path), net) in asked.iter().zip(nets) {
-        if let Some(net) = net {
-            settle(path, net, *index, done);
+    for ((index, _), net) in asked.iter().zip(nets) {
+        let there = done.get(*index).and_then(Option::as_ref);
+        let there = there.and_then(|there| there.as_deref().ok());
+        if let Some(Err(error)) = net.map(|net| net.settle(there)) {
+            set(done, *index, Err(error));
         }
     }
 }
@@ -174,42 +186,19 @@ fn note(
     }
 }
 
-/// Takes the net away when what was at `path` is still there or in the bin, or else brings it back.
-fn settle(path: &Path, net: Net, index: usize, done: &mut [Option<Thrown>]) {
-    let there = done.get(index).and_then(Option::as_ref);
-    let there = there.and_then(|there| there.as_ref().ok());
-    let is_there = |path: &Path| wide::whole(path).and_then(fs::symlink_metadata).is_ok();
-    if there.is_some_and(|there| is_there(there)) || is_there(path) {
-        return net.take_away();
-    }
-    let brought = net.bring_back();
-    let text = match brought {
-        Ok(()) => "Windows deleted it instead of keeping it, so it was brought back".to_owned(),
-        Err(error) => format!(
-            "Windows deleted it instead of keeping it. It is beside where it was, as “.….maia-kept” \
-             ({error})"
-        ),
-    };
-    set(done, index, Err(io::Error::other(text)));
-}
-
 fn set(done: &mut [Option<Thrown>], index: usize, what: Thrown) {
     if let Some(one) = done.get_mut(index) {
         *one = Some(what);
     }
 }
 
-/// Into the bin, and with no word to the person.
-const HOW: FILEOPERATION_FLAGS =
-    FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOF_NO_UI.0 | FOFX_RECYCLEONDELETE.0);
-
-/// An operation that has a guard.
-fn start(seen: &Arc<Mutex<Seen>>, how: FILEOPERATION_FLAGS) -> Answer<IFileOperation> {
+/// An operation that has a guard and shows nothing.
+fn start(seen: &Arc<Mutex<Seen>>) -> Answer<IFileOperation> {
     let guard: IFileOperationProgressSink = Guard::new(seen).into();
     // SAFETY: this thread was joined to the system's objects, and only it uses these.
     unsafe {
         let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-        operation.SetOperationFlags(how)?;
+        operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NO_UI | FOFX_RECYCLEONDELETE)?;
         operation.Advise(&guard)?;
         Ok(operation)
     }
@@ -234,10 +223,14 @@ fn item(path: &Path) -> io::Result<(IShellItem, PathBuf)> {
     })?;
     let there = place(&item).ok_or_else(odd)?;
     // Old names of eight letters are written out in full.
-    let id = |path: &Path| itself(path, FILE_READ_ATTRIBUTES.0).and_then(|file| Id::of(&file));
-    if there == path || id(&there)? == id(path)? {
+    if there == path || id_at(&there)? == id_at(path)? {
         Ok((item, there))
     } else {
         Err(odd())
     }
+}
+
+/// Which file or folder is at `path`, a link itself.
+fn id_at(path: &Path) -> io::Result<Id> {
+    itself(&wide::whole(path)?, FILE_READ_ATTRIBUTES.0).and_then(|file| Id::of(&file))
 }
