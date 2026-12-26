@@ -4,13 +4,32 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use objc2::rc::autoreleasepool;
-use objc2_foundation::{NSError, NSFileManager, NSURL};
+use objc2_foundation::{
+    NSError, NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask, NSURL,
+};
 
 /// Puts each of `paths` in the Trash, and says where in it that is. A link goes itself. What
 /// cannot go there stays where it is. The error is of kind `Unsupported` when its disk has no
 /// Trash.
 pub fn throw(paths: &[PathBuf]) -> Vec<io::Result<PathBuf>> {
     paths.iter().map(|path| one(path)).collect()
+}
+
+/// Whether the disk of `path` has no Trash.
+pub fn is_missing(path: &Path) -> bool {
+    autoreleasepool(|_| {
+        let Some(url) = NSURL::from_file_path(path) else {
+            return false;
+        };
+        let asked = NSFileManager::defaultManager()
+            .URLForDirectory_inDomain_appropriateForURL_create_error(
+                NSSearchPathDirectory::TrashDirectory,
+                NSSearchPathDomainMask::UserDomainMask,
+                Some(&url),
+                false,
+            );
+        asked.is_err_and(|error| told(&error).kind() == io::ErrorKind::Unsupported)
+    })
 }
 
 fn one(path: &Path) -> io::Result<PathBuf> {
@@ -70,9 +89,13 @@ mod tests {
         let path = disk.join("precious.txt");
         fs::write(&path, "precious").unwrap();
         let gone = disk.join("not there");
+        let is_missing = super::is_missing(&path);
         let mut done = throw(&[path.clone(), gone]);
         let missing = done.pop().unwrap().unwrap_err();
-        let at = match done.pop().unwrap() {
+        let thrown = done.pop().unwrap();
+        // What is said before something is replaced has to hold.
+        assert!(!is_missing || thrown.is_err(), "{thrown:?}");
+        let at = match thrown {
             Ok(there) => there,
             Err(error) => {
                 assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");

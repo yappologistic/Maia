@@ -119,7 +119,7 @@ impl Queue {
                 }
                 return Some(turn);
             }
-            if ahead_of(&lanes, id) == behind && !state.told() {
+            if ahead_of(&lanes, id) == behind && !state.is_called() {
                 lanes = self
                     .turn
                     .wait(lanes)

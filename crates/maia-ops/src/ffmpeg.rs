@@ -27,11 +27,19 @@ pub(crate) fn file(path: &Path) -> OsString {
 /// `ffmpeg` up to its inputs. A file that names others, as playlists do, may not lead it to the
 /// network, and it writes only to `into`, a folder.
 pub(crate) fn ffmpeg(tools: &Tools, into: &Path) -> io::Result<Tool> {
-    let tool = tools.tool("ffmpeg")?;
-    let tool = tool.confined([into], Sockets::None);
+    let tool = quiet(tools)?.confined([into], Sockets::None);
+    Ok(tool.args(["-progress", "pipe:1"]))
+}
+
+/// The same for one that writes only to its output.
+pub(crate) fn listing(tools: &Tools) -> io::Result<Tool> {
+    Ok(quiet(tools)?.confined(NOWHERE, Sockets::None))
+}
+
+fn quiet(tools: &Tools) -> io::Result<Tool> {
     let quiet = ["-nostdin", "-hide_banner", "-nostats", "-loglevel", "error"];
     let local = ["-protocol_whitelist", "file,pipe"];
-    Ok(tool.args(quiet).args(["-progress", "pipe:1"]).args(local))
+    Ok(tools.tool("ffmpeg")?.args(quiet).args(local))
 }
 
 /// Runs it for a job. With the seconds that `length` its result is long, what it has written

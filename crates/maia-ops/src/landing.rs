@@ -16,7 +16,7 @@ use crate::job::Work;
 use crate::job::outcome::Note;
 use crate::place::Place;
 use crate::remove;
-use crate::trash::{Item, Trash};
+use crate::trash::{Item, NoTrash, Trash};
 
 /// Names tried when other programs keep taking the one that was free a moment ago.
 const TRIES: usize = 100;
@@ -48,7 +48,7 @@ pub(crate) fn beside(part: &Place, folder: &Place, name: &OsStr) -> io::Result<P
 pub(crate) enum Old {
     /// It is in the trash.
     Trashed(Item),
-    /// Its disk can have no trash, so it is gone: the person asked for it to be replaced.
+    /// Its disk can have no trash, so it is gone, as the person was told.
     Gone,
     /// It was made from another by the last job, and that one is in the trash.
     Ours,
@@ -75,7 +75,7 @@ pub(crate) fn over_older(
 /// Puts what is at `part` in the place of what is at `target`, for a job, which says so when what
 /// was there could not be kept.
 pub(crate) fn replace(part: &Place, target: &Place, work: &Work<'_>) -> io::Result<Old> {
-    let old = over(part, target, work.trash)?;
+    let old = over(part, target, work.trash, &work.state.told())?;
     if matches!(old, Old::Gone) {
         work.state.remark(&target.path(), Note::NotKept);
     }
@@ -83,31 +83,53 @@ pub(crate) fn replace(part: &Place, target: &Place, work: &Work<'_>) -> io::Resu
 }
 
 /// Puts what is at `part` in the place of what is at `target`. When that fails, both are where
-/// they were.
-pub(crate) fn over(part: &Place, target: &Place, trash: &Trash) -> io::Result<Old> {
+/// they were. What was there is deleted only where the person was `told` that there is no trash.
+pub(crate) fn over(part: &Place, target: &Place, trash: &Trash, told: &NoTrash) -> io::Result<Old> {
     match part.swap_with(target) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound && !target.taken() => {
             return part.move_to(target).map(|()| Old::None);
         }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            return without_swap(part, target, trash);
+            return without_swap(part, target, trash, told);
         }
         Err(error) => return Err(error),
     }
     // The old one has the hidden name now.
     match trash.put_as(part, Some(&target.path())) {
         Ok(item) => Ok(Old::Trashed(item)),
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            remove::ours(part).map(|()| Old::Gone)
-        }
+        Err(error) if goes_for_good(&error, target, told) => remove::ours(part).map(|()| Old::Gone),
         Err(error) => {
+            let error = kept(error);
             if part.swap_with(target).is_err() {
                 return Err(shown(part, target, &error));
             }
             Err(error)
         }
     }
+}
+
+/// Whether what is at `target` may be deleted after `error` of the trash.
+fn goes_for_good(error: &io::Error, target: &Place, told: &NoTrash) -> bool {
+    error.kind() == io::ErrorKind::Unsupported
+        && target.folder().id().is_ok_and(|folder| told.has(folder))
+}
+
+/// The `error` of the trash, for something that is therefore not replaced.
+fn kept(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::Unsupported {
+        return unkept();
+    }
+    error
+}
+
+/// Said of what is not replaced, as the person did not know that it would be deleted.
+pub(crate) fn unkept() -> io::Error {
+    io::Error::other(concat!(
+        "it was not replaced, as ",
+        the_bin!(),
+        " takes nothing from its disk"
+    ))
 }
 
 /// Gives what waits at `hidden` its name `to` back after `error`, and says so when somebody has
@@ -141,14 +163,14 @@ fn shown(hidden: &Place, target: &Place, error: &io::Error) -> io::Error {
 
 /// For disks that cannot swap two names in one step: the old one goes first, and comes back if
 /// the new one does not make it.
-fn without_swap(part: &Place, target: &Place, trash: &Trash) -> io::Result<Old> {
+fn without_swap(part: &Place, target: &Place, trash: &Trash, told: &NoTrash) -> io::Result<Old> {
     let item = match trash.put_as(target, None) {
         Ok(item) => item,
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+        Err(error) if goes_for_good(&error, target, told) => {
             let old = change_places(part, target)?;
             return remove::ours(&old).map(|()| Old::Gone);
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(kept(error)),
     };
     if let Err(error) = part.move_to(target) {
         if trash.restore(&item).is_err() {
@@ -224,9 +246,9 @@ mod tests {
             f.write(".part", "new");
             let (part, target) = (f.place(".part"), f.place("a.txt"));
             let old = if swap {
-                over(&part, &target, &f.trash)
+                over(&part, &target, &f.trash, &NoTrash::default())
             } else {
-                without_swap(&part, &target, &f.trash)
+                without_swap(&part, &target, &f.trash, &NoTrash::default())
             };
             let Ok(Old::Trashed(item)) = old else {
                 panic!("{old:?}")
@@ -321,15 +343,15 @@ mod tests {
         f.write("a.txt", "old");
         // The new one is not there: the swap fails, and so does the way without it.
         let (part, target) = (f.place(".part"), f.place("a.txt"));
-        assert!(over(&part, &target, &f.trash).is_err());
+        assert!(over(&part, &target, &f.trash, &NoTrash::default()).is_err());
         assert_eq!(f.read("a.txt"), "old");
-        assert!(without_swap(&part, &target, &f.trash).is_err());
+        assert!(without_swap(&part, &target, &f.trash, &NoTrash::default()).is_err());
         assert_eq!(f.read("a.txt"), "old", "back from the trash");
         assert_eq!(f.trash.list().len(), 0);
         // The trash is in the way itself: a file where its folder should be.
         let broken = Trash::at(&f.write("not a folder", "x").join("Trash"), &[]);
         f.write(".part", "new");
-        assert!(over(&part, &target, &broken).is_err());
+        assert!(over(&part, &target, &broken, &NoTrash::default()).is_err());
         assert_eq!(
             (f.read("a.txt"), f.read(".part")),
             ("old".into(), "new".into())

@@ -9,15 +9,15 @@ use std::path::{Component, Path, PathBuf};
 
 use maia_base::Sockets;
 use maia_base::files::{may_write, writable};
-use maia_base::tool::{NOWHERE, Tool, Tools};
+use maia_base::internet::Mark;
+use maia_base::tool::{Tool, Tools};
 use maia_base::work::lock;
 
 use super::alike;
 use super::listing::{Item, Listing};
-use super::programs::suits_seven;
+use super::programs::{suits_seven, tell_seven};
 use super::{
-    Names, Secret, complaint, is_for_seven, is_single, literal, reading, seven, stem, streams,
-    unpacker, work_with,
+    Names, Secret, is_for_seven, is_single, literal, own, reading, seven, single, stem, work_with,
 };
 use crate::archive::Lock;
 use crate::job::outcome::{Locked, Note};
@@ -44,30 +44,16 @@ pub(super) struct Packed<'a> {
     pub(super) tools: &'a Tools,
     pub(super) archive: &'a Path,
     pub(super) password: Option<&'a Secret>,
-    /// See [`Archives::by_stream`](super::Archives).
-    pub(super) by_stream: bool,
+    /// See [`Archives::is_own`](super::Archives).
+    pub(super) is_own: bool,
 }
 
 impl Packed<'_> {
     /// Whether 7z is asked first: with a password it is quicker, or the only one that takes it.
     pub(super) fn starts_with_seven(&self) -> bool {
         self.password.is_some()
-            && (self.by_stream || suits_seven(self.archive))
+            && (self.is_own || suits_seven(self.archive))
             && seven(self.tools).is_ok()
-    }
-}
-
-/// Has `program` write the one file there is to the new file `to`.
-fn unpack_single(program: Program<'_>, to: &Path) -> io::Result<()> {
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(to)?;
-    let ended = program.output(file).run(|_| false)?;
-    if ended.ok {
-        Ok(())
-    } else {
-        Err(complaint(&ended.complaint, None))
     }
 }
 
@@ -83,40 +69,34 @@ pub(super) fn unpack(
         tools,
         archive,
         password,
-        by_stream,
+        is_own,
     } = *packed;
-    let paths = wanted.map_or(&[][..], |(paths, _)| paths);
+    let paths = wanted.map(|(paths, _)| paths);
     let name = archive.file_name().unwrap_or_default();
     let size = fs::metadata(archive)?.len();
     let from = state.bytes.get().done;
     let program = |tool| Program::new(state, tool).reads(from, size);
     if is_single(archive) {
-        let tool = unpacker(tools, archive)?.confined(NOWHERE, Sockets::None);
-        return unpack_single(program(tool), &into.join(stem(name)));
+        return single::unpack(tools, state, archive, &into.join(stem(name)));
     }
     let with_seven = || {
         let mut target = OsString::from("-o");
         target.push(into);
         let tool = seven(tools)?;
         let tool = tool.args(["x", "-bso0", "-bsp0", "-y", "-spd"]).arg(target);
-        let tool = tool.arg("--").arg(archive).args(paths);
+        let tool = tell_seven(tool, archive, paths.unwrap_or_default())?;
         let tool = tool.confined([into], Sockets::None);
         let told = password.map(|password| (password, 1));
-        work_with(program(tool), state, told).map_err(|error| match password {
-            None if error.kind() != io::ErrorKind::Interrupted => Lock::error(None),
-            _ => error,
-        })
+        work_with(program(tool), state, told)
     };
     if packed.starts_with_seven() {
         return with_seven();
     }
-    let done = if by_stream {
-        streams::unpack(packed, state, wanted, into)
-    } else {
-        let told = password.map(|password| (password, 1));
-        work_with(program(by_name(packed, wanted, into)?), state, told)
-    };
-    match done {
+    if is_own {
+        return own::unpack(packed, state, paths, into)?.map_or_else(with_seven, Ok);
+    }
+    let told = password.map(|password| (password, 1));
+    match work_with(program(by_name(packed, wanted, into)?), state, told) {
         Err(error) if is_for_seven(&error) => with_seven(),
         done => done,
     }
@@ -143,6 +123,15 @@ fn by_name(
         None => literal(path),
     });
     Names::new(patterns, 0).hand_to(tool.args(["--null", "-T"]))
+}
+
+/// Marks all that was unpacked into `folder` as from the internet, if `archive` is. Whoever unpacks
+/// it, none does this.
+pub(super) fn pass_mark_on(archive: &Path, folder: &Path, state: &State) -> io::Result<()> {
+    match Mark::of(archive)? {
+        Some(mark) => mark.give(folder, &|| state.check()),
+        None => Ok(()),
+    }
 }
 
 /// What was unpacked at `path` in the folder of `inside`. No link on the way is followed: an
@@ -204,7 +193,7 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
         tools: work.tools,
         archive,
         password: password.as_ref(),
-        by_stream: work.archives.by_stream,
+        is_own: work.archives.is_own,
     };
     let caseless = stage.is_caseless() && !is_single(archive);
     let listing = if paths.is_empty() && !caseless {
@@ -227,6 +216,7 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
             state.remark(&archive.join(path), Note::Renamed);
         }
     }
+    pass_mark_on(archive, &folder, state)?;
     let land = if paths.is_empty() {
         vec![only_one(&folder)?.map_or_else(
             || (all.clone(), all.clone()),

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::tool::Tools;
 
-use crate::needs::{JUNCTIONS, PIPES, found, has};
+use crate::needs::{JUNCTIONS, MARKS, PIPES, found, has};
 
 #[cfg(target_os = "linux")]
 pub use linux::SilentDisk;
@@ -24,20 +24,20 @@ pub use others::SilentDisk;
 pub(crate) use unix::real_path;
 #[cfg(unix)]
 use unix::{
-    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
+    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe, mark,
     write_program, write_script,
 };
 #[cfg(unix)]
-pub use unix::{command_lines, is_private, shell};
+pub use unix::{command_lines, is_private, only_ours, shell};
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
 use windows::{
-    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
+    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe, mark,
     write_program, write_script,
 };
 #[cfg(windows)]
-pub use windows::{command_lines, is_private, shell};
+pub use windows::{command_lines, is_private, only_ours, shell};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
@@ -86,6 +86,12 @@ pub fn junction(to: &Path, at: &Path) -> bool {
 /// and macOS; Windows wants a mark too.
 pub fn hide(at: &Path) {
     hide_dotted(at);
+}
+
+/// Marks the file `at` as one that came from the internet, as a browser does. False on a system
+/// that does not tell them apart.
+pub fn from_the_internet(at: &Path) -> bool {
+    has(MARKS, mark(at))
 }
 
 /// Makes a named pipe, which whoever opens it the usual way waits for. False on a system that has

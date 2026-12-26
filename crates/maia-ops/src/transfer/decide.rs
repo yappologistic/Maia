@@ -12,6 +12,7 @@ use crate::job::Work;
 use crate::job::clash::{Clash, Conflict, fitting};
 use crate::job::outcome::Note;
 use crate::place::{Place, valid};
+use crate::trash::NoTrash;
 
 /// What was decided.
 pub(super) enum Decided {
@@ -154,8 +155,22 @@ impl<'a> Decider<'a> {
             note: String::new(),
             folders: both,
             others: 0,
+            no_trash: NoTrash::default(),
         });
-        let answer = self.work.state.ask(Clash { others, ..clash })?;
+        // Into a folder that a disk is mounted on, what is merged goes to that disk.
+        let there = there.path();
+        let inside = both.then(|| there.read_dir().ok()?.flatten().next());
+        let inside = inside.flatten().map(|entry| entry.path());
+        let places = [Some(there), inside];
+        let places = places.iter().flatten().map(PathBuf::as_path);
+        let no_trash = NoTrash::of(self.work.trash, places);
+        let clash = Clash {
+            others,
+            no_trash: no_trash.clone(),
+            ..clash
+        };
+        let answer = self.work.state.ask(clash)?;
+        self.work.state.tell(no_trash);
         if answer.for_all {
             self.for_all = Some(answer.conflict.clone());
         }

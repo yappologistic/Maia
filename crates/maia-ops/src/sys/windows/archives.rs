@@ -10,8 +10,15 @@ pub(crate) const UNPACKER: &str = "7z";
 /// They do not ask for it, and take the language of the person.
 pub(crate) const LANGUAGE: &str = "C.UTF-8";
 
-/// Whether bsdtar takes and prints only the names that the person's language has letters for.
-pub(crate) const ONLY_STREAMS: bool = true;
+/// Whether archives are read and written here, as bsdtar takes and prints only the names that the
+/// person's language has letters for.
+pub(crate) const IS_OWN: bool = true;
+
+/// What is said when there is no 7z.
+pub(crate) const NEEDS_SEVEN: &str = "This archive needs 7-Zip";
+
+/// How long all that a program is told may be: 32 000 letters, less those of the program itself.
+pub(crate) const LONGEST_COMMAND: usize = 24_000;
 
 /// What `7z` is told whatever it does: to print and read what is no list as anybody else.
 pub(crate) const SEVEN: &[&str] = &["-sccUTF-8"];

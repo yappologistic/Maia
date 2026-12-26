@@ -15,7 +15,7 @@ pub(crate) mod task;
 mod tests;
 pub(crate) mod words;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -25,8 +25,9 @@ use maia_base::work::{lock, start};
 
 use crate::archive::Archives;
 use crate::copy::{Copier, Failure, Purpose};
+use crate::landing::unkept;
 use crate::measure::Size;
-use crate::trash::Trash;
+use crate::trash::{NoTrash, Trash};
 
 pub use clash::{Answer, Clash, Conflict, clashes, compared};
 pub use outcome::{Changed, Locked, Note, Outcome, Problem, Reason, Remark};
@@ -66,19 +67,28 @@ impl Engine {
         }
     }
 
-    /// One that goes about archives as a system does whose bsdtar takes only some names.
+    /// One that reads and writes archives itself, as on a system whose bsdtar takes only some names.
     #[cfg(test)]
-    pub(crate) fn by_stream(mut self) -> Self {
-        self.archives = self.archives.by_stream();
+    pub(crate) fn own(mut self) -> Self {
+        self.archives = self.archives.own();
         self
     }
 
     /// Starts `task`. When it moves data and another job uses the disk, it waits for its turn.
     /// With `check`, what it copies is read back from the disk and compared.
+    ///
+    /// Nothing is done when something would be deleted because its place is taken and its disk has no
+    /// trash: the outcome says where that is [`unkept`](Outcome::unkept).
     pub fn start(&self, task: Task, check: bool) -> Job {
+        self.start_told(task, check, NoTrash::default())
+    }
+
+    /// The same, for a person who was `told` that what is replaced there is gone for good.
+    pub fn start_told(&self, task: Task, check: bool, told: NoTrash) -> Job {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let label = task.label();
         let state = Arc::new(State::new(self.wake.clone()));
+        state.tell(told);
         // Known before it starts, for the card of one that waits.
         state.items.set_total(task.count());
         let task = Arc::new(task);
@@ -125,7 +135,10 @@ impl Engine {
             check,
             shares: self.shares.load(Ordering::Relaxed),
         };
-        ending.outcome = job.task.run(&work);
+        ending.outcome = match untold(&job.task, &work) {
+            Some(outcome) => outcome,
+            None => job.task.run(&work),
+        };
         // Whoever unmounts the disk now is not to be told that Maia uses it.
         self.trash.let_go();
         // The next in line may go on before this one is said to be over.
@@ -167,6 +180,21 @@ impl Engine {
     pub fn tools(&self) -> &Tools {
         &self.tools
     }
+}
+
+/// What comes of `task` when it would delete something that the person was not told of.
+fn untold(task: &Task, work: &Work<'_>) -> Option<Outcome> {
+    let places = task.replaces();
+    let mut none = NoTrash::of(work.trash, places.iter().map(PathBuf::as_path));
+    none.leave_out(&work.state.told());
+    if none.is_empty() {
+        return None;
+    }
+    work.state.problem(places.first()?, &unkept());
+    Some(Outcome {
+        unkept: none,
+        ..Outcome::default()
+    })
 }
 
 struct Ending<'a> {

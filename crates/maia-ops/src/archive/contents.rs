@@ -8,10 +8,12 @@ use std::time::SystemTime;
 use maia_base::files::read_exact_at;
 use maia_base::time;
 
+use super::zip::Record;
+
 /// The largest that is read; it has some hundred bytes for a file.
 const LARGEST: u64 = 256 << 20;
 /// What each file in it begins with.
-const ENTRY: &[u8] = b"PK\x01\x02";
+pub(super) const ENTRY: &[u8] = b"PK\x01\x02";
 /// What a number is that does not fit; the real one is elsewhere.
 const ELSEWHERE: u64 = 0xffff_ffff;
 
@@ -73,6 +75,11 @@ pub(super) fn is_text(contents: &[u8]) -> bool {
     entries(contents).all(|entry| std::str::from_utf8(entry.name()).is_ok())
 }
 
+/// Whether a table is understood to its end.
+pub(super) fn is_whole(contents: &[u8]) -> bool {
+    entries(contents).map(Entry::length).sum::<usize>() == contents.len()
+}
+
 /// One file in a zip.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Entry<'a>(&'a [u8]);
@@ -90,6 +97,8 @@ pub(super) fn entries(contents: &[u8]) -> impl Iterator<Item = Entry<'_>> {
 impl<'a> Entry<'a> {
     /// What comes before its name.
     const HEAD: usize = 46;
+    /// The number of what else is said, when it is about sizes that did not fit.
+    const LARGE: u64 = 0x0001;
 
     fn filter(self) -> Option<Self> {
         self.0.starts_with(ENTRY).then_some(self)
@@ -134,13 +143,71 @@ impl<'a> Entry<'a> {
     }
 
     pub(super) fn size(self) -> Option<u64> {
-        let size = number(self.0, 24, 4)?;
-        if size == ELSEWHERE {
-            // The first of those that did not fit.
-            self.more(0x0001).and_then(|more| number(more, 0, 8))
-        } else {
-            Some(size)
+        self.large(0)
+    }
+
+    /// How long it is in the archive, and where its own header is there.
+    pub(super) fn packed(self) -> Option<(u64, u64)> {
+        Some((self.large(1)?, self.large(2)?))
+    }
+
+    /// One of the three that may not fit: its size, how much of it is packed, and where.
+    fn large(self, which: usize) -> Option<u64> {
+        let short = [24, 20, 42].map(|at| number(self.0, at, 4));
+        let one = (*short.get(which)?)?;
+        if one != ELSEWHERE {
+            return Some(one);
         }
+        // Only those that did not fit are there, one after the other.
+        let others = short.iter().take(which);
+        let before = others.filter(|it| **it == Some(ELSEWHERE)).count();
+        number(self.more(Self::LARGE)?, before * 8, 8)
+    }
+
+    /// Nobody may change it.
+    pub(super) fn is_fixed(self) -> bool {
+        let marks = number(self.0, 38, 4).unwrap_or(0);
+        let mode = marks >> 16;
+        if self.is_from_unix() && mode != 0 {
+            mode & 0o200 == 0
+        } else {
+            marks & 1 == 1
+        }
+    }
+
+    /// All that the table says of it, to be written again, but for what is under the number `but`.
+    pub(super) fn record(self, but: [u8; 2]) -> Option<Record> {
+        let (packed, start) = self.packed()?;
+        let more = Self::HEAD + self.short(28);
+        let note = more + self.short(30);
+        let mut others = self.0.get(more..note)?;
+        let mut more = Vec::new();
+        while let Some(length) = number(others, 2, 2) {
+            let (one, rest) = others.split_at_checked(4 + length as usize)?;
+            if number(one, 0, 2) != Some(Self::LARGE) && !one.starts_with(&but) {
+                more.extend(one);
+            }
+            others = rest;
+        }
+        Some(Record {
+            made: self.short(4) as u16,
+            flags: self.short(8) as u16,
+            method: self.method() as u16,
+            time: number(self.0, 12, 4)? as u32,
+            sum: self.sum()?,
+            packed,
+            size: self.size()?,
+            name: self.name().to_vec(),
+            more,
+            note: self.0.get(note..self.length())?.to_vec(),
+            marks: number(self.0, 38, 4)? as u32,
+            start,
+        })
+    }
+
+    /// What tells whether its bytes are right.
+    pub(super) fn sum(self) -> Option<u32> {
+        number(self.0, 16, 4).map(|sum| sum as u32)
     }
 
     pub(super) fn modified(self) -> Option<SystemTime> {

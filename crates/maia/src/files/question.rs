@@ -9,14 +9,14 @@ use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
 use maia_base::files::free_name;
-use maia_base::the_bin;
+use maia_base::words::THE_BIN;
 use maia_base::{paths, say, time};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
-use super::common::{labelled, sign, to_be_typed};
+use super::common::{GONE_FOR_GOOD, labelled, sign, to_be_typed};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::find::ask;
@@ -93,6 +93,7 @@ impl Taken {
         let folders = self.clash.folders;
         let free = &self.seen.free;
         let one = |words: &str| words.to_owned();
+        let is_kept = self.clash.no_trash.is_empty();
         let mut all = vec![(
             "both",
             "K",
@@ -111,7 +112,14 @@ impl Taken {
                 "merge",
                 "M",
                 "Merge",
-                one(concat!("What is in the folder goes into the one there. Files there with the same name go to ", the_bin!())),
+                if is_kept {
+                    format!(
+                        "What is in the folder goes into the one there. Files there with the same \
+                         name go to {THE_BIN}"
+                    )
+                } else {
+                    format!("What is in the folder goes into the one there. {GONE_FOR_GOOD}")
+                },
                 Conflict::Merge,
             ));
         }
@@ -119,7 +127,11 @@ impl Taken {
             "replace",
             "R",
             "Replace",
-            one(concat!("The one there goes to ", the_bin!())),
+            if is_kept {
+                format!("The one there goes to {THE_BIN}")
+            } else {
+                GONE_FOR_GOOD.to_owned()
+            },
             Conflict::Replace,
         ));
         if !folders {
@@ -127,11 +139,16 @@ impl Taken {
                 "newer",
                 "N",
                 "Replace If Newer",
-                one(concat!(
-                    "The one there goes to ",
-                    the_bin!(),
-                    " if the one coming was changed later, else nothing happens"
-                )),
+                if is_kept {
+                    format!(
+                        "The one there goes to {THE_BIN} if the one coming was changed later, else \
+                         nothing happens"
+                    )
+                } else {
+                    format!(
+                        "Nothing happens unless the one coming was changed later. {GONE_FOR_GOOD}"
+                    )
+                },
                 Conflict::ReplaceOlder,
             ));
         }

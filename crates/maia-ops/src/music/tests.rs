@@ -112,9 +112,14 @@ fn tags_are_written_and_the_sound_stays() {
         "tone.m4a",
         "tone.opus",
         "tone.ogg",
+        "plain.mp3",
     ];
     for name in names {
         let mut args = tone.to_vec();
+        if name == "plain.mp3" {
+            // Of the time before MP3s said themselves what to leave out of them.
+            args.extend(["-write_xing", "0"]);
+        }
         args.push(name);
         if ffmpeg_in(f.root(), &args).is_none() {
             return;
@@ -176,7 +181,7 @@ fn tags_are_written_and_the_sound_stays() {
         (Tag::Genre, ""),
     ];
     let first = task(&new, Cover::Set(f.path("art 50%d.png")));
-    assert_eq!(first.label().doing(), "Changing the tags of 5 files");
+    assert_eq!(first.label().doing(), "Changing the tags of 6 files");
     let outcome = f.done(first, &mut stack);
     assert_eq!(outcome.made, <[PathBuf; 0]>::default());
     for (name, (_, before)) in names.iter().zip(&before) {

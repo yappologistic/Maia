@@ -290,13 +290,10 @@ impl Drawn<'_> {
 
     /// What it is over what is to be known of it.
     fn words(&self, title: &str, about: String) -> El {
-        rune::col()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .gap(1.0)
-            .child(line(title.to_owned(), style::LABEL, self.ink).truncate())
-            .child(line(about, style::META, self.faint).truncate())
+        rows::two(
+            line(title.to_owned(), style::LABEL, self.ink).truncate(),
+            line(about, style::META, self.faint).truncate(),
+        )
     }
 
     fn section(&self, section: &Section) -> El {

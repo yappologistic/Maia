@@ -4,23 +4,15 @@ use crate::tab::Moment;
 use crate::tests::Stage;
 
 /// A window with `secret.zip`, or `secret.7z`, which even hides its names; both open with "sesame".
-#[expect(
-    clippy::disallowed_methods,
-    reason = "an archive made by another program"
-)]
 fn stage(archive: &str) -> Option<Stage> {
     let mut stage = Stage::new(&["letters/a.txt", "letters/b.txt"]);
     if !stage.lend(&["bsdtar", "7z"]) {
         return None;
     }
     // Made elsewhere: one that is made here is known to open.
-    let made = std::process::Command::new("7z")
-        .current_dir(stage.path(""))
-        .args(["a", "-psesame"])
-        .args(archive.ends_with("7z").then_some("-mhe=on"))
-        .args([archive, "letters"])
-        .output();
-    assert!(made.unwrap().status.success());
+    let mut args = vec!["a", "-psesame", archive, "letters"];
+    args.extend(archive.ends_with("7z").then_some("-mhe=on"));
+    assert!(stage.done_by("7z", &args));
     stage.run(Command::Refresh);
     assert!(stage.is(archive));
     Some(stage)

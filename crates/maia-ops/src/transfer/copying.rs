@@ -158,7 +158,7 @@ impl Landed {
         to: &Place,
         from: &Path,
     ) -> io::Result<Place> {
-        if is_beside(from, part) {
+        if is_itself(from, part, to) {
             return Err(io::Error::other("it is in that folder already"));
         }
         let (to, old) = landing::over_older(part, to, from, work)?;
@@ -221,11 +221,14 @@ impl Landed {
     }
 }
 
-/// Whether the folder of `from` is the one that its copy `part` is in, reached another way: the same
-/// folder on the network can be there twice, with other numbers. A file would then take its own
-/// place, and be deleted as the original of itself. Nothing else has the name of a part.
-fn is_beside(from: &Path, part: &Place) -> bool {
-    from != part.path() && from.with_file_name(part.name()).symlink_metadata().is_ok()
+/// Whether what is at `to` is `from` itself, reached another way: the same folder on the network can
+/// be there twice, with other numbers. A file would then take its own place, and be deleted as the
+/// original of itself. The copy `part` tells, as nothing else has its name.
+fn is_itself(from: &Path, part: &Place, to: &Place) -> bool {
+    let is_there =
+        from != part.path() && from.with_file_name(part.name()).symlink_metadata().is_ok();
+    let id = |path: &Path| About::at(path).ok().map(|about| about.id);
+    is_there && id(from).is_some_and(|this| id(&from.with_file_name(to.name())) == Some(this))
 }
 
 /// Gives what was copied its name. What fails is said, and its copy taken away.

@@ -29,9 +29,17 @@ pub fn os(bytes: &[u8]) -> Cow<'_, OsStr> {
     borrowed(bytes).map_or_else(|| from_bytes(bytes.to_vec()).into(), Cow::Borrowed)
 }
 
-/// Whether the system takes a name for one that is not to be shown.
+/// What the names of our own work in progress end in; they begin with a dot.
+pub const PART: &str = ".maia-part";
+
+/// Whether something is called as our own work in progress is.
+pub fn is_part(name: &[u8]) -> bool {
+    name.first() == Some(&b'.') && name.ends_with(PART.as_bytes())
+}
+
+/// Whether a name is not to be shown: the system takes it for hidden, or it is work in progress.
 pub fn is_hidden(name: &[u8]) -> bool {
-    crate::can::DOTS_HIDE && name.first() == Some(&b'.')
+    name.first() == Some(&b'.') && (crate::can::DOTS_HIDE || is_part(name))
 }
 
 /// Why nothing here can be called by a name.
@@ -348,5 +356,12 @@ mod tests {
         // Without its backslash within the quotes, fish finds no quote in there that ends them.
         let word = shell_word(r"x\'; touch gone; #");
         assert_eq!(word, r"'x'\\''\''; touch gone; #'");
+    }
+
+    #[test]
+    fn work_in_progress_is_hidden_on_every_system() {
+        assert!(is_hidden(b".film.mkv.1a-2.maia-part"));
+        assert_eq!(is_hidden(b".film.mkv"), crate::can::DOTS_HIDE);
+        assert!(!is_hidden(b"film.maia-part") && !is_hidden(b"film.mkv") && !is_hidden(b""));
     }
 }

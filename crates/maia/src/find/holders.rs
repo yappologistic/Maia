@@ -7,7 +7,7 @@ use maia_ui::{
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::ask::{self, Ask};
-use super::rows::{self, TWO, row, rows, rows_alone, status, step};
+use super::rows::{self, TWO, row, rows, rows_alone, status, step, two};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
@@ -291,15 +291,10 @@ fn one(app: &App, at: usize) -> El {
     let about = about.join(" · ");
     row(look, TWO, here)
         .children(number)
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(1.0)
-                .child(line(name, style::TEXT, ink).truncate())
-                .child(line(about, style::META, faint).truncate_middle()),
-        )
+        .child(two(
+            line(name, style::TEXT, ink).truncate(),
+            line(about, style::META, faint).truncate_middle(),
+        ))
         .children(owner)
         .children(deed)
         .on_press(rows::on(move |it: &mut Users, _, _| {

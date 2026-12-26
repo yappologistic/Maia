@@ -349,10 +349,11 @@ impl Tool {
         self
     }
 
-    /// Gives it a file that holds `bytes`, as its next argument: for more names than a command
-    /// takes. Nobody else sees it, and it is gone when the program is. It is there to be read once.
-    pub fn file(mut self, bytes: &[u8]) -> io::Result<Self> {
-        self.given.push(Given::to(&mut self.command, bytes)?);
+    /// Gives it a file that holds `bytes`, as its next argument with `before` in front of it: for
+    /// more names than a command takes. Nobody else sees it, and it is gone when the program is. It is there to be read once.
+    pub fn file(mut self, before: &str, bytes: &[u8]) -> io::Result<Self> {
+        self.given
+            .push(Given::to(&mut self.command, before, bytes)?);
         Ok(self)
     }
 

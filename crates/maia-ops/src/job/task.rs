@@ -274,6 +274,23 @@ impl Task {
         }
     }
 
+    /// The places of what it replaces, as far as the person is not asked about them on the way.
+    pub(super) fn replaces(&self) -> Vec<PathBuf> {
+        let changed = |paths: &[PathBuf]| -> Vec<PathBuf> {
+            // What a link leads to is changed.
+            let real = |path: &PathBuf| path.canonicalize().ok();
+            paths.iter().filter_map(real).collect()
+        };
+        match self {
+            Self::Sync { copies, .. } => copies.iter().map(|(_, to)| to.clone()).collect(),
+            Self::PutBack { to, .. } => vec![to.clone()],
+            Self::Picture(edit) => changed(&edit.replaced()),
+            Self::MusicTags { files, .. } => changed(files),
+            Self::ChangeArchive { archive, .. } => changed(std::slice::from_ref(archive)),
+            _ => Vec::new(),
+        }
+    }
+
     pub(super) fn run(&self, work: &Work<'_>) -> Outcome {
         let state = work.state;
         match self {

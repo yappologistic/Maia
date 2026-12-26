@@ -9,6 +9,7 @@ use rune::{El, Icon, Key, KeyEvent, Mods, Tx};
 use super::{name_of, rows};
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::sign;
 use crate::finder::{self, Finder, Finds, How, Row, Shown};
 
 pub(super) struct Quick {
@@ -95,7 +96,7 @@ impl Finds for Quick {
             format!("{name}, in {folder}")
         };
         let parts = vec![
-            rows::sign(look, path, false, 16.0),
+            sign(look, path, false, 16.0),
             rows::found(&name, typed, style::TEXT, inks).shrink(),
             line(folder.into_owned(), style::META, inks.more)
                 .truncate_middle()

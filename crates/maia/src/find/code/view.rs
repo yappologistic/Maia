@@ -12,6 +12,7 @@ use rune::{Color, Cx, El, Icon, Mods, Span, Tx};
 use super::{Choice, Code, FIELD, FILES, LIST, Line};
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::sign;
 use crate::find::name_of;
 use crate::find::rows::{self, hints, nothing, row, rows, status};
 use crate::keys;
@@ -278,7 +279,7 @@ fn heading(app: &App, code: &Code, file: usize, found: &FileHits, here: bool) ->
         .role("button")
         .expanded(open)
         .child(rune::icon(arrow, 14.0).color(faint))
-        .child(rows::sign(look, &found.path, false, 16.0))
+        .child(sign(look, &found.path, false, 16.0))
         .child(line(name_of(&found.path), style::LABEL, ink))
         .child(
             line(folder.unwrap_or_default(), style::META, faint)

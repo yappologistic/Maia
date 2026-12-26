@@ -5,6 +5,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::files::free_name;
@@ -12,14 +13,14 @@ use maia_base::say;
 use maia_base::words::THE_BIN;
 use maia_base::{bin, can, the_bin};
 use maia_fs::facts::Trashed;
-use maia_ops::Item;
-use maia_ops::Task;
+use maia_ops::{Item, NoTrash, Task};
 use maia_ui::icons;
 use rune::{Tx, WakeKey};
 
-use super::common::{name, what};
+use super::common::{GONE_FOR_GOOD, name, what};
 use crate::app::App;
 use crate::ask::Ask;
+use crate::jobs::Running;
 use crate::panel::Panel;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -122,6 +123,17 @@ impl App {
             let done = format!("Deleted {}", what(&paths));
             app.pass_over(&paths);
             app.start(Task::Delete(paths.clone()), Some(done));
+        }));
+    }
+
+    /// Asks whether the task of `job` is done although what it replaces is gone for good, as is
+    /// `told` with it.
+    pub fn ask_unkept(&mut self, job: &Running, told: NoTrash) {
+        let (task, done) = (Arc::clone(&job.job.task), job.done.clone());
+        let title = format!("{}?", job.job.label.change());
+        let ask = Ask::new(&icons::TRASH_2, title, format!("{GONE_FOR_GOOD}."));
+        self.show(ask.danger().answer("Go On", move |app, _| {
+            app.start_told(Task::clone(&task), done.clone(), told.clone());
         }));
     }
 

@@ -121,3 +121,24 @@ fn the_folders_above_are_typed_with_slashes() {
         ["Code/maia/src/main.rs"]
     );
 }
+
+#[test]
+fn every_name_that_is_counted_can_be_found() {
+    let tree = Tree::new();
+    for at in 0..40 {
+        tree.file(&format!("lamp {}/lamp {at}/lamp.txt", at % 4), "");
+    }
+    // Asked while the folders are walked, as somebody does who types at once.
+    for _ in 0..60 {
+        let names = Names::start(tree.root().to_path_buf(), Wake::none());
+        loop {
+            let (over, counted) = (!names.walking(), names.len());
+            let found = names.find("lamp", usize::MAX).len();
+            assert!(found >= counted, "{found} of {counted}");
+            if over {
+                break;
+            }
+        }
+        assert_eq!(names.len(), 4 + 40 + 40);
+    }
+}

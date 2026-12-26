@@ -10,6 +10,7 @@ use rune::{Color, El, Span, Tx};
 use super::{Everywhere, Line};
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::sign;
 use crate::find::name_of;
 use crate::find::rows;
 use crate::finder::{self, Finds, HEAD, How, ROW, Row, Shown};
@@ -279,7 +280,7 @@ fn place(app: &App, path: &Path, folder: bool, shown: Shown<'_>) -> Row {
     let above = app.short(path.parent().unwrap_or(path));
     let label = format!("{name}, in {above}");
     let parts = vec![
-        rows::sign(&app.look, path, folder, 16.0),
+        sign(&app.look, path, folder, 16.0),
         rows::found(&name, shown.typed, style::TEXT, inks).shrink(),
         line(above, style::META, inks.more)
             .truncate_middle()
@@ -321,7 +322,7 @@ fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
         .gap(2.0)
         .child(head)
         .child(passage);
-    let sign = rows::sign(&app.look, &hit.path, false, 16.0);
+    let sign = sign(&app.look, &hit.path, false, 16.0);
     Row::new(label, vec![sign.mt(1.0).self_start(), words])
 }
 

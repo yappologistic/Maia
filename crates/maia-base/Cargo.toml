@@ -25,6 +25,7 @@ objc2-foundation = { workspace = true, features = [
     "NSEnumerator",
     "NSError",
     "NSFileManager",
+    "NSPathUtilities",
     "NSString",
     "NSURL",
     "NSUserDefaults",

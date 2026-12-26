@@ -160,7 +160,7 @@ impl Editing {
                     format!("Saved {name}")
                 });
                 if let Some(was) = kept {
-                    app.jobs.stack.record(Record::New(Change {
+                    app.changed(Record::New(Change {
                         label: format!("Edit {name}"),
                         kind: Did::Replaced(vec![was]),
                     }));

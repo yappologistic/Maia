@@ -7,6 +7,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
+use maia_base::files::may_write;
 use maia_base::folder::Folder;
 use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
 use rustix::io::Errno;
@@ -29,7 +30,7 @@ pub(super) struct Bin {
 pub(super) const SHARED: &str = ".Trash";
 
 /// There can be no trash on that disk. Only this lets what is replaced be deleted instead.
-fn no_place(why: &io::Error) -> io::Error {
+pub(super) fn no_place(why: &io::Error) -> io::Error {
     let why = maia_base::say::error(why);
     io::Error::new(
         io::ErrorKind::Unsupported,
@@ -95,6 +96,19 @@ impl Bin {
         trusted(&folder, &name, user)
             .and_then(|ours| Self::open(&ours, top.join(name), Some(top.to_path_buf())))
             .map_err(|error| out_of_order(&error))
+    }
+
+    /// Whether the disk whose highest folder is `top` has no trash and lets nobody make one.
+    pub(super) fn is_missing(top: &Path, user: u32) -> bool {
+        let own = OsString::from(user.to_string());
+        let there = [
+            top.join(SHARED).join(own),
+            top.join(format!(".Trash-{user}")),
+        ];
+        !may_write(top)
+            && !there
+                .iter()
+                .any(|path| Self::disk_there(path, user).is_ok())
     }
 
     /// The trash in the home folder, if it is there.

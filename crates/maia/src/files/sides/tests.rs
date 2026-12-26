@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime};
 use maia_base::the_bin;
 use maia_config::Command;
 
+use crate::files::common::GONE_FOR_GOOD;
 use crate::tab::Moment;
 use crate::tests::Stage;
 
@@ -18,7 +19,10 @@ fn written(stage: &Stage, name: &str, text: &str, hours_ago: u64) {
 
 /// `here` in front and `there` in the other panel.
 fn stage() -> Stage {
-    let mut stage = Stage::new(&[]);
+    filled(Stage::new(&[]))
+}
+
+fn filled(mut stage: Stage) -> Stage {
     written(&stage, "here/new.txt", "new", 1);
     written(&stage, "here/changed.txt", "later", 1);
     written(&stage, "there/changed.txt", "before", 9);
@@ -166,4 +170,19 @@ fn folders_that_cannot_be_compared_are_not() {
     stage.run(Command::SyncPanels);
     assert!(stage.shows("One of these folders is inside the other"));
     assert!(stage.app().over.dialog.is_none());
+}
+
+#[test]
+fn a_sync_without_a_trash_says_that_what_it_replaces_is_gone() {
+    let mut stage = filled(Stage::without_trash(&[]));
+    stage.run(Command::SyncPanels);
+    assert!(stage.shows("1 newer file replaces the one there"));
+    assert!(stage.shows(GONE_FOR_GOOD));
+    // It could not go to the trash either.
+    assert!(!stage.shows("only there to"));
+    stage.click("sync/yes");
+    stage.rest();
+    let now = |name: &str| fs::read_to_string(stage.path(name)).unwrap();
+    assert_eq!(now("there/changed.txt"), "later");
+    assert_eq!(now("there/gone.txt"), "gone");
 }

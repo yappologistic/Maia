@@ -17,10 +17,10 @@ use maia_base::work;
 
 use super::alike;
 use super::lock::{self, Locked};
-use super::make::{Level, Packing, STAGED, free, pack};
+use super::make::{self, Level, Packing, STAGED, free, pack};
 use super::names::{ends_in, is_single};
-use super::programs::Secret;
-use super::{Listing, Lock, available, complaint, gather, run, seven, unpack, work_with};
+use super::programs::{Secret, presser};
+use super::{Listing, Lock, available, complaint, gather, own, run, seven, unpack, work_with};
 use crate::copy::{Copier, Piece, Purpose};
 use crate::job::program::Program;
 use crate::job::{Label, Verb, Work, name_of, named};
@@ -29,6 +29,7 @@ use crate::place::{Place, valid};
 use crate::remove;
 use crate::renew::Renewal;
 use crate::stage::Stage;
+use crate::sys::archives::{IS_OWN, LONGEST_COMMAND};
 
 /// A change inside an archive. Paths are inside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,11 +143,25 @@ fn shape(archive: &Path) -> Result<Shape, String> {
 
 /// Whether what is in this archive can be changed, by its name alone; if not, why.
 pub fn can_change(archive: &Path, tools: &Tools) -> Result<(), String> {
-    if available(tools) {
-        shape(archive).map(drop)
-    } else {
-        Err("Changing archives needs bsdtar".into())
+    can_be_changed(archive, tools, IS_OWN)
+}
+
+/// The same where archives are written here when `is_own`.
+fn can_be_changed(archive: &Path, tools: &Tools, is_own: bool) -> Result<(), String> {
+    if !is_own && !available(tools) {
+        return Err("Changing archives needs bsdtar".into());
     }
+    let needs = match shape(archive)? {
+        Shape::Seven if is_own => seven(tools).err(),
+        Shape::Tar if is_own => {
+            let making = make::Making::of(archive.file_name().unwrap_or_default());
+            let program = making.filter.map(|(_, program)| program);
+            let program = program.filter(|program| *program != "gzip");
+            program.and_then(|program| presser(tools, program, 6).err())
+        }
+        _ => None,
+    };
+    needs.map_or(Ok(()), |needs| Err(needs.to_string()))
 }
 
 /// Why something at `path` in the archive cannot have the name `name`, if it cannot.
@@ -177,7 +192,7 @@ pub(crate) fn change(work: &Work<'_>, archive: &Path, change: &Change) {
 }
 
 fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
-    can_change(archive, work.tools).map_err(io::Error::other)?;
+    can_be_changed(archive, work.tools, work.archives.is_own).map_err(io::Error::other)?;
     let renewal = Renewal::of(archive)?;
     let real = renewal.path();
     let cancel = work.state.cancel_signal();
@@ -190,6 +205,7 @@ fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
     if locked != Locked::No && password.is_none() {
         return Err(Lock::error(None));
     }
+    let is_own = work.archives.is_own && locked == Locked::No && shape != Shape::Seven;
     let target = &renewal.target;
     let stage = Stage::new(target, STAGED.as_ref())?;
     let making = Making {
@@ -200,6 +216,7 @@ fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
         stage: &stage,
         size: renewal.size(),
         shape,
+        is_own: is_own && own::is_known(real)?,
         listing: &listing,
         locked,
         probe,
@@ -255,6 +272,8 @@ struct Making<'a> {
     stage: &'a Stage,
     size: u64,
     shape: Shape,
+    /// The new one is written here, thing by thing.
+    is_own: bool,
     listing: &'a Listing,
     locked: Locked,
     /// A locked file to try the password on.
@@ -280,10 +299,14 @@ impl Making<'_> {
         if self.suits_seven(change, &new, &gone) && self.by_seven(change, &brought, added)? {
             return Ok(());
         }
-        if matches!(change, Change::Rename(_)) || !self.can_stream(&gone) {
-            return self.anew(change, &brought, added);
+        let renamed = match change {
+            Change::Rename(pairs) => pairs.as_slice(),
+            _ => &[],
+        };
+        if self.can_stream(&gone) && (self.is_own || renamed.is_empty()) {
+            return self.stream(&brought, &gone, renamed, added);
         }
-        self.stream(&brought, &gone, added)
+        self.anew(change, &brought, added)
     }
 
     /// Lays out what the change brings.
@@ -336,8 +359,6 @@ impl Making<'_> {
 
     /// Whether 7z can do it to a copy of the archive, which leaves all else in it as it is.
     fn suits_seven(&self, change: &Change, new: &[(PathBuf, bool)], gone: &[PathBuf]) -> bool {
-        /// The most the arguments of a program may take is 2 MB on most systems.
-        const MOST: usize = 1 << 20;
         let paths = match change {
             Change::Rename(_) => self.listing.all().len(),
             Change::Delete(paths) => paths.len(),
@@ -356,20 +377,21 @@ impl Making<'_> {
             })
         };
         self.shape != Shape::Tar
+            && !self.is_own
             && seven(self.work.tools).is_ok()
             // Stored as "./name", it would not find them.
             && !self.listing.all().iter().any(|item| item.dot)
             // Some versions rename one so that its password no longer opens it.
             && !(self.locked == Locked::ZipCrypto && matches!(change, Change::Rename(_)))
-            && 2 * paths * longest.max().unwrap_or(0) < MOST
+            && 2 * paths * longest.max().unwrap_or(0) < LONGEST_COMMAND
             && !changes_kind()
     }
 
-    fn kind_for_seven(&self) -> &'static str {
+    fn kind_for_seven(&self) -> &'static [&'static str] {
         if self.shape == Shape::Zip {
-            "-tzip"
+            make::ZIP
         } else {
-            "-t7z"
+            make::SEVEN
         }
     }
 
@@ -389,7 +411,7 @@ impl Making<'_> {
         copier.copy(&piece).map_err(|failure| failure.said())?;
         let command = |name: &str, more: &[&str]| -> io::Result<Tool> {
             let tool = seven(self.work.tools)?.args([name, "-bso0", "-bsp0", "-y", "-spd"]);
-            let tool = tool.arg(self.kind_for_seven()).args(more);
+            let tool = tool.args(self.kind_for_seven()).args(more);
             let tool = tool.confined([self.part.folder_path()], Sockets::None);
             Ok(tool
                 .args(self.locked.args())
@@ -431,7 +453,9 @@ impl Making<'_> {
             return Ok(());
         };
         let tool = seven(self.work.tools)?
-            .args(["t", "-bso0", "-bsp0", "-spd", self.kind_for_seven(), "--"])
+            .args(["t", "-bso0", "-bsp0", "-spd"])
+            .args(self.kind_for_seven())
+            .arg("--")
             .arg(self.archive)
             .arg(probe);
         let answer = run(
@@ -484,16 +508,24 @@ impl Making<'_> {
             item.same_as.as_ref().is_some_and(|other| goes(other)) && !goes(&item.path)
         });
         // Only unpacking says that a 7z is locked when there is no 7z to look.
-        self.shape != Shape::Seven && self.locked == Locked::No && lines && !orphan
+        let is_open = self.shape != Shape::Seven && self.locked == Locked::No;
+        is_open && self.is_own == self.work.archives.is_own && (lines || self.is_own) && !orphan
     }
 
-    fn stream(&self, brought: &Path, gone: &[PathBuf], added: u64) -> io::Result<()> {
+    fn stream(
+        &self,
+        brought: &Path,
+        gone: &[PathBuf],
+        renamed: &[(PathBuf, OsString)],
+        added: u64,
+    ) -> io::Result<()> {
         let bytes = &self.work.state.bytes;
         let names = gather::names_in(brought)?;
         let packing = |names, along, bytes| Packing {
             folder: brought,
             names,
             along: Some(along),
+            renamed,
             level: Level::Normal,
             locked: Locked::No,
             password: None,
@@ -501,7 +533,7 @@ impl Making<'_> {
         };
         bytes.set_total(self.size + added);
         let part = self.part.path();
-        if gone.is_empty() || names.is_empty() || self.work.archives.by_stream {
+        if gone.is_empty() || names.is_empty() || self.is_own {
             let packing = packing(&names, (self.archive, gone), self.size + added);
             return pack(self.work, &part, &packing);
         }
@@ -536,7 +568,7 @@ impl Making<'_> {
             tools: work.tools,
             archive: self.archive,
             password: self.password,
-            by_stream: work.archives.by_stream,
+            is_own: work.archives.is_own,
         };
         unpack::unpack(&packed, state, None, &all)?;
         if self.stage.is_caseless()
@@ -548,6 +580,13 @@ impl Making<'_> {
         }
         let place = self.stage.place("all").enter()?;
         let at = |path: &Path| unpack::found(&place, path);
+        // What this disk could not take would be gone from the new one.
+        for item in self.listing.all() {
+            if at(&item.path).and_then(|at| at.look()).is_err() {
+                let name = item.path.display();
+                return Err(io::Error::other(format!("“{name}” can't be kept here")));
+            }
+        }
         match change {
             Change::Delete(paths) => {
                 for path in paths {
@@ -572,6 +611,7 @@ impl Making<'_> {
             folder: &all,
             names: &gather::names_in(&all)?,
             along: None,
+            renamed: &[],
             level: Level::Normal,
             locked: self.locked,
             password: self.password,

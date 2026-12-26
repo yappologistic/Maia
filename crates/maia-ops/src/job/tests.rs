@@ -10,6 +10,7 @@ use super::*;
 use crate::copy::tests::STUCK;
 use crate::fixture::{Fixture, over, until};
 use crate::transfer::Transfer;
+use crate::trash::NoTrash;
 
 fn copy(f: &Fixture, name: &str, into: &str) -> Job {
     let into = f.folder(into);
@@ -245,6 +246,7 @@ fn an_answer_that_comes_late_answers_nothing() {
         note: String::new(),
         folders: false,
         others: 0,
+        no_trash: NoTrash::default(),
     };
     std::thread::scope(|scope| {
         let asking = scope.spawn(|| state.ask(clash));
