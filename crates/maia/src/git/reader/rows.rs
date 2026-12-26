@@ -72,14 +72,9 @@ pub fn view(app: &App, reader: &Reader, place: Place) -> El {
         .child(rows);
     // Lines wider than the room move together.
     list.on_wheel(move |app: &mut App, wheel: WheelEvent, _: &mut Tx| {
-        let wheel = app.wheel_way(wheel);
-        let by = if wheel.mods.shift {
-            -wheel.dy
-        } else {
-            -wheel.dx
-        };
-        let is_across = by.abs() > wheel.dy.abs() || wheel.mods.shift;
-        is_across && reader_mut(app, id).is_some_and(|reader| reader.move_across(by, room[0]))
+        diff::across(app, wheel)
+            .zip(reader_mut(app, id))
+            .is_some_and(|(by, reader)| reader.move_across(by, room[0]))
     })
 }
 

@@ -13,7 +13,7 @@ use maia_git::commit::{Between, Version, file_diff, is_picture, picture};
 use maia_git::diff::{Diff, LineKind, SideRow};
 use rune::Pixels;
 
-pub use draw::{Draw, HIGH, note, pictures, shifted};
+pub use draw::{Draw, HIGH, across, note, pictures, shifted};
 
 use super::code::{self, Tint};
 

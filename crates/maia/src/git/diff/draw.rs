@@ -3,9 +3,10 @@
 use maia_base::say;
 use maia_git::diff::{Diff, Hunk, Line, LineKind};
 use maia_ui::{Look, line, style};
-use rune::{Color, El, SurfaceFit, TextStyle};
+use rune::{Color, El, SurfaceFit, TextStyle, WheelEvent};
 
 use super::{Laid, Row, Shot};
+use crate::app::App;
 use crate::git::code;
 
 /// The height of a line of code that is not wrapped.
@@ -192,6 +193,17 @@ impl Draw<'_> {
     fn cut(&self) -> El {
         note(self.look, "The rest is not shown: this change is very long")
     }
+}
+
+/// How far the wheel moves long lines sideways, if that is where it goes: Shift turns it too.
+pub fn across(app: &App, wheel: WheelEvent) -> Option<f32> {
+    let wheel = app.wheel_way(wheel);
+    let by = if wheel.mods.shift {
+        -wheel.dy
+    } else {
+        -wheel.dx
+    };
+    (wheel.mods.shift || by.abs() > wheel.dy.abs()).then_some(by)
 }
 
 /// A line of code that takes the rest of its row: moved to the left by `across` and cut off, or

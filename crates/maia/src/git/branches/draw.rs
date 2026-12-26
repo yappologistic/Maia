@@ -29,6 +29,20 @@ struct Shown {
     told: String,
 }
 
+/// Opens the menu of the line `at`. Seen where the pointer or the cursor is.
+fn more(look: &Look, at: usize, name: &str, is_at: bool) -> El {
+    IconButton::new(
+        look,
+        format!("{}/more", row_key(at)),
+        &icons::ELLIPSIS,
+        format!("More for {name}"),
+    )
+    .size(24.0)
+    .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_menu(at, tx))
+    .el()
+    .group_opacity(if is_at { 1.0 } else { 0.0 }, 1.0)
+}
+
 impl BranchMenu {
     fn shown(&self, of: &Line) -> Option<Shown> {
         let found = self.found()?;
@@ -176,20 +190,9 @@ impl BranchMenu {
         let current = matches!(of, Line::Local(at)
             if self.found().and_then(|found| found.local.get(*at)).is_some_and(|it| it.is_current));
         let has_menu = matches!(of, Line::Local(_) | Line::Remote(_) | Line::Stash(_));
-        let more = if has_menu {
-            IconButton::new(
-                look,
-                format!("{}/more", row_key(at)),
-                &icons::ELLIPSIS,
-                format!("More for {}", shown.name),
-            )
-            .size(24.0)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_menu(at, tx))
-            .el()
-            .group_opacity(if is_at { 1.0 } else { 0.0 }, 1.0)
-        } else {
-            rune::el().size(24.0, 24.0)
-        };
+        let end = rune::el()
+            .size(24.0, 24.0)
+            .children(has_menu.then(|| more(look, at, &shown.name, is_at)));
         let name = line(shown.name.clone(), style::TEXT, c.ink);
         // The end of a branch tells it from its neighbours; what a stash is about comes first.
         let name = if matches!(of, Line::Stash(_)) {
@@ -197,18 +200,11 @@ impl BranchMenu {
         } else {
             name.truncate_middle()
         };
-        let sign = if current {
-            rune::row()
-                .size(15.0, 15.0)
-                .center()
-                .child(dot(c.accent, 8.0))
+        let (sign, also) = if current {
+            let sign = rune::row().size(15.0, 15.0).center();
+            (sign.child(dot(c.accent, 8.0)), ", current branch")
         } else {
-            rune::icon(shown.icon, 15.0).color(c.quiet)
-        };
-        let label = if current {
-            format!("{}, current branch", shown.name)
-        } else {
-            shown.name.clone()
+            (rune::icon(shown.icon, 15.0).color(c.quiet), "")
         };
         let row = rune::row()
             .key(row_key(at))
@@ -228,8 +224,8 @@ impl BranchMenu {
             .child(sign)
             .child(name.grow(1.0).flex_basis(0.0).min_w(0.0))
             .child(line(shown.note.clone(), style::META, c.quiet).max_w(WIDE * 0.4))
-            .child(more);
-        let label = format!("{label}, {}, {}", shown.note, shown.told);
+            .child(end);
+        let label = format!("{}{also}, {}, {}", shown.name, shown.note, shown.told);
         let row = look.told(row, &shown.told, &[]).label(label);
         let row = if is_at {
             row.fill(c.hover)
