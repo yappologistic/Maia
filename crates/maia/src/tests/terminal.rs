@@ -60,7 +60,7 @@ impl Stage {
 fn a_terminal_opens_takes_what_is_typed_and_closes() {
     let mut it = Stage::new(&["a.txt", "b.txt"]);
     it.terminal_prints("ready\\n");
-    it.press("ctrl `");
+    it.press("apart `");
     it.terminal_shows("ready");
     assert!(it.terminal_has_keys());
     it.write("abc");
@@ -73,9 +73,9 @@ fn a_terminal_opens_takes_what_is_typed_and_closes() {
     let above = (x + w * 0.5, y - 60.0);
     it.drag(above, above);
     assert!(!it.terminal_has_keys());
-    it.press("ctrl `");
+    it.press("apart `");
     assert!(it.terminal_has_keys() && it.app().terminal.is_open());
-    it.press("ctrl `");
+    it.press("apart `");
     assert!(!it.app().terminal.is_open());
     assert!(!it.shows("ready"));
     it.press("down");
@@ -105,15 +105,9 @@ fn letters_of_a_third_level_are_only_letters() {
     it.run(Command::NewTerminal);
     it.terminal_shows("ready");
     // Windows has the key for them held as Ctrl and Alt.
-    let mods = Mods {
-        ctrl: true,
-        alt: true,
-        cmd: true,
-        ..Mods::default()
-    };
     it.window.key(rune::KeyEvent {
         key: rune::Key::Text("@".to_owned()),
-        mods,
+        mods: Stage::mods_of("apart alt"),
     });
     it.press("enter");
     it.terminal_shows("@\n@");
@@ -360,7 +354,7 @@ fn the_persons_own_terminal_opens_in_the_folder() {
     let id = it.app().panels.active();
     it.app().go(id, crate::tab::Moment::new(letters.clone()));
     it.rest();
-    it.press("ctrl shift `");
+    it.press("apart shift `");
     let text = wait_for(&said);
     assert_eq!(Path::new(text.trim()), letters);
 }

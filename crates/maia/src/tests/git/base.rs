@@ -91,7 +91,7 @@ fn ignored_files_are_faint_or_gone_or_like_others_as_the_settings_say() {
 fn only_changed_files_are_listed_until_it_is_asked_again() {
     let mut stage = Stage::harbor(demo::changed);
     let all = stage.names();
-    stage.press("ctrl shift g");
+    stage.press("apart shift g");
     assert_eq!(stage.names(), ["data", "docs", "src", "notes.txt"]);
     assert_eq!(stage.said(), "Showing only changed files");
     assert_eq!(stage.app().is_on(Command::OnlyChanged), Some(true));
