@@ -7,7 +7,6 @@
 mod tests;
 
 use maia_base::say;
-use maia_config::Command;
 use maia_ops::undo::{Row, rows, steps_to};
 use maia_ui::{Button, Dialog as Sheet, Kind, hairline, icons, line, style, words};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx};
@@ -180,7 +179,7 @@ impl App {
     /// not what it was.
     pub(crate) fn history_is_less(&mut self) {
         self.files.steps = None;
-        self.notices.forget_offers(Command::Undo);
+        self.notices.end_undo();
         let at = History::first(&rows(&self.jobs.stack));
         if let Some(it) = self.dialog_as::<History>() {
             it.at = at;
@@ -226,9 +225,7 @@ impl App {
         }
         steps.left -= 1;
         let again = steps.again;
-        let stack = &mut self.jobs.stack;
-        let next = if again { stack.redo() } else { stack.undo() };
-        match next {
+        match self.next_change(again) {
             Some(undoing) => self.start(maia_ops::Task::Undo(undoing), None),
             None => self.files.steps = None,
         }

@@ -168,3 +168,30 @@ fn what_is_carried_says_whether_it_is_a_folder() {
     let is_folder = |id: &u32| stage.window.state.carried(panel, *id).unwrap().is_folder;
     assert_eq!(ids.iter().map(is_folder).collect::<Vec<_>>(), [true, false]);
 }
+
+#[test]
+fn undo_is_offered_for_the_last_change_only() {
+    let offers = |stage: &Stage| -> Vec<(String, Option<Command>)> {
+        let all = stage.window.state.notices.all().iter();
+        all.map(|it| (it.words.clone(), it.offer.as_ref().map(|(_, of)| *of)))
+            .collect()
+    };
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt"]);
+    let moved = |name: &str| format!("Moved {name} to {}", maia_base::words::THE_BIN);
+    for name in ["a.txt", "b.txt"] {
+        let path = stage.path(name);
+        stage.app().trash(vec![path]);
+        stage.rest();
+        assert_eq!(offers(&stage), [(moved(name), Some(Command::Undo))]);
+    }
+    stage.run(Command::Undo);
+    let undone = [("Undone".to_owned(), Some(Command::Redo))];
+    assert_eq!(offers(&stage), undone);
+    stage.run(Command::Redo);
+    let redone = [("Done again".to_owned(), Some(Command::Undo))];
+    assert_eq!(offers(&stage), redone);
+    // Making something says nothing, and yet it is what Undo is about now.
+    stage.run(Command::NewFolder);
+    stage.press("escape");
+    assert_eq!(offers(&stage), []);
+}

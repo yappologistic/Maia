@@ -17,7 +17,7 @@ use std::time::Duration;
 use maia_base::Wake;
 use maia_config::Command;
 use maia_desktop::editor::{self, Editor};
-use maia_term::{Goal, Modifiers, Name, Panel, Place, Program, Search, Shells, Size, Span, View};
+use maia_term::{Goal, Modifiers, Name, Panel, Place, Program, Shells, Size, Span, View};
 use rune::{TextEdit, Tx, WakeKey};
 
 use crate::app::App;
@@ -527,7 +527,7 @@ impl App {
         self.terminal.find = find.map(TextEdit::new);
         let shell = self.terminal.shells.shown();
         if let (Some(shell), Some(find)) = (shell, find) {
-            let search = shell.search.get_or_insert_with(Search::default);
+            let search = shell.search.get_or_insert_with(maia_term::Search::default);
             search.set_query(find);
         }
         self.terminal.stale = true;
