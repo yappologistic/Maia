@@ -16,7 +16,7 @@ const VISIBLE: f32 = 3.0;
 /// The same for the ground of a selected row beside the others.
 const STANDS_OUT: f32 = 1.2;
 /// The same for a field on its sheet, which is only just seen.
-const FIELD: f32 = 1.07;
+const FIELD: f32 = 1.09;
 /// Colours nearer to each other than this are taken for the same.
 const ALIKE: f32 = 0.07;
 
@@ -142,7 +142,13 @@ impl Theme {
         let grounds = [desk, list, raised, window];
         let ink = readable(ink, &grounds, READABLE, dark);
         let quiet = readable(quiet, &grounds, READABLE, dark);
-        let selected = apart(selected, list, ink, STANDS_OUT);
+        let selected = apart(selected, &[list], ink, STANDS_OUT);
+        // Fields stand on lists and in dialogs, and are seen on both.
+        let nearest = if contrast(list, ink) < contrast(raised, ink) {
+            list
+        } else {
+            raised
+        };
         let on = |fill: Color, own: Color| {
             let own = if contrast(fill, own) >= READABLE {
                 own
@@ -169,7 +175,12 @@ impl Theme {
             desk,
             sheet: list,
             raised,
-            field: apart(between(list, ink, share(0.03, 0.05)), list, ink, FIELD),
+            field: apart(
+                between(nearest, ink, share(0.03, 0.05)),
+                &[list, raised],
+                ink,
+                FIELD,
+            ),
             hover: if strong {
                 hover
             } else {
@@ -362,12 +373,16 @@ fn readable(ink: Color, grounds: &[Color], least: f32, dark: bool) -> Color {
         .unwrap_or(end)
 }
 
-/// `fill`, moved towards `ink` until its contrast to `ground` is at `least` that.
-fn apart(fill: Color, ground: Color, ink: Color, least: f32) -> Color {
+/// `fill`, moved towards `ink` until its contrast to each of `grounds` is at `least` that.
+fn apart(fill: Color, grounds: &[Color], ink: Color, least: f32) -> Color {
     let steps = (0..=16_u8).map(|step| between(fill, ink, f32::from(step) / 40.0));
     steps
         .into_iter()
-        .find(|fill| contrast(*fill, ground) >= least)
+        .find(|fill| {
+            grounds
+                .iter()
+                .all(|ground| contrast(*fill, *ground) >= least)
+        })
         .unwrap_or(fill)
 }
 
@@ -389,7 +404,14 @@ mod tests {
         for theme in THEMES.iter().filter(|theme| !theme.is_strong()) {
             let c = theme.colors();
             let apart = contrast(c.field, c.sheet);
-            assert!((1.03..1.35).contains(&apart), "{} {apart}", theme.id);
+            assert!((FIELD..2.0).contains(&apart), "{} {apart}", theme.id);
+            let floating = contrast(c.field, c.raised);
+            assert!((FIELD..1.45).contains(&floating), "{} {floating}", theme.id);
+            assert!(
+                c.dark == (c.field.luminance() > c.raised.luminance()),
+                "{}",
+                theme.id
+            );
         }
     }
 

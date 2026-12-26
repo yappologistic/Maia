@@ -85,8 +85,6 @@ fn search(app: &App, look: &Look) -> El {
         .items_center()
         .radius(look.corner(style::CONTROL))
         .role("button")
-        .label("Go to a place or run a command")
-        .help(keys::caps(&app.keymap, Command::GoTo).join(" "))
         .child(rune::icon(&icons::SEARCH, 14.0).color(c.quiet))
         .child(
             line("Go to…", style::TEXT, c.quiet)
@@ -94,6 +92,8 @@ fn search(app: &App, look: &Look) -> El {
                 .grow(1.0)
                 .min_w(0.0),
         );
+    let keys = keys::caps(&app.keymap, Command::GoTo);
+    let row = look.told(row, "Go to a place or run a command", &keys);
     look.answers(row, Some(c.sheet))
         .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::GoTo, tx))
 }

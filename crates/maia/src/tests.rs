@@ -15,6 +15,7 @@ use crate::engines::Surroundings;
 use crate::jobs::Asked;
 
 mod astray;
+mod bars;
 mod commands;
 mod drives;
 mod edit;
