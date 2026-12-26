@@ -17,23 +17,23 @@ impl App {
                 continue;
             }
             let far = match tab.glance.take() {
-                Some(Glance::Cursor) => {
+                // The list it is a place in is still being worked out.
+                waits @ Some(Glance::Ordered | Glance::Under(_)) if !tab.is_ordered() => {
+                    tab.glance = waits;
+                    continue;
+                }
+                Some(Glance::Cursor | Glance::Ordered) => {
                     if let Some(id) = tab.choice.cursor {
                         tx.scroll_into_view_in(key(tab), item_key(id));
                     }
                     continue;
                 }
                 Some(Glance::To(far)) => far,
-                Some(Glance::Under(spot)) if tab.is_ordered() => {
+                Some(Glance::Under(spot)) => {
                     let Some(far) = spot.scroll(tab, &look) else {
                         continue;
                     };
                     far
-                }
-                // The list it is a place in is still being worked out.
-                waits @ Some(Glance::Under(_)) => {
-                    tab.glance = waits;
-                    continue;
                 }
                 None => continue,
             };
