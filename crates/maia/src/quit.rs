@@ -14,7 +14,7 @@ use crate::files::jobs_seen;
 /// stuck on a drive that does not answer.
 const STOPS: Duration = Duration::from_secs(10);
 /// How often it is looked whether they have stopped.
-const LOOK: Duration = Duration::from_millis(2);
+pub(crate) const LOOK: Duration = Duration::from_millis(2);
 
 /// What becomes of the window when jobs are under way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,13 +33,17 @@ pub enum Quits {
 impl App {
     /// Whether the window may close, or something has to be asked or finished before that.
     pub fn may_quit(&mut self) -> QuitResponse {
-        if !self.edits_let_quit() {
+        // It counts for this once: who goes back to the window has not given up a change.
+        let gives_up = std::mem::take(&mut self.inspect.may_quit);
+        if !gives_up && !self.edits_let_quit() {
+            self.jobs.quits = Quits::No;
             return QuitResponse::Defer;
         }
         if self.jobs.running.is_empty() || self.jobs.quits == Quits::Now {
             return QuitResponse::Quit;
         }
         self.jobs.quits = Quits::Soon;
+        self.inspect.may_quit = gives_up;
         self.ask_to_quit();
         QuitResponse::Defer
     }
@@ -52,6 +56,8 @@ impl App {
                 self.jobs.quits = Quits::No;
                 if self.files.transfers.unseen == 0 {
                     tx.request_quit();
+                } else {
+                    self.inspect.may_quit = false;
                 }
             }
             Quits::Soon => self.ask_to_quit(),
@@ -65,6 +71,7 @@ impl App {
             return;
         }
         self.jobs.quits = Quits::No;
+        let gives_up = std::mem::take(&mut self.inspect.may_quit);
         let title = match self.jobs.running.as_slice() {
             [one] => format!("{} is not done yet", one.job.label.doing()),
             many => format!("{} are not done yet", say::count(many.len(), "job", "jobs")),
@@ -72,19 +79,21 @@ impl App {
         let about = "Stopping takes away again what is half done. What is whole stays.";
         self.show_over(
             Ask::new(&icons::ARROW_UP_DOWN, title, about)
-                .answer("Stop and Quit", |app, tx| {
+                .answer("Stop and Quit", move |app, tx| {
+                    app.inspect.may_quit = gives_up;
                     app.jobs.quits = Quits::Now;
                     tx.request_quit();
                 })
-                .answer("Quit When Done", |app, _| {
+                .answer("Quit When Done", move |app, _| {
+                    app.inspect.may_quit = gives_up;
                     app.jobs.quits = Quits::WhenDone;
                     app.jobs.running.iter().for_each(|it| it.job.resume());
                 }),
         );
     }
 
-    /// Stops the jobs and waits until what is half done is gone, then writes down what can be
-    /// taken back.
+    /// Stops the jobs and waits until what is half done is gone and files are saved, then writes
+    /// down what can be taken back.
     pub(crate) fn finish_jobs(&mut self) {
         // Those in line first, or they would begin when the one before them stops.
         let last_first = self.jobs.running.iter().rev();
@@ -93,6 +102,7 @@ impl App {
         while self.jobs.running.iter().any(|it| !it.job.is_finished()) && Instant::now() < end {
             std::thread::sleep(LOOK);
         }
+        self.finish_saves(end);
         self.poll_jobs(true);
         self.jobs.finish();
     }
