@@ -31,13 +31,13 @@ pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[
         symlink(real, folder.join(name)).expect("a link");
         return;
     }
-    let word = |text: &OsStr| shell_word(text.to_str().expect("a text"));
-    let set = variables
-        .iter()
-        .map(|(name, to)| format!("export {name}={}", word(to)));
-    let start = format!("exec {} \"$@\"", word(real.as_os_str()));
-    let script: Vec<String> = set.chain([start]).collect();
-    write_program(folder, name, &script.join("\n"));
+    let mut script = String::new();
+    for (name, value) in variables {
+        let value = shell_word(value.to_str().expect("a text"));
+        script.extend(["export ", name, "=", &value, "\n"]);
+    }
+    let real = shell_word(real.to_str().expect("a path that is text"));
+    write_program(folder, name, &format!("{script}exec {real} \"$@\""));
 }
 
 pub(super) fn make_link(to: &Path, at: &Path) -> bool {
