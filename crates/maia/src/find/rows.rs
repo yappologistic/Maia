@@ -1,18 +1,14 @@
 //! What the sheets that find something have in common: a list the keys of the field move through,
 //! and how a row of it looks.
 
-use std::path::Path;
-
 use maia_fs::fuzzy::Needle;
-use maia_fs::kind::Kind;
-use maia_ui::{Inks, Look, file_sign, folder_sign, hint, line, live_text, style};
+use maia_ui::{Inks, Look, hint, line, live_text, style};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::finder::whole;
 use crate::keys;
-use crate::signs;
 
 /// Rows a page is, when the list does not say.
 const PAGE: usize = 9;
@@ -163,14 +159,15 @@ pub fn row(look: &Look, high: f32, here: bool) -> El {
     }
 }
 
-/// The sign of a file or a folder by its name alone.
-pub fn sign(look: &Look, path: &Path, folder: bool, size: f32) -> El {
-    if folder {
-        return folder_sign(look, size, None, None);
-    }
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    let kind = Kind::of(name.as_encoded_bytes(), false, false);
-    file_sign(look, signs::of_kind(kind), size, None).a11y_hidden()
+/// What a row [`TWO`] high says, one line over the other, as wide as there is room.
+pub fn two(name: El, about: El) -> El {
+    rune::col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(1.0)
+        .child(name)
+        .child(about)
 }
 
 /// `name` with the letters that `typed` finds in the accent, cut at its end where there is no
