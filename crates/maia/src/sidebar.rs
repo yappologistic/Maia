@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+use maia_base::paths::Known;
 use maia_config::Session;
 use maia_config::visits::Visit;
 use maia_desktop::place::Folders;
@@ -286,19 +287,16 @@ pub fn places(folders: &Folders, trash: &Path) -> Vec<Place> {
         place("Computer", place::COMPUTER.into(), &icons::MONITOR),
         place("Home", folders.home.clone(), &icons::HOUSE),
     ];
-    let written = std::fs::read_to_string(folders.config.join("user-dirs.dirs"));
-    let written = written.unwrap_or_default();
-    for (name, key, icon) in [
-        ("Desktop", "DESKTOP", &icons::APP_WINDOW),
-        ("Downloads", "DOWNLOAD", &icons::DOWNLOAD),
-        ("Documents", "DOCUMENTS", &icons::FILE_TEXT),
-        ("Music", "MUSIC", &icons::MUSIC),
-        ("Pictures", "PICTURES", &icons::IMAGE),
-        ("Videos", "VIDEOS", &icons::FILM),
+    for (name, known, icon) in [
+        ("Desktop", Known::Desktop, &icons::APP_WINDOW),
+        ("Downloads", Known::Downloads, &icons::DOWNLOAD),
+        ("Documents", Known::Documents, &icons::FILE_TEXT),
+        ("Music", Known::Music, &icons::MUSIC),
+        ("Pictures", Known::Pictures, &icons::IMAGE),
+        ("Videos", Known::Videos, &icons::FILM),
     ] {
-        let path =
-            user_dir(&written, key, &folders.home).unwrap_or_else(|| folders.home.join(name));
-        if path != folders.home && path.is_dir() {
+        let path = known.of(&folders.home, &folders.config);
+        if let Some(path) = path.filter(|path| path.is_dir()) {
             places.push(place(name, path, icon));
         }
     }
@@ -306,40 +304,9 @@ pub fn places(folders: &Folders, trash: &Path) -> Vec<Place> {
     places
 }
 
-/// The folder `key` in the text of `user-dirs.dirs`: `XDG_MUSIC_DIR="$HOME/Music"`.
-fn user_dir(written: &str, key: &str, home: &Path) -> Option<PathBuf> {
-    let value = written.lines().rev().find_map(|line| {
-        let rest = line
-            .trim()
-            .strip_prefix("XDG_")?
-            .strip_prefix(key)?
-            .strip_prefix("_DIR=")?;
-        rest.strip_prefix('"')?.strip_suffix('"')
-    })?;
-    let path = match value.strip_prefix("$HOME") {
-        Some(below) => home.join(below.trim_start_matches('/')),
-        None => PathBuf::from(value),
-    };
-    path.is_absolute().then_some(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_persons_own_folders_are_found_where_they_put_them() {
-        let written = "# made by hand\nXDG_MUSIC_DIR=\"$HOME/Lieder\"\n\
-                       XDG_VIDEOS_DIR=\"/data/films\"\nXDG_PICTURES_DIR=\"pictures\"\n";
-        let home = Path::new("/h");
-        assert_eq!(user_dir(written, "MUSIC", home), Some("/h/Lieder".into()));
-        assert_eq!(
-            user_dir(written, "VIDEOS", home),
-            Some("/data/films".into())
-        );
-        assert_eq!(user_dir(written, "PICTURES", home), None);
-        assert_eq!(user_dir(written, "DESKTOP", home), None);
-    }
 
     #[test]
     fn only_folders_that_are_there_are_listed() {
