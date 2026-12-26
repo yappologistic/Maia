@@ -11,7 +11,7 @@ use crate::quit::Quits;
 /// not for ever.
 fn commits_slowly() -> Stage {
     let mut stage = Stage::harbor(demo::changed);
-    maia_testkit::stand_in(
+    maia_testkit::script(
         &stage.path("harbor/.git/hooks"),
         "pre-commit",
         "echo > .git/begun; n=0\n\

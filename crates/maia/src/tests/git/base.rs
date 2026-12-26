@@ -288,13 +288,12 @@ fn what_is_chosen_is_shared_and_ignored() {
 #[test]
 fn a_web_link_is_opened_with_the_desktops_own_tool() {
     let mut stage = Stage::harbor(demo::clean);
-    let folder = stage.folder.path().to_owned();
-    program(&folder, "xdg-open", "echo \"$1\" > \"$0.asked\"");
+    let Some(asked) = opens_pages(&stage) else {
+        return;
+    };
     stage.pick("src");
     stage.run(Command::OpenWebLink);
-    let asked = folder.join("tools/xdg-open.asked");
-    until(&mut stage, |_| asked.exists());
-    let asked = std::fs::read_to_string(asked).unwrap();
+    let asked = stage.written(&asked);
     assert!(
         asked.starts_with("https://github.com/example/harbor/tree/"),
         "{asked}"
