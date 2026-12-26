@@ -64,10 +64,7 @@ fn what_will_happen_is_said_and_a_folder_never_goes_into_itself() {
     stage.run(Command::SelectAll);
     let from = grip(&stage, "a.txt");
     let music = format!("place/{}", stage.path("Music").display());
-    let trash = format!(
-        "place/{}",
-        stage.folder.path().join("trash/files").display()
-    );
+    let trash = format!("place/{}", stage.app().engines.around.bin.front().display());
     let (own, to) = (stage.at(&music), stage.at(&trash));
     stage.window.pointer_move(from.0, from.1);
     stage.window.pointer_down(from.0, from.1);
@@ -167,15 +164,12 @@ fn files_of_other_programs_are_copied_unless_told_otherwise() {
     settle(&mut stage);
     assert!(stage.is("x.txt") && other.join("x.txt").exists());
 
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let moving = Stage::mods_of("moving");
     let into = stage.at(&stage.item("into"));
     let all = DragOperations::COPY | DragOperations::MOVE;
     stage
         .window
-        .drop_files_with(vec![other.join("y.txt")], Some(into), shift, all, None);
+        .drop_files_with(vec![other.join("y.txt")], Some(into), moving, all, None);
     settle(&mut stage);
     assert!(stage.is("into/y.txt") && !other.join("y.txt").exists());
 }
@@ -245,11 +239,12 @@ fn a_program_is_started_with_files_only_after_a_question() {
     let mut stage = Stage::new(&["a.txt"]);
     let out = stage.folder.path().join("out");
     let script = format!("echo \"$1\" > '{}'", out.display());
-    maia_testkit::stand_in(&stage.path(""), "tool", &script);
+    let tool = maia_testkit::stand_in(&stage.path(""), "tool", &script);
+    let tool = place::name(&tool);
     stage.run(Command::Refresh);
-    let to = stage.item("tool");
+    let to = stage.item(&tool);
     drag(&mut stage, "a.txt", &to);
-    assert!(stage.shows("Open a.txt with “tool”?") && !out.exists());
+    assert!(stage.shows(&format!("Open a.txt with “{tool}”?")) && !out.exists());
     stage.click("ask/0");
     for _ in 0..500 {
         if fs::read_to_string(&out).is_ok_and(|text| text.contains("a.txt")) {
@@ -350,7 +345,7 @@ fn keys_pressed_on_the_way_change_what_is_said() {
 #[test]
 fn nothing_is_copied_into_the_trash() {
     let mut stage = stage();
-    let trash = stage.folder.path().join("trash/files");
+    let trash = stage.app().engines.around.bin.front();
     let place = format!("place/{}", trash.display());
     stage.hold("copying");
     drag(&mut stage, "a.txt", &place);

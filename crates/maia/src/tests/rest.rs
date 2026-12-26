@@ -19,6 +19,8 @@ const LONGEST: Duration = Duration::from_secs(30);
 /// What works out of sight has longer: only what never comes takes this long, however busy the
 /// computer is.
 const LONGEST_UNSEEN: Duration = Duration::from_mins(1);
+/// The same while nothing on screen moves.
+const LONGEST_STILL: Duration = Duration::from_secs(20);
 /// What takes this long is told of, even if it does come to rest.
 const LONG: Duration = Duration::from_secs(5);
 
@@ -131,9 +133,12 @@ impl Stage {
 
     /// Draws until it is so, for what works out of sight.
     pub fn comes_to(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
-        let end = Instant::now() + LONGEST_UNSEEN;
-        while Instant::now() < end {
-            self.window.frame(FRAME);
+        let begun = Instant::now();
+        let mut still_since = begun;
+        while begun.elapsed() < LONGEST_UNSEEN && still_since.elapsed() < LONGEST_STILL {
+            if self.window.frame(FRAME) {
+                still_since = Instant::now();
+            }
             if is(self) {
                 return self.rest();
             }

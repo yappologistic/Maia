@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
+use maia_base::paths::from_slashes;
 use maia_base::tool::Tools;
 use maia_config::Command;
 use maia_config::keys::CONTROL_APART;
@@ -49,6 +50,23 @@ mod welcome;
 mod window;
 
 const FRAME: f64 = 1.0 / 60.0;
+
+/// The keys for what is meant with the letter of a switch, and while something is dragged.
+const MEANT: [(&str, &str); 4] = if CONTROL_APART {
+    [
+        ("switch", "control"),
+        ("moving", "ctrl"),
+        ("copying", "alt"),
+        ("linking", "alt ctrl"),
+    ]
+} else {
+    [
+        ("switch", "alt"),
+        ("moving", "shift"),
+        ("copying", "ctrl"),
+        ("linking", "ctrl shift"),
+    ]
+};
 
 /// A window on a made-up home folder, with nothing of the computer it runs on.
 pub(crate) struct Stage {
@@ -237,8 +255,20 @@ impl Stage {
         &mut self.window.state
     }
 
+    /// What is called this below the home folder, with slashes between names.
     pub fn path(&self, name: &str) -> PathBuf {
-        self.folder.path().join("home").join(name)
+        let home = self.folder.path().join("home");
+        home.join(from_slashes(name.as_bytes()))
+    }
+
+    /// The path of that as the window says it.
+    pub fn short(&self, name: &str) -> String {
+        self.window.state.short(&self.path(name))
+    }
+
+    /// How many things are in the trash.
+    pub fn trashed(&self) -> usize {
+        self.window.state.engines.around.bin.list().len()
     }
 
     pub fn is(&self, name: &str) -> bool {
@@ -296,19 +326,19 @@ impl Stage {
         self.rest();
     }
 
-    /// The keys that are held with others: by their names, or for what they mean while something
-    /// is dragged. `ctrl` is the one that commands are given with, Command on macOS.
+    /// The keys that are held with others, by their names or as in [`MEANT`]. `ctrl` is the one
+    /// that commands are given with, Command on macOS.
     pub fn mods_of(keys: &str) -> Mods {
         let one = |key: &str| match key {
             "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
             "ctrl" => Mods::CMD | Mods::CTRL,
+            "control" => Mods::CTRL,
             "shift" => Mods::SHIFT,
             "alt" => Mods::ALT,
-            "copying" if CONTROL_APART => Mods::ALT,
-            "copying" => Self::mods_of("ctrl"),
-            "linking" if CONTROL_APART => Self::mods_of("alt ctrl"),
-            "linking" => Self::mods_of("ctrl shift"),
-            _ => Mods::NONE,
+            key => {
+                let meant = MEANT.iter().find(|(name, _)| *name == key);
+                meant.map_or(Mods::NONE, |(_, keys)| Self::mods_of(keys))
+            }
         };
         keys.split(' ')
             .fold(Mods::NONE, |held, key| held | one(key))
@@ -319,7 +349,7 @@ impl Stage {
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" | "shift" | "alt" => {}
+                "ctrl" | "shift" | "alt" | "switch" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,
