@@ -12,6 +12,7 @@ pub(crate) mod places;
 pub(crate) mod process;
 pub mod random;
 pub mod terminal;
+pub(crate) mod watch;
 mod words;
 
 pub(crate) use super::unix::{clock, disk, output};

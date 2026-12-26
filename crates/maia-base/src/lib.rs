@@ -21,6 +21,7 @@ pub mod time;
 pub mod tool;
 pub mod uri;
 mod wake;
+pub mod watch;
 pub mod words;
 pub mod work;
 
