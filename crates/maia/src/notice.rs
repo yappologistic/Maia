@@ -1,7 +1,10 @@
 //! What is said at the foot of the window and goes away by itself.
 
 use maia_config::Command;
-use rune::{Tx, WakeKey};
+use maia_ui::{Button, Kind, dot, line, style};
+use rune::{El, Transition, Tx, WakeKey};
+
+use crate::app::App;
 
 const NOTICES: WakeKey = WakeKey::new(3);
 /// Seconds one stays, and one that offers something.
@@ -135,6 +138,71 @@ impl Notices {
             .retain(|notice| notice.until.is_none_or(|until| until > now));
         self.list.len() != before
     }
+}
+
+/// What is said at the foot of the window.
+pub fn view(app: &App) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let all = app.notices.all().iter().map(|notice| {
+        let id = notice.id;
+        let mark = (notice.tone == Tone::Wrong).then(|| dot(c.danger, 8.0));
+        let button = notice.offer.as_ref().map(|(label, command)| {
+            let command = *command;
+            Button::new(look, format!("offer/{id}"), label.clone())
+                .kind(Kind::Quiet)
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    app.notices.close(id);
+                    app.run(command, tx);
+                })
+                .el()
+        });
+        let button = button.or_else(|| {
+            let program = notice.missing?;
+            let label = "How to Install";
+            let button = Button::new(look, format!("offer/{id}"), label);
+            let button = button.kind(Kind::Quiet);
+            Some(
+                button
+                    .on_press(move |app: &mut App, _: &mut Tx| {
+                        app.notices.close(id);
+                        app.show_missing(program);
+                    })
+                    .el(),
+            )
+        });
+        let pad = if button.is_some() { 5.0 } else { 14.0 };
+        let row = rune::row()
+            .key(format!("notice/{id}"))
+            .h(40.0)
+            .pl(14.0)
+            .pr(pad)
+            .gap(10.0)
+            .items_center()
+            .max_w(520.0)
+            .role("status")
+            .motion(look.calm())
+            .transition(if look.still {
+                Transition::none()
+            } else {
+                Transition::opacity().combined(Transition::offset(0.0, 10.0))
+            })
+            .children(mark)
+            .child(
+                line(notice.words.clone(), style::TEXT, c.ink)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .children(button);
+        look.float(row, style::MENU)
+    });
+    rune::col()
+        .key("notices")
+        .pin(Some(0.0), None, Some(0.0), Some(style::FOOT + 22.0))
+        .items_center()
+        .gap(8.0)
+        .children(all)
 }
 
 #[cfg(test)]
