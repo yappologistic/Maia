@@ -209,10 +209,10 @@ fn what_was_chosen_goes_and_the_rest_stays() {
         "pip downloads, npm downloads · downloaded again when needed"
     );
     assert_eq!(free.sections()[4].text(), "1 item · gone for good");
-    assert!(!free.question().contains("trash"));
+    assert!(!free.question().contains(the_bin!()));
     free.toggle(Row::Part(2, 1));
     free.toggle(Row::Section(4));
-    assert!(free.question().contains("trash"));
+    assert!(free.question().contains(the_bin!()));
     let going = gone(&mut free);
     let paths = [
         ".cache/pip",

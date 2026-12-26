@@ -221,5 +221,8 @@ fn the_nearest_manifest_comes_first() {
         .map(|group| (&*group.folder, &*group.source))
         .collect();
     let (web, top) = (tree.path("above/top/web"), tree.path("above/top"));
-    assert_eq!(found, [(&*web, "package.json · npm"), (&*top, "Makefile")]);
+    assert_eq!(found[0], (&*web, "package.json · npm"));
+    // Where a disk makes no difference, it is found by the first spelling that is tried.
+    assert!(found[1].0 == top && found[1].1.eq_ignore_ascii_case("Makefile"));
+    assert_eq!(found.len(), 2, "not outside");
 }

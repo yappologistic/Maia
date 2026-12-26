@@ -211,7 +211,7 @@ pub fn day_text(day: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
+    use crate::testing::{TOP, Tree};
 
     const GB: u64 = 1 << 30;
 
@@ -268,8 +268,13 @@ mod tests {
         assert!(folder.starts_with(&top));
         let used = days(&book, &top)[0].used;
         assert!(used <= total);
-        assert_eq!(super::top(Path::new("/")), Path::new("/"));
-        assert_eq!(super::top(Path::new("/proc/self")), Path::new("/proc"));
+        assert_eq!(super::top(Path::new(TOP)), Path::new(TOP));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_begins_where_it_is_mounted() {
+        assert_eq!(top(Path::new("/proc/self")), Path::new("/proc"));
     }
 
     #[test]

@@ -71,7 +71,6 @@ const SYSTEMS: [&str; 10] = [
 const MIXED: &[&str] = &[
     "crates/maia/",
     "crates/maia-desktop/",
-    "crates/maia-find/",
     "crates/maia-media/",
     "crates/maia-ops/",
 ];

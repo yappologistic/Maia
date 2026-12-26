@@ -18,7 +18,7 @@ impl Tree {
     }
 
     pub(crate) fn path(&self, path: &str) -> PathBuf {
-        self.root().join(path)
+        self.root().join(path).components().collect()
     }
 
     pub(crate) fn folder(&self, path: &str) -> PathBuf {
@@ -49,6 +49,15 @@ impl Tree {
             .unwrap();
     }
 }
+
+/// A path with `/` between its names, as the tests write them.
+pub(crate) fn slashed(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref().to_str().unwrap();
+    path.replace(std::path::MAIN_SEPARATOR, "/")
+}
+
+/// The top of a disk.
+pub(crate) const TOP: &str = if cfg!(windows) { r"C:\" } else { "/" };
 
 /// Looks until `ready` gives something. Ten seconds are plenty for anything here.
 pub(crate) fn until<T>(mut ready: impl FnMut() -> Option<T>) -> T {

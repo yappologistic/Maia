@@ -319,7 +319,7 @@ pub(super) fn text(path: &Path, tools: &Tools, cancel: &Cancel) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
+    use crate::testing::{Tree, slashed};
 
     #[test]
     fn frames_are_told_from_photos() {
@@ -389,13 +389,7 @@ mod tests {
             assert_eq!(found[0].path, tree.path("a.md"), "the newest first");
             let mut names: Vec<String> = found
                 .iter()
-                .map(|one| {
-                    one.path
-                        .strip_prefix(tree.root())
-                        .unwrap()
-                        .display()
-                        .to_string()
-                })
+                .map(|one| slashed(one.path.strip_prefix(tree.root()).unwrap()))
                 .collect();
             names.sort();
             names
