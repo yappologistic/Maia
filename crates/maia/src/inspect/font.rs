@@ -11,7 +11,7 @@ use maia_ui::{Button, icons, line, style};
 use rune::{El, KeyEvent, ScrollPos, ScrollSpec, Tx};
 
 use super::facts::Fact;
-use super::page::scroll_key;
+use super::paper::scroll_key;
 use super::show::{Place, Show};
 use super::wait::{Wait, said};
 use crate::app::App;

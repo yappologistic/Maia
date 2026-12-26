@@ -9,7 +9,7 @@ use maia_ui::{Item, icons, line, style};
 use rune::{ColorSpan, El, Key, KeyEvent, ScrollPos, Tx};
 
 use super::facts::EDGE;
-use super::page::scroll_key;
+use super::paper::scroll_key;
 use super::paper::{Letters, Paper, end_of};
 use super::show::{Place, Show};
 use crate::app::App;

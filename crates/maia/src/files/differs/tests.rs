@@ -25,7 +25,7 @@ fn two_files_are_needed() {
     assert!(stage.shows("Choose two files to compare"));
     stage.select(&["a.txt", "b.txt", "c.txt"]);
     stage.run(Command::CompareFiles);
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().tab().page.is_none());
 }
 
 #[test]
@@ -38,11 +38,18 @@ fn what_differs_is_shown_in_one_list_and_side_by_side() {
     for words in ["old line", "new line", "more", "2 lines added"] {
         assert!(stage.shows(words), "no {words}");
     }
+    assert!(stage.shows("c.txt"), "the list is still there");
+    // Two sides need more room than there is beside the list.
+    assert_eq!(stage.count("differs/way"), 0);
+    let whole = stage.called("button", "Whole Panel");
+    stage.click(&whole);
     stage.click("differs/way/1");
     assert!(stage.app().settings.diff_side);
     assert!(stage.shows("old line") && stage.shows("new line"));
     stage.click("differs/turn");
     assert!(stage.shows("1 line added"));
+    stage.press("escape");
+    assert!(!stage.shows("1 line added") && stage.shows("c.txt"));
 }
 
 #[test]
