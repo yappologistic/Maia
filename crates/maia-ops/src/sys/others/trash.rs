@@ -99,7 +99,7 @@ impl Bins {
             Some(folders) => paths.iter().map(|path| folders.throw(path)).collect(),
         };
         let one = |(thrown, (path, original)): (io::Result<_>, &(PathBuf, Option<&Path>))| {
-            let item = Item {
+            let mut item = Item {
                 file: thrown?,
                 original: original.unwrap_or(path).to_owned(),
                 deleted: Some(now),
@@ -108,6 +108,10 @@ impl Bins {
             let is_noted = self.folders.is_none() && original.is_none();
             // Without a note it cannot be put back from here, and is in the trash all the same.
             let _ = self.notes.add(&item, is_noted);
+            // The system looked at the clock itself, and it is known by that moment.
+            if let Some(noted) = self.notes.on(&item.file) {
+                item.deleted = noted.deleted;
+            }
             Ok(item)
         };
         thrown.into_iter().zip(things).map(one).collect()
@@ -153,15 +157,14 @@ impl Bins {
         self.notes.list_in(folder)
     }
 
-    /// `item` as it lies in its trash.
-    pub(crate) fn find(&self, item: &Item) -> io::Result<Kept> {
-        if !self.notes.has(&item.file) {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        Ok(Kept {
-            at: Place::new(&item.file)?,
+    /// What is at `file` in a trash, and when it was thrown away.
+    pub(crate) fn find(&self, file: &Path) -> io::Result<(Kept, Option<i64>)> {
+        let noted = self.notes.on(file).ok_or(io::ErrorKind::NotFound)?;
+        let kept = Kept {
+            at: Place::new(file)?,
             notes: self.notes.clone(),
-        })
+        };
+        Ok((kept, noted.deleted))
     }
 }
 

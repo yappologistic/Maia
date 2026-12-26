@@ -81,9 +81,9 @@ impl Notes {
         fs::write(note_of(&item.file)?, write(item))
     }
 
-    /// Whether what is in the trash at `file` is there by its note.
-    pub(in crate::sys) fn has(&self, file: &Path) -> bool {
-        note_of(file).is_ok_and(|note| read(&note, file.to_owned()).is_some())
+    /// What is in the trash at `file`, by its note.
+    pub(in crate::sys) fn on(&self, file: &Path) -> Option<Item> {
+        read(&note_of(file).ok()?, file.to_owned())
     }
 
     /// Takes away the note of `name` in the trash that is open.
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(Notes.list_in(&folder), [item]);
         for bad in [&old[..20], &old[..24], &[], &[9; 60]] {
             fs::write(&note, bad).unwrap();
-            assert!(!Notes.has(&file), "{bad:?}");
+            assert_eq!(Notes.on(&file), None, "{bad:?}");
         }
         fs::remove_dir_all(folder).unwrap();
     }

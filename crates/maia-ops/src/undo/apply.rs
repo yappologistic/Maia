@@ -7,7 +7,6 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use maia_base::the_bin;
 use maia_base::work::lock;
 use maia_fs::tags;
 
@@ -18,7 +17,7 @@ use crate::permissions::{self, Permitted};
 use crate::place::Place;
 use crate::rename;
 use crate::transfer::{Mover, Target, make_folders};
-use crate::trash::{Index, Item};
+use crate::trash::{Index, Item, gone};
 
 /// Does it, and gives back as much of the change as was done.
 pub(crate) fn run(work: &Work<'_>, undoing: &Undoing) -> Option<Kind> {
@@ -233,12 +232,7 @@ impl Hand<'_> {
         let index = self.trash.get_or_insert_with(|| self.work.trash.index());
         index
             .take_newest(path, Some(self.undoing.at))
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    concat!("it is not in ", the_bin!(), " any more"),
-                )
-            })
+            .ok_or_else(gone)
     }
 
     fn permit(&self, files: &[Permitted]) -> Vec<Permitted> {
