@@ -288,7 +288,13 @@ impl Code {
         if !self.closed.remove(&path) {
             self.closed.insert(path);
         }
+        // The keyboard stays at its line, or at the file that took it in.
+        let here = self.lines.get(self.at).copied();
         self.lay();
+        let place = |line| self.lines.iter().position(|it| *it == line);
+        let at = here.and_then(place).or_else(|| place(Line::File(file)));
+        let mut below = at.unwrap_or(0)..self.lines.len();
+        self.at = below.find(|at| self.stops(*at)).unwrap_or(0);
         News::Some
     }
 

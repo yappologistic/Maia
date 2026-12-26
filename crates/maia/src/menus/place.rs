@@ -59,7 +59,7 @@ impl App {
             return;
         }
         lines.line(
-            Item::act("Open in New Tab").signed(&icons::PLUS),
+            Item::act("Open In New Tab").signed(&icons::PLUS),
             open(Open::Apart),
         );
         for (name, icon, edge) in [
@@ -78,7 +78,7 @@ impl App {
         }
         let window = path.clone();
         lines.line(
-            Item::act("Open in New Window").signed(&icons::APP_WINDOW),
+            Item::act("Open In New Window").signed(&icons::APP_WINDOW),
             move |app, _| app.window_on(std::slice::from_ref(&window)),
         );
         if place::is_drawn(&path) {

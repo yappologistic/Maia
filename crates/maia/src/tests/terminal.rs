@@ -301,6 +301,9 @@ fn lines_that_a_shell_would_run_are_asked_about() {
     it.press("escape");
     assert!(it.terminal_has_keys(), "and one types on");
     assert!(!it.app().terminal_text().contains("two"));
+    pastes(&mut it, &format!("two{}three\n", "\n".repeat(50)));
+    assert!(it.shows("two\nthree"), "nothing is out of sight");
+    it.press("escape");
     pastes(&mut it, "two\nthree\n");
     it.click("paste/yes");
     it.terminal_shows("two\nthree");

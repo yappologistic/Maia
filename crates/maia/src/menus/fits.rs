@@ -88,10 +88,11 @@ impl App {
             | Command::ViewPictures
             | Command::ViewCalendar
             | Command::OpenTerminal
-            | Command::ToggleFlatten
-            | Command::PasteEarlier
-            | Command::ShelfMoveHere
-            | Command::ShelfCopyHere => tab.is_real(),
+            | Command::ToggleFlatten => tab.is_real(),
+            Command::PasteEarlier => tab.is_real() && self.has_earlier(),
+            Command::ShelfMoveHere | Command::ShelfCopyHere => {
+                tab.is_real() && tab.smart.is_none() && !self.files.shelf.is_empty()
+            }
             Command::SetMark | Command::SavedView | Command::SubfolderMenu => {
                 tab.archive.is_none() && place != Where::Page
             }

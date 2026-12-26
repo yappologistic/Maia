@@ -434,7 +434,7 @@ fn open_lines(id: u64) -> Lines {
     lines
         .line(Item::act("Open").signed(&icons::EXTERNAL_LINK), open(false))
         .line(
-            Item::act("Open in New Tab").signed(&icons::PLUS),
+            Item::act("Open In New Tab").signed(&icons::PLUS),
             open(true),
         );
     lines

@@ -6,6 +6,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::paths::from_git;
+use crate::reach::reaches_out;
+use maia_base::can;
 use maia_base::files::read_start;
 use maia_base::paths::{leads_away, real};
 use maia_base::tool::Tools;
@@ -28,7 +30,8 @@ pub struct Repository {
 
 impl Repository {
     /// The work tree around `folder`, as this path reaches it: through a link, the root is below
-    /// that link. `None` outside of one and inside `.git` itself. Looks at the disk a few times
+    /// that link. `None` outside of one, inside `.git` itself, and where git would be led to
+    /// another computer that Windows signs in to. Looks at the disk a few times
     /// and runs nothing.
     pub fn around(folder: &Path, tools: &Tools) -> Option<Self> {
         let real_folder = real(folder).ok()?;
@@ -39,12 +42,17 @@ impl Repository {
         if within.components().any(|part| part.as_os_str() == ".git") {
             return None;
         }
-        Some(Self {
+        let found = Self {
             root: root.into(),
             above: real_root.parent().map(Into::into),
             tools: tools.clone(),
             cancel: Cancel::new(),
-        })
+        };
+        if can::LOOKING_SIGNS_IN && reaches_out(root, &found.git_folder()?, &found.common_folder()?)
+        {
+            return None;
+        }
+        Some(found)
     }
 
     /// The same work tree; what is asked through it ends when `cancel` is given.

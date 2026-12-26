@@ -57,7 +57,12 @@ impl Dialog for Runs {
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
         let lines = say::count(self.count, "line", "lines");
-        let mut shown: Vec<&str> = self.text.lines().take(SHOWN).collect();
+        // A command further down shows itself all the same.
+        let full = self
+            .text
+            .split(['\n', '\r'])
+            .filter(|line| !line.trim().is_empty());
+        let mut shown: Vec<&str> = full.take(SHOWN).collect();
         if self.count > SHOWN {
             shown.push("\u{2026}");
         }
