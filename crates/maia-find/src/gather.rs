@@ -5,17 +5,16 @@
 //! part of the time their files do.
 
 use std::cmp::Ordering;
-use std::ffi::{CStr, OsStr};
 use std::io;
 use std::ops::Range;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
+use maia_base::folder::{self, Kind};
+use maia_base::names::from_bytes;
 use maia_base::work::{Cancel, threads};
-use maia_fs::walk::{Folder, Options, open_folder, walk};
-use rustix::fs::{CWD, FileType};
+use maia_fs::walk::{Folder, Options, walk};
 
 /// The most files listed. Their names take about 100 MB then; a project or a home that has more
 /// is searched as far as this.
@@ -65,17 +64,18 @@ impl Files {
             .map_or(Path::new(""), PathBuf::as_path)
     }
 
-    pub(crate) fn name(&self, index: usize) -> &CStr {
-        self.list
+    pub(crate) fn name(&self, index: usize) -> &[u8] {
+        let name = self
+            .list
             .get(index)
             .and_then(|file| self.names.get(file.name as usize..))
-            .and_then(|bytes| CStr::from_bytes_until_nul(bytes).ok())
-            .unwrap_or_default()
+            .and_then(|names| names.split(|&byte| byte == 0).next());
+        name.unwrap_or_default()
     }
 
     pub(crate) fn path(&self, index: usize) -> PathBuf {
         self.folder(index)
-            .join(OsStr::from_bytes(self.name(index).to_bytes()))
+            .join(from_bytes(self.name(index).to_vec()))
     }
 
     /// Hands every file to `each` on several threads, a handful of neighbours at a time and those
@@ -119,25 +119,19 @@ impl Files {
 /// Opens files by their number, keeping their folder open from one to the next.
 pub(crate) struct Opener<'a> {
     files: &'a Files,
-    folder: Option<(u32, OwnedFd)>,
+    folder: Option<(u32, folder::Folder)>,
 }
 
 impl Opener<'_> {
-    /// The folder of a file, open, and the file's name in it.
-    pub(crate) fn place(&mut self, index: usize) -> io::Result<(BorrowedFd<'_>, &CStr)> {
+    pub(crate) fn open(&mut self, index: usize) -> io::Result<std::fs::File> {
         let files = self.files;
         let folder = files.list.get(index).map_or(0, |file| file.folder);
         let open = match self.folder.take() {
             Some((number, open)) if number == folder => open,
-            _ => open_folder(CWD, files.folder(index), true)?,
+            _ => folder::Folder::open(files.folder(index), true)?,
         };
         let (_, open) = self.folder.insert((folder, open));
-        Ok((OwnedFd::as_fd(open), files.name(index)))
-    }
-
-    pub(crate) fn open(&mut self, index: usize) -> io::Result<std::fs::File> {
-        let (folder, name) = self.place(index)?;
-        crate::read::open_at(folder, name)
+        open.file(&from_bytes(files.name(index).to_vec()))
     }
 }
 
@@ -205,22 +199,23 @@ impl Part {
     fn add(&mut self, folder: &Folder<'_>, mut wanted: Vec<usize>, number: u32, above: u32) {
         let names = folder.names;
         let files = wanted.len();
-        wanted.extend((0..names.len()).filter(|&at| names.what(at) == FileType::Directory));
+        wanted.extend((0..names.len()).filter(|&at| names.what(at) == Kind::Folder));
         if files == 0 && wanted.is_empty() {
             return;
         }
         wanted.sort_unstable_by(|&a, &b| name_order(names.name(a), names.name(b)));
         let from = self.entries.len();
         for at in wanted {
-            let name = names.name_c(at).to_bytes_with_nul();
+            let name = names.name(at);
             let Ok(start) = u32::try_from(self.names.len()) else {
                 break;
             };
             self.names.extend_from_slice(name);
+            self.names.push(0);
             self.entries.push(Entry {
                 name: start,
-                length: name.len() as u16,
-                folder: names.what(at) == FileType::Directory,
+                length: name.len() as u16 + 1,
+                folder: names.what(at) == Kind::Folder,
             });
         }
         self.folders.push(Found {
@@ -307,9 +302,7 @@ mod tests {
         reason = "it is how a walk passes things down"
     )]
     fn all(folder: &mut Folder<'_>, (): &(), wanted: &mut Vec<usize>) {
-        wanted.extend(
-            (0..folder.names.len()).filter(|&at| folder.names.what(at) == FileType::RegularFile),
-        );
+        wanted.extend((0..folder.names.len()).filter(|&at| folder.names.what(at) == Kind::File));
         for at in 0..folder.names.len() {
             if folder.names.name(at) == b"skipped" {
                 folder.skip(at);
@@ -369,7 +362,7 @@ mod tests {
         files.read(&Cancel::new(), |(): &mut (), _, range, opener| {
             for at in range {
                 let text = io::read_to_string(opener.open(at).unwrap()).unwrap();
-                assert_eq!(format!("f{text}").as_bytes(), files.name(at).to_bytes());
+                assert_eq!(format!("f{text}").as_bytes(), files.name(at));
                 seen.lock().unwrap().push(at);
             }
             true

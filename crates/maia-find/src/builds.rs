@@ -5,17 +5,18 @@
 //! So a folder counts as one only by a name no person gives, or by a name beside the manifest of
 //! the tool that writes it there, or by a mark its tool left inside.
 
-use std::os::fd::AsFd;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
 use maia_base::Wake;
+use maia_base::folder::{self, Kind, Names};
+use maia_base::time;
 use maia_base::work::{Cancel, CancelOnDrop, start};
-use maia_fs::walk::{Folder, Names, Options, on_virtual, open_folder, walk};
-use rustix::fs::{AtFlags, CWD, FileType, StatxAttributes, StatxFlags, statx};
+use maia_fs::walk::{Folder, Options, on_virtual, walk};
 
-use crate::read::{Buffer, open_at};
+use crate::read::Buffer;
 use crate::sized::sized;
 
 /// What made a folder that can be made again.
@@ -138,7 +139,7 @@ impl Build {
     }
 
     /// What a folder is by what it holds.
-    fn by_contents(folder: impl AsFd, names: &Names) -> Option<Self> {
+    fn by_contents(folder: &folder::Folder, names: &Names) -> Option<Self> {
         if names.has(b"pyvenv.cfg") {
             Some(Self::PythonEnvironment)
         } else if names.has(b"CACHEDIR.TAG") && is_tagged(folder) {
@@ -165,10 +166,11 @@ impl Build {
 }
 
 /// Whether the folder's `CACHEDIR.TAG` begins as the standard says. The name alone is not enough.
-fn is_tagged(folder: impl AsFd) -> bool {
+fn is_tagged(folder: &folder::Folder) -> bool {
     const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
     let mut start = Buffer::default();
-    open_at(folder, c"CACHEDIR.TAG")
+    folder
+        .file(OsStr::new("CACHEDIR.TAG"))
         .is_ok_and(|mut file| start.fill(&mut file, SIGNATURE.len()).is_ok())
         && start.bytes() == SIGNATURE
 }
@@ -187,7 +189,7 @@ pub(crate) fn skip_in(folder: &mut Folder<'_>) {
 
 /// Whether the item at `index` is a folder of build output, by its name.
 pub fn is_output(folder: &Folder<'_>, index: usize) -> bool {
-    folder.names.what(index) == FileType::Directory
+    folder.names.what(index) == Kind::Folder
         && Build::by_name(folder.names.name(index), |name| folder.names.has(name)).is_some()
 }
 
@@ -230,18 +232,18 @@ pub fn find(root: &Path, cancel: &Cancel, found: impl Fn(Found) + Sync) {
             && let Some(build) = build
         {
             folder.skip_all();
-            let about = statx(folder.open, c"", AtFlags::EMPTY_PATH, StatxFlags::MTIME);
+            let about = folder.open.about();
             found(Found {
                 path: folder.path.to_path_buf(),
                 build,
-                modified: about.ok().map(|about| about.stx_mtime.tv_sec),
+                modified: about.ok().map(|about| time::seconds(about.modified)),
                 size: None,
             });
             return Arc::default();
         }
         let mut below = Vec::new();
         for at in 0..folder.names.len() {
-            if folder.names.what(at) != FileType::Directory {
+            if folder.names.what(at) != Kind::Folder {
                 continue;
             }
             let name = folder.names.name(at);
@@ -263,37 +265,24 @@ pub fn is_still(path: &Path, build: Build) -> bool {
     let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
         return false;
     };
-    let read = |from, path: &Path, follow| {
-        let open = open_folder(from, path, follow).ok()?;
+    let read = |open: folder::Folder| {
         let mut names = Names::default();
-        names.read(&open).ok()?;
-        Some((open, names))
+        names.read(&open).map(|()| (open, names))
     };
-    let Some((above, beside)) = read(CWD, above, true) else {
+    let above = folder::Folder::open(above, true).and_then(read);
+    let Ok((above, beside)) = above else {
         return false;
     };
-    let Ok(open) = open_folder(&above, Path::new(name), false) else {
+    let Ok((open, names)) = above.enter(name).and_then(read) else {
         return false;
     };
-    let mut names = Names::default();
-    if names.read(&open).is_err() || is_mount(&open) {
+    if open.is_mounted() {
         return false;
     }
     let name = std::os::unix::ffi::OsStrExt::as_bytes(name);
     let by_name = Build::by_name(name, |name| beside.has(name));
     by_name.is_some_and(|now| now == build && !now.is_belied_by(&names))
         || Build::by_contents(&open, &names) == Some(build)
-}
-
-/// Whether something is mounted at an open folder.
-pub(crate) fn is_mount(folder: impl AsFd) -> bool {
-    // Kernels before 5.8 don't say. Then the walk's own check of the device has to do.
-    statx(folder, c"", AtFlags::EMPTY_PATH, StatxFlags::BASIC_STATS).is_ok_and(|about| {
-        about
-            .stx_attributes_mask
-            .contains(StatxAttributes::MOUNT_ROOT)
-            && about.stx_attributes.contains(StatxAttributes::MOUNT_ROOT)
-    })
 }
 
 /// News of a [`Scan`].
@@ -482,9 +471,11 @@ mod tests {
 
     #[test]
     fn a_mounted_folder_is_told_from_another() {
-        let open = |path| open_folder(CWD, Path::new(path), true).unwrap();
-        assert!(is_mount(open("/proc")));
-        assert!(!is_mount(open("/proc/self")));
+        let is_mounted = |path| {
+            let folder = folder::Folder::open(Path::new(path), true);
+            folder.unwrap().is_mounted()
+        };
+        assert!(is_mounted("/proc") && !is_mounted("/proc/self"));
     }
 
     #[test]

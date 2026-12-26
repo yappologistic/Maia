@@ -284,14 +284,14 @@ impl Choose for Finder {
     }
 
     fn may(&self, folder: &Folder<'_>, index: usize) -> bool {
-        use rustix::fs::FileType;
+        use maia_base::folder::Kind;
         if folder.names.hidden(index) {
             return false;
         }
         match &self.what {
             What::Tag(..) => true,
             What::Query(..) => {
-                folder.names.what(index) == FileType::RegularFile
+                folder.names.what(index) == Kind::File
                     && self.fits(
                         folder.names.name(index),
                         &About::made_up(false, 0, None),

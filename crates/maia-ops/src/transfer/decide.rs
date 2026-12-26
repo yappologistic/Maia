@@ -3,14 +3,11 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
-
-use rustix::fs::fstat;
 
 use super::copying::Found;
 use super::{Target, Transfer};
-use crate::compare::{is_folder, modified, newer};
+use crate::compare::newer;
 use crate::job::Work;
 use crate::job::clash::{Clash, Conflict, fitting};
 use crate::job::outcome::Note;
@@ -84,7 +81,7 @@ impl<'a> Decider<'a> {
     fn look(&mut self, source: &Path, rest: &[PathBuf]) -> io::Result<Decided> {
         let name = source.file_name().ok_or(io::ErrorKind::InvalidInput)?;
         let found = Found::at(source, &mut self.last)?;
-        let is_folder = is_folder(&found.about);
+        let is_folder = found.about.is_folder();
         let conflict = self.transfer.conflict(source).clone();
         let wanted: &OsStr = match &conflict {
             Conflict::Rename(new) => valid(new)?,
@@ -103,10 +100,10 @@ impl<'a> Decider<'a> {
         if conflict == Conflict::KeepBoth {
             return Ok(Decided::Go(found, Target::Beside(there)));
         }
-        let Ok(taken) = there.stat() else {
+        let Ok(taken) = there.look() else {
             return Ok(Decided::Go(found, Target::Beside(there)));
         };
-        let both = is_folder && self::is_folder(&taken);
+        let both = is_folder && taken.is_folder();
         // The person knows only of what was there before. Two folders can still become one.
         if !(both && matches!(conflict, Conflict::Ask | Conflict::Merge))
             && self.work.state.is_fresh(&there.path())
@@ -126,7 +123,7 @@ impl<'a> Decider<'a> {
             Conflict::Rename(new) => Target::Beside(self.into.beside(valid(&new)?)),
             Conflict::Merge => Target::Merge(there),
             Conflict::Replace => Target::Over(there),
-            Conflict::ReplaceOlder if newer(modified(&found.about), modified(&taken)) => {
+            Conflict::ReplaceOlder if newer(Some(found.about.modified), Some(taken.modified)) => {
                 Target::Over(there)
             }
             Conflict::ReplaceOlder | Conflict::Skip => return Ok(Decided::Skip),
@@ -173,8 +170,7 @@ impl<'a> Decider<'a> {
         {
             return Ok(*same);
         }
-        let id = |folder: &OwnedFd| fstat(folder).map(|about| (about.st_dev, about.st_ino));
-        let same = id(place.folder())? == id(self.into.folder())?;
+        let same = place.folder().id()? == self.into.folder().id()?;
         self.same = Some((folder.to_path_buf(), same));
         Ok(same)
     }

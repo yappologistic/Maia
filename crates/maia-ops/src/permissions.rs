@@ -5,12 +5,11 @@ mod back;
 
 use std::ffi::OsStr;
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
+use maia_base::folder::{Folder, Names};
 use maia_fs::people;
-use maia_fs::walk::{Names, open_folder};
 use rustix::fs::{AtFlags, CWD, FileType, Gid, Mode, OFlags, Uid, chmodat, chownat, fstat, openat};
 
 pub(crate) use back::{MOST_CHANGED, turn};
@@ -105,7 +104,7 @@ type Later = (OwnedFd, u32);
 
 /// A folder whose contents are being changed.
 struct Level {
-    folder: OwnedFd,
+    folder: Folder,
     path: PathBuf,
     names: Names,
     next: usize,
@@ -147,7 +146,7 @@ pub(crate) fn apply(
             levels.pop();
             continue;
         }
-        let name = OsStr::from_bytes(level.names.name(level.next));
+        let name = level.names.os(level.next);
         let path = level.path.join(name);
         level.next += 1;
         state.passing(name);
@@ -174,7 +173,7 @@ fn note(changed: &mut Vec<Permitted>, path: &Path, (before, after): (Rights, Rig
 
 /// What is called `name` in `folder`, held by itself and not opened: that takes no rights, and no
 /// link is followed. Nothing can be put in its place while it is worked on.
-fn held(folder: &OwnedFd, name: &OsStr) -> io::Result<OwnedFd> {
+fn held(folder: impl AsFd, name: &OsStr) -> io::Result<OwnedFd> {
     let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     Ok(openat(folder, name, flags, Mode::empty())?)
 }
@@ -182,7 +181,7 @@ fn held(folder: &OwnedFd, name: &OsStr) -> io::Result<OwnedFd> {
 impl Level {
     fn new((itself, mode): Later, path: &Path) -> io::Result<Self> {
         // By what is held open, whatever its name leads to by now.
-        let folder = open_folder(&itself, Path::new("."), false)?;
+        let folder = Folder::of(&itself)?;
         let mut names = Names::default();
         names.read(&folder)?;
         Ok(Self {
@@ -198,7 +197,7 @@ impl Level {
 /// Changes what is called `name` in `folder`. For a folder whose contents come next, gives it
 /// back with the mode it is still to get. The rights are those before and after.
 fn one(
-    folder: &OwnedFd,
+    folder: &Folder,
     name: &OsStr,
     change: &Change,
     deep: bool,

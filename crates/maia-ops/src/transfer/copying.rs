@@ -6,8 +6,8 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::folder::{About, Kind};
 use maia_base::work::lock;
-use rustix::fs::Stat;
 
 use super::Target;
 use crate::copy::{Copied, Copier, Failure, Piece, Purpose};
@@ -25,7 +25,7 @@ const RUN: usize = 1024;
 #[derive(Clone, Debug)]
 pub(super) struct Found {
     pub(super) place: Place,
-    pub(super) about: Stat,
+    pub(super) about: About,
 }
 
 impl Found {
@@ -36,7 +36,7 @@ impl Found {
             None => Place::new(path)?,
         };
         *last = Some(place.clone());
-        let about = place.stat()?;
+        let about = place.look()?;
         Ok(Self { place, about })
     }
 }
@@ -69,9 +69,8 @@ impl<'a> Copying<'a> {
     /// Copies `found` to `target`, now or with those that follow.
     pub(super) fn add(&mut self, found: Found, target: Target) {
         let Found { place: from, about } = found;
-        let what = rustix::fs::FileType::from_raw_mode(about.st_mode);
-        let folder = what.is_dir();
-        let small = !folder && u64::try_from(about.st_size).is_ok_and(|size| size <= SMALL);
+        let what = about.kind;
+        let small = what != Kind::Folder && about.size <= SMALL;
         if small && !matches!(target, Target::Merge(_)) {
             let place = target.place();
             self.names.insert(folded(place.name()));

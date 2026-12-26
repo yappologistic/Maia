@@ -123,11 +123,10 @@ fn one(from: &Path, name: &OsString) -> io::Result<()> {
 
 /// Whether both names lead to one file that has a single name.
 fn is_one_file(a: &Place, b: &Place) -> bool {
-    let (Ok(a), Ok(b)) = (a.stat(), b.stat()) else {
+    let (Ok(a), Ok(b)) = (a.look(), b.look()) else {
         return false;
     };
-    let folder = rustix::fs::FileType::from_raw_mode(a.st_mode).is_dir();
-    (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino) && (folder || a.st_nlink == 1)
+    a.id == b.id && (a.is_folder() || a.links == 1)
 }
 
 fn said(error: &io::Error, name: &OsString) -> io::Error {

@@ -19,11 +19,10 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use maia_base::files::read_start;
+use maia_base::folder::Names;
 use maia_base::work::lock;
 use maia_base::{paths, time};
-use maia_fs::walk::Names;
 use rustix::fs::{AtFlags, CWD, Mode, OFlags, StatxFlags, openat, statx, unlinkat};
-use rustix::io::Errno;
 
 use crate::place::{Place, valid};
 use crate::remove;
@@ -127,7 +126,7 @@ impl Trash {
 
     /// Puts what is at `at` in the trash; it was called `original` until a moment ago.
     pub(crate) fn put_as(&self, at: &Place, original: Option<&Path>) -> io::Result<Item> {
-        at.stat()?;
+        at.look()?;
         let real = real(&at.path());
         let bin = self.bin_for(real.parent().unwrap_or(&real))?;
         put_in(&bin, at, &original.map_or(real, self::real))
@@ -212,7 +211,7 @@ impl Trash {
         // An error partway leaves what came before it.
         let _ = names.read(&bin.info);
         let one = |index| {
-            let info_name = OsStr::from_bytes(names.name(index));
+            let info_name = names.os(index);
             let name = info_name.as_bytes().strip_suffix(info::SUFFIX.as_bytes())?;
             // One without a name, or with the name of a folder above, stands for a whole folder.
             let name = valid(OsStr::from_bytes(name)).ok()?;
@@ -390,7 +389,7 @@ impl Throwing<'_> {
             && path.parent() == Some(at.folder_path())
         {
             let at = at.near(&path)?;
-            at.stat()?;
+            at.look()?;
             match put_in(bin, &at, &folder.join(at.name())) {
                 // Somebody did away with the trash meanwhile.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -398,7 +397,7 @@ impl Throwing<'_> {
             }
         }
         let at = Place::new(&path)?;
-        at.stat()?;
+        at.look()?;
         let mut folder = real(&path);
         folder.pop();
         let bin = self.trash.bin_for(&folder)?;
@@ -423,17 +422,10 @@ fn put_in(bin: &Bin, at: &Place, original: &Path) -> io::Result<Item> {
         let mut info_name = name.clone();
         info_name.push(info::SUFFIX);
         // The name is taken by making its info file, which only one program can do.
-        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW;
-        let made = openat(
-            &bin.info,
-            &info_name,
-            flags | OFlags::CLOEXEC,
-            Mode::from_raw_mode(0o600),
-        );
-        let mut file = match made {
-            Ok(file) => std::fs::File::from(file),
-            Err(Errno::EXIST) => continue,
-            Err(error) => return Err(error.into()),
+        let mut file = match bin.info.new_private_file(&info_name) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
         };
         let to = bin.files.beside(name);
         let gone = file
@@ -451,7 +443,7 @@ fn put_in(bin: &Bin, at: &Place, original: &Path) -> io::Result<Item> {
                 });
             }
             Err(error) => {
-                let _ = unlinkat(&bin.info, &info_name, AtFlags::empty());
+                let _ = bin.info.remove_file(&info_name);
                 match error.kind() {
                     io::ErrorKind::AlreadyExists => {}
                     // Never as itself: a move would take the first for its own, and the second

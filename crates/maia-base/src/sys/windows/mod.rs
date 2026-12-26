@@ -5,6 +5,8 @@ pub(crate) mod clock;
 pub(crate) mod confine;
 pub(crate) mod disk;
 pub mod extents;
+pub(crate) mod folder;
+pub(crate) mod links;
 pub mod memory;
 pub(crate) mod mounts;
 pub mod network;

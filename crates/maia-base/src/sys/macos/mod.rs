@@ -3,6 +3,7 @@
 pub mod can;
 pub(crate) mod confine;
 pub mod extents;
+pub(crate) mod folder;
 pub mod memory;
 pub(crate) mod mounts;
 pub(crate) mod places;

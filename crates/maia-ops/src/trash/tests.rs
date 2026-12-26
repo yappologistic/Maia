@@ -15,8 +15,8 @@ pub(crate) const FULL: &str = "full";
 /// What the disk at `top` says when a trash is made on it.
 pub(super) fn refuse(top: &Path) -> io::Result<()> {
     match top.file_name().and_then(OsStr::to_str) {
-        Some(FORBIDDEN) => Err(Errno::ACCESS.into()),
-        Some(FULL) => Err(Errno::NOSPC.into()),
+        Some(FORBIDDEN) => Err(rustix::io::Errno::ACCESS.into()),
+        Some(FULL) => Err(rustix::io::Errno::NOSPC.into()),
         _ => Ok(()),
     }
 }

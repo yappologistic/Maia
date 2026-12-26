@@ -6,3 +6,5 @@ pub const CONFINE: bool = true;
 pub const PERMISSIONS: bool = true;
 /// A job can be done again as the administrator.
 pub const ADMINISTRATOR: bool = true;
+/// All that was written to a disk can be made to reach it at once. Where not, each file is.
+pub const FLUSH: bool = true;

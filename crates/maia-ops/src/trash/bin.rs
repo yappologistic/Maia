@@ -1,14 +1,14 @@
 //! Which trash a file goes to. Things move there without being copied, so each disk has its own:
 //! the one in the home folder for the disk that is on, and one at the top of every other.
 
+use std::ffi::{OsStr, OsString};
 use std::fs::DirBuilder;
 use std::io;
-use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
-use maia_fs::walk::open_folder;
-use rustix::fs::{AtFlags, CWD, Mode, Stat, StatxFlags, fstat, mkdirat, stat, statx};
+use maia_base::folder::Folder;
+use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
 use rustix::io::Errno;
 
 use crate::place::Place;
@@ -19,7 +19,7 @@ pub(super) struct Bin {
     pub(super) path: PathBuf,
     /// Where the files go.
     pub(super) files: Place,
-    pub(super) info: OwnedFd,
+    pub(super) info: Folder,
     /// What the paths written in it start from: the top of its disk; none for the home one,
     /// which has them whole.
     pub(super) top: Option<PathBuf>,
@@ -62,15 +62,18 @@ impl Bin {
                 .mode(0o700)
                 .create(above)?;
         }
-        make(CWD, path)?;
+        match DirBuilder::new().mode(0o700).create(path) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
         // Whoever keeps the home trash on another disk by a link means it.
-        Self::open(&open_folder(CWD, path, true)?, path.to_path_buf(), None)
+        Self::open(&Folder::hold(path)?, path.to_path_buf(), None)
     }
 
     /// The trash of the disk whose highest folder is `top`, made when it is missing.
     pub(super) fn on_disk(top: &Path, user: u32) -> io::Result<Self> {
-        let folder = open_folder(CWD, top, true)?;
-        let own = PathBuf::from(user.to_string());
+        let folder = Folder::hold(top)?;
+        let own = OsString::from(user.to_string());
         if let Ok(all) = for_all(&folder)
             && make(&all, &own).is_ok()
             && let Ok(ours) = trusted(&all, &own, user)
@@ -80,7 +83,7 @@ impl Bin {
                 return Ok(bin);
             }
         }
-        let name = PathBuf::from(format!(".Trash-{user}"));
+        let name = OsString::from(format!(".Trash-{user}"));
         let made = make(&folder, &name);
         #[cfg(test)]
         let made = made.and_then(|()| super::tests::refuse(top));
@@ -95,7 +98,7 @@ impl Bin {
 
     /// The trash in the home folder, if it is there.
     pub(super) fn home_there(path: &Path) -> io::Result<Self> {
-        Self::there(&open_folder(CWD, path, true)?, path.to_path_buf(), None)
+        Self::there(&Folder::hold(path)?, path.to_path_buf(), None)
     }
 
     /// The trash of another disk at `path`, if it is there. It is trusted no more than one that
@@ -104,12 +107,12 @@ impl Bin {
     pub(super) fn disk_there(path: &Path, user: u32) -> io::Result<Self> {
         let nowhere = || io::Error::from(io::ErrorKind::NotFound);
         let above = path.parent().ok_or_else(nowhere)?;
-        let name = Path::new(path.file_name().ok_or_else(nowhere)?);
-        let (folder, top) = if name == Path::new(&format!(".Trash-{user}")) {
-            (open_folder(CWD, above, true)?, above)
-        } else if name == Path::new(&user.to_string()) && above.ends_with(SHARED) {
+        let name = path.file_name().ok_or_else(nowhere)?;
+        let (folder, top) = if name == OsStr::new(&format!(".Trash-{user}")) {
+            (Folder::hold(above)?, above)
+        } else if name == OsStr::new(&user.to_string()) && above.ends_with(SHARED) {
             let top = above.parent().ok_or_else(nowhere)?;
-            (for_all(&open_folder(CWD, top, true)?)?, top)
+            (for_all(&Folder::hold(top)?)?, top)
         } else {
             return Err(nowhere());
         };
@@ -119,19 +122,18 @@ impl Bin {
 
     /// Whether its path still leads to it.
     pub(super) fn is_there(&self) -> bool {
-        let numbers = |about: Stat| (about.st_dev, about.st_ino);
-        let there = stat(self.path.join("info")).map(numbers);
-        there.is_ok() && there == fstat(&self.info).map(numbers)
+        let there = Folder::open(&self.path.join("info"), true).and_then(|there| there.id());
+        there.is_ok_and(|there| self.info.id().is_ok_and(|id| id == there))
     }
 
-    fn open(folder: &OwnedFd, path: PathBuf, top: Option<PathBuf>) -> io::Result<Self> {
-        make(folder, Path::new("files"))?;
-        make(folder, Path::new("info"))?;
+    fn open(folder: &Folder, path: PathBuf, top: Option<PathBuf>) -> io::Result<Self> {
+        make(folder, OsStr::new("files"))?;
+        make(folder, OsStr::new("info"))?;
         Self::there(folder, path, top)
     }
 
-    fn there(folder: &OwnedFd, path: PathBuf, top: Option<PathBuf>) -> io::Result<Self> {
-        let part = |name: &str| open_folder(folder, Path::new(name), false);
+    fn there(folder: &Folder, path: PathBuf, top: Option<PathBuf>) -> io::Result<Self> {
+        let part = |name: &str| folder.enter(OsStr::new(name));
         Ok(Self {
             files: Place::within(part("files")?, &path.join("files")),
             info: part("info")?,
@@ -141,18 +143,22 @@ impl Bin {
     }
 }
 
-fn make(folder: impl AsFd, name: &Path) -> io::Result<()> {
-    match mkdirat(folder, name, Mode::from_raw_mode(0o700)) {
-        Ok(()) | Err(Errno::EXIST) => Ok(()),
-        Err(error) => Err(error.into()),
+fn make(folder: &Folder, name: &OsStr) -> io::Result<()> {
+    match folder.new_folder(name) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        done => done,
     }
 }
 
 /// The folder on the disk open at `top` that an administrator set up for everybody's. It counts
 /// only when nobody can take away or replace what others have in it, and never through a link.
-fn for_all(top: &OwnedFd) -> io::Result<OwnedFd> {
-    let all = open_folder(top, Path::new(SHARED), false)?;
-    if fstat(&all)?.st_mode & 0o1000 == 0 {
+fn for_all(top: &Folder) -> io::Result<Folder> {
+    let all = top.enter(OsStr::new(SHARED))?;
+    if all
+        .about()?
+        .rights
+        .is_none_or(|rights| rights.mode & 0o1000 == 0)
+    {
         return Err(io::Error::other("anyone could take from it"));
     }
     Ok(all)
@@ -160,11 +166,11 @@ fn for_all(top: &OwnedFd) -> io::Result<OwnedFd> {
 
 /// Opens a trash in a folder others may write to. One that somebody else put there under our
 /// name would hand them what we throw away.
-fn trusted(folder: impl AsFd, name: &Path, user: u32) -> io::Result<OwnedFd> {
-    let open = open_folder(folder, name, false)?;
-    let owner = fstat(&open)?.st_uid;
+fn trusted(folder: &Folder, name: &OsStr, user: u32) -> io::Result<Folder> {
+    let open = folder.enter(name)?;
+    let owner = open.about()?.rights.map(|rights| rights.user);
     // Disks without owners, such as FAT, may show everything as the administrator's.
-    if owner == user || owner == 0 {
+    if owner == Some(user) || owner == Some(0) {
         Ok(open)
     } else {
         Err(io::Error::other("the trash there is someone else's"))
