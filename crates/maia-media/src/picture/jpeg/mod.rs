@@ -74,15 +74,7 @@ pub(crate) fn decode(bytes: &[u8], most: u32) -> Option<Decoded> {
         if scans > MOST_SCANS {
             break;
         }
-        for &(index, ..) in &scan.parts {
-            if let Some(layer) = layers.get_mut(index) {
-                layer.level = 0;
-                let steps = tables.steps.get(usize::from(layer.part.table));
-                if let (None, Some(Some(steps))) = (&layer.factors, steps) {
-                    layer.factors = Some(Box::new(transform::factors(steps, layer.side)));
-                }
-            }
-        }
+        begin(&mut layers, &scan, &tables);
         // Where only levels are shown, the scans with everything else are passed over.
         if frame.progressive && scan.first > 0 && layers.iter().all(|l| l.side == Side::One) {
             continue;
@@ -102,25 +94,35 @@ pub(crate) fn decode(bytes: &[u8], most: u32) -> Option<Decoded> {
     if scans == 0 || layers.iter().any(|layer| layer.factors.is_none()) {
         return None;
     }
-    let [width, height] = target.map(|side| side as usize);
-    let planes: Vec<Vec<u8>> = layers
-        .into_iter()
-        .map(|mut layer| {
-            layer.finish();
-            let plane = Plane {
-                bytes: &layer.pixels,
-                stride: layer.stride,
-                extent: layer.extent,
-            };
-            scale::plane(&plane, width, height)
-        })
-        .collect();
+    let plane = |mut layer: Layer| {
+        layer.finish();
+        let plane = Plane {
+            bytes: &layer.pixels,
+            stride: layer.stride,
+            extent: layer.extent,
+        };
+        scale::plane(&plane, target[0] as usize, target[1] as usize)
+    };
+    let planes: Vec<Vec<u8>> = layers.into_iter().map(plane).collect();
     let rgba = join(&planes, colours(&frame, notes.adobe))?;
     Some(Decoded {
         size: target,
         rgba,
         profile: notes.profile(),
     })
+}
+
+/// Readies those of `layers` that `scan` is about: the first says by which table each was made.
+fn begin(layers: &mut [Layer], scan: &Scan, tables: &Tables) {
+    for &(index, ..) in &scan.parts {
+        if let Some(layer) = layers.get_mut(index) {
+            layer.level = 0;
+            let steps = tables.steps.get(usize::from(layer.part.table));
+            if let (None, Some(Some(steps))) = (&layer.factors, steps) {
+                layer.factors = Some(Box::new(transform::factors(steps, layer.side)));
+            }
+        }
+    }
 }
 
 /// How many blocks wide and high the pieces are in which all colours come together.
