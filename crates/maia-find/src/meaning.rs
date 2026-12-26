@@ -19,7 +19,7 @@ mod update;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -206,6 +206,7 @@ impl Shared {
 
 /// A question under way. Dropping it ends it.
 struct Asked {
+    question: String,
     answer: Receiver<Answer>,
     _stop: CancelOnDrop,
 }
@@ -318,6 +319,7 @@ impl Meaning {
         let stop = Cancel::new();
         let (shared, cancel) = (Arc::clone(&self.shared), stop.clone());
         let (home, ollama) = (self.home.clone(), self.ollama);
+        let asked = question.clone();
         start("meaning question", move || {
             let hits = answer_to(&question, ollama, &home, most, &shared, &cancel);
             if tell.send(Answer { question, hits }).is_ok() {
@@ -325,6 +327,7 @@ impl Meaning {
             }
         });
         self.asked = Some(Asked {
+            question: asked,
             answer,
             _stop: CancelOnDrop(stop),
         });
@@ -332,7 +335,16 @@ impl Meaning {
 
     /// The answer to a question, once, when it has come.
     pub fn answer(&mut self) -> Option<Answer> {
-        let answer = self.asked.as_ref()?.answer.try_recv().ok()?;
+        let asked = self.asked.as_ref()?;
+        let answer = match asked.answer.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => return None,
+            // The next one is asked all the same.
+            Err(TryRecvError::Disconnected) => Answer {
+                question: asked.question.clone(),
+                hits: Err("The question got no answer".into()),
+            },
+        };
         self.asked = None;
         self.ask_next();
         Some(answer)
