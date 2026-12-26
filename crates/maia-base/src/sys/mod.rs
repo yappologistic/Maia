@@ -14,6 +14,7 @@
 //! - `mounts`: where disks are
 //! - `network`: the addresses of this computer
 //! - `output`: the program's own output
+//! - `pictures` (Windows only): what the system knows of films and photos
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
@@ -39,6 +40,12 @@ mod system;
 
 pub use system::{can, extents, memory, network, pipes, signals};
 pub(crate) use system::{clock, cloud, confine, disk, known, mounts, output, places, process};
+
+/// What only this system has, for the `sys` folders of other crates.
+pub mod own {
+    #[cfg(windows)]
+    pub use super::system::pictures;
+}
 
 /// Whom a confined program may still talk to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -11,6 +11,7 @@ pub mod memory;
 pub(crate) mod mounts;
 pub mod network;
 pub(crate) mod output;
+pub mod pictures;
 pub mod pipes;
 pub(crate) mod places;
 pub(crate) mod process;
