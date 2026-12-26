@@ -14,7 +14,7 @@ use maia_git::changed::ChangedFile;
 use maia_git::commit::{Between, Details, details, files_between, is_picture};
 use maia_git::compare::{Comparison, Order, Since, compare};
 use maia_git::history::{Commit, RefKind};
-use maia_git::job::{Job, Outcome};
+use maia_git::job::{Job, take};
 use maia_git::tree::{Tree, TreeRow};
 
 pub use as_of::AsOf;
@@ -243,7 +243,7 @@ impl Reader {
     pub fn poll(&mut self) -> bool {
         let mut news = false;
         if let About::Two(two) = &mut self.about
-            && let Some(done) = finished(&mut two.reading)
+            && let Some(done) = take(&mut two.reading)
         {
             news = true;
             let known = done.map_err(|why| say::error(&why));
@@ -262,7 +262,7 @@ impl Reader {
                 self.read(between);
             }
         }
-        if let Some(done) = finished(&mut self.reading) {
+        if let Some(done) = take(&mut self.reading) {
             news = true;
             let known = done.map_err(|why| say::error(&why));
             self.tree = known.as_ref().ok().and_then(|it| Tree::of(&it.files));
@@ -270,7 +270,7 @@ impl Reader {
             self.unfold_first();
         }
         for open in &mut self.open {
-            if let Some(mut seen) = finished(&mut open.reading) {
+            if let Some(mut seen) = take(&mut open.reading) {
                 seen.turn(self.is_side);
                 open.seen = Some(seen);
                 news = true;
@@ -512,21 +512,6 @@ impl Reader {
         let order = self.order();
         let now = order.iter().position(|&at| at == self.at)?;
         order.get(now.checked_add_signed(by)?).copied()
-    }
-}
-
-/// Takes a job's result, once it is there. One that was lost only leaves its place.
-fn finished<T: Send + 'static>(place: &mut Option<Job<T>>) -> Option<T> {
-    match place.as_mut()?.take() {
-        Outcome::Working => None,
-        Outcome::Lost => {
-            *place = None;
-            None
-        }
-        Outcome::Done(result) => {
-            *place = None;
-            Some(result)
-        }
     }
 }
 

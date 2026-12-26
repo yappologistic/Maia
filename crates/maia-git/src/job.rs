@@ -89,9 +89,38 @@ impl<T> Drop for Job<T> {
     }
 }
 
+/// An answer that is asked for once and kept.
+#[derive(Debug)]
+pub(crate) enum Answer<T> {
+    Asked(Job<T>),
+    There(T),
+}
+
+impl<T: Default + Send + 'static> Answer<T> {
+    /// Takes in what has come. True when it has just done so. An answer that was lost is an empty
+    /// one.
+    pub(crate) fn has_come(&mut self) -> bool {
+        let Self::Asked(job) = self else { return false };
+        *self = match job.take() {
+            Outcome::Working => return false,
+            Outcome::Done(answer) => Self::There(answer),
+            Outcome::Lost => Self::There(T::default()),
+        };
+        true
+    }
+
+    /// The answer, once it has come.
+    pub(crate) fn get(&self) -> Option<&T> {
+        match self {
+            Self::Asked(_) => None,
+            Self::There(answer) => Some(answer),
+        }
+    }
+}
+
 /// Takes a finished job out of its place: its result, or `None` while it works. One that was
 /// lost leaves its place too.
-pub(crate) fn take<T: Send + 'static>(place: &mut Option<Job<T>>) -> Option<T> {
+pub fn take<T: Send + 'static>(place: &mut Option<Job<T>>) -> Option<T> {
     match place.as_mut()?.take() {
         Outcome::Working => None,
         Outcome::Lost => {
