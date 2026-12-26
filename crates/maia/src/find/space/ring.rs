@@ -55,6 +55,20 @@ impl Round {
         [middle + far * angle.sin(), middle - far * angle.cos()]
     }
 
+    /// A ring of one piece.
+    fn whole(self, color: Color) -> Shape {
+        let far = f32::midpoint(self.inside, self.outside);
+        let points = (0..180_u8).map(|step| self.point(far, f32::from(step) / 180.0 * TAU));
+        let thick = self.outside - self.inside;
+        Shape::new().stroke_with(
+            points.collect::<Vec<_>>(),
+            true,
+            thick,
+            LineCap::Butt,
+            color,
+        )
+    }
+
     /// The outline of a slice. Its two straight sides are as far from those of its neighbours
     /// inside as they are outside, and its corners are round, as far as it has room for either.
     fn outline(self, slice: &Slice, lift: f32) -> Vec<[f32; 2]> {
@@ -124,62 +138,8 @@ impl SpaceUsed {
     /// The ring with what it is about in its middle.
     pub(super) fn ring(&self, app: &App, id: Id, side: f32) -> El {
         let look = &app.look;
-        let c = &look.colors;
-        let (ring, round) = (self.space.ring(), Round::of(side));
-        let whole = |color: Color| {
-            let far = f32::midpoint(round.inside, round.outside);
-            let points: Vec<[f32; 2]> = (0..180_u8)
-                .map(|step| round.point(far, f32::from(step) / 180.0 * TAU))
-                .collect();
-            Shape::new().stroke_with(
-                points,
-                true,
-                round.outside - round.inside,
-                LineCap::Butt,
-                color,
-            )
-        };
+        let round = Round::of(side);
         let lit = self.lit();
-        let color = |slice: &Slice| {
-            let row = match slice.key {
-                Piece::Row(row) => Some(row),
-                Piece::Others => None,
-            };
-            let color = shade(look, ring, row);
-            if lit.is_some_and(|lit| lit != slice.key) {
-                maia_theme::between(c.sheet, color, 0.45)
-            } else {
-                color
-            }
-        };
-        let shape = match ring.slices.as_slice() {
-            [] => whole(c.field),
-            [only] => whole(color(only)),
-            slices => slices.iter().fold(Shape::new(), |shape, slice| {
-                let lift = if lit == Some(slice.key) { LIFT } else { 0.0 };
-                shape.fill(round.outline(slice, lift), color(slice))
-            }),
-        };
-        let edge = round.side / 2.0 - round.inside;
-        let (name, size, share) = self.middle(app, lit);
-        let large = (round.inside * 0.24).clamp(style::TITLE.size, 30.0);
-        let middle = rune::col()
-            .pin(Some(edge), Some(edge), None, None)
-            .size(round.inside * 2.0, round.inside * 2.0)
-            .px(round.inside * 0.2)
-            .center()
-            .gap(2.0)
-            .child(
-                line(name, style::TEXT, c.quiet)
-                    .truncate_middle()
-                    .max_w_full(),
-            )
-            .child(line(
-                size,
-                rune::TextStyle::new(large, 600.0).lh((large * 1.3).round()),
-                c.ink,
-            ))
-            .child(line(share, style::META, c.quiet));
         let enters = match self.pointed {
             Some(Piece::Row(row)) => self.space.row(row).is_some_and(|item| item.folder),
             _ => false,
@@ -187,8 +147,8 @@ impl SpaceUsed {
         rune::el()
             .key(format!("{id}/ring"))
             .size(side, side)
-            .shape(shape)
-            .child(middle)
+            .shape(self.slices(look, round, lit))
+            .child(self.middle(app, round, lit))
             .cursor(if enters {
                 Cursor::Pointer
             } else {
@@ -215,6 +175,54 @@ impl SpaceUsed {
             }))
     }
 
+    /// The slices, of which the one that is `lit` stands out.
+    fn slices(&self, look: &Look, round: Round, lit: Option<Piece>) -> Shape {
+        let c = &look.colors;
+        let ring = self.space.ring();
+        let color = |slice: &Slice| {
+            let row = match slice.key {
+                Piece::Row(row) => Some(row),
+                Piece::Others => None,
+            };
+            let color = shade(look, ring, row);
+            if lit.is_some_and(|lit| lit != slice.key) {
+                maia_theme::between(c.sheet, color, 0.45)
+            } else {
+                color
+            }
+        };
+        match ring.slices.as_slice() {
+            [] => round.whole(c.field),
+            [only] => round.whole(color(only)),
+            slices => slices.iter().fold(Shape::new(), |shape, slice| {
+                let lift = if lit == Some(slice.key) { LIFT } else { 0.0 };
+                shape.fill(round.outline(slice, lift), color(slice))
+            }),
+        }
+    }
+
+    /// What is written in the middle.
+    fn middle(&self, app: &App, round: Round, lit: Option<Piece>) -> El {
+        let c = &app.look.colors;
+        let [name, size, share] = self.words(app, lit);
+        let edge = round.side / 2.0 - round.inside;
+        let large = (round.inside * 0.24).clamp(style::TITLE.size, 30.0);
+        let large = rune::TextStyle::new(large, 600.0).lh((large * 1.3).round());
+        rune::col()
+            .pin(Some(edge), Some(edge), None, None)
+            .size(round.inside * 2.0, round.inside * 2.0)
+            .px(round.inside * 0.2)
+            .center()
+            .gap(2.0)
+            .child(
+                line(name, style::TEXT, c.quiet)
+                    .truncate_middle()
+                    .max_w_full(),
+            )
+            .child(line(size, large, c.ink))
+            .child(line(share, style::META, c.quiet))
+    }
+
     pub(super) fn point_at(&mut self, piece: Option<Piece>) -> News {
         if self.pointed == piece {
             return News::None;
@@ -224,32 +232,32 @@ impl SpaceUsed {
     }
 
     /// The words in the middle: the slice that stands out, or the folder.
-    fn middle(&self, app: &App, lit: Option<Piece>) -> (String, String, String) {
+    fn words(&self, app: &App, lit: Option<Piece>) -> [String; 3] {
         let ring = self.space.ring();
         let share = |key| {
             let slice = ring.slices.iter().find(|slice| slice.key == key);
             slice.map(|slice| percent(slice.share)).unwrap_or_default()
         };
         match lit {
-            Some(Piece::Others) => (
+            Some(Piece::Others) => [
                 say::count(ring.others, "smaller item", "smaller items"),
                 say::size(ring.others_size),
                 share(Piece::Others),
-            ),
+            ],
             Some(Piece::Row(row)) => {
                 let item = self.space.row(row);
-                (
+                [
                     item.map(|item| item.name.to_string_lossy().into_owned())
                         .unwrap_or_default(),
                     say::size(item.and_then(|item| item.size).unwrap_or(0)),
                     share(Piece::Row(row)),
-                )
+                ]
             }
-            None => (
+            None => [
                 app.name_of_place(self.space.folder()),
                 say::size(self.space.total()),
                 say::count(self.space.count(), "item", "items"),
-            ),
+            ],
         }
     }
 }
