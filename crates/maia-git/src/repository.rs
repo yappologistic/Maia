@@ -2,11 +2,12 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStringExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
+use crate::paths::from_git;
 use maia_base::files::read_start;
+use maia_base::paths::real;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
@@ -30,11 +31,11 @@ impl Repository {
     /// that link. `None` outside of one and inside `.git` itself. Looks at the disk a few times
     /// and runs nothing.
     pub fn around(folder: &Path, tools: &Tools) -> Option<Self> {
-        let real = fs::canonicalize(folder).ok()?;
+        let real_folder = real(folder).ok()?;
         let root = folder.ancestors().find(|above| is_work_tree(above))?;
-        let real_root = fs::canonicalize(root).ok()?;
+        let real_root = real(root).ok()?;
         // A link below the root may lead out of the tree, and git knows nothing of what is there.
-        let within = real.strip_prefix(&real_root).ok()?;
+        let within = real_folder.strip_prefix(&real_root).ok()?;
         if within.components().any(|part| part.as_os_str() == ".git") {
             return None;
         }
@@ -129,10 +130,27 @@ fn is_work_tree(folder: &Path) -> bool {
     };
     if about.is_dir() {
         let has = |name: &str| fs::symlink_metadata(own.join(name)).is_ok();
-        has("HEAD") && (has("objects") && has("refs") || has("commondir"))
+        let shared = read_start(&own.join("commondir"), LONGEST_POINTER);
+        let shared = shared.and_then(|told| path_line(&told));
+        has("HEAD") && shared.map_or_else(|| has("objects") && has("refs"), |to| stays(folder, &to))
     } else {
-        read_start(&own, LONGEST_POINTER).is_some_and(|told| pointer(&told).is_some())
+        let told = read_start(&own, LONGEST_POINTER).and_then(|told| pointer(&told));
+        told.is_some_and(|to| stays(folder, &to))
     }
+}
+
+/// Whether `to`, which a file in `folder` names, is not on some other computer. Windows signs in
+/// to every computer whose files are opened, so a folder from somewhere could have it show its
+/// password there. Only what is on that computer already may lead to it.
+fn stays(folder: &Path, to: &Path) -> bool {
+    let share = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            _ => Some(prefix.as_os_str().to_ascii_lowercase()),
+        },
+        _ => None,
+    };
+    share(to).is_none_or(|there| share(folder) == Some(there))
 }
 
 /// The folder a `.git` file names.
@@ -142,7 +160,7 @@ fn pointer(told: &[u8]) -> Option<PathBuf> {
 
 fn path_line(told: &[u8]) -> Option<PathBuf> {
     let line = told.split(|&byte| byte == b'\n').next()?.trim_ascii();
-    (!line.is_empty()).then(|| std::ffi::OsString::from_vec(line.to_vec()).into())
+    (!line.is_empty()).then(|| from_git(line))
 }
 
 /// An error for something that only a person's change of the disk explains.
@@ -152,7 +170,7 @@ pub(crate) fn odd(why: &str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
+    use maia_testkit::link;
 
     use super::*;
     use crate::testing::Fixture;
@@ -163,7 +181,7 @@ mod tests {
 
     #[test]
     fn the_root_is_where_this_path_reaches_it() {
-        let at = Fixture::new("around");
+        let at = Fixture::new();
         at.write("src/deep/a.txt", "a\n");
         at.write("empty/.git/note", "not a repository\n");
         let root = at.root();
@@ -172,16 +190,48 @@ mod tests {
         assert_eq!(root_of(&root.join("empty")).as_deref(), Some(root));
         assert_eq!(root_of(&root.join("gone")), None);
         assert_eq!(root_of(&root.join(".git/refs")), None, "inside .git itself");
-        let link = at.outside("link");
-        symlink(root, &link).unwrap();
-        assert_eq!(root_of(&link.join("src")), Some(link));
-        symlink(at.outside(""), root.join("out")).unwrap();
-        assert_eq!(root_of(&root.join("out")), None, "a link out of the tree");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_folder_does_not_lead_to_another_computer() {
+        let folder = maia_testkit::TempFolder::new();
+        for (to, may) in [
+            ("//server/share/x", false),
+            (r"\\server\share\x", false),
+            (r"\\?\UNC\server\share\x", false),
+            ("C:/x", true),
+            ("../x", true),
+        ] {
+            fs::write(folder.path().join(".git"), format!("gitdir: {to}\n")).unwrap();
+            assert_eq!(is_work_tree(folder.path()), may, "{to}");
+        }
+        let there = |path| stays(Path::new(r"\\SERVER\share\sub"), Path::new(path));
+        assert!(there(r"\\server\share\x"));
+        assert!(!there(r"\\other\share\x"));
+    }
+
+    #[test]
+    fn a_link_leads_into_a_tree_and_not_out_of_it() {
+        let at = Fixture::new();
+        at.write("src/a.txt", "a\n");
+        let there = at.outside("link");
+        if !link(at.root(), &there) {
+            return;
+        }
+        assert_eq!(root_of(&there.join("src")), Some(there));
+        let out = at.root().join("out");
+        assert!(link(at.outside(""), &out));
+        assert_eq!(root_of(&out), None);
+        let repository = at.repository();
+        let inside = |path: &str| repository.inside(Path::new(path));
+        assert_eq!(inside("out"), Some(out), "the link itself");
+        assert_eq!(inside("out/settings"), None);
     }
 
     #[test]
     fn a_question_is_answered_by_git_itself() {
-        let at = Fixture::new("asked");
+        let at = Fixture::new();
         at.write("src/main.rs", "fn main() {}\n");
         at.write("notes.txt", "a\n");
         at.git(&["add", "src/main.rs"]);
@@ -192,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_linked_work_tree_has_its_own_notes_and_shared_commits() {
-        let at = Fixture::new("linked");
+        let at = Fixture::new();
         at.commit("a.txt", "a\n", "Start");
         let other = at.outside("other");
         at.git(&["worktree", "add", "-q", other.to_str().unwrap()]);
@@ -200,25 +250,19 @@ mod tests {
         let own = linked.git_folder().unwrap();
         assert!(own.join("HEAD").is_file() && own.ends_with(".git/worktrees/other"));
         assert_eq!(
-            fs::canonicalize(linked.common_folder().unwrap()).unwrap(),
-            fs::canonicalize(at.root().join(".git")).unwrap()
+            real(&linked.common_folder().unwrap()).unwrap(),
+            real(&at.root().join(".git")).unwrap()
         );
     }
 
     #[test]
     fn paths_do_not_lead_out_of_the_tree() {
-        let at = Fixture::new("inside");
+        let at = Fixture::new();
         at.write("src/a.txt", "a\n");
-        symlink("/etc", at.root().join("link")).unwrap();
         let repository = at.repository();
         let inside = |path: &str| repository.inside(Path::new(path));
         assert_eq!(inside("src/a.txt"), Some(at.root().join("src/a.txt")));
-        assert_eq!(
-            inside("link"),
-            Some(at.root().join("link")),
-            "the link itself"
-        );
-        for out in ["link/passwd", "../x", "/etc/passwd", "src/../../x", ""] {
+        for out in ["../x", "/etc/passwd", "src/../../x", ""] {
             assert_eq!(inside(out), None, "{out}");
         }
     }

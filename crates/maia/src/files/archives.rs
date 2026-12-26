@@ -183,7 +183,7 @@ impl App {
     }
 
     fn extract(&mut self, archive: PathBuf, paths: Vec<PathBuf>) {
-        let into = archive.parent().unwrap_or(Path::new("/")).to_path_buf();
+        let into = maia_base::paths::above(&archive).to_path_buf();
         let what = match paths.as_slice() {
             [] => name(&archive),
             some => what(some),

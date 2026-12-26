@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use maia_base::people;
 use maia_base::work::Cancel;
 use maia_fs::look::{Column, GroupBy, SortKey};
-use maia_fs::people;
 use maia_fs::query::Filter;
 use maia_fs::view::{Ask, Shape, build};
 

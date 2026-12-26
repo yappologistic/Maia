@@ -1,7 +1,7 @@
 //! Reading and writing files so that a crash, a full disk or a strange file does no harm.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
+use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -245,20 +245,63 @@ pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
     disk::take_place(new, old, aside)
 }
 
-/// Which file it is, by whatever name it was opened: its disk, and its number there.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Identity(u64, u128);
-
-impl Identity {
-    /// That of an open file.
-    pub fn of(file: &File) -> io::Result<Self> {
-        disk::identity(file).map(|(disk, number)| Self(disk, number))
-    }
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub fn may_write(path: &Path) -> bool {
+    disk::may_write(path)
 }
 
-/// How many names (hard links) an open file has.
-pub fn names_of(file: &File) -> io::Result<u64> {
-    disk::names_of(file)
+/// Whether the file that `about` is of belongs to this person. Where nobody else can write to the
+/// folders of a person, all that is in them does.
+pub fn is_ours(about: &Metadata) -> bool {
+    disk::is_ours(about)
+}
+
+/// `rights` with that of the owner to change the file, or what is in the folder.
+pub fn writable(rights: &Permissions) -> Permissions {
+    disk::writable(rights)
+}
+
+/// Whether a program made it to be talked to at.
+pub fn is_socket(kind: FileType) -> bool {
+    disk::is_socket(kind)
+}
+
+/// Whether another program has the file, and it may be free in a moment.
+pub fn is_in_use(error: &io::Error) -> bool {
+    disk::is_in_use(error)
+}
+
+/// Makes the folder at `path` for the person only, never one that is there.
+pub fn new_private_folder(path: &Path) -> io::Result<()> {
+    disk::new_private_folder(path)
+}
+
+/// Gives `to` what the disk keeps of `from` besides its bytes, name, dates and rights: tags, and
+/// where it came from. `moved` when it takes its place, and is no copy.
+pub fn copy_attributes(from: &File, to: &File, moved: bool) {
+    disk::copy_attributes(from, to, moved);
+}
+
+/// Opens the file at `path` so that reading it asks the disk: what is in memory would only say
+/// what was meant to be written. It is read in whole pages, into memory that begins at one.
+pub fn from_the_disk(path: &Path) -> io::Result<File> {
+    disk::from_the_disk(path)
+}
+
+/// Reads all of `into` from the place `at` of a file.
+pub fn read_exact_at(file: &File, mut into: &mut [u8], mut at: u64) -> io::Result<()> {
+    while !into.is_empty() {
+        match read_at(file, into, at) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(read) => {
+                into = into.split_at_mut(read).1;
+                at += read as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// Reads from the place `at` of a file, whatever other threads read of it meanwhile. Gives how
@@ -391,22 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_known_by_every_name_it_has() {
-        let at = folder("identity");
-        let [one, two, other] = ["one", "two", "other"].map(|name| at.join(name));
-        fs::write(&one, "same").unwrap();
-        fs::write(&other, "same").unwrap();
-        let names = |path: &Path| names_of(&File::open(path).unwrap()).unwrap();
-        assert_eq!(names(&one), 1);
-        fs::hard_link(&one, &two).unwrap();
-        assert_eq!((names(&one), names(&other)), (2, 1));
-        let of = |path: &Path| Identity::of(&File::open(path).unwrap()).unwrap();
-        assert_eq!(of(&one), of(&two));
-        assert_ne!(of(&one), of(&other));
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    #[test]
     fn a_file_is_read_from_any_place() {
         let at = folder("read");
         let path = at.join("digits");
@@ -417,6 +444,9 @@ mod tests {
         assert_eq!(some, *b"89\0\0");
         assert_eq!(read_at(&file, &mut some, 2).unwrap(), 4);
         assert_eq!(some, *b"2345");
+        read_exact_at(&file, &mut some, 6).unwrap();
+        assert_eq!(some, *b"6789");
+        assert!(read_exact_at(&file, &mut some, 7).is_err());
         assert_eq!(read_at(&file, &mut some, 99).unwrap(), 0);
         drop(file);
         fs::remove_dir_all(at).unwrap();

@@ -12,16 +12,19 @@
 //! - `folder`: an open folder, and what is done in it
 //! - `known`: the folders everybody has
 //! - `memory`: the allocator
-//! - `mounts`: where disks are
+//! - `mounts`: where disks are, and how full
 //! - `network`: the addresses of this computer
 //! - `output`: the program's own output
+//! - `people`: who has an account
 //! - `pictures` (Windows only): what the system knows of films and photos
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
+//! - `watch`: being told what is done in folders
 //! - `words`: what a person calls things there
+//! - `terminal`: a program on a terminal of its own
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
@@ -41,15 +44,43 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
+pub use system::can;
+pub(crate) use system::clock;
+pub(crate) use system::cloud;
+pub(crate) use system::confine;
+pub(crate) use system::disk;
+pub use system::extents;
+pub(crate) use system::folder;
+pub(crate) use system::known;
+pub(crate) use system::letters;
 #[cfg(all(test, windows))]
 pub(crate) use system::links;
-pub use system::{can, extents, memory, network, pipes, random, signals};
-pub(crate) use system::{
-    clock, cloud, confine, disk, folder, known, mounts, output, places, process,
-};
+pub use system::memory;
+pub(crate) use system::mounts;
+pub use system::network;
+pub(crate) use system::output;
+pub(crate) use system::people;
+pub use system::pipes;
+pub(crate) use system::places;
+pub(crate) use system::process;
+pub use system::random;
+pub use system::signals;
+pub use system::terminal;
+pub(crate) use system::watch;
 
 /// What only this system has, for the `sys` folders of other crates.
+///
+/// - `desktop`: what a system that is its own desktop does for programs, where elsewhere one is
+///   asked over D-Bus
+/// - `door`: a named pipe for one person, where sockets do not say who is there
+/// - `peer`: who is at the other end of a socket
 pub mod own {
+    #[cfg(not(target_os = "linux"))]
+    pub use super::system::desktop;
+    #[cfg(windows)]
+    pub use super::system::door;
+    #[cfg(unix)]
+    pub use super::system::peer;
     #[cfg(windows)]
     pub use super::system::pictures;
 }
@@ -67,4 +98,15 @@ pub enum Sockets {
     /// every one that listens at a path, those that start other programs too, so this stops a
     /// program that means harm only from reaching the network.
     Local,
+}
+
+/// Who reads what is typed on a [`terminal`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InFront {
+    /// The program that was started on it.
+    Itself,
+    /// One that this has started.
+    Another,
+    /// One of them. The system does not say which.
+    Either,
 }

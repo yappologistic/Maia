@@ -5,29 +5,24 @@
 //! gets its real name only once it is whole (see [`landing`](crate::landing)). Should it fail or
 //! be cancelled, everything it made is taken away again and nothing else.
 
-mod attributes;
 mod check;
-mod content;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, FileTimes};
-use std::hash::{BuildHasher, Hasher, RandomState};
+use std::fs::File;
+use std::hash::RandomState;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use maia_base::folder::{About, Folder, Id, Kind, Names};
-use maia_base::say;
 use maia_base::work::lock;
+use maia_base::{can, say};
 
-pub(crate) use attributes::Purpose;
-pub use attributes::copy_attributes;
 use check::Written;
-use content::{Came, Ways};
 
 use crate::archive::free;
 use crate::crew::{More, share};
@@ -35,9 +30,19 @@ use crate::job::outcome::{Note, worded};
 use crate::job::state::State;
 use crate::place::{Place, part_name};
 use crate::remove;
+use crate::sys::copying::{self, Ways};
 
 /// Files handed to a thread at a time: enough that taking them costs nothing beside copying.
 const BATCH: usize = 16;
+
+/// Whether the result is a new file or the same one in another place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// A copy: a new file.
+    Copy,
+    /// A move: it keeps everything the other disk can hold, as with `mv`.
+    Move,
+}
 
 /// What went wrong, and where.
 #[derive(Debug)]
@@ -157,12 +162,37 @@ enum Errand<'a> {
     Files(Arc<Open>, usize, usize, &'a Item),
 }
 
-/// A name on both sides.
+/// A name on one of the two sides.
 #[derive(Clone, Copy)]
-struct Side<'a> {
-    folder: &'a Folder,
-    name: &'a OsStr,
-    path: &'a Path,
+pub(crate) struct Side<'a> {
+    pub(crate) folder: &'a Folder,
+    pub(crate) name: &'a OsStr,
+    pub(crate) path: &'a Path,
+}
+
+/// One file to copy, for the system.
+pub(crate) struct Order<'a> {
+    /// Nothing may be there.
+    pub(crate) to: Side<'a>,
+    /// The original, open.
+    pub(crate) source: &'a File,
+    pub(crate) about: &'a About,
+    pub(crate) purpose: Purpose,
+    pub(crate) ways: &'a Ways,
+    pub(crate) state: &'a State,
+    /// What its bytes are hashed with, if the copy is to be read back.
+    pub(crate) keys: Option<&'a RandomState>,
+    /// Have the disk take it before it counts as copied.
+    pub(crate) settle: bool,
+}
+
+/// How the bytes of a file came over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Filled {
+    /// Both files share them on the disk: nothing was written that could come back different.
+    Shared,
+    /// They were written. With the hash of what was read, where one was asked for.
+    Written(Option<u64>),
 }
 
 impl Side<'_> {
@@ -180,13 +210,14 @@ impl<'a> Copier<'a> {
             keys: check.then(RandomState::new),
             threads,
             ways: Ways::default(),
-            settle_each: false,
+            // Where that cannot be had for a whole disk at once, once all is copied.
+            settle_each: !can::FLUSH && (check || purpose == Purpose::Move),
         }
     }
 
     /// For a destination on a network.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
-        self.settle_each = on;
+        self.settle_each |= on;
         self
     }
 
@@ -405,9 +436,7 @@ impl<'a> Copier<'a> {
             // A folder that was there keeps its own dates and permissions.
             return;
         }
-        let done = attributes::copy(&folder.from, &folder.to, &folder.about, self.purpose);
-        // Last: whatever else is done to it changes them.
-        let _ = folder.to.set_dates(&folder.about);
+        let done = copying::finish_folder(&folder.from, &folder.to, &folder.about, self.purpose);
         if let Err(error) = done {
             item.fail(Failure::at(&folder.from_path, error));
         }
@@ -502,42 +531,22 @@ impl<'a> Copier<'a> {
         if about.kind != Kind::File {
             return Err(io::Error::other("it changed into something else"));
         }
-        // Never one that is there, nor through a link. Open to us alone until it is whole.
-        let target = to.folder.new_private_file(to.name)?;
-        let written = self.fill(&source, &target, &about, from, to, item);
-        if written.is_err() {
-            // The start of a file that looks like all of it is worse than none.
-            drop(target);
-            let _ = to.folder.remove_file(to.name);
-        }
-        written
-    }
-
-    fn fill(
-        &self,
-        source: &File,
-        target: &File,
-        about: &About,
-        from: Side<'_>,
-        to: Side<'_>,
-        item: &Item,
-    ) -> io::Result<()> {
-        let mut hash = self.keys.as_ref().map(BuildHasher::build_hasher);
-        let came = content::copy(source, target, about, &self.ways, self.state, hash.as_mut())?;
+        let filled = copying::file(&Order {
+            to,
+            source: &source,
+            about: &about,
+            purpose: self.purpose,
+            ways: &self.ways,
+            state: self.state,
+            keys: self.keys.as_ref(),
+            settle: self.settle_each,
+        })?;
         #[cfg(test)]
-        tests::meddle(self.state, target, from)?;
-        #[cfg(not(test))]
-        let _ = from;
-        if came == Came::Written
-            && let Some(hash) = hash
-        {
-            lock(&item.written).push(Written::new(to.full(), hash.finish()));
-        }
-        attributes::copy(source, target, about, self.purpose)?;
-        let dates = FileTimes::new().set_accessed(about.accessed);
-        let _ = target.set_times(dates.set_modified(about.modified));
-        if self.settle_each {
-            target.sync_data()?;
+        tests::meddle(self.state, to, from).inspect_err(|_| {
+            to.folder.remove_file(to.name).unwrap();
+        })?;
+        if let Filled::Written(Some(hash)) = filled {
+            lock(&item.written).push(Written::new(to.full(), hash));
         }
         Ok(())
     }

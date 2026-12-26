@@ -116,7 +116,7 @@ fn another_name_is_typed_with_its_extension_kept() {
     it.answer("f2");
     it.0.write("Beds/");
     it.0.press("enter");
-    assert!(it.0.shows("cannot have a /"), "a wrong name was taken");
+    assert!(it.0.shows("can't have “/”"), "a wrong name was taken");
     it.0.window.key(KeyEvent {
         key: Key::Backspace,
         mods: rune::Mods::default(),
@@ -232,10 +232,9 @@ fn it_does_not_take_the_keyboard_from_a_field() {
 #[test]
 fn it_does_not_take_the_keyboard_from_the_terminal() {
     let mut stage = copies_while(|stage| {
-        stage.app().terminal_runs(maia_term::Program {
-            path: "/bin/cat".into(),
-            arguments: Vec::new(),
-        });
+        stage
+            .app()
+            .terminal_runs(maia_term::Program::new("/bin/cat"));
         stage.run(maia_config::Command::TerminalPanel);
     });
     stage.write("rks");

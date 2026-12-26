@@ -1,0 +1,114 @@
+//! Being told what is done in folders, by the system.
+
+use std::ffi::OsStr;
+
+pub use crate::sys::watch::Watcher;
+
+/// What the system tells of the folders that are watched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told<'a> {
+    /// Something was done in the folder of this number: to the item of that name, if it says
+    /// which, or to the folder itself.
+    In(i32, Option<&'a OsStr>),
+    /// It could not keep up, and nobody knows what was done in any of them.
+    Lost,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    fn room(name: &str) -> PathBuf {
+        let room = std::env::temp_dir().join(format!("maia-told-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&room);
+        fs::create_dir_all(&room).unwrap();
+        room
+    }
+
+    /// Waits until something is told that `is` what is waited for.
+    fn until(watcher: &Watcher, is: impl Fn(i32, Option<&OsStr>) -> bool) -> bool {
+        let begun = Instant::now();
+        let mut found = false;
+        while !found && begun.elapsed() < Duration::from_secs(5) {
+            let longest = Some(Duration::from_millis(50));
+            watcher
+                .wait(longest, &mut |told| {
+                    if let Told::In(number, name) = told {
+                        found |= is(number, name);
+                    }
+                })
+                .unwrap();
+        }
+        found
+    }
+
+    #[test]
+    fn it_tells_which_item_of_which_folder() {
+        let room = room("which");
+        for name in ["a", "b", "a/below"] {
+            fs::create_dir(room.join(name)).unwrap();
+        }
+        let watcher = Watcher::new().unwrap();
+        let [a, b] = ["a", "b"].map(|name| watcher.add(&room.join(name)).unwrap());
+        assert_ne!(a, b);
+        let is = |of: i32, name: &str| {
+            let name = OsString::from(name);
+            until(&watcher, move |number, told| {
+                number == of && told == Some(&name)
+            })
+        };
+        fs::write(room.join("a/n\u{e9}w"), "x").unwrap();
+        assert!(is(a, "n\u{e9}w"));
+        fs::write(room.join("a/n\u{e9}w"), "more").unwrap();
+        assert!(is(a, "n\u{e9}w"), "it is written to");
+        fs::rename(room.join("a/n\u{e9}w"), room.join("b/moved")).unwrap();
+        assert!(is(b, "moved"));
+        fs::remove_file(room.join("b/moved")).unwrap();
+        assert!(is(b, "moved"), "it is gone");
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    #[test]
+    fn a_folder_let_go_of_is_not_heard_of_and_can_go() {
+        let room = room("go");
+        for name in ["a", "b"] {
+            fs::create_dir(room.join(name)).unwrap();
+        }
+        let watcher = Watcher::new().unwrap();
+        let [a, b] = ["a", "b"].map(|name| watcher.add(&room.join(name)).unwrap());
+        watcher.remove(a);
+        fs::write(room.join("a/x"), "x").unwrap();
+        fs::write(room.join("b/y"), "x").unwrap();
+        // The system may tell something of the folder that it lets go of, but no name in it.
+        assert!(until(&watcher, |number, name| {
+            assert!(number != a || name.is_none());
+            number == b
+        }));
+        fs::remove_dir_all(room.join("a")).unwrap();
+        fs::remove_dir_all(room.join("b")).unwrap();
+        assert!(!room.join("b").exists(), "being watched keeps nothing");
+        assert!(watcher.add(&room.join("none")).is_err());
+        fs::remove_dir_all(room).unwrap();
+    }
+
+    #[test]
+    fn whoever_waits_can_be_sent_home() {
+        let watcher = Watcher::new().unwrap();
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(|| {
+                let begun = Instant::now();
+                watcher
+                    .wait(Some(Duration::from_secs(20)), &mut |_| ())
+                    .unwrap();
+                begun.elapsed()
+            });
+            std::thread::sleep(Duration::from_millis(20));
+            watcher.end();
+            assert!(waits.join().unwrap() < Duration::from_secs(5));
+        });
+    }
+}

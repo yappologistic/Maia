@@ -9,7 +9,7 @@ use rustix::io::Errno;
 
 pub use super::super::unix::folder::Folder;
 use super::super::unix::folder::kind;
-pub(crate) use super::super::unix::folder::{about, name};
+pub(crate) use super::super::unix::folder::{about, about_at, id_of, name};
 use crate::folder::{About, Id, Kind, Medium, Rights};
 use crate::time;
 
@@ -60,6 +60,10 @@ pub(crate) fn is_mounted(folder: BorrowedFd<'_>) -> bool {
     disk(fstat(folder)) != disk(statat(folder, c"..", LOOK))
 }
 
+pub(crate) fn is_hidden(folder: BorrowedFd<'_>) -> bool {
+    fstat(folder).is_ok_and(|about| from_stat(&about).is_hidden)
+}
+
 /// A folder in iCloud whose contents were never here, or were taken away to make room.
 pub(crate) fn is_away(folder: BorrowedFd<'_>) -> bool {
     fstat(folder).is_ok_and(|about| from_stat(&about).is_away)
@@ -83,6 +87,8 @@ pub(crate) fn flush(folder: BorrowedFd<'_>) -> io::Result<()> {
 pub(crate) fn from_stat(stat: &Stat) -> About {
     /// `SF_DATALESS`: reading it brings its contents.
     const AWAY: u32 = 0x4000_0000;
+    /// `UF_HIDDEN`, as the library folder in a home has it.
+    const HIDDEN: u32 = 0x8000;
     let at = |seconds, nanos| {
         let whole = time::from_seconds(seconds);
         // Below a billion, whatever the disk says.
@@ -105,6 +111,9 @@ pub(crate) fn from_stat(stat: &Stat) -> About {
         accessed: at(stat.st_atime, stat.st_atime_nsec),
         modified: at(stat.st_mtime, stat.st_mtime_nsec),
         changed: at(stat.st_ctime, stat.st_ctime_nsec),
+        created: Some(at(stat.st_birthtime, stat.st_birthtime_nsec)),
+        is_hidden: stat.st_flags & HIDDEN != 0,
+        is_system: false,
         is_away: stat.st_flags & AWAY != 0,
         rights: Some(Rights {
             mode: u32::from(stat.st_mode) & 0o7777,

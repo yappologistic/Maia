@@ -4,12 +4,29 @@
 pub const CONFINE: bool = true;
 /// Files have an owner, a group and permission bits.
 pub const PERMISSIONS: bool = true;
-/// Maia can put itself among the applications of the person, and open folders for the others. Where
-/// it can't, an installer does it, and nothing opens folders but the system.
-pub const INSTALL_ITSELF: bool = true;
 /// A job can be done again as the administrator.
 pub const ADMINISTRATOR: bool = true;
 /// All that was written to a disk can be made to reach it at once. Where not, each file is.
 pub const FLUSH: bool = true;
 /// Maia installs itself among the programs of the desktop and answers for files there.
 pub const JOIN: bool = true;
+/// A disk can be erased and made ready for files.
+pub const FORMAT: bool = true;
+/// Maia opens shares, phones and cameras itself. Elsewhere they are drives or paths.
+pub const NETWORK_PLACES: bool = true;
+/// A new mail can be opened with files attached.
+pub const MAIL_FILES: bool = true;
+/// Printers have names, and one of them can be chosen.
+pub const PRINTERS: bool = true;
+/// Maia may choose which program always opens a kind of file.
+pub const SET_PROGRAMS: bool = true;
+/// Maia puts a newer version in its own place. Elsewhere it shows where to get it.
+pub const UPDATE_ITSELF: bool = true;
+/// The system has a list of programs of its own to open a file with.
+pub const LIST_OF_PROGRAMS: bool = false;
+/// The desktop has a set of icons for files that programs take theirs from.
+pub const ICON_THEMES: bool = true;
+/// A name that begins with a dot is not shown.
+pub const DOTS_HIDE: bool = true;
+/// Every program has its menus in a bar of the system.
+pub const MENU_BAR: bool = false;

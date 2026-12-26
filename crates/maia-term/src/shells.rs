@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use maia_base::{Wake, paths};
 
+use crate::Program;
 use crate::screen::Size;
-use crate::shell::{Program, Shell};
+use crate::shell::Shell;
 
 /// The size of a pane before it was drawn.
 const FIRST_SIZE: Size = Size {

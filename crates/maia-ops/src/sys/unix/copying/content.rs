@@ -1,5 +1,5 @@
-//! The bytes of one file into another: shared where the disk can, else moved inside the kernel,
-//! else through a buffer. Holes stay holes.
+//! The bytes of one file into another: moved inside the kernel where it can, else through a
+//! buffer. Holes stay holes.
 
 use std::cell::RefCell;
 use std::fs::File;
@@ -9,9 +9,10 @@ use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use maia_base::folder::About;
-use rustix::fs::{SeekFrom, copy_file_range, ftruncate, ioctl_ficlone, seek};
+use rustix::fs::{SeekFrom, ftruncate, seek};
 use rustix::io::Errno;
 
+use super::system;
 use crate::job::state::State;
 
 /// Up to this size a file goes through a buffer: two calls, where a copy inside the kernel sets
@@ -39,22 +40,21 @@ impl Default for Ways {
     }
 }
 
-#[cfg(test)]
 impl Ways {
-    /// Leaves out some of the ways.
-    pub(super) fn refuse(&self, share: bool, kernel: bool) {
-        self.share.store(!share, Ordering::Relaxed);
-        self.kernel.store(!kernel, Ordering::Relaxed);
+    /// Whether it is worth trying to have two files share their bytes.
+    pub(super) fn may_share(&self) -> bool {
+        self.share.load(Ordering::Relaxed)
     }
-}
 
-/// How the bytes came over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Came {
-    /// Both files share them on the disk: nothing was written that could come back different.
-    Shared,
-    /// They were written.
-    Written,
+    /// The disk has no such thing, or the two are on different ones.
+    pub(crate) fn never_share(&self) {
+        self.share.store(false, Ordering::Relaxed);
+    }
+
+    /// The same of copying inside the kernel.
+    pub(super) fn never_in_kernel(&self) {
+        self.kernel.store(false, Ordering::Relaxed);
+    }
 }
 
 thread_local! {
@@ -70,20 +70,8 @@ pub(crate) fn copy(
     ways: &Ways,
     state: &State,
     hash: Option<&mut DefaultHasher>,
-) -> io::Result<Came> {
+) -> io::Result<()> {
     let length = about.size;
-    if length > 0 && ways.share.load(Ordering::Relaxed) {
-        match ioctl_ficlone(to, from) {
-            Ok(()) => {
-                // A copy that is checked counts each byte twice, and these need no check.
-                state.add_bytes(if hash.is_some() { 2 * length } else { length });
-                return Ok(Came::Shared);
-            }
-            // This file may be the odd one (written to right now, not copied on write).
-            Err(Errno::INVAL | Errno::PERM | Errno::TXTBSY | Errno::BUSY) => {}
-            Err(_) => ways.share.store(false, Ordering::Relaxed),
-        }
-    }
     let mut run = Run {
         from,
         to,
@@ -93,11 +81,10 @@ pub(crate) fn copy(
     };
     // Less than its length needs: some of it is holes.
     if about.used < length {
-        run.around_holes(length)?;
+        run.around_holes(length)
     } else {
-        run.from(0, length)?;
+        run.from(0, length)
     }
-    Ok(Came::Written)
 }
 
 struct Run<'a> {
@@ -123,9 +110,8 @@ impl Run<'_> {
         let begin = at;
         while at < end {
             self.state.check()?;
-            let (mut read, mut write) = (at, at);
             let ask = usize::try_from((end - at).min(AT_ONCE)).unwrap_or(BUFFER);
-            match copy_file_range(self.from, Some(&mut read), self.to, Some(&mut write), ask) {
+            match system::range(self.from, self.to, at, ask) {
                 // Nothing at the very start: the file does not say its length, or the kernel
                 // does not know how. The buffer finds out.
                 Ok(0) if at == begin => return self.through_buffer(at, end, length).map(drop),
@@ -143,7 +129,7 @@ impl Run<'_> {
                     | Errno::PERM
                     | Errno::BADF,
                 ) => {
-                    self.ways.kernel.store(false, Ordering::Relaxed);
+                    self.ways.never_in_kernel();
                     return self.through_buffer(at, end, length).map(drop);
                 }
                 Err(error) => return Err(error.into()),

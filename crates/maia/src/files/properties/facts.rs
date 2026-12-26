@@ -1,7 +1,6 @@
 //! What is read from the disk for the dialog.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
@@ -11,6 +10,7 @@ use maia_desktop::mime::Shape;
 use maia_fs::tags;
 
 use crate::app::App;
+use crate::sys::{self, Owned};
 
 /// One of the items, as it is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,9 +20,7 @@ pub struct Item {
     /// A plain file, and no pipe or device.
     pub file: bool,
     pub size: u64,
-    pub mode: u32,
-    pub owner: u32,
-    pub group: u32,
+    pub owned: Owned,
     /// When it was changed.
     pub modified: Option<SystemTime>,
 }
@@ -61,8 +59,8 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
         let ([path], [item]) = (paths.as_slice(), facts.items.as_slice()) else {
             return facts;
         };
-        let (types, all) = (catalogue.types(), catalogue.applications());
-        let shape = match (item.folder, item.file && item.mode & 0o111 != 0) {
+        let types = catalogue.types();
+        let shape = match (item.folder, item.file && item.owned.mode & 0o111 != 0) {
             (true, _) => Shape::Folder,
             (_, true) => Shape::Executable,
             _ => Shape::File,
@@ -70,7 +68,8 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let mime = types.of_name(&name, shape);
         facts.kind = format!("{} · {mime}", types.label(&name, shape));
-        facts.opens = all.default_for(mime, &types).map(|it| it.name.clone());
+        let usual = catalogue.programs_for(&name).into_iter().next();
+        facts.opens = usual.map(|it| it.name);
         facts.link = fs::read_link(path).ok().map(|to| to.display().to_string());
         facts.tags = tags::read(path);
         if let Ok(about) = fs::symlink_metadata(path) {
@@ -92,9 +91,7 @@ fn item(path: &Path) -> Option<Item> {
         folder: about.is_dir(),
         file: about.is_file(),
         size: about.len(),
-        mode: about.mode() & 0o7777,
-        owner: about.uid(),
-        group: about.gid(),
+        owned: sys::owned(&about),
         modified: about.modified().ok(),
     })
 }

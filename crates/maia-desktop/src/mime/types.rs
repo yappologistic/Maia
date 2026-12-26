@@ -6,9 +6,10 @@ use std::sync::OnceLock;
 use maia_base::files::read_start;
 
 use super::magic::Magic;
-use super::{FOLDER, UNKNOWN};
+use super::{FOLDER, UNKNOWN, known};
 use crate::glob::Glob;
 use crate::place::Folders;
+use crate::sys::program::is_executable;
 
 /// The largest table of the database read. The real ones are under 100 KB.
 const LONGEST_TABLE: u64 = 8 << 20;
@@ -41,7 +42,7 @@ struct Kind {
     short: OnceLock<Box<str>>,
 }
 
-/// The shared MIME database of this computer.
+/// The shared MIME database of this computer, or what Maia knows where there is none.
 #[derive(Debug, Default)]
 pub struct Types {
     kinds: Vec<Kind>,
@@ -76,7 +77,33 @@ impl Types {
             types.add_parents(&text("aliases"));
             types.magic.add(&read("magic").unwrap_or_default());
         }
+        if types.kinds.is_empty() {
+            types.add_known();
+        }
         types
+    }
+
+    /// Takes in what Maia knows by itself.
+    fn add_known(&mut self) {
+        const RULE: u16 = 50;
+        for (mime, words, endings, parent) in known::TYPES {
+            let kind = self.kind(mime);
+            if let Some(about) = self.about(kind) {
+                about.description.get_or_init(|| (*words).into());
+            }
+            let rule = Rule { kind, weight: RULE };
+            let endings = endings.split(' ').map(|ending| (ending.into(), rule));
+            self.extensions.extend(endings);
+            if !parent.is_empty() {
+                self.parents.insert((*mime).into(), vec![(*parent).into()]);
+            }
+        }
+        for (name, mime) in known::NAMES {
+            let kind = self.kind(mime);
+            self.names
+                .insert((*name).into(), Rule { kind, weight: RULE });
+        }
+        self.magic.add_starts(known::STARTS);
     }
 
     /// Takes in one `globs2`: `weight:type:pattern[:flags]` lines. Those already there come
@@ -194,15 +221,10 @@ impl Types {
 
     /// The MIME type of what is at `path`: by its name, else by how it starts. Blocks.
     pub fn of_path(&self, path: &Path) -> &str {
-        use std::os::unix::fs::PermissionsExt;
-        let Ok(about) = path.metadata() else {
+        if !path.exists() {
             return UNKNOWN;
-        };
-        let shape = match about.permissions().mode() & 0o111 {
-            _ if about.is_dir() => Shape::Folder,
-            0 => Shape::File,
-            _ => Shape::Executable,
-        };
+        }
+        let shape = Self::shape_of(path);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if shape == Shape::Folder || self.rule(&name).is_some() {
             return self.of_name(&name, shape);
@@ -214,6 +236,15 @@ impl Types {
             None if shape == Shape::Executable => "application/x-executable",
             None if looks_like_text(&start) => "text/plain",
             None => UNKNOWN,
+        }
+    }
+
+    /// What is at `path`. What is not there is a file like any other.
+    pub fn shape_of(path: &Path) -> Shape {
+        match path.metadata() {
+            Ok(about) if about.is_dir() => Shape::Folder,
+            Ok(about) if is_executable(&about) => Shape::Executable,
+            _ => Shape::File,
         }
     }
 
@@ -401,5 +432,41 @@ pub fn short_kind(mime: &str, long: &str) -> String {
         long.to_owned()
     } else {
         short
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{folder, put};
+
+    #[test]
+    fn without_a_database_common_files_are_known() {
+        let at = folder("known-types");
+        let types = Types::load(&Folders::below(&at));
+        for (name, mime, short) in [
+            ("photo.JPG", "image/jpeg", "JPEG image"),
+            ("a.tar.gz", "application/x-compressed-tar", "Tar archive"),
+            ("notes.md", "text/markdown", "Markdown"),
+            ("main.rs", "text/rust", "Rust source"),
+            ("Makefile", "text/x-makefile", "Makefile"),
+            (
+                "setup.exe",
+                "application/vnd.microsoft.portable-executable",
+                "Program for Windows",
+            ),
+            ("x.unknown", UNKNOWN, "UNKNOWN File"),
+        ] {
+            assert_eq!(types.of_name(name, Shape::File), mime);
+            assert_eq!(types.short(name, Shape::File), short);
+        }
+        assert!(types.is_a("text/rust", "text/plain") && types.is_a("image/png", "image/*"));
+        let picture = at.join("picture");
+        put(&picture, b"\x89PNG\r\n\x1a\n...");
+        assert_eq!(types.of_path(&picture), "image/png");
+        let text = at.join("text");
+        put(&text, "hello\n");
+        assert_eq!(types.of_path(&text), "text/plain");
+        assert_eq!(types.of_path(&at.join("none")), UNKNOWN);
     }
 }

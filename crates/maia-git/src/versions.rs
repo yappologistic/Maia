@@ -3,8 +3,12 @@
 //!
 //! What such a program runs in turn is not followed. A script says anything only to its shell.
 
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
+use std::time::SystemTime;
+
+use maia_base::folder::{About, Folder, Id, Kind};
+use maia_base::paths::real;
+use maia_base::tool::Tool;
 
 /// Words of a command that are looked at. Longer ones are not written by people.
 const MOST_WORDS: usize = 1000;
@@ -17,14 +21,14 @@ pub struct Versions(Vec<Version>);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Version {
     path: PathBuf,
-    /// The device and the number on it.
-    file: (u64, u64),
+    /// The disk and the number on it.
+    file: (u64, u128),
     size: u64,
-    mode: u32,
+    mode: Option<u32>,
     /// When it was written, which anyone can set back.
-    written: (i64, i64),
+    written: SystemTime,
     /// When anything about it changed, which only the system sets.
-    changed: (i64, i64),
+    changed: SystemTime,
 }
 
 impl Versions {
@@ -39,10 +43,15 @@ impl Versions {
         let mut found: Vec<Version> = Vec::new();
         for word in words(command) {
             // Behind `$PWD/` or `$(git rev-parse --show-toplevel)/` comes a path from the top.
-            let below = word.split_once('/').map(|(_, below)| folder.join(below));
+            let below = word
+                .split_once(is_separator)
+                .map(|(_, below)| folder.join(below));
             let named = [Some(folder.join(&word)), below];
             let versions = named.into_iter().flatten().filter_map(version);
-            found.extend(versions.filter(|it| it.path.starts_with(folder) || it.mode & 0o111 != 0));
+            found.extend(
+                versions
+                    .filter(|it| it.path.starts_with(folder) || Tool::program(&it.path).is_ok()),
+            );
         }
         found.sort_unstable();
         found.dedup();
@@ -51,17 +60,23 @@ impl Versions {
 }
 
 fn version(path: PathBuf) -> Option<Version> {
-    let about = std::fs::metadata(&path)
-        .ok()
-        .filter(std::fs::Metadata::is_file)?;
+    let about = look(&path).filter(|about| about.kind == Kind::File)?;
+    let Id { disk, number } = about.id;
     Some(Version {
         path,
-        file: (about.dev(), about.ino()),
-        size: about.size(),
-        mode: about.mode(),
-        written: (about.mtime(), about.mtime_nsec()),
-        changed: (about.ctime(), about.ctime_nsec()),
+        file: (disk, number),
+        size: about.size,
+        mode: about.rights.map(|rights| rights.mode),
+        written: about.modified,
+        changed: about.changed,
     })
+}
+
+/// What the file is that `path` leads to. It need not be one that can be read.
+pub(crate) fn look(path: &Path) -> Option<About> {
+    let path = real(path).ok()?;
+    let folder = Folder::open(path.parent()?, true).ok()?;
+    folder.look(path.file_name()?).ok()
 }
 
 /// The words of a command, about as a shell reads them.

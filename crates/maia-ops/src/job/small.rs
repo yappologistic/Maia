@@ -95,7 +95,7 @@ pub(super) fn link(work: &Work<'_>, targets: &[PathBuf], into: &Path, plain: boo
         }
         let made = Place::new(&into.join(&name)).and_then(|to| {
             let part = to.part_for(&name);
-            rustix::fs::symlinkat(target, part.folder(), part.name())?;
+            part.folder().new_link(part.name(), target)?;
             landing::beside(&part, &to, &name).inspect_err(|_| {
                 let _ = part.unlink();
             })

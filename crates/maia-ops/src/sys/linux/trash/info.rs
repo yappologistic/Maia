@@ -1,6 +1,6 @@
 //! The `.trashinfo` file beside each thing in the trash: where it was and when it went.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -12,6 +12,13 @@ pub(super) const LARGEST: u64 = 64 << 10;
 
 /// What the end of its name is.
 pub(super) const SUFFIX: &str = ".trashinfo";
+
+/// Its name beside something called `name`.
+pub(super) fn of(name: &OsStr) -> OsString {
+    let mut info = name.to_owned();
+    info.push(SUFFIX);
+    info
+}
 
 /// Its text for something that was at `original` until `now`. The path is written as a URL has
 /// it, so that any name at all fits on its line.
@@ -91,8 +98,6 @@ fn moment(text: &[u8]) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-
     use super::*;
 
     #[test]

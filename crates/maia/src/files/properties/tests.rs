@@ -72,7 +72,7 @@ fn many_items_are_read_again_once_they_are_changed() {
     stage.wait_until(|stage| {
         let open = stage.app().dialog_as::<Properties>().unwrap();
         let items = &open.facts.as_ref().unwrap().items;
-        items.len() > LIVELY && items.iter().all(|item| item.mode == 0o640)
+        items.len() > LIVELY && items.iter().all(|item| item.owned.mode == 0o640)
     });
 }
 

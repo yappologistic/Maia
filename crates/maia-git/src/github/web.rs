@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn nothing_of_the_persons_goes_along() {
-        let at = Fixture::new("curl");
+        let at = Fixture::new();
         at.program(
             "curl",
             "printf '%s\\n' \"$@\" > \"$0.asked\"; printf 'x\\n200'",

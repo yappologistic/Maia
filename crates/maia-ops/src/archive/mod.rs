@@ -18,13 +18,13 @@ mod unpack;
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, FileExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use maia_base::Sockets;
 use maia_base::Wake;
+use maia_base::files::{private_folder, read_exact_at};
 use maia_base::tool::{Answer, NOWHERE, Tool, Tools};
 use maia_base::work::{Cancel, lock};
 
@@ -181,7 +181,7 @@ impl Archives {
         let size = if gzip {
             // It ends with its length, of which four bytes are kept.
             let mut length = [0; 4];
-            fs::File::open(archive)?.read_exact_at(&mut length, about.len() - 4)?;
+            read_exact_at(&fs::File::open(archive)?, &mut length, about.len() - 4)?;
             (about.len() < 4 << 30).then_some(u64::from(u32::from_le_bytes(length)))
         } else {
             self.count_single(archive, cancel)?
@@ -262,7 +262,7 @@ impl Archives {
         if fs::symlink_metadata(&opened).is_ok() {
             return Ok(opened);
         }
-        make_private(&folder)?;
+        private_folder(&folder)?;
         let at = Place::new(&folder)?;
         // In a stage first: a refused password leaves a file of zeros behind.
         let stage = Stage::new(&at, at.name())?;
@@ -277,7 +277,7 @@ impl Archives {
         let paths = [path.to_path_buf()];
         unpack::unpack(&packed, &state, Some((&paths, &listing)), &stage.path())?;
         let unpacked = unpack::found(stage.inside(), path)?;
-        make_private(opened.parent().unwrap_or(&folder))?;
+        private_folder(opened.parent().unwrap_or(&folder))?;
         match unpacked.move_to(&Place::new(&opened)?) {
             // Someone else unpacked it in the meantime: it is the same.
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
@@ -360,7 +360,6 @@ fn count_output(tool: Tool, cancel: &Cancel) -> io::Result<Counted> {
 /// that no two should meet, so any good mix of the bytes does.
 fn cache_name(archive: &Path, version: &Version) -> String {
     use std::fmt::Write;
-    use std::os::unix::ffi::OsStrExt;
     let mut name = String::new();
     // FNV-1a, from two starts.
     for start in [0xcbf2_9ce4_8422_2325_u64, 0x9e37_79b9_7f4a_7c15] {
@@ -368,7 +367,7 @@ fn cache_name(archive: &Path, version: &Version) -> String {
         let version = format!("{version:?}");
         let bytes = archive
             .as_os_str()
-            .as_bytes()
+            .as_encoded_bytes()
             .iter()
             .chain(version.as_bytes());
         for &byte in bytes {
@@ -377,12 +376,6 @@ fn cache_name(archive: &Path, version: &Version) -> String {
         let _ = write!(name, "{hash:016x}");
     }
     name
-}
-
-/// Makes a folder that only we can look into: what is unpacked may be private.
-fn make_private(folder: &Path) -> io::Result<()> {
-    let mut maker = fs::DirBuilder::new();
-    maker.recursive(true).mode(0o700).create(folder)
 }
 
 /// Removes what was opened longest ago, once there is a lot of it. Programs that still have a

@@ -37,7 +37,7 @@ fn is_gone(path: &Path) -> bool {
 pub(super) fn nearest(path: &Path) -> PathBuf {
     let mut above = path.ancestors().skip(1);
     let there = above.find(|above| above.metadata().is_ok());
-    there.unwrap_or(Path::new("/")).to_path_buf()
+    there.unwrap_or(maia_base::paths::top(path)).to_path_buf()
 }
 
 impl Tab {

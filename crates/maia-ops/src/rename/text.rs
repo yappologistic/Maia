@@ -4,7 +4,8 @@
 //! from the end of Unicode's private range, and become the same bytes again.
 
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+use maia_base::names::from_bytes;
 
 /// Stands for the byte 0.
 const FIRST: u32 = 0x10_ff00;
@@ -24,7 +25,7 @@ impl Text {
             return Self { text, odd: false };
         }
         let mut text = String::new();
-        for chunk in name.as_bytes().utf8_chunks() {
+        for chunk in name.as_encoded_bytes().utf8_chunks() {
             text.push_str(chunk.valid());
             let stands = |&byte| char::from_u32(FIRST + u32::from(byte));
             text.extend(chunk.invalid().iter().filter_map(stands));
@@ -44,7 +45,7 @@ impl Text {
                 None => bytes.extend_from_slice(char.encode_utf8(&mut [0; 4]).as_bytes()),
             }
         }
-        OsString::from_vec(bytes)
+        from_bytes(bytes)
     }
 }
 
@@ -54,8 +55,10 @@ fn byte(char: char) -> Option<u8> {
         .and_then(|byte| byte.try_into().ok())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
+    use std::os::unix::ffi::OsStrExt;
+
     use super::*;
 
     #[test]

@@ -32,7 +32,7 @@ fn file_of<'a>(details: &'a Details, path: &str) -> &'a ChangedFile {
 
 #[test]
 fn a_commit_lists_its_files_and_counts() {
-    let at = Fixture::new("details");
+    let at = Fixture::new();
     let text = "one\ntwo\nthree\nfour\nfive\n";
     at.write("old name.txt", text);
     at.write("gone.txt", "x\n");
@@ -104,7 +104,7 @@ fn details_of(at: &Fixture, commit: &Between) -> Details {
 
 #[test]
 fn a_merge_shows_what_it_brought_in() {
-    let at = Fixture::new("merge");
+    let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");
     at.git(&["checkout", "-qb", "topic"]);
     at.commit("b.txt", "b\n", "On topic");
@@ -118,11 +118,11 @@ fn a_merge_shows_what_it_brought_in() {
 
 #[test]
 fn large_and_odd_files_are_shown_as_far_as_they_can_be() {
-    let at = Fixture::new("odd");
+    let at = Fixture::new();
     at.write("big.txt", "a line of text\n".repeat(100_000));
     at.write("data.bin", b"\0\x01\x02");
     at.write("empty.txt", "");
-    std::os::unix::fs::symlink("big.txt", at.root().join("link")).unwrap();
+    let is_linked = maia_testkit::link("big.txt", &at.root().join("link"));
     at.commit("latin.txt", "x\n", "Start");
     std::fs::write(at.root().join("latin.txt"), b"caf\xe9\tx\r\n").unwrap();
     at.git(&["commit", "-q", "--amend", "-am", "Start"]);
@@ -134,7 +134,9 @@ fn large_and_odd_files_are_shown_as_far_as_they_can_be() {
     assert!(big.is_cut && big.lines().len() > 50_000);
     assert_eq!(diff("data.bin").nothing, Some(Nothing::Binary));
     assert_eq!(diff("empty.txt").nothing, Some(Nothing::NoTextChanged));
-    assert_eq!(diff("link").text(0), "big.txt");
+    if is_linked {
+        assert_eq!(diff("link").text(0), "big.txt");
+    }
     let contents = |path: &str| contents(&repository, &commit, file_of(&details, path)).unwrap();
     assert!(matches!(contents("big.txt"), Contents::Text(text) if text.is_cut));
     assert!(matches!(
@@ -150,7 +152,7 @@ fn large_and_odd_files_are_shown_as_far_as_they_can_be() {
 
 #[test]
 fn only_names_of_commits_are_taken() {
-    let at = Fixture::new("names");
+    let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");
     for name in ["--output=x", "HEAD", "", "abc"] {
         let odd = Between::two(name, name);

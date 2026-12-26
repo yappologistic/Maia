@@ -48,7 +48,8 @@ fn a_folder_tells_its_names_and_what_they_are() {
     assert_eq!(names.len(), 502);
     let at = |name: &str| (0..names.len()).find(|&at| names.name(at) == name.as_bytes());
     let hidden = at(".hidden").unwrap();
-    assert!(names.hidden(hidden) && names.what(hidden) == Kind::File);
+    assert_eq!(names.hidden(hidden), crate::can::DOTS_HIDE);
+    assert_eq!(names.what(hidden), Kind::File);
     assert_eq!(names.look(&folder, hidden).unwrap().size, 4);
     let inner = at("in\u{e9}\u{1f30a}").unwrap();
     assert_eq!(names.what(inner), Kind::Folder);
@@ -58,6 +59,37 @@ fn a_folder_tells_its_names_and_what_they_are() {
         (names.name(502), names.what(502)),
         (&b""[..], Kind::Unknown)
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_mark_hides_a_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const HIDDEN: u32 = 2;
+    const SYSTEM: u32 = 4;
+    let room = Room::new("mark");
+    let mut options = fs::File::options();
+    options.write(true).create_new(true);
+    for (name, mark) in [
+        ("plain", 0),
+        ("secret", HIDDEN),
+        ("system", HIDDEN | SYSTEM),
+    ] {
+        options.attributes(mark).open(room.0.join(name)).unwrap();
+    }
+    let folder = Folder::open(&room.0, true).unwrap();
+    let mut names = Names::default();
+    names.read(&folder).unwrap();
+    for at in 0..names.len() {
+        let name = names.name(at);
+        assert_eq!(names.hidden(at), name != b"plain");
+        assert_eq!(
+            names.look(&folder, at).unwrap().is_system,
+            name == b"system"
+        );
+        let looked = folder.look(names.os(at)).unwrap();
+        assert_eq!(looked.is_hidden, names.hidden(at));
+    }
 }
 
 #[test]
@@ -191,4 +223,40 @@ fn the_disk_of_the_tests_is_here() {
     assert_eq!(folder.medium().unwrap(), Medium::Local);
     assert_eq!(Medium::of(&std::env::temp_dir()).unwrap(), Medium::Local);
     assert!(!folder.is_away());
+}
+
+#[test]
+fn a_file_is_known_by_every_name_it_has() {
+    let room = Room::new("other-names");
+    let [one, two, other] = ["one", "two", "other"].map(|name| room.0.join(name));
+    fs::write(&one, "same").unwrap();
+    fs::write(&other, "same").unwrap();
+    let about = |path: &Path| About::of(&File::open(path).unwrap()).unwrap();
+    assert_eq!(about(&one).links, 1);
+    fs::hard_link(&one, &two).unwrap();
+    assert_eq!((about(&one).links, about(&other).links), (2, 1));
+    assert_eq!(about(&one).id, about(&two).id);
+    assert_ne!(about(&one).id, about(&other).id);
+    assert_eq!(Id::of(&File::open(&one).unwrap()).unwrap(), about(&two).id);
+}
+
+#[test]
+fn a_new_link_leads_where_it_was_told() {
+    let room = Room::new("new-link");
+    fs::create_dir(room.0.join("far")).unwrap();
+    fs::write(room.0.join("far/in"), "in").unwrap();
+    let folder = Folder::hold(&room.0).unwrap();
+    folder.new_link(os("link"), &room.0.join("far")).unwrap();
+    assert_eq!(folder.look(os("link")).unwrap().kind, Kind::Link);
+    assert_eq!(fs::read(room.0.join("link/in")).unwrap(), b"in");
+}
+
+#[test]
+fn what_nobody_can_do_without_is_known() {
+    let of = |path: &Path| Folder::open(path, true).unwrap().id().unwrap();
+    assert!(of(&paths::home()).is_needed());
+    let top = std::env::temp_dir();
+    assert!(of(top.ancestors().last().unwrap()).is_needed());
+    let room = Room::new("needed");
+    assert!(!of(&room.0).is_needed());
 }

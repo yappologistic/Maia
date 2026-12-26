@@ -94,7 +94,7 @@ impl fmt::Debug for Offer {
 
 /// Whether folders can be sent here.
 pub fn can_zip(tools: &Tools) -> bool {
-    tools.have("bsdtar")
+    sys::program::packer(tools).is_ok()
 }
 
 /// What the window shows of a [`Sharing`].
@@ -234,7 +234,7 @@ fn listen(state: &Arc<State>, address: Option<Ipv4Addr>, port: u16) -> Result<()
         host: format!("{own}:{port}"),
         secret,
     });
-    let blocked = || sys::firewall::in_the_way(&state.offer.tools, Path::new("/etc"), port);
+    let blocked = || sys::firewall::in_the_way(&state.offer.tools, port);
     state.change(|status| status.address = Some(Ok(site.address())));
     let command = blocked();
     let mut is_blocked = command.is_some();

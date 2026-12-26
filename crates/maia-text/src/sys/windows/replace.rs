@@ -5,7 +5,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use maia_base::files::{free_name, names_of, open_plain, rename_new, take_place};
+use maia_base::files::{free_name, open_plain, rename_new, take_place};
+use maia_base::folder::About;
 use maia_base::{names, say};
 
 use crate::edit::{Anyway, Doubt, Unsaved};
@@ -33,7 +34,7 @@ impl Replacement {
             if old.metadata()?.permissions().readonly() {
                 return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
             }
-            if anyway == Anyway::No && names_of(&old)? > 1 {
+            if anyway == Anyway::No && About::of(&old)?.links > 1 {
                 return Err(Unsaved::Ask(Doubt::OtherNames));
             }
         }

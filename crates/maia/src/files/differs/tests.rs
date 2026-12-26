@@ -36,7 +36,7 @@ fn what_differs_is_shown_in_one_list_and_side_by_side() {
     stage.select(&["a.txt", "b.txt"]);
     stage.run(Command::CompareFiles);
     for words in ["old line", "new line", "more", "2 lines added"] {
-        assert!(stage.shows(words), "no {words}");
+        stage.sees(words);
     }
     assert!(stage.shows("c.txt"), "the list is still there");
     // Two sides need more room than there is beside the list.

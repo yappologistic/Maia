@@ -9,7 +9,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use maia_base::Sockets;
@@ -188,7 +187,7 @@ fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
         // Its own name also says of what kind it is.
         part: stage.place(target.name()),
         stage: &stage,
-        size: renewal.about().len(),
+        size: renewal.size(),
         shape,
         listing: &listing,
         locked,
@@ -471,7 +470,7 @@ impl Making<'_> {
     /// files and keeps their owners and dates.
     fn can_stream(&self, gone: &[PathBuf]) -> bool {
         let lines = gone.iter().all(|path| {
-            let path = path.as_os_str().as_bytes();
+            let path = path.as_os_str().as_encoded_bytes();
             !path.contains(&b'\n') && !path.contains(&b'\r')
         });
         let gone: HashSet<&Path> = gone.iter().map(PathBuf::as_path).collect();

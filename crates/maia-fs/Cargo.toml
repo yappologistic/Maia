@@ -11,8 +11,10 @@ publish.workspace = true
 maia-base.workspace = true
 memchr.workspace = true
 regex-lite.workspace = true
-rustix = { workspace = true, features = ["event", "fs"] }
 serde.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 maia-testkit.workspace = true

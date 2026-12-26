@@ -12,15 +12,17 @@
 //!   the change would run are on that list like everything else: see [`crate::hooks`].
 
 use std::collections::HashSet;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use maia_base::names::from_bytes;
+use maia_base::paths::real;
 use maia_base::tool::Tool;
 
 use crate::absorbed::absorbed;
+use crate::paths::from_git;
 use crate::repository::{Repository, odd};
 use crate::versions::Versions;
 
@@ -190,15 +192,17 @@ impl Settings {
     }
 
     /// The value git goes by for `name`: the last one given.
-    pub(crate) fn value(&self, name: &str) -> Option<&OsStr> {
-        let found = self.list.iter().rev().find(|s| s.name == name.as_bytes())?;
-        Some(OsStr::from_bytes(&found.value))
+    pub(crate) fn value(&self, name: &str) -> Option<&str> {
+        std::str::from_utf8(&self.last(name)?.value).ok()
     }
 
     /// Whether the value git goes by for `name` is the repository's own; `None` without one.
     pub(crate) fn is_own(&self, name: &str) -> Option<bool> {
-        let found = self.list.iter().rev().find(|s| s.name == name.as_bytes());
-        found.map(|setting| setting.own)
+        self.last(name).map(|setting| setting.own)
+    }
+
+    fn last(&self, name: &str) -> Option<&Setting> {
+        self.list.iter().rev().find(|s| s.name == name.as_bytes())
     }
 
     /// The names of the remotes, in the order of the settings.
@@ -222,12 +226,12 @@ impl Settings {
     /// `core.worktree` can put the files anywhere, the home folder included. A submodule has it
     /// too, and there it names the folder it was found in.
     fn is_elsewhere(&self, repository: &Repository) -> bool {
-        let Some(told) = self.value("core.worktree") else {
+        let Some(told) = self.last("core.worktree") else {
             return false;
         };
-        let real = |path: &Path| std::fs::canonicalize(path).ok();
-        let folder = repository.git_folder().map(|folder| folder.join(told));
-        folder.and_then(|folder| real(&folder)) != real(repository.root())
+        let folder = repository.git_folder();
+        let folder = folder.and_then(|folder| real(&folder.join(from_git(&told.value))).ok());
+        folder != real(repository.root()).ok()
     }
 
     /// Whether some of its objects may still be on a remote, to be fetched when needed.
@@ -259,7 +263,7 @@ impl Settings {
     /// other of its programs that git starts unasked.
     fn quieted(&self, filters: Filters) -> Vec<(OsString, &'static str)> {
         let mut over = Vec::new();
-        let mut set = |name: Vec<u8>, value| over.push((OsString::from_vec(name), value));
+        let mut set = |name: Vec<u8>, value| over.push((from_bytes(name), value));
         // A filter of the person's own is not safe either when the repository tells it what to run.
         let lfs = self
             .own()
@@ -316,7 +320,7 @@ pub(crate) fn submodules(repository: &Repository) -> io::Result<Vec<(PathBuf, Re
         if found.len() == MOST_SUBMODULES {
             return Err(odd("It has too many submodules to check"));
         }
-        let path = PathBuf::from(OsString::from_vec(path.to_vec()));
+        let path = from_git(path);
         if let Some(at) = repository.inside(&path)
             && let Some(inner) = Repository::around(&at, &repository.tools)
             && inner.root() == at
@@ -351,13 +355,13 @@ impl Below {
             }
             let path = above.join(path);
             if let Some(folder) = inner.git_folder() {
-                self.seen.insert(std::fs::canonicalize(folder)?);
+                self.seen.insert(real(&folder)?);
             }
             self.take(&Settings::read(&inner)?, &path);
             self.look(&inner, &path, depth + 1)?;
         }
         for (name, folder) in absorbed(repository)? {
-            if self.seen.insert(std::fs::canonicalize(&folder)?) {
+            if self.seen.insert(real(&folder)?) {
                 if self.seen.len() > MOST_SUBMODULES {
                     return Err(odd("It has too many submodules to check"));
                 }
@@ -403,7 +407,8 @@ const MISLEADING: [&str; 18] = [
 ];
 
 /// git in the work tree, never at a terminal and always in English, which is what is read here.
-/// Nothing is guarded yet: only for asking about the settings and the index.
+/// Nothing is guarded yet: only for asking about the settings and the index. On Windows it takes
+/// long paths, as Maia does: otherwise it leaves files out and stops half way through a switch.
 pub(crate) fn plain_git(repository: &Repository) -> io::Result<Tool> {
     let mut tool = repository.tools.tool("git")?.within(repository.root());
     for name in MISLEADING {
@@ -421,6 +426,7 @@ pub(crate) fn plain_git(repository: &Repository) -> io::Result<Tool> {
         .env("GIT_SEQUENCE_EDITOR", ":")
         .env("GIT_MERGE_AUTOEDIT", "no")
         .args(["--literal-pathspecs", "-c", "core.fsmonitor=false"])
+        .args(["-c", "core.longpaths=true"])
         .cancel(&repository.cancel))
 }
 

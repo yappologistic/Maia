@@ -5,16 +5,17 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
-use maia_base::files::open_plain;
+use maia_base::files::from_the_disk;
 use maia_base::say;
 use maia_base::work::lock;
-use rustix::fs::{Advice, fadvise};
 
 use super::{Copier, Failure, Item, Piece};
 use crate::job::outcome::worded;
 
 /// Read at a time.
 const CHUNK: usize = 1 << 20;
+/// Where what is read begins in memory.
+const PAGE: usize = 4 << 10;
 
 /// A file that was written, and the hash of what went into it.
 #[derive(Debug)]
@@ -87,21 +88,26 @@ impl Copier<'_> {
         };
         let name = crate::job::name_of(&file.path);
         self.state.current(format!("Checking {name}"));
-        let mut open = open_plain(&file.path).ok_or(io::ErrorKind::NotFound)?;
-        // What is in memory would only say what was meant to be written.
-        fadvise(&open, 0, None, Advice::DontNeed)?;
+        let mut open = from_the_disk(&file.path)?;
+        // Asked for more at its end, a disk that is read past the memory finds the place odd.
+        let mut left = open.metadata()?.len();
         let mut hash = keys.build_hasher();
-        let mut bytes = vec![0; CHUNK];
-        loop {
+        // Some disks give their bytes only to whole pages when nothing is kept in memory.
+        let mut room = vec![0; CHUNK + PAGE];
+        let start = room.as_ptr().align_offset(PAGE);
+        let bytes = room.get_mut(start..start + CHUNK).unwrap_or_default();
+        while left > 0 {
             self.state.check()?;
-            let n = match open.read(&mut bytes) {
-                Ok(0) => return Ok(hash.finish()),
+            let n = match open.read(bytes) {
+                Ok(0) => break,
                 Ok(n) => n,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             };
             hash.write(bytes.get(..n).unwrap_or_default());
             self.state.add_bytes(n as u64);
+            left = left.saturating_sub(n as u64);
         }
+        Ok(hash.finish())
     }
 }

@@ -5,10 +5,14 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
+use crate::names;
+use crate::paths;
 pub use crate::sys::folder::Folder;
 use crate::sys::folder::{self as system, Buffer};
+use crate::sys::places;
 
 /// What a name in a folder stands for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -28,12 +32,41 @@ pub enum Kind {
 }
 
 /// Tells one file from every other, whatever it is called.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Id {
     /// The number of its file system.
     pub disk: u64,
     /// Its number there.
     pub number: u128,
+}
+
+impl Id {
+    /// Of an open file.
+    pub fn of(file: &File) -> io::Result<Self> {
+        system::id_of(file)
+    }
+
+    /// Whether it is a folder that the system or the person cannot do without: the system's own,
+    /// those that hold everybody's programs and files, and the person's home.
+    pub fn is_needed(&self) -> bool {
+        static NEEDED: LazyLock<Vec<Id>> = LazyLock::new(needed);
+        NEEDED.contains(self)
+    }
+}
+
+fn needed() -> Vec<Id> {
+    let mut paths = places::needed();
+    paths.push(paths::home());
+    let ids = paths.iter().flat_map(|path| {
+        // Some of them are links, and neither those nor what they lead to may go.
+        let itself = path
+            .parent()
+            .zip(path.file_name())
+            .and_then(|(above, name)| Some(Folder::open(above, true).ok()?.look(name).ok()?.id));
+        let real = Folder::open(path, true).and_then(|folder| folder.id()).ok();
+        [itself, real].into_iter().flatten()
+    });
+    ids.collect()
 }
 
 /// What a disk is, as far as reading from it goes.
@@ -77,7 +110,8 @@ pub struct About {
     /// What it takes on the disk, in bytes. Less than its length means that parts of it are not
     /// there: holes, or shrunk.
     pub used: u64,
-    /// The names it has.
+    /// The names it has. 0 when that was not told, as Windows does not along with the names of a
+    /// folder.
     pub links: u64,
     /// When it was last read.
     pub accessed: SystemTime,
@@ -85,6 +119,12 @@ pub struct About {
     pub modified: SystemTime,
     /// When anything about it last changed, its name and rights too. Nobody can set this one.
     pub changed: SystemTime,
+    /// When it was made, where that is told along with the rest.
+    pub created: Option<SystemTime>,
+    /// It is marked as one not to show, whatever it is called.
+    pub is_hidden: bool,
+    /// It is marked as one of the system's own.
+    pub is_system: bool,
     /// Its bytes are with a service on the network and come when they are read.
     pub is_away: bool,
     /// Whose it is and what they may do, where files have that (see
@@ -96,6 +136,11 @@ impl About {
     /// Of an open file.
     pub fn of(file: &File) -> io::Result<Self> {
         system::about(file)
+    }
+
+    /// Of what is at `path`, links followed. Nothing is opened that would have to wait.
+    pub fn at(path: &Path) -> io::Result<Self> {
+        system::about_at(path)
     }
 
     /// Whether it is a folder.
@@ -192,9 +237,11 @@ impl Names {
         }
     }
 
-    /// Whether the name at `index` begins with a dot.
+    /// Whether the name at `index` is not to be shown: by what it is called or, where the system
+    /// says so along with the names, by how it is marked.
     pub fn hidden(&self, index: usize) -> bool {
-        self.name(index).first() == Some(&b'.')
+        names::is_hidden(self.name(index))
+            || self.about.get(index).is_some_and(|about| about.is_hidden)
     }
 
     /// Whether the folder has something called `name`.

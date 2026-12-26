@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_asked_for_once_a_week() {
-        let at = Fixture::new("pictures");
+        let at = Fixture::new();
         let folder = at.outside("cache");
         let source = Source::Picture("https://avatars.githubusercontent.com/u/1?s=96".into());
         let (asked, reply) = (RefCell::new(0), RefCell::new(PICTURE.to_vec()));
@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn that_there_is_none_is_kept_and_a_refusal_is_not() {
-        let at = Fixture::new("nopicture");
+        let at = Fixture::new();
         let folder = at.outside("cache");
         let source = Source::Commit("https://api.github.com/x".into());
         let now = SystemTime::now();
@@ -516,7 +516,7 @@ mod tests {
 
     #[test]
     fn authors_get_their_pictures_and_only_when_asked_to() {
-        let at = Fixture::new("authors");
+        let at = Fixture::new();
         let hash = at.commit("a.txt", "a\n", "Start");
         at.git(&[
             "remote",
@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn github_is_left_alone_when_it_says_so() {
-        let at = Fixture::new("limited");
+        let at = Fixture::new();
         let hash = at.commit("a.txt", "a\n", "Start");
         at.git(&[
             "remote",

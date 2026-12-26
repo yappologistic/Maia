@@ -1,6 +1,6 @@
-//! Tags and colour labels, kept on the files themselves in the `user.xdg.tags` attribute as KDE's
-//! file managers write it, so they travel with the files and other programs see them. A colour
-//! label is a tag named after one of seven colours.
+//! Tags and colour labels, kept on the files themselves, so they travel with the files. Where the
+//! system or its file managers have tags they are the same ones. A colour label is a tag named
+//! after one of seven colours.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,13 +8,10 @@ use std::sync::Mutex;
 
 use maia_base::Wake;
 use maia_base::work::{Cancel, lock};
-use rustix::fs::XattrFlags;
-use rustix::io::Errno;
 
-use crate::learn::{Learned, attribute};
+use crate::learn::Learned;
+use crate::sys::notes;
 use crate::walk::{Folder, Options, walk};
-
-const ATTRIBUTE: &str = "user.xdg.tags";
 
 /// The colour labels, in the order they are offered.
 pub const LABELS: [&str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"];
@@ -39,30 +36,12 @@ pub fn parse(text: &str) -> Vec<String> {
 
 /// A file's tags; none when it has none or its disk can't keep any.
 pub fn read(path: &Path) -> Vec<String> {
-    attribute(path, ATTRIBUTE)
-        .map(|text| parse(&text))
-        .unwrap_or_default()
+    notes::tags(path)
 }
 
 /// Gives the file exactly these tags.
 pub fn write(path: &Path, tags: &[String]) -> io::Result<()> {
-    let done = if tags.is_empty() {
-        match rustix::fs::removexattr(path, ATTRIBUTE) {
-            Err(Errno::NODATA) => Ok(()),
-            done => done,
-        }
-    } else {
-        rustix::fs::setxattr(
-            path,
-            ATTRIBUTE,
-            tags.join(",").as_bytes(),
-            XattrFlags::empty(),
-        )
-    };
-    done.map_err(|error| match error {
-        Errno::NOTSUP => io::Error::other("This drive can't keep tags"),
-        error => error.into(),
-    })
+    notes::set_tags(path, tags)
 }
 
 /// A key that orders tags: colour labels in their order, then words from A to Z.
@@ -271,9 +250,7 @@ impl Tags {
                 if folder.names.hidden(index) {
                     continue;
                 }
-                let name: &std::ffi::OsStr =
-                    std::os::unix::ffi::OsStrExt::from_bytes(folder.names.name(index));
-                let path = folder.path.join(name);
+                let path = folder.path.join(folder.names.os(index));
                 let tags = read(&path);
                 if tags.is_empty() {
                     continue;
@@ -325,13 +302,13 @@ mod tests {
 
     #[test]
     fn they_live_on_the_file_and_changes_can_be_taken_back() {
-        let folder = std::env::temp_dir().join(format!("maia-tags-{}", std::process::id()));
+        let room = maia_testkit::TempFolder::new();
+        let folder = room.path().to_path_buf();
         std::fs::create_dir_all(folder.join("below")).unwrap();
         let file = folder.join("below/a");
         std::fs::write(&file, "").unwrap();
         if write(&file, &tags(&["probe"])).is_err() {
             // This disk keeps none, so there is nothing to test here.
-            std::fs::remove_dir_all(folder).unwrap();
             return;
         }
         write(&file, &[]).unwrap();
@@ -350,6 +327,5 @@ mod tests {
         write(&file, &tags(&["other"])).unwrap();
         assert_eq!(store.restore(&made.changes, true).failed.len(), 1);
         assert_eq!(read(&file), tags(&["other"]));
-        std::fs::remove_dir_all(folder).unwrap();
     }
 }

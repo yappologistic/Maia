@@ -11,3 +11,10 @@ use std::io;
 pub fn take() -> io::Result<File> {
     crate::sys::output::take()
 }
+
+/// Has what is written here come out where the program was started from. On Windows a program with
+/// a window has no part in the console it was started in until it asks for it. One that is to stay
+/// must not ask: it would end with the console.
+pub fn show() {
+    crate::sys::output::show();
+}

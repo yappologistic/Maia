@@ -207,8 +207,7 @@ mod tests {
     use super::*;
     use crate::single::claim;
     use crate::sys::linux::dbus::testing::PrivateBus;
-    use crate::sys::testing::{calls, stand_in};
-    use crate::testing::{folder, until};
+    use crate::testing::{calls, folder, stand_in, until};
     use maia_base::Wake;
     use std::sync::mpsc::channel;
 

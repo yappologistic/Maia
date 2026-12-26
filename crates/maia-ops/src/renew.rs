@@ -4,14 +4,13 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use maia_base::files::open_plain;
-use rustix::fs::{Access, access};
+use maia_base::files::{copy_attributes, may_write, open_plain};
+use maia_base::folder::About;
 use serde::{Deserialize, Serialize};
 
-use crate::copy::copy_attributes;
 use crate::job::state::State;
 use crate::job::{Work, name_of};
 use crate::landing::{self, Old};
@@ -30,7 +29,7 @@ pub struct Version {
 
 impl Version {
     pub(crate) fn of(path: &Path) -> io::Result<Self> {
-        fs::metadata(path).map(|about| Self::from(&about))
+        About::at(path).map(|about| Self::from(&about))
     }
 
     /// Whether both have the same in them. A new name changes a file, but not what is in it.
@@ -39,14 +38,28 @@ impl Version {
     }
 }
 
-impl From<&fs::Metadata> for Version {
-    fn from(about: &fs::Metadata) -> Self {
+impl From<&About> for Version {
+    fn from(about: &About) -> Self {
+        let number = about.id.number;
         Self {
-            modified: (about.mtime(), about.mtime_nsec()),
-            changed: (about.ctime(), about.ctime_nsec()),
-            size: about.len(),
-            number: about.ino(),
+            modified: moment(about.modified),
+            changed: moment(about.changed),
+            size: about.size,
+            // Some disks have numbers of twice the length.
+            number: (number >> 64) as u64 ^ number as u64,
         }
+    }
+}
+
+/// Seconds since 1970, and the billionths after them.
+fn moment(at: SystemTime) -> (i64, i64) {
+    let split = |far: std::time::Duration| (far.as_secs() as i64, i64::from(far.subsec_nanos()));
+    match at.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => split(after),
+        Err(error) => match split(error.duration()) {
+            (seconds, 0) => (-seconds, 0),
+            (seconds, rest) => (-seconds - 1, 1_000_000_000 - rest),
+        },
     }
 }
 
@@ -54,7 +67,7 @@ impl From<&fs::Metadata> for Version {
 #[derive(Debug)]
 pub(crate) struct Renewal {
     old: fs::File,
-    about: fs::Metadata,
+    about: About,
     path: PathBuf,
     pub(crate) target: Place,
 }
@@ -63,10 +76,10 @@ impl Renewal {
     /// What a link leads to is changed, and the link stays one.
     pub(crate) fn of(path: &Path) -> io::Result<Self> {
         let real = path.canonicalize()?;
-        may_write(&real)?;
+        check(&real)?;
         let old = open_plain(&real).ok_or_else(|| io::Error::other("it can't be read"))?;
         Ok(Self {
-            about: old.metadata()?,
+            about: About::of(&old)?,
             old,
             target: Place::new(&real)?,
             path: real,
@@ -78,9 +91,9 @@ impl Renewal {
         &self.path
     }
 
-    /// The file as it was found.
-    pub(crate) fn about(&self) -> &fs::Metadata {
-        &self.about
+    /// The length of the file as it was found.
+    pub(crate) fn size(&self) -> u64 {
+        self.about.size
     }
 
     /// Which version of it that was.
@@ -98,22 +111,25 @@ impl Renewal {
         work: &Work<'_>,
     ) -> io::Result<(Old, Option<Version>)> {
         let new = fs::File::open(part.path())?;
-        let written = Version::from(&new.metadata()?);
+        let written = Version::from(&About::of(&new)?);
         let old = if ours {
             self.finish_ours(part, work)
         } else {
             self.finish(part, work)
         }?;
-        let made = new.metadata().map(|about| Version::from(&about)).ok();
+        let made = About::of(&new).map(|about| Version::from(&about)).ok();
         Ok((old, made.filter(|made| made.has_text_of(&written))))
     }
 
     /// Readies the new version at `part`, unless the old one changed since it was read.
     fn settle(&self, part: &Place, state: &State) -> io::Result<()> {
         state.check()?;
-        let new = fs::File::open(part.path())?;
-        new.set_permissions(self.about.permissions())?;
-        copy_attributes(&self.old, &new);
+        // Only somebody who may write to a file can have all of it reach the disk everywhere.
+        let mut options = fs::OpenOptions::new();
+        let new = options.read(true).write(true).open(part.path())?;
+        // One that is read only would take none of them.
+        copy_attributes(&self.old, &new, true);
+        new.set_permissions(self.old.metadata()?.permissions())?;
         state.settling();
         new.sync_data()?;
         if Version::of(&self.path)? != Version::from(&self.about) {
@@ -143,12 +159,17 @@ impl Renewal {
     }
 }
 
-fn may_write(path: &Path) -> io::Result<()> {
+fn check(path: &Path) -> io::Result<()> {
     let refused = |text: &str| {
         let text = format!("“{}” {text}", name_of(path));
         io::Error::new(io::ErrorKind::PermissionDenied, text)
     };
     let folder = path.parent().unwrap_or(Path::new("/"));
-    access(folder, Access::WRITE_OK).map_err(|_| refused("is in a folder you can't change"))?;
-    access(path, Access::WRITE_OK).map_err(|_| refused("is read-only"))
+    if !may_write(folder) {
+        return Err(refused("is in a folder you can't change"));
+    }
+    if !may_write(path) {
+        return Err(refused("is read-only"));
+    }
+    Ok(())
 }

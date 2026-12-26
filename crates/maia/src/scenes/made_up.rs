@@ -3,10 +3,10 @@
 use std::fmt::Write;
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use crate::places::volumes::Rooms;
+use crate::sys::make_runnable;
 
 /// Drives: device, disk, name, file system, bytes, whether it comes out, and its folder.
 type Row = (
@@ -96,7 +96,7 @@ fn program(tools: &Path, name: &str, script: &str) -> io::Result<()> {
     let path = tools.join(name);
     let script = format!("#!/bin/sh\nT='{}'\n{script}\n", tools.display());
     fs::write(&path, script)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+    make_runnable(&path)
 }
 
 /// What GVFS says and asks here. The share on `nas` wants a password and `studio` was never seen

@@ -10,10 +10,12 @@ use std::time::SystemTime;
 
 use rustix::fs::{
     AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Timespec, Timestamps, fchmod, fstat,
-    futimens, mkdirat, openat, readlinkat, renameat_with, statat, symlinkat, unlinkat, utimensat,
+    futimens, mkdirat, openat, readlinkat, renameat_with, stat, statat, symlinkat, unlinkat,
+    utimensat,
 };
 use rustix::io::Errno;
 
+use super::super::system::attributes;
 use super::super::system::folder::{self as system, LOOK};
 use crate::folder::{About, Id, Kind, Medium};
 
@@ -75,6 +77,11 @@ impl Folder {
         system::is_mounted(self.as_fd())
     }
 
+    /// Whether it is marked as one not to show, whatever it is called.
+    pub fn is_hidden(&self) -> bool {
+        system::is_hidden(self.as_fd())
+    }
+
     /// Whether reading it has a service on the network bring what is in it.
     pub fn is_away(&self) -> bool {
         system::is_away(self.as_fd())
@@ -88,6 +95,11 @@ impl Folder {
     /// What `name` in it is.
     pub fn look(&self, name: &OsStr) -> io::Result<About> {
         Ok(system::from_stat(&statat(self, name, LOOK)?))
+    }
+
+    /// What `name` in it leads to, when that is a link.
+    pub fn target(&self, name: &OsStr) -> io::Result<About> {
+        Ok(system::from_stat(&statat(self, name, AtFlags::empty())?))
     }
 
     /// The length of `name` in it and what it is, where that is all there is to know.
@@ -163,6 +175,11 @@ impl Folder {
         }
     }
 
+    /// Makes `name` a link to `target`.
+    pub fn new_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+        Ok(symlinkat(target, self, name)?)
+    }
+
     /// Makes `to_name` in `to` the link that `name` is, with its dates.
     pub fn copy_link(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
         let target = readlinkat(self, name, Vec::new())?;
@@ -171,6 +188,12 @@ impl Folder {
             let _ = utimensat(to, to_name, &dates(&about), AtFlags::SYMLINK_NOFOLLOW);
         }
         Ok(())
+    }
+
+    /// Gives it what the disk keeps of `from` besides names, dates and rights. `moved` when it
+    /// takes its place, and is no copy.
+    pub fn copy_attributes(&self, from: &Self, moved: bool) {
+        attributes::copy(from.as_fd(), self.as_fd(), moved);
     }
 
     /// Gives it the dates of another.
@@ -227,6 +250,14 @@ fn opened(from: impl AsFd, path: &Path, flags: OFlags) -> io::Result<Folder> {
 
 pub(crate) fn about(file: &File) -> io::Result<About> {
     Ok(system::from_stat(&fstat(file)?))
+}
+
+pub(crate) fn about_at(path: &Path) -> io::Result<About> {
+    Ok(system::from_stat(&stat(path)?))
+}
+
+pub(crate) fn id_of(file: &File) -> io::Result<Id> {
+    system::id(file.as_fd())
 }
 
 /// The name that these bytes are. Every one is a name here.

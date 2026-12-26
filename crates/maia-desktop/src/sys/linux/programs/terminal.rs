@@ -111,7 +111,7 @@ fn arguments(name: &str, folder: &Path, command: &[OsString]) -> Vec<OsString> {
 
 /// `command` wrapped so that the terminal stays open when it ends: it says how it ended, then
 /// the person's shell runs in the same folder, where the output can still be read.
-pub fn held(command: &[OsString]) -> Vec<OsString> {
+pub(super) fn held(command: &[OsString]) -> Vec<OsString> {
     let script = r#""$@"; s=$?; printf '\n[exit %d]\n' "$s"; exec "${SHELL:-/bin/sh}""#;
     let mut held: Vec<OsString> = ["sh", "-c", script, "sh"].map(OsString::from).into();
     held.extend_from_slice(command);
@@ -121,8 +121,7 @@ pub fn held(command: &[OsString]) -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sys::testing::stand_in;
-    use crate::testing::folder;
+    use crate::testing::{folder, stand_in};
 
     #[test]
     fn each_terminal_takes_folder_and_program_its_own_way() {

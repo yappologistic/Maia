@@ -1,16 +1,24 @@
 //! macOS.
 
+pub(crate) mod attributes;
 pub mod can;
 pub(crate) mod cloud;
 pub(crate) mod confine;
+pub(crate) mod copying;
+pub mod desktop;
 pub mod extents;
 pub(crate) mod folder;
 pub(crate) mod known;
+pub(crate) mod letters;
 pub mod memory;
 pub(crate) mod mounts;
+pub mod peer;
+pub(crate) mod people;
 pub(crate) mod places;
 pub(crate) mod process;
 pub mod random;
+pub mod terminal;
+pub(crate) mod watch;
 mod words;
 
 pub(crate) use super::unix::{clock, disk, output};

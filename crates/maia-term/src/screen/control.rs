@@ -1,7 +1,9 @@
 //! Carrying out control characters and escape sequences.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use maia_base::names::from_bytes;
 use vte::{Params, ParamsIter, Perform};
 
 use super::{CursorShape, Letters, Modes, Screen, Toward};
@@ -18,6 +20,9 @@ pub(crate) const COMMAND_BYTES: usize = 4096;
 
 /// The parser cuts a command into at most this many parts and drops the rest.
 const COMMAND_PARTS: usize = 16;
+
+/// How the prompts of a shell are marked that was started here and asked to mark them.
+const OUR_PROMPTS: &[u8] = b"aid=maia";
 
 /// Bytes of answers waiting to be sent. A program that asks this much does not read them.
 const REPLIES: usize = 4096;
@@ -314,6 +319,10 @@ impl Screen {
                     .collect();
             }
             [b"7", address, ..] if whole => self.folder = file_address(address),
+            [b"9", b"9", path @ ..] if whole => {
+                let path = PathBuf::from(from_bytes(path.join(&b';')));
+                self.folder = path.is_absolute().then_some(path);
+            }
             // Those for the rest of a command are marked as another kind.
             [b"133", b"A", kinds @ ..]
                 if !kinds
@@ -321,6 +330,7 @@ impl Screen {
                     .any(|kind| matches!(*kind, b"k=s" | b"k=c" | b"k=r")) =>
             {
                 self.prompts += 1;
+                self.is_asked_by_ours = kinds.contains(&OUR_PROMPTS);
             }
             [b"8", _, address @ ..] => {
                 let address = address.join(&b';');
