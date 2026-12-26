@@ -155,52 +155,59 @@ fn is_asking(app: &App) -> bool {
         .any(|it| matches!(it.job.progress().phase, Phase::Asking(_)))
 }
 
-/// The chip that says how far all jobs are together, or that one has a question or had a problem.
-/// Nothing while there is nothing to say. In a `narrow` place it says less.
-pub fn chip(app: &App, narrow: bool) -> Option<El> {
-    let look = &app.look;
-    let c = &look.colors;
+/// The sign and the words of the chip, and what is said of it aloud. None when there is nothing to
+/// tell.
+fn state(app: &App, narrow: bool) -> Option<(El, String, String)> {
+    let c = &app.look.colors;
     let jobs: Vec<Job> = seen(app).map(|it| it.job.clone()).collect();
-    let is_open = app.over.dialog.as_ref().is_some_and(|dialog| {
-        let dialog: &dyn std::any::Any = dialog.as_ref();
-        dialog.is::<Panel>()
-    });
     let problems = app.files.transfers.unseen;
     let sign = |icon, color| rune::icon(icon, 14.0).color(color);
-    let (sign, words, spoken) = if is_asking(app) {
+    if is_asking(app) {
         let words = if narrow {
             "Question"
         } else {
             "A question for you"
         };
-        (
+        Some((
             sign(&icons::CIRCLE_QUESTION_MARK, c.accent_text),
             words.to_owned(),
             "A job has a question".to_owned(),
-        )
+        ))
     } else if let Some((_, part)) = summary(&jobs) {
         let percent = format!("{:.0}%", part * 100.0);
         let count = maia_base::say::count(jobs.len(), "job", "jobs");
         let bar = rune::row()
             .w(36.0)
-            .child(meter(look, part, c.accent))
+            .child(meter(&app.look, part, c.accent))
             .a11y_hidden();
         let words = if narrow {
             percent.clone()
         } else {
             format!("{count} · {percent}")
         };
-        (bar, words, format!("{count}, {percent} done"))
+        Some((bar, words, format!("{count}, {percent} done")))
     } else if problems > 0 {
         let words = maia_base::say::count(problems, "problem", "problems");
-        (
+        Some((
             sign(&icons::TRIANGLE_ALERT, c.danger),
             words.clone(),
             format!("{words} with a job"),
-        )
+        ))
     } else {
-        return None;
-    };
+        None
+    }
+}
+
+/// The chip that says how far all jobs are together, or that one has a question or had a problem.
+/// Nothing while there is nothing to say. In a `narrow` place it says less.
+pub fn chip(app: &App, narrow: bool) -> Option<El> {
+    let look = &app.look;
+    let c = &look.colors;
+    let is_open = app.over.dialog.as_ref().is_some_and(|dialog| {
+        let dialog: &dyn std::any::Any = dialog.as_ref();
+        dialog.is::<Panel>()
+    });
+    let (sign, words, spoken) = state(app, narrow)?;
     let chip = rune::row()
         .key("transfers")
         .h(24.0)
@@ -269,30 +276,7 @@ impl Dialog for Panel {
         let (wide, high) = cx.window_size();
         let working = working(app);
         let waiting = waiting(app);
-        let ended = &app.files.transfers.ended;
-        let mut list = rune::col().w_full().px(16.0).pb(12.0).gap(4.0);
-        if working.is_empty() && waiting.is_empty() && ended.is_empty() {
-            list = list.child(nothing(look));
-        }
-        for (at, it) in working.iter().enumerate() {
-            if at > 0 {
-                list = list.child(hairline(look));
-            }
-            list = list.child(card::working(app, &it.job, self.marked == Some(it.job.id)));
-        }
-        if !waiting.is_empty() {
-            let count = maia_base::say::number(waiting.len() as u64);
-            list = list.child(head(look, format!("Waiting · {count}"), None));
-            list = list.children(self.waiting(look, &waiting));
-        }
-        if !ended.is_empty() {
-            let clear = Button::new(look, "transfers/clear", "Clear")
-                .kind(Kind::Plain)
-                .on_press(|app: &mut App, _: &mut Tx| app.files.transfers = Transfers::default())
-                .el();
-            list = list.child(head(look, "Finished".into(), Some(clear)));
-            list = list.children(ended.iter().map(|it| card::ended(look, it)));
-        }
+        let all = self.all(app, &working, &waiting);
         let list = rune::col()
             .key(LIST)
             // The keys are for the list until one goes to a button.
@@ -303,7 +287,7 @@ impl Dialog for Panel {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .child(list);
+            .child(all);
         let sheet = rune::col()
             .key("transfers/sheet")
             .pin(
@@ -431,6 +415,36 @@ fn head(look: &Look, words: String, action: Option<El>) -> El {
 }
 
 impl Panel {
+    /// The jobs at work, those that wait and those that are over.
+    fn all(&self, app: &App, working: &[&Running], waiting: &[&Running]) -> El {
+        let look = &app.look;
+        let ended = &app.files.transfers.ended;
+        let mut list = rune::col().w_full().px(16.0).pb(12.0).gap(4.0);
+        if working.is_empty() && waiting.is_empty() && ended.is_empty() {
+            list = list.child(nothing(look));
+        }
+        for (at, it) in working.iter().enumerate() {
+            if at > 0 {
+                list = list.child(hairline(look));
+            }
+            list = list.child(card::working(app, &it.job, self.marked == Some(it.job.id)));
+        }
+        if !waiting.is_empty() {
+            let count = maia_base::say::number(waiting.len() as u64);
+            list = list.child(head(look, format!("Waiting · {count}"), None));
+            list = list.children(self.waiting(look, waiting));
+        }
+        if !ended.is_empty() {
+            let clear = Button::new(look, "transfers/clear", "Clear")
+                .kind(Kind::Plain)
+                .on_press(|app: &mut App, _: &mut Tx| app.files.transfers = Transfers::default())
+                .el();
+            list = list.child(head(look, "Finished".into(), Some(clear)));
+            list = list.children(ended.iter().map(|it| card::ended(look, it)));
+        }
+        list
+    }
+
     fn top(app: &App, working: &[&Running]) -> El {
         let look = &app.look;
         let pause = (!working.is_empty()).then(|| {
