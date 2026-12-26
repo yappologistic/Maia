@@ -41,6 +41,6 @@ mod wait;
 
 pub use frame::around;
 pub use pictures::time_of;
-pub use signs::{ROW, has_picture, plain_sign, sign_of};
+pub use signs::{ROW, plain_sign, sign_of, thumbnail};
 pub use turn::Inspect;
 pub use viewing::is_picture;

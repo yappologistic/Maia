@@ -45,6 +45,7 @@ pub use tree::MOST_OPEN;
 use crate::list::{Arranged, Glide, Mode, Spot};
 use crate::page::Page;
 use crate::place;
+use crate::views::stack::Ways;
 
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
@@ -212,6 +213,8 @@ pub struct Tab {
     pub arranged: Option<Arranged>,
     pub before: Option<Arc<View>>,
     pub glide: Option<Glide>,
+    /// The same for the cards of the stack.
+    pub cards: Ways,
     branches: Branches,
     /// Everything below a folder being opened in the tree.
     pub deep: Deep,
@@ -285,6 +288,7 @@ impl Tab {
             arranged: None,
             before: None,
             glide: None,
+            cards: Ways::default(),
             branches: Branches::new(wake.clone()),
             deep: Deep::default(),
             building: None,
