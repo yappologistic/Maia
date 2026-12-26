@@ -35,7 +35,7 @@ fn a_code_leads_the_phone_to_what_is_chosen() {
     stage.click("phone/firewall");
     assert_eq!(stage.copied(), "sudo ufw allow 40123/tcp");
     stage.click("phone/stop");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]

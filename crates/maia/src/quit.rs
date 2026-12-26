@@ -169,10 +169,10 @@ mod tests {
         stage.app().start(Task::Copy(transfer), None);
         let quits = stage.app().may_quit();
         assert_eq!(quits, QuitResponse::Defer);
-        assert!(stage.app().dialog.is_none());
+        assert!(stage.app().over.dialog.is_none());
         stage.comes_to("it is there", |stage| stage.is("into/a.txt"));
         stage.rest();
         assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
-        assert!(stage.app().dialog.is_none());
+        assert!(stage.app().over.dialog.is_none());
     }
 }

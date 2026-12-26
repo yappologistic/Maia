@@ -75,7 +75,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(app, frame.files, size))
         // Nothing under a dialog hears of a press while it is open.
-        .children(app.dialog.as_ref().map(|dialog| {
+        .children(app.over.dialog.as_ref().map(|dialog| {
             let dialog = dialog.view(app, cx);
             dialog.on_any_press(crate::input::pointed)
         }))

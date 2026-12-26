@@ -127,7 +127,7 @@ impl App {
             // In a history the filter is a search among its commits.
             Command::FocusFilter if self.filters_history(tx) => {}
             Command::FocusFilter => {
-                self.filtering = Some(id);
+                self.underway.filtering = Some(id);
                 tx.focus_when_shown(chrome::filter_key(id), false);
             }
             Command::ToggleHidden => self.change(|settings| &mut settings.show_hidden),
@@ -286,7 +286,7 @@ impl App {
 
     /// Empties the filter of the panel `id`.
     pub fn clear_filter(&mut self, id: Id, tx: &mut Tx) {
-        self.filtering = None;
+        self.underway.filtering = None;
         if let Some(tab) = self.tab_of_mut(id) {
             if tab.searches_contents() {
                 tab.search_contents(false);

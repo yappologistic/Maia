@@ -56,5 +56,5 @@ fn with_nothing_changed_it_says_so() {
     stage.run(Command::UndoHistory);
     assert!(stage.shows("Nothing was changed yet"));
     stage.press("enter");
-    assert!(stage.app().dialog.is_none() && stage.is("a.txt"));
+    assert!(stage.app().over.dialog.is_none() && stage.is("a.txt"));
 }

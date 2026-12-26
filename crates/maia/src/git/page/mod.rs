@@ -406,6 +406,6 @@ pub fn field(app: &mut App, id: Id, field: Field) -> &mut TextEdit {
     });
     match text {
         Some(text) => text,
-        None => &mut app.nowhere,
+        None => &mut app.input.nowhere,
     }
 }

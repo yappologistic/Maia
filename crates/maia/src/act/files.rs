@@ -41,8 +41,9 @@ impl App {
             }
             Command::NewFolder => self.make(true),
             Command::NewFile => self.make(false),
-            Command::Rename if self.rename.is_some() => {
-                self.rename
+            Command::Rename if self.underway.rename.is_some() => {
+                self.underway
+                    .rename
                     .iter_mut()
                     .for_each(|it| choose_next_part(&mut it.edit));
             }
@@ -87,7 +88,7 @@ impl App {
         self.note_copied(&paths, cut);
         self.files.copies += 1;
         tx.copy_formats(clipboard::offer(&paths, cut));
-        self.cut = if cut {
+        self.underway.cut = if cut {
             paths.into_iter().collect()
         } else {
             HashSet::default()
@@ -100,7 +101,7 @@ impl App {
         clipboard::read(tx, move |app: &mut Self, found| match found {
             Files::Some { paths, cut } => {
                 if cut {
-                    app.cut.clear();
+                    app.underway.cut.clear();
                     app.forget_cut(&paths);
                 }
                 // What becomes of them is told next.

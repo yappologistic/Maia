@@ -35,7 +35,7 @@ fn a_page_over_the_list_keeps_file_commands_from_what_it_hides() {
         stage.press("shift delete");
         stage.run(Command::Trash);
         assert!(stage.is("harbor/README.md"));
-        assert!(stage.app().dialog.is_none(), "over {page:?}");
+        assert!(stage.app().over.dialog.is_none(), "over {page:?}");
         stage.app().close_page();
         stage.rest();
     }
@@ -86,7 +86,7 @@ fn a_new_folder_is_not_named_over_a_newer_choice() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     stage.select(&["a.txt"]);
     stage.press("ctrl shift n");
-    assert!(stage.app().rename.is_some());
+    assert!(stage.app().underway.rename.is_some());
     stage.press("escape");
     stage.select(&["a.txt"]);
     stage.strike("ctrl shift n");
@@ -94,7 +94,7 @@ fn a_new_folder_is_not_named_over_a_newer_choice() {
     stage.rest();
     assert_eq!(stage.names().len(), 4);
     assert_eq!(stage.chosen(), ["b.txt"]);
-    assert!(stage.app().rename.is_none());
+    assert!(stage.app().underway.rename.is_none());
 }
 
 #[test]

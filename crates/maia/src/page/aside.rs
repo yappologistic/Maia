@@ -81,7 +81,7 @@ pub fn beside(app: &App, panel: &Panel, page: &dyn Page, room: Rect) -> Beside {
         .size(width, room.h)
         .on_any_press(move |app: &mut App, _, at: PointerEvent, _: &mut Tx| {
             // What lies over the window belongs to neither.
-            if app.popup.is_none() && app.dialog.is_none() {
+            if app.over.popup.is_none() && app.over.dialog.is_none() {
                 let is_in = (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y);
                 app.give_page_keys(id, is_in);
             }

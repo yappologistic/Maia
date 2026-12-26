@@ -76,7 +76,7 @@ fn a_change_that_is_not_saved_is_asked_about() {
     stage.run(Command::ToggleInspector);
     stage.click("edit/yes");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     stage.press("shift f4");
     stage.press("ctrl home");
     stage.write("y");
@@ -156,9 +156,9 @@ fn saving() -> (Stage, Vec<Sender<()>>) {
 fn the_window_waits_for_what_is_being_saved() {
     let (mut stage, disk) = saving();
     assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
-    assert!(stage.app().dialog.is_none(), "there is nothing to ask");
+    assert!(stage.app().over.dialog.is_none(), "there is nothing to ask");
     assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
-    let is_asked = stage.app().dialog.is_some();
+    let is_asked = stage.app().over.dialog.is_some();
     assert!(is_asked, "whoever closes it twice does not want to wait");
     assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
     drop(disk);
@@ -202,7 +202,10 @@ fn an_edit_that_is_left_while_it_is_saved_waits_for_the_answer() {
     let (mut stage, disk) = saving();
     stage.strike("escape");
     stage.window.frame(0.01);
-    assert!(stage.app().dialog.is_none(), "it is being saved already");
+    assert!(
+        stage.app().over.dialog.is_none(),
+        "it is being saved already"
+    );
     std::fs::write(stage.path("notes.txt"), "newer").unwrap();
     drop(disk);
     stage.rest();

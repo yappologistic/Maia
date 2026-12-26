@@ -170,6 +170,9 @@ impl App {
     /// that is not mounted.
     pub fn is_cut(&self, tab: &Tab, id: u32) -> bool {
         self.is_away(tab, id)
-            || !self.cut.is_empty() && tab.path_of(id).is_some_and(|path| self.cut.contains(&path))
+            || !self.underway.cut.is_empty()
+                && tab
+                    .path_of(id)
+                    .is_some_and(|path| self.underway.cut.contains(&path))
     }
 }

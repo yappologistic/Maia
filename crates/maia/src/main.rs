@@ -56,6 +56,7 @@ mod setup;
 mod sidebar;
 mod signs;
 mod start;
+mod state;
 mod sys;
 mod tab;
 mod terminal;

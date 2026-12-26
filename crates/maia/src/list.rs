@@ -162,6 +162,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     };
     let id = panel.id;
     let bands = app
+        .underway
         .band
         .as_ref()
         .filter(|band| band.panel == id)

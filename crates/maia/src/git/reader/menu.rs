@@ -85,7 +85,7 @@ impl Reader {
 impl App {
     /// What can be done with the file `at` of what the panel `id` shows.
     pub(in crate::git) fn changed_file_menu(&mut self, id: Id, at: usize) {
-        let point = self.pointed.map(Hook::Point);
+        let point = self.input.pointed.map(Hook::Point);
         if let Some(path) = reader_of(self, id).and_then(|reader| reader.path_at(at)) {
             self.file_menu(id, at, path, point);
         }
@@ -103,7 +103,7 @@ impl App {
         self.later(
             move || !there.exists(),
             move |app, is_gone, tx| {
-                let is_open = app.popup.is_some() || app.dialog.is_some();
+                let is_open = app.over.popup.is_some() || app.over.dialog.is_some();
                 let reader = reader_of(app, id).filter(|_| !is_open);
                 let reader = reader.filter(|it| it.path_at(at).as_ref() == Some(&path));
                 if let Some(lines) = reader.and_then(|it| it.file_lines(id, at, is_gone)) {

@@ -69,7 +69,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
 /// The keys pressed so far of a command that has several, which stand here until the next.
 fn waiting(app: &App) -> Option<El> {
     let look = &app.look;
-    let so_far = app.pressed.so_far().iter();
+    let so_far = app.input.pressed.so_far().iter();
     let keys: Vec<String> = so_far.flat_map(|key| key.parts()).collect();
     (!keys.is_empty()).then(|| {
         rune::row()

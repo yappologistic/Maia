@@ -244,7 +244,7 @@ impl App {
         let Err(why) = &finished.result else { return };
         let what = why.to_string();
         let title = finished.title.clone();
-        if what.len() <= PASSING && !what.contains('\n') || self.dialog.is_some() {
+        if what.len() <= PASSING && !what.contains('\n') || self.over.dialog.is_some() {
             self.notices.complain(format!("{title}. {what}"));
         } else {
             self.show(Said { title, what });

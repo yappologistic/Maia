@@ -179,7 +179,7 @@ impl App {
         edit.focus = text.len();
         tab.filter = edit;
         tab.filter_changed();
-        self.filtering = Some(panel);
+        self.underway.filtering = Some(panel);
         tx.focus_when_shown(filter_key(panel), false);
     }
 

@@ -164,7 +164,7 @@ pub(super) const ALL: &[Scene] = &[
         view(app, "IMG_0004.jpg");
         view_key(app, "c");
         view_key(app, "t");
-        app.dialog = None;
+        app.over.dialog = None;
         press_viewer(app, Key::Right);
     }),
     ("look-viewer-over", |app| {

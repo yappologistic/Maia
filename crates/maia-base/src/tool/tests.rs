@@ -275,6 +275,10 @@ fn a_confined_program_has_its_file_and_ends_with_all_it_started() {
 /// The test runs itself once more, as the Maia that ends.
 #[cfg(unix)]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "this program once more, which ends without a word to what it started"
+)]
 fn what_a_program_started_ends_with_us() {
     const FOLDER: &str = "MAIA_TEST_ENDS_IN";
     let comes = |file: &Path| {

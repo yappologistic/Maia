@@ -213,7 +213,7 @@ impl App {
 
     /// Says why `act` was not done. When programs keep the drive, it shows which.
     fn drive_failed(&mut self, drive: &Drive, act: &Act, why: &str) {
-        if why == IN_USE && self.dialog.is_none() {
+        if why == IN_USE && self.over.dialog.is_none() {
             let whole = matches!(act, Act::Eject | Act::Format(..));
             let folders = if whole {
                 let on_it = self.on_the_disk(drive).into_iter();

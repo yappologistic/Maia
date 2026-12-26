@@ -247,7 +247,7 @@ impl Stage {
             self.window.update(|app, _| app.settle());
             moves = self.window.frame(FRAME);
             let app = &self.window.state;
-            let open = app.dialog.as_deref();
+            let open = app.over.dialog.as_deref();
             let is_busy = app.views.is_busy() || open.is_some_and(crate::dialog::Dialog::is_busy);
             // Behind a paused job, or one with an open question, others wait.
             let stands = app.jobs.running.iter().any(|it| {
@@ -263,7 +263,7 @@ impl Stage {
                 && !app.sidebar.is_looking()
                 && app.later.is_empty()
                 && app.launching.is_empty()
-                && app.name_next.is_none()
+                && app.underway.name_next.is_none()
             {
                 // Twice in a row: what was changed on the disk can be on its way here.
                 rested += 1;
@@ -279,7 +279,7 @@ impl Stage {
         panic!(
             "it never comes to rest: moves {moves}, {} jobs, waits to name {:?}",
             app.jobs.running.len(),
-            app.name_next
+            app.underway.name_next
         );
     }
 

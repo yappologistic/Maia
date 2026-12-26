@@ -163,5 +163,5 @@ fn folders_that_cannot_be_compared_are_not() {
     go(&mut stage, "there/deep");
     stage.run(Command::SyncPanels);
     assert!(stage.shows("One of these folders is inside the other"));
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }

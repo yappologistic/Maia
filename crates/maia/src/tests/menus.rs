@@ -30,7 +30,7 @@ fn the_menu_of_a_file_is_found_by_typing() {
     assert!(has(&stage, "Copy As"), "the first Escape only clears it");
     stage.write("dupl");
     stage.press("enter");
-    assert!(stage.app().popup.is_none() && stage.is("a (1).txt"));
+    assert!(stage.app().over.popup.is_none() && stage.is("a (1).txt"));
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn the_keyboard_goes_into_menus_and_out_again() {
     stage.press("enter");
     stage.press("down");
     stage.press("enter");
-    assert!(stage.app().popup.is_none());
+    assert!(stage.app().over.popup.is_none());
     assert_eq!(
         stage.app().tab().settings.sort,
         maia_fs::look::SortKey::Size
@@ -59,9 +59,12 @@ fn the_keyboard_goes_into_menus_and_out_again() {
     stage.press("o");
     stage.press("enter");
     stage.press("escape");
-    assert!(stage.app().popup.is_some(), "Escape leaves one at a time");
+    assert!(
+        stage.app().over.popup.is_some(),
+        "Escape leaves one at a time"
+    );
     stage.press("escape");
-    assert!(stage.app().popup.is_none());
+    assert!(stage.app().over.popup.is_none());
 }
 
 #[test]
@@ -174,7 +177,7 @@ fn menus_are_drawn_where_the_bar_has_no_room_for_their_button() {
     {
         let mut stage = Stage::sized(size, &[]);
         open(&mut stage);
-        let key = match stage.app().popup.as_ref().map(|popup| &popup.hook) {
+        let key = match stage.app().over.popup.as_ref().map(|popup| &popup.hook) {
             Some(crate::popup::Hook::Under(key)) => key.clone(),
             _ => panic!("no menu under a button"),
         };
@@ -369,7 +372,7 @@ fn a_menu_over_a_sheet_that_came_back_gets_the_clicks() {
                 stage.rest();
                 stage.press("escape");
             }
-            assert!(stage.app().dialog.is_some());
+            assert!(stage.app().over.dialog.is_some());
             stage.window.update(|app, tx| {
                 let mut lines = crate::popup::Lines::new();
                 let greet = maia_ui::Item::act("Greet");
@@ -382,7 +385,7 @@ fn a_menu_over_a_sheet_that_came_back_gets_the_clicks() {
             stage.click(&line);
             let seen = format!("{name}, back {times} times");
             assert!(stage.shows("Hello"), "{seen}: the line runs");
-            assert!(stage.app().dialog.is_some(), "{seen}: the sheet stays");
+            assert!(stage.app().over.dialog.is_some(), "{seen}: the sheet stays");
         }
     }
 }

@@ -188,7 +188,7 @@ impl App {
                 return;
             }
             let window = elements.first().map_or([0.0; 4], |window| window.rect);
-            app.hints = Some(Hints {
+            app.input.hints = Some(Hints {
                 tags: tagged(targets, (window[2], window[3])),
                 typed: String::new(),
             });
@@ -197,7 +197,7 @@ impl App {
 
     /// A key while tags are shown. All of them are for the tags.
     pub fn hint_key(&mut self, event: &KeyEvent, tx: &mut Tx) {
-        let Some(hints) = self.hints.as_mut() else {
+        let Some(hints) = self.input.hints.as_mut() else {
             return;
         };
         match &event.key {
@@ -220,25 +220,25 @@ impl App {
                         }
                         Some(_) => {}
                         None => {
-                            self.hints = None;
+                            self.input.hints = None;
                             return;
                         }
                     }
                 }
             }
             Key::Modifier { .. } => {}
-            _ => self.hints = None,
+            _ => self.input.hints = None,
         }
     }
 
     fn want_label(&mut self, target: Target, other: bool, tx: &mut Tx) {
-        self.hints = None;
+        self.input.hints = None;
         if !other && matches!(target.role, "textbox" | "searchbox") {
             tx.focus(target.key, true);
             return;
         }
-        self.presses.asked += 1;
-        self.presses.wanted = Some(Wanted {
+        self.input.presses.asked += 1;
+        self.input.presses.wanted = Some(Wanted {
             target,
             other,
             tries: 0,
@@ -248,30 +248,30 @@ impl App {
 
     /// Looks for what is to be pressed in what is about to be drawn.
     pub fn seek(&self, el: El) -> El {
-        if let Some(wanted) = &self.presses.wanted
-            && self.presses.found.borrow().is_none()
+        if let Some(wanted) = &self.input.presses.wanted
+            && self.input.presses.found.borrow().is_none()
             && let Some(found) = find(&el, None, wanted)
         {
-            *self.presses.found.borrow_mut() = Some(found);
+            *self.input.presses.found.borrow_mut() = Some(found);
         }
         el
     }
 
     /// Presses what was found.
     pub(crate) fn poll_hints(&mut self, tx: &mut Tx) -> bool {
-        let Some(wanted) = &mut self.presses.wanted else {
+        let Some(wanted) = &mut self.input.presses.wanted else {
             return false;
         };
-        let Some(press) = self.presses.found.take() else {
+        let Some(press) = self.input.presses.found.take() else {
             wanted.tries += 1;
             if wanted.tries > TRIES {
-                self.presses.wanted = None;
+                self.input.presses.wanted = None;
             }
             tx.wake_after_key(AGAIN, Duration::from_millis(10));
             return true;
         };
         let rect = wanted.target.rect;
-        self.presses.wanted = None;
+        self.input.presses.wanted = None;
         let (x, y) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
         tx.read_elements_erased(move |state, _, tx| match press {
             Press::One(press) => press.call(state, tx),
@@ -286,7 +286,7 @@ impl App {
 
     /// The tags over everything else.
     pub fn hint_layer(&self) -> Option<El> {
-        let hints = self.hints.as_ref()?;
+        let hints = self.input.hints.as_ref()?;
         let c = &self.look.colors;
         let left = hints.tags.iter();
         let left = left.filter(|tag| tag.name.starts_with(&hints.typed));
@@ -314,7 +314,7 @@ impl App {
                 .children(letters)
                 .a11y_hidden()
         });
-        let over = self.popup.as_ref().map(crate::popup::Popup::uppermost);
+        let over = self.over.popup.as_ref().map(crate::popup::Popup::uppermost);
         let over = over.unwrap_or_else(|| "window".to_owned());
         let layer = rune::el()
             .key("hints")
@@ -325,7 +325,7 @@ impl App {
             .role("dialog")
             .label("Type the letters of what you want to press")
             .children(tags)
-            .modal_tx(true, |app: &mut App, _: &mut Tx| app.hints = None);
+            .modal_tx(true, |app: &mut App, _: &mut Tx| app.input.hints = None);
         Some(layer)
     }
 }

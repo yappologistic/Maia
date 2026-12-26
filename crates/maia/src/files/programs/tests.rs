@@ -31,7 +31,7 @@ fn files_open_with_the_program_that_is_picked() {
         given.contains("a.txt") && given.contains("b.txt"),
         "{given}"
     );
-    assert!(!text.exists() && stage.app().dialog.is_none());
+    assert!(!text.exists() && stage.app().over.dialog.is_none());
 }
 
 #[test]

@@ -98,8 +98,8 @@ impl Fit {
 pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
-    let types_path = matches!(&app.typing_path, Some((typed, _)) if *typed == id);
-    let filters = !types_path && (is_filtered(tab) || app.filtering == Some(id));
+    let types_path = matches!(&app.underway.typing_path, Some((typed, _)) if *typed == id);
+    let filters = !types_path && (is_filtered(tab) || app.underway.filtering == Some(id));
     let fit = Fit::new(rect.w, least(app, panel), is_list, filters);
     let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
@@ -169,15 +169,20 @@ fn view_button(app: &App, panel: &Panel) -> El {
 /// The path of `panel`, or the field one types another in.
 fn path(app: &App, panel: &Panel, room: f32) -> El {
     let id = panel.id;
-    let Some((_, edit)) = app.typing_path.as_ref().filter(|(typed, _)| *typed == id) else {
+    let Some((_, edit)) = app
+        .underway
+        .typing_path
+        .as_ref()
+        .filter(|(typed, _)| *typed == id)
+    else {
         return crumbs(app, panel, room);
     };
     TextField::new(&app.look, path_key(id), edit, "Path")
         .bare()
         .el(
-            |app: &mut App| match &mut app.typing_path {
+            |app: &mut App| match &mut app.underway.typing_path {
                 Some((_, edit)) => edit,
-                None => &mut app.nowhere,
+                None => &mut app.input.nowhere,
             },
             |_: &mut App, _: &mut Tx| {},
             move |app: &mut App, tx: &mut Tx| app.path_done(id, tx),
@@ -211,7 +216,7 @@ fn filter(app: &App, panel: &Panel, wide: f32, used: bool) -> El {
                 // The panel is there as long as its field is.
                 match app.panels.get_mut(id) {
                     Some(panel) => &mut panel.tab_mut().filter,
-                    None => &mut app.nowhere,
+                    None => &mut app.input.nowhere,
                 }
             },
             move |app: &mut App, _: &mut Tx| {

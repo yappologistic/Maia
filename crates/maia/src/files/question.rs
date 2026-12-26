@@ -514,7 +514,7 @@ impl App {
     }
 
     fn answer_clash(&mut self, conflict: Conflict) {
-        let Some(dialog) = self.dialog.take() else {
+        let Some(dialog) = self.over.dialog.take() else {
             return;
         };
         let any: &dyn std::any::Any = dialog.as_ref();
