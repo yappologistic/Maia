@@ -75,7 +75,8 @@ impl Changes {
             ));
         }
         let above = self.stopped(app, id).into_iter();
-        let above = above.chain([self.message(app, id)]);
+        // No commit can be made of files in conflict, so there is more room for these.
+        let above = above.chain((!self.is_in_conflict()).then(|| self.message(app, id)));
         let files = scrolled(id);
         let rows = self.files(id, room[0], has_keys);
         if room[1] < LOW {
