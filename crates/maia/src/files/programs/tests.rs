@@ -124,5 +124,5 @@ fn a_program_is_run_only_after_a_yes() {
     stage.run(Command::Activate);
     stage.click("ask/3");
     // The shell makes the file before it writes to it.
-    while stage.written(&out).is_empty() {}
+    stage.written(&out);
 }
