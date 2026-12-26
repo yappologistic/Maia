@@ -23,11 +23,10 @@ use crate::thumbnail::{Thumbnails, Wanted, side_for};
 
 /// How long each picture stays while they change by themselves.
 const SLIDE: Duration = Duration::from_secs(4);
-/// How long one takes to fade into the next.
+/// How long one takes to fade into the next then.
 const FADE: Duration = Duration::from_millis(350);
-/// How long the name stays after the pointer last moved, and how long it takes to go.
+/// How long the name stays after the pointer last moved.
 const NAMED: Duration = Duration::from_secs(2);
-const UNNAMED: Duration = Duration::from_millis(400);
 /// The smallest zoom, and the largest in pixels of the screen for one of the picture.
 const SMALLEST_ZOOM: f32 = 0.1;
 const LARGEST_PIXEL: f32 = 16.0;
@@ -154,13 +153,22 @@ impl Viewer {
         self.pictures.get(self.at)
     }
 
-    /// Goes to another picture. It fits the window; the last one fades out when `animated`.
-    pub fn go_to(&mut self, to: usize, now: Instant, animated: bool) {
+    /// Has the pictures before and after the one that is shown read as well, so that they are
+    /// there when they are looked at.
+    pub fn read_ahead(&mut self, before: Option<Shot>, after: Option<Shot>) {
+        let Some(shown) = self.current().cloned() else {
+            return;
+        };
+        self.at = usize::from(before.is_some());
+        self.pictures = before.into_iter().chain([shown]).chain(after).collect();
+    }
+
+    /// Goes to another picture. It fits the window.
+    pub fn go_to(&mut self, to: usize, now: Instant) {
         if to == self.at || to >= self.pictures.len() {
             return;
         }
-        let last = self.current().cloned().filter(|_| animated);
-        self.fading = last.map(|last| (last, now));
+        self.fading = None;
         self.at = to;
         self.camera = Camera::default();
         if self.slide.is_some() {
@@ -169,9 +177,9 @@ impl Viewer {
     }
 
     /// Goes so many pictures on, or back, and stops at the ends.
-    pub fn step(&mut self, by: isize, now: Instant, animated: bool) {
+    pub fn step(&mut self, by: isize, now: Instant) {
         let last = self.pictures.len().saturating_sub(1);
-        self.go_to(self.at.saturating_add_signed(by).min(last), now, animated);
+        self.go_to(self.at.saturating_add_signed(by).min(last), now);
     }
 
     /// Lets the pictures change by themselves, or stops that.
@@ -192,14 +200,9 @@ impl Viewer {
         self.stirred = now;
     }
 
-    /// How much of the name is seen, from 0 to 1.
-    pub fn name_opacity(&self, now: Instant, animated: bool) -> f32 {
-        let idle = now.saturating_duration_since(self.stirred);
-        match idle.checked_sub(NAMED) {
-            None => 1.0,
-            Some(going) if animated => (1.0 - going.as_secs_f32() / UNNAMED.as_secs_f32()).max(0.0),
-            Some(_) => 0.0,
-        }
+    /// Whether somebody was there lately, so that the name shows.
+    pub fn is_stirred(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.stirred) < NAMED
     }
 
     /// Zooms by `factor` around `point`, which is counted from the middle of `place`. `size` is
@@ -328,7 +331,9 @@ impl Viewer {
         if self.slide.is_some_and(|due| now >= due) {
             self.slide = Some(now + SLIDE);
             let next = (self.at + 1) % self.pictures.len().max(1);
-            self.go_to(next, now, animated);
+            let last = self.current().cloned().filter(|_| animated);
+            self.go_to(next, now);
+            self.fading = last.map(|last| (last, now));
         }
         let faded = |(_, since): &(Shot, Instant)| now.saturating_duration_since(*since) >= FADE;
         if self.fading.as_ref().is_some_and(faded) {
@@ -426,7 +431,7 @@ impl Viewer {
         }
     }
 
-    /// After what time [`Self::scene`] or [`Self::name_opacity`] have something new. None when
+    /// After what time [`Self::scene`] or [`Self::is_stirred`] have something new. None when
     /// nothing moves; what is still read wakes the interface when it is there.
     pub fn next_in(&self, now: Instant) -> Option<Duration> {
         if self.fading.is_some() {
@@ -437,9 +442,8 @@ impl Viewer {
             .animation
             .as_ref()
             .and_then(|(_, animation)| animation.next_in(now));
-        // The name: it stays, goes, and is gone.
         let idle = now.saturating_duration_since(self.stirred);
-        let name = (idle <= NAMED + UNNAMED).then(|| NAMED.saturating_sub(idle));
+        let name = NAMED.checked_sub(idle);
         [slide, frame, name].into_iter().flatten().min()
     }
 }

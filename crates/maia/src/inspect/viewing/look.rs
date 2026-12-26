@@ -8,7 +8,7 @@ use maia_media::thumbnail::{Wanted, side_for};
 use maia_media::viewer::{Compare, Seen, Sight, Viewer};
 use maia_theme::{around_pictures, over_pictures};
 use maia_ui::{IconButton, dot, empty, icons, line, spinner, style};
-use rune::{Color, Cursor, Drag, El, Phase, PointerEvent, SurfaceFit, Tx, WheelEvent};
+use rune::{Color, Cursor, Drag, El, Phase, PointerEvent, SurfaceFit, Transition, Tx, WheelEvent};
 
 use super::{Deed, Viewing};
 use crate::app::App;
@@ -121,11 +121,7 @@ impl App {
             Some(Compare::Over(_, at)) => Some(size[0] * at),
             _ => None,
         };
-        let strength = if viewing.near.is_some() {
-            1.0
-        } else {
-            viewer.name_opacity(now, !look.still)
-        };
+        let is_seen = viewing.near.is_some() || viewer.is_stirred(now);
         let over = self.controls(viewing, &viewer, size);
         Some(
             rune::el()
@@ -135,11 +131,7 @@ impl App {
                 .pin(Some(0.0), Some(0.0), None, None)
                 .size(size[0], size[1])
                 .fill(around_pictures())
-                .transition(if look.still {
-                    rune::Transition::none()
-                } else {
-                    rune::Transition::opacity().combined(rune::Transition::scale(0.98))
-                })
+                .transition(Transition::none())
                 .modal(false, App::close_viewer)
                 .child(stage_answers(stage, size))
                 .children(names(look, &viewer, size, half))
@@ -149,7 +141,8 @@ impl App {
                         .key("viewer/over")
                         .pin(Some(0.0), Some(0.0), None, None)
                         .size(size[0], size[1])
-                        .opacity(strength)
+                        .opacity(if is_seen { 1.0 } else { 0.0 })
+                        .motion(look.quick())
                         .children(over),
                 ),
         )
@@ -371,9 +364,8 @@ impl App {
 
     /// Goes to one of the small pictures.
     fn look_at_picture(&mut self, at: usize, tx: &mut Tx) {
-        let animated = !self.look.still;
         if let Some(viewing) = &mut self.inspect.viewing {
-            viewing.viewer.get_mut().go_to(at, Instant::now(), animated);
+            viewing.viewer.get_mut().go_to(at, Instant::now());
         }
         tx.instant();
     }

@@ -32,6 +32,8 @@ pub struct Picture {
     drawn: RefCell<Option<(Frame, Seen)>>,
     /// The size in pixels it was asked for last.
     side: Cell<u32>,
+    /// Whether the pictures beside it in the list are read ahead.
+    knows_neighbours: bool,
 }
 
 impl Picture {
@@ -50,6 +52,7 @@ impl Picture {
             viewer: RefCell::new(viewer),
             drawn: RefCell::default(),
             side: Cell::new(0),
+            knows_neighbours: false,
         })
     }
 
@@ -296,6 +299,11 @@ impl Show for Picture {
     }
 
     fn poll(&mut self, app: &mut App, at: Id) -> bool {
+        if !self.knows_neighbours {
+            self.knows_neighbours = true;
+            let [before, after] = app.pictures_beside(at);
+            self.viewer.get_mut().read_ahead(before, after);
+        }
         let Some(due) = self.viewer.borrow().next_in(Instant::now()) else {
             return false;
         };

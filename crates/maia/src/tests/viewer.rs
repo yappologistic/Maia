@@ -47,6 +47,23 @@ fn the_pictures_of_a_list_are_gone_through() {
 }
 
 #[test]
+fn a_key_brings_the_whole_picture_at_once() {
+    let mut stage = viewing();
+    stage.press("escape");
+    // The first frame draws what the key did. In a second one nothing goes on.
+    let mut is_done = |keys: &str| {
+        stage.strike(keys);
+        stage.window.frame(super::FRAME);
+        !stage.window.frame(super::FRAME)
+    };
+    assert!(is_done("f3"), "opening");
+    assert!(is_done("right"), "the next one");
+    assert!(is_done("escape"), "closing");
+    assert!(is_done("ctrl i"), "the preview");
+    assert!(is_done("ctrl i"), "and closing that");
+}
+
+#[test]
 fn a_list_without_pictures_says_so() {
     let mut stage = Stage::new(&["b.txt"]);
     stage.run(Command::ViewPictures);
