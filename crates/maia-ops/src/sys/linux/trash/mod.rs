@@ -225,17 +225,20 @@ impl Bins {
         }
     }
 
-    /// `item` as it lies in its trash. Its path is not followed again: a link may have come into
-    /// it.
-    pub(crate) fn find(&self, item: &Item) -> io::Result<Kept> {
+    /// What is at `file` in a trash, and when it was thrown away. Its path is not followed again:
+    /// a link may have come into it.
+    pub(crate) fn find(&self, file: &Path) -> io::Result<(Kept, Option<i64>)> {
         let nowhere = || io::Error::from(io::ErrorKind::NotFound);
-        let files = item.file.parent().filter(|files| files.ends_with("files"));
+        let files = file.parent().filter(|files| files.ends_with("files"));
         let bin = self.bin_at(files.and_then(Path::parent).ok_or_else(nowhere)?)?;
-        let name = valid(item.file.file_name().unwrap_or_default())?;
-        Ok(Kept {
+        let name = valid(file.file_name().unwrap_or_default())?;
+        let text = read_info(&bin, &info::of(name)).ok_or_else(nowhere)?;
+        let (_, deleted) = info::read(&text).ok_or_else(nowhere)?;
+        let kept = Kept {
             at: bin.files.beside(name),
             info: bin.info,
-        })
+        };
+        Ok((kept, deleted))
     }
 }
 
@@ -328,8 +331,9 @@ fn put_in(bin: &Bin, at: &Place, original: &Path) -> io::Result<Item> {
         Some(top) => original.strip_prefix(top).unwrap_or(original),
         None => original,
     };
-    let now = time::now();
-    let text = info::write(written, now);
+    let text = info::write(written, time::now());
+    // As it is read again: it has the time of the clock on the wall, which comes twice in autumn.
+    let deleted = info::read(text.as_bytes()).and_then(|(_, deleted)| deleted);
     let name = original.file_name().unwrap_or(at.name());
     for number in 1.. {
         let name = numbered(name, number);
@@ -350,7 +354,7 @@ fn put_in(bin: &Bin, at: &Place, original: &Path) -> io::Result<Item> {
                 return Ok(Item {
                     file: to.path(),
                     original: original.to_path_buf(),
-                    deleted: Some(now),
+                    deleted,
                 });
             }
             Err(error) => {

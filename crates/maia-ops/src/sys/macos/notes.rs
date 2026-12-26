@@ -152,12 +152,12 @@ impl Notes {
         Ok(())
     }
 
-    /// Whether what is in the trash at `file` was put there by us.
-    pub(in crate::sys) fn has(&self, file: &Path) -> bool {
+    /// What is in the trash at `file`, if we put it there.
+    pub(in crate::sys) fn on(&self, file: &Path) -> Option<Item> {
         let known = self.fresh();
         let known = lock(&known);
         let note = known.notes.get(file.as_os_str().as_encoded_bytes());
-        note.is_some_and(|note| note.item().is_some())
+        note.and_then(Note::item)
     }
 
     /// A note on what is no longer there counts for nothing.
@@ -269,7 +269,7 @@ mod tests {
         // Another file under the old name is not the one that was meant.
         fs::write(bin.join("other"), "y").unwrap();
         fs::rename(bin.join("other"), &items[1].file).unwrap();
-        assert!(!notes.has(&items[0].file) && !notes.has(&items[1].file));
+        assert_eq!(notes.on(&items[0].file).or(notes.on(&items[1].file)), None);
         notes.shorten().unwrap();
         for notes in [notes.clone(), Notes::beside(&bin)] {
             assert_eq!(listed(&notes), items[2..]);
