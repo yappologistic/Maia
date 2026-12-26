@@ -269,13 +269,12 @@ fn the_text_is_marked_where_it_is_not_plain() {
     assert_eq!(filter.conditions_at, [7..8, 8..13, 14..15, 16..24]);
     assert_eq!(filter.words, "report");
     let filter = parsed(r#"todo "two words" ext:rs"#);
-    assert_eq!(
-        (filter.words.as_str(), filter.conditions),
-        ("todo two words", true)
-    );
+    assert_eq!(filter.words, "todo two words");
+    assert_eq!(filter.conditions_at, [5..16, 17..23]);
     for plain in ["size>huge", "a:b", "my-file", "a ( b"] {
         let filter = parsed(plain);
-        assert_eq!((filter.words.as_str(), filter.conditions), (plain, false));
+        assert_eq!(filter.words, plain);
+        assert_eq!(filter.conditions_at, []);
     }
 }
 
