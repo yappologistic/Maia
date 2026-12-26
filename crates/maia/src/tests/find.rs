@@ -458,6 +458,22 @@ fn a_tag_is_renamed_and_removed_on_every_file() {
 }
 
 #[test]
+fn a_question_that_comes_late_waits_for_the_dialog_that_is_open() {
+    let mut stage = Stage::new(&["a.txt"]);
+    tags::write(&stage.path("a.txt"), &["work".to_owned()]).unwrap();
+    stage.run(Command::SaveLayout);
+    stage.write("wo");
+    stage.app().drop_tag("work".into());
+    stage.comes_to("the files are found", |stage| {
+        stage.window.state.later.is_empty()
+    });
+    stage.write("rk");
+    stage.press("enter");
+    assert!(stage.app().saved.layouts.contains_key("work"));
+    stage.sees("Remove the tag “work”?");
+}
+
+#[test]
 fn the_filter_offers_what_it_knows_and_says_what_it_does_not() {
     let mut stage = Stage::new(&["a.txt", "b.md"]);
     let id = stage.app().panels.active();
