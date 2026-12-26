@@ -5,12 +5,13 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
-use maia_base::files::{Identity, open_plain};
+use maia_base::files::open_plain;
+use maia_base::folder::Id;
 
 /// What a file was when it was read: which one, how long, and when it was written last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Stamp {
-    file: Identity,
+    file: Id,
     size: u64,
     written: Option<SystemTime>,
 }
@@ -20,7 +21,7 @@ impl Stamp {
     pub fn of(file: &File) -> io::Result<Self> {
         let about = file.metadata()?;
         Ok(Self {
-            file: Identity::of(file)?,
+            file: Id::of(file)?,
             size: about.len(),
             written: about.modified().ok(),
         })

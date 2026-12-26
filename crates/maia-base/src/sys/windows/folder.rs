@@ -326,7 +326,7 @@ fn tell<T>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS, what: &T) -> io::Resul
 }
 
 /// Which file it is: by the number that every disk since version 8 gives, else by the older one.
-fn id(file: &File) -> io::Result<Id> {
+pub(crate) fn id_of(file: &File) -> io::Result<Id> {
     if let Ok(id) = ask::<FILE_ID_INFO>(file, FileIdInfo) {
         return Ok(Id {
             disk: id.VolumeSerialNumber,
@@ -355,7 +355,7 @@ pub(crate) fn about(file: &File) -> io::Result<About> {
     };
     Ok(About {
         kind: kind(attributes, tag),
-        id: id(file)?,
+        id: id_of(file)?,
         size: length(standard.EndOfFile),
         used: length(standard.AllocationSize),
         links: standard.NumberOfLinks.into(),

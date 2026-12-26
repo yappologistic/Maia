@@ -38,6 +38,7 @@ mod renew;
 pub mod scrub;
 mod side_by_side;
 mod stage;
+mod sys;
 pub mod tidy;
 mod transfer;
 mod trash;
