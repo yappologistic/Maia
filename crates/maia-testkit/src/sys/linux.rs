@@ -61,6 +61,9 @@ impl SilentDisk {
         assert!(took < SOON, "{what} waited {took:?} for a disk");
         made
     }
+
+    /// Takes it away, which ends the wait of all who asked it.
+    pub fn take_away(self) {}
 }
 
 fn close(fuse: &Mutex<Option<File>>) {
