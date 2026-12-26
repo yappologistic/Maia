@@ -1,9 +1,10 @@
 //! The bar at the top, in place of the system's own: it moves the window, and has the tabs of
 //! the panels at the top.
 
+use maia_base::can;
 use maia_config::Command;
 use maia_ui::{IconButton, Look, icons, line, style};
-use rune::{Cx, El, Titlebar, Tx};
+use rune::{Cx, El, MenuItem, Titlebar, Tx};
 
 use super::tabs::strip_at;
 use crate::app::App;
@@ -16,6 +17,21 @@ const GRIP: f32 = 48.0;
 /// What the window asks the system for.
 pub fn titlebar() -> Titlebar {
     Titlebar::new(style::BAR).own_frame(true)
+}
+
+/// Gives `window` what a program of the system has in its menu at the top of the screen, besides
+/// what the system puts there. Everything else is in the menus of the window.
+pub fn menus(window: rune::App<App>) -> rune::App<App> {
+    if !can::MENU_BAR {
+        return window;
+    }
+    let about = MenuItem::about(Command::About.info().title, |app: &mut App, tx| {
+        app.run(Command::About, tx);
+    });
+    let settings = MenuItem::new("Settings…", |app: &mut App, tx| {
+        app.run(Command::Options, tx);
+    });
+    window.menu_item(about).menu_item(settings)
 }
 
 /// The bar of the window.
