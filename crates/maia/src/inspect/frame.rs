@@ -293,7 +293,7 @@ impl App {
         lines.rule();
         let options = &self.inspect.options;
         let details = Item::act("Details")
-            .signed(Some(&icons::INFO))
+            .signed(&icons::INFO)
             .turned(options.facts);
         lines.line(details, |app, _| {
             let options = &mut app.inspect.options;

@@ -143,12 +143,10 @@ impl App {
             ],
         );
         let id = Command::OpenTerminal.info().id;
-        let mut item = Item::act("Open Terminal Here").signed(Some(sign(Command::OpenTerminal)));
+        let mut item = Item::act("Open Terminal Here").signed(sign(Command::OpenTerminal));
         let folder = self.folder_of_chosen();
-        if let Item::Act { keys, .. } = &mut item
-            && folder == self.tab().path
-        {
-            *keys = crate::keys::caps(&self.keymap, Command::OpenTerminal);
+        if folder == self.tab().path {
+            item = item.keyed(crate::keys::caps(&self.keymap, Command::OpenTerminal));
         }
         lines.known(id, item, move |app, _| app.terminal_at(folder.clone()));
         self.own_actions(lines, false);

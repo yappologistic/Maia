@@ -65,10 +65,10 @@ impl Item {
 
     /// With a sign before it.
     #[must_use]
-    pub fn signed(self, sign: Option<&'static Icon>) -> Self {
+    pub fn signed(self, sign: impl Into<Option<&'static Icon>>) -> Self {
         self.with(|item| {
             if let Self::Act { icon, .. } = item {
-                *icon = sign;
+                *icon = sign.into();
             }
         })
     }

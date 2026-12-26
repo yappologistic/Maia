@@ -14,16 +14,8 @@ use crate::git::questions::Confirm;
 use crate::popup::{Hook, Lines};
 
 fn act(name: impl Into<String>, icon: &'static rune::Icon, danger: bool) -> Item {
-    let mut item = Item::act(name);
-    if let Item::Act {
-        icon: sign,
-        danger: is_danger,
-        ..
-    } = &mut item
-    {
-        (*sign, *is_danger) = (Some(icon), danger);
-    }
-    item
+    let item = Item::act(name).signed(icon);
+    if danger { item.dangerous() } else { item }
 }
 
 impl BranchSheet {

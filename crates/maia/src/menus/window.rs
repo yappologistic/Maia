@@ -94,7 +94,7 @@ impl App {
             lines.named(self, command, Some(sign(command)), name);
         }
         if self.saved.quick.is_empty() {
-            let item = Item::act("Star Commands to Have Them Here").signed(Some(&icons::STAR));
+            let item = Item::act("Star Commands to Have Them Here").signed(&icons::STAR);
             lines.line(item, |app, tx| app.run(Command::Palette, tx));
         }
         let view = &self.tab().settings;
@@ -201,7 +201,7 @@ impl App {
             let terminal = path.clone();
             lines
                 .line(
-                    Item::act("Copy Path").signed(Some(&icons::CLIPBOARD_COPY)),
+                    Item::act("Copy Path").signed(&icons::CLIPBOARD_COPY),
                     move |app, tx| {
                         app.copy_path(&plain, false, tx);
                     },
@@ -211,18 +211,18 @@ impl App {
                 })
                 .rule()
                 .line(
-                    Item::act("Open Terminal Here").signed(Some(&icons::TERMINAL)),
+                    Item::act("Open Terminal Here").signed(&icons::TERMINAL),
                     move |app, _| app.terminal_at(terminal.clone()),
                 );
         }
         let tab = path.clone();
         lines
             .line(
-                Item::act("Open in New Tab").signed(Some(&icons::PLUS)),
+                Item::act("Open in New Tab").signed(&icons::PLUS),
                 move |app, _| app.new_tab(id, Moment::new(tab.clone()), true),
             )
             .line(
-                Item::act("Open in New Window").signed(Some(&icons::APP_WINDOW)),
+                Item::act("Open in New Window").signed(&icons::APP_WINDOW),
                 move |app, _| app.window_on(std::slice::from_ref(&path)),
             )
             .rule()
@@ -291,7 +291,7 @@ impl App {
         let above = path.parent().filter(|_| !place::is_drawn(path));
         let above = above.map(|above| self.name_of_path(above));
         Item::act(self.name_of_path(path))
-            .signed(Some(self.icon_of_path(path)))
+            .signed(self.icon_of_path(path))
             .noted(above.unwrap_or_default())
     }
 

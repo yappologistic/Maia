@@ -147,15 +147,15 @@ impl Lines {
         icon: Option<&'static Icon>,
         name: &str,
     ) -> &mut Self {
-        let mut item = Item::act(name).signed(icon).off_when(!app.can(command));
+        let mut item = Item::act(name)
+            .signed(icon)
+            .keyed(keys::caps(&app.keymap, command))
+            .off_when(!app.can(command));
         if let Some(on) = app.is_on(command) {
             item = item.turned(on);
         }
         if matches!(command, Command::DeletePermanent | Command::EmptyTrash) {
             item = item.dangerous();
-        }
-        if let Item::Act { keys, .. } = &mut item {
-            *keys = keys::caps(&app.keymap, command);
         }
         self.add(item, Act::Command(command), command.info().id)
     }
@@ -283,10 +283,9 @@ impl Lines {
         let mut found = Vec::new();
         for sign in self.bar.iter().filter(|sign| !sign.off) {
             if let Some(rank) = typed.rank(&sign.label) {
-                let mut item = Item::act(sign.label.clone()).signed(Some(sign.icon));
-                if let Item::Act { keys, .. } = &mut item {
-                    keys.clone_from(&sign.keys);
-                }
+                let item = Item::act(sign.label.clone())
+                    .signed(sign.icon)
+                    .keyed(sign.keys.clone());
                 let line = Line {
                     act: Act::Command(sign.command),
                     id: String::new(),

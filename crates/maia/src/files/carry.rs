@@ -407,10 +407,7 @@ impl App {
                 continue;
             }
             let (paths, folder) = (Arc::clone(&carry.paths), folder.clone());
-            let mut item = Line::act(format!("{} Here", way.verb()));
-            if let Line::Act { icon: sign, .. } = &mut item {
-                *sign = Some(icon);
-            }
+            let item = Line::act(format!("{} Here", way.verb())).signed(icon);
             lines.line(item, move |app, _| {
                 app.bring(paths.to_vec(), folder.clone(), way);
             });

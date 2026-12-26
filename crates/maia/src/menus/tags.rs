@@ -54,7 +54,7 @@ impl App {
             .filter(|tag| maia_fs::tags::label(tag).is_none())
             .take(OTHERS);
         others.for_each(|tag| offer(tag));
-        let item = Item::act("New Tag…").signed(Some(&icons::PLUS));
+        let item = Item::act("New Tag…").signed(&icons::PLUS);
         lines.rule().known("new_tag", item, |app, tx| {
             let ask = Name::new("New tag", "", "Add", |app, typed, _| {
                 let name = typed.trim();

@@ -227,15 +227,6 @@ fn tick(look: &Look, at: usize, label: &str, on: bool, wide: f32) -> El {
         .on_press(move |app: &mut App, _: &mut Tx| app.pick_tick(at, !on))
 }
 
-/// A line of a list of which one holds, or that is on or off.
-fn choice(words: &str, holds: bool) -> Item {
-    let mut item = Item::act(words);
-    if let Item::Act { on, .. } = &mut item {
-        *on = Some(holds);
-    }
-    item
-}
-
 impl App {
     fn pick_tick(&mut self, question: usize, yes: bool) {
         if let Some(picking) = &mut self.picking {
@@ -264,7 +255,7 @@ impl App {
         if !filters.is_empty() && !matches!(opens, Opens::Question(_)) {
             lines.head("Filter");
             for (at, filter) in filters.iter().enumerate() {
-                let item = choice(&filter.name, picker.filter() == Some(at));
+                let item = Item::act(&filter.name).turned(picker.filter() == Some(at));
                 lines.line(item, move |app, _| app.pick_filter(at));
             }
         }
@@ -275,7 +266,7 @@ impl App {
             let on = picker.chosen().get(question).map_or("", String::as_str);
             if asked.options.is_empty() {
                 let yes = on == "true";
-                let item = choice(&asked.label, yes);
+                let item = Item::act(&asked.label).turned(yes);
                 lines
                     .rule()
                     .line(item, move |app, _| app.pick_tick(question, !yes));
@@ -283,7 +274,7 @@ impl App {
             }
             lines.rule().head(&asked.label);
             for (option, (id, words)) in asked.options.iter().enumerate() {
-                lines.line(choice(words, id == on), move |app, _| {
+                lines.line(Item::act(words).turned(id == on), move |app, _| {
                     if let Some(picking) = &mut app.picking {
                         picking.picker.choose(question, option);
                     }

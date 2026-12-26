@@ -460,7 +460,7 @@ impl App {
             }
             for (label, icon, keys, deed) in group {
                 let item = Item::act(*label)
-                    .signed(Some(*icon))
+                    .signed(*icon)
                     .keyed(vec![(*keys).to_owned()]);
                 let deed = *deed;
                 lines.line(item, move |app: &mut App, tx: &mut Tx| {

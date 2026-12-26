@@ -145,10 +145,7 @@ impl App {
         for (head, known) in KNOWN {
             lines.rule().head(head);
             for (says, stands) in known {
-                let mut item = Item::act(*says);
-                if let Item::Act { note, .. } = &mut item {
-                    (*stands).clone_into(note);
-                }
+                let item = Item::act(*says).noted(*stands);
                 lines.line(item, move |app, tx| app.add_condition(panel, stands, tx));
             }
         }
