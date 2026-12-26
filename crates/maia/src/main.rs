@@ -132,7 +132,8 @@ fn spec(begin: fn() -> App) -> AppSpec<App> {
 }
 
 fn dressed(app: Window<App>) -> Window<App> {
-    app.app_id(ID)
+    chrome::menus(app)
+        .app_id(ID)
         .titlebar(chrome::titlebar())
         .on_key_capture(input::key)
         .on_modifiers(|app, mods, tx| {

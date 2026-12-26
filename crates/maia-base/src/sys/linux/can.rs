@@ -12,3 +12,5 @@ pub const FLUSH: bool = true;
 pub const JOIN: bool = true;
 /// The desktop has a set of icons for files that programs take theirs from.
 pub const ICON_THEMES: bool = true;
+/// Every program has its menus in a bar of the system.
+pub const MENU_BAR: bool = false;
