@@ -150,6 +150,7 @@ fn an_address_is_connected_to() {
     assert!(stage.shows("Press Enter to connect"));
     stage.press("enter");
     assert!(stage.app().dialog.is_none());
-    // Nothing on this computer can: that is said.
-    assert_ne!(stage.app().notices.all(), []);
+    stage.comes_to("nothing on this computer can: that is said", |stage| {
+        !stage.app().notices.all().is_empty()
+    });
 }
