@@ -15,7 +15,6 @@ use crate::job::state::State;
 use crate::job::{Work, name_of};
 use crate::landing::{self, Old};
 use crate::place::Place;
-use crate::remove;
 
 /// What tells one version of a file from the next. One changed twice within a second is told
 /// apart too. All of it is what the disk says, whose clock may be another than ours.
@@ -110,13 +109,14 @@ impl Renewal {
         ours: bool,
         work: &Work<'_>,
     ) -> io::Result<(Old, Option<Version>)> {
+        self.settle(part, work.state)?;
         let new = fs::File::open(part.path())?;
         let written = Version::from(&About::of(&new)?);
         let old = if ours {
-            self.finish_ours(part, work)
+            landing::over_ours(part, &self.target).map(|()| Old::Ours)?
         } else {
-            self.finish(part, work)
-        }?;
+            landing::replace(part, &self.target, work)?
+        };
         let made = About::of(&new).map(|about| Version::from(&about)).ok();
         Ok((old, made.filter(|made| made.has_text_of(&written))))
     }
@@ -144,18 +144,6 @@ impl Renewal {
     pub(crate) fn finish(&self, part: &Place, work: &Work<'_>) -> io::Result<Old> {
         self.settle(part, work.state)?;
         landing::replace(part, &self.target, work)
-    }
-
-    /// Puts `part` in its place and forgets the old one.
-    fn finish_ours(&self, part: &Place, work: &Work<'_>) -> io::Result<Old> {
-        self.settle(part, work.state)?;
-        match part.swap_with(&self.target) {
-            Ok(()) => remove::ours(part).map(|()| Old::Ours),
-            Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-                landing::replace(part, &self.target, work)
-            }
-            Err(error) => Err(error),
-        }
     }
 }
 

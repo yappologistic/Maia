@@ -1,3 +1,4 @@
+use maia_base::folder::{About, Folder};
 use maia_testkit::stand_in;
 
 use super::*;
@@ -297,8 +298,10 @@ fn copies_to_share_keep_their_names() {
     // Copies of two days ago, and another program's folder of the same age.
     let ago = SystemTime::now() - 2 * KEPT;
     for name in ["run/maia-shared-1-1", "run/other"] {
-        let old = fs::File::open(f.folder(name)).unwrap();
-        old.set_modified(ago).unwrap();
+        let mut about = About::at(&f.folder(name)).unwrap();
+        about.modified = ago;
+        let old = Folder::hold(&f.path(name)).unwrap();
+        old.set_dates(&about).unwrap();
     }
     let files = ["Camera/IMG_1.jpg", "notes.txt", "Desktop/IMG_1.jpg"].map(|name| f.path(name));
     let copies = |files: &[PathBuf]| copies(files, &runtime, &tools, &Cancel::new());

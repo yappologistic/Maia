@@ -326,8 +326,11 @@ mod tests {
     }
 
     fn names(items: &[Item]) -> Vec<String> {
-        let name = |item: &Item| item.path.to_string_lossy().into_owned();
-        items.iter().map(name).collect()
+        let parts = |item: &Item| {
+            let parts = item.path.iter().map(|part| part.to_string_lossy());
+            parts.collect::<Vec<_>>().join("/")
+        };
+        items.iter().map(parts).collect()
     }
 
     #[test]
@@ -338,16 +341,17 @@ drwxr-xr-x  0 ann staff       0 Oct 14 22:57 docs/
 -rw-r--r--  0 0      0          5 Mar  5  2020 deep/er/x.txt
 lrwxrwxrwx  0 ann staff       0 Dec 30 10:00 link -> docs/a -> b
 hrw-r--r--  0 ann staff       0 Oct 14 22:57 twin link to docs/a  b.txt
--rw-r--r--  0 ann staff       9 Oct 14 22:57 a\\\\b\\303\\251\\n\\377
+-rw-r--r--  0 ann staff       9 Oct 14 22:57 a^b\\303\\251\\n\\377
 crw-r--r--  0 ann staff     1,3 Oct 14 22:57 null
 nonsense
 -rw-r--r--  0 ann staff       7 Oct 14 22:57 docs/a  b.txt
 ";
         let now = at(2027, 1, 2, 12, 0);
         let listing = of_bsdtar(out, now);
-        let odd = from_bytes(b"a\\b\xc3\xa9\n\xff".to_vec());
+        assert_eq!(unescape(br"a\\b\303\t"), b"a\\b\xc3\t");
+        let odd = from_bytes(b"a^b\xc3\xa9\n\xff".to_vec());
         let top = [
-            "a\\b\u{e9}\n\u{fffd}",
+            "a^b\u{e9}\n\u{fffd}",
             "deep",
             "docs",
             "link",

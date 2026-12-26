@@ -75,11 +75,14 @@ pub(crate) use system::watch;
 ///
 /// - `desktop`: what a system that is its own desktop does for programs, where elsewhere one is
 ///   asked over D-Bus
+/// - `digest`: checksums, which elsewhere are what programs are for
 /// - `door`: a named pipe for one person, where sockets do not say who is there
 /// - `peer`: who is at the other end of a socket
 pub mod own {
     #[cfg(not(target_os = "linux"))]
     pub use super::system::desktop;
+    #[cfg(windows)]
+    pub use super::system::digest;
     #[cfg(windows)]
     pub use super::system::door;
     #[cfg(windows)]

@@ -2,7 +2,7 @@
 //! where the disk can, without writing the bytes a second time.
 
 use std::ffi::c_void;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::mem::ManuallyDrop;
 use std::os::windows::fs::OpenOptionsExt;
@@ -38,6 +38,7 @@ pub(super) fn copy(
     step: &mut Step<'_>,
 ) -> Result<(), (io::Error, Option<Id>)> {
     let bad = |error| (error, None);
+    let whole = wide::whole(to).map_err(bad)?;
     let (from, to) = (wide::path(from).map_err(bad)?, wide::path(to).map_err(bad)?);
     let mut run = Run {
         step,
@@ -61,6 +62,11 @@ pub(super) fn copy(
         let error = wide::error(&error);
         let ours = error.raw_os_error() == Some(ERROR_REQUEST_ABORTED.0 as i32);
         let error = run.failed.take().filter(|_| ours).unwrap_or(error);
+        // Of a folder that has the name already the system says only that access is denied.
+        let is_denied = run.made.is_none() && error.kind() == io::ErrorKind::PermissionDenied;
+        if is_denied && fs::symlink_metadata(whole).is_ok_and(|there| there.is_dir()) {
+            return (io::ErrorKind::AlreadyExists.into(), None);
+        }
         (error, run.made)
     })
 }
@@ -119,6 +125,7 @@ mod tests {
     #[test]
     fn a_copy_has_the_streams_and_marks_and_one_broken_off_leaves_nothing() {
         let folder = std::env::temp_dir().join(format!("maia-copy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         let from = folder.join("from.bin");
         fs::write(&from, vec![7; 5 << 20]).unwrap();
@@ -154,6 +161,9 @@ mod tests {
         let taken = open.copy_file(&source, name, &mut |_| Ok(())).unwrap_err();
         assert_eq!(taken.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(fs::metadata(folder.join(name)).unwrap().len(), 5 << 20);
+        open.new_folder(OsStr::new("taken")).unwrap();
+        let taken = open.copy_file(&source, OsStr::new("taken"), &mut |_| Ok(()));
+        assert_eq!(taken.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
         let name = OsStr::new("half.bin");
         let ended = open.copy_file(&source, name, &mut |done| {
             if done > 0 {
