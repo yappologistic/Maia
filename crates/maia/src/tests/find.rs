@@ -166,6 +166,33 @@ fn code_is_searched_and_what_is_found_can_be_shown() {
 }
 
 #[test]
+fn folding_a_file_leaves_the_keyboard_at_its_line() {
+    let mut stage = Stage::new(&["src/"]);
+    with_texts(
+        &mut stage,
+        &[("src/a.rs", "lamp\n"), ("src/b.rs", "lamp\n")],
+    );
+    stage.run(Command::CodeSearch);
+    stage.write("lamp");
+    stage.sees("2 lines in 2 files");
+    let place = |stage: &mut Stage| {
+        stage.press("ctrl shift c");
+        stage.copied()
+    };
+    stage.press("down");
+    let second = place(&mut stage);
+    assert!(second.ends_with(":1"), "{second}");
+    // The file above it, which is a row less then.
+    stage.click("code/list/0");
+    assert_eq!(place(&mut stage), second);
+    // The one it is in, folded and unfolded again.
+    stage.click("code/list/1");
+    assert_eq!(place(&mut stage), second.trim_end_matches(":1"));
+    stage.click("code/list/1");
+    assert_eq!(place(&mut stage), second);
+}
+
+#[test]
 fn an_expression_that_is_none_is_said_to_be_none() {
     let mut stage = Stage::new(&["a.rs"]);
     stage.run(Command::CodeSearch);
@@ -428,6 +455,22 @@ fn a_tag_is_renamed_and_removed_on_every_file() {
     stage.comes_to("they have it again", |stage| {
         read(stage, "a.txt") == ["office"]
     });
+}
+
+#[test]
+fn a_question_that_comes_late_waits_for_the_dialog_that_is_open() {
+    let mut stage = Stage::new(&["a.txt"]);
+    tags::write(&stage.path("a.txt"), &["work".to_owned()]).unwrap();
+    stage.run(Command::SaveLayout);
+    stage.write("wo");
+    stage.app().drop_tag("work".into());
+    stage.comes_to("the files are found", |stage| {
+        stage.window.state.later.is_empty()
+    });
+    stage.write("rk");
+    stage.press("enter");
+    assert!(stage.app().saved.layouts.contains_key("work"));
+    stage.sees("Remove the tag “work”?");
 }
 
 #[test]

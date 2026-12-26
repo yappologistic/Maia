@@ -1,15 +1,12 @@
 //! A tag on every file that has it: given another name, or taken off.
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use maia_fs::gather::{Gather, Piece};
 use maia_fs::smart::{Finder, SmartFolder, tag_view};
-use maia_fs::tags::{Change, Edit, Outcome};
+use maia_fs::tags::Edit;
 use maia_fs::walk::Options;
-use maia_ops::undo::{Change as Undoable, Kind as Changed, Record};
 use maia_ui::{Button, Dialog as Sheet, Kind, icons};
 use rune::{Cx, El, Tx};
 
@@ -17,15 +14,6 @@ use super::smart::files;
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::panel::Panel;
-use crate::writes::Written;
-
-/// Work on a tag that is under way.
-pub(super) enum Work {
-    /// Its files are looked for.
-    Looking(Edit, Receiver<Vec<PathBuf>>),
-    /// They are changed.
-    Changing(Edit, Written<Outcome>),
-}
 
 /// Asks before a tag is taken off its files.
 struct Remove {
@@ -73,7 +61,7 @@ impl App {
     }
 
     /// Asks whether `tag` is taken off every file, once it is known how many have it.
-    pub(super) fn drop_tag(&mut self, tag: String) {
+    pub(crate) fn drop_tag(&mut self, tag: String) {
         self.look_for_tag(Edit::Remove(tag));
     }
 
@@ -121,43 +109,7 @@ impl App {
                 .filter_map(|id| listing.path(id))
                 .collect()
         });
-        self.find.tag = Some(Work::Looking(edit, found));
-    }
-
-    fn change_tag(&mut self, edit: Edit, paths: Vec<PathBuf>) {
-        let (tags, change) = (Arc::clone(&self.engines.tags), edit.clone());
-        let doing = "Changing a tag".to_owned();
-        let changed = (self.engines).write(doing, move || tags.edit(&paths, &change));
-        self.find.tag = Some(Work::Changing(edit, changed));
-    }
-
-    /// Goes on with the tag that is being changed. True when there is something new to see.
-    pub(crate) fn poll_tag(&mut self) -> bool {
-        match self.find.tag.take() {
-            None => false,
-            Some(Work::Looking(edit, found)) => match found.try_recv() {
-                Ok(paths) => {
-                    self.tag_found(edit, paths);
-                    true
-                }
-                Err(TryRecvError::Empty) => {
-                    self.find.tag = Some(Work::Looking(edit, found));
-                    false
-                }
-                Err(TryRecvError::Disconnected) => false,
-            },
-            Some(Work::Changing(edit, changed)) => match changed.try_recv() {
-                Ok(outcome) => {
-                    self.tag_changed(&edit, outcome);
-                    true
-                }
-                Err(TryRecvError::Empty) => {
-                    self.find.tag = Some(Work::Changing(edit, changed));
-                    false
-                }
-                Err(TryRecvError::Disconnected) => false,
-            },
-        }
+        self.when(found, move |app, paths, _| app.tag_found(edit, paths));
     }
 
     fn tag_found(&mut self, edit: Edit, paths: Vec<PathBuf>) {
@@ -168,45 +120,31 @@ impl App {
                     .say(format!("No file in your home folder has “{tag}”"));
                 self.tag_known(&edit);
             }
-            Edit::Remove(tag) => self.show(Remove { tag, paths }),
+            // It was asked for a while ago: what is typed meanwhile stays.
+            Edit::Remove(tag) => self.show_next(Remove { tag, paths }),
             edit => self.change_tag(edit, paths),
         }
     }
 
-    fn tag_changed(&mut self, edit: &Edit, outcome: Outcome) {
-        let Outcome { changes, failed } = outcome;
-        let count = changes.len();
-        if count > 0 {
-            let tagged = |change: Change| (change.path, change.before, change.after);
-            let label = match edit {
-                Edit::Rename(from, to) => format!("Renaming the tag “{from}” to “{to}”"),
-                edit => format!("Removing the tag “{}”", of(edit)),
-            };
-            let kind = Changed::Tagged(changes.into_iter().map(tagged).collect());
-            self.jobs
-                .stack
-                .record(Record::New(Undoable { label, kind }));
-        }
-        if failed.is_empty() {
-            self.tag_known(edit);
-        }
-        let of_files = maia_base::say::count(count, "file", "files");
-        if let Some((path, why)) = failed.first() {
-            let name = super::name_of(path);
-            self.notices
-                .complain(format!("The tags of {name} can't be changed: {why}"));
-        } else {
-            let said = match edit {
-                Edit::Rename(_, to) => format!("{of_files} now tagged “{to}”"),
-                edit => format!("Removed “{}” from {of_files}", of(edit)),
-            };
-            self.notices.offer(said, "Undo", maia_config::Command::Undo);
-        }
-        self.rules_changed();
+    fn change_tag(&mut self, edit: Edit, paths: Vec<PathBuf>) {
+        let of_files = maia_base::say::count(paths.len(), "file", "files");
+        let words = match &edit {
+            Edit::Rename(from, to) => [
+                format!("Rename the tag “{from}” to “{to}”"),
+                format!("Renaming the tag “{from}” to “{to}”"),
+                format!("{of_files} now tagged “{to}”"),
+            ],
+            edit => [
+                format!("Remove the tag “{}”", of(edit)),
+                format!("Removing the tag “{}”", of(edit)),
+                format!("Removed “{}” from {of_files}", of(edit)),
+            ],
+        };
+        self.write_tags(paths, edit, true, words);
     }
 
     /// The sidebar follows: no file has the old name any more.
-    fn tag_known(&mut self, edit: &Edit) {
+    pub(crate) fn tag_known(&mut self, edit: &Edit) {
         let old = of(edit);
         let place = self
             .saved
