@@ -158,3 +158,13 @@ fn a_list_of_everything_below_has_what_was_made_there() {
     assert_eq!(stage.chosen(), ["three.txt"], "the rest stays as it is");
     assert!(stage.app().tab().flat);
 }
+
+#[test]
+fn what_is_carried_says_whether_it_is_a_folder() {
+    let mut stage = Stage::new(&["a.txt", "in/b.txt"]);
+    let panel = stage.app().panels.active();
+    let tab = stage.app().tab();
+    let ids = tab.view.items.clone();
+    let is_folder = |id: &u32| stage.window.state.carried(panel, *id).unwrap().is_folder;
+    assert_eq!(ids.iter().map(is_folder).collect::<Vec<_>>(), [true, false]);
+}

@@ -361,3 +361,15 @@ fn a_double_press_between_panels_gives_both_the_same_room() {
     let [_, _, right, _] = panel(&mut stage, 1);
     assert!((left - right).abs() < 1.0, "{left} and {right}");
 }
+
+#[test]
+fn keys_go_to_the_panel_in_which_a_band_chose_something() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let (left, key) = (stage.app().panels.active(), stage.item("b.txt"));
+    stage.run(Command::SplitRight);
+    assert_ne!(stage.app().panels.active(), left);
+    let (x, y) = stage.at(&key);
+    stage.carry((x, y + 200.0), (x + 20.0, y));
+    assert_eq!(stage.app().panels.active(), left);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}
