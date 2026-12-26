@@ -61,7 +61,7 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
         let ([path], [item]) = (paths.as_slice(), facts.items.as_slice()) else {
             return facts;
         };
-        let (types, all) = (catalogue.types(), catalogue.applications());
+        let types = catalogue.types();
         let shape = match (item.folder, item.file && item.mode & 0o111 != 0) {
             (true, _) => Shape::Folder,
             (_, true) => Shape::Executable,
@@ -70,7 +70,8 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let mime = types.of_name(&name, shape);
         facts.kind = format!("{} · {mime}", types.label(&name, shape));
-        facts.opens = all.default_for(mime, &types).map(|it| it.name.clone());
+        let usual = catalogue.programs_for(&name).into_iter().next();
+        facts.opens = usual.map(|it| it.name);
         facts.link = fs::read_link(path).ok().map(|to| to.display().to_string());
         facts.tags = tags::read(path);
         if let Ok(about) = fs::symlink_metadata(path) {

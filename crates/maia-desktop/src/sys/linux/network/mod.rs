@@ -5,6 +5,7 @@
 
 mod gio;
 mod own;
+mod parts;
 #[cfg(test)]
 mod tests;
 mod usb;

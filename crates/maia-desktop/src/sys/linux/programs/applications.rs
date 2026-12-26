@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -8,9 +9,9 @@ use std::time::SystemTime;
 use maia_base::files::read_start;
 use maia_base::tool::Tools;
 
-use super::Application;
 use super::entry::Entry;
-use crate::mime::Types;
+use super::{Application, set_default};
+use crate::mime::{Shape, Types};
 use crate::place::{Folders, Session};
 use crate::sys::linux::keyfile;
 
@@ -181,7 +182,8 @@ fn lists(folders: &Folders, session: &Session) -> Vec<(PathBuf, Option<PathBuf>)
         }
         lists.push((folder.join("mimeapps.list"), cache));
     };
-    for config in folders.all_config() {
+    // The person's own first.
+    for config in std::iter::once(&folders.config).chain(&folders.config_dirs) {
         add(config, None);
     }
     for data in folders.all_data() {
@@ -301,6 +303,26 @@ impl Catalogue {
     /// The applications. The first call blocks while everything is read.
     pub fn applications(&self) -> Arc<Applications> {
         self.now().applications
+    }
+
+    /// The applications that open a file called `name`, the usual one first.
+    pub fn programs_for(&self, name: &str) -> Vec<Application> {
+        let now = self.now();
+        let mime = now.types.of_name(name, Shape::File);
+        let programs = now.applications.that_open(mime, &now.types);
+        programs.into_iter().cloned().collect()
+    }
+
+    /// The application with this id.
+    pub fn application(&self, id: &str) -> Option<Application> {
+        self.now().applications.get(id).cloned()
+    }
+
+    /// Has files of type `mime` open with the application `id` from now on, for this person.
+    pub fn always_open(&self, mime: &str, id: &str) -> io::Result<()> {
+        let set = set_default(&self.folders, &self.session, id, mime);
+        self.refresh();
+        set
     }
 
     /// Reads again what changed on the disk since; true when something did. For a worker: at

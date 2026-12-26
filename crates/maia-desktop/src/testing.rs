@@ -39,3 +39,24 @@ pub(crate) fn until(what: &str, mut done: impl FnMut() -> bool) {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// A program in `folder` that writes its arguments to `calls` there, then does what `body` says,
+/// in which `$D` is the folder.
+pub(crate) fn stand_in(folder: &Path, name: &str, body: &str) {
+    let script = format!(
+        "D=\"${{0%/*}}\"\n{{ printf %s {name}; for a; do printf ' %s' \"$a\"; done; echo; }} >> \"$D/calls\"\n{body}\n"
+    );
+    maia_testkit::stand_in(folder, name, &script);
+}
+
+/// The calls the stand-ins in `folder` got since this was last asked, a line each. The file
+/// stays, for a stand-in may be writing to it right now.
+pub(crate) fn calls(folder: &Path) -> Vec<String> {
+    let said = fs::read_to_string(folder.join("calls")).unwrap_or_default();
+    let place = folder.join("calls.seen");
+    let seen = fs::read_to_string(&place).map_or(0, |seen| seen.parse().unwrap());
+    let end = said.rfind('\n').map_or(0, |end| end + 1);
+    fs::write(place, end.to_string()).unwrap();
+    let new = said.get(seen..end).unwrap_or_default();
+    new.lines().map(str::to_owned).collect()
+}

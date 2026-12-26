@@ -11,11 +11,10 @@ mod terminal;
 mod tests;
 
 pub use applications::{Applications, Catalogue};
-pub use defaults::{current_default, set_default};
+pub(crate) use defaults::{current_default, set_default};
 pub use entry::Application;
 #[cfg(test)]
 pub(crate) use entry::Entry;
 #[cfg(test)]
 pub(crate) use exec::commands;
 pub use launch::{Described, Launcher};
-pub use terminal::held;

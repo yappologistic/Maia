@@ -14,8 +14,9 @@ use maia_base::tool::{Answer, Tool};
 use maia_base::uri::{escape, unescape};
 
 use super::Network;
+use super::parts::Parts;
 use super::usb::{self, Device};
-use crate::network::address::{Parts, is_plugged, label};
+use crate::network::address::{is_plugged, label};
 use crate::network::{Failure, Kind, Login, Place};
 use crate::sys::drives::octal;
 

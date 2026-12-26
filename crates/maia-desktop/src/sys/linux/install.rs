@@ -11,12 +11,13 @@ use maia_base::files::{holds, put_over, read_start, write_whole};
 use maia_base::say;
 use maia_base::tool::Tools;
 
-use crate::mime::{Catalogue, FOLDER, current_default, set_default};
+use crate::mime::{Catalogue, FOLDER};
 use crate::place::{Folders, Session};
-use crate::program::{ICON, Program, is_same};
+use crate::program::{ICON, Program};
 use crate::sys::linux::manager;
 use crate::sys::portal::Routing;
-use crate::sys::program::is_writable;
+use crate::sys::program::{is_same, is_writable};
+use crate::sys::programs::{current_default, set_default};
 
 /// The id of Maia's desktop entry.
 pub(crate) const ENTRY: &str = "io.github.yappologistic.Maia.desktop";
@@ -343,8 +344,7 @@ mod tests {
     use super::*;
     use crate::sys::linux::dbus::service;
     use crate::sys::linux::keyfile;
-    use crate::sys::testing::{calls, stand_in};
-    use crate::testing::{folder, put};
+    use crate::testing::{calls, folder, put, stand_in};
 
     /// An installer whose program is a copy of its own, with stand-in tools in `tools`.
     fn installer(at: &Path) -> Installer {

@@ -8,8 +8,12 @@ use maia_base::files::read_start;
 use maia_base::tool::Tools;
 
 /// The command that lets phones in when the firewall is known to turn them away from `port`.
-/// `None` when it does not, or cannot be asked. `etc` is `/etc`.
-pub(crate) fn in_the_way(tools: &Tools, etc: &Path, port: u16) -> Option<String> {
+/// `None` when it does not, or cannot be asked.
+pub(crate) fn in_the_way(tools: &Tools, port: u16) -> Option<String> {
+    told_by(tools, Path::new("/etc"), port)
+}
+
+fn told_by(tools: &Tools, etc: &Path, port: u16) -> Option<String> {
     let read = |name| {
         let bytes = read_start(&etc.join(name), 4 << 20).unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
@@ -66,8 +70,7 @@ fn ufw_allows(rules: &str, port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sys::testing::stand_in;
-    use crate::testing::{folder, put};
+    use crate::testing::{folder, put, stand_in};
 
     #[test]
     fn rules_of_ufw_are_understood() {
@@ -96,7 +99,7 @@ mod tests {
     fn the_command_is_for_the_firewall_that_runs() {
         let at = folder("firewall");
         let tools = Tools::stand_ins(&at);
-        let asked = || in_the_way(&tools, &at, 47250);
+        let asked = || told_by(&tools, &at, 47250);
         assert_eq!(asked(), None, "there is none");
         stand_in(&at, "firewall-cmd", "[ \"$1\" = --state ]");
         assert!(asked().unwrap().contains("--add-port=47250/tcp && "));

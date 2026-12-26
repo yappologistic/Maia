@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use maia_base::{say, time};
+use maia_base::{can, say, time};
 use maia_ui::{
     Button, Dialog as Sheet, IconButton, Kind, Look, drive_sign, hairline, icons, line, style,
     words,
@@ -221,12 +221,14 @@ impl Properties {
         } else {
             look.colors.quiet
         };
-        let path = one.to_path_buf();
-        let change = Button::new(look, "properties/opens", "Change…")
-            .on_press(move |app: &mut App, _: &mut Tx| {
-                app.programs_over(path.clone());
-            })
-            .el();
+        let change = can::SET_PROGRAMS.then(|| {
+            let path = one.to_path_buf();
+            Button::new(look, "properties/opens", "Change…")
+                .on_press(move |app: &mut App, _: &mut Tx| {
+                    app.programs_over(path.clone());
+                })
+                .el()
+        });
         let row = rune::row()
             .gap(10.0)
             .items_center()
@@ -238,7 +240,7 @@ impl Properties {
                 )
                 .shrink(),
             )
-            .child(change);
+            .children(change);
         Some(fact(look, "Opens with", row))
     }
 

@@ -8,9 +8,9 @@ use maia_base::{say, uri};
 
 use super::entry::Entry;
 use super::exec::{Target, commands};
-use super::terminal::Terminal;
+use super::terminal::{Terminal, held};
 use super::{Application, Catalogue};
-use crate::mime::Shape;
+use crate::mime::Types;
 use crate::place::{Folders, Session};
 use crate::sys::linux::dbus::{Bus, Failure, Value};
 
@@ -222,14 +222,8 @@ impl Launcher {
 
     /// What [`Launcher::open`] would do with `path`.
     pub fn describe(&self, path: &Path) -> Described {
-        use std::os::unix::fs::PermissionsExt;
         let (types, applications) = (self.catalogue.types(), self.catalogue.applications());
-        let about = path.metadata().ok();
-        let shape = match about {
-            Some(about) if about.is_dir() => Shape::Folder,
-            Some(about) if about.permissions().mode() & 0o111 != 0 => Shape::Executable,
-            _ => Shape::File,
-        };
+        let shape = Types::shape_of(path);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let mime = types.of_path(path);
         let target = Target::File(path.to_owned());
@@ -270,9 +264,23 @@ impl Launcher {
         commands(application, &[]).into_iter().next()
     }
 
-    /// Runs `command` in a terminal opened in `folder`.
+    /// Runs `command` in a terminal opened in `folder`, which stays open when it is done.
     pub fn run_in_terminal(&self, folder: &Path, command: &[OsString]) -> Result<(), String> {
+        self.in_terminal(folder, &held(command), None)
+    }
+
+    /// Runs `command` in a terminal opened in `folder`, which closes with it.
+    pub(crate) fn open_in_terminal(
+        &self,
+        folder: &Path,
+        command: &[OsString],
+    ) -> Result<(), String> {
         self.in_terminal(folder, command, None)
+    }
+
+    /// Never asked for: [`Catalogue::applications`] are all there are.
+    pub fn choose_program(&self, _: &Path) -> Result<(), String> {
+        Err("There is no other list of programs".into())
     }
 
     fn in_terminal(

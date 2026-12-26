@@ -138,6 +138,7 @@ name = "maia-desktop"
 version = "0.8.0"
 dependencies = [
  "maia-base",
+ "maia-testkit",
  "rustix",
  "serde",
  "serde_json",
