@@ -21,7 +21,7 @@ pub use pages::{Document, Page, Pages, Shown, page_side};
 
 use crate::books::{self, Archive, Book};
 use crate::font::{self, Sheet};
-use crate::media::{self, Player, Probe};
+use crate::media::{self, Pdf, Player, Probe};
 use crate::{office, photo_tools};
 
 /// Films are played no wider than this, in pixels, and no narrower.
@@ -79,7 +79,7 @@ impl Preview {
         let name = subject.path.file_name()?.as_encoded_bytes();
         let end = name.get(extension_at(name)..).map(str::from_utf8);
         let end = end.and_then(Result::ok).unwrap_or_default();
-        let tools = &means.tools;
+        let tools = &means.tools.for_strangers();
         let archive = means.archive.clone();
         if let Some(archive) = archive.filter(|_| books::is_book(end) || books::is_comic(end)) {
             if books::is_comic(end) {
@@ -96,7 +96,7 @@ impl Preview {
             let read = move |_: &_| font::read(&path, scale, fonts.as_deref());
             return Some(Self::Font(Later::new(wake, read)));
         }
-        let draws_pages = tools.have("pdftoppm");
+        let draws_pages = Pdf::can(tools);
         if draws_pages && (end.eq_ignore_ascii_case("pdf") || subject.mime == "application/pdf") {
             return Some(Self::Pages(Pages::new(Document::Pdf(path), tools, wake)));
         }

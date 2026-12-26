@@ -7,7 +7,8 @@ use maia_base::tool::Tools;
 
 use super::*;
 use crate::picture::encode_png;
-use crate::testing::{Folder, plain, wait};
+use crate::sys;
+use crate::testing::{Folder, is_running, plain, wait};
 
 /// An archive whose files are those in a folder.
 #[derive(Debug)]
@@ -56,9 +57,9 @@ const POPPLER: &str = r#"here=$(dirname "$0"); echo "$2 $7" >> "$here/drawn"
 printf 'P6 %s 1 255\n' "$2"; head -c $(($2 * 3)) /dev/zero"#;
 
 fn poppler(folder: &Folder, pages: u32) {
-    folder.script("bin/pdftoppm", POPPLER);
+    folder.program("pdftoppm", POPPLER);
     let count = format!("echo x >> \"$(dirname \"$0\")/opened\"; echo 'Pages:  {pages}'");
-    folder.script("bin/pdfinfo", &count);
+    folder.program("pdfinfo", &count);
 }
 
 fn drawn(folder: &Folder) -> String {
@@ -94,13 +95,13 @@ fn a_file_is_shown_as_what_it_is() {
     };
     assert_eq!(
         kind("a.pdf", "application/pdf", true),
-        "picture",
+        if sys::pdf::CAN { "pages" } else { "picture" },
         "without Poppler"
     );
     assert_eq!(kind("a.mp4", "video/mp4", true), "picture");
     assert_eq!(kind("a.heic", "image/heif", false), "note");
     poppler(&folder, 1);
-    folder.script("bin/ffprobe", "exit 1");
+    folder.program("ffprobe", "exit 1");
     let all = [
         ("a.png", "image/png", "picture"),
         ("a.PDF", "x", "pages"),
@@ -115,7 +116,7 @@ fn a_file_is_shown_as_what_it_is() {
     for (name, mime, wanted) in all {
         assert_eq!(kind(name, mime, true), wanted, "{name}");
     }
-    folder.script("bin/soffice", "exit 1");
+    folder.program("soffice", "exit 1");
     assert_eq!(kind("a.docx", "x", true), "pages");
     assert_eq!(kind("a.txt", "text/plain", false), "none");
 }
@@ -171,21 +172,20 @@ fn a_page_that_is_left_is_not_drawn_to_its_end() {
     let child = wait(|| {
         pages.show(512);
         let child = std::fs::read_to_string(folder.join("bin/child")).ok()?;
-        child.trim().parse::<u32>().ok()
+        child.ends_with('\n').then_some(child)
     });
     let begun = Instant::now();
     pages.go_to(11);
     wait_for(&mut pages, 11);
     assert!(begun.elapsed() < Duration::from_secs(5));
-    let status = std::fs::read_to_string(format!("/proc/{child}/stat"));
-    assert!(status.is_err(), "the program was ended");
+    assert!(!is_running(&child), "the program was ended");
 }
 
 #[test]
 fn a_document_that_cannot_be_opened_says_why() {
     let folder = Folder::new();
     poppler(&folder, 0);
-    folder.script("bin/soffice", "exit 1");
+    folder.program("soffice", "exit 1");
     folder.file("a.docx", "x");
     folder.file("empty.folder/notes.txt", "x");
     let all = [
@@ -240,8 +240,8 @@ fn pages_are_as_sharp_as_the_place_they_are_shown_in() {
 #[test]
 fn a_film_is_played_once_it_is_known() {
     let folder = Folder::new();
-    folder.script(
-        "bin/ffprobe",
+    folder.program(
+        "ffprobe",
         r#"case "$*" in *bad*) exit 1;; esac
 cat <<'END'
 streams.stream.0.codec_type="video"

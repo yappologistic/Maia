@@ -33,6 +33,10 @@ pub(crate) fn cache(home: &Path) -> PathBuf {
     data(home)
 }
 
+pub(crate) fn thumbnails(cache: &Path) -> PathBuf {
+    cache.join(OUR_CACHE).join("Thumbnails")
+}
+
 /// The data and the configuration directories of the system.
 pub(crate) fn system_data() -> Vec<PathBuf> {
     Vec::new()

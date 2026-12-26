@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use maia_base::names::shell_word;
@@ -54,6 +55,15 @@ pub(super) fn hide_dotted(at: &Path) {
 pub(super) fn make_pipe(at: &Path) -> bool {
     let tool = Tools::system().tool("mkfifo").expect("mkfifo");
     tool.arg(at).run().expect("a pipe").ok()
+}
+
+/// For the shell, about the program numbered `$0`.
+pub(super) const IS_THERE: &str = "case $(ps -o stat= -p \"$0\") in Z*|'') exit 1;; esac";
+
+/// Whether only the person can read what is there, where that is a matter of its permissions.
+pub fn is_private(path: &Path) -> bool {
+    let about = std::fs::metadata(path).expect("a file or a folder");
+    about.permissions().mode().is_multiple_of(0o100)
 }
 
 /// The path without links in it.

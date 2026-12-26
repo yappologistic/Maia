@@ -10,7 +10,7 @@ use maia_base::work::Cancel;
 
 use super::*;
 use crate::picture::encode_png;
-use crate::testing::{Folder, plain, wait};
+use crate::testing::{Folder, plain, shell, wait};
 
 const GREEN: [u8; 4] = [20, 180, 40, 255];
 
@@ -58,9 +58,9 @@ fn film_thumbnailer(folder: &Folder, script: &str) {
         "[Thumbnailer Entry]\nExec=film %i %o %s\nMimeType=video/mp4;image/heif;\n",
     );
     let log = folder.join("runs");
-    folder.script(
-        "bin/film",
-        &format!("echo \"$1 $3\" >> {}\n{script}", log.display()),
+    folder.program(
+        "film",
+        &format!("echo \"$1 $3\" >> {}\n{script}", shell(&log)),
     );
 }
 
@@ -123,11 +123,11 @@ fn a_photo_goes_to_the_quicker_program_for_its_size() {
         "made.png",
         encode_png(&plain(300, 300, GREEN), &[]).unwrap(),
     );
-    let copy = format!("cp {}/made.png \"$2\"", folder.display());
+    let copy = format!("cp {}/made.png \"$2\"", shell(&folder));
     film_thumbnailer(&folder, &copy);
-    folder.script(
-        "bin/heif-dec",
-        &format!("touch {}/developed; {copy}", folder.display()),
+    folder.program(
+        "heif-dec",
+        &format!("touch {}/developed; {copy}", shell(&folder)),
     );
     let maker = maker(&folder);
     let photo = folder.file("photo.heic", "photo");
@@ -144,9 +144,9 @@ fn music_shows_the_cover_of_its_album() {
     folder.file("made.png", encode_png(&plain(30, 30, GREEN), &[]).unwrap());
     let script = format!(
         "case \"$*\" in *\"file:{0}/a song.mp3\"*) cat {0}/made.png;; *) exit 1;; esac",
-        folder.display()
+        shell(&folder)
     );
-    folder.script("bin/ffmpeg", &script);
+    folder.program("ffmpeg", &script);
     let maker = maker(&folder);
     let song = folder.file("a song.mp3", "song");
     let cover = maker
@@ -274,7 +274,7 @@ fn the_view_that_changed_last_goes_first_and_its_own_order_holds() {
         &folder,
         &format!(
             "while [ ! -e {}/go ]; do sleep 0.01; done; exit 1",
-            folder.display()
+            shell(&folder)
         ),
     );
     let thumbnails = thumbnails(&folder, USUAL_BUDGET);

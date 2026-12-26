@@ -58,7 +58,7 @@ struct Inner {
 impl Faces {
     /// Off until [`Self::poll`] says otherwise.
     pub fn new(engines: &Engines) -> Self {
-        let folder = engines.around.cache.join("maia").join("people");
+        let folder = engines.around.ours.join("people");
         let pool = Arc::clone(&engines.long);
         let wake = engines.bell.wake();
         let decode = move |bytes: Arc<[u8]>, size: u32| {

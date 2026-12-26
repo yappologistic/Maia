@@ -3,18 +3,15 @@
 //! Each version of a document is converted once and kept in the person's cache.
 
 use std::cmp::Reverse;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use maia_base::Sockets;
 use maia_base::tool::Tools;
-use maia_base::uri;
 use maia_base::work::Cancel;
-use rustix::fs::{FlockOperation, flock};
+use maia_base::{files, uri};
 
 use crate::thumbnail::md5_hex;
 
@@ -79,12 +76,7 @@ fn convert(
     }
     let program = program(tools).ok_or(REFUSED)?;
     // What a private document says is private too.
-    let mut folder = DirBuilder::new();
-    folder
-        .recursive(true)
-        .mode(0o700)
-        .create(cache)
-        .map_err(said)?;
+    files::private_folder(cache).map_err(said)?;
     let _turn = wait_for_turn(cache, cancel).map_err(said)?;
     // Another one may have made it meanwhile.
     if done.is_file() {
@@ -92,7 +84,7 @@ fn convert(
     }
     let stage = cache.join(format!(".part-{key}"));
     let _ = fs::remove_dir_all(&stage);
-    folder.create(&stage).map_err(said)?;
+    files::private_folder(&stage).map_err(said)?;
     let made = run(program, &path, cache, &stage, tools, cancel, patience);
     let kept = made.and_then(|()| {
         let pdf = only_pdf(&stage).ok_or(REFUSED)?;
@@ -113,7 +105,7 @@ fn key(path: &Path) -> io::Result<String> {
     }
     let since = facts.modified()?.duration_since(SystemTime::UNIX_EPOCH);
     let time = since.map_or(0, |time| time.as_nanos());
-    let mut said = path.as_os_str().as_bytes().to_vec();
+    let mut said = path.as_os_str().as_encoded_bytes().to_vec();
     said.extend(format!("\0{}\0{time}", facts.len()).into_bytes());
     Ok(md5_hex(&said))
 }
@@ -121,17 +113,15 @@ fn key(path: &Path) -> io::Result<String> {
 /// One at a time, of all the programs with this cache: a second LibreOffice with the same
 /// settings hands its work to the first and ends before there is a file.
 fn wait_for_turn(cache: &Path, cancel: &Cancel) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .open(cache.join("lock"))?;
+    let mut options = OpenOptions::new();
+    let options = options.create(true).truncate(false).write(true);
+    let file = files::private(options).open(cache.join("lock"))?;
     loop {
-        match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+        match file.try_lock() {
             Ok(()) => return Ok(file),
-            Err(rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(TryLockError::Error(error)) => return Err(error),
         }
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -156,8 +146,7 @@ fn run(
     let settings = uri::from_path(&settings);
     // Nor does it find the desktop, which starts programs for those that ask.
     let runtime = stage.join("run");
-    let made = DirBuilder::new().mode(0o700).create(&runtime);
-    made.map_err(|error| error.to_string())?;
+    files::private_folder(&runtime).map_err(|error| error.to_string())?;
     let answer = tools
         .tool(program)
         .map_err(|_| REFUSED)?
@@ -223,7 +212,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::testing::Folder;
+    use crate::testing::{Folder, is_running, wait};
 
     /// A LibreOffice that notes what it was asked for, and fails or takes its time for some.
     const PRETEND: &str = r#"here=$(dirname "$0"); echo "$*" >> "$here/log"
@@ -239,7 +228,7 @@ echo "%PDF of $(cat "$last")" > "$out/$(basename "${last%.*}").pdf""#;
     #[test]
     fn a_document_is_converted_once_for_every_version() {
         let folder = Folder::new();
-        folder.script("bin/soffice", PRETEND);
+        folder.program("soffice", PRETEND);
         let tools = Tools::stand_ins(&folder.join("bin"));
         assert!(can_convert(&tools) && !can_convert(&Tools::stand_ins(&folder.join("none"))));
         let cache = folder.join("cache");
@@ -265,10 +254,11 @@ echo "%PDF of $(cat "$last")" > "$out/$(basename "${last%.*}").pdf""#;
             assert_eq!(pdf(&folder.file(name, "")).unwrap_err(), REFUSED);
         }
         let left = fs::read_dir(&cache).unwrap().flatten();
-        let parts = left.filter(|entry| entry.file_name().as_bytes().starts_with(b".part"));
+        let parts = left.filter(|entry| entry.file_name().as_encoded_bytes().starts_with(b".part"));
         assert_eq!(parts.count(), 0);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_document_does_not_get_at_the_desktop() {
         let folder = Folder::new();
@@ -282,7 +272,7 @@ perl -MSocket -e 'socket(my $s, AF_UNIX, SOCK_STREAM, 0) or exit;
 connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
             bus.display()
         );
-        folder.script("bin/soffice", &format!("{PRETEND}\n{note}"));
+        folder.program("soffice", &format!("{PRETEND}\n{note}"));
         let tools = Tools::stand_ins(&folder.join("bin"));
         let cache = folder.join("cache");
         to_pdf(&folder.file("a.odt", "x"), &cache, &tools, &Cancel::new()).unwrap();
@@ -309,16 +299,12 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
     #[test]
     fn a_slow_one_is_ended_with_all_it_started() {
         let folder = Folder::new();
-        folder.script("bin/libreoffice", PRETEND);
+        folder.program("libreoffice", PRETEND);
         let tools = Tools::stand_ins(&folder.join("bin"));
         let path = folder.file("slow.odt", "");
         let gone = || {
             let child = fs::read_to_string(folder.join("bin/child")).unwrap();
-            let status = PathBuf::from(format!("/proc/{}/stat", child.trim()));
-            crate::testing::wait(|| {
-                let state = fs::read_to_string(&status).unwrap_or_default();
-                (state.is_empty() || state.contains(") Z")).then_some(())
-            });
+            wait(|| (!is_running(&child)).then_some(()));
         };
         let begun = Instant::now();
         let short = Duration::from_millis(300);
@@ -339,7 +325,7 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
     #[test]
     fn two_at_once_take_turns() {
         let folder = Folder::new();
-        folder.script("bin/soffice", &format!("sleep 0.1\n{PRETEND}"));
+        folder.program("soffice", &format!("sleep 0.1\n{PRETEND}"));
         let tools = Tools::stand_ins(&folder.join("bin"));
         let path = folder.file("a.odt", "text");
         let one = || to_pdf(&path, &folder.join("c"), &tools, &Cancel::new()).unwrap();
@@ -363,9 +349,9 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
         assert!(!folder.join("0.pdf").exists() && folder.join("1.pdf").exists());
         let large = File::create(folder.join("5.pdf")).unwrap();
         large.set_len(MOST_BYTES).unwrap();
-        large
-            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(5))
-            .unwrap();
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(5);
+        large.set_modified(time).unwrap();
+        drop(large);
         keep_newest(&folder).unwrap();
         assert!(!folder.join("5.pdf").exists() && !folder.join("4.pdf").exists());
         assert!(folder.join("6.pdf").exists());

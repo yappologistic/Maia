@@ -27,6 +27,10 @@ pub(crate) fn cache(home: &Path) -> PathBuf {
     home.join(".cache")
 }
 
+pub(crate) fn thumbnails(cache: &Path) -> PathBuf {
+    cache.join("thumbnails")
+}
+
 /// The data and the configuration directories of the system, when the environment names none.
 pub(crate) fn system_data() -> Vec<PathBuf> {
     vec!["/usr/local/share".into(), "/usr/share".into()]
