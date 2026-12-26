@@ -122,8 +122,7 @@ fn searches_for_space_wake() {
     assert_eq!(news.len(), 2, "the folder and its size");
     let places = crate::free_up::Places {
         home: at.clone(),
-        cache: at.join(".cache"),
-        trashes: Vec::new(),
+        ..Default::default()
     };
     let start =
         |wake| crate::free_up::FreeUp::start(at.clone(), || places, tree.path("days"), wake);

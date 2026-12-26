@@ -294,7 +294,7 @@ impl Folder {
 }
 
 /// Opens what is at `path` itself, a link too, for `rights` and in nobody's way.
-fn itself(path: &Path, rights: u32) -> io::Result<File> {
+pub(super) fn itself(path: &Path, rights: u32) -> io::Result<File> {
     OpenOptions::new()
         .access_mode(rights)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)

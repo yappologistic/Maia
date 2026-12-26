@@ -25,7 +25,13 @@ fn home() -> (Tree, Places) {
     }
     let home = tree.path("home");
     let places = Places {
-        cache: home.join(".cache"),
+        kept: [
+            (".cache/thumbnails", What::Thumbnails),
+            (".cache/pip", What::Cache("pip downloads")),
+            (".npm/_cacache", What::Cache("npm downloads")),
+        ]
+        .map(|(path, what)| (home.join(path), what))
+        .into(),
         trashes: vec![home.join(".local/share/Trash")],
         home,
     };
@@ -107,6 +113,18 @@ fn what_comes_back_is_found_and_nothing_twice() {
         [tree.path("home/.local/share/Trash")]
     );
     assert_eq!(below("home/.local/share/Trash/files"), [] as [PathBuf; 0]);
+}
+
+#[test]
+fn every_system_has_caches_of_tools() {
+    let places = Places::of("home".into(), Path::new("caches"), Vec::new());
+    let has = |name: &'static str| {
+        let mut kept = places.kept.iter();
+        kept.any(|(path, what)| {
+            *what == What::Cache(name) && (path.starts_with("home") || path.starts_with("caches"))
+        })
+    };
+    assert!(has("npm downloads") && has("pip downloads") && has("Cargo downloads"));
 }
 
 #[test]
@@ -272,9 +290,9 @@ fn an_empty_home_says_so() {
     let home = tree.folder("home");
     let trash = tree.folder("home/.local/share/Trash/files");
     let places = Places {
-        cache: home.join(".cache"),
         trashes: vec![trash.parent().unwrap().to_path_buf()],
         home,
+        ..Places::default()
     };
     let mut free = started(&tree, places);
     assert_eq!(free.status(), "Nothing here that comes back by itself");

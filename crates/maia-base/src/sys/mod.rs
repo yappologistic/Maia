@@ -11,6 +11,7 @@
 //! - `extents`: where a file lies on its disk
 //! - `folder`: an open folder, and what is done in it
 //! - `known`: the folders everybody has
+//! - `listeners` (Windows only): what listens on the network
 //! - `memory`: the allocator
 //! - `mounts`: where disks are, and how full
 //! - `network`: the addresses of this computer
@@ -20,6 +21,7 @@
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
+//! - `programs` (not on Linux): what runs, others' programs too
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
 //! - `watch`: being told what is done in folders
@@ -71,7 +73,11 @@ pub(crate) use system::watch;
 /// What only this system has, for the `sys` folders of other crates.
 pub mod own {
     #[cfg(windows)]
+    pub use super::system::listeners;
+    #[cfg(windows)]
     pub use super::system::pictures;
+    #[cfg(not(target_os = "linux"))]
+    pub use super::system::programs;
 }
 
 /// Whom a confined program may still talk to.
