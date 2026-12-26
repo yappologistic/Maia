@@ -286,6 +286,71 @@ impl Welcome {
             .children(ink)
             .child((page.shows)(&scene))
     }
+
+    /// The words with the buttons under them, and the picture at their side.
+    fn side_by_side(&self, app: &App, page: &Page, [wide, high]: [f32; 2]) -> El {
+        let side = (wide * 0.4).clamp(330.0, 520.0);
+        let words = rune::col()
+            .w_full()
+            .min_h(high - FOOT - EDGE)
+            .justify_center()
+            // The middle for the eye is above the middle.
+            .pb(32.0)
+            .child(self.words(app, page, true));
+        let words = rune::col()
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(words);
+        let left = rune::col()
+            .w(side)
+            .h_full()
+            .pl(44.0)
+            .pr(36.0)
+            .pb(EDGE)
+            .child(words)
+            .child(self.foot(app));
+        let room = [wide - side - EDGE, high - EDGE];
+        let picture = self
+            .framed(app, page, room)
+            .key(SCROLLS)
+            .size(room[0], room[1])
+            .scroll(ScrollSpec::default());
+        rune::row().w_full().h(high).child(left).child(picture)
+    }
+
+    /// The words and then the picture, which scroll together, over the buttons.
+    fn one_below_the_other(&self, app: &App, page: &Page, [wide, high]: [f32; 2]) -> El {
+        let words = self.words(app, page, false);
+        let room = [wide - 2.0 * EDGE, (high * 0.62).clamp(220.0, 460.0)];
+        let both = rune::col()
+            .key(SCROLLS)
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .px(EDGE)
+            .gap(20.0)
+            .scroll(ScrollSpec::default())
+            .child(rune::col().w_full().px(8.0).child(words))
+            .child(self.framed(app, page, room));
+        rune::col()
+            .w_full()
+            .h(high)
+            .child(both)
+            .child(rune::row().w_full().px(EDGE + 8.0).child(self.foot(app)))
+    }
+
+    fn framed(&self, app: &App, page: &Page, room: [f32; 2]) -> El {
+        let corner = app.look.corner(style::SHEET);
+        rune::col()
+            .radius(corner)
+            .clip_rounded(corner)
+            .fill(app.look.colors.sheet)
+            .child(self.picture(app, page, room))
+    }
 }
 
 impl Dialog for Welcome {
@@ -311,68 +376,11 @@ impl Dialog for Welcome {
             .justify_end()
             .window_drag()
             .children(skip);
-        let is_beside = wide >= BESIDE;
-        let words = self.words(app, page, is_beside);
-        let below = high - style::BAR;
-        let body = if is_beside {
-            let side = (wide * 0.4).clamp(330.0, 520.0);
-            let room = [wide - side - EDGE, below - EDGE];
-            let words = rune::col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(
-                    rune::col()
-                        .w_full()
-                        .min_h(below - FOOT - EDGE)
-                        .justify_center()
-                        // The middle for the eye is above the middle.
-                        .pb(32.0)
-                        .child(words),
-                );
-            let words = rune::col()
-                .w(side)
-                .h_full()
-                .pl(44.0)
-                .pr(36.0)
-                .pb(EDGE)
-                .child(words)
-                .child(self.foot(app));
-            let picture = rune::col()
-                .key(SCROLLS)
-                .size(room[0], room[1])
-                .radius(look.corner(style::SHEET))
-                .clip_rounded(look.corner(style::SHEET))
-                .fill(look.colors.sheet)
-                .scroll(ScrollSpec::default())
-                .child(self.picture(app, page, room));
-            rune::row().w_full().h(below).child(words).child(picture)
+        let below = [wide, high - style::BAR];
+        let body = if wide >= BESIDE {
+            self.side_by_side(app, page, below)
         } else {
-            let room = [wide - 2.0 * EDGE, (below * 0.62).clamp(220.0, 460.0)];
-            let picture = rune::col()
-                .radius(look.corner(style::SHEET))
-                .clip_rounded(look.corner(style::SHEET))
-                .fill(look.colors.sheet)
-                .child(self.picture(app, page, room));
-            // One after the other, and both scroll.
-            let both = rune::col()
-                .key(SCROLLS)
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .px(EDGE)
-                .gap(20.0)
-                .scroll(ScrollSpec::default())
-                .child(rune::col().w_full().px(8.0).child(words))
-                .child(picture);
-            rune::col()
-                .w_full()
-                .h(below)
-                .child(both)
-                .child(rune::row().w_full().px(EDGE + 8.0).child(self.foot(app)))
+            self.one_below_the_other(app, page, below)
         };
         rune::col()
             .key("tour")

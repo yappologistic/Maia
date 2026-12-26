@@ -329,14 +329,12 @@ impl Reader {
         let is_at = place.has_keys && self.at == at;
         let in_tree = self.tree.is_some() && self.is_by_folder;
         let is_coming = is_open && self.seen(at).is_none();
+        let numbers = file.lines.filter(|_| !is_coming);
         let end = match file.lines {
-            _ if is_coming => vec![spinner(look, 14.0, c.quiet)],
-            Some(lines) => counts(look, lines)
-                .into_iter()
-                .chain([blocks(look, lines)])
-                .collect(),
-            None if is_open => Vec::new(),
-            None => vec![line("Not text", style::META, c.quiet)],
+            _ if is_coming => Some(spinner(look, 14.0, c.quiet)),
+            Some(lines) => Some(blocks(look, lines)),
+            None if is_open => None,
+            None => Some(line("Not text", style::META, c.quiet)),
         };
         let large = IconButton::new(
             look,
@@ -351,7 +349,16 @@ impl Reader {
             }
         })
         .el()
+        .pin(None, Some(0.0), Some(0.0), None)
         .group_opacity(0.0, 1.0);
+        // The button comes in place of what stands at the end, so that the name keeps the room.
+        let end = rune::row()
+            .min_w(24.0)
+            .h(24.0)
+            .items_center()
+            .justify_end()
+            .children(end.map(|end| end.group_opacity(1.0, 0.0)))
+            .child(large);
         let turned = if is_open {
             &icons::CHEVRON_DOWN
         } else {
@@ -375,8 +382,8 @@ impl Reader {
             .child(rune::icon(sign(&file.path).icon, 16.0).color(sign(&file.path).color(look)))
             .child(file_name(look, file, !in_tree, place.room[0]))
             .child(rune::el().grow(1.0))
-            .child(large)
-            .children(end);
+            .children(numbers.into_iter().flat_map(|lines| counts(look, lines)))
+            .child(end);
         let row = look
             .answers(row, is_at.then_some(c.selected))
             .on_press(move |app: &mut App| {
@@ -467,7 +474,13 @@ pub fn file_name(look: &Look, file: &ChangedFile, with_folder: bool, width: f32)
     };
     let was = file.from.as_deref().map(name);
     let was = was.filter(|was| *was != name(&file.path));
-    let was = was.map(|was| line(format!("{was} \u{2192}"), style::TEXT, c.quiet));
+    let was = was.map(|was| {
+        let was = line(was, style::TEXT, c.quiet).truncate_middle();
+        [
+            was.shrink().min_w(24.0),
+            line("\u{2192}", style::TEXT, c.quiet),
+        ]
+    });
     let folder = file.path.parent().filter(|it| !it.as_os_str().is_empty());
     let folder = folder.filter(|_| with_folder && width >= 360.0);
     let folder = folder.map(|folder| {
@@ -481,7 +494,7 @@ pub fn file_name(look: &Look, file: &ChangedFile, with_folder: bool, width: f32)
         .items_center()
         .shrink()
         .min_w(48.0)
-        .children(was)
+        .children(was.into_iter().flatten())
         .child(now)
         .children(folder)
 }

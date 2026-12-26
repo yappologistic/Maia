@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, until};
 
 fn names(tree: &Tree) -> Names {
     let names = Names::start(tree.root().to_path_buf(), Wake::none());
@@ -8,7 +8,7 @@ fn names(tree: &Tree) -> Names {
 }
 
 fn find(tree: &Tree, names: &Names, query: &str) -> Vec<String> {
-    let relative = |found: Found| crate::project::relative(&found.path, tree.root());
+    let relative = |found: Found| slashed(crate::project::relative(&found.path, tree.root()));
     names.find(query, 10).into_iter().map(relative).collect()
 }
 

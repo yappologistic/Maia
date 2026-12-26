@@ -223,78 +223,99 @@ pub(super) fn parse(
         let more: Vec<PathBuf> = here.map(|mount| mount.point.clone()).collect();
         row.mounts.extend(more);
     }
-    // lsblk does not know which pools are mounted.
-    let mut pools = mounts
-        .iter()
-        .filter(|mount| mount.filesystem == "zfs")
-        .peekable();
-    let is_pool_used = pools.peek().is_some();
-    let is_pool_system = pools.any(|mount| is_system(&mount.point));
-
     let tree = Tree::new(rows);
-    let is_on_system = |row: &Row| {
-        row.mounts.iter().any(|mount| is_system(mount))
-            || (is_pool_system && row.get("FSTYPE") == "zfs_member")
-    };
-    let shared: BTreeSet<&str> = tree
-        .rows
-        .iter()
-        .filter(|row| row.is_shared() && is_on_system(row))
-        .map(|row| row.get("UUID"))
-        .collect();
-    let (mut system, mut held) = (BTreeSet::new(), BTreeSet::new());
-    for row in &tree.rows {
-        let disks = tree.disks(row);
-        if is_on_system(row) || (row.is_shared() && shared.contains(row.get("UUID"))) {
-            system.extend(disks.iter().cloned());
-        }
-        let is_plain = matches!(
-            row.kind.as_str(),
-            "part" | "disk" | "crypt" | "loop" | "rom" | ""
-        );
-        if !is_plain || disks.len() > 1 || (is_pool_used && row.get("FSTYPE") == "zfs_member") {
-            held.extend(disks);
-        }
-    }
+    let uses = Uses::of(&tree, mounts);
     let mut seen = BTreeSet::new();
-    let mut drives = Vec::new();
-    for row in &tree.rows {
-        // Volumes of LVM and RAIDs hold files too.
-        let is_volume = matches!(
-            row.kind.as_str(),
-            "part" | "disk" | "crypt" | "loop" | "rom" | "lvm"
-        ) || row.kind.starts_with("raid");
-        if !is_volume || !seen.insert(&row.path) {
-            continue;
+    // Volumes of LVM and RAIDs hold files too.
+    let volumes = tree.rows.iter().filter(|row| {
+        is_plain(row) && !row.kind.is_empty() || row.kind == "lvm" || row.kind.starts_with("raid")
+    });
+    volumes
+        .filter(|row| seen.insert(&row.path))
+        .map(|row| drive(&tree, row, &uses, attribute))
+        .collect()
+}
+
+/// Whether it is a disk or a part of one, not something made of several.
+fn is_plain(row: &Row) -> bool {
+    matches!(
+        row.kind.as_str(),
+        "part" | "disk" | "crypt" | "loop" | "rom" | ""
+    )
+}
+
+/// The disks that are more than a place for files.
+struct Uses {
+    /// Those the system runs from.
+    system: BTreeSet<String>,
+    /// Those that something made of several is on.
+    held: BTreeSet<String>,
+}
+
+impl Uses {
+    fn of(tree: &Tree, mounts: &[Mount]) -> Self {
+        // lsblk does not know which pools are mounted.
+        let mut pools = mounts
+            .iter()
+            .filter(|mount| mount.filesystem == "zfs")
+            .peekable();
+        let is_pool_used = pools.peek().is_some();
+        let is_pool_system = pools.any(|mount| is_system(&mount.point));
+        let is_on_system = |row: &Row| {
+            row.mounts.iter().any(|mount| is_system(mount))
+                || (is_pool_system && row.get("FSTYPE") == "zfs_member")
+        };
+        let shared: BTreeSet<&str> = tree
+            .rows
+            .iter()
+            .filter(|row| row.is_shared() && is_on_system(row))
+            .map(|row| row.get("UUID"))
+            .collect();
+        let (mut system, mut held) = (BTreeSet::new(), BTreeSet::new());
+        for row in &tree.rows {
+            let disks = tree.disks(row);
+            if is_on_system(row) || (row.is_shared() && shared.contains(row.get("UUID"))) {
+                system.extend(disks.iter().cloned());
+            }
+            if !is_plain(row)
+                || disks.len() > 1
+                || (is_pool_used && row.get("FSTYPE") == "zfs_member")
+            {
+                held.extend(disks);
+            }
         }
-        let disks = tree.disks(row);
-        let name = disks.first().cloned().unwrap_or_default();
-        let on = tree.named(&name).next();
-        let disk = disk(on, &name, held.contains(&name), attribute);
-        let comes_off = |row: &Row| row.is_set("RM") || row.is_set("HOTPLUG");
-        let is_locked = || !tree.rows.iter().any(|inside| inside.parent == row.name);
-        drives.push(Drive {
-            device: row.path.clone(),
-            disk,
-            label: row.get("LABEL").to_owned(),
-            filesystem: row.get("FSTYPE").to_owned(),
-            size: row.size(),
-            mounts: row.mounts.clone(),
-            removable: (comes_off(row) || on.is_some_and(comes_off))
-                && !disks.iter().any(|disk| system.contains(disk)),
-            encryption: if row.kind == "crypt" {
-                let on = tree.named(&row.parent).next();
-                Encryption::Inside(
-                    on.map_or_else(|| format!("/dev/{}", row.parent), |on| on.path.clone()),
-                )
-            } else if row.get("FSTYPE") == "crypto_LUKS" && is_locked() {
-                Encryption::Locked
-            } else {
-                Encryption::None
-            },
-        });
+        Self { system, held }
     }
-    drives
+}
+
+/// What the list says of the volume in `row`.
+fn drive(tree: &Tree, row: &Row, uses: &Uses, attribute: &dyn Fn(&str, &str) -> String) -> Drive {
+    let disks = tree.disks(row);
+    let name = disks.first().cloned().unwrap_or_default();
+    let on = tree.named(&name).next();
+    let disk = disk(on, &name, uses.held.contains(&name), attribute);
+    let comes_off = |row: &Row| row.is_set("RM") || row.is_set("HOTPLUG");
+    let is_locked = || !tree.rows.iter().any(|inside| inside.parent == row.name);
+    Drive {
+        device: row.path.clone(),
+        disk,
+        label: row.get("LABEL").to_owned(),
+        filesystem: row.get("FSTYPE").to_owned(),
+        size: row.size(),
+        mounts: row.mounts.clone(),
+        removable: (comes_off(row) || on.is_some_and(comes_off))
+            && !disks.iter().any(|disk| uses.system.contains(disk)),
+        encryption: if row.kind == "crypt" {
+            let on = tree.named(&row.parent).next();
+            Encryption::Inside(
+                on.map_or_else(|| format!("/dev/{}", row.parent), |on| on.path.clone()),
+            )
+        } else if row.get("FSTYPE") == "crypto_LUKS" && is_locked() {
+            Encryption::Locked
+        } else {
+            Encryption::None
+        },
+    }
 }
 
 /// The disk called `name`; `row` is what lsblk says of it.

@@ -377,6 +377,7 @@ impl Tab {
         Moment {
             path: self.path.clone(),
             cursor: self.cursor_path(),
+            left: self.choice.from().and_then(|id| self.path_of(id)),
             chosen: self.paths(self.choice.marks.iter()),
             scroll: self.scroll,
         }
@@ -575,6 +576,8 @@ impl Tab {
             .find(moment.chosen.iter().map(PathBuf::as_path));
         let cursor = self.listing.find(moment.cursor.as_deref()).first().copied();
         self.choice.put_back(chosen, cursor);
+        let left = self.listing.find(moment.left.as_deref()).first().copied();
+        self.choice.go_on_from(left);
     }
 
     // What arrives from the disk.
@@ -713,8 +716,31 @@ impl Tab {
         self.paths(self.choice.targets(&self.view))
     }
 
+    /// The item that stands in front in a view which has one there, chosen or not.
+    pub fn in_front(&self) -> Option<u32> {
+        let from = || self.choice.from().filter(|id| self.view.has(*id));
+        (self.mode() == Mode::Stack)
+            .then(|| from().or_else(|| self.view.items.first().copied()))
+            .flatten()
+    }
+
+    /// The item that is meant while nothing is chosen, by what opens it.
+    pub fn first(&self) -> Option<u32> {
+        let is_free = self.choice.cursor.is_none() && self.choice.marks.is_empty();
+        let front = self.in_front().filter(|_| is_free);
+        front.or_else(|| self.choice.first(&self.view))
+    }
+
+    /// Where the keyboard is, with the item that is meant while it is nowhere.
+    pub fn at(&self) -> Option<u32> {
+        self.choice.cursor.or_else(|| self.first())
+    }
+
     /// Moves the keyboard and shows where it came to.
     pub fn step(&mut self, step: Step, reach: Reach) {
+        if let Some(front) = self.in_front() {
+            self.choice.go_on_from(Some(front));
+        }
         if self.choice.go(&self.view, step, reach) {
             self.glance = Some(Glance::Cursor);
         }

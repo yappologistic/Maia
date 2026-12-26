@@ -28,7 +28,7 @@ use super::diff::Seen;
 /// Changes that stay open at once. Past them the first that was opened folds.
 const MOST_OPEN: usize = 24;
 
-/// The pictures of a commit that are shown without being asked for.
+/// The pictures of a commit that are open from the start.
 const MOST_PICTURES: usize = 4;
 
 /// The commits of one side of a comparison that are listed.
@@ -267,7 +267,7 @@ impl Reader {
             let known = done.map_err(|why| say::error(&why));
             self.tree = known.as_ref().ok().and_then(|it| Tree::of(&it.files));
             self.details = Some(known);
-            self.unfold_pictures();
+            self.unfold_first();
         }
         for open in &mut self.open {
             if let Some(mut seen) = finished(&mut open.reading) {
@@ -400,11 +400,16 @@ impl Reader {
         });
     }
 
-    /// A picture says at once what became of it, so the first few are open from the start.
-    fn unfold_pictures(&mut self) {
-        let files = self.order().into_iter();
-        let pictures = files.filter(|&at| self.file(at).is_some_and(|it| is_picture(&it.path)));
-        for file in pictures.take(MOST_PICTURES).collect::<Vec<_>>() {
+    /// Opens what the person would open first: the only change there is, and the first few
+    /// pictures, which say at once what became of them.
+    fn unfold_first(&mut self) {
+        let files = self.order();
+        let is_only = files.len() == 1;
+        let is_first = |it: &ChangedFile| is_only || is_picture(&it.path);
+        let first = files
+            .into_iter()
+            .filter(|&at| self.file(at).is_some_and(is_first));
+        for file in first.take(MOST_PICTURES).collect::<Vec<_>>() {
             self.unfold(file);
         }
     }

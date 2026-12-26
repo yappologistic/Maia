@@ -168,9 +168,12 @@ fn the_stack_goes_one_at_a_time() {
     assert!(stage.shows("a.txt"), "the first until something is chosen");
     assert_eq!(middle(&stage), None);
     stage.press("right");
-    assert_eq!(middle(&stage).as_deref(), Some("a.txt"));
+    assert_eq!(
+        middle(&stage).as_deref(),
+        Some("b.txt"),
+        "the first was out"
+    );
     stage.press("down");
-    stage.press("right");
     assert_eq!(middle(&stage).as_deref(), Some("c.txt"));
     stage.press("left");
     stage.press("up");
@@ -305,4 +308,57 @@ fn without_pictures_there_is_no_calendar() {
     stage.run(Command::ViewCalendar);
     assert!(stage.shows("No pictures here"));
     assert!(stage.window.state.tab().page.is_none());
+}
+
+#[test]
+fn the_card_in_front_is_the_one_that_is_meant() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt", "folder/in.txt"]);
+    stage.run(Command::ViewStack);
+    let front = |stage: &Stage| {
+        let tab = stage.window.state.tab();
+        let id = tab.in_front().unwrap();
+        tab.item(id).unwrap().text().into_owned()
+    };
+    assert_eq!(front(&stage), "folder");
+    // Shift takes it along, and Escape leaves it where it is.
+    stage.press("shift right");
+    assert_eq!(stage.chosen(), ["folder", "a.txt"]);
+    stage.press("escape");
+    assert_eq!(stage.chosen(), Vec::<String>::new());
+    assert_eq!(front(&stage), "a.txt");
+    stage.press("right");
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    stage.press("escape");
+    stage.run(Command::Refresh);
+    stage.rest();
+    assert_eq!(front(&stage), "b.txt", "read again, it is still there");
+    // What a filter finds first comes to the front, and stays there without it.
+    stage.app().tab_mut().set_filter("c.txt");
+    stage.rest();
+    assert_eq!(front(&stage), "c.txt");
+    stage.app().tab_mut().set_filter("");
+    stage.rest();
+    assert_eq!(front(&stage), "c.txt");
+    stage.press("left");
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    // Nothing chosen: Enter opens it, and nothing takes it away.
+    stage.press("home");
+    stage.press("escape");
+    let away = [Command::Trash, Command::Cut, Command::Rename];
+    assert!(!away.iter().any(|it| stage.app().can(*it)));
+    stage.press("enter");
+    stage.rest();
+    assert!(stage.window.state.tab().path.ends_with("folder"));
+}
+
+#[test]
+fn enter_opens_what_a_filter_found_after_escape() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "folder/in.txt"]);
+    stage.press("end");
+    stage.press("escape");
+    stage.app().tab_mut().set_filter("folder");
+    stage.rest();
+    stage.press("enter");
+    stage.rest();
+    assert!(stage.window.state.tab().path.ends_with("folder"));
 }

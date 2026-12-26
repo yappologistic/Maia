@@ -1,6 +1,7 @@
-use std::fs::OpenOptions;
-use std::io::{self, Seek, Write};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::mem::{MaybeUninit, size_of};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -9,8 +10,8 @@ use std::time::Duration;
 use rustix::event::kqueue::{Event, EventFilter, EventFlags, ProcessEvents, kevent, kqueue};
 use rustix::process::Pid;
 
-pub(crate) use super::super::unix::process::{Group, on_its_own};
-use super::super::unix::process::{keep_open, own_session};
+use super::super::unix::process::own_session;
+pub(crate) use super::super::unix::process::{Given, Group, on_its_own};
 
 /// Prepares a program that is ended with us. The system has no way to do that when we crash.
 pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
@@ -23,9 +24,80 @@ pub(crate) fn come_last() {
     let _ = unsafe { libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG) };
 }
 
-/// Bytes a program has read. The system counts only those that came from a disk.
-pub(crate) fn bytes_read(_: &Child, _: &Group) -> Option<u64> {
-    None
+/// Bytes a program has read, about. The system counts only those that came from a disk, not what
+/// it still knew; a program that goes through one large file is as far as it stands in that.
+pub(crate) fn bytes_read(child: &Child, _: &Group) -> Option<u64> {
+    let pid = i32::try_from(child.id()).ok()?;
+    let from_disk = usage(pid).map(|usage| usage.ri_diskio_bytesread);
+    let furthest = open_files(pid).filter_map(|file| place_in(pid, file)).max();
+    from_disk.max(furthest)
+}
+
+fn usage(pid: i32) -> Option<libc::rusage_info_v2> {
+    let mut usage = MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    // SAFETY: the version that is asked for is written into something of its type.
+    let asked =
+        unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast()) };
+    // SAFETY: it was written, and was made of zeros, which are a value of it, before that.
+    (asked == 0).then(|| unsafe { usage.assume_init() })
+}
+
+/// The numbers of the files a program has open. Those that work with an archive have few.
+fn open_files(pid: i32) -> impl Iterator<Item = i32> {
+    const MOST: usize = 128;
+    const EACH: usize = size_of::<libc::proc_fdinfo>();
+    let nothing = libc::proc_fdinfo {
+        proc_fd: 0,
+        proc_fdtype: 0,
+    };
+    let mut all = [nothing; MOST];
+    // SAFETY: a list of this type is asked for, and no more is written than there is room for.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            all.as_mut_ptr().cast(),
+            (MOST * EACH) as libc::c_int,
+        )
+    };
+    let count = usize::try_from(written).map_or(0, |written| written / EACH);
+    let is_file = |it: &libc::proc_fdinfo| it.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32;
+    all.into_iter()
+        .take(count)
+        .filter(is_file)
+        .map(|it| it.proc_fd)
+}
+
+/// How far a program stands in a file that it only reads.
+fn place_in(pid: i32, file: i32) -> Option<u64> {
+    /// `PROC_PIDFDVNODEINFO`
+    const ABOUT_A_FILE: libc::c_int = 1;
+    /// `FREAD` of `FREAD | FWRITE`
+    const ONLY_READ: u32 = 1;
+    /// `struct vnode_fdinfo`
+    #[repr(C)]
+    struct About {
+        flags: u32,
+        status: u32,
+        place: libc::off_t,
+        kind: i32,
+        guards: u32,
+        file: libc::vnode_info,
+    }
+    let mut about = MaybeUninit::<About>::zeroed();
+    let length = size_of::<About>() as libc::c_int;
+    // SAFETY: what is asked for is of this type, and no more than its length is written.
+    let written =
+        unsafe { libc::proc_pidfdinfo(pid, file, ABOUT_A_FILE, about.as_mut_ptr().cast(), length) };
+    if written != length {
+        return None;
+    }
+    // SAFETY: it was written whole, and was made of zeros, which are a value of it, before that.
+    let about = unsafe { about.assume_init() };
+    let is_read =
+        about.flags & 3 == ONLY_READ && about.file.vi_stat.vst_mode & libc::S_IFMT == libc::S_IFREG;
+    is_read.then(|| u64::try_from(about.place).ok()).flatten()
 }
 
 /// Becomes readable when a program ends. There is none for one that has ended already.
@@ -55,30 +127,21 @@ fn end_of(pid: Pid) -> io::Result<OwnedFd> {
     Ok(queue)
 }
 
-/// What a program is given besides its arguments lives in the command here.
-#[derive(Debug)]
-pub(crate) struct Given;
+/// Where a program finds the files it has open, by their numbers.
+pub(crate) const OPEN_FILES: &str = "/dev/fd";
 
-impl Given {
-    /// Gives `command` a file that holds `bytes`, as its next argument. Its name is taken away at
-    /// once, so nobody else finds it.
-    pub(crate) fn to(command: &mut Command, bytes: &[u8]) -> io::Result<Self> {
-        static MADE: AtomicU32 = AtomicU32::new(0);
-        let number = MADE.fetch_add(1, Ordering::Relaxed);
-        let name = format!("maia-{}-{number}.list", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
-        std::fs::remove_file(path)?;
-        file.write_all(bytes)?;
-        // Whoever opens it by its number goes on where we stopped.
-        file.rewind()?;
-        command.arg(format!("/dev/fd/{}", file.as_raw_fd()));
-        keep_open(command, file.into());
-        Ok(Self)
-    }
+/// A file that nobody else finds: its name is taken away at once.
+pub(crate) fn nameless() -> io::Result<File> {
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let number = MADE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("maia-{}-{number}.list", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    std::fs::remove_file(path)?;
+    Ok(file)
 }

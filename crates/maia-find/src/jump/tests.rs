@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, top, until};
+use crate::testing::{Tree, slashed, top, until};
 
 const NOW: i64 = 10_000_000;
 
@@ -93,7 +93,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     });
     let names = |jump: &Jump| -> Vec<String> {
         let rows = jump.rows().iter();
-        rows.map(|row| crate::project::relative(&row.path, tree.root()))
+        rows.map(|row| slashed(crate::project::relative(&row.path, tree.root())))
             .collect()
     };
     assert_eq!(

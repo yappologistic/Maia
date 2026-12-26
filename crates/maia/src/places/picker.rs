@@ -244,7 +244,7 @@ impl App {
         let tab = self.tab();
         let mut chosen = Chosen::of(tab);
         // The keyboard is at the first item before anything is chosen.
-        chosen.cursor = tab.choice.at(&tab.view).and_then(|id| item(tab, id));
+        chosen.cursor = tab.at().and_then(|id| item(tab, id));
         self.pick_with(&chosen, tx, Picker::enter)
     }
 

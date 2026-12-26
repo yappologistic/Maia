@@ -22,6 +22,12 @@ of the fonts and icons.
     https://github.com/sunfishcode/linux-raw-sys
   memchr 2.8.4                             Unlicense OR MIT
     https://github.com/BurntSushi/memchr
+  objc2 0.6.5                              MIT
+    https://github.com/madsmtm/objc2
+  objc2-encode 4.1.0                       MIT
+    https://github.com/madsmtm/objc2
+  objc2-foundation 0.3.2                   MIT
+    https://github.com/madsmtm/objc2
   proc-macro2 1.0.107                      MIT OR Apache-2.0
     https://github.com/dtolnay/proc-macro2
   procwatch 0.1.0                          MIT
@@ -148,6 +154,8 @@ of the fonts and icons.
     https://github.com/serde-rs/json
   simd-adler32 0.3.10                      MIT
     https://github.com/mcountryman/simd-adler32
+  syn 2.0.119                              MIT OR Apache-2.0
+    https://github.com/dtolnay/syn
   syn 3.0.9                                MIT OR Apache-2.0
     https://github.com/dtolnay/syn
   thiserror 2.0.24                         MIT OR Apache-2.0
@@ -168,9 +176,11 @@ of the fonts and icons.
     https://github.com/microsoft/windows-rs
   windows-future 0.101.0                   MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
-  windows-link 0.101.0                     MIT OR Apache-2.0
+  windows-implement 0.101.0                MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
-  windows-link 0.2.1                       MIT OR Apache-2.0
+  windows-interface 0.101.0                MIT OR Apache-2.0
+    https://github.com/microsoft/windows-rs
+  windows-link 0.101.0                     MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
   windows-numerics 0.101.0                 MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
@@ -179,8 +189,6 @@ of the fonts and icons.
   windows-result 0.101.0                   MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
   windows-strings 0.101.0                  MIT OR Apache-2.0
-    https://github.com/microsoft/windows-rs
-  windows-sys 0.61.2                       MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
   windows-threading 0.101.0                MIT OR Apache-2.0
     https://github.com/microsoft/windows-rs
@@ -809,7 +817,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Used by: itoa 1.0.18, libc 0.2.192, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 3.0.9, thiserror 2.0.24, thiserror-impl 2.0.24, unicode-ident 1.0.27, vte 0.15.0
+Used by: itoa 1.0.18, libc 0.2.192, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.9, thiserror 2.0.24, thiserror-impl 2.0.24, unicode-ident 1.0.27, vte 0.15.0
 
 Apache License
                         Version 2.0, January 2004
@@ -989,7 +997,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ==============================================================================
-Used by: itoa 1.0.18, linux-raw-sys 0.12.1, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.7, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 3.0.9, thiserror 2.0.24, thiserror-impl 2.0.24, unicode-ident 1.0.27, zmij 1.0.23
+Used by: itoa 1.0.18, linux-raw-sys 0.12.1, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.7, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.9, thiserror 2.0.24, thiserror-impl 2.0.24, unicode-ident 1.0.27, zmij 1.0.23
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1360,6 +1368,56 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 
 ==============================================================================
+Used by: objc2 0.6.5, objc2-encode 4.1.0
+
+MIT License
+
+Copyright (c) Mads Marquart
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+Used by: objc2-foundation 0.3.2
+
+MIT License
+
+Copyright (c) the authors of objc2-foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
 Used by: procwatch 0.1.0, rune 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-gpu 0.0.1, rune-headless 0.0.1, rune-highlights 0.0.1, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-kit 0.0.1, rune-kit-core 0.0.1, rune-layout 0.0.1, rune-markdown 0.1.0, rune-motion 0.1.0, rune-objc 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-webp 0.1.0, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0
 
 MIT License
@@ -1595,7 +1653,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-Used by: rune-win32 0.1.0, windows 0.101.0, windows-collections 0.101.0, windows-core 0.101.0, windows-future 0.101.0, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.101.0, windows-reference 0.101.0, windows-result 0.101.0, windows-strings 0.101.0, windows-sys 0.61.2, windows-threading 0.101.0, windows-time 0.101.0
+Used by: rune-win32 0.1.0, windows 0.101.0, windows-collections 0.101.0, windows-core 0.101.0, windows-future 0.101.0, windows-implement 0.101.0, windows-interface 0.101.0, windows-link 0.101.0, windows-numerics 0.101.0, windows-reference 0.101.0, windows-result 0.101.0, windows-strings 0.101.0, windows-threading 0.101.0, windows-time 0.101.0
 
 MIT License
 
@@ -1803,7 +1861,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Used by: windows 0.101.0, windows-collections 0.101.0, windows-core 0.101.0, windows-future 0.101.0, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.101.0, windows-reference 0.101.0, windows-result 0.101.0, windows-strings 0.101.0, windows-sys 0.61.2, windows-threading 0.101.0, windows-time 0.101.0
+Used by: windows 0.101.0, windows-collections 0.101.0, windows-core 0.101.0, windows-future 0.101.0, windows-implement 0.101.0, windows-interface 0.101.0, windows-link 0.101.0, windows-numerics 0.101.0, windows-reference 0.101.0, windows-result 0.101.0, windows-strings 0.101.0, windows-threading 0.101.0, windows-time 0.101.0
 
 Apache License
                            Version 2.0, January 2004

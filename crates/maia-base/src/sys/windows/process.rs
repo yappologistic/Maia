@@ -207,6 +207,13 @@ impl Given {
         command.arg(&given.0);
         Ok(given)
     }
+
+    /// It is found by its name.
+    #[expect(
+        clippy::unused_self,
+        reason = "elsewhere a program needs the file itself"
+    )]
+    pub(crate) fn keep_open(&self, _: &mut Command) {}
 }
 
 impl Drop for Given {

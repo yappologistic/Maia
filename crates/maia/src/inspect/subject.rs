@@ -131,7 +131,7 @@ impl App {
         let marks = &tab.choice.marks;
         let only = (marks.len() == 1).then(|| marks.iter().next()).flatten();
         let here = tab.choice.cursor.filter(|id| tab.item(*id).is_some());
-        if let Some(id) = here.or(only) {
+        if let Some(id) = here.or(only).or_else(|| tab.in_front()) {
             return Subject::of(self, tab, id);
         }
         let shows_place = tab.smart.is_none() && !crate::place::is_drawn(&tab.path);

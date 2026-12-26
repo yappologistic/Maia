@@ -1,12 +1,15 @@
 //! A program with all it started. It leads a session of its own, so that ending it ends what it
 //! started too; the terminal Maia was started from is not its own.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Seek, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 
 use rustix::process::{Pid, Signal, kill_process_group};
+
+use super::super::process::{OPEN_FILES, nameless};
 
 /// A running program with all that it started.
 #[derive(Debug)]
@@ -66,17 +69,34 @@ pub(crate) fn on_its_own(command: &mut Command) {
     command.process_group(0);
 }
 
-/// Has the child start with `file` open, under the number it has here.
-pub(crate) fn keep_open(command: &mut Command, file: OwnedFd) {
-    // SAFETY: as above, `fcntl` is async-signal-safe. The descriptor is owned by the closure, so it
-    // is open whenever the closure runs, and only the child's copy of it changes.
-    unsafe {
-        command.pre_exec(move || {
-            if libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
+/// A file without a name that a program is given. It has to be open here until the program starts.
+#[derive(Debug)]
+pub(crate) struct Given(File);
+
+impl Given {
+    /// Gives `command` a file that holds `bytes`, as its next argument.
+    pub(crate) fn to(command: &mut Command, bytes: &[u8]) -> io::Result<Self> {
+        let mut file = nameless()?;
+        file.write_all(bytes)?;
+        // Where it is opened by its number, reading may go on where we stopped.
+        file.rewind()?;
+        command.arg(format!("{OPEN_FILES}/{}", file.as_raw_fd()));
+        Ok(Self(file))
+    }
+
+    /// Has `command` start with the file open, under the number it has here.
+    pub(crate) fn keep_open(&self, command: &mut Command) {
+        let number = self.0.as_raw_fd();
+        // SAFETY: as above, `fcntl` is async-signal-safe. Only the child's copy of the descriptor
+        // changes.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::fcntl(number, libc::F_SETFD, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     }
 }
 

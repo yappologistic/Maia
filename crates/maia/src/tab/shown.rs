@@ -113,6 +113,13 @@ impl Tab {
             maia_base::time::now(),
             &people::numbers,
         ));
+        if self.filter.text.trim().is_empty() {
+            // What was found stays in front among all the others.
+            self.choice.go_on_from(self.in_front());
+        } else {
+            // Enter opens the first that is found.
+            self.choice.start_at_first(true);
+        }
         if let Some(inside) = &mut self.inside {
             // The list waits for what is found.
             inside.typed();

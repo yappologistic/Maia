@@ -144,6 +144,13 @@ fn a_file_changed_meanwhile_is_not_overwritten() {
     };
     folder.file("a.txt", "theirs\n");
     assert!(is_asked(&mut edit));
+    // As long as it was and with the same time, as some programs leave it.
+    let written = fs::metadata(&path).unwrap().modified().unwrap();
+    let (mut other, _) = Edit::open(&path).unwrap();
+    folder.file("a.txt", "yours!\n");
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(written).unwrap();
+    assert!(is_asked(&mut other));
     // Put back as it was, or only touched: there is nothing to lose.
     folder.file("a.txt", "one\n");
     save(&mut edit, "mine\n").unwrap();

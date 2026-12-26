@@ -14,6 +14,9 @@ pub struct Choice {
     pub cursor: Option<u32>,
     /// Where a run that Shift extends begins.
     anchor: Option<u32>,
+    /// Where the keyboard was when everything was let go. Nothing there is chosen or marked, but
+    /// the keys go on from it.
+    left: Option<u32>,
     /// Whether the keys begin at the first item, as in a folder that was just opened.
     at_first: bool,
 }
@@ -55,17 +58,24 @@ impl Choice {
     /// it takes it for the one that is meant.
     pub fn start_at_first(&mut self, on: bool) {
         self.at_first = on;
+        self.left = self.left.filter(|_| !on);
     }
 
     /// The first item, while the keyboard is there and nobody has chosen anything.
     pub fn first(&self, view: &View) -> Option<u32> {
-        let is_at = self.at_first && self.cursor.is_none() && self.marks.is_empty();
+        let is_new = self.cursor.or(self.left).is_none() && self.marks.is_empty();
+        let is_at = self.at_first && is_new;
         view.items.first().copied().filter(|_| is_at)
     }
 
-    /// Where the keyboard is, with the first item of a folder that was just opened.
-    pub fn at(&self, view: &View) -> Option<u32> {
-        self.cursor.or_else(|| self.first(view))
+    /// Where the keys go on from: where the keyboard is, or was when everything was let go.
+    pub fn from(&self) -> Option<u32> {
+        self.cursor.or(self.left)
+    }
+
+    /// The keys go on from `id` while the keyboard is nowhere.
+    pub fn go_on_from(&mut self, id: Option<u32>) {
+        self.left = id;
     }
 
     /// Goes on to what stays when `gone` is taken away: the next item, or the last one before.
@@ -82,9 +92,12 @@ impl Choice {
         next.copied().map(|id| self.only(id)).is_some()
     }
 
-    /// Nothing is chosen, and the keyboard is nowhere.
+    /// Nothing is chosen, and the keyboard is nowhere until a key brings it back.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            left: self.from(),
+            ..Self::default()
+        };
     }
 
     /// Chooses `id` alone.
@@ -106,7 +119,7 @@ impl Choice {
     /// Chooses everything from where the run began to `id`; what was chosen before stays when
     /// `keep`.
     pub fn run_to(&mut self, view: &View, id: u32, keep: bool) {
-        let from = self.anchor.or(self.cursor).and_then(|id| view.place(id));
+        let from = self.anchor.or(self.from()).and_then(|id| view.place(id));
         let (Some(to), from) = (view.place(id), from.unwrap_or(0)) else {
             return;
         };
@@ -137,7 +150,7 @@ impl Choice {
         let Some(last) = view.items.len().checked_sub(1) else {
             return false;
         };
-        let now = self.cursor.and_then(|id| view.place(id));
+        let now = self.from().and_then(|id| view.place(id));
         let to = match (step, now) {
             (Step::Last, _) => last,
             (Step::By(by), Some(now)) => now.saturating_add_signed(by).min(last),
@@ -181,6 +194,7 @@ impl Choice {
         }
         self.cursor = self.cursor.filter(|id| view.has(*id));
         self.anchor = self.anchor.filter(|id| view.has(*id));
+        self.left = self.left.filter(|id| view.has(*id));
     }
 
     /// The items something is done to, in the order they are listed: the ones chosen, or else
@@ -282,6 +296,21 @@ mod tests {
         assert!(!choice.shows_cursor(&view, 0), "it is chosen");
         choice.clear();
         assert!(!choice.shows_cursor(&view, 0));
+    }
+
+    #[test]
+    fn the_keys_go_on_from_where_everything_was_let_go() {
+        let view = view(&["a", "b", "c", "d"]);
+        let mut choice = Choice::default();
+        choice.only(1);
+        choice.clear();
+        assert_eq!((choice.targets(&view), choice.cursor), (vec![], None));
+        choice.clear();
+        choice.go(&view, Step::By(1), Reach::One);
+        assert_eq!(chosen(&choice), [2]);
+        choice.clear();
+        choice.go(&view, Step::By(1), Reach::Run);
+        assert_eq!(chosen(&choice), [2, 3]);
     }
 
     #[test]

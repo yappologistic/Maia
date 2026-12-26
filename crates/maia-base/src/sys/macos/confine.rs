@@ -9,9 +9,11 @@ use std::process::Command;
 use super::super::Sockets;
 
 const SANDBOX: &str = "/usr/bin/sandbox-exec";
+/// Quick Look has a sandbox of its own, and does not start inside another one.
+const SHUTS_ITSELF_IN: &str = "/usr/bin/qlmanage";
 
 /// Has `command` run with nothing to change but `writable`, which are folders that exist, and
-/// nobody to talk to but `sockets`.
+/// nobody to talk to but `sockets`. A program that shuts itself in is left alone.
 #[expect(
     clippy::disallowed_methods,
     reason = "it wraps a command that was made the usual way"
@@ -21,6 +23,9 @@ pub(crate) fn confine(
     writable: &[&Path],
     sockets: Sockets,
 ) -> io::Result<()> {
+    if command.get_program() == SHUTS_ITSELF_IN {
+        return Ok(());
+    }
     let mut rules = String::from(
         "(version 1)\n(allow default)\n(deny network*)\n(deny file-write*)\n\
          (allow file-write* (subpath \"/dev\"))\n",

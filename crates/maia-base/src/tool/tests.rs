@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{BufRead, BufReader};
 
 use super::*;
 
@@ -252,4 +253,21 @@ fn it_is_given_a_file() {
     if !cfg!(target_os = "macos") {
         assert_eq!(answer.complaint.trim(), "20000", "it can be read twice");
     }
+}
+
+/// To confine a program may take another one that starts it.
+#[test]
+fn a_confined_program_has_its_file_and_ends_with_all_it_started() {
+    let tool = sh(r#"cat "$1"; sleep 60 & echo $!; wait"#).arg("sh");
+    let tool = tool.file(b"a name\n").unwrap();
+    let tool = tool.confined(NOWHERE, Sockets::None);
+    let mut running = tool
+        .start(Stdio::null(), Stdio::piped(), Stdio::inherit())
+        .unwrap();
+    let mut said = BufReader::new(running.child.stdout.take().unwrap()).lines();
+    assert_eq!(said.next().unwrap().unwrap(), "a name");
+    let started = said.next().unwrap().unwrap();
+    drop(running);
+    // It held the other end of the pipe.
+    assert!(said.next().is_none(), "{started} is still there");
 }
