@@ -101,41 +101,6 @@ pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()>
     Err(error)
 }
 
-/// The disk of a file, and its number there.
-pub(crate) fn identity(file: &File) -> io::Result<(u64, u128)> {
-    let mut id = FILE_ID_INFO::default();
-    // SAFETY: the handle is open as long as the file, and the system writes no more than the size
-    // it is given, which is that of the structure this information has.
-    let known = unsafe {
-        GetFileInformationByHandleEx(
-            HANDLE(file.as_raw_handle()),
-            FileIdInfo,
-            (&raw mut id).cast(),
-            size_of::<FILE_ID_INFO>() as u32,
-        )
-    };
-    if known.is_ok() {
-        let number = u128::from_le_bytes(id.FileId.Identifier);
-        return Ok((id.VolumeSerialNumber, number));
-    }
-    // Disks other than its own, such as sticks and shares, have only the shorter one.
-    let about = about(file)?;
-    let number = u128::from(about.nFileIndexHigh) << 32 | u128::from(about.nFileIndexLow);
-    Ok((about.dwVolumeSerialNumber.into(), number))
-}
-
-pub(crate) fn names_of(file: &File) -> io::Result<u64> {
-    about(file).map(|about| about.nNumberOfLinks.into())
-}
-
-fn about(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
-    let mut about = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: the handle is open as long as the file, and the structure is ours to write to.
-    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &raw mut about) }
-        .map_err(|error| wide::error(&error))?;
-    Ok(about)
-}
-
 pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
     file.seek_read(into, at)
 }

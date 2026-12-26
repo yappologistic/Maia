@@ -13,7 +13,7 @@ use rustix::io::Errno;
 
 pub use super::super::unix::folder::Folder;
 use super::super::unix::folder::kind;
-pub(crate) use super::super::unix::folder::{about, name};
+pub(crate) use super::super::unix::folder::{about, id_of, name};
 use crate::folder::{About, Id, Kind, Medium, Rights};
 use crate::time;
 

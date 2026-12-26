@@ -200,6 +200,7 @@ dependencies = [
  "libc",
  "maia-base",
  "maia-fs",
+ "maia-testkit",
  "memchr",
  "regex-lite",
  "rustix",

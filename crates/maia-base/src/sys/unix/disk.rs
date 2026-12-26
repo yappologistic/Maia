@@ -69,16 +69,6 @@ pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()>
     })
 }
 
-/// The disk of a file, and its number there.
-pub(crate) fn identity(file: &File) -> io::Result<(u64, u128)> {
-    let about = file.metadata()?;
-    Ok((about.dev(), about.ino().into()))
-}
-
-pub(crate) fn names_of(file: &File) -> io::Result<u64> {
-    file.metadata().map(|about| about.nlink())
-}
-
 pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
     FileExt::read_at(file, into, at)
 }

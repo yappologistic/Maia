@@ -212,10 +212,10 @@ impl Hand<'_> {
     fn swap(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
         let swapped = self.each(paths, |hand, path| {
             let item = hand.find(path)?;
-            let (kept, target) = (hand.work.trash.place_of(&item)?, Place::new(path)?);
-            let old = landing::over(&kept, &target, hand.work.trash)?;
+            let (kept, target) = (hand.work.trash.find(&item)?, Place::new(path)?);
+            let old = landing::over(&kept.at, &target, hand.work.trash)?;
             // It has left the trash, whose new entry is the other version.
-            let _ = hand.work.trash.forget(&item);
+            let _ = kept.forget();
             match old {
                 Old::Trashed(_) => Ok(()),
                 Old::Gone | Old::Ours | Old::None => Err(io::Error::other(

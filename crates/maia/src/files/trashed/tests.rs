@@ -76,7 +76,6 @@ fn two_of_one_name_get_a_name_each() {
     let mut stage = Stage::new(&["a.txt"]);
     let item = |file: &str| Item {
         file: file.into(),
-        info: file.into(),
         original: stage.path("a.txt"),
         deleted: None,
     };
