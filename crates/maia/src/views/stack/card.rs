@@ -66,8 +66,8 @@ impl Card<'_> {
                     .radius(look.corner(CORNER + 1.0))
                     .outline(2.0, 1.0, c.accent)
             }))
-            .offset(0.0, if app.lifts(tab, id) && from != 0 { row.lift() } else { 0.0 });
-        let (tab_id, on) = (tab.id, panel.id);
+            .offset(0.0, if app.lifts(tab, id) { row.lift() } else { 0.0 });
+        let panel = panel.id;
         let card = rune::el()
             .key(item_key(id))
             .pin(Some(0.0), Some(0.0), None, None)
@@ -80,25 +80,18 @@ impl Card<'_> {
             .no_focus_ring()
             .child(case)
             .on_hover_change(move |app: &mut App, on, tx: &mut Tx| {
-                app.card_pointed(tab_id, id, on, tx);
+                app.card_pointed(panel, id, on, tx);
             })
             .on_pressing_change(move |app: &mut App, down, tx: &mut Tx| {
                 if down {
-                    app.card_down(on, id, tx);
+                    app.card_down(panel, id, tx);
                 }
             })
-            .on_press(move |app: &mut App, tx: &mut Tx| app.card_pressed(on, Some(id), tx))
-            .on_middle_press(move |app: &mut App, tx: &mut Tx| app.item_middle(on, id, tx))
-            .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.item_menu(on, id, tx));
-        let card = crate::files::carries(tab.cards.moves(id, card), on, id);
+            .on_press(move |app: &mut App, tx: &mut Tx| app.card_pressed(panel, Some(id), tx))
+            .on_middle_press(move |app: &mut App, tx: &mut Tx| app.item_middle(panel, id, tx))
+            .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.item_menu(panel, id, tx));
+        let card = crate::files::carries(tab.cards.moves(id, card), panel, id);
         crate::files::lands_on_item(app, tab, id, item, card)
-    }
-}
-
-impl App {
-    /// Whether the card of `id` stands a little out of the row, as it is pointed at.
-    fn lifts(&self, tab: &Tab, id: u32) -> bool {
-        self.views.stacks.lifted == Some((tab.id, id))
     }
 }
 

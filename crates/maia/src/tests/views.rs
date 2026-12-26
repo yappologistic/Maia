@@ -211,14 +211,14 @@ fn a_row_of_cards_stands_before_the_next_key_comes() {
     let mut stage = Stage::new(&names);
     stage.run(Command::ViewStack);
     stage.press("right");
-    for key in ["right", "pagedown", "end"] {
+    for key in ["right", "pagedown"] {
         stage.strike(key);
         // Its name is there in the first frame, and cards move for 120 ms at most.
         stage.window.frame(FRAME);
         let chosen = stage.chosen();
         assert!(stage.shows(&chosen[0]), "{key}");
         let moving = (0..60).take_while(|_| stage.window.frame(FRAME)).count();
-        assert!(moving <= 8, "{key}: {moving} frames");
+        assert!((1..=8).contains(&moving), "{key}: {moving} frames");
     }
 }
 

@@ -50,8 +50,9 @@ pub struct Stacks {
     turned: f32,
     /// The place among the ticks of a tab that is pointed at.
     peek: Option<(u64, usize)>,
-    /// The item of a tab whose card is pointed at.
-    lifted: Option<(u64, u32)>,
+    /// The item of a tab whose card is pointed at, and the place that was out then: once another
+    /// is, the card may no longer be under the pointer.
+    lifted: Option<(u64, u32, usize)>,
     press: Press,
     /// The light behind the card that is out.
     glow: glow::Glow,
@@ -126,16 +127,25 @@ impl App {
     }
 
     /// The pointer came to the card of an item, or left it.
-    fn card_pointed(&mut self, tab: u64, item: u32, on: bool, tx: &mut Tx) {
-        let card = Some((tab, item));
+    fn card_pointed(&mut self, panel: Id, item: u32, on: bool, tx: &mut Tx) {
+        let Some(tab) = self.tab_of(panel) else {
+            return;
+        };
+        let (tab, out) = (tab.id, middle(tab));
         let lifted = &mut self.views.stacks.lifted;
         if on {
-            *lifted = card;
-        } else if *lifted == card {
+            *lifted = Some((tab, item, out));
+        } else if lifted.is_some_and(|last| (last.0, last.1) == (tab, item)) {
             *lifted = None;
         } else {
             tx.live_only();
         }
+    }
+
+    /// Whether the card of `item` stands a little out of the row, as it is pointed at.
+    fn lifts(&self, tab: &Tab, item: u32) -> bool {
+        let out = middle(tab);
+        self.views.stacks.lifted == Some((tab.id, item, out)) && tab.view.place(item) != Some(out)
     }
 
     /// The button goes down at `at` of the row. The first of two presses may draw the card from
