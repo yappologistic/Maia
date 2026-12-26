@@ -38,9 +38,8 @@ impl App {
             Command::Activate if self.pick_enter(tx) => {}
             Command::Activate => {
                 let view = std::sync::Arc::clone(&self.tab().view);
-                let choice = &self.tab().choice;
-                let mut targets = choice.targets(&view);
-                targets.extend(choice.first(&view));
+                let mut targets = self.tab().choice.targets(&view);
+                targets.extend(self.tab().first());
                 self.open_items(id, &targets, tx);
             }
             Command::OpenInNewTab => {

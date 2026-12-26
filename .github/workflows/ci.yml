@@ -1,5 +1,6 @@
 # Every pull request, and main after it: formatting, lints, the rules of xtask, the tests of every
-# crate with the programs installed that Maia runs, and a build of the release.
+# crate with the programs installed that Maia runs, a build of the release, and the packages for
+# Windows and macOS.
 name: CI
 
 on:
@@ -9,10 +10,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -65,20 +62,25 @@ jobs:
       - run: ./target/release/maia --version
 
   systems:
-    name: Lints and tests on ${{ matrix.name }}
+    name: ${{ matrix.part }} on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
+        system: [Windows, macOS]
+        part: [The crates, The program]
         include:
-          - name: Windows
+          - system: Windows
             runner: windows-2025
-          - name: macOS
+          - system: macOS
             runner: macos-15
+          - part: The crates
+            which: --workspace --exclude maia --exclude xtask
+          - part: The program
+            which: --package maia
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
-      # The crates that build on every system.
-      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs -p maia-desktop -p maia-media -p maia-ops -p maia-find
+      WHICH: ${{ matrix.which }}
     defaults:
       run:
         shell: bash
@@ -87,16 +89,25 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy --locked $CRATES --all-targets --all-features -- -D warnings
+        with:
+          key: ${{ matrix.part }}
+          cache-on-failure: true
+      - run: cargo clippy --locked $WHICH --all-targets --all-features -- -D warnings
       # Also when the lints found something: a run on another system should say all there is to say.
       - if: ${{ !cancelled() }}
-        run: cargo test --locked $CRATES --all-features --no-fail-fast
+        # One that waits for ever is named in the log after a minute.
+        timeout-minutes: 30
+        run: cargo test --locked $WHICH --all-features --no-fail-fast
+
+  packages:
+    name: Packages
+    uses: ./.github/workflows/packages.yml
 
   # The one check to ask for in the rules of the branch: it passes only when all the others have.
   all:
     name: Everything passed
     if: ${{ !cancelled() }}
-    needs: [look, test, systems, build]
+    needs: [look, test, systems, build, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

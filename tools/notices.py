@@ -34,6 +34,30 @@ ASSETS = (
 )
 
 
+# For crates that offer it alone and ship no text.
+MIT = """MIT License
+
+Copyright (c) {authors}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
+
 def cargo(*args):
     ran = subprocess.run(["cargo", *args, "--offline"], cwd=ROOT, check=True, capture_output=True, text=True)
     return ran.stdout
@@ -49,6 +73,12 @@ def crates():
         built |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     chosen = [p for p in packages if p["source"] and (p["name"], "v" + p["version"]) in built]
     return sorted(chosen, key=lambda p: (p["name"], p["version"]))
+
+
+def authors(package):
+    """Names only: the addresses in a manifest are not for this file."""
+    names = [re.sub(r"\s*<[^>]*>", "", name) for name in package.get("authors") or []]
+    return ", ".join(names) or f"the authors of {package['name']}"
 
 
 def licences(package):
@@ -72,6 +102,8 @@ def notices():
         source = package.get("repository") or f"https://crates.io/crates/{package['name']}"
         listing.append(f"  {label:<40} {package.get('license') or 'see its licence'}\n    {source}")
         bodies = licences(package)
+        if not bodies and package.get("license") == "MIT":
+            bodies = [MIT.format(authors=authors(package))]
         if not bodies:
             without.append(package)
         for body in bodies:
@@ -81,9 +113,7 @@ def notices():
     for package in without:
         if apache is None or "Apache-2.0" not in (package.get("license") or ""):
             sys.exit(f"{package['name']} ships no licence and does not offer Apache-2.0: add its notice by hand")
-        # Names only: the addresses in a manifest are not for this file.
-        authors = ", ".join(re.sub(r"\s*<[^>]*>", "", a) for a in package.get("authors") or []) or "its authors"
-        apache.append(f"{package['name']} {package['version']} (by {authors}; it ships no licence text)")
+        apache.append(f"{package['name']} {package['version']} (by {authors(package)}; it ships no licence text)")
 
     line = "\n" + "=" * 78 + "\n"
     parts = [

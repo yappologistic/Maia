@@ -259,9 +259,8 @@ fn copy(
     let part = stage.place("new");
     let to = create(&part)?;
     let rights = std::fs::metadata(path)?.permissions();
-    let new = to.try_clone()?;
     magick::write(work.tools, work.state, picture, reading, args, (format, to))?;
-    new.set_permissions(rights)?;
+    std::fs::set_permissions(part.path(), rights)?;
     landing::beside(&part, &from, &name)
 }
 

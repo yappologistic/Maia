@@ -24,14 +24,18 @@ fn until_staged(stage: &mut Stage, check: impl Fn(&str) -> bool) {
     });
 }
 
+/// Whether the file the keyboard is at is staged, and its name.
+fn at(stage: &Stage) -> Option<(bool, String)> {
+    let app = &stage.window.state;
+    let changes = crate::git::changes_in(app, app.panels.active());
+    changes.and_then(crate::git::ChangesPart::at_named)
+}
+
 /// Goes down until the keyboard is at the file `name` that is not staged.
 fn go_down_to(stage: &mut Stage, name: &str) {
-    let id = stage.window.state.panels.active();
     stage.press("home");
     for _ in 0..20 {
-        let app = &stage.window.state;
-        let at = crate::git::changes_in(app, id).and_then(crate::git::ChangesPart::at_named);
-        if at == Some((false, name.to_owned())) {
+        if at(stage) == Some((false, name.to_owned())) {
             return;
         }
         stage.press("down");
@@ -79,10 +83,27 @@ fn both_lists_and_the_change_are_shown() {
 fn files_go_from_one_list_to_the_other() {
     let mut stage = changes(demo::changed);
     go_down_to(&mut stage, "src/main.rs");
+    // Who reads the change goes along with it.
+    stage.press("enter");
     stage.press("space");
     until(&mut stage, |stage| stage.shows("Unstage File"));
     assert!(staged(&stage).contains("src/main.rs"));
     stage.press("space");
+    until_staged(&mut stage, |staged| !staged.contains("src/main.rs"));
+    stage.press("left");
+    // In the list the keyboard stays at its place, where the next file is then.
+    let next = |stage: &mut Stage| {
+        stage.press("down");
+        let next = at(stage);
+        stage.press("up");
+        next
+    };
+    let (here, after) = (at(&stage), next(&mut stage));
+    assert_ne!(here, after);
+    stage.press("space");
+    until_staged(&mut stage, |staged| staged.contains("src/main.rs"));
+    assert_eq!(at(&stage), after);
+    tap(&mut stage, "tick/0/2");
     until_staged(&mut stage, |staged| !staged.contains("src/main.rs"));
     // With the tick box and with the buttons of the lists.
     tap(&mut stage, "tick/0/1");

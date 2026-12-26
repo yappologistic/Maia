@@ -119,11 +119,6 @@ impl Notes {
         notes.filter_map(Note::item).collect()
     }
 
-    /// Where what was thrown away at a path is, when the system did not say: nothing else knows.
-    pub(in crate::sys) fn find(&self, _: &Path, _since: i64) -> Option<PathBuf> {
-        None
-    }
-
     /// Notes `item`, which the system never does for us.
     pub(in crate::sys) fn add(&self, item: &Item, _is_noted: bool) -> io::Result<()> {
         let bytes = |path: &Path| path.as_os_str().as_encoded_bytes().to_vec();

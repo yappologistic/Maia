@@ -17,7 +17,7 @@ use super::hash::{Hash, Key};
 use super::{Copy, Set};
 use crate::builds::skip_in;
 use crate::parallel;
-use crate::read::open_itself;
+use crate::read::open_at_rest;
 
 /// The most files compared, some 100 bytes each.
 const MOST: usize = 3_000_000;
@@ -29,6 +29,8 @@ const SMALL: u64 = 4 * BLOCK as u64;
 const CHUNK: usize = 256 << 10;
 /// Files looked at together. Sets are told after each such batch, so the biggest come soon.
 const BATCH: usize = 1024;
+/// How often a file is looked at that was written a moment ago.
+const TRIES: usize = 5;
 
 /// News of a search for duplicates.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -326,8 +328,8 @@ fn set(mut group: Vec<Known<'_>>) -> Set {
 /// from each other, and stay as they are meanwhile.
 pub(crate) fn same_bytes(a: &Path, b: &Path, cancel: &Cancel) -> io::Result<bool> {
     let open = |path: &Path| {
-        let file = open_itself(path)?;
-        let about = About::of(&file)?;
+        let file = open_at_rest(path)?;
+        let about = settled(&file, cancel)?;
         if about.kind == Kind::File {
             Ok((file, about))
         } else {
@@ -357,7 +359,24 @@ pub(crate) fn same_bytes(a: &Path, b: &Path, cancel: &Cancel) -> io::Result<bool
     Ok(stayed(&a, &about_a) && stayed(&b, &about_b))
 }
 
-/// Whether nobody wrote to the file since it was `before`.
+/// What the file is, once a change from now on is sure to show. One that is written to all the
+/// time is an error.
+pub(super) fn settled(file: &File, cancel: &Cancel) -> io::Result<About> {
+    for _ in 0..TRIES {
+        let about = About::of(file)?;
+        let rest = about.unsure_for();
+        if rest.is_zero() {
+            return Ok(about);
+        }
+        if cancel.is_cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        std::thread::sleep(rest);
+    }
+    Err(io::Error::other("it is being written to"))
+}
+
+/// Whether nobody wrote to the file since it was `before`, which has to be [`settled`].
 pub(super) fn stayed(file: &File, before: &About) -> bool {
     About::of(file).is_ok_and(|now| {
         (now.size, now.modified, now.changed) == (before.size, before.modified, before.changed)

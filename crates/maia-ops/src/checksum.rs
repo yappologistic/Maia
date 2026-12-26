@@ -1,14 +1,15 @@
-//! Checksums of a file, by the tools every system has for them, and a pasted one to compare with:
-//! how long it is says which kind it is.
+//! Checksums of a file, by what the system has for them, and a pasted one to compare with: how long
+//! it is says which kind it is.
 
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::time::Duration;
 
 use maia_base::files::open_plain;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
+
+use crate::sys;
 
 /// A kind of checksum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,15 +32,6 @@ impl Kind {
             Self::Sha1 => "SHA-1",
             Self::Sha256 => "SHA-256",
             Self::Sha512 => "SHA-512",
-        }
-    }
-
-    fn program(self) -> &'static str {
-        match self {
-            Self::Md5 => "md5sum",
-            Self::Sha1 => "sha1sum",
-            Self::Sha256 => "sha256sum",
-            Self::Sha512 => "sha512sum",
         }
     }
 
@@ -78,7 +70,6 @@ pub fn digits(pasted: &str) -> String {
 
 /// Works out the checksum of the file at `path`, which takes as long as reading all of it.
 pub fn of_file(path: &Path, kind: Kind, tools: &Tools, cancel: &Cancel) -> io::Result<String> {
-    const LONGEST: Duration = Duration::from_hours(24);
     // Opened here, so that no name is ever taken for an option, nor escaped in the answer.
     let Some(file) = open_plain(path) else {
         // Why not: it is gone, it is a folder or a pipe, or it may not be read.
@@ -88,15 +79,11 @@ pub fn of_file(path: &Path, kind: Kind, tools: &Tools, cancel: &Cancel) -> io::R
             Ok(_) => io::ErrorKind::PermissionDenied.into(),
         });
     };
-    let tool = tools.tool(kind.program())?;
-    let tool = tool.input_file(file).timeout(LONGEST).cancel(cancel);
-    let answer = tool.most_output(4 << 10).run()?.or_complaint()?;
+    let digits = sys::checksum::digits(file, kind, tools, cancel)?;
     if cancel.is_cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
     }
-    let answer = String::from_utf8_lossy(&answer);
-    let digits = answer.split_whitespace().next().unwrap_or_default();
-    if Kind::of(digits) == Some(kind) {
+    if Kind::of(&digits) == Some(kind) {
         Ok(digits.to_ascii_lowercase())
     } else {
         Err(io::Error::other("its tool gave no checksum"))
@@ -125,24 +112,20 @@ mod tests {
     #[test]
     fn known_values_come_out() {
         let f = Fixture::new("checksum");
-        let odd = f.write("-we\nird\\ name.txt", "abc");
+        // Not every system takes such a name.
+        let name = ["-we\nird\\ name.txt", "-weird name.txt"];
+        let name = name.into_iter().find(|name| f.takes(name.as_ref()));
+        let odd = f.write(name.unwrap(), "abc");
         let (tools, cancel) = (Tools::system(), Cancel::new());
         for (kind, digits) in ABC {
             assert_eq!(Kind::of(digits), Some(kind));
             assert_eq!(of_file(&odd, kind, &tools, &cancel).unwrap(), digits);
         }
-        let error = |path: &str| {
-            of_file(&f.path(path), Kind::Md5, &tools, &cancel)
-                .unwrap_err()
-                .to_string()
-        };
-        assert!(error("gone").contains("No such file"), "{}", error("gone"));
-        assert!(error("").contains("only files"));
+        let error = |path: &str| of_file(&f.path(path), Kind::Md5, &tools, &cancel).unwrap_err();
+        assert_eq!(error("gone").kind(), io::ErrorKind::NotFound);
+        assert!(error("").to_string().contains("only files"));
         cancel.cancel();
         assert!(of_file(&odd, Kind::Md5, &tools, &cancel).is_err());
-        let none = Tools::stand_ins(f.root());
-        let error = of_file(&odd, Kind::Md5, &none, &Cancel::new()).unwrap_err();
-        assert!(error.to_string().contains("md5sum"));
     }
 
     #[test]

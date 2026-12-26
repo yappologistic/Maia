@@ -28,17 +28,23 @@ const ROW: f32 = 40.0;
 /// How a save ended: the file, whether it worked, and what went to the trash if something did.
 struct Saved {
     edit: Edit,
-    text: String,
     ended: Result<Before, Unsaved>,
     kept: Option<PathBuf>,
+}
+
+/// A save that is under way.
+struct Saving {
+    text: String,
+    /// It was asked for once more, with what was typed since.
+    again: bool,
+    answer: Receiver<Saved>,
 }
 
 /// A file that is changed.
 pub struct Editing {
     path: PathBuf,
-    /// Nothing while it is being saved.
-    edit: Option<Edit>,
-    saving: Option<Receiver<Saved>>,
+    edit: Edit,
+    saving: Option<Saving>,
     text: TextEdit,
     /// The text that the file has.
     known: String,
@@ -64,7 +70,7 @@ impl Editing {
         Self {
             language: language_of(&path, &text),
             path,
-            edit: Some(edit),
+            edit,
             saving: None,
             text: TextEdit::new(&text),
             known: text,
@@ -77,9 +83,14 @@ impl Editing {
         }
     }
 
-    /// Whether something in it is not in the file.
-    pub fn is_changed(&self) -> bool {
-        !self.is_over && self.text.text != self.known
+    /// Whether something in it is not in the file, nor on its way there.
+    fn is_unsaved(&self) -> bool {
+        let saved = self.saving.as_ref().map_or(&self.known, |it| &it.text);
+        !self.is_over && self.text.text != *saved
+    }
+
+    pub(super) fn is_saving(&self) -> bool {
+        self.saving.is_some()
     }
 
     fn name(&self) -> String {
@@ -88,61 +99,85 @@ impl Editing {
     }
 
     fn save(&mut self, app: &App, anyway: Anyway) {
-        let Some(mut edit) = self.edit.take() else {
+        if let Some(saving) = &mut self.saving {
+            saving.again = true;
             return;
-        };
+        }
+        let mut edit = self.edit.clone();
         let text = self.text.text.clone();
+        let written = text.clone();
         let trash = app.engines.around.bin.clone();
-        self.saving = Some(app.engines.errand(move || {
+        let answer = app.engines.errand(move || {
             let mut kept = None;
-            let ended = edit.save(&text, anyway, |at, was| {
+            let ended = edit.save(&written, anyway, |at, was| {
                 trash.put_named(at, was)?;
                 kept = Some(was.to_owned());
                 Ok(())
             });
-            Saved {
-                edit,
-                text,
-                ended,
-                kept,
-            }
-        }));
+            Saved { edit, ended, kept }
+        });
+        self.saving = Some(Saving {
+            text,
+            again: false,
+            answer,
+        });
     }
 
     /// Takes in how a save ended. `serial` is what questions about it know it by.
     fn take_saved(&mut self, app: &mut App, serial: u64) -> bool {
-        let saved = match self.saving.as_ref().map(Receiver::try_recv) {
-            None | Some(Err(TryRecvError::Empty)) => return false,
-            Some(Err(TryRecvError::Disconnected)) => {
-                self.saving = None;
-                return true;
-            }
-            Some(Ok(saved)) => saved,
+        let Some(saving) = self.saving.take() else {
+            return false;
         };
-        self.saving = None;
-        self.edit = Some(saved.edit);
         let name = self.name();
-        match saved.ended {
-            Ok(before) => {
-                self.known = saved.text;
+        let ended = match saving.answer.try_recv() {
+            Err(TryRecvError::Empty) => {
+                self.saving = Some(saving);
+                return false;
+            }
+            Err(TryRecvError::Disconnected) => Err("Something went wrong in Maia".to_owned()),
+            Ok(saved) => {
+                self.edit = saved.edit;
+                match saved.ended {
+                    Ok(before) => Ok((before, saved.kept)),
+                    Err(Unsaved::Ask(doubt)) => {
+                        app.ask_to_save(serial, &name, doubt);
+                        return self.goes_on(app);
+                    }
+                    Err(why) => Err(why.to_string()),
+                }
+            }
+        };
+        match ended {
+            Ok((before, kept)) => {
+                self.known = saving.text;
                 app.notices.say(if before == Before::Gone {
                     format!("Saved {name}. The old one was not kept, as its disk has no trash")
                 } else {
                     format!("Saved {name}")
                 });
-                if let Some(was) = saved.kept {
+                if let Some(was) = kept {
                     app.jobs.stack.record(Record::New(Change {
                         label: format!("Edit {name}"),
                         kind: Did::Replaced(vec![was]),
                     }));
                 }
                 // What was typed since is not in the file.
-                self.is_over = self.ends && !self.is_changed();
-                return true;
+                if saving.again && self.is_unsaved() {
+                    self.save(app, Anyway::No);
+                } else {
+                    self.is_over |= self.ends && !self.is_unsaved();
+                }
+                true
             }
-            Err(Unsaved::Ask(doubt)) => app.ask_to_save(serial, &name, doubt),
-            Err(why) => app.notices.complain(format!("Couldn't save {name}: {why}")),
+            Err(why) => {
+                app.notices.complain(format!("Couldn't save {name}: {why}"));
+                self.goes_on(app)
+            }
         }
+    }
+
+    /// It was not saved, so neither it nor the window ends.
+    fn goes_on(&mut self, app: &mut App) -> bool {
         self.ends = false;
         app.inspect.quits = false;
         true
@@ -353,7 +388,7 @@ impl Show for Editing {
         let look = &app.look;
         let c = &look.colors;
         let id = at.panel;
-        let is_changed = self.is_changed();
+        let is_changed = self.is_saving() || self.is_unsaved();
         let words = if is_changed { "Not saved" } else { "Saved" };
         let words = line(words, style::META, c.quiet).role("status");
         let mark = is_changed.then(|| dot(c.warn, 8.0));
@@ -428,7 +463,7 @@ impl Show for Editing {
         let serial = app.inspect.now(at).map_or(0, |now| now.serial);
         let changed = self.take_saved(app, serial);
         // Once: each time lets go of what is being read, and it would never come.
-        if self.is_over && !std::mem::replace(&mut self.has_left, true) {
+        if self.is_over && !self.is_saving() && !std::mem::replace(&mut self.has_left, true) {
             app.inspect_again(at);
             return true;
         }
@@ -436,12 +471,12 @@ impl Show for Editing {
     }
 
     fn holds_on(&self) -> bool {
-        !self.is_over
+        !self.is_over || self.is_saving()
     }
 
     #[cfg(any(test, feature = "pictures"))]
     fn is_busy(&mut self) -> bool {
-        self.saving.is_some()
+        self.is_saving()
     }
 }
 
@@ -524,8 +559,10 @@ impl App {
             return;
         };
         self.with_editing(id, |editing, app| {
-            if editing.is_changed() {
+            if editing.is_unsaved() {
                 app.ask_to_leave(serial, editing.name());
+            } else if editing.is_saving() {
+                editing.ends = true;
             } else {
                 editing.is_over = true;
             }
@@ -536,7 +573,7 @@ impl App {
     /// Saves what is edited in the panel `id`.
     pub(crate) fn save_edit(&mut self, id: Id) {
         self.with_editing(id, |editing, app| {
-            if editing.is_changed() {
+            if editing.is_unsaved() {
                 editing.save(app, Anyway::No);
             }
         });

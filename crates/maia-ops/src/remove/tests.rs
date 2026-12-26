@@ -1,5 +1,4 @@
 use std::fs;
-use std::time::Duration;
 
 use maia_testkit::link;
 
@@ -140,7 +139,7 @@ fn an_original_that_changed_meanwhile_stays_whole() {
         ("box/7/a.txt", |path| {
             let written = path.metadata().unwrap().modified().unwrap();
             fs::write(path, "written to since").unwrap();
-            let file = fs::File::options().write(true).open(path).unwrap();
+            let file = File::options().write(true).open(path).unwrap();
             file.set_modified(written).unwrap();
         }),
         ("box/7", |path| fs::write(path.join("new"), "n").unwrap()),
@@ -151,8 +150,8 @@ fn an_original_that_changed_meanwhile_stays_whole() {
         }),
     ];
     for (path, change) in changes {
+        // Right after it, the clock of the disk may not have gone on.
         let seen = Seen::of(&top, &state());
-        std::thread::sleep(Duration::from_millis(20));
         change(&f.path(path));
         let before = f.tree();
         let failure = original(&top, &seen).unwrap_err();
@@ -176,7 +175,6 @@ fn what_comes_while_an_original_is_going_stays() {
     }
     let top = f.place("box");
     let seen = Seen::of(&top, &state());
-    std::thread::sleep(Duration::from_millis(20));
     // After `original` looked at all of it.
     f.write("box/2/late", "not in the copy");
     f.write("box/late", "not in the copy");

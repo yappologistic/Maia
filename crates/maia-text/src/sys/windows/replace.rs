@@ -10,7 +10,6 @@ use maia_base::folder::About;
 use maia_base::{names, say};
 
 use crate::edit::{Anyway, Doubt, Unsaved};
-use crate::stamp::Stamp;
 
 /// A new file, written and on the disk, that is not yet in its place.
 pub(crate) struct Replacement {
@@ -50,10 +49,6 @@ impl Replacement {
         Ok(new)
     }
 
-    pub(crate) fn stamp(&self) -> io::Result<Stamp> {
-        Stamp::at(&self.part)
-    }
-
     /// Takes the place of the old file. Gives that, when there was one.
     pub(crate) fn put_in_place(mut self) -> io::Result<Option<Old>> {
         if fs::symlink_metadata(&self.target).is_err() {
@@ -84,10 +79,6 @@ impl Old {
     /// Where it is now.
     pub(crate) fn path(&self) -> PathBuf {
         self.path.clone()
-    }
-
-    pub(crate) fn stamp(&self) -> io::Result<Stamp> {
-        Stamp::at(&self.path)
     }
 
     /// Puts it where it was, in place of the new one, which goes. When that fails it stays where

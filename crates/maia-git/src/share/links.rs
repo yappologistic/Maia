@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_base::say;
 use maia_base::uri::escape;
@@ -111,6 +111,10 @@ fn missing(git: &Git, places: &[Place]) -> io::Result<Vec<String>> {
 /// The website of a remote: `https://github.com/owner/name` and its kind.
 fn website(address: &str) -> io::Result<(String, Forge)> {
     let folder = || odd("The remote is a folder, not a website");
+    // On Windows its colon would make a host of the letter of the drive.
+    if Path::new(address.trim()).is_absolute() {
+        return Err(folder());
+    }
     let (scheme, host, path) = match address.trim().split_once("://") {
         Some((scheme, rest)) => {
             let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
@@ -256,7 +260,12 @@ mod tests {
                 "{address}"
             );
         }
+        let folder = std::env::temp_dir().join("notes.git");
         for (address, why) in [
+            (
+                folder.to_str().unwrap(),
+                "The remote is a folder, not a website",
+            ),
             (
                 "/srv/git/notes.git",
                 "The remote is a folder, not a website",

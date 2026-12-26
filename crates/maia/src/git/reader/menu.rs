@@ -1,6 +1,6 @@
 //! The menu of a changed file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_git::changed::{Change, ChangedFile};
 use maia_ui::{Item, icons};
@@ -21,6 +21,40 @@ pub fn act(name: impl Into<String>, sign: &'static Icon, off: bool) -> Item {
 /// The same for what loses something.
 pub fn danger(name: impl Into<String>, sign: &'static Icon, off: bool) -> Item {
     act(name, sign, off).dangerous()
+}
+
+/// The lines that lead to the file at `path`, which are off when it `is_gone`.
+pub fn lead_to(lines: &mut Lines, id: Id, path: &Path, is_gone: bool) {
+    let (open, seen) = (path.to_owned(), path.to_owned());
+    lines
+        .line(
+            act("Open", &icons::EXTERNAL_LINK, is_gone),
+            move |app: &mut App, _: &mut Tx| app.open_files(vec![open.clone()]),
+        )
+        .line(
+            act("Show in Folder", &icons::FOLDER_OPEN, is_gone),
+            move |app: &mut App, _: &mut Tx| {
+                let folder = seen.parent().unwrap_or(&seen).to_owned();
+                app.go(id, Moment::at(folder, seen.clone()));
+            },
+        );
+}
+
+/// The lines for the history and the path of a file, which there are for one that is gone too.
+pub fn tell_of(lines: &mut Lines, path: PathBuf) {
+    let of = path.clone();
+    lines
+        .line(
+            act("File History", &icons::HISTORY, false),
+            move |app: &mut App, _: &mut Tx| app.show_file_history(&of),
+        )
+        .rule()
+        .line(
+            act("Copy Path", &icons::LINK, false),
+            move |app: &mut App, tx: &mut Tx| {
+                app.copy_path(&path, false, tx);
+            },
+        );
 }
 
 impl Reader {
@@ -89,29 +123,16 @@ impl Reader {
     /// The lines of the menu of the file `at`, in the panel `id`. It may have gone since, or not
     /// yet be there.
     fn file_lines(&self, id: Id, at: usize, is_gone: bool) -> Option<Lines> {
-        let file = self.file(at)?.clone();
-        let path = self.full_path(&file);
+        let file = self.file(at)?;
+        let path = self.full_path(file);
         let mut lines = Lines::new();
-        let (open, seen) = (path.clone(), path.clone());
-        lines
-            .line(
-                act("Open", &icons::EXTERNAL_LINK, is_gone),
-                move |app: &mut App, _: &mut Tx| app.open_files(vec![open.clone()]),
-            )
-            .line(
-                act("Show in Folder", &icons::FOLDER_OPEN, is_gone),
-                move |app: &mut App, _: &mut Tx| {
-                    let folder = seen.parent().unwrap_or(&seen).to_owned();
-                    app.go(id, Moment::at(folder, seen.clone()));
-                },
-            )
-            .rule();
+        lead_to(&mut lines, id, &path, is_gone);
         let name = if file.change == Change::Deleted {
             "View Before It Was Deleted"
         } else {
             "View as of This Commit"
         };
-        lines.line(
+        lines.rule().line(
             act(name, &icons::EYE, false),
             move |app: &mut App, _: &mut Tx| {
                 if let Some(reader) = reader_mut(app, id) {
@@ -119,19 +140,7 @@ impl Reader {
                 }
             },
         );
-        let of = path.clone();
-        lines
-            .line(
-                act("File History", &icons::HISTORY, false),
-                move |app: &mut App, _: &mut Tx| app.show_file_history(&of),
-            )
-            .rule()
-            .line(
-                act("Copy Path", &icons::LINK, false),
-                move |app: &mut App, tx: &mut Tx| {
-                    app.copy_path(&path, false, tx);
-                },
-            );
+        tell_of(&mut lines, path);
         Some(lines)
     }
 }

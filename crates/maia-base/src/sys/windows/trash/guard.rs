@@ -24,6 +24,8 @@ use crate::work::lock;
 /// What the guard has seen.
 #[derive(Default)]
 pub(super) struct Seen {
+    /// What was asked to go. The system goes through what is in it only to delete it.
+    pub(super) asked: Vec<PathBuf>,
     /// Something would have been deleted for good.
     pub(super) refused: bool,
     /// What each thing became, by where it was.
@@ -41,12 +43,16 @@ impl Guard {
 }
 
 impl IFileOperationProgressSink_Impl for Guard_Impl {
-    fn PreDeleteItem(&self, flags: u32, _: Ref<'_, IShellItem>) -> Answer<()> {
-        if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 != 0 {
+    fn PreDeleteItem(&self, flags: u32, item: Ref<'_, IShellItem>) -> Answer<()> {
+        let path = item.as_ref().and_then(place).unwrap_or_default();
+        let mut seen = lock(&self.0);
+        let is_kept = flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 != 0;
+        if is_kept && seen.asked.contains(&path) {
             return Ok(());
         }
-        // The bin does not take this one: it would be gone. An error here ends everything.
-        lock(&self.0).refused = true;
+        // The bin does not take this one: it would be gone. An error here ends everything. What
+        // the bin has no room for the system does not tell.
+        seen.refused = true;
         Err(E_ABORT.into())
     }
 
@@ -58,12 +64,15 @@ impl IFileOperationProgressSink_Impl for Guard_Impl {
         there: Ref<'_, IShellItem>,
     ) -> Answer<()> {
         let mut seen = lock(&self.0);
+        let path = item.as_ref().and_then(place).unwrap_or_default();
+        let there = there.as_ref().and_then(place);
         if how == E_ABORT || seen.refused {
             return Ok(());
         }
-        let path = item.as_ref().and_then(place).unwrap_or_default();
         let what = match how.ok() {
-            Ok(()) => Ok(there.as_ref().and_then(place)),
+            Ok(()) => there.ok_or_else(|| {
+                io::Error::other("Windows did not say where it is now: look in the Recycle Bin")
+            }),
             Err(error) => Err(told(&error)),
         };
         seen.gone.push((path, what));

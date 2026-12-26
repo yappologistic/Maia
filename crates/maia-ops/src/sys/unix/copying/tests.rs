@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use rustix::fs::{XattrFlags, getxattr, lsetxattr, setxattr};
+use rustix::fs::{XattrFlags, getxattr, setxattr};
 
 use super::*;
 use crate::copy::tests::{copy_one, state};
@@ -46,6 +46,7 @@ fn every_way_gives_the_same_bytes() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_file_that_does_not_say_its_length_is_copied() {
     let f = Fixture::new("proc");
@@ -128,12 +129,14 @@ fn tags_dates_permissions_and_links_come_along() {
     mode("from/sub", 0o750);
 }
 
+/// Where such labels say what programs may do with a file.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_copy_takes_its_new_places_label_and_a_move_keeps_its_own() {
     let f = Fixture::new("labels");
     let key = f.write("key.pub", "k");
     let name = "security.maia-test";
-    if lsetxattr(&key, name, b"ssh_home_t", XattrFlags::empty()).is_err() {
+    if rustix::fs::lsetxattr(&key, name, b"ssh_home_t", XattrFlags::empty()).is_err() {
         // Only an administrator can set one.
         return;
     }

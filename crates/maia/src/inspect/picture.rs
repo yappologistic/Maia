@@ -13,8 +13,8 @@ use maia_media::colours::{Colours, hex};
 use maia_media::facts::dimensions;
 use maia_media::thumbnail::side_for;
 use maia_media::viewer::{Seen, Sight, Viewer};
-use maia_ui::{IconButton, Item, empty, icons, line, spinner, style};
-use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Phase, Tx, WheelEvent};
+use maia_ui::{IconButton, Item, icons, line, spinner, style};
+use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Tx, WheelEvent};
 
 use super::canvas;
 use super::facts::Fact;
@@ -119,11 +119,43 @@ fn swatches(app: &App, colours: Option<&Colours>, at: Place) -> El {
     rune::row().ml(8.0).gap(5.0).items_center().children(each)
 }
 
+impl Picture {
+    /// The picture as something that is zoomed with the wheel and moved with the pointer.
+    fn answering(body: El, at: Place) -> El {
+        let panel = at.panel;
+        let middle = at.size.map(|side| side / 2.0);
+        body.role("img")
+            .label("Picture")
+            .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
+                let wheel = app.wheel_way(wheel);
+                let Some(picture) = app.inspect.show_as::<Self>(panel) else {
+                    return false;
+                };
+                let point = [wheel.x - middle[0], wheel.y - middle[1]];
+                picture.zoom(wheel_factor(wheel.dy), point);
+                tx.instant();
+                true
+            })
+            .on_double_press(move |app: &mut App, _: &mut Tx| {
+                if let Some(picture) = app.inspect.show_as::<Self>(panel) {
+                    let is_fit = (picture.viewer.borrow().camera.zoom - 1.0).abs() < 1e-3;
+                    picture.fit(if is_fit { Fit::Actual } else { Fit::Inside });
+                }
+            })
+            .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
+                if let Some(picture) = app.inspect.show_as::<Self>(panel) {
+                    canvas::drag(&mut picture.viewer.borrow_mut().camera, drag, tx);
+                }
+            })
+    }
+}
+
 impl Show for Picture {
     fn view(&self, app: &App, at: Place) -> El {
         let look = &app.look;
         let c = &look.colors;
         let pictures = &app.engines.pictures;
+        let textures = &pictures.textures;
         // A picture lies on its ground as a card does, with a little of that around it.
         let air = if at.size[0].min(at.size[1]) > 160.0 {
             AIR
@@ -145,7 +177,6 @@ impl Show for Picture {
         );
         let camera = viewer.camera;
         self.side.set(side_for(frame.pixels(camera.zoom)));
-        let panel = at.panel;
         let body = rune::el()
             .key(at.key("picture"))
             .size(at.size[0], at.size[1])
@@ -155,91 +186,36 @@ impl Show for Picture {
             Sight::Ready(seen) => seen,
             Sight::Loading => {
                 let ring = spinner(look, 20.0, c.faint);
-                return body.child(
-                    rune::col()
-                        .size(at.size[0], at.size[1])
-                        .center()
-                        .child(ring),
-                );
+                let middle = rune::col().size(at.size[0], at.size[1]).center();
+                return body.child(middle.child(ring));
             }
-            Sight::Failed => {
-                let why = "It is damaged, or of a kind Maia does not know.";
-                return body.child(empty(
-                    look,
-                    &icons::IMAGE,
-                    "This picture cannot be shown",
-                    why,
-                    None,
-                ));
-            }
+            Sight::Failed => return body.child(canvas::failed(look)),
         };
-        let glow = seen
-            .colours
-            .as_ref()
-            .and_then(|colours| canvas::glow(&pictures.textures, &seen, colours, at.size));
-        let map = app.inspect.options.minimap.then(|| {
-            canvas::map(look, &pictures.textures, &seen, &frame, &camera).map(|(map, _)| map)
-        });
-        let picture = canvas::picture(look, &pictures.textures, &seen, &frame, &camera);
-        let is_whole = {
-            let [_, _, wide, high] = canvas::rect(&frame, &camera, seen.of);
-            wide <= room[0] + 0.5 && high <= room[1] + 0.5
-        };
-        let corner = look.corner(style::TINY);
-        let picture = if is_whole && air > 0.0 {
-            picture
+        let glow = canvas::glow(textures, &seen, at.size);
+        let has_map = app.inspect.options.minimap;
+        let map = has_map.then(|| canvas::map(look, textures, &seen, &frame, &camera));
+        let mut picture = canvas::picture(look, textures, &seen, &frame, &camera);
+        let [_, _, wide, high] = canvas::rect(&frame, &camera, seen.of);
+        let is_whole = wide <= room[0] + 0.5 && high <= room[1] + 0.5;
+        if is_whole && air > 0.0 {
+            let corner = look.corner(style::TINY);
+            picture = picture
                 .radius(corner)
                 .clip_rounded(corner)
-                .shadow(3.0, 14.0, c.shadow)
-        } else {
-            picture
-        };
+                .shadow(3.0, 14.0, c.shadow);
+        }
         *self.drawn.borrow_mut() = Some((frame, seen));
-        let middle = at.size.map(|side| side / 2.0);
-        body.role("img")
-            .label("Picture")
-            .children(glow)
-            .child(
-                rune::el()
-                    .pin(Some(air), Some(air), None, None)
-                    .size(room[0], room[1])
-                    .child(picture)
-                    .children(map.flatten()),
-            )
-            .cursor(if is_whole {
-                Cursor::Default
-            } else {
-                Cursor::Grab
-            })
-            .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
-                let wheel = app.wheel_way(wheel);
-                let Some(picture) = app.inspect.show_as::<Self>(panel) else {
-                    return false;
-                };
-                let point = [wheel.x - middle[0], wheel.y - middle[1]];
-                picture.zoom(wheel_factor(wheel.dy), point);
-                tx.instant();
-                true
-            })
-            .on_double_press(move |app: &mut App, _: &mut Tx| {
-                if let Some(picture) = app.inspect.show_as::<Self>(panel) {
-                    let is_fit = (picture.viewer.borrow().camera.zoom - 1.0).abs() < 1e-3;
-                    picture.fit(if is_fit { Fit::Actual } else { Fit::Inside });
-                }
-            })
-            .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
-                let Some(picture) = app.inspect.show_as::<Self>(panel) else {
-                    return;
-                };
-                let camera = &mut picture.viewer.borrow_mut().camera;
-                if drag.phase == Phase::Down {
-                    drag.data_xy = camera.offset;
-                } else {
-                    let [x, y] = drag.data_xy;
-                    camera.offset = [x + drag.dx, y + drag.dy];
-                    tx.instant();
-                }
-            })
+        let place = rune::el()
+            .pin(Some(air), Some(air), None, None)
+            .size(room[0], room[1])
+            .child(picture)
+            .children(map.flatten());
+        let body = body.children(glow).child(place).cursor(if is_whole {
+            Cursor::Default
+        } else {
+            Cursor::Grab
+        });
+        Self::answering(body, at)
     }
 
     fn bar(&self, app: &App, at: Place) -> Vec<El> {

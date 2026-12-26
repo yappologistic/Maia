@@ -315,9 +315,9 @@ fn a_marked_prompt_is_gone_from() {
     asks(&mut shells, 3);
     shells.follow(panel(folder.path()));
     shells.follow(panel(&docs));
-    wait_for("docs", || {
-        shells.shown().unwrap().pty().folder().as_ref() == Some(&docs)
-    });
+    let pty = shells.shown().unwrap().pty();
+    let is_there = || pty.folder().as_ref() == Some(&docs);
+    assert!(comes(is_there), "not in docs\n{}", state(pty));
 }
 
 /// By another path to the folder it is in, there is nowhere to go.

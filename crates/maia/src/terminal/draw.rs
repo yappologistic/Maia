@@ -273,7 +273,7 @@ fn marks(terminal: &Terminal, number: u64, columns: usize) -> Vec<(Mark, usize, 
         let to = to.min(columns.saturating_sub(1));
         (from <= to).then_some((kind, from, to))
     };
-    let shell = terminal.shells.list().get(terminal.shells.shown_index());
+    let shell = terminal.shells.front();
     let selected = shell.and_then(maia_term::Shell::selection);
     let search = shell.and_then(|shell| shell.search.as_ref());
     let found = search.into_iter().flat_map(|search| {

@@ -237,6 +237,11 @@ impl Viewer {
         self.compare.as_ref()
     }
 
+    /// Whether two pictures are next to each other.
+    pub fn is_beside(&self) -> bool {
+        matches!(self.compare, Some(Compare::Beside(_)))
+    }
+
     /// Pins the picture that is shown to the left, to compare others with it, or ends that.
     pub fn toggle_pin(&mut self) {
         self.compare = match self.compare.take() {

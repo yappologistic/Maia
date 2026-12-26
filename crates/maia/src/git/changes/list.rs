@@ -4,7 +4,7 @@ use std::path::Path;
 
 use maia_git::changed::ChangedFile;
 use maia_git::work::List;
-use maia_ui::{Button, IconButton, Kind, check, empty, icons, line, spinner, style};
+use maia_ui::{Button, IconButton, Kind, Look, check, empty, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx};
 
 use super::deeds::Deed;
@@ -120,10 +120,11 @@ impl Changes {
         let look = &app.look;
         let c = &look.colors;
         let many = self.page.work().map_or(0, |work| work.list(list).len());
-        let (name, all, place) = match list {
-            List::Staged => ("Staged", "Unstage All", 0),
-            List::Unstaged => ("Changes", "Stage All", 1),
+        let (name, all) = match list {
+            List::Staged => ("Staged", "Unstage All"),
+            List::Unstaged => ("Changes", "Stage All"),
         };
+        let place = list as usize;
         let folded = self.folded.get(place).copied().unwrap_or_default();
         let icon = if folded {
             &icons::CHEVRON_RIGHT
@@ -184,54 +185,21 @@ impl Changes {
     ) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let of_place = match list {
-            List::Staged => 0,
-            List::Unstaged => 1,
-        };
         let is_at = self
             .at
             .as_ref()
             .is_some_and(|(l, path)| *l == list && *path == file.path);
-        let is_staged = list == List::Staged;
-        let name = file.shown();
         let ground = match (is_at, has_keys) {
             (true, true) => Some(c.selected),
             (true, false) => Some(c.hover),
             _ => None,
         };
-        let tick = rune::row()
-            .key(format!("git/{id}/tick/{of_place}/{at}"))
-            .size(26.0, 26.0)
-            .center()
-            .radius(look.corner(style::CONTROL))
-            .role("checkbox")
-            .checked(is_staged)
-            .child(check(look, is_staged, false));
-        let words = if is_staged {
-            format!("Unstage {name}")
-        } else {
-            format!("Stage {name}")
-        };
-        let tick = look
-            .answers(look.told(tick, &words, &["Space".into()]), None)
-            .on_press(move |app: &mut App| app.do_with_changes(id, Deed::Move(list, at)));
-        let discard = (!is_staged).then(|| {
-            IconButton::new(
-                look,
-                format!("git/{id}/discard/{at}"),
-                &icons::UNDO_2,
-                format!("Discard the Changes to {name}"),
-            )
-            .keys(vec!["Del".into()])
-            .size(24.0)
-            .on_press(move |app: &mut App| app.do_with_changes(id, Deed::Discard(at)))
-            .el()
-            .group_opacity(0.0, 1.0)
-        });
+        let name = file.shown();
+        let discard = (list == List::Unstaged).then(|| discard(look, id, at, &name));
         let kind = sign(Path::new(&file.path));
         let numbers = file.lines.map(|lines| counts(look, lines));
         let row = rune::row()
-            .key(format!("git/{id}/changed/{of_place}/{at}"))
+            .key(format!("git/{id}/changed/{}/{at}", list as usize))
             .w_full()
             .h(HIGH)
             .pl(4.0)
@@ -246,7 +214,7 @@ impl Changes {
             .tab_index(-1)
             .no_focus_ring()
             .label(in_words(file))
-            .child(tick)
+            .child(tick(look, id, (list, at), &name))
             .child(letter(look, file.change, &file.explained()))
             .child(rune::icon(kind.icon, 16.0).color(kind.color(look)))
             .child(file_name(look, file, true, width.max(360.0)))
@@ -264,6 +232,38 @@ impl Changes {
             });
         rune::row().w_full().px(8.0).child(row)
     }
+}
+
+/// Moves the file `name` to the other list.
+fn tick(look: &Look, id: Id, (list, at): (List, usize), name: &str) -> El {
+    let is_staged = list == List::Staged;
+    let verb = if is_staged { "Unstage" } else { "Stage" };
+    let tick = rune::row()
+        .key(format!("git/{id}/tick/{}/{at}", list as usize))
+        .size(26.0, 26.0)
+        .center()
+        .radius(look.corner(style::CONTROL))
+        .role("checkbox")
+        .checked(is_staged)
+        .child(check(look, is_staged, false));
+    let tick = look.told(tick, &format!("{verb} {name}"), &["Space".into()]);
+    look.answers(tick, None)
+        .on_press(move |app: &mut App| app.do_with_changes(id, Deed::Move(list, at)))
+}
+
+/// Gives up what is changed in the file `name`. Seen where the pointer is.
+fn discard(look: &Look, id: Id, at: usize, name: &str) -> El {
+    IconButton::new(
+        look,
+        format!("git/{id}/discard/{at}"),
+        &icons::UNDO_2,
+        format!("Discard the Changes to {name}"),
+    )
+    .keys(vec!["Del".into()])
+    .size(24.0)
+    .on_press(move |app: &mut App| app.do_with_changes(id, Deed::Discard(at)))
+    .el()
+    .group_opacity(0.0, 1.0)
 }
 
 impl App {

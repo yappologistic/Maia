@@ -1,14 +1,26 @@
 //! The Recycle Bin, which only the system puts things in.
 //!
 //! The system deletes for good what its bin does not take, and asks no one when nobody can be
-//! asked. So a [`Guard`] looks at each thing at the last moment and ends everything when that is
-//! about to happen.
+//! asked. Two things stand before that for whatever is thrown away, as seen on Windows Server 2025
+//! (10.0.26100) with things too large for the bin:
+//!
+//! - Nothing goes there that the bin has no [`room`] for.
+//! - A file was gone in spite of that promise of the system, with success and no word before, so
+//!   a [`Net`] holds it. A folder has none, but the system goes through one to delete it and says so
+//!   of the first thing in it, and there the [`Guard`] ends everything. It does so for a file as well
+//!   where the bin is turned off.
+//!
+//! The system can be told to warn first, but then waits for an answer that nobody gives.
 
 mod bins;
 mod guard;
+mod list;
+mod net;
+mod room;
 #[cfg(test)]
 mod tests;
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -33,13 +45,15 @@ use crate::names::unfit;
 use crate::work::lock;
 pub use bins::folders;
 use guard::{Guard, Seen, place};
+use list::List;
+use net::Net;
 
-/// Where something is in the bin, when the system says.
-type Thrown = io::Result<Option<PathBuf>>;
+/// Where something is in the bin.
+type Thrown = io::Result<PathBuf>;
 
-/// Puts each of `paths` in the Recycle Bin of its disk, and says where in it that is. `None` when
-/// the system did not tell. A link goes itself. What the bin does not take stays where it is. The
-/// error is of kind `Unsupported` when its disk has no bin, or the person switched that off.
+/// Puts each of `paths` in the Recycle Bin of its disk, and says where in it that is. A link goes
+/// itself. What the bin does not take stays where it is. The error is of kind `Unsupported` when its
+/// disk has no bin, or the person switched that off.
 pub fn throw(paths: &[PathBuf]) -> Vec<Thrown> {
     // The system wants a thread of a kind that ours may not be.
     on_own_thread(|| throw_from_here(paths)).unwrap_or_else(|error| failed(paths, &error))
@@ -74,9 +88,15 @@ fn on_own_thread<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
 fn throw_from_here(paths: &[PathBuf]) -> Vec<Thrown> {
     let paths: Vec<PathBuf> = paths.iter().map(|path| wide::plain(path)).collect();
     let mut done: Vec<Option<Thrown>> = paths.iter().map(|_| None).collect();
+    let mut all = Vec::new();
+    for (index, path) in paths.iter().enumerate() {
+        match bins::is_in_use(path).and_then(|()| room::check(path)) {
+            Ok(()) => all.push(index),
+            Err(error) => set(&mut done, index, Err(error)),
+        }
+    }
     // All at once first, which is many times as quick. One that is refused ends that, and then
     // the others go one by one.
-    let all: Vec<usize> = (0..paths.len()).collect();
     run(&paths, &all, &mut done);
     for index in all {
         if done.get(index).is_some_and(Option::is_none) {
@@ -122,9 +142,30 @@ fn run(paths: &[PathBuf], which: &[usize], done: &mut [Option<Thrown>]) {
     if asked.is_empty() {
         return;
     }
+    lock(&seen).asked = asked.iter().map(|(_, path)| path.clone()).collect();
+    // Without a list one could only stay behind, and nothing is lost by that.
+    let _list = List::of(asked.iter().map(|(_, path)| path.as_path()));
+    let nets: Vec<_> = asked.iter().map(|(_, path)| Net::below(path)).collect();
     // SAFETY: all of it was made on this thread. While it runs the system calls the guard, here.
     let ended = unsafe { operation.PerformOperations() };
-    let mut seen = lock(&seen);
+    note(&asked, &mut lock(&seen), ended.err(), done);
+    for ((index, _), net) in asked.iter().zip(nets) {
+        let there = done.get(*index).and_then(Option::as_ref);
+        let there = there.and_then(|there| there.as_deref().ok());
+        if let Some(Err(error)) = net.map(|net| net.settle(there)) {
+            set(done, *index, Err(error));
+        }
+    }
+}
+
+/// Writes down what the guard saw become of each that was `asked` to go, and what the whole
+/// `failed` with.
+fn note(
+    asked: &[(usize, PathBuf)],
+    seen: &mut Seen,
+    failed: Option<windows::core::Error>,
+    done: &mut [Option<Thrown>],
+) {
     let is_one = asked.len() == 1;
     for (path, what) in std::mem::take(&mut seen.gone) {
         let is = |(_, asked): &&(usize, PathBuf)| is_one || *asked == path;
@@ -132,12 +173,13 @@ fn run(paths: &[PathBuf], which: &[usize], done: &mut [Option<Thrown>]) {
             set(done, index, what);
         }
     }
-    let [(index, path)] = asked.as_slice() else {
+    let [(index, _)] = asked else {
         return;
     };
     if seen.refused {
-        set(done, *index, Err(bins::refusal(path)));
-    } else if let Err(error) = ended
+        let text = "Windows would have deleted it for good instead of keeping it";
+        set(done, *index, Err(io::Error::other(text)));
+    } else if let Some(error) = failed
         && done.get(*index).is_some_and(Option::is_none)
     {
         set(done, *index, Err(wide::error(&error)));
@@ -170,25 +212,25 @@ fn item(path: &Path) -> io::Result<(IShellItem, PathBuf)> {
     if path.iter().skip(2).any(|name| unfit(name).is_some()) {
         return Err(odd());
     }
-    // The guard would see it as well, and yet: nothing is to be gone.
-    if bins::is_off_for(path) {
-        return Err(bins::refusal(path));
-    }
     let text = wide::text(path.as_os_str())?;
     // SAFETY: the text lives through the call.
     let item = unsafe { SHCreateItemFromParsingName(wide::pointer(&text), None) };
     let item: IShellItem = item.map_err(|error| {
-        if text.len() >= MAX_PATH as usize && std::fs::symlink_metadata(path).is_ok() {
+        if text.len() >= MAX_PATH as usize && fs::symlink_metadata(path).is_ok() {
             return io::Error::other("its path is too long for the Recycle Bin");
         }
         wide::error(&error)
     })?;
     let there = place(&item).ok_or_else(odd)?;
     // Old names of eight letters are written out in full.
-    let id = |path: &Path| itself(path, FILE_READ_ATTRIBUTES.0).and_then(|file| Id::of(&file));
-    if there == path || id(&there)? == id(path)? {
+    if there == path || id_at(&there)? == id_at(path)? {
         Ok((item, there))
     } else {
         Err(odd())
     }
+}
+
+/// Which file or folder is at `path`, a link itself.
+fn id_at(path: &Path) -> io::Result<Id> {
+    itself(&wide::whole(path)?, FILE_READ_ATTRIBUTES.0).and_then(|file| Id::of(&file))
 }

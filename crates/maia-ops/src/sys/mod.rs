@@ -1,6 +1,8 @@
 //! What differs between the systems.
 //!
 //! - `administrator`: doing something with an administrator's rights
+//! - `archives`: how the programs for archives speak
+//! - `checksum`: the digits that tell whether two files are the same
 //! - `copying`: one file into another, with all that is known of it
 //! - `disks`: which disk is under a path
 //! - `permissions`: changing what may be done with files and whose they are
@@ -20,4 +22,4 @@ mod system;
 #[cfg(unix)]
 mod unix;
 
-pub(crate) use system::{administrator, copying, disks, permissions, trash};
+pub(crate) use system::{administrator, archives, checksum, copying, disks, permissions, trash};

@@ -1,3 +1,5 @@
+pub(crate) mod archives;
+pub(crate) mod checksum;
 pub(crate) mod copying;
 pub(super) mod notes;
 pub(crate) mod permissions;

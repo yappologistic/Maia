@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 
 use maia_base::folder::About;
-use maia_testkit::{lend, link, no_text};
+use maia_testkit::{command_lines, lend, link, no_text};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode, over, read, set_mode, tree, until, write};
@@ -418,12 +418,10 @@ fn a_password_is_on_no_command_line() {
             compress_as(&[f.path("noise")], archive.clone(), Some(password)),
             false,
         );
-        let mut seen = false;
+        let mut seen = command_lines().is_none();
         let ours = f.root().to_str().unwrap();
         while !job.is_finished() {
-            for process in fs::read_dir("/proc").unwrap().flatten() {
-                let line = fs::read(process.path().join("cmdline")).unwrap_or_default();
-                let line = String::from_utf8_lossy(&line).replace('\0', " ");
+            for line in command_lines().into_iter().flatten() {
                 if line.contains(ours) {
                     seen |= line.contains(program);
                     assert!(!line.contains(password), "{line}");
@@ -984,6 +982,40 @@ fn names_a_locale_cannot_say_go_in_and_out() {
         }
         fs::remove_dir_all(f.path("out")).unwrap();
     }
+}
+
+#[test]
+fn names_in_every_script_go_in_and_out() {
+    if !installed(&["bsdtar"]) {
+        return;
+    }
+    let f = Fixture::new("scripts");
+    let names = ["Zoë.txt", "Привет.txt", "日本.txt", "🎉.txt"];
+    let sources = names.map(|name| f.write(&format!("in/{name}"), name));
+    let mut wrong = Vec::new();
+    for kind in ["zip", "tar.gz", "7z"] {
+        let archive = f.path(&format!("x.{kind}"));
+        let made = f.run(compress_as(&sources, archive.clone(), None));
+        let listed = f.engine.archives().list(&archive, &Cancel::new());
+        let mut listed: Vec<PathBuf> = match &listed {
+            Ok(listing) => listing.all().iter().map(|item| item.path.clone()).collect(),
+            Err(error) => vec![error.to_string().into()],
+        };
+        listed.sort_unstable();
+        let all = f.run(extract_from(&archive, &[], &f.folder("all")));
+        let some = f.run(extract_from(&archive, &names[1..], &f.folder("some")));
+        let mut expected = names.map(PathBuf::from).to_vec();
+        expected.sort_unstable();
+        let out = [tree(&f.path("all")).len(), tree(&f.path("some")).len()];
+        let is_well = made.is_ok() && all.is_ok() && some.is_ok();
+        if !is_well || listed != expected || out != [5, 3] {
+            let problems = [made.problems, all.problems, some.problems];
+            wrong.push(format!("{kind}: {listed:?} {out:?} {problems:?}"));
+        }
+        fs::remove_dir_all(f.path("all")).unwrap();
+        fs::remove_dir_all(f.path("some")).unwrap();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

@@ -60,7 +60,7 @@ pub(crate) fn make(path: &Path, side: u32, with: &Surroundings<'_>) -> Option<Pi
         .args(["-t", "-s", &side.to_string(), "-o"])
         .arg(&*out)
         .arg(path)
-        // What it works with lies among the temporary files.
+        // It has a sandbox of its own already. What it works with lies among the temporary files.
         .confined([&*out, &std::env::temp_dir()], Sockets::Own)
         .timeout(PATIENCE)
         .most_output(1 << 20)
@@ -130,19 +130,7 @@ mod tests {
         let sips = sips.args(["-s", "format", "tiff"]).arg(&photo);
         assert!(sips.arg("--out").arg(&tiff).run().unwrap().ok());
         let whole = picture::load(&photo, 1000).unwrap().size;
-        let Some(made) = make(&tiff, 64, &with) else {
-            let out = folder.join("out");
-            fs::create_dir(&out).unwrap();
-            let ask = |file: &Path| {
-                let tool = Tools::system().tool("qlmanage").unwrap();
-                tool.args(["-t", "-s", "64", "-o"]).arg(&out).arg(file)
-            };
-            let free = ask(&tiff).run();
-            let temp = std::env::temp_dir();
-            let shut = ask(&photo).confined([&out, &temp], Sockets::Own).run();
-            let made: Vec<_> = fs::read_dir(&out).unwrap().flatten().collect();
-            panic!("free: {free:#?}\nshut in: {shut:#?}\nmade: {made:?}");
-        };
+        let made = make(&tiff, 64, &with).unwrap();
         assert_eq!(made.size, whole);
         let [width, height] = made.pixels.size();
         assert!((32..=64).contains(&width.max(height)));

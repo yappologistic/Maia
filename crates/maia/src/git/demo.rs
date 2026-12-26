@@ -6,7 +6,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use maia_base::time;
 use maia_base::tool::Tools;
+use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
@@ -281,7 +283,7 @@ pub fn clean(root: &Path, tools: &Tools) -> io::Result<()> {
     ] {
         run(&["config", name, value])?;
     }
-    let stream = stream(maia_base::time::now());
+    let stream = stream(time::now());
     git(tools, root, &["fast-import", "--quiet"], &stream)?;
     run(&["reset", "-q", "--hard", "main"])
 }
@@ -365,37 +367,9 @@ pub fn in_conflict(root: &Path, tools: &Tools) -> io::Result<()> {
 
 /// Writes to `folder` what GitHub would have said of a person who doesn't exist.
 pub fn person(folder: &Path) -> io::Result<()> {
-    use maia_base::time::{format, now};
-    use serde_json::json;
-
     fs::create_dir_all(folder)?;
-    let now = now();
-    let stamp = |ago: i64| format(now - ago, "%Y-%m-%dT%H:%M:%SZ");
-    let levels = [
-        "NONE",
-        "FIRST_QUARTILE",
-        "SECOND_QUARTILE",
-        "THIRD_QUARTILE",
-        "FOURTH_QUARTILE",
-    ];
-    // Quiet weekends, a holiday, and otherwise as it comes.
-    let day = |ago: i64| {
-        let when = now - ago * DAY;
-        let weekday = (when / DAY + 4).rem_euclid(7);
-        let noise = (ago * 7 + ago * ago * 13 % 31) % 9;
-        let level = match (weekday, ago) {
-            (_, 180..=200) => 0,
-            (0 | 6, _) => (noise - 6).max(0),
-            _ => (noise / 2).min(4),
-        };
-        json!({
-            "date": format(when, "%Y-%m-%d"),
-            "contributionCount": level * 3,
-            "contributionLevel": levels.get(level as usize),
-            "weekday": weekday,
-        })
-    };
-    let days: Vec<_> = (0..364).rev().map(day).collect();
+    let now = time::now();
+    let stamp = |ago| stamp(now - ago);
     let who = |login: &str| json!({"login": login, "avatarUrl": ""});
     let language = |name: &str, color: &str, size: u32| json!({"size": size, "node": {"name": name, "color": color}});
     let repository = |name: &str, ago: i64, languages, releases| {
@@ -417,7 +391,7 @@ pub fn person(folder: &Path) -> io::Result<()> {
         "following": {"totalCount": 12},
         "organizations": {"nodes": [who("harbour"), who("pilots")]},
         "contributionsCollection": {"contributionCalendar": {
-            "totalContributions": 1318, "weeks": [{"contributionDays": days}]}},
+            "totalContributions": 1318, "weeks": [{"contributionDays": year(now)}]}},
         "repositories": {"totalCount": 9, "nodes": [
             repository("harbor", 75 * DAY,
                 json!([language("Rust", "#dea584", 620), language("Shell", "#89e051", 90)]),
@@ -428,13 +402,60 @@ pub fn person(folder: &Path) -> io::Result<()> {
                 json!([])),
         ]},
     }}});
+    let badges = json!([
+        ["pull-shark", "Pull Shark", 3, 2],
+        ["starstruck", "Starstruck", 1, 4],
+        ["quickdraw", "Quickdraw", 0, 1],
+        ["galaxy-brain", "Galaxy Brain", 2, 1],
+    ]);
+    for (name, value) in [("who", answer), ("lately", lately(now)), ("badges", badges)] {
+        fs::write(folder.join(format!("{name}.json")), value.to_string())?;
+    }
+    Ok(())
+}
+
+fn stamp(when: i64) -> String {
+    time::format(when, "%Y-%m-%dT%H:%M:%SZ")
+}
+
+/// What was contributed on each day of a year.
+fn year(now: i64) -> Vec<Value> {
+    let levels = [
+        "NONE",
+        "FIRST_QUARTILE",
+        "SECOND_QUARTILE",
+        "THIRD_QUARTILE",
+        "FOURTH_QUARTILE",
+    ];
+    // Quiet weekends, a holiday, and otherwise as it comes.
+    let day = |ago: i64| {
+        let when = now - ago * DAY;
+        let weekday = (when / DAY + 4).rem_euclid(7);
+        let noise = (ago * 7 + ago * ago * 13 % 31) % 9;
+        let level = match (weekday, ago) {
+            (_, 180..=200) => 0,
+            (0 | 6, _) => (noise - 6).max(0),
+            _ => (noise / 2).min(4),
+        };
+        json!({
+            "date": time::format(when, "%Y-%m-%d"),
+            "contributionCount": level * 3,
+            "contributionLevel": levels.get(level as usize),
+            "weekday": weekday,
+        })
+    };
+    (0..364).rev().map(day).collect()
+}
+
+/// The last commits of their repositories.
+fn lately(now: i64) -> Value {
     let commit = |name: &str, hash: &str, ago: i64, title: &str| {
         json!({
-            "oid": hash, "messageHeadline": title, "committedDate": stamp(ago),
+            "oid": hash, "messageHeadline": title, "committedDate": stamp(now - ago),
             "url": format!("https://github.com/ada-lovelace/{name}/commit/{hash}"),
         })
     };
-    let lately = json!({"data": {"viewer": {"repositories": {"nodes": [
+    json!({"data": {"viewer": {"repositories": {"nodes": [
         {"nameWithOwner": "ada-lovelace/harbor", "defaultBranchRef": {"target": {"history": {"nodes": [
             commit("harbor", "4be1a0c2d3e4f5061728394a5b6c7d8e9f001122", 3 * HOUR, "Read when the ships are due"),
             commit("harbor", "5cf2b1d3e4f5061728394a5b6c7d8e9f00112233", 12 * DAY, "Merge the tides"),
@@ -444,15 +465,5 @@ pub fn person(folder: &Path) -> io::Result<()> {
             commit("tables", "7e14d3f5061728394a5b6c7d8e9f001122334455", 2 * DAY, "Round to the nearest minute, not the one before"),
             commit("tables", "8f25e406172839405b6c7d8e9f00112233445566", 41 * DAY, "Begin a table of Bernoulli numbers"),
         ]}}}},
-    ]}}}});
-    let badges = json!([
-        ["pull-shark", "Pull Shark", 3, 2],
-        ["starstruck", "Starstruck", 1, 4],
-        ["quickdraw", "Quickdraw", 0, 1],
-        ["galaxy-brain", "Galaxy Brain", 2, 1],
-    ]);
-    for (name, value) in [("who", answer), ("lately", lately), ("badges", badges)] {
-        fs::write(folder.join(format!("{name}.json")), value.to_string())?;
-    }
-    Ok(())
+    ]}}}})
 }

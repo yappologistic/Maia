@@ -67,9 +67,6 @@ const SYSTEMS: [&str; 10] = [
     "cfg!(windows",
 ];
 
-/// Crates that still have such code between the rest. None may join them.
-const MIXED: &[&str] = &["crates/maia/"];
-
 /// Whether `path` may know the system: below a folder `sys`, which has one interface for all.
 fn knows_the_system(path: &str) -> bool {
     path.contains("/src/sys/") || path.starts_with("xtask/") || path.ends_with("/src/sys.rs")
@@ -97,7 +94,7 @@ pub(super) fn check(path: &str, text: &str, problems: &mut Vec<String>) {
             "it has more than {LONGEST} lines; give each idea a file"
         ));
     }
-    let is_shared = !knows_the_system(path) && !MIXED.iter().any(|crate_| path.starts_with(crate_));
+    let is_shared = !knows_the_system(path);
     for (number, line) in lines(text) {
         let said = line.trim_start();
         if said.starts_with("//") {

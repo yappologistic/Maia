@@ -388,7 +388,9 @@ fn the_file_has_its_old_shape_and_what_is_broken_in_it_is_left_out() {
     let f = Fixture::new("shape");
     let file = f.root().parent().unwrap().join("undo.json");
     let there = f.write("b.txt", "b");
-    let (there, now) = (there.display(), time::now());
+    // As it is written in JSON.
+    let there = there.display().to_string().replace('\\', "\\\\");
+    let now = time::now();
     let text = format!(
         r#"{{"undo":[
             {{"at":1000,"label":"Too old","kind":{{"Created":["{there}"]}}}},

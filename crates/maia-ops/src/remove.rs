@@ -8,6 +8,7 @@ mod seen;
 mod tests;
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -174,7 +175,7 @@ impl Removal<'_> {
                     .checkpoint()
                     .and_then(|()| {
                         above.with(|open| {
-                            self.known(open, &above.path, name)?;
+                            let _held = self.known(open, &above.path, name)?;
                             open.enter(name)
                         })
                     })
@@ -200,7 +201,7 @@ impl Removal<'_> {
                 for (name, _) in folder.names.get(start..end).unwrap_or_default() {
                     let gone = self.checkpoint().and_then(|()| {
                         folder.with(|open| {
-                            self.known(open, &folder.path, name)?;
+                            let _held = self.known(open, &folder.path, name)?;
                             match open.remove_file(name) {
                                 // Someone else was quicker, which is just as well.
                                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -227,11 +228,16 @@ impl Removal<'_> {
         self.state.map_or(Ok(()), State::check)
     }
 
-    /// An error when `name` is not what was copied.
-    fn known(&self, folder: &folder::Folder, path: &Path, name: &OsStr) -> io::Result<()> {
+    /// An error when `name` is not what was copied. It stays that while what comes back is there.
+    fn known(
+        &self,
+        folder: &folder::Folder,
+        path: &Path,
+        name: &OsStr,
+    ) -> io::Result<Option<File>> {
         match self.seen {
-            Some(seen) if !seen.is_same(folder, path, name) => Err(has_changed()),
-            _ => Ok(()),
+            Some(seen) => seen.hold(folder, path, name),
+            None => Ok(None),
         }
     }
 
