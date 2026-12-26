@@ -1,5 +1,6 @@
 //! Writing tags: into a new file beside the old one, which then goes to the trash.
 
+use std::hash::{DefaultHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ use maia_base::work::lock;
 use super::{Changes, Cover, ending, holds_cover};
 use crate::ffmpeg::{self, ffmpeg, file};
 use crate::job::Work;
-use crate::job::program::Program;
+use crate::job::program::{Program, Said};
 use crate::landing::Old;
 use crate::renew::Renewal;
 use crate::side_by_side::{at_once, each};
@@ -88,5 +89,39 @@ fn write_one(work: &Work<'_>, path: &Path, changes: &Changes) -> io::Result<Old>
     if part.look()?.size == 0 {
         return Err(io::Error::other("ffmpeg wrote nothing"));
     }
+    if sound(work, renewal.path(), format)? != sound(work, &part.path(), format)? {
+        return Err(io::Error::other(
+            "ffmpeg would have changed the sound too, so it stays as it was",
+        ));
+    }
     renewal.finish(&part, work)
+}
+
+/// What tells the sound of a file from another: all that is in it, as it is stored.
+fn sound(work: &Work<'_>, path: &Path, format: &str) -> io::Result<u64> {
+    // The first and the last of it are cut by the times there. Other kinds may count them anew.
+    let with_times = matches!(format, "ogg" | "opus");
+    let tool = ffmpeg::listing(work.tools)?
+        .arg("-i")
+        .arg(file(path))
+        .args(["-map", "0:a", "-c", "copy", "-f", "framehash", "-"]);
+    let mut hash = DefaultHasher::new();
+    let ended = Program::new(work.state, tool).run(|said| {
+        if let Said::Out(line) = said
+            && !line.starts_with(b"#")
+        {
+            // "0, 128, 128, 576, 60, 8b0f…": the track, two times, how long, its bytes, its hash.
+            // After those may be what else is known of it, which in an Ogg are the tags.
+            let parts = line.split(|byte| *byte == b',').take(6);
+            for part in parts.skip(if with_times { 0 } else { 4 }) {
+                hash.write(part.trim_ascii());
+            }
+        }
+        false
+    })?;
+    if ended.ok {
+        Ok(hash.finish())
+    } else {
+        Err(io::Error::other("ffmpeg can't read it"))
+    }
 }
