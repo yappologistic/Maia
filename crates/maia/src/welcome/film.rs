@@ -5,7 +5,7 @@ use std::path::Path;
 
 use maia_config::Command;
 use maia_ui::{found, hairline, icons, key_caps, line, style};
-use rune::{El, Icon, Spring};
+use rune::{El, Icon};
 
 use crate::app::App;
 use crate::files::sign;
@@ -15,9 +15,6 @@ use crate::keys::caps;
 const SIZE: [f32; 2] = [600.0, 390.0];
 /// Under it: what is pressed.
 const KEYS: f32 = 64.0;
-/// How things go from one place to another in a film. Slower than in the window itself: here it
-/// is what one looks at.
-pub const GLIDE: Spring = Spring::new(0.42, 0.0);
 
 /// Something that is shown act by act.
 #[derive(Clone, Copy)]

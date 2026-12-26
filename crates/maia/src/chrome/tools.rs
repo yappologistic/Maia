@@ -27,9 +27,11 @@ const NARROW: f32 = 520.0;
 const TIGHT: f32 = 380.0;
 /// One narrower than this has only the way back, the filter and the menu beside the path.
 pub const TINY: f32 = 280.0;
-/// A button with the gap after it, and what the bar has besides its buttons, filter and path.
+/// A button with the gap after it, what the bar has besides its buttons, filter and path, and
+/// the room around a path.
 const BUTTON: f32 = 30.0;
-const EDGES: f32 = 36.0;
+const EDGES: f32 = 28.0;
+const AROUND: f32 = 10.0;
 
 /// What a bar has room for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,7 +67,8 @@ impl Fit {
             return fit;
         }
         // The last folder of the path is worth more than an empty field.
-        let has_room = !is_narrow && wide - fit.taken() - FILTER >= least;
+        let ways = fit.taken() + BUTTON + AROUND;
+        let has_room = !is_narrow && wide - ways - FILTER >= least;
         if is_list && (filters || has_room) {
             fit.filter = Some(if filters && wide > 700.0 {
                 USED
@@ -73,7 +76,7 @@ impl Fit {
                 FILTER
             });
         }
-        // Back, and the button that a filter is where it has no field.
+        // Where the filter has no field it is a button.
         let more = if is_list && fit.filter.is_none() {
             2.0
         } else {
@@ -95,7 +98,7 @@ impl Fit {
 /// The bar of `panel` over its list.
 pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    let is_list = tab.page.is_none();
+    let is_list = !tab.hides_list();
     let types_path = matches!(&app.typing_path, Some((typed, _)) if *typed == id);
     let filters = !types_path && (is_filtered(tab) || app.filtering == Some(id));
     let fit = Fit::new(rect.w, least(app, panel), is_list, filters);
@@ -280,7 +283,11 @@ mod tests {
 
     /// What is on a bar of `wide` with this in it, and how wide all of that is.
     fn total(fit: Fit, is_list: bool) -> f32 {
-        let back = if fit.path.is_some() { BUTTON } else { 0.0 };
+        let back = if fit.path.is_some() {
+            BUTTON + AROUND
+        } else {
+            0.0
+        };
         let filter = if is_list { BUTTON } else { 0.0 };
         fit.taken() + back + fit.path.unwrap_or_default() + fit.filter.unwrap_or(filter)
     }

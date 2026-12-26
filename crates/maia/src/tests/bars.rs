@@ -40,7 +40,7 @@ fn a_ribbon_after_the_path_keeps_the_folder_among_the_bookmarks() {
     assert_eq!(stage.app().saved.bookmarks, [work]);
     let ribbon = stage.called("button", "Remove Bookmark");
     stage.click(&ribbon);
-    assert!(stage.window.state.saved.bookmarks.is_empty());
+    assert_eq!(stage.window.state.saved.bookmarks.len(), 0);
 }
 
 #[test]

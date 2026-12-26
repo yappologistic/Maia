@@ -14,8 +14,6 @@ use crate::find::{name_of, short};
 const HEAD: f32 = 28.0;
 /// A name with two lines of what is in the file.
 const TALL: f32 = 70.0;
-/// The height the list has room for, whatever is in it: the sheet does not jump while one types.
-const ROOM: f32 = 420.0;
 /// Letters of a passage before the first word that was asked for.
 const LEAD: usize = 30;
 
@@ -42,7 +40,7 @@ pub(super) fn view(it: &Everywhere, app: &App, cx: &mut Cx<App>) -> El {
             |_: &mut App, _: &mut Tx| {},
         );
     let list = if count > 0 {
-        rows(LIST, count, high, one)
+        rows(app, LIST, count, high, one)
     } else if it.asked().is_empty() {
         rune::el()
     } else {
@@ -51,11 +49,8 @@ pub(super) fn view(it: &Everywhere, app: &App, cx: &mut Cx<App>) -> El {
     let keys: [(&[&str], &str); 2] = [(&["Enter"], "Show"), (&["Ctrl", "Enter"], "New tab")];
     Finder::new(look, "everywhere", "Search Everywhere", field)
         .width(680.0)
-        .height(52.0 + 37.0 + ROOM)
-        .body(
-            std::iter::once(rune::col().w_full().grow(1.0).min_h(0.0).child(list))
-                .chain(note(it, app)),
-        )
+        .body([list])
+        .body(note(it, app))
         .foot([status(look, told(it, app))])
         .foot(hints(look, rows::wide(cx), &keys))
         .el(|app: &mut App, _: &mut Tx| app.close_dialog())

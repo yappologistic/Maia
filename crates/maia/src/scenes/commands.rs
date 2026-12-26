@@ -99,7 +99,9 @@ pub(super) const ALL: &[Scene] = &[
         app.soon(|app, tx| {
             app.run(Command::MainMenu, tx);
             // Once the menu has come.
-            app.soon(|app, _| app.soon(|app, _| app.soon(|app, _| app.soon(App::show_hints))));
+            app.soon(|app, _| {
+                app.soon(|app, _| app.soon(|app, _| app.soon(|_, tx| App::show_hints(tx))));
+            });
         });
     }),
     ("cmd-tabs", |app| {

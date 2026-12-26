@@ -180,7 +180,7 @@ fn tagged(targets: Vec<Target>, window: (f32, f32)) -> Vec<Tag> {
 
 impl App {
     /// Shows the tags.
-    pub fn show_hints(&mut self, tx: &mut Tx) {
+    pub fn show_hints(tx: &mut Tx) {
         tx.read_elements(move |app: &mut App, elements, _| {
             let targets = targets(elements);
             if targets.is_empty() {

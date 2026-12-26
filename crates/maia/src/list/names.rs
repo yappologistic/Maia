@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use maia_fs::view::View;
 use maia_ui::{Look, style};
-use rune::{Cursor, El, Transition, Tx, WheelEvent};
+use rune::{Cursor, El, Tx, WheelEvent};
 
 use super::{
-    Flow, Laid, Line, ROW, Sizes, Ways, glide::glides, handled, heading, item_key, keeps_place,
-    sign_of, tells_what_is_seen,
+    Flow, Laid, Line, ROW, Sizes, Ways, handled, heading, item_key, keeps_place, sign_of,
+    tells_what_is_seen,
 };
 use crate::app::App;
 use crate::panel::Panel;
@@ -139,7 +139,7 @@ fn column(app: &App, panel: &Panel, laid: &Laid, at: usize) -> El {
             };
             body.pt(above).children(items.iter().map(|id| {
                 let name = name(app, panel, *id, high);
-                glides(tab, *id, rune::row().h(high).w_full().child(name))
+                rune::row().h(high).w_full().child(name)
             }))
         }
         None => body,
@@ -171,7 +171,6 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .w_full()
         .px(8.0)
         .items_center()
-        .transition(Transition::none())
         .cursor(Cursor::Default)
         .child(handled(app, panel.id, tab, id, grip, true))
         .child(rune::el().grow(1.0))

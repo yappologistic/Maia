@@ -253,3 +253,120 @@ fn back_and_up_leave_the_list_of_everything_below_first() {
     stage.run(Command::Up);
     assert_eq!(here(&stage), (stage.path(""), false));
 }
+
+struct Side;
+
+impl crate::page::Page for Side {
+    fn title(&self) -> String {
+        "Side".into()
+    }
+
+    fn icon(&self) -> &'static rune::Icon {
+        &maia_ui::icons::CLOCK
+    }
+
+    fn stands_aside(&self) -> bool {
+        true
+    }
+
+    fn goes_along(&self, place: &Path) -> bool {
+        place.ends_with("in") || place.ends_with("deep")
+    }
+
+    fn view(&self, app: &App, panel: &crate::panel::Panel, room: [f32; 2]) -> rune::El {
+        rune::col()
+            .size(room[0], room[1])
+            .children(crate::page::buttons(app, panel.id))
+            .child(rune::text("A page"))
+    }
+}
+
+/// A window on `in`, with a page that can stand beside the list.
+fn beside(size: (f32, f32)) -> Stage {
+    let mut stage = Stage::sized(size, &["in/a.txt", "in/b.txt", "in/deep/c.txt"]);
+    stage.go("in");
+    stage.window.update(|app, _| app.open_page(Side));
+    stage.rest();
+    stage
+}
+
+#[test]
+fn a_page_stands_beside_the_list_where_there_is_room_and_over_it_elsewhere() {
+    let both = |stage: &Stage| (stage.shows("A page"), stage.shows("a.txt"));
+    let mut stage = beside((1100.0, 700.0));
+    assert_eq!(both(&stage), (true, true));
+    assert_eq!(stage.window.state.title_of(stage.window.state.tab()), "in");
+    // The whole panel at a key, and at a button.
+    stage.press("ctrl shift i");
+    assert_eq!(both(&stage), (true, false));
+    let id = stage.app().panels.active();
+    stage.click(&format!("page/{id}/wide"));
+    assert_eq!(both(&stage), (true, true));
+    stage.press("escape");
+    assert_eq!(both(&stage), (false, true));
+
+    let mut stage = beside((560.0, 700.0));
+    assert_eq!(both(&stage), (true, false));
+    assert!(!stage.app().can(Command::WidenPage));
+    stage.press("escape");
+    assert_eq!(both(&stage), (false, true));
+}
+
+#[test]
+fn a_list_stays_where_it_is_when_something_comes_beside_it_or_over_it() {
+    let names: Vec<String> = (0..200).map(|n| format!("{n:03}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::sized((1100.0, 700.0), &names);
+    stage.press("end");
+    let last = |stage: &Stage| stage.shows("199.txt");
+    assert!(last(&stage));
+    stage.run(Command::ToggleInspector);
+    assert!(last(&stage), "with a preview");
+    stage.window.update(|app, _| app.open_page(Side));
+    stage.rest();
+    assert!(last(&stage) && stage.shows("A page"));
+    stage.press("ctrl shift i");
+    stage.press("ctrl shift i");
+    assert!(last(&stage), "after a page had everything");
+    stage.window.update(|app, _| app.open_page(Blank));
+    stage.rest();
+    stage.press("escape");
+    assert!(last(&stage), "after another stood over it");
+}
+
+#[test]
+fn keys_are_for_the_list_or_for_the_page_beside_it() {
+    let mut stage = beside((1100.0, 700.0));
+    // The page has them when it opens, and then nothing is done to a file.
+    stage.press("ctrl a");
+    stage.press("delete");
+    assert_eq!(stage.names().len(), 3);
+    stage.press("tab");
+    stage.press("down");
+    stage.press("down");
+    assert_eq!(stage.chosen(), ["a.txt"]);
+    assert!(stage.app().can(Command::Trash));
+    stage.press("shift tab");
+    assert!(!stage.app().can(Command::Trash));
+    let b = stage.item("b.txt");
+    stage.click(&b);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    assert!(stage.app().can(Command::Trash));
+    // Escape is for the list now, and leaves the page alone.
+    stage.press("escape");
+    assert!(stage.chosen().is_empty() && stage.shows("A page"));
+}
+
+#[test]
+fn a_page_beside_the_list_goes_along_as_far_as_it_says() {
+    let mut stage = beside((1100.0, 700.0));
+    stage.go("in/deep");
+    assert!(stage.shows("A page") && stage.shows("c.txt"));
+    stage.go("");
+    assert!(!stage.shows("A page"));
+    // The preview takes its place, and gives it back.
+    stage.go("in");
+    stage.window.update(|app, _| app.open_page(Side));
+    stage.run(Command::ToggleInspector);
+    assert!(!stage.shows("A page") && stage.app().panels.now().inspector);
+}

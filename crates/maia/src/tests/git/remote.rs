@@ -10,6 +10,7 @@ fn with_remote() -> Stage {
     stage.git(&["push", "--quiet", "origin", "main~1:refs/heads/main"]);
     stage.git(&["fetch", "--quiet"]);
     stage.run(Command::Refresh);
+    stage.app().pages.fills = true;
     stage
 }
 

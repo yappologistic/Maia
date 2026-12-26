@@ -146,8 +146,7 @@ pub fn meter(look: &Look, share: f32, color: Color) -> El {
                 .h_full()
                 .w_frac(share)
                 .radius(look.corner(2.0))
-                .fill(color)
-                .motion(look.calm()),
+                .fill(color),
         )
 }
 

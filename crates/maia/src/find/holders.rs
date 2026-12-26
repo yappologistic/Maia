@@ -11,8 +11,6 @@ use crate::dialog::{Dialog, News};
 
 const LIST: &str = "holders/list";
 const FIELD: &str = "holders/field";
-/// The rows the sheet has room for before it scrolls.
-const SHOWN: usize = 8;
 
 struct Users {
     holders: Holders,
@@ -171,16 +169,10 @@ impl Dialog for Users {
                 rows::nothing_alone(LIST, note)
             }
         } else if self.ports {
-            rows(LIST, count, |_, _| TWO, one)
+            rows(app, LIST, count, |_, _| TWO, one)
         } else {
-            rows_alone(LIST, count, self.at, |_, _| TWO, one)
+            rows_alone(app, LIST, count, self.at, |_, _| TWO, one)
         };
-        let list = rune::col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .h(rows::high(count.clamp(2, SHOWN), TWO))
-            .child(list);
         Sheet::new(look, "holders", self.holders.title())
             .about(self.about.clone())
             .icon(&icons::PLUG)

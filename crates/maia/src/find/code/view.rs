@@ -98,7 +98,7 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
         ),
     ];
     let list = if count > 0 {
-        rows(LIST, count, high, one)
+        rows(app, LIST, count, high, one)
     } else if let Some(why) = &code.wrong {
         let why = words(
             format!("Not a regular expression: {why}"),
@@ -123,8 +123,7 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
         .then(|| spinner(look, 14.0, look.colors.quiet));
     Finder::new(look, "code", "Search Code", field)
         .width(920.0)
-        .height(680.0)
-        .top(40.0)
+        .most(560.0)
         .bar([place, files.grow(1.0).min_w(160.0)])
         .bar(more.map(|it| choice(app, code, it)))
         .body([list])

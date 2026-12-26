@@ -10,6 +10,7 @@ use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
 use crate::dialog::Dialog;
+use crate::finder::whole;
 use crate::list::lit;
 use crate::signs;
 
@@ -81,13 +82,16 @@ pub fn reveal(tx: &mut Tx, key: &str, at: usize) {
     tx.scroll_into_view_in(key, row_key(key, at));
 }
 
-/// A list of `count` rows as high as `high` says, which draws only those on screen.
+/// A list of `count` rows as high as `high` says, which draws only those on screen. It is as high
+/// as they are, until there is no more room.
 pub fn rows(
+    app: &App,
     key: &'static str,
     count: usize,
     high: impl Fn(&App, usize) -> f32 + 'static,
     row: impl Fn(&App, usize) -> El + 'static,
 ) -> El {
+    let whole = whole((0..count).map(|at| high(app, at)));
     let inside = rune::col()
         .key(format!("{key}/rows"))
         .w_full()
@@ -103,6 +107,7 @@ pub fn rows(
         .key(key)
         .w_full()
         .grow(1.0)
+        .flex_basis(whole + EDGE * 2.0)
         .shrink()
         .min_h(0.0)
         .padding(EDGE)
@@ -116,13 +121,14 @@ pub fn rows(
 /// The same for a sheet without a field: the list has the keyboard, and the row `at` is where it
 /// is.
 pub fn rows_alone(
+    app: &App,
     key: &'static str,
     count: usize,
     at: usize,
     high: impl Fn(&App, usize) -> f32 + 'static,
     row: impl Fn(&App, usize) -> El + 'static,
 ) -> El {
-    rows(key, count, high, row)
+    rows(app, key, count, high, row)
         .focusable(true)
         .autofocus()
         .no_focus_ring()

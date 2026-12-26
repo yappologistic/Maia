@@ -9,7 +9,6 @@ mod aside;
 mod bars;
 mod boxes;
 mod foot;
-mod glide;
 mod ribbon;
 mod sizes;
 mod titles;

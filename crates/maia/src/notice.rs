@@ -2,7 +2,7 @@
 
 use maia_config::Command;
 use maia_ui::{Button, Look, dot, style, words};
-use rune::{Easing, El, LoopSpec, Transition, Tx, WakeKey};
+use rune::{Easing, El, LoopSpec, Tx, WakeKey};
 
 use crate::app::App;
 use crate::keys;
@@ -203,12 +203,6 @@ fn card(app: &App, notice: &Notice) -> El {
         .items_center()
         .max_w(520.0)
         .role("status")
-        .motion(look.calm())
-        .transition(if look.still {
-            Transition::none()
-        } else {
-            Transition::opacity().combined(Transition::offset(0.0, 10.0))
-        })
         .on_hover_change(move |app: &mut App, is_on, _: &mut Tx| app.notices.hold(id, is_on))
         .children((notice.tone == Tone::Wrong).then(|| dot(c.danger, 8.0)))
         .child(
@@ -232,6 +226,7 @@ fn time_left(look: &Look, notice: &Notice, is_held: bool) -> El {
     let runs = LoopSpec::slide(notice.stays(), [0.0, 0.0], [-1.0, 0.0])
         .easing(Easing::LINEAR)
         .follow_clock(true)
+        .essential(true)
         .fps(20.0);
     rune::el()
         .pin(Some(12.0), None, Some(12.0), Some(0.0))

@@ -37,6 +37,7 @@ impl SpaceUsed {
             nothing(look, "This folder is empty")
         } else {
             rows_alone(
+                app,
                 LIST,
                 count,
                 self.space.cursor(),

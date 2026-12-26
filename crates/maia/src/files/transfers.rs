@@ -305,11 +305,7 @@ impl Dialog for Panel {
             .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
             .child(Self::top(app, &working))
             .child(list);
-        let sheet = look
-            .float(sheet, style::SHEET)
-            .clip_soft(0.0)
-            .transition(look.pops())
-            .motion(look.quick());
+        let sheet = look.float(sheet, style::SHEET).clip_soft(0.0);
         rune::el()
             .key("transfers/layer")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -514,7 +510,7 @@ impl App {
     /// Where the chip is when the panel at the corner has no foot.
     pub fn loose_chip(&self, panels: &[(crate::panels::Id, Rect)]) -> Option<El> {
         let (id, _) = panels.last()?;
-        self.panels.get(*id)?.tab().page.as_ref()?;
+        self.panels.get(*id).filter(|it| it.tab().hides_list())?;
         let chip = chip(self, false)?;
         let place = rune::row()
             .pin(None, None, Some(style::GAP + 8.0), Some(style::GAP + 8.0))

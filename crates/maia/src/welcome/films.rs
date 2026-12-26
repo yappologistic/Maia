@@ -4,9 +4,9 @@ use std::path::Path;
 
 use maia_config::Command;
 use maia_ui::{dot, found, icons, key_caps, line, style};
-use rune::{Color, El, Spring};
+use rune::{Color, Easing, El, LoopSpec};
 
-use super::film::{CAMERA, Film, GLIDE, HOME, Ink, Row, Scene, row};
+use super::film::{CAMERA, Film, HOME, Ink, Row, Scene, row};
 use crate::files::sign;
 use crate::keys::caps;
 use crate::palette::sign as sign_of;
@@ -497,17 +497,20 @@ pub fn click(it: &Scene<'_>, two: bool, high: f32) -> El {
             .radius(13.0)
             .border(2.0, c.accent)
     });
-    let [x, y] = if it.act == 0 {
-        [190.0, 116.0]
-    } else {
-        [104.0, 72.0]
-    };
     let pointer = rune::el()
-        .pin(Some(0.0), Some(0.0), None, None)
-        .offset(x, y)
-        .offset_motion(if look.still { Spring::NONE } else { GLIDE })
+        .key("pointer")
+        .pin(Some(104.0), Some(72.0), None, None)
         .children(ring)
         .child(rune::icon(&icons::MOUSE_POINTER_2, 18.0).color(c.ink));
+    // It comes from the side in the first act. The way is told in its own size.
+    let comes = LoopSpec::slide(0.6, [4.8, 2.4], [0.0, 0.0])
+        .easing(Easing::EASE_OUT)
+        .essential(true);
+    let pointer = if it.act == 0 && !look.still {
+        pointer.looping(comes).loop_times(1)
+    } else {
+        pointer
+    };
     rune::col()
         .h(high)
         .padding(10.0)

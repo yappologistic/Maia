@@ -20,7 +20,6 @@ pub fn check(look: &Look, on: bool, some: bool) -> El {
         .radius(look.corner(4.5))
         .fill(if filled { c.accent } else { c.sheet })
         .border(1.0, if filled { c.accent } else { c.faint })
-        .motion(look.quick())
         .children(filled.then(|| rune::icon(sign, 12.0).color(c.on_accent)))
 }
 
@@ -54,14 +53,12 @@ pub fn switch<S: 'static>(
         .size(side, side)
         .radius(look.corner(side * 0.5))
         .fill(knob)
-        .shadow(1.0, 2.0, c.shadow.alpha(0.25))
-        .motion(look.quick());
+        .shadow(1.0, 2.0, c.shadow.alpha(0.25));
     let track = rune::el()
         .pin(Some(0.0), Some(over), None, None)
         .size(width, height)
         .radius(look.corner(height * 0.5))
-        .fill(ground)
-        .motion(look.quick());
+        .fill(ground);
     let whole = rune::el()
         .key(key.into())
         .size(width, height + 2.0 * over)
@@ -328,8 +325,6 @@ impl<'a> Select<'a> {
             .max_h(320.0)
             .padding(4.0)
             .raise()
-            .transition(look.pops())
-            .motion(look.quick())
             .modal(true, move |state: &mut S| show(state, false))
             .child(list);
         rune::row()

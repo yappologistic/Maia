@@ -1,6 +1,6 @@
 //! The sizes of type, corners and spaces.
 
-use rune::{Family, Spring, TextStyle};
+use rune::{Family, TextStyle};
 
 /// Numbers all as wide as each other, so that columns of them line up.
 const EVEN: &str = "'tnum' 1";
@@ -49,8 +49,3 @@ pub const FOOT: f32 = 30.0;
 pub const GAP: f32 = 8.0;
 /// The height of a button and a field.
 pub const HIGH: f32 = 30.0;
-
-/// What answers the hand: hover, a switch, a selection.
-pub const QUICK: Spring = Spring::new(0.14, 0.0);
-/// What comes and goes: menus, dialogs, panels.
-pub const CALM: Spring = Spring::new(0.22, 0.0);

@@ -78,7 +78,7 @@ impl Tabs {
 
 impl Finds for Tabs {
     const KEY: &'static str = "tabsearch";
-    const SIZE: [f32; 2] = [560.0, 420.0];
+    const WIDTH: f32 = 560.0;
 
     fn label(&self) -> String {
         "Search open and closed tabs".into()

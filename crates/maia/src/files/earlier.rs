@@ -131,7 +131,7 @@ fn end_of(path: &Path) -> String {
 
 impl Finds for Earlier {
     const KEY: &'static str = "earlier";
-    const SIZE: [f32; 2] = [560.0, 480.0];
+    const WIDTH: f32 = 560.0;
 
     fn high(&self, _: usize) -> f32 {
         52.0

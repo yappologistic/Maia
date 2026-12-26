@@ -204,7 +204,7 @@ impl App {
         for moment in found.tabs {
             let tabs = self.panels.now().tabs();
             let known = tabs.iter().position(|tab| {
-                found.again && tab.path == moment.path && !tab.flat && tab.page.is_none()
+                found.again && tab.path == moment.path && !tab.flat && !tab.hides_list()
             });
             match known {
                 Some(at) => {
