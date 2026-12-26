@@ -18,7 +18,7 @@ pub(crate) struct PrivateBus {
 impl PrivateBus {
     /// `None` where `dbus-daemon` is not installed.
     pub(crate) fn start(folder: &Path) -> Option<Self> {
-        let daemon = Tools::system().tool("dbus-daemon").ok()?;
+        let daemon = maia_testkit::found("dbus-daemon", Tools::system().tool("dbus-daemon").ok())?;
         let address = format!("unix:path={}", folder.join("bus").display());
         let config = folder.join("bus.conf");
         let text = format!(

@@ -6,12 +6,16 @@
     reason = "a test that cannot have what it needs has to stop there"
 )]
 
+mod needs;
 mod sys;
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+pub use needs::{
+    ADMINISTRATOR, JUNCTIONS, MOUNTING, NO_TEXT, PIPES, TAGS, found, has, needs, needs_one,
+};
 pub use sys::*;
 
 /// A folder of its own for one test, which goes with everything in it when the test is over.

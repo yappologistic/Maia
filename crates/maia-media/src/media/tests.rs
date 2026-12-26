@@ -252,7 +252,8 @@ fn pages_are_drawn_as_they_are() {
     }
     let folder = Folder::new();
     let path = folder.file("two pages.pdf", two_pages());
-    let Some(pdf) = Pdf::open(&path, &tools, &cancel) else {
+    let opened = Pdf::open(&path, &tools, &cancel);
+    let Some(pdf) = maia_testkit::found("a program that draws pages", opened) else {
         // Without Poppler, or with one that does not run when it is shut in.
         assert!(!Pdf::can(&Tools::stand_ins(&folder)));
         return;

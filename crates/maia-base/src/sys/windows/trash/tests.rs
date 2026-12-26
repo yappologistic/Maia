@@ -78,8 +78,7 @@ fn what_no_bin_takes_stays() {
     fs::write(&here, "precious").unwrap();
     let (drive, rest) = here.to_str().unwrap().split_once(r":\").unwrap();
     let there = PathBuf::from(format!(r"\\localhost\{drive}$\{rest}"));
-    if !there.exists() {
-        eprintln!("this computer shares nothing with itself: skipped");
+    if !maia_testkit::has("a computer that shares with itself", there.exists()) {
         return;
     }
     let refused = throw(&[there, folder.join("not there")]);

@@ -113,6 +113,7 @@ name = "maia-base"
 version = "0.8.0"
 dependencies = [
  "libc",
+ "maia-testkit",
  "memchr",
  "objc2",
  "objc2-foundation",

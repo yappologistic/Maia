@@ -236,7 +236,8 @@ mod tests {
     #[test]
     fn tags_are_written_before_the_window_goes() {
         let mut stage = Stage::new(&["a.txt"]);
-        if maia_fs::tags::write(&stage.path("a.txt"), &["old".to_owned()]).is_err() {
+        let kept = maia_fs::tags::write(&stage.path("a.txt"), &["old".to_owned()]);
+        if !maia_testkit::has(maia_testkit::TAGS, kept.is_ok()) {
             return;
         }
         let tags = |stage: &Stage| maia_fs::tags::read(&stage.path("a.txt"));
