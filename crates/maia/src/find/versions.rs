@@ -6,7 +6,8 @@ mod preview;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use maia_base::{mounts, say, the_bin, time};
+use maia_base::files::free_name;
+use maia_base::{mounts, paths, say, the_bin, time};
 use maia_find::versions::{Version, Versions, copy_name};
 use maia_ops::Task;
 use maia_ui::{Button, Dialog as Sheet, Inks, Kind, hairline, icons, line, style, words};
@@ -81,10 +82,8 @@ impl Earlier {
         let name = name_of(&self.file);
         let day = day(app, version);
         let (to, done) = if beside {
-            let wanted = self
-                .file
-                .with_file_name(copy_name(&self.file, version.taken));
-            let to = free(wanted);
+            let copy = copy_name(&self.file, version.taken);
+            let to = free_name(paths::above(&self.file), &copy);
             let done = format!("Saved the version from {day} as {}", name_of(&to));
             (to, done)
         } else {
@@ -95,28 +94,6 @@ impl Earlier {
         app.start(Task::PutBack { version, to }, Some(done));
         News::Close
     }
-}
-
-/// `wanted`, or the first name like it that nothing has: "a (2).txt".
-fn free(wanted: PathBuf) -> PathBuf {
-    let taken = |path: &PathBuf| path.symlink_metadata().is_ok();
-    if !taken(&wanted) {
-        return wanted;
-    }
-    let stem = wanted.file_stem().unwrap_or_default().to_os_string();
-    let numbered = (2_u32..).map(|number| {
-        let mut name = stem.clone();
-        name.push(format!(" ({number})"));
-        if let Some(end) = wanted.extension() {
-            name.push(".");
-            name.push(end);
-        }
-        wanted.with_file_name(name)
-    });
-    numbered
-        .into_iter()
-        .find(|path| !taken(path))
-        .unwrap_or(wanted)
 }
 
 /// When a version is from, as the person writes dates.
