@@ -7,10 +7,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::say;
+use maia_base::{mounts, say};
 use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
-use maia_fs::mounts;
 use maia_ui::{IconButton, file_sign, folder_sign, found, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
@@ -131,9 +130,9 @@ impl Places {
         let known: Vec<PathBuf> = known.cloned().collect();
         app.later(
             move || {
-                let mounts = mounts::all(Path::new(mounts::TABLE));
+                let mounts = mounts::all();
                 let about = |path: PathBuf| {
-                    if mounts::holding(&mounts, &path).is_some_and(mounts::Mount::is_remote) {
+                    if mounts::is_remote(&mounts, &path) {
                         return None;
                     }
                     let there = std::fs::metadata(&path).ok().map(|about| about.is_dir());
@@ -525,12 +524,12 @@ impl Finds for Places {
                 self.above(app);
             }
             Key::Enter if maia_desktop::network::is_address(&self.text) => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 return self.connect(app, how);
             }
             // Nothing in the list: what is typed may be there all the same.
             Key::Enter if at.is_none() && self.is_path() => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 let path = app.expand(&self.text);
                 return self.take(app, path, None, how);
             }

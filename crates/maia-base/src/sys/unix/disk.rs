@@ -162,11 +162,13 @@ mod tests {
         let at = folder("over");
         let (new, old) = (at.join("new"), at.join("old"));
         fs::write(&old, "old").unwrap();
-        // A pipe can be given a name, but not be brought to a disk.
-        pipe(&new);
-        assert!(put_over(&new, &old).is_err());
-        assert_eq!(fs::read_to_string(&old).unwrap(), "old");
-        fs::remove_file(&new).unwrap();
+        // A pipe can be given a name, but not be brought to a disk. macOS says that it was.
+        if cfg!(target_os = "linux") {
+            pipe(&new);
+            assert!(put_over(&new, &old).is_err());
+            assert_eq!(fs::read_to_string(&old).unwrap(), "old");
+            fs::remove_file(&new).unwrap();
+        }
         fs::write(&new, "new").unwrap();
         put_over(&new, &old).unwrap();
         assert_eq!(fs::read_to_string(&old).unwrap(), "new");

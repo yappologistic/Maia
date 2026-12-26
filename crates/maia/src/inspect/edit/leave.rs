@@ -2,7 +2,7 @@
 
 use maia_text::edit::{Anyway, Doubt};
 use maia_ui::{Button, Dialog as Sheet, Kind, icons};
-use rune::{Cx, El, QuitResponse, Tx};
+use rune::{Cx, El, Tx};
 
 use super::Editing;
 use crate::app::App;
@@ -114,7 +114,7 @@ impl Dialog for Quit {
                     .on_press(|app: &mut App, tx: &mut Tx| {
                         app.close_dialog();
                         app.inspect.may_quit = true;
-                        tx.quit();
+                        tx.request_quit();
                     })
                     .el(),
                 Button::new(look, "quit/yes", "Save and Quit")
@@ -249,7 +249,7 @@ impl App {
         if self.inspect.quits && self.names_of_edits(true).is_empty() {
             self.inspect.quits = false;
             self.inspect.may_quit = true;
-            self.inspect.then(Tx::quit);
+            self.inspect.then(Tx::request_quit);
         }
         changed
     }
@@ -280,15 +280,15 @@ impl App {
         }
     }
 
-    /// Whether the window may close, or something has to be asked before that.
-    pub(crate) fn may_quit(&mut self) -> QuitResponse {
+    /// Whether no change would be lost if the window closed. What becomes of one is asked.
+    pub(crate) fn edits_let_quit(&mut self) -> bool {
         let names = self.names_of_edits(false);
         if names.is_empty() || self.inspect.may_quit {
-            return QuitResponse::Quit;
+            return true;
         }
         if self.dialog_ref::<Quit>().is_none() {
             self.show_over(Quit { names });
         }
-        QuitResponse::Defer
+        false
     }
 }

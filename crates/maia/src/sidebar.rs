@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use maia_base::paths::Known;
+use maia_base::words::BIN;
 use maia_config::Session;
 use maia_config::visits::Visit;
 use maia_desktop::place::Folders;
@@ -300,7 +301,7 @@ pub fn places(folders: &Folders, trash: &Path) -> Vec<Place> {
             places.push(place(name, path, icon));
         }
     }
-    places.push(place("Trash", trash.to_owned(), &icons::TRASH_2));
+    places.push(place(BIN, trash.to_owned(), &icons::TRASH_2));
     places
 }
 

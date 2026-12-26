@@ -8,12 +8,13 @@ use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_fs::view::Row;
 use maia_ui::{icons, style, words};
-use rune::{Align, Color, Current, El, ScrollPos, ScrollSpec, Tx};
+use rune::{Align, Current, El, ScrollPos, ScrollSpec, Tx};
 
 use super::{Strip, column_key, strip_key};
 use crate::app::App;
 use crate::files::{self, Target};
 use crate::inspect::{ROW, sign_of};
+use crate::list::named::{marked_name, named};
 use crate::list::{self, band, item_key};
 use crate::panel::Panel;
 use crate::panels::Id;
@@ -23,8 +24,6 @@ use crate::tab::{Moment, Tab, Trouble};
 /// Between the edge of a column and its rows, and inside a row at its ends.
 const EDGE: f32 = 6.0;
 const INSIDE: f32 = 8.0;
-/// Between the sign and the name.
-const APART: f32 = 8.0;
 
 /// The columns of `panel` in `room`.
 pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
@@ -179,38 +178,17 @@ fn short_word(app: &App, tab: &Tab) -> Option<El> {
     Some(rune::col().w_full().px(16.0).pt(24.0).child(word))
 }
 
-/// What stands in a row between its ends: the sign, the name, its marks, and the arrow that says
-/// that there is more to the right.
-fn cells(app: &App, tab: &Tab, id: u32, item: &Item<'_>, high: f32, ink: Color) -> (El, Vec<El>) {
-    let (look, c) = (&app.look, &app.look.colors);
-    let name = list::name_text(app, tab, item, style::TEXT, ink).truncate_middle();
-    let name = app.rename_field(tab, id).unwrap_or(name);
-    let path = tab.path_of(id).unwrap_or_default();
-    let link = item.is_link().then(|| {
-        let ink = if item.is_broken() { c.danger } else { c.faint };
-        rune::icon(&icons::ARROW_UP_RIGHT, 11.0).color(ink)
-    });
-    let pinned = app.rules.pinned.contains(&path);
-    let pin = pinned.then(|| rune::icon(&icons::PIN, 11.0).color(c.faint));
-    let grip = rune::row()
-        .key("name")
-        .h(high)
-        .shrink()
-        .min_w(0.0)
-        .items_center()
-        .gap(APART)
-        .child(sign_of(app, tab, id, item, ROW))
-        .child(name.shrink().min_w(0.0))
-        .children(link)
-        .children(pin);
-    let mut after: Vec<El> = list::label_dots(app, &path);
+/// What comes after the words of a row: its labels, its mark, and the arrow that says that there is
+/// more to the right.
+fn after(app: &App, tab: &Tab, id: u32, item: &Item<'_>) -> Vec<El> {
+    let look = &app.look;
+    let mut after = list::label_dots(app, &tab.path_of(id).unwrap_or_default());
     after.push(rune::el().grow(1.0));
     after.extend(crate::git::at_end(look, tab, id));
-    let leads = item.is_folder() && !item.is_broken() || item.kind() == Kind::Archive;
-    if leads {
-        after.push(rune::icon(&icons::CHEVRON_RIGHT, 13.0).color(c.faint));
+    if item.is_folder() && !item.is_broken() || item.kind() == Kind::Archive {
+        after.push(rune::icon(&icons::CHEVRON_RIGHT, 13.0).color(look.colors.faint));
     }
-    (grip, after)
+    after
 }
 
 /// A row of the folder that the tab is in.
@@ -219,22 +197,18 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let Some(item) = tab.item(id) else {
         return rune::el().h(high);
     };
-    let (look, c) = (&app.look, &app.look.colors);
+    let c = &app.look.colors;
     let chosen = tab.choice.marks.has(id);
     let ink = if chosen { c.on_selected } else { c.ink };
-    let boxed = app.settings.selection_boxes;
-    let boxed = boxed.then(|| list::boxes::of(look, tab, panel.id, id, &item, high));
-    let (grip, after) = cells(app, tab, id, &item, high, ink);
-    // The words carry the item when they are dragged, the empty rest of the row does not.
     let body = rune::row()
         .key(item_key(id))
         .h(high - 1.0)
         .w_full()
         .px(INSIDE)
         .items_center()
-        .children(boxed)
-        .child(list::handled(app, panel.id, tab, id, grip, true))
-        .children(after);
+        .hover_group_pointer()
+        .child(named(app, panel.id, tab, (id, &item), high, ink))
+        .children(after(app, tab, id, &item));
     let body = list::dressed(app, panel, id, &item, body);
     let body = list::handled(app, panel.id, tab, id, body, chosen);
     rune::row()
@@ -304,7 +278,8 @@ fn side_row(app: &App, panel: Id, side: &Tab, id: u32, leads: bool, high: f32) -
         return rune::el().h(high);
     };
     let (look, c) = (&app.look, &app.look.colors);
-    let (grip, after) = cells(app, side, id, &item, high, c.ink);
+    let sign = sign_of(app, side, id, &item, ROW);
+    let name = marked_name(app, side, (id, &item), Some(sign), high, c.ink);
     let folder = item.is_folder();
     let body = rune::row()
         .key(item_key(id))
@@ -321,8 +296,8 @@ fn side_row(app: &App, panel: Id, side: &Tab, id: u32, leads: bool, high: f32) -
         .no_focus_ring()
         // The name takes a press by itself in the column of the tab: so that the second of two is
         // on the same thing as the first, it does here.
-        .child(pressed(grip, panel, &path, folder))
-        .children(after);
+        .child(pressed(name, panel, &path, folder))
+        .children(after(app, side, id, &item));
     let body = if leads {
         body.fill(c.hover).current(Current::True)
     } else {

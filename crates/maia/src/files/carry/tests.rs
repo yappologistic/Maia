@@ -238,16 +238,10 @@ fn folders_let_go_on_the_bookmarks_become_some() {
 
 #[test]
 fn a_program_is_started_with_files_only_after_a_question() {
-    use std::os::unix::fs::PermissionsExt;
-    let mut stage = Stage::new(&["a.txt", "tool"]);
+    let mut stage = Stage::new(&["a.txt"]);
     let out = stage.folder.path().join("out");
-    let tool = stage.path("tool");
-    fs::write(
-        &tool,
-        format!("#!/bin/sh\necho \"$1\" > '{}'\n", out.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let script = format!("echo \"$1\" > '{}'", out.display());
+    maia_testkit::stand_in(&stage.path(""), "tool", &script);
     stage.run(Command::Refresh);
     let to = stage.item("tool");
     drag(&mut stage, "a.txt", &to);

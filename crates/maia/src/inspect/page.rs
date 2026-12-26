@@ -279,7 +279,7 @@ impl Show for Page {
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
         let key = app.key_in_show(at, "scroll");
         scroll_key(event, &key, self.at.get(), 40.0, tx) || {
-            let selects = event.mods.ctrl && matches!(&event.key, Key::Text(a) if a == "a");
+            let selects = event.mods.cmd && matches!(&event.key, Key::Text(a) if a == "a");
             if selects {
                 tx.select_all_text(app.key_in_show(at, "page"));
             }

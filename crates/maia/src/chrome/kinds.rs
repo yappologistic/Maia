@@ -114,6 +114,16 @@ pub(super) fn ring(look: &Look, panel: &Panel) -> Option<El> {
     })
 }
 
+/// A ring as much of which is in the accent as `share` says, for work that goes on.
+pub(super) fn share(look: &Look, share: f32) -> El {
+    let c = &look.colors;
+    let share = share.clamp(0.02, 0.98);
+    let shape = Shape::new()
+        .fill(slice(0.0, share), c.accent)
+        .fill(slice(share, 1.0), c.press);
+    rune::el().size(SIDE, SIDE).shape(shape).a11y_hidden()
+}
+
 /// The outline of the ring from one share of it to another, from the top on and clockwise.
 fn slice(from: f32, to: f32) -> Vec<[f32; 2]> {
     /// Corners of a whole circle.

@@ -9,7 +9,6 @@
 
 mod address;
 mod bundle;
-mod firewall;
 mod http;
 pub mod qr;
 #[cfg(test)]
@@ -23,10 +22,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use maia_base::Wake;
 use maia_base::tool::Tools;
 use maia_base::work::{self, lock};
-use rustix::event::{PollFd, PollFlags, poll};
+use maia_base::{Wake, network};
+
+use crate::sys;
 
 /// How long the selection can be fetched.
 pub const SPAN: Duration = Duration::from_secs(300);
@@ -165,12 +165,7 @@ impl Drop for Sharing {
 impl Sharing {
     /// Begins to share `offer`. `wake` is called when the status changed.
     pub fn start(offer: Offer, wake: Wake) -> Self {
-        Self::on(
-            offer,
-            wake,
-            |_| address::own(&maia_base::network::addresses()),
-            PORT,
-        )
+        Self::on(offer, wake, |_| address::own(&network::addresses()), PORT)
     }
 
     fn on(
@@ -239,7 +234,7 @@ fn listen(state: &Arc<State>, address: Option<Ipv4Addr>, port: u16) -> Result<()
         host: format!("{own}:{port}"),
         secret,
     });
-    let blocked = || firewall::in_the_way(&state.offer.tools, Path::new("/etc"), port);
+    let blocked = || sys::firewall::in_the_way(&state.offer.tools, Path::new("/etc"), port);
     state.change(|status| status.address = Some(Ok(site.address())));
     let command = blocked();
     let mut is_blocked = command.is_some();
@@ -254,12 +249,7 @@ fn listen(state: &Arc<State>, address: Option<Ipv4Addr>, port: u16) -> Result<()
             }
         }
         // Wakes up now and then to see whether the window was closed.
-        let timeout = rustix::event::Timespec {
-            tv_sec: 0,
-            tv_nsec: 250_000_000,
-        };
-        let mut waiting = [PollFd::new(&listener, PollFlags::IN)];
-        if !matches!(poll(&mut waiting, Some(&timeout)), Ok(ready) if ready > 0) {
+        if !network::has_caller(&listener, Duration::from_millis(250)) {
             continue;
         }
         match listener.accept() {

@@ -246,7 +246,7 @@ impl App {
             self.notices.say(format!("Opened the first {MOST}"));
         }
         let mods = tx.mods();
-        let apart = self.settings.open_folders_new_tab || folders.len() > 1 || mods.ctrl;
+        let apart = self.settings.open_folders_new_tab || folders.len() > 1 || mods.cmd;
         for (at, folder) in folders.into_iter().enumerate() {
             let to = Moment::new(folder);
             if apart {

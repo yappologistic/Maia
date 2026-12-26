@@ -1,7 +1,10 @@
 //! The addresses this computer has on its networks.
 
 use std::ffi::CStr;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, TcpListener};
+use std::time::Duration;
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 /// The IPv4 addresses of the interfaces that are up, with the interface's name; not loopback.
 pub fn addresses() -> Vec<(String, Ipv4Addr)> {
@@ -38,6 +41,13 @@ pub fn addresses() -> Vec<(String, Ipv4Addr)> {
     // SAFETY: `list` came from `getifaddrs` and is not used after this.
     unsafe { libc::freeifaddrs(list) };
     found
+}
+
+/// Whether somebody calls `listener` within `patience`. May return early.
+pub fn has_caller(listener: &TcpListener, patience: Duration) -> bool {
+    let mut waiting = [PollFd::new(listener, PollFlags::IN)];
+    let patience = Timespec::try_from(patience).ok();
+    matches!(poll(&mut waiting, patience.as_ref()), Ok(ready) if ready > 0)
 }
 
 #[cfg(test)]

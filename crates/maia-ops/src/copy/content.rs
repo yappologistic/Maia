@@ -8,7 +8,8 @@ use std::io;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rustix::fs::{SeekFrom, Stat, copy_file_range, ftruncate, ioctl_ficlone, seek};
+use maia_base::folder::About;
+use rustix::fs::{SeekFrom, copy_file_range, ftruncate, ioctl_ficlone, seek};
 use rustix::io::Errno;
 
 use crate::job::state::State;
@@ -65,12 +66,12 @@ thread_local! {
 pub(crate) fn copy(
     from: &File,
     to: &File,
-    about: &Stat,
+    about: &About,
     ways: &Ways,
     state: &State,
     hash: Option<&mut DefaultHasher>,
 ) -> io::Result<Came> {
-    let length = u64::try_from(about.st_size).unwrap_or(0);
+    let length = about.size;
     if length > 0 && ways.share.load(Ordering::Relaxed) {
         match ioctl_ficlone(to, from) {
             Ok(()) => {
@@ -90,9 +91,8 @@ pub(crate) fn copy(
         state,
         hash,
     };
-    // Fewer blocks than its length needs: some of it is holes.
-    let sparse = (about.st_blocks as u64).saturating_mul(512) < length;
-    if sparse {
+    // Less than its length needs: some of it is holes.
+    if about.used < length {
         run.around_holes(length)?;
     } else {
         run.from(0, length)?;

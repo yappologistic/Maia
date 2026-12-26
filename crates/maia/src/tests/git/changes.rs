@@ -40,6 +40,23 @@ fn go_down_to(stage: &mut Stage, name: &str) {
 }
 
 #[test]
+fn a_narrow_page_goes_from_change_to_change() {
+    let mut stage = Stage::harbor_sized((640.0, 480.0), demo::changed);
+    stage.run(Command::GitChanges);
+    go_down_to(&mut stage, "notes.txt");
+    stage.press("enter");
+    assert!(stage.shows("Ask the pilots about the new buoy.") && !stage.shows("Stage All"));
+    tap(&mut stage, "step/-1");
+    until(&mut stage, |stage| {
+        stage.shows("use std::time::{Duration, SystemTime};")
+    });
+    tap(&mut stage, "step/1");
+    until(&mut stage, |stage| {
+        stage.shows("Ask the pilots about the new buoy.")
+    });
+}
+
+#[test]
 fn both_lists_and_the_change_are_shown() {
     let mut stage = changes(demo::changed);
     for words in [
@@ -188,7 +205,8 @@ fn conflicts_are_settled_and_the_merge_goes_on() {
         "Merging",
         "1 file in conflict",
         "Conflict 1 of 1",
-        "fix/lamp",
+        "Keep main",
+        "Keep fix/lamp",
     ] {
         assert!(stage.shows(words), "{words}");
     }
@@ -260,7 +278,7 @@ fn stopping_at_conflicts_leads_to_the_changes() {
             .app()
             .tab()
             .status()
-            .is_some_and(|it| it.changes() == 0)
+            .is_some_and(|it| it.counts().paths == 0)
     });
     stage.run(Command::GitBranches);
     stage.write("fix");
@@ -296,9 +314,12 @@ fn lines_are_picked_with_the_keyboard() {
 #[test]
 fn a_hook_of_the_repository_is_asked_about_once() {
     let mut stage = changes(demo::changed);
-    let hook = stage.path("harbor/.git/hooks/pre-commit");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    program_at(&hook, "echo ran >> \"$(git rev-parse --git-dir)/ran\"");
+    let hooks = stage.path("harbor/.git/hooks");
+    maia_testkit::stand_in(
+        &hooks,
+        "pre-commit",
+        "echo ran >> \"$(git rev-parse --git-dir)/ran\"",
+    );
     let count = |stage: &Stage| stage.git(&["rev-list", "--count", "HEAD"]);
     let before = count(&stage);
     let commit = |stage: &mut Stage| {
@@ -330,7 +351,11 @@ fn a_hook_of_the_repository_is_asked_about_once() {
     // Unless it is another one by then.
     until(&mut stage, |stage| !stage.shows("README.md"));
     let before = count(&stage);
-    program_at(&hook, "echo other >> \"$(git rev-parse --git-dir)/other\"");
+    maia_testkit::stand_in(
+        &hooks,
+        "pre-commit",
+        "echo other >> \"$(git rev-parse --git-dir)/other\"",
+    );
     stage.write_file("README.md", "# The harbor\n");
     stage.git(&["add", "README.md"]);
     until(&mut stage, |stage| stage.shows("Staged"));

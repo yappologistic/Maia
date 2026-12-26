@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
-use maia_base::time;
+use maia_base::{mounts, time};
 use maia_desktop::mime::Shape;
-use maia_fs::{mounts, tags};
+use maia_fs::tags;
 
 use crate::app::App;
 

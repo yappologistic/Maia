@@ -1,5 +1,6 @@
 //! What a command is done to, and why it cannot be.
 
+use maia_base::the_bin;
 use std::path::PathBuf;
 
 use crate::app::App;
@@ -11,7 +12,7 @@ impl App {
     pub(super) fn chosen_on_disk(&mut self, why: &str) -> Option<Vec<PathBuf>> {
         let trouble = match self.place() {
             Where::Archive => "Extract it from the archive first",
-            Where::Trash => "Restore it from the trash first",
+            Where::Trash => concat!("Restore it from ", the_bin!(), " first"),
             Where::Computer | Where::Page => why,
             Where::Folder => {
                 let paths = self.tab().targets();

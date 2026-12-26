@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
-
 use maia_config::Command;
 
 use super::*;
@@ -7,16 +5,13 @@ use crate::tests::Stage;
 
 /// Stand-ins for the programs of CUPS with two printers; `lp` writes what it is told.
 fn cups(stage: &Stage) -> PathBuf {
-    let tools = stage.folder.path().join("tools");
     let out = stage.folder.path().join("lp.out");
     let programs = [
         ("lpstat", "case \"$*\" in *-d*) echo 'system default destination: Office';; *) printf 'Hall\\nOffice\\n';; esac".to_owned()),
         ("lp", format!("printf '%s\\n' \"$@\" > '{0}.part'; mv '{0}.part' '{0}'", out.display())),
     ];
     for (name, text) in programs {
-        let path = tools.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        stage.tool(name, &text);
     }
     out
 }

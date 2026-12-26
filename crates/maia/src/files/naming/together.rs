@@ -126,7 +126,7 @@ pub fn has_keys(tx: &Tx) -> bool {
 impl Naming {
     /// Does what `event` does, in every name.
     pub(super) fn typed_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> News {
-        let (word, select) = (event.mods.ctrl, event.mods.shift);
+        let (word, select) = (event.mods.cmd, event.mods.shift);
         let edit = match &event.key {
             Key::Text(text) if !event.mods.alt => {
                 self.fields.insert(text);

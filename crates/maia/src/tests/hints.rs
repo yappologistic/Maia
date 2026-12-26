@@ -33,9 +33,15 @@ fn letters_press_what_they_are_on() {
     assert!(stage.app().hints.is_none());
     assert_eq!(stage.chosen(), ["a.txt"]);
     stage.press("ctrl j");
-    let one = stage.app().hints.as_ref().unwrap().all_of("box");
-    assert_eq!(one.len(), 3, "each row has a box of its own");
-    stage.write(&one[0]);
+    let boxes = stage.app().hints.as_ref().unwrap().all_of("box");
+    assert!(boxes.is_empty(), "nobody sees them");
+    stage.press("escape");
+    stage.select(&["Work", "a.txt", "b.txt"]);
+    stage.rest();
+    stage.press("ctrl j");
+    let boxes = stage.app().hints.as_ref().unwrap().all_of("box");
+    assert_eq!(boxes.len(), 3, "each row has a box of its own");
+    stage.write(&boxes[2]);
     assert_eq!(stage.chosen(), ["Work", "a.txt"]);
     // A capital last letter is the other button: the menu of the item.
     stage.press("ctrl j");

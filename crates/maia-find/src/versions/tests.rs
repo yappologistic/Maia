@@ -1,5 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 
+use maia_base::mounts;
+
 use super::*;
 use crate::testing::{Tree, until};
 
@@ -65,7 +67,7 @@ fn fixture(name: &str) -> (Tree, PathBuf, Vec<Mount>) {
          62 40 8:17 / {root}/back\\040up rw,relatime shared:11 - ext4 /dev/sdc1 rw\n\
          63 40 0:60 / {root}/net rw shared:12 - nfs4 nas:/x rw\nnot a line\n"
     );
-    let mounts = Mount::table(table.as_bytes());
+    let mounts = mounts::written(&tree.file("table", table));
     assert_eq!(mounts.len(), 5);
     (tree, file, mounts)
 }
@@ -209,7 +211,7 @@ fn the_search_is_done_aside() {
     let (tree, file, _) = fixture("versions-start");
     let line = format!("1 1 0:1 / {}/vol rw - xfs x rw\n", tree.root().display());
     let table = tree.file("table", line);
-    let mut versions = Versions::start(file, table, Wake::none());
+    let mut versions = Versions::start(file, move || mounts::written(&table), Wake::none());
     until(|| versions.poll().then_some(()));
     assert_eq!(
         versions.found().unwrap().versions.len(),

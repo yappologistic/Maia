@@ -11,7 +11,6 @@ use maia_git::tree::TreeFolder;
 use maia_ui::{FileSign, IconButton, Look, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
 
-use super::head::late;
 use super::{About, Line, Reader};
 use crate::app::App;
 use crate::git::diff::{self, Draw, Seen};
@@ -171,7 +170,7 @@ impl Reader {
                 let most = if self.large.is_some() {
                     (room[1] - 72.0).max(120.0)
                 } else {
-                    280.0
+                    (room[0] * 0.3).clamp(96.0, 280.0)
                 };
                 diff::pictures(look, both, most)
             }
@@ -336,11 +335,12 @@ impl Reader {
         let in_tree = self.tree.is_some() && self.is_by_folder;
         let is_coming = is_open && self.seen(at).is_none();
         let end = match file.lines {
-            _ if is_coming => vec![late(look, spinner(look, 14.0, c.quiet))],
+            _ if is_coming => vec![spinner(look, 14.0, c.quiet)],
             Some(lines) => counts(look, lines)
                 .into_iter()
                 .chain([blocks(look, lines)])
                 .collect(),
+            None if is_open => Vec::new(),
             None => vec![line("Not text", style::META, c.quiet)],
         };
         let large = IconButton::new(
@@ -496,7 +496,9 @@ pub fn counts(look: &Look, lines: Lines) -> Vec<El> {
     let c = &look.colors;
     let side = |many: u32, sign: &str, color| {
         let words = format!("{sign}{}", say::number(u64::from(many)));
-        (many > 0).then(|| line(words, style::META, color))
+        let words = rune::text(words).font(style::META).color(color);
+        // The name beside it gives way first.
+        (many > 0).then(|| words.nowrap())
     };
     let added = side(lines.added, "+", c.good);
     let removed = side(lines.removed, "\u{2212}", c.danger);

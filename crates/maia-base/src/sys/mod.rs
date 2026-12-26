@@ -9,6 +9,7 @@
 //! - `confine`: takes from a program what it has no use for
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
+//! - `folder`: an open folder, and what is done in it
 //! - `known`: the folders everybody has
 //! - `memory`: the allocator
 //! - `mounts`: where disks are
@@ -18,7 +19,9 @@
 //! - `pipes`: listening to a program without waiting for it
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
+//! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
+//! - `words`: what a person calls things there
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
@@ -38,8 +41,12 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
-pub use system::{can, extents, memory, network, pipes, signals};
-pub(crate) use system::{clock, cloud, confine, disk, known, mounts, output, places, process};
+#[cfg(all(test, windows))]
+pub(crate) use system::links;
+pub use system::{can, extents, memory, network, pipes, random, signals};
+pub(crate) use system::{
+    clock, cloud, confine, disk, folder, known, mounts, output, places, process,
+};
 
 /// What only this system has, for the `sys` folders of other crates.
 pub mod own {

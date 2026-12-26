@@ -4,7 +4,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use maia_base::time;
+use maia_base::{mounts, time};
 use maia_find::disks::{self, Day};
 use maia_find::holders::{Hold, Holders, How, Port, Process, Row, What};
 use maia_find::meaning::{Local, Phase};
@@ -218,7 +218,7 @@ pub const ALL: &[Scene] = &[
         let home = at_home(app, "Documents/Letters");
         if let Ok((file, table)) = demo::snapshots(&home) {
             let wake = app.engines.bell.wake();
-            let found = Versions::start(file.clone(), table, wake);
+            let found = Versions::start(file.clone(), move || mounts::written(&table), wake);
             versions::show(app, found, file);
         }
     }),
@@ -330,7 +330,7 @@ fn free(app: &mut App) {
     let book = app.engines.around.state.join("disks");
     let today = time::local_day(time::now());
     let top = disks::top(&home);
-    let (total, room) = maia_fs::mounts::space(&top).unwrap_or((500 * GB, 120 * GB));
+    let (total, room) = mounts::space(&top).unwrap_or((500 * GB, 120 * GB));
     let used = total.saturating_sub(room);
     for back in (1..30).rev().filter(|back| back % 9 != 4) {
         let less = u64::try_from(back).unwrap_or(0) * total / 400;

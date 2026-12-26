@@ -9,6 +9,8 @@
 
 pub mod crash;
 pub mod files;
+pub mod folder;
+pub mod mounts;
 pub mod names;
 pub mod output;
 pub mod paths;
@@ -19,7 +21,8 @@ pub mod time;
 pub mod tool;
 pub mod uri;
 mod wake;
+pub mod words;
 pub mod work;
 
-pub use sys::{Sockets, can, extents, memory, network, own, pipes, signals};
+pub use sys::{Sockets, can, extents, memory, network, own, pipes, random, signals};
 pub use wake::Wake;

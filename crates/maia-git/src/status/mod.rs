@@ -48,6 +48,17 @@ pub enum Ignored {
     LeftOut,
 }
 
+/// How much changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// The paths that changed.
+    pub paths: usize,
+    /// Those with something staged.
+    pub staged: usize,
+    /// Those with something that is not. A path can be in both.
+    pub unstaged: usize,
+}
+
 /// Where a path is in the text of the answer.
 #[derive(Clone, Copy, Debug)]
 struct Entry {
@@ -67,6 +78,7 @@ pub struct Status {
     changed: Vec<Entry>,
     /// Sorted by path; a folder that is ignored as a whole is one entry.
     ignored: Vec<Entry>,
+    counts: Counts,
     branch: String,
     ahead: u32,
     behind: u32,
@@ -104,6 +116,7 @@ impl Status {
             text,
             changed: Vec::new(),
             ignored: Vec::new(),
+            counts: Counts::default(),
             branch: String::new(),
             ahead: 0,
             behind: 0,
@@ -137,10 +150,16 @@ impl Status {
                 to: from + path.len() as u32,
                 mark,
             };
-            match (x, y) {
-                (b'!', _) => status.ignored.push(entry(Mark::Inside)),
-                _ => status.changed.push(entry(mark_of(*x, *y))),
+            if *x == b'!' {
+                status.ignored.push(entry(Mark::Inside));
+                continue;
             }
+            let mark = mark_of(*x, *y);
+            let is_staged = !matches!(x, b' ' | b'?') && mark != Mark::Conflict;
+            status.counts.paths += 1;
+            status.counts.staged += usize::from(is_staged);
+            status.counts.unstaged += usize::from(*y != b' ');
+            status.changed.push(entry(mark));
         }
         for list in [&mut status.changed, &mut status.ignored] {
             list.sort_unstable_by(|a, b| path_of(&text, *a).cmp(path_of(&text, *b)));
@@ -191,7 +210,7 @@ impl Status {
                 let entry = Entry {
                     from,
                     to: from + path.len() as u32,
-                    mark: Mark::Modified,
+                    mark: Mark::Inside,
                 };
                 let place = self
                     .changed
@@ -227,9 +246,9 @@ impl Status {
         self.behind
     }
 
-    /// How many paths changed.
-    pub fn changes(&self) -> usize {
-        self.changed.len()
+    /// How much changed that can be committed here. What changed inside a submodule can't.
+    pub fn counts(&self) -> Counts {
+        self.counts
     }
 
     /// The mark of a file or folder, by its full path.

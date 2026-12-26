@@ -2,13 +2,14 @@
 
 use std::path::PathBuf;
 
-use maia_ui::{IconButton, icons, key_caps, line, style};
+use maia_ui::{IconButton, chord, icons, key_caps, line, style};
 use rune::{El, Key, KeyEvent, Tx};
 
 use super::Typed;
 use crate::app::App;
 use crate::dialog::News;
 use crate::finder::{self, Finder, Finds, How, Row};
+use crate::keys;
 use crate::place;
 
 /// The marks there are, to set another or to go to one.
@@ -220,7 +221,7 @@ impl Finds for Marks {
 
     fn key(&mut self, app: &mut App, at: Option<usize>, event: &KeyEvent, _: &mut Tx) -> News {
         match (&event.key, at) {
-            (Key::Text(typed), _) if !event.mods.ctrl && !event.mods.alt => {
+            (Key::Text(typed), _) if keys::types(event.mods) => {
                 let letter = typed.chars().next().filter(char::is_ascii_alphabetic);
                 letter.map_or(News::None, |letter| self.letter(letter, app))
             }
@@ -236,7 +237,8 @@ impl Finds for Marks {
         let words = if self.sets.is_some() {
             "No marks yet".to_owned()
         } else {
-            let caps = crate::keys::caps(&app.keymap, maia_config::Command::SetMark).join("+");
+            let caps = keys::caps(&app.keymap, maia_config::Command::SetMark).join("+");
+            let caps = chord(&caps);
             if caps.is_empty() {
                 "No marks yet: Set Mark makes one".to_owned()
             } else {

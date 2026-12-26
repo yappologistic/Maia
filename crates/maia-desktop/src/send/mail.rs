@@ -88,9 +88,10 @@ fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dbus::testing::{calls, folder, put, stand_in, until};
     use crate::mime::Catalogue;
     use crate::place::{Folders, Session};
+    use crate::sys::testing::{calls, stand_in};
+    use crate::testing::{folder, put, until};
     use maia_base::tool::Tools;
     use std::sync::Arc;
 

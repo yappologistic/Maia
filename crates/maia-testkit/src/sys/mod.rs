@@ -65,10 +65,10 @@ mod tests {
         let say = "cat; for one; do printf '[%s]' \"$one\"; done; echo hm >&2; exit 3";
         let path = stand_in(folder.path(), "say", say);
         assert_eq!(tools.find("say"), Some(path));
-        let words = ["a b", "*", "", "\"é\"", r"C:\x\"];
+        let words = ["a b", "*", "", "it's", "/x", "\"é\"", r"C:\x\"];
         let run = || tools.tool("say").unwrap().args(words).input("in ").run();
         let answer = run().unwrap();
-        assert_eq!(answer.text(), "in [a b][*][][\"é\"][C:\\x\\]");
+        assert_eq!(answer.text(), "in [a b][*][][it's][/x][\"é\"][C:\\x\\]");
         assert_eq!(answer.complaint.trim(), "hm");
         assert_eq!(answer.status.code(), Some(3));
         stand_in(folder.path(), "say", "echo \"${0%/*}\" > \"${0%/*}/where\"");

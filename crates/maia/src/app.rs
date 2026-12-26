@@ -641,6 +641,7 @@ impl App {
         changed |= self.poll_requests(tx);
         self.poll_picker(tx);
         self.poll_title(tx);
+        self.reveal_tabs(tx);
         changed |= self.poll_later(tx);
         changed |= self.poll_menu(clock);
         changed |= self.poll_tag();

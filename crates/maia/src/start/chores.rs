@@ -5,9 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_base::Wake;
-pub use maia_desktop::install::Installer;
+pub use maia_desktop::join::Joined;
 use maia_desktop::mime::{Catalogue, Launcher};
-pub use maia_desktop::portal::Routing;
 use maia_desktop::program::Program;
 use maia_desktop::update::Updater;
 
@@ -51,19 +50,14 @@ impl Chore {
             around.session.clone(),
             around.tools.clone(),
         );
-        let installer = installer(around, maia, Arc::new(catalogue));
-        let picker = |on: bool| {
-            let maia = installer.starts();
-            let set = routing(around).set(on.then_some(maia.as_path()));
-            set.map(Into::into)
-                .map_err(|error| maia_base::say::error(&error))
-        };
+        let joined = joined(around, maia, Arc::new(catalogue));
+        let joined = joined.ok_or("the installer of Maia does this on this system")?;
         match self {
-            Self::Install => installer.install(),
-            Self::Uninstall => installer.uninstall(),
-            Self::SetDefault => installer.set_default(),
-            Self::SetPicker => picker(true),
-            Self::UnsetPicker | Self::Update => picker(false),
+            Self::Install => joined.install(),
+            Self::Uninstall => joined.uninstall(),
+            Self::SetDefault => joined.open_folders(true),
+            Self::SetPicker => joined.ask_for_files(true),
+            Self::UnsetPicker | Self::Update => joined.ask_for_files(false),
         }
     }
 }
@@ -73,29 +67,24 @@ pub(super) fn program() -> Result<Program, String> {
     Program::running().map_err(|error| maia_base::say::error(&error))
 }
 
-/// Who asks which file to open or save.
-pub fn routing(around: &Surroundings) -> Routing {
-    let memory = around.data.join("previous-file-chooser.json");
-    Routing::new(&around.folders, &around.session, &around.tools, memory)
-}
-
-/// What puts Maia in its place on this computer.
-pub fn installer(around: &Surroundings, maia: Program, catalogue: Arc<Catalogue>) -> Installer {
-    let (folders, session) = (around.folders.clone(), around.session.clone());
-    Installer::new(
-        maia,
+/// Maia's place on this desktop, where it sees to that itself.
+pub fn joined(around: &Surroundings, maia: Program, catalogue: Arc<Catalogue>) -> Option<Joined> {
+    let Surroundings {
         folders,
         session,
-        catalogue,
-        routing(around),
-        &around.data,
-    )
+        data,
+        ..
+    } = around;
+    Joined::new(maia, folders, session, catalogue, data)
 }
 
 /// After a start: what an earlier version put on this computer is brought in step with this one.
 pub(super) fn refresh(around: &Surroundings, catalogue: Arc<Catalogue>) {
-    if let Ok(maia) = program() {
-        installer(around, maia, catalogue).refresh();
+    if let Some(joined) = program()
+        .ok()
+        .and_then(|maia| joined(around, maia, catalogue))
+    {
+        joined.refresh();
     }
 }
 

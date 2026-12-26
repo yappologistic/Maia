@@ -1,7 +1,7 @@
 use super::*;
-use crate::dbus::testing::{folder, put};
 use crate::place::Folders;
 use crate::portal::{Choice, Filter};
+use crate::testing::{folder, put};
 
 fn picker(pick: Pick) -> Picker {
     let types = Types::load(&Folders::below(Path::new("/nowhere")));

@@ -383,7 +383,7 @@ fn extras(it: &Scene<'_>) -> El {
         app,
         "Open folders in Maia",
         "Also when another program or the desktop opens one",
-        known.is_some_and(|known| known.default),
+        known.is_some_and(|known| known.desktop.default),
         known.is_none() || !app.setup.is_ready(),
         App::open_folders_here,
     );

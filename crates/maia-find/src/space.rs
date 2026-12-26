@@ -18,12 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use maia_base::folder::{Folder, Kind, Names};
 use maia_base::names::natural;
 use maia_base::work::start;
 use maia_base::{Wake, time};
 use maia_fs::stats::Totals;
-use maia_fs::walk::{Names, open_folder};
-use rustix::fs::{AtFlags, CWD, FileType, StatxFlags, statx};
 
 use crate::disks;
 use crate::growth::{self, MOST_ITEMS, Reading};
@@ -530,19 +529,15 @@ impl Space {
 
 /// What is in a folder, folders without a size.
 fn read(folder: &Path) -> io::Result<Vec<Item>> {
-    let open = open_folder(CWD, folder, true)?;
+    let open = Folder::open(folder, true)?;
     let mut names = Names::default();
     names.read(&open)?;
-    let size = |at: usize| {
-        let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-        let about = statx(&open, names.name_c(at), flags, StatxFlags::SIZE);
-        // One that went since has none.
-        about.map_or(0, |about| about.stx_size)
-    };
+    // One that went since has none.
+    let size = |at: usize| names.look(&open, at).map_or(0, |about| about.size);
     let item = |at: usize| {
-        let folder = names.what(at) == FileType::Directory;
+        let folder = names.what(at) == Kind::Folder;
         Item {
-            name: OsStr::from_bytes(names.name(at)).to_owned(),
+            name: names.os(at).to_owned(),
             folder,
             size: (!folder).then(|| size(at)),
         }

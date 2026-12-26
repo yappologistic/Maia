@@ -11,6 +11,7 @@ use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::finder::whole;
+use crate::keys;
 use crate::list::lit;
 use crate::signs;
 
@@ -29,7 +30,7 @@ pub const NARROW: f32 = 560.0;
 /// the field's own while there is one, so they count only when it is `empty`.
 pub fn step(at: &mut usize, count: usize, event: &KeyEvent, empty: bool) -> bool {
     let mods = event.mods;
-    if mods.alt || mods.ctrl || mods.shift {
+    if !keys::plain(mods) || mods.shift {
         return false;
     }
     let last = count.saturating_sub(1);

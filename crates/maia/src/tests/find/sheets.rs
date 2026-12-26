@@ -60,7 +60,7 @@ fn a_version_takes_the_place_of_the_file_or_one_beside_it() {
         stage.window.update(|app, _| {
             let found = maia_find::versions::Versions::start(
                 file.clone(),
-                table.clone(),
+                move || maia_base::mounts::written(&table),
                 app.engines.bell.wake(),
             );
             crate::find::show_versions(app, found, file.clone());

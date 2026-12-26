@@ -33,7 +33,7 @@ pub(crate) const ELSEWHERE: &str = "elsewhere";
 pub(crate) const UNFLUSHED: &str = "unflushed";
 
 pub(super) fn meddle(state: &State, copy: &File, from: Side<'_>) -> io::Result<()> {
-    let is = |what: &str| from.name.to_bytes().starts_with(what.as_bytes());
+    let is = |what: &str| from.name.as_encoded_bytes().starts_with(what.as_bytes());
     if is(SPOILED) {
         copy.write_all_at(b"\xff", 0)?;
     } else if is(UNREADABLE) {
@@ -80,7 +80,7 @@ fn every_way_gives_the_same_bytes() {
             let state = state();
             let keys = RandomState::new();
             let mut hash = keys.build_hasher();
-            let about = fstat(&from).unwrap();
+            let about = About::of(&from).unwrap();
             let hashing = hashed.then_some(&mut hash);
             let came = copy_content(&from, &to, &about, &ways, &state, hashing).unwrap();
             assert_eq!(came, Came::Written);
@@ -101,8 +101,8 @@ fn a_file_that_does_not_say_its_length_is_copied() {
     let f = Fixture::new("proc");
     let from = File::open("/proc/self/mountinfo").unwrap();
     let to = File::create(f.path("to")).unwrap();
-    let about = fstat(&from).unwrap();
-    assert_eq!(about.st_size, 0);
+    let about = About::of(&from).unwrap();
+    assert_eq!(about.size, 0);
     copy_content(&from, &to, &about, &Ways::default(), &state(), None).unwrap();
     assert!(f.read("to").contains("/proc"));
 }
@@ -281,8 +281,8 @@ fn what_is_not_a_file_is_left_out_and_said() {
     rustix::fs::mknodat(
         rustix::fs::CWD,
         &pipe,
-        FileType::Fifo,
-        Mode::from_raw_mode(0o644),
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o644),
         0,
     )
     .unwrap();
@@ -346,27 +346,20 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
     let f = Fixture::new("deep");
     // Deeper than a path may be long.
     let mut place = f.place("from");
-    let name = OsStr::from_bytes(&[0xe9; 200]);
-    mkdirat(place.folder(), place.name(), Mode::from_raw_mode(0o755)).unwrap();
+    let name = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&[0xe9; 200]);
+    place.folder().new_folder(place.name()).unwrap();
     for _ in 0..30 {
         place = place.enter().unwrap().beside(name);
-        mkdirat(place.folder(), place.name(), Mode::from_raw_mode(0o755)).unwrap();
+        place.folder().new_folder(place.name()).unwrap();
     }
     let place = place.enter().unwrap().beside("last.txt");
-    let flags = OFlags::CREATE | OFlags::WRONLY;
-    openat(
-        place.folder(),
-        place.name(),
-        flags,
-        Mode::from_raw_mode(0o644),
-    )
-    .unwrap();
+    drop(place.folder().new_file(place.name()).unwrap());
     copy_one(&f, "from", "to", Purpose::Copy).unwrap();
     let mut place = f.place("to");
     for _ in 0..30 {
         place = place.enter().unwrap().beside(name);
     }
-    assert!(place.enter().unwrap().beside("last.txt").stat().is_ok());
+    assert!(place.enter().unwrap().beside("last.txt").look().is_ok());
     // And gone again, for the end of this test too.
     for name in ["from", "to"] {
         remove::ours(&f.place(name)).unwrap();

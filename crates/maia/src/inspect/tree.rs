@@ -216,7 +216,7 @@ impl Show for Values {
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
         let key = app.key_in_show(at, "tree");
-        if event.mods.ctrl {
+        if event.mods.cmd {
             return match &event.key {
                 Key::Text(letter) if letter == "c" => self.copy(app, tx),
                 Key::Text(letter) if letter == "a" => {

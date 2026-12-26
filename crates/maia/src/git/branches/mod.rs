@@ -18,6 +18,7 @@ use super::page::page_of;
 use super::{foot, page};
 use crate::app::App;
 use crate::dialog::{self, Dialog, News};
+use crate::keys;
 use crate::tab::Moment;
 
 const FILTER: &str = "branches/filter";
@@ -60,6 +61,33 @@ impl BranchMenu {
             app.engines
                 .errand(move || branches(&repository).map_err(|why| say::error(&why))),
         );
+    }
+
+    /// Takes in what was read. The keyboard stays at its line, wherever that is now.
+    fn take(&mut self, known: Result<Branches, String>) {
+        let was = self.name_at(self.at);
+        self.known = Some(known);
+        self.lay();
+        let mut places = 0..self.lines.len();
+        if let Some(at) = places.find(|&at| was.is_some() && self.name_at(at) == was) {
+            self.at = at;
+        }
+    }
+
+    /// What tells the thing in a line from every other.
+    fn name_at(&self, at: usize) -> Option<(&'static str, String)> {
+        let found = self.found()?;
+        Some(match self.lines.get(at)? {
+            Line::Head(_) => return None,
+            Line::New(name) => ("new", name.clone()),
+            Line::Local(at) => ("local", found.local.get(*at)?.name.clone()),
+            Line::Remote(at) => ("remote", found.remote.get(*at)?.clone()),
+            Line::Stash(at) => ("stash", found.stashes.get(*at)?.hash.clone()),
+            Line::Tree(at) => (
+                "tree",
+                found.work_trees.get(*at)?.path.display().to_string(),
+            ),
+        })
     }
 
     fn found(&self) -> Option<&Branches> {
@@ -215,7 +243,7 @@ impl Dialog for BranchMenu {
                 self.typed();
             }
             // Typed before the field was there.
-            Key::Text(typed) if !tx.text_focused() && !event.mods.ctrl && !event.mods.alt => {
+            Key::Text(typed) if !tx.text_focused() && keys::types(event.mods) => {
                 self.filter.insert(typed);
                 self.typed();
             }
@@ -255,9 +283,12 @@ impl Dialog for BranchMenu {
         };
         match reading.try_recv() {
             Ok(known) => {
-                self.known = Some(known);
                 self.reading = None;
-                self.lay();
+                if let Ok(found) = &known {
+                    let root = self.repository.root().to_owned();
+                    app.git.branches = Some((root, found.clone()));
+                }
+                self.take(known);
                 News::Some
             }
             Err(TryRecvError::Empty) => News::None,
@@ -292,6 +323,16 @@ impl App {
             at: 0,
             deletes: None,
         };
+        // What was there last is shown at once. After a switch it would be plainly wrong.
+        if let Some((root, last)) = &self.git.branches
+            && root == status.root()
+            && last
+                .local
+                .iter()
+                .any(|it| it.is_current && it.name == status.branch())
+        {
+            menu.take(Ok(last.clone()));
+        }
         menu.read(self);
         self.show(menu);
     }

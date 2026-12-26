@@ -5,19 +5,15 @@
 mod tests;
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::io;
-use std::os::fd::OwnedFd;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use maia_base::time;
+use maia_base::folder::{About, Folder, Names};
 use maia_base::work::{Cancel, lock, threads};
-use maia_fs::walk::{Names, open_folder};
-use rustix::fs::{AtFlags, CWD, FileType, Stat, statat};
 
 use crate::crew::share;
 use crate::job::Task;
@@ -151,7 +147,7 @@ pub fn plan(from: &Path, to: &Path, cancel: &Cancel) -> Option<Plan> {
             let both = || (pair.from.join(name), pair.to.join(name));
             match there.entries.get(name.as_os_str()) {
                 None => plan.copy.push(both()),
-                Some(other) if is_folder(about) && is_folder(other) => {
+                Some(other) if about.is_folder() && other.is_folder() => {
                     let (from, to) = both();
                     let above = (Arc::clone(&here.folder), Arc::clone(&there.folder));
                     below.push(Pair {
@@ -162,12 +158,12 @@ pub fn plan(from: &Path, to: &Path, cancel: &Cancel) -> Option<Plan> {
                     });
                 }
                 Some(other)
-                    if is_folder(about) != is_folder(other)
-                        || newer(modified(about), modified(other)) =>
+                    if about.is_folder() != other.is_folder()
+                        || newer(Some(about.modified), Some(other.modified)) =>
                 {
                     plan.update.push(both());
                 }
-                Some(other) if kind(about) != kind(other) || about.st_size != other.st_size => {
+                Some(other) if about.kind != other.kind || about.size != other.size => {
                     plan.differs.push(both().1);
                 }
                 Some(_) => {}
@@ -221,9 +217,9 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
                 same = false;
                 break;
             };
-            if kind(about) != kind(other) {
+            if about.kind != other.kind {
                 same = false;
-            } else if is_folder(about) {
+            } else if about.is_folder() {
                 let above = (Arc::clone(&here.folder), Arc::clone(&there.folder));
                 below.push(Pair {
                     above: Some(above),
@@ -232,8 +228,8 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
                     to: pair.to.join(name),
                 });
             } else {
-                let (one, two) = (modified(about), modified(other));
-                same = about.st_size == other.st_size && !newer(one, two) && !newer(two, one);
+                let (one, two) = (Some(about.modified), Some(other.modified));
+                same = about.size == other.size && !newer(one, two) && !newer(two, one);
             }
         }
         if same {
@@ -248,25 +244,25 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
 /// Two folders of one name still to be compared.
 struct Pair {
     /// The folders they are in, open; none for the first pair, which goes by its paths.
-    above: Option<(Arc<OwnedFd>, Arc<OwnedFd>)>,
+    above: Option<(Arc<Folder>, Arc<Folder>)>,
     name: PathBuf,
     from: PathBuf,
     to: PathBuf,
 }
 
 struct Side {
-    folder: Arc<OwnedFd>,
-    entries: HashMap<std::ffi::OsString, Stat>,
+    folder: Arc<Folder>,
+    entries: HashMap<OsString, About>,
 }
 
 impl Pair {
     /// Reads both sides. `unreadable` gets each that cannot be.
     fn open(&self, unreadable: impl Fn(PathBuf)) -> Option<(Side, Side)> {
-        let read = |above: Option<&Arc<OwnedFd>>, path: &Path| {
+        let read = |above: Option<&Arc<Folder>>, path: &Path| {
             let folder = match above {
-                Some(above) => open_folder(above, &self.name, false),
+                Some(above) => above.enter(self.name.as_os_str()),
                 // The person chose these two, by a link or not.
-                None => open_folder(CWD, path, true),
+                None => Folder::open(path, true),
             };
             let side = folder.and_then(Side::read);
             side.map_err(|_| unreadable(path.to_path_buf())).ok()
@@ -280,33 +276,19 @@ impl Pair {
 impl Side {
     /// A folder's entries with what they are themselves, links not followed. An error when any
     /// part cannot be read: a listing with holes would plan wrong.
-    fn read(folder: OwnedFd) -> io::Result<Self> {
+    fn read(folder: Folder) -> io::Result<Self> {
         let mut names = Names::default();
         names.read(&folder)?;
         let mut entries = HashMap::with_capacity(names.len());
         for index in 0..names.len() {
-            let name = names.name_c(index);
-            let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-            let about = statat(&folder, name, flags)?;
-            entries.insert(OsStr::from_bytes(name.to_bytes()).to_owned(), about);
+            let about = names.look(&folder, index)?;
+            entries.insert(names.os(index).to_owned(), about);
         }
         Ok(Self {
             folder: Arc::new(folder),
             entries,
         })
     }
-}
-
-fn kind(about: &Stat) -> FileType {
-    FileType::from_raw_mode(about.st_mode)
-}
-
-pub(crate) fn is_folder(about: &Stat) -> bool {
-    kind(about) == FileType::Directory
-}
-
-pub(crate) fn modified(about: &Stat) -> Option<SystemTime> {
-    time::from_seconds(about.st_mtime).checked_add(Duration::from_nanos(about.st_mtime_nsec))
 }
 
 /// Paths marked [`Mark::Inside`]: which of the folders both sides have differ inside. It looks

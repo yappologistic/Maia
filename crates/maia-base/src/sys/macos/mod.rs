@@ -4,11 +4,14 @@ pub mod can;
 pub(crate) mod cloud;
 pub(crate) mod confine;
 pub mod extents;
+pub(crate) mod folder;
 pub(crate) mod known;
 pub mod memory;
 pub(crate) mod mounts;
 pub(crate) mod places;
 pub(crate) mod process;
+pub mod random;
+mod words;
 
 pub(crate) use super::unix::{clock, disk, output};
 pub use super::unix::{network, pipes, signals};

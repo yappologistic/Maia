@@ -140,7 +140,7 @@ impl Finds for Layouts {
     fn key(&mut self, app: &mut App, at: Option<usize>, event: &KeyEvent, _: &mut Tx) -> News {
         match at.and_then(|at| self.names.get(at)) {
             Some((name, _))
-                if event.key == Key::Delete && event.mods.ctrl | self.text.is_empty() =>
+                if event.key == Key::Delete && event.mods.cmd | self.text.is_empty() =>
             {
                 Self::forget(app, name)
             }

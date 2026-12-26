@@ -15,26 +15,31 @@ const PAGE: isize = 12;
 
 impl Changes {
     /// Moves the keyboard by some files. False when there is none further.
-    fn step(&mut self, id: Id, by: isize, tx: &mut Tx) -> bool {
-        let files: Vec<usize> = (0..self.lines.len())
-            .filter(|&row| matches!(self.lines.get(row), Some(Line::File(..))))
-            .collect();
-        let now = self
-            .row_at()
-            .and_then(|row| files.iter().position(|&it| it == row));
-        let Some(now) = now else { return false };
-        let to = now
-            .saturating_add_signed(by)
-            .min(files.len().saturating_sub(1));
-        let row = files.get(to).copied().filter(|_| to != now);
-        let Some(row) = row else { return false };
+    pub(super) fn step(&mut self, id: Id, by: isize, tx: &mut Tx) -> bool {
+        let Some(row) = self.neighbour(by) else {
+            return false;
+        };
         self.go_to(row);
-        // The first file shows the name of its list too.
         tx.scroll_into_view_in(list::key(id), row.to_string());
-        if to == 0 {
+        // The first file shows the name of its list too.
+        if self.neighbour(-1).is_none() {
             tx.scroll_into_view_in(list::key(id), "0");
         }
         true
+    }
+
+    /// The row of the file `by` files after the one the keyboard is at, or of the last on the
+    /// way there. None when there is none.
+    pub(super) fn neighbour(&self, by: isize) -> Option<usize> {
+        let files: Vec<usize> = (0..self.lines.len())
+            .filter(|&row| matches!(self.lines.get(row), Some(Line::File(..))))
+            .collect();
+        let row = self.row_at()?;
+        let now = files.iter().position(|&it| it == row)?;
+        let to = now
+            .saturating_add_signed(by)
+            .min(files.len().saturating_sub(1));
+        files.get(to).copied().filter(|_| to != now)
     }
 
     /// Puts the keyboard at the file in the row `row`.
@@ -63,7 +68,7 @@ impl Changes {
         event: &KeyEvent,
         tx: &mut Tx,
     ) -> Result<Option<Deed>, ()> {
-        if event.key == Key::Enter && (event.mods.ctrl || event.mods.cmd) {
+        if event.key == Key::Enter && event.mods.cmd {
             return Ok(Some(Deed::Commit));
         }
         if tx.text_focused() {

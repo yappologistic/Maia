@@ -22,7 +22,6 @@ mod order;
 pub mod origin;
 pub mod people;
 pub mod query;
-mod read;
 pub mod smart;
 pub mod stats;
 pub mod tags;

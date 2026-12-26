@@ -1,4 +1,5 @@
-//! Boxes to choose items by, one before each name and one for all in the titles.
+//! Boxes to choose items by. The one of an item takes the place of its sign: where the pointer is,
+//! and on what is chosen as long as that is more than one.
 
 use std::sync::Arc;
 
@@ -6,50 +7,80 @@ use maia_fs::listing::Item;
 use maia_ui::{Look, check};
 use rune::{Drag, El, Phase, Tx};
 
-use super::lay;
+use super::named::APART;
+use super::{Mode, ROW, lay};
 use crate::app::App;
 use crate::panels::Id;
+use crate::place;
 use crate::tab::Tab;
 
-/// The box, with the room after it.
-const WIDE: f32 = 24.0;
+/// How far a box can be hit around the place of a sign in a row.
+const AROUND: f32 = 4.0;
+/// The room of a box at the corner of a tile, which it is hit in too.
+const CORNER: f32 = 28.0;
 
-/// The box that chooses everything, or nothing.
-pub(super) fn for_all(look: &Look, tab: &Tab, panel: Id) -> El {
-    let (chosen, count) = (tab.choice.marks.len(), tab.view.items.len());
-    rune::row()
-        .key("choose-all")
-        .size(WIDE, 24.0)
-        .items_center()
-        .role("checkbox")
-        .label("Select all")
-        .checked(chosen == count && count > 0)
-        .focusable(true)
-        .focus_ring(2.0, 1.0, look.colors.accent)
-        .on_press(move |app: &mut App, _: &mut Tx| {
-            if let Some(tab) = app.tab_of_mut(panel) {
-                let view = Arc::clone(&tab.view);
-                if chosen == count {
-                    tab.choice.marks.clear();
-                } else {
-                    tab.choice.add(&view, 0..count);
-                }
-            }
-        })
-        .child(check(
-            look,
-            count > 0 && chosen == count,
-            chosen > 0 && chosen < count,
-        ))
+/// Whether the items of `tab` have boxes. Nothing is done to several drives at once.
+pub(super) fn has(app: &App, tab: &Tab) -> bool {
+    app.settings.selection_boxes && !place::is_computer(&tab.path)
 }
 
-/// The box of the item `id`. A drag from it goes over others, which become what it became.
-pub fn of(look: &Look, tab: &Tab, panel: Id, id: u32, item: &Item<'_>, high: f32) -> El {
+/// `el` seen while the pointer is on the item it belongs to, and always when it `stays`.
+fn appears(el: El, stays: bool) -> El {
+    if stays {
+        el
+    } else {
+        el.group_opacity(0.0, 1.0)
+    }
+}
+
+/// The box that chooses everything, or nothing, over the signs of the rows. `None` when there are
+/// no boxes.
+pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
+    let look = &app.look;
+    let (chosen, count) = (tab.choice.marks.len(), tab.view.items.len());
+    let choose = move |app: &mut App, _: &mut Tx| {
+        if let Some(tab) = app.tab_of_mut(panel) {
+            let view = Arc::clone(&tab.view);
+            if chosen == count {
+                tab.choice.marks.clear();
+            } else {
+                tab.choice.add(&view, 0..count);
+            }
+        }
+    };
+    let every = chosen == count && count > 0;
+    has(app, tab).then(|| {
+        let side = ROW + AROUND * 2.0;
+        let el = rune::row()
+            .key("choose-all")
+            .pin(Some(-AROUND), Some(-AROUND), None, None)
+            .size(side, side)
+            .center()
+            .role("checkbox")
+            .label("Select all")
+            .checked(every)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, look.colors.accent)
+            .on_press(choose)
+            .child(check(look, every, chosen > 0 && !every));
+        appears(el, chosen > 1)
+    })
+}
+
+/// The box of the item `id` in a room `wide` and `high`, which is where the item begins. A drag
+/// from it goes over others, which become what it became.
+fn of(
+    look: &Look,
+    tab: &Tab,
+    panel: Id,
+    (id, item): (u32, &Item<'_>),
+    [wide, high]: [f32; 2],
+) -> El {
     let on = tab.choice.marks.has(id);
     rune::row()
         .key("box")
-        .size(WIDE, high)
-        .items_center()
+        .size(wide, high)
+        .center()
         .role("checkbox")
         .label(format!("Select {}", item.text()))
         .checked(on)
@@ -62,15 +93,54 @@ pub fn of(look: &Look, tab: &Tab, panel: Id, id: u32, item: &Item<'_>, high: f32
                 app.box_turned(panel, id);
             }
         })
+        // Pressing it twice turns it twice, and opens nothing.
+        .on_double_press(|_: &mut App, _: &mut Tx| {})
         .on_drag(move |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
             Phase::Down => {
                 let on = app.box_turned(panel, id);
                 drag.data = if on { 1.0 } else { 0.0 };
             }
-            Phase::Move => app.boxes_painted(panel, id, drag.y, drag.data > 0.0),
+            Phase::Move => {
+                app.boxes_painted(panel, id, [drag.x, drag.y], drag.data > 0.0);
+            }
             Phase::Up => {}
         })
         .child(check(look, on, false))
+}
+
+/// Whether the box of the item `id` is there without the pointer.
+fn stays(tab: &Tab, id: u32) -> bool {
+    tab.choice.marks.len() > 1 && tab.choice.marks.has(id)
+}
+
+/// The box of the item `id` over its `sign`, for the beginning of a row that is `high` points high
+/// and the group that hovers: in the same place, so that nothing moves.
+pub(super) fn over(
+    look: &Look,
+    panel: Id,
+    tab: &Tab,
+    (id, item): (u32, &Item<'_>),
+    sign: El,
+    high: f32,
+) -> El {
+    let stays = stays(tab, id);
+    let mark = of(look, tab, panel, (id, item), [ROW + AROUND * 2.0, high]);
+    let mark = mark.pin(Some(-AROUND), Some(0.0), None, None);
+    rune::row()
+        .size(ROW + APART, high)
+        .items_center()
+        .children((!stays).then(|| sign.group_opacity(1.0, 0.0)))
+        .child(appears(mark, stays))
+}
+
+/// The box of the item `id` for the upper left corner of its tile.
+pub(super) fn at_corner(app: &App, panel: Id, tab: &Tab, id: u32, item: &Item<'_>) -> Option<El> {
+    has(app, tab).then(|| {
+        let room = [CORNER, CORNER];
+        let mark = of(&app.look, tab, panel, (id, item), room);
+        let mark = mark.pin(Some(0.0), Some(0.0), None, None);
+        appears(mark, stays(tab, id))
+    })
 }
 
 impl App {
@@ -86,8 +156,9 @@ impl App {
         on
     }
 
-    /// Makes the boxes from that of `first` to the one `down` points below its top all `on`.
-    fn boxes_painted(&mut self, panel: Id, first: u32, down: f32, on: bool) {
+    /// Makes the boxes from that of `first` to the one `x` points right of its corner and `y` below
+    /// it all `on`, or among tiles, where a hand goes across lines, that one alone.
+    fn boxes_painted(&mut self, panel: Id, first: u32, [x, y]: [f32; 2], on: bool) {
         let look = std::rc::Rc::clone(&self.look);
         let Some(panel) = self.panels.get_mut(panel) else {
             return;
@@ -96,16 +167,22 @@ impl App {
         let tab = panel.tab_mut();
         let laid = lay(tab, &look, room);
         let from = tab.view.place(first);
-        let top = from.and_then(|from| laid.flow.span(from));
-        let (Some(from), Some([top, _])) = (from, top) else {
+        let corner = from.and_then(|from| laid.flow.corner(from));
+        let (Some(from), Some((top, left))) = (from, corner) else {
             return;
         };
-        let Some(to) = laid.flow.nearest(top + f64::from(down), 0.0) else {
+        let [down, across] = if laid.along { [x, y] } else { [y, x] };
+        let Some(to) = laid.flow.nearest(top + f64::from(down), left + across) else {
             return;
         };
         let view = Arc::clone(&tab.view);
         let before = tab.choice.marks.len();
         let cursor = tab.choice.cursor;
+        let from = if matches!(tab.mode(), Mode::Tiles(_)) {
+            to
+        } else {
+            from
+        };
         tab.choice.set(&view, from.min(to)..from.max(to) + 1, on);
         tab.choice.cursor = view.items.get(to).copied();
         if tab.choice.marks.len() != before || tab.choice.cursor != cursor {

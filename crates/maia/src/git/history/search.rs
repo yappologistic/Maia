@@ -10,7 +10,6 @@ use rune::{El, TextEdit, Tx};
 use super::History;
 use crate::app::App;
 use crate::git::page::{self, history_mut};
-use crate::git::reader::late;
 use crate::panels::Id;
 
 /// The key of the field.
@@ -72,7 +71,7 @@ impl History {
         let count = self
             .found()
             .map(|found| line(found, style::META, c.quiet).role("status").pr(4.0));
-        let turning = looks.then(|| late(look, spinner(look, 14.0, c.quiet)));
+        let turning = looks.then(|| spinner(look, 14.0, c.quiet));
         let close = IconButton::new(
             look,
             format!("git/{id}/search/close"),

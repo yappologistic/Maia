@@ -37,7 +37,7 @@ fn the_history_opens_in_place_of_the_files_and_closes_again() {
     let mut stage = history(demo::changed);
     for words in [
         "Uncommitted changes",
-        "6 files",
+        "3 staged \u{b7} 4 not staged",
         NEWEST,
         "origin/main",
         "v0.2.0",
@@ -184,15 +184,11 @@ fn a_picture_is_shown_before_and_after() {
     }
     stage.app().pages.fills = true;
     stage.run(Command::GitHistory);
+    // Nobody has to open it to see it.
     go_down_to(&mut stage, "Hang another");
-    stage.press("enter");
-    stage.press("enter");
     until(&mut stage, |stage| stage.shows("Before"));
     assert!(stage.shows("After"));
-    stage.press("escape");
     go_down_to(&mut stage, "Hang a picture");
-    stage.press("enter");
-    stage.press("enter");
     until(&mut stage, |stage| stage.shows("Added"));
 }
 

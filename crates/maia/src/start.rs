@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use maia_config::Settings;
+use maia_desktop::join::Service;
 use maia_desktop::single::{self, Launch, Listener, Request, clean_token};
-use maia_desktop::{manager, portal};
 
 use crate::engines::Surroundings;
 
@@ -61,10 +61,8 @@ pub enum Start {
     Chore(Chore),
     /// Which program opens each of these.
     Which(Vec<PathBuf>),
-    /// To stand by for programs that open and save files. The session bus starts this.
-    Portal,
-    /// To stand by for "Show in folder". The session bus starts this too.
-    Manager,
+    /// To stand by for other programs. The desktop starts this.
+    Service(Service),
     /// To ask for a file: what is wanted comes in, and the answer goes out.
     Pick,
 }
@@ -99,8 +97,6 @@ impl Start {
                     let files = arguments.filter(|file| file != "--");
                     return Ok(Self::Which(files.map(|file| place(&file, here)).collect()));
                 }
-                Some("--portal") => return Ok(Self::Portal),
-                Some("--fm1") => return Ok(Self::Manager),
                 Some("--pick") => return Ok(Self::Pick),
                 Some("--install") => Chore::Install,
                 Some("--uninstall") => Chore::Uninstall,
@@ -109,6 +105,9 @@ impl Start {
                 Some("--unset-picker") => Chore::UnsetPicker,
                 Some("--update") => Chore::Update,
                 Some(other) => {
+                    if let Some(service) = Service::of(other) {
+                        return Ok(Self::Service(service));
+                    }
                     return Err(format!(
                         "there is no option {other}; maia --help lists them"
                     ));
@@ -122,7 +121,6 @@ impl Start {
     /// Does it, and says how it went. Words go to `out`, which is the program's output.
     pub fn run(self, out: &mut impl Write) -> Result<(), String> {
         let around = Surroundings::real();
-        let bus = around.session.bus.clone().unwrap_or_default();
         let words = match self {
             Self::Window { places, apart } => {
                 return match first(&around, &places, apart) {
@@ -131,20 +129,8 @@ impl Start {
                 };
             }
             Self::Pick => return crate::places::picker::ask(around),
-            Self::Portal => {
-                let maia = chores::program()?;
-                let ran = portal::run_backend(&bus, maia.starts());
-                let why = "there is no session bus, or the portal's backend runs already";
-                return ran.then_some(()).ok_or_else(|| why.into());
-            }
-            Self::Manager => {
-                let maia = chores::program()?;
-                let socket = single::socket_path(&around.folders, &around.session);
-                let ran = manager::headless(&bus, &socket, |request| {
-                    manager::open_window(maia.starts(), &socket, request);
-                });
-                let why = "there is no session bus, or a window answers for files already";
-                return ran.then_some(()).ok_or_else(|| why.into());
+            Self::Service(service) => {
+                return service.run(&chores::program()?, &around.folders, &around.session);
             }
             Self::Help => HELP.to_owned(),
             Self::Version => format!("maia {VERSION}\n"),
@@ -260,8 +246,8 @@ mod tests {
             ("--set-picker", Start::Chore(Chore::SetPicker)),
             ("--unset-picker", Start::Chore(Chore::UnsetPicker)),
             ("--update", Start::Chore(Chore::Update)),
-            ("--portal", Start::Portal),
-            ("--fm1", Start::Manager),
+            ("--portal", Start::Service(Service::Dialogs)),
+            ("--fm1", Start::Service(Service::Files)),
             ("--pick", Start::Pick),
         ] {
             assert_eq!(read(&[option]), Ok(start));

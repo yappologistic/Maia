@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::dialog::News;
 use crate::find::name_of;
 use crate::find::rows::{self, hints, nothing, row, rows, status};
+use crate::keys;
 
 const FILE: f32 = 34.0;
 const CODE: f32 = 24.0;
@@ -145,7 +146,7 @@ fn choice(
     (choice, key, icon, label, letter): (Choice, &str, &'static Icon, &str, &str),
 ) -> El {
     IconButton::new(&app.look, format!("code/{key}"), icon, label)
-        .keys(vec!["Alt".into(), letter.into()])
+        .keys(vec![keys::SWITCH.into(), letter.into()])
         .on(code.is_on(choice))
         .on_press(rows::on(move |code: &mut Code, app, _| {
             code.switch(app, choice)

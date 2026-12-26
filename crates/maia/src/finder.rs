@@ -401,11 +401,7 @@ impl<T: Finds> Finder<T> {
             .a11y_selected(marked)
             .preserve_focus_on_press(true)
             .on_press(move |app: &mut App, tx: &mut Tx| {
-                let how = if tx.mods().ctrl {
-                    How::Aside
-                } else {
-                    How::Here
-                };
+                let how = if tx.mods().cmd { How::Aside } else { How::Here };
                 Self::press(app, &press, how, tx);
             })
             .on_middle_press(move |app: &mut App, tx: &mut Tx| {
@@ -518,10 +514,10 @@ impl<T: Finds> Dialog for Finder<T> {
         match &event.key {
             Key::Down if !mods.alt => self.step(true, 1),
             Key::Up if !mods.alt => self.step(false, 1),
-            Key::PageDown if !mods.ctrl => self.step(true, PAGE),
-            Key::PageUp if !mods.ctrl => self.step(false, PAGE),
+            Key::PageDown if !mods.cmd => self.step(true, PAGE),
+            Key::PageUp if !mods.cmd => self.step(false, PAGE),
             Key::Enter => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 let Some(at) = self.marked() else {
                     return News::Some;
                 };

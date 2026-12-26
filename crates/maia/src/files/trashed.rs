@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use maia_base::files::free_name;
 use maia_base::say;
+use maia_base::words::THE_BIN;
+use maia_base::{bin, the_bin};
 use maia_fs::facts::Trashed;
 use maia_ops::Item;
 use maia_ops::Task;
@@ -112,7 +114,7 @@ impl App {
                 say::count(many.len(), "item", "items")
             ),
         };
-        let about = "This cannot be undone. Nothing goes to the trash.";
+        let about = concat!("This cannot be undone. Nothing goes to ", the_bin!(), ".");
         let ask = Ask::new(&icons::TRASH_2, title, about).about(paths.clone());
         self.show(ask.danger().answer("Delete", move |app, _| {
             let done = format!("Deleted {}", what(&paths));
@@ -139,9 +141,11 @@ impl App {
 
     fn restore(&mut self, free: Vec<Item>, taken: Vec<Item>) {
         if free.is_empty() && taken.is_empty() {
-            return self
-                .notices
-                .say("Choose something in the trash to restore first");
+            return self.notices.say(concat!(
+                "Choose something in ",
+                the_bin!(),
+                " to restore first"
+            ));
         }
         self.restore_now(free, false);
         if taken.is_empty() {
@@ -195,11 +199,11 @@ impl App {
                 }
                 let count = say::count(items.len(), "item", "items");
                 let about =
-                    format!("{count} will be deleted for good, in the trash of every drive. This cannot be undone.");
+                    format!("{count} will be deleted for good, in {THE_BIN} of every drive. This cannot be undone.");
                 app.show_next(
-                    Ask::new(&icons::TRASH_2, "Empty the trash?", about)
+                    Ask::new(&icons::TRASH_2, concat!("Empty ", the_bin!(), "?"), about)
                         .danger()
-                        .answer("Empty Trash", move |app, _| {
+                        .answer(concat!("Empty ", bin!()), move |app, _| {
                             let done = Some("The trash is empty".to_owned());
                             app.start(Task::Purge(items.clone()), done);
                         }),
@@ -228,7 +232,7 @@ impl App {
                 if gone > 0 {
                     let gone = say::count(gone, "item", "items");
                     app.notices.say(format!(
-                        "Deleted {gone} that were in the trash for more than {days} days"
+                        "Deleted {gone} that were in {THE_BIN} for more than {days} days"
                     ));
                 }
             },

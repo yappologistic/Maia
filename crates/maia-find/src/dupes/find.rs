@@ -6,12 +6,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::SystemTime;
 
 use maia_base::extents;
+use maia_base::folder::Kind;
+use maia_base::time;
 use maia_base::work::Cancel;
 use maia_fs::mounts::{DriveKind, kind_of};
 use maia_fs::walk::{Folder, Options, on_virtual, walk};
-use rustix::fs::{AtFlags, CWD, FileType, StatxFlags, statx};
+use rustix::fs::CWD;
 
 use super::hash::{Hash, Key};
 use super::{Copy, Set};
@@ -46,8 +49,8 @@ struct One {
     size: u64,
     number: u64,
     links: u32,
-    /// In nanoseconds: a file written since then is left out.
-    modified: i128,
+    /// A file written since then is left out.
+    modified: SystemTime,
 }
 
 #[derive(Default)]
@@ -155,29 +158,27 @@ fn list(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) -> Vec<Part
         skip_in(folder);
         let before = part.files.len();
         for at in 0..folder.names.len() {
-            if folder.names.hidden(at) || folder.names.what(at) != FileType::RegularFile {
+            if folder.names.hidden(at) || folder.names.what(at) != Kind::File {
                 continue;
             }
-            let asked = StatxFlags::SIZE | StatxFlags::INO | StatxFlags::NLINK | StatxFlags::MTIME;
-            let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-            let Ok(about) = statx(folder.open, folder.names.name_c(at), flags, asked) else {
+            let Ok(about) = folder.names.look(folder.open, at) else {
                 continue;
             };
             let Ok(name) = u32::try_from(part.names.len()) else {
                 break;
             };
-            if about.stx_size == 0 {
+            if about.size == 0 {
                 continue;
             }
-            part.names
-                .extend_from_slice(folder.names.name_c(at).to_bytes_with_nul());
+            part.names.extend_from_slice(folder.names.name(at));
+            part.names.push(0);
             part.files.push(One {
                 folder: part.folders.len() as u32,
                 name,
-                size: about.stx_size,
-                number: about.stx_ino,
-                links: about.stx_nlink,
-                modified: nanoseconds(about.stx_mtime.tv_sec, about.stx_mtime.tv_nsec.into()),
+                size: about.size,
+                number: about.id.number as u64,
+                links: about.links as u32,
+                modified: about.modified,
             });
         }
         let new = part.files.len() - before;
@@ -192,10 +193,6 @@ fn list(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) -> Vec<Part
     };
     // A root that can't be read has no files.
     walk(root, &options, cancel, (), visit).unwrap_or_default()
-}
-
-fn nanoseconds(seconds: i64, more: i64) -> i128 {
-    i128::from(seconds) * 1_000_000_000 + i128::from(more)
 }
 
 /// Cuts the files, sorted by size, into batches that don't part files of one size.
@@ -260,7 +257,7 @@ impl Compare<'_> {
             file.metadata().is_ok_and(|about| {
                 about.ino() == one.number
                     && about.len() == one.size
-                    && nanoseconds(about.mtime(), about.mtime_nsec()) == one.modified
+                    && about.modified().is_ok_and(|at| at == one.modified)
             })
         };
         if !as_met() {
@@ -316,7 +313,7 @@ fn set(mut group: Vec<Known<'_>>) -> Set {
         let shares = places.as_ref().is_some_and(|places| seen.contains(places));
         seen.extend(places);
         Copy {
-            modified: i64::try_from(one.modified.div_euclid(1_000_000_000)).unwrap_or(0),
+            modified: time::seconds(one.modified),
             takes_none: shares || one.links > 1,
             path,
         }

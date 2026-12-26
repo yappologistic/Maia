@@ -85,7 +85,7 @@ fn write_one(work: &Work<'_>, path: &Path, changes: &Changes) -> io::Result<Old>
         program = program.input(picture);
     }
     ffmpeg::run(program, work.state, None)?;
-    if part.stat()?.st_size == 0 {
+    if part.look()?.size == 0 {
         return Err(io::Error::other("ffmpeg wrote nothing"));
     }
     renewal.finish(&part, work)

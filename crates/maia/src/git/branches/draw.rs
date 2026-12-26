@@ -3,7 +3,8 @@
 use maia_config::Command;
 use maia_git::act::{Op, Pull};
 use maia_ui::{
-    Button, IconButton, Kind, TextField, dot, hairline, icons, line, spinner, style, words,
+    Button, IconButton, Kind, Look, TextField, dot, hairline, icons, late, line, spinner, style,
+    words,
 };
 use rune::{Align, El, ScrollSpec, Side, Tx};
 
@@ -11,7 +12,6 @@ use super::{BranchMenu, FILTER, LIST, Line, row_key};
 use crate::app::App;
 use crate::dialog;
 use crate::git::foot::{apart, apart_in_words};
-use crate::git::reader::late;
 
 const WIDE: f32 = 348.0;
 /// As high as this it still is a menu; more branches than that are scrolled through or typed for.
@@ -110,26 +110,13 @@ impl BranchMenu {
             look.float(menu, style::MENU).clip_soft(0.0)
         } else {
             // They are there in an instant. A menu that grows twice is worse than one that is late.
-            late(look, Self::waits(app))
+            late(look, waits(look))
         };
         rune::el()
             .key("branches/over")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
             .child(menu.anchored_fit(self.hook.clone(), Side::Top, Align::Start, EDGE))
-    }
-
-    fn waits(app: &App) -> El {
-        let look = &app.look;
-        let c = &look.colors;
-        let row = rune::row()
-            .h(40.0)
-            .px(12.0)
-            .gap(10.0)
-            .items_center()
-            .child(spinner(look, 13.0, c.quiet))
-            .child(line("Reading the branches", style::TEXT, c.quiet));
-        look.float(row, style::MENU)
     }
 
     fn list(&self, app: &App) -> El {
@@ -395,4 +382,17 @@ impl BranchMenu {
         ));
         asks
     }
+}
+
+/// What is there while the branches are read.
+fn waits(look: &Look) -> El {
+    let c = &look.colors;
+    let row = rune::row()
+        .h(40.0)
+        .px(12.0)
+        .gap(10.0)
+        .items_center()
+        .child(spinner(look, 13.0, c.quiet))
+        .child(line("Reading the branches", style::TEXT, c.quiet));
+    look.float(row, style::MENU)
 }

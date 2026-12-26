@@ -168,14 +168,14 @@ impl Dialog for Recent {
             rows::reveal(tx, LIST, self.at);
             return News::Some;
         }
-        if event.key == Key::Tab && !event.mods.ctrl {
+        if event.key == Key::Tab && !event.mods.cmd {
             self.only_unsaved(!self.unsaved, tx);
             return News::Some;
         }
         if !rows::is_return(event, tx) {
             return News::None;
         }
-        let way = if event.mods.ctrl {
+        let way = if event.mods.cmd {
             Way::Apart
         } else {
             Way::Here

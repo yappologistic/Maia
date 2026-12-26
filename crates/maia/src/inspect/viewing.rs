@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::say;
+use maia_base::{bin, the_bin};
 use maia_config::Command;
 use maia_fs::kind::Kind;
 use maia_fs::tags::LABELS;
@@ -23,6 +24,7 @@ use rune::{Key, KeyEvent, Tx, WakeKey};
 use super::picture::ZOOM;
 use super::pictures::time_of;
 use crate::app::App;
+use crate::keys;
 use crate::menus::Where;
 use crate::panels::Id;
 use crate::popup::Lines;
@@ -84,7 +86,7 @@ enum Deed {
 impl Deed {
     /// What a key stands for.
     fn of(event: &KeyEvent) -> Option<Self> {
-        let is_plain = !event.mods.ctrl && !event.mods.alt;
+        let is_plain = keys::plain(event.mods);
         Some(match &event.key {
             Key::Escape => Self::Close,
             Key::Left if is_plain => Self::Back,
@@ -241,13 +243,13 @@ impl App {
             return true;
         }
         // What the window is asked, but nothing for the list behind it.
-        let command = crate::keys::chord(event).map(|chord| {
+        let command = keys::chord(event).map(|chord| {
             let clock = tx.clock();
             self.pressed.press(&self.keymap, chord, clock)
         });
-        if let Some(crate::keys::Meaning::Run(command)) = command {
+        if let Some(keys::Meaning::Run(command)) = command {
             match command {
-                Command::Quit => tx.quit(),
+                Command::Quit => tx.request_quit(),
                 Command::ViewPictures => self.close_viewer(),
                 _ => {}
             }
@@ -306,7 +308,8 @@ impl App {
     /// Does something to the file of the picture that is shown.
     fn change_in_viewer(&mut self, deed: Deed) {
         if self.place() == Where::Trash {
-            self.notices.say("Pictures in the trash can't be changed");
+            self.notices
+                .say(concat!("Pictures in ", the_bin!(), " can't be changed"));
             return;
         }
         let Some(shot) = self.inspect.viewing.as_ref().and_then(Viewing::current) else {
@@ -462,7 +465,12 @@ impl App {
                 ("Tags…", &icons::TAG, "T", Deed::Tags),
                 ("Turn Left", &icons::ROTATE_CCW, "L", Deed::Left),
                 ("Turn Right", &icons::ROTATE_CW, "R", Deed::Right),
-                ("Move to Trash", &icons::TRASH_2, "Del", Deed::Trash),
+                (
+                    concat!("Move to ", bin!()),
+                    &icons::TRASH_2,
+                    "Del",
+                    Deed::Trash,
+                ),
             ],
             &[("Close", &icons::X, "Esc", Deed::Close)],
         ];

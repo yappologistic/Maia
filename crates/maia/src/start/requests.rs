@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 
 use maia_base::say;
 use maia_config::Command;
-use maia_desktop::manager;
+use maia_desktop::join;
 use maia_desktop::single::{Ask, Door, Listener, Request};
 use rune::{AppHandle, Tx};
 
@@ -140,9 +140,7 @@ impl App {
             listener.serve(door.clone());
         }
         let around = self.engines.around.clone();
-        if let Some(bus) = &around.session.bus {
-            manager::serve(bus.clone(), door);
-        }
+        join::serve(&around.session, door);
         let catalogue = Arc::clone(&self.engines.catalogue);
         self.engines
             .long
