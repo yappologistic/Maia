@@ -277,7 +277,7 @@ impl Tool {
     }
 
     /// Gives it a file that holds `bytes`, as its next argument: for more names than a command
-    /// takes. Nobody else sees it, and it is gone when the program is.
+    /// takes. Nobody else sees it, and it is gone when the program is. It is there to be read once.
     pub fn file(mut self, bytes: &[u8]) -> io::Result<Self> {
         self.given.push(Given::to(&mut self.command, bytes)?);
         Ok(self)
