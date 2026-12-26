@@ -38,21 +38,7 @@ pub(super) fn with_git(folder: &std::path::Path) {
 
 /// Puts a shell script where the window looks for tools.
 fn program(folder: &std::path::Path, name: &str, script: &str) {
-    program_at(&folder.join("tools").join(name), script);
-}
-
-fn program_at(path: &std::path::Path, script: &str) {
-    // Written by another process: a file this one has open for writing, or a child that was
-    // just split from it, can't be run.
-    let written = Tools::system()
-        .tool("sh")
-        .unwrap()
-        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
-        .arg(path)
-        .input(format!("#!/bin/sh\n{script}\n"))
-        .run()
-        .unwrap();
-    assert!(written.ok(), "{}", written.complaint);
+    maia_testkit::stand_in(&folder.join("tools"), name, script);
 }
 
 impl Stage {

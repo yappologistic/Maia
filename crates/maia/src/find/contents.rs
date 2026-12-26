@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use maia_find::contents::{Search, Where};
 use maia_ui::style;
@@ -12,8 +11,6 @@ use rune::{Color, El, Span, Tx};
 use crate::app::App;
 use crate::tab::{Rules, Tab, Workshop};
 
-/// How long the person stops typing before files are read.
-const PAUSE: Duration = Duration::from_millis(150);
 /// Files kept with their line. A search that finds more is too wide to go through, and each line
 /// takes some two hundred bytes.
 const MOST: usize = 50_000;
@@ -33,30 +30,23 @@ struct Asked {
 #[derive(Default)]
 pub struct Inside {
     search: Option<Search>,
+    /// None when it is to be asked anew.
     asked: Option<Asked>,
     /// The first line that matches in each file found.
     lines: HashMap<PathBuf, String>,
     /// What `lines` had when the list was worked out is still from the question before.
     old: bool,
-    /// Something was typed, and this is when it is looked for.
-    due: Option<Instant>,
 }
 
 impl Inside {
     /// Something was typed.
     pub fn typed(&mut self) {
-        self.due = Some(Instant::now() + PAUSE);
+        self.asked = None;
     }
 
-    /// Whether files are still looked through, or will be in a moment.
+    /// Whether files are still looked through, or will be.
     pub fn is_busy(&self) -> bool {
-        self.search.is_some() || self.due.is_some()
-    }
-
-    /// How long until what was typed is looked for.
-    pub fn due_in(&self) -> Option<Duration> {
-        self.due
-            .map(|due| due.saturating_duration_since(Instant::now()))
+        self.search.is_some() || self.asked.is_none()
     }
 }
 
@@ -79,9 +69,6 @@ impl Tab {
         let Some(mut inside) = self.inside.take() else {
             return false;
         };
-        if inside.due.is_some_and(|due| due <= Instant::now()) {
-            inside.due = None;
-        }
         let now = Asked {
             words: self.wanted().words.clone(),
             flat: self.flat,
@@ -94,7 +81,7 @@ impl Tab {
             reads: self.reads(),
         };
         let mut changed = false;
-        if inside.due.is_none() && inside.asked.as_ref() != Some(&now) {
+        if inside.asked.as_ref() != Some(&now) {
             let folders = || std::iter::once(&self.path).chain(now.open.iter());
             let place = if now.flat {
                 Where::Below(self.path.clone())

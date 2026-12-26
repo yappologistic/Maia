@@ -6,11 +6,10 @@ mod view;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
 use maia_find::meaning::Hit;
 use maia_find::names::{Found, Names};
-use rune::{Key, KeyEvent, TextEdit, Tx, WakeKey};
+use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use super::rows::{self, step};
 use crate::app::App;
@@ -26,10 +25,6 @@ const FEW: usize = 5;
 const RECENT: usize = 10;
 /// Files asked for by meaning.
 const HITS: usize = 30;
-/// How long the person stops typing before the model is asked: it takes a moment for each question.
-const PAUSE: Duration = Duration::from_millis(200);
-/// Wakes the window when the pause is over.
-const ASK: WakeKey = WakeKey::new(101);
 
 pub(super) struct Everywhere {
     names: Names,
@@ -42,8 +37,8 @@ pub(super) struct Everywhere {
     hits: Vec<Hit>,
     /// The question that `hits` answers.
     answered: String,
-    /// When the question typed is asked, on the window's clock.
-    due: Option<f64>,
+    /// What is typed is still to be asked.
+    asks: bool,
     weak: bool,
     wrong: Option<String>,
     lines: Vec<Line>,
@@ -86,7 +81,7 @@ pub(super) fn open_with(app: &mut App, text: &str) {
         looking: Some(looking),
         hits: Vec::new(),
         answered: String::new(),
-        due: (!text.is_empty()).then_some(0.0),
+        asks: !text.is_empty(),
         weak: false,
         wrong: None,
         lines: Vec::new(),
@@ -99,16 +94,13 @@ impl Everywhere {
         self.typed.text.trim()
     }
 
-    /// The text has changed: names at once, the meaning after a pause.
+    /// The text has changed.
     fn changed(&mut self, app: &App, tx: &mut Tx) {
         self.look_for_names();
         self.wrong = None;
         self.weak = false;
-        self.due = None;
-        if app.meaning().is_some() && !self.asked().is_empty() {
-            self.due = Some(tx.clock() + PAUSE.as_secs_f64());
-            tx.wake_after_key(ASK, PAUSE);
-        } else {
+        self.asks = app.meaning().is_some() && !self.asked().is_empty();
+        if !self.asks {
             self.hits.clear();
         }
         self.lay();
@@ -210,21 +202,22 @@ impl Everywhere {
         News::Close
     }
 
-    /// Asks the model when the pause is over, and takes in what it said.
-    fn poll_meaning(&mut self, app: &mut App, tx: &mut Tx) -> bool {
-        let asked = self.asked().to_owned();
+    /// Asks the model as soon as it can answer, and takes in what it said.
+    fn poll_meaning(&mut self, app: &mut App) -> bool {
         let Some(engine) = app.meaning_mut() else {
             return false;
         };
-        if self.due.is_some_and(|due| tx.clock() >= due) && engine.can_answer() {
-            self.due = None;
-            engine.ask(&asked, HITS);
+        if self.asks && engine.can_answer() {
+            self.asks = false;
+            engine.ask(self.asked(), HITS);
         }
-        let Some(answer) = engine.answer() else {
+        let Some(answer) = engine.answer().filter(|_| !self.asked().is_empty()) else {
             return false;
         };
-        match answer {
-            Ok(hits) => (self.hits, self.answered, self.wrong) = (hits, asked, None),
+        // While somebody types this may be the answer to fewer letters: nearer than what was there.
+        self.answered = answer.question;
+        match answer.hits {
+            Ok(hits) => (self.hits, self.wrong) = (hits, None),
             Err(why) => {
                 self.hits.clear();
                 self.wrong = Some(why);
@@ -262,7 +255,7 @@ impl Dialog for Everywhere {
             self.look_for_names();
             changed = true;
         }
-        changed |= self.poll_meaning(app, tx);
+        changed |= self.poll_meaning(app);
         changed |= app.meaning_moved();
         if !changed {
             return News::None;

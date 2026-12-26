@@ -26,7 +26,7 @@ impl App {
         let busy = self.is_drive_busy(drive);
         let mut act = |label: &str, icon, act: Act| {
             let device = drive.device.clone();
-            let item = Item::act(label).signed(Some(icon)).off_when(busy);
+            let item = Item::act(label).signed(icon).off_when(busy);
             lines.line(item, move |app, _| {
                 app.drive_act(&device, &act, None);
             });
@@ -48,7 +48,7 @@ impl App {
         if drive.can_format() {
             let device = drive.device.clone();
             let format = Item::act("Format…")
-                .signed(Some(&icons::ERASER))
+                .signed(&icons::ERASER)
                 .off_when(busy)
                 .dangerous();
             lines

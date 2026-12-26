@@ -71,16 +71,22 @@ fn a_menu_in_the_menu_opens_under_the_pointer() {
     stage.window.update(|app, tx| app.view_menu(id, tx));
     stage.rest();
     let order = stage.called("menuitem", "Order By");
-    stage.hover(&order, 0.3);
-    assert!(has(&stage, "Date Created"));
+    stage.hover(&order, 0.0);
+    assert!(has(&stage, "Date Created"), "at once");
     let size = stage.called("menuitemcheckbox", "Size");
     // The way there passes over the line below, which does not close it.
     let group = stage.called("menuitem", "Group By");
     let (x, y) = stage.at(&group);
-    stage.window.pointer_move(x, y);
+    stage.window.pointer_move(x + 60.0, y);
     stage.window.frame(FRAME);
     stage.hover(&size, 0.3);
     assert!(has(&stage, "Date Created"));
+    // Straight down is on the way to nothing but the line itself.
+    stage.hover(&order, 0.3);
+    assert!(has(&stage, "Ascending"));
+    stage.hover(&group, 0.0);
+    assert!(!has(&stage, "Ascending"), "it is gone at once");
+    stage.hover(&order, 0.0);
     stage.click(&size);
     assert_eq!(
         stage.app().tab().settings.sort,
@@ -116,7 +122,6 @@ fn a_line_that_is_pinned_stands_first_the_next_time() {
     stage.press("escape");
     menu_of(&mut stage, "a.txt");
     assert_eq!(lines(&stage)[0], "7-Zip, Compress");
-    stage.press("down");
     stage.press("ctrl d");
     assert_eq!(stage.app().saved.pinned_ctx, [""; 0]);
     assert_eq!(lines(&stage)[0], "Open");
@@ -198,15 +203,58 @@ fn menus_offer_only_what_fits() {
     assert!(of.contains(&"Batch Rename…".into()) && !of.contains(&"Picture".into()));
 }
 
+/// Where the menu that is open is: its left and top edge, its width and its height.
+fn place(stage: &Stage) -> [f32; 4] {
+    let elements = stage.window.elements();
+    let menu = elements.iter().find(|el| {
+        let key = el.key.as_deref().unwrap_or_default();
+        !el.exiting && key.starts_with("menu/") && key.ends_with("/0")
+    });
+    menu.expect("a menu is open").rect
+}
+
 #[test]
 fn a_press_with_the_other_button_opens_the_menu_there() {
-    let mut stage = Stage::new(&["a.txt", "b.txt"]);
-    let name = stage.called("row", "b.txt");
-    stage.right_click(&name);
-    assert_eq!(stage.chosen(), ["b.txt"]);
-    let (_, y) = stage.at(&name);
-    let menu = stage.app().popup.is_some();
-    assert!(menu && y > 0.0 && has(&stage, "Properties"));
+    for size in [13.0, 18.0] {
+        let mut stage = Stage::new(&["a.txt", "b.txt"]);
+        stage.app().settings.font_size = size;
+        stage.rest();
+        let name = stage.called("row", "b.txt");
+        stage.right_click(&name);
+        assert_eq!(stage.chosen(), ["b.txt"]);
+        let (x, y) = stage.at(&name);
+        let [left, top, wide, high] = place(&stage);
+        // It opens to the left where it has no room to the right.
+        let right = left + wide;
+        assert!((x - left).abs() < 2.0 || (x - right).abs() < 2.0, "{x}");
+        assert!((top - 2.0..top + high).contains(&y));
+        let zoom = stage.app().zoom();
+        assert!(right * zoom <= 1000.0 && top >= 0.0 && (top + high) * zoom <= 700.0);
+    }
+}
+
+#[test]
+fn a_menu_moves_up_to_show_all_of_it_and_stays_there_while_it_is_searched() {
+    let mut stage = Stage::sized((1000.0, 760.0), &["a.txt", "b.txt"]);
+    let side = stage.called("link", "Trash");
+    stage.right_click(&side);
+    assert!(has(&stage, "Empty Trash"));
+    let [left, top, ..] = place(&stage);
+    assert!(
+        left > 20.0 && top > 100.0,
+        "beside the place, not in a corner"
+    );
+    stage.press("escape");
+    menu_of(&mut stage, "b.txt");
+    let last = stage.at(&stage.called("menuitem", "Properties"));
+    let [_, top, _, high] = place(&stage);
+    assert!(
+        last.1 < top + high - 10.0 && top + high < 756.0,
+        "all of it"
+    );
+    stage.write("prop");
+    assert_eq!(place(&stage)[1].round(), top.round());
+    assert!(place(&stage)[3] < high / 2.0);
 }
 
 #[test]
@@ -241,7 +289,7 @@ fn an_action_of_the_persons_own_is_in_the_menu_and_asks_first() {
         confirm: true,
         ..Default::default()
     }];
-    std::os::unix::fs::symlink("/bin/sh", stage.folder.path().join("tools/sh")).unwrap();
+    assert!(stage.lend(&["sh"]));
     menu_of(&mut stage, "b.png");
     assert!(!has(&stage, "Mark"));
     stage.press("escape");
@@ -337,4 +385,12 @@ fn a_menu_over_a_sheet_that_came_back_gets_the_clicks() {
             assert!(stage.app().dialog.is_some(), "{seen}: the sheet stays");
         }
     }
+}
+
+#[test]
+fn a_menu_asked_for_by_key_begins_at_its_first_line() {
+    let mut stage = Stage::new(&["inner/", "inner/deep.txt"]);
+    menu_of(&mut stage, "inner");
+    stage.press("enter");
+    stage.sees("deep.txt");
 }

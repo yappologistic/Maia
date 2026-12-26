@@ -117,11 +117,9 @@ impl App {
         } else {
             "Add Bookmark"
         };
-        let mut item = Item::act(name).signed(Some(&icons::BOOKMARK));
-        if let Item::Act { keys, .. } = &mut item {
-            *keys = crate::keys::caps(&self.keymap, Command::ToggleBookmark);
-        }
-        item
+        Item::act(name)
+            .signed(&icons::BOOKMARK)
+            .keyed(crate::keys::caps(&self.keymap, Command::ToggleBookmark))
     }
 
     pub(super) fn views(&self) -> Lines {
