@@ -3,15 +3,15 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::UNIX_EPOCH;
 
-use maia_base::tool::Running;
+use maia_base::tool::{Running, Tool};
 
 use super::{Item, Offer};
+use crate::sys::program::{make_private, mode_of, packer};
 
 /// bsdtar at work. Reading gives the zip; dropping it ends the work.
 pub(super) struct Packing {
@@ -40,7 +40,7 @@ impl Packing {
             .then(|| Copies::make(offer, item, is_over))
             .transpose()?;
         // Names in a zip are UTF-8, and bsdtar takes them for what the language says they are.
-        let tool = offer.tools.tool("bsdtar")?.env("LC_ALL", "C.UTF-8");
+        let tool = Tool::program(&packer(&offer.tools)?)?.env("LC_ALL", "C.UTF-8");
         let tool = tool.args(["-cf", "-", "--format", "zip"]);
         let tool = if let Some(copies) = &copies {
             let mut list = OsString::from("@");
@@ -50,7 +50,7 @@ impl Packing {
             let folder = item.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
             let name = item.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
             // One that starts with @ would be an archive to copy from.
-            let name = if name.as_bytes().first() == Some(&b'@') {
+            let name = if name.as_encoded_bytes().first() == Some(&b'@') {
                 Path::new(".").join(name).into_os_string()
             } else {
                 name.to_owned()
@@ -101,13 +101,13 @@ impl Copies {
         // On the disk: the pictures of a journey are gigabytes.
         fs::create_dir_all(&offer.temporary)?;
         let folder = offer.temporary.join(name);
-        fs::DirBuilder::new().mode(0o700).create(&folder)?;
+        make_private(&folder)?;
         let copies = Self(folder);
         let mut list = BufWriter::new(fs::File::create_new(copies.list())?);
         list.write_all(b"#mtree\n")?;
         let top = item.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
         let mut key = b"./".to_vec();
-        push_escaped(&mut key, top.as_bytes());
+        push_escaped(&mut key, top.as_encoded_bytes());
         // What is still to go in, with its name in the zip; the last comes first.
         let mut waiting = vec![(item.path.clone(), key)];
         let mut pictures = 0;
@@ -119,8 +119,12 @@ impl Copies {
             let Ok(about) = fs::symlink_metadata(&path) else {
                 continue;
             };
-            let mode = about.mode() & 0o7777;
-            let time = format!("{}.{:09}", about.mtime(), about.mtime_nsec());
+            let mode = mode_of(&about);
+            let changed = about.modified().ok();
+            // One of before 1970 gets that year.
+            let time = changed.and_then(|changed| changed.duration_since(UNIX_EPOCH).ok());
+            let time = time.unwrap_or_default();
+            let time = format!("{}.{:09}", time.as_secs(), time.subsec_nanos());
             let mut line = key.clone();
             line.extend_from_slice(format!(" mode={mode:o} time={time}").as_bytes());
             if about.is_dir() {
@@ -131,13 +135,13 @@ impl Copies {
                 waiting.extend(names.into_iter().map(|name| {
                     let mut inner = key.clone();
                     inner.push(b'/');
-                    push_escaped(&mut inner, name.as_bytes());
+                    push_escaped(&mut inner, name.as_encoded_bytes());
                     (path.join(name), inner)
                 }));
             } else if about.is_symlink() {
                 line.extend_from_slice(b" type=link link=");
-                let target = fs::read_link(&path)?.into_os_string().into_vec();
-                push_escaped(&mut line, &target);
+                let target = fs::read_link(&path)?;
+                push_escaped(&mut line, target.as_os_str().as_encoded_bytes());
             } else if about.is_file() {
                 line.extend_from_slice(b" type=file contents=");
                 if offer.cleaner.applies(&path) {
@@ -145,9 +149,9 @@ impl Copies {
                     pictures += 1;
                     let clean = offer.cleaner.clean(&path).map_err(io::Error::other)?;
                     fs::write(&copy, clean)?;
-                    push_escaped(&mut line, copy.as_os_str().as_bytes());
+                    push_escaped(&mut line, copy.as_os_str().as_encoded_bytes());
                 } else {
-                    push_escaped(&mut line, path.as_os_str().as_bytes());
+                    push_escaped(&mut line, path.as_os_str().as_encoded_bytes());
                 }
             } else {
                 continue;

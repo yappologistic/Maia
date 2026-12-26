@@ -4,20 +4,8 @@
 use serde::Deserialize;
 
 use super::REPOSITORY;
+use crate::sys::update::{Files, Listed};
 
-/// The processor of this build, as the names of the files have it.
-#[cfg(target_arch = "aarch64")]
-const PROCESSOR: &str = "aarch64";
-#[cfg(not(target_arch = "aarch64"))]
-const PROCESSOR: &str = "x86_64";
-/// The same as Debian calls it.
-#[cfg(target_arch = "aarch64")]
-const DEBIAN: &str = "arm64";
-#[cfg(not(target_arch = "aarch64"))]
-const DEBIAN: &str = "amd64";
-
-/// The sums of every download.
-pub(crate) const SUMS: &str = "SHA256SUMS";
 /// The longest description that is kept, in characters. Only its first lines are shown.
 const LONGEST_NOTES: usize = 20_000;
 /// More files than this no release has.
@@ -30,47 +18,15 @@ pub struct Release {
     pub version: String,
     /// What is new, in its own words.
     pub notes: String,
-    pub(crate) files: Vec<Download>,
-}
-
-/// A file of a release.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Download {
-    pub(crate) name: String,
-    pub(crate) address: String,
-    /// What the server says of it, when it does.
-    pub(crate) size: Option<u64>,
-    pub(crate) sum: Option<String>,
+    pub(crate) files: Files,
 }
 
 /// What an answer is about.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     Release(Release),
-    /// One of this version without a program for this processor.
+    /// One of this version without anything for this computer.
     Incomplete(String),
-}
-
-/// The names of the files for this computer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Program,
-    Image,
-    Deb,
-    Rpm,
-    Pacman,
-}
-
-impl Kind {
-    pub(crate) fn file(self, number: &str) -> String {
-        match self {
-            Self::Program => format!("maia-linux-{PROCESSOR}"),
-            Self::Image => format!("Maia-{number}-{PROCESSOR}.AppImage"),
-            Self::Deb => format!("maia_{number}_{DEBIAN}.deb"),
-            Self::Rpm => format!("maia-{number}-1.{PROCESSOR}.rpm"),
-            Self::Pacman => format!("maia-{number}-1-{PROCESSOR}.pkg.tar.zst"),
-        }
-    }
 }
 
 impl Release {
@@ -79,8 +35,12 @@ impl Release {
         self.version.trim_start_matches(['v', 'V'])
     }
 
-    pub(crate) fn file(&self, name: &str) -> Option<&Download> {
-        self.files.iter().find(|file| file.name == name)
+    /// The page about it.
+    pub fn page(&self) -> String {
+        format!(
+            "https://github.com/{REPOSITORY}/releases/tag/{}",
+            self.version
+        )
     }
 }
 
@@ -135,14 +95,7 @@ pub(crate) fn parse(answer: &[u8]) -> Option<Found> {
         #[serde(default)]
         prerelease: bool,
         #[serde(default)]
-        assets: Vec<Asset>,
-    }
-    #[derive(Deserialize)]
-    struct Asset {
-        name: String,
-        browser_download_url: String,
-        size: Option<u64>,
-        digest: Option<String>,
+        assets: Vec<Listed>,
     }
     let answer: Answer = serde_json::from_slice(answer).ok()?;
     let tag = answer.tag_name;
@@ -156,16 +109,7 @@ pub(crate) fn parse(answer: &[u8]) -> Option<Found> {
     }
     let below = format!("https://github.com/{REPOSITORY}/releases/download/{tag}/");
     let files = answer.assets.into_iter().take(MOST_FILES);
-    let files = files.filter(|file| file.browser_download_url == format!("{below}{}", file.name));
-    let files = files.map(|file| Download {
-        sum: file
-            .digest
-            .as_deref()
-            .and_then(|digest| sum(digest.strip_prefix("sha256:")?)),
-        size: file.size,
-        name: file.name,
-        address: file.browser_download_url,
-    });
+    let files = files.filter(|file| file.address == format!("{below}{}", file.name));
     let release = Release {
         notes: answer
             .body
@@ -174,33 +118,13 @@ pub(crate) fn parse(answer: &[u8]) -> Option<Found> {
             .chars()
             .take(LONGEST_NOTES)
             .collect(),
-        files: files.collect(),
+        files: Files::of(files),
         version: tag,
     };
-    let program = Kind::Program.file("");
-    let has_sum = release
-        .file(&format!("{program}.sha256"))
-        .or(release.file(SUMS));
-    Some(if release.file(&program).is_some() && has_sum.is_some() {
+    Some(if release.files.are_complete() {
         Found::Release(release)
     } else {
         Found::Incomplete(release.version)
-    })
-}
-
-/// A SHA-256 in hexadecimal, in lower case.
-pub(crate) fn sum(text: &str) -> Option<String> {
-    let fits = text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
-    fits.then(|| text.to_ascii_lowercase())
-}
-
-/// The sum that a list as `sha256sum` writes it has for the file called `name`.
-pub(crate) fn sum_of(list: &str, name: &str) -> Option<String> {
-    list.lines().find_map(|line| {
-        let mut words = line.split_whitespace();
-        let (first, second) = (words.next()?, words.next()?);
-        let names = second.strip_prefix('*').unwrap_or(second) == name && words.next().is_none();
-        names.then(|| sum(first)).flatten()
     })
 }
 
@@ -227,12 +151,16 @@ mod tests {
     }
 
     fn answer(tag: &str, host: &str, more: &str) -> Vec<u8> {
-        let program = Kind::Program.file("");
+        // What there is for each system.
+        let program = format!("maia-linux-{}", std::env::consts::ARCH);
+        let sums = format!("{program}.sha256");
         let file = |name: &str| {
             let address = format!("{host}/{REPOSITORY}/releases/download/{tag}/{name}");
             format!(r#"{{"name":"{name}","browser_download_url":"{address}","size":7}}"#)
         };
-        let files = [file(&program), file(&format!("{program}.sha256"))].join(",");
+        let files = [&program, &sums, "Maia-setup.exe", "Maia.dmg"]
+            .map(file)
+            .join(",");
         format!(r#"{{"tag_name":"{tag}","body":" New. ","assets":[{files}]{more}}}"#).into_bytes()
     }
 
@@ -272,16 +200,5 @@ mod tests {
         );
         assert_eq!(parse(&answer("v9.9.9", github, r#","draft":true"#)), None);
         assert_eq!(parse(b"<html>"), None);
-    }
-
-    #[test]
-    fn a_sum_belongs_to_a_name() {
-        let hex = "Ab".repeat(32);
-        let list = format!("{}  other\n{hex}  maia\n{hex} *star\n", "c".repeat(64));
-        assert_eq!(sum_of(&list, "maia"), Some(hex.to_lowercase()));
-        assert_eq!(sum_of(&list, "star"), Some(hex.to_lowercase()));
-        assert_eq!(sum_of(&list, "mai"), None);
-        assert_eq!(sum_of("abc  maia", "maia"), None);
-        assert_eq!(sum(&"g".repeat(64)), None);
     }
 }

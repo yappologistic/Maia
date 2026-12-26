@@ -1,8 +1,11 @@
 //! Files that programs are in.
 
 use std::ffi::OsString;
+use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+
+pub(crate) use crate::sys::unix::program::*;
 
 /// Once a program was replaced on the disk the kernel calls the running one `<path> (deleted)`;
 /// what is at the path now is the new one.
@@ -21,10 +24,16 @@ pub(crate) fn is_writable(folder: &Path) -> bool {
     folder.is_dir() && access(folder, Access::WRITE_OK | Access::EXEC_OK).is_ok()
 }
 
+/// Whether two paths lead to the same file.
+pub(crate) fn is_same(a: &Path, b: &Path) -> bool {
+    let real = |path| fs::canonicalize(path).ok();
+    real(a).is_some_and(|a| Some(a) == real(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program::{Program, is_same};
+    use crate::program::Program;
     use crate::testing::{folder, put};
 
     #[test]

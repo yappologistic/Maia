@@ -48,8 +48,7 @@ fn a_program_can_be_made_the_usual_one() {
     stage.rest();
     assert!(stage.shows("from now on"));
     let catalogue = Arc::clone(&stage.app().engines.catalogue);
-    let (types, all) = (catalogue.types(), catalogue.applications());
-    let usual = all.default_for("text/plain", &types).unwrap();
+    let usual = catalogue.programs_for("a.txt").into_iter().next().unwrap();
     assert_eq!(usual.id, "brush.desktop");
 }
 

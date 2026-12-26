@@ -4,26 +4,24 @@ use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use rustix::net::sockopt::{Timeout, set_socket_timeout, socket_peercred};
+use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::net::sockopt::{Timeout, set_socket_timeout};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
+
+#[cfg(target_os = "linux")]
+const OURS: SocketFlags = SocketFlags::CLOEXEC;
+#[cfg(not(target_os = "linux"))]
+const OURS: SocketFlags = SocketFlags::empty();
 
 /// A stream to whoever listens at `place`. The kernel waits without end for a listener that
 /// accepts nobody, so the wait is bounded before it begins.
 pub(crate) fn reach(place: &SocketAddrUnix, patience: Duration) -> io::Result<UnixStream> {
-    let socket = socket_with(
-        AddressFamily::UNIX,
-        SocketType::STREAM,
-        SocketFlags::CLOEXEC,
-        None,
-    )?;
+    let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, OURS, None)?;
+    // Programs that are started do not get it. macOS has no flag for that when it is made.
+    fcntl_setfd(&socket, FdFlags::CLOEXEC)?;
     set_socket_timeout(&socket, Timeout::Send, Some(patience))?;
     connect(&socket, place)?;
     Ok(socket.into())
-}
-
-/// Whether the program at the other end runs as this user, as the kernel says.
-pub(crate) fn is_ours(stream: &UnixStream) -> bool {
-    socket_peercred(stream).is_ok_and(|peer| peer.uid == rustix::process::getuid())
 }
 
 /// Lets the next read wait until `until` at most; false when that has passed.

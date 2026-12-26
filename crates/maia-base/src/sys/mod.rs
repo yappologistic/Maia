@@ -69,7 +69,18 @@ pub use system::terminal;
 pub(crate) use system::watch;
 
 /// What only this system has, for the `sys` folders of other crates.
+///
+/// - `desktop`: what a system that is its own desktop does for programs, where elsewhere one is
+///   asked over D-Bus
+/// - `door`: a named pipe for one person, where sockets do not say who is there
+/// - `peer`: who is at the other end of a socket
 pub mod own {
+    #[cfg(not(target_os = "linux"))]
+    pub use super::system::desktop;
+    #[cfg(windows)]
+    pub use super::system::door;
+    #[cfg(unix)]
+    pub use super::system::peer;
     #[cfg(windows)]
     pub use super::system::pictures;
 }

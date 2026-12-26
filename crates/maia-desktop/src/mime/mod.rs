@@ -1,11 +1,10 @@
 //! What a file is, which programs open it, and starting them.
 
+mod known;
 mod magic;
 mod types;
 
-pub use crate::sys::programs::{
-    Application, Applications, Catalogue, Described, Launcher, current_default, held, set_default,
-};
+pub use crate::sys::programs::{Application, Applications, Catalogue, Described, Launcher};
 pub use types::{Shape, Types, short_kind};
 
 /// The type of folders.

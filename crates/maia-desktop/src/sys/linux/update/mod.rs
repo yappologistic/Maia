@@ -1,5 +1,7 @@
 //! Putting a release in the place of the installed program.
 
+mod files;
+
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -13,11 +15,14 @@ use maia_base::say;
 use maia_base::tool::{Tool, Tools};
 use maia_base::work::Cancel;
 
+use files::{Download, Kind, SUMS, sum, sum_of};
+
 use super::admin;
 use super::program::is_writable;
 use crate::program::Program;
-use crate::update::release::{Download, Kind, Release, SUMS, sum, sum_of};
-use crate::update::{State, Updater};
+use crate::update::fetch::Fetch;
+use crate::update::{Release, State};
+pub(crate) use files::{Files, Listed};
 
 /// How this copy was installed, which says how to replace it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,21 +98,9 @@ fn has_sum(tools: &Tools, file: &Path, wanted: &str) -> bool {
 
 /// Tries a downloaded program: whether the one in a file runs here and is of a version.
 #[derive(Clone)]
-pub(crate) struct Trial(pub(crate) Arc<Runs>);
+struct Trial(Arc<Runs>);
 
 type Runs = dyn Fn(&Path, &str) -> bool + Send + Sync;
-
-impl Trial {
-    pub(crate) fn real() -> Self {
-        Self(Arc::new(runs))
-    }
-}
-
-impl std::fmt::Debug for Trial {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str("Trial")
-    }
-}
 
 /// Whether the program in `file` starts here and is of `version`. One built for a newer system
 /// would not: better found now than after the swap.
@@ -134,22 +127,51 @@ impl Drop for Temporary {
 
 const PROGRAM: &[u8] = b"\x7fELF";
 
-impl Updater {
-    /// Downloads `release`, checks it and puts it in place. Blocks.
-    pub(crate) fn apply(&self, release: &Release) -> State {
-        let how = Installed::find(&self.program, &self.home, &self.tools);
-        if let Installed::Elsewhere(folder) = how {
-            return State::NoWrite(folder);
+/// What puts a release in place.
+#[derive(Clone)]
+pub(crate) struct Means {
+    program: Program,
+    home: PathBuf,
+    /// Where a package waits for its manager.
+    waiting: PathBuf,
+    tools: Tools,
+    trial: Trial,
+}
+
+impl Means {
+    pub(crate) fn new(program: Program, home: &Path, waiting: PathBuf, tools: Tools) -> Self {
+        Self {
+            program,
+            home: home.to_owned(),
+            waiting,
+            tools,
+            trial: Trial(Arc::new(runs)),
         }
-        let installing = || self.set(State::Installing(release.version.clone()));
-        match self.put_in_place(release, &how, &installing) {
-            Ok(()) => State::Ready(release.version.clone()),
+    }
+
+    /// Downloads `release` with `fetch`, checks it and puts it in place. `installing` is called
+    /// with its version when the package manager takes over. Blocks.
+    pub(crate) fn apply(
+        &self,
+        release: Release,
+        fetch: &Fetch,
+        installing: &dyn Fn(&str),
+    ) -> State {
+        let how = Installed::find(&self.program, &self.home, &self.tools);
+        let done = match how {
+            Installed::Own(target) => self.replace(&release, Kind::Program, &target, fetch),
+            Installed::Image(target) => self.replace(&release, Kind::Image, &target, fetch),
+            Installed::Package(kind) => self.hand_over(&release, kind, fetch, installing),
+            Installed::Elsewhere(folder) => return State::NoWrite(folder),
+        };
+        match done {
+            Ok(()) => State::Ready(release.version),
             Err(words) => State::Failed(words),
         }
     }
 
     /// Starts the new version as soon as this one has ended, which the caller sees to.
-    pub fn start_again(&self) -> Result<(), String> {
+    pub(crate) fn start_again(&self) -> Result<(), String> {
         // One that started sooner would find this one and hand over to it.
         let script = "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 200 ]; do \
                       sleep 0.1; n=$((n+1)); done; exec \"$2\"";
@@ -160,31 +182,21 @@ impl Updater {
         started.map_err(|error| say::error(&error))
     }
 
-    /// Puts `release` in place of a program installed like `how`. `installing` is called when
-    /// the package manager takes over.
-    fn put_in_place(
-        &self,
-        release: &Release,
-        how: &Installed,
-        installing: &dyn Fn(),
-    ) -> Result<(), String> {
-        match how {
-            Installed::Own(target) => self.replace(release, Kind::Program, target),
-            Installed::Image(target) => self.replace(release, Kind::Image, target),
-            Installed::Package(kind) => self.hand_over(release, *kind, installing),
-            Installed::Elsewhere(folder) => Err(format!("Can't write to {}", folder.display())),
-        }
-    }
-
     /// Downloads a program beside `target`, tries it, and renames it over it: what runs keeps
     /// its old file until it ends.
-    fn replace(&self, release: &Release, kind: Kind, target: &Path) -> Result<(), String> {
+    fn replace(
+        &self,
+        release: &Release,
+        kind: Kind,
+        target: &Path,
+        fetch: &Fetch,
+    ) -> Result<(), String> {
         let name = kind.file(release.number());
-        let file = release.file(&name);
+        let file = release.files.get(&name);
         let file = file.ok_or("The latest release has no build of this kind for this system")?;
         let new = format!(".maia-update-{}", std::process::id());
         let new = Temporary(target.with_file_name(new));
-        self.download(release, file, PROGRAM, &new.0)?;
+        self.download(release, file, PROGRAM, &new.0, fetch)?;
         let io_error = |error: io::Error| say::error(&error);
         fs::set_permissions(&new.0, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
         if !(self.trial.0)(&new.0, release.number()) {
@@ -198,10 +210,11 @@ impl Updater {
         &self,
         release: &Release,
         kind: Kind,
-        installing: &dyn Fn(),
+        fetch: &Fetch,
+        installing: &dyn Fn(&str),
     ) -> Result<(), String> {
         let name = kind.file(release.number());
-        let file = release.file(&name);
+        let file = release.files.get(&name);
         let file = file.ok_or("The latest release has no package for this system")?;
         let mut folder = fs::DirBuilder::new();
         let folder = folder.recursive(true).mode(0o700).create(&self.waiting);
@@ -209,7 +222,7 @@ impl Updater {
         // The program alone is tried first: after a package that cannot run here there would be
         // no Maia left to go back with.
         let trial = Temporary(self.waiting.join(format!("trial-{}", std::process::id())));
-        self.replace(release, Kind::Program, &trial.0)?;
+        self.replace(release, Kind::Program, &trial.0, fetch)?;
         drop(trial);
         let package = Temporary(self.waiting.join(&name));
         let (magic, manager, options): (&[u8], _, &[&str]) = match kind {
@@ -218,8 +231,8 @@ impl Updater {
             // There is no terminal for it to ask in.
             _ => (b"\x28\xb5\x2f\xfd", "pacman", &["-U", "--noconfirm"]),
         };
-        let wanted = self.download(release, file, magic, &package.0)?;
-        installing();
+        let wanted = self.download(release, file, magic, &package.0, fetch)?;
+        installing(&release.version);
         // What goes to a program with all rights is looked at once more, right before.
         if !has_sum(&self.tools, &package.0, &wanted) {
             return Err("The download was changed on this computer".into());
@@ -237,15 +250,16 @@ impl Updater {
         file: &Download,
         magic: &[u8],
         to: &Path,
+        fetch: &Fetch,
     ) -> Result<String, String> {
-        let wanted = self.wanted(release, file)?;
+        let wanted = wanted(release, file, fetch)?;
         let io_error = |error: io::Error| say::error(&error);
         // Left by one that was killed. Made anew, so that it is nobody else's file or link.
         let _ = fs::remove_file(to);
         let mut new = fs::OpenOptions::new();
         new.write(true).create_new(true).mode(0o600);
         new.open(to).map_err(io_error)?;
-        (self.fetch)(&file.address, Some(to))?;
+        fetch(&file.address, Some(to))?;
         let size = fs::symlink_metadata(to).map_err(io_error)?.len();
         if read_start(to, magic.len() as u64).is_none_or(|start| start != magic) {
             return Err("The download isn't what it should be".into());
@@ -256,32 +270,32 @@ impl Updater {
         }
         Ok(wanted)
     }
+}
 
-    /// The sum `file` must have. The release says it in up to three places: beside the file, in
-    /// the list of all, and in what the server knows of it. One of the first two has to be
-    /// there, and none may say anything else.
-    fn wanted(&self, release: &Release, file: &Download) -> Result<String, String> {
-        let unreadable = || "The release's checksum couldn't be read".to_owned();
-        let mut found: Option<String> = None;
-        for list in [format!("{}.sha256", file.name), SUMS.to_owned()] {
-            let Some(list) = release.file(&list) else {
-                continue;
-            };
-            let text = (self.fetch)(&list.address, None)?;
-            let sum = sum_of(&String::from_utf8_lossy(&text), &file.name).ok_or_else(unreadable)?;
-            if found
-                .replace(sum.clone())
-                .is_some_and(|before| before != sum)
-            {
-                return Err("The release's checksums contradict each other".into());
-            }
-        }
-        let found = found.ok_or_else(unreadable)?;
-        if file.sum.as_ref().is_some_and(|sum| *sum != found) {
+/// The sum `file` must have. The release says it in up to three places: beside the file, in
+/// the list of all, and in what the server knows of it. One of the first two has to be
+/// there, and none may say anything else.
+fn wanted(release: &Release, file: &Download, fetch: &Fetch) -> Result<String, String> {
+    let unreadable = || "The release's checksum couldn't be read".to_owned();
+    let mut found: Option<String> = None;
+    for list in [format!("{}.sha256", file.name), SUMS.to_owned()] {
+        let Some(list) = release.files.get(&list) else {
+            continue;
+        };
+        let text = fetch(&list.address, None)?;
+        let sum = sum_of(&String::from_utf8_lossy(&text), &file.name).ok_or_else(unreadable)?;
+        if found
+            .replace(sum.clone())
+            .is_some_and(|before| before != sum)
+        {
             return Err("The release's checksums contradict each other".into());
         }
-        Ok(found)
     }
+    let found = found.ok_or_else(unreadable)?;
+    if file.sum.as_ref().is_some_and(|sum| *sum != found) {
+        return Err("The release's checksums contradict each other".into());
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

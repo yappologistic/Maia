@@ -10,6 +10,7 @@ pub(crate) mod firewall;
 mod install;
 pub(crate) mod join;
 mod keyfile;
+pub(crate) mod mail;
 mod manager;
 pub(crate) mod network;
 pub(crate) mod portal;
@@ -19,6 +20,4 @@ pub(crate) mod session;
 pub(crate) mod update;
 pub(crate) mod wallpaper;
 
-#[cfg(test)]
-pub(crate) use super::unix::testing;
-pub(crate) use super::unix::{door, socket};
+pub(crate) use super::unix::{action, door, print, socket};

@@ -13,12 +13,12 @@ pub(crate) mod release;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use maia_base::Wake;
 use maia_base::tool::Tools;
 use maia_base::work::{self, lock};
+use maia_base::{Wake, can};
 
 use crate::program::Program;
-use crate::sys::update::Trial;
+use crate::sys::update::Means;
 use fetch::Fetch;
 use release::{Found, is_newer};
 
@@ -55,17 +55,12 @@ pub enum State {
 #[derive(Clone)]
 pub struct Updater {
     state: Arc<Mutex<State>>,
-    pub(crate) program: Program,
-    pub(crate) home: PathBuf,
-    pub(crate) tools: Tools,
-    /// Where a package waits for its manager.
-    pub(crate) waiting: PathBuf,
     /// The version of the program that runs.
     pub(crate) version: String,
     /// Gets an address.
     pub(crate) fetch: Arc<Fetch>,
-    /// Tries a program that was downloaded.
-    pub(crate) trial: Trial,
+    /// What puts a release in place.
+    pub(crate) means: Means,
     pub(crate) wake: Wake,
 }
 
@@ -91,12 +86,8 @@ impl Updater {
         Self {
             state: Arc::new(Mutex::new(State::Idle)),
             fetch: fetch::with(&tools),
-            trial: Trial::real(),
-            home: home.to_owned(),
-            waiting: cache.join("updates"),
+            means: Means::new(program, home, cache.join("updates"), tools),
             version: version.to_owned(),
-            program,
-            tools,
             wake,
         }
     }
@@ -106,7 +97,7 @@ impl Updater {
         lock(&self.state).clone()
     }
 
-    pub(crate) fn set(&self, state: State) {
+    fn set(&self, state: State) {
         *lock(&self.state) = state;
         self.wake.wake();
     }
@@ -156,10 +147,25 @@ impl Updater {
         })
     }
 
-    /// Downloads `release`, checks it, and puts it in place of the installed program.
+    /// Downloads `release`, checks it, and puts it in place of the installed program. Where Maia
+    /// does not replace itself, the page of the release opens, and it stays available.
     pub fn install(&self, release: Release) {
-        let state = State::Downloading(release.version.clone());
-        self.begin(state, move |updater| updater.apply(&release));
+        let state = if can::UPDATE_ITSELF {
+            State::Downloading(release.version.clone())
+        } else {
+            State::Available(release.clone())
+        };
+        self.begin(state, move |updater| updater.apply(release));
+    }
+
+    fn apply(&self, release: Release) -> State {
+        let installing = |version: &str| self.set(State::Installing(version.to_owned()));
+        self.means.apply(release, &*self.fetch, &installing)
+    }
+
+    /// Starts the new version as soon as this one has ended, which the caller sees to.
+    pub fn start_again(&self) -> Result<(), String> {
+        self.means.start_again()
     }
 
     /// Checks and installs in one go, for the command line. Blocks.
@@ -169,16 +175,17 @@ impl Updater {
             State::Failed(words) => return Err(words),
             _ => return Ok(format!("Maia {} is the latest", self.version)),
         };
-        match self.apply(&release) {
+        let number = release.number().to_owned();
+        match self.apply(release) {
             State::Failed(words) => Err(words),
+            State::Available(_) => Ok(format!("Maia {number} is out, on the page that opened")),
             State::NoWrite(folder) => Err(format!(
                 "Can't write to {}: update Maia the way it was installed",
                 folder.display()
             )),
             _ => Ok(format!(
-                "Updated Maia {} to {}; start it again to use it",
+                "Updated Maia {} to {number}; start it again to use it",
                 self.version,
-                release.number()
             )),
         }
     }

@@ -39,6 +39,20 @@ impl Magic {
             .sort_by_key(|(priority, _, _)| std::cmp::Reverse(*priority));
     }
 
+    /// Takes in types by the bytes that their files start with.
+    pub(super) fn add_starts(&mut self, starts: &[(&str, &[u8])]) {
+        for (mime, start) in starts {
+            let test = Test {
+                offset: 0,
+                value: start.to_vec(),
+                mask: Vec::new(),
+                range: 1,
+                then: Vec::new(),
+            };
+            self.kinds.push((50, (*mime).to_owned(), vec![test]));
+        }
+    }
+
     fn section<'a>(&mut self, table: &'a [u8]) -> Option<&'a [u8]> {
         let end = table.iter().position(|&byte| byte == b'\n')?;
         let head = std::str::from_utf8(table.get(..end)?).ok()?;

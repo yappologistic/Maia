@@ -7,9 +7,9 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::{paths, say};
+use maia_base::{can, paths, say};
 use maia_desktop::action;
-use maia_desktop::mime::{Application, Shape, set_default};
+use maia_desktop::mime::{Application, Shape};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::IconNames;
@@ -60,6 +60,8 @@ enum Line {
     },
     /// What is typed, as a command.
     Run(String),
+    /// The list that the system itself has.
+    Others,
 }
 
 /// The programs for some files.
@@ -78,8 +80,10 @@ struct Programs {
 impl Programs {
     fn look(&mut self, app: &App, text: &str) {
         let catalogue = &app.engines.catalogue;
-        let (types, all) = (catalogue.types(), catalogue.applications());
-        let usual = all.default_for(&self.mime, &types).map(|it| it.id.clone());
+        let all = catalogue.applications();
+        let named = self.files.first().map(|file| name(file));
+        let own = catalogue.programs_for(&named.unwrap_or_default());
+        let usual = own.first().map(|it| it.id.clone());
         let typed = Typed::new(text);
         let row = |it: &Application| {
             let rank = typed.rank(&it.name)?;
@@ -99,7 +103,6 @@ impl Programs {
                 .chain(rows.into_iter().map(|(_, line)| line))
                 .collect::<Vec<_>>()
         };
-        let own = all.that_open(&self.mime, &types);
         let others = all.all().iter().filter(|it| it.listed);
         let others = others.filter(|it| own.iter().all(|known| known.id != it.id));
         let mut others: Vec<_> = others.filter_map(row).collect();
@@ -107,12 +110,15 @@ impl Programs {
             Line::Program { name, .. } => name.to_lowercase(),
             _ => String::new(),
         });
-        let own = own.into_iter().filter_map(row).collect();
+        let own = own.iter().filter_map(row).collect();
         self.lines = group("For this type", own);
         self.lines.extend(group("Others", others));
         let command = text.trim();
         if !command.is_empty() && !self.only_sets {
             self.lines.push(Line::Run(command.to_owned()));
+        }
+        if can::LIST_OF_PROGRAMS && self.files.len() == 1 {
+            self.lines.push(Line::Others);
         }
     }
 }
@@ -152,6 +158,7 @@ impl Finds for Programs {
             Some(Line::Head(name, _)) => format!("head/{name}"),
             Some(Line::Program { id, .. }) => id.clone(),
             Some(Line::Run(_)) => "command".into(),
+            Some(Line::Others) => "others".into(),
             None => String::new(),
         }
     }
@@ -183,6 +190,11 @@ impl Finds for Programs {
                 let words = line(label.clone(), style::TEXT, c.ink).grow(1.0).min_w(0.0);
                 Row::new(label, vec![sign(&icons::TERMINAL), words])
             }
+            Some(Line::Others) => {
+                let label = "Choose Another Program…";
+                let words = line(label, style::TEXT, c.ink).grow(1.0).min_w(0.0);
+                Row::new(label, vec![sign(&icons::APP_WINDOW), words])
+            }
             Some(Line::Head(name, count)) => finder::heading(app, name, *count),
             None => Row::new("", Vec::new()),
         }
@@ -203,13 +215,14 @@ impl Finds for Programs {
                 }
             }
             Some(Line::Run(command)) => app.run_on(command, self.files.clone()),
+            Some(Line::Others) => app.choose_program(self.files.first()),
             _ => return News::None,
         }
         News::Close
     }
 
     fn end(&self, app: &App) -> Vec<El> {
-        if self.only_sets {
+        if self.only_sets || !can::SET_PROGRAMS {
             return Vec::new();
         }
         let look = &app.look;
@@ -281,14 +294,11 @@ impl App {
 
     /// Has files of a type open with the application `id` from now on.
     fn always_open(&mut self, mime: &str, kind: &str, id: String, name: String) {
-        let around = &self.engines.around;
-        let (folders, session) = (around.folders.clone(), around.session.clone());
         let catalogue = Arc::clone(&self.engines.catalogue);
         let (mime, kind) = (mime.to_owned(), kind.to_owned());
         self.later(
             move || {
-                let set = set_default(&folders, &session, &id, &mime);
-                catalogue.refresh();
+                let set = catalogue.always_open(&mime, &id);
                 set.map_err(|error| say::error(&error))
             },
             move |app, set, _| match set {
@@ -297,6 +307,16 @@ impl App {
                     .notices
                     .complain(format!("Cannot have {name} open {kind}: {why}")),
             },
+        );
+    }
+
+    /// Has the system show its own list of programs for `file`.
+    fn choose_program(&mut self, file: Option<&PathBuf>) {
+        let Some(file) = file.cloned() else { return };
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(
+            self.engines
+                .errand(move || launcher.choose_program(&file).err()),
         );
     }
 

@@ -300,20 +300,15 @@ impl App {
     fn programs(&self) -> Lines {
         let mut lines = Lines::new();
         let tab = self.tab();
-        let catalogue = &self.engines.catalogue;
-        let types = catalogue.types();
         let ids = tab.choice.targets(&tab.view);
         let first = ids.iter().filter_map(|id| tab.item(*id));
         if let Some(file) = first.into_iter().find(|item| !item.is_folder()) {
-            let name = file.text();
-            let kind = types.of_name(&name, maia_desktop::mime::Shape::File);
-            let known = catalogue.applications();
-            let usual = known.default_for(kind, &types).map(|app| app.id.clone());
-            for program in known.that_open(kind, &types).into_iter().take(PROGRAMS) {
-                let id = program.id.clone();
-                let icon = Sign::Named(program.icon.clone());
-                let mut item = Item::act(program.name.clone()).behind(Some(icon));
-                if usual.as_ref() == Some(&id) {
+            let programs = self.engines.catalogue.programs_for(&file.text());
+            for (at, program) in programs.into_iter().take(PROGRAMS).enumerate() {
+                let id = program.id;
+                let icon = Sign::Named(program.icon);
+                let mut item = Item::act(program.name).behind(Some(icon));
+                if at == 0 {
                     item = item.noted("Usual");
                 }
                 lines.known(&format!("app:{id}"), item, move |app, _| app.open_by(&id));
@@ -340,8 +335,7 @@ impl App {
 
     /// Opens `files` with the application `id`.
     pub(crate) fn open_files_by(&mut self, id: &str, files: Vec<PathBuf>) {
-        let applications = self.engines.catalogue.applications();
-        let Some(program) = applications.get(id).cloned() else {
+        let Some(program) = self.engines.catalogue.application(id) else {
             return self.notices.complain("That application is gone");
         };
         if self.settings.tracks_recents() {

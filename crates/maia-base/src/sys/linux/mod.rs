@@ -11,6 +11,7 @@ pub(crate) mod known;
 pub(crate) mod letters;
 pub mod memory;
 pub(crate) mod mounts;
+pub mod peer;
 pub(crate) mod people;
 pub(crate) mod places;
 pub(crate) mod process;
