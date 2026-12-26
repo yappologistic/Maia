@@ -41,7 +41,7 @@ impl Round {
     /// What is `x`, `y` points from the corner of the ring; nothing in its middle and outside.
     fn at(self, ring: &Ring, x: f32, y: f32) -> Option<Piece> {
         let (x, y) = (x - self.side / 2.0, y - self.side / 2.0);
-        if !(self.inside - 2.0..=self.outside + LIFT).contains(&x.hypot(y)) {
+        if !(self.inside - 2.0..=self.outside + LIFT + 2.0).contains(&x.hypot(y)) {
             return None;
         }
         // From the top on, clockwise.
@@ -290,7 +290,7 @@ mod tests {
         for side in [160.0, 236.0, 400.0] {
             let round = Round::of(side);
             for share in [0.0001, 0.004, 0.015, 0.2, 0.5, 0.9, 0.9999] {
-                let part = slice(Piece::Row(0), 0.25, share);
+                let part = slice(Piece::Row(0), 0.0, share);
                 let outline = round.outline(&part, LIFT);
                 let ring = Ring {
                     slices: vec![part],

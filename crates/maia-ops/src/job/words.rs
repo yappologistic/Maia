@@ -204,8 +204,8 @@ impl Progress {
         format!("{done} of {total} {what}")
     }
 
-    /// When it will be done and how fast it goes ("2 min left · 38 MB/s"), or why it is not
-    /// going.
+    /// How far it is, when it will be done and how fast it goes ("25% · 2 min left · 38 MB/s"),
+    /// or why it is not going.
     pub fn pace(&self) -> String {
         match &self.phase {
             Phase::Waiting(behind) => format!("waiting for {}", lower_first(behind)),
@@ -213,15 +213,20 @@ impl Progress {
             Phase::Asking(_) => "waiting for you".to_owned(),
             Phase::Settling => "finishing on the disk".to_owned(),
             Phase::Finished => String::new(),
-            Phase::Working => match self.speed().filter(|&speed| speed > 0) {
-                Some(speed) if self.bytes.total > 0 => {
+            Phase::Working => {
+                let known = self.bytes.total > 0 || self.within.is_some();
+                let part = known.then(|| format!("{:.0}%", self.part() * 100.0));
+                let speed = self
+                    .speed()
+                    .filter(|&speed| speed > 0 && self.bytes.total > 0);
+                let left = speed.map(|speed| {
                     let left = self.bytes.total.saturating_sub(self.bytes.done);
                     let left = Duration::from_secs_f64(left as f64 / speed as f64);
                     format!("{} left · {}/s", time_left(left), say::size(speed))
-                }
-                _ if self.within.is_some() => format!("{:.0}%", self.part() * 100.0),
-                _ => String::new(),
-            },
+                });
+                let told: Vec<String> = part.into_iter().chain(left).collect();
+                told.join(" · ")
+            }
         }
     }
 }
@@ -323,7 +328,7 @@ mod tests {
     fn progress_says_how_fast_or_why_not() {
         let mb = 1_000_000;
         let working = at(Phase::Working, 10 * mb, 40 * mb);
-        assert_eq!(working.pace(), "6s left · 5.0 MB/s");
+        assert_eq!(working.pace(), "25% · 6s left · 5.0 MB/s");
         assert_eq!(
             (working.amount(), working.things()),
             ("10.0 of 40.0 MB".into(), "1 of 4 items".into())

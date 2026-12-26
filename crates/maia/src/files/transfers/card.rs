@@ -1,19 +1,20 @@
 //! How one job is drawn in the panel of all jobs.
 
-use maia_ops::{Job, Phase};
+use maia_ops::{Clash, Conflict, Job, Phase};
 use maia_ui::{Button, IconButton, Kind, Look, icons, line, meter, style, words};
 use rune::{Cursor, Drag, El, Phase as Press, Tx};
 
 use super::{Ended, Moving, Panel};
 use crate::app::App;
+use crate::find::ask;
 
 /// How high a waiting job is, with the room to the next.
 const ROW: f32 = 36.0;
 /// Problems of one job that are listed. The rest are counted.
 const PROBLEMS: usize = 5;
 
-/// A job at work, paused, or with a question.
-pub fn working(app: &App, job: &Job) -> El {
+/// A job at work, paused, or with a question. The keyboard is at it when it is `marked`.
+pub fn working(app: &App, job: &Job, marked: bool) -> El {
     let look = &app.look;
     let c = &look.colors;
     let id = job.id;
@@ -38,11 +39,7 @@ pub fn working(app: &App, job: &Job) -> El {
         .size(26.0)
         .on_press(move |app: &mut App, _: &mut Tx| {
             if let Some(job) = app.job(id) {
-                if job.is_paused() {
-                    job.resume();
-                } else {
-                    job.pause();
-                }
+                super::pause(job);
             }
         })
         .el();
@@ -70,49 +67,81 @@ pub fn working(app: &App, job: &Job) -> El {
     let current = Some(now.current.clone()).filter(|name| !label.contains(name.as_str()));
     let more = (things.as_ref().is_some_and(|it| !it.is_empty()) || current.is_some())
         .then(|| facts(current.unwrap_or_default(), things.unwrap_or_default()));
-    let question = asking.map(|clash| {
-        let folder = clash.there.parent().map(|folder| app.name_of_path(folder));
-        let what = format!(
-            "“{}” is already in {}.",
-            clash.name(),
-            folder.unwrap_or_default()
-        );
-        rune::row()
-            .w_full()
-            .gap(12.0)
-            .mt(4.0)
-            .items_center()
-            .child(
-                words(what, style::TEXT, c.ink)
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0),
-            )
-            .child(
-                Button::new(look, format!("job/{id}/answer"), "Answer…")
-                    .kind(Kind::Main)
-                    .on_press(move |app: &mut App, _: &mut Tx| app.ask_clash(id, clash.clone()))
-                    .el(),
-            )
-    });
-    rune::col()
+    let question = asking.map(|clash| question(app, id, &clash));
+    let card = rune::col()
         .key(format!("job/{id}"))
         .w_full()
         .py(8.0)
-        .gap(4.0)
-        .child(
-            rune::row()
-                .w_full()
-                .gap(2.0)
-                .items_center()
-                .child(title)
-                .child(pause)
-                .child(cancel(look, id)),
-        )
-        .child(meter(look, now.part(), color).a11y_hidden())
-        .child(facts(pace, amount).mt(2.0))
-        .children(more)
-        .children(question)
+        .gap(4.0);
+    // Its ground reaches past the words, which stay where they are.
+    let card = if marked {
+        card.pl(8.0)
+            .pr(6.0)
+            .ml(-8.0)
+            .mr(-6.0)
+            .radius(look.corner(style::CONTROL))
+            .fill(c.hover)
+    } else {
+        card
+    };
+    card.child(
+        rune::row()
+            .w_full()
+            .gap(2.0)
+            .items_center()
+            .child(title)
+            .child(pause)
+            .child(cancel(look, id)),
+    )
+    .child(meter(look, now.part(), color).a11y_hidden())
+    .child(facts(pace, amount).mt(2.0))
+    .children(more)
+    .children(question)
+}
+
+/// What the job asks, with the answers that are given most. The others are in the dialog.
+fn question(app: &App, id: u64, clash: &Clash) -> El {
+    let look = &app.look;
+    let folder = clash.there.parent().map(|folder| app.name_of_path(folder));
+    let what = format!(
+        "“{}” is already in {}",
+        clash.name(),
+        folder.unwrap_or_default()
+    );
+    let both = ("Keep Both", Conflict::KeepBoth);
+    let other = if clash.folders {
+        ("Merge", Conflict::Merge)
+    } else {
+        ("Replace", Conflict::Replace)
+    };
+    let answers = [both, other, ("Skip", Conflict::Skip)].map(|(label, conflict)| {
+        let clash = clash.clone();
+        Button::new(look, format!("job/{id}/{label}"), label)
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                // The next question comes to the same place, under the second press of a double
+                // click.
+                let now = tx.clock();
+                let is_read = app.dialog_as::<Panel>().is_some_and(|panel| {
+                    let before = panel.answered.replace(now);
+                    before.is_none_or(|before| now - before >= ask::UNREAD)
+                });
+                if is_read {
+                    app.answer(id, &clash, conflict.clone(), false);
+                }
+            })
+            .el()
+    });
+    let clash = clash.clone();
+    let more = Button::new(look, format!("job/{id}/answer"), "More…")
+        .kind(Kind::Plain)
+        .on_press(move |app: &mut App, _: &mut Tx| app.ask_clash(id, clash.clone()))
+        .el();
+    rune::col()
+        .w_full()
+        .gap(8.0)
+        .mt(4.0)
+        .child(words(what, style::TEXT, look.colors.ink))
+        .child(rune::row().gap(8.0).children(answers).child(more))
 }
 
 fn cancel(look: &Look, id: u64) -> El {
@@ -173,7 +202,6 @@ pub fn waiting(look: &Look, job: &Job, place: Place) -> El {
         .key(format!("job/{id}"))
         .w_full()
         .h(ROW - 4.0)
-        .pr(2.0)
         .gap(4.0)
         .items_center()
         .radius(look.corner(style::CONTROL))
@@ -188,8 +216,7 @@ pub fn waiting(look: &Look, job: &Job, place: Place) -> El {
                 .min_w(0.0),
         )
         .children(size)
-        .child(now)
-        .child(cancel(look, id));
+        .child(rune::row().gap(2.0).child(now).child(cancel(look, id)));
     match place.moving {
         #[expect(clippy::cast_precision_loss, reason = "a line is not that long")]
         Some(by) => look

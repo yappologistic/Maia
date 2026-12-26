@@ -359,7 +359,7 @@ impl Dialog for Taken {
         let Some((.., conflict)) = chosen else {
             return News::None;
         };
-        app.answer(self, conflict);
+        self.answer(app, conflict);
         News::Close
     }
 
@@ -396,6 +396,11 @@ impl Taken {
     /// Seconds since it came on screen.
     fn age(&self, tx: &Tx) -> f64 {
         self.since.map_or(0.0, |since| tx.clock() - since)
+    }
+
+    fn answer(&self, app: &mut App, conflict: Conflict) {
+        let for_all = self.all && self.clash.others > 0;
+        app.answer(self.job, &self.clash, conflict, for_all);
     }
 
     /// The name to begin with when another is typed. Its extension is not chosen, so it stays.
@@ -473,14 +478,12 @@ impl App {
         });
     }
 
-    fn answer(&mut self, taken: &Taken, conflict: Conflict) {
+    /// Answers the question of the job `job` about `clash`, and `for_all` those that follow.
+    pub fn answer(&mut self, job: u64, clash: &Clash, conflict: Conflict, for_all: bool) {
         let mut running = self.jobs.running.iter_mut();
-        if let Some(running) = running.find(|it| it.job.id == taken.job) {
-            running.asked = Asked::Answered(taken.clash.from.clone());
-            running.job.answer(Answer {
-                conflict,
-                for_all: taken.all && taken.clash.others > 0,
-            });
+        if let Some(running) = running.find(|it| it.job.id == job) {
+            running.asked = Asked::Answered(clash.from.clone());
+            running.job.answer(Answer { conflict, for_all });
         }
     }
 
@@ -490,7 +493,7 @@ impl App {
         };
         let any: &dyn std::any::Any = dialog.as_ref();
         if let Some(taken) = any.downcast_ref::<Taken>() {
-            self.answer(taken, conflict);
+            taken.answer(self, conflict);
         }
     }
 
