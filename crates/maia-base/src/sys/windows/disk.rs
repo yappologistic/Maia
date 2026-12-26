@@ -4,12 +4,15 @@ use std::ffi::OsString;
 use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, HANDLE};
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_DELETE_ON_CLOSE, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_DELETE_ON_CLOSE, FILE_ID_INFO,
+    FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, MOVEFILE_WRITE_THROUGH,
+    MoveFileExW, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
 };
 
 use super::wide;
@@ -64,6 +67,73 @@ pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 /// The system has no step that swaps two files.
 pub(crate) fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// The system has a call for exactly this. It moves over all that is not the content: rights,
+/// attributes, streams and the time the file was made.
+pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(aside).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let (new_name, old_name, aside_name) = (wide::path(new)?, wide::path(old)?, wide::path(aside)?);
+    let flags = REPLACEFILE_IGNORE_MERGE_ERRORS;
+    // SAFETY: the texts end in a nul and live through the call; what is reserved is left out.
+    let replaced = unsafe {
+        ReplaceFileW(
+            &old_name,
+            &new_name,
+            wide::pointer(&aside_name),
+            flags,
+            None,
+            None,
+        )
+    };
+    let Err(error) = replaced else { return Ok(()) };
+    let error = wide::error(&error);
+    // It may stop half way, with the old one at its other name.
+    if std::fs::symlink_metadata(old).is_err() && std::fs::symlink_metadata(aside).is_ok() {
+        rename_new(aside, old)?;
+    }
+    Err(error)
+}
+
+/// The disk of a file, and its number there.
+pub(crate) fn identity(file: &File) -> io::Result<(u64, u128)> {
+    let mut id = FILE_ID_INFO::default();
+    // SAFETY: the handle is open as long as the file, and the system writes no more than the size
+    // it is given, which is that of the structure this information has.
+    let known = unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileIdInfo,
+            (&raw mut id).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if known.is_ok() {
+        let number = u128::from_le_bytes(id.FileId.Identifier);
+        return Ok((id.VolumeSerialNumber, number));
+    }
+    // Disks other than its own, such as sticks and shares, have only the shorter one.
+    let about = about(file)?;
+    let number = u128::from(about.nFileIndexHigh) << 32 | u128::from(about.nFileIndexLow);
+    Ok((about.dwVolumeSerialNumber.into(), number))
+}
+
+pub(crate) fn names_of(file: &File) -> io::Result<u64> {
+    about(file).map(|about| about.nNumberOfLinks.into())
+}
+
+fn about(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+    let mut about = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is open as long as the file, and the structure is ours to write to.
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &raw mut about) }
+        .map_err(|error| wide::error(&error))?;
+    Ok(about)
+}
+
+pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
+    file.seek_read(into, at)
 }
 
 /// The name that these bytes are, as [`std::ffi::OsStr::as_encoded_bytes`] gave them: UTF-8 with

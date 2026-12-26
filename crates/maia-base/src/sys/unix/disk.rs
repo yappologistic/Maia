@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
@@ -49,6 +49,34 @@ pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 
 pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
+}
+
+/// Swaps the two where the file system can, so that there is a file at `old` at every moment.
+pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
+    if swap(new, old).is_ok() {
+        return rename_new(new, aside).inspect_err(|_| {
+            let _ = swap(new, old);
+        });
+    }
+    rename_new(old, aside)?;
+    fs::rename(new, old).inspect_err(|_| {
+        // What went wrong first is said. When this does too, the old one keeps the other name.
+        let _ = fs::rename(aside, old);
+    })
+}
+
+/// The disk of a file, and its number there.
+pub(crate) fn identity(file: &File) -> io::Result<(u64, u128)> {
+    let about = file.metadata()?;
+    Ok((about.dev(), about.ino().into()))
+}
+
+pub(crate) fn names_of(file: &File) -> io::Result<u64> {
+    file.metadata().map(|about| about.nlink())
+}
+
+pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
+    FileExt::read_at(file, into, at)
 }
 
 /// The name that these bytes are. Every one is a name here.
