@@ -133,9 +133,9 @@ pub struct Screen {
     folder: Option<PathBuf>,
     /// How many prompts for a new command the shell marked.
     prompts: u64,
-    /// No command was sent since the last of them, and it was one of a shell that was started here
-    /// and asked to mark them.
-    is_asked_by_ours: bool,
+    /// The lasting number of the row with the last of them, when no command was sent since and it
+    /// was one of a shell that was started here and asked to mark them.
+    asked: Option<u64>,
     /// Answers to the program's questions, to be sent to it.
     replies: Vec<u8>,
     /// How many rows the view is scrolled back.
@@ -171,7 +171,7 @@ impl Screen {
             title: String::new(),
             folder: None,
             prompts: 0,
-            is_asked_by_ours: false,
+            asked: None,
             replies: Vec::new(),
             scrolled: 0,
             last: ' ',
@@ -212,14 +212,20 @@ impl Screen {
     /// A command was sent to the shell, so it asks for none until its next prompt. How many it
     /// marked before.
     pub(crate) fn command_sent(&mut self) -> u64 {
-        self.is_asked_by_ours = false;
+        self.asked = None;
         self.prompts
     }
 
     /// Whether the shell on this terminal asks for a command for certain, and not one on another
-    /// computer or in a container.
+    /// computer or in a container. Once the cursor has left the row it was asked on, the shell has
+    /// taken a command that was typed before its prompt came.
     pub(crate) fn is_asked_by_ours(&self) -> bool {
-        self.is_asked_by_ours
+        self.asked == Some(self.cursor_row())
+    }
+
+    /// The lasting number of the row the cursor is on.
+    fn cursor_row(&self) -> u64 {
+        self.history.next() + self.cursor.y as u64
     }
 
     /// Whether arrow keys are to be sent the way full-screen programs ask for.
