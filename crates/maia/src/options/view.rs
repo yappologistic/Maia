@@ -47,7 +47,6 @@ pub fn control_of(at: usize) -> String {
 pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
     let look = &app.look;
     let (wide, _) = cx.window_size();
-    let wide = wide / app.zoom();
     let whole = SIZE[0].min(wide - 48.0);
     let named = wide >= NARROW;
     let room = whole - if named { 169.0 } else { 49.0 };

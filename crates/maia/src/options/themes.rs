@@ -303,7 +303,7 @@ impl Dialog for Themes {
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let (wide, _) = cx.window_size();
-        let whole = SIZE[0].min(wide / app.zoom() - 48.0);
+        let whole = SIZE[0].min(wide - 48.0);
         let room = whole - 32.0;
         #[expect(
             clippy::cast_possible_truncation,

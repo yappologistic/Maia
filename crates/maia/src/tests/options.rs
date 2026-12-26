@@ -337,3 +337,21 @@ fn the_dot_of_recent_files_goes_and_what_is_remembered_stays() {
     stage.run(Command::ToggleRecents);
     assert_eq!(settings(&stage), (dot, store));
 }
+
+#[test]
+fn a_sheet_has_the_room_that_a_large_font_leaves_it() {
+    let mut stage = Stage::sized((1000.0, 700.0), &["a.txt"]);
+    stage.app().settings.font_size = 18.0;
+    stage.app().settings_changed();
+    // The window has 666 points now, and the sheets have room for all that is in them.
+    for (command, field) in [
+        (Command::Options, "options/find/field"),
+        (Command::ChooseTheme, "themes/find/field"),
+    ] {
+        stage.run(command);
+        let elements = stage.window.elements();
+        let find = elements.iter().find(|el| el.key.as_deref() == Some(field));
+        assert!(find.unwrap().rect[2] >= 240.0);
+        stage.press("escape");
+    }
+}
