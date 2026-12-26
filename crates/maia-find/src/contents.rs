@@ -215,7 +215,7 @@ pub fn first_line(path: &Path, text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Tree, until};
+    use crate::testing::{Tree, slashed, until};
 
     fn found(tree: &Tree, text: &str, place: Where, hidden: bool) -> Vec<(String, String)> {
         let search = Search::start(text, place, hidden, Wake::none()).unwrap();
@@ -223,7 +223,7 @@ mod tests {
         let mut all: Vec<_> = search
             .take()
             .into_iter()
-            .map(|(path, line)| (crate::project::relative(&path, tree.root()), line))
+            .map(|(path, line)| (slashed(crate::project::relative(&path, tree.root())), line))
             .collect();
         all.sort();
         all
@@ -244,6 +244,9 @@ mod tests {
         tree.file(".hidden.txt", "a hidden needle");
         tree.file("sub/deep.txt", "NEEDLE at depth");
         tree.file(".sub/deep.txt", "hidden needle at depth");
+        for hidden in [".hidden.txt", ".sub"] {
+            maia_testkit::hide(&tree.path(hidden));
+        }
         tree.file("grüße.txt", "Viel ÄRGER heute\n");
         tree.file(
             "long.txt",
