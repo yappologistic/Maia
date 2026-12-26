@@ -41,7 +41,7 @@ pub(super) fn write_script(folder: &Path, name: &str, script: &str) -> PathBuf {
 pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[(&str, &OsStr)]) {
     let mut lent = format!("{}\n", real.to_str().expect("a path that is text"));
     for (name, value) in variables {
-        lent += &format!("{name}={}\n", value.to_str().expect("a text"));
+        lent.extend([name, "=", value.to_str().expect("a text"), "\n"]);
     }
     std::fs::write(folder.join(format!("{name}.lent")), lent).expect("a file");
     copy_runner(folder, name);
