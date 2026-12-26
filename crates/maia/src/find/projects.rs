@@ -257,7 +257,7 @@ fn one(app: &App, at: usize) -> El {
             recent.choose(app, at, Way::Here)
         }))
         .on_press_with(
-            Mods::CTRL,
+            Mods::CMD,
             rows::on(move |recent: &mut Recent, app, _| recent.choose(app, at, Way::Apart)),
         )
         .on_middle_press(rows::on(move |recent: &mut Recent, app, _| {

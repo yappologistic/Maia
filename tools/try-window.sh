@@ -78,6 +78,9 @@ opens() {
   [ -n "$(ls "$work/ready")" ] || fail "nothing was drawn within a minute"
   cat "$work/ready"/*
   echo
+  # Windows leaves a window behind the others when somebody types somewhere else just then.
+  [ $system = macos ] || WINDOW=$(cat "/proc/$running/winpid") powershell -NoProfile -Command '
+    (New-Object -ComObject WScript.Shell).AppActivate([int]$env:WINDOW)' > /dev/null
   sleep 3
 }
 

@@ -46,8 +46,8 @@ pub(super) fn lay(view: &View, look: &Look) -> Laid {
     }
 }
 
-/// The rows of `panel` under their titles.
-pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2]) -> El {
+/// The rows of `panel` under their titles, or `nothing` that stands in their place.
+pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<El>) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let columns = cells::shown_columns(tab, &app.engines.around.bin);
     let names = if tab.is_tree() && !tab.open.is_empty() {
@@ -66,6 +66,14 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     let (view, tab_id) = (Arc::clone(&tab.view), tab.id);
     let columns: Arc<[(Column, f32)]> = columns.into();
     let titles = titles(app, tab, id, &columns, [wide, head], is_wider);
+    let below = [room[0], (room[1] - head).max(0.0)];
+    let page = |list: El| {
+        let page = rune::col().size(room[0], room[1]);
+        page.child(titles).child(list)
+    };
+    if let Some(nothing) = nothing {
+        return page(rune::col().size(below[0], below[1]).child(nothing));
+    }
     let beyond = if app.settings.scroll_beyond {
         room[1] * 0.5
     } else {
@@ -106,7 +114,7 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     let laid = Arc::new(lay(&tab.view, look));
     let rows = tells_what_is_seen(rows, id, tab_id, &laid);
     let list = rune::col()
-        .size(room[0], (room[1] - head).max(0.0))
+        .size(below[0], below[1])
         .scroll(ScrollSpec::default())
         .pt(2.0)
         .pb(beyond)
@@ -120,10 +128,7 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         super::band::starts(list, id).on_background_press(move |app: &mut App, tx: &mut Tx| {
             app.blank_pressed(id, tx);
         });
-    rune::col()
-        .size(room[0], room[1])
-        .child(titles)
-        .child(keeps_place(look, list, id, tab, ways))
+    page(keeps_place(look, list, id, tab, ways))
 }
 
 /// The line of titles: a press orders by one, a drag at its end makes it wider. When they are

@@ -1,5 +1,6 @@
 use std::fs;
 
+use maia_base::{bin, the_bin};
 use maia_config::Command;
 use rune::DragOperations;
 
@@ -48,10 +49,10 @@ fn files_go_into_the_folder_they_are_let_go_on_and_come_back() {
 fn keys_say_whether_things_are_copied_or_linked() {
     let mut stage = stage();
     let into = stage.item("into");
-    stage.hold("ctrl");
+    stage.hold("copying");
     drag(&mut stage, "a.txt", &into);
     assert!(stage.is("into/a.txt") && stage.is("a.txt"));
-    stage.hold("ctrl shift");
+    stage.hold("linking");
     drag(&mut stage, "b.txt", &into);
     let link = fs::read_link(stage.path("into/b.txt")).unwrap();
     assert_eq!(link, stage.path("b.txt"));
@@ -81,7 +82,10 @@ fn what_will_happen_is_said_and_a_folder_never_goes_into_itself() {
     stage.window.pointer_move(to.0, to.1);
     stage.window.frame(0.02);
     stage.window.frame(0.02);
-    assert_eq!(stage.app().carry_does().as_deref(), Some("Move to Trash"));
+    assert_eq!(
+        stage.app().carry_does().as_deref(),
+        Some(concat!("Move to ", bin!()))
+    );
     stage.window.pointer_up(to.0, to.1);
     stage.rest();
     assert!(!stage.is("a.txt") && !stage.is("Music"));
@@ -335,7 +339,7 @@ fn keys_pressed_on_the_way_change_what_is_said() {
     stage.window.frame(0.02);
     stage.window.frame(0.02);
     assert_eq!(stage.app().carry_does().as_deref(), Some("Move to into"));
-    stage.hold("ctrl");
+    stage.hold("copying");
     stage.window.frame(0.02);
     assert_eq!(stage.app().carry_does().as_deref(), Some("Copy to into"));
     stage.window.pointer_up(to.0, to.1);
@@ -348,7 +352,7 @@ fn nothing_is_copied_into_the_trash() {
     let mut stage = stage();
     let trash = stage.folder.path().join("trash/files");
     let place = format!("place/{}", trash.display());
-    stage.hold("ctrl");
+    stage.hold("copying");
     drag(&mut stage, "a.txt", &place);
     stage.hold("");
     assert!(stage.is("a.txt"), "the original was moved there");
@@ -356,7 +360,7 @@ fn nothing_is_copied_into_the_trash() {
     let paths = vec![stage.path("a.txt")];
     stage.app().bring(paths, trash, Way::Copy);
     stage.rest();
-    assert!(stage.is("a.txt") && stage.shows("Not into the trash"));
+    assert!(stage.is("a.txt") && stage.shows(concat!("Not into ", the_bin!())));
     drag(&mut stage, "a.txt", &place);
     assert!(!stage.is("a.txt"));
 }

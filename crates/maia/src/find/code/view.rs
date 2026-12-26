@@ -4,7 +4,7 @@ use std::path::Path;
 
 use maia_base::say;
 use maia_find::code::{FileHits, Hit};
-use maia_ui::{Finder, IconButton, Segments, TextField, icons, line, spinner, style, words};
+use maia_ui::{Finder, IconButton, Look, Segments, TextField, icons, line, spinner, style, words};
 use rune::{Color, Cx, El, Icon, Mods, Span, Tx};
 
 use super::{Choice, Code, FIELD, FILES, LIST, Line};
@@ -22,40 +22,88 @@ const GAP: f32 = 8.0;
 /// Room for the numbers of the lines.
 const NUMBERS: f32 = 48.0;
 
+/// A button for a choice: what it is, its key, sign, words and letter.
+type Way = (
+    Choice,
+    &'static str,
+    &'static Icon,
+    &'static str,
+    &'static str,
+);
+
+/// How the words are meant.
+const MEANT: [Way; 3] = [
+    (
+        Choice::Case,
+        "case",
+        &icons::CASE_SENSITIVE,
+        "Match Case",
+        "C",
+    ),
+    (Choice::Word, "word", &icons::WHOLE_WORD, "Whole Words", "W"),
+    (
+        Choice::Regex,
+        "regex",
+        &icons::REGEX,
+        "Regular Expression",
+        "R",
+    ),
+];
+/// What else is looked at.
+const MORE: [Way; 2] = [
+    (
+        Choice::Todo,
+        "todo",
+        &icons::LIST_TODO,
+        "Left to Do: TODO, FIXME, HACK, XXX",
+        "T",
+    ),
+    (
+        Choice::All,
+        "all",
+        &icons::EYE,
+        "Ignored, Hidden and Binary Files Too",
+        "A",
+    ),
+];
+
 pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
     let look = &app.look;
-    let wide = rows::wide(cx);
-    let count = code.lines.len();
-    let choices = [
-        (
-            Choice::Case,
-            "case",
-            &icons::CASE_SENSITIVE,
-            "Match Case",
-            "C",
-        ),
-        (Choice::Word, "word", &icons::WHOLE_WORD, "Whole Words", "W"),
-        (
-            Choice::Regex,
-            "regex",
-            &icons::REGEX,
-            "Regular Expression",
-            "R",
-        ),
+    let keys: [(&[&str], &str); 3] = [
+        (&["Enter"], "Edit"),
+        (&["Ctrl", "Enter"], "Show"),
+        (&["Ctrl", "Shift", "C"], "Copy place"),
     ];
+    let busy = code
+        .is_busy()
+        .then(|| spinner(look, 14.0, look.colors.quiet));
+    Finder::new(look, "code", "Search Code", searched(code, app))
+        .width(920.0)
+        .most(560.0)
+        .bar([place(look, code), files(look, code).grow(1.0).min_w(160.0)])
+        .bar(MORE.map(|it| choice(app, code, it)))
+        .body([found(code, app)])
+        .foot(busy)
+        .foot([status(look, code.told(app))])
+        .foot(hints(look, rows::wide(cx), &keys))
+        .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+}
+
+/// The field for what is looked for.
+fn searched(code: &Code, app: &App) -> El {
     let hint = if code.query.todo {
         "Search in what is left to do…"
     } else {
         "Search code…"
     };
-    let field = TextField::new(look, FIELD, &code.typed, "Search code")
+    TextField::new(&app.look, FIELD, &code.typed, "Search code")
         .hint(hint)
         .icon(&icons::CODE)
         .wrong(code.wrong.is_some())
         .bare()
         .large()
-        .follows(rows::lead(LIST, count, code.at))
-        .end(choices.map(|it| choice(app, code, it)))
+        .follows(rows::lead(LIST, code.lines.len(), code.at))
+        .end(MEANT.map(|it| choice(app, code, it)))
         .el(
             |app: &mut App| app.field_in(|code: &mut Code| &mut code.typed),
             rows::on(|code: &mut Code, app, _| {
@@ -63,8 +111,12 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
                 News::Some
             }),
             |_: &mut App, _: &mut Tx| {},
-        );
-    let place = Segments::new(
+        )
+}
+
+/// Where it is looked for.
+fn place(look: &Look, code: &Code) -> El {
+    Segments::new(
         look,
         "code/place",
         "Where to look",
@@ -78,8 +130,12 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
             }
             code.switch(app, Choice::Project)
         });
-    });
-    let files = TextField::new(look, FILES, &code.files, "In which files")
+    })
+}
+
+/// The field for the files that count.
+fn files(look: &Look, code: &Code) -> El {
+    TextField::new(look, FILES, &code.files, "In which files")
         .hint("All files: rust, *.toml, src/**, !tests/")
         .icon(&icons::FUNNEL)
         .el(
@@ -89,64 +145,31 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
                 News::Some
             }),
             |_: &mut App, _: &mut Tx| {},
-        );
-    let more = [
-        (
-            Choice::Todo,
-            "todo",
-            &icons::LIST_TODO,
-            "Left to Do: TODO, FIXME, HACK, XXX",
-            "T",
-        ),
-        (
-            Choice::All,
-            "all",
-            &icons::EYE,
-            "Ignored, Hidden and Binary Files Too",
-            "A",
-        ),
-    ];
-    let list = if count > 0 {
-        rows(app, LIST, count, high, one)
-    } else if let Some(why) = &code.wrong {
-        let why = words(
-            format!("Not a regular expression: {why}"),
-            style::TEXT,
-            look.colors.danger,
-        );
-        rune::row().w_full().px(18.0).py(16.0).child(why)
-    } else if code.search.is_none() {
-        nothing(look, "Type what to look for in the files of the project")
-    } else if code.is_busy() || code.old {
-        rune::el()
-    } else {
-        nothing(look, "Nothing found")
-    };
-    let keys: [(&[&str], &str); 3] = [
-        (&["Enter"], "Edit"),
-        (&["Ctrl", "Enter"], "Show"),
-        (&["Ctrl", "Shift", "C"], "Copy place"),
-    ];
-    let busy = code
-        .is_busy()
-        .then(|| spinner(look, 14.0, look.colors.quiet));
-    Finder::new(look, "code", "Search Code", field)
-        .width(920.0)
-        .most(560.0)
-        .bar([place, files.grow(1.0).min_w(160.0)])
-        .bar(more.map(|it| choice(app, code, it)))
-        .body([list])
-        .foot(busy)
-        .foot([status(look, code.told(app))])
-        .foot(hints(look, wide, &keys))
-        .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+        )
 }
 
-fn choice(
-    app: &App,
-    code: &Code,
-    (choice, key, icon, label, letter): (Choice, &str, &'static Icon, &str, &str),
-) -> El {
+/// What was found, or why there is nothing.
+fn found(code: &Code, app: &App) -> El {
+    let look = &app.look;
+    let count = code.lines.len();
+    if count > 0 {
+        return rows(app, LIST, count, high, one);
+    }
+    if let Some(why) = &code.wrong {
+        let why = format!("Not a regular expression: {why}");
+        let why = words(why, style::TEXT, look.colors.danger);
+        return rune::row().w_full().px(18.0).py(16.0).child(why);
+    }
+    if code.search.is_none() {
+        return nothing(look, "Type what to look for in the files of the project");
+    }
+    if code.is_busy() || code.old {
+        return rune::el();
+    }
+    nothing(look, "Nothing found")
+}
+
+fn choice(app: &App, code: &Code, (choice, key, icon, label, letter): Way) -> El {
     IconButton::new(&app.look, format!("code/{key}"), icon, label)
         .keys(vec![keys::SWITCH.into(), letter.into()])
         .on(code.is_on(choice))
@@ -223,7 +246,7 @@ fn one(app: &App, at: usize) -> El {
         code.choose(app, at, false)
     }))
     .on_press_with(
-        Mods::CTRL,
+        Mods::CMD,
         rows::on(move |code: &mut Code, app, _| code.choose(app, at, true)),
     )
 }

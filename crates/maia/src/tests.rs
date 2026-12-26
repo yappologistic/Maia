@@ -2,9 +2,11 @@
 //! what is on screen and on the disk.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
 
 use maia_base::tool::Tools;
 use maia_config::Command;
+use maia_config::keys::CONTROL_APART;
 use maia_desktop::place::{Display, Folders, Kernel, Session};
 use maia_desktop::program::Program;
 use maia_testkit::TempFolder;
@@ -54,6 +56,18 @@ pub(crate) struct Stage {
     pub folder: TempFolder,
     /// What programs put on for each other.
     pub board: rune::clipboard::MemoryClipboard,
+}
+
+/// Keeps what is written from the disk for as long as the answer lives.
+pub fn slow_disk(stage: &mut Stage) -> Vec<Sender<()>> {
+    let hold = |_| {
+        let (gate, opens) = channel::<()>();
+        stage.app().engines.writers.run(move || {
+            let _ = opens.recv();
+        });
+        gate
+    };
+    (0..64).map(hold).collect()
 }
 
 impl Stage {
@@ -282,14 +296,30 @@ impl Stage {
         self.rest();
     }
 
+    /// The keys that are held with others: by their names, or for what they mean while something
+    /// is dragged. `ctrl` is the one that commands are given with, Command on macOS.
+    pub fn mods_of(keys: &str) -> Mods {
+        let one = |key: &str| match key {
+            "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
+            "ctrl" => Mods::CMD | Mods::CTRL,
+            "shift" => Mods::SHIFT,
+            "alt" => Mods::ALT,
+            "copying" if CONTROL_APART => Mods::ALT,
+            "copying" => Self::mods_of("ctrl"),
+            "linking" if CONTROL_APART => Self::mods_of("alt ctrl"),
+            "linking" => Self::mods_of("ctrl shift"),
+            _ => Mods::NONE,
+        };
+        keys.split(' ')
+            .fold(Mods::NONE, |held, key| held | one(key))
+    }
+
     fn key_of(keys: &str) -> KeyEvent {
-        let mut mods = Mods::default();
+        let mods = Self::mods_of(keys);
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" => (mods.ctrl, mods.cmd) = (true, true),
-                "shift" => mods.shift = true,
-                "alt" => mods.alt = true,
+                "ctrl" | "shift" | "alt" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,
@@ -309,7 +339,7 @@ impl Stage {
                     let number = named.trim_start_matches('f');
                     key = Key::Function(number.parse().unwrap());
                 }
-                letter if mods.ctrl => key = Key::Command(letter.chars().next().unwrap()),
+                letter if mods.cmd => key = Key::Command(letter.chars().next().unwrap()),
                 letter => key = Key::Text(letter.to_owned()),
             }
         }
@@ -417,12 +447,7 @@ impl Stage {
 
     /// Holds these keys down for the presses that follow, "" for none.
     pub fn hold(&mut self, keys: &str) {
-        let mods = Mods {
-            ctrl: keys.contains("ctrl"),
-            cmd: keys.contains("ctrl"),
-            shift: keys.contains("shift"),
-            ..Mods::default()
-        };
+        let mods = Self::mods_of(keys);
         self.window
             .physical_input(rune::PhysicalInput::Modifiers(mods));
         self.window.frame(FRAME);
@@ -437,8 +462,7 @@ impl Stage {
             let by = notches / notches.abs().ceil();
             let mut turn = rune::WheelEvent::new(0.0, by * 40.0).at(at.0, at.1);
             turn.ticks = Some(by);
-            (turn.mods.ctrl, turn.mods.cmd) = (keys.contains("ctrl"), keys.contains("ctrl"));
-            turn.mods.shift = keys.contains("shift");
+            turn.mods = Self::mods_of(keys);
             self.window.wheel_event(turn);
         }
         self.hold("");

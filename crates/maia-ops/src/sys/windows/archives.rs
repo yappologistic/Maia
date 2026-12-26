@@ -4,6 +4,9 @@ use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::Path;
 
+/// What opens a compressed file that is no archive, for one who has nothing that does.
+pub(crate) const UNPACKER: &str = "7z";
+
 /// They do not ask for it, and take the language of the person.
 pub(crate) const LANGUAGE: &str = "C.UTF-8";
 

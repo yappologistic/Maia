@@ -1,7 +1,6 @@
-use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::ops::Range;
-use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path};
+use std::path::{MAIN_SEPARATOR, Path};
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 
@@ -38,15 +37,6 @@ pub(super) struct Paths {
     names: Vec<(u32, u32)>,
     /// For each path the letters it has, one bit each: most don't have all that are asked for.
     letters: Vec<u64>,
-}
-
-/// A question, in which `/` stands between names on every system.
-fn typed(query: &str) -> Cow<'_, str> {
-    if LINE == b'/' {
-        query.into()
-    } else {
-        query.replace('/', MAIN_SEPARATOR_STR).into()
-    }
 }
 
 /// Everything that matched a question.
@@ -203,7 +193,7 @@ impl Paths {
         before: Option<&Matches>,
         cancel: &Cancel,
     ) -> Option<(Matches, Vec<u32>)> {
-        let query = &*typed(query);
+        let query = &*paths::typed(query);
         let small = query.to_lowercase();
         // The letters each path must have; one outside ASCII is looked for the long way.
         let wanted = if small.is_ascii() {

@@ -111,6 +111,12 @@ fn system() -> PathBuf {
     folder("SystemRoot", r"C:\Windows".into()).join("System32")
 }
 
+/// Whether `folder` is that one or below it. `PATH` may have it in any letters.
+fn is_in_system(folder: &Path) -> bool {
+    let small = |path: &Path| PathBuf::from(path.as_os_str().to_ascii_lowercase());
+    small(folder).starts_with(small(&system()))
+}
+
 /// Where only an administrator puts programs.
 pub(crate) fn trusted_programs() -> Vec<PathBuf> {
     vec![system()]
@@ -122,7 +128,7 @@ pub(crate) fn trusted_programs() -> Vec<PathBuf> {
 /// In the folder of the shop a program that is not installed is a name that opens the shop.
 pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
     const NAMESAKES: [&str; 6] = ["bash", "convert", "find", "sort", "timeout", "tree"];
-    if NAMESAKES.contains(&name) && folder.starts_with(system()) {
+    if NAMESAKES.contains(&name) && is_in_system(folder) {
         return None;
     }
     if name.starts_with("python") && folder.ends_with("WindowsApps") {
@@ -130,7 +136,7 @@ pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
     }
     // What other systems call bsdtar is the only tar of this one.
     let name = match name {
-        "bsdtar" if folder == system() => "tar",
+        "bsdtar" if is_in_system(folder) => "tar",
         _ => name,
     };
     let whole = Path::new(name)
@@ -247,5 +253,10 @@ mod tests {
         assert!(program_in(&system(), "cmd.exe").is_some());
         assert_eq!(program_in(&system(), "convert"), None);
         assert_eq!(program_in(&system(), "drivers"), None);
+        let small = PathBuf::from(system().as_os_str().to_ascii_lowercase());
+        for folder in [system(), small] {
+            assert!(program_in(&folder, "bsdtar").is_some_and(|path| path.ends_with("tar.exe")));
+            assert_eq!(program_in(&folder, "sort"), None);
+        }
     }
 }

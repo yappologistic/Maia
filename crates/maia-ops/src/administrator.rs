@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
-use crate::job::name_of;
+use crate::job::{Label, Verb, name_of};
 use crate::place::Place;
 use crate::sys::administrator as system;
 
@@ -47,6 +47,21 @@ pub fn available(tools: &Tools) -> bool {
 }
 
 impl Errand {
+    /// What it does, for the person.
+    pub(crate) fn label(&self) -> Label {
+        let verb = match self {
+            Self::Copy(..) => Verb::Copy,
+            Self::Move(..) => Verb::Move,
+            Self::Delete(_) => Verb::Delete,
+            Self::NewFolder(_) | Self::NewFile(_) => Verb::Create,
+            Self::Rename(..) => Verb::Rename,
+            Self::Permissions { .. } => {
+                return Label::new(Verb::Change, format!("permissions of {}", self.what()));
+            }
+        };
+        Label::new(verb, self.what())
+    }
+
     /// What it is about, for a label: "3 items as administrator".
     pub(crate) fn what(&self) -> String {
         let what = match self {

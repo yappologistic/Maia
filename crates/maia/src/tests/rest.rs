@@ -113,11 +113,13 @@ impl Stage {
         let parts = [
             ("something that moves", moves),
             ("a job", works),
+            ("something that is written", !app.engines.writes.is_empty()),
             ("views", app.views.is_busy()),
             ("a dialog", open.is_some_and(Dialog::is_busy)),
             ("a change by git", app.git.is_changing()),
             ("a preview", app.inspect_reads()),
             ("the places", app.sidebar.is_looking()),
+            ("something that is written", !app.engines.writes.is_empty()),
             ("an answer", !app.later.is_empty()),
             ("a program that is started", !app.launching.is_empty()),
             ("a name that is asked for", app.underway.name_next.is_some()),

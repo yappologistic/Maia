@@ -23,7 +23,7 @@ use super::programs::Secret;
 use super::{Listing, Lock, available, complaint, gather, run, seven, unpack, work_with};
 use crate::copy::{Copier, Piece, Purpose};
 use crate::job::program::Program;
-use crate::job::{Work, name_of, named};
+use crate::job::{Label, Verb, Work, name_of, named};
 use crate::landing::Old;
 use crate::place::{Place, valid};
 use crate::remove;
@@ -67,8 +67,19 @@ impl Change {
         }
     }
 
-    /// What it is about, as in "Copying 2 items into photos.zip".
-    pub(crate) fn what(&self, archive: &Path) -> String {
+    /// What it does, for the person: "Copying 2 items into photos.zip".
+    pub(crate) fn label(&self, archive: &Path) -> Label {
+        let verb = match self {
+            Self::Add { .. } => Verb::Copy,
+            Self::Delete(_) => Verb::Delete,
+            Self::Rename(_) => Verb::Rename,
+            Self::Make { .. } => Verb::Create,
+        };
+        Label::new(verb, self.what(archive))
+    }
+
+    /// What it is about: "2 items into photos.zip".
+    fn what(&self, archive: &Path) -> String {
         let archive = name_of(archive);
         match self {
             Self::Add { sources, .. } => format!("{} into {archive}", named(sources)),

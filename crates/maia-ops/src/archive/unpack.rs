@@ -45,6 +45,20 @@ pub(super) struct Packed<'a> {
     pub(super) password: Option<&'a Secret>,
 }
 
+/// Has `program` write the one file there is to the new file `to`.
+fn unpack_single(program: Program<'_>, to: &Path) -> io::Result<()> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    let ended = program.output(file).run(|_| false)?;
+    if ended.ok {
+        Ok(())
+    } else {
+        Err(complaint(&ended.complaint, None))
+    }
+}
+
 /// Unpacks `wanted`, folders with all in them, or else everything, into the folder `into`. What
 /// is read of the archive counts as bytes done.
 pub(super) fn unpack(
@@ -59,21 +73,13 @@ pub(super) fn unpack(
         password,
     } = *packed;
     let paths = wanted.map_or(&[][..], |(paths, _)| paths);
+    let name = archive.file_name().unwrap_or_default();
     let size = fs::metadata(archive)?.len();
     let from = state.bytes.get().done;
     let program = |tool| Program::new(state, tool).reads(from, size);
     if is_single(archive) {
-        let name = stem(archive.file_name().unwrap_or_default());
-        let mut options = fs::OpenOptions::new();
-        let file = options.write(true).create_new(true).open(into.join(name))?;
-        let ended = program(unpacker(tools, archive)?.confined(NOWHERE, Sockets::None))
-            .output(file)
-            .run(|_| false)?;
-        return if ended.ok {
-            Ok(())
-        } else {
-            Err(complaint(&ended.complaint, None))
-        };
+        let tool = unpacker(tools, archive)?.confined(NOWHERE, Sockets::None);
+        return unpack_single(program(tool), &into.join(stem(name)));
     }
     let with_seven = || {
         let mut target = OsString::from("-o");
@@ -150,6 +156,14 @@ pub(super) fn trouble(work: &Work<'_>, archive: &Path, error: &io::Error) {
     }
     work.state.problem(archive, error);
 }
+/// The name of what is in `folder`, when it is one thing. Looked up there and not in the listing,
+/// for which a tar is unpacked once more.
+fn only_one(folder: &Path) -> io::Result<Option<PathBuf>> {
+    let mut there = fs::read_dir(folder)?;
+    let one = there.next().transpose()?;
+    let one = one.ok_or_else(|| io::Error::other("There is nothing in it"))?;
+    Ok(there.next().is_none().then(|| one.file_name().into()))
+}
 
 fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) -> io::Result<()> {
     let state = work.state;
@@ -188,13 +202,10 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
         }
     }
     let land = if paths.is_empty() {
-        // Looked up here and not in the listing, for which a tar is unpacked once more.
-        let mut there = fs::read_dir(&folder)?;
-        match (there.next().transpose()?, there.next()) {
-            (None, _) => return Err(io::Error::other("There is nothing in it")),
-            (Some(one), None) => vec![(one.file_name().into(), all.join(one.file_name()))],
-            _ => vec![(all.clone(), all)],
-        }
+        vec![only_one(&folder)?.map_or_else(
+            || (all.clone(), all.clone()),
+            |one| (one.clone(), all.join(one)),
+        )]
     } else {
         let at = |path: &PathBuf| (path.clone(), all.join(renamed.get(path).unwrap_or(path)));
         paths.iter().map(at).collect()

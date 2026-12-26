@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use maia_base::time;
 
-use crate::facts::{ByType, Facts, taken_seconds};
+use crate::facts::{ByType, Facts, Room, taken_seconds};
 use crate::listing::{Item, Listing};
 use crate::look::{GroupBy, SortKey};
 
@@ -241,88 +241,21 @@ impl Grouping<'_> {
     ) -> Label {
         let path = || item.path(self.listing.root());
         let unknown = || Label::Named(1, "Unknown".into());
-        Label::Fixed(match self.by {
-            GroupBy::None => return Label::Named(0, String::new()),
-            GroupBy::Name => match item.name().first().map(u8::to_ascii_lowercase) {
-                Some(b'a'..=b'h') => 0,
-                Some(b'i'..=b'p') => 1,
-                Some(b'q'..=b'z') => 2,
-                _ => 3,
-            },
+        match self.by {
+            GroupBy::None => Label::Named(0, String::new()),
             GroupBy::Type if !self.is_of_drives() => {
                 let label = types.of(item, self.facts, || self.facts.short_type_name(item));
-                return Label::Named(i64::from(!item.is_folder()), label);
+                Label::Named(i64::from(!item.is_folder()), label)
             }
-            GroupBy::Modified => days.group(item.modified()),
-            GroupBy::Created => days.group(item.created()),
-            GroupBy::Accessed => days.group(item.accessed()),
-            GroupBy::Deleted => days.group(
-                self.facts
-                    .trashed(&path)
-                    .and_then(|trashed| trashed.deleted),
-            ),
-            GroupBy::Original => {
-                let trashed = self.facts.trashed(&path);
-                let folder = trashed
-                    .as_ref()
-                    .and_then(|trashed| trashed.original.parent());
-                return folder.map_or_else(unknown, |f| Label::Named(0, f.display().to_string()));
-            }
-            GroupBy::Size if item.is_folder() => 0,
-            GroupBy::Size => match item.size() {
-                0 => 1,
-                ..16_000 => 2,
-                ..1_000_000 => 3,
-                ..128_000_000 => 4,
-                ..1_000_000_000 => 5,
-                _ => 6,
-            },
-            GroupBy::TotalItems if !item.is_folder() => 6,
-            GroupBy::TotalItems => {
-                match self
-                    .facts
-                    .total(&path)
-                    .map(|total| total.files + total.folders)
-                {
-                    None => 5,
-                    Some(0) => 4,
-                    Some(..10) => 3,
-                    Some(..100) => 2,
-                    Some(..1_000) => 1,
-                    Some(_) => 0,
-                }
-            }
-            GroupBy::Usage => match self.size(item) as f64 / sizes.max(1) as f64 {
-                0.5.. => 0,
-                0.1.. => 1,
-                0.01.. => 2,
-                _ => 3,
-            },
-            GroupBy::FreeSpace => match self.facts.room(&path) {
-                None => 4,
-                Some(room) if !room.mounted => 5,
-                Some(room) => match room.free {
-                    ..1_000_000_000 => 0,
-                    ..10_000_000_000 => 1,
-                    ..100_000_000_000 => 2,
-                    _ => 3,
-                },
-            },
-            GroupBy::PercentFull => match self.facts.room(&path) {
-                Some(room) if !room.mounted => 4,
-                Some(room) if room.total > 0 => {
-                    match room.total.saturating_sub(room.free) as f64 / room.total as f64 {
-                        0.9.. => 0,
-                        0.5.. => 1,
-                        _ => 2,
-                    }
-                }
-                _ => 3,
-            },
             GroupBy::FileSystem | GroupBy::Type => {
                 let system = self.facts.room(&path).map(|room| room.system);
                 let system = system.filter(|system| !system.is_empty());
-                return system.map_or_else(unknown, |system| Label::Named(0, system));
+                system.map_or_else(unknown, |system| Label::Named(0, system))
+            }
+            GroupBy::Original => {
+                let trashed = self.facts.trashed(&path);
+                let folder = trashed.as_ref().and_then(|it| it.original.parent());
+                folder.map_or_else(unknown, |f| Label::Named(0, f.display().to_string()))
             }
             GroupBy::Tag => {
                 // An item shows once, under the tag it sorts by.
@@ -330,20 +263,101 @@ impl Grouping<'_> {
                     return Label::Named(99, NO_TAGS.into());
                 };
                 let place = crate::tags::label(&tag).unwrap_or(crate::tags::LABELS.len());
-                return Label::Named(place as i64, tag);
+                Label::Named(place as i64, tag)
             }
             GroupBy::Taken => {
                 let taken = self.facts.inside(item, &path, SortKey::Taken);
-                return taken.map_or(Label::Named(i64::MAX, NO_DATE.into()), month);
+                taken.map_or(Label::Named(i64::MAX, NO_DATE.into()), month)
             }
-            GroupBy::Origin if item.is_folder() => return Label::Named(0, "Folders".into()),
-            GroupBy::Origin => {
-                let site = self.facts.site(&path);
-                return site.map_or(Label::Named(2, NO_ORIGIN.into()), |site| {
-                    Label::Named(1, site)
-                });
+            GroupBy::Origin if item.is_folder() => Label::Named(0, "Folders".into()),
+            GroupBy::Origin => match self.facts.site(&path) {
+                Some(site) => Label::Named(1, site),
+                None => Label::Named(2, NO_ORIGIN.into()),
+            },
+            GroupBy::Name => Label::Fixed(match item.name().first().map(u8::to_ascii_lowercase) {
+                Some(b'a'..=b'h') => 0,
+                Some(b'i'..=b'p') => 1,
+                Some(b'q'..=b'z') => 2,
+                _ => 3,
+            }),
+            GroupBy::Modified => Label::Fixed(days.group(item.modified())),
+            GroupBy::Created => Label::Fixed(days.group(item.created())),
+            GroupBy::Accessed => Label::Fixed(days.group(item.accessed())),
+            GroupBy::Deleted => {
+                let trashed = self.facts.trashed(&path);
+                Label::Fixed(days.group(trashed.and_then(|trashed| trashed.deleted)))
             }
-        })
+            GroupBy::Size if item.is_folder() => Label::Fixed(0),
+            GroupBy::Size => Label::Fixed(by_size(item.size())),
+            GroupBy::TotalItems if !item.is_folder() => Label::Fixed(6),
+            GroupBy::TotalItems => {
+                let total = self.facts.total(&path);
+                Label::Fixed(by_count(total.map(|total| total.files + total.folders)))
+            }
+            GroupBy::Usage => Label::Fixed(match self.size(item) as f64 / sizes.max(1) as f64 {
+                0.5.. => 0,
+                0.1.. => 1,
+                0.01.. => 2,
+                _ => 3,
+            }),
+            GroupBy::FreeSpace => Label::Fixed(by_free(self.facts.room(&path).as_ref())),
+            GroupBy::PercentFull => Label::Fixed(by_use(self.facts.room(&path).as_ref())),
+        }
+    }
+}
+
+// Which of the groups that are always the same ones it goes in: the place of its name in the lists above.
+
+/// Which of [`SIZES`] a file of `size` bytes goes in.
+fn by_size(size: u64) -> usize {
+    match size {
+        0 => 1,
+        ..16_000 => 2,
+        ..1_000_000 => 3,
+        ..128_000_000 => 4,
+        ..1_000_000_000 => 5,
+        _ => 6,
+    }
+}
+
+/// Which of [`COUNTS`] a folder with `items` in it goes in.
+fn by_count(items: Option<u64>) -> usize {
+    match items {
+        None => 5,
+        Some(0) => 4,
+        Some(..10) => 3,
+        Some(..100) => 2,
+        Some(..1_000) => 1,
+        Some(_) => 0,
+    }
+}
+
+/// Which of [`FREE`] a drive with this room goes in.
+fn by_free(room: Option<&Room>) -> usize {
+    match room {
+        None => 4,
+        Some(room) if !room.mounted => 5,
+        Some(room) => match room.free {
+            ..1_000_000_000 => 0,
+            ..10_000_000_000 => 1,
+            ..100_000_000_000 => 2,
+            _ => 3,
+        },
+    }
+}
+
+/// Which of [`FULL`] it goes in.
+fn by_use(room: Option<&Room>) -> usize {
+    match room {
+        Some(room) if !room.mounted => 4,
+        Some(room) if room.total > 0 => {
+            match room.total.saturating_sub(room.free) as f64 / room.total as f64 {
+                0.9.. => 0,
+                0.5.. => 1,
+                _ => 2,
+            }
+        }
+        _ => 3,
     }
 }
 

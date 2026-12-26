@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use maia_base::{Wake, time};
+use maia_base::{Wake, the_bin, time};
 use maia_fs::tags;
 
 use super::keep::Keeper;
@@ -234,8 +234,14 @@ fn the_history_has_redo_on_top_and_counts_the_steps() {
     let rows = rows(&stack);
     let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
     assert_eq!(labels, ["three", "two", "one"]);
-    assert_eq!(rows[1].detail, "Undone · Moved to the trash · 2 items");
-    assert_eq!(rows[2].detail, "Moved to the trash · 2 items");
+    assert_eq!(
+        rows[1].detail,
+        concat!("Undone · Moved to ", the_bin!(), " · 2 items")
+    );
+    assert_eq!(
+        rows[2].detail,
+        concat!("Moved to ", the_bin!(), " · 2 items")
+    );
     let clock = rows[2].clock("");
     assert!(clock.len() == 5 && clock.as_bytes()[2] == b':', "{clock}");
     assert_eq!(rows[2].clock("%Y").len(), 4);
@@ -307,7 +313,10 @@ fn both_lists_outlast_a_restart() {
     fs::write(&path, written).unwrap();
     let mut stack = Stack::default();
     kept(&f, &mut stack);
-    assert_eq!(stack.next_redo().unwrap().label, "Move c.txt to the trash");
+    assert_eq!(
+        stack.next_redo().unwrap().label,
+        concat!("Move c.txt to ", the_bin!())
+    );
     // Its original went to the trash in the very second the change was written down.
     let outcome = f.undo(&mut stack);
     assert!(outcome.is_ok(), "{:?}", outcome.problems);

@@ -34,6 +34,7 @@ use crate::places::drives::Way;
 use crate::places::picker::{self, Picking};
 use crate::places::share_sign;
 use crate::places::volumes::Volume;
+use crate::quit::Quitting;
 use crate::setup::Setup;
 use crate::sidebar::Sidebar;
 use crate::start::Requests;
@@ -77,6 +78,8 @@ pub struct App {
     pub underway: Underway,
     /// Changes to files.
     pub jobs: Jobs,
+    /// How the window closes.
+    pub quitting: Quitting,
     /// What else is done to files.
     pub files: crate::files::Files,
     /// What is shown of single files.
@@ -165,6 +168,7 @@ impl App {
             setup: Setup::default(),
             options_part: Part::default(),
             launching: Vec::new(),
+            quitting: Quitting::default(),
             later: Later::default(),
             git,
             closed: Vec::new(),
@@ -617,6 +621,8 @@ impl App {
         }
         self.poll_glances(tx);
         self.poll_name_next(tx);
+        // After all that takes answers in.
+        self.poll_quit(tx);
         changed
     }
 

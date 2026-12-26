@@ -215,6 +215,12 @@ pub(crate) fn sync(work: &Work<'_>, copies: &[(PathBuf, PathBuf)], remove: &[Pat
         }
     }
     copying.finish();
+    throw_extra(work, copies, remove);
+}
+
+/// Puts `remove` in the trash, except what came with `copies`, or all of it when one of those did
+/// not arrive.
+fn throw_extra(work: &Work<'_>, copies: &[(PathBuf, PathBuf)], remove: &[PathBuf]) {
     // What is to go may be the old name of what did not arrive, and the only one there.
     let is_short = !lock(&work.state.ledger).problems.is_empty();
     let mut arrived = Arrived::new(copies);
