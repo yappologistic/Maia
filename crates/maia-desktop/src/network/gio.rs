@@ -122,14 +122,14 @@ impl Network {
         let started = tool.start(Stdio::piped(), Stdio::piped(), Stdio::piped());
         let mut running = started.map_err(|error| say::error(&error))?;
         let mut talk = Talk {
-            input: running.0.stdin.take(),
+            input: running.child.stdin.take(),
             login,
             ask,
             asked_password: false,
             until: Instant::now() + PATIENCE,
             unanswered: String::new(),
         };
-        let streams = (running.0.stdout.take(), running.0.stderr.take());
+        let streams = (running.child.stdout.take(), running.child.stderr.take());
         let (Some(mut out), Some(mut err)) = streams else {
             return Err("gio cannot be talked to".into());
         };
@@ -169,7 +169,7 @@ impl Network {
             }
         }
         drop(talk);
-        let status = running.0.wait().map_err(|error| say::error(&error))?;
+        let status = running.child.wait().map_err(|error| say::error(&error))?;
         if status.success() || complaint.contains("already mounted") {
             Ok(())
         } else if complaint.contains("Login dialog cancelled") {

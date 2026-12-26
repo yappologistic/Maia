@@ -64,11 +64,37 @@ jobs:
       - run: cargo build --locked --release
       - run: ./target/release/maia --version
 
+  systems:
+    name: Lints and tests on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-2025
+          - name: macOS
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      # The crates that build on every system.
+      CRATES: -p maia-base -p maia-testkit
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked $CRATES --all-targets --all-features -- -D warnings
+      - run: cargo test --locked $CRATES --all-features --no-fail-fast
+
   # The one check to ask for in the rules of the branch: it passes only when all the others have.
   all:
     name: Everything passed
     if: ${{ !cancelled() }}
-    needs: [look, test, build]
+    needs: [look, test, systems, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

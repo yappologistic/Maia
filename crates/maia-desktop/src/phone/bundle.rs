@@ -58,7 +58,11 @@ impl Packing {
             tool.arg("-C").arg(folder).arg("--").arg(name)
         };
         let mut running = tool.start(Stdio::null(), Stdio::piped(), Stdio::null())?;
-        let zip = running.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let zip = running
+            .child
+            .stdout
+            .take()
+            .ok_or(io::ErrorKind::BrokenPipe)?;
         Ok(Self {
             running,
             zip,
@@ -68,7 +72,10 @@ impl Packing {
 
     /// Whether bsdtar says that all went in. Asked once everything was read.
     pub(super) fn is_whole(&mut self) -> bool {
-        self.running.0.wait().is_ok_and(|status| status.success())
+        self.running
+            .child
+            .wait()
+            .is_ok_and(|status| status.success())
     }
 }
 

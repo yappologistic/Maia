@@ -11,6 +11,39 @@ fn a_new_folder_is_made_and_named() {
     assert_eq!(stage.chosen(), ["Lamps"]);
 }
 
+/// It is of a kind that opens, and typing leaves that to it.
+#[test]
+fn a_new_file_keeps_its_extension_when_it_is_named() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::NewFile);
+    stage.write("Notes");
+    stage.press("enter");
+    assert!(stage.is("Notes.txt") && !stage.is("New file.txt"));
+}
+
+#[test]
+fn what_is_copied_is_named_and_told_once() {
+    let mut stage = Stage::new(&["a.txt", "into/"]);
+    let (file, into) = (stage.path("a.txt"), stage.path("into"));
+    stage.app().tab_mut().choose_path(&file);
+    stage.run(Command::Copy);
+    assert!(stage.shows("Copied a.txt"));
+    let id = stage.app().panels.active();
+    let moment = crate::tab::Moment::new(into);
+    stage.window.update(move |app, _| app.go(id, moment));
+    stage.rest();
+    stage.run(Command::Paste);
+    stage.comes_to("it is there", |stage| stage.is("into/a.txt"));
+    let told: Vec<String> = stage
+        .app()
+        .notices
+        .all()
+        .iter()
+        .map(|it| it.words.clone())
+        .collect();
+    assert_eq!(told, ["Copied a.txt to into"]);
+}
+
 #[test]
 fn a_name_that_is_taken_is_refused_where_it_is_typed() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);

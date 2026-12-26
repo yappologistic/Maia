@@ -9,7 +9,7 @@ use maia_ui::{Item, icons, line, style};
 use rune::{ColorSpan, El, Key, KeyEvent, ScrollPos, Tx};
 
 use super::facts::EDGE;
-use super::page::scroll_key;
+use super::paper::scroll_key;
 use super::paper::{Letters, Paper, end_of};
 use super::show::{Place, Show};
 use crate::app::App;
@@ -299,7 +299,7 @@ impl App {
         let mut lines = Lines::new();
         lines
             .line(
-                Item::act("Copy Value").signed(Some(&icons::COPY)),
+                Item::act("Copy Value").signed(&icons::COPY),
                 move |app, tx| {
                     app.notices.say(copied(&text));
                     tx.copy(text.clone());

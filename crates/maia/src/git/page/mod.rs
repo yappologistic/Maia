@@ -4,16 +4,17 @@
 mod commands;
 mod header;
 
+pub(super) use header::branch_key;
+
 use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use maia_git::Repository;
 use maia_git::act::Finished;
 use maia_git::status::Status;
 use maia_ui::{hairline, icons, style};
-use rune::{El, Icon, Key, KeyEvent, TextEdit, Tx, WakeKey};
+use rune::{El, Icon, Key, KeyEvent, TextEdit, Tx};
 
 use super::changes::Changes;
 use super::history::{Asked, History};
@@ -27,9 +28,6 @@ use crate::popup::Hook;
 
 /// From this width on, a commit or a change is beside the list rather than in place of it.
 const WIDE: f32 = 820.0;
-
-/// Wakes for a search once typing pauses.
-const SEARCH: WakeKey = WakeKey::new(110);
 
 /// The two parts of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,9 +96,8 @@ impl GitPage {
         })
     }
 
-    /// Takes in what is new, without what needs the window. Also gives back how soon to ask
-    /// again.
-    fn take_in(&mut self, app: &mut App) -> (bool, Option<Duration>) {
+    /// Takes in what was read. Whether anything is new.
+    fn take_in(&mut self, app: &mut App) -> bool {
         let (id, is_wide) = self.place.get();
         let status = app.tab_of(id).and_then(|tab| tab.status().cloned());
         let is_same = match (&self.status, &status) {
@@ -120,7 +117,6 @@ impl GitPage {
         }
         let many = self.status.as_ref().map_or(0, |status| status.changes());
         let is_side = app.settings.diff_side;
-        let mut again = None;
         if let Some(changes) = &mut self.changes {
             changes.turn(is_side);
             news |= changes.poll();
@@ -130,14 +126,12 @@ impl GitPage {
         }
         if let Some(history) = &mut self.history {
             history.turn(is_side);
-            let (is_new, soon) = history.poll(many, Instant::now());
-            news |= is_new;
-            again = soon;
+            news |= history.poll(many);
             if is_wide {
                 news |= history.follow();
             }
         }
-        (news, again)
+        news
     }
 
     /// A change of a repository has ended.
@@ -315,7 +309,7 @@ impl Page for GitPage {
                     Some(Asked::FileMenu(at)) => {
                         let reader = self.history.as_ref().and_then(|it| it.reader.as_ref());
                         if let Some(path) = reader.and_then(|it| it.path_at(at)) {
-                            let under = Hook::Under(format!("git/{id}/file/{at}"));
+                            let under = Hook::Item(format!("git/{id}/file/{at}"));
                             app.file_menu(id, at, path, Some(under));
                         }
                         true
@@ -335,10 +329,7 @@ impl Page for GitPage {
     }
 
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
-        let (news, again) = self.take_in(app);
-        if let Some(again) = again {
-            tx.wake_after_key(SEARCH, again);
-        }
+        let news = self.take_in(app);
         let (id, _) = self.place.get();
         if let Some(history) = &mut self.history {
             history.show_row(id, tx);
@@ -354,15 +345,15 @@ impl Page for GitPage {
 
     #[cfg(any(test, feature = "pictures"))]
     fn rests(&mut self, app: &mut App) -> bool {
-        let (_, again) = self.take_in(app);
+        self.take_in(app);
         let is_reading = self.history.as_ref().is_some_and(History::is_busy)
             || self.changes.as_ref().is_some_and(Changes::is_busy);
-        again.is_none() && !is_reading
+        !is_reading
     }
 }
 
 /// The page in the panel `id`, when it is that of a repository.
-fn page_of(app: &App, id: Id) -> Option<&GitPage> {
+pub(super) fn page_of(app: &App, id: Id) -> Option<&GitPage> {
     app.page_ref(id)
 }
 
@@ -417,9 +408,4 @@ pub fn field(app: &mut App, id: Id, field: Field) -> &mut TextEdit {
         Some(text) => text,
         None => &mut app.nowhere,
     }
-}
-
-/// The window is asked again soon: typing may have paused by then.
-pub fn waits(tx: &mut Tx) {
-    tx.wake_after_key(SEARCH, Duration::from_millis(260));
 }

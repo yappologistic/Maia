@@ -21,6 +21,8 @@ pub struct Kept {
     pub ollama: Option<Local>,
     /// What was searched for in code last.
     pub code: Option<(maia_find::code::Query, bool)>,
+    /// Whether the space used is shown as a map.
+    pub space_as_map: bool,
     /// A tag that is being changed on every file.
     pub(in crate::find) tag: Option<crate::find::tags::Work>,
 }

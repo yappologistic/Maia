@@ -1,13 +1,54 @@
-//! System calls without a safe wrapper elsewhere. Everything `unsafe` in Maia is below here.
+//! What differs between the systems that Maia runs on, and everything `unsafe` in Maia.
+//!
+//! Each system has a folder, and `unix` has what Linux and macOS share. All of them offer the
+//! same modules with the same functions, so nothing outside asks which system it is on:
+//!
+//! - `can`: what the system can do at all
+//! - `clock`: the person's time zone and the names of their months and days
+//! - `confine`: takes from a program what it has no use for
+//! - `disk`: opening, locking, moving and naming files where the systems differ
+//! - `extents`: where a file lies on its disk
+//! - `memory`: the allocator
+//! - `mounts`: where disks are
+//! - `network`: the addresses of this computer
+//! - `output`: the program's own output
+//! - `pipes`: listening to a program without waiting for it
+//! - `places`: where settings, caches and programs belong
+//! - `process`: a program with all it started, as one thing that can be ended
+//! - `signals`: being asked to end, and crashing
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
 )]
 
-pub(crate) mod clock;
-pub(crate) mod confine;
-pub mod extents;
-pub mod memory;
-pub mod network;
-pub(crate) mod process;
-pub mod signals;
+pub(crate) mod log;
+#[cfg(unix)]
+mod unix;
+
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+mod system;
+#[cfg(target_os = "macos")]
+#[path = "macos/mod.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows/mod.rs"]
+mod system;
+
+pub use system::{can, extents, memory, network, pipes, signals};
+pub(crate) use system::{clock, confine, disk, mounts, output, places, process};
+
+/// Whom a confined program may still talk to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sockets {
+    /// Nobody.
+    None,
+    /// Its own parts, over sockets it makes itself. It cannot connect to one, which is what it
+    /// takes to have the desktop start a program for it. A message to one that takes them from
+    /// anybody, such as the log of the system, still gets through.
+    Own,
+    /// Programs on this computer: one that plays sound or has a window needs them. That goes for
+    /// every one that listens at a path, those that start other programs too, so this stops a
+    /// program that means harm only from reaching the network.
+    Local,
+}

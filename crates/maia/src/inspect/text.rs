@@ -516,6 +516,7 @@ impl Show for Text {
     fn can(&self, command: Command) -> bool {
         match command {
             Command::FindInPreview | Command::InspectorLineNumbers => true,
+            Command::EditInPreview => self.lines().is_some() && !self.is_log(),
             Command::InspectorWrap => self.can_wrap() && self.filter.is_empty(),
             Command::InspectorSource => matches!(self.shaped, Shaped::Secrets(_)),
             Command::InspectorBlame => {
@@ -682,11 +683,11 @@ pub(super) fn text_sizes(app: &App, lines: &mut Menu) {
     lines
         .rule()
         .line(
-            Item::act("Larger Text").signed(Some(&icons::ZOOM_IN)),
+            Item::act("Larger Text").signed(&icons::ZOOM_IN),
             change(Some(1)),
         )
         .line(
-            Item::act("Smaller Text").signed(Some(&icons::ZOOM_OUT)),
+            Item::act("Smaller Text").signed(&icons::ZOOM_OUT),
             change(Some(-1)),
         );
     if app.inspect.options.step() != 0 {

@@ -329,7 +329,7 @@ impl Dialog for Actions {
         let look = &app.look;
         let c = &look.colors;
         let (wide, _) = cx.window_size();
-        let beside = wide / app.zoom() >= NARROW;
+        let beside = wide >= NARROW;
         let add = Button::new(look, "actions/add", "Add action")
             .icon(&icons::PLUS)
             .off(app.settings.custom_actions.len() >= MOST)

@@ -314,7 +314,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::Files, "List", "File extensions", "Names with what comes after the last dot.", "show", switch!(show_ext)),
     opt(Part::Files, "List", "Folders first", "Before the files, whatever the order.", "sort", switch!(folders_first)),
     opt(Part::Files, "List", "Selection boxes", "A box to tick at the start of each item.", "checkbox", switch!(selection_boxes)),
-    opt(Part::Files, "List", "README of a folder", "Shown above its files.", "markdown", switch!(show_readme)),
+    opt(Part::Files, "List", "README of a folder", "Shown below its files.", "markdown", switch!(show_readme)),
     opt(Part::Files, "List", "Dates", "Empty says “Yesterday 09:04”. Or a pattern like %Y-%m-%d %H:%M.", "date format time", text!(date_format, "Yesterday 09:04")),
     opt(Part::Files, "Folder sizes", "Add up folders", "What is in a folder counts as its size.", "calculate size", switch!(folder_sizes)),
     below(|now| now.folder_sizes, opt(Part::Files, "Folder sizes", "On solid-state drives", "", "ssd", switch!(sizes_ssd))),

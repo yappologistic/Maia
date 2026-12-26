@@ -229,7 +229,7 @@ fn reach(meaning: &Meaning, phase: &Phase) {
 
 fn answer(meaning: &mut Meaning, question: &str) -> Vec<Hit> {
     meaning.ask(question, 10);
-    until(|| meaning.answer()).unwrap()
+    until(|| meaning.answer()).hits.unwrap()
 }
 
 fn best(meaning: &mut Meaning, question: &str) -> String {
@@ -260,8 +260,14 @@ fn files_are_found_by_what_they_are_about() {
     assert!(hits[0].passage.starts_with("Pasta with tomato sauce"));
     let dogs = answer(&mut meaning, "photo of my dog");
     assert_eq!(dogs.iter().filter(|hit| is_picture(&hit.path)).count(), 1);
+    // While one question is thought about only the last of the others waits.
+    for question in ["food", "trav", "travel"] {
+        meaning.ask(question, 10);
+    }
+    let two = [(); 2].map(|()| until(|| meaning.answer()).question);
+    assert_eq!(two, ["food", "travel"]);
     meaning.ask("  ", 10);
-    assert_eq!(meaning.answer(), None);
+    assert!(meaning.answer().is_none());
 }
 
 #[test]
@@ -316,7 +322,10 @@ fn the_model_comes_only_when_it_is_wanted() {
     reach(&meaning, &Phase::NoModel);
     assert!(!meaning.can_answer());
     meaning.ask("food", 10);
-    assert_eq!(until(|| meaning.answer()), Err("model not found".into()));
+    assert_eq!(
+        until(|| meaning.answer()).hits,
+        Err("model not found".into())
+    );
     std::thread::sleep(Duration::from_millis(50));
     assert!(!bench.fake.has_model.load(Relaxed));
     meaning.fetch();
@@ -384,7 +393,7 @@ fn without_ollama_it_says_so_and_goes_at_once() {
     reach(&meaning, &Phase::NotRunning);
     meaning.ask("food", 3);
     assert_eq!(
-        until(|| meaning.answer()),
+        until(|| meaning.answer()).hits,
         Err("Ollama isn't running".into())
     );
     let shared = Arc::downgrade(&meaning.shared);

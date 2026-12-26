@@ -3,15 +3,11 @@
 
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
 use std::process::{ChildStdin, Stdio};
 use std::time::Duration;
 
-use maia_base::tool::{Running, Tool};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group};
+use maia_base::pipes::{self, Ending, Listener};
+use maia_base::tool::Tool;
 
 use super::state::State;
 
@@ -40,7 +36,7 @@ pub(crate) enum Said<'a> {
 pub(crate) struct Program<'a> {
     state: &'a State,
     tool: Tool,
-    input: Option<fs::File>,
+    input: Option<Stdio>,
     /// Written to its input, which must have room for it at once: a password, not more.
     told: Vec<u8>,
     output: Option<fs::File>,
@@ -68,8 +64,8 @@ impl<'a> Program<'a> {
         }
     }
 
-    pub(crate) fn input(mut self, file: fs::File) -> Self {
-        self.input = Some(file);
+    pub(crate) fn input(mut self, file: impl Into<Stdio>) -> Self {
+        self.input = Some(file.into());
         self
     }
 
@@ -91,20 +87,18 @@ impl<'a> Program<'a> {
     /// Runs it to its end. `hear` gets what it says, and answers whether it understood a
     /// complaint, which then is not one.
     pub(crate) fn run(mut self, mut hear: impl FnMut(Said<'_>) -> bool) -> io::Result<Ended> {
-        let input = match self.input.take() {
-            Some(file) => file.into(),
-            None => Stdio::piped(),
-        };
+        let input = self.input.take().unwrap_or_else(Stdio::piped);
         let output = match self.output.take() {
             Some(file) => file.into(),
             None => Stdio::piped(),
         };
         let mut running = self.tool.start(input, output, Stdio::piped())?;
-        if let Some(input) = running.0.stdin.take() {
+        if let Some(input) = running.child.stdin.take() {
             tell(input, &mut self.told);
         }
-        let mut out = running.0.stdout.take().map(Lines::new).transpose()?;
-        let mut complaints = running.0.stderr.take().map(Lines::new).transpose()?;
+        let mut out = running.child.stdout.take().map(Lines::new).transpose()?;
+        let mut complaints = running.child.stderr.take().map(Lines::new).transpose()?;
+        let mut ending = Ending::of(&running.child);
         let mut kept = Vec::new();
         let mut complain = |said: Said<'_>, hear: &mut dyn FnMut(Said<'_>) -> bool| {
             if !hear(said)
@@ -116,9 +110,10 @@ impl<'a> Program<'a> {
             }
         };
         let status = loop {
-            wait(out.as_ref(), complaints.as_ref())?;
+            let pipes = out.iter().chain(&complaints).map(|lines| &lines.pipe);
+            pipes::wait(None, pipes, &mut ending, NAP)?;
             // Looked at before the pipes are read, so that they hold all it said if it is over.
-            let status = running.0.try_wait()?;
+            let status = running.child.try_wait()?;
             if let Some(lines) = &mut out
                 && lines.read(|line| complain(Said::Out(line), &mut hear))?
             {
@@ -136,15 +131,15 @@ impl<'a> Program<'a> {
                 break status;
             }
             if self.state.is_paused() {
-                signal(&running, Signal::STOP);
+                running.pause();
                 self.state.stop();
-                signal(&running, Signal::CONT);
+                running.resume();
             }
             if self.state.cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
             if let Some((from, most)) = self.reads
-                && let Some(read) = read_so_far(&running)
+                && let Some(read) = running.bytes_read()
             {
                 reached(self.state, from + read.min(most));
             }
@@ -177,43 +172,17 @@ fn tell(mut input: ChildStdin, told: &mut [u8]) {
     std::hint::black_box(&told);
 }
 
-fn signal(running: &Running, signal: Signal) {
-    if let Some(group) = i32::try_from(running.0.id()).ok().and_then(Pid::from_raw) {
-        let _ = kill_process_group(group, signal);
-    }
-}
-
-/// Bytes it has read, by all its threads.
-fn read_so_far(running: &Running) -> Option<u64> {
-    let counts = fs::read_to_string(format!("/proc/{}/io", running.0.id())).ok()?;
-    let count = counts.lines().find_map(|line| line.strip_prefix("rchar: "));
-    count?.trim().parse().ok()
-}
-
-/// Sleeps until one of the pipes has something to say, or for a nap.
-fn wait(out: Option<&Lines<impl AsFd>>, complaints: Option<&Lines<impl AsFd>>) -> io::Result<()> {
-    let out = out.map(|lines| PollFd::new(&lines.pipe, PollFlags::IN));
-    let complaints = complaints.map(|lines| PollFd::new(&lines.pipe, PollFlags::IN));
-    let mut pipes: Vec<PollFd<'_>> = out.into_iter().chain(complaints).collect();
-    let nap = Timespec::try_from(NAP).map_err(io::Error::other)?;
-    match poll(&mut pipes, Some(&nap)) {
-        Ok(_) | Err(Errno::INTR) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// A pipe read by lines.
-struct Lines<P> {
-    pipe: P,
+struct Lines {
+    pipe: Listener,
     /// The start of the line that is not over.
     begun: Vec<u8>,
 }
 
-impl<P: Read + AsFd> Lines<P> {
-    fn new(pipe: P) -> io::Result<Self> {
-        fcntl_setfl(&pipe, fcntl_getfl(&pipe)? | OFlags::NONBLOCK)?;
+impl Lines {
+    fn new(pipe: impl pipes::Pipe + 'static) -> io::Result<Self> {
         Ok(Self {
-            pipe,
+            pipe: Listener::new(pipe)?,
             begun: Vec::new(),
         })
     }
@@ -309,7 +278,6 @@ mod tests {
         let tool = sh("exec cat \"$0\" - > /dev/null").arg(&path);
         // Its input ends only when ours does.
         let (reader, writer) = io::pipe().unwrap();
-        let reader = fs::File::from(std::os::fd::OwnedFd::from(reader));
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 let begun = Instant::now();

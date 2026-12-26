@@ -20,7 +20,7 @@ const GLANCE: Timespec = Timespec {
 pub(crate) fn beginning(tool: Tool, most: usize, cancel: &Cancel) -> io::Result<(Vec<u8>, bool)> {
     const PATIENCE: Duration = Duration::from_secs(60);
     let mut running = tool.start(Stdio::null(), Stdio::piped(), Stdio::piped())?;
-    let out = running.0.stdout.take();
+    let out = running.child.stdout.take();
     let mut out = out.ok_or_else(|| odd("git gave no output"))?;
     let begun = Instant::now();
     let mut read = Vec::new();
@@ -49,10 +49,10 @@ pub(crate) fn beginning(tool: Tool, most: usize, cancel: &Cancel) -> io::Result<
         }
     }
     let mut complaint = String::new();
-    if let Some(errors) = running.0.stderr.take() {
+    if let Some(errors) = running.child.stderr.take() {
         let _ = errors.take(4 << 10).read_to_string(&mut complaint);
     }
-    if running.0.wait()?.success() {
+    if running.child.wait()?.success() {
         Ok((read, false))
     } else {
         Err(io::Error::other(crate::words::explain(&complaint)))

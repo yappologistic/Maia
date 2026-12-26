@@ -26,6 +26,7 @@ use crate::app::App;
 use crate::menus::Where;
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::tab::Tab;
 
 /// Wakes the window for the next picture, the next frame, and the name going.
 const NEXT: WakeKey = WakeKey::new(41);
@@ -41,6 +42,8 @@ pub struct Viewing {
     before: Option<Change>,
     /// Whether something moved the last time.
     moved: bool,
+    /// Whether what lies over the picture was seen the last time.
+    stirred: bool,
     /// Pictures that come back from the trash.
     returning: Vec<PathBuf>,
     /// What the picture and the small ones are asked for by.
@@ -153,20 +156,14 @@ impl App {
         let place = here.and_then(|id| tab.view.place(id)).unwrap_or(0);
         let (mut shots, mut at) = (Vec::new(), None);
         for (position, id) in tab.view.items.iter().enumerate() {
-            let Some(item) = tab.item(*id).filter(|item| is_picture(item)) else {
-                continue;
-            };
-            let Some(path) = tab.path_of(*id) else {
+            let Some(shot) = shot_of(tab, *id) else {
                 continue;
             };
             // The first one at or after the keyboard.
             if position >= place && at.is_none() {
                 at = Some(shots.len());
             }
-            shots.push(Shot {
-                path: Arc::from(path),
-                modified: time_of(item.modified()),
-            });
+            shots.push(shot);
         }
         let budget = self.settings.asset_cache_mb as usize * (1 << 20);
         let at = at.unwrap_or(shots.len().saturating_sub(1));
@@ -185,6 +182,7 @@ impl App {
             panel,
             before: self.jobs.stack.next_undo().cloned(),
             moved: false,
+            stirred: true,
             returning: Vec::new(),
             serial: self.number(),
             strip: self.number(),
@@ -193,6 +191,19 @@ impl App {
             look,
         });
         true
+    }
+
+    /// The pictures right before and after the keyboard in the list of the panel `id`.
+    pub(super) fn pictures_beside(&self, id: Id) -> [Option<Shot>; 2] {
+        let Some(tab) = self.tab_of(id) else {
+            return [None, None];
+        };
+        let here = tab.choice.cursor.and_then(|id| tab.view.place(id));
+        let at = |place: Option<usize>| shot_of(tab, *tab.view.items.get(place?)?);
+        [
+            at(here.and_then(|here| here.checked_sub(1))),
+            at(here.map(|here| here + 1)),
+        ]
     }
 
     /// Closes the viewer. The list goes to the picture that was shown last.
@@ -252,7 +263,6 @@ impl App {
     }
 
     fn do_in_viewer(&mut self, deed: Deed, tx: &mut Tx) {
-        let animated = !self.look.still;
         let now = Instant::now();
         let Some(viewing) = &mut self.inspect.viewing else {
             return;
@@ -261,10 +271,10 @@ impl App {
         let viewer = viewing.viewer.get_mut();
         let last = viewer.pictures().len().saturating_sub(1);
         match deed {
-            Deed::Back => viewer.step(-1, now, animated),
-            Deed::On => viewer.step(1, now, animated),
-            Deed::First => viewer.go_to(0, now, animated),
-            Deed::Last => viewer.go_to(last, now, animated),
+            Deed::Back => viewer.step(-1, now),
+            Deed::On => viewer.step(1, now),
+            Deed::First => viewer.go_to(0, now),
+            Deed::Last => viewer.go_to(last, now),
             Deed::Slides => viewer.toggle_slides(now),
             Deed::Larger => viewing.zoom(ZOOM, middle),
             Deed::Smaller => viewing.zoom(1.0 / ZOOM, middle),
@@ -410,6 +420,8 @@ impl App {
             viewer.changed(&shot.path, time);
             changed = true;
         }
+        let stirred = viewer.is_stirred(now);
+        changed |= stirred != std::mem::replace(&mut viewing.stirred, stirred);
         let due = viewer.next_in(now);
         if let Some(due) = due {
             tx.wake_after_key(NEXT, due.max(LEAST));
@@ -460,7 +472,7 @@ impl App {
             }
             for (label, icon, keys, deed) in group {
                 let item = Item::act(*label)
-                    .signed(Some(*icon))
+                    .signed(*icon)
                     .keyed(vec![(*keys).to_owned()]);
                 let deed = *deed;
                 lines.line(item, move |app: &mut App, tx: &mut Tx| {
@@ -470,6 +482,15 @@ impl App {
         }
         self.open_menu(lines, None, tx);
     }
+}
+
+/// The item `id` of a list, when it can be looked at here.
+fn shot_of(tab: &Tab, id: u32) -> Option<Shot> {
+    let item = tab.item(id).filter(is_picture)?;
+    Some(Shot {
+        path: Arc::from(tab.path_of(id)?),
+        modified: time_of(item.modified()),
+    })
 }
 
 /// Whether an item of a list can be looked at here.

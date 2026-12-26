@@ -19,11 +19,11 @@ use lines::Act;
 pub use draw::popup;
 pub use lines::Lines;
 
-/// Seconds the pointer rests on a line before its menu opens.
-const OPENS: f64 = 0.1;
-/// Seconds before one that is open closes for another line: on its way to the open menu the
-/// pointer passes over the lines between.
-const LEAVES: f64 = 0.25;
+/// Seconds that a menu beside a line stays open while the pointer goes sideways over others: it is
+/// on its way to that menu.
+const PASSES: f64 = 0.25;
+/// Points the pointer moves before it shows which way it goes.
+const STEP: f32 = 4.0;
 /// Lines that Page Up and Page Down pass over.
 const PAGE: usize = 8;
 
@@ -34,8 +34,10 @@ const WAKE: WakeKey = WakeKey::new(31);
 pub enum Hook {
     /// At a point of the window.
     Point([f32; 2]),
-    /// Under the element with this key.
+    /// Under the element with this key, in the room that there is.
     Under(String),
+    /// Under the item of a list with this key, or over it where that shows more.
+    Item(String),
 }
 
 /// One of the menus that are open beside each other.
@@ -61,6 +63,8 @@ pub struct Popup {
     pub hook: Hook,
     /// As it was given, before pinned lines were put first.
     whole: Lines,
+    /// How high its lines are when nothing is typed.
+    high: f32,
     /// The menu itself and those that are open beside it. The first is always there.
     levels: Vec<Level>,
     /// What is typed to find a line.
@@ -68,6 +72,10 @@ pub struct Popup {
     /// The sign of the row at the top that the keyboard is at.
     sign: Option<usize>,
     due: Option<Due>,
+    /// Where the pointer was when it was last seen which way it goes, and whether that was to a
+    /// side more than up or down.
+    from: Option<[f32; 2]>,
+    is_aside: bool,
     /// Told apart from the one before it, so that each comes in anew.
     id: u64,
 }
@@ -109,6 +117,14 @@ impl Popup {
         true
     }
 
+    /// Has the menu of the line `line` open beside it, or none when it has none.
+    fn turn_to(&mut self, level: usize, line: usize) {
+        self.due = None;
+        if !self.open(level, line, false) {
+            self.levels.truncate(level + 1);
+        }
+    }
+
     /// Has `lines` in place of those it was opened with, and stays where it is.
     fn renew(&mut self, mut lines: Lines, pins: &[String]) {
         lines.trim();
@@ -124,6 +140,9 @@ impl Popup {
         } else {
             self.whole.find(typed, pins)
         };
+        if typed.is_empty() {
+            self.high = Menu::height(&lines.items);
+        }
         let first = Item::step(&lines.items, None, true);
         self.levels = vec![Level {
             marked: first.filter(|_| !typed.is_empty()),
@@ -195,29 +214,36 @@ impl Popup {
 }
 
 impl App {
-    /// Opens a menu of `lines` at `hook`, or where the pointer pressed.
+    /// Opens a menu of `lines` at `hook`, else where the pointer was pressed. When a key asked for
+    /// it, it comes where the menu was that offered it, or under the bar.
     pub fn open_menu(&mut self, mut lines: Lines, hook: Option<Hook>, tx: &mut Tx) {
         lines.trim();
         if lines.is_empty() {
             return;
         }
-        let pressed = || {
-            tx.press_point()
-                .map(|point| Hook::Point([point.x, point.y]))
-        };
-        let hook = hook.or_else(pressed).unwrap_or(Hook::Point([60.0, 60.0]));
+        let last = self.popup_at.take();
+        let hook = hook
+            .or_else(|| self.pointed.map(Hook::Point))
+            .or(last)
+            .unwrap_or_else(|| self.under_bar());
         let id = self.number();
         let mut popup = Popup {
             hook,
             whole: lines,
+            high: 0.0,
             levels: Vec::new(),
             query: TextEdit::new(""),
             sign: None,
             due: None,
+            from: None,
+            is_aside: false,
             id,
         };
         popup.look(&self.saved.pinned_ctx);
         if popup.whole.searched {
+            if self.pointed.is_none() {
+                popup.step(true, 1);
+            }
             tx.focus_when_shown(draw::field_key(id), false);
         }
         self.popup = Some(popup);
@@ -364,13 +390,31 @@ impl App {
         if open == Some(line) || !more && open.is_none() {
             return;
         }
-        let wait = if open.is_some() { LEAVES } else { OPENS };
+        if open.is_none() || !popup.is_aside {
+            popup.turn_to(level, line);
+            return;
+        }
         popup.due = Some(Due {
-            at: tx.clock() + wait,
+            at: tx.clock() + PASSES,
             level,
             line,
         });
-        tx.wake_after_key(WAKE, Duration::from_secs_f64(wait));
+        tx.wake_after_key(WAKE, Duration::from_secs_f64(PASSES));
+    }
+
+    /// The pointer moved over the menus. When it goes up or down it means the line it is at, and
+    /// not the menu that is open beside another.
+    fn menu_moved(&mut self, to: [f32; 2], tx: &mut Tx) {
+        let Some(popup) = &mut self.popup else { return };
+        let from = *popup.from.get_or_insert(to);
+        let (aside, along) = ((to[0] - from[0]).abs(), (to[1] - from[1]).abs());
+        if aside.max(along) >= STEP {
+            (popup.from, popup.is_aside) = (Some(to), aside > along);
+            if let Some(due) = popup.due.filter(|_| !popup.is_aside) {
+                return popup.turn_to(due.level, due.line);
+            }
+        }
+        tx.live_only();
     }
 
     /// Opens the menu of a line that the pointer has rested on. True when something changed.
@@ -381,10 +425,7 @@ impl App {
         let Some(due) = popup.due.filter(|due| clock >= due.at) else {
             return false;
         };
-        popup.due = None;
-        if !popup.open(due.level, due.line, false) {
-            popup.levels.truncate(due.level + 1);
-        }
+        popup.turn_to(due.level, due.line);
         true
     }
 

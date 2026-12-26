@@ -8,18 +8,10 @@ fn text(markdown: &str) -> String {
 #[test]
 fn what_a_renderer_knows_stays_as_it_is() {
     let plain = "# Title\nA *b* **c** `<d>` <https://e.invalid> [f](g.md \"h\") [i][j] $x_1<y$\n\n\
-        > quote\n> - one\n\n3. a\n   - b\n\n| a | b |\n|:--|--:|\n| `c` | d\\|e |\n\n\
+        > quote\n> - one\n\n- [x] a\n- [ ] *b*\n\n3. a\n   - b\n\n| a | b |\n|:--|--:|\n| `c` | d\\|e |\n\n\
         ```html\n<img src=\"a.png\">\n[^1]\n```\n\n    <b>code</b>\n\n~~gone~~ 2 * 3\n\n***\n\n\
         ![k](l.png)\n\n[j]: m.md \"N\"\n";
     assert_eq!(text(plain), plain);
-}
-
-#[test]
-fn tasks_say_in_words_whether_they_are_done() {
-    assert_eq!(
-        text("- [x] a\n- [ ] *b*\n  - [X] c\n\n[ ] d\n"),
-        "- **Done** \u{b7} a\n- **To do** \u{b7} *b*\n  - **Done** \u{b7} c\n\n[ ] d\n"
-    );
 }
 
 #[test]

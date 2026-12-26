@@ -2,7 +2,7 @@
 
 use maia_config::Command;
 use maia_config::settings::CharKeyAction;
-use rune::{Key, KeyEvent, Mods, PointerButton, Tx, WheelEvent};
+use rune::{Key, KeyEvent, Mods, PointerButton, PointerEvent, Tx, WheelEvent};
 
 use crate::app::App;
 use crate::keys::{self, Meaning, Pressed};
@@ -20,8 +20,14 @@ pub struct Typing {
     at: f64,
 }
 
+/// Notes where the pointer is pressed, for a menu to open there.
+pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
+    app.pointed = Some([at.window_x, at.window_y]);
+}
+
 /// Every key press comes here first. True when it was for Maia, not for a field.
 pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
+    app.pointed = None;
     if app.hints.is_some() {
         if !tx.key_repeat() {
             app.hint_key(event, tx);
@@ -36,7 +42,7 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
             .iter()
             .any(|own| *own == [chord])
     {
-        app.show_hints(tx);
+        App::show_hints(tx);
         return true;
     }
     if tx.key_repeat() && !app.goes_on(event, tx) {

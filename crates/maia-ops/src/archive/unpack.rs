@@ -107,7 +107,7 @@ pub(super) fn unpack(
             Some(item) => stored(item),
             None => literal(path),
         });
-        Names::new(patterns, 0)?.hand_to(tool.args(["--null", "-T"]))
+        Names::new(patterns, 0).hand_to(tool.args(["--null", "-T"]))?
     } else {
         tool
     };

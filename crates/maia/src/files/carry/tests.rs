@@ -39,7 +39,7 @@ fn files_go_into_the_folder_they_are_let_go_on_and_come_back() {
     let into = stage.item("into");
     drag(&mut stage, "a.txt", &into);
     assert!(stage.is("into/a.txt") && !stage.is("a.txt"));
-    assert!(stage.shows("Moved 1 item to into"));
+    assert!(stage.shows("Moved a.txt to into"));
     stage.run(Command::Undo);
     assert!(stage.is("a.txt") && !stage.is("into/a.txt"));
 }

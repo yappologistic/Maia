@@ -2,15 +2,16 @@
 
 #![expect(
     clippy::expect_used,
-    reason = "a test that has no folder to work in has to stop there"
+    clippy::missing_panics_doc,
+    reason = "a test that cannot have what it needs has to stop there"
 )]
 
-mod silent;
+mod sys;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub use silent::SilentDisk;
+pub use sys::*;
 
 /// A folder of its own for one test, which goes with everything in it when the test is over.
 #[derive(Debug)]
@@ -18,10 +19,6 @@ pub struct TempFolder(PathBuf);
 
 impl TempFolder {
     /// An empty one.
-    ///
-    /// # Panics
-    ///
-    /// When it cannot be made, since no test can go on then.
     #[expect(
         clippy::new_without_default,
         reason = "it makes a folder, which no default does"
@@ -33,7 +30,7 @@ impl TempFolder {
         let path = std::env::temp_dir().join(name);
         std::fs::create_dir(&path).expect("a folder for the test");
         // What watches folders reports real paths.
-        Self(path.canonicalize().expect("a real path"))
+        Self(real_path(&path))
     }
 
     /// Where it is.

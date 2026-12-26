@@ -63,6 +63,9 @@ fn the_biggest_come_first_as_sizes_come_in() {
     let keys: Vec<Key> = ring.slices.iter().map(|slice| slice.key).collect();
     assert_eq!(keys, [Key::Row(0), Key::Row(1), Key::Others]);
     assert_eq!((ring.others, ring.others_size), (2, 13));
+    assert_eq!(ring.slice_of(1).map(|(place, _)| place), Some(1));
+    assert_eq!(ring.slice_of(4).map(|(place, _)| place), Some(2));
+    assert_eq!(ring.at(0.9).map(|slice| slice.key), Some(Key::Row(1)));
     let end = ring.slices[2];
     assert!((end.start + end.share - 1.0).abs() < 1e-5);
     let area = Area {
@@ -126,6 +129,10 @@ fn what_grew_is_told_against_an_earlier_day() {
     );
     space.sort_by_change(true);
     assert_eq!(rows(&space)[0].0, "movie.mkv");
+    let first = space.ring().slices.first().map(|slice| slice.key);
+    assert_eq!(first, Some(Key::Row(1)), "the ring keeps the biggest first");
+    let big = space.row(1).unwrap();
+    assert_eq!((space.earlier(big), space.peak()), (Some(499_000), 500_000));
     // Kept in its turn, once all was added up.
     let kept = until(|| {
         growth::earlier(&books.growth, &tree.path("at"), day + 4).filter(|kept| kept.day > day)

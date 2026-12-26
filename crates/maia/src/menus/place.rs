@@ -53,11 +53,11 @@ impl App {
         };
         lines
             .line(
-                Item::act("Open").signed(Some(&icons::EXTERNAL_LINK)),
+                Item::act("Open").signed(&icons::EXTERNAL_LINK),
                 open(Open::Here),
             )
             .line(
-                Item::act("Open in New Tab").signed(Some(&icons::PLUS)),
+                Item::act("Open in New Tab").signed(&icons::PLUS),
                 open(Open::Apart),
             );
         for (name, icon, edge) in [
@@ -65,7 +65,7 @@ impl App {
             ("Open Below", &icons::PANEL_BOTTOM, Edge::Bottom),
         ] {
             let path = path.clone();
-            lines.line(Item::act(name).signed(Some(icon)), move |app, _| {
+            lines.line(Item::act(name).signed(icon), move |app, _| {
                 let id = app.panels.active();
                 app.split(id, Moment::new(path.clone()), edge);
             });
@@ -76,7 +76,7 @@ impl App {
         }
         let window = path.clone();
         lines.line(
-            Item::act("Open in New Window").signed(Some(&icons::APP_WINDOW)),
+            Item::act("Open in New Window").signed(&icons::APP_WINDOW),
             move |app, _| app.window_on(std::slice::from_ref(&window)),
         );
         if place::is_drawn(&path) {
@@ -86,17 +86,17 @@ impl App {
         lines
             .rule()
             .line(
-                Item::act("Open Terminal Here").signed(Some(&icons::TERMINAL)),
+                Item::act("Open Terminal Here").signed(&icons::TERMINAL),
                 move |app, _| app.terminal_at(terminal.clone()),
             )
             .line(
-                Item::act("Copy Path").signed(Some(&icons::CLIPBOARD_COPY)),
+                Item::act("Copy Path").signed(&icons::CLIPBOARD_COPY),
                 move |app, tx| {
                     app.copy_path(&path, false, tx);
                 },
             )
             .line(
-                Item::act("Properties").signed(Some(&icons::INFO)),
+                Item::act("Properties").signed(&icons::INFO),
                 move |app, _| app.properties_of(vec![about.clone()]),
             );
     }
@@ -107,13 +107,8 @@ impl App {
         let own = path.to_path_buf();
         let Some(at) = marks.iter().position(|mark| mark == path) else {
             if !place::is_drawn(path) && place::unmounted(path).is_none() {
-                let item = Item::act("Add Bookmark").signed(Some(&icons::BOOKMARK));
-                lines.line(item, move |app, _| {
-                    if !app.saved.bookmarks.contains(&own) {
-                        app.saved.bookmarks.push(own.clone());
-                        app.keep_saved();
-                    }
-                });
+                let item = Item::act("Add Bookmark").signed(&icons::BOOKMARK);
+                lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
             }
             return;
         };
@@ -122,16 +117,13 @@ impl App {
             ("Move Up", &icons::ARROW_UP, at.saturating_sub(1), at == 0),
             ("Move Down", &icons::ARROW_DOWN, at + 2, at == last),
         ] {
-            let item = Item::act(name).signed(Some(icon)).off_when(off);
+            let item = Item::act(name).signed(icon).off_when(off);
             lines.line(item, move |app, _| {
                 app.move_bookmark(Moving { from: at, to });
             });
         }
-        let item = Item::act("Remove Bookmark").signed(Some(&icons::X));
-        lines.line(item, move |app, _| {
-            app.saved.bookmarks.retain(|mark| *mark != own);
-            app.keep_saved();
-        });
+        let item = Item::act("Remove Bookmark").signed(&icons::X);
+        lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
     }
 
     fn whole_trash(&self, path: &std::path::Path, lines: &mut Lines) {

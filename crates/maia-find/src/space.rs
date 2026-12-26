@@ -90,6 +90,10 @@ pub struct Space {
     /// Where the cursor goes once the folder is read.
     wanted: Option<OsString>,
     checked: HashSet<OsString>,
+    /// The shares when the list was last put in order.
+    ring: Ring,
+    /// The most that one item takes, or took on the day changes are told against.
+    peak: u64,
 }
 
 impl Space {
@@ -126,6 +130,8 @@ impl Space {
             moved: false,
             wanted: None,
             checked: HashSet::new(),
+            ring: Ring::default(),
+            peak: 0,
         };
         space.go(folder, None);
         space
@@ -155,6 +161,7 @@ impl Space {
         self.order.clear();
         self.waiting.clear();
         self.checked.clear();
+        self.ring = Ring::default();
         self.cursor = 0;
         self.moved = wanted.is_some();
         self.wanted = wanted;
@@ -281,6 +288,13 @@ impl Space {
             key(a).cmp(&key(b)).then_with(|| natural(name(a), name(b)))
         });
         self.order = order;
+        self.ring = Ring::new(&self.by_size());
+        self.peak = self
+            .items
+            .iter()
+            .map(|item| self.most(item))
+            .max()
+            .unwrap_or(0);
         self.unsorted = false;
         self.sorted = Instant::now();
         if let Some(on) = on {
@@ -323,6 +337,11 @@ impl Space {
     /// Where an item is.
     pub fn path(&self, item: &Item) -> PathBuf {
         self.folder.join(&item.name)
+    }
+
+    /// The item someone put the cursor on, for what is to stand out only then.
+    pub fn chosen(&self) -> Option<usize> {
+        self.moved.then_some(self.cursor)
     }
 
     /// The row with the cursor.
@@ -408,9 +427,8 @@ impl Space {
     /// How much an item grew since then: all of it when it is new. `None` when there is nothing to
     /// compare.
     pub fn change(&self, item: &Item) -> Option<i64> {
-        let before = self.before.as_ref()?;
-        let old = before.sizes.get(&item.name).copied().unwrap_or(0);
-        i64::try_from(item.size?).ok()?.checked_sub_unsigned(old)
+        let now = i64::try_from(item.size?).ok()?;
+        now.checked_sub_unsigned(self.earlier(item)?)
     }
 
     /// Whether what grew most comes first.
@@ -470,19 +488,35 @@ impl Space {
         gone.iter().map(|item| self.path(item)).collect()
     }
 
-    /// The shares of the biggest as a ring.
-    pub fn ring(&self) -> Ring {
-        let sizes = self
-            .order
-            .iter()
-            .enumerate()
-            .filter_map(|(row, &at)| Some((row, self.items.get(at)?.size?)));
-        Ring::new(sizes, self.total())
+    /// What an item took then or takes now, whichever is more.
+    fn most(&self, item: &Item) -> u64 {
+        item.size.unwrap_or(0).max(self.earlier(item).unwrap_or(0))
+    }
+
+    /// What an item took on the day that changes are told against.
+    pub fn earlier(&self, item: &Item) -> Option<u64> {
+        let before = self.before.as_ref()?;
+        Some(before.sizes.get(&item.name).copied().unwrap_or(0))
+    }
+
+    /// The most that one item takes or took: how far a bar that compares them goes.
+    pub fn peak(&self) -> u64 {
+        self.peak
+    }
+
+    /// The shares of the biggest as a ring, the biggest first however the list is sorted.
+    pub fn ring(&self) -> &Ring {
+        &self.ring
     }
 
     /// Everything laid out in `area`, each with room for its share, the biggest first. The key of
     /// each block is its row.
     pub fn map(&self, area: Area) -> Vec<(Key, Area)> {
+        map::lay_out(&self.by_size(), area)
+    }
+
+    /// The rows with their sizes, as far as they are known, the biggest first.
+    fn by_size(&self) -> Vec<(usize, u64)> {
         let mut sizes: Vec<(usize, u64)> = self
             .order
             .iter()
@@ -490,7 +524,7 @@ impl Space {
             .filter_map(|(row, &at)| Some((row, self.items.get(at)?.size?)))
             .collect();
         sizes.sort_by_key(|&(_, size)| Reverse(size));
-        map::lay_out(&sizes, area)
+        sizes
     }
 }
 

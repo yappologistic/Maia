@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use maia_ops::{Job, Label, Outcome, Phase, Problem, Reason, Remark, Task, administrator, summary};
-use maia_ui::{Button, IconButton, Kind, Look, hairline, icons, line, meter, style};
+use maia_ui::{Button, IconButton, Kind, Look, hairline, hint, icons, line, meter, style};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, WakeKey};
 
 use super::again;
@@ -215,6 +215,8 @@ struct Panel {
     marked: Option<u64>,
     /// The waiting job being carried to another place, and before which it would go.
     moving: Option<Moving>,
+    /// When a question was last answered here, by the clock of the window.
+    answered: Option<f64>,
 }
 
 /// A waiting job on its way to another place in the line.
@@ -264,7 +266,7 @@ impl Dialog for Panel {
             if at > 0 {
                 list = list.child(hairline(look));
             }
-            list = list.child(card::working(app, &it.job));
+            list = list.child(card::working(app, &it.job, self.marked == Some(it.job.id)));
         }
         if !waiting.is_empty() {
             let count = maia_base::say::number(waiting.len() as u64);
@@ -304,7 +306,8 @@ impl Dialog for Panel {
             .label("Jobs")
             .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
             .child(Self::top(app, &working))
-            .child(list);
+            .child(list)
+            .children((!waiting.is_empty()).then(|| keys(look)));
         let sheet = look.float(sheet, style::SHEET).clip_soft(0.0);
         rune::el()
             .key("transfers/layer")
@@ -313,43 +316,42 @@ impl Dialog for Panel {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        let ids: Vec<u64> = waiting(app).iter().map(|it| it.job.id).collect();
-        let at = self
-            .marked
-            .and_then(|id| ids.iter().position(|known| *known == id));
-        let go = |to: usize| ids.get(to).copied();
+        let line: Vec<u64> = waiting(app).iter().map(|it| it.job.id).collect();
+        let all: Vec<u64> = working(app).iter().map(|it| it.job.id).collect();
+        let all: Vec<u64> = all.into_iter().chain(line.iter().copied()).collect();
+        let place = |ids: &[u64]| ids.iter().position(|id| Some(*id) == self.marked);
+        let marked = place(&all).and_then(|at| app.job(*all.get(at)?)).cloned();
         let at_button = tx.focused().is_some_and(|key| !key.ends_with(LIST));
-        let marked = |app: &App| {
-            let id = self.marked?;
-            let found = app.jobs.running.iter().find(|it| it.job.id == id);
-            found.map(|it| it.job.clone())
-        };
         match event.key {
-            Key::Down if event.mods.alt => {
-                if let (Some(at), Some(id)) = (at, self.marked)
-                    && at + 1 < ids.len()
-                {
-                    app.engines.ops.move_to(id, go(at + 2));
-                }
-            }
-            Key::Up if event.mods.alt => {
-                if let (Some(at), Some(id)) = (at, self.marked)
-                    && at > 0
-                {
-                    app.engines.ops.move_to(id, go(at - 1));
+            Key::Down | Key::Up if event.mods.alt => {
+                let Some((at, job)) = place(&line).zip(marked) else {
+                    return News::None;
+                };
+                let to = if event.key == Key::Down {
+                    // Before the one after the next, or at the end.
+                    (at + 1 < line.len()).then_some(at + 2)
+                } else {
+                    at.checked_sub(1)
+                };
+                if let Some(to) = to {
+                    app.engines.ops.move_to(job.id, line.get(to).copied());
                 }
             }
             Key::Down => {
-                let last = ids.len().saturating_sub(1);
-                self.marked = go(at.map_or(0, |at| (at + 1).min(last)));
+                let last = all.len().saturating_sub(1);
+                let to = place(&all).map_or(0, |at| (at + 1).min(last));
+                self.marked = all.get(to).copied();
             }
-            Key::Up => self.marked = go(at.unwrap_or(0).saturating_sub(1)),
-            Key::Delete => match marked(app) {
+            Key::Up => {
+                let to = place(&all).unwrap_or(0).saturating_sub(1);
+                self.marked = all.get(to).copied();
+            }
+            Key::Delete => match marked {
                 Some(job) => job.cancel(),
                 None => return News::None,
             },
-            Key::Enter if !at_button => match marked(app) {
-                Some(job) => job.start_now(),
+            Key::Enter if !at_button => match marked {
+                Some(job) => app.press_job(&job),
                 None => return News::None,
             },
             Key::Text(ref text) if text == " " && !at_button => app.pause_all(),
@@ -361,6 +363,15 @@ impl Dialog for Panel {
     fn poll(&mut self, app: &mut App, _: &mut Tx) -> News {
         app.files.transfers.unseen = 0;
         News::None
+    }
+}
+
+/// Pauses a job, or has it go on.
+fn pause(job: &Job) {
+    if job.is_paused() {
+        job.resume();
+    } else {
+        job.pause();
     }
 }
 
@@ -380,6 +391,16 @@ fn nothing(look: &Look) -> El {
             )
             .align(rune::Align::Center),
         )
+}
+
+/// What the keys do with the jobs in line.
+fn keys(look: &Look) -> El {
+    let hints = rune::row().w_full().px(16.0).py(9.0).gap(14.0).children([
+        hint(look, &["Alt", "↑↓"], "Move"),
+        hint(look, &["Enter"], "Start Now"),
+        hint(look, &["Delete"], "Cancel"),
+    ]);
+    rune::col().w_full().child(hairline(look)).child(hints)
 }
 
 /// The name of a part of the panel, with what can be done with all of it.
@@ -474,6 +495,16 @@ impl App {
             } else {
                 it.job.pause();
             }
+        }
+    }
+
+    /// What Return does with the job the keyboard is at: one that waits begins, one that asks is
+    /// answered, and any other pauses or goes on.
+    fn press_job(&mut self, job: &Job) {
+        match job.progress().phase {
+            Phase::Waiting(_) => job.start_now(),
+            Phase::Asking(clash) => self.ask_clash(job.id, clash),
+            _ => pause(job),
         }
     }
 

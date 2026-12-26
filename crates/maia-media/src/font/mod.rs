@@ -64,13 +64,22 @@ impl Names {
         Self {
             family: name([name_id::TYPO_FAMILY, name_id::FAMILY]),
             style: name([name_id::TYPO_SUBFAMILY, name_id::SUBFAMILY]),
-            version: version.trim_start_matches("Version ").to_owned(),
+            // What follows are notes of the program that made it.
+            version: version
+                .trim_start_matches("Version ")
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
             glyphs: font.maxp().map_or(0, |maxp| maxp.num_glyphs),
         }
     }
 }
 
 const PANGRAM: &str = "The quick brown fox jumps over the lazy dog";
+
+/// The size of the name in points.
+const TITLE: f32 = 32.0;
 
 /// The sample lines and their sizes in points.
 const SAMPLES: [(&str, f32); 8] = [
@@ -89,6 +98,8 @@ const SAMPLES: [(&str, f32); 8] = [
 pub struct Sheet {
     /// What it says about itself.
     pub names: Names,
+    /// The family written in itself, unless it has no letters for that.
+    pub title: Option<Line>,
     /// Sample lines with their sizes in points. Those that the font cannot write are left out.
     pub lines: Vec<(f32, Line)>,
     /// Whether this very font is installed for the person.
@@ -109,6 +120,7 @@ pub fn read(path: &Path, scale: f32, fonts: Option<&Path>) -> Result<Sheet, Stri
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
     }
+    let title = pen.line(&names.family, TITLE * scale);
     let lines = SAMPLES
         .iter()
         .filter_map(|&(text, size)| Some((size, pen.line(text, size * scale)?)))
@@ -120,6 +132,7 @@ pub fn read(path: &Path, scale: f32, fonts: Option<&Path>) -> Result<Sheet, Stri
     });
     Ok(Sheet {
         names,
+        title,
         lines,
         installed,
     })

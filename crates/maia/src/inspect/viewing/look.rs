@@ -7,7 +7,7 @@ use maia_media::camera::{Place as Frame, wheel_factor};
 use maia_media::thumbnail::{Wanted, side_for};
 use maia_media::viewer::{Compare, Seen, Sight, Viewer};
 use maia_theme::{around_pictures, over_pictures};
-use maia_ui::{IconButton, dot, empty, icons, line, spinner, style};
+use maia_ui::{IconButton, Look, dot, empty, icons, line, spinner, style};
 use rune::{Color, Cursor, Drag, El, Phase, PointerEvent, SurfaceFit, Tx, WheelEvent};
 
 use super::{Deed, Viewing};
@@ -27,6 +27,8 @@ const APART: f32 = 5.0;
 /// The room at the sides of the row.
 const EDGE: f32 = 64.0;
 const PAD: f32 = 12.0;
+/// The height of the row, in which the pointer calls it.
+const HIGH: f32 = SMALL + GROWS + PAD + 8.0;
 
 impl App {
     /// The viewer over a window of this size, when it is open.
@@ -117,15 +119,16 @@ impl App {
                     .children(fading),
             ),
         };
-        let line_at = match viewer.compare() {
-            Some(Compare::Over(_, at)) => Some(size[0] * at),
+        let line = match (viewer.compare(), &scene.current) {
+            (Some(Compare::Over(_, at)), Sight::Ready(seen)) => {
+                // It is as long as what it divides.
+                let [_, top, _, high] = canvas::rect(&frame, &camera, seen.size);
+                let end = (top + high).min(size[1]);
+                Some(wipe_line(look, size, size[0] * at, [top.max(0.0), end]))
+            }
             _ => None,
         };
-        let strength = if viewing.near.is_some() {
-            1.0
-        } else {
-            viewer.name_opacity(now, !look.still)
-        };
+        let is_seen = viewing.near.is_some() || viewer.is_stirred(now);
         let over = self.controls(viewing, &viewer, size);
         Some(
             rune::el()
@@ -138,13 +141,13 @@ impl App {
                 .modal(false, App::close_viewer)
                 .child(stage_answers(stage, size))
                 .children(names(look, &viewer, size, half))
-                .children(line_at.map(|x| wipe_line(look, x, size)))
+                .children(line)
                 .child(
                     rune::el()
                         .key("viewer/over")
                         .pin(Some(0.0), Some(0.0), None, None)
                         .size(size[0], size[1])
-                        .opacity(strength)
+                        .opacity(if is_seen { 1.0 } else { 0.0 })
                         .children(over),
                 ),
         )
@@ -348,10 +351,15 @@ impl App {
             tiles.push(tile_el);
             x += tile + APART;
         }
+        // They lie on the picture, so they are there only for the pointer that looks for them.
+        let shade = rune::el()
+            .pin(Some(0.0), None, None, Some(0.0))
+            .size(size[0], HIGH)
+            .fill(around_pictures().alpha(0.6));
         rune::el()
             .key("viewer/strip")
             .pin(Some(0.0), None, None, Some(0.0))
-            .size(size[0], SMALL + GROWS + PAD + 8.0)
+            .size(size[0], HIGH)
             .role("group")
             .label("All pictures")
             .on_pointer_move_local(|app: &mut App, at: PointerEvent, tx: &mut Tx| {
@@ -361,14 +369,20 @@ impl App {
                     tx.instant();
                 }
             })
-            .children(tiles)
+            // What cannot be seen is not under the pointer either, so this stays.
+            .child(
+                rune::el()
+                    .size(size[0], HIGH)
+                    .opacity(if near.is_some() { 1.0 } else { 0.0 })
+                    .child(shade)
+                    .children(tiles),
+            )
     }
 
     /// Goes to one of the small pictures.
     fn look_at_picture(&mut self, at: usize, tx: &mut Tx) {
-        let animated = !self.look.still;
         if let Some(viewing) = &mut self.inspect.viewing {
-            viewing.viewer.get_mut().go_to(at, Instant::now(), animated);
+            viewing.viewer.get_mut().go_to(at, Instant::now());
         }
         tx.instant();
     }
@@ -395,6 +409,7 @@ fn stage_answers(stage: El, size: [f32; 2]) -> El {
             }
         })
         .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
+            let wheel = app.wheel_way(wheel);
             if let Some(viewing) = &mut app.inspect.viewing {
                 let point = from_middle(viewing.viewer.get_mut(), wheel.x, wheel.y);
                 viewing.zoom(wheel_factor(wheel.dy), point);
@@ -424,8 +439,9 @@ fn stage_answers(stage: El, size: [f32; 2]) -> El {
 }
 
 /// The line between two pictures over each other, which can be moved.
-fn wipe_line(look: &maia_ui::Look, x: f32, size: [f32; 2]) -> El {
+fn wipe_line(look: &Look, size: [f32; 2], x: f32, [top, end]: [f32; 2]) -> El {
     let across = size[0];
+    let high = (end - top).max(28.0);
     let handle = rune::row()
         .size(28.0, 28.0)
         .center()
@@ -435,8 +451,8 @@ fn wipe_line(look: &maia_ui::Look, x: f32, size: [f32; 2]) -> El {
         .child(rune::icon(&icons::CHEVRON_RIGHT, 12.0).color(around_pictures()));
     rune::row()
         .key("viewer/line")
-        .pin(Some(x - 14.0), Some(0.0), None, None)
-        .size(28.0, size[1])
+        .pin(Some(x - 14.0), Some(top), None, None)
+        .size(28.0, high)
         .center()
         .role("slider")
         .label("Line between the pictures")
@@ -456,19 +472,19 @@ fn wipe_line(look: &maia_ui::Look, x: f32, size: [f32; 2]) -> El {
         .child(
             rune::el()
                 .pin(Some(13.0), Some(0.0), None, None)
-                .size(2.0, size[1])
+                .size(2.0, high)
                 .fill(Color::WHITE),
         )
         .child(handle)
 }
 
 /// The names of two pictures that are compared, at the foot of each.
-fn names(look: &maia_ui::Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) -> Vec<El> {
+fn names(look: &Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) -> Vec<El> {
     let Some(pinned) = viewer.compare().map(Compare::pinned) else {
         return Vec::new();
     };
     let is_beside = matches!(viewer.compare(), Some(Compare::Beside(_)));
-    let below = SMALL + GROWS + PAD + 14.0;
+    let below = HIGH + 6.0;
     let name = |shot: &maia_media::calendar::Shot| {
         let name = shot.path.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
@@ -497,7 +513,7 @@ fn names(look: &maia_ui::Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) 
 }
 
 /// A small dark ground for what lies over a picture.
-fn pill(look: &maia_ui::Look) -> El {
+fn pill(look: &Look) -> El {
     rune::row()
         .items_center()
         .radius(look.corner(style::CONTROL + 4.0))

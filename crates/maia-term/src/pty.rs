@@ -129,7 +129,7 @@ impl Pty {
             .without_env("COLUMNS")
             .without_env("LINES")
             .start_in_terminal(theirs)?;
-        let pid = process.0.id();
+        let pid = process.child.id();
         let listener = Arc::clone(&shared);
         let end = group(pid).and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok());
         let pty = Self {
@@ -410,10 +410,10 @@ impl Drop for Pty {
 /// so too, but only once no thread holds our end any more. A shell takes a moment to go, so it is
 /// waited for on a thread, and killed when it does not.
 fn hang_up(terminal: &OwnedFd, mut process: Running) {
-    if !matches!(process.0.try_wait(), Ok(None)) {
+    if !matches!(process.child.try_wait(), Ok(None)) {
         return;
     }
-    let groups = [tcgetpgrp(terminal).ok(), group(process.0.id())];
+    let groups = [tcgetpgrp(terminal).ok(), group(process.child.id())];
     for group in groups.into_iter().flatten() {
         // It may have ended by itself in the meantime.
         let _ = kill_process_group(group, Signal::HUP);
@@ -421,7 +421,7 @@ fn hang_up(terminal: &OwnedFd, mut process: Running) {
     work::start("terminal end", move || {
         const NAP: Duration = Duration::from_millis(20);
         let mut waited = Duration::ZERO;
-        while waited < PATIENCE && matches!(process.0.try_wait(), Ok(None)) {
+        while waited < PATIENCE && matches!(process.child.try_wait(), Ok(None)) {
             std::thread::sleep(NAP);
             waited += NAP;
         }

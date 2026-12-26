@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+maia-base.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["mount"] }
 
 [lints]

@@ -121,8 +121,15 @@ impl Film {
             (Some(size), _) => (size, texture),
             (None, Some(still)) => (still.size, texture),
             (None, None) => {
-                let side = (room[0].min(room[1]) * 0.7).clamp(24.0, 72.0);
-                return rune::icon(&icons::MUSIC, side).color(c.faint);
+                let side = room[0].min(room[1]).clamp(24.0, 160.0);
+                return rune::col()
+                    .size(side, side)
+                    .center()
+                    .radius(app.look.corner(12.0))
+                    .fill(c.raised)
+                    .border(1.0, c.line)
+                    .shadow(4.0, 16.0, c.shadow)
+                    .child(rune::icon(&icons::MUSIC, side * 0.36).color(c.quiet));
             }
         };
         let [w, h] = size.map(|side| side.max(1) as f32);
@@ -132,7 +139,10 @@ impl Film {
         let el = if is_film {
             el.fill(rune::Color::BLACK)
         } else {
-            el.clip_rounded(app.look.corner(8.0))
+            let corner = app.look.corner(12.0);
+            el.radius(corner)
+                .clip_rounded(corner)
+                .shadow(4.0, 16.0, c.shadow)
         };
         match pixels {
             Some(pixels) => el.pixels_fit(&pixels, rune::SurfaceFit::Fill),
