@@ -6,9 +6,9 @@ mod format;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use maia_base::say;
 use maia_base::tool::Tools;
 use maia_base::work::{self, lock};
+use maia_base::{can, say};
 
 use crate::place::Kernel;
 use crate::secret::Secret;
@@ -124,7 +124,7 @@ impl Drive {
     /// Whether the disk it is on may be erased: one that sits in a port or a slot, and that
     /// the system does not run from.
     pub fn can_format(&self) -> bool {
-        self.removable && self.disk.external
+        can::FORMAT && self.removable && self.disk.external
     }
 }
 

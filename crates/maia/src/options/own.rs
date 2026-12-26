@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use maia_base::can;
 use maia_config::Command;
 use maia_config::settings::{NewTabShows, Startup};
 use maia_desktop::update::State;
@@ -237,7 +238,10 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
                 State::Idle => ("Check now".into(), false),
                 State::Latest | State::NoWrite(_) => ("Check again".into(), false),
                 State::Checking => ("Checking".into(), true),
-                State::Available(release) => (format!("Update to {}", release.number()), false),
+                State::Available(release) if can::UPDATE_ITSELF => {
+                    (format!("Update to {}", release.number()), false)
+                }
+                State::Available(release) => (format!("Get {}", release.number()), false),
                 State::Downloading(_) => ("Downloading".into(), true),
                 State::Installing(_) => ("Installing".into(), true),
                 State::Ready(_) => ("Restart".into(), false),
