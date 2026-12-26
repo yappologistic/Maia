@@ -217,9 +217,10 @@ mod tests {
                 1,
                 "{code}"
             );
-            assert!(found("crates/maia-base/src/sys/mod.rs", code).is_empty());
+            let nothing = [] as [&str; 0];
+            assert_eq!(found("crates/maia-base/src/sys/mod.rs", code), nothing);
             let test = format!("#[cfg(test)]\nmod tests {{\n{code}\n}}\n");
-            assert!(found("crates/maia-base/src/files.rs", &test).is_empty());
+            assert_eq!(found("crates/maia-base/src/files.rs", &test), nothing);
         }
     }
 
