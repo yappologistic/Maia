@@ -102,7 +102,7 @@ fn views_are_left_alone_without_safe_mode() {
 #[test]
 fn a_real_database_is_read_and_left_as_it_is() {
     let tools = Tools::system();
-    let Some(program) = tools.find("sqlite3") else {
+    let Some(program) = maia_testkit::found("sqlite3", tools.find("sqlite3")) else {
         return;
     };
     let folder = Folder::new();

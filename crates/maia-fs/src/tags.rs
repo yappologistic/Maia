@@ -307,8 +307,8 @@ mod tests {
         std::fs::create_dir_all(folder.join("below")).unwrap();
         let file = folder.join("below/a");
         std::fs::write(&file, "").unwrap();
-        if write(&file, &tags(&["probe"])).is_err() {
-            // This disk keeps none, so there is nothing to test here.
+        let kept = write(&file, &tags(&["probe"]));
+        if !maia_testkit::has(maia_testkit::TAGS, kept.is_ok()) {
             return;
         }
         write(&file, &[]).unwrap();

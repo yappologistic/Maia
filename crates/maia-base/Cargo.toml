@@ -71,5 +71,8 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[dev-dependencies]
+maia-testkit.workspace = true
+
 [lints]
 workspace = true

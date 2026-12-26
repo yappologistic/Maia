@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use crate::needs::{MOUNTING, found};
+
 /// A disk that does not answer. No system but Linux has one to give.
 #[derive(Debug)]
 pub enum SilentDisk {}
@@ -9,7 +11,7 @@ pub enum SilentDisk {}
 impl SilentDisk {
     /// `None`: a test that needs one has nothing to test with here.
     pub fn mount(_: &Path) -> Option<Self> {
-        None
+        found(MOUNTING, None)
     }
 
     /// Does `work`, which has nothing to wait for.

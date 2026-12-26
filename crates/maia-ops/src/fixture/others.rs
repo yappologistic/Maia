@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 #[cfg(target_os = "macos")]
 use maia_base::tool::Tools;
+use maia_testkit::{MOUNTING, found};
 
 /// A folder on another disk than the one for temporary files, called `name`. The computers that
 /// only run tests have a folder for them that may be on one; no other disk is anybody's to try.
@@ -48,11 +49,11 @@ pub(crate) enum Disk {}
 
 impl Disk {
     pub(crate) fn small(_at: &Path, _size: u32) -> Option<Self> {
-        None
+        found(MOUNTING, None)
     }
 
     pub(super) fn caseless(_at: &Path) -> Option<Self> {
-        None
+        found(MOUNTING, None)
     }
 
     pub(crate) fn free(&self) -> u64 {

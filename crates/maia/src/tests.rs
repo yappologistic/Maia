@@ -225,6 +225,15 @@ impl Stage {
         tools.iter().all(|tool| maia_testkit::lend(&there, tool))
     }
 
+    /// The same for ImageMagick, which has had two names.
+    pub fn lend_magick(&self) -> bool {
+        let there = maia_testkit::needs_one(&["magick", "convert"]);
+        there.is_some_and(|name| match name {
+            "convert" => self.lend(&["convert", "identify"]),
+            name => self.lend(&[name]),
+        })
+    }
+
     /// Makes an application that opens files of `kind` and writes what it was given to the
     /// returned file. None on a system that knows its programs itself: a test starts none of those.
     pub fn application(&self, id: &str, name: &str, kind: &str) -> Option<PathBuf> {

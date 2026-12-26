@@ -8,7 +8,7 @@ use maia_base::Wake;
 use maia_base::tool::Tools;
 use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
-use maia_testkit::{link, no_text, pipe};
+use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
 use super::*;
 #[cfg(unix)]
@@ -158,7 +158,7 @@ fn a_folder_does_not_go_into_itself() {
 fn names_keep_their_bytes() {
     let f = Fixture::new("bytes");
     let name = no_text("caf", ".txt");
-    if !f.takes(&name) {
+    if !has(NO_TEXT, f.takes(&name)) {
         return;
     }
     let source = f.folder("src").join(&name);
@@ -351,7 +351,7 @@ fn copies_are_read_back_when_asked() {
     assert_eq!(tree(&there.join("bad")), [format!("{bad}: the old photo")]);
     assert_eq!(f.trash.list().len(), 0);
 
-    if f.far.is_none() {
+    if f.other_disk().is_none() {
         return;
     }
     let away = |name: &str| Task::Move(into(&far, &[name]));
@@ -367,7 +367,9 @@ fn copies_are_read_back_when_asked() {
 #[test]
 fn a_move_to_another_disk_keeps_what_it_could_not_copy_whole() {
     let f = Fixture::new("far");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     f.write("trip/raw/1.raw", "raw");
     f.write("trip/notes.txt", "n");
     let odd = f.path("trip/raw/pipe");
@@ -399,7 +401,9 @@ fn a_move_to_another_disk_keeps_what_it_could_not_copy_whole() {
 #[test]
 fn the_original_stays_when_the_copy_may_not_be_on_the_other_disk() {
     let f = Fixture::new("unflushed");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     let into = far.join(UNFLUSHED);
     fs::create_dir(&into).unwrap();
     f.write("trip/raw/1.raw", "raw");
@@ -666,7 +670,9 @@ fn what_is_replaced_on_a_disk_without_a_trash_is_said_to_be_gone() {
 #[test]
 fn a_move_keeps_the_original_when_the_folder_it_merges_into_moves_away() {
     let f = Fixture::new("merge-moved");
-    let Some(far) = &f.far else { return };
+    let Some(far) = f.other_disk() else {
+        return;
+    };
     let from = far.join("box/sub").join(FOLLOWING);
     write(&from, "the only one");
     f.write(&format!("to/box/sub/{FOLLOWING}"), "older");
@@ -918,7 +924,9 @@ fn a_sync_that_could_not_copy_everything_takes_nothing_away() {
 #[test]
 fn a_move_to_another_disk_that_is_not_whole_tells_what_it_did() {
     let f = Fixture::new("far-short");
-    let Some(far) = f.far.clone() else { return };
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
     f.write("box/a.txt", "new a");
     f.write("box/b.txt", "b");
     if !pipe(&f.path("box/pipe")) {

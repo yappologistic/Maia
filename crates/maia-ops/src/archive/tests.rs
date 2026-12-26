@@ -4,21 +4,12 @@ use std::ffi::OsString;
 
 use maia_base::folder::About;
 use maia_base::names::composed;
-use maia_testkit::{command_lines, lend, link, no_text};
+use maia_testkit::{command_lines, lend, link, needs, no_text};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode, over, read, set_mode, tree, until, write};
 use crate::job::{Engine, Job, Note, Outcome, Task};
 use crate::undo::Stack;
-
-/// The programs a test needs, or `None`, said, where they are not installed.
-fn installed(needed: &[&str]) -> bool {
-    let missing = needed.iter().find(|name| !Tools::system().have(name));
-    if let Some(missing) = missing {
-        eprintln!("{missing} is not installed: skipped");
-    }
-    missing.is_none()
-}
 
 /// Only these programs of the system.
 fn only(f: &Fixture, names: &[&str]) -> Tools {
@@ -30,10 +21,19 @@ fn only(f: &Fixture, names: &[&str]) -> Tools {
     Tools::stand_ins(&folder)
 }
 
+/// A place for a test as it is, and one where bsdtar is told no names, as on Windows.
+fn both(name: &str) -> [Fixture; 2] {
+    let [whole, mut other] = [name, &format!("{name}-streams")].map(Fixture::new);
+    other.engine = other.engine.clone().by_stream();
+    [whole, other]
+}
+
 fn tool(program: &str, folder: &Path, args: &[&str]) -> Vec<u8> {
     let tool = Tools::system().tool(program).unwrap();
     let tool = tool.env("LC_ALL", "C.UTF-8").within(folder).args(args);
-    tool.run().unwrap().or_complaint().unwrap()
+    let answer = tool.run().unwrap();
+    assert!(answer.ok(), "{program} {args:?}: {}", answer.complaint);
+    answer.out
 }
 
 fn secret(password: &str) -> Secret {
@@ -70,6 +70,13 @@ fn adding(sources: &[PathBuf], into: &str, replace: bool) -> Change {
         into: into.into(),
         replace,
     }
+}
+
+/// What 7z says of an archive, as it says it elsewhere.
+fn said_by_seven(folder: &Path, args: &[&str]) -> String {
+    let said = tool("7z", folder, &[&["l", "-slt", "-ba"], args].concat());
+    let said = crate::sys::archives::printed(&said);
+    String::from_utf8_lossy(&said).replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 fn went_well(outcome: &Outcome, what: &str) {
@@ -135,109 +142,111 @@ const KINDS: [&str; 8] = [
 
 #[test]
 fn what_is_compressed_comes_out_again() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("archive");
-    f.write("in/Trip photos/beach – é.txt", "sand");
-    f.write("in/-notes.txt", "hello");
-    let odd = f.odd("@odd [x]*.txt", "@odd [x].txt");
-    f.write(&format!("in/{odd}"), "odd");
-    let mut names = vec!["Trip photos", "-notes.txt", odd];
-    if link("-notes.txt", &f.path("in/link")) {
-        names.push("link");
-    }
-    let sources: Vec<PathBuf> = names.iter().map(|name| f.path("in").join(name)).collect();
-    let archives = f.engine.archives();
-    for kind in KINDS {
-        let archive = f.path(&format!("out/pack.{kind}"));
-        f.folder("out");
-        let outcome = f.run(compress_as(&sources, archive.clone(), None));
-        went_well(&outcome, kind);
-        assert_eq!(outcome.made, [archive.as_path()]);
-        assert_eq!(
-            fs::read_dir(f.path("out")).unwrap().count(),
-            1,
-            "{kind}: nothing beside it"
-        );
-        let inside = contents(&archive, None).join("\n");
-        assert_eq!(spelt(&inside), tree(&f.path("in")).join("\n"), "{kind}");
-        let listing = archives.list(&archive, &Cancel::new()).unwrap();
-        assert_eq!(listing.folder(Path::new("")).len(), names.len(), "{kind}");
-        let [inner] = listing.folder(Path::new("Trip photos")) else {
-            panic!("{kind}: {listing:?}")
-        };
-        assert_eq!(
-            (stored(inner).as_str(), inner.size),
-            ("Trip photos/beach – é.txt", Some(4))
-        );
-        assert!(Arc::ptr_eq(&listing, &archives.listed(&archive).unwrap()));
-        // One thing out of it, by a name full of what programs read something into.
-        let outcome = f.run(extract_from(&archive, &[odd], &f.path("out")));
-        went_well(&outcome, kind);
-        assert_eq!(f.read(&format!("out/{odd}")), "odd", "{kind}");
-        let page = archives.read(&archive, &inner.path, 4, &Cancel::new());
-        assert_eq!(page.unwrap(), b"sand", "{kind}");
-        assert!(
-            archives
-                .read(&archive, &inner.path, 3, &Cancel::new())
-                .is_err()
-        );
-        // All of it: several things, so in a folder of their own.
-        let mut stack = Stack::default();
-        f.done(extract_from(&archive, &[], &f.path("out")), &mut stack);
-        assert_eq!(
-            spelt_tree(&f.path("out/pack")),
-            tree(&f.path("in")),
-            "{kind}"
-        );
-        f.undo(&mut stack);
-        assert!(!f.path("out/pack").exists());
-        fs::remove_dir_all(f.path("out")).unwrap();
+    for f in both("archive") {
+        f.write("in/Trip photos/beach – é.txt", "sand");
+        f.write("in/-notes.txt", "hello");
+        let odd = f.odd("@odd [x]*.txt", "@odd [x].txt");
+        f.write(&format!("in/{odd}"), "odd");
+        let mut names = vec!["Trip photos", "-notes.txt", odd];
+        if link("-notes.txt", &f.path("in/link")) {
+            names.push("link");
+        }
+        let sources: Vec<PathBuf> = names.iter().map(|name| f.path("in").join(name)).collect();
+        let archives = f.engine.archives();
+        for kind in KINDS {
+            let archive = f.path(&format!("out/pack.{kind}"));
+            f.folder("out");
+            let outcome = f.run(compress_as(&sources, archive.clone(), None));
+            went_well(&outcome, kind);
+            assert_eq!(outcome.made, [archive.as_path()]);
+            assert_eq!(
+                fs::read_dir(f.path("out")).unwrap().count(),
+                1,
+                "{kind}: nothing beside it"
+            );
+            let inside = contents(&archive, None).join("\n");
+            assert_eq!(spelt(&inside), tree(&f.path("in")).join("\n"), "{kind}");
+            let listing = archives.list(&archive, &Cancel::new()).unwrap();
+            assert_eq!(listing.folder(Path::new("")).len(), names.len(), "{kind}");
+            let [inner] = listing.folder(Path::new("Trip photos")) else {
+                panic!("{kind}: {listing:?}")
+            };
+            assert_eq!(
+                (stored(inner).as_str(), inner.size),
+                ("Trip photos/beach – é.txt", Some(4))
+            );
+            assert!(Arc::ptr_eq(&listing, &archives.listed(&archive).unwrap()));
+            // One thing out of it, by a name full of what programs read something into.
+            let outcome = f.run(extract_from(&archive, &[odd], &f.path("out")));
+            went_well(&outcome, kind);
+            assert_eq!(f.read(&format!("out/{odd}")), "odd", "{kind}");
+            let page = archives.read(&archive, &inner.path, 4, &Cancel::new());
+            assert_eq!(page.unwrap(), b"sand", "{kind}");
+            assert!(
+                archives
+                    .read(&archive, &inner.path, 3, &Cancel::new())
+                    .is_err()
+            );
+            // All of it: several things, so in a folder of their own.
+            let mut stack = Stack::default();
+            f.done(extract_from(&archive, &[], &f.path("out")), &mut stack);
+            assert_eq!(
+                spelt_tree(&f.path("out/pack")),
+                tree(&f.path("in")),
+                "{kind}"
+            );
+            f.undo(&mut stack);
+            assert!(!f.path("out/pack").exists());
+            fs::remove_dir_all(f.path("out")).unwrap();
+        }
     }
 }
 
 #[test]
 fn an_archive_of_one_thing_needs_no_folder_and_writes_over_nothing() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("one");
-    f.write("in/docs/a.txt", "from the archive");
-    f.write("docs/a.txt", "was here");
-    // One that may not be written to, as in many a tarball.
-    set_mode(&f.path("in/docs"), 0o555);
-    let archive = f.path("x.tar.gz");
-    went_well(
-        &f.run(compress_as(&[f.path("in/docs")], archive.clone(), None)),
-        "made",
-    );
-    let again = f.run(compress_as(&[f.path("in/docs")], archive.clone(), None));
-    assert_eq!(
-        again.made,
-        [f.path("x (1).tar.gz")],
-        "the first is still there"
-    );
-    let outcome = f.run(extract_from(&archive, &[], f.root()));
-    went_well(&outcome, "extracted");
-    assert_eq!(outcome.made, [f.path("docs (1)")]);
-    assert_eq!(f.read("docs (1)/a.txt"), "from the archive");
-    assert_eq!(f.read("docs/a.txt"), "was here");
-    let gone = f.run(extract_from(&archive, &["docs/b.txt"], f.root()));
-    assert_eq!(gone.problems.len(), 1);
-    f.write("broken.zip", "PK, but no more");
-    assert_eq!(
-        f.run(extract_from(&f.path("broken.zip"), &[], f.root()))
-            .problems
-            .len(),
-        1
-    );
-    assert!(
-        !fs::read_dir(f.root())
-            .unwrap()
-            .flatten()
-            .any(|e| is_hidden(&e.file_name()))
-    );
+    for f in both("one") {
+        f.write("in/docs/a.txt", "from the archive");
+        f.write("docs/a.txt", "was here");
+        // One that may not be written to, as in many a tarball.
+        set_mode(&f.path("in/docs"), 0o555);
+        let archive = f.path("x.tar.gz");
+        went_well(
+            &f.run(compress_as(&[f.path("in/docs")], archive.clone(), None)),
+            "made",
+        );
+        let again = f.run(compress_as(&[f.path("in/docs")], archive.clone(), None));
+        assert_eq!(
+            again.made,
+            [f.path("x (1).tar.gz")],
+            "the first is still there"
+        );
+        let outcome = f.run(extract_from(&archive, &[], f.root()));
+        went_well(&outcome, "extracted");
+        assert_eq!(outcome.made, [f.path("docs (1)")]);
+        assert_eq!(f.read("docs (1)/a.txt"), "from the archive");
+        assert_eq!(f.read("docs/a.txt"), "was here");
+        let gone = f.run(extract_from(&archive, &["docs/b.txt"], f.root()));
+        assert_eq!(gone.problems.len(), 1);
+        f.write("broken.zip", "PK, but no more");
+        assert_eq!(
+            f.run(extract_from(&f.path("broken.zip"), &[], f.root()))
+                .problems
+                .len(),
+            1
+        );
+        assert!(
+            !fs::read_dir(f.root())
+                .unwrap()
+                .flatten()
+                .any(|e| is_hidden(&e.file_name()))
+        );
+    }
 }
 
 fn is_hidden(name: &std::ffi::OsStr) -> bool {
@@ -246,55 +255,56 @@ fn is_hidden(name: &std::ffi::OsStr) -> bool {
 
 #[test]
 fn same_names_from_two_folders_both_go_in_and_stay_as_they_were() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
-    let f = Fixture::new("gather");
-    let one = f.write("a/x.txt", "from a");
-    let two = f.write("b/x.txt", "from b");
-    f.write("c/d/y.txt", "deep");
-    let mut sources = vec![one, two, f.path("c/d")];
-    if let Some(far) = &f.far {
-        write(&far.join("far.txt"), "another disk");
-        sources.push(far.join("far.txt"));
-    }
-    let mut expected = vec!["d/", "d/y.txt: deep", "x (1).txt: from b", "x.txt: from a"];
-    if f.far.is_some() {
-        expected.insert(2, "far.txt: another disk");
-    }
-    for (name, password) in [("x.zip", None), ("x.7z", Some("pa ss")), ("x.tar", None)] {
-        let archive = f.path(name);
-        went_well(
-            &f.run(compress_as(&sources, archive.clone(), password)),
-            name,
-        );
-        assert_eq!(contents(&archive, password), expected, "{name}");
+    for f in both("gather") {
+        let one = f.write("a/x.txt", "from a");
+        let two = f.write("b/x.txt", "from b");
+        f.write("c/d/y.txt", "deep");
+        let mut sources = vec![one, two, f.path("c/d")];
+        if let Some(far) = &f.far {
+            write(&far.join("far.txt"), "another disk");
+            sources.push(far.join("far.txt"));
+        }
+        let mut expected = vec!["d/", "d/y.txt: deep", "x (1).txt: from b", "x.txt: from a"];
+        if f.far.is_some() {
+            expected.insert(2, "far.txt: another disk");
+        }
+        for (name, password) in [("x.zip", None), ("x.7z", Some("pa ss")), ("x.tar", None)] {
+            let archive = f.path(name);
+            went_well(
+                &f.run(compress_as(&sources, archive.clone(), password)),
+                name,
+            );
+            assert_eq!(contents(&archive, password), expected, "{name}");
+            assert_eq!(
+                (f.read("a/x.txt"), f.read("b/x.txt")),
+                ("from a".into(), "from b".into())
+            );
+        }
+        // An archive of a folder, made inside that folder, does not hold itself.
+        for (name, password) in [("c/d/in.zip", None), ("c/d/in.7z", Some("p"))] {
+            let archive = f.path(name);
+            went_well(
+                &f.run(compress_as(&[f.path("c")], archive.clone(), password)),
+                name,
+            );
+            assert_eq!(
+                contents(&archive, password),
+                ["c/", "c/d/", "c/d/y.txt: deep"],
+                "{name}"
+            );
+            fs::remove_file(archive).unwrap();
+        }
+        let refused = f.run(compress_as(&sources, f.path("x.tar.gz"), Some("p")));
+        assert!(refused.problems[0].text.contains("Only zip and 7z"));
+        let missing = f.run(compress_as(&[f.path("gone")], f.path("gone.zip"), None));
         assert_eq!(
-            (f.read("a/x.txt"), f.read("b/x.txt")),
-            ("from a".into(), "from b".into())
+            (missing.problems.len(), f.path("gone.zip").exists()),
+            (1, false)
         );
     }
-    // An archive of a folder, made inside that folder, does not hold itself.
-    for (name, password) in [("c/d/in.zip", None), ("c/d/in.7z", Some("p"))] {
-        let archive = f.path(name);
-        went_well(
-            &f.run(compress_as(&[f.path("c")], archive.clone(), password)),
-            name,
-        );
-        assert_eq!(
-            contents(&archive, password),
-            ["c/", "c/d/", "c/d/y.txt: deep"],
-            "{name}"
-        );
-        fs::remove_file(archive).unwrap();
-    }
-    let refused = f.run(compress_as(&sources, f.path("x.tar.gz"), Some("p")));
-    assert!(refused.problems[0].text.contains("Only zip and 7z"));
-    let missing = f.run(compress_as(&[f.path("gone")], f.path("gone.zip"), None));
-    assert_eq!(
-        (missing.problems.len(), f.path("gone.zip").exists()),
-        (1, false)
-    );
 }
 
 /// The same files locked in the ways there are: their names seen or not.
@@ -320,69 +330,94 @@ fn locked_archives(f: &Fixture) -> Vec<PathBuf> {
 
 #[test]
 fn a_locked_archive_opens_only_with_its_password() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
-    let f = Fixture::new("locked");
-    let archives = f.engine.archives();
-    let cancel = Cancel::new();
-    let cache = f.path("cache");
+    for f in both("locked") {
+        let archives = f.engine.archives();
+        let cancel = Cancel::new();
+        let cache = f.path("cache");
+        for archive in locked_archives(&f) {
+            let name = archive.file_name().unwrap().to_str().unwrap();
+            let hidden = name.starts_with("hidden");
+            let notes = Path::new("notes.txt");
+            match archives.list(&archive, &cancel) {
+                Err(error) => assert!(hidden && Lock::of(&error) == Some(Lock::NeedsPassword)),
+                Ok(listing) => assert!(!hidden && listing.get(notes).is_some(), "{name}"),
+            }
+            for (password, wanted) in [
+                (None, Lock::NeedsPassword),
+                (Some("no"), Lock::WrongPassword),
+            ] {
+                if let Some(password) = password {
+                    archives.set_password(&archive, secret(password));
+                }
+                let refused = f.run(extract_from(&archive, &["notes.txt"], &f.folder("out")));
+                let locked = refused
+                    .locked
+                    .unwrap_or_else(|| panic!("{name}: {:?}", refused.problems));
+                assert_eq!(locked.archive, archive);
+                assert_eq!(locked.wrong, wanted == Lock::WrongPassword, "{name}");
+                let opened = archives.copy_to_open(&archive, notes, &cache, &cancel);
+                assert_eq!(Lock::of(&opened.unwrap_err()), Some(wanted), "{name}");
+                let bytes = archives.read(&archive, notes, 99, &cancel);
+                assert_eq!(Lock::of(&bytes.unwrap_err()), Some(wanted), "{name}");
+                // No file of zeros either.
+                let left = tree(&cache)
+                    .into_iter()
+                    .filter(|path| path.contains("notes"));
+                assert_eq!(left.count() + tree(&f.path("out")).len(), 0, "{name}");
+            }
+            archives.set_password(&archive, secret("hunter2"));
+            let opened = archives
+                .copy_to_open(&archive, notes, &cache, &cancel)
+                .unwrap();
+            assert_eq!(read(&opened), "the secret plan", "{name}");
+            assert_eq!(
+                archives.read(&archive, notes, 99, &cancel).unwrap(),
+                b"the secret plan"
+            );
+            went_well(
+                &f.run(extract_from(&archive, &["Trip photos"], &f.path("out"))),
+                name,
+            );
+            assert_eq!(
+                tree(&f.path("out")),
+                ["Trip photos/", "Trip photos/beach.txt: sand"]
+            );
+            fs::remove_dir_all(&cache).unwrap();
+            fs::remove_dir_all(f.path("out")).unwrap();
+        }
+    }
+}
+
+/// Its input is the archive, so bsdtar could only ask for ever.
+#[test]
+fn a_stream_is_not_asked_for_a_password() {
+    if !needs(&["bsdtar", "7z"]) {
+        return;
+    }
+    let f = Fixture::new("unasked");
+    let less = Engine::new(f.trash.clone(), only(&f, &["bsdtar"]), Wake::none()).by_stream();
     for archive in locked_archives(&f) {
         let name = archive.file_name().unwrap().to_str().unwrap();
-        let hidden = name.starts_with("hidden");
-        let notes = Path::new("notes.txt");
-        match archives.list(&archive, &cancel) {
-            Err(error) => assert!(hidden && Lock::of(&error) == Some(Lock::NeedsPassword)),
-            Ok(listing) => assert!(!hidden && listing.get(notes).is_some(), "{name}"),
-        }
-        for (password, wanted) in [
-            (None, Lock::NeedsPassword),
-            (Some("no"), Lock::WrongPassword),
-        ] {
-            if let Some(password) = password {
-                archives.set_password(&archive, secret(password));
-            }
-            let refused = f.run(extract_from(&archive, &["notes.txt"], &f.folder("out")));
-            let locked = refused
-                .locked
-                .unwrap_or_else(|| panic!("{name}: {:?}", refused.problems));
-            assert_eq!(locked.archive, archive);
-            assert_eq!(locked.wrong, wanted == Lock::WrongPassword, "{name}");
-            let opened = archives.copy_to_open(&archive, notes, &cache, &cancel);
-            assert_eq!(Lock::of(&opened.unwrap_err()), Some(wanted), "{name}");
-            let bytes = archives.read(&archive, notes, 99, &cancel);
-            assert_eq!(Lock::of(&bytes.unwrap_err()), Some(wanted), "{name}");
-            // No file of zeros either.
-            let left = tree(&cache)
-                .into_iter()
-                .filter(|path| path.contains("notes"));
-            assert_eq!(left.count() + tree(&f.path("out")).len(), 0, "{name}");
-        }
-        archives.set_password(&archive, secret("hunter2"));
-        let opened = archives
-            .copy_to_open(&archive, notes, &cache, &cancel)
-            .unwrap();
-        assert_eq!(read(&opened), "the secret plan", "{name}");
-        assert_eq!(
-            archives.read(&archive, notes, 99, &cancel).unwrap(),
-            b"the secret plan"
-        );
-        went_well(
-            &f.run(extract_from(&archive, &["Trip photos"], &f.path("out"))),
-            name,
-        );
-        assert_eq!(
-            tree(&f.path("out")),
-            ["Trip photos/", "Trip photos/beach.txt: sand"]
-        );
-        fs::remove_dir_all(&cache).unwrap();
-        fs::remove_dir_all(f.path("out")).unwrap();
+        let run = || {
+            let task = extract_from(&archive, &[], &f.folder("out"));
+            less.start(task, false).wait()
+        };
+        let refused = run();
+        let is_zip = name.ends_with("zip");
+        assert_eq!(refused.locked.is_some_and(|it| !it.wrong), is_zip, "{name}");
+        less.archives().set_password(&archive, secret("hunter2"));
+        let refused = run();
+        assert!(refused.problems[0].text.ends_with("needs 7z"), "{name}");
+        assert_eq!(tree(&f.path("out")).len(), 0, "{name}");
     }
 }
 
 #[test]
 fn a_wrong_password_that_seems_right_at_first_is_still_a_wrong_one() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("garbled");
@@ -411,7 +446,8 @@ fn a_wrong_password_that_seems_right_at_first_is_still_a_wrong_one() {
         };
         let password = (0..100_000).map(|n| n.to_string()).find(seems_right);
         let password = password.unwrap();
-        for engine in [&f.engine, &less] {
+        let engines = [&f.engine, &less];
+        for engine in &engines[..if ONLY_STREAMS { 1 } else { 2 }] {
             engine.archives().set_password(&archive, secret(&password));
             let task = extract_from(&archive, &[], &f.folder("out"));
             let refused = engine.start(task, false).wait();
@@ -429,7 +465,7 @@ fn a_wrong_password_that_seems_right_at_first_is_still_a_wrong_one() {
 
 #[test]
 fn a_password_is_on_no_command_line() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("secret");
@@ -462,12 +498,7 @@ fn a_password_is_on_no_command_line() {
             program == "7z",
             "a new 7z hides its names too"
         );
-        let how = tool(
-            "7z",
-            f.root(),
-            &["l", "-slt", "-ba", &format!("-p{password}"), name],
-        );
-        let how = String::from_utf8_lossy(&how).into_owned();
+        let how = said_by_seven(f.root(), &[&format!("-p{password}"), name]);
         assert!(
             how.contains("Encrypted = +") && how.contains("AES"),
             "{how}"
@@ -477,7 +508,7 @@ fn a_password_is_on_no_command_line() {
 
 #[test]
 fn what_is_in_an_archive_changes_and_changes_back() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("change");
@@ -495,7 +526,12 @@ fn what_is_in_an_archive_changes_and_changes_back() {
     f.write("add/docs/a.txt", "second doc");
     f.write("add/docs/e.txt", "extra");
     let less = Engine::new(f.trash.clone(), only(&f, &["bsdtar"]), Wake::none());
-    for (engine, which) in [(&f.engine, "with 7z"), (&less, "without")] {
+    let streams = less.clone().by_stream();
+    for (engine, which) in [
+        (&f.engine, "with 7z"),
+        (&less, "without"),
+        (&streams, "by streams"),
+    ] {
         for kind in KINDS {
             let what = format!("{kind} {which}");
             let archive = f.path(&format!("pack.{kind}"));
@@ -519,7 +555,11 @@ fn what_is_in_an_archive_changes_and_changes_back() {
                 _ => vec!["notes.txt", "docs", "Trip – ß"],
             };
             let path = archive.to_str().unwrap();
-            let mut args = vec!["-cf", path, flag, "--"];
+            let mut args = vec!["-cf", path, flag];
+            if kind == "zip" {
+                args.extend(["--options", "zip:hdrcharset=UTF-8"]);
+            }
+            args.push("--");
             args.extend(names);
             tool("bsdtar", &f.path("in"), &args);
             set_mode(&archive, 0o640);
@@ -622,7 +662,7 @@ fn what_is_in_an_archive_changes_and_changes_back() {
 
 #[test]
 fn a_locked_archive_stays_locked_the_way_it_was() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("relock");
@@ -637,11 +677,11 @@ fn a_locked_archive_stays_locked_the_way_it_was() {
             let run = |change| engine.start(change_in(&archive, change), false).wait();
             let add = || adding(std::slice::from_ref(&late), "", false);
             let bytes = fs::read(&archive).unwrap();
-            if !seven && name.ends_with("7z") {
+            if !seven && (name.ends_with("7z") || ONLY_STREAMS) {
                 engine.archives().set_password(&archive, secret("hunter2"));
                 let refused = run(add());
                 assert!(
-                    refused.problems[0].text.ends_with("need 7z"),
+                    refused.problems[0].text.ends_with("needs 7z"),
                     "{:?}",
                     refused.problems
                 );
@@ -670,8 +710,7 @@ fn a_locked_archive_stays_locked_the_way_it_was() {
             ];
             assert_eq!(contents(&archive, Some("hunter2")), expected, "{name}");
             let path = archive.to_str().unwrap();
-            let how = tool("7z", f.root(), &["l", "-slt", "-ba", "-phunter2", path]);
-            let how = String::from_utf8_lossy(&how).into_owned();
+            let how = said_by_seven(f.root(), &["-phunter2", path]);
             let method = match name {
                 "crypto.zip" => "ZipCrypto",
                 "aes.zip" => "AES-256",
@@ -691,87 +730,90 @@ fn a_locked_archive_stays_locked_the_way_it_was() {
 
 #[test]
 fn deleting_a_file_from_a_tar_keeps_what_shares_its_bytes_and_all_else_about_the_rest() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("stream");
-    f.write("in/one.txt", "shared");
-    fs::hard_link(f.path("in/one.txt"), f.path("in/two.txt")).unwrap();
-    f.write("in/other.txt", "other");
-    let archive = f.path("x.tar");
-    let path = archive.to_str().unwrap();
-    let args = [
-        "-cf",
-        path,
-        "--uid",
-        "4321",
-        "--uname",
-        "someone",
-        "one.txt",
-        "two.txt",
-        "other.txt",
-    ];
-    tool("bsdtar", &f.path("in"), &args);
-    // Renamed inside, the others keep an owner that is not on this machine.
-    went_well(
-        &f.run(change_in(
-            &archive,
-            Change::Delete(vec!["other.txt".into()]),
-        )),
-        "other",
-    );
-    let list = String::from_utf8(tool("bsdtar", f.root(), &["-tvf", path])).unwrap();
-    assert_eq!(list.matches("someone").count(), 2, "{list}");
-    went_well(
-        &f.run(change_in(&archive, Change::Delete(vec!["one.txt".into()]))),
-        "one",
-    );
-    assert_eq!(contents(&archive, None), ["two.txt: shared"]);
+    for f in both("stream") {
+        f.write("in/one.txt", "shared");
+        fs::hard_link(f.path("in/one.txt"), f.path("in/two.txt")).unwrap();
+        f.write("in/other.txt", "other");
+        let archive = f.path("x.tar");
+        let path = archive.to_str().unwrap();
+        let args = [
+            "-cf",
+            path,
+            "--uid",
+            "4321",
+            "--uname",
+            "someone",
+            "one.txt",
+            "two.txt",
+            "other.txt",
+        ];
+        tool("bsdtar", &f.path("in"), &args);
+        // Renamed inside, the others keep an owner that is not on this machine.
+        went_well(
+            &f.run(change_in(
+                &archive,
+                Change::Delete(vec!["other.txt".into()]),
+            )),
+            "other",
+        );
+        let list = String::from_utf8(tool("bsdtar", f.root(), &["-tvf", path])).unwrap();
+        assert_eq!(list.matches("someone").count(), 2, "{list}");
+        went_well(
+            &f.run(change_in(&archive, Change::Delete(vec!["one.txt".into()]))),
+            "one",
+        );
+        assert_eq!(contents(&archive, None), ["two.txt: shared"]);
+    }
 }
 
 #[test]
 fn a_link_in_an_archive_does_not_lead_a_move_out_of_it() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("escape");
-    f.write("private/diary.txt", "mine");
-    f.write("in/docs/diary.txt", "bait");
-    f.write("up.txt", "up");
-    let archive = f.path("x.tar");
-    let path = archive.to_str().unwrap();
-    // The name is a link to a real folder first, and a folder with a file later.
-    if !link(f.path("private"), &f.path("link")) {
-        return;
-    }
-    let to_docs = [
-        "-cf",
-        path,
-        "-P",
-        "-s",
-        ",^link,docs,",
-        "-C",
-        f.root().to_str().unwrap(),
-        "link",
-    ];
-    let mut args = to_docs.to_vec();
-    args.extend(["-C", "in", "docs/diary.txt", "../up.txt"]);
-    tool("bsdtar", f.root(), &args);
-    let listing = f.engine.archives().list(&archive, &Cancel::new()).unwrap();
-    assert!(listing.get(Path::new("docs/diary.txt")).is_some());
-    let shown = |item: &Item| item.path.to_string_lossy().contains("up.txt");
-    assert!(!listing.all().iter().any(shown), "{listing:?}");
-    let private = tree(&f.path("private"));
-    for paths in [&["docs/diary.txt"][..], &["docs"], &[]] {
-        f.run(extract_from(&archive, paths, &f.folder("out")));
-        assert_eq!(tree(&f.path("private")), private, "{paths:?}");
-        assert_eq!(f.read("up.txt"), "up");
+    for f in both("escape") {
+        f.write("private/diary.txt", "mine");
+        f.write("up.txt", "up");
+        let archive = f.path("x.tar");
+        // The name is a link to a real folder first, and a folder with a file later.
+        let target = crate::sys::archives::stored(&f.path("private")).into_encoded_bytes();
+        let mut bytes = Vec::new();
+        for (path, kind, text) in [
+            ("docs", tar::Kind::Link(target), ""),
+            ("docs/diary.txt", tar::Kind::File, "bait"),
+            ("../up.txt", tar::Kind::File, "out"),
+        ] {
+            bytes.extend(tar::header(&tar::Entry {
+                path: path.into(),
+                kind,
+                size: text.len() as u64,
+                modified: None,
+                is_fixed: false,
+            }));
+            bytes.extend(text.as_bytes());
+            bytes.extend(tar::fill(text.len() as u64));
+        }
+        bytes.extend(tar::END);
+        fs::write(&archive, bytes).unwrap();
+        let listing = f.engine.archives().list(&archive, &Cancel::new()).unwrap();
+        assert!(listing.get(Path::new("docs/diary.txt")).is_some());
+        let shown = |item: &Item| item.path.to_string_lossy().contains("up.txt");
+        assert!(!listing.all().iter().any(shown), "{listing:?}");
+        let private = tree(&f.path("private"));
+        for paths in [&["docs/diary.txt"][..], &["docs"], &[]] {
+            f.run(extract_from(&archive, paths, &f.folder("out")));
+            assert_eq!(tree(&f.path("private")), private, "{paths:?}");
+            assert_eq!(f.read("up.txt"), "up");
+        }
     }
 }
 
 #[test]
 fn one_compressed_file_is_an_archive_of_it() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("single");
@@ -860,79 +902,81 @@ fn reads(job: &Job, bytes: u64) {
 
 #[test]
 fn a_long_one_can_be_paused_and_cancelled() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("cancel");
-    fs::write(f.path("noise"), noise(48)).unwrap();
-    let task = Task::Compress {
-        sources: vec![f.path("noise")],
-        to: f.path("noise.tar.xz"),
-        level: Level::Smallest,
-        password: None,
-    };
-    let before = f.tree().len();
-    let job = f.engine.start(task, false);
-    reads(&job, 4 << 20);
-    assert_eq!(job.progress().bytes.total, 48 << 20);
-    job.pause();
-    until("the pause", || job.progress().phase == crate::Phase::Paused);
-    let held = job.progress().bytes.done;
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(job.progress().bytes.done, held);
-    job.resume();
-    reads(&job, held);
-    job.cancel();
-    let outcome = over(&job);
-    assert!(outcome.cancelled && outcome.problems.is_empty() && outcome.made.is_empty());
-    assert_eq!(f.tree().len(), before);
+    for f in both("cancel") {
+        fs::write(f.path("noise"), noise(48)).unwrap();
+        let task = Task::Compress {
+            sources: vec![f.path("noise")],
+            to: f.path("noise.tar.xz"),
+            level: Level::Smallest,
+            password: None,
+        };
+        let before = f.tree().len();
+        let job = f.engine.start(task, false);
+        reads(&job, 4 << 20);
+        assert_eq!(job.progress().bytes.total, 48 << 20);
+        job.pause();
+        until("the pause", || job.progress().phase == crate::Phase::Paused);
+        let held = job.progress().bytes.done;
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(job.progress().bytes.done, held);
+        job.resume();
+        reads(&job, held);
+        job.cancel();
+        let outcome = over(&job);
+        assert!(outcome.cancelled && outcome.problems.is_empty() && outcome.made.is_empty());
+        assert_eq!(f.tree().len(), before);
+    }
 }
 
 #[test]
 fn a_change_that_is_cancelled_or_overtaken_leaves_the_archive_alone() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("overtaken");
-    fs::write(f.path("noise"), noise(10)).unwrap();
-    f.write("small.txt", "small");
-    let archive = f.path("big.tar.xz");
-    let path = archive.to_str().unwrap();
-    let args = [
-        "-cJf",
-        path,
-        "--options=xz:compression-level=0",
-        "noise",
-        "small.txt",
-    ];
-    tool("bsdtar", f.root(), &args);
-    let bytes = fs::read(&archive).unwrap();
-    let delete = || change_in(&archive, Change::Delete(vec!["small.txt".into()]));
-    let names = |f: &Fixture| f.tree().len();
-    let before = names(&f);
-    let job = f.engine.start(delete(), false);
-    reads(&job, 1 << 20);
-    job.cancel();
-    let outcome = over(&job);
-    assert!(outcome.cancelled && outcome.problems.is_empty() && outcome.record.is_none());
-    assert!(fs::read(&archive).unwrap() == bytes);
-    let job = f.engine.start(delete(), false);
-    reads(&job, 1 << 20);
-    // Someone else changes it while ours is made: theirs is not lost.
-    fs::write(f.path("theirs"), "theirs").unwrap();
-    fs::rename(f.path("theirs"), &archive).unwrap();
-    let outcome = over(&job);
-    assert!(
-        outcome.problems[0].text.contains("changed in the meantime"),
-        "{outcome:?}"
-    );
-    assert_eq!(read(&archive), "theirs");
-    assert_eq!((names(&f), f.trash.list().len()), (before, 0));
+    for f in both("overtaken") {
+        fs::write(f.path("noise"), noise(10)).unwrap();
+        f.write("small.txt", "small");
+        let archive = f.path("big.tar.xz");
+        let path = archive.to_str().unwrap();
+        let args = [
+            "-cJf",
+            path,
+            "--options=xz:compression-level=0",
+            "noise",
+            "small.txt",
+        ];
+        tool("bsdtar", f.root(), &args);
+        let bytes = fs::read(&archive).unwrap();
+        let delete = || change_in(&archive, Change::Delete(vec!["small.txt".into()]));
+        let names = |f: &Fixture| f.tree().len();
+        let before = names(&f);
+        let job = f.engine.start(delete(), false);
+        reads(&job, 1 << 20);
+        job.cancel();
+        let outcome = over(&job);
+        assert!(outcome.cancelled && outcome.problems.is_empty() && outcome.record.is_none());
+        assert!(fs::read(&archive).unwrap() == bytes);
+        let job = f.engine.start(delete(), false);
+        reads(&job, 1 << 20);
+        // Someone else changes it while ours is made: theirs is not lost.
+        fs::write(f.path("theirs"), "theirs").unwrap();
+        fs::rename(f.path("theirs"), &archive).unwrap();
+        let outcome = over(&job);
+        assert!(
+            outcome.problems[0].text.contains("changed in the meantime"),
+            "{outcome:?}"
+        );
+        assert_eq!(read(&archive), "theirs");
+        assert_eq!((names(&f), f.trash.list().len()), (before, 0));
+    }
 }
 
 #[test]
 fn what_is_opened_is_unpacked_once_and_not_kept_for_ever() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
     let f = Fixture::new("opened");
@@ -973,7 +1017,7 @@ fn what_is_opened_is_unpacked_once_and_not_kept_for_ever() {
 
 #[test]
 fn names_a_locale_cannot_say_go_in_and_out() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
     let f = Fixture::new("bytes");
@@ -1020,45 +1064,46 @@ fn names_a_locale_cannot_say_go_in_and_out() {
 
 #[test]
 fn names_in_every_script_go_in_and_out() {
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
-    let f = Fixture::new("scripts");
-    let names = ["Zoë.txt", "Привет.txt", "日本.txt", "🎉.txt"];
-    let sources = names.map(|name| f.write(&format!("in/{name}"), name));
-    let said = |listed: io::Result<Arc<Listing>>| {
-        let mut said: Vec<String> = match &listed {
-            Ok(listing) => listing.all().iter().map(stored).collect(),
-            Err(error) => vec![error.to_string()],
+    for f in both("scripts") {
+        let names = ["Zoë.txt", "Привет.txt", "日本.txt", "🎉.txt"];
+        let sources = names.map(|name| f.write(&format!("in/{name}"), name));
+        let said = |listed: io::Result<Arc<Listing>>| {
+            let mut said: Vec<String> = match &listed {
+                Ok(listing) => listing.all().iter().map(stored).collect(),
+                Err(error) => vec![error.to_string()],
+            };
+            said.sort_unstable();
+            said
         };
-        said.sort_unstable();
-        said
-    };
-    let mut wrong = Vec::new();
-    for kind in ["zip", "tar.gz", "7z"] {
-        let archive = f.path(&format!("x.{kind}"));
-        let made = f.run(compress_as(&sources, archive.clone(), None));
-        let listed = f.engine.archives().list(&archive, &Cancel::new());
-        let listed = said(listed);
-        let all = f.run(extract_from(&archive, &[], &f.folder("all")));
-        let some = f.run(extract_from(&archive, &names[1..], &f.folder("some")));
-        let mut expected = names.map(str::to_owned).to_vec();
-        expected.sort_unstable();
-        let out = [tree(&f.path("all")).len(), tree(&f.path("some")).len()];
-        // Put together anew without one of them, the others keep their names.
-        let changed = f.run(change_in(&archive, Change::Delete(vec![names[1].into()])));
-        let left = said(f.engine.archives().list(&archive, &Cancel::new()));
-        let mut fewer = expected.clone();
-        fewer.retain(|name| name != names[1]);
-        let is_well = made.is_ok() && all.is_ok() && some.is_ok();
-        if !is_well || listed != expected || left != fewer || out != [5, 3] {
-            let problems = [made.problems, all.problems, some.problems, changed.problems];
-            wrong.push(format!("{kind}: {listed:?} {left:?} {out:?} {problems:?}"));
+        let mut wrong = Vec::new();
+        for kind in ["zip", "tar.gz", "7z"] {
+            let archive = f.path(&format!("x.{kind}"));
+            let made = f.run(compress_as(&sources, archive.clone(), None));
+            let listed = f.engine.archives().list(&archive, &Cancel::new());
+            let listed = said(listed);
+            let all = f.run(extract_from(&archive, &[], &f.folder("all")));
+            let some = f.run(extract_from(&archive, &names[1..], &f.folder("some")));
+            let mut expected = names.map(str::to_owned).to_vec();
+            expected.sort_unstable();
+            let out = [tree(&f.path("all")).len(), tree(&f.path("some")).len()];
+            // Put together anew without one of them, the others keep their names.
+            let changed = f.run(change_in(&archive, Change::Delete(vec![names[1].into()])));
+            let left = said(f.engine.archives().list(&archive, &Cancel::new()));
+            let mut fewer = expected.clone();
+            fewer.retain(|name| name != names[1]);
+            let is_well = made.is_ok() && all.is_ok() && some.is_ok();
+            if !is_well || listed != expected || left != fewer || out != [5, 3] {
+                let problems = [made.problems, all.problems, some.problems, changed.problems];
+                wrong.push(format!("{kind}: {listed:?} {left:?} {out:?} {problems:?}"));
+            }
+            fs::remove_dir_all(f.path("all")).unwrap();
+            fs::remove_dir_all(f.path("some")).unwrap();
         }
-        fs::remove_dir_all(f.path("all")).unwrap();
-        fs::remove_dir_all(f.path("some")).unwrap();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
@@ -1071,7 +1116,7 @@ fn what_is_unpacked_is_not_looked_for_through_a_link_nor_runs_as_its_owner() {
         assert!(unpack::found(&inside, Path::new("link/x")).is_err());
     }
     assert!(unpack::found(&inside, Path::new("../outside/x")).is_err());
-    if !installed(&["bsdtar"]) {
+    if !needs(&["bsdtar"]) {
         return;
     }
     let program = f.write("program", "x");
@@ -1109,7 +1154,7 @@ fn programs_that_open_an_archive_are_confined() {
 #[cfg(unix)]
 #[test]
 fn what_an_archive_cannot_hold_is_told() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let f = Fixture::new("left-out");
@@ -1166,7 +1211,7 @@ fn contents_below(at: &Path) -> Vec<String> {
 
 #[test]
 fn an_archive_with_names_alike_loses_none_on_a_disk_without_case() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let Some((f, disk)) = Fixture::caseless("alike-unpacked") else {
@@ -1237,7 +1282,7 @@ fn an_archive_with_names_alike_loses_none_on_a_disk_without_case() {
 
 #[test]
 fn an_archive_with_names_alike_is_made_and_changed_on_a_disk_without_case_or_not_at_all() {
-    if !installed(&["bsdtar", "7z"]) {
+    if !needs(&["bsdtar", "7z"]) {
         return;
     }
     let Some((f, disk)) = Fixture::caseless("alike-packed") else {

@@ -17,7 +17,7 @@ use maia_base::work;
 
 use super::alike;
 use super::lock::{self, Locked};
-use super::make::{Level, Packing, free, pack};
+use super::make::{Level, Packing, STAGED, free, pack};
 use super::names::{ends_in, is_single};
 use super::programs::Secret;
 use super::{Listing, Lock, available, complaint, gather, run, seven, unpack, work_with};
@@ -191,7 +191,7 @@ fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
         return Err(Lock::error(None));
     }
     let target = &renewal.target;
-    let stage = Stage::new(target, target.name())?;
+    let stage = Stage::new(target, STAGED.as_ref())?;
     let making = Making {
         work,
         archive: real,
@@ -391,7 +391,10 @@ impl Making<'_> {
             let tool = seven(self.work.tools)?.args([name, "-bso0", "-bsp0", "-y", "-spd"]);
             let tool = tool.arg(self.kind_for_seven()).args(more);
             let tool = tool.confined([self.part.folder_path()], Sockets::None);
-            Ok(tool.args(self.lock_args()).arg("--").arg(self.part.path()))
+            Ok(tool
+                .args(self.locked.args())
+                .arg("--")
+                .arg(self.part.path()))
         };
         let tool = match change {
             Change::Add { .. } | Change::Make { .. } => {
@@ -441,16 +444,6 @@ impl Making<'_> {
             Ok(())
         } else {
             Err(complaint(&answer.complaint, self.password))
-        }
-    }
-
-    fn lock_args(&self) -> &'static [&'static str] {
-        match self.locked {
-            Locked::No => &[],
-            Locked::ZipAes => &["-p", "-mem=AES256"],
-            Locked::ZipCrypto => &["-p", "-mem=ZipCrypto"],
-            Locked::Seven { names: true } => &["-p", "-mhe=on"],
-            Locked::Seven { names: false } => &["-p"],
         }
     }
 
@@ -508,11 +501,11 @@ impl Making<'_> {
         };
         bytes.set_total(self.size + added);
         let part = self.part.path();
-        if gone.is_empty() || names.is_empty() {
+        if gone.is_empty() || names.is_empty() || self.work.archives.by_stream {
             let packing = packing(&names, (self.archive, gone), self.size + added);
             return pack(self.work, &part, &packing);
         }
-        // The program leaves out what goes also from what comes, so that is another run.
+        // bsdtar leaves out what goes also from what comes, so that is another run.
         let kept = self.stage.path().join("kept.tar");
         pack(
             self.work,
@@ -543,6 +536,7 @@ impl Making<'_> {
             tools: work.tools,
             archive: self.archive,
             password: self.password,
+            by_stream: work.archives.by_stream,
         };
         unpack::unpack(&packed, state, None, &all)?;
         if self.stage.is_caseless()

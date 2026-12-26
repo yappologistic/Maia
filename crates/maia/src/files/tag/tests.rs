@@ -18,8 +18,8 @@ fn wait(stage: &mut Stage) {
 fn tags_are_given_and_taken_from_the_list_and_undone() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     let (a, b) = (stage.path("a.txt"), stage.path("b.txt"));
-    // Some file systems keep no tags at all, and there is nothing to see there.
-    if tags::write(&a, &["Red".into()]).is_err() {
+    let kept = tags::write(&a, &["Red".into()]);
+    if !maia_testkit::has(maia_testkit::TAGS, kept.is_ok()) {
         return;
     }
     stage.run(Command::SelectAll);

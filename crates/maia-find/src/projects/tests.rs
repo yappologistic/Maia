@@ -225,7 +225,7 @@ fn git(folder: &Path, args: &[&str]) {
 
 #[test]
 fn what_is_unsaved_is_asked_of_git() {
-    if !Tools::system().have("git") {
+    if !maia_testkit::needs(&["git"]) {
         return;
     }
     let tree = Tree::new();

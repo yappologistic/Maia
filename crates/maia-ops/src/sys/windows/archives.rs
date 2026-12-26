@@ -10,6 +10,9 @@ pub(crate) const UNPACKER: &str = "7z";
 /// They do not ask for it, and take the language of the person.
 pub(crate) const LANGUAGE: &str = "C.UTF-8";
 
+/// Whether bsdtar takes and prints only the names that the person's language has letters for.
+pub(crate) const ONLY_STREAMS: bool = true;
+
 /// What `7z` is told whatever it does: to print and read what is no list as anybody else.
 pub(crate) const SEVEN: &[&str] = &["-sccUTF-8"];
 

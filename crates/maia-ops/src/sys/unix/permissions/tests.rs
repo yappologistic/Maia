@@ -1,3 +1,4 @@
+use maia_testkit::{ADMINISTRATOR, has};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
@@ -103,7 +104,7 @@ fn a_new_owner_does_not_cost_the_other_bits() {
     let f = Fixture::new("owner");
     let tool = f.write("tool", "x");
     set(&f, "tool", 0o6755);
-    if !rustix::process::geteuid().is_root() {
+    if !has(ADMINISTRATOR, rustix::process::geteuid().is_root()) {
         return;
     }
     let change = Change {

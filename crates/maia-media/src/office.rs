@@ -288,7 +288,7 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
     fn libreoffice_can_work_like_that() {
         let folder = Folder::new();
         let tools = Tools::system();
-        if !can_convert(&tools) {
+        if !maia_testkit::has("LibreOffice", can_convert(&tools)) {
             return;
         }
         let path = folder.file("a.rtf", r"{\rtf1\ansi Some text.\par}");
