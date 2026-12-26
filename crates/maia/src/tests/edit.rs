@@ -1,5 +1,8 @@
 //! Changing a small text in the panel beside a list.
 
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
 use maia_config::Command;
 use rune::QuitResponse;
 
@@ -126,6 +129,107 @@ fn the_window_does_not_close_over_a_change() {
     stage.click("quit/yes");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
     assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+}
+
+/// Keeps what is saved from the disk for as long as the answer lives.
+fn slow_disk(stage: &mut Stage) -> Vec<Sender<()>> {
+    let hold = |_| {
+        let (gate, opens) = channel::<()>();
+        drop(stage.app().engines.errand(move || opens.recv().is_ok()));
+        gate
+    };
+    (0..64).map(hold).collect()
+}
+
+/// `notes.txt` with an `x` before its text, which is being saved on such a disk.
+fn saving() -> (Stage, Vec<Sender<()>>) {
+    let mut stage = editing();
+    stage.press("ctrl home");
+    stage.write("x");
+    let disk = slow_disk(&mut stage);
+    stage.strike("ctrl s");
+    stage.window.frame(0.01);
+    (stage, disk)
+}
+
+#[test]
+fn the_window_waits_for_what_is_being_saved() {
+    let (mut stage, disk) = saving();
+    assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+    assert!(stage.app().dialog.is_none(), "there is nothing to ask");
+    assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+    let is_asked = stage.app().dialog.is_some();
+    assert!(is_asked, "whoever closes it twice does not want to wait");
+    assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
+    drop(disk);
+    stage.rest();
+    assert!(stage.shows("“notes.txt” is still being saved"));
+    stage.click("ask/1");
+    assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+    assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+}
+
+#[test]
+fn a_window_that_goes_at_once_finishes_what_it_writes() {
+    let (mut stage, disk) = saving();
+    stage.app().inspect.may_quit = true;
+    assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+    maia_base::work::start("a slow disk", move || {
+        std::thread::sleep(Duration::from_millis(50));
+        drop(disk);
+    });
+    stage.app().finish();
+    assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+}
+
+#[test]
+fn what_is_typed_while_it_is_saved_is_saved_too() {
+    let (mut stage, disk) = saving();
+    let id = stage.app().panels.active();
+    stage.app().edited(id).unwrap().text.insert(1, 'y');
+    stage.strike("ctrl s");
+    // It ends without a question once all of it is there.
+    stage.strike("escape");
+    stage.window.frame(0.01);
+    drop(disk);
+    stage.rest();
+    assert_eq!(on_disk(&stage), "xyone lamp\ntwo lamps\n");
+}
+
+/// The text is not lost with the preview when it turns out that it could not be saved.
+#[test]
+fn an_edit_that_is_left_while_it_is_saved_waits_for_the_answer() {
+    let (mut stage, disk) = saving();
+    stage.strike("escape");
+    stage.window.frame(0.01);
+    assert!(stage.app().dialog.is_none(), "it is being saved already");
+    std::fs::write(stage.path("notes.txt"), "newer").unwrap();
+    drop(disk);
+    stage.rest();
+    assert!(stage.shows("“notes.txt” has changed on the disk"));
+    assert_eq!(text(&mut stage), "xone lamp\ntwo lamps\n");
+    assert_eq!(on_disk(&stage), "newer");
+}
+
+#[test]
+fn a_change_is_given_up_for_one_way_out_only() {
+    let mut stage = editing();
+    stage.press("ctrl home");
+    stage.write("x");
+    stage
+        .window
+        .update(|app, _| crate::files::scenes::chip(app));
+    stage.rest();
+    assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+    stage.rest();
+    stage.click("quit/no");
+    assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+    stage.rest();
+    assert!(stage.shows("3 jobs are not done yet"));
+    stage.click("ask/no");
+    assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+    stage.rest();
+    assert!(stage.shows("“notes.txt” has changes not saved"));
 }
 
 #[test]

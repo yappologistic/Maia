@@ -32,7 +32,7 @@ enum Breaks {
 }
 
 /// A file that was opened to be changed. The text itself is with the editor.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Edit {
     path: PathBuf,
     /// What `path` led to when it was opened. This is what is written: putting a new file at
