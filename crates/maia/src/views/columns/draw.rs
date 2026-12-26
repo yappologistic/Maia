@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::say;
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_fs::view::Row;
@@ -15,7 +14,7 @@ use crate::app::App;
 use crate::files::{self, Target};
 use crate::inspect::{ROW, sign_of};
 use crate::list::named::{marked_name, named};
-use crate::list::{self, band, item_key};
+use crate::list::{self, Nothing, band, item_key};
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::pointer::Carried;
@@ -162,17 +161,11 @@ fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
     files::lands_in_list(app, id, tab, body)
 }
 
-/// A few words in a column of which nothing is listed, where there is no more to say.
+/// Why a column has nothing in it, in a few words: it is too narrow for more.
 fn short_word(app: &App, tab: &Tab) -> Option<El> {
-    if !tab.view.items.is_empty() || !tab.view.groups.is_empty() || tab.is_busy() {
-        return None;
-    }
     let what = match &tab.trouble {
-        Some(Trouble::Gone) => "Not there any more".to_owned(),
         Some(Trouble::Said(why)) => why.clone(),
-        Some(Trouble::Locked(..)) => "Needs a password".into(),
-        None if tab.view.hidden > 0 => say::count(tab.view.hidden, "hidden item", "hidden items"),
-        None => "Empty".into(),
+        _ => Nothing::of(tab)?.title,
     };
     let ink = app.look.colors.quiet;
     let word = words(what, style::META, ink).align(Align::Center).w_full();

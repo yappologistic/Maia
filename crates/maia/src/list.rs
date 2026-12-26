@@ -9,6 +9,7 @@ mod flow;
 mod glance;
 pub mod named;
 mod names;
+mod nothing;
 mod ribbon;
 mod tiles;
 mod zoom;
@@ -20,12 +21,12 @@ use std::sync::Arc;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
-use maia_ops::archive::Lock;
-use maia_ui::{Button, Look, dot, empty, icons, spinner, style};
+use maia_ui::{Look, dot, icons, style};
 use rune::{Color, El, ScrollPos, Span, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
+pub use nothing::{Nothing, nothing};
 pub use ribbon::Ribbon;
 pub use zoom::Spot;
 
@@ -33,7 +34,7 @@ use crate::app::App;
 use crate::inspect::{ROW, sign_of};
 use crate::panel::Panel;
 use crate::panels::Id;
-use crate::tab::{Tab, Trouble};
+use crate::tab::Tab;
 use crate::views::columns;
 
 /// How items are drawn.
@@ -151,14 +152,16 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     if tab.mode() == Mode::Columns {
         return zooms(columns::columns(app, panel, room), panel.id);
     }
-    let content = match nothing(app, panel) {
-        Some(why) => rune::col().size(room[0], room[1]).child(why),
-        None => match tab.mode() {
-            Mode::Names => names::names(app, panel, room),
-            Mode::Tiles(size) => tiles::tiles(app, panel, size, room),
-            Mode::Stack => crate::views::stack::stack(app, panel, room),
-            Mode::Details | Mode::Tree | Mode::Columns => details::details(app, panel, room),
-        },
+    let content = match (nothing(app, panel), tab.mode()) {
+        // Their titles stay while a filter narrows them down to nothing.
+        (why, Mode::Details | Mode::Tree | Mode::Columns) if tab.trouble.is_none() => {
+            details::details(app, panel, room, why)
+        }
+        (Some(why), _) => rune::col().size(room[0], room[1]).child(why),
+        (None, Mode::Names) => names::names(app, panel, room),
+        (None, Mode::Tiles(size)) => tiles::tiles(app, panel, size, room),
+        (None, Mode::Stack) => crate::views::stack::stack(app, panel, room),
+        (None, _) => details::details(app, panel, room, None),
     };
     let id = panel.id;
     let bands = app
@@ -203,117 +206,6 @@ fn zooms(el: El, panel: Id) -> El {
         }
         zooms
     })
-}
-
-/// What is said in place of a list that has nothing in it.
-pub fn nothing(app: &App, panel: &Panel) -> Option<El> {
-    let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    match &tab.trouble {
-        Some(Trouble::Gone) if tab.waits() => {
-            return Some(empty(
-                look,
-                &icons::FOLDER,
-                "This folder is not there",
-                "It may be on a drive that is not connected.",
-                Some(Button::new(look, "look-again", "Look Again").on_press(
-                    move |app: &mut App, _: &mut Tx| {
-                        app.panels.focus(id);
-                        app.look_for_lost();
-                    },
-                )),
-            ));
-        }
-        Some(Trouble::Gone) => {
-            let why = "It was moved, renamed or deleted.";
-            return Some(empty(
-                look,
-                &icons::FOLDER,
-                "This folder is not there any more",
-                why,
-                None,
-            ));
-        }
-        Some(Trouble::Said(why)) => {
-            return Some(empty(
-                look,
-                &icons::LOCK,
-                "This folder cannot be read",
-                why,
-                None,
-            ));
-        }
-        Some(Trouble::Locked(_, lock)) => {
-            let why = match lock {
-                Lock::NeedsPassword => "What is in it can be seen once its password is known.",
-                Lock::WrongPassword => "The password was not right.",
-            };
-            return Some(empty(
-                look,
-                &icons::LOCK,
-                "This archive is locked",
-                why,
-                Some(
-                    Button::new(look, "unlock", "Enter Password…")
-                        .on_press(|app: &mut App, _: &mut Tx| app.unlock_tab()),
-                ),
-            ));
-        }
-        None => {}
-    }
-    if !tab.view.items.is_empty() || !tab.view.groups.is_empty() {
-        return None;
-    }
-    if tab.is_busy() {
-        // A folder that comes at once does not flash a sign that it is coming.
-        let ring = spinner(look, 20.0, look.colors.faint);
-        return Some(rune::col().w_full().h_full().center().child(ring));
-    }
-    if crate::place::is_computer(&tab.path) && tab.filter.text.is_empty() {
-        let why = "Drives show up here when they are mounted or plugged in.";
-        return Some(empty(look, &icons::HARD_DRIVE, "No drives", why, None));
-    }
-    let hidden = tab.view.hidden;
-    let (icon, title, why) = if tab.contents.is_some() {
-        (
-            &icons::TEXT_SEARCH,
-            "No file here has that in it",
-            "Escape clears the filter.".to_owned(),
-        )
-    } else if tab.only_changed && tab.filter.text.is_empty() {
-        (
-            &icons::GIT_BRANCH,
-            "Nothing changed here",
-            "Every file is as it was in the last commit.".to_owned(),
-        )
-    } else if !tab.filter.text.is_empty() {
-        (
-            &icons::SEARCH,
-            "Nothing matches",
-            "Escape clears the filter.".to_owned(),
-        )
-    } else if !tab.settings.only_types.is_empty() {
-        (
-            &icons::FUNNEL,
-            "Nothing of the types you chose",
-            "Filter by Type in the menu of the Type column shows the others.".to_owned(),
-        )
-    } else if tab.smart.is_some() {
-        (
-            &icons::SEARCH,
-            "Nothing found",
-            "New files that fit show up here.".to_owned(),
-        )
-    } else if hidden > 0 {
-        let count = maia_base::say::count(hidden, "hidden item", "hidden items");
-        (
-            &icons::EYE_OFF,
-            "Nothing to show",
-            format!("There are {count} here."),
-        )
-    } else {
-        (&icons::FOLDER_OPEN, "Nothing here yet", String::new())
-    };
-    Some(empty(look, icon, title, why, None))
 }
 
 /// The name of `item` as the person wants it: with its extension or without.
