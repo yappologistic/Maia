@@ -34,7 +34,7 @@ pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[
     let mut script = String::new();
     for (name, value) in variables {
         let value = shell_word(value.to_str().expect("a text"));
-        script += &format!("export {name}={value}\n");
+        script.extend(["export ", name, "=", &value, "\n"]);
     }
     let real = shell_word(real.to_str().expect("a path that is text"));
     write_program(folder, name, &format!("{script}exec {real} \"$@\""));

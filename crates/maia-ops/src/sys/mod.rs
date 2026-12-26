@@ -1,7 +1,9 @@
 //! What differs between the systems.
 //!
+//! - `administrator`: doing something with an administrator's rights
 //! - `copying`: one file into another, with all that is known of it
 //! - `disks`: which disk is under a path
+//! - `permissions`: changing what may be done with files and whose they are
 //! - `trash`: where a system keeps what was thrown away, and how it gets there
 
 #[cfg(not(target_os = "linux"))]
@@ -18,4 +20,4 @@ mod system;
 #[cfg(unix)]
 mod unix;
 
-pub(crate) use system::{copying, disks, trash};
+pub(crate) use system::{administrator, copying, disks, permissions, trash};

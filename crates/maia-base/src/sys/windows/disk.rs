@@ -1,13 +1,16 @@
 //! Files, where the systems differ.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, Metadata, OpenOptions, TryLockError};
+use std::fs::{File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+    ERROR_USER_MAPPED_FILE,
+};
 use windows::Win32::Storage::FileSystem::{
     FILE_ADD_FILE, FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
     FILE_WRITE_DATA, MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_IGNORE_MERGE_ERRORS,
@@ -202,6 +205,39 @@ pub(crate) fn may_write(path: &Path) -> bool {
 /// The same as with [`private_folder`].
 pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
     std::fs::create_dir(path)
+}
+
+/// The folders of a person are open to nobody else.
+pub(crate) fn is_ours(_about: &Metadata) -> bool {
+    true
+}
+
+pub(crate) fn writable(rights: &Permissions) -> Permissions {
+    let mut rights = rights.clone();
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "that is about systems where it opens a file to everybody"
+    )]
+    rights.set_readonly(false);
+    rights
+}
+
+/// Those there are here look like files.
+pub(crate) fn is_socket(_kind: FileType) -> bool {
+    false
+}
+
+pub(crate) fn is_in_use(error: &io::Error) -> bool {
+    let known = [
+        ERROR_SHARING_VIOLATION,
+        ERROR_LOCK_VIOLATION,
+        ERROR_BUSY,
+        ERROR_USER_MAPPED_FILE,
+    ];
+    let known = known.map(|code| code.0 as i32);
+    error
+        .raw_os_error()
+        .is_some_and(|code| known.contains(&code))
 }
 
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,

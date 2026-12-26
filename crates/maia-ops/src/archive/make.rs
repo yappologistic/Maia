@@ -4,11 +4,10 @@ use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use maia_base::Sockets;
-use maia_base::names::number_at;
+use maia_base::names::{from_bytes, number_at};
 use maia_base::work::lock;
 
 use super::lock::Locked;
@@ -332,15 +331,14 @@ fn apart(sources: &[PathBuf], caseless: bool) -> Vec<OsString> {
 
 /// `name`, or the next with a number that is not `taken`.
 pub(crate) fn free(name: &OsStr, taken: impl Fn(&OsStr) -> bool) -> OsString {
-    use std::os::unix::ffi::OsStringExt;
-    let bytes = name.as_bytes();
+    let bytes = name.as_encoded_bytes();
     let (stem, ending) = bytes.split_at(number_at(bytes));
     let mut free = name.to_owned();
     let mut number = 0_u64;
     while taken(&free) {
         number += 1;
         let number = format!(" ({number})");
-        free = OsString::from_vec([stem, number.as_bytes(), ending].concat());
+        free = from_bytes([stem, number.as_bytes(), ending].concat());
     }
     free
 }

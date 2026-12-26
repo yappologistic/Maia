@@ -4,8 +4,10 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+
+use maia_base::files::is_socket;
+use maia_base::folder::{About, Folder};
 
 use crate::copy::{Failure, Piece, Purpose};
 use crate::job::Work;
@@ -33,7 +35,9 @@ pub(super) fn lay(work: &Work<'_>, source: &Path, to: &Path) -> Result<(), Failu
     }
     if about.is_symlink() {
         let target = fs::read_link(source).map_err(fail)?;
-        return std::os::unix::fs::symlink(target, to).map_err(fail);
+        return Place::new(to)
+            .and_then(|to| to.folder().new_link(to.name(), &target))
+            .map_err(fail);
     }
     if about.is_dir() {
         return folder(work, source, to, &about, merge);
@@ -87,18 +91,16 @@ fn folder(
         lay(work, &source.join(&name), &to.join(&name))?;
     }
     // Last: a folder that may not be written to could not be filled.
-    let mode = about.permissions().mode() & 0o7777;
-    let _ = fs::set_permissions(to, fs::Permissions::from_mode(mode));
-    if let (Ok(modified), Ok(folder)) = (about.modified(), fs::File::open(to)) {
-        let _ = folder.set_modified(modified);
+    let _ = fs::set_permissions(to, about.permissions());
+    if let (Ok(source), Ok(folder)) = (About::at(source), Folder::hold(to)) {
+        let _ = folder.set_dates(&source);
     }
     Ok(())
 }
 
 /// Whether it is the hidden name of what a job is still making: ours, or another one's.
 fn is_part(name: &std::ffi::OsStr) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let name = name.as_bytes();
+    let name = name.as_encoded_bytes();
     name.starts_with(b".") && name.ends_with(crate::place::PART.as_bytes())
 }
 
@@ -107,7 +109,7 @@ fn is_part(name: &std::ffi::OsStr) -> bool {
 pub(super) fn note_left_out(work: &Work<'_>, paths: &[PathBuf], tar: bool) {
     let note = |path: &Path, kind: fs::FileType| {
         let is_kept = kind.is_dir() || kind.is_file() || kind.is_symlink();
-        if !is_kept && (!tar || kind.is_socket()) {
+        if !is_kept && (!tar || is_socket(kind)) {
             work.state.remark(path, Note::LeftOut);
         }
         kind.is_dir()
