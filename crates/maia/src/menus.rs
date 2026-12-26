@@ -24,7 +24,7 @@ impl App {
     /// The menu of the item `on` and all that is chosen, or of the folder itself.
     pub fn menu_at(&mut self, on: Option<u32>, tx: &mut Tx) {
         self.engines.learn_programs();
-        let hook = tx.press_point().is_none().then(|| self.menu_place(on, tx));
+        let hook = self.pointed.is_none().then(|| self.menu_place(on, tx));
         let lines = match on {
             Some(_) => self.item_lines(),
             None => self.folder_lines(),
@@ -39,12 +39,12 @@ impl App {
             return self.under_bar();
         };
         tx.scroll_into_view_in(list::key(tab), list::item_key(id));
-        Hook::Under(list::item_key(id))
+        Hook::Item(list::item_key(id))
     }
 
     /// Under the button for ways to show things, or under that of the menu where a narrow bar or
     /// a page has only that.
-    fn under_bar(&self) -> Hook {
+    pub(crate) fn under_bar(&self) -> Hook {
         let panel = self.panels.now();
         let has_view = !panel.tab().hides_list() && panel.room[0] >= TINY;
         let button = if has_view { "view" } else { "more" };
@@ -64,8 +64,7 @@ impl App {
             }
             Command::QuickMenu => {
                 let lines = self.quick_lines();
-                let hook = tx.press_point().is_none().then(|| self.under_bar());
-                self.open_menu(lines, hook, tx);
+                self.open_menu(lines, None, tx);
             }
             _ => return false,
         }

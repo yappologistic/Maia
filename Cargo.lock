@@ -221,6 +221,7 @@ dependencies = [
 name = "maia-testkit"
 version = "0.8.0"
 dependencies = [
+ "maia-base",
  "rustix",
 ]
 

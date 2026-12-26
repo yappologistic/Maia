@@ -13,7 +13,6 @@ use maia_fs::view::{Ask, Shape, build};
 
 use rune::TextEdit;
 
-use crate::find::Inside;
 use crate::list::Mode;
 
 use super::{AT_ONCE, Building, Glance, PACE, Reading, Rules, Tab, Workshop};
@@ -35,9 +34,7 @@ impl Tab {
     /// How long until [`Tab::poll`] has to be called again though nothing wakes it.
     pub fn due_in(&self) -> Option<Duration> {
         let waits = self.stale && self.building.is_none();
-        let list = waits.then(|| PACE.max(self.took * 4).saturating_sub(self.built.elapsed()));
-        let typed = self.inside.as_ref().and_then(Inside::due_in);
-        list.into_iter().chain(typed).min()
+        waits.then(|| PACE.max(self.took * 4).saturating_sub(self.built.elapsed()))
     }
 
     /// Everything the list depends on.

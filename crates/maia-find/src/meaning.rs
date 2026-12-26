@@ -206,8 +206,17 @@ impl Shared {
 
 /// A question under way. Dropping it ends it.
 struct Asked {
-    answer: Receiver<Result<Vec<Hit>, String>>,
+    answer: Receiver<Answer>,
     _stop: CancelOnDrop,
+}
+
+/// What the model said to a question.
+#[derive(Debug)]
+pub struct Answer {
+    /// The question.
+    pub question: String,
+    /// The best first, or why there are none.
+    pub hits: Result<Vec<Hit>, String>,
 }
 
 /// Reads the files and answers questions. Dropping it stops all of that; what was read is kept.
@@ -216,6 +225,8 @@ pub struct Meaning {
     ollama: Local,
     home: PathBuf,
     asked: Option<Asked>,
+    /// The question after it, and the hits it may have.
+    next: Option<(String, usize)>,
     stop: Cancel,
 }
 
@@ -250,6 +261,7 @@ impl Meaning {
             ollama,
             home,
             asked: None,
+            next: None,
             stop,
         }
     }
@@ -286,24 +298,29 @@ impl Meaning {
         self.shared.ring();
     }
 
-    /// Asks a question. [`answer`](Self::answer) has at most this many hits; that to an earlier
-    /// question never comes.
+    /// Asks a question. [`answer`](Self::answer) has at most this many hits. It is answered after
+    /// the one that is under way, in place of any other that waits for that: whoever types gets
+    /// answers all along, and the model never has more than one question to think about.
     pub fn ask(&mut self, question: &str, most: usize) {
-        self.asked = None;
         let question = question.trim();
-        let question = question
-            .get(..question.floor_char_boundary(LONGEST))
-            .unwrap_or_default();
-        if question.is_empty() {
+        self.next = (!question.is_empty()).then(|| (question.to_owned(), most));
+        self.ask_next();
+    }
+
+    fn ask_next(&mut self) {
+        if self.asked.is_some() {
             return;
         }
+        let Some((question, most)) = self.next.take() else {
+            return;
+        };
         let (tell, answer) = channel();
         let stop = Cancel::new();
         let (shared, cancel) = (Arc::clone(&self.shared), stop.clone());
-        let (question, home, ollama) = (question.to_owned(), self.home.clone(), self.ollama);
+        let (home, ollama) = (self.home.clone(), self.ollama);
         start("meaning question", move || {
-            let answer = answer_to(&question, ollama, &home, most, &shared, &cancel);
-            if tell.send(answer).is_ok() {
+            let hits = answer_to(&question, ollama, &home, most, &shared, &cancel);
+            if tell.send(Answer { question, hits }).is_ok() {
                 shared.wake.wake();
             }
         });
@@ -313,11 +330,11 @@ impl Meaning {
         });
     }
 
-    /// The answer to the last question, once, when it has come: the best first, or why there is
-    /// none.
-    pub fn answer(&mut self) -> Option<Result<Vec<Hit>, String>> {
+    /// The answer to a question, once, when it has come.
+    pub fn answer(&mut self) -> Option<Answer> {
         let answer = self.asked.as_ref()?.answer.try_recv().ok()?;
         self.asked = None;
+        self.ask_next();
         Some(answer)
     }
 }
@@ -330,6 +347,10 @@ fn answer_to(
     shared: &Shared,
     cancel: &Cancel,
 ) -> Result<Vec<Hit>, String> {
+    let question = question.trim();
+    let question = question
+        .get(..question.floor_char_boundary(LONGEST))
+        .unwrap_or_default();
     let input = ollama::Input::Text(format!("task: search result | query: {question}"));
     shared.questions.fetch_add(1, Relaxed);
     let prints = ollama::fingerprints(ollama, &[input], cancel);

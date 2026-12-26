@@ -88,6 +88,8 @@ pub struct App {
     pub popup: Option<Popup>,
     /// Where the last one was, for a menu that comes in its place.
     pub popup_at: Option<Hook>,
+    /// Where the pointer was pressed, until a key is.
+    pub pointed: Option<[f32; 2]>,
     /// Changes to files.
     pub jobs: Jobs,
     /// What else is done to files.
@@ -184,6 +186,7 @@ impl App {
             beneath: Beneath::default(),
             popup: None,
             popup_at: None,
+            pointed: None,
             jobs: Jobs::new(&engines),
             files: crate::files::Files::default(),
             inspect: Inspect::new(engines.around.tools.clone(), engines.bell.wake()),

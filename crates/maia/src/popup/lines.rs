@@ -147,15 +147,15 @@ impl Lines {
         icon: Option<&'static Icon>,
         name: &str,
     ) -> &mut Self {
-        let mut item = Item::act(name).signed(icon).off_when(!app.can(command));
+        let mut item = Item::act(name)
+            .signed(icon)
+            .keyed(keys::caps(&app.keymap, command))
+            .off_when(!app.can(command));
         if let Some(on) = app.is_on(command) {
             item = item.turned(on);
         }
         if matches!(command, Command::DeletePermanent | Command::EmptyTrash) {
             item = item.dangerous();
-        }
-        if let Item::Act { keys, .. } = &mut item {
-            *keys = keys::caps(&app.keymap, command);
         }
         self.add(item, Act::Command(command), command.info().id)
     }
@@ -283,10 +283,10 @@ impl Lines {
         let mut found = Vec::new();
         for sign in self.bar.iter().filter(|sign| !sign.off) {
             if let Some(rank) = typed.rank(&sign.label) {
-                let mut item = Item::act(sign.label.clone()).signed(Some(sign.icon));
-                if let Item::Act { keys, .. } = &mut item {
-                    keys.clone_from(&sign.keys);
-                }
+                let item = Item::act(sign.label.clone())
+                    .signed(sign.icon)
+                    .keyed(sign.keys.clone())
+                    .lit(typed.places(&sign.label));
                 let line = Line {
                     act: Act::Command(sign.command),
                     id: String::new(),
@@ -310,7 +310,7 @@ impl Lines {
 
     fn gather(&self, typed: &Typed, inside: &str, found: &mut Vec<(i32, Item, Line)>) {
         for (item, line) in self.pairs() {
-            let Item::Act { label, icon, .. } = item else {
+            let Item::Act { label, sign, .. } = item else {
                 continue;
             };
             if !item.is_live() {
@@ -326,8 +326,8 @@ impl Lines {
                 inner.gather(typed, &inside, found);
                 // One without a sign shows that of the menu it is in.
                 for (_, item, _) in found.iter_mut().skip(from) {
-                    if let Item::Act { icon: own, .. } = item {
-                        *own = own.or(*icon);
+                    if let Item::Act { sign: own, .. } = item {
+                        *own = own.take().or_else(|| sign.clone());
                     }
                 }
                 continue;
@@ -337,7 +337,7 @@ impl Lines {
                 _ => "",
             };
             if let Some(rank) = typed.rank_with(label, &format!("{inside} {title}")) {
-                let mut item = item.clone();
+                let mut item = item.clone().lit(typed.places(label));
                 if !inside.is_empty() {
                     item = item.noted(inside);
                 }
@@ -350,18 +350,18 @@ impl Lines {
 /// `item` of the menu that `within` opens, for a place outside of it: with the name of that menu
 /// beside it, and its sign when it has none.
 fn from_within(item: Item, within: &Item) -> Item {
-    let Item::Act { label, icon, .. } = within else {
+    let Item::Act { label, sign, .. } = within else {
         return item;
     };
     let mut item = item;
     if let Item::Act {
-        note, icon: own, ..
+        note, sign: own, ..
     } = &mut item
     {
         if note.is_empty() {
             note.clone_from(label);
         }
-        *own = own.or(*icon);
+        *own = own.take().or_else(|| sign.clone());
     }
     item
 }
@@ -440,6 +440,13 @@ mod tests {
         assert_eq!(found("comp tar"), ["Tar.gz (Compress)"]);
         assert_eq!(found("op"), ["Open", "Properties"]);
         assert_eq!(found("nothing"), [""; 0]);
+        // The letters that were looked for are lit, those of the menu it is in are not.
+        let lit = |typed: &str| match &sample().find(typed, &[]).items[0] {
+            Item::Act { found, .. } => found.clone(),
+            _ => Vec::new(),
+        };
+        assert_eq!(lit("comp tar"), [0, 1, 2]);
+        assert_eq!(lit("compress"), [0; 0]);
     }
 
     #[test]

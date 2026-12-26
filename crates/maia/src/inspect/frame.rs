@@ -304,7 +304,7 @@ impl App {
         lines.rule();
         if let Some(kind) = self.inspect.now(id).map(|now| now.subject.kind) {
             let details = Item::act("Details")
-                .signed(Some(&icons::INFO))
+                .signed(&icons::INFO)
                 .turned(self.saved.shows_facts(kind));
             lines.line(details, move |app, _| app.toggle_facts(kind));
         }

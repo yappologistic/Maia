@@ -160,7 +160,7 @@ impl App {
         if let [(path, false)] = chosen.as_slice()
             && status.mark(path) != Some(maia_git::status::Mark::Untracked)
         {
-            let item = Item::act("File History").signed(Some(&icons::HISTORY));
+            let item = Item::act("File History").signed(&icons::HISTORY);
             let path = path.clone();
             lines.line(item, move |app: &mut App, _: &mut Tx| {
                 app.show_file_history(&path);
