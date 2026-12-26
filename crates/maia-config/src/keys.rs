@@ -1,0 +1,394 @@
+//! Keys and what they are bound to, as written in the settings: `Ctrl+Shift+P`, `Alt+Left`,
+//! `Mouse4`, or several after each other: `Ctrl+K, Ctrl+T`.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use crate::commands::Command;
+
+/// A key by what it types or is called, whatever the layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    /// One that types a character: in lower case, without Shift.
+    Letter(char),
+    /// One that does something else.
+    Named(&'static str),
+    /// F1 to F24.
+    Function(u8),
+}
+
+/// The keys with a name, and other names they were or are written by.
+const NAMED: [(&str, &[&str]); 16] = [
+    ("Left", &["ArrowLeft"]),
+    ("Right", &["ArrowRight"]),
+    ("Up", &["ArrowUp"]),
+    ("Down", &["ArrowDown"]),
+    ("Enter", &["Return"]),
+    ("Escape", &["Esc"]),
+    ("Tab", &[]),
+    ("Backspace", &[]),
+    ("Delete", &["Del"]),
+    ("Insert", &["Ins"]),
+    ("Home", &[]),
+    ("End", &[]),
+    ("PageUp", &["PgUp"]),
+    ("PageDown", &["PgDn"]),
+    ("Space", &[]),
+    ("Menu", &["ContextMenu"]),
+];
+
+/// Characters that have a name in the settings, since a `+` or a `,` parts what is written there.
+const SIGNS: [(&str, char); 15] = [
+    ("Backtick", '`'),
+    ("Equals", '='),
+    ("Plus", '+'),
+    ("Minus", '-'),
+    ("Comma", ','),
+    ("Period", '.'),
+    ("Slash", '/'),
+    ("Quote", '\''),
+    ("Semicolon", ';'),
+    ("Colon", ':'),
+    ("Backslash", '\\'),
+    ("Pipe", '|'),
+    ("OpenBracket", '['),
+    ("CloseBracket", ']'),
+    ("Questionmark", '?'),
+];
+
+impl Key {
+    /// The key written as `name`.
+    pub fn parse(name: &str) -> Option<Self> {
+        let mut letters = name.chars();
+        if let (Some(letter), None) = (letters.next(), letters.next()) {
+            return Some(Self::Letter(letter.to_lowercase().next()?));
+        }
+        if let Some((_, sign)) = SIGNS.iter().find(|(known, _)| *known == name) {
+            return Some(Self::Letter(*sign));
+        }
+        if let Some(number) = name
+            .strip_prefix('F')
+            .and_then(|number| number.parse().ok())
+        {
+            return (1..=24).contains(&number).then_some(Self::Function(number));
+        }
+        let known = NAMED
+            .iter()
+            .find(|(known, others)| *known == name || others.contains(&name));
+        known.map(|(known, _)| Self::Named(known))
+    }
+
+    /// Whether it types something when pressed by itself.
+    pub fn types(self) -> bool {
+        matches!(self, Self::Letter(_) | Self::Named("Space"))
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Letter(letter) => write!(f, "{}", letter.to_uppercase()),
+            Self::Named(name) => f.write_str(name),
+            Self::Function(number) => write!(f, "F{number}"),
+        }
+    }
+}
+
+/// What is pressed: a key, or one of the mouse's further buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Input {
+    /// A key.
+    Key(Key),
+    /// 3 for the wheel, 4 and 5 for the ones at the side.
+    Mouse(u8),
+}
+
+/// A key pressed while others are held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Chord {
+    /// Ctrl is held.
+    pub ctrl: bool,
+    /// Alt is held.
+    pub alt: bool,
+    /// Shift is held.
+    pub shift: bool,
+    /// What is pressed.
+    pub input: Input,
+}
+
+/// Chords pressed one after the other.
+pub type Binding = Vec<Chord>;
+
+impl Chord {
+    /// `input` by itself.
+    pub fn bare(input: Input) -> Self {
+        Self {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            input,
+        }
+    }
+
+    /// Whether a field needs it itself: to type, to move in the text, to change it, to be done
+    /// or to give up. Everything else is a command there too.
+    pub fn edits(self) -> bool {
+        const MOVES: [&str; 6] = ["Left", "Right", "Home", "End", "Backspace", "Delete"];
+        const PLAIN: [&str; 6] = ["Up", "Down", "Enter", "Escape", "Tab", "Insert"];
+        let Input::Key(key) = self.input else {
+            return false;
+        };
+        match key {
+            Key::Letter(letter) if self.ctrl => {
+                let same = matches!(letter, 'a' | 'c' | 'v' | 'x' | 'y') && !self.shift;
+                !self.alt && (same || letter == 'z')
+            }
+            Key::Named(name) if MOVES.contains(&name) => !self.alt,
+            Key::Named(name) if PLAIN.contains(&name) => !self.alt && !self.ctrl,
+            key => key.types() && !self.alt && !self.ctrl,
+        }
+    }
+
+    /// The chord written as `text`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        // The key itself may be a plus: "Ctrl++".
+        let (held, last) = match text.strip_suffix("++") {
+            Some(held) => (held, "+"),
+            None => text
+                .rsplit_once('+')
+                .filter(|(_, last)| !last.is_empty())
+                .unwrap_or(("", text)),
+        };
+        let input = match last.trim() {
+            "MouseMiddle" | "Mouse3" => Input::Mouse(3),
+            "Mouse4" => Input::Mouse(4),
+            "Mouse5" => Input::Mouse(5),
+            key => Input::Key(Key::parse(key)?),
+        };
+        let mut chord = Self::bare(input);
+        for held in held
+            .split('+')
+            .map(str::trim)
+            .filter(|held| !held.is_empty())
+        {
+            match held {
+                "Ctrl" | "Control" | "Cmd" => chord.ctrl = true,
+                "Shift" => chord.shift = true,
+                "Alt" => chord.alt = true,
+                _ => return None,
+            }
+        }
+        Some(chord)
+    }
+
+    /// Its parts, as keycaps show them.
+    pub fn parts(self) -> Vec<String> {
+        let held = [
+            (self.ctrl, "Ctrl"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+        ];
+        let held = held
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, name)| name.to_owned());
+        held.chain([match self.input {
+            Input::Key(key) => key.to_string(),
+            Input::Mouse(3) => "MouseMiddle".into(),
+            Input::Mouse(button) => format!("Mouse{button}"),
+        }])
+        .collect()
+    }
+}
+
+impl fmt::Display for Chord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.parts().join("+"))
+    }
+}
+
+/// `binding` as it is written.
+pub fn write(binding: &[Chord]) -> String {
+    binding
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The binding written as `text`.
+pub fn parse(text: &str) -> Option<Binding> {
+    text.split(", ").map(Chord::parse).collect()
+}
+
+/// What a run of chords comes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Match {
+    /// Nothing.
+    None,
+    /// The start of something, and the command these keys are for when nothing follows.
+    Start(Option<Command>),
+    /// A command.
+    Command(Command),
+}
+
+/// Which keys do what.
+#[derive(Clone, Debug)]
+pub struct Keymap(Vec<(Command, Vec<Binding>)>);
+
+impl Keymap {
+    /// The keys each command comes with, and `chosen` ones, by command, in place of those. What
+    /// cannot be read there is passed over.
+    pub fn new(chosen: &BTreeMap<String, Vec<String>>) -> Self {
+        let keys = Command::ALL.iter().map(|&command| {
+            let info = command.info();
+            let bindings = match chosen.get(info.id) {
+                Some(chosen) => chosen.iter().filter_map(|text| parse(text)).collect(),
+                None => info.keys.iter().filter_map(|text| parse(text)).collect(),
+            };
+            (command, bindings)
+        });
+        Self(keys.collect())
+    }
+
+    /// The keys of `command`.
+    pub fn bindings(&self, command: Command) -> &[Binding] {
+        // They lie in the order of the commands.
+        self.0
+            .get(command as usize)
+            .map_or(&[], |(_, bindings)| bindings)
+    }
+
+    /// The first key of `command`.
+    pub fn first(&self, command: Command) -> Option<&Binding> {
+        self.bindings(command).first()
+    }
+
+    /// What the chords pressed so far come to. A command wins over the start of a longer run.
+    pub fn find(&self, pressed: &[Chord]) -> Match {
+        let (mut whole, mut longer) = (None, false);
+        for (command, bindings) in &self.0 {
+            for binding in bindings {
+                if binding == pressed {
+                    whole = whole.or(Some(*command));
+                } else if binding.starts_with(pressed) {
+                    longer = true;
+                }
+            }
+        }
+        match whole {
+            _ if longer => Match::Start(whole),
+            Some(command) => Match::Command(command),
+            None => Match::None,
+        }
+    }
+
+    /// Whether anything is bound to `chord`, or to keys that begin with it.
+    pub fn starts(&self, chord: Chord) -> bool {
+        let mut all = self.0.iter().flat_map(|(_, bindings)| bindings);
+        all.any(|binding| binding.first() == Some(&chord))
+    }
+
+    /// The command other than `except` that already has `binding`.
+    pub fn owner(&self, binding: &[Chord], except: Command) -> Option<Command> {
+        let has = |(command, all): &&(Command, Vec<Binding>)| {
+            *command != except && all.iter().any(|known| known == binding)
+        };
+        self.0.iter().find(has).map(|(command, _)| *command)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_written_reads_back() {
+        for (written, shown) in [
+            ("Ctrl+Shift+P", "Ctrl+Shift+P"),
+            ("Shift+Ctrl+Alt+a", "Ctrl+Alt+Shift+A"),
+            ("Ctrl++", "Ctrl++"),
+            ("Ctrl+Plus", "Ctrl++"),
+            ("+", "+"),
+            ("Ctrl+Backtick", "Ctrl+`"),
+            ("Alt+ArrowLeft", "Alt+Left"),
+            ("Ctrl+-", "Ctrl+-"),
+            ("Mouse3", "MouseMiddle"),
+            ("F12", "F12"),
+            ("Space", "Space"),
+            ("Ctrl+é", "Ctrl+É"),
+            ("Ctrl+K, Ctrl+T", "Ctrl+K, Ctrl+T"),
+        ] {
+            let binding = parse(written).unwrap();
+            assert_eq!(write(&binding), shown);
+            assert_eq!(parse(shown).unwrap(), binding);
+        }
+        for nonsense in ["", "Hyper+A", "Ctrl+", "F99", "Ctrl+Blah", "Ctrl+K, "] {
+            assert_eq!(parse(nonsense), None, "{nonsense}");
+        }
+    }
+
+    #[test]
+    fn chosen_keys_replace_the_ones_a_command_comes_with() {
+        let chosen = BTreeMap::from([
+            (
+                "copy".to_owned(),
+                vec!["Ctrl+K, Ctrl+C".to_owned(), "nonsense++x".to_owned()],
+            ),
+            ("paste".to_owned(), Vec::new()),
+        ]);
+        let keys = Keymap::new(&chosen);
+        let press = |text: &str| keys.find(&parse(text).unwrap());
+        assert_eq!(press("Ctrl+C"), Match::None);
+        assert_eq!(press("Ctrl+K, Ctrl+C"), Match::Command(Command::Copy));
+        assert_eq!(press("Ctrl+V"), Match::None);
+        assert_eq!(press("Ctrl+X"), Match::Command(Command::Cut));
+        assert_eq!(
+            keys.owner(&parse("Ctrl+X").unwrap(), Command::Copy),
+            Some(Command::Cut)
+        );
+        assert_eq!(keys.owner(&parse("Ctrl+X").unwrap(), Command::Cut), None);
+    }
+
+    #[test]
+    fn a_longer_run_waits_for_the_rest() {
+        let chosen = BTreeMap::from([("quit".to_owned(), vec!["Alt+Q, Q".to_owned()])]);
+        assert_eq!(
+            Keymap::new(&chosen).find(&parse("Alt+Q").unwrap()),
+            Match::Start(None)
+        );
+    }
+
+    #[test]
+    fn a_field_keeps_the_keys_that_change_it() {
+        let edits = |text| Chord::parse(text).unwrap().edits();
+        for own in [
+            "a",
+            "Shift+A",
+            "Space",
+            "/",
+            "Enter",
+            "Escape",
+            "Ctrl+C",
+            "Ctrl+Shift+Z",
+            "Ctrl+Left",
+            "Shift+End",
+            "Ctrl+Backspace",
+            "Tab",
+        ] {
+            assert!(edits(own), "{own}");
+        }
+        for command in [
+            "Ctrl+P",
+            "Alt+Left",
+            "F2",
+            "Mouse4",
+            "Ctrl+Shift+C",
+            "Ctrl+Tab",
+            "Alt+A",
+        ] {
+            assert!(!edits(command), "{command}");
+        }
+    }
+}
