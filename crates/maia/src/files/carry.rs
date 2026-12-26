@@ -26,6 +26,7 @@ use super::bring::Way;
 use super::common::{name, sign, what};
 use crate::app::App;
 use crate::ask::Ask;
+use crate::keys;
 use crate::panels::Id;
 use crate::place;
 use crate::pointer::Carried;
@@ -119,7 +120,7 @@ impl Carry {
     /// How they come into `folder` with the keys `mods` held.
     fn way(&self, folder: &Path, mods: Mods) -> Option<Way> {
         let is_trash = destination::is_trash(folder, &self.trash);
-        let way = match (mods.cmd, mods.shift) {
+        let way = match keys::dragging(mods) {
             // Whoever wants to keep the originals does not want this.
             (true, _) if is_trash => return None,
             (false, _) if is_trash => Way::Move,

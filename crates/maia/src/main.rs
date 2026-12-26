@@ -53,6 +53,7 @@ mod setup;
 mod sidebar;
 mod signs;
 mod start;
+mod sys;
 mod tab;
 mod terminal;
 #[cfg(test)]

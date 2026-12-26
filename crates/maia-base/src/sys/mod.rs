@@ -12,7 +12,7 @@
 //! - `folder`: an open folder, and what is done in it
 //! - `known`: the folders everybody has
 //! - `memory`: the allocator
-//! - `mounts`: where disks are
+//! - `mounts`: where disks are, and how full
 //! - `network`: the addresses of this computer
 //! - `output`: the program's own output
 //! - `pictures` (Windows only): what the system knows of films and photos
@@ -21,6 +21,7 @@
 //! - `process`: a program with all it started, as one thing that can be ended
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
+//! - `watch`: being told what is done in folders
 //! - `words`: what a person calls things there
 //! - `terminal`: a program on a terminal of its own
 #![expect(
@@ -42,12 +43,27 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
+pub use system::can;
+pub(crate) use system::clock;
+pub(crate) use system::cloud;
+pub(crate) use system::confine;
+pub(crate) use system::disk;
+pub use system::extents;
+pub(crate) use system::folder;
+pub(crate) use system::known;
 #[cfg(all(test, windows))]
 pub(crate) use system::links;
-pub use system::{can, extents, memory, network, pipes, random, signals, terminal};
-pub(crate) use system::{
-    clock, cloud, confine, disk, folder, known, mounts, output, places, process,
-};
+pub use system::memory;
+pub(crate) use system::mounts;
+pub use system::network;
+pub(crate) use system::output;
+pub use system::pipes;
+pub(crate) use system::places;
+pub(crate) use system::process;
+pub use system::random;
+pub use system::signals;
+pub use system::terminal;
+pub(crate) use system::watch;
 
 /// What only this system has, for the `sys` folders of other crates.
 pub mod own {

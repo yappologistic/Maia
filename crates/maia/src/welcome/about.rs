@@ -34,7 +34,7 @@ impl Dialog for About {
             .child(line(format!("Version {VERSION}"), style::LABEL, c.ink))
             .child(
                 words(
-                    "A fast file manager for Linux that is driven by the keyboard, and by the mouse where that is quicker.",
+                    "A fast file manager that is driven by the keyboard, and by the mouse where that is quicker.",
                     style::TEXT,
                     c.quiet,
                 )
