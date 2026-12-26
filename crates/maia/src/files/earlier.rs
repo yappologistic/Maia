@@ -85,9 +85,14 @@ impl App {
             .retain(|set| !(set.cut && set.paths == paths));
     }
 
+    /// Whether anything was copied that can be pasted again.
+    pub fn has_earlier(&self) -> bool {
+        !self.files.copied.is_empty()
+    }
+
     /// Shows what was copied earlier.
     pub(super) fn show_earlier(&mut self) {
-        if self.files.copied.is_empty() {
+        if !self.has_earlier() {
             return self.notices.say("Nothing was copied yet");
         }
         if !self.tab().is_real() {

@@ -168,6 +168,28 @@ fn the_row_of_signs_is_reached_with_the_keyboard() {
 }
 
 #[test]
+fn a_folder_is_offered_only_what_there_is_to_bring() {
+    let mut stage = Stage::new(&["a.txt", "Work/"]);
+    let lines = ["Paste From Earlier…", "Move Shelf Here", "Copy Shelf Here"];
+    let menu_of_work = |stage: &mut Stage| {
+        stage.go("Work");
+        stage.run(Command::ContextMenu);
+        assert!(has(stage, "New Folder"));
+        let offered = lines.map(|line| has(stage, line));
+        stage.press("escape");
+        stage.press("alt up");
+        offered
+    };
+    assert_eq!(menu_of_work(&mut stage), [false; 3]);
+    let file = stage.path("a.txt");
+    stage.app().tab_mut().choose_path(&file);
+    stage.rest();
+    stage.press("ctrl c");
+    stage.run(Command::AddToShelf);
+    assert_eq!(menu_of_work(&mut stage), [true; 3]);
+}
+
+#[test]
 fn a_folder_has_a_menu_of_its_own() {
     let mut stage = Stage::new(&["a.txt", "d/"]);
     stage.run(Command::ContextMenu);
