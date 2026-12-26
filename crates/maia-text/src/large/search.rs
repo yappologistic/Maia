@@ -10,6 +10,7 @@ use maia_base::work::{self, Cancel, CancelOnDrop, lock};
 use super::scan::{self, Piece};
 use super::{Shared, View};
 use crate::encoding::{Encoding, Written};
+use crate::find::round;
 
 /// Matches that are remembered. There are more when the count says "+".
 pub const MOST_MATCHES: usize = 100_000;
@@ -86,7 +87,7 @@ impl Search {
     }
 
     /// The part of the file that was searched, from 0 to 1.
-    pub fn progress(&self) -> f32 {
+    pub(super) fn progress(&self) -> f32 {
         (lock(&self.found).seen as f64 / self.size.max(1) as f64) as f32
     }
 
@@ -115,14 +116,12 @@ impl Search {
 
     /// Goes to the next match or the one before, round the ends.
     pub fn step(&mut self, forward: bool) {
-        let count = self.len();
-        if count > 0 {
-            self.current = (self.current + if forward { 1 } else { count - 1 }) % count;
-        }
+        self.current = round(self.current, self.len(), forward);
     }
 
     /// "3 of 12", or how far the search is. With a "+" there are more than were remembered.
     pub fn count(&self) -> String {
+        let progress = self.progress();
         let found = lock(&self.found);
         let count = say::number(found.places.len() as u64);
         let more = match found.places.len() {
@@ -132,7 +131,7 @@ impl Search {
         };
         match found.places.len() {
             0 if found.is_done => "No matches".to_owned(),
-            0 => format!("Searching… {}%", found.seen * 100 / self.size.max(1)),
+            0 => format!("Searching… {:.0}%", progress * 100.0),
             _ => format!("{} of {count}{more}", self.current + 1),
         }
     }
