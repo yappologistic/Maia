@@ -67,11 +67,68 @@ fn the_first_start_shows_the_tour_and_an_update_what_is_new() {
 }
 
 #[test]
+fn a_theme_is_seen_in_the_whole_window_while_the_hand_is_at_it() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Welcome);
+    stage.click("tour/page/1");
+    let (own, night) = (stage.app().look.colors, maia_theme::by_id("Night").colors());
+    assert_ne!(own, night);
+    let card = stage.called("radio", "Night");
+    stage.hover(&card, 0.1);
+    assert_eq!(stage.app().look.colors, night);
+    // Looking is not choosing, also when one goes on from there.
+    stage.press("right");
+    assert!(stage.shows("A comfortable size"));
+    assert_eq!(stage.app().look.colors, own);
+    assert_ne!(stage.app().settings.theme, "Night");
+}
+
+#[test]
+fn a_film_plays_a_few_times_and_then_rests_on_what_it_is_about() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Welcome);
+    stage.click("tour/page/6");
+    assert!(stage.shows("shopping.md") && !stage.shows("Holiday photos"));
+    let mut arrived = 0;
+    let mut was = false;
+    for _ in 0..600 {
+        stage.window.frame(0.1);
+        let is = stage.shows("sunset.jpg");
+        arrived += usize::from(is && !was);
+        was = is;
+    }
+    assert_eq!(arrived, 4);
+    assert!(stage.shows("~/Pictures"), "it rests with the folder found");
+    stage.app().settings.animations = false;
+    stage.app().settings_changed();
+    stage.press("left");
+    stage.press("right");
+    assert!(
+        stage.shows("~/Pictures"),
+        "nothing moves, so it is there at once"
+    );
+}
+
+#[test]
+fn every_page_has_what_it_shows_in_sight_or_can_be_scrolled_to() {
+    for size in [(420.0, 320.0), (700.0, 500.0), (1920.0, 1080.0)] {
+        let mut stage = Stage::sized(size, &["a.txt"]);
+        stage.run(Command::Welcome);
+        for _ in 0..11 {
+            let next = stage.at("tour/next");
+            assert!(next.0 < size.0 && next.1 < size.1);
+            stage.click("tour/next");
+        }
+        assert!(!is_open(&mut stage));
+    }
+}
+
+#[test]
 fn what_is_new_can_be_asked_for() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::WhatsNew);
-    assert!(stage.shows("Maia, made anew"));
-    stage.press("escape");
+    assert!(stage.shows("Maia, made anew") && stage.shows(&format!("Version {VERSION}")));
+    press(&mut stage, "button", "Skip");
     assert!(!is_open(&mut stage) && !stage.shows("command palette"));
 }
 

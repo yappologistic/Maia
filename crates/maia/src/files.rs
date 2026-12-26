@@ -42,7 +42,7 @@ pub use tag::tag_trouble;
 pub use transfers::{Transfers, chip};
 
 pub use bring::{How, Order, Way};
-pub use common::names;
+pub use common::{names, sign};
 use std::path::PathBuf;
 use std::sync::Arc;
 

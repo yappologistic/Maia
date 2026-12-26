@@ -259,29 +259,38 @@ pub(super) const ALL: &[Scene] = &[
         app.settings.custom_actions.clear();
         app.soon(|app, tx| app.run(Command::CustomActions, tx));
     }),
-    ("cmd-tour", |app| tour(app, Pages::Tour, 0)),
-    ("cmd-tour-look", |app| tour(app, Pages::Tour, 1)),
-    ("cmd-tour-size", |app| tour(app, Pages::Tour, 2)),
+    ("cmd-tour", |app| tour(app, Pages::Tour, 0, 0)),
+    ("cmd-tour-look", |app| tour(app, Pages::Tour, 1, 0)),
+    ("cmd-tour-size", |app| tour(app, Pages::Tour, 2, 0)),
     ("cmd-tour-clicks", |app| {
         app.settings.single_click = true;
-        tour(app, Pages::Tour, 3);
+        tour(app, Pages::Tour, 3, 2);
     }),
-    ("cmd-tour-seen", |app| tour(app, Pages::Tour, 4)),
-    ("cmd-tour-extras", |app| tour(app, Pages::Tour, 5)),
-    ("cmd-tour-goto", |app| tour(app, Pages::Tour, 6)),
-    ("cmd-tour-palette", |app| tour(app, Pages::Tour, 7)),
-    ("cmd-tour-beside", |app| tour(app, Pages::Tour, 8)),
-    ("cmd-tour-inside", |app| tour(app, Pages::Tour, 9)),
-    ("cmd-tour-git", |app| tour(app, Pages::Tour, 10)),
+    ("cmd-tour-seen", |app| tour(app, Pages::Tour, 4, 0)),
+    ("cmd-tour-extras", |app| tour(app, Pages::Tour, 5, 0)),
+    ("cmd-tour-goto", |app| tour(app, Pages::Tour, 6, 3)),
+    ("cmd-tour-palette", |app| tour(app, Pages::Tour, 7, 3)),
+    ("cmd-tour-beside", |app| tour(app, Pages::Tour, 8, 2)),
+    ("cmd-tour-inside", |app| tour(app, Pages::Tour, 9, 1)),
+    ("cmd-tour-git", |app| tour(app, Pages::Tour, 10, 0)),
+    ("cmd-tour-arrived", |app| tour(app, Pages::Tour, 6, 4)),
+    ("cmd-tour-packed", |app| tour(app, Pages::Tour, 7, 4)),
+    ("cmd-tour-code", |app| tour(app, Pages::Tour, 9, 3)),
+    ("cmd-tour-history", |app| tour(app, Pages::Tour, 10, 1)),
+    ("cmd-tour-first-dark", |app| {
+        app.desktop_is(true);
+        tour(app, Pages::Tour, 0, 0);
+    }),
     ("cmd-tour-dark", |app| {
         app.desktop_is(true);
-        tour(app, Pages::Tour, 2);
+        tour(app, Pages::Tour, 2, 0);
     }),
     ("cmd-news", |app| {
         app.desktop_is(true);
-        tour(app, Pages::News, 1);
+        tour(app, Pages::News, 1, 2);
     }),
-    ("cmd-news-also", |app| tour(app, Pages::News, 3)),
+    ("cmd-news-first", |app| tour(app, Pages::News, 0, 0)),
+    ("cmd-news-also", |app| tour(app, Pages::News, 3, 0)),
     ("cmd-about", |app| {
         app.soon(|app, tx| app.run(Command::About, tx));
     }),
@@ -320,8 +329,9 @@ fn options(app: &mut App, part: Part) {
     app.soon(|app, tx| app.run(Command::Options, tx));
 }
 
-fn tour(app: &mut App, pages: Pages, at: usize) {
+/// The page `at` of `pages`, at the act `act` of its film.
+fn tour(app: &mut App, pages: Pages, at: usize, act: usize) {
     app.look_at_mark();
     app.look_at_setup();
-    app.soon(move |app, _| app.show(Welcome::at(pages, at)));
+    app.soon(move |app, _| app.show(Welcome::at(pages, at, act)));
 }

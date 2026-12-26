@@ -5,15 +5,20 @@ use rune::{Family, Spring, TextStyle};
 /// Numbers all as wide as each other, so that columns of them line up.
 const EVEN: &str = "'tnum' 1";
 
+/// The first words of all.
+pub const HERO: TextStyle = TextStyle::new(40.0, 650.0).lh(46.0);
+/// The heading of a page that fills the window.
+pub const LARGE: TextStyle = TextStyle::new(28.0, 600.0).lh(34.0);
 /// The heading of a page or a dialog.
 pub const TITLE: TextStyle = TextStyle::new(17.0, 600.0).lh(24.0);
-/// What is typed where a whole sheet is about it.
 /// The heading of a part.
 pub const SECTION: TextStyle = TextStyle::new(13.0, 600.0).lh(18.0);
 /// What is pressed or chosen.
 pub const LABEL: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
 /// What is read.
 pub const TEXT: TextStyle = TextStyle::new(13.0, 400.0).lh(18.0);
+/// What is read under a large heading.
+pub const READ: TextStyle = TextStyle::new(15.0, 400.0).lh(23.0);
 /// What is typed where finding something is all there is to do.
 pub const TYPED: TextStyle = TextStyle::new(15.0, 400.0).lh(20.0);
 /// Sizes, dates and counts, and what only has to be found.
