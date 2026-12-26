@@ -17,9 +17,9 @@ use windows::Win32::Foundation::{
     HANDLE,
 };
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
-    FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
+    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN,
+    FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
     FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
     FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
     FILE_DISPOSITION_INFO_EX_FLAGS, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
@@ -36,6 +36,7 @@ use windows::Win32::System::SystemServices::{IO_REPARSE_TAG_AF_UNIX, IO_REPARSE_
 
 use super::{disk, links, wide};
 use crate::folder::{About, Id, Kind, Medium};
+use crate::names::unfit;
 
 /// An open folder.
 #[derive(Debug)]
@@ -44,6 +45,7 @@ pub struct Folder {
     /// Where it is, with every link on the way followed.
     path: PathBuf,
     id: Id,
+    is_hidden: bool,
     is_away: bool,
     /// It cannot be renamed or taken away while it is open.
     held: bool,
@@ -102,6 +104,7 @@ impl Folder {
             open,
             path,
             id: about.id,
+            is_hidden: about.is_hidden,
             is_away: about.is_away,
             held,
         })
@@ -115,6 +118,16 @@ impl Folder {
             return Err(io::ErrorKind::InvalidFilename.into());
         }
         Ok(self.path.join(name))
+    }
+
+    /// The path that something new of this `name` gets. A name that other programs would only
+    /// have trouble with is refused, though the disk would take it.
+    fn fresh(&self, name: &OsStr) -> io::Result<PathBuf> {
+        let path = self.at(name)?;
+        match unfit(name) {
+            Some(why) => Err(io::Error::new(io::ErrorKind::InvalidFilename, why)),
+            None => Ok(path),
+        }
     }
 
     /// Which folder it is.
@@ -133,6 +146,11 @@ impl Folder {
         false
     }
 
+    /// Whether it is marked as one not to show, whatever it is called.
+    pub fn is_hidden(&self) -> bool {
+        self.is_hidden
+    }
+
     /// Whether reading it has a service on the network bring what is in it.
     pub fn is_away(&self) -> bool {
         self.is_away
@@ -146,6 +164,15 @@ impl Folder {
     /// What `name` in it is.
     pub fn look(&self, name: &OsStr) -> io::Result<About> {
         about(&itself(&self.at(name)?, FILE_READ_ATTRIBUTES.0)?)
+    }
+
+    /// What `name` in it leads to, when that is a link.
+    pub fn target(&self, name: &OsStr) -> io::Result<About> {
+        let open = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(self.at(name)?)?;
+        about(&open)
     }
 
     /// The length of `name` in it and what it is, where that is all there is to know.
@@ -179,7 +206,7 @@ impl Folder {
             .write(true)
             .create_new(true)
             .share_mode(FILE_SHARE_READ.0);
-        options.open(self.at(name)?)
+        options.open(self.fresh(name)?)
     }
 
     /// The same: who may read it is said by its folder here.
@@ -189,7 +216,7 @@ impl Folder {
 
     /// Makes the folder `name`.
     pub fn new_folder(&self, name: &OsStr) -> io::Result<()> {
-        std::fs::create_dir(self.at(name)?)
+        std::fs::create_dir(self.fresh(name)?)
     }
 
     /// Takes the file or link `name` away; a link goes itself, one to a folder too. That it is
@@ -219,12 +246,17 @@ impl Folder {
 
     /// Moves `name` to `to_name` in `to`, if nothing is there.
     pub fn rename_new(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
-        disk::rename_new(&self.at(name)?, &to.at(to_name)?)
+        disk::rename_new(&self.at(name)?, &to.fresh(to_name)?)
+    }
+
+    /// Makes `name` a link to `target`.
+    pub fn new_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+        links::new(target, &self.fresh(name)?)
     }
 
     /// Makes `to_name` in `to` the link that `name` is, with its dates.
     pub fn copy_link(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
-        links::copy(&self.at(name)?, &to.at(to_name)?)?;
+        links::copy(&self.at(name)?, &to.fresh(to_name)?)?;
         if let Ok(about) = self.look(name) {
             let _ = date(&to.at(to_name)?, &about);
         }
@@ -362,6 +394,9 @@ pub(crate) fn about(file: &File) -> io::Result<About> {
         accessed: moment(basic.LastAccessTime),
         modified: moment(basic.LastWriteTime),
         changed: moment(basic.ChangeTime),
+        created: Some(moment(basic.CreationTime)),
+        is_hidden: attributes.contains(FILE_ATTRIBUTE_HIDDEN),
+        is_system: attributes.contains(FILE_ATTRIBUTE_SYSTEM),
         is_away: is_away(attributes),
         rights: None,
     })
@@ -507,6 +542,9 @@ impl Entry<'_> {
             accessed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastAccessTime)),
             modified: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastWriteTime)),
             changed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, ChangeTime)),
+            created: Some(at(offset_of!(FILE_ID_BOTH_DIR_INFO, CreationTime))),
+            is_hidden: attributes.contains(FILE_ATTRIBUTE_HIDDEN),
+            is_system: attributes.contains(FILE_ATTRIBUTE_SYSTEM),
             is_away: is_away(attributes),
             rights: None,
         }

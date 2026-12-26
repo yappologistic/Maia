@@ -63,7 +63,7 @@ fn sample() -> Listing {
         b"Projects",
         &About::made_up(true, 0, Some(now() * 1_000_000_000)),
     );
-    builder.folder(Path::new("Projects/src"));
+    builder.folder(Path::new("Projects/src"), false);
     builder.item(b"main.rs", &About::made_up(false, 20, Some(0)));
     let mut listing = Listing::new(Path::new("/r"));
     listing.push(builder.finish());

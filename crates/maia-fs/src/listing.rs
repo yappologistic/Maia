@@ -7,12 +7,10 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::names;
-use rustix::fs::FileType;
 
 use crate::kind::Kind;
 use crate::marks::Marks;
@@ -25,15 +23,33 @@ mod flag {
     pub(super) const LINK: u8 = 2;
     pub(super) const HIDDEN: u8 = 4;
     pub(super) const INSIDE_HIDDEN: u8 = 8;
+    pub(super) const SYSTEM: u8 = 16;
+}
+
+/// What a mode says of the type, in its highest bits.
+mod kind {
+    pub(super) const MASK: u32 = 0o170_000;
+    pub(super) const PIPE: u32 = 0o010_000;
+    pub(super) const CHARACTERS: u32 = 0o020_000;
+    pub(super) const FOLDER: u32 = 0o040_000;
+    pub(super) const BLOCKS: u32 = 0o060_000;
+    pub(super) const FILE: u32 = 0o100_000;
+    pub(super) const LINK: u32 = 0o120_000;
+    pub(super) const SOCKET: u32 = 0o140_000;
 }
 
 /// What a file says about itself.
 #[derive(Clone, Copy, Debug)]
 pub struct About {
-    /// Its type and permissions, a link's being those of its target.
+    /// Its type and permissions as Unix writes them, a link's being those of its target. Where
+    /// files have no permissions they say whether the system runs it.
     pub mode: u32,
     /// Whether it is a link.
     pub link: bool,
+    /// Whether it is marked as one not to show. One that is only called so need not be.
+    pub hidden: bool,
+    /// Whether it is marked as the system's own.
+    pub system: bool,
     /// Its owner's number.
     pub owner: u32,
     /// Its length in bytes.
@@ -51,6 +67,8 @@ impl Default for About {
         Self {
             mode: 0,
             link: false,
+            hidden: false,
+            system: false,
             owner: u32::MAX,
             size: 0,
             modified: None,
@@ -95,14 +113,15 @@ const LONGEST: usize = u16::MAX as usize;
 
 impl Record {
     fn new(name: &[u8], name_at: u32, about: &About, inside_hidden: bool) -> Self {
-        let folder = FileType::from_raw_mode(about.mode) == FileType::Directory;
+        let folder = about.mode & kind::MASK == kind::FOLDER;
         let program = is_program(about.mode, folder);
         let mut flags = 0;
         for (on, flag) in [
             (folder, flag::FOLDER),
             (about.link, flag::LINK),
-            (name.first() == Some(&b'.'), flag::HIDDEN),
+            (about.hidden || names::is_hidden(name), flag::HIDDEN),
             (inside_hidden, flag::INSIDE_HIDDEN),
+            (about.system, flag::SYSTEM),
         ] {
             flags |= if on { flag } else { 0 };
         }
@@ -162,21 +181,23 @@ impl Builder {
     /// A batch of the root's own items.
     pub fn top() -> Self {
         let mut builder = Self::default();
-        builder.folder(Path::new(""));
+        builder.folder(Path::new(""), false);
         builder
     }
 
-    /// The items that follow are in this folder, `below` the root.
-    pub fn folder(&mut self, below: &Path) {
-        let bytes = below.as_os_str().as_bytes();
+    /// The items that follow are in this folder, `below` the root. `is_hidden` when it, or one
+    /// above it, is marked as one not to show; what they are called is seen to here.
+    pub fn folder(&mut self, below: &Path, is_hidden: bool) {
+        let bytes = below.as_os_str().as_encoded_bytes();
         self.parents.push(Parent {
             path_at: self.names.len() as u32,
             path_len: bytes.len() as u32,
             first: self.records.len() as u32,
             depth: depth(below),
-            hidden: below
-                .components()
-                .any(|part| part.as_os_str().as_bytes().starts_with(b".")),
+            hidden: is_hidden
+                || below
+                    .components()
+                    .any(|part| names::is_hidden(part.as_os_str().as_encoded_bytes())),
         });
         self.names.extend_from_slice(bytes);
     }
@@ -232,7 +253,7 @@ fn depth(below: &Path) -> u16 {
 }
 
 fn is_program(mode: u32, folder: bool) -> bool {
-    !folder && FileType::from_raw_mode(mode) == FileType::RegularFile && mode & 0o111 != 0
+    !folder && mode & kind::MASK == kind::FILE && mode & 0o111 != 0
 }
 
 impl Batch {
@@ -252,9 +273,9 @@ impl Batch {
     }
 
     fn parent_path(&self, parent: &Parent) -> &Path {
-        Path::new(OsStr::from_bytes(
-            self.bytes(parent.path_at, parent.path_len as usize),
-        ))
+        // It was a path when it came in.
+        let path = names::borrowed(self.bytes(parent.path_at, parent.path_len as usize));
+        path.map_or(Path::new(""), Path::new)
     }
 
     fn parent_of(&self, local: u32) -> Option<&Parent> {
@@ -363,10 +384,10 @@ impl<'a> Item<'a> {
 
     /// Whether it is a link to nothing.
     pub fn is_broken(&self) -> bool {
-        self.file_type() == FileType::Symlink
+        self.mode() & kind::MASK == kind::LINK
     }
 
-    /// Whether its name begins with a dot.
+    /// Whether it is not to be shown: by its name, or as it is marked.
     pub fn is_hidden(&self) -> bool {
         self.flag(flag::HIDDEN)
     }
@@ -384,22 +405,19 @@ impl<'a> Item<'a> {
     /// Whether it is what programs leave behind rather than what a person made: a backup copy, a
     /// socket, a device.
     pub fn is_system(&self) -> bool {
-        self.special().is_some()
+        self.flag(flag::SYSTEM)
+            || self.special().is_some()
             || self.name().ends_with(b"~")
             || self.extension().eq_ignore_ascii_case(b"bak")
     }
 
-    fn file_type(&self) -> FileType {
-        FileType::from_raw_mode(self.mode())
-    }
-
     /// What it is called when it is neither file nor folder.
     pub fn special(&self) -> Option<&'static str> {
-        match self.file_type() {
-            FileType::Socket => Some("Socket"),
-            FileType::Fifo => Some("Pipe"),
-            FileType::BlockDevice => Some("Block device"),
-            FileType::CharacterDevice => Some("Character device"),
+        match self.mode() & kind::MASK {
+            kind::SOCKET => Some("Socket"),
+            kind::PIPE => Some("Pipe"),
+            kind::BLOCKS => Some("Block device"),
+            kind::CHARACTERS => Some("Character device"),
             _ => None,
         }
     }
@@ -474,7 +492,7 @@ impl<'a> Item<'a> {
             return place.to_path_buf();
         }
         let below = self.folder();
-        let name = OsStr::from_bytes(self.name());
+        let name = names::os(self.name());
         let mut path = PathBuf::with_capacity(
             root.as_os_str().len() + below.as_os_str().len() + name.len() + 2,
         );
@@ -628,11 +646,16 @@ impl Listing {
             if names.len() < 8 {
                 self.each(items, |id, item| {
                     let name = item.name();
-                    found.extend(names.iter().any(|n| n.as_bytes() == name).then_some(id));
+                    found.extend(
+                        names
+                            .iter()
+                            .any(|n| n.as_encoded_bytes() == name)
+                            .then_some(id),
+                    );
                 });
             } else {
                 let names: std::collections::HashSet<&[u8]> =
-                    names.iter().map(|name| name.as_bytes()).collect();
+                    names.iter().map(|name| name.as_encoded_bytes()).collect();
                 self.each(items, |id, item| {
                     found.extend(names.contains(item.name()).then_some(id));
                 });
@@ -730,7 +753,7 @@ impl Folders<'_> {
     /// The numbers of the items in the folder that is itself the item `id`.
     pub fn inside(&self, id: u32) -> Option<std::ops::Range<u32>> {
         let item = self.listing.item(id).filter(Item::is_folder)?;
-        self.items(&item.folder().join(OsStr::from_bytes(item.name())))
+        self.items(&item.folder().join(names::os(item.name())))
     }
 }
 
@@ -744,11 +767,11 @@ mod tests {
         builder.item(b"a", &About::made_up(true, 0, None));
         builder.item(b"Photo.JPG", &About::made_up(false, 5, Some(7)));
         listing.push(builder.finish());
-        builder.folder(Path::new("a"));
+        builder.folder(Path::new("a"), false);
         builder.item(b"b", &About::made_up(true, 0, None));
         builder.item(b"x", &About::made_up(false, 1, None));
         listing.push(builder.finish());
-        builder.folder(Path::new("a/b"));
+        builder.folder(Path::new("a/b"), false);
         builder.item(b"x", &About::made_up(false, 2, None));
         listing.push(builder.finish());
         listing
@@ -817,7 +840,7 @@ mod tests {
     fn a_folder_is_read_again_in_place() {
         let mut listing = sample();
         let mut builder = Builder::default();
-        builder.folder(Path::new("a"));
+        builder.folder(Path::new("a"), false);
         builder.item(b"new", &About::default());
         assert!(listing.replace(Path::new("a"), builder.finish()));
         assert_eq!(listing.end(), 4);
@@ -830,10 +853,17 @@ mod tests {
     #[test]
     fn hidden_folders_hide_what_is_in_them() {
         let mut builder = Builder::default();
-        builder.folder(Path::new("a/.git"));
+        builder.folder(Path::new("a/.git"), false);
         builder.item(b"x", &About::default());
-        builder.folder(Path::new("a/b"));
+        builder.folder(Path::new("a/b"), false);
         builder.item(b".x", &About::default());
+        let marked = About {
+            hidden: true,
+            ..About::default()
+        };
+        builder.item(b"y", &marked);
+        builder.folder(Path::new("a/marked"), true);
+        builder.item(b"z", &About::default());
         let mut listing = Listing::new(Path::new("/"));
         listing.push(builder.finish());
         let of = |id| {
@@ -841,7 +871,10 @@ mod tests {
                 .item(id)
                 .map(|item| (item.is_hidden(), item.is_inside_hidden()))
         };
-        assert_eq!((of(0), of(1)), (Some((false, true)), Some((true, false))));
+        let dots = maia_base::can::DOTS_HIDE;
+        assert_eq!(of(0), Some((false, dots)));
+        assert_eq!(of(1), Some((dots, false)));
+        assert_eq!((of(2), of(3)), (Some((true, false)), Some((false, true))));
         assert_eq!(listing.path(1).unwrap(), Path::new("/a/b/.x"));
     }
 

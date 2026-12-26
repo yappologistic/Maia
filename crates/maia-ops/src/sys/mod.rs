@@ -1,8 +1,11 @@
 //! What differs between the systems.
 //!
 //! - `copying`: one file into another, with all that is known of it
+//! - `disks`: which disk is under a path
 //! - `trash`: where a system keeps what was thrown away, and how it gets there
 
+#[cfg(not(target_os = "linux"))]
+mod others;
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
 mod system;
@@ -15,4 +18,4 @@ mod system;
 #[cfg(unix)]
 mod unix;
 
-pub(crate) use system::{copying, trash};
+pub(crate) use system::{copying, disks, trash};

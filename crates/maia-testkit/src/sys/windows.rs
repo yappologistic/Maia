@@ -63,6 +63,13 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     made.is_ok() && at.symlink_metadata().is_ok()
 }
 
+pub(super) fn hide_dotted(at: &Path) {
+    let mark = Tools::system().tool("attrib").expect("attrib");
+    let at: PathBuf = at.components().collect();
+    let done = mark.arg("+h").arg(at).run().expect("a mark");
+    assert!(done.ok(), "{done:?}");
+}
+
 pub(super) fn make_pipe(_: &Path) -> bool {
     false
 }

@@ -244,7 +244,7 @@ impl App {
             .filter(|root| path.starts_with(root))
             .max_by_key(|root| root.components().count())
             .cloned()
-            .unwrap_or_else(|| "/".into())
+            .unwrap_or_else(|| maia_base::paths::top(path).into())
     }
 
     /// The folder that the keyboard is at in `tab`, when it can be looked into.

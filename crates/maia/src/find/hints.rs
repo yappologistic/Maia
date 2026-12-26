@@ -1,9 +1,7 @@
 //! The language of the filter: its colours, what it knows, and what is wrong with what was typed.
 
-use std::path::Path;
-
+use maia_base::people;
 use maia_base::say;
-use maia_fs::people;
 use maia_fs::query::{Filter, parse};
 use maia_ui::{IconButton, Item, Look, icons, line, style, words};
 use rune::{El, Span, TextEdit, Tx};
@@ -185,15 +183,9 @@ impl App {
         tx.focus_when_shown(filter_key(panel), false);
     }
 
-    /// The folder that is typed as `text`: from the home folder on, with `~`, or whole.
+    /// The folder that is typed as `text`, from the home folder on unless it is whole.
     pub(super) fn folder_typed(&self, text: &str) -> std::path::PathBuf {
-        let (text, home) = (text.trim(), &self.engines.around.folders.home);
-        match text.strip_prefix('~') {
-            Some("") => home.clone(),
-            Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-            // Taken from the home folder unless it is whole.
-            _ => home.join(Path::new(text)),
-        }
+        self.engines.around.folders.home.join(self.expand(text))
     }
 }
 

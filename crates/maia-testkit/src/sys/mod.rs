@@ -17,11 +17,11 @@ pub use linux::SilentDisk;
 #[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
-use unix::{link_program, make_link, make_pipe, write_program, write_script};
+use unix::{hide_dotted, link_program, make_link, make_pipe, write_program, write_script};
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
-use windows::{link_program, make_link, make_pipe, write_program, write_script};
+use windows::{hide_dotted, link_program, make_link, make_pipe, write_program, write_script};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
@@ -58,6 +58,12 @@ pub fn lend_with(folder: &Path, name: &str, variables: &[(&str, &OsStr)]) -> boo
 /// does not let this person make any: Windows asks for a right that not everybody has.
 pub fn link(to: impl AsRef<Path>, at: &Path) -> bool {
     make_link(to.as_ref(), at)
+}
+
+/// Has the system hide what is at `at`. Its name begins with a dot, which is all it takes on Linux
+/// and macOS; Windows wants a mark too.
+pub fn hide(at: &Path) {
+    hide_dotted(at);
 }
 
 /// Makes a named pipe, which whoever opens it the usual way waits for. False on a system that has

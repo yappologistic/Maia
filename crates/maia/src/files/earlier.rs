@@ -122,9 +122,12 @@ impl Earlier {
 /// The last two folders of `path`: they say well enough where it is.
 fn end_of(path: &Path) -> String {
     let short = maia_base::paths::short(path);
-    let parts: Vec<&str> = short.split('/').filter(|part| !part.is_empty()).collect();
+    let parts: Vec<_> = Path::new(&short).components().collect();
     match parts.as_slice() {
-        [.., one, two] if parts.len() > 2 => format!("{one}/{two}"),
+        [.., one, two] if parts.len() > 2 => {
+            let end: PathBuf = [one, two].into_iter().collect();
+            end.display().to_string()
+        }
         _ => short,
     }
 }

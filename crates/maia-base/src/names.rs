@@ -1,12 +1,64 @@
 //! File names: how they sort, and what their extension is.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 /// The name that `bytes` are, as [`std::ffi::OsStr::as_encoded_bytes`] gives them: any at all on
 /// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
 pub fn from_bytes(bytes: Vec<u8>) -> OsString {
     crate::sys::disk::name(bytes)
+}
+
+/// The name that `bytes` already are. `None` when no name of this system has such bytes, which
+/// can only be when they come from elsewhere, such as an archive.
+pub fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    crate::sys::disk::borrowed(bytes)
+}
+
+/// The name that `bytes` are or, when they are none, the closest one there is.
+pub fn os(bytes: &[u8]) -> Cow<'_, OsStr> {
+    borrowed(bytes).map_or_else(|| from_bytes(bytes.to_vec()).into(), Cow::Borrowed)
+}
+
+/// Whether the system takes a name for one that is not to be shown.
+pub fn is_hidden(name: &[u8]) -> bool {
+    crate::can::DOTS_HIDE && name.first() == Some(&b'.')
+}
+
+/// Why nothing here can be called by a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    /// It has this in it, which stands for something else in a path.
+    Letter(char),
+    /// It ends in a dot or a space, which most programs here leave out, and then find nothing.
+    End,
+    /// The system has this name for a device.
+    Device,
+    /// No disk takes one as long.
+    Length,
+}
+
+impl std::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Letter(letter) if letter.is_control() => {
+                f.write_str("A name can't have a letter in it that is not seen")
+            }
+            Self::Letter(letter) => write!(f, "A name can't have “{letter}” in it"),
+            Self::End => f.write_str("A name can't end in a dot or a space"),
+            Self::Device => f.write_str("The system keeps this name for itself"),
+            Self::Length => f.write_str("That name is too long"),
+        }
+    }
+}
+
+impl std::error::Error for Unfit {}
+
+/// What keeps `name` from being the name of a file on this system. One that is there already may
+/// have such a name all the same: another system wrote it.
+pub fn unfit(name: &OsStr) -> Option<Unfit> {
+    crate::sys::disk::unfit(name)
 }
 
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a
@@ -228,6 +280,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_is_told() {
+        for name in ["a", "a.txt", ".hidden", "é ñ", "console", "com", "a b.c"] {
+            assert_eq!(unfit(OsStr::new(name)), None, "{name}");
+        }
+        assert_eq!(unfit(OsStr::new("a/b")), Some(Unfit::Letter('/')));
+        assert_eq!(unfit(OsStr::new("a\0")), Some(Unfit::Letter('\0')));
+        assert_eq!(unfit(OsStr::new(&"x".repeat(255))), None);
+        assert_eq!(unfit(OsStr::new(&"x".repeat(256))), Some(Unfit::Length));
     }
 
     #[test]
