@@ -22,6 +22,7 @@ pub(crate) const VANISHING: &str = "vanishing";
 
 /// One named so takes until the folder that its copy is made in has the second name.
 pub(crate) const FOLLOWING: &str = "following";
+#[cfg(unix)]
 pub(crate) const ELSEWHERE: &str = "elsewhere";
 
 /// What goes into a folder named so is copied, but never known to be on its disk.
@@ -53,8 +54,15 @@ fn is_elsewhere(to: Side<'_>) -> bool {
     path.ends_with(ELSEWHERE)
 }
 
-/// It cannot get one while it is open, or nobody can say so.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn is_elsewhere(to: Side<'_>) -> bool {
+    use std::os::fd::AsFd;
+    let path = rustix::fs::getpath(to.folder.as_fd()).unwrap();
+    path.to_bytes().ends_with(ELSEWHERE.as_bytes())
+}
+
+/// It cannot get one while it is open.
+#[cfg(windows)]
 fn is_elsewhere(_: Side<'_>) -> bool {
     true
 }
@@ -209,11 +217,14 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
     let place = place.enter().unwrap().beside("last.txt");
     drop(place.folder().new_file(place.name()).unwrap());
     copy_one(&f, "from", "to", Purpose::Copy).unwrap();
+    drop(place);
     let mut place = f.place("to");
     for _ in 0..30 {
         place = place.enter().unwrap().beside(name);
     }
     assert!(place.enter().unwrap().beside("last.txt").look().is_ok());
+    // Windows takes no folder away that is open to be worked in.
+    drop(place);
     // And gone again, for the end of this test too.
     for name in ["from", "to"] {
         remove::ours(&f.place(name)).unwrap();

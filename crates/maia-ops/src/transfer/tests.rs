@@ -10,7 +10,9 @@ use maia_base::work::Cancel;
 use maia_testkit::{link, no_text, pipe};
 
 use super::*;
-use crate::copy::tests::{ELSEWHERE, FOLLOWING, SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
+#[cfg(unix)]
+use crate::copy::tests::{ELSEWHERE, FOLLOWING};
+use crate::copy::tests::{SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, read, tree, until, write};
 use crate::job::{Engine, Note, Outcome, Remark, Task};
 use crate::sys::trash::tests::on_disk;
@@ -307,42 +309,51 @@ fn copies_are_read_back_when_asked() {
     let bad = format!("{SPOILED} photo.jpg");
     f.write(&format!("bad/{bad}"), "photo");
     f.write("bad/keep.txt", "keep");
-    f.folder("out");
+    // Where a disk has the bytes twice for the asking there is nothing to be read back.
+    let far = f.far.clone().unwrap_or_else(|| f.folder("far"));
+    let out = far.join("out");
+    let there = far.join("there");
+    fs::create_dir_all(there.join("bad")).unwrap();
+    fs::create_dir(&out).unwrap();
+    let into = |to: &Path, names: &[&str]| {
+        let sources = names.iter().map(|name| f.path(name)).collect();
+        Transfer::new(sources, to)
+    };
+    let into_out = |names: &[&str]| Task::Copy(into(&out, names));
     let checked = |task: Task| {
         let job = f.engine.start(task, true);
         (job.wait(), job.progress())
     };
-    let (outcome, progress) = checked(Task::Copy(copying(&f, &["big.bin", "box"], "out")));
+    let (outcome, progress) = checked(into_out(&["big.bin", "box"]));
     assert!(outcome.is_ok(), "{}", texts(&outcome));
     let twice = 2 * (big.len() as u64 + 2);
     assert_eq!((progress.bytes.done, progress.bytes.total), (twice, twice));
-    assert!(fs::read(f.path("out/big.bin")).unwrap() == big);
+    assert!(fs::read(out.join("big.bin")).unwrap() == big);
 
     let text = "read back from the disk differently";
-    let (outcome, _) = checked(Task::Copy(copying(&f, &["bad"], "out")));
+    let (outcome, _) = checked(into_out(&["bad"]));
     assert!(
         outcome.problems.len() == 1 && texts(&outcome).contains(text),
         "{}",
         texts(&outcome)
     );
-    assert!(!f.path("out/bad").exists());
+    assert!(!out.join("bad").exists());
     // Not asked for, nobody sees it.
-    assert!(f.run(Task::Copy(copying(&f, &["bad"], "out"))).is_ok());
+    assert!(f.run(into_out(&["bad"])).is_ok());
     assert_ne!(f.read("bad/keep.txt"), "");
 
     // Merged over a good one: that one stays where it is, and in no trash.
-    f.write(&format!("there/bad/{bad}"), "the old photo");
-    let merge = all(copying(&f, &["bad"], "there"), Conflict::Merge);
+    fs::write(there.join("bad").join(&bad), "the old photo").unwrap();
+    let merge = all(into(&there, &["bad"]), Conflict::Merge);
     let (outcome, _) = checked(Task::Copy(merge));
     assert!(texts(&outcome).contains(text));
-    assert_eq!(
-        tree(&f.path("there/bad")),
-        [format!("{bad}: the old photo")]
-    );
+    assert_eq!(tree(&there.join("bad")), [format!("{bad}: the old photo")]);
     assert_eq!(f.trash.list().len(), 0);
 
-    let Some(far) = &f.far else { return };
-    let away = |name: &str| Task::Move(Transfer::new(vec![f.path(name)], far));
+    if f.far.is_none() {
+        return;
+    }
+    let away = |name: &str| Task::Move(into(&far, &[name]));
     let (outcome, _) = checked(away("bad"));
     assert_eq!(outcome.problems.len(), 1);
     assert!(f.path("bad").join(&bad).exists() && !far.join("bad").exists());
@@ -406,6 +417,16 @@ fn the_original_stays_when_the_copy_may_not_be_on_the_other_disk() {
     assert_eq!(f.trash.list().len(), 0);
 }
 
+type Way = fn(Transfer) -> Task;
+
+/// A folder, on another disk if there is one, and the ways to get there that make copies.
+fn where_copies_are_made(f: &Fixture) -> (PathBuf, &'static [Way]) {
+    match &f.far {
+        Some(far) => (far.clone(), &[Task::Copy, Task::Move]),
+        None => (f.folder("dst"), &[Task::Copy]),
+    }
+}
+
 #[test]
 fn cancelled_in_the_middle_nothing_half_done_is_left() {
     let f = Fixture::new("cancel");
@@ -413,9 +434,9 @@ fn cancelled_in_the_middle_nothing_half_done_is_left() {
     f.write(&format!("src/2 folder/{STUCK}"), "never ends");
     f.write("src/2 folder/a.txt", "a");
     f.write("src/3.txt", "three");
-    let into = f.far.clone().unwrap_or_else(|| f.folder("dst"));
+    let (into, tasks) = where_copies_are_made(&f);
     let names = ["src/1.txt", "src/2 folder", "src/3.txt"];
-    for task in [Task::Copy, Task::Move] {
+    for &task in tasks {
         write(&into.join("1.txt"), "was there");
         let mut transfer = copying(&f, &names, "x");
         transfer.into.clone_from(&into);
@@ -436,14 +457,14 @@ fn cancelled_in_the_middle_nothing_half_done_is_left() {
         fs::remove_file(into.join("1 (1).txt")).unwrap();
     }
     // The one that was moved whole is gone from where it was.
-    assert!(!f.path("src/1.txt").exists());
+    assert_eq!(f.path("src/1.txt").exists(), tasks.len() == 1);
 }
 
 #[test]
 fn what_vanishes_on_the_way_is_said_and_the_rest_arrives() {
     let f = Fixture::new("vanishing");
-    let into = f.far.clone().unwrap_or_else(|| f.folder("dst"));
-    for task in [Task::Copy, Task::Move] {
+    let (into, tasks) = where_copies_are_made(&f);
+    for &task in tasks {
         f.write(&format!("src/1 folder/{VANISHING}"), "whole");
         f.write("src/1 folder/z.txt", "z");
         f.write("src/2.txt", "two");
@@ -637,6 +658,8 @@ fn what_is_replaced_on_a_disk_without_a_trash_is_said_to_be_gone() {
     );
 }
 
+/// Windows moves no folder that is worked in.
+#[cfg(unix)]
 #[test]
 fn a_move_keeps_the_original_when_the_folder_it_merges_into_moves_away() {
     let f = Fixture::new("merge-moved");

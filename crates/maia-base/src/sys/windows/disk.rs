@@ -6,6 +6,7 @@ use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf, Prefix};
+use std::time::Duration;
 
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
@@ -57,16 +58,41 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
         .open(folder.join(".turn"));
     made.map_err(|error| {
         // The second is said of one that is just going away.
-        let taken = [ERROR_SHARING_VIOLATION.0, ERROR_ACCESS_DENIED.0];
-        let taken = taken.map(|code| code as i32);
-        match error.raw_os_error() {
-            Some(code) if taken.contains(&code) => TryLockError::WouldBlock,
-            _ => TryLockError::Error(error),
+        if is_held(&error) {
+            TryLockError::WouldBlock
+        } else {
+            TryLockError::Error(error)
         }
     })
 }
 
+/// How many milliseconds are waited for a folder that cannot be moved. Whoever looks at new files,
+/// as programs against viruses do, keeps the folder they are in where it is for a moment.
+const WAITS: [u64; 5] = [5, 15, 40, 80, 160];
+
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut waits = WAITS.into_iter();
+    loop {
+        let error = match move_new(from, to) {
+            Err(error) if is_held(&error) && from.is_dir() => error,
+            done => return done,
+        };
+        let Some(wait) = waits.next() else {
+            return Err(error);
+        };
+        std::thread::sleep(Duration::from_millis(wait));
+    }
+}
+
+/// Whether somebody has it open, or something in it.
+fn is_held(error: &io::Error) -> bool {
+    let codes = [ERROR_SHARING_VIOLATION, ERROR_ACCESS_DENIED].map(|code| code.0 as i32);
+    error
+        .raw_os_error()
+        .is_some_and(|code| codes.contains(&code))
+}
+
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     let (from, to) = (wide::path(from)?, wide::path(to)?);
     // SAFETY: both texts end in a nul and live through the call. Without the flag that says so
     // nothing is written over, and nothing is copied to another disk.

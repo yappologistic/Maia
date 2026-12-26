@@ -165,7 +165,7 @@ fn a_name_that_cannot_be_used_says_why() {
         "as it would be named"
     );
     assert_eq!(say("..").unwrap(), "“..” is the folder itself");
-    assert_eq!(say(&"é".repeat(128)).unwrap(), "That name is too long");
+    assert_eq!(say(&"é".repeat(256)).unwrap(), "That name is too long");
     assert_eq!(
         (say("c.txt"), say("a.txt")),
         (None, None),

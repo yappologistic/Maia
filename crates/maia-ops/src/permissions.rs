@@ -127,6 +127,11 @@ mod tests {
         assert_eq!(said(false), "u+xs,g+x,g-w,o+x,o-w");
         assert_eq!(said(true), "u+Xs,g+X,g-w,o+X,o-w");
         assert_eq!(Change::default().symbolic(true), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_owner_is_given_by_name() {
         let owner = Change {
             set: 0o100,
             owner: Some(0),
