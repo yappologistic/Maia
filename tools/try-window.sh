@@ -42,21 +42,21 @@ types() {
 }
 
 files=$work/Garden
-mkdir -p "$files/Letters" "$files/Pictures" "$work/ready" "$work/home"
+mkdir -p "$files/Letters" "$files/Pictures" "$work/ready" "$work/own"
 printf '# The garden\n\nWhat grows where.\n' > "$files/Readme.md"
 for name in Apples Beans Carrots Dill; do echo "$name" > "$files/$name.txt"; done
 cp assets/maia.png "$files/Pictures/Flower.png"
 
-RUNE_READY_DIR=$(native "$work/ready") HOME=$(native "$work/home") \
-  XDG_CONFIG_HOME=$(native "$work/home/config") XDG_DATA_HOME=$(native "$work/home/data") \
-  XDG_STATE_HOME=$(native "$work/home/state") XDG_CACHE_HOME=$(native "$work/home/cache") \
+RUNE_READY_DIR=$(native "$work/ready") HOME=$(native "$work/own") \
+  XDG_CONFIG_HOME=$(native "$work/own/config") XDG_DATA_HOME=$(native "$work/own/data") \
+  XDG_STATE_HOME=$(native "$work/own/state") XDG_CACHE_HOME=$(native "$work/own/cache") \
   "$program" "$(native "$files")" > "$work/said" 2>&1 &
 running=$!
 
 fail() {
   echo "$1" >&2
   cat "$work/said" >&2
-  find "$work/home" -name crash.log -exec cat {} + >&2
+  find "$work/own" -name crash.log -exec cat {} + >&2
   shot failed || true
   kill "$running" 2> /dev/null || true
   exit 1
@@ -83,6 +83,6 @@ else
 fi
 for _ in $(seq 40); do kill -0 "$running" 2> /dev/null || break; sleep 0.5; done
 kill -0 "$running" 2> /dev/null && fail "it did not go when asked"
-[ -z "$(find "$work/home" -name crash.log)" ] || fail "it crashed"
+[ -z "$(find "$work/own" -name crash.log)" ] || fail "it crashed"
 rm -rf "$work"
 echo "the window opened, listened and closed"
