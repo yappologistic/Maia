@@ -140,38 +140,7 @@ pub fn plan(from: &Path, to: &Path, cancel: &Cancel) -> Option<Plan> {
         let Some((here, there)) = pair.open(|side| lock(&found).unreadable.push(side)) else {
             return;
         };
-        let mut plan = Plan::default();
-        let mut below = Vec::new();
-        for (name, about) in &here.entries {
-            let name = Path::new(name);
-            let both = || (pair.from.join(name), pair.to.join(name));
-            match there.entries.get(name.as_os_str()) {
-                None => plan.copy.push(both()),
-                Some(other) if about.is_folder() && other.is_folder() => {
-                    let (from, to) = both();
-                    let above = (Arc::clone(&here.folder), Arc::clone(&there.folder));
-                    below.push(Pair {
-                        above: Some(above),
-                        name: name.to_path_buf(),
-                        from,
-                        to,
-                    });
-                }
-                Some(other)
-                    if about.is_folder() != other.is_folder()
-                        || newer(Some(about.modified), Some(other.modified)) =>
-                {
-                    plan.update.push(both());
-                }
-                Some(other) if about.kind != other.kind || about.size != other.size => {
-                    plan.differs.push(both().1);
-                }
-                Some(_) => {}
-            }
-        }
-        let extra = there.entries.keys();
-        let extra = extra.filter(|name| !here.entries.contains_key(*name));
-        plan.extra.extend(extra.map(|name| pair.to.join(name)));
+        let (mut plan, below) = pair.plan(&here, &there);
         let mut found = lock(&found);
         found.copy.append(&mut plan.copy);
         found.update.append(&mut plan.update);
@@ -270,6 +239,43 @@ impl Pair {
         let here = read(self.above.as_ref().map(|above| &above.0), &self.from);
         let there = read(self.above.as_ref().map(|above| &above.1), &self.to);
         here.zip(there)
+    }
+
+    /// What is to be done with what is right in them, and the folders that both have.
+    fn plan(&self, here: &Side, there: &Side) -> (Plan, Vec<Self>) {
+        let mut plan = Plan::default();
+        let mut below = Vec::new();
+        for (name, about) in &here.entries {
+            let name = Path::new(name);
+            let both = || (self.from.join(name), self.to.join(name));
+            match there.entries.get(name.as_os_str()) {
+                None => plan.copy.push(both()),
+                Some(other) if about.is_folder() && other.is_folder() => {
+                    let (from, to) = both();
+                    let above = (Arc::clone(&here.folder), Arc::clone(&there.folder));
+                    below.push(Self {
+                        above: Some(above),
+                        name: name.to_path_buf(),
+                        from,
+                        to,
+                    });
+                }
+                Some(other)
+                    if about.is_folder() != other.is_folder()
+                        || newer(Some(about.modified), Some(other.modified)) =>
+                {
+                    plan.update.push(both());
+                }
+                Some(other) if about.kind != other.kind || about.size != other.size => {
+                    plan.differs.push(both().1);
+                }
+                Some(_) => {}
+            }
+        }
+        let extra = there.entries.keys();
+        let extra = extra.filter(|name| !here.entries.contains_key(*name));
+        plan.extra.extend(extra.map(|name| self.to.join(name)));
+        (plan, below)
     }
 }
 

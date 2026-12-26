@@ -114,6 +114,14 @@ pub(crate) struct Copier<'a> {
     settle_each: bool,
 }
 
+/// Where the copy of a folder is made.
+struct Placed {
+    name: OsString,
+    path: PathBuf,
+    /// The folder was there, and stays as it is.
+    merging: bool,
+}
+
 /// How a piece is doing, for the threads that work on it.
 #[derive(Debug, Default)]
 struct Item {
@@ -318,6 +326,66 @@ impl<'a> Copier<'a> {
         }
     }
 
+    /// Makes a folder for the copy of the one at `from`, or takes the one that is there.
+    fn new_folder(
+        &self,
+        from: Side<'_>,
+        to: Side<'_>,
+        merge: bool,
+        item: &Item,
+    ) -> io::Result<Placed> {
+        let mut merging = false;
+        let mut replaces = false;
+        let mut path = to.full();
+        let mut name = to.name.to_owned();
+        let mut fresh = merge.then(|| lock(&item.fresh));
+        let id = |name: &OsStr| to.folder.look(name).map(|about| about.id);
+        let is_taken = |error: &io::Error| error.kind() == io::ErrorKind::AlreadyExists;
+        // Open to us alone until it is whole.
+        match to.folder.new_folder(&name) {
+            Ok(()) => {}
+            Err(error)
+                if is_taken(&error)
+                    && fresh.as_ref().map_or(item.top.get().is_some(), |fresh| {
+                        id(&name).is_ok_and(|id| fresh.contains(&id))
+                    }) =>
+            {
+                name = self.another_name(from, to, |to| to.folder.new_folder(to.name))?;
+                path = to.path.join(&name);
+            }
+            Err(error) if merge && is_taken(&error) => {
+                if what(to)? == Kind::Folder {
+                    merging = true;
+                } else {
+                    // A folder where something else was: made beside it, and put in its place
+                    // once whole.
+                    name = part_name(&name);
+                    replaces = true;
+                    to.folder.new_folder(&name)?;
+                    let target = std::mem::replace(&mut path, to.path.join(&name));
+                    lock(&item.parts).push(Part {
+                        from: from.full(),
+                        now: path.clone(),
+                        to: target,
+                    });
+                }
+            }
+            Err(error) => return Err(error),
+        }
+        if let Some(fresh) = fresh.as_mut().filter(|_| !merging) {
+            fresh.insert(id(&name)?);
+        }
+        drop(fresh);
+        if !merging && !replaces && (merge || item.top.get().is_none()) {
+            lock(&item.made).push((from.full(), path.clone()));
+        }
+        Ok(Placed {
+            name,
+            path,
+            merging,
+        })
+    }
+
     /// Makes the folder `to` and hands on what is in `from`.
     fn folder<'i>(
         &self,
@@ -335,55 +403,12 @@ impl<'a> Copier<'a> {
                 "a folder can't be copied into itself",
             ));
         }
-        let mut merging = false;
-        let mut replaces = false;
-        let mut to_path = to.full();
-        let part;
-        let mut name = to.name;
-        let mut fresh = merge.then(|| lock(&item.fresh));
-        let id = |name| to.folder.look(name).map(|about| about.id);
-        let is_taken = |error: &io::Error| error.kind() == io::ErrorKind::AlreadyExists;
-        // Open to us alone until it is whole.
-        match to.folder.new_folder(name) {
-            Ok(()) => {}
-            Err(error)
-                if is_taken(&error)
-                    && fresh.as_ref().map_or(item.top.get().is_some(), |fresh| {
-                        id(name).is_ok_and(|id| fresh.contains(&id))
-                    }) =>
-            {
-                part = self.another_name(from, to, |to| to.folder.new_folder(to.name))?;
-                name = &part;
-                to_path = to.path.join(name);
-            }
-            Err(error) if merge && is_taken(&error) => {
-                if what(to)? == Kind::Folder {
-                    merging = true;
-                } else {
-                    // A folder where something else was: made beside it, and put in its place
-                    // once whole.
-                    part = part_name(name);
-                    name = &part;
-                    replaces = true;
-                    to.folder.new_folder(name)?;
-                    let target = std::mem::replace(&mut to_path, to.path.join(name));
-                    lock(&item.parts).push(Part {
-                        from: from.full(),
-                        now: to_path.clone(),
-                        to: target,
-                    });
-                }
-            }
-            Err(error) => return Err(error),
-        }
-        if let Some(fresh) = fresh.as_mut().filter(|_| !merging) {
-            fresh.insert(id(name)?);
-        }
-        drop(fresh);
-        if !merging && !replaces && (merge || item.top.get().is_none()) {
-            lock(&item.made).push((from.full(), to_path.clone()));
-        }
-        let target = to.folder.enter(name)?;
+        let Placed {
+            name,
+            path: to_path,
+            merging,
+        } = self.new_folder(from, to, merge, item)?;
+        let target = to.folder.enter(&name)?;
         if item.top.get().is_none() {
             let _ = item.top.set(target.id()?);
         }

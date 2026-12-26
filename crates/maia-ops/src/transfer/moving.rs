@@ -126,20 +126,14 @@ impl<'a> Mover<'a> {
                 }
                 let name = names.os(index);
                 let (one, there) = (inside_from.beside(name), inside_to.beside(name));
-                let is_folder = |at: &Place| at.look().is_ok_and(|at| at.is_folder());
                 let moved = match one.move_to(&there) {
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                        let is_folder = |at: &Place| at.look().is_ok_and(|at| at.is_folder());
                         if is_folder(&one) && is_folder(&there) {
                             folders.push((one, there));
                             continue;
                         }
-                        let done = landing::over_older(&one, &there, &one.path(), self.work);
-                        done.map(|(there, old)| {
-                            if matches!(old, Old::Trashed(_)) {
-                                landed.replaced.push(there.path());
-                            }
-                            there
-                        })
+                        landed.over(self.work, &one, &there, &one.path())
                     }
                     other => other.map(|()| there),
                 };
