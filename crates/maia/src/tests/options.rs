@@ -355,3 +355,12 @@ fn a_sheet_has_the_room_that_a_large_font_leaves_it() {
         stage.press("escape");
     }
 }
+
+#[test]
+fn an_action_can_be_edited_in_a_small_window() {
+    let mut stage = Stage::sized((520.0, 420.0), &["a.txt"]);
+    stage.app().settings.custom_actions = vec![maia_config::settings::CustomAction::default()];
+    stage.run(Command::CustomActions);
+    let [.., high] = stage.rect("actions/form");
+    assert!(high > 100.0, "{high}");
+}

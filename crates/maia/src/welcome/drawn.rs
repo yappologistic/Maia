@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::files::sign;
 
 /// The least width of a card.
-const CARD: f32 = 170.0;
+const CARD: f32 = 150.0;
 /// The room between two.
 const GAP: f32 = 12.0;
 
