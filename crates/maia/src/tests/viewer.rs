@@ -41,6 +41,15 @@ fn the_pictures_of_a_list_are_gone_through() {
     stage.rest();
     stage.click("viewer/small/2");
     assert!(stage.shows("3 / 3"));
+    // Also when nothing was over the picture any more, and with one movement.
+    stage.window.pointer_move(x, y / 2.0);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    stage.rest();
+    stage.window.pointer_move(x, y);
+    stage.rest();
+    stage.click("viewer/small/1");
+    assert!(stage.shows("2 / 3"));
+    stage.click("viewer/small/2");
     let back = stage.called("button", "Previous picture");
     stage.click(&back);
     assert!(stage.shows("2 / 3"));

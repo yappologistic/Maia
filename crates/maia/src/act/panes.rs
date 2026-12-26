@@ -1,5 +1,7 @@
 //! Commands for tabs and panels.
 
+use std::path::PathBuf;
+
 use maia_config::Command;
 use maia_config::settings::NewTabShows;
 use rune::Tx;
@@ -16,12 +18,7 @@ impl App {
         let front = self.panels.now().front();
         match command {
             Command::NewTab => {
-                let to = match &self.settings.new_tab {
-                    NewTabShows::Current => self.tab().path.clone(),
-                    NewTabShows::Home => self.engines.around.folders.home.clone(),
-                    NewTabShows::Computer => place::COMPUTER.into(),
-                    NewTabShows::Custom(path) => path.clone(),
-                };
+                let to = self.where_new_tabs_open();
                 self.new_tab(id, Moment::new(to), true);
             }
             Command::DuplicateTab => {
@@ -35,16 +32,7 @@ impl App {
             Command::CloseOtherTabs => self.shut_tabs(|at| at != front),
             Command::CloseRightTabs => self.shut_tabs(|at| at > front),
             Command::CloseLeftTabs => self.shut_tabs(|at| at < front),
-            Command::CloseAllTabs => {
-                // Pinned ones stay, unless they are all there is.
-                let all = self.panels.now().tabs().iter().all(|tab| tab.pinned);
-                for at in (0..self.panels.now().tabs().len()).rev() {
-                    let tabs = self.panels.get(id).map(Panel::tabs).unwrap_or_default();
-                    if all || tabs.get(at).is_some_and(|tab| !tab.pinned) {
-                        self.close_tab(id, at);
-                    }
-                }
-            }
+            Command::CloseAllTabs => self.close_all_tabs(),
             Command::ReopenTab => {
                 self.reopen(self.closed.len().saturating_sub(1));
             }
@@ -76,19 +64,42 @@ impl App {
             Command::ToggleSidebar => {
                 self.sidebar.open = !self.sidebar.open;
             }
-            Command::ToggleInspector => {
-                // A page beside the list has its place, and gives it up.
-                let was_page = self.tab().has_page_aside() && self.close_page();
-                let panel = self.panels.now_mut();
-                panel.inspector = was_page || !panel.inspector;
-                // Where there is no room for both, it stood in place of the list.
-                panel.tab_mut().come_back();
-            }
+            Command::ToggleInspector => self.toggle_inspector(),
             Command::WidenPage => self.pages.fills = !self.pages.fills,
             Command::Quit => tx.request_quit(),
             _ => return false,
         }
         true
+    }
+
+    fn where_new_tabs_open(&self) -> PathBuf {
+        match &self.settings.new_tab {
+            NewTabShows::Current => self.tab().path.clone(),
+            NewTabShows::Home => self.engines.around.folders.home.clone(),
+            NewTabShows::Computer => place::COMPUTER.into(),
+            NewTabShows::Custom(path) => path.clone(),
+        }
+    }
+
+    /// Pinned ones stay, unless they are all there is.
+    fn close_all_tabs(&mut self) {
+        let id = self.panels.active();
+        let all = self.panels.now().tabs().iter().all(|tab| tab.pinned);
+        for at in (0..self.panels.now().tabs().len()).rev() {
+            let tabs = self.panels.get(id).map(Panel::tabs).unwrap_or_default();
+            if all || tabs.get(at).is_some_and(|tab| !tab.pinned) {
+                self.close_tab(id, at);
+            }
+        }
+    }
+
+    fn toggle_inspector(&mut self) {
+        // A page beside the list has its place, and gives it up.
+        let was_page = self.tab().has_page_aside() && self.close_page();
+        let panel = self.panels.now_mut();
+        panel.inspector = was_page || !panel.inspector;
+        // Where there is no room for both, it stood in place of the list.
+        panel.tab_mut().come_back();
     }
 
     pub(super) fn on_panes(&self, command: Command) -> Option<bool> {
