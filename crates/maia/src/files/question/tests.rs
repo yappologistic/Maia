@@ -116,7 +116,7 @@ fn another_name_is_typed_with_its_extension_kept() {
     it.answer("f2");
     it.0.write("Beds/");
     it.0.press("enter");
-    assert!(it.0.shows("cannot have a /"), "a wrong name was taken");
+    assert!(it.0.shows("can't have “/”"), "a wrong name was taken");
     it.0.window.key(KeyEvent {
         key: Key::Backspace,
         mods: rune::Mods::default(),

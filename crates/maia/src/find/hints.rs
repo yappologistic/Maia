@@ -185,15 +185,9 @@ impl App {
         tx.focus_when_shown(filter_key(panel), false);
     }
 
-    /// The folder that is typed as `text`: from the home folder on, with `~`, or whole.
+    /// The folder that is typed as `text`, from the home folder on unless it is whole.
     pub(super) fn folder_typed(&self, text: &str) -> std::path::PathBuf {
-        let (text, home) = (text.trim(), &self.engines.around.folders.home);
-        match text.strip_prefix('~') {
-            Some("") => home.clone(),
-            Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-            // Taken from the home folder unless it is whole.
-            _ => home.join(Path::new(text)),
-        }
+        self.engines.around.folders.home.join(self.expand(text))
     }
 }
 

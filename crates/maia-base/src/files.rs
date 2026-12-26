@@ -235,6 +235,32 @@ pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
     disk::take_place(new, old, aside)
 }
 
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub fn may_write(path: &Path) -> bool {
+    disk::may_write(path)
+}
+
+/// Makes the folder at `path` for the person only, never one that is there.
+pub fn new_private_folder(path: &Path) -> io::Result<()> {
+    disk::new_private_folder(path)
+}
+
+/// Reads all of `into` from the place `at` of a file.
+pub fn read_exact_at(file: &File, mut into: &mut [u8], mut at: u64) -> io::Result<()> {
+    while !into.is_empty() {
+        match read_at(file, into, at) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(read) => {
+                into = into.split_at_mut(read).1;
+                at += read as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 /// Reads from the place `at` of a file, whatever other threads read of it meanwhile. Gives how
 /// much it was: less than asked for at the end, or at any time.
 pub fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
@@ -375,6 +401,9 @@ mod tests {
         assert_eq!(some, *b"89\0\0");
         assert_eq!(read_at(&file, &mut some, 2).unwrap(), 4);
         assert_eq!(some, *b"2345");
+        read_exact_at(&file, &mut some, 6).unwrap();
+        assert_eq!(some, *b"6789");
+        assert!(read_exact_at(&file, &mut some, 7).is_err());
         assert_eq!(read_at(&file, &mut some, 99).unwrap(), 0);
         drop(file);
         fs::remove_dir_all(at).unwrap();

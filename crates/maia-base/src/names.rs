@@ -26,6 +26,41 @@ pub fn is_hidden(name: &[u8]) -> bool {
     crate::can::DOTS_HIDE && name.first() == Some(&b'.')
 }
 
+/// Why nothing here can be called by a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    /// It has this in it, which stands for something else in a path.
+    Letter(char),
+    /// It ends in a dot or a space, which most programs here leave out, and then find nothing.
+    End,
+    /// The system has this name for a device.
+    Device,
+    /// No disk takes one as long.
+    Length,
+}
+
+impl std::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Letter(letter) if letter.is_control() => {
+                f.write_str("A name can't have a letter in it that is not seen")
+            }
+            Self::Letter(letter) => write!(f, "A name can't have “{letter}” in it"),
+            Self::End => f.write_str("A name can't end in a dot or a space"),
+            Self::Device => f.write_str("The system keeps this name for itself"),
+            Self::Length => f.write_str("That name is too long"),
+        }
+    }
+}
+
+impl std::error::Error for Unfit {}
+
+/// What keeps `name` from being the name of a file on this system. One that is there already may
+/// have such a name all the same: another system wrote it.
+pub fn unfit(name: &OsStr) -> Option<Unfit> {
+    crate::sys::disk::unfit(name)
+}
+
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a
 /// backslash a meaning within the quotes too, so none is left there.
 pub fn shell_word(text: &str) -> String {
@@ -245,6 +280,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_is_told() {
+        for name in ["a", "a.txt", ".hidden", "é ñ", "console", "com", "a b.c"] {
+            assert_eq!(unfit(OsStr::new(name)), None, "{name}");
+        }
+        assert_eq!(unfit(OsStr::new("a/b")), Some(Unfit::Letter('/')));
+        assert_eq!(unfit(OsStr::new("a\0")), Some(Unfit::Letter('\0')));
+        assert_eq!(unfit(OsStr::new(&"x".repeat(255))), None);
+        assert_eq!(unfit(OsStr::new(&"x".repeat(256))), Some(Unfit::Length));
     }
 
     #[test]

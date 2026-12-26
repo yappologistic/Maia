@@ -36,6 +36,7 @@ use windows::Win32::System::SystemServices::{IO_REPARSE_TAG_AF_UNIX, IO_REPARSE_
 
 use super::{disk, links, wide};
 use crate::folder::{About, Id, Kind, Medium};
+use crate::names::unfit;
 
 /// An open folder.
 #[derive(Debug)]
@@ -119,6 +120,16 @@ impl Folder {
         Ok(self.path.join(name))
     }
 
+    /// The path that something new of this `name` gets. A name that other programs would only
+    /// have trouble with is refused, though the disk would take it.
+    fn fresh(&self, name: &OsStr) -> io::Result<PathBuf> {
+        let path = self.at(name)?;
+        match unfit(name) {
+            Some(why) => Err(io::Error::new(io::ErrorKind::InvalidFilename, why)),
+            None => Ok(path),
+        }
+    }
+
     /// Which folder it is.
     pub fn id(&self) -> io::Result<Id> {
         Ok(self.id)
@@ -195,7 +206,7 @@ impl Folder {
             .write(true)
             .create_new(true)
             .share_mode(FILE_SHARE_READ.0);
-        options.open(self.at(name)?)
+        options.open(self.fresh(name)?)
     }
 
     /// The same: who may read it is said by its folder here.
@@ -205,7 +216,7 @@ impl Folder {
 
     /// Makes the folder `name`.
     pub fn new_folder(&self, name: &OsStr) -> io::Result<()> {
-        std::fs::create_dir(self.at(name)?)
+        std::fs::create_dir(self.fresh(name)?)
     }
 
     /// Takes the file or link `name` away; a link goes itself, one to a folder too. That it is
@@ -235,12 +246,17 @@ impl Folder {
 
     /// Moves `name` to `to_name` in `to`, if nothing is there.
     pub fn rename_new(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
-        disk::rename_new(&self.at(name)?, &to.at(to_name)?)
+        disk::rename_new(&self.at(name)?, &to.fresh(to_name)?)
+    }
+
+    /// Makes `name` a link to `target`.
+    pub fn new_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+        links::new(target, &self.fresh(name)?)
     }
 
     /// Makes `to_name` in `to` the link that `name` is, with its dates.
     pub fn copy_link(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
-        links::copy(&self.at(name)?, &to.at(to_name)?)?;
+        links::copy(&self.at(name)?, &to.fresh(to_name)?)?;
         if let Ok(about) = self.look(name) {
             let _ = date(&to.at(to_name)?, &about);
         }

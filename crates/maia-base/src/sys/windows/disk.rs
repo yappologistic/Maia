@@ -3,17 +3,19 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io;
-use std::os::windows::ffi::OsStringExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_DELETE_ON_CLOSE, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-    REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+    FILE_ADD_FILE, FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
+    FILE_WRITE_DATA, MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_IGNORE_MERGE_ERRORS,
+    ReplaceFileW,
 };
 
 use super::wide;
+use crate::names::Unfit;
 
 /// Nothing among the files of a folder makes opening wait here.
 pub(crate) fn without_waiting(options: &mut OpenOptions) -> &mut OpenOptions {
@@ -150,6 +152,58 @@ pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
         .then(|| unsafe { OsStr::from_encoded_bytes_unchecked(bytes) })
 }
 
+pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
+    let bytes = name.as_encoded_bytes();
+    let stands = |byte: &&u8| matches!(byte, 0..32 | b'/') || br#"<>:"|?*\"#.contains(byte);
+    if let Some(&stands) = bytes.iter().find(stands) {
+        return Some(Unfit::Letter(stands.into()));
+    }
+    if name.encode_wide().count() > 255 {
+        return Some(Unfit::Length);
+    }
+    if is_device(&name.to_string_lossy()) {
+        return Some(Unfit::Device);
+    }
+    let last = bytes.last().filter(|last| matches!(last, b'.' | b' '));
+    last.map(|_| Unfit::End)
+}
+
+/// Whether older programs, and older versions of the system, take `name` for a device: whatever
+/// comes after a dot does not count.
+fn is_device(name: &str) -> bool {
+    const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
+    let name = name.split(['.', ':']).next().unwrap_or_default();
+    let name = name.trim_end().to_lowercase();
+    let port = name.strip_prefix("com").or(name.strip_prefix("lpt"));
+    let is_port = port.is_some_and(|number| {
+        let mut letters = number.chars();
+        let one = letters
+            .next()
+            .is_some_and(|one| "0123456789¹²³".contains(one));
+        one && letters.next().is_none()
+    });
+    is_port || DEVICES.contains(&name.as_str())
+}
+
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub(crate) fn may_write(path: &Path) -> bool {
+    // Asked by opening it for that, which changes nothing. No other question tells: who may do
+    // what depends on more than the file.
+    let mut options = OpenOptions::new();
+    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
+    if path.is_dir() {
+        options.access_mode(FILE_ADD_FILE.0);
+    } else {
+        options.access_mode(FILE_WRITE_DATA.0);
+    }
+    options.open(path).is_ok()
+}
+
+/// The same as with [`private_folder`].
+pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,
 /// which takes their arguments apart in its own way.
 pub(crate) fn is_program(path: &Path) -> bool {
@@ -233,6 +287,23 @@ mod tests {
         for bytes in [&b"a\xe9b"[..], b"\xed\xa0\xbc\xed\xbc\x8a", b"\xed\xa0"] {
             assert_eq!(borrowed(bytes), None);
         }
+    }
+
+    #[test]
+    fn names_that_only_make_trouble_are_refused() {
+        let is = |name: &str| unfit(OsStr::new(name));
+        for name in [
+            "CON", "nul.txt", "Aux .c", "com1", "LPT9.a.b", "COM¹", "conin$",
+        ] {
+            assert_eq!(is(name), Some(Unfit::Device), "{name}");
+        }
+        for name in ["com10", "contract", "null", "lpt", "a.nul"] {
+            assert_eq!(is(name), None, "{name}");
+        }
+        for letter in r#"<>:"|?*\"#.chars() {
+            assert_eq!(is(&format!("a{letter}b")), Some(Unfit::Letter(letter)));
+        }
+        assert_eq!((is("a."), is("a ")), (Some(Unfit::End), Some(Unfit::End)));
     }
 
     #[test]
