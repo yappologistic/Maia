@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use maia_base::Wake;
-use maia_base::paths::short;
+use maia_base::paths::short_at;
 use maia_base::work::{Cancel, CancelOnDrop, Pool, start};
 use maia_fs::fuzzy::{Needle, Scratch};
 
@@ -55,6 +55,7 @@ enum News {
 
 /// The list of projects. Dropping it stops its work.
 pub struct Projects {
+    home: PathBuf,
     items: Vec<Project>,
     done: bool,
     query: String,
@@ -83,8 +84,10 @@ impl Projects {
         let (tell, news) = channel();
         let cancel = Cancel::new();
         let (theirs, until, woken) = (tell.clone(), cancel.clone(), wake.clone());
+        let home = place.home.clone();
         start("projects", move || look(&place, &theirs, &until, &woken));
         Self {
+            home,
             items: Vec::new(),
             done: false,
             query: String::new(),
@@ -204,7 +207,8 @@ impl Projects {
                 }
                 // Its own name counts for more than the folders above it.
                 let name = needle.score(project.name.as_bytes(), &mut scratch);
-                let path = needle.score(short(&project.root).as_bytes(), &mut scratch);
+                let path = short_at(&project.root, &self.home);
+                let path = needle.score(path.as_bytes(), &mut scratch);
                 Some((name.map(|score| score + 1000).max(path)?, at))
             })
             .collect();
