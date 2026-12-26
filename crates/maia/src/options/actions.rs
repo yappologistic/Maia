@@ -238,6 +238,7 @@ impl Actions {
                 .role("tab")
                 .label(format!("{name}, {}", at + 1))
                 .a11y_selected(on)
+                .focus_selected(on)
                 .radius(look.corner(style::CONTROL));
             look.answers(row, on.then_some(c.press))
                 .child(line(name, style::TEXT, if on { c.ink } else { c.quiet }).grow(1.0))
@@ -254,6 +255,7 @@ impl Actions {
             .padding(8.0)
             .role("tablist")
             .label("Your actions")
+            .focus_group()
             .scroll(ScrollSpec::default())
             .children(rows);
         if beside {
