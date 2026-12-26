@@ -220,6 +220,58 @@ fn the_space_of_a_folder_is_looked_through_and_cleared() {
     assert!(stage.app().tab().page.is_none());
 }
 
+/// A point on the ring of `side` points, `turn` of the way round from its top.
+fn on_ring(stage: &Stage, id: crate::panels::Id, turn: f32) -> (f32, f32) {
+    let [left, top, side, _] = stage.rect(&format!("{id}/ring"));
+    let (far, angle) = (side / 2.0 - 12.0, turn * std::f32::consts::TAU);
+    let (x, y) = (left + side / 2.0, top + side / 2.0);
+    (x + far * angle.sin(), y - far * angle.cos())
+}
+
+#[test]
+fn the_ring_says_what_is_pointed_at_and_the_map_is_there_the_next_time() {
+    let mut stage = Stage::sized((1200.0, 800.0), &[]);
+    let small = "s".repeat(800);
+    with_texts(
+        &mut stage,
+        &[
+            ("large/one.bin", &"1".repeat(50_000)),
+            ("some.bin", &"3".repeat(10_000)),
+            ("a", &small),
+            ("b", &small),
+            ("c", &small),
+        ],
+    );
+    stage.run(Command::SpaceUsed);
+    stage.sees("5 items, 62.4 KB");
+    let id = stage.app().panels.active();
+    assert!(!stage.shows("smaller items"));
+    let (x, y) = on_ring(&stage, id, 0.98);
+    stage.window.pointer_move(x, y);
+    stage.rest();
+    stage.sees("3 smaller items");
+    let (x, y) = stage.at("space/list/0");
+    stage.window.pointer_move(x, y);
+    stage.rest();
+    assert!(!stage.shows("smaller items"));
+    // One that has no slice of its own points at the one it is in, from the keyboard too.
+    stage.press("end");
+    stage.window.pointer_move(2.0, 2.0);
+    stage.rest();
+    stage.sees("3 smaller items");
+    let there = on_ring(&stage, id, 0.3);
+    stage.window.pointer_move(there.0, there.1);
+    stage.window.pointer_down(there.0, there.1);
+    stage.window.pointer_up(there.0, there.1);
+    stage.rest();
+    stage.sees("one.bin");
+    stage.press("tab");
+    stage.press("escape");
+    stage.run(Command::SpaceUsed);
+    stage.sees("5 items, 62.4 KB");
+    assert!(stage.window.find(&format!("{id}/map")).is_some());
+}
+
 #[test]
 fn room_is_freed_of_what_is_chosen_and_of_nothing_else() {
     let mut stage = builds();

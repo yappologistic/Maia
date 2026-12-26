@@ -130,21 +130,22 @@ impl Dialog for History {
         } else {
             self.list(app, &rows)
         };
+        let close = Button::new(look, "history/no", "Close")
+            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el();
+        let go = (!rows.is_empty()).then(|| {
+            Button::new(look, "history/yes", label)
+                .kind(Kind::Main)
+                .off(steps.is_none())
+                .on_press(move |app: &mut App, _: &mut Tx| app.go_in_history(at))
+                .el()
+        });
         Sheet::new(look, "history", "Undo History")
             .icon(&icons::HISTORY)
             .about("Taking a change back takes back what came after it first.")
             .width(560.0)
             .body([body])
-            .foot([
-                Button::new(look, "history/no", "Cancel")
-                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el(),
-                Button::new(look, "history/yes", label)
-                    .kind(Kind::Main)
-                    .off(steps.is_none())
-                    .on_press(move |app: &mut App, _: &mut Tx| app.go_in_history(at))
-                    .el(),
-            ])
+            .foot(std::iter::once(close).chain(go))
             .el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 

@@ -21,7 +21,7 @@ use crate::repository::{Repository, odd};
 
 /// What was found is handed over at least this often, so that the first matches of a rare word
 /// show while git still walks.
-const HAND_OVER: Duration = Duration::from_millis(60);
+const HAND_OVER: Duration = Duration::from_millis(16);
 /// How long git may say nothing. Walking a million commits on a slow disk takes minutes.
 const SILENCE: Duration = Duration::from_secs(600);
 /// How soon a reader that waits for git sees that nobody wants it any more.

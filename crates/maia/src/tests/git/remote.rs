@@ -48,7 +48,7 @@ fn commits_go_to_the_remote_and_come_from_there() {
     someone_adds(&stage, "buoy.txt");
     stage.click("branches/fetch");
     until(&mut stage, |stage| stage.shows("Pull 1"));
-    assert!(stage.shows("On main, which follows origin/main. 1 commit to pull"));
+    assert!(stage.shows("\u{2193}1"), "beside the branch too");
     assert_eq!(head(&stage), "Read when the ships are due");
     stage.click("branches/pull");
     until(&mut stage, |stage| head(stage) == "Add buoy.txt");

@@ -1,6 +1,6 @@
 //! The window, drawn from what it knows.
 
-use maia_ui::{LISTS, dot, line, style};
+use maia_ui::{LISTS, style};
 use rune::{Anim, Cursor, Cx, Drag, El, Phase, Spring, Tx};
 
 use crate::app::App;
@@ -8,7 +8,7 @@ use crate::beside::body;
 use crate::chrome;
 use crate::files;
 use crate::frame::{Divider, Rect};
-use crate::notice::Tone;
+use crate::notice;
 use crate::panel::Panel;
 use crate::places::picker;
 use crate::popup::popup;
@@ -72,7 +72,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(app.loose_chip(&frame.panels))
         .children(app.hand())
         .children(app.viewer([size.0, size.1]))
-        .child(notices(app))
+        .child(notice::view(app))
         .children(app.dialog.as_ref().map(|dialog| dialog.view(app, cx)))
         .children(popup(app, size))
         .children(files::right_tile(app))
@@ -176,63 +176,4 @@ fn divider(app: &App, divider: &Divider) -> El {
             }
         })
         .child(line.radius(2.0).fill(c.accent).group_opacity(0.0, 1.0))
-}
-
-/// What is said at the foot of the window.
-fn notices(app: &App) -> El {
-    let look = &app.look;
-    let c = &look.colors;
-    let all = app.notices.all().iter().map(|notice| {
-        let id = notice.id;
-        let mark = (notice.tone == Tone::Wrong).then(|| dot(c.danger, 8.0));
-        let button = notice.offer.as_ref().map(|(label, command)| {
-            let command = *command;
-            maia_ui::Button::new(look, format!("offer/{id}"), label.clone())
-                .kind(maia_ui::Kind::Quiet)
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    app.notices.close(id);
-                    app.run(command, tx);
-                })
-                .el()
-        });
-        let button = button.or_else(|| {
-            let program = notice.missing?;
-            let label = "How to Install";
-            let button = maia_ui::Button::new(look, format!("offer/{id}"), label);
-            let button = button.kind(maia_ui::Kind::Quiet);
-            Some(
-                button
-                    .on_press(move |app: &mut App, _: &mut Tx| {
-                        app.notices.close(id);
-                        app.show_missing(program);
-                    })
-                    .el(),
-            )
-        });
-        let pad = if button.is_some() { 5.0 } else { 14.0 };
-        let row = rune::row()
-            .key(format!("notice/{id}"))
-            .h(40.0)
-            .pl(14.0)
-            .pr(pad)
-            .gap(10.0)
-            .items_center()
-            .max_w(520.0)
-            .role("status")
-            .children(mark)
-            .child(
-                line(notice.words.clone(), style::TEXT, c.ink)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0),
-            )
-            .children(button);
-        look.float(row, style::MENU)
-    });
-    rune::col()
-        .key("notices")
-        .pin(Some(0.0), None, Some(0.0), Some(style::FOOT + 22.0))
-        .items_center()
-        .gap(8.0)
-        .children(all)
 }

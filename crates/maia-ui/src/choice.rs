@@ -36,6 +36,13 @@ pub fn switch<S: 'static>(
     // A little higher than it looks, so that it is hit.
     let over = 2.0;
     let side = height - 2.0 * inset;
+    // On a dark ground a knob darker than its track looks like a hole.
+    let (ground, knob) = match (on, c.dark) {
+        (true, true) => (c.accent, c.sheet),
+        (true, false) => (c.accent, c.on_accent),
+        (false, false) => (c.faint.mix(c.sheet, 0.35), c.sheet),
+        (false, true) => (c.press, c.quiet),
+    };
     let knob = rune::el()
         .pin(
             Some(if on { width - inset - side } else { inset }),
@@ -45,13 +52,8 @@ pub fn switch<S: 'static>(
         )
         .size(side, side)
         .radius(look.corner(side * 0.5))
-        .fill(if on { c.on_accent } else { c.sheet })
+        .fill(knob)
         .shadow(1.0, 2.0, c.shadow.alpha(0.25));
-    let ground = if on {
-        c.accent
-    } else {
-        c.faint.mix(c.sheet, 0.35)
-    };
     let track = rune::el()
         .pin(Some(0.0), Some(over), None, None)
         .size(width, height)

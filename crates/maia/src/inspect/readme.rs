@@ -42,6 +42,8 @@ pub struct Readme {
     serial: u64,
     /// As high as there is room for.
     is_large: bool,
+    /// How high all of it is, once it was drawn.
+    whole: Option<f32>,
 }
 
 impl App {
@@ -138,6 +140,7 @@ impl App {
                 of,
                 file,
                 is_large: same.as_ref().is_some_and(|old| old.is_large),
+                whole: same.as_ref().and_then(|old| old.whole),
                 document: same.and_then(|old| old.document),
                 reading,
                 serial,
@@ -171,10 +174,15 @@ impl App {
         readmes.any(|readme| readme.reading.is_some())
     }
 
-    /// How high the card of the panel `id` is in a room of this size, nothing without one.
-    fn readme_height(&self, id: Id, room: [f32; 2]) -> Option<f32> {
-        let readme = self.inspect.readmes.get(&id)?;
-        readme.document.as_ref()?;
+    /// How high the card of `panel` is in a room of this size, nothing without one. One file is
+    /// not shown twice, on the card and in the preview.
+    fn readme_height(&self, panel: &Panel, room: [f32; 2]) -> Option<f32> {
+        let readme = self.inspect.readmes.get(&panel.id)?;
+        let (path, _) = readme.file.as_ref().filter(|_| readme.document.is_some())?;
+        let beside = self.inspect.of(panel.id).filter(|_| panel.inspector);
+        if beside.is_some_and(|it| it.is_about(path)) {
+            return None;
+        }
         let most = room[1] - LEAST[1];
         if room[0] < NARROWEST || most < LEAST[0] {
             return None;
@@ -186,15 +194,21 @@ impl App {
         } else {
             USUAL.min(room[1] * SHARE)
         };
-        Some(wanted.clamp(LEAST[0], most).round())
+        let whole = readme.whole.unwrap_or(most);
+        Some(wanted.clamp(LEAST[0], most).min(whole).round())
     }
 }
 
 /// The card with the README of what `panel` lists, and its height. `room` is for the list and it.
 pub fn card(app: &App, panel: &Panel, room: [f32; 2]) -> Option<(El, f32)> {
     let id = panel.id;
-    let high = app.readme_height(id, room)?;
+    let high = app.readme_height(panel, room)?;
     let readme = app.inspect.readmes.get(&id)?;
+    // The preview shows it already, and all of it.
+    let shown = app.inspect.now(id).filter(|_| panel.inspector);
+    if shown.map(|now| &now.subject.path) == readme.file.as_ref().map(|(path, _)| path) {
+        return None;
+    }
     let document = readme.document.as_ref()?;
     let look = &app.look;
     let c = &look.colors;
@@ -257,11 +271,20 @@ pub fn card(app: &App, panel: &Panel, room: [f32; 2]) -> Option<(El, f32)> {
         .role("document")
         .label("README")
         .selection_group(true)
-        .px(PAD)
-        .pb(14.0)
-        .gap(12.0)
-        .child(document.el(app, &format!("readme/{id}/page"), 13.0, column))
-        .children(rest);
+        .child(
+            rune::col()
+                .w_full()
+                .px(PAD)
+                .pb(14.0)
+                .gap(12.0)
+                .on_layout(move |app: &mut App, [_, _, _, high]: [f32; 4]| {
+                    if let Some(readme) = app.inspect.readmes.get_mut(&id) {
+                        readme.whole = Some(high + HEAD + 2.0);
+                    }
+                })
+                .child(document.el(app, &format!("readme/{id}/page"), 13.0, column))
+                .children(rest),
+        );
     let card = rune::col()
         .key(format!("readme/{id}"))
         .role("region")
