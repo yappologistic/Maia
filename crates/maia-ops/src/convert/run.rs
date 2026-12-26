@@ -270,6 +270,8 @@ fn split(work: &Work<'_>, source: &Path, from: &Place) -> io::Result<Place> {
         name.push(format!(" {count}.pdf"));
         page.move_to(&pages.beside(name))?;
     }
+    // Some systems keep a folder where it is while it is open.
+    drop(pages);
     if count == 0 {
         return Err(io::Error::other("it has no pages"));
     }
