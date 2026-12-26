@@ -114,13 +114,6 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
         .fill(c.sheet)
         .clip_soft(0.0)
         .on_any_press(move |app: &mut App, _, at: PointerEvent, _: &mut Tx| {
-<<<<<<< HEAD
-            // What lies over the window is not beside a list.
-            if app.over.popup.is_some() || app.over.dialog.is_some() {
-                return;
-            }
-=======
->>>>>>> refine/d
             let is_in = (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y);
             app.pressed_at_preview(id, is_in);
         });
