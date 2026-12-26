@@ -66,13 +66,9 @@ pub struct Log {
 /// any of them has moved, so a history that was read before is out of date. Blocks: for a worker.
 pub fn tips(repository: &Repository) -> io::Result<u64> {
     let git = Git::open(repository)?;
-    let refs = git.ask(["for-each-ref", "--format=%(objectname) %(refname)"])?;
-    let head = [
-        git.line(["symbolic-ref", "-q", "HEAD"]).ok().flatten(),
-        git.line(["rev-parse", "-q", "--verify", "HEAD"])
-            .ok()
-            .flatten(),
-    ];
+    // With a star at the branch that HEAD is on; else HEAD is on a commit of its own.
+    let refs = git.ask(["for-each-ref", "--format=%(HEAD)%(objectname) %(refname)"])?;
+    let head = git.commit("HEAD")?;
     let mut hasher = DefaultHasher::new();
     (refs, head).hash(&mut hasher);
     Ok(hasher.finish())
