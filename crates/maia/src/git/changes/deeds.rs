@@ -111,36 +111,28 @@ impl Changes {
         let (op, title) = self.op(deed)?;
         let (question, about, label, icon) = match deed {
             Deed::Discard(at) => {
-                let discard = Discard::of(self.file(List::Unstaged, at)?)?;
-                let is_untracked = discard.is_untracked();
-                let name = self.file(List::Unstaged, at)?.shown();
-                let name = name.trim_end_matches(is_separator);
-                (
-                    if is_untracked {
-                        format!("Move {name} to {THE_BIN}?")
-                    } else {
-                        format!("Discard the changes to {name}?")
-                    },
-                    if is_untracked {
+                let file = self.file(List::Unstaged, at)?;
+                let shown = file.shown();
+                let name = shown.trim_end_matches(is_separator);
+                if Discard::of(file)?.is_untracked() {
+                    (
+                        format!("Move {name} to {THE_BIN}?"),
                         concat!(
                             "git does not know it yet. You can bring it back from ",
                             the_bin!(),
                             "."
-                        )
-                    } else {
-                        "They are kept in a stash, so you can bring them back."
-                    },
-                    if is_untracked {
-                        concat!("Move to ", bin!())
-                    } else {
-                        "Discard Changes"
-                    },
-                    if is_untracked {
-                        &icons::TRASH_2
-                    } else {
-                        &icons::UNDO_2
-                    },
-                )
+                        ),
+                        concat!("Move to ", bin!()),
+                        &icons::TRASH_2,
+                    )
+                } else {
+                    (
+                        format!("Discard the changes to {name}?"),
+                        "They are kept in a stash, so you can bring them back.",
+                        "Discard Changes",
+                        &icons::UNDO_2,
+                    )
+                }
             }
             Deed::Abort => {
                 let doing = self.page.work()?.doing?;

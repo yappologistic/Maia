@@ -10,7 +10,7 @@ use rune::{El, Tx};
 use super::GitHubPage;
 use crate::app::App;
 use crate::git::naming::short;
-use crate::git::reader::counts;
+use crate::git::parts::{counts, option};
 
 pub const HIGH: f32 = 48.0;
 /// Files of a commit that are named before the rest is only counted.
@@ -56,11 +56,6 @@ pub fn item(
         .gap(12.0)
         .items_center()
         .radius(look.corner(style::CONTROL))
-        .role("option")
-        .a11y_selected(is_at)
-        .focusable(true)
-        .tab_index(-1)
-        .no_focus_ring()
         .label(format!("{}, {below}", item.title))
         .child(rune::icon(sign, 16.0).color(ink))
         .child(
@@ -71,12 +66,7 @@ pub fn item(
                 .child(line(item.title.clone(), style::TEXT, c.ink))
                 .child(line(below, style::META, c.quiet)),
         );
-    let row = match (is_at, has_keys) {
-        (true, true) => row.fill(c.selected),
-        (true, false) => row.fill(c.hover),
-        _ => row.hover_fill(c.hover),
-    };
-    let row = row
+    let row = option(look, row, is_at, has_keys)
         .on_press(move |app: &mut App| {
             if let Some(id) = id {
                 app.panels.focus(id);

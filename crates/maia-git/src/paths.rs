@@ -14,6 +14,12 @@ pub(crate) fn from_git(bytes: &[u8]) -> PathBuf {
     paths::from_slashes(bytes)
 }
 
+/// The paths of a list that git writes with `-z`.
+pub(crate) fn list_from_git(told: &[u8]) -> impl Iterator<Item = PathBuf> {
+    let names = told.split(|&byte| byte == 0);
+    names.filter(|name| !name.is_empty()).map(from_git)
+}
+
 /// `path` as git writes it.
 pub(crate) fn to_git(path: &Path) -> Cow<'_, [u8]> {
     bytes_to_git(path.as_os_str().as_encoded_bytes())

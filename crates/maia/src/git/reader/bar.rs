@@ -3,11 +3,11 @@
 use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{El, Tx};
 
-use super::rows::{counts, file_name, letter};
 use super::{About, Reader};
 use crate::app::App;
 use crate::git::naming::short;
-use crate::git::page::reader_mut;
+use crate::git::page::with_reader;
+use crate::git::parts::{counts, file_name, letter, ways};
 use crate::panels::Id;
 
 /// The height of the bar.
@@ -84,11 +84,7 @@ impl Reader {
             IconButton::new(look, format!("git/{id}/step/{by}"), icon, words)
                 .keys(vec![key.to_owned()])
                 .off(to.is_none())
-                .on_press(move |app: &mut App| {
-                    if let Some(reader) = reader_mut(app, id) {
-                        reader.show_large(to);
-                    }
-                })
+                .on_press(with_reader(id, move |reader| reader.show_large(to)))
                 .el()
         };
         let has_room = width >= 380.0;
@@ -105,38 +101,18 @@ impl Reader {
             .child(step(1, &icons::CHEVRON_DOWN, "Next File", "]"))
             .children(
                 has_room
-                    .then(|| self.way_buttons(app, id))
+                    .then(|| {
+                        ways(
+                            look,
+                            id,
+                            self.is_side,
+                            self.wraps,
+                            with_reader(id, Reader::wrap),
+                        )
+                    })
                     .into_iter()
                     .flatten(),
             )
-    }
-
-    /// How changes are drawn: side by side, and with long lines going on below.
-    pub(super) fn way_buttons(&self, app: &App, id: Id) -> [El; 2] {
-        let look = &app.look;
-        let side = IconButton::new(
-            look,
-            format!("git/{id}/side"),
-            &icons::COLUMNS_2,
-            "Side by Side",
-        )
-        .on(self.is_side)
-        .on_press(|app: &mut App| app.toggle_diff_side())
-        .el();
-        let wrap = IconButton::new(
-            look,
-            format!("git/{id}/wrap"),
-            &icons::WRAP_TEXT,
-            "Wrap Long Lines",
-        )
-        .on(self.wraps)
-        .on_press(move |app: &mut App| {
-            if let Some(reader) = reader_mut(app, id) {
-                reader.wrap();
-            }
-        })
-        .el();
-        [side, wrap]
     }
 }
 

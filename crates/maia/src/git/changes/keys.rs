@@ -60,6 +60,10 @@ impl Changes {
         }
     }
 
+    fn move_chosen(&self) -> Option<Deed> {
+        self.place().map(|(list, at)| Deed::Move(list, at))
+    }
+
     /// A key while the panel has the keyboard. What it wants done is given back: `Ok` with
     /// nothing when it is done, `Err` when it was not for the page.
     pub(super) fn key_pressed(
@@ -80,32 +84,40 @@ impl Changes {
                 _ => Err(()),
             };
         }
-        let chosen = self.place();
         if self.is_inside {
-            let viewport = self.change_key(id);
-            match &event.key {
-                Key::Up | Key::Down => {
-                    let is_down = event.key == Key::Down;
-                    if !self.step_line(id, is_down, event.mods.shift, tx) {
-                        scroll_lines(viewport, is_down, tx);
-                    }
-                }
-                Key::PageUp => tx.scroll_page(viewport, -1),
-                Key::PageDown => tx.scroll_page(viewport, 1),
-                Key::Home => tx.scroll_to(viewport, 0.0, 0.0),
-                Key::End => tx.scroll_to_bottom(viewport),
-                Key::Left => self.is_inside = false,
-                Key::Text(typed) if typed == "[" => drop(self.step(id, -1, tx)),
-                Key::Text(typed) if typed == "]" => drop(self.step(id, 1, tx)),
-                Key::Text(typed) if typed == " " && self.line.is_some() => self.pick_line(),
-                Key::Text(typed) if typed == " " => {
-                    return Ok(chosen.map(|(list, at)| Deed::Move(list, at)));
-                }
-                Key::Enter => return Ok(self.hunk_at().map(Deed::MoveHunk)),
-                _ => return Err(()),
-            }
-            return Ok(None);
+            self.key_inside(id, event, tx)
+        } else {
+            self.key_in_list(id, event, tx)
         }
+    }
+
+    /// A key while the keyboard goes through the change of the file that is open.
+    fn key_inside(&mut self, id: Id, event: &KeyEvent, tx: &mut Tx) -> Result<Option<Deed>, ()> {
+        let viewport = self.change_key(id);
+        match &event.key {
+            Key::Up | Key::Down => {
+                let is_down = event.key == Key::Down;
+                if !self.step_line(id, is_down, event.mods.shift, tx) {
+                    scroll_lines(viewport, is_down, tx);
+                }
+            }
+            Key::PageUp => tx.scroll_page(viewport, -1),
+            Key::PageDown => tx.scroll_page(viewport, 1),
+            Key::Home => tx.scroll_to(viewport, 0.0, 0.0),
+            Key::End => tx.scroll_to_bottom(viewport),
+            Key::Left => self.is_inside = false,
+            Key::Text(typed) if typed == "[" => drop(self.step(id, -1, tx)),
+            Key::Text(typed) if typed == "]" => drop(self.step(id, 1, tx)),
+            Key::Text(typed) if typed == " " && self.line.is_some() => self.pick_line(),
+            Key::Text(typed) if typed == " " => return Ok(self.move_chosen()),
+            Key::Enter => return Ok(self.hunk_at().map(Deed::MoveHunk)),
+            _ => return Err(()),
+        }
+        Ok(None)
+    }
+
+    /// A key while it goes through the files.
+    fn key_in_list(&mut self, id: Id, event: &KeyEvent, tx: &mut Tx) -> Result<Option<Deed>, ()> {
         match &event.key {
             Key::Up => {
                 if !self.step(id, -1, tx) && !self.is_in_conflict() {
@@ -118,11 +130,9 @@ impl Changes {
             Key::Home => drop(self.step(id, isize::MIN, tx)),
             Key::End => drop(self.step(id, isize::MAX, tx)),
             Key::Enter | Key::Right => self.is_inside = self.at.is_some(),
-            Key::Text(typed) if typed == " " => {
-                return Ok(chosen.map(|(list, at)| Deed::Move(list, at)));
-            }
+            Key::Text(typed) if typed == " " => return Ok(self.move_chosen()),
             Key::Delete => {
-                return match chosen {
+                return match self.place() {
                     Some((List::Unstaged, at)) => Ok(Some(Deed::Discard(at))),
                     _ => Ok(None),
                 };

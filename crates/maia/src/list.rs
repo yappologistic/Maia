@@ -21,7 +21,7 @@ use std::sync::Arc;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
-use maia_ui::{Inks, Look, dot, found, icons, style};
+use maia_ui::{Inks, Look, chevron, dot, found, style};
 use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
@@ -302,11 +302,7 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
     };
     let c = &look.colors;
     let label = group.label.clone();
-    let sign = if group.closed {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_DOWN
-    };
+    let sign = chevron(!group.closed);
     let fold = {
         let label = label.clone();
         move |app: &mut App, _: &mut Tx| {

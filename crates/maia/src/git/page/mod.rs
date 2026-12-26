@@ -391,6 +391,20 @@ pub fn reader_mut(app: &mut App, id: Id) -> Option<&mut Reader> {
     history_mut(app, id)?.reader.as_mut()
 }
 
+/// A press that does something with what is beside the history of the panel `id`.
+pub fn with_reader(id: Id, act: impl Fn(&mut Reader) + 'static) -> impl Fn(&mut App) + 'static {
+    move |app| {
+        reader_mut(app, id).map(&act);
+    }
+}
+
+/// The same with its changes.
+pub fn with_changes(id: Id, act: impl Fn(&mut Changes) + 'static) -> impl Fn(&mut App) + 'static {
+    move |app| {
+        changes_mut(app, id).map(&act);
+    }
+}
+
 /// Whether the page of the panel `id` is wide.
 pub fn is_wide(app: &App, id: Id) -> bool {
     page_of(app, id).is_some_and(|page| page.place.get().1)

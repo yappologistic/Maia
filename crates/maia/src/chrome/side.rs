@@ -2,7 +2,7 @@
 
 mod rows;
 
-use maia_ui::{IconButton, TextField, icons, line, style, words};
+use maia_ui::{IconButton, TextField, chevron, icons, line, style, words};
 use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use crate::app::App;
@@ -120,11 +120,6 @@ fn section(app: &App, part: &Part<'_>) -> El {
     let look = &app.look;
     let c = &look.colors;
     let (key, open) = (part.key, is_open(app, part.key));
-    let sign = if open {
-        &icons::CHEVRON_DOWN
-    } else {
-        &icons::CHEVRON_RIGHT
-    };
     let count = (!open).then(|| line(part.count.to_string(), style::META, c.quiet));
     let row = rune::row()
         .key(format!("section/{key}"))
@@ -140,7 +135,7 @@ fn section(app: &App, part: &Part<'_>) -> El {
         .label(part.name)
         .child(line(part.name, style::HEAD, c.quiet))
         .child(
-            rune::icon(sign, 12.0)
+            rune::icon(chevron(open), 12.0)
                 .color(c.faint)
                 .group_opacity(if open { 0.0 } else { 1.0 }, 1.0),
         )

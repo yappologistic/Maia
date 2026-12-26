@@ -5,7 +5,9 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use maia_ui::{Finder as Sheet, Inks, TextField, hairline, hint, icons, line, style, words};
+use maia_ui::{
+    Finder as Sheet, Inks, TextField, chevron, hairline, hint, icons, line, style, words,
+};
 use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, Mods, ScrollSpec, Side, TextEdit, Tx};
 
 use crate::app::App;
@@ -659,14 +661,9 @@ pub fn heading(app: &App, name: &str, count: usize) -> Row {
 
 /// A heading that folds what is under it.
 pub fn folding(app: &App, name: &str, count: usize, open: bool) -> Row {
-    let sign = if open {
-        &icons::CHEVRON_DOWN
-    } else {
-        &icons::CHEVRON_RIGHT
-    };
     let c = &app.look.colors;
     let parts = vec![
-        rune::icon(sign, 12.0).color(c.faint),
+        rune::icon(chevron(open), 12.0).color(c.faint),
         line(name.to_owned(), style::HEAD, c.quiet).ml(-5.0),
         line(count.to_string(), style::SMALL, c.faint).a11y_hidden(),
     ];

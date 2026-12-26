@@ -49,12 +49,8 @@ pub fn link_at(line: &str, at: usize) -> Option<(Range<usize>, Target)> {
         .map_or(line.len(), |length| at + length);
     let word = line.get(from..to)?;
     let schemes = SCHEMES.iter().flat_map(|scheme| word.match_indices(scheme));
-    if let Some((nearest, ())) = schemes
-        .clone()
-        .map(|(start, _)| (from + start, ()))
-        .filter(|(start, ())| *start <= at)
-        .max()
-    {
+    let starts = schemes.clone().map(|(start, _)| from + start);
+    if let Some(nearest) = starts.filter(|start| *start <= at).max() {
         return address_at(line, nearest..to).filter(|(range, _)| range.contains(&at));
     }
     if schemes.clone().next().is_some() {
