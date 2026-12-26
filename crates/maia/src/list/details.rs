@@ -409,12 +409,13 @@ fn names(
         0.0
     };
     let within = (!tab.is_tree() && item.depth() > 0).then(|| {
-        let folder = item.folder().display().to_string();
+        // The sign keeps it apart from a name that has spaces in it.
+        let folder = format!("› {}", item.folder().display());
         line(folder, style::META, c.faint)
             .truncate_head()
             .shrink()
             .min_w(0.0)
-            .ml(4.0)
+            .ml(8.0)
     });
     let marks = tags(app, tab, id, false, inks.more);
     rune::row()
