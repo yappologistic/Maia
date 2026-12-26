@@ -273,3 +273,18 @@ fn the_wheel_opens_places_behind_whatever_it_does_to_items() {
     assert_eq!(stage.window.state.tab().path, stage.path("Work"));
     assert_eq!(paths(&mut stage).len(), 4);
 }
+
+#[test]
+fn a_menu_of_something_else_leaves_the_sidebar_alone() {
+    let mut stage = stage();
+    let work = mark(&stage, "Work");
+    let row = |stage: &Stage| {
+        let popup = stage.window.state.over.popup.as_ref();
+        popup.expect("a menu is open").row.clone()
+    };
+    stage.right_click(&work);
+    assert_eq!(row(&stage).as_ref(), Some(&work));
+    stage.press("escape");
+    stage.run(Command::MainMenu);
+    assert_eq!(row(&stage), None);
+}

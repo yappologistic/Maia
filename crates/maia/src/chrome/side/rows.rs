@@ -146,7 +146,8 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         row = look.helped(row, dress.help);
     }
     // While its menu is open it is plain which row that is about.
-    let asked = app.over.popup.is_some() && app.sidebar.asked == spot.key;
+    let popup = app.over.popup.as_ref();
+    let asked = popup.is_some_and(|popup| popup.row.as_ref() == Some(&spot.key));
     let ground = if here {
         Some(c.press)
     } else {
@@ -166,7 +167,9 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         .on_middle_press(move |app: &mut App, _: &mut Tx| app.go_to_goal(&aside, Open::Aside))
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
             app.side_menu(&ask, tx);
-            app.sidebar.asked.clone_from(&key);
+            if let Some(popup) = &mut app.over.popup {
+                popup.row = Some(key.clone());
+            }
         })
 }
 
