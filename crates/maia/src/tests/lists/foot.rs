@@ -24,7 +24,11 @@ fn files() -> Stage {
 #[test]
 fn the_foot_says_when_folders_or_files_are_not_listed() {
     let mut stage = files();
-    assert_eq!(foot(&stage), "2 folders, 2 files · 9 B · 1 hidden");
+    stage.app().settings.folder_sizes = false;
+    stage.app().settings_changed();
+    // What the folders take is not known then.
+    let words = "2 folders, 2 files · 9 B in files · 1 hidden";
+    assert_eq!(foot(&stage), words);
     stage.app().settings.show_hidden = true;
     stage.app().settings_changed();
     let turn = |stage: &mut Stage, folders: bool, files: bool| {
@@ -39,7 +43,40 @@ fn the_foot_says_when_folders_or_files_are_not_listed() {
         "3 files · 13 B · folders hidden"
     );
     assert_eq!(turn(&mut stage, true, false), "2 folders · files hidden");
-    assert_eq!(turn(&mut stage, true, true), "2 folders, 3 files · 13 B");
+    assert_eq!(
+        turn(&mut stage, true, true),
+        "2 folders, 3 files · 13 B in files"
+    );
+}
+
+/// Folders count with all that is in them, once that is known.
+#[test]
+fn the_foot_says_what_folders_and_files_take() {
+    let mut stage = files();
+    // Whatever drive this is on.
+    let settings = &mut stage.app().settings;
+    (
+        settings.sizes_ssd,
+        settings.sizes_hdd,
+        settings.sizes_network,
+    ) = (true, true, true);
+    stage.app().settings_changed();
+    let all = |stage: &Stage| foot(stage) == "2 folders, 2 files · 32 B · 1 hidden";
+    stage.comes_to("the size of all", |stage| all(stage));
+    stage.select(&["one", "d.rs"]);
+    stage.rest();
+    assert_eq!(foot(&stage), "2 of 4 selected · 27 B");
+    // A file that is chosen with its folder counts once.
+    stage.app().set_zoom(0.1);
+    stage.rest();
+    stage.select(&["one"]);
+    stage.press("right");
+    stage.press("ctrl a");
+    stage.rest();
+    assert_eq!(foot(&stage), "6 of 6 selected · 32 B");
+    stage.select(&["two"]);
+    stage.rest();
+    assert_eq!(foot(&stage), "1 of 6 selected");
 }
 
 #[test]

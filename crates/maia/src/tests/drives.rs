@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use maia_base::can;
 use maia_config::Command;
 use maia_fs::look::{GroupBy, SortKey};
 use rune::PointerButton;
@@ -83,6 +84,9 @@ impl Stage {
 
 #[test]
 fn the_page_shows_drives_with_their_room() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     let names = [
         "Archive",
@@ -125,6 +129,9 @@ fn the_page_shows_drives_with_their_room() {
 
 #[test]
 fn a_drive_that_comes_or_goes_shows_at_once() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     stage.plug(|rows| {
         rows + "PATH=\"/dev/sdd1\" PKNAME=\"\" LABEL=\"Camera\" FSTYPE=\"vfat\" SIZE=\"1000\" \
@@ -144,6 +151,9 @@ fn a_drive_that_comes_or_goes_shows_at_once() {
 
 #[test]
 fn opening_a_drive_mounts_it_first() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     stage.open("Old Windows");
     stage.comes_to("it is open", |stage| stage.names() == ["inside.txt"]);
@@ -156,6 +166,9 @@ fn opening_a_drive_mounts_it_first() {
 
 #[test]
 fn who_went_elsewhere_stays_there_when_a_drive_is_mounted() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     let key = stage.item("Old Windows");
     stage.click(&key);
@@ -170,6 +183,9 @@ fn who_went_elsewhere_stays_there_when_a_drive_is_mounted() {
 
 #[test]
 fn a_locked_drive_asks_for_its_passphrase() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     stage.open("Encrypted 128 GB");
     assert!(stage.shows("Unlock “Encrypted 128 GB”"));
@@ -191,6 +207,9 @@ fn a_locked_drive_asks_for_its_passphrase() {
 
 #[test]
 fn tabs_leave_a_drive_that_is_unmounted_or_ejected() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     stage.open("Old Windows");
     stage.comes_to("it is open", |stage| stage.names() == ["inside.txt"]);
@@ -219,6 +238,9 @@ fn tabs_leave_a_drive_that_is_unmounted_or_ejected() {
 
 #[test]
 fn a_drive_in_use_says_by_what() {
+    if !can::MOUNT {
+        return;
+    }
     let mut stage = stage();
     fs::write(stage.folder.path().join("tools/busy"), "").unwrap();
     stage.menu("Trip to Norway", "Unmount");
@@ -235,6 +257,9 @@ fn a_drive_in_use_says_by_what() {
 
 #[test]
 fn formatting_takes_the_name_of_the_drive() {
+    if !can::FORMAT {
+        return;
+    }
     let mut stage = stage();
     stage.menu("Trip to Norway", "Format…");
     for words in [
@@ -268,6 +293,9 @@ fn formatting_takes_the_name_of_the_drive() {
 
 #[test]
 fn a_format_that_is_asked_for_is_off_when_the_drive_is_another() {
+    if !can::FORMAT {
+        return;
+    }
     let mut stage = stage();
     stage.menu("Trip to Norway", "Format…");
     stage.press("enter");
@@ -284,6 +312,9 @@ fn a_format_that_is_asked_for_is_off_when_the_drive_is_another() {
 
 #[test]
 fn only_what_comes_out_can_be_formatted() {
+    if !can::FORMAT {
+        return;
+    }
     let mut stage = stage();
     for device in ["/dev/nvme0n1p2", "/dev/sda1", "/dev/sda2"] {
         stage.window.update(|app, _| app.ask_format(device));
@@ -305,16 +336,14 @@ fn a_drive_at_a_place_everyone_has_stands_in_the_sidebar_once() {
         fs::write(&around.kernel.mounts, table).unwrap();
         App::open(around, &[home])
     });
-    let home = stage.path("");
+    let home = stage.app().engines.around.folders.home.clone();
     let keys: Vec<String> = stage
         .window
         .elements()
         .iter()
         .filter_map(|el| el.key.clone())
         .collect();
-    let of_home = |key: &&String| {
-        key.contains("place/") && key.ends_with(home.to_str().unwrap().trim_end_matches('/'))
-    };
+    let of_home = |key: &&String| key.contains("place/") && key.ends_with(home.to_str().unwrap());
     assert_eq!(keys.iter().filter(of_home).count(), 1, "{keys:?}");
     // The page of drives has it.
     stage.run(Command::Computer);

@@ -57,6 +57,11 @@ pub(super) fn make_pipe(at: &Path) -> bool {
     tool.arg(at).run().expect("a pipe").ok()
 }
 
+/// A shell that everybody has, for a terminal.
+pub fn shell() -> PathBuf {
+    "/bin/sh".into()
+}
+
 /// How every program that runs was called. `None` where the system does not say soon.
 pub fn command_lines() -> Option<Vec<String>> {
     let text = |line: &[u8]| String::from_utf8_lossy(line).replace('\0', " ");

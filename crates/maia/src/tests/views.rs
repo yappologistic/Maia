@@ -265,6 +265,44 @@ fn what_is_carried_lands_on_the_card_that_is_seen_there() {
     assert!(stage.is("a/d.txt"), "and in no folder behind it");
 }
 
+/// The cards stand almost on top of each other, so what is let go over one of them could land in
+/// a folder far behind it.
+#[test]
+fn a_press_that_is_held_or_slips_moves_nothing() {
+    let names = ["Desktop", "Documents", "Music", "Pictures", "Videos"];
+    let folders = names.map(|name| format!("{name}/"));
+    let mut stage = Stage::new(&folders.each_ref().map(String::as_str));
+    stage.run(Command::ViewStack);
+    let press = |stage: &mut Stage, (x, y): (f32, f32), slip: [f32; 2]| {
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        for _ in 0..60 {
+            stage.window.frame(FRAME);
+        }
+        stage.window.pointer_move(x + slip[0], y + slip[1]);
+        stage.window.frame(FRAME);
+        stage.window.pointer_up(x + slip[0], y + slip[1]);
+        stage.rest();
+    };
+    for front in 0..names.len() {
+        for on in names {
+            for slip in [[0.0, 0.0], [9.0, 4.0]] {
+                stage.press("home");
+                (0..front).for_each(|_| stage.press("right"));
+                if !stage.labels("option").iter().any(|card| card == on) {
+                    continue;
+                }
+                let [x, y, wide, _] = stage.rect(&stage.item(on));
+                // What is seen of a card behind others is its upper edge.
+                press(&mut stage, (x + wide * 0.4, y + 4.0), slip);
+                let there = names.iter().all(|name| stage.is(name));
+                assert!(there, "{on} with {} in front, by {slip:?}", names[front]);
+                assert!(stage.app().over.dialog.is_none(), "and nothing is asked");
+            }
+        }
+    }
+}
+
 /// Pictures of three days, by when they were changed.
 fn three_days() -> Stage {
     let mut stage = Stage::new(&["a.jpg", "b.jpg", "c.jpg", "notes.txt", "d.jpg"]);

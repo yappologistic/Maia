@@ -28,14 +28,15 @@ fn nothing_goes_on_moving_after_a_key_or_under_the_pointer() {
 
 /// What takes more than two steps to its place or its look within a quarter of a second. What has
 /// to be read first takes one or two, what glides ten. Bars that show how far a list is come and
-/// go by themselves.
+/// go by themselves, and so does the ring of what takes long.
 fn gliding(stage: &mut Stage) -> Vec<String> {
     let mut last = HashMap::new();
     let mut steps: HashMap<String, usize> = HashMap::new();
     for _ in 0..15 {
         stage.window.frame(FRAME);
         let all = stage.window.elements().into_iter();
-        let all = all.filter(|el| !el.path.contains("/scroll-bar"));
+        let own = ["/scroll-bar", "spinner"];
+        let all = all.filter(|el| !own.iter().any(|own| el.path.contains(own)));
         let now = all.map(|el| (el.path, (el.rect, el.effective_fill, el.opacity)));
         let now: HashMap<_, _> = now.collect();
         for (path, look) in &now {

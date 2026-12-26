@@ -2,6 +2,7 @@
 
 use std::fs;
 
+use maia_base::can;
 use maia_config::Command;
 use maia_desktop::network::Login;
 
@@ -45,6 +46,9 @@ impl Stage {
 
 #[test]
 fn a_server_is_asked_for_and_opened() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
     let mut stage = stage();
     stage.run(Command::ConnectServer);
     stage.types("connect/address", "nas");
@@ -82,6 +86,9 @@ fn a_server_is_asked_for_and_opened() {
 
 #[test]
 fn a_guest_needs_no_name() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
     let mut stage = stage();
     stage.run(Command::ConnectServer);
     stage.types("connect/address", NAS);
@@ -93,6 +100,9 @@ fn a_guest_needs_no_name() {
 
 #[test]
 fn a_server_never_seen_before_is_for_the_person_to_judge() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
     for (answer, opens) in [("Log In Anyway", true), ("Cancel Login", false)] {
         let mut stage = stage();
         // From the Go to window, without the dialog.
@@ -112,6 +122,9 @@ fn a_server_never_seen_before_is_for_the_person_to_judge() {
 
 #[test]
 fn closing_the_question_gives_up() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
     let mut stage = stage();
     stage.app().connect(STUDIO.into(), Login::default(), false);
     stage.comes_to("it asks", |stage| stage.shows("Log In Anyway"));
@@ -123,6 +136,9 @@ fn closing_the_question_gives_up() {
 
 #[test]
 fn a_phone_opens_by_its_row_and_closes_by_its_button() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
     let mut stage = stage();
     stage.press_words("Pixel 7");
     stage.comes_to("it is open", |stage| stage.names() == ["DCIM"]);
@@ -138,6 +154,9 @@ fn a_phone_opens_by_its_row_and_closes_by_its_button() {
 
 #[test]
 fn a_server_that_is_off_says_so() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
     let mut stage = stage();
     stage
         .app()

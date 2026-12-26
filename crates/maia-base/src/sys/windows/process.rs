@@ -1,5 +1,6 @@
 //! A program with all it started: a job of the system, which ends with the last who holds it.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -22,14 +23,16 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicAndIoAccountingInformation, JobObjectExtendedLimitInformation,
-    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    JobObjectBasicAndIoAccountingInformation, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetCurrentThread, OpenThread, ResumeThread,
-    SetThreadPriority, SuspendThread, THREAD_MODE_BACKGROUND_BEGIN, THREAD_SUSPEND_RESUME,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetCurrentThread, OpenProcess, OpenThread,
+    PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, SetThreadPriority, SuspendThread,
+    THREAD_MODE_BACKGROUND_BEGIN, THREAD_SUSPEND_RESUME,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -104,46 +107,110 @@ impl Group {
         Some(counts)
     }
 
-    /// Has it stand still.
+    /// Has it stand still, with all it started.
     pub(crate) fn pause(&self) {
-        // SAFETY: the function is called with an open thread.
-        self.each_thread(|thread| unsafe { SuspendThread(thread) });
+        let mut still = HashSet::new();
+        // It may start another one while its others are being stopped.
+        for _ in 0..4 {
+            let new: Vec<Member> = (self.members().into_iter())
+                .filter(|member| !still.contains(&member.id))
+                .collect();
+            if new.is_empty() {
+                return;
+            }
+            // SAFETY: the function is called with an open thread.
+            each_thread(&new, |thread| unsafe { SuspendThread(thread) });
+            still.extend(new.iter().map(|member| member.id));
+        }
     }
 
     /// Lets it go on.
     pub(crate) fn resume(&self) {
         // SAFETY: as above.
-        self.each_thread(|thread| unsafe { ResumeThread(thread) });
+        each_thread(&self.members(), |thread| unsafe { ResumeThread(thread) });
     }
 
-    /// Does something to each thread of the program.
-    fn each_thread(&self, act: impl Fn(HANDLE) -> u32) {
-        // SAFETY: it makes a list, which the handle owns from here on.
-        let Ok(list) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {
-            return;
+    /// The programs that run in it now.
+    fn members(&self) -> Vec<Member> {
+        /// Programs in one job that are found. More are not known of any tool.
+        const MOST: usize = 1_024;
+        let Some(job) = &self.job else {
+            return Member::open(self.process, None).into_iter().collect();
         };
-        // SAFETY: the system just gave us this handle, and nobody else has it.
-        let _owned = unsafe { OwnedHandle::from_raw_handle(list.0) };
-        let mut entry = THREADENTRY32 {
-            dwSize: size_of::<THREADENTRY32>() as u32,
-            ..Default::default()
+        let job = HANDLE(job.as_raw_handle());
+        // How many there are in all and in the list, as two halves of a word, and the list.
+        let mut list = [0_usize; 1 + MOST];
+        // SAFETY: the job is open, and the list is as long as is said.
+        let _ = unsafe {
+            QueryInformationJobObject(
+                Some(job),
+                JobObjectBasicProcessIdList,
+                list.as_mut_ptr().cast(),
+                size_of_val(&list) as u32,
+                None,
+            )
         };
-        // SAFETY: the list is open and `entry` says how long it is.
-        let mut more = unsafe { Thread32First(list, &raw mut entry) }.is_ok();
-        while more {
-            if entry.th32OwnerProcessID == self.process {
-                // SAFETY: a thread that is over is not opened; one that is, is closed again.
-                unsafe {
-                    if let Ok(thread) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID)
-                    {
-                        let thread = OwnedHandle::from_raw_handle(thread.0);
-                        act(HANDLE(thread.as_raw_handle()));
-                    }
+        // What was not filled in is 0, which is no program.
+        let ids = list[1..].iter().take_while(|id| **id != 0);
+        ids.filter_map(|id| Member::open(u32::try_from(*id).ok()?, Some(job)))
+            .collect()
+    }
+}
+
+/// A program in a group. While it is open here nobody else gets its number.
+struct Member {
+    id: u32,
+    _open: OwnedHandle,
+}
+
+impl Member {
+    /// The program of this number, if it is one of `job`: the one that was may have ended, and
+    /// another one have its number.
+    fn open(id: u32, job: Option<HANDLE>) -> Option<Self> {
+        // SAFETY: the system gives a handle that is ours, or fails.
+        let open = unsafe {
+            let open = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
+            OwnedHandle::from_raw_handle(open.0)
+        };
+        if let Some(job) = job {
+            let mut is_in = BOOL::default();
+            // SAFETY: both are open, and the answer goes into a live local.
+            unsafe { IsProcessInJob(HANDLE(open.as_raw_handle()), Some(job), &raw mut is_in) }
+                .ok()?;
+            if !is_in.as_bool() {
+                return None;
+            }
+        }
+        Some(Self { id, _open: open })
+    }
+}
+
+/// Does something to each thread of these programs.
+fn each_thread(members: &[Member], act: impl Fn(HANDLE) -> u32) {
+    // SAFETY: it makes a list, which the handle owns from here on.
+    let Ok(list) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {
+        return;
+    };
+    // SAFETY: the system just gave us this handle, and nobody else has it.
+    let _owned = unsafe { OwnedHandle::from_raw_handle(list.0) };
+    let mut entry = THREADENTRY32 {
+        dwSize: size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the list is open and `entry` says how long it is.
+    let mut more = unsafe { Thread32First(list, &raw mut entry) }.is_ok();
+    while more {
+        if (members.iter()).any(|member| member.id == entry.th32OwnerProcessID) {
+            // SAFETY: a thread that is over is not opened; one that is, is closed again.
+            unsafe {
+                if let Ok(thread) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID) {
+                    let thread = OwnedHandle::from_raw_handle(thread.0);
+                    act(HANDLE(thread.as_raw_handle()));
                 }
             }
-            // SAFETY: as above.
-            more = unsafe { Thread32Next(list, &raw mut entry) }.is_ok();
         }
+        // SAFETY: as above.
+        more = unsafe { Thread32Next(list, &raw mut entry) }.is_ok();
     }
 }
 

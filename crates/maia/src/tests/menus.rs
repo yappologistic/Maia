@@ -1,3 +1,6 @@
+use maia_base::can;
+use maia_base::words::BIN;
+
 use super::*;
 
 /// The lines of the menus that are open, from the first menu to the last.
@@ -239,9 +242,9 @@ fn a_press_with_the_other_button_opens_the_menu_there() {
 #[test]
 fn a_menu_moves_up_to_show_all_of_it_and_stays_there_while_it_is_searched() {
     let mut stage = Stage::sized((1000.0, 760.0), &["a.txt", "b.txt"]);
-    let side = stage.called("link", "Trash");
+    let side = stage.called("link", BIN);
     stage.right_click(&side);
-    assert!(has(&stage, "Empty Trash"));
+    assert_eq!(has(&stage, "Empty Trash"), can::TRASH);
     let [left, top, ..] = place(&stage);
     assert!(
         left > 20.0 && top > 100.0,
@@ -292,7 +295,7 @@ fn an_action_of_the_persons_own_is_in_the_menu_and_asks_first() {
         confirm: true,
         ..Default::default()
     }];
-    assert!(stage.lend(&["sh"]));
+    assert!(stage.lend(&["sh", "cp"]));
     menu_of(&mut stage, "b.png");
     assert!(!has(&stage, "Mark"));
     stage.press("escape");
@@ -333,8 +336,12 @@ fn pictures_can_be_looked_at_when_nothing_can_change_them() {
 fn a_terminal_opens_in_the_folder_the_menu_is_about() {
     let mut stage = Stage::new(&["one/inner/", "one/a.txt"]);
     let out = stage.folder.path().join("terminal.out");
-    let script = format!("pwd > '{0}.part'\nmv '{0}.part' '{0}'", out.display());
-    stage.tool("xterm", &script);
+    // It is started in the folder, or told of it.
+    let script = "printf '%s\\n' \"$PWD\" \"$@\"";
+    let script = format!("{script} > '{0}.part'\nmv '{0}.part' '{0}'", out.display());
+    for terminal in ["xterm", "wt", "open"] {
+        stage.tool(terminal, &script);
+    }
     stage.go("one");
     for (name, folder) in [("a.txt", "one"), ("inner", "one/inner")] {
         let item = stage.item(name);
@@ -342,7 +349,8 @@ fn a_terminal_opens_in_the_folder_the_menu_is_about() {
         let line = stage.called("menuitem", "Open Terminal Here");
         stage.click(&line);
         let folder = stage.path(folder).display().to_string();
-        assert_eq!(stage.written(&out).trim(), folder);
+        let told = stage.written(&out);
+        assert!(told.lines().any(|line| line == folder), "{told}");
         std::fs::remove_file(&out).unwrap();
     }
 }

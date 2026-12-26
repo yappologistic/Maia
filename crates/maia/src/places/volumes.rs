@@ -86,6 +86,21 @@ impl Volume {
         }
     }
 
+    /// Where it is and what a press does, for whoever rests on it.
+    pub fn help(&self) -> String {
+        match (&self.drive, self.room) {
+            (_, Some(room)) => {
+                let [total, free] = room.map(say::size);
+                format!("{}\n{free} free of {total}", self.path.display())
+            }
+            (Some(drive), None) if !self.is_mounted() => {
+                let deed = if self.is_locked() { "unlock" } else { "mount" };
+                format!("{}\nPress to {deed}", drive.device)
+            }
+            _ => self.path.display().to_string(),
+        }
+    }
+
     /// "120 GB of 512 GB", or its size alone when it is not mounted.
     pub fn size(&self) -> String {
         match (self.room, &self.drive) {

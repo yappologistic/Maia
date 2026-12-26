@@ -106,7 +106,7 @@ fn an_action_runs_where_it_was_asked_for() {
         confirm: true,
         ..Default::default()
     }];
-    assert!(stage.lend(&["sh"]));
+    assert!(stage.lend(&["sh", "touch"]));
     stage.go("one");
     let action = stage.app().settings.custom_actions[0].clone();
     stage.app().run_own(&action, true);

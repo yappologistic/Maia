@@ -1,25 +1,37 @@
+use maia_base::can;
 use maia_config::Command;
 
 use super::*;
 use crate::tests::Stage;
 
 /// Two programs: one for text and one for pictures.
-fn programs() -> (Stage, PathBuf, PathBuf) {
+fn programs() -> Option<(Stage, PathBuf, PathBuf)> {
     let stage = Stage::new(&["a.txt", "b.txt"]);
-    let mut stage = stage;
-    let text = stage.application("pen", "Pen", "text/plain");
-    let other = stage.application("brush", "Brush", "image/png");
     // Without a list of types a name says nothing.
     let types = stage.path(".local/share/mime");
     std::fs::create_dir_all(&types).unwrap();
     std::fs::write(types.join("globs2"), "50:text/plain:*.txt\n").unwrap();
-    stage.app().engines.catalogue.refresh();
-    (stage, text, other)
+    let text = stage.application("pen", "Pen", "text/plain")?;
+    let other = stage.application("brush", "Brush", "image/png")?;
+    Some((stage, text, other))
+}
+
+#[test]
+fn only_what_the_system_allows_is_offered() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.select(&["a.txt"]);
+    stage.run(Command::OpenWith);
+    let always = stage.window.find("programs/always");
+    assert_eq!(always.is_some(), can::SET_PROGRAMS);
+    let has_list = stage.shows("Choose Another Program…");
+    assert_eq!(has_list, can::LIST_OF_PROGRAMS);
 }
 
 #[test]
 fn files_open_with_the_program_that_is_picked() {
-    let (mut stage, text, other) = programs();
+    let Some((mut stage, text, other)) = programs() else {
+        return;
+    };
     stage.select(&["a.txt", "b.txt"]);
     stage.run(Command::OpenWith);
     assert!(stage.shows("Open 2 items With") && stage.shows("For this type"));
@@ -36,7 +48,9 @@ fn files_open_with_the_program_that_is_picked() {
 
 #[test]
 fn a_program_can_be_made_the_usual_one() {
-    let (mut stage, _, other) = programs();
+    let Some((mut stage, _, other)) = programs() else {
+        return;
+    };
     stage.select(&["a.txt"]);
     stage.run(Command::OpenWith);
     stage.click("programs/always");
@@ -52,25 +66,19 @@ fn a_program_can_be_made_the_usual_one() {
 
 #[test]
 fn a_command_that_is_typed_gets_the_files() {
-    let (mut stage, ..) = programs();
+    let mut stage = Stage::new(&["a.txt"]);
     if !stage.lend(&["sh"]) {
         return;
     }
-    let out = stage.folder.path().join("own.out");
-    let script = format!(
-        "printf '%s ' \"$@\" > {0}.part; mv {0}.part {0}",
-        out.display()
-    );
-    stage.tool("own", &script);
+    let (own, out) = stage.noting("own");
     stage.select(&["a.txt"]);
     stage.run(Command::OpenWith);
     stage.write("own -x %f -y");
     assert!(stage.shows("Run “own -x %f -y”"));
-    let command = stage.folder.path().join("tools/own");
-    let command = format!("{} -x %f -y", command.display());
+    let command = format!("{} -x %f -y", own.display());
     let file = stage.path("a.txt");
     stage.app().run_on(command, vec![file.clone()]);
-    assert_eq!(stage.written(&out), format!("-x {} -y ", file.display()));
+    assert_eq!(stage.written(&out), format!("-x\n{}\n-y\n", file.display()));
 }
 
 #[test]
@@ -89,11 +97,21 @@ fn a_photo_that_is_marked_as_a_program_is_none() {
         }
     });
     run.sort();
-    assert_eq!(run, ["go.sh", "tool"]);
+    // Where nothing is marked, the system knows programs by their names and runs them itself.
+    let marked: &[&str] = if can::PERMISSIONS {
+        &["go.sh", "tool"]
+    } else {
+        &[]
+    };
+    assert_eq!(run, marked);
 }
 
 #[test]
 fn a_program_is_run_only_after_a_yes() {
+    // Where no file is marked as a program it is opened like any other, and the system asks.
+    if !can::PERMISSIONS {
+        return;
+    }
     let mut stage = Stage::new(&["tool", "a.txt"]);
     let (home, out) = (stage.path(""), stage.folder.path().join("ran"));
     maia_testkit::stand_in(&home, "tool", &format!("echo yes > '{}'", out.display()));

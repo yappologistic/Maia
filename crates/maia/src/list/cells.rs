@@ -14,6 +14,8 @@ use crate::tab::Tab;
 pub(super) const NAMES: f32 = 180.0;
 pub(super) const NAMES_IN_TREE: f32 = 260.0;
 const LEAST: f32 = 48.0;
+/// What makes room, one after the other, where a list is too narrow for all.
+const GIVE_WAY: [Column; 3] = [Column::Files, Column::Folders, Column::Type];
 /// What there is to say of a drive.
 const DRIVES: [Column; 4] = [Column::Name, Column::Type, Column::Size, Column::Usage];
 /// Of drives these say more than of files.
@@ -64,10 +66,25 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
 }
 
 /// The widths of `columns` in a list `wide` points wide: names take what the others leave. When
-/// that is less than `names` the columns are wider than the list, which then moves sideways.
-pub fn fit(mut columns: Vec<(Column, f32)>, wide: f32, names: f32) -> Vec<(Column, f32)> {
-    let others = columns.iter().filter(|(column, _)| *column != Column::Name);
-    let others: f32 = others.map(|(_, width)| width.max(LEAST)).sum();
+/// that is less than `names`, what can be done without goes, but for what `stays`. When that is
+/// not enough either the columns are wider than the list, which then moves sideways.
+pub fn fit(
+    mut columns: Vec<(Column, f32)>,
+    wide: f32,
+    names: f32,
+    stays: impl Fn(Column) -> bool,
+) -> Vec<(Column, f32)> {
+    let others = |columns: &[(Column, f32)]| -> f32 {
+        let others = columns.iter().filter(|(column, _)| *column != Column::Name);
+        others.map(|(_, width)| width.max(LEAST)).sum()
+    };
+    for going in GIVE_WAY.into_iter().filter(|column| !stays(*column)) {
+        if others(&columns) + names <= wide {
+            break;
+        }
+        columns.retain(|(column, _)| *column != going);
+    }
+    let others = others(&columns);
     for (column, width) in &mut columns {
         *width = if *column == Column::Name {
             (wide - others).max(names)
@@ -144,18 +161,30 @@ mod tests {
     #[test]
     fn names_take_what_the_others_leave() {
         let chosen = columns(&[(Name, 320.0), (Size, 90.0), (Type, 10.0)]);
-        let fitted = fit(chosen, 700.0, NAMES);
+        let fitted = fit(chosen, 700.0, NAMES, |_| false);
         assert_eq!(fitted, [(Name, 562.0), (Size, 90.0), (Type, LEAST)]);
     }
 
     #[test]
-    fn a_narrow_list_keeps_every_column_and_names_that_can_be_read() {
+    fn a_narrow_list_gives_up_what_says_least_and_keeps_names_that_can_be_read() {
         let chosen = columns(&[(Type, 130.0), (Name, 320.0), (Files, 70.0), (Size, 90.0)]);
-        for wide in [0.0, 200.0, 469.0] {
-            let fitted = fit(chosen.clone(), wide, NAMES);
-            let still = [(Type, 130.0), (Name, NAMES), (Files, 70.0), (Size, 90.0)];
-            assert_eq!(fitted, still, "{wide}");
-        }
-        assert_eq!(fit(chosen, 480.0, NAMES).get(1), Some(&(Name, 190.0)));
+        let at = |wide: f32, ordered: Option<Column>| {
+            fit(chosen.clone(), wide, NAMES, |column| {
+                Some(column) == ordered
+            })
+        };
+        let all = [(Type, 130.0), (Name, 190.0), (Files, 70.0), (Size, 90.0)];
+        assert_eq!(at(480.0, None), all);
+        assert_eq!(
+            at(469.0, None),
+            [(Type, 130.0), (Name, 249.0), (Size, 90.0)]
+        );
+        assert_eq!(at(390.0, None), [(Name, 300.0), (Size, 90.0)]);
+        // What the list is ordered by stays, and it moves sideways when that is too much.
+        assert_eq!(
+            at(390.0, Some(Files)),
+            [(Name, 230.0), (Files, 70.0), (Size, 90.0)]
+        );
+        assert_eq!(at(200.0, None), [(Name, NAMES), (Size, 90.0)]);
     }
 }
