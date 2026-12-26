@@ -4,11 +4,9 @@
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 
 use rustix::process::{Pid, Signal, kill_process_group};
-
-use crate::tool::{Running, Tool};
 
 /// A running program with all that it started.
 #[derive(Debug)]
@@ -83,7 +81,7 @@ pub(crate) fn keep_open(command: &mut Command, file: OwnedFd) {
 }
 
 /// Has the child lead a session of its own whose terminal is `terminal`.
-fn own_terminal(command: &mut Command, terminal: OwnedFd) {
+pub(crate) fn own_terminal(command: &mut Command, terminal: OwnedFd) {
     // SAFETY: both are a single call of the system, which is async-signal-safe. The descriptor is owned by
     // the closure, so it is open whenever the closure runs.
     unsafe {
@@ -91,15 +89,5 @@ fn own_terminal(command: &mut Command, terminal: OwnedFd) {
             rustix::process::setsid()?;
             Ok(rustix::process::ioctl_tiocsctty(&terminal)?)
         });
-    }
-}
-
-impl Tool {
-    /// Starts it on the far end of a terminal, as the leader of a session of its own.
-    pub fn start_in_terminal(mut self, terminal: OwnedFd) -> io::Result<Running> {
-        let copy = || terminal.try_clone().map(Stdio::from);
-        self.command.stdin(copy()?).stdout(copy()?).stderr(copy()?);
-        own_terminal(&mut self.command, terminal);
-        self.spawn()
     }
 }

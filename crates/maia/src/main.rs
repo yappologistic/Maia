@@ -44,6 +44,7 @@ mod place;
 mod places;
 mod pointer;
 mod popup;
+mod quit;
 mod rename;
 mod repeat;
 #[cfg(any(test, feature = "pictures"))]
@@ -52,6 +53,7 @@ mod setup;
 mod sidebar;
 mod signs;
 mod start;
+mod sys;
 mod tab;
 mod terminal;
 #[cfg(test)]

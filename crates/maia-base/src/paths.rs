@@ -4,7 +4,7 @@
 use std::env;
 use std::path::{Path, PathBuf, is_separator};
 
-use crate::sys::places;
+use crate::sys::{known, places};
 
 /// The person's home folder; the top when the system names none.
 pub fn home() -> PathBuf {
@@ -91,28 +91,104 @@ pub fn cache_dir() -> PathBuf {
     cache_home().join(places::OUR_CACHE)
 }
 
+/// A folder that everybody has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "they say what they are for")]
+pub enum Known {
+    Desktop,
+    Downloads,
+    Documents,
+    Music,
+    Pictures,
+    Videos,
+    Templates,
+    Public,
+}
+
+impl Known {
+    /// All of them.
+    pub const ALL: [Self; 8] = [
+        Self::Desktop,
+        Self::Downloads,
+        Self::Documents,
+        Self::Music,
+        Self::Pictures,
+        Self::Videos,
+        Self::Templates,
+        Self::Public,
+    ];
+
+    /// Where the person with this home folder and this folder of settings (all programs', as
+    /// [`config_home`] is) has it, whether it is there or not. `None` when it is turned off, which
+    /// is written as the home folder itself. Reads the disk.
+    pub fn of(self, home: &Path, config: &Path) -> Option<PathBuf> {
+        let usual = match self {
+            Self::Desktop => "Desktop",
+            Self::Downloads => "Downloads",
+            Self::Documents => "Documents",
+            Self::Music => "Music",
+            Self::Pictures => "Pictures",
+            Self::Videos => known::FILMS,
+            Self::Templates => "Templates",
+            Self::Public => "Public",
+        };
+        let folder = known::folder(self, home, config).unwrap_or_else(|| home.join(usual));
+        (folder != home).then_some(folder)
+    }
+}
+
+/// `path` without links in it, as a person knows it. An error when nothing is there.
+pub fn real(path: &Path) -> std::io::Result<PathBuf> {
+    crate::sys::disk::real(path)
+}
+
 /// A path as a person writes it: `~`, `~/…` and the names of variables, written as the system has
 /// them, stand for what they mean.
 pub fn expand(typed: &str) -> PathBuf {
+    expand_at(typed, &home())
+}
+
+/// The same for a person whose home folder is `home`.
+pub fn expand_at(typed: &str, home: &Path) -> PathBuf {
     let typed = typed.trim();
     match typed.strip_prefix('~') {
-        Some("") => home(),
+        Some("") => home.to_owned(),
         Some(rest) if rest.starts_with(is_separator) => {
-            let mut path = home().into_os_string();
-            path.push(places::expand(rest));
-            path.into()
+            home.join(places::expand(rest.trim_start_matches(is_separator)))
         }
-        _ => places::expand(typed).into(),
+        _ => places::whole(places::expand(typed).into()),
     }
+}
+
+/// Whether `typed` begins as the path of something does, and not as a name does.
+pub fn is_path(typed: &str) -> bool {
+    typed.starts_with(['~', places::VARIABLE])
+        || typed.starts_with(is_separator)
+        || places::begins_drive(typed)
 }
 
 /// `path` with the home folder written as `~`, for showing.
 pub fn short(path: &Path) -> String {
-    match path.strip_prefix(home()) {
+    short_at(path, &home())
+}
+
+/// The same for a person whose home folder is `home`.
+pub fn short_at(path: &Path, home: &Path) -> String {
+    match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => Path::new("~").join(rest).display().to_string(),
         Err(_) => path.display().to_string(),
     }
+}
+
+/// The folder that `path` is in. What is at the top is in itself.
+pub fn above(path: &Path) -> &Path {
+    path.parent().unwrap_or(path)
+}
+
+/// The top of what `path` is in: `/`, or the drive or share where there are several.
+pub fn top(path: &Path) -> &Path {
+    path.ancestors().last().unwrap_or(path)
 }
 
 #[cfg(test)]
@@ -125,7 +201,36 @@ mod tests {
         assert_eq!(expand(" ~ "), home);
         assert_eq!(expand("~/a b"), home.join("a b"));
         assert_eq!(expand("~other/x"), PathBuf::from("~other/x"));
-        assert_eq!(expand("/price $ 5%"), PathBuf::from("/price $ 5%"));
+        let odd = Path::new(std::path::MAIN_SEPARATOR_STR).join("price $ 5%");
+        assert!(expand("/price $ 5%").ends_with(odd.strip_prefix(top(&odd)).unwrap()));
+        assert_eq!(
+            expand_at("~/x", Path::new("/of/ada")),
+            Path::new("/of/ada").join("x")
+        );
+    }
+
+    #[test]
+    fn a_path_is_told_from_a_name() {
+        for path in ["/", "/etc", "~", "~/a"] {
+            assert!(is_path(path), "{path}");
+        }
+        for name in ["", "notes", "a/b", "notes: old", ".hidden"] {
+            assert!(!is_path(name), "{name}");
+        }
+        assert_eq!(above(Path::new("/a/b")), Path::new("/a"));
+        assert_eq!(
+            (above(top(&home())), top(&home())),
+            (top(&home()), top(&home()))
+        );
+    }
+
+    #[test]
+    fn everybody_has_the_known_folders_in_a_home() {
+        let home = Path::new("/nobody's");
+        let known = |known: Known| known.of(home, Path::new("/nowhere"));
+        assert_eq!(known(Known::Music), Some(home.join("Music")));
+        let own = Known::ALL.map(|known| known.of(&super::home(), &config_home()));
+        assert!(own.iter().flatten().all(|path| path.is_absolute()));
     }
 
     #[test]

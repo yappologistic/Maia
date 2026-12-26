@@ -1,13 +1,10 @@
 //! Moves one thing after the other to where it goes: a rename where the disk is the same, else a
 //! copy whose original goes only once the copy is on the other disk.
 
-use std::ffi::OsStr;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use maia_fs::walk::Names;
-use rustix::fs::{FileType, fstat, syncfs};
+use maia_base::folder::Names;
 
 use super::copying::{Landed, piece_for, settle};
 use super::{Target, remove_empty};
@@ -98,7 +95,7 @@ impl<'a> Mover<'a> {
 
     /// Moves what is in the folder `from` into the folder `to`, one level at a time.
     fn merge(&self, from: &Place, to: &Place) -> io::Result<Landed> {
-        if from.stat()?.st_dev != to.stat()?.st_dev {
+        if from.look()?.id.disk != to.look()?.id.disk {
             return Err(io::ErrorKind::CrossesDevices.into());
         }
         let mut landed = Landed {
@@ -127,12 +124,9 @@ impl<'a> Mover<'a> {
                 if self.work.state.stop() {
                     return Ok(landed);
                 }
-                let name = OsStr::from_bytes(names.name(index));
+                let name = names.os(index);
                 let (one, there) = (inside_from.beside(name), inside_to.beside(name));
-                let is_folder = |at: &Place| {
-                    at.stat()
-                        .is_ok_and(|at| FileType::from_raw_mode(at.st_mode).is_dir())
-                };
+                let is_folder = |at: &Place| at.look().is_ok_and(|at| at.is_folder());
                 let moved = match one.move_to(&there) {
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                         if is_folder(&one) && is_folder(&there) {
@@ -169,9 +163,10 @@ impl<'a> Mover<'a> {
                 }
             }
         }
-        for folder in empty.iter().rev() {
+        // Each closed when its turn is over, so that the one it is in can go next.
+        while let Some(folder) = empty.pop() {
             // One that something was left in stays, with it.
-            let _ = remove_empty(folder);
+            let _ = remove_empty(&folder);
         }
         Ok(landed)
     }
@@ -219,7 +214,7 @@ impl<'a> Mover<'a> {
         for later in self.later {
             // The first of each disk was open before anything was written there, so it is told of
             // every write that failed.
-            let disk = fstat(later.to.folder()).ok().map(|about| about.st_dev);
+            let disk = later.to.folder().id().ok().map(|id| id.disk);
             // One that does not say which it is may be another one each time.
             let known = flushed
                 .iter()
@@ -262,7 +257,7 @@ fn flush(to: &Place) -> io::Result<()> {
         .ancestors()
         .any(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED))
     {
-        return Err(rustix::io::Errno::IO.into());
+        return Err(io::Error::other("it was pulled out"));
     }
-    Ok(syncfs(to.folder())?)
+    to.folder().flush()
 }

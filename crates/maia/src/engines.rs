@@ -129,7 +129,7 @@ impl Surroundings {
             session: Session::current(),
             kernel: Kernel::system(),
             tools: Tools::system(),
-            shell: maia_term::Program::shell(std::env::var_os("SHELL")),
+            shell: maia_term::Program::shell(),
             trash: maia_base::paths::data_home().join("Trash"),
             bin: Trash::system(),
             cache: maia_base::paths::cache_home(),

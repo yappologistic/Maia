@@ -90,7 +90,7 @@ impl Transfers {
 }
 
 /// The jobs that are seen: those that last.
-fn seen(app: &App) -> impl Iterator<Item = &Running> {
+pub fn seen(app: &App) -> impl Iterator<Item = &Running> {
     app.jobs.running.iter().filter(|it| {
         it.since.elapsed() >= SEEN_AFTER || matches!(it.job.progress().phase, Phase::Asking(_))
     })

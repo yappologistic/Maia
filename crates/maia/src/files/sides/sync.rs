@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
 use maia_base::say;
+use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
 use maia_ops::compare::{self, Plan};
 use maia_ui::{
@@ -192,7 +193,7 @@ impl Sync {
                 "newer file replaces the one there, which goes",
                 "newer files replace the ones there, which go",
             );
-            rows.push(row(c.good, format!("{files} to the trash")));
+            rows.push(row(c.good, format!("{files} to {THE_BIN}")));
         }
         if !plan.differs.is_empty() {
             let files = say::count(
@@ -219,7 +220,7 @@ impl Sync {
             return None;
         }
         let items = say::count(plan.extra.len(), "item that is", "items that are");
-        let label = format!("Also move {items} only there to the trash");
+        let label = format!("Also move {items} only there to {THE_BIN}");
         let ink = if self.mirror {
             look.colors.danger
         } else {

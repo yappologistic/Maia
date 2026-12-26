@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use maia_base::Wake;
+use maia_base::folder::{Id, Kind};
 use maia_base::work::{Cancel, Pool, lock};
-use rustix::fs::{AtFlags, FileType, StatxFlags, statx};
 
 use crate::walk::{Folder, Options, on_virtual, walk};
 
@@ -35,7 +35,7 @@ impl std::ops::AddAssign for Total {
 }
 
 /// Files with several names met so far.
-type Seen = Mutex<HashSet<(u64, u64)>>;
+type Seen = Mutex<HashSet<Id>>;
 
 /// Adds up a folder, and each folder directly in it on the way: that is where one goes next.
 /// Other disks mounted below are not counted.
@@ -98,19 +98,17 @@ pub fn count(root: &Path, threads: usize, cancel: &Cancel) -> (Total, Vec<(PathB
 /// What is directly in one folder.
 fn own(folder: &Folder<'_>, seen: &Seen) -> Total {
     let mut sum = Total::default();
-    let asked = StatxFlags::SIZE | StatxFlags::NLINK | StatxFlags::INO;
-    let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
     for index in 0..folder.names.len() {
-        if folder.names.what(index) == FileType::Directory {
+        if folder.names.what(index) == Kind::Folder {
             sum.folders += 1;
             continue;
         }
-        let Ok(about) = statx(folder.open, folder.names.name_c(index), flags, asked) else {
+        let Ok(about) = folder.names.look(folder.open, index) else {
             continue;
         };
         sum.files += 1;
-        if about.stx_nlink < 2 || lock(seen).insert((folder.device, about.stx_ino)) {
-            sum.size += about.stx_size;
+        if about.links < 2 || lock(seen).insert(about.id) {
+            sum.size += about.size;
         }
     }
     sum
@@ -293,19 +291,21 @@ mod tests {
 
     #[test]
     fn everything_counts_once() {
-        let root = std::env::temp_dir().join(format!("maia-stats-{}", std::process::id()));
+        let folder = maia_testkit::TempFolder::new();
+        let root = folder.path().to_path_buf();
         fs::create_dir_all(root.join("a/b")).unwrap();
         fs::write(root.join("a/b/x"), vec![0; 100]).unwrap();
         fs::write(root.join("y"), vec![0; 10]).unwrap();
         fs::hard_link(root.join("y"), root.join("a/again")).unwrap();
-        std::os::unix::fs::symlink(&root, root.join("a/b/round")).unwrap();
-        let link = fs::symlink_metadata(root.join("a/b/round")).unwrap().len();
+        let round = root.join("a/b/round");
+        let is_linked = maia_testkit::link(&root, &round);
+        let link = fs::symlink_metadata(&round).map_or(0, |about| about.len());
         let (total, children) = count(&root, 1, &Cancel::new());
         assert_eq!(
             total,
             Total {
                 size: 110 + link,
-                files: 4,
+                files: 3 + u64::from(is_linked),
                 folders: 2
             }
         );
@@ -335,6 +335,5 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert_eq!(totals.get(&root).unwrap().size, total.size + 7);
-        fs::remove_dir_all(root).unwrap();
     }
 }

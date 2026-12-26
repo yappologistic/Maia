@@ -15,6 +15,7 @@ use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use super::rows::{self, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
+use crate::keys;
 
 const LIST: &str = "code/list";
 /// The key of the field that says what to look for, and of the one that says in which files.
@@ -342,10 +343,8 @@ impl Dialog for Code {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        if event.mods.alt
-            && let Key::Text(letter) = &event.key
-        {
-            let choice = match letter.to_lowercase().as_str() {
+        if let Some(letter) = keys::switch(event) {
+            let choice = match letter.as_str() {
                 "c" => Choice::Case,
                 "w" => Choice::Word,
                 "r" => Choice::Regex,
@@ -360,7 +359,7 @@ impl Dialog for Code {
             rows::reveal(tx, LIST, self.at);
             return News::Some;
         }
-        if event.key == Key::Tab && !event.mods.ctrl && tx.text_focused() {
+        if event.key == Key::Tab && !event.mods.cmd && tx.text_focused() {
             let in_files = tx.focused().is_some_and(|key| key.ends_with(FILES));
             tx.focus(if in_files { FIELD } else { FILES }, false);
             return News::Some;
@@ -373,7 +372,7 @@ impl Dialog for Code {
             if self.old {
                 return News::Some;
             }
-            return self.choose(app, self.at, event.mods.ctrl);
+            return self.choose(app, self.at, event.mods.cmd);
         }
         News::None
     }

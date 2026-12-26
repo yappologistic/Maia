@@ -6,8 +6,8 @@ mod preview;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use maia_base::{say, time};
-use maia_find::versions::{Mount, Version, Versions, copy_name};
+use maia_base::{mounts, say, the_bin, time};
+use maia_find::versions::{Version, Versions, copy_name};
 use maia_ops::Task;
 use maia_ui::{Button, Dialog as Sheet, Kind, hairline, icons, line, style, words};
 use rune::{Cx, El, KeyEvent, Tx};
@@ -35,11 +35,7 @@ pub(super) fn open(app: &mut App) {
         return;
     };
     let wake = app.engines.bell.wake();
-    show(
-        app,
-        Versions::start(file.clone(), Mount::TABLE.into(), wake),
-        file,
-    );
+    show(app, Versions::start(file.clone(), mounts::all, wake), file);
 }
 
 /// Shows what `search` finds of `file`.
@@ -205,7 +201,10 @@ impl Dialog for Earlier {
                 Button::new(look, "versions/restore", "Restore")
                     .kind(Kind::Main)
                     .help(
-                        "Puts this version in place of the file, which goes to the trash",
+                        concat!(
+                            "Puts this version in place of the file, which goes to ",
+                            the_bin!()
+                        ),
                         Vec::new(),
                     )
                     .on_press(rows::on(|it: &mut Self, app, _| it.restore(app, false)))

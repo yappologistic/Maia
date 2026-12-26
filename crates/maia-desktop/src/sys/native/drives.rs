@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use maia_base::desktop::{Volume, volumes};
+use maia_base::own::desktop::{Volume, volumes};
 use maia_base::say;
 use maia_base::tool::Tools;
 

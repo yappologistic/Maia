@@ -1,18 +1,24 @@
 //! Files, where the systems differ.
 
-use std::ffi::OsString;
-use std::fs::{File, Metadata, OpenOptions, TryLockError};
+use std::ffi::{OsStr, OsString};
+use std::fs::{File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io;
-use std::os::windows::ffi::OsStringExt;
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+    ERROR_USER_MAPPED_FILE,
+};
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_DELETE_ON_CLOSE, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    FILE_ADD_FILE, FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
+    FILE_WRITE_DATA, MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_IGNORE_MERGE_ERRORS,
+    ReplaceFileW,
 };
 
 use super::wide;
+use crate::names::Unfit;
 
 /// Nothing among the files of a folder makes opening wait here.
 pub(crate) fn without_waiting(options: &mut OpenOptions) -> &mut OpenOptions {
@@ -25,6 +31,11 @@ pub(crate) fn with_rights_of<'a>(
     _replaced: Option<&Metadata>,
 ) -> &'a mut OpenOptions {
     options
+}
+
+/// The person's own folders are for the person only already, and what is in them takes that over.
+pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(path)
 }
 
 /// What tells one writing of a file from the next, besides its length.
@@ -66,6 +77,42 @@ pub(crate) fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize().map(|path| wide::plain(&path))
+}
+
+/// The system has a call for exactly this. It moves over all that is not the content: rights,
+/// attributes, streams and the time the file was made.
+pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(aside).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let (new_name, old_name, aside_name) = (wide::path(new)?, wide::path(old)?, wide::path(aside)?);
+    let flags = REPLACEFILE_IGNORE_MERGE_ERRORS;
+    // SAFETY: the texts end in a nul and live through the call; what is reserved is left out.
+    let replaced = unsafe {
+        ReplaceFileW(
+            &old_name,
+            &new_name,
+            wide::pointer(&aside_name),
+            flags,
+            None,
+            None,
+        )
+    };
+    let Err(error) = replaced else { return Ok(()) };
+    let error = wide::error(&error);
+    // It may stop half way, with the old one at its other name.
+    if std::fs::symlink_metadata(old).is_err() && std::fs::symlink_metadata(aside).is_ok() {
+        rename_new(aside, old)?;
+    }
+    Err(error)
+}
+
+pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
+    file.seek_read(into, at)
+}
+
 /// The name that these bytes are, as [`std::ffi::OsStr::as_encoded_bytes`] gave them: UTF-8 with
 /// the halves of letters that the system lets stand alone. What is neither becomes `�`.
 pub(crate) fn name(bytes: Vec<u8>) -> OsString {
@@ -95,6 +142,102 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
         bytes = bad.get(used..).unwrap_or_default().to_vec();
     }
     OsString::from_wide(&wide)
+}
+
+/// The name that these bytes already are.
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Some(OsStr::new(text));
+    }
+    let made = name(bytes.to_vec());
+    // SAFETY: they are the very bytes of a name that is there.
+    (made.as_encoded_bytes() == bytes)
+        .then(|| unsafe { OsStr::from_encoded_bytes_unchecked(bytes) })
+}
+
+pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
+    let bytes = name.as_encoded_bytes();
+    let stands = |byte: &&u8| matches!(byte, 0..32 | b'/') || br#"<>:"|?*\"#.contains(byte);
+    if let Some(&stands) = bytes.iter().find(stands) {
+        return Some(Unfit::Letter(stands.into()));
+    }
+    if name.encode_wide().count() > 255 {
+        return Some(Unfit::Length);
+    }
+    if is_device(&name.to_string_lossy()) {
+        return Some(Unfit::Device);
+    }
+    let last = bytes.last().filter(|last| matches!(last, b'.' | b' '));
+    last.map(|_| Unfit::End)
+}
+
+/// Whether older programs, and older versions of the system, take `name` for a device: whatever
+/// comes after a dot does not count.
+fn is_device(name: &str) -> bool {
+    const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
+    let name = name.split(['.', ':']).next().unwrap_or_default();
+    let name = name.trim_end().to_lowercase();
+    let port = name.strip_prefix("com").or(name.strip_prefix("lpt"));
+    let is_port = port.is_some_and(|number| {
+        let mut letters = number.chars();
+        let one = letters
+            .next()
+            .is_some_and(|one| "0123456789¹²³".contains(one));
+        one && letters.next().is_none()
+    });
+    is_port || DEVICES.contains(&name.as_str())
+}
+
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub(crate) fn may_write(path: &Path) -> bool {
+    // Asked by opening it for that, which changes nothing. No other question tells: who may do
+    // what depends on more than the file.
+    let mut options = OpenOptions::new();
+    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
+    if path.is_dir() {
+        options.access_mode(FILE_ADD_FILE.0);
+    } else {
+        options.access_mode(FILE_WRITE_DATA.0);
+    }
+    options.open(path).is_ok()
+}
+
+/// The same as with [`private_folder`].
+pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
+/// The folders of a person are open to nobody else.
+pub(crate) fn is_ours(_about: &Metadata) -> bool {
+    true
+}
+
+pub(crate) fn writable(rights: &Permissions) -> Permissions {
+    let mut rights = rights.clone();
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "that is about systems where it opens a file to everybody"
+    )]
+    rights.set_readonly(false);
+    rights
+}
+
+/// Those there are here look like files.
+pub(crate) fn is_socket(_kind: FileType) -> bool {
+    false
+}
+
+pub(crate) fn is_in_use(error: &io::Error) -> bool {
+    let known = [
+        ERROR_SHARING_VIOLATION,
+        ERROR_LOCK_VIOLATION,
+        ERROR_BUSY,
+        ERROR_USER_MAPPED_FILE,
+    ];
+    let known = known.map(|code| code.0 as i32);
+    error
+        .raw_os_error()
+        .is_some_and(|code| known.contains(&code))
 }
 
 /// Whether the file at `path` is a program. Scripts are not: the system hands them to a shell,
@@ -170,7 +313,41 @@ mod tests {
         ] {
             let there = OsString::from_wide(wide);
             assert_eq!(name(there.as_encoded_bytes().to_vec()), there);
+            assert_eq!(borrowed(there.as_encoded_bytes()), Some(there.as_os_str()));
         }
+    }
+
+    #[test]
+    fn bytes_that_are_no_name_are_not_taken_for_one() {
+        // A letter of another alphabet, and one letter in two halves.
+        for bytes in [&b"a\xe9b"[..], b"\xed\xa0\xbc\xed\xbc\x8a", b"\xed\xa0"] {
+            assert_eq!(borrowed(bytes), None);
+        }
+    }
+
+    #[test]
+    fn names_that_only_make_trouble_are_refused() {
+        let is = |name: &str| unfit(OsStr::new(name));
+        for name in [
+            "CON", "nul.txt", "Aux .c", "com1", "LPT9.a.b", "COM¹", "conin$",
+        ] {
+            assert_eq!(is(name), Some(Unfit::Device), "{name}");
+        }
+        for name in ["com10", "contract", "null", "lpt", "a.nul"] {
+            assert_eq!(is(name), None, "{name}");
+        }
+        for letter in r#"<>:"|?*\"#.chars() {
+            assert_eq!(is(&format!("a{letter}b")), Some(Unfit::Letter(letter)));
+        }
+        assert_eq!((is("a."), is("a ")), (Some(Unfit::End), Some(Unfit::End)));
+    }
+
+    #[test]
+    fn a_real_path_is_written_plainly() {
+        let folder = std::env::temp_dir();
+        let path = real(&folder.join(".")).unwrap();
+        assert!(path.is_absolute() && !path.to_str().unwrap().starts_with(r"\\?\"));
+        assert!(real(&folder.join("nothing is called this")).is_err());
     }
 
     #[test]

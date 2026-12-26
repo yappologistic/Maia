@@ -2,7 +2,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use maia_base::desktop::Volume;
+use maia_base::own::desktop::Volume;
 use maia_base::tool::Tools;
 
 /// Whether what is mounted at `mount` is a part of the system.

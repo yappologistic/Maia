@@ -1,5 +1,14 @@
 use super::*;
 
+/// Every view in which items have boxes.
+const VIEWS: [Command; 5] = [
+    Command::ViewDetails,
+    Command::ViewTree,
+    Command::ViewList,
+    Command::ViewMedium,
+    Command::ViewColumns,
+];
+
 /// A list with boxes, and the points of the boxes of the items at these places.
 fn boxes() -> (Stage, impl Fn(&Stage, usize) -> (f32, f32)) {
     let mut stage = stage_of((1000.0, 700.0), &many(12));
@@ -14,18 +23,21 @@ fn boxes() -> (Stage, impl Fn(&Stage, usize) -> (f32, f32)) {
 
 #[test]
 fn a_drag_over_boxes_ticks_them_and_another_takes_the_ticks_away() {
-    for view in [Command::ViewDetails, Command::ViewColumns] {
+    for view in VIEWS
+        .into_iter()
+        .filter(|view| *view != Command::ViewMedium)
+    {
         let (mut stage, at) = boxes();
         stage.run(view);
         let (from, to) = (at(&stage, 2), at(&stage, 6));
         stage.carry(from, to);
         let ticked: Vec<String> = (2..7).map(|at| format!("{at:03}.txt")).collect();
-        assert_eq!(stage.chosen(), ticked);
+        assert_eq!(stage.chosen(), ticked, "{view:?}");
         assert!(!stage.app().is_banding());
         // The first one says what the others become.
         let (from, to) = (at(&stage, 8), at(&stage, 5));
         stage.carry(from, to);
-        assert_eq!(stage.chosen().len(), 7);
+        assert_eq!(stage.chosen().len(), 7, "{view:?}");
         let (from, to) = (at(&stage, 3), at(&stage, 11));
         stage.carry(from, to);
         assert_eq!(stage.chosen(), ["002.txt"]);
@@ -34,6 +46,19 @@ fn a_drag_over_boxes_ticks_them_and_another_takes_the_ticks_away() {
         stage.carry((x, y), (x, y + 1.0));
         assert_eq!(stage.chosen(), ["002.txt", "004.txt"]);
     }
+}
+
+#[test]
+fn a_drag_over_the_boxes_of_tiles_ticks_those_it_goes_over() {
+    let (mut stage, at) = boxes();
+    stage.run(Command::ViewMedium);
+    let across = at(&stage, 1);
+    let below = (0..12).find(|place| at(&stage, *place).1 > across.1 + 10.0);
+    let below = below.expect("there is a second line") + 1;
+    let (from, to) = (across, at(&stage, below));
+    stage.carry(from, to);
+    let ticked = [1, below].map(|place| format!("{place:03}.txt"));
+    assert_eq!(stage.chosen(), ticked);
 }
 
 #[test]
@@ -46,4 +71,54 @@ fn a_drag_over_boxes_goes_past_the_heads_of_groups() {
     assert!(to.1 - from.1 > 50.0, "a head is between them");
     stage.carry(from, to);
     assert_eq!(stage.chosen(), ["a2", "k1"]);
+}
+
+/// How much of the box of `name` is seen.
+fn seen(stage: &Stage, name: &str) -> f32 {
+    let of_it = format!("/{}/", stage.item(name));
+    let all = stage.window.elements();
+    let mut boxes = all.iter().filter(|el| el.path.contains(&of_it));
+    let mark = boxes.find(|el| el.key.as_deref() == Some("box"));
+    mark.expect("it has a box").opacity
+}
+
+#[test]
+fn a_box_is_seen_under_the_pointer_and_while_several_are_chosen() {
+    for view in VIEWS {
+        let (mut stage, at) = boxes();
+        stage.run(view);
+        stage.window.pointer_leave();
+        stage.rest();
+        let of = |stage: &Stage| ["001.txt", "002.txt", "003.txt"].map(|name| seen(stage, name));
+        assert_eq!(of(&stage), [0.0; 3], "{view:?}");
+        let name = |stage: &Stage| stage.at(&format!("{}/name", stage.item("002.txt")));
+        let before = (view != Command::ViewMedium).then(|| name(&stage));
+        let (x, y) = at(&stage, 2);
+        stage.window.pointer_move(x, y);
+        stage.rest();
+        assert_eq!(of(&stage), [0.0, 1.0, 0.0], "{view:?}");
+        // Nothing moves out of its way.
+        assert_eq!(before, (view != Command::ViewMedium).then(|| name(&stage)));
+        stage.select(&["002.txt"]);
+        stage.window.pointer_leave();
+        stage.rest();
+        assert_eq!(of(&stage), [0.0; 3], "{view:?}");
+        stage.select(&["001.txt", "002.txt"]);
+        stage.window.pointer_leave();
+        stage.rest();
+        assert_eq!(of(&stage), [1.0, 1.0, 0.0], "{view:?}");
+    }
+}
+
+#[test]
+fn a_box_pressed_twice_is_as_it_was_and_opens_nothing() {
+    let mut stage = Stage::new(&["one/a", "two/b"]);
+    stage.app().settings.selection_boxes = true;
+    for view in VIEWS {
+        stage.run(view);
+        let point = stage.at(&format!("{}/box", stage.item("two")));
+        stage.double_click(point);
+        assert_eq!(stage.names(), ["one", "two"], "{view:?}");
+        assert!(stage.chosen().is_empty(), "{view:?}");
+    }
 }

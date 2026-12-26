@@ -32,17 +32,31 @@ pub const NEW_FILE: &str = "New file.txt";
 /// `name` to be typed over. The part before the extension is chosen, since that is what one wants
 /// to change; a folder has no extension.
 pub fn to_be_typed(name: String, folder: bool) -> TextEdit {
-    let stem = if folder {
-        name.len()
-    } else {
-        extension_at(name.as_bytes())
-    };
-    let stem = name
-        .get(..stem)
-        .map_or(name.len(), |stem| stem.trim_end_matches('.').len());
+    let stem = if folder { name.len() } else { stem(&name) };
     let mut edit = TextEdit::new(name);
     (edit.anchor, edit.focus) = (0, stem);
     edit
+}
+
+/// How long the part of `name` before its extension is.
+fn stem(name: &str) -> usize {
+    let end = extension_at(name.as_bytes());
+    let stem = name.get(..end).unwrap_or(name);
+    stem.trim_end_matches('.').len()
+}
+
+/// Chooses the next part of a name: from the part before the extension to all of it, then to the
+/// extension, and round again.
+pub fn choose_next_part(edit: &mut TextEdit) {
+    let (stem, whole) = (stem(&edit.text), edit.text.len());
+    let chosen = (edit.anchor.min(edit.focus), edit.anchor.max(edit.focus));
+    (edit.anchor, edit.focus) = if chosen == (0, whole) && stem < whole {
+        (stem + 1, whole)
+    } else if chosen == (0, stem) {
+        (0, whole)
+    } else {
+        (0, stem)
+    };
 }
 
 /// What is said when `paths` went on the clipboard.

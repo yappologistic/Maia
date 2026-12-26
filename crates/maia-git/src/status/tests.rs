@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,7 +43,7 @@ fn every_kind(at: &Fixture) {
 
 #[test]
 fn every_kind_of_change_has_its_mark() {
-    let at = Fixture::new("marks");
+    let at = Fixture::new();
     every_kind(&at);
     let status = read_at(&at);
     assert_eq!((status.root(), status.branch()), (at.root(), "main"));
@@ -76,11 +75,13 @@ fn every_kind_of_change_has_its_mark() {
 
 #[test]
 fn marks_follow_the_path_the_person_took() {
-    let at = Fixture::new("link");
+    let at = Fixture::new();
     at.commit("sub/a.txt", "one\n", "Start");
     at.write("sub/a.txt", "two\n");
     let link = at.outside("link");
-    symlink(at.root(), &link).unwrap();
+    if !maia_testkit::link(at.root(), &link) {
+        return;
+    }
     let repository = Repository::around(&link.join("sub"), &at.tools()).unwrap();
     let status = read(&repository, Ignored::Listed).unwrap();
     assert_eq!(status.root(), link);
@@ -89,7 +90,7 @@ fn marks_follow_the_path_the_person_took() {
 
 #[test]
 fn a_repository_without_commits_names_its_branch() {
-    let at = Fixture::new("empty");
+    let at = Fixture::new();
     at.write("a.txt", "a");
     let status = read_at(&at);
     assert_eq!(status.branch(), "main");
@@ -98,7 +99,7 @@ fn a_repository_without_commits_names_its_branch() {
 
 #[test]
 fn commits_to_push_and_pull_are_counted() {
-    let at = Fixture::new("counts");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "1\n", "One");
     at.commit("a.txt", "2\n", "Two");
     at.git(&["branch", "theirs"]);
@@ -112,7 +113,7 @@ fn commits_to_push_and_pull_are_counted() {
 
 #[test]
 fn ignored_things_are_known_as_far_as_they_say_something() {
-    let at = Fixture::new("ignored");
+    let at = Fixture::new();
     at.write(".gitignore", "node_modules/\n*.log\n");
     for i in 0..40 {
         at.write(&format!("node_modules/p{i}/index.js"), "");
@@ -139,18 +140,18 @@ fn ignored_things_are_known_as_far_as_they_say_something() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn names_that_are_not_text_have_marks_too() {
-    use std::ffi::OsStr;
-    let at = Fixture::new("bytes");
-    let name = OsStr::from_bytes(b"caf\xe9 \"x\"\n");
-    fs::write(at.root().join(name), "x").unwrap();
+    let at = Fixture::new();
+    let name = maia_base::names::from_bytes(b"caf\xe9 \"x\"\n".to_vec());
+    fs::write(at.root().join(&name), "x").unwrap();
     let status = read_at(&at);
     assert_eq!(status.mark(&at.root().join(name)), Some(Mark::Untracked));
 }
 
 #[test]
-fn a_submodule_with_changes_is_modified() {
-    let at = Fixture::new("submodule");
+fn what_changed_in_a_submodule_is_inside_it() {
+    let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");
     let other = at.outside("other");
     at.git(&["clone", "-q", ".", other.to_str().unwrap()]);
@@ -168,13 +169,14 @@ fn a_submodule_with_changes_is_modified() {
     assert_eq!(read_at(&at).mark(&path), None);
     at.write("lib/part/a.txt", "changed\n");
     let status = read_at(&at);
-    assert_eq!(status.mark(&path), Some(Mark::Modified));
+    assert_eq!(status.mark(&path), Some(Mark::Inside));
+    assert_eq!(status.counts(), Counts::default(), "nothing to commit here");
     assert_eq!(status.mark(&at.root().join("lib")), Some(Mark::Inside));
 }
 
 #[test]
 fn what_is_ignored_below_a_folder_is_listed_with_full_paths() {
-    let at = Fixture::new("ignoredbelow");
+    let at = Fixture::new();
     at.commit(".gitignore", "target/\n*.log\n", "Start");
     at.write("target/a", "x");
     at.write("sub/b.log", "x");
@@ -191,6 +193,22 @@ fn what_is_ignored_below_a_folder_is_listed_with_full_paths() {
     assert!(below("target").is_empty(), "everything in it is");
 }
 
+#[test]
+fn what_is_staged_and_what_is_not_is_counted() {
+    let at = Fixture::new();
+    every_kind(&at);
+    let counts = read_at(&at).counts();
+    let expected = Counts {
+        paths: 7,
+        staged: 3,
+        unstaged: 4,
+    };
+    assert_eq!(counts, expected);
+    at.write("staged.txt", "staged, and then changed again\n");
+    let counts = read_at(&at).counts();
+    assert_eq!((counts.paths, counts.staged, counts.unstaged), (7, 3, 5));
+}
+
 /// Waits until `check` holds for what the service knows, or fails.
 fn until(mut check: impl FnMut() -> bool) {
     let begun = Instant::now();
@@ -202,7 +220,7 @@ fn until(mut check: impl FnMut() -> bool) {
 
 #[test]
 fn views_see_changes_and_share_one_reading() {
-    let at = Fixture::new("service");
+    let at = Fixture::new();
     at.commit("sub/a.txt", "one\n", "Start");
     let inner = at.root().join("inner");
     fs::create_dir(&inner).unwrap();
@@ -241,7 +259,7 @@ fn views_see_changes_and_share_one_reading() {
     let outer = statuses.of(&sub).unwrap();
     fs::write(inner.join("new.txt"), "x").unwrap();
     statuses.changed(&inner.join("new.txt"));
-    until(|| statuses.of(&inner).unwrap().changes() == 1);
+    until(|| statuses.of(&inner).unwrap().counts().paths == 1);
     assert!(Arc::ptr_eq(&outer, &statuses.of(&sub).unwrap()));
     // Many changes at once are all in the last reading.
     for i in 0..20 {

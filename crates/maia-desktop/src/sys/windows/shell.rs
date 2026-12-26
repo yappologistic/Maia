@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use maia_base::desktop;
+use maia_base::own::desktop;
 use maia_base::tool::{Tool, Tools};
 
 use super::program::is_from_the_internet;

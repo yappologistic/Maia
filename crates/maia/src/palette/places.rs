@@ -4,13 +4,12 @@
 mod found;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf, is_separator};
 use std::sync::Arc;
 
-use maia_base::say;
+use maia_base::{mounts, paths, say};
 use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
-use maia_fs::mounts;
 use maia_ui::{IconButton, file_sign, folder_sign, found, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
@@ -117,7 +116,7 @@ impl Places {
 
     /// Whether what is typed is a path, not a name to look for.
     fn is_path(&self) -> bool {
-        self.text.starts_with(['/', '~', '$'])
+        paths::is_path(&self.text)
     }
 
     /// Asks which of the places remembered are still there. Those on a network are taken to be:
@@ -131,9 +130,9 @@ impl Places {
         let known: Vec<PathBuf> = known.cloned().collect();
         app.later(
             move || {
-                let mounts = mounts::all(Path::new(mounts::TABLE));
+                let mounts = mounts::all();
                 let about = |path: PathBuf| {
-                    if mounts::holding(&mounts, &path).is_some_and(mounts::Mount::is_remote) {
+                    if mounts::is_remote(&mounts, &path) {
                         return None;
                     }
                     let there = std::fs::metadata(&path).ok().map(|about| about.is_dir());
@@ -204,10 +203,10 @@ impl Places {
     /// The path of `folder` as it is typed to see what is in it.
     fn as_typed(app: &App, folder: &Path) -> String {
         let short = app.short(folder);
-        if short.ends_with('/') {
+        if short.ends_with(MAIN_SEPARATOR) {
             short
         } else {
-            format!("{short}/")
+            short + MAIN_SEPARATOR_STR
         }
     }
 
@@ -219,7 +218,7 @@ impl Places {
             (&mut self.ahead, &mut self.behind)
         };
         if let Some(text) = from.pop() {
-            self.marks = Some(app.expand(self.text.trim_end_matches('/')));
+            self.marks = Some(app.expand(self.text.trim_end_matches(is_separator)));
             to.push(std::mem::take(&mut self.text));
             self.retype = Some(text);
         }
@@ -230,7 +229,7 @@ impl Places {
         if !self.is_path() {
             return;
         }
-        let here = app.expand(self.text.trim_end_matches('/'));
+        let here = app.expand(self.text.trim_end_matches(is_separator));
         if let Some(above) = here.parent() {
             let text = Self::as_typed(app, above);
             self.marks = Some(here);
@@ -271,7 +270,7 @@ impl Places {
             (false, How::Here) => app.open_files(vec![path]),
             (true, How::Aside) => app.new_tab(id, Moment::new(path), true),
             (false, How::Aside) => {
-                let within = path.parent().map_or_else(|| "/".into(), Path::to_path_buf);
+                let within = paths::above(&path).to_path_buf();
                 app.new_tab(id, Moment::at(within, path), true);
             }
         }
@@ -352,25 +351,12 @@ impl App {
 
     /// A path as the person types it: `~` is their home folder, `$NAME` what stands for it.
     pub fn expand(&self, typed: &str) -> PathBuf {
-        let typed = typed.trim();
-        let home = &self.engines.around.folders.home;
-        match typed.strip_prefix('~') {
-            Some("") => home.clone(),
-            Some(rest) if rest.starts_with('/') => {
-                let rest = rest.trim_start_matches('/');
-                home.join(maia_base::paths::expand(rest))
-            }
-            _ => maia_base::paths::expand(typed),
-        }
+        paths::expand_at(typed, &self.engines.around.folders.home)
     }
 
     /// `path` as it is shown and typed, with the home folder as `~`.
     pub fn short(&self, path: &Path) -> String {
-        match path.strip_prefix(&self.engines.around.folders.home) {
-            Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-            Ok(rest) => format!("~/{}", rest.display()),
-            Err(_) => path.display().to_string(),
-        }
+        paths::short_at(path, &self.engines.around.folders.home)
     }
 }
 
@@ -423,7 +409,7 @@ impl Finds for Places {
             None => return finder::heading(app, "", 0),
         };
         let places = if self.is_path() {
-            let last = self.text.rsplit('/').next().unwrap_or_default();
+            let last = self.text.rsplit(is_separator).next().unwrap_or_default();
             Needle::new(last).places(&spot.name)
         } else if typed.is_empty() {
             None
@@ -519,18 +505,18 @@ impl Finds for Places {
             Key::Up if mods.alt => self.above(app),
             Key::Backspace if mods == rune::Mods::default() && self.is_path() => {
                 let text = self.text.trim_end();
-                if !text.ends_with('/') || text.len() < 2 {
+                if !text.ends_with(is_separator) || text.len() < 2 {
                     return News::None;
                 }
                 self.above(app);
             }
             Key::Enter if maia_desktop::network::is_address(&self.text) => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 return self.connect(app, how);
             }
             // Nothing in the list: what is typed may be there all the same.
             Key::Enter if at.is_none() && self.is_path() => {
-                let how = if mods.ctrl { How::Aside } else { How::Here };
+                let how = if mods.cmd { How::Aside } else { How::Here };
                 let path = app.expand(&self.text);
                 return self.take(app, path, None, how);
             }

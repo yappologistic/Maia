@@ -1,5 +1,5 @@
 //! Systems that are their own desktop: Windows and macOS. They are asked by what
-//! [`maia_base::desktop`] and their own programs offer.
+//! [`maia_base::own::desktop`] and their own programs offer.
 
 pub(crate) mod appearance;
 pub(crate) mod devices;

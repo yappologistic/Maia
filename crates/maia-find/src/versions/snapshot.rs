@@ -1,10 +1,11 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::mounts::{Mount, holding};
 use maia_base::{files, time};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, ResolveFlags, openat2, statat};
 
-use super::{Found, Keeper, Mount, Version};
+use super::{Found, Keeper, Version};
 
 /// What a snapshot tells about itself is a few lines.
 const LONGEST: u64 = 64 << 10;
@@ -20,13 +21,7 @@ pub(super) fn copies(file: &Path, mounts: &[Mount], found: &mut Found) -> Vec<Ve
     };
     let file = folder.join(name);
     let mut copies = Vec::new();
-    let holds = |mount: &&Mount| file.starts_with(&mount.point);
-    // The last of several mounted at one place hides the others.
-    let mount = mounts
-        .iter()
-        .filter(holds)
-        .max_by_key(|mount| mount.point.as_os_str().len());
-    if let Some(mount) = mount {
+    if let Some(mount) = holding(mounts, &file) {
         snapper(&file, mount, &mut copies, found);
         timeshift_btrfs(&file, mount, mounts, &mut copies, found);
         timeshift_files(&file, mounts, &mut copies, found);
@@ -94,7 +89,7 @@ fn name_of(path: &Path) -> &str {
 /// between that and the file.
 fn snapper(file: &Path, mount: &Mount, copies: &mut Vec<Version>, found: &mut Found) {
     let above = file.ancestors().skip(1);
-    for top in above.take_while(|top| top.starts_with(&mount.point)) {
+    for top in above.take_while(|top| top.starts_with(&mount.path)) {
         let locked = found.locked.len();
         let Some(snapshots) = list(&top.join(".snapshots"), Keeper::Snapper, found) else {
             if found.locked.len() > locked {
@@ -250,18 +245,16 @@ fn timeshift_btrfs(
     copies: &mut Vec<Version>,
     found: &mut Found,
 ) {
-    let (Ok(subvolume), Ok(below)) = (
-        mount.root.strip_prefix("/"),
-        file.strip_prefix(&mount.point),
-    ) else {
+    let (Ok(subvolume), Ok(below)) = (mount.root.strip_prefix("/"), file.strip_prefix(&mount.path))
+    else {
         return;
     };
-    if mount.kind != b"btrfs" || subvolume.as_os_str().is_empty() {
+    if mount.kind != "btrfs" || subvolume.as_os_str().is_empty() {
         return;
     }
-    let is_top = |other: &&Mount| other.device == mount.device && other.root == Path::new("/");
+    let is_top = |other: &&Mount| other.number == mount.number && other.root == Path::new("/");
     for top in mounts.iter().filter(is_top) {
-        let snapshots = timeshift(&top.point.join("timeshift-btrfs/snapshots"), found);
+        let snapshots = timeshift(&top.path.join("timeshift-btrfs/snapshots"), found);
         let any = !snapshots.is_empty();
         for one in snapshots {
             let root = one.folder.join(subvolume);
@@ -278,12 +271,13 @@ fn timeshift_btrfs(
 fn timeshift_files(file: &Path, mounts: &[Mount], copies: &mut Vec<Version>, found: &mut Found) {
     let below = file.strip_prefix("/").unwrap_or(file);
     let mut seen: Vec<&Path> = Vec::new();
-    for mount in mounts.iter().filter(|mount| mount.is_disk()) {
-        if seen.contains(&&*mount.point) {
+    // A share may be dead, and would hold up the search.
+    for mount in mounts.iter().filter(|mount| mount.is_disk) {
+        if seen.contains(&&*mount.path) {
             continue;
         }
-        seen.push(&mount.point);
-        for one in timeshift(&mount.point.join("timeshift/snapshots"), found) {
+        seen.push(&mount.path);
+        for one in timeshift(&mount.path.join("timeshift/snapshots"), found) {
             let root = one.folder.join("localhost");
             copies.extend(copy(&root, below, one.taken, one.label, Keeper::Timeshift));
         }

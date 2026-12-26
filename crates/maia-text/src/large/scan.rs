@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::ops::ControlFlow;
-use std::os::unix::fs::FileExt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use maia_base::files;
 use maia_base::work::{Cancel, lock, threads};
 
 /// Bytes read in one go.
@@ -108,7 +108,7 @@ impl<R, T: FnMut(R, u64) -> ControlFlow<()>> Order<R, T> {
 pub(super) fn read_at(file: &File, bytes: &mut [u8], at: u64) -> usize {
     let mut length = 0;
     while let Some(rest) = bytes.get_mut(length..).filter(|rest| !rest.is_empty()) {
-        match file.read_at(rest, at + length as u64) {
+        match files::read_at(file, rest, at + length as u64) {
             Ok(0) => break,
             Ok(read) => length += read,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}

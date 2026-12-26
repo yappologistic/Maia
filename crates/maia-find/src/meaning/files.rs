@@ -3,7 +3,6 @@
 //! Code, data, settings and logs are left out. An editor searches them better, and their
 //! thousands of files drown what people look for.
 
-use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
@@ -11,12 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
-use maia_base::Sockets;
 use maia_base::names::extension_at;
 use maia_base::tool::{NOWHERE, Tools};
 use maia_base::work::Cancel;
+use maia_base::{Sockets, folder, time};
 use maia_fs::walk::{Folder, Options, walk};
-use rustix::fs::{AtFlags, FileType, StatxFlags, statx};
 
 use super::text::Kind;
 use crate::builds::is_output;
@@ -194,7 +192,7 @@ fn files(folder: &Folder<'_>, pictures: bool) -> Vec<Candidate> {
     let mut frames = (0, 0);
     for at in 0..folder.names.len() {
         let name = folder.names.name(at);
-        if folder.names.hidden(at) || folder.names.what(at) != FileType::RegularFile {
+        if folder.names.hidden(at) || folder.names.what(at) != folder::Kind::File {
             continue;
         }
         let Some(kind) = of_name(name).filter(|_| !is_a_programs(name)) else {
@@ -206,12 +204,10 @@ fn files(folder: &Folder<'_>, pictures: bool) -> Vec<Candidate> {
             Kind::Pdf => 1..=MOST_PDF,
             Kind::Writing => 1..=MOST_TEXT,
         };
-        let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-        let asked = StatxFlags::SIZE | StatxFlags::MTIME;
-        let Ok(about) = statx(folder.open, folder.names.name_c(at), flags, asked) else {
+        let Ok(about) = folder.names.look(folder.open, at) else {
             continue;
         };
-        if !sizes.contains(&about.stx_size) {
+        if !sizes.contains(&about.size) {
             continue;
         }
         if kind == Kind::Picture {
@@ -219,9 +215,9 @@ fn files(folder: &Folder<'_>, pictures: bool) -> Vec<Candidate> {
             frames.1 += usize::from(is_named_by_a_program(name));
         }
         let one = Candidate {
-            path: folder.path.join(OsStr::from_bytes(name)),
-            modified: about.stx_mtime.tv_sec,
-            size: about.stx_size,
+            path: folder.path.join(folder.names.os(at)),
+            modified: time::seconds(about.modified),
+            size: about.size,
         };
         found.push((kind, one));
     }

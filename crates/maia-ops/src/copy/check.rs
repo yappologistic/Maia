@@ -5,14 +5,17 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
-use maia_base::files::open_plain;
+use maia_base::say;
 use maia_base::work::lock;
-use rustix::fs::{Advice, fadvise, syncfs};
 
 use super::{Copier, Failure, Item, Piece};
+use crate::job::outcome::worded;
+use crate::sys::copying::from_the_disk;
 
 /// Read at a time.
 const CHUNK: usize = 1 << 20;
+/// Where what is read begins in memory.
+const PAGE: usize = 4 << 10;
 
 /// A file that was written, and the hash of what went into it.
 #[derive(Debug)]
@@ -37,9 +40,12 @@ impl Copier<'_> {
         // a folder of photos is thousands.
         if let Some((_, piece)) = items.iter().zip(pieces).find(|(item, _)| written(item)) {
             self.state.settling();
-            if let Err(error) = syncfs(piece.to.folder()) {
+            if let Err(error) = piece.to.folder().flush() {
                 for (item, piece) in items.iter().zip(pieces) {
-                    item.fail(Failure::at(piece.from.path(), error));
+                    item.fail(Failure::at(
+                        piece.from.path(),
+                        worded(&error, say::error(&error)),
+                    ));
                 }
             }
             self.state.working();
@@ -82,14 +88,15 @@ impl Copier<'_> {
         };
         let name = crate::job::name_of(&file.path);
         self.state.current(format!("Checking {name}"));
-        let mut open = open_plain(&file.path).ok_or(io::ErrorKind::NotFound)?;
-        // What is in memory would only say what was meant to be written.
-        fadvise(&open, 0, None, Advice::DontNeed)?;
+        let mut open = from_the_disk(&file.path)?;
         let mut hash = keys.build_hasher();
-        let mut bytes = vec![0; CHUNK];
+        // Some disks give their bytes only to whole pages when nothing is kept in memory.
+        let mut room = vec![0; CHUNK + PAGE];
+        let start = room.as_ptr().align_offset(PAGE);
+        let bytes = room.get_mut(start..start + CHUNK).unwrap_or_default();
         loop {
             self.state.check()?;
-            let n = match open.read(&mut bytes) {
+            let n = match open.read(bytes) {
                 Ok(0) => return Ok(hash.finish()),
                 Ok(n) => n,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,

@@ -3,15 +3,12 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use maia_fs::walk::open_folder;
-use rustix::fs::{AtFlags, CWD, RenameFlags, Stat, renameat_with, statat, unlinkat};
-use rustix::io::Errno;
+use maia_base::folder::{About, Folder};
+use maia_base::names::{Unfit, from_bytes, unfit};
 
 /// The end of the name of what is still being written.
 pub(crate) const PART: &str = ".maia-part";
@@ -22,7 +19,7 @@ const PART_KEEPS: usize = 200;
 /// A folder, open, and a name in it. Clones share the folder.
 #[derive(Clone, Debug)]
 pub(crate) struct Place {
-    folder: Arc<OwnedFd>,
+    folder: Arc<Folder>,
     folder_path: Arc<Path>,
     name: OsString,
 }
@@ -35,7 +32,7 @@ impl Place {
             return Err(io::ErrorKind::InvalidInput.into());
         };
         Ok(Self {
-            folder: Arc::new(open_folder(CWD, folder, true)?),
+            folder: Arc::new(Folder::hold(folder)?),
             folder_path: folder.into(),
             name: name.to_owned(),
         })
@@ -50,7 +47,7 @@ impl Place {
     }
 
     /// The places in `folder`, which is open and at `path`; [`beside`](Self::beside) names them.
-    pub(crate) fn within(folder: OwnedFd, path: &Path) -> Self {
+    pub(crate) fn within(folder: Folder, path: &Path) -> Self {
         Self {
             folder: Arc::new(folder),
             folder_path: path.into(),
@@ -60,7 +57,7 @@ impl Place {
 
     /// The places in the folder that is here. A link is not followed.
     pub(crate) fn enter(&self) -> io::Result<Self> {
-        let folder = open_folder(&self.folder, Path::new(&self.name), false)?;
+        let folder = self.folder.enter(&self.name)?;
         Ok(Self::within(folder, &self.path()))
     }
 
@@ -81,7 +78,7 @@ impl Place {
         &self.name
     }
 
-    pub(crate) fn folder(&self) -> &OwnedFd {
+    pub(crate) fn folder(&self) -> &Folder {
         &self.folder
     }
 
@@ -95,63 +92,43 @@ impl Place {
     }
 
     /// What is there; a link is a link.
-    pub(crate) fn stat(&self) -> io::Result<Stat> {
-        Ok(statat(
-            &self.folder,
-            &self.name,
-            AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT,
-        )?)
+    pub(crate) fn look(&self) -> io::Result<About> {
+        self.folder.look(&self.name)
     }
 
     /// Whether anything is there. What cannot be told counts as taken.
     pub(crate) fn taken(&self) -> bool {
-        !matches!(self.stat(), Err(error) if error.kind() == io::ErrorKind::NotFound)
+        !matches!(self.look(), Err(error) if error.kind() == io::ErrorKind::NotFound)
     }
 
     /// Moves what is here to `to`, if nothing is there. The kernel looks and moves in one step;
     /// a file system that cannot gets the look, then the move.
     pub(crate) fn move_to(&self, to: &Self) -> io::Result<()> {
-        match rename_with(self, to, RenameFlags::NOREPLACE) {
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-                if to.taken() {
-                    return Err(io::ErrorKind::AlreadyExists.into());
-                }
-                // Asked again without the condition, so that a real "invalid", such as a folder
-                // moved into itself, is still said.
-                Ok(rename_with(self, to, RenameFlags::empty())?)
-            }
-            other => Ok(other?),
-        }
+        self.folder.rename_new(&self.name, &to.folder, &to.name)
     }
 
     /// Swaps what is here with what is at `with`, in one step. `Unsupported` when the file
     /// system cannot.
     pub(crate) fn swap_with(&self, with: &Self) -> io::Result<()> {
-        match rename_with(self, with, RenameFlags::EXCHANGE) {
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-                Err(io::ErrorKind::Unsupported.into())
-            }
-            other => Ok(other?),
-        }
+        self.folder.swap(&self.name, &with.folder, &with.name)
     }
 
     /// Takes the file or link here away.
     pub(crate) fn unlink(&self) -> io::Result<()> {
-        Ok(unlinkat(&self.folder, &self.name, AtFlags::empty())?)
+        self.folder.remove_file(&self.name)
     }
 }
 
-/// `name` when it is one: one that has a `/` or leads elsewhere would leave the folder.
+/// `name` when it is one: one that has a `/` or leads elsewhere would leave the folder. Whether
+/// something new may be called so is the folder's to say.
 pub(crate) fn valid(name: &OsStr) -> io::Result<&OsStr> {
-    let bytes = name.as_bytes();
-    if bytes.is_empty()
-        || matches!(bytes, b"." | b"..")
-        || bytes.contains(&b'/')
-        || bytes.contains(&0)
-    {
+    if matches!(name.as_encoded_bytes(), b"" | b"." | b"..") {
         return Err(io::ErrorKind::InvalidFilename.into());
     }
-    Ok(name)
+    match unfit(name) {
+        Some(why @ Unfit::Letter(_)) => Err(io::Error::new(io::ErrorKind::InvalidFilename, why)),
+        _ => Ok(name),
+    }
 }
 
 /// `name` as a disk that knows no case compares it: capital and small letters are the same, and
@@ -181,23 +158,20 @@ pub(crate) fn is_spelled_otherwise(path: &Path) -> bool {
 pub(crate) fn part_name(name: &OsStr) -> OsString {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     static US: OnceLock<u32> = OnceLock::new();
-    let bytes = name.as_bytes();
+    let bytes = name.as_encoded_bytes();
     let mut part = b".".to_vec();
-    part.extend_from_slice(bytes.get(..PART_KEEPS).unwrap_or(bytes));
+    part.extend_from_slice(start_of(bytes, PART_KEEPS));
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let us = US.get_or_init(std::process::id);
     part.extend_from_slice(format!(".{us:x}-{next:x}{PART}").as_bytes());
-    OsString::from_vec(part)
+    from_bytes(part)
 }
 
-fn rename_with(from: &Place, to: &Place, flags: RenameFlags) -> rustix::io::Result<()> {
-    renameat_with(
-        from.folder.as_fd(),
-        &from.name,
-        to.folder.as_fd(),
-        &to.name,
-        flags,
-    )
+/// As much of the bytes of a name as `most`, and no half letter.
+fn start_of(name: &[u8], most: usize) -> &[u8] {
+    let is_inside = |at: usize| name.get(at).is_some_and(|byte| byte & 0xc0 == 0x80);
+    let end = (0..=most.min(name.len())).rev().find(|&at| !is_inside(at));
+    name.get(..end.unwrap_or(0)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -207,12 +181,14 @@ mod tests {
     #[test]
     fn a_part_has_a_short_hidden_name_of_its_own() {
         let place = Place::new(&std::env::temp_dir().join("x")).unwrap();
-        let long = OsString::from_vec(vec![0xff; 255]);
+        let long = OsString::from("\u{e9}".repeat(127));
         let (one, two) = (place.part_for(&long), place.part_for(&long));
         assert_ne!(one.name(), two.name());
         for part in [one, two] {
-            let bytes = part.name().as_bytes();
-            assert!(bytes.starts_with(b".\xff\xff") && bytes.ends_with(PART.as_bytes()));
+            let bytes = part.name().as_encoded_bytes();
+            assert!(
+                bytes.starts_with(".\u{e9}\u{e9}".as_bytes()) && bytes.ends_with(PART.as_bytes())
+            );
             assert!(bytes.len() < 250, "{}", bytes.len());
         }
     }

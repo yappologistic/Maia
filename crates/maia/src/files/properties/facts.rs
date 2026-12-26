@@ -1,16 +1,16 @@
 //! What is read from the disk for the dialog.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
-use maia_base::time;
+use maia_base::{mounts, time};
 use maia_desktop::mime::Shape;
-use maia_fs::{mounts, tags};
+use maia_fs::tags;
 
 use crate::app::App;
+use crate::sys::{self, Owned};
 
 /// One of the items, as it is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,9 +20,7 @@ pub struct Item {
     /// A plain file, and no pipe or device.
     pub file: bool,
     pub size: u64,
-    pub mode: u32,
-    pub owner: u32,
-    pub group: u32,
+    pub owned: Owned,
     /// When it was changed.
     pub modified: Option<SystemTime>,
 }
@@ -62,7 +60,7 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
             return facts;
         };
         let types = catalogue.types();
-        let shape = match (item.folder, item.file && item.mode & 0o111 != 0) {
+        let shape = match (item.folder, item.file && item.owned.mode & 0o111 != 0) {
             (true, _) => Shape::Folder,
             (_, true) => Shape::Executable,
             _ => Shape::File,
@@ -93,9 +91,7 @@ fn item(path: &Path) -> Option<Item> {
         folder: about.is_dir(),
         file: about.is_file(),
         size: about.len(),
-        mode: about.mode() & 0o7777,
-        owner: about.uid(),
-        group: about.gid(),
+        owned: sys::owned(&about),
         modified: about.modified().ok(),
     })
 }

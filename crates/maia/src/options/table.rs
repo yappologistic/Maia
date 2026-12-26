@@ -1,5 +1,6 @@
 //! Every option: what it is called, where it stands and how it is read and written.
 
+use maia_base::{can, the_bin};
 use maia_config::settings::{
     CharKeyAction, IgnoredFiles, InspectorLayout, MiddleClick, RecentsStore, Settings, ThumbMode,
 };
@@ -151,6 +152,8 @@ pub struct Opt {
     pub also: &'static str,
     /// The option it depends on, when that has to be on.
     pub under: Option<fn(&Settings) -> bool>,
+    /// Whether this system can do it.
+    here: bool,
     /// How it is set.
     pub deed: Deed,
 }
@@ -254,8 +257,14 @@ const fn opt(
         about,
         also,
         under: None,
+        here: true,
         deed,
     }
+}
+
+/// One that is only listed where the system can do it.
+const fn only(can: bool, opt: Opt) -> Opt {
+    Opt { here: can, ..opt }
 }
 
 const fn below(under: fn(&Settings) -> bool, opt: Opt) -> Opt {
@@ -289,6 +298,11 @@ fn days_at(now: &Settings) -> usize {
     DAYS.iter().position(near).unwrap_or(DAYS.len() - 1)
 }
 
+/// Those that are listed here, and the place of each in [`ALL`].
+pub fn listed() -> impl Iterator<Item = (usize, &'static Opt)> {
+    ALL.iter().enumerate().filter(|(_, opt)| opt.here)
+}
+
 /// All of them, in the order they stand.
 #[rustfmt::skip]
 pub static ALL: &[Opt] = &[
@@ -305,7 +319,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::Look, "Layout", "Animations", "Things move to where they go.", "motion", switch!(animations)),
     opt(Part::Look, "Layout", "Tooltips", "Pointing at a button says what it does and its keys.", "help hints", switch!(tooltips)),
     opt(Part::Look, "Layout", "Short lists", "The palette and Options without the line that explains each.", "compact descriptions", switch!(compact_lists)),
-    opt(Part::Look, "Icons and paths", "Icons of the desktop", "The icon theme of the desktop in place of Maia's signs.", "system theme", switch!(system_icons)),
+    only(can::ICON_THEMES, opt(Part::Look, "Icons and paths", "Icons of the desktop", "The icon theme of the desktop in place of Maia's signs.", "system theme", switch!(system_icons))),
     opt(Part::Look, "Icons and paths", "Path as buttons", "Each folder of the path can be pressed.", "breadcrumbs", switch!(breadcrumbs)),
     opt(Part::Look, "Icons and paths", "Short paths", "Begins at the home folder or the drive instead of at the top.", "compact", switch!(compact_paths)),
 
@@ -340,7 +354,7 @@ pub static ALL: &[Opt] = &[
     below(Settings::tracks_recents, opt(Part::Files, "Recent files", "List them first", "Before everything else in a folder.", "recents on top", switch!(recents_on_top))),
     opt(Part::Files, "Copying and deleting", "Check copies", "Reads each copy back and compares it. Takes about twice as long.", "verify", switch!(check_copies)),
     opt(Part::Files, "Copying and deleting", "Photos without place", "What is sent or attached goes without where it was taken and with what camera.", "share location privacy exif", switch!(share_without_place)),
-    opt(Part::Files, "Copying and deleting", "Empty the trash", "What has been in it longer is deleted for good.", "days automatic", Deed::Choice(
+    opt(Part::Files, "Copying and deleting", concat!("Empty ", the_bin!()), "What has been in it longer is deleted for good.", "days automatic", Deed::Choice(
         &["Never", "After 7 days", "After 30 days", "After 90 days"],
         days_at,
         |now, at| if let Some(days) = DAYS.get(at) { now.trash_days = *days; },
@@ -393,12 +407,12 @@ pub static ALL: &[Opt] = &[
     opt(Part::System, "Starting", "A first window shows", "", "startup session layout", Deed::Own(Own::Startup)),
     opt(Part::System, "Starting", "A new tab shows", "", "home computer folder", Deed::Own(Own::NewTab)),
     opt(Part::System, "Starting", "Use the open window", "Starting Maia again opens a tab in it.", "single instance reuse", switch!(single_instance)),
-    opt(Part::System, "The desktop", "Open folders in Maia", "Also those that other programs want shown.", "default file manager", Deed::Own(Own::Default)),
-    opt(Part::System, "The desktop", "Open and Save for other programs", "They ask with Maia which file it is to be.", "dialog picker portal", Deed::Own(Own::Picker)),
+    only(can::JOIN, opt(Part::System, "The desktop", "Open folders in Maia", "Also those that other programs want shown.", "default file manager", Deed::Own(Own::Default))),
+    only(can::JOIN, opt(Part::System, "The desktop", "Open and Save for other programs", "They ask with Maia which file it is to be.", "dialog picker portal", Deed::Own(Own::Picker))),
     opt(Part::System, "The desktop", "Code editor", "Or a command with {file} and {line} in it.", "developer", Deed::Own(Own::Editor)),
     opt(Part::System, "Maia", "Updates", "Asks GitHub for the latest version, only when you press it.", "check version", Deed::Own(Own::Update)),
     opt(Part::System, "Maia", "Getting to know it", "The tour of the first start, and what this version brought.", "welcome tour what's new", Deed::Own(Own::Tour)),
-    opt(Part::System, "Maia", "Install", "Copies Maia to ~/.local/bin and adds it to the applications.", "uninstall remove", Deed::Own(Own::Install)),
+    only(can::JOIN, opt(Part::System, "Maia", "Install", "Copies Maia to ~/.local/bin and adds it to the applications.", "uninstall remove", Deed::Own(Own::Install))),
     opt(Part::System, "Settings", "The file they are in", "Everything here and a little more, to change by hand.", "config json", Deed::Own(Own::File)),
     opt(Part::System, "Settings", "Start afresh", "Puts every option and key back to how it came.", "reset defaults", Deed::Own(Own::Reset)),
 ];

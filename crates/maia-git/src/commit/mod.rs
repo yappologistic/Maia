@@ -5,12 +5,14 @@ use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 
+use maia_base::names::from_bytes;
 use maia_fs::kind::Kind;
 
 use crate::changed::{Change, ChangedFile, files};
 use crate::diff::{self, Diff, Nothing, is_text};
 use crate::git::{Git, beginning, settled};
 use crate::history::Commit;
+use crate::paths::to_git;
 use crate::repository::{Repository, odd};
 
 /// A message longer than this is cut. Most are a few lines.
@@ -69,7 +71,7 @@ impl Between {
             Version::New => (&self.new, &file.path),
         };
         let mut name = OsString::from(format!("{commit}:"));
-        name.push(path);
+        name.push(from_bytes(to_git(path).into_owned()));
         Some(name)
     }
 }

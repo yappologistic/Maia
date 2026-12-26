@@ -1,7 +1,7 @@
 //! Reading and writing files so that a crash, a full disk or a strange file does no harm.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::sys::disk;
+use crate::sys::{cloud, disk};
 
 /// The largest file of ours that is read back. They are a few hundred kilobytes at most.
 const LARGEST_OWN: u64 = 64 << 20;
@@ -57,6 +57,22 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&part);
     }
     written
+}
+
+/// Has a file that `options` makes be for its owner only.
+pub fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    disk::with_rights_of(options, None)
+}
+
+/// Makes the folder at `path` and those above it, as far as they are missing, for the person only.
+pub fn private_folder(path: &Path) -> io::Result<()> {
+    disk::private_folder(path)
+}
+
+/// Whether what is in the file is not on this computer: only its name is, and reading it has a
+/// service on the network fetch it. Nothing does that on its own.
+pub fn is_elsewhere(about: &Metadata) -> bool {
+    cloud::is_elsewhere(about)
 }
 
 /// Gives the file at `from` the name `to`, over what has it, once all of it is on the disk: a
@@ -211,6 +227,67 @@ pub fn swap(a: &Path, b: &Path) -> io::Result<()> {
     disk::swap(a, b)
 }
 
+/// Puts the file at `new` where the one at `old` is, which gets the name `aside`. No other file
+/// may have that. It is one step where the file system can, and when it fails, `old` is where it
+/// was. The systems that give a file its rights by its name have the new one take over those of
+/// the old one, with its attributes and the time it was made.
+pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
+    disk::take_place(new, old, aside)
+}
+
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub fn may_write(path: &Path) -> bool {
+    disk::may_write(path)
+}
+
+/// Whether the file that `about` is of belongs to this person. Where nobody else can write to the
+/// folders of a person, all that is in them does.
+pub fn is_ours(about: &Metadata) -> bool {
+    disk::is_ours(about)
+}
+
+/// `rights` with that of the owner to change the file, or what is in the folder.
+pub fn writable(rights: &Permissions) -> Permissions {
+    disk::writable(rights)
+}
+
+/// Whether a program made it to be talked to at.
+pub fn is_socket(kind: FileType) -> bool {
+    disk::is_socket(kind)
+}
+
+/// Whether another program has the file, and it may be free in a moment.
+pub fn is_in_use(error: &io::Error) -> bool {
+    disk::is_in_use(error)
+}
+
+/// Makes the folder at `path` for the person only, never one that is there.
+pub fn new_private_folder(path: &Path) -> io::Result<()> {
+    disk::new_private_folder(path)
+}
+
+/// Reads all of `into` from the place `at` of a file.
+pub fn read_exact_at(file: &File, mut into: &mut [u8], mut at: u64) -> io::Result<()> {
+    while !into.is_empty() {
+        match read_at(file, into, at) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(read) => {
+                into = into.split_at_mut(read).1;
+                at += read as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Reads from the place `at` of a file, whatever other threads read of it meanwhile. Gives how
+/// much it was: less than asked for at the end, or at any time.
+pub fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
+    disk::read_at(file, into, at)
+}
+
 /// A disk, or anything else, that is mounted at `path` or somewhere below it.
 ///
 /// Whoever deletes a folder with a tool that does not look would empty that disk as well.
@@ -221,7 +298,7 @@ pub fn mounted_within(path: &Path) -> Option<PathBuf> {
         (Some(folder), Some(name)) => folder.join(name),
         _ => path.to_owned(),
     };
-    let points = crate::sys::mounts::points();
+    let points = crate::mounts::all().into_iter().map(|mount| mount.path);
     points.into_iter().find(|point| point.starts_with(&real))
 }
 
@@ -315,6 +392,41 @@ mod tests {
             .unwrap()
             .map(|one| one.unwrap().file_name());
         assert_eq!(names.collect::<Vec<_>>(), ["TWO"]);
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_file_takes_the_place_of_another_one_which_is_kept() {
+        let at = folder("place");
+        let [new, old, aside] = ["new", "old", "aside"].map(|name| at.join(name));
+        fs::write(&new, "2").unwrap();
+        fs::write(&old, "1").unwrap();
+        take_place(&new, &old, &aside).unwrap();
+        let read = |path: &Path| fs::read_to_string(path).unwrap();
+        assert_eq!((read(&old), read(&aside)), ("2".into(), "1".into()));
+        assert!(!new.exists());
+        assert!(take_place(&new, &old, &at.join("other")).is_err());
+        assert_eq!(read(&old), "2", "without a new one nothing changes");
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 2);
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_read_from_any_place() {
+        let at = folder("read");
+        let path = at.join("digits");
+        fs::write(&path, "0123456789").unwrap();
+        let file = File::open(&path).unwrap();
+        let mut some = [0; 4];
+        assert_eq!(read_at(&file, &mut some, 8).unwrap(), 2);
+        assert_eq!(some, *b"89\0\0");
+        assert_eq!(read_at(&file, &mut some, 2).unwrap(), 4);
+        assert_eq!(some, *b"2345");
+        read_exact_at(&file, &mut some, 6).unwrap();
+        assert_eq!(some, *b"6789");
+        assert!(read_exact_at(&file, &mut some, 7).is_err());
+        assert_eq!(read_at(&file, &mut some, 99).unwrap(), 0);
+        drop(file);
         fs::remove_dir_all(at).unwrap();
     }
 

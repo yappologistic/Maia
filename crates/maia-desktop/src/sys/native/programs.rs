@@ -8,7 +8,7 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use maia_base::desktop::{Program, programs_for};
+use maia_base::own::desktop::{Program, programs_for};
 use maia_base::tool::Tools;
 use maia_base::work::{self, lock};
 use maia_base::{say, uri};

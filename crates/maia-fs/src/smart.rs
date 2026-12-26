@@ -13,10 +13,10 @@ use crate::fuzzy::Scratch;
 use crate::gather::Choose;
 use crate::listing::{About, Item, Lone};
 use crate::look::{GroupBy, SortKey, ViewSettings};
-use crate::people;
 use crate::query::{Filter, Search, With, parse};
 use crate::tags::{self, Tags};
 use crate::walk::Folder;
+use maia_base::people;
 
 /// A search that is kept, as it is written in the person's data.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,14 +284,14 @@ impl Choose for Finder {
     }
 
     fn may(&self, folder: &Folder<'_>, index: usize) -> bool {
-        use rustix::fs::FileType;
+        use maia_base::folder::Kind;
         if folder.names.hidden(index) {
             return false;
         }
         match &self.what {
             What::Tag(..) => true,
             What::Query(..) => {
-                folder.names.what(index) == FileType::RegularFile
+                folder.names.what(index) == Kind::File
                     && self.fits(
                         folder.names.name(index),
                         &About::made_up(false, 0, None),
@@ -376,12 +376,14 @@ mod tests {
 
     #[test]
     fn it_finds_files_and_leaves_build_output_alone() {
-        let root = std::env::temp_dir().join(format!("maia-smart-{}", std::process::id()));
-        for folder in ["a", "target", ".git"] {
-            fs::create_dir_all(root.join(folder)).unwrap();
-            fs::write(root.join(folder).join("tax.pdf"), "1234").unwrap();
-            fs::write(root.join(folder).join("tax.txt"), "").unwrap();
+        let folder = maia_testkit::TempFolder::new();
+        let root = folder.path().to_path_buf();
+        for name in ["a", "target", ".git"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join("tax.pdf"), "1234").unwrap();
+            fs::write(root.join(name).join("tax.txt"), "").unwrap();
         }
+        maia_testkit::hide(&root.join(".git"));
         let smart = SmartFolder {
             root: root.clone(),
             query: "tax size>3".into(),
@@ -406,7 +408,6 @@ mod tests {
         listing.each(0..listing.end(), |_, item| {
             found.push(item.path(Path::new("")));
         });
-        assert_eq!(found, [Path::new("a/tax.pdf")]);
-        fs::remove_dir_all(root).unwrap();
+        assert_eq!(found, [Path::new("a").join("tax.pdf")]);
     }
 }

@@ -9,7 +9,8 @@ use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
 use maia_base::files::free_name;
-use maia_base::{say, time};
+use maia_base::the_bin;
+use maia_base::{paths, say, time};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
@@ -20,6 +21,7 @@ use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
 use crate::find::ask;
 use crate::jobs::Asked;
+use crate::keys;
 use crate::rename::wrong_name;
 
 const NAME: &str = "taken/name";
@@ -109,7 +111,7 @@ impl Taken {
                 "merge",
                 "M",
                 "Merge",
-                one("What is in the folder goes into the one there. Files there with the same name go to the trash"),
+                one(concat!("What is in the folder goes into the one there. Files there with the same name go to ", the_bin!())),
                 Conflict::Merge,
             ));
         }
@@ -117,7 +119,7 @@ impl Taken {
             "replace",
             "R",
             "Replace",
-            one("The one there goes to the trash"),
+            one(concat!("The one there goes to ", the_bin!())),
             Conflict::Replace,
         ));
         if !folders {
@@ -125,7 +127,11 @@ impl Taken {
                 "newer",
                 "N",
                 "Replace If Newer",
-                one("The one there goes to the trash if the one coming was changed later, else nothing happens"),
+                one(concat!(
+                    "The one there goes to ",
+                    the_bin!(),
+                    " if the one coming was changed later, else nothing happens"
+                )),
                 Conflict::ReplaceOlder,
             ));
         }
@@ -183,7 +189,7 @@ impl Taken {
             .filter(|side| !side.folder)
             .map(|side| say::size(side.size));
         let facts: Vec<String> = size.into_iter().chain(date).collect();
-        let folder = path.parent().unwrap_or(Path::new("/"));
+        let folder = paths::above(path);
         let place = app.name_of_path(folder);
         let is_folder = this.is_some_and(|side| side.folder) || self.clash.folders;
         let sign = || sign(look, path, is_folder, SIGN);
@@ -377,7 +383,7 @@ impl Dialog for Taken {
         let Key::Text(letter) = &event.key else {
             return News::None;
         };
-        if event.mods.ctrl || event.mods.alt {
+        if !keys::types(event.mods) {
             return News::None;
         }
         let letter = letter.to_uppercase();
@@ -480,7 +486,7 @@ impl App {
     pub fn ask_clash(&mut self, job: u64, clash: Clash) {
         let (from, there): (PathBuf, PathBuf) = (clash.from.clone(), clash.there.clone());
         let looking = self.engines.errand(move || {
-            let folder = there.parent().unwrap_or(Path::new("/"));
+            let folder = paths::above(&there);
             let name = there.file_name().unwrap_or_default();
             Seen {
                 free: super::common::name(&free_name(folder, name)),

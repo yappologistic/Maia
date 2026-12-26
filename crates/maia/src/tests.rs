@@ -119,7 +119,7 @@ impl Stage {
             },
             kernel: Kernel::stand_in(&at("kernel")),
             tools: Tools::stand_ins(&at("tools")),
-            shell: maia_term::Program::shell(None),
+            shell: maia_term::Program::new("/bin/sh"),
             trash: at("trash"),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
             cache: home.join(".cache"),
@@ -495,7 +495,7 @@ impl Stage {
             let by = notches / notches.abs().ceil();
             let mut turn = rune::WheelEvent::new(0.0, by * 40.0).at(at.0, at.1);
             turn.ticks = Some(by);
-            turn.mods.ctrl = keys.contains("ctrl");
+            (turn.mods.ctrl, turn.mods.cmd) = (keys.contains("ctrl"), keys.contains("ctrl"));
             turn.mods.shift = keys.contains("shift");
             self.window.wheel_event(turn);
         }

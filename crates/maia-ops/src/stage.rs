@@ -7,8 +7,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
 
-use maia_fs::walk::Names;
-use rustix::fs::{Mode, mkdirat};
+use maia_base::folder::Names;
 
 use crate::landing::KEPT;
 use crate::place::Place;
@@ -24,7 +23,7 @@ impl Stage {
     /// Makes one in the folder of `beside`, for what will be called `name`.
     pub(crate) fn new(beside: &Place, name: &OsStr) -> io::Result<Self> {
         let at = beside.part_for(name);
-        mkdirat(at.folder(), at.name(), Mode::from_raw_mode(0o700))?;
+        at.folder().new_folder(at.name())?;
         let inside = at.enter()?;
         Ok(Self { at, inside })
     }
@@ -37,7 +36,7 @@ impl Stage {
     /// has some, is there under another one too.
     pub(crate) fn is_caseless(&self) -> bool {
         let other = self.at.beside(self.at.name().to_ascii_uppercase());
-        let number = |at: &Place| at.stat().ok().map(|about| (about.st_dev, about.st_ino));
+        let number = |at: &Place| at.look().ok().map(|about| about.id);
         number(&other).is_some_and(|there| Some(there) == number(&self.at))
     }
 
@@ -59,6 +58,8 @@ impl Drop for Stage {
         let is_kept = |at: usize| names.name(at).ends_with(KEPT.as_bytes());
         // An old file that has no other place. Its path was said.
         if !(0..names.len()).any(is_kept) {
+            // Closed first: some systems keep a folder that is open.
+            self.inside = self.at.clone();
             let _ = remove::ours(&self.at);
         }
     }

@@ -206,16 +206,6 @@ fn swap<A, B>((a, b): (A, B)) -> (B, A) {
     (b, a)
 }
 
-/// The text of an extended attribute, when the file has one that is short enough to be meant for
-/// people. A link's target is asked.
-pub(crate) fn attribute(path: &Path, name: &str) -> Option<String> {
-    let mut value = [0_u8; 4096];
-    let length = rustix::fs::getxattr(path, name, &mut value[..]).ok()?;
-    let text = String::from_utf8_lossy(value.get(..length)?);
-    let text = text.trim_end_matches('\0').trim();
-    (!text.is_empty()).then(|| text.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

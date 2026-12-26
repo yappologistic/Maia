@@ -9,14 +9,12 @@ use std::path::{Path, PathBuf};
 use maia_base::files::{read_start, write_whole};
 use maia_base::say;
 
-use crate::changed::path;
 use crate::git::{Git, settled};
+use crate::paths::{self, AT_ONCE, from_git};
 use crate::repository::{Repository, odd};
 
 /// No list of patterns is as long.
 const LARGEST: u64 = 4 << 20;
-/// Paths asked about at once, well below what a command line holds.
-const AT_ONCE: usize = 200;
 
 /// What came of adding lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,7 +77,7 @@ fn escaped(name: &str) -> Option<String> {
 /// The line that ignores one file or folder and nothing else: "/build/". `path` is from the
 /// top of the work tree. `None` for a name that can't be in a line.
 pub fn line_for(path: &Path, is_folder: bool) -> Option<String> {
-    let name = escaped(&path.to_string_lossy())?;
+    let name = escaped(&paths::text(path))?;
     // git drops spaces at the end unless they are escaped.
     let bare = name.trim_end_matches(' ');
     let spaces = "\\ ".repeat(name.len() - bare.len());
@@ -175,7 +173,7 @@ fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
         let files: Vec<PathBuf> = told
             .split(|&byte| byte == 0)
             .filter(|name| !name.is_empty())
-            .map(path)
+            .map(from_git)
             .collect();
         let is_tracked = |path: &&PathBuf| files.iter().any(|file| file.starts_with(path));
         let names = some.iter().filter(is_tracked);
@@ -186,14 +184,12 @@ fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
     use crate::testing::Fixture;
 
     #[test]
     fn git_reads_the_lines_as_the_names_they_are_for() {
-        let at = Fixture::new("ignore");
+        let at = Fixture::new();
         at.commit("tracked.env", "A=1\n", "Start");
         at.write(".gitignore", "target/");
         let names = [
@@ -244,17 +240,19 @@ mod tests {
 
     #[test]
     fn a_new_file_is_for_everyone_and_a_link_is_left_alone() {
-        let at = Fixture::new("newignore");
+        let at = Fixture::new();
         let lines = || vec!["*.log".to_owned()];
         let told = ignore(&at.repository(), lines(), &[]).unwrap();
         assert_eq!(told.note(), "Added *.log to .gitignore");
         let file = at.root().join(".gitignore");
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert_ne!(mode & 0o044, 0, "{mode:o}");
+        let rights = crate::versions::look(&file).unwrap().rights;
+        assert!(rights.is_none_or(|rights| rights.mode & 0o044 != 0));
         std::fs::remove_file(&file).unwrap();
         let elsewhere = at.outside("precious");
         std::fs::write(&elsewhere, "x\n").unwrap();
-        std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+        if !maia_testkit::link(&elsewhere, &file) {
+            return;
+        }
         assert!(ignore(&at.repository(), lines(), &[]).is_err());
         assert_eq!(std::fs::read_to_string(elsewhere).unwrap(), "x\n");
     }

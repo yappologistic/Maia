@@ -176,8 +176,8 @@ version = "0.8.0"
 dependencies = [
  "maia-base",
  "maia-fs",
+ "maia-testkit",
  "memchr",
- "rustix",
  "serde_json",
 ]
 
@@ -200,9 +200,9 @@ dependencies = [
 name = "maia-ops"
 version = "0.8.0"
 dependencies = [
- "libc",
  "maia-base",
  "maia-fs",
+ "maia-testkit",
  "memchr",
  "regex-lite",
  "rustix",
@@ -215,8 +215,8 @@ name = "maia-term"
 version = "0.8.0"
 dependencies = [
  "maia-base",
+ "maia-testkit",
  "memchr",
- "rustix",
  "vte",
 ]
 
@@ -233,6 +233,7 @@ name = "maia-text"
 version = "0.8.0"
 dependencies = [
  "maia-base",
+ "maia-testkit",
  "memchr",
  "rune-markdown",
  "rustix",

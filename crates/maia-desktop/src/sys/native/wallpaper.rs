@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use maia_base::desktop::set_wallpaper;
+use maia_base::own::desktop::set_wallpaper;
 use maia_base::say;
 use maia_base::tool::Tools;
 

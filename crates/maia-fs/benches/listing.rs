@@ -10,14 +10,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
+use maia_base::people;
 use maia_base::work::Cancel;
 use maia_fs::gather::{All, Gather, Piece, read_folder};
 use maia_fs::listing::Listing;
 use maia_fs::look::SortKey;
 use maia_fs::query::parse;
+use maia_fs::stats;
 use maia_fs::view::{Ask, Shape, build};
 use maia_fs::walk::Options;
-use maia_fs::{people, stats};
 
 /// The median of a few runs.
 fn time<T>(what: &str, mut run: impl FnMut() -> T) -> T {

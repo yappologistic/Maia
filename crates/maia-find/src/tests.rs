@@ -157,7 +157,13 @@ fn searches_in_the_system_wake() {
     let mut holders = woken(start, crate::holders::Holders::poll);
     assert!(!holders.poll());
     let table = tree.file("table", "");
-    let start = |wake| crate::versions::Versions::start(tree.path("at/Cargo.toml"), table, wake);
+    let start = |wake| {
+        crate::versions::Versions::start(
+            tree.path("at/Cargo.toml"),
+            move || maia_base::mounts::written(&table),
+            wake,
+        )
+    };
     let mut versions = woken(start, crate::versions::Versions::poll);
     assert!(!versions.poll());
 }

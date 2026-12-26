@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use super::super::unix::names::expand;
+pub(crate) use super::super::unix::names::{VARIABLE, begins_drive, expand, whole};
 
 /// The folder of ours in each base directory.
 pub(crate) const OUR_CONFIG: &str = "maia";
@@ -34,6 +34,47 @@ pub(crate) fn system_data() -> Vec<PathBuf> {
 
 pub(crate) fn system_config() -> Vec<PathBuf> {
     vec!["/etc/xdg".into()]
+}
+
+/// What the system is made of, and what everybody's programs and files are in.
+pub(crate) fn needed() -> Vec<PathBuf> {
+    [
+        "/",
+        "/bin",
+        "/boot",
+        "/dev",
+        "/efi",
+        "/etc",
+        "/gnu",
+        "/home",
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/media",
+        "/mnt",
+        "/nix",
+        "/opt",
+        "/proc",
+        "/root",
+        "/run",
+        "/sbin",
+        "/snap",
+        "/srv",
+        "/sys",
+        "/tmp",
+        "/usr",
+        "/usr/bin",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/local",
+        "/usr/sbin",
+        "/usr/share",
+        "/var",
+        "/var/home",
+        "/var/lib",
+    ]
+    .map(PathBuf::from)
+    .to_vec()
 }
 
 /// Where programs are besides `PATH`.

@@ -7,16 +7,12 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 
+use maia_base::folder::{self, Id, Kind, Medium, Names};
 use maia_base::work::{Cancel, lock, threads};
-use rustix::fs::{AtFlags, CWD, FileType, StatxFlags, fstatfs, statx};
-
-pub use crate::read::{Names, open_folder};
 
 /// The deepest folder entered. Real trees stay far below; one that was made to be endless ends.
 const DEEPEST: u16 = 512;
@@ -52,8 +48,8 @@ pub struct Folder<'a> {
     pub depth: u16,
     /// What is in it.
     pub names: &'a Names,
-    /// The folder, open for `openat` and `statx`.
-    pub open: BorrowedFd<'a>,
+    /// The folder itself.
+    pub open: &'a folder::Folder,
     /// The number of its file system.
     pub device: u64,
     root: &'a Path,
@@ -94,7 +90,7 @@ struct Shared<S> {
     /// Threads waiting for a folder.
     idle: AtomicUsize,
     /// Folders entered, by file system and number: a bind mount can lead back to one.
-    seen: Mutex<HashSet<(u64, u64)>>,
+    seen: Mutex<HashSet<Id>>,
 }
 
 /// Visits `root` and every folder below it, and gives back what each thread gathered.
@@ -114,18 +110,18 @@ where
     S: Clone + Send,
     L: Default + Send,
 {
-    let (device, number) = identity(&open_folder(CWD, root, true)?)?;
+    let id = folder::Folder::open(root, true)?.id()?;
     let shared = Shared {
         jobs: Mutex::new(vec![Job {
             path: root.to_path_buf(),
             depth: 0,
-            device,
+            device: id.disk,
             state: first,
         }]),
         more: Condvar::new(),
         open: AtomicUsize::new(1),
         idle: AtomicUsize::new(0),
-        seen: Mutex::new(HashSet::from([(device, number)])),
+        seen: Mutex::new(HashSet::from([id])),
     };
     let count = if options.threads == 0 {
         threads(8)
@@ -192,7 +188,7 @@ fn serve<S: Clone, L>(
                 path: &job.path,
                 depth: job.depth,
                 names: &names,
-                open: open.as_fd(),
+                open: &open,
                 device,
                 root,
                 skipped: &mut skipped,
@@ -206,12 +202,10 @@ fn serve<S: Clone, L>(
         }
         let before = own.len();
         for index in 0..names.len() {
-            let folder = names.what(index) == FileType::Directory;
+            let folder = names.what(index) == Kind::Folder;
             if folder && (options.hidden || !names.hidden(index)) && !skipped.contains(&index) {
                 own.push(Job {
-                    path: job
-                        .path
-                        .join(std::ffi::OsStr::from_bytes(names.name(index))),
+                    path: job.path.join(names.os(index)),
                     depth: job.depth + 1,
                     device,
                     state: below.clone(),
@@ -251,79 +245,31 @@ fn wait<S>(shared: &Shared<S>, cancel: &Cancel) -> Option<Job<S>> {
 }
 
 /// Opens a folder, unless it was visited before or is on a disk not to be entered.
-fn enter<S>(job: &Job<S>, options: &Options, shared: &Shared<S>) -> Option<(OwnedFd, u64)> {
-    let open = open_folder(CWD, &job.path, job.depth == 0).ok()?;
+fn enter<S>(job: &Job<S>, options: &Options, shared: &Shared<S>) -> Option<(folder::Folder, u64)> {
+    let open = folder::Folder::open(&job.path, job.depth == 0).ok()?;
     if job.depth == 0 {
         return Some((open, job.device));
     }
-    let (device, number) = identity(&open).ok()?;
-    if device != job.device {
-        let kind = fstatfs(&open).map(|about| about.f_type).unwrap_or(0);
-        if !options.other_disks || is_virtual(kind) || is_network(kind) {
+    let id = open.id().ok()?;
+    if id.disk != job.device {
+        let is_local = open.medium().unwrap_or(Medium::Local) == Medium::Local;
+        if !options.other_disks || !is_local {
             return None;
         }
     }
-    lock(&shared.seen)
-        .insert((device, number))
-        .then_some((open, device))
-}
-
-/// The file system and number of an open folder.
-fn identity(open: &OwnedFd) -> io::Result<(u64, u64)> {
-    let about = statx(open, c"", AtFlags::EMPTY_PATH, StatxFlags::INO)?;
-    Ok((
-        rustix::fs::makedev(about.stx_dev_major, about.stx_dev_minor),
-        about.stx_ino,
-    ))
-}
-
-/// The kernel's own file systems: enormous, endless, or changed by being read.
-fn is_virtual(kind: rustix::fs::FsWord) -> bool {
-    matches!(
-        kind,
-        0x9fa0            // proc
-        | 0x6265_6572     // sysfs
-        | 0x1cd1          // devpts
-        | 0x0027_e0eb     // cgroup
-        | 0x6367_7270     // cgroup2
-        | 0x6462_6720     // debugfs
-        | 0x7472_6163     // tracefs
-        | 0x7363_6673     // securityfs
-        | 0xcafe_4a11     // bpf
-        | 0x6165_676c     // pstore
-        | 0x6265_6570     // configfs
-        | 0x6573_5543     // fusectl
-        | 0xde5e_81e4     // efivarfs
-        | 0x1980_0202     // mqueue
-        | 0x0187          // autofs: entering it mounts things
-        | 0x4249_4e4d     // binfmt_misc
-        | 0x6e73_6673 // nsfs
-    )
-}
-
-/// File systems across a network: slow, and stuck when the other end is gone.
-fn is_network(kind: rustix::fs::FsWord) -> bool {
-    matches!(
-        kind,
-        0x6969            // NFS
-        | 0x517b          // SMB
-        | 0xff53_4d42     // CIFS
-        | 0xfe53_4d42     // SMB 2
-        | 0x5346_414f     // AFS
-        | 0x00c3_6400     // Ceph
-        | 0x564c          // NCP
-        | 0x0102_1997 // 9P
-    )
+    // One whose names would have to come over the network first is as slow as a disk there.
+    let is_new = !open.is_away() && lock(&shared.seen).insert(id);
+    is_new.then_some((open, id.disk))
 }
 
 /// Whether `path` is on one of the kernel's own file systems, where nothing is worth counting.
 pub fn on_virtual(path: &Path) -> bool {
-    rustix::fs::statfs(path).is_ok_and(|about| is_virtual(about.f_type))
+    Medium::of(path).is_ok_and(|medium| medium == Medium::System)
 }
 
 /// Whether `path` is on a network. This asks the file system, which can take long when it is.
 pub fn on_network(path: &Path) -> bool {
-    rustix::fs::statfs(path).is_ok_and(|about| is_network(about.f_type))
+    Medium::of(path).is_ok_and(|medium| medium == Medium::Network)
 }
 
 #[cfg(test)]

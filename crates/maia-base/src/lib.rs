@@ -9,9 +9,12 @@
 
 pub mod crash;
 pub mod files;
+pub mod folder;
+pub mod mounts;
 pub mod names;
 pub mod output;
 pub mod paths;
+pub mod people;
 pub mod say;
 mod sys;
 pub mod text;
@@ -19,13 +22,11 @@ pub mod time;
 pub mod tool;
 pub mod uri;
 mod wake;
+pub mod watch;
+pub mod words;
 pub mod work;
 
-#[cfg(not(target_os = "linux"))]
-pub use sys::desktop;
-#[cfg(windows)]
-pub use sys::door;
-#[cfg(unix)]
-pub use sys::peer;
-pub use sys::{Sockets, can, extents, memory, network, pipes, random, signals};
+pub use sys::{
+    InFront, Sockets, can, extents, memory, network, own, pipes, random, signals, terminal,
+};
 pub use wake::Wake;

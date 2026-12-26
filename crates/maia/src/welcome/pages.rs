@@ -1,5 +1,6 @@
 //! What is on each page.
 
+use maia_base::can;
 use maia_config::Command;
 use maia_config::settings::{Settings, ThumbMode};
 use maia_ui::{Button, Segments, icons, line, style, switch, words};
@@ -379,14 +380,16 @@ fn seen(it: &Scene<'_>) -> El {
 fn extras(it: &Scene<'_>) -> El {
     let app = it.app;
     let known = app.setup.known.as_ref();
-    let folders = row(
-        app,
-        "Open folders in Maia",
-        "Also when another program or the desktop opens one",
-        known.is_some_and(|known| known.desktop.default),
-        known.is_none() || !app.setup.is_ready(),
-        App::open_folders_here,
-    );
+    let folders = can::JOIN.then(|| {
+        row(
+            app,
+            "Open folders in Maia",
+            "Also when another program or the desktop opens one",
+            known.is_some_and(|known| known.desktop.default),
+            known.is_none() || !app.setup.is_ready(),
+            App::open_folders_here,
+        )
+    });
     let meaning = said(
         app,
         "Search by what files are about",
@@ -402,7 +405,7 @@ fn extras(it: &Scene<'_>) -> El {
         .max_w(560.0)
         .w_full()
         .gap(12.0)
-        .child(card(&icons::FOLDER_OPEN, folders))
+        .children(folders.map(|folders| card(&icons::FOLDER_OPEN, folders)))
         .child(card(&icons::SPARKLES, meaning))
 }
 

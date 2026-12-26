@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 
+use maia_base::own::desktop;
+use maia_base::say;
 use maia_base::tool::Tools;
-use maia_base::{desktop, say};
 
 use crate::send::print::Printers;
 

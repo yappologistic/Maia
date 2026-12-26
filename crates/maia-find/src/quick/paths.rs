@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 
+use maia_base::folder::Kind;
 use maia_base::work::{Cancel, lock};
 use maia_fs::fuzzy::{Gauge, Needle, Scratch};
 use maia_fs::walk::{Folder, Options, on_virtual};
-use rustix::fs::FileType;
 
 use super::{MAX_FILES, SHOWN};
 use crate::builds::skip_in;
@@ -121,8 +121,7 @@ impl Paths {
             skip_in(folder);
             let names = folder.names;
             wanted.extend(
-                (0..names.len())
-                    .filter(|&at| names.what(at) != FileType::Directory && !names.hidden(at)),
+                (0..names.len()).filter(|&at| names.what(at) != Kind::Folder && !names.hidden(at)),
             );
         };
         let Ok(files) = gather(root, &options, cancel, (), choose) else {
@@ -136,7 +135,7 @@ impl Paths {
             if !folder.as_os_str().is_empty() {
                 all.push(b'/');
             }
-            all.extend_from_slice(files.name(at).to_bytes());
+            all.extend_from_slice(files.name(at));
             ends.push(all.len());
         }
         let mut from = 0;

@@ -9,11 +9,10 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use maia_base::folder::Id;
 use maia_base::work::lock;
-use rustix::fs::{AtFlags, unlinkat};
 
 use crate::job::Work;
 use crate::job::clash::Conflict;
@@ -243,7 +242,7 @@ struct Arrived<'a> {
     names: HashMap<&'a Path, Vec<&'a Path>>,
     /// The files copied into the folder looked at last. Some disks number their files anew when
     /// they are looked at again, so they are not asked long before.
-    last: Option<(&'a Path, HashSet<(u64, u64)>)>,
+    last: Option<(&'a Path, HashSet<Id>)>,
 }
 
 impl<'a> Arrived<'a> {
@@ -259,10 +258,7 @@ impl<'a> Arrived<'a> {
 
     /// Whether what is at `path` is one of them.
     fn has(&mut self, path: &'a Path) -> bool {
-        let number = |path: &Path| {
-            let about = std::fs::symlink_metadata(path).ok()?;
-            Some((about.dev(), about.ino()))
-        };
+        let number = |path: &Path| Some(Place::new(path).ok()?.look().ok()?.id);
         let Some((folder, names)) = path
             .parent()
             .and_then(|folder| self.names.get_key_value(folder))
@@ -280,5 +276,5 @@ impl<'a> Arrived<'a> {
 
 /// Takes the empty folder at `place` away.
 pub(crate) fn remove_empty(place: &Place) -> io::Result<()> {
-    Ok(unlinkat(place.folder(), place.name(), AtFlags::REMOVEDIR)?)
+    place.folder().remove_folder(place.name())
 }

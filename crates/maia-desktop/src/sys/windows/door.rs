@@ -1,7 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use maia_base::door;
+use maia_base::own::door;
 
 use crate::place::{Folders, Session};
 use crate::single::{LONGEST, PATIENCE};

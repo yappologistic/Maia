@@ -1,14 +1,18 @@
 //! Files, where the systems differ.
 
-use std::ffi::OsString;
-use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, DirBuilder, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::{
+    DirBuilderExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
 use rustix::io::Errno;
+
+use crate::names::Unfit;
 
 /// Has opening a named pipe not wait for somebody to write to it.
 pub(crate) fn without_waiting(options: &mut OpenOptions) -> &mut OpenOptions {
@@ -21,6 +25,10 @@ pub(crate) fn with_rights_of<'a>(
     replaced: Option<&Metadata>,
 ) -> &'a mut OpenOptions {
     options.mode(replaced.map_or(0o600, |about| about.permissions().mode() & 0o777))
+}
+
+pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
 /// What tells one writing of a file from the next, besides its length and time.
@@ -51,9 +59,77 @@ pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
 }
 
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize()
+}
+
+/// Swaps the two where the file system can, so that there is a file at `old` at every moment.
+pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
+    if swap(new, old).is_ok() {
+        return rename_new(new, aside).inspect_err(|_| {
+            let _ = swap(new, old);
+        });
+    }
+    rename_new(old, aside)?;
+    fs::rename(new, old).inspect_err(|_| {
+        // What went wrong first is said. When this does too, the old one keeps the other name.
+        let _ = fs::rename(aside, old);
+    })
+}
+
+pub(crate) fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
+    FileExt::read_at(file, into, at)
+}
+
 /// The name that these bytes are. Every one is a name here.
 pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_vec(bytes)
+}
+
+/// The same, as they are.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "not all bytes are names on other systems"
+)]
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    Some(OsStr::from_bytes(bytes))
+}
+
+pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
+    let bytes = name.as_encoded_bytes();
+    let stands = bytes.iter().find(|byte| matches!(byte, b'/' | 0));
+    if let Some(&stands) = stands {
+        return Some(Unfit::Letter(stands.into()));
+    }
+    (bytes.len() > 255).then_some(Unfit::Length)
+}
+
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub(crate) fn may_write(path: &Path) -> bool {
+    access(path, Access::WRITE_OK).is_ok()
+}
+
+pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
+    DirBuilder::new().mode(0o700).create(path)
+}
+
+pub(crate) fn is_ours(about: &Metadata) -> bool {
+    about.uid() == rustix::process::getuid().as_raw()
+}
+
+pub(crate) fn writable(rights: &Permissions) -> Permissions {
+    Permissions::from_mode(rights.mode() | 0o200)
+}
+
+pub(crate) fn is_socket(kind: FileType) -> bool {
+    kind.is_socket()
+}
+
+pub(crate) fn is_in_use(error: &io::Error) -> bool {
+    matches!(
+        Errno::from_io_error(error),
+        Some(Errno::BUSY | Errno::TXTBSY)
+    )
 }
 
 /// Whether the file at `path` is a program.
@@ -78,7 +154,6 @@ pub(crate) fn from_address(host: &str, path: Vec<u8>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use std::ffi::{CString, OsStr};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -172,7 +247,7 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
         save_json(&path, &vec![3]).unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,

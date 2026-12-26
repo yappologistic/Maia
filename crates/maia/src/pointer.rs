@@ -38,8 +38,8 @@ impl App {
         };
         let view = Arc::clone(&tab.view);
         if mods.shift {
-            tab.choice.run_to(&view, id, mods.ctrl);
-        } else if mods.ctrl {
+            tab.choice.run_to(&view, id, mods.cmd);
+        } else if mods.cmd {
             tab.choice.toggle(id);
         } else if !tab.choice.marks.has(id) {
             tab.choice.only(id);
@@ -57,7 +57,7 @@ impl App {
         if !self.settings.act_on_press {
             self.item_chosen(panel, id, mods);
         }
-        if mods.shift || mods.ctrl {
+        if mods.shift || mods.cmd {
             return;
         }
         let Some(tab) = self.tab_of_mut(panel) else {
@@ -73,7 +73,7 @@ impl App {
     /// An item was pressed twice.
     pub fn item_opened(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         let mods = tx.mods();
-        if !self.settings.single_click && !mods.shift && !mods.ctrl {
+        if !self.settings.single_click && !mods.shift && !mods.cmd {
             self.item_activated(panel, id, tx);
         }
     }
@@ -134,7 +134,7 @@ impl App {
         self.panels.focus(panel);
         tx.blur();
         if !mods.shift
-            && !mods.ctrl
+            && !mods.cmd
             && !self.is_banding()
             && let Some(tab) = self.tab_of_mut(panel)
         {

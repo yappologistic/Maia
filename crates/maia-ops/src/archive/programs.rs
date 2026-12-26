@@ -7,9 +7,9 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use maia_base::names::from_bytes;
 use maia_base::tool::{Tool, Tools};
 
 use super::names::{SINGLE, ends, ends_in};
@@ -100,15 +100,14 @@ impl Names {
 
 /// `path` as a pattern that fits only itself, and what is in it.
 pub(super) fn literal(path: &Path) -> OsString {
-    use std::os::unix::ffi::OsStringExt;
     let mut out = Vec::with_capacity(path.as_os_str().len());
-    for &byte in path.as_os_str().as_bytes() {
+    for &byte in path.as_os_str().as_encoded_bytes() {
         if b"*?[]\\^$".contains(&byte) {
             out.push(b'\\');
         }
         out.push(byte);
     }
-    OsString::from_vec(out)
+    from_bytes(out)
 }
 
 /// A password. It is never shown, not even in a trace, and wiped when it is dropped.

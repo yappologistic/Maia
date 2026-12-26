@@ -1,11 +1,20 @@
-//! Gives the script that lies beside it, under the same name, to `sh`.
+//! Starts the program that the list beside it names, or gives the script there to `sh`. Both have
+//! its own name.
 
-use std::env;
 use std::path::PathBuf;
 use std::process::{Command, exit};
+use std::{env, fs};
 
 fn main() {
-    let script = env::current_exe().unwrap().with_extension("sh");
+    let itself = env::current_exe().unwrap();
+    if let Ok(lent) = fs::read_to_string(itself.with_extension("lent")) {
+        let mut lines = lent.lines();
+        let mut program = Command::new(lines.next().unwrap());
+        program.args(env::args_os().skip(1));
+        program.envs(lines.filter_map(|line| line.split_once('=')));
+        end_as(&mut program);
+    }
+    let script = itself.with_extension("sh");
     // Unix programs take a name with `/` in it, and no `\\?\` before it.
     let script = script
         .to_str()
@@ -25,12 +34,16 @@ fn main() {
         .skip(1)
         .map(|word| format!(" '{}'", word.replace('\'', r"'\''")));
     let given = format!("set --{}", quoted.collect::<String>());
-    let status = Command::new(home.join("sh.exe"))
-        .arg(script)
-        .env("STAND_IN", given)
-        .env("PATH", all)
-        // What begins with `/` stays as it is on the way to other programs.
-        .env("MSYS_NO_PATHCONV", "1")
-        .status();
-    exit(status.unwrap().code().unwrap_or(1));
+    end_as(
+        Command::new(home.join("sh.exe"))
+            .arg(script)
+            .env("STAND_IN", given)
+            .env("PATH", all)
+            // What begins with `/` stays as it is on the way to other programs.
+            .env("MSYS_NO_PATHCONV", "1"),
+    );
+}
+
+fn end_as(program: &mut Command) -> ! {
+    exit(program.status().unwrap().code().unwrap_or(1));
 }

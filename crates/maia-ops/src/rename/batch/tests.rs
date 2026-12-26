@@ -2,6 +2,8 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use maia_base::names::Unfit;
+
 use super::*;
 use crate::music::Tag;
 use crate::rename::Case;
@@ -185,7 +187,10 @@ fn names_that_clash_are_not_used() {
         (Some(Problem::Taken), "1 name can't be used")
     );
     assert_eq!(status(&["Old a"], ".*", "").0, [Some(Problem::Empty)]);
-    assert_eq!(status(&["b.txt"], "b", "f/g").0, [Some(Problem::Slash)]);
+    assert_eq!(
+        status(&["b.txt"], "b", "f/g").0,
+        [Some(Problem::Unfit(Unfit::Letter('/')))]
+    );
     assert_eq!(status(&["b.txt"], "z", "").1, "Nothing changes yet");
     // One keeps the name another one wants.
     assert_eq!(

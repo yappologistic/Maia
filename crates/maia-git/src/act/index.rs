@@ -2,23 +2,22 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use maia_base::say;
 
 use super::conflicts::has_markers;
 use super::{Refused, last_part};
-use crate::changed::path;
 use crate::diff::{Direction, Patch};
 use crate::git::{Change, Git, Hooks, said};
+use crate::paths::{from_git, to_git};
 use crate::words::name_some;
 
 /// Paths as git reads them from its input. Thousands would not fit on a command line.
 pub(super) fn list(paths: &[PathBuf]) -> Vec<u8> {
     let mut all = Vec::new();
     for path in paths {
-        all.extend_from_slice(path.as_os_str().as_bytes());
+        all.extend_from_slice(&to_git(path));
         all.push(0);
     }
     all
@@ -51,7 +50,7 @@ fn in_conflict(git: &Git) -> io::Result<HashSet<PathBuf>> {
     let entries = listed.split(|&byte| byte == 0);
     let paths = entries.filter_map(|entry| {
         let (_, name) = crate::guard::split_at(entry, memchr::memchr(b'\t', entry))?;
-        Some(path(name))
+        Some(from_git(name))
     });
     Ok(paths.collect())
 }

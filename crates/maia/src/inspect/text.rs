@@ -576,7 +576,7 @@ impl Show for Text {
         if mods.alt {
             return false;
         }
-        if mods.ctrl {
+        if mods.cmd {
             return match &event.key {
                 Key::Text(letter) if letter == "c" => self.copy(app, tx),
                 Key::Text(letter) if letter == "a" => {

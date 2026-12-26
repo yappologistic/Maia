@@ -16,6 +16,7 @@ pub mod preview;
 pub mod readme;
 pub mod select;
 pub mod stamp;
+mod sys;
 pub mod table;
 pub mod tree;
 pub mod wrap;

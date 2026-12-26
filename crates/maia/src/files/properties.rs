@@ -288,7 +288,9 @@ impl Properties {
         if is_file && self.one().is_some() {
             parts.extend([hairline(look), self.sum.view(app)]);
         }
-        parts.extend([hairline(look), self.rights.view(app, &facts.items)]);
+        if can::PERMISSIONS {
+            parts.extend([hairline(look), self.rights.view(app, &facts.items)]);
+        }
         parts
     }
 }

@@ -5,46 +5,44 @@
 //! gets its real name only once it is whole (see [`landing`](crate::landing)). Should it fail or
 //! be cancelled, everything it made is taken away again and nothing else.
 
-mod attributes;
 mod check;
-mod content;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::collections::HashSet;
-use std::ffi::{CStr, CString, OsStr, OsString};
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::hash::{BuildHasher, Hasher, RandomState};
+use std::hash::RandomState;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use maia_base::say;
+use maia_base::folder::{About, Folder, Id, Kind, Names};
 use maia_base::work::lock;
-use maia_fs::walk::{Names, open_folder};
-use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, Stat, fstat, mkdirat, openat, readlinkat, statat, symlinkat,
-    utimensat,
-};
-use rustix::io::Errno;
+use maia_base::{can, say};
 
-pub(crate) use attributes::Purpose;
-pub use attributes::copy_attributes;
 use check::Written;
-use content::{Came, Ways};
 
 use crate::archive::free;
 use crate::crew::{More, share};
 use crate::job::outcome::{Note, worded};
 use crate::job::state::State;
-use crate::place::Place;
+use crate::place::{Place, part_name};
 use crate::remove;
+use crate::sys::copying::{self, Ways};
 
 /// Files handed to a thread at a time: enough that taking them costs nothing beside copying.
 const BATCH: usize = 16;
+
+/// Whether the result is a new file or the same one in another place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// A copy: a new file.
+    Copy,
+    /// A move: it keeps everything the other disk can hold, as with `mv`.
+    Move,
+}
 
 /// What went wrong, and where.
 #[derive(Debug)]
@@ -73,7 +71,7 @@ impl Failure {
 pub(crate) struct Piece {
     pub(crate) from: Place,
     /// What it is, when that was looked at a moment ago.
-    pub(crate) what: Option<FileType>,
+    pub(crate) what: Option<Kind>,
     /// The name it is made under. Nothing may be there, unless `merge` says that a folder is.
     pub(crate) to: Place,
     /// Copy what is in the folder `from` into the folder `to`.
@@ -125,11 +123,11 @@ struct Item {
     made: Mutex<Vec<(PathBuf, PathBuf)>>,
     parts: Mutex<Vec<Part>>,
     written: Mutex<Vec<Written>>,
-    /// The folder it is copied into, by file system and number.
-    top: OnceLock<(u64, u64)>,
+    /// The folder it is copied into, so that it is known again.
+    top: OnceLock<Id>,
     /// The folders a merge made, likewise. Held while one is made, so that another one that the
     /// disk has the same name for is not taken for a folder that was there.
-    fresh: Mutex<HashSet<(u64, u64)>>,
+    fresh: Mutex<HashSet<Id>>,
 }
 
 impl Item {
@@ -143,12 +141,12 @@ impl Item {
 /// A folder being copied: both sides, open.
 #[derive(Debug)]
 struct Open {
-    from: OwnedFd,
-    to: OwnedFd,
+    from: Folder,
+    to: Folder,
     from_path: PathBuf,
     to_path: PathBuf,
-    about: Stat,
-    names: Vec<(CString, FileType)>,
+    about: About,
+    names: Vec<(OsString, Kind)>,
     /// The folder was there before.
     merging: bool,
     /// What still has to be put into it. Its dates and permissions come last, as each new thing
@@ -164,17 +162,42 @@ enum Errand<'a> {
     Files(Arc<Open>, usize, usize, &'a Item),
 }
 
-/// A name on both sides.
+/// A name on one of the two sides.
 #[derive(Clone, Copy)]
-struct Side<'a> {
-    folder: BorrowedFd<'a>,
-    name: &'a CStr,
-    path: &'a Path,
+pub(crate) struct Side<'a> {
+    pub(crate) folder: &'a Folder,
+    pub(crate) name: &'a OsStr,
+    pub(crate) path: &'a Path,
+}
+
+/// One file to copy, for the system.
+pub(crate) struct Order<'a> {
+    /// Nothing may be there.
+    pub(crate) to: Side<'a>,
+    /// The original, open.
+    pub(crate) source: &'a File,
+    pub(crate) about: &'a About,
+    pub(crate) purpose: Purpose,
+    pub(crate) ways: &'a Ways,
+    pub(crate) state: &'a State,
+    /// What its bytes are hashed with, if the copy is to be read back.
+    pub(crate) keys: Option<&'a RandomState>,
+    /// Have the disk take it before it counts as copied.
+    pub(crate) settle: bool,
+}
+
+/// How the bytes of a file came over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Filled {
+    /// Both files share them on the disk: nothing was written that could come back different.
+    Shared,
+    /// They were written. With the hash of what was read, where one was asked for.
+    Written(Option<u64>),
 }
 
 impl Side<'_> {
     fn full(&self) -> PathBuf {
-        self.path.join(OsStr::from_bytes(self.name.to_bytes()))
+        self.path.join(self.name)
     }
 }
 
@@ -187,13 +210,14 @@ impl<'a> Copier<'a> {
             keys: check.then(RandomState::new),
             threads,
             ways: Ways::default(),
-            settle_each: false,
+            // Where that cannot be had for a whole disk at once, once all is copied.
+            settle_each: !can::FLUSH && (check || purpose == Purpose::Move),
         }
     }
 
     /// For a destination on a network.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
-        self.settle_each = on;
+        self.settle_each |= on;
         self
     }
 
@@ -240,7 +264,7 @@ impl<'a> Copier<'a> {
                     self.inside(&folder, index, item, |from, to| {
                         let known = folder.names.get(index).map(|name| name.1);
                         let what = match known {
-                            Some(FileType::Unknown) | None => what(from)?,
+                            Some(Kind::Unknown) | None => what(from)?,
                             Some(known) => known,
                         };
                         self.file_in(&folder, from, to, what, item)
@@ -257,20 +281,15 @@ impl<'a> Copier<'a> {
         item: &'i Item,
         more: &More<'_, Errand<'i>>,
     ) -> io::Result<()> {
-        let (from_name, to_name) = (c_name(piece.from.name())?, c_name(piece.to.name())?);
-        let from = Side {
-            folder: piece.from.folder().as_fd(),
-            name: &from_name,
-            path: piece.from.folder_path(),
+        let side = |place: &'i Place| Side {
+            folder: place.folder(),
+            name: place.name(),
+            path: place.folder_path(),
         };
-        let to = Side {
-            folder: piece.to.folder().as_fd(),
-            name: &to_name,
-            path: piece.to.folder_path(),
-        };
+        let (from, to) = (side(&piece.from), side(&piece.to));
         self.state.check()?;
         let what = piece.what.map_or_else(|| what(from), Ok)?;
-        if what == FileType::Directory {
+        if what == Kind::Folder {
             return self.folder(from, to, piece.merge, item, more);
         }
         if self.other(from, to, what, item)? {
@@ -294,12 +313,12 @@ impl<'a> Copier<'a> {
             return;
         }
         let from = Side {
-            folder: folder.from.as_fd(),
+            folder: &folder.from,
             name,
             path: &folder.from_path,
         };
         let to = Side {
-            folder: folder.to.as_fd(),
+            folder: &folder.to,
             name,
             path: &folder.to_path,
         };
@@ -317,52 +336,46 @@ impl<'a> Copier<'a> {
         item: &'i Item,
         more: &More<'_, Errand<'i>>,
     ) -> io::Result<()> {
-        let source = open_folder(from.folder, name_path(from.name), false)?;
-        let about = fstat(&source)?;
-        if item.top.get() == Some(&(about.st_dev, about.st_ino)) {
+        let source = from.folder.enter(from.name)?;
+        let about = source.about()?;
+        if item.top.get() == Some(&about.id) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "a folder can't be copied into itself",
             ));
         }
-        // Open to us alone until it is whole.
-        let private = Mode::from_raw_mode(0o700);
         let mut merging = false;
         let mut replaces = false;
         let mut to_path = to.full();
         let part;
         let mut name = to.name;
         let mut fresh = merge.then(|| lock(&item.fresh));
-        let id = |name| {
-            let flags = AtFlags::SYMLINK_NOFOLLOW;
-            statat(to.folder, name, flags).map(|about| (about.st_dev, about.st_ino))
-        };
-        match mkdirat(to.folder, name, private) {
+        let id = |name| to.folder.look(name).map(|about| about.id);
+        let is_taken = |error: &io::Error| error.kind() == io::ErrorKind::AlreadyExists;
+        // Open to us alone until it is whole.
+        match to.folder.new_folder(name) {
             Ok(()) => {}
-            Err(Errno::EXIST)
-                if fresh.as_ref().map_or(item.top.get().is_some(), |fresh| {
-                    id(name).is_ok_and(|id| fresh.contains(&id))
-                }) =>
+            Err(error)
+                if is_taken(&error)
+                    && fresh.as_ref().map_or(item.top.get().is_some(), |fresh| {
+                        id(name).is_ok_and(|id| fresh.contains(&id))
+                    }) =>
             {
-                part =
-                    self.another_name(from, to, |to| Ok(mkdirat(to.folder, to.name, private)?))?;
+                part = self.another_name(from, to, |to| to.folder.new_folder(to.name))?;
                 name = &part;
-                to_path = to.path.join(OsStr::from_bytes(part.to_bytes()));
+                to_path = to.path.join(name);
             }
-            Err(Errno::EXIST) if merge => {
-                if what(to)? == FileType::Directory {
+            Err(error) if merge && is_taken(&error) => {
+                if what(to)? == Kind::Folder {
                     merging = true;
                 } else {
                     // A folder where something else was: made beside it, and put in its place
                     // once whole.
-                    part = part_name(name)?;
+                    part = part_name(name);
                     name = &part;
                     replaces = true;
-                    mkdirat(to.folder, name, private)?;
-                    let target = std::mem::replace(
-                        &mut to_path,
-                        to.path.join(OsStr::from_bytes(part.to_bytes())),
-                    );
+                    to.folder.new_folder(name)?;
+                    let target = std::mem::replace(&mut to_path, to.path.join(name));
                     lock(&item.parts).push(Part {
                         from: from.full(),
                         now: to_path.clone(),
@@ -370,7 +383,7 @@ impl<'a> Copier<'a> {
                     });
                 }
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         }
         if let Some(fresh) = fresh.as_mut().filter(|_| !merging) {
             fresh.insert(id(name)?);
@@ -379,10 +392,9 @@ impl<'a> Copier<'a> {
         if !merging && !replaces && (merge || item.top.get().is_none()) {
             lock(&item.made).push((from.full(), to_path.clone()));
         }
-        let target = open_folder(to.folder, name_path(name), false)?;
+        let target = to.folder.enter(name)?;
         if item.top.get().is_none() {
-            let there = fstat(&target)?;
-            let _ = item.top.set((there.st_dev, there.st_ino));
+            let _ = item.top.set(target.id()?);
         }
         let names = self.names(&source, from, item);
         let folder = Arc::new(Open {
@@ -400,7 +412,7 @@ impl<'a> Copier<'a> {
         Ok(())
     }
 
-    fn names(&self, folder: &OwnedFd, at: Side<'_>, item: &Item) -> Vec<(CString, FileType)> {
+    fn names(&self, folder: &Folder, at: Side<'_>, item: &Item) -> Vec<(OsString, Kind)> {
         let mut read = Names::default();
         if let Err(error) = read.read(folder) {
             // What came before the error is copied; that the rest is missing is said, and a
@@ -408,10 +420,10 @@ impl<'a> Copier<'a> {
             self.leave_out(&at.full(), &error, item);
         }
         let mut names: Vec<_> = (0..read.len())
-            .map(|index| (read.name_c(index).to_owned(), read.what(index)))
+            .map(|index| (read.os(index).to_owned(), read.what(index)))
             .collect();
         // Files first, so that they can be handed on in runs.
-        names.sort_by_key(|(_, what)| *what == FileType::Directory);
+        names.sort_by_key(|(_, what)| *what == Kind::Folder);
         names
     }
 
@@ -424,12 +436,7 @@ impl<'a> Copier<'a> {
             // A folder that was there keeps its own dates and permissions.
             return;
         }
-        let done = attributes::copy(
-            folder.from.as_fd(),
-            folder.to.as_fd(),
-            &folder.about,
-            self.purpose,
-        );
+        let done = copying::finish_folder(&folder.from, &folder.to, &folder.about, self.purpose);
         if let Err(error) = done {
             item.fail(Failure::at(&folder.from_path, error));
         }
@@ -442,12 +449,12 @@ impl<'a> Copier<'a> {
         folder: &Open,
         from: Side<'_>,
         to: Side<'_>,
-        what: FileType,
+        what: Kind,
         item: &Item,
     ) -> io::Result<()> {
         match self.other(from, to, what, item) {
             Err(error) if folder.merging && error.kind() == io::ErrorKind::AlreadyExists => {
-                let part = part_name(to.name)?;
+                let part = part_name(to.name);
                 let beside = Side { name: &part, ..to };
                 if self.other(from, beside, what, item)? {
                     lock(&item.parts).push(Part {
@@ -478,15 +485,12 @@ impl<'a> Copier<'a> {
         from: Side<'_>,
         to: Side<'_>,
         make: impl Fn(Side<'_>) -> io::Result<()>,
-    ) -> io::Result<CString> {
+    ) -> io::Result<OsString> {
         /// Names tried, should somebody be quicker each time.
         const TRIES: usize = 100;
-        let taken = |name: &OsStr| {
-            let flags = AtFlags::SYMLINK_NOFOLLOW;
-            statat(to.folder, name, flags).is_ok()
-        };
+        let taken = |name: &OsStr| to.folder.look(name).is_ok();
         for _ in 0..TRIES {
-            let name = c_name(&free(OsStr::from_bytes(to.name.to_bytes()), taken))?;
+            let name = free(to.name, taken);
             match make(Side { name: &name, ..to }) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 made => {
@@ -500,10 +504,10 @@ impl<'a> Copier<'a> {
     }
 
     /// Copies anything but a folder. False when it was left out.
-    fn other(&self, from: Side<'_>, to: Side<'_>, what: FileType, item: &Item) -> io::Result<bool> {
+    fn other(&self, from: Side<'_>, to: Side<'_>, what: Kind, item: &Item) -> io::Result<bool> {
         match what {
-            FileType::RegularFile => self.file(from, to, item)?,
-            FileType::Symlink => link(from, to)?,
+            Kind::File => self.file(from, to, item)?,
+            Kind::Link => link(from, to)?,
             // Devices, pipes and sockets: reading one can wait for ever, or never end.
             _ => {
                 let special = io::Error::other("skipped, as it is not a file but a device or pipe");
@@ -521,58 +525,28 @@ impl<'a> Copier<'a> {
     }
 
     fn file(&self, from: Side<'_>, to: Side<'_>, item: &Item) -> io::Result<()> {
-        self.state.passing(OsStr::from_bytes(from.name.to_bytes()));
-        let flags = OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NOCTTY;
-        // Not waiting: should a pipe have taken its place, opening it would never end.
-        let source = openat(
-            from.folder,
-            from.name,
-            flags | OFlags::RDONLY | OFlags::NONBLOCK,
-            Mode::empty(),
-        )?;
-        let about = fstat(&source)?;
-        if FileType::from_raw_mode(about.st_mode) != FileType::RegularFile {
+        self.state.passing(from.name);
+        let source = from.folder.file(from.name)?;
+        let about = About::of(&source)?;
+        if about.kind != Kind::File {
             return Err(io::Error::other("it changed into something else"));
         }
-        // Never one that is there, nor through a link. Open to us alone until it is whole.
-        let target = openat(
-            to.folder,
-            to.name,
-            flags | OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL,
-            Mode::from_raw_mode(0o600),
-        )?;
-        let (source, target) = (File::from(source), File::from(target));
-        let written = self.fill(&source, &target, &about, from, to, item);
-        if written.is_err() {
-            // The start of a file that looks like all of it is worse than none.
-            let _ = rustix::fs::unlinkat(to.folder, to.name, AtFlags::empty());
-        }
-        written
-    }
-
-    fn fill(
-        &self,
-        source: &File,
-        target: &File,
-        about: &Stat,
-        from: Side<'_>,
-        to: Side<'_>,
-        item: &Item,
-    ) -> io::Result<()> {
-        let mut hash = self.keys.as_ref().map(BuildHasher::build_hasher);
-        let came = content::copy(source, target, about, &self.ways, self.state, hash.as_mut())?;
+        let filled = copying::file(&Order {
+            to,
+            source: &source,
+            about: &about,
+            purpose: self.purpose,
+            ways: &self.ways,
+            state: self.state,
+            keys: self.keys.as_ref(),
+            settle: self.settle_each,
+        })?;
         #[cfg(test)]
-        tests::meddle(self.state, target, from)?;
-        #[cfg(not(test))]
-        let _ = from;
-        if came == Came::Written
-            && let Some(hash) = hash
-        {
-            lock(&item.written).push(Written::new(to.full(), hash.finish()));
-        }
-        attributes::copy(source.as_fd(), target.as_fd(), about, self.purpose)?;
-        if self.settle_each {
-            target.sync_data()?;
+        tests::meddle(self.state, to, from).inspect_err(|_| {
+            to.folder.remove_file(to.name).unwrap();
+        })?;
+        if let Filled::Written(Some(hash)) = filled {
+            lock(&item.written).push(Written::new(to.full(), hash));
         }
         Ok(())
     }
@@ -604,7 +578,7 @@ fn end(item: Item, piece: &Piece) -> Result<Copied, Failure> {
 fn hand_on<'i>(folder: &Arc<Open>, item: &'i Item, more: &More<'_, Errand<'i>>) {
     let files = folder
         .names
-        .partition_point(|(_, what)| *what != FileType::Directory);
+        .partition_point(|(_, what)| *what != Kind::Folder);
     // The last is taken first: the files, while the folder is at hand, then what is below.
     let mut errands: Vec<_> = (files..folder.names.len())
         .rev()
@@ -621,31 +595,9 @@ fn hand_on<'i>(folder: &Arc<Open>, item: &'i Item, more: &More<'_, Errand<'i>>) 
 
 /// A link is copied as the link it is, with its date.
 fn link(from: Side<'_>, to: Side<'_>) -> io::Result<()> {
-    let target = readlinkat(from.folder, from.name, Vec::new())?;
-    symlinkat(&*target, to.folder, to.name)?;
-    if let Ok(about) = statat(from.folder, from.name, AtFlags::SYMLINK_NOFOLLOW) {
-        let times = attributes::times(&about);
-        let _ = utimensat(to.folder, to.name, &times, AtFlags::SYMLINK_NOFOLLOW);
-    }
-    Ok(())
+    from.folder.copy_link(from.name, to.folder, to.name)
 }
 
-fn what(at: Side<'_>) -> io::Result<FileType> {
-    let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-    let about = statat(at.folder, at.name, flags)?;
-    Ok(FileType::from_raw_mode(about.st_mode))
-}
-
-fn c_name(name: &OsStr) -> io::Result<CString> {
-    CString::new(name.as_bytes()).map_err(|_| io::ErrorKind::InvalidFilename.into())
-}
-
-fn name_path(name: &CStr) -> &Path {
-    Path::new(OsStr::from_bytes(name.to_bytes()))
-}
-
-fn part_name(name: &CStr) -> io::Result<CString> {
-    let name = OsStr::from_bytes(name.to_bytes());
-    let part: OsString = crate::place::part_name(name);
-    c_name(&part)
+fn what(at: Side<'_>) -> io::Result<Kind> {
+    Ok(at.folder.look(at.name)?.kind)
 }

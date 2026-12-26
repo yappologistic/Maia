@@ -1,7 +1,8 @@
 //! The path of a panel: folders to press, or a field to type one.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use maia_base::paths;
 use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{El, Icon, Tx};
 
@@ -29,14 +30,15 @@ pub(super) fn steps(path: &Path, home: &Path, drives: &[PathBuf], compact: bool)
             path: path.into(),
         }];
     }
+    let top = paths::top(path);
     let start = if !compact {
-        Path::new("/")
+        top
     } else if path.starts_with(home) {
         home
     } else {
         let on = drives.iter().filter(|drive| path.starts_with(drive));
         on.max_by_key(|drive| drive.as_os_str().len())
-            .map_or(Path::new("/"), PathBuf::as_path)
+            .map_or(top, PathBuf::as_path)
     };
     let mut steps: Vec<Step> = path
         .ancestors()
@@ -50,6 +52,15 @@ pub(super) fn steps(path: &Path, home: &Path, drives: &[PathBuf], compact: bool)
             path: above.into(),
         })
         .collect();
+    // Where every drive has a tree of its own, the computer is above them all.
+    let is_drive =
+        |step: &Step| matches!(step.path.components().next(), Some(Component::Prefix(_)));
+    if start == top && steps.last().is_some_and(is_drive) {
+        steps.push(Step {
+            name: place::name(Path::new(place::COMPUTER)),
+            path: place::COMPUTER.into(),
+        });
+    }
     steps.reverse();
     steps
 }
@@ -330,6 +341,13 @@ mod tests {
             4,
             "from the top when paths are not to be short"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_and_a_share_are_below_the_computer() {
+        assert_eq!(names(r"D:\films\old"), ["Computer", "D:", "films", "old"]);
+        assert_eq!(names(r"\\nas\media\a"), ["Computer", r"\\nas\media", "a"]);
     }
 
     #[test]

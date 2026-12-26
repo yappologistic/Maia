@@ -75,3 +75,21 @@ fn the_place_is_left_out_of_photos_when_that_is_wanted() {
     // What cannot be read as a picture is not sent as it is.
     assert!(scrubber.clean(&file).is_err());
 }
+
+#[test]
+fn why_nothing_can_be_sent_stays_to_be_read() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.select(&["a.txt"]);
+    stage.run(Command::SendToPhone);
+    let mut hears = |address| {
+        let phone = stage.app().dialog_as::<Phone>().unwrap();
+        let status = Status {
+            address: Some(address),
+            over: true,
+            ..Status::default()
+        };
+        phone.heard(status, Duration::from_secs(9))
+    };
+    assert!(matches!(hears(Err("no network".into())), News::Some));
+    assert!(matches!(hears(Ok(ADDRESS.into())), News::Close));
+}

@@ -4,7 +4,6 @@
 mod service;
 
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,6 +13,7 @@ pub use service::Statuses;
 
 use crate::git::{Git, settled};
 use crate::guard::submodules;
+use crate::paths::{bytes_to_git, from_git, to_git};
 use crate::repository::Repository;
 
 /// The largest answer that is read. A work tree with more changes than fit in this has no marks.
@@ -48,6 +48,17 @@ pub enum Ignored {
     LeftOut,
 }
 
+/// How much changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// The paths that changed.
+    pub paths: usize,
+    /// Those with something staged.
+    pub staged: usize,
+    /// Those with something that is not. A path can be in both.
+    pub unstaged: usize,
+}
+
 /// Where a path is in the text of the answer.
 #[derive(Clone, Copy, Debug)]
 struct Entry {
@@ -67,6 +78,7 @@ pub struct Status {
     changed: Vec<Entry>,
     /// Sorted by path; a folder that is ignored as a whole is one entry.
     ignored: Vec<Entry>,
+    counts: Counts,
     branch: String,
     ahead: u32,
     behind: u32,
@@ -104,6 +116,7 @@ impl Status {
             text,
             changed: Vec::new(),
             ignored: Vec::new(),
+            counts: Counts::default(),
             branch: String::new(),
             ahead: 0,
             behind: 0,
@@ -137,10 +150,16 @@ impl Status {
                 to: from + path.len() as u32,
                 mark,
             };
-            match (x, y) {
-                (b'!', _) => status.ignored.push(entry(Mark::Inside)),
-                _ => status.changed.push(entry(mark_of(*x, *y))),
+            if *x == b'!' {
+                status.ignored.push(entry(Mark::Inside));
+                continue;
             }
+            let mark = mark_of(*x, *y);
+            let is_staged = !matches!(x, b' ' | b'?') && mark != Mark::Conflict;
+            status.counts.paths += 1;
+            status.counts.staged += usize::from(is_staged);
+            status.counts.unstaged += usize::from(*y != b' ');
+            status.changed.push(entry(mark));
         }
         for list in [&mut status.changed, &mut status.ignored] {
             list.sort_unstable_by(|a, b| path_of(&text, *a).cmp(path_of(&text, *b)));
@@ -171,7 +190,7 @@ impl Status {
     /// unguarded. Each is asked on its own instead.
     fn look_into_submodules(&mut self) -> io::Result<()> {
         for (path, inner) in submodules(&self.repository)? {
-            let path = path.as_os_str().as_bytes();
+            let path = &*to_git(&path);
             if self.mark_at(path).is_some() {
                 continue;
             }
@@ -191,7 +210,7 @@ impl Status {
                 let entry = Entry {
                     from,
                     to: from + path.len() as u32,
-                    mark: Mark::Modified,
+                    mark: Mark::Inside,
                 };
                 let place = self
                     .changed
@@ -227,14 +246,14 @@ impl Status {
         self.behind
     }
 
-    /// How many paths changed.
-    pub fn changes(&self) -> usize {
-        self.changed.len()
+    /// How much changed that can be committed here. What changed inside a submodule can't.
+    pub fn counts(&self) -> Counts {
+        self.counts
     }
 
     /// The mark of a file or folder, by its full path.
     pub fn mark(&self, path: &Path) -> Option<Mark> {
-        self.mark_at(self.repository.relative(path)?.as_os_str().as_bytes())
+        self.mark_at(&to_git(self.repository.relative(path)?))
     }
 
     fn mark_at(&self, path: &[u8]) -> Option<Mark> {
@@ -248,7 +267,7 @@ impl Status {
     /// every full path.
     pub fn folder(&self, folder: &Path) -> Folder<'_> {
         match self.repository.relative(folder) {
-            Some(within) => self.folder_of(within.as_os_str().as_bytes()),
+            Some(within) => self.folder_of(&to_git(within)),
             None => Folder {
                 status: self,
                 changed: &[],
@@ -284,16 +303,14 @@ impl Status {
         let Ok(within) = path.strip_prefix(shown) else {
             return false;
         };
-        self.folder(shown).is_ignored(within.as_os_str().as_bytes())
+        self.folder(shown)
+            .is_ignored(within.as_os_str().as_encoded_bytes())
     }
 
     /// The full paths of what git ignores below `shown`, a folder that is ignored as a whole as
     /// one. Nothing inside an ignored folder, as for [`Self::is_ignored`].
     pub fn ignored_below(&self, shown: &Path) -> impl Iterator<Item = PathBuf> {
-        let of = |entry: &Entry| {
-            let name = std::ffi::OsStr::from_bytes(path_of(&self.text, *entry));
-            self.root().join(name)
-        };
+        let of = |entry: &Entry| self.root().join(from_git(path_of(&self.text, *entry)));
         self.folder(shown).ignored.iter().map(of)
     }
 
@@ -316,7 +333,7 @@ pub struct Folder<'a> {
 impl Folder<'_> {
     /// The mark of what is called `name` here.
     pub fn mark(&self, name: &[u8]) -> Option<Mark> {
-        self.mark_below(name)
+        self.mark_below(&bytes_to_git(name))
     }
 
     fn mark_below(&self, name: &[u8]) -> Option<Mark> {
@@ -337,7 +354,8 @@ impl Folder<'_> {
 
     /// Whether git ignores what is called `name` here, itself or as part of a folder above it.
     pub fn is_ignored(&self, name: &[u8]) -> bool {
-        !name.is_empty() && is_listed(&self.status.text, self.ignored, name, self.prefix)
+        let name = bytes_to_git(name);
+        is_listed(&self.status.text, self.ignored, &name, self.prefix)
     }
 }
 

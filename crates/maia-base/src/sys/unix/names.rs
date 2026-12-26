@@ -1,5 +1,19 @@
 use std::env;
 use std::ffi::OsString;
+use std::path::PathBuf;
+
+/// What the name of a variable begins with.
+pub(crate) const VARIABLE: char = '$';
+
+/// Whether `typed` begins with a drive. There is one tree here for all of them.
+pub(crate) fn begins_drive(_: &str) -> bool {
+    false
+}
+
+/// `path` with every part of it written, as it is already.
+pub(crate) fn whole(path: PathBuf) -> PathBuf {
+    path
+}
 
 /// `text` with the variables that it names, as `$NAME`, replaced by what they hold.
 pub(crate) fn expand(text: &str) -> OsString {

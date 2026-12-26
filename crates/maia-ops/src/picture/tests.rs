@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use maia_base::Wake;
 use rustix::fs::{XattrFlags, getxattr, setxattr};

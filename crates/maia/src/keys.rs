@@ -1,6 +1,6 @@
 //! From the keys Rune hears to the ones commands are bound to.
 
-use maia_config::keys::{Chord, Input, Key, Match};
+use maia_config::keys::{CONTROL_APART, Chord, Input, Key, Match};
 use maia_config::{Command, Keymap};
 use rune::{Key as Heard, KeyEvent, Mods, PointerButton};
 
@@ -118,33 +118,82 @@ impl Pressed {
 
 /// The chord of a key press. `None` for keys that nothing can be bound to.
 pub fn chord(event: &KeyEvent) -> Option<Chord> {
-    let mods = event.mods;
-    let named = |name| Some(Key::Named(name));
-    let (key, ctrl) = match &event.key {
-        Heard::Command(' ') => (named("Space"), true),
-        Heard::Command(letter) => (Some(Key::Letter(*letter)), true),
+    let mut mods = event.mods;
+    let key = match &event.key {
+        Heard::Command(letter) => {
+            mods.cmd = true;
+            of_letter(*letter)
+        }
         Heard::Text(text) => {
             let mut letters = text.chars();
-            let letter = letters.next().filter(|_| letters.next().is_none())?;
-            let key = if letter == ' ' {
-                Key::Named("Space")
-            } else {
-                Key::Letter(letter.to_lowercase().next().unwrap_or(letter))
-            };
-            (Some(key), mods.ctrl)
+            of_letter(letters.next().filter(|_| letters.next().is_none())?)
         }
-        Heard::Function(number) => (Some(Key::Function(*number)), mods.ctrl),
-        other => (named(name_of(other)?), mods.ctrl || mods.cmd),
+        Heard::Function(number) => Key::Function(*number),
+        other => Key::Named(name_of(other)?),
     };
-    let input = Input::Key(key?);
+    let mut chord = held(mods, Input::Key(key));
     // A sign that Shift is needed for is that sign, not Shift with it.
-    let sign = matches!(input, Input::Key(Key::Letter(letter)) if !letter.is_alphanumeric());
-    Some(Chord {
-        ctrl,
+    let sign = matches!(key, Key::Letter(letter) if !letter.is_alphanumeric());
+    chord.shift &= chord.ctrl || chord.control || !sign;
+    Some(chord)
+}
+
+fn of_letter(letter: char) -> Key {
+    match letter {
+        ' ' => Key::Named("Space"),
+        letter => Key::Letter(letter.to_lowercase().next().unwrap_or(letter)),
+    }
+}
+
+/// `input` with the keys that are held.
+fn held(mods: Mods, input: Input) -> Chord {
+    Chord {
+        ctrl: mods.cmd,
+        // Where it is the key for commands Rune reports it as that one too.
+        control: mods.ctrl && !mods.cmd,
         alt: mods.alt,
-        shift: mods.shift && (ctrl || !sign),
+        shift: mods.shift,
         input,
+    }
+}
+
+/// The key held with a letter for the switches of a sheet.
+pub const SWITCH: &str = if CONTROL_APART { "Control" } else { "Alt" };
+
+/// The letter of a switch, when that is what was pressed.
+pub fn switch(event: &KeyEvent) -> Option<String> {
+    let Heard::Text(letter) = &event.key else {
+        return None;
+    };
+    let held = if CONTROL_APART {
+        event.mods.ctrl
+    } else {
+        event.mods.alt
+    };
+    held.then(|| letter.to_lowercase())
+}
+
+/// Whether no key is held but Shift.
+pub fn plain(mods: Mods) -> bool {
+    !(mods.cmd || mods.ctrl || mods.alt)
+}
+
+/// Whether what is typed with these keys held is text. Option types signs of its own.
+pub fn types(mods: Mods) -> bool {
+    plain(Mods {
+        alt: mods.alt && !CONTROL_APART,
+        ..mods
     })
+}
+
+/// Whether what is dragged is to be copied, and whether it is to be moved, by the keys held; with
+/// both it is linked to.
+pub fn dragging(mods: Mods) -> (bool, bool) {
+    if CONTROL_APART {
+        (mods.alt, mods.cmd)
+    } else {
+        (mods.cmd, mods.shift)
+    }
 }
 
 /// The chord of a button of the mouse besides the two everything is pressed with.
@@ -155,12 +204,7 @@ pub fn of_mouse(button: PointerButton, mods: Mods) -> Option<Chord> {
         PointerButton::Forward => 5,
         _ => return None,
     };
-    Some(Chord {
-        ctrl: mods.ctrl,
-        alt: mods.alt,
-        shift: mods.shift,
-        input: Input::Mouse(number),
-    })
+    Some(held(mods, Input::Mouse(number)))
 }
 
 fn name_of(key: &Heard) -> Option<&'static str> {
@@ -229,6 +273,14 @@ mod tests {
                 "{key:?} {held}"
             );
         }
+        // Control where commands are given with another key: letters come as text.
+        let mods = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        let key = Heard::Text("t".into());
+        let apart = chord(&KeyEvent { key, mods }).unwrap();
+        assert!(apart.control && !apart.ctrl && !types(mods));
         assert_eq!(chord(&event(Heard::CapsLock, "")), None);
         assert_eq!(chord(&event(Heard::Text("ab".into()), "")), None);
     }

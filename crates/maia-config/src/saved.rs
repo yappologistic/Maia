@@ -303,7 +303,6 @@ fn move_keys<T>(map: &mut HashMap<PathBuf, T>, follow: impl Fn(&Path) -> Option<
 mod tests {
     use super::*;
     use maia_fs::look::SortKey;
-    use std::os::unix::ffi::OsStringExt;
 
     fn view(sort: SortKey, scope: SaveScope) -> SavedView {
         SavedView {
@@ -336,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_strange_name_does_not_keep_the_rest_from_being_saved() {
-        let strange = PathBuf::from(std::ffi::OsString::from_vec(b"/\xfe".to_vec()));
+        let strange = PathBuf::from(maia_base::names::from_bytes(b"/\xed\xa0\x80".to_vec()));
         let mut saved = Saved::fresh();
         saved.note_recent(&strange);
         saved.note_recent(Path::new("/fine"));

@@ -291,7 +291,7 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
             // Among its neighbours, not on its way to a panel.
             let within = drag.y > -HIGH && drag.y < 2.0 * HIGH;
             // With Ctrl it stays where it is, and one like it goes.
-            if drag.phase == Phase::Move && within && !tx.mods().ctrl {
+            if drag.phase == Phase::Move && within && !keys::dragging(tx.mods()).0 {
                 app.drag_tab(id, tab_id, drag.x, widths);
             }
         })

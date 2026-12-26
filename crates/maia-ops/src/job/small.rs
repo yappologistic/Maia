@@ -7,7 +7,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use maia_base::work::lock;
-use rustix::fs::{Mode, OFlags, openat};
 
 use super::Work;
 use crate::administrator::Errand;
@@ -96,7 +95,7 @@ pub(super) fn link(work: &Work<'_>, targets: &[PathBuf], into: &Path, plain: boo
         }
         let made = Place::new(&into.join(&name)).and_then(|to| {
             let part = to.part_for(&name);
-            rustix::fs::symlinkat(target, part.folder(), part.name())?;
+            part.folder().new_link(part.name(), target)?;
             landing::beside(&part, &to, &name).inspect_err(|_| {
                 let _ = part.unlink();
             })
@@ -135,14 +134,9 @@ pub(super) fn paste(work: &Work<'_>, into: &Path, name: &OsStr, bytes: &[u8]) {
     let place = valid(name).and_then(|_| Place::new(&wanted));
     let made = place.and_then(|to| {
         let part = to.part_for(name);
-        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-        let file = openat(
-            part.folder(),
-            part.name(),
-            flags,
-            Mode::from_raw_mode(0o666),
-        )?;
-        let written = fs::File::from(file).write_all(bytes);
+        let mut file = part.folder().new_file(part.name())?;
+        let written = file.write_all(bytes);
+        drop(file);
         let landed = written.and_then(|()| landing::beside(&part, &to, name));
         landed.inspect_err(|_| {
             // Half a picture is worse than none.

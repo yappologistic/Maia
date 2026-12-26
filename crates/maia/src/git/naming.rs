@@ -191,7 +191,7 @@ impl Dialog for Naming {
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, _: &mut Tx) -> News {
         if event.key == Key::Enter
-            && event.mods.ctrl
+            && event.mods.cmd
             && let Some((op, title)) = self.op(true)
         {
             let repository = self.repository.clone();

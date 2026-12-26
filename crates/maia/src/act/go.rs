@@ -174,7 +174,7 @@ impl App {
             move || std::fs::canonicalize(&link),
             |app, id, found| match found {
                 Ok(target) => {
-                    let folder = target.parent().unwrap_or(Path::new("/")).to_path_buf();
+                    let folder = maia_base::paths::above(&target).to_path_buf();
                     app.go(id, Moment::at(folder, target));
                 }
                 Err(error) => app.notices.complain(maia_base::say::error(&error)),
@@ -246,7 +246,7 @@ impl App {
             self.notices.say(format!("Opened the first {MOST}"));
         }
         let mods = tx.mods();
-        let apart = self.settings.open_folders_new_tab || folders.len() > 1 || mods.ctrl;
+        let apart = self.settings.open_folders_new_tab || folders.len() > 1 || mods.cmd;
         for (at, folder) in folders.into_iter().enumerate() {
             let to = Moment::new(folder);
             if apart {
@@ -326,7 +326,7 @@ impl App {
             return;
         }
         let Some(tab) = self.tab_of(id) else { return };
-        let path = maia_base::paths::expand(typed);
+        let path = self.expand(typed);
         let path = if path.is_absolute() {
             path
         } else {

@@ -9,6 +9,7 @@ use maia_base::uri;
 use maia_base::work::Cancel;
 
 use super::{Entry, Kind, MOST_ENTRIES, ROWS, Unreadable};
+use crate::sys::NOTHING;
 use crate::table::{Table, Titles};
 
 /// Letters read of one cell. A cell may hold a whole film.
@@ -57,7 +58,7 @@ impl Reader {
     fn ask(&self, question: &str, seconds: u64) -> Option<String> {
         let mut tool = self.tools.tool("sqlite3").ok()?;
         // No settings of the person's own, which could do anything.
-        tool = tool.args(["-readonly", "-batch", "-bail", "-init", "/dev/null", "-csv"]);
+        tool = tool.args(["-readonly", "-batch", "-bail", "-init", NOTHING, "-csv"]);
         if self.is_safe {
             tool = tool.arg("-safe");
         }
@@ -169,11 +170,10 @@ mod tests {
         ));
         assert!(has_safe_mode("3.37.0") && has_safe_mode("4.0"));
         assert!(!has_safe_mode("3.36.1") && !has_safe_mode("") && !has_safe_mode("sqlite"));
-        let expected = "file:///a%20b/c%3Fd%23e.db?mode=ro&immutable=1";
-        assert_eq!(
-            address(Path::new("/a b/c?d#e.db")).as_deref(),
-            Some(expected)
-        );
+        let address = address(&std::env::temp_dir().join("a b").join("c?d#e.db")).unwrap();
+        assert!(address.starts_with("file:///"), "{address}");
+        let end = "/a%20b/c%3Fd%23e.db?mode=ro&immutable=1";
+        assert!(address.ends_with(end), "{address}");
         assert_eq!(quoted("odd \"name\""), "\"odd \"\"name\"\"\"");
     }
 }

@@ -151,7 +151,7 @@ pub fn amount(done: u64, total: u64) -> String {
 
 /// "40s", "3 min", "2 h 5 min".
 pub fn time_left(left: Duration) -> String {
-    let seconds = left.as_secs_f64().round() as u64;
+    let seconds = (left.as_secs_f64().round() as u64).max(1);
     match seconds {
         0..60 => format!("{seconds}s"),
         60..3600 => format!("{} min", seconds.div_ceil(60)),
@@ -320,6 +320,7 @@ mod tests {
         assert_eq!(amount(2_100_000_000, 3_300_000_000), "2.1 of 3.3 GB");
         assert_eq!(amount(512_000, 3_300_000_000), "512 KB of 3.3 GB");
         assert_eq!(time_left(Duration::from_millis(40_400)), "40s");
+        assert_eq!(time_left(Duration::from_millis(90)), "1s");
         assert_eq!(time_left(Duration::from_secs(61)), "2 min");
         assert_eq!(time_left(Duration::from_mins(125)), "2 h 5 min");
     }

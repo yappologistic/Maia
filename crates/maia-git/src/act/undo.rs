@@ -1,16 +1,17 @@
 //! Giving up changes, in a way that they can be found again: discarding, resetting, the stash.
 
+use maia_base::words::THE_BIN;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
 
 use super::index::{FROM_INPUT, list};
 use super::{Refused, Trash, last_part, named, short};
 use crate::branches::Stash;
-use crate::changed::{Change as What, ChangedFile, path};
+use crate::changed::{Change as What, ChangedFile};
 use crate::git::{Change, Git, Hooks, said, settled};
+use crate::paths::{from_git, to_git};
 use crate::words::name_some;
 
 /// The unstaged changes to one file, as the person saw them listed when they said that they
@@ -35,9 +36,9 @@ impl Discard {
     /// The question to ask first: what goes, and where to.
     pub fn question(&self) -> String {
         let name = self.file.shown();
-        let name = name.trim_end_matches('/');
+        let name = name.trim_end_matches(is_separator);
         if self.is_untracked() {
-            format!("Move {name} to the trash?")
+            format!("Move {name} to {THE_BIN}?")
         } else {
             format!("Discard the changes to {name}? They are kept in the stash.")
         }
@@ -56,10 +57,10 @@ pub(super) fn to_trash(git: &Git, discard: &Discard, trash: Trash<'_>) -> Result
     if !settled(known.run()?)?.is_empty() {
         return Err(Refused::because("git knows that file by now. Look again."));
     }
-    let bare = path.as_os_str().as_bytes();
-    let bare = self::path(bare.strip_suffix(b"/").unwrap_or(bare));
+    // A folder ends in a slash.
+    let bare: PathBuf = path.components().collect();
     trash(&git.file(&bare)?)?;
-    Ok(format!("Moved {} to the trash", last_part(&bare)))
+    Ok(format!("Moved {} to {THE_BIN}", last_part(&bare)))
 }
 
 pub(super) fn to_stash(
@@ -160,7 +161,7 @@ fn in_the_way(git: &Git, from: &str, to: &str) -> io::Result<Vec<String>> {
     let coming: Vec<PathBuf> = coming
         .split(|&byte| byte == 0)
         .filter(|name| !name.is_empty())
-        .filter_map(|name| occupied(git, &path(name)))
+        .filter_map(|name| occupied(git, &from_git(name)))
         .collect();
     if coming.is_empty() {
         return Ok(Vec::new());
@@ -169,7 +170,7 @@ fn in_the_way(git: &Git, from: &str, to: &str) -> io::Result<Vec<String>> {
     let known: HashSet<&[u8]> = known.split(|&byte| byte == 0).collect();
     let mut lost = Vec::new();
     for place in coming {
-        if known.contains(place.as_os_str().as_bytes()) {
+        if known.contains(&*to_git(&place)) {
             continue;
         }
         if git.file(&place)?.is_dir() {

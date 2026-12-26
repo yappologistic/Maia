@@ -38,7 +38,8 @@ pub struct Volume {
 
 /// A sign that changes when a volume comes or goes. It asks no disk.
 pub fn letters() -> u64 {
-    let mut points = crate::sys::mounts::points();
+    let mounts = crate::sys::mounts::all().into_iter();
+    let mut points: Vec<PathBuf> = mounts.map(|mount| mount.path).collect();
     points.sort();
     let mut sign = DefaultHasher::new();
     points.hash(&mut sign);

@@ -2,18 +2,17 @@
 //! everything below one.
 
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
+use maia_base::folder::{self, Kind, Names};
 use maia_base::work::{Cancel, CancelOnDrop, Pool, start, threads};
-use rustix::fs::{AtFlags, CWD, FileType, Statx, StatxFlags, StatxTimestamp, statx};
 
 use crate::listing::{About, Batch, Builder};
-use crate::read::{Names, open_folder};
+use crate::sys::about::about;
 use crate::walk::{Folder, Options, on_virtual, walk};
 
 /// Most items collected below one folder: past it a list is of no use to a person, and each
@@ -26,57 +25,10 @@ const TOGETHER: usize = 8_192;
 /// Results nobody took yet, before those finding more wait.
 const WAITING: usize = 64;
 
-/// What is asked of each file, and no more.
-const ASKED: StatxFlags = StatxFlags::TYPE
-    .union(StatxFlags::MODE)
-    .union(StatxFlags::UID)
-    .union(StatxFlags::SIZE)
-    .union(StatxFlags::MTIME)
-    .union(StatxFlags::BTIME)
-    .union(StatxFlags::ATIME);
-
-fn time(stamp: StatxTimestamp) -> i64 {
-    stamp
-        .tv_sec
-        .saturating_mul(1_000_000_000)
-        .saturating_add(i64::from(stamp.tv_nsec))
-}
-
-fn has(about: &Statx, what: StatxFlags) -> bool {
-    about.stx_mask & what.bits() != 0
-}
-
-/// What the file `name` in `folder` says about itself; a link says what its target does, or what
-/// it does itself when that is missing.
-pub fn about(folder: BorrowedFd<'_>, name: impl rustix::path::Arg + Copy) -> io::Result<About> {
-    let own = statx(
-        folder,
-        name,
-        AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT,
-        ASKED,
-    )?;
-    let link = FileType::from_raw_mode(own.stx_mode.into()) == FileType::Symlink;
-    let about = if link {
-        statx(folder, name, AtFlags::NO_AUTOMOUNT, ASKED).unwrap_or(own)
-    } else {
-        own
-    };
-    let when = |flag, stamp| has(&about, flag).then(|| time(stamp));
-    Ok(About {
-        mode: about.stx_mode.into(),
-        link,
-        owner: about.stx_uid,
-        size: about.stx_size,
-        modified: when(StatxFlags::MTIME, about.stx_mtime),
-        created: when(StatxFlags::BTIME, about.stx_btime),
-        accessed: when(StatxFlags::ATIME, about.stx_atime),
-    })
-}
-
 /// Reads the folder at `path`, whose items are kept as being in `below`. Big folders are asked
 /// about on several threads.
 pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
-    let open = open_folder(CWD, path, true)?;
+    let open = folder::Folder::open(path, true)?;
     let mut names = Names::default();
     names.read(&open)?;
     let count = threads(8).min(names.len().div_ceil(SHARE)).max(1);
@@ -84,11 +36,13 @@ pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
     let ask = |part: usize| {
         let range = part * share..((part + 1) * share).min(names.len());
         // One that is gone by now is left out.
-        let one = |index| Some((index, about(open.as_fd(), names.name_c(index)).ok()?));
+        let one = |index| Some((index, about(&open, &names, index).ok()?));
         range.filter_map(one).collect::<Vec<_>>()
     };
     let mut builder = Builder::default();
-    builder.folder(below);
+    // What is shown in a hidden folder that was opened is not hidden itself.
+    let is_hidden = !below.as_os_str().is_empty() && open.is_hidden();
+    builder.folder(below, is_hidden);
     std::thread::scope(|scope| {
         let others: Vec<_> = (1..count)
             .map(|part| scope.spawn(move || ask(part)))
@@ -262,16 +216,19 @@ fn gather(
     cancel: &Cancel,
 ) -> bool {
     let total = AtomicU32::new(0);
-    let visit = |folder: &mut Folder<'_>, (): &(), found: &mut Found| {
-        found.builder.folder(folder.below_root());
+    // What is shown in a hidden folder that was opened is not hidden itself, but all that is in
+    // one below it is.
+    let visit = |folder: &mut Folder<'_>, above: &bool, found: &mut Found| {
+        let is_hidden = *above || folder.depth > 0 && folder.open.is_hidden();
+        found.builder.folder(folder.below_root(), is_hidden);
         for index in 0..folder.names.len() {
-            if folder.names.what(index) == FileType::Directory && !choose.enter(folder, index) {
+            if folder.names.what(index) == Kind::Folder && !choose.enter(folder, index) {
                 folder.skip(index);
             }
             if !choose.may(folder, index) {
                 continue;
             }
-            let Ok(about) = about(folder.open, folder.names.name_c(index)) else {
+            let Ok(about) = about(folder.open, folder.names, index) else {
                 continue;
             };
             let name = folder.names.name(index);
@@ -280,7 +237,7 @@ fn gather(
             }
             if total.fetch_add(1, Ordering::Relaxed) >= MOST {
                 cancel.cancel();
-                return;
+                return is_hidden;
             }
             found.builder.item(name, &about);
         }
@@ -291,9 +248,10 @@ fn gather(
             }
             found.sent = Instant::now();
         }
+        is_hidden
     };
     // An unreadable root has nothing below it to show.
-    let rest = walk(root, options, cancel, (), visit).unwrap_or_default();
+    let rest = walk(root, options, cancel, false, visit).unwrap_or_default();
     for mut found in rest.into_iter().filter(|found| !found.builder.is_empty()) {
         to.send(Piece::Part(found.builder.finish()));
     }
@@ -357,17 +315,16 @@ impl Branches {
 mod tests {
     use super::*;
     use crate::listing::Listing;
+    use maia_testkit::{TempFolder, link};
     use std::fs;
+    use std::path::MAIN_SEPARATOR;
 
-    fn tree(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("maia-gather-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(path.join("a/b")).unwrap();
-        fs::write(path.join("a/b/deep.txt"), "12345").unwrap();
-        fs::write(path.join("top"), "1").unwrap();
-        std::os::unix::fs::symlink("a", path.join("to-folder")).unwrap();
-        std::os::unix::fs::symlink("missing", path.join("to-nothing")).unwrap();
-        path
+    fn tree() -> TempFolder {
+        let folder = TempFolder::new();
+        fs::create_dir_all(folder.path().join("a/b")).unwrap();
+        fs::write(folder.path().join("a/b/deep.txt"), "12345").unwrap();
+        fs::write(folder.path().join("top"), "1").unwrap();
+        folder
     }
 
     fn all(mut gather: Gather, root: &Path) -> (Listing, bool) {
@@ -385,7 +342,8 @@ mod tests {
     fn names(listing: &Listing) -> Vec<String> {
         let mut names = Vec::new();
         listing.each(0..listing.end(), |_, item| {
-            names.push(item.path(Path::new("")).display().to_string());
+            let path = item.path(Path::new("")).display().to_string();
+            names.push(path.replace(MAIN_SEPARATOR, "/"));
         });
         names.sort();
         names
@@ -393,7 +351,11 @@ mod tests {
 
     #[test]
     fn a_folder_is_read_with_what_its_links_lead_to() {
-        let root = tree("one");
+        let folder = tree();
+        let root = folder.path().to_path_buf();
+        if !link("a", &root.join("to-folder")) || !link("missing", &root.join("to-nothing")) {
+            return;
+        }
         let (listing, _) = all(Gather::folder(root.clone(), Wake::none()), &root);
         assert_eq!(names(&listing), ["a", "to-folder", "to-nothing", "top"]);
         listing.each(0..listing.end(), |_, item| match item.name() {
@@ -402,21 +364,20 @@ mod tests {
             b"top" => assert!(item.size() == 1 && item.modified().is_some()),
             _ => assert!(item.is_folder() && !item.is_link()),
         });
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_big_folder_is_read_whole() {
-        let root = tree("big");
+        let folder = tree();
+        let root = folder.path().to_path_buf();
         for n in 0..3 * SHARE {
             fs::write(root.join(format!("f{n}")), "").unwrap();
         }
         assert_eq!(
             read_folder(&root, Path::new("")).unwrap().len(),
-            3 * SHARE + 4
+            3 * SHARE + 2
         );
         assert!(read_folder(&root.join("top"), Path::new("")).is_err());
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -427,22 +388,23 @@ mod tests {
                 folder.names.name(index).ends_with(b".txt")
             }
         }
-        let root = tree("below");
+        let folder = tree();
+        let root = folder.path().to_path_buf();
         let whole = Gather::below(root.clone(), Options::default(), All, Wake::none());
         let (listing, more) = all(whole, &root);
-        let found = ["a", "a/b", "a/b/deep.txt", "to-folder", "to-nothing", "top"];
+        let found = ["a", "a/b", "a/b/deep.txt", "top"];
         assert_eq!(
             (names(&listing), more),
             (found.map(String::from).to_vec(), false)
         );
         let text = Gather::below(root.clone(), Options::default(), Text, Wake::none());
         assert_eq!(names(&all(text, &root).0), ["a/b/deep.txt"]);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn branches_come_back_under_their_names() {
-        let root = tree("branches");
+        let folder = tree();
+        let root = folder.path().to_path_buf();
         let mut branches = Branches::new(Wake::none());
         branches.read(&root, "a".into());
         branches.read(&root, "gone".into());
@@ -455,6 +417,5 @@ mod tests {
         }
         got.sort();
         assert_eq!(got, [("a".into(), Some(1)), ("gone".into(), None)]);
-        fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1,26 +1,23 @@
 use super::*;
+use maia_testkit::{TempFolder, hide, link};
 use std::fs;
+use std::path::MAIN_SEPARATOR;
 
-struct Tree(PathBuf);
+struct Tree(TempFolder);
 
 impl Tree {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("maia-walk-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
+    fn new() -> Self {
+        Self(TempFolder::new())
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
     }
 
     fn file(&self, path: &str) {
-        let path = self.0.join(path);
+        let path = self.path().join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "x").unwrap();
-    }
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -32,9 +29,10 @@ fn files(root: &Path, options: &Options) -> Vec<String> {
         (),
         |folder, (), found: &mut Vec<String>| {
             for index in 0..folder.names.len() {
-                if folder.names.what(index) != FileType::Directory {
+                if folder.names.what(index) != Kind::Folder {
                     let name = String::from_utf8_lossy(folder.names.name(index)).into_owned();
-                    found.push(folder.below_root().join(name).display().to_string());
+                    let path = folder.below_root().join(name).display().to_string();
+                    found.push(path.replace(MAIN_SEPARATOR, "/"));
                 }
             }
         },
@@ -46,7 +44,7 @@ fn files(root: &Path, options: &Options) -> Vec<String> {
 
 #[test]
 fn it_finds_each_file_once_with_any_number_of_threads() {
-    let tree = Tree::new("all");
+    let tree = Tree::new();
     let mut made = Vec::new();
     for a in 0..12 {
         for b in 0..12 {
@@ -60,7 +58,7 @@ fn it_finds_each_file_once_with_any_number_of_threads() {
     for threads in [1, 2, 7] {
         assert_eq!(
             files(
-                &tree.0,
+                tree.path(),
                 &Options {
                     threads,
                     ..Options::default()
@@ -73,29 +71,32 @@ fn it_finds_each_file_once_with_any_number_of_threads() {
 
 #[test]
 fn links_are_named_and_not_followed() {
-    let tree = Tree::new("links");
+    let tree = Tree::new();
     tree.file("a/x");
-    std::os::unix::fs::symlink(&tree.0, tree.0.join("a/round")).unwrap();
-    assert_eq!(files(&tree.0, &Options::default()), ["a/round", "a/x"]);
+    if !link(tree.path(), &tree.path().join("a/round")) {
+        return;
+    }
+    assert_eq!(files(tree.path(), &Options::default()), ["a/round", "a/x"]);
     // The root itself may be one.
-    let link = tree.0.join("way");
-    std::os::unix::fs::symlink("a", &link).unwrap();
-    assert_eq!(files(&link, &Options::default()), ["round", "x"]);
+    let way = tree.path().join("way");
+    assert!(link("a", &way));
+    assert_eq!(files(&way, &Options::default()), ["round", "x"]);
 }
 
 #[test]
 fn hidden_and_skipped_folders_are_not_entered() {
-    let tree = Tree::new("skip");
+    let tree = Tree::new();
     for path in [".git/x", "a/b/x", "a/c/x", ".top"] {
         tree.file(path);
     }
+    hide(&tree.path().join(".git"));
     let shown = Options {
         hidden: false,
         ..Options::default()
     };
-    assert_eq!(files(&tree.0, &shown), [".top", "a/b/x", "a/c/x"]);
+    assert_eq!(files(tree.path(), &shown), [".top", "a/b/x", "a/c/x"]);
     let found = walk(
-        &tree.0,
+        tree.path(),
         &shown,
         &Cancel::new(),
         (),
@@ -115,12 +116,12 @@ fn hidden_and_skipped_folders_are_not_entered() {
 
 #[test]
 fn what_a_folder_says_reaches_the_ones_below_it_only() {
-    let tree = Tree::new("state");
+    let tree = Tree::new();
     for path in ["a/b/c/x", "d/x"] {
         tree.file(path);
     }
     let said = walk(
-        &tree.0,
+        tree.path(),
         &Options::default(),
         &Cancel::new(),
         String::new(),
@@ -146,14 +147,14 @@ fn what_a_folder_says_reaches_the_ones_below_it_only() {
 
 #[test]
 fn a_cancelled_or_broken_walk_ends() {
-    let tree = Tree::new("cancel");
+    let tree = Tree::new();
     for n in 0..50 {
         tree.file(&format!("a{n}/b/x"));
     }
     let cancel = Cancel::new();
     let seen = AtomicUsize::new(0);
     walk(
-        &tree.0,
+        tree.path(),
         &Options::default(),
         &cancel,
         (),
@@ -167,7 +168,7 @@ fn a_cancelled_or_broken_walk_ends() {
     assert!(seen.load(Ordering::SeqCst) < 20);
     assert!(
         walk(
-            &tree.0.join("no"),
+            &tree.path().join("no"),
             &Options::default(),
             &Cancel::new(),
             (),
@@ -177,15 +178,16 @@ fn a_cancelled_or_broken_walk_ends() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_without_permission_is_left_out() {
     use std::os::unix::fs::PermissionsExt;
-    let tree = Tree::new("closed");
+    let tree = Tree::new();
     tree.file("a/x");
     tree.file("b/x");
-    fs::set_permissions(tree.0.join("a"), fs::Permissions::from_mode(0o0)).unwrap();
-    let found = files(&tree.0, &Options::default());
-    fs::set_permissions(tree.0.join("a"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(tree.path().join("a"), fs::Permissions::from_mode(0o0)).unwrap();
+    let found = files(tree.path(), &Options::default());
+    fs::set_permissions(tree.path().join("a"), fs::Permissions::from_mode(0o755)).unwrap();
     // Root may read anything, so only the other folder is certain.
     assert!(found.contains(&"b/x".to_owned()));
 }

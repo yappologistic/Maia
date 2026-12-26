@@ -2,11 +2,10 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::Wake;
+use maia_base::{Wake, names};
 use maia_fs::gather::Branches;
 use maia_fs::listing::{Batch, Builder, Listing};
 
@@ -125,7 +124,7 @@ impl Tab {
             self.listing.each(0..self.listing.end(), |_, item| {
                 let is_top = item.folder().as_os_str().is_empty();
                 if is_top && item.is_folder() && !item.is_link() && (hidden || !item.is_hidden()) {
-                    folders.push(PathBuf::from(std::ffi::OsStr::from_bytes(item.name())));
+                    folders.push(names::from_bytes(item.name().to_vec()).into());
                 }
             });
             folders
@@ -240,7 +239,7 @@ impl Tab {
 fn whole_or_empty(below: &Path, read: io::Result<Batch>) -> Batch {
     read.unwrap_or_else(|_| {
         let mut nothing = Builder::top();
-        nothing.folder(below);
+        nothing.folder(below, false);
         nothing.finish()
     })
 }

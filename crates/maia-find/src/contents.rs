@@ -1,16 +1,14 @@
 //! The filter's look inside files: which ones hold a text, and the first line of each that does.
 
-use std::ffi::OsStr;
 use std::fs::File;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use maia_base::Wake;
+use maia_base::folder::Kind;
 use maia_base::work::{Cancel, CancelOnDrop, lock, start, threads};
 use maia_fs::walk::{Folder, Options, on_virtual, walk};
-use rustix::fs::FileType;
 
 use crate::code::{Matcher, Span};
 use crate::read::{BLOCK, Buffer, is_binary, open_behind};
@@ -115,7 +113,7 @@ impl Task {
     fn visit(&self, folder: &Folder<'_>, buffer: &mut Buffer) {
         let names = folder.names;
         let files: Vec<usize> = (0..names.len())
-            .filter(|&at| matches!(names.what(at), FileType::RegularFile | FileType::Symlink))
+            .filter(|&at| matches!(names.what(at), Kind::File | Kind::Link))
             .filter(|&at| self.hidden || !names.hidden(at))
             .collect();
         let next = AtomicUsize::new(0);
@@ -124,9 +122,9 @@ impl Task {
                 if self.cancel.is_cancelled() {
                     return;
                 }
-                let file = open_behind(folder.open, names.name_c(at));
+                let file = open_behind(folder.open, names.os(at));
                 if let Some(line) = file.ok().and_then(|file| self.look(file, buffer)) {
-                    let path = folder.path.join(OsStr::from_bytes(names.name(at)));
+                    let path = folder.path.join(names.os(at));
                     lock(&self.shared.found).push((path, line));
                     self.wake.wake();
                 }
@@ -313,7 +311,7 @@ mod tests {
         rustix::fs::mknodat(
             rustix::fs::CWD,
             &at,
-            FileType::Fifo,
+            rustix::fs::FileType::Fifo,
             rustix::fs::Mode::RWXU,
             0,
         )

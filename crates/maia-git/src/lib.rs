@@ -22,6 +22,7 @@ mod hash;
 pub mod history;
 mod hooks;
 pub mod job;
+mod paths;
 pub mod people;
 mod repository;
 pub mod share;

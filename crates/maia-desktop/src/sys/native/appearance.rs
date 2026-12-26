@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use maia_base::Wake;
-use maia_base::desktop::look;
+use maia_base::own::desktop::look;
 
 use crate::appearance::{Appearance, Scheme, Watch};
 use crate::place::Folders;

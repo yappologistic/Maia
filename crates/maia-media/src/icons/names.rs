@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::files;
+use maia_base::paths::Known;
 
 /// Names to try for one icon, the most fitting first. An absolute path is a file of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -76,35 +77,22 @@ impl GenericNames {
 }
 
 /// The folders of the person that have icons of their own: the home folder, the trash, and
-/// those that `user-dirs.dirs` in the folder of settings names. Blocks.
+/// those everybody has. `config` is the folder of all programs' settings. Blocks.
 pub fn special_folders(home: &Path, config: &Path, trash: PathBuf) -> Vec<(PathBuf, &'static str)> {
-    const NAMES: [(&str, &str); 8] = [
-        ("XDG_DESKTOP_DIR", "user-desktop"),
-        ("XDG_DOWNLOAD_DIR", "folder-download"),
-        ("XDG_DOCUMENTS_DIR", "folder-documents"),
-        ("XDG_MUSIC_DIR", "folder-music"),
-        ("XDG_PICTURES_DIR", "folder-pictures"),
-        ("XDG_VIDEOS_DIR", "folder-videos"),
-        ("XDG_TEMPLATES_DIR", "folder-templates"),
-        ("XDG_PUBLICSHARE_DIR", "folder-publicshare"),
-    ];
-    // Home first: a folder that is turned off is said to be there.
-    let mut special = vec![(home.to_owned(), "user-home"), (trash, "user-trash")];
-    let bytes = files::read_start(&config.join("user-dirs.dirs"), 64 << 10).unwrap_or_default();
-    for line in String::from_utf8_lossy(&bytes).lines() {
-        let Some((variable, value)) = line.trim().split_once('=') else {
-            continue;
-        };
-        let value = value.trim().trim_matches('"');
-        let folder = match value.strip_prefix("$HOME") {
-            Some(below) => home.join(below.trim_start_matches('/')),
-            None => PathBuf::from(value),
-        };
-        if let Some((_, icon)) = NAMES.iter().find(|(known, _)| *known == variable.trim())
-            && folder.is_absolute()
-        {
-            special.push((folder, icon));
-        }
-    }
-    special
+    let icon = |known| match known {
+        Known::Desktop => "user-desktop",
+        Known::Downloads => "folder-download",
+        Known::Documents => "folder-documents",
+        Known::Music => "folder-music",
+        Known::Pictures => "folder-pictures",
+        Known::Videos => "folder-videos",
+        Known::Templates => "folder-templates",
+        Known::Public => "folder-publicshare",
+    };
+    let all = Known::ALL.into_iter();
+    let known = all.filter_map(|known| Some((known.of(home, config)?, icon(known))));
+    [(home.to_owned(), "user-home"), (trash, "user-trash")]
+        .into_iter()
+        .chain(known)
+        .collect()
 }

@@ -298,16 +298,12 @@ fn languages(look: &Look, profile: &Profile, width: f32) -> Option<El> {
         .children(parts);
     let names = all.iter().map(|it| {
         rune::row()
-            .w_full()
             .h(22.0)
-            .gap(8.0)
+            .pr(14.0)
+            .gap(6.0)
             .items_center()
             .child(maia_ui::dot(color(it.colour), 8.0))
-            .child(
-                line(it.name.clone(), style::META, c.ink)
-                    .grow(1.0)
-                    .min_w(0.0),
-            )
+            .child(line(it.name.clone(), style::META, c.ink))
             .child(line(share(it.share), style::META, c.quiet))
     });
     (!all.is_empty()).then(|| {
@@ -315,7 +311,7 @@ fn languages(look: &Look, profile: &Profile, width: f32) -> Option<El> {
             .w(width)
             .child(head(look, "Languages"))
             .child(bar.mb(6.0))
-            .children(names)
+            .child(rune::row().w_full().flex_wrap().children(names))
     })
 }
 

@@ -15,6 +15,7 @@ use rune::{El, Icon, Key, KeyEvent, Tx};
 use crate::app::App;
 use crate::dialog::News;
 use crate::inspect::time_of;
+use crate::keys;
 use crate::page::Page;
 use crate::panel::Panel;
 use crate::panels::Id;
@@ -181,7 +182,7 @@ impl Page for Days {
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
         let mods = event.mods;
-        if mods.ctrl || mods.alt || mods.logo || tx.text_focused() {
+        if !keys::plain(mods) || mods.logo || tx.text_focused() {
             return News::None;
         }
         let days = match event.key {

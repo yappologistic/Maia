@@ -1,0 +1,417 @@
+//! Being told what is done in folders, by the events that the system keeps of its file systems.
+//! They come for a list of folders and all that is below them, so what is deeper is left out
+//! here, and a longer list needs a new stream of events.
+
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_void};
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::ptr::null;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::watch::Told;
+use crate::work::lock;
+
+/// The system could not keep up: something is to be looked through again, or was dropped.
+const LOST: u32 = 0x1 | 0x2 | 0x4 | 0x8;
+/// The end of the events that are older than the stream.
+const HISTORY_DONE: u32 = 0x10;
+/// A folder that is watched was moved or removed.
+const ROOT_CHANGED: u32 = 0x20;
+
+/// Tells at once, of moved folders too, and of files by their names.
+const HOW: u32 = 0x2 | 0x4 | 0x10;
+
+#[repr(C)]
+struct Context {
+    version: isize,
+    info: *const c_void,
+    retain: unsafe extern "C" fn(*const c_void) -> *const c_void,
+    release: unsafe extern "C" fn(*const c_void),
+    describe: *const c_void,
+}
+
+type Callback = unsafe extern "C" fn(
+    *const c_void,
+    *const c_void,
+    usize,
+    *const *const c_char,
+    *const u32,
+    *const u64,
+);
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFTypeArrayCallBacks: c_void;
+    fn CFStringCreateWithFileSystemRepresentation(
+        allocator: *const c_void,
+        path: *const c_char,
+    ) -> *const c_void;
+    fn CFArrayCreate(
+        allocator: *const c_void,
+        values: *const *const c_void,
+        count: isize,
+        callbacks: *const c_void,
+    ) -> *const c_void;
+    fn CFRelease(what: *const c_void);
+}
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    fn FSEventsGetCurrentEventId() -> u64;
+    fn FSEventStreamCreate(
+        allocator: *const c_void,
+        callback: Callback,
+        context: *const Context,
+        paths: *const c_void,
+        since: u64,
+        latency: f64,
+        flags: u32,
+    ) -> *mut c_void;
+    fn FSEventStreamSetDispatchQueue(stream: *mut c_void, queue: *mut c_void);
+    fn FSEventStreamStart(stream: *mut c_void) -> u8;
+    fn FSEventStreamStop(stream: *mut c_void);
+    fn FSEventStreamInvalidate(stream: *mut c_void);
+    fn FSEventStreamRelease(stream: *mut c_void);
+}
+
+unsafe extern "C" {
+    fn dispatch_queue_create(name: *const c_char, kind: *const c_void) -> *mut c_void;
+    fn dispatch_release(queue: *mut c_void);
+}
+
+/// Has the system tell what is done in folders.
+#[derive(Debug)]
+pub struct Watcher {
+    shared: Arc<Shared>,
+    news: Mutex<Receiver<News>>,
+    stream: Mutex<Option<Stream>>,
+}
+
+/// What the callback has too.
+#[derive(Debug)]
+struct Shared {
+    folders: Mutex<Folders>,
+    tell: Sender<News>,
+}
+
+#[derive(Debug, Default)]
+struct Folders {
+    /// By their paths without links, which is how the system names them.
+    watched: HashMap<PathBuf, Folder>,
+    next: i32,
+    /// Goes up with every folder that comes or goes.
+    edition: u64,
+    /// The newest event that was told.
+    last: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Folder {
+    number: i32,
+    /// The newest event at the time that it came: those before it are of no interest.
+    since: u64,
+}
+
+#[derive(Debug)]
+enum News {
+    In(i32, Option<OsString>),
+    Lost,
+    End,
+}
+
+impl Watcher {
+    /// Watches nothing yet.
+    pub fn new() -> io::Result<Self> {
+        let (tell, news) = channel();
+        let folders = Folders {
+            // SAFETY: the call takes nothing.
+            last: unsafe { FSEventsGetCurrentEventId() },
+            ..Folders::default()
+        };
+        let shared = Shared {
+            folders: Mutex::new(folders),
+            tell,
+        };
+        Ok(Self {
+            shared: Arc::new(shared),
+            news: Mutex::new(news),
+            stream: Mutex::default(),
+        })
+    }
+
+    /// Watches the folder at `path` too, and gives its number. Something may be told of it before
+    /// this answers. A disk that does not answer keeps whoever asks.
+    pub fn add(&self, path: &Path) -> io::Result<i32> {
+        let path = path.canonicalize()?;
+        if !path.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        let (number, edition) = {
+            let mut folders = lock(&self.shared.folders);
+            let number = folders.next;
+            folders.next += 1;
+            folders.edition += 1;
+            let folder = Folder {
+                number,
+                // SAFETY: the call takes nothing.
+                since: unsafe { FSEventsGetCurrentEventId() },
+            };
+            folders.watched.insert(path, folder);
+            (number, folders.edition)
+        };
+        self.renew(edition)?;
+        Ok(number)
+    }
+
+    /// Lets go of the folder of this number.
+    pub fn remove(&self, number: i32) {
+        let mut folders = lock(&self.shared.folders);
+        folders.watched.retain(|_, folder| folder.number != number);
+        folders.edition += 1;
+        let is_last = folders.watched.is_empty();
+        drop(folders);
+        // Events of the others keep coming, and the next stream is made without this one.
+        if is_last {
+            *lock(&self.stream) = None;
+        }
+    }
+
+    /// Has a stream that knows every folder up to this edition of the list. When many are added
+    /// at once, one new stream does for all of them.
+    fn renew(&self, edition: u64) -> io::Result<()> {
+        let mut stream = lock(&self.stream);
+        if stream
+            .as_ref()
+            .is_some_and(|stream| stream.edition >= edition)
+        {
+            return Ok(());
+        }
+        let folders = lock(&self.shared.folders);
+        let paths: Vec<PathBuf> = folders.watched.keys().cloned().collect();
+        let (edition, last) = (folders.edition, folders.last);
+        drop(folders);
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // The new one begins where the old one is, and that ends after it: nothing is missed.
+        *stream = Some(Stream::new(&paths, last, edition, &self.shared)?);
+        Ok(())
+    }
+
+    /// Waits until something is told, [`end`](Self::end) is called or `longest` has passed. An
+    /// error means that nothing will be told any more.
+    pub fn wait(
+        &self,
+        longest: Option<Duration>,
+        tell: &mut dyn FnMut(Told<'_>),
+    ) -> io::Result<()> {
+        let news = lock(&self.news);
+        let first = match longest {
+            Some(longest) => news.recv_timeout(longest),
+            None => news.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        let first = match first {
+            Ok(first) => first,
+            Err(RecvTimeoutError::Timeout) => return Ok(()),
+            Err(RecvTimeoutError::Disconnected) => return Err(io::ErrorKind::BrokenPipe.into()),
+        };
+        for one in std::iter::once(first).chain(news.try_iter()) {
+            match one {
+                News::In(number, name) => tell(Told::In(number, name.as_deref())),
+                News::Lost => tell(Told::Lost),
+                News::End => return Ok(()),
+            }
+        }
+        Ok(())
+    }
+
+    /// Has whoever waits stop waiting.
+    pub fn end(&self) {
+        // Nobody else has the other end.
+        let _ = self.shared.tell.send(News::End);
+    }
+
+    /// Whether nothing was told that nobody has taken yet, as far as the system says.
+    pub fn is_quiet(&self) -> bool {
+        true
+    }
+}
+
+impl Shared {
+    /// Takes in one event.
+    fn note(&self, path: &Path, flags: u32, event: u64) {
+        let mut folders = lock(&self.folders);
+        folders.last = folders.last.max(event);
+        let news = if flags & LOST != 0 {
+            Some(News::Lost)
+        } else if flags & HISTORY_DONE != 0 {
+            None
+        } else {
+            // One that was moved away has no number of its own.
+            let is_new = |folder: &&Folder| flags & ROOT_CHANGED != 0 || event > folder.since;
+            let of = |path: &Path| folders.watched.get(path).filter(is_new);
+            let itself = of(path).map(|folder| News::In(folder.number, None));
+            itself.or_else(|| {
+                let folder = of(path.parent()?)?;
+                Some(News::In(
+                    folder.number,
+                    path.file_name().map(OsStr::to_owned),
+                ))
+            })
+        };
+        if let Some(news) = news {
+            // Whoever listened is gone when this fails.
+            let _ = self.tell.send(news);
+        }
+    }
+}
+
+/// Called on the queue of the stream.
+unsafe extern "C" fn on_events(
+    _stream: *const c_void,
+    shared: *const c_void,
+    count: usize,
+    paths: *const *const c_char,
+    flags: *const u32,
+    events: *const u64,
+) {
+    // SAFETY: the stream keeps this alive through `retain` for as long as it calls.
+    let shared = unsafe { &*shared.cast::<Shared>() };
+    for at in 0..count {
+        // SAFETY: the system gives `count` of each, and paths that end in a nul.
+        let (path, flags, event) = unsafe {
+            (
+                CStr::from_ptr(*paths.add(at)),
+                *flags.add(at),
+                *events.add(at),
+            )
+        };
+        shared.note(Path::new(OsStr::from_bytes(path.to_bytes())), flags, event);
+    }
+}
+
+unsafe extern "C" fn retain(shared: *const c_void) -> *const c_void {
+    // SAFETY: it came from an `Arc` that is alive.
+    unsafe { Arc::increment_strong_count(shared.cast::<Shared>()) };
+    shared
+}
+
+unsafe extern "C" fn release(shared: *const c_void) {
+    // SAFETY: it takes back what `retain` gave, once.
+    unsafe { Arc::decrement_strong_count(shared.cast::<Shared>()) };
+}
+
+/// A running stream of events.
+#[derive(Debug)]
+struct Stream {
+    running: *mut c_void,
+    queue: *mut c_void,
+    /// Of the list of folders it was made with.
+    edition: u64,
+}
+
+// SAFETY: both can be used from any thread, and one at a time has them.
+unsafe impl Send for Stream {}
+
+impl Stream {
+    fn new(paths: &[PathBuf], since: u64, edition: u64, shared: &Arc<Shared>) -> io::Result<Self> {
+        let paths = List::new(paths)?;
+        let context = Context {
+            version: 0,
+            info: Arc::as_ptr(shared).cast(),
+            retain,
+            release,
+            describe: null(),
+        };
+        // SAFETY: the list and the context live through the call, which copies the one and takes
+        // a hold of its own on what the other leads to.
+        let stream = unsafe {
+            FSEventStreamCreate(
+                null(),
+                on_events,
+                &raw const context,
+                paths.0,
+                since,
+                0.0,
+                HOW,
+            )
+        };
+        if stream.is_null() {
+            return Err(io::Error::other("the system watches no more folders"));
+        }
+        // SAFETY: the name ends in a nul and lives for ever. No kind means one after the other.
+        let queue = unsafe { dispatch_queue_create(c"watched folders".as_ptr(), null()) };
+        let made = Self {
+            running: stream,
+            queue,
+            edition,
+        };
+        // SAFETY: the stream is new, and ends before the queue does.
+        let has_begun = unsafe {
+            FSEventStreamSetDispatchQueue(stream, queue);
+            FSEventStreamStart(stream) != 0
+        };
+        if has_begun {
+            Ok(made)
+        } else {
+            Err(io::Error::other("the system watches no more folders"))
+        }
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: nobody uses the stream after this. What it has of ours goes with its last call.
+        unsafe {
+            FSEventStreamStop(self.running);
+            FSEventStreamInvalidate(self.running);
+            FSEventStreamRelease(self.running);
+            dispatch_release(self.queue);
+        }
+    }
+}
+
+/// Paths as the system takes a list of them.
+struct List(*const c_void);
+
+impl List {
+    fn new(paths: &[PathBuf]) -> io::Result<Self> {
+        let mut texts = Vec::with_capacity(paths.len());
+        for path in paths {
+            let path = CString::new(path.as_os_str().as_bytes())?;
+            // SAFETY: the path ends in a nul and lives through the call.
+            let text = unsafe { CFStringCreateWithFileSystemRepresentation(null(), path.as_ptr()) };
+            if !text.is_null() {
+                texts.push(text);
+            }
+        }
+        // SAFETY: there are as many as is said, and the list takes a hold of each.
+        let list = unsafe {
+            CFArrayCreate(
+                null(),
+                texts.as_ptr(),
+                texts.len().cast_signed(),
+                &raw const kCFTypeArrayCallBacks,
+            )
+        };
+        for text in texts {
+            // SAFETY: made above, and used by nobody but the list now.
+            unsafe { CFRelease(text) };
+        }
+        if list.is_null() {
+            return Err(io::ErrorKind::OutOfMemory.into());
+        }
+        Ok(Self(list))
+    }
+}
+
+impl Drop for List {
+    fn drop(&mut self) {
+        // SAFETY: made in `new`, and nobody else's.
+        unsafe { CFRelease(self.0) };
+    }
+}

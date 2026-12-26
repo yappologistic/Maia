@@ -4,7 +4,7 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
-use maia_base::desktop::letters;
+use maia_base::own::desktop::letters;
 
 use crate::place::Kernel;
 

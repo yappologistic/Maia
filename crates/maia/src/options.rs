@@ -18,7 +18,7 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::palette::{Rank, Typed};
 use keys::KeyEditor;
-use table::{ALL, Deed, Opt, Own};
+use table::{ALL, Deed, Opt, Own, listed};
 
 pub use table::Part;
 pub use themes::small as sample;
@@ -116,7 +116,7 @@ impl Options {
             found(&Typed::new(&self.find.text))
         } else if self.part == Part::Keys {
             let of = |category: Category| {
-                let all = Command::ALL.iter().copied();
+                let all = Command::here();
                 let all = all.filter(move |command| command.info().category == category);
                 std::iter::once(Line::Head(category.title())).chain(all.map(Line::Keys))
             };
@@ -124,8 +124,7 @@ impl Options {
         } else {
             let mut lines = Vec::new();
             let mut group = "";
-            let of = ALL.iter().enumerate();
-            for (at, opt) in of.filter(|(_, opt)| opt.part == self.part) {
+            for (at, opt) in listed().filter(|(_, opt)| opt.part == self.part) {
                 if opt.group != group {
                     group = opt.group;
                     lines.push(Line::Head(group));
@@ -292,9 +291,7 @@ fn text_of<'a>(opt: &Opt, settings: &'a Settings) -> Option<&'a str> {
 
 /// The options that fit, best first, and below them the commands whose keys can be changed.
 fn found(typed: &Typed) -> Vec<Line> {
-    let mut all: Vec<(Rank, usize)> = ALL
-        .iter()
-        .enumerate()
+    let mut all: Vec<(Rank, usize)> = listed()
         .filter_map(|(at, opt)| {
             let also = [opt.about, opt.also, opt.group, opt.part.name()].join(" ");
             Some((typed.rank_with(opt.title, &also)?, at))
@@ -304,9 +301,8 @@ fn found(typed: &Typed) -> Vec<Line> {
     if all.first().is_some_and(|(rank, _)| *rank >= NAMED) {
         all.retain(|(rank, _)| *rank >= NAMED);
     }
-    let mut commands: Vec<(Rank, Command)> = Command::ALL
-        .iter()
-        .filter_map(|command| Some((typed.rank(command.info().title)?, *command)))
+    let mut commands: Vec<(Rank, Command)> = Command::here()
+        .filter_map(|command| Some((typed.rank(command.info().title)?, command)))
         .collect();
     commands.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
     let mut lines: Vec<Line> = all.into_iter().map(|(_, at)| Line::One(at)).collect();
@@ -324,7 +320,7 @@ impl Dialog for Options {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        if event.mods.ctrl && matches!(event.key, Key::PageDown | Key::PageUp) {
+        if event.mods.cmd && matches!(event.key, Key::PageDown | Key::PageUp) {
             self.turn_by(event.key == Key::PageDown, app, tx);
             return News::Some;
         }

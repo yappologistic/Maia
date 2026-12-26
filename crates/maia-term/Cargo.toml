@@ -10,8 +10,10 @@ publish.workspace = true
 [dependencies]
 maia-base.workspace = true
 memchr.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process", "pty", "termios"] }
 vte.workspace = true
+
+[dev-dependencies]
+maia-testkit.workspace = true
 
 [lints]
 workspace = true
