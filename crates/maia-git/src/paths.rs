@@ -25,12 +25,11 @@ pub(crate) fn to_git(path: &Path) -> Cow<'_, [u8]> {
 
 /// As [`to_git`], for a path by its bytes.
 pub(crate) fn bytes_to_git(bytes: &[u8]) -> Cow<'_, [u8]> {
-    if MAIN_SEPARATOR == '/' || !bytes.contains(&(MAIN_SEPARATOR as u8)) {
-        return bytes.into();
+    let mut bytes = names::composed(bytes);
+    if MAIN_SEPARATOR != '/' && bytes.contains(&(MAIN_SEPARATOR as u8)) {
+        exchange(bytes.to_mut(), MAIN_SEPARATOR as u8, b'/');
     }
-    let mut bytes = bytes.to_vec();
-    exchange(&mut bytes, MAIN_SEPARATOR as u8, b'/');
-    bytes.into()
+    bytes
 }
 
 /// `path` as git writes it, as text to be shown or put into a file.

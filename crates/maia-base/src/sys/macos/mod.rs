@@ -6,6 +6,7 @@ pub(crate) mod confine;
 pub mod extents;
 pub(crate) mod folder;
 pub(crate) mod known;
+pub(crate) mod letters;
 pub mod memory;
 pub(crate) mod mounts;
 pub(crate) mod people;

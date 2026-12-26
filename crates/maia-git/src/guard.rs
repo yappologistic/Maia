@@ -407,7 +407,8 @@ const MISLEADING: [&str; 18] = [
 ];
 
 /// git in the work tree, never at a terminal and always in English, which is what is read here.
-/// Nothing is guarded yet: only for asking about the settings and the index.
+/// Nothing is guarded yet: only for asking about the settings and the index. On Windows it takes
+/// long paths, as Maia does: otherwise it leaves files out and stops half way through a switch.
 pub(crate) fn plain_git(repository: &Repository) -> io::Result<Tool> {
     let mut tool = repository.tools.tool("git")?.within(repository.root());
     for name in MISLEADING {
@@ -425,6 +426,7 @@ pub(crate) fn plain_git(repository: &Repository) -> io::Result<Tool> {
         .env("GIT_SEQUENCE_EDITOR", ":")
         .env("GIT_MERGE_AUTOEDIT", "no")
         .args(["--literal-pathspecs", "-c", "core.fsmonitor=false"])
+        .args(["-c", "core.longpaths=true"])
         .cancel(&repository.cancel))
 }
 

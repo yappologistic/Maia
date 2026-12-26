@@ -10,6 +10,12 @@ pub fn from_bytes(bytes: Vec<u8>) -> OsString {
     crate::sys::disk::name(bytes)
 }
 
+/// `name` with a letter and the signs over it as one letter, as nearly everybody writes it. macOS
+/// takes both for the same name, and has files with either.
+pub fn composed(name: &[u8]) -> Cow<'_, [u8]> {
+    crate::sys::letters::composed(name)
+}
+
 /// The name that `bytes` already are. `None` when no name of this system has such bytes, which
 /// can only be when they come from elsewhere, such as an archive.
 pub fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
@@ -291,6 +297,20 @@ mod tests {
         assert_eq!(unfit(OsStr::new("a\0")), Some(Unfit::Letter('\0')));
         assert_eq!(unfit(OsStr::new(&"x".repeat(255))), None);
         assert_eq!(unfit(OsStr::new(&"x".repeat(256))), Some(Unfit::Length));
+    }
+
+    #[test]
+    fn letters_are_one_where_the_system_has_them_in_pieces() {
+        let pieces = "u\u{308}ber.txt".as_bytes();
+        let expected = if cfg!(target_os = "macos") {
+            "\u{fc}ber.txt".as_bytes()
+        } else {
+            pieces
+        };
+        assert_eq!(*composed(pieces), *expected);
+        for name in [&b"plain"[..], "\u{fc}ber".as_bytes(), b"caf\xe9", b""] {
+            assert_eq!(*composed(name), *name);
+        }
     }
 
     #[test]
