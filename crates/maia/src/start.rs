@@ -168,7 +168,8 @@ impl Start {
 /// An argument that is a path, or the address of a file as a desktop gives them.
 fn place(argument: &OsStr, here: &Path) -> PathBuf {
     let path = argument.to_str().and_then(maia_base::uri::to_path);
-    here.join(path.unwrap_or_else(|| argument.into()))
+    let written = || maia_base::paths::from_slashes(argument.as_encoded_bytes());
+    here.join(path.unwrap_or_else(written))
 }
 
 /// Whether a window opens, or one that is open took the places.
@@ -229,9 +230,26 @@ mod tests {
     fn paths_of_every_form_open_in_a_window() {
         let read = |arguments: &[&str]| read(arguments).unwrap();
         assert_eq!(read(&[]), window(&[], false));
+        let spaced = std::env::temp_dir().join("d e");
+        let address = maia_base::uri::from_path(&spaced);
+        assert!(address.ends_with("d%20e"), "{address}");
         assert_eq!(
-            read(&["/a", "b/c", "file:///d%20e", "."]),
-            window(&["/a", "/here/b/c", "/d e", "/here/."], false)
+            read(&["/a", "b/c", &address, "."]),
+            window(
+                &["/a", "/here/b/c", spaced.to_str().unwrap(), "/here/."],
+                false
+            )
+        );
+        let Start::Window { places, .. } = read(&["b/c"]) else {
+            panic!("a path is a place");
+        };
+        let below = Path::new("b").join("c");
+        assert!(
+            places[0]
+                .to_str()
+                .unwrap()
+                .ends_with(below.to_str().unwrap()),
+            "as the system writes it: {places:?}"
         );
         assert_eq!(read(&["--window", "/a"]), window(&["/a"], true));
         assert_eq!(read(&["--window"]), window(&[], true));
