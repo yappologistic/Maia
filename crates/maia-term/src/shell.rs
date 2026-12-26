@@ -190,11 +190,8 @@ impl Shell {
     pub fn runs_of(&self, text: &str) -> usize {
         let breaks = text.contains(['\n', '\r']);
         if breaks && self.pty.is_idle() && !self.pty.screen(|screen| screen.bracketed_paste()) {
-            text.trim_end()
-                .split(['\n', '\r'])
-                .filter(|line| !line.is_empty())
-                .count()
-                .max(1)
+            let lines = text.split(['\n', '\r']);
+            lines.filter(|line| !line.trim().is_empty()).count().max(1)
         } else {
             0
         }
