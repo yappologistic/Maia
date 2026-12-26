@@ -371,3 +371,29 @@ fn an_action_can_be_edited_in_a_small_window() {
     let [.., high] = stage.rect("actions/form");
     assert!(high > 100.0, "{high}");
 }
+
+/// The key of the element that has the keyboard.
+fn focused(stage: &Stage) -> String {
+    let all = stage.window.elements().into_iter();
+    let mut keys = all.filter(|el| el.focused).filter_map(|el| el.key);
+    keys.next().unwrap_or_default()
+}
+
+#[test]
+fn tab_goes_past_the_parts_and_the_arrows_through_them() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Options);
+    stage.press("tab");
+    stage.press("tab");
+    assert_eq!(focused(&stage), "options/part/Appearance");
+    stage.press("down");
+    assert_eq!(focused(&stage), "options/part/Files & folders");
+    stage.press("enter");
+    assert_eq!(stage.app().options_part, Part::Files);
+    stage.press("tab");
+    assert!(
+        focused(&stage).starts_with("options/set/"),
+        "{}",
+        focused(&stage)
+    );
+}
