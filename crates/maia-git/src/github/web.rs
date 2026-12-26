@@ -87,21 +87,23 @@ mod tests {
     #[test]
     fn nothing_of_the_persons_goes_along() {
         let at = Fixture::new();
-        at.program(
-            "curl",
-            "printf '%s\\n' \"$@\" > \"$0.asked\"; printf 'x\\n200'",
+        let asked = at.outside("asked");
+        let script = format!(
+            "printf '%s\\n' \"$@\" > '{}'; printf 'x\\n200'",
+            crate::paths::text(&asked)
         );
+        at.program("curl", &script);
         let get = |address| get(&at.tools(), address, 1 << 20, &Cancel::new());
         let address = "https://api.github.com/x?a=[1-9]";
         assert_eq!(get(address), Reply::Found(b"x".to_vec()));
-        let asked = std::fs::read_to_string(at.outside("bin/curl.asked")).unwrap();
-        let asked: Vec<&str> = asked.lines().collect();
-        assert_eq!((asked[0], asked.last()), ("-q", Some(&address)));
+        let told = std::fs::read_to_string(&asked).unwrap();
+        let told: Vec<&str> = told.lines().collect();
+        assert_eq!((told[0], told.last()), ("-q", Some(&address)));
         for needed in ["=https", "--globoff", "1048576", "--max-time"] {
-            assert!(asked.contains(&needed), "{needed}");
+            assert!(told.contains(&needed), "{needed}");
         }
-        std::fs::remove_file(at.outside("bin/curl.asked")).unwrap();
+        std::fs::remove_file(&asked).unwrap();
         assert_eq!(get("http://api.github.com/x"), Reply::Nothing);
-        assert!(!at.outside("bin/curl.asked").exists());
+        assert!(!asked.exists());
     }
 }

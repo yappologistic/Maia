@@ -494,15 +494,16 @@ mod tests {
 
     /// `curl` that answers from a table, and keeps what it was asked.
     fn curl(at: &Fixture, answers: &str) {
+        let asked = crate::paths::text(&at.outside("asked"));
         let script = format!(
-            "for address; do :; done; echo \"$address\" >> \"$0.asked\"\n\
+            "for address; do :; done; echo \"$address\" >> '{asked}'\n\
              case $address in\n{answers}\n*) printf '\\n000';; esac"
         );
         at.program("curl", &script);
     }
 
     fn asked(at: &Fixture) -> Vec<String> {
-        let asked = fs::read_to_string(at.outside("bin/curl.asked")).unwrap_or_default();
+        let asked = fs::read_to_string(at.outside("asked")).unwrap_or_default();
         asked.lines().map(str::to_owned).collect()
     }
 

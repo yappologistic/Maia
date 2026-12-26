@@ -1,3 +1,5 @@
+use std::path::MAIN_SEPARATOR;
+
 use super::*;
 use crate::act::{Op, run};
 use crate::diff::{Direction, LineKind};
@@ -62,7 +64,7 @@ fn both_lists_have_their_files_and_counts() {
             (Change::Modified, "both.txt".into(), Some((0, 2))),
             (Change::Deleted, "gone.txt".into(), Some((0, 1))),
             (Change::Untracked, "data.bin".into(), None),
-            (Change::Untracked, "folder/".into(), None),
+            (Change::Untracked, format!("folder{MAIN_SEPARATOR}"), None),
             (Change::Untracked, "new.txt".into(), Some((2, 0))),
         ]
     );
