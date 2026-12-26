@@ -4,6 +4,8 @@
 mod commands;
 mod header;
 
+pub(super) use header::branch_key;
+
 use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
@@ -362,7 +364,7 @@ impl Page for GitPage {
 }
 
 /// The page in the panel `id`, when it is that of a repository.
-fn page_of(app: &App, id: Id) -> Option<&GitPage> {
+pub(super) fn page_of(app: &App, id: Id) -> Option<&GitPage> {
     app.page_ref(id)
 }
 

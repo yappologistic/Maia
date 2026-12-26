@@ -195,7 +195,7 @@ impl Git {
 impl App {
     pub(crate) fn run_git(&mut self, command: Command, tx: &mut Tx) -> bool {
         match command {
-            Command::GitBranches => self.branch_menu(tx),
+            Command::GitBranches => self.branch_menu(None, tx),
             Command::GitHistory => self.toggle_git_page(Part::History),
             Command::GitChanges => self.toggle_git_page(Part::Changes),
             Command::GitSearch => self.search_history(tx),

@@ -11,7 +11,7 @@ use rune::{Cx, El, Icon, Tx};
 
 use crate::app::App;
 use crate::dialog::Dialog;
-use crate::git::branches::BranchSheet;
+use crate::git::branches::BranchMenu;
 
 /// The longest trouble that is said in passing. What is longer is shown until it was read.
 const PASSING: usize = 90;
@@ -253,9 +253,9 @@ impl App {
 
     /// Asks what it takes to go on with a change that git refused.
     pub(super) fn ask_about(&mut self, finished: Finished) {
-        // The sheet of the branches stays open while it changes them. What is typed there only
+        // The menu of branches stays open while it changes them. What is typed there only
         // narrows it down.
-        if self.dialog_ref::<BranchSheet>().is_some() {
+        if self.dialog_ref::<BranchMenu>().is_some() {
             self.show(Refusal(finished));
         } else {
             self.show_next(Refusal(finished));

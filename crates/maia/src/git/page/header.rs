@@ -10,12 +10,17 @@ use crate::git::foot::{apart, apart_in_words, branch_name};
 use crate::page::buttons;
 use crate::panels::Id;
 
-/// Below this width the remote is asked from the sheet of branches only.
+/// Below this width the remote is asked from the menu of branches only.
 const ROOMY: f32 = 560.0;
 /// Below this one the parts are signs without their names.
 const NARROW: f32 = 340.0;
 
 const PARTS: [Part; 2] = [Part::History, Part::Changes];
+
+/// The key of the branch at the head of the page of the panel `id`.
+pub(in crate::git) fn branch_key(id: Id) -> String {
+    format!("git/{id}/branch")
+}
 
 impl GitPage {
     pub(super) fn header(&self, app: &App, id: Id, width: f32) -> El {
@@ -73,7 +78,7 @@ impl GitPage {
         }))
     }
 
-    /// The branch, which opens the sheet of all of them.
+    /// The branch, which opens the menu of all of them.
     fn branch(&self, app: &App, id: Id, width: f32) -> Option<El> {
         let look = &app.look;
         let c = &look.colors;
@@ -85,7 +90,7 @@ impl GitPage {
             some => format!("Branches, {some}"),
         };
         let chip = rune::row()
-            .key(format!("git/{id}/branch"))
+            .key(branch_key(id))
             .h(28.0)
             .px(8.0)
             .gap(6.0)
@@ -109,7 +114,7 @@ impl GitPage {
         let chip = look.answers(look.told(chip, &told, &[]).label(label), None);
         Some(chip.on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
-            app.branch_menu(tx);
+            app.branch_menu(Some(branch_key(id)), tx);
         }))
     }
 
