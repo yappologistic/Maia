@@ -82,19 +82,13 @@ pub(crate) fn keep_open(command: &mut Command, file: OwnedFd) {
     }
 }
 
-#[allow(
-    clippy::useless_conversion,
-    clippy::allow_attributes,
-    reason = "the number of the call has another type on macOS"
-)]
 /// Has the child lead a session of its own whose terminal is `terminal`.
 fn own_terminal(command: &mut Command, terminal: OwnedFd) {
     // SAFETY: as above, `setsid` and `ioctl` are async-signal-safe. The descriptor is owned by
     // the closure, so it is open whenever the closure runs.
     unsafe {
         command.pre_exec(move || {
-            if libc::setsid() < 0
-                || libc::ioctl(terminal.as_raw_fd(), libc::TIOCSCTTY.into(), 0) < 0
+            if libc::setsid() < 0 || libc::ioctl(terminal.as_raw_fd(), libc::TIOCSCTTY as _, 0) < 0
             {
                 return Err(io::Error::last_os_error());
             }

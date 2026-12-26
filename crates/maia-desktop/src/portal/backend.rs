@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use maia_base::tool::{Running, Tool};
 use maia_base::work::{self, lock};
-use maia_base::{say, signals};
+use maia_base::{crash, say};
 
 use super::request::{Answer, Ending, Pick};
 use super::{INTERFACE, NAME, PATH};
@@ -67,7 +67,7 @@ impl Stop {
         let until = Instant::now() + TO_LEAVE;
         while Instant::now() < until {
             let runs = match &mut *lock(&self.0) {
-                Progress::Open(picker) => matches!(picker.0.try_wait(), Ok(None)),
+                Progress::Open(picker) => matches!(picker.child.try_wait(), Ok(None)),
                 Progress::Asked | Progress::Stopped => false,
             };
             if !runs {
@@ -125,7 +125,7 @@ pub fn serve(mut bus: Bus, pick: impl Fn(&Pick, &Stop) -> Answer + Send + Sync +
                         if started.is_some() {
                             continue;
                         }
-                        signals::log("no thread for a file dialog");
+                        crash::log("no thread for a file dialog");
                         return;
                     }
                     dbus::Answer::Values(Answer::nothing(Ending::Ended).values(&request))
@@ -149,7 +149,7 @@ fn reply(voice: &dbus::Voice, call: &Message, request: &Pick, answer: Answer, st
         answer
     };
     if let Err(error) = dbus::Answer::Values(answer.values(request)).send(voice, call) {
-        signals::log(&format!(
+        crash::log(&format!(
             "a file dialog's answer was lost: {}",
             say::error(&error)
         ));
@@ -165,10 +165,10 @@ pub fn window(maia: &Path, pick: &Pick, stop: &Stop) -> Answer {
             .ok()
     });
     let Some(mut picker) = started else {
-        signals::log("the file dialog did not start");
+        crash::log("the file dialog did not start");
         return Answer::nothing(Ending::Ended);
     };
-    let (input, output) = (picker.0.stdin.take(), picker.0.stdout.take());
+    let (input, output) = (picker.child.stdin.take(), picker.child.stdout.take());
     stop.opened(picker);
     if let Some(mut input) = input {
         // One that does not read its request does not answer it either.
