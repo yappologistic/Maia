@@ -16,7 +16,7 @@ mod tests;
 pub(crate) mod words;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use maia_base::Wake;
@@ -48,6 +48,7 @@ pub struct Engine {
     wake: Wake,
     queue: Arc<Queue>,
     next: Arc<AtomicU64>,
+    shares: Arc<AtomicBool>,
 }
 
 impl Engine {
@@ -61,6 +62,7 @@ impl Engine {
             wake,
             queue: Arc::default(),
             next: Arc::new(AtomicU64::new(1)),
+            shares: Arc::new(AtomicBool::new(true)),
         }
     }
 
@@ -114,12 +116,19 @@ impl Engine {
             tools: &self.tools,
             archives: &self.archives,
             check,
+            shares: self.shares.load(Ordering::Relaxed),
         };
         ending.outcome = job.task.run(&work);
         // Whoever unmounts the disk now is not to be told that Maia uses it.
         self.trash.let_go();
         // The next in line may go on before this one is said to be over.
         drop(turn);
+    }
+
+    /// Has every copy take its own room on the disk from now on, and so its time. One that shares
+    /// the room of its original is there at once, and nobody sees it on its way.
+    pub fn never_share(&self) {
+        self.shares.store(false, Ordering::Relaxed);
     }
 
     /// Jobs that hold their disks now.
@@ -255,6 +264,8 @@ pub(crate) struct Work<'a> {
     pub(crate) archives: &'a Archives,
     /// Copies are read back.
     pub(crate) check: bool,
+    /// A copy may have its bytes where the original has them, on disks that can do that.
+    pub(crate) shares: bool,
 }
 
 impl<'a> Work<'a> {
@@ -292,7 +303,11 @@ impl<'a> Work<'a> {
         let far = paths
             .last()
             .is_some_and(|path| maia_fs::walk::on_network(path));
-        Copier::new(self.state, purpose, self.check, at_once).settle_each(far)
+        let copier = Copier::new(self.state, purpose, self.check, at_once).settle_each(far);
+        if !self.shares {
+            copier.never_share();
+        }
+        copier
     }
 
     /// Notes that `item` could not be done.

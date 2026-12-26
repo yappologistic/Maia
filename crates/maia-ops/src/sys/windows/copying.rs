@@ -14,6 +14,11 @@ use crate::copy::{Order, Purpose};
 #[derive(Debug, Default)]
 pub(crate) struct Ways {}
 
+impl Ways {
+    /// Nor does it say which it took.
+    pub(crate) fn never_share(&self) {}
+}
+
 /// Read at a time.
 const CHUNK: usize = 256 << 10;
 
