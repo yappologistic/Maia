@@ -10,9 +10,9 @@ use maia_base::say;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
-use crate::changed::path;
 use crate::diff::is_text;
 use crate::git::{Git, settled};
+use crate::paths::{self, from_git};
 use crate::repository::Repository;
 
 /// A file is cut after so many bytes; a chat or an issue takes no more.
@@ -147,7 +147,7 @@ pub fn code_blocks(paths: &[PathBuf], top: &Path, tools: &Tools, cancel: &Cancel
                 return blocks;
             }
             let name = file.strip_prefix(top).unwrap_or(&file);
-            blocks.add(&file, name.to_string_lossy().into_owned());
+            blocks.add(&file, paths::text(name));
         }
     }
     blocks
@@ -193,7 +193,7 @@ fn known_files(repository: &Repository, folder: &Path) -> io::Result<Vec<PathBuf
     let files = told
         .split(|&byte| byte == 0)
         .filter(|name| !name.is_empty())
-        .map(path)
+        .map(from_git)
         .filter(|file| !is_hidden(file.strip_prefix(within).unwrap_or(file)))
         .filter_map(|file| repository.inside(&file))
         .filter(|file| fs::symlink_metadata(file).is_ok_and(|about| about.is_file()));

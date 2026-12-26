@@ -7,12 +7,9 @@ use std::path::PathBuf;
 use maia_base::say;
 use maia_base::uri::escape;
 
-use crate::changed::path;
 use crate::git::{Git, settled};
+use crate::paths::{AT_ONCE, from_git, to_git};
 use crate::repository::{Repository, odd};
-
-/// Paths asked about at once, well below what a command line holds.
-const AT_ONCE: usize = 200;
 
 /// Something in a work tree to link to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,7 +77,7 @@ fn remote(git: &Git) -> io::Result<String> {
     let remotes = git.settings.remotes();
     let followed = git.branch()?.and_then(|branch| {
         let remote = git.settings.value(&format!("branch.{branch}.remote"))?;
-        remote.to_str().map(str::to_owned)
+        Some(remote.to_owned())
     });
     let is_there = |name: &str| remotes.iter().any(|remote| remote == name);
     followed
@@ -104,7 +101,7 @@ fn missing(git: &Git, places: &[Place]) -> io::Result<Vec<String>> {
             .read()?
             .args(["ls-tree", "-z", "--name-only", "--full-tree", "HEAD", "--"]);
         let told = settled(tool.args(some).run()?)?;
-        let there: HashSet<PathBuf> = told.split(|&byte| byte == 0).map(path).collect();
+        let there: HashSet<PathBuf> = told.split(|&byte| byte == 0).map(from_git).collect();
         let gone = some.iter().filter(|path| !there.contains(**path));
         missing.extend(gone.map(|path| path.to_string_lossy().into_owned()));
     }
@@ -182,7 +179,7 @@ fn website(address: &str) -> io::Result<(String, Forge)> {
 
 fn link(site: &str, forge: Forge, commit: &str, place: &Place) -> String {
     // No name has a slash in it, so every escaped one is between two.
-    let path = escape(place.path.as_os_str().as_encoded_bytes()).replace("%2F", "/");
+    let path = escape(&to_git(&place.path)).replace("%2F", "/");
     let is_folder = place.is_folder || path.is_empty();
     let path = if path.is_empty() {
         path

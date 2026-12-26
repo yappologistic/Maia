@@ -2,8 +2,9 @@
 //! that keeps out.
 
 mod beginning;
+mod stream;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,6 +12,7 @@ use std::time::Duration;
 use maia_base::tool::{Answer, Tool};
 
 pub(crate) use beginning::beginning;
+pub(crate) use stream::{Heard, Stream};
 
 use crate::act::Refused;
 use crate::guard::{Filters, OwnProgram, Runs, Settings, programs_below, quiet_git};
@@ -48,10 +50,8 @@ impl Git {
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_ALLOW_PROTOCOL", NO_TRANSPORT)
             .timeout(PATIENCE);
-        Ok(tool.args([
+        Ok(without_hooks(&self.repository, tool)?.args([
             "--no-optional-locks",
-            "-c",
-            "core.hooksPath=/dev/null",
             "-c",
             "core.quotePath=false",
             "-c",
@@ -118,7 +118,7 @@ impl Git {
 
     /// The tree without any files.
     pub(crate) fn empty_tree(&self) -> io::Result<String> {
-        self.line(["hash-object", "-t", "tree", "/dev/null"])?
+        self.line(["hash-object", "-t", "tree", "--stdin"])?
             .ok_or_else(|| odd("git couldn't read this repository"))
     }
 
@@ -199,7 +199,7 @@ impl Change<'_> {
                 .env("GIT_ALLOW_PROTOCOL", NO_TRANSPORT);
         }
         if hooks == Hooks::Off {
-            tool = tool.args(["-c", "core.hooksPath=/dev/null"]);
+            tool = without_hooks(&self.git.repository, tool)?;
         }
         Ok(tool.args([
             "-c",
@@ -216,6 +216,14 @@ impl Change<'_> {
     ) -> io::Result<String> {
         said(&self.tool(Hooks::Off)?.args(args).run()?)
     }
+}
+
+/// Has git look for hooks where there are none on any system: below a file, which it is itself.
+fn without_hooks(repository: &Repository, git: Tool) -> io::Result<Tool> {
+    let itself = repository.tools.find("git");
+    let mut setting = OsString::from("core.hooksPath=");
+    setting.push(itself.ok_or_else(|| odd("git is gone"))?);
+    Ok(git.arg("-c").arg(setting))
 }
 
 /// The answer, or the complaint in plain words.

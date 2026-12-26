@@ -4,15 +4,17 @@
 //!
 //! The person's own hooks, in a folder that their own settings name, run as they do at a terminal.
 
-use std::ffi::OsString;
+use std::env::consts::EXE_SUFFIX;
 use std::io;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use maia_base::folder::Kind;
+use maia_base::paths::real;
+
 use crate::guard::{OwnProgram, Runs, Settings, plain_git, submodules};
+use crate::paths::from_git;
 use crate::repository::{Repository, odd};
-use crate::versions::Versions;
+use crate::versions::{Versions, look};
 
 /// What git may run whenever it writes the index or moves a branch.
 const ALWAYS: [&str; 2] = ["post-index-change", "reference-transaction"];
@@ -88,12 +90,12 @@ fn within(
         return Ok(Vec::new());
     }
     let would_run = names.iter().chain(&ALWAYS).filter_map(|name| {
-        let hook = folder.join(name);
-        // Those git puts there as examples have another name, and one that may not be run isn't.
-        let about = std::fs::metadata(&hook).ok()?;
-        let runs = about.is_file() && about.permissions().mode() & 0o111 != 0;
+        // Those git puts there as examples have another name. A program is found without the end
+        // of its own as well.
+        let hook = [name, &*format!("{name}{EXE_SUFFIX}")].map(|name| folder.join(name));
+        let hook = hook.into_iter().find(|hook| may_run(hook))?;
         let shown = hook.strip_prefix(repository.root()).unwrap_or(&hook);
-        runs.then(|| OwnProgram {
+        Some(OwnProgram {
             runs: Runs::OnHook,
             setting: (*name).to_owned(),
             command: shown.display().to_string(),
@@ -102,6 +104,13 @@ fn within(
         })
     });
     Ok(would_run.collect())
+}
+
+/// Whether git would run the file at `hook`: any at all where files have no permission for it.
+fn may_run(hook: &Path) -> bool {
+    look(hook).is_some_and(|about| {
+        about.kind == Kind::File && about.rights.is_none_or(|rights| rights.mode & 0o111 != 0)
+    })
 }
 
 /// Where git looks for hooks in this repository: the settings may name another folder, and a
@@ -115,7 +124,7 @@ fn folder(repository: &Repository) -> io::Result<PathBuf> {
     if path.is_empty() {
         return Err(odd("git doesn't say where its hooks are"));
     }
-    Ok(repository.root().join(OsString::from_vec(path.to_vec())))
+    Ok(repository.root().join(from_git(path)))
 }
 
 /// Whether what is in `folder` came with the repository. The person's own settings may name a
@@ -124,7 +133,7 @@ fn is_own(repository: &Repository, settings: &Settings, folder: &Path) -> bool {
     if settings.is_own("core.hookspath") != Some(false) {
         return true;
     }
-    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let real = |path: &Path| real(path).ok();
     let Some(folder) = real(folder) else {
         return false;
     };

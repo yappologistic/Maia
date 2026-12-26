@@ -174,7 +174,6 @@ dependencies = [
  "maia-base",
  "maia-fs",
  "memchr",
- "rustix",
  "serde_json",
 ]
 

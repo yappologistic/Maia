@@ -1,12 +1,13 @@
 //! What there is to switch to: branches, the remotes', stashes and other work trees.
 
 use std::collections::HashSet;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::changed::path;
+use maia_base::paths::real as real_path;
+
 use crate::git::Git;
+use crate::paths::from_git;
 use crate::repository::Repository;
 
 /// Branches that are read, the ones last worked on. Nobody scrolls through more.
@@ -154,7 +155,7 @@ fn parse_stashes(told: &str) -> Vec<Stash> {
 /// `git worktree list --porcelain -z` without the one at `root` and without those that have no
 /// files.
 fn parse_work_trees(told: &[u8], root: &Path) -> Vec<WorkTree> {
-    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let real = |path: &Path| real_path(path).unwrap_or_else(|_| path.to_owned());
     let root = real(root);
     // An empty piece ends each of them.
     let mut found = Vec::new();
@@ -162,7 +163,7 @@ fn parse_work_trees(told: &[u8], root: &Path) -> Vec<WorkTree> {
     let mut is_bare = false;
     for piece in told.split(|&byte| byte == 0) {
         if let Some(at) = piece.strip_prefix(b"worktree ") {
-            tree.path = path(at);
+            tree.path = from_git(at);
         } else if let Some(branch) = piece.strip_prefix(b"branch refs/heads/") {
             tree.branch = String::from_utf8_lossy(branch).into_owned();
         } else if let Some(hash) = piece.strip_prefix(b"HEAD ") {

@@ -2,11 +2,12 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use crate::paths::from_git;
 use maia_base::files::read_start;
+use maia_base::paths::real;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
@@ -30,11 +31,11 @@ impl Repository {
     /// that link. `None` outside of one and inside `.git` itself. Looks at the disk a few times
     /// and runs nothing.
     pub fn around(folder: &Path, tools: &Tools) -> Option<Self> {
-        let real = fs::canonicalize(folder).ok()?;
+        let real_folder = real(folder).ok()?;
         let root = folder.ancestors().find(|above| is_work_tree(above))?;
-        let real_root = fs::canonicalize(root).ok()?;
+        let real_root = real(root).ok()?;
         // A link below the root may lead out of the tree, and git knows nothing of what is there.
-        let within = real.strip_prefix(&real_root).ok()?;
+        let within = real_folder.strip_prefix(&real_root).ok()?;
         if within.components().any(|part| part.as_os_str() == ".git") {
             return None;
         }
@@ -142,7 +143,7 @@ fn pointer(told: &[u8]) -> Option<PathBuf> {
 
 fn path_line(told: &[u8]) -> Option<PathBuf> {
     let line = told.split(|&byte| byte == b'\n').next()?.trim_ascii();
-    (!line.is_empty()).then(|| std::ffi::OsString::from_vec(line.to_vec()).into())
+    (!line.is_empty()).then(|| from_git(line))
 }
 
 /// An error for something that only a person's change of the disk explains.
@@ -200,8 +201,8 @@ mod tests {
         let own = linked.git_folder().unwrap();
         assert!(own.join("HEAD").is_file() && own.ends_with(".git/worktrees/other"));
         assert_eq!(
-            fs::canonicalize(linked.common_folder().unwrap()).unwrap(),
-            fs::canonicalize(at.root().join(".git")).unwrap()
+            real(&linked.common_folder().unwrap()).unwrap(),
+            real(&at.root().join(".git")).unwrap()
         );
     }
 

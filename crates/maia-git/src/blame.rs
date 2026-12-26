@@ -72,6 +72,9 @@ impl Blame {
     }
 }
 
+/// The name of a file without settings that git knows on every system.
+const NONE: &str = "/dev/null";
+
 /// Reads the blame of a file, given by its full path. Blocks: for a worker.
 pub fn blame(repository: &Repository, file: &Path) -> io::Result<Blame> {
     let path = repository
@@ -88,7 +91,7 @@ pub fn blame(repository: &Repository, file: &Path) -> io::Result<Blame> {
         // Many people have a list of commits to pass over in their settings for every
         // repository, and git gives up where one has no such list. Their settings say nothing
         // else that matters here.
-        let alone = ask()?.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let alone = ask()?.env("GIT_CONFIG_GLOBAL", NONE);
         answer = alone.env("GIT_CONFIG_NOSYSTEM", "1").run()?;
     }
     if answer.complaint.contains("no such path") || answer.complaint.contains("no such ref") {

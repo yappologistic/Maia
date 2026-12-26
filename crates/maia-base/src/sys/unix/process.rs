@@ -87,7 +87,7 @@ pub(crate) fn own_terminal(command: &mut Command, terminal: OwnedFd) {
     unsafe {
         command.pre_exec(move || {
             rustix::process::setsid()?;
-            Ok(rustix::process::ioctl_tiocsctty(&terminal)?)
+            Ok(ioctl_tiocsctty(&terminal)?)
         });
     }
 }

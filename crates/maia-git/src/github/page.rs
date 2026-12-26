@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use maia_base::Wake;
 use maia_base::files::{read_start, write_whole};
+use maia_base::paths::home;
 use maia_base::tool::{Answer, Tools};
 use maia_base::work::Cancel;
 use serde_json::Value;
@@ -21,6 +22,7 @@ use super::web::{Reply, get};
 use crate::changed::files;
 use crate::git::Git;
 use crate::job::{Job, Outcome, take};
+use crate::paths;
 use crate::people::ago;
 use crate::repository::Repository;
 
@@ -246,7 +248,7 @@ fn gh(tools: &Tools, args: &[&str], cancel: &Cancel) -> Option<Answer> {
         .ok()?
         .args(args)
         // Not in a work tree, whose settings it would read.
-        .within(Path::new("/"))
+        .within(home().ancestors().last().unwrap_or(&home()))
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1")
@@ -395,7 +397,7 @@ fn files_here(repository: &Repository, hash: &str) -> Option<Vec<ItemFile>> {
     let file = |file: crate::changed::ChangedFile| ItemFile {
         added: file.lines.map_or(0, |lines| lines.added),
         removed: file.lines.map_or(0, |lines| lines.removed),
-        path: file.path.to_string_lossy().into_owned(),
+        path: paths::text(&file.path),
     };
     Some(files.map(file).collect())
 }

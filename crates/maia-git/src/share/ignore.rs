@@ -9,14 +9,12 @@ use std::path::{Path, PathBuf};
 use maia_base::files::{read_start, write_whole};
 use maia_base::say;
 
-use crate::changed::path;
 use crate::git::{Git, settled};
+use crate::paths::{self, AT_ONCE, from_git};
 use crate::repository::{Repository, odd};
 
 /// No list of patterns is as long.
 const LARGEST: u64 = 4 << 20;
-/// Paths asked about at once, well below what a command line holds.
-const AT_ONCE: usize = 200;
 
 /// What came of adding lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,7 +77,7 @@ fn escaped(name: &str) -> Option<String> {
 /// The line that ignores one file or folder and nothing else: "/build/". `path` is from the
 /// top of the work tree. `None` for a name that can't be in a line.
 pub fn line_for(path: &Path, is_folder: bool) -> Option<String> {
-    let name = escaped(&path.to_string_lossy())?;
+    let name = escaped(&paths::text(path))?;
     // git drops spaces at the end unless they are escaped.
     let bare = name.trim_end_matches(' ');
     let spaces = "\\ ".repeat(name.len() - bare.len());
@@ -175,7 +173,7 @@ fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
         let files: Vec<PathBuf> = told
             .split(|&byte| byte == 0)
             .filter(|name| !name.is_empty())
-            .map(path)
+            .map(from_git)
             .collect();
         let is_tracked = |path: &&PathBuf| files.iter().any(|file| file.starts_with(path));
         let names = some.iter().filter(is_tracked);
