@@ -103,6 +103,18 @@ impl Tools {
         self.find(name).is_some()
     }
 
+    /// For what the system is asked to do itself, without a program: an error among stand-ins, so
+    /// that no test opens a window, prints or changes the wallpaper of whoever runs it.
+    pub fn reach_the_system(&self) -> io::Result<()> {
+        match self.source {
+            Source::System => Ok(()),
+            Source::StandIns(_) | Source::Nowhere => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "there are only stand-ins here",
+            )),
+        }
+    }
+
     /// `name`, ready to be given arguments. The error says that it is missing.
     pub fn tool(&self, name: &str) -> io::Result<Tool> {
         let path = self.find(name).ok_or_else(|| {

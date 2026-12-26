@@ -10,7 +10,8 @@ pub(crate) fn is_system(_: &Path) -> bool {
     true
 }
 
-pub(crate) fn eject(_: &Tools, root: &Path) -> io::Result<()> {
+pub(crate) fn eject(tools: &Tools, root: &Path) -> io::Result<()> {
+    tools.reach_the_system()?;
     desktop::eject(root)
 }
 

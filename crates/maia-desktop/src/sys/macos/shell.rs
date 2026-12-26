@@ -70,7 +70,7 @@ pub(crate) fn open_with(tools: &Tools, id: &str, files: &[PathBuf]) -> io::Resul
 }
 
 /// Never asked for: `can::LIST_OF_PROGRAMS` is false, and Maia lists the applications itself.
-pub(crate) fn choose_program(_: &Path) -> io::Result<()> {
+pub(crate) fn choose_program(_: &Tools, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
