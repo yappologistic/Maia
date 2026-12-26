@@ -14,7 +14,7 @@ use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check, icons, line, spinner, 
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
 use super::ask::{self, Ask};
-use super::rows::{self, TWO, nothing, row, rows_alone, status, step};
+use super::rows::{self, TWO, nothing, row, rows_alone, status, step, two};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
@@ -454,15 +454,10 @@ fn one(app: &App, at: usize) -> El {
         .role("checkbox")
         .checked(on)
         .child(check(look, on, false))
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(1.0)
-                .child(line(below, style::TEXT, ink).truncate_middle())
-                .child(line(about, style::META, faint).truncate()),
-        )
+        .child(two(
+            line(below, style::TEXT, ink).truncate_middle(),
+            line(about, style::META, faint).truncate(),
+        ))
         .child(size)
         .on_press(rows::on(move |it: &mut Builds, _, _| it.toggle(at)))
 }

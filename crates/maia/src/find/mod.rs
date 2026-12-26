@@ -40,6 +40,7 @@ use rune::Tx;
 
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::name_of;
 use crate::finder::How;
 use crate::tab::{Moment, Tab};
 
@@ -234,10 +235,4 @@ impl App {
             self.name_of_path(path)
         }
     }
-}
-
-/// A name to show, whatever its bytes are.
-fn name_of(path: &Path) -> String {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
 }

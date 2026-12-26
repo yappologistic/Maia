@@ -13,7 +13,7 @@ use maia_ui::{Button, Dialog as Sheet, Inks, Kind, hairline, icons, line, style,
 use rune::{Cx, El, KeyEvent, Tx};
 
 use super::name_of;
-use super::rows::{self, TWO, nothing, row, rows_alone, status, step};
+use super::rows::{self, TWO, nothing, row, rows_alone, status, step, two};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use preview::Preview;
@@ -267,15 +267,10 @@ fn one(app: &App, at: usize) -> El {
     // Some snapshots are an hour apart: the time tells them apart.
     let about = format!("{} · {kept}", time::format(moment(version), "%H:%M"));
     row(look, TWO, here)
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(1.0)
-                .child(line(day, style::TEXT, ink).truncate())
-                .child(line(about, style::META, faint).truncate()),
-        )
+        .child(two(
+            line(day, style::TEXT, ink).truncate(),
+            line(about, style::META, faint).truncate(),
+        ))
         .child(line(say::size(version.size), style::META, faint))
         .on_press(rows::on(move |it: &mut Earlier, app, _| it.choose(app, at)))
 }

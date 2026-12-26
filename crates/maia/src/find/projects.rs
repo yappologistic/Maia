@@ -94,12 +94,11 @@ impl Finds for Recent {
         };
         let look = &app.look;
         let folder = app.short(project.root.parent().unwrap_or(&project.root));
-        let names = rune::col()
-            .grow(1.0)
-            .shrink()
-            .min_w(80.0)
-            .child(rows::found(&project.name, typed, style::LABEL, inks))
-            .child(line(folder.clone(), style::META, inks.more).truncate_middle());
+        let names = rows::two(
+            rows::found(&project.name, typed, style::LABEL, inks),
+            line(folder.clone(), style::META, inks.more).truncate_middle(),
+        )
+        .min_w(80.0);
         let said = match self.projects.said(project) {
             Some(Asked::Said(unsaved)) => marks(look, unsaved, inks.more, marked),
             _ => Vec::new(),

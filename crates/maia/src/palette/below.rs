@@ -4,16 +4,16 @@ use std::path::{Path, PathBuf};
 
 use maia_base::{names, say};
 use maia_fs::fuzzy::{Needle, Scratch};
-use maia_ui::{file_sign, folder_sign, style};
+use maia_ui::style;
 use rune::{El, Key, KeyEvent, Tx};
 
 use super::places::read_names;
 use crate::app::App;
 use crate::dialog::News;
+use crate::files::sign;
 use crate::find::rows;
 use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::panels::Id;
-use crate::signs;
 use crate::tab::Moment;
 
 /// What is in one folder.
@@ -150,12 +150,7 @@ impl Finds for Below {
         if on {
             inks.name = inks.found;
         }
-        let sign = if folder {
-            folder_sign(look, 16.0, None, None)
-        } else {
-            let kind = maia_fs::kind::Kind::of(name.as_bytes(), false, false);
-            file_sign(look, signs::of_kind(kind), 16.0, None)
-        };
+        let sign = sign(look, Path::new(name), folder, 16.0);
         let font = if on { style::LABEL } else { style::TEXT };
         Row::new(
             name,
