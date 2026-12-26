@@ -79,8 +79,8 @@ impl Places {
             ("Sent to lately", sent),
             ("Recent", recents),
             ("Bookmarks", bookmarks),
-            ("Places", places.collect()),
             ("Drives", drives.collect()),
+            ("Places", places.collect()),
         ] {
             if spots.is_empty() {
                 continue;

@@ -237,6 +237,17 @@ fn a_project_is_there_as_it_was_left() {
 }
 
 #[test]
+fn a_project_says_what_is_unsaved_in_it() {
+    let mut stage = Stage::harbor(crate::git::demo::clean);
+    stage.write_file("README.md", "changed\n");
+    stage.run(Command::RecentProjects);
+    stage.comes_to("git was asked about it", |stage| {
+        let rows = stage.labels("option");
+        rows.iter().any(|row| row.contains("1 changed file"))
+    });
+}
+
+#[test]
 fn a_task_runs_in_a_terminal() {
     let mut stage = Stage::new(&["a.txt"]);
     with_texts(

@@ -10,7 +10,7 @@ use maia_find::projects::{Asked, Place, Project, Projects, Unsaved};
 use maia_ui::{Finder, Look, Segments, TextField, icons, line, style};
 use rune::{Color, Cx, El, Icon, Key, KeyEvent, Mods, TextEdit, Tx};
 
-use super::rows::{self, hints, nothing, row, rows, status, step};
+use super::rows::{self, hints, nothing, row, rows_seen, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::tab::Moment;
@@ -140,13 +140,19 @@ impl Dialog for Recent {
         let list = if count == 0 {
             nothing(look, self.projects.empty_note())
         } else {
-            rows(app, LIST, count, |_, _| rows::TWO, one).on_visible_rows(|app: &mut App, seen| {
-                app.in_dialog::<Self>(|recent, _| {
-                    recent.projects.on_screen(seen);
-                    News::None
-                });
-                false
-            })
+            rows_seen(
+                app,
+                LIST,
+                count,
+                |_, _| rows::TWO,
+                one,
+                |app, seen| {
+                    app.in_dialog::<Self>(|recent, _| {
+                        recent.projects.on_screen(seen);
+                        News::None
+                    });
+                },
+            )
         };
         let keys: [(&[&str], &str); 3] = [
             (&["Enter"], "Open"),
