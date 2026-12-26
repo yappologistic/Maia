@@ -9,20 +9,34 @@ use maia_fs::look::Column;
 use maia_ui::{Look, drive_sign, icons, line, meter, spinner, style};
 use rune::{Color, El};
 
-use super::volumes::{Fill, Volume};
+use super::volumes::Volume;
 use crate::app::App;
 use crate::panel::Panel;
 use crate::place;
 use crate::tab::Tab;
 
-/// The colour of the meter of a drive that is this full, on `fine` ground.
-pub fn meter_color(look: &Look, fill: Fill, fine: Color) -> Color {
-    let c = &look.colors;
-    match fill {
-        Fill::Fine => fine,
-        Fill::Nearly => c.warn,
-        Fill::Full => c.danger,
+/// From these shares on a drive is nearly full, and full.
+const NEARLY: f32 = 0.8;
+const FULL: f32 = 0.95;
+
+/// How full a drive of `total` bytes is with `free` of them left: in `fine` as long as there is
+/// room, and then in the colours of what to mind. None for one that says nothing.
+pub fn room_meter(look: &Look, [total, free]: [u64; 2], fine: Color) -> Option<El> {
+    if total == 0 {
+        return None;
     }
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "it is drawn a few hundred points wide"
+    )]
+    let used = (total.saturating_sub(free) as f64 / total as f64) as f32;
+    let color = match used {
+        FULL.. => look.colors.danger,
+        NEARLY.. => look.colors.warn,
+        _ => fine,
+    };
+    Some(meter(look, used, color))
 }
 
 impl App {
@@ -111,11 +125,9 @@ impl App {
     pub fn room_of_drive(&self, tab: &Tab, id: u32, ink: Color) -> Option<El> {
         let look = &self.look;
         let volume = self.volume_of(tab, id)?;
-        let color = meter_color(look, volume.fill(), look.colors.accent);
-        let bar = volume.used().map(|used| {
-            let bar = meter(look, used, color);
-            rune::row().w(72.0).shrink().min_w(24.0).child(bar)
-        });
+        let bar = volume.room;
+        let bar = bar.and_then(|room| room_meter(look, room, look.colors.accent));
+        let bar = bar.map(|bar| rune::row().w(72.0).shrink().min_w(24.0).child(bar));
         let words = match volume.room {
             Some(_) => volume.about(),
             None if volume.is_mounted() => String::new(),
@@ -134,10 +146,9 @@ impl App {
 
     /// How full the item `id` is when that is a drive, for a line under its name.
     pub fn meter_of_drive(&self, tab: &Tab, id: u32) -> Option<El> {
-        let volume = self.volume_of(tab, id)?;
+        let room = self.volume_of(tab, id)?.room;
         let look = &self.look;
-        let color = meter_color(look, volume.fill(), look.colors.accent);
-        let bar = volume.used().map(|used| meter(look, used, color));
+        let bar = room.and_then(|room| room_meter(look, room, look.colors.accent));
         let row = rune::row().w_full().h(16.0).px(14.0).items_center();
         Some(row.children(bar))
     }
