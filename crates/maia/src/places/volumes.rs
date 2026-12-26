@@ -10,7 +10,7 @@ use std::time::Duration;
 use maia_base::Wake;
 use maia_base::mounts::{self, Mount};
 use maia_base::work::{self, lock};
-use maia_base::{paths, say};
+use maia_base::say;
 use maia_desktop::devices::Snapshot;
 use maia_desktop::drives::{Drive, Encryption, mounted_at};
 use maia_ui::icons;
@@ -197,10 +197,6 @@ fn volume(mount: Mount, snapshot: &Snapshot, rooms: &Rooms) -> Volume {
     let label = drive.as_ref().map(|drive| drive.label.trim().to_owned());
     let name = match label {
         _ if is_root => "System".into(),
-        // "Films (D:)": a person knows a drive by its letter, where it has one.
-        Some(label) if !label.is_empty() && paths::top(&mount.path) == mount.path => {
-            format!("{label} ({})", place::name(&mount.path))
-        }
         Some(label) if !label.is_empty() => label,
         _ => place::name(&mount.path),
     };
