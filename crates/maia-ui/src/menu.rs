@@ -299,17 +299,6 @@ impl<'a> Menu<'a> {
                 Item::Act { sign: Some(_), .. } | Item::Act { on: Some(_), .. }
             )
         });
-        // What opens more and what can be pinned share the last column.
-        let ends = self.items.iter().any(|item| {
-            matches!(
-                item,
-                Item::Act { more: true, .. }
-                    | Item::Act {
-                        pinned: Some(_),
-                        ..
-                    }
-            )
-        });
         let mut list = rune::col().w_full().role("menu").label(self.label.clone());
         for (place, item) in self.items.iter().enumerate() {
             let el = match item {
@@ -326,7 +315,7 @@ impl<'a> Menu<'a> {
                     .items_center()
                     .child(line(name.clone(), style::SMALL, c.quiet)),
                 Item::Act { off, .. } => {
-                    let row = self.line(item, place, signs, ends, &pin);
+                    let row = self.line(item, place, signs, &pin);
                     if *off {
                         row.opacity(0.42)
                     } else {
@@ -361,14 +350,7 @@ impl<'a> Menu<'a> {
     }
 
     /// The line `item`, without what it does.
-    fn line<S: 'static>(
-        &self,
-        item: &Item,
-        place: usize,
-        signs: bool,
-        ends: bool,
-        pin: &Told<S>,
-    ) -> El {
+    fn line<S: 'static>(&self, item: &Item, place: usize, signs: bool, pin: &Told<S>) -> El {
         let look = self.look;
         let c = &look.colors;
         let Item::Act {
@@ -397,7 +379,7 @@ impl<'a> Menu<'a> {
             .w_full()
             .h(LINE)
             .pl(8.0)
-            .pr(if ends { 5.0 } else { 8.0 })
+            .pr(if *more { 5.0 } else { 8.0 })
             .gap(9.0)
             .items_center()
             .radius(look.corner(style::CONTROL))
@@ -419,6 +401,10 @@ impl<'a> Menu<'a> {
         if let Some(on) = on {
             row = row.checked(*on);
         }
+        // Before what is at the edge, which stays where it is as the pointer passes.
+        if let (Some(pinned), true) = (*pinned, here || *pinned == Some(true)) {
+            row = row.child(self.pin(place, pinned, Rc::clone(pin)));
+        }
         if !note.is_empty() {
             let note = line(note.clone(), style::META, c.quiet);
             row = row.child(note.max_w(self.width * 0.5));
@@ -430,10 +416,6 @@ impl<'a> Menu<'a> {
             let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
             let sign = rune::row().size(18.0, 18.0).center().child(sign);
             row = row.child(sign).expanded(self.open == Some(place));
-        } else if let (Some(pinned), true) = (*pinned, here || *pinned == Some(true)) {
-            row = row.child(self.pin(place, pinned, Rc::clone(pin)));
-        } else if ends {
-            row = row.child(rune::el().size(18.0, 18.0));
         }
         if here || self.open == Some(place) {
             row = row.fill(c.hover);
