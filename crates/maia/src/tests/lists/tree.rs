@@ -73,7 +73,8 @@ fn opening_everything_ends_with_escape_and_after_so_many_folders() {
         fs::create_dir_all(stage.path(&format!("many/{at:05}/in"))).unwrap();
     }
     stage.app().set_zoom(0.1);
-    stage.rest();
+    // News of the folder comes when the system sends it.
+    stage.comes_to("the new folder", |stage| stage.shows("many"));
     let below = stage.path("");
     let id = stage.app().panels.active();
     // Not a frame goes by before Escape.
