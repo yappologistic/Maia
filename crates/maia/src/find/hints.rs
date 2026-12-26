@@ -1,7 +1,7 @@
 //! The language of the filter: its colours, what it knows, and what is wrong with what was typed.
 
+use maia_base::people;
 use maia_base::say;
-use maia_fs::people;
 use maia_fs::query::{Filter, parse};
 use maia_ui::{IconButton, Item, Look, icons, line, style, words};
 use rune::{El, Span, TextEdit, Tx};

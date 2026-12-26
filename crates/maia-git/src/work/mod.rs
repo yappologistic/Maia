@@ -15,9 +15,10 @@ pub use draft::Draft;
 pub use page::{OpenFile, Page, Picked};
 
 use crate::act::{Conflict, Doing, conflicts, doing, read_conflicted};
-use crate::changed::{Change, ChangedFile, Lines, files, path};
+use crate::changed::{Change, ChangedFile, Lines, files};
 use crate::diff::{self, Diff, Nothing, is_text};
 use crate::git::{Git, beginning, settled};
+use crate::paths::{from_git, to_git};
 use crate::repository::Repository;
 
 /// The largest list of changes that is read.
@@ -86,7 +87,7 @@ impl Work {
             }
             let file = |change, name, from| ChangedFile {
                 change,
-                path: path(name),
+                path: from_git(name),
                 from,
                 lines: Some(Lines::default()),
             };
@@ -115,7 +116,7 @@ impl Work {
             for (letter, list) in letters.iter().zip([&mut work.staged, &mut work.unstaged]) {
                 if let Some(change) = Change::of_letter(*letter) {
                     let moved = matches!(change, Change::Renamed | Change::Copied);
-                    let from = from.filter(|_| moved).map(path);
+                    let from = from.filter(|_| moved).map(from_git);
                     list.push(file(change, name, from));
                 }
             }
@@ -248,7 +249,7 @@ pub fn work_diff(repository: &Repository, file: &ChangedFile, list: List) -> io:
 
 /// A file that git doesn't know, as one that is all new.
 fn new_file(repository: &Repository, path: &Path) -> Diff {
-    if path.as_os_str().as_encoded_bytes().ends_with(b"/") {
+    if to_git(path).ends_with(b"/") {
         return Diff::without_lines(Nothing::Folder);
     }
     let Some(file) = repository.inside(path) else {

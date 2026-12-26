@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::paths;
 use crate::testing::Fixture;
 
 fn everything() -> Listing {
@@ -66,7 +67,7 @@ pub(super) fn many(count: usize) -> String {
 
 #[test]
 fn a_commit_says_everything_a_row_shows() {
-    let at = Fixture::new("row");
+    let at = Fixture::new();
     let first = at.commit("a.txt", "a\n", "Start");
     at.git(&["tag", "v1"]);
     at.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
@@ -104,7 +105,7 @@ fn a_commit_says_everything_a_row_shows() {
 
 #[test]
 fn merges_are_drawn_as_a_graph() {
-    let at = Fixture::new("graph");
+    let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");
     at.git(&["checkout", "-qb", "topic"]);
     at.commit("b.txt", "b\n", "On topic");
@@ -122,7 +123,7 @@ fn merges_are_drawn_as_a_graph() {
 
 #[test]
 fn only_what_is_looked_at_is_read() {
-    let at = Fixture::new("pages");
+    let at = Fixture::new();
     at.import(many(2000));
     let mut log = Log::open(&at.repository(), everything(), &Wake::none());
     wait(&mut log, |log| log.len() >= page::PAGE);
@@ -146,43 +147,43 @@ fn only_what_is_looked_at_is_read() {
 
 #[test]
 fn a_list_that_is_dropped_ends_its_git() {
-    let at = Fixture::new("dropped");
+    let at = Fixture::new();
     at.import(many(3));
     // This one never answers a question about commits.
     let real = at.tools().find("git").unwrap();
-    let pid = at.outside("pid");
-    let slow = Fixture::new("slow");
+    let life = at.outside("life");
+    let slow = Fixture::new();
     slow.program(
         "git",
         &format!(
-            "case \"$*\" in *' log '*) echo $$ > '{}'; exec sleep 100;; esac\nexec '{}' \"$@\"",
-            pid.display(),
-            real.display()
+            "case \"$*\" in *' log '*) while echo >> '{}'; do sleep 0.05; done;; esac\n\
+             exec '{}' \"$@\"",
+            paths::text(&life),
+            paths::text(&real)
         ),
     );
     let repository = Repository::around(at.root(), &slow.tools()).unwrap();
     let log = Log::open(&repository, everything(), &Wake::none());
     let begun = Instant::now();
-    let number = loop {
-        let told = std::fs::read_to_string(&pid).unwrap_or_default();
-        if told.ends_with('\n') {
-            break told.trim().to_owned();
+    let lived = || std::fs::metadata(&life).map_or(0, |about| about.len());
+    let wait = |is: &dyn Fn() -> bool| {
+        while !is() {
+            assert!(begun.elapsed() < Duration::from_secs(30), "{}", lived());
         }
-        assert!(begun.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(2));
     };
-    let running = Path::new("/proc").join(number);
-    assert!(running.exists());
+    let goes_on = |during: u64| {
+        let before = lived();
+        std::thread::sleep(Duration::from_millis(during));
+        lived() > before
+    };
+    wait(&|| goes_on(20));
     drop(log);
-    while running.exists() {
-        assert!(begun.elapsed() < Duration::from_secs(20), "it still runs");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait(&|| !goes_on(500));
 }
 
 #[test]
 fn a_repository_without_commits_has_an_empty_history() {
-    let at = Fixture::new("none");
+    let at = Fixture::new();
     let log = read(&at, everything());
     assert_eq!((log.len(), log.trouble()), (0, None));
     // A new branch without a commit of its own still shows the others.
@@ -193,7 +194,7 @@ fn a_repository_without_commits_has_an_empty_history() {
 
 #[test]
 fn trouble_is_said_plainly() {
-    let at = Fixture::new("trouble");
+    let at = Fixture::new();
     let hash = at.commit("a.txt", "a\n", "Start");
     at.commit("a.txt", "b\n", "Next");
     let (folder, file) = hash.split_at(2);
@@ -208,7 +209,7 @@ fn trouble_is_said_plainly() {
 
 #[test]
 fn a_file_is_followed_through_its_renames() {
-    let at = Fixture::new("follow");
+    let at = Fixture::new();
     let text = "one\ntwo\nthree\nfour\nfive\nsix\n";
     at.commit("old.txt", text, "Written");
     at.commit("other.txt", "x\n", "Something else");
@@ -230,7 +231,7 @@ fn a_file_is_followed_through_its_renames() {
 
 #[test]
 fn a_search_narrows_by_all_of_its_words() {
-    let at = Fixture::new("search");
+    let at = Fixture::new();
     at.commit("src/a.rs", "a\n", "Add the loom");
     at.commit(
         "docs/a.md",
@@ -271,7 +272,7 @@ fn a_search_narrows_by_all_of_its_words() {
 #[test]
 fn a_long_history_opens_by_the_kept_graph_the_next_time() {
     use shortcut::Shortcut;
-    let at = Fixture::new("shortcut");
+    let at = Fixture::new();
     at.import(many(50));
     let cache = at.outside("cache");
     let repository = at.repository();
@@ -332,7 +333,7 @@ fn settle(browser: &mut Browser, done: impl Fn(&mut Browser) -> bool) {
 
 #[test]
 fn lists_come_back_as_they_were_left() {
-    let at = Fixture::new("browser");
+    let at = Fixture::new();
     at.import(many(600));
     let mut browser = Browser::open(&at.repository(), None, &Wake::none());
     browser.log().want(299);

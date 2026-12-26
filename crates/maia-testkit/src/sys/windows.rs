@@ -1,5 +1,7 @@
-//! Only an `.exe` is a program. One is made that gives the script beside it to the shell of Git.
+//! Only an `.exe` is a program. One is made that gives the script beside it to the shell of Git, or
+//! starts the program that a list beside it names.
 
+use std::ffi::OsStr;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
@@ -15,6 +17,11 @@ pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf 
     // What the runner was given. The shell would take a command line apart in its own way.
     let script = format!("eval \"$STAND_IN\"\nunset STAND_IN\n{script}\n");
     std::fs::write(folder.join(format!("{name}.sh")), script).expect("a script");
+    let _ = std::fs::remove_file(folder.join(format!("{name}.lent")));
+    copy_runner(folder, name)
+}
+
+fn copy_runner(folder: &Path, name: &str) -> PathBuf {
     let path = folder.join(format!("{name}.exe"));
     if !path.exists() {
         std::fs::copy(&*BUILT, &path).expect("a copy of the runner");
@@ -22,9 +29,22 @@ pub(super) fn write_program(folder: &Path, name: &str, script: &str) -> PathBuf 
     path
 }
 
-pub(super) fn link_program(folder: &Path, name: &str, real: &Path) {
-    let real = real.display().to_string().replace('\\', "/");
-    write_program(folder, name, &format!("exec '{real}' \"$@\""));
+/// Whoever runs scripts there knows one by its first line; there is no permission for it.
+pub(super) fn write_script(folder: &Path, name: &str, script: &str) -> PathBuf {
+    let path = folder.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("a script");
+    path
+}
+
+/// The runner starts the program itself: a shell between them would take far longer than most
+/// programs do.
+pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[(&str, &OsStr)]) {
+    let mut lent = format!("{}\n", real.to_str().expect("a path that is text"));
+    for (name, value) in variables {
+        lent.extend([name, "=", value.to_str().expect("a text"), "\n"]);
+    }
+    std::fs::write(folder.join(format!("{name}.lent")), lent).expect("a file");
+    copy_runner(folder, name);
 }
 
 pub(super) fn make_link(to: &Path, at: &Path) -> bool {
@@ -40,6 +60,13 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     };
     // Where Windows is only played, it is said to be made and is not.
     made.is_ok() && at.symlink_metadata().is_ok()
+}
+
+pub(super) fn hide_dotted(at: &Path) {
+    let mark = Tools::system().tool("attrib").expect("attrib");
+    let at: PathBuf = at.components().collect();
+    let done = mark.arg("+h").arg(at).run().expect("a mark");
+    assert!(done.ok(), "{done:?}");
 }
 
 pub(super) fn make_pipe(_: &Path) -> bool {

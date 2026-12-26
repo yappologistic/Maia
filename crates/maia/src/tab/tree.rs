@@ -239,7 +239,7 @@ impl Tab {
 fn whole_or_empty(below: &Path, read: io::Result<Batch>) -> Batch {
     read.unwrap_or_else(|_| {
         let mut nothing = Builder::top();
-        nothing.folder(below);
+        nothing.folder(below, false);
         nothing.finish()
     })
 }

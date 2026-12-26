@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::files::is_in_use;
 use maia_base::say;
-use rustix::io::Errno;
 
 use crate::permissions::Permitted;
 use crate::undo::{Made, Record};
@@ -114,11 +114,12 @@ impl std::fmt::Display for Remark {
 
 /// A read-only disk is no lack of rights: an administrator cannot write there either.
 fn reason(error: &io::Error) -> Reason {
-    match Errno::from_io_error(error) {
-        Some(Errno::ACCESS | Errno::PERM) => Reason::Denied,
-        Some(Errno::BUSY | Errno::TXTBSY) => Reason::Busy,
-        _ if error.kind() == io::ErrorKind::PermissionDenied => Reason::Denied,
-        _ => Reason::Other,
+    if is_in_use(error) {
+        Reason::Busy
+    } else if error.kind() == io::ErrorKind::PermissionDenied {
+        Reason::Denied
+    } else {
+        Reason::Other
     }
 }
 

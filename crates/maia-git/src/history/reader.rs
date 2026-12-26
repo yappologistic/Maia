@@ -1,22 +1,19 @@
 //! Reads `git log` on a thread of its own, no further than the list was scrolled: git is held
 //! back by its full pipe, and ended with whoever reads.
 
-use std::io::{self, Read};
-use std::process::{ChildStdout, Stdio};
+use std::io;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
-use maia_base::tool::Running;
 use maia_base::work::{self, lock};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::lanes::{Lanes, id};
 use super::page::{FORMAT, FORMAT_WITH_BODY, PAGE, Page, Record};
 use super::search::Query;
 use super::shortcut::Shortcut;
 use super::{Listing, Subject};
-use crate::git::Git;
+use crate::git::{Git, Heard, Stream};
 use crate::repository::{Repository, odd};
 
 /// What was found is handed over at least this often, so that the first matches of a rare word
@@ -24,11 +21,6 @@ use crate::repository::{Repository, odd};
 const HAND_OVER: Duration = Duration::from_millis(16);
 /// How long git may say nothing. Walking a million commits on a slow disk takes minutes.
 const SILENCE: Duration = Duration::from_secs(600);
-/// How soon a reader that waits for git sees that nobody wants it any more.
-const GLANCE: Timespec = Timespec {
-    tv_sec: 0,
-    tv_nsec: 50_000_000,
-};
 /// The longest message a commit may have to be shown.
 const LONGEST_RECORD: usize = 32 << 20;
 
@@ -143,11 +135,8 @@ fn read(
     let tool = shortcut
         .taken(git.read()?)
         .args(arguments(listing, has_head));
-    let running = tool.start(Stdio::null(), Stdio::piped(), Stdio::piped())?;
-    let mut feed = Feed {
-        lanes: matches!(listing.of, Subject::Everything) && listing.query.is_none(),
-        ..Feed::new(running, shared, wake)?
-    };
+    let lanes = matches!(listing.of, Subject::Everything) && listing.query.is_none();
+    let mut feed = Feed::new(Stream::start(tool)?, lanes, shared, wake);
     let ended = feed.fill(PAGE, listing)?;
     let took = begun.elapsed();
     shortcut.leave_behind(&git, took);
@@ -163,8 +152,7 @@ fn read(
 
 /// The output of a running git, turned into pages.
 struct Feed<'a> {
-    running: Running,
-    out: ChildStdout,
+    git: Stream,
     /// Read from git, and how much of it was looked at.
     buffer: Vec<u8>,
     seen: usize,
@@ -180,21 +168,19 @@ struct Feed<'a> {
 }
 
 impl<'a> Feed<'a> {
-    fn new(mut running: Running, shared: &'a Shared, wake: &'a Wake) -> io::Result<Self> {
-        let out = running.child.stdout.take();
-        Ok(Self {
-            out: out.ok_or_else(|| odd("git gave no output"))?,
-            running,
+    fn new(git: Stream, lanes: bool, shared: &'a Shared, wake: &'a Wake) -> Self {
+        Self {
+            git,
             buffer: Vec::new(),
             seen: 0,
             page: Page::default(),
             kept: 0,
             handed_over: Instant::now(),
-            lanes: false,
+            lanes,
             graph: Lanes::default(),
             shared,
             wake,
-        })
+        }
     }
 
     /// Waits until more is wanted than is there; `None` when nobody listens any more.
@@ -218,10 +204,19 @@ impl<'a> Feed<'a> {
             {
                 self.keep(self.seen + end, listing);
                 self.seen += end + 1;
-            } else if self.is_ready(&mut heard)? && !self.read_more()? {
-                self.hand_over();
-                self.check_end()?;
-                return Ok(true);
+            } else {
+                match self.read_more()? {
+                    Heard::More => heard = Instant::now(),
+                    Heard::Nothing if heard.elapsed() > SILENCE => {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    Heard::Nothing => {}
+                    Heard::End => {
+                        self.hand_over();
+                        self.git.end()?;
+                        return Ok(true);
+                    }
+                }
             }
             if self.page.len() >= PAGE || self.handed_over.elapsed() > HAND_OVER {
                 self.hand_over();
@@ -231,39 +226,17 @@ impl<'a> Feed<'a> {
         Ok(false)
     }
 
-    /// Whether there is something to read; waits a moment for it.
-    fn is_ready(&self, heard: &mut Instant) -> io::Result<bool> {
+    /// Reads what there is; waits a moment for it.
+    fn read_more(&mut self) -> io::Result<Heard> {
         if lock(&self.shared.state).closed {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let mut wait = [PollFd::new(&self.out, PollFlags::IN)];
-        match poll(&mut wait, Some(&GLANCE)) {
-            Ok(0) if heard.elapsed() > SILENCE => Err(io::ErrorKind::TimedOut.into()),
-            Ok(0) | Err(rustix::io::Errno::INTR) => Ok(false),
-            Ok(_) => {
-                *heard = Instant::now();
-                Ok(true)
-            }
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    /// Reads what there is; false at the end.
-    fn read_more(&mut self) -> io::Result<bool> {
-        const CHUNK: usize = 64 << 10;
         self.buffer.drain(..self.seen);
         self.seen = 0;
-        let before = self.buffer.len();
-        if before > LONGEST_RECORD {
+        if self.buffer.len() > LONGEST_RECORD {
             return Err(odd("One of its commits is too long to read"));
         }
-        self.buffer.resize(before + CHUNK, 0);
-        let read = self
-            .out
-            .read(self.buffer.get_mut(before..).unwrap_or_default());
-        self.buffer
-            .truncate(before + read.as_ref().map_or(0, |&n| n));
-        Ok(read? > 0)
+        self.git.read(&mut self.buffer)
     }
 
     /// Keeps the commit whose record ends at `end`, if it is one that is looked for.
@@ -291,19 +264,5 @@ impl<'a> Feed<'a> {
                 .push(std::mem::take(&mut self.page));
             self.wake.wake();
         }
-    }
-
-    /// git's output has ended: whether that was all, or it stopped at something.
-    fn check_end(&mut self) -> io::Result<()> {
-        const MOST_COMPLAINT: u64 = 4 << 10;
-        let mut complaint = Vec::new();
-        if let Some(errors) = self.running.child.stderr.take() {
-            errors.take(MOST_COMPLAINT).read_to_end(&mut complaint)?;
-        }
-        if self.running.child.wait()?.success() {
-            return Ok(());
-        }
-        let complaint = String::from_utf8_lossy(&complaint);
-        Err(io::Error::other(crate::words::explain(&complaint)))
     }
 }

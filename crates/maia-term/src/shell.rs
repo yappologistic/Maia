@@ -389,7 +389,7 @@ impl Shell {
             changed.then(|| {
                 (
                     screen.changes(),
-                    screen.title().to_owned(),
+                    self.program.title_beside_itself(screen.title()).to_owned(),
                     screen.folder().map(PathBuf::from),
                 )
             })

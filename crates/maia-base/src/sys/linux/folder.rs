@@ -13,7 +13,7 @@ use rustix::io::Errno;
 
 pub use super::super::unix::folder::Folder;
 use super::super::unix::folder::kind;
-pub(crate) use super::super::unix::folder::{about, id_of, name};
+pub(crate) use super::super::unix::folder::{about, about_at, id_of, name};
 use crate::folder::{About, Id, Kind, Medium, Rights};
 use crate::time;
 
@@ -78,6 +78,11 @@ pub(crate) fn is_mounted(folder: BorrowedFd<'_>) -> bool {
         .is_ok_and(|about| about.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
 }
 
+/// Only names hide things here.
+pub(crate) fn is_hidden(_: BorrowedFd<'_>) -> bool {
+    false
+}
+
 /// No file system here says so.
 pub(crate) fn is_away(_: BorrowedFd<'_>) -> bool {
     false
@@ -109,6 +114,9 @@ pub(crate) fn from_stat(stat: &Stat) -> About {
         accessed: at(stat.st_atime, stat.st_atime_nsec),
         modified: at(stat.st_mtime, stat.st_mtime_nsec),
         changed: at(stat.st_ctime, stat.st_ctime_nsec),
+        created: None,
+        is_hidden: false,
+        is_system: false,
         is_away: false,
         rights: Some(Rights {
             mode: stat.st_mode & 0o7777,

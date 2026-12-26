@@ -13,13 +13,12 @@ mod tests;
 
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
 use maia_base::Sockets;
-use maia_base::files::open_plain;
+use maia_base::files::{is_ours, new_private_folder, open_plain, private};
 use maia_base::names::extension_at;
 use maia_base::say;
 use maia_base::tool::{NOWHERE, Tools};
@@ -185,7 +184,7 @@ fn new_folder(runtime: &Path) -> io::Result<PathBuf> {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let folder = runtime.join(format!("{FOLDER}{}-{next}", std::process::id()));
         // Never one that is there: it may be somebody else's trap.
-        match fs::DirBuilder::new().mode(0o700).create(&folder) {
+        match new_private_folder(&folder) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             made => return made.map(|()| folder),
         }
@@ -197,12 +196,8 @@ fn write(folder: &Path, file: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let mut to = folder.join(name);
     let mut next = 0;
     loop {
-        let new = fs::File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&to);
-        match new {
+        let mut new = fs::File::options();
+        match private(new.write(true).create_new(true)).open(&to) {
             Ok(mut new) => return new.write_all(bytes).map(|()| to),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 next += 1;
@@ -222,7 +217,6 @@ fn write(folder: &Path, file: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
 
 /// Takes away our copies of days ago.
 fn clear_old(runtime: &Path) {
-    let us = rustix::process::getuid().as_raw();
     for entry in fs::read_dir(runtime).into_iter().flatten().flatten() {
         let ours = entry
             .file_name()
@@ -233,7 +227,7 @@ fn clear_old(runtime: &Path) {
         };
         let age = about.modified().ok();
         let age = age.and_then(|made| SystemTime::now().duration_since(made).ok());
-        if about.is_dir() && about.uid() == us && age.is_some_and(|age| age > KEPT) {
+        if about.is_dir() && is_ours(&about) && age.is_some_and(|age| age > KEPT) {
             let _ = fs::remove_dir_all(entry.path());
         }
     }

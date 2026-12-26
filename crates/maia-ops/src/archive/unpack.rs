@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 use maia_base::Sockets;
+use maia_base::files::{may_write, writable};
 use maia_base::tool::{NOWHERE, Tools};
 use maia_base::work::lock;
 
@@ -65,11 +65,7 @@ pub(super) fn unpack(
     if is_single(archive) {
         let name = stem(archive.file_name().unwrap_or_default());
         let mut options = fs::OpenOptions::new();
-        let file = options
-            .write(true)
-            .create_new(true)
-            .mode(0o666)
-            .open(into.join(name))?;
+        let file = options.write(true).create_new(true).open(into.join(name))?;
         let ended = program(unpacker(tools, archive)?.confined(NOWHERE, Sockets::None))
             .output(file)
             .run(|_| false)?;
@@ -160,8 +156,8 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
     state.bytes.set_total(fs::metadata(archive)?.len());
     let into = Place::new(&into.join(name))?;
     let stage = Stage::new(&into, name)?;
-    let all = Path::new(stem(name));
-    let folder = stage.path().join(all);
+    let all = PathBuf::from(stem(name));
+    let folder = stage.path().join(&all);
     fs::create_dir(&folder)?;
     let password = work.archives.password(archive);
     let packed = Packed {
@@ -196,7 +192,7 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
         match (there.next().transpose()?, there.next()) {
             (None, _) => return Err(io::Error::other("There is nothing in it")),
             (Some(one), None) => vec![(one.file_name().into(), all.join(one.file_name()))],
-            _ => vec![(all.to_path_buf(), all.to_path_buf())],
+            _ => vec![(all.clone(), all)],
         }
     } else {
         let at = |path: &PathBuf| (path.clone(), all.join(renamed.get(path).unwrap_or(path)));
@@ -233,15 +229,13 @@ fn land_one(from: &Place, into: &Place, name: &OsStr) -> io::Result<Place> {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             let path = from.path();
             let about = fs::symlink_metadata(&path)?;
-            let mode = about.permissions().mode();
-            if !about.is_dir() || mode & 0o200 != 0 {
+            if !about.is_dir() || may_write(&path) {
                 return Err(error);
             }
-            let set =
-                |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
-            set(&path, mode | 0o200)?;
+            let rights = about.permissions();
+            fs::set_permissions(&path, writable(&rights))?;
             let to = landing::beside(from, into, name)?;
-            set(&to.path(), mode)?;
+            fs::set_permissions(to.path(), rights)?;
             Ok(to)
         }
         other => other,

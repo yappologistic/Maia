@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use maia_base::paths::real;
 use maia_base::tool::Tool;
 use maia_base::work;
 
@@ -34,15 +35,17 @@ impl Shortcut {
     /// The one for `repository` in `cache`.
     pub(super) fn of(repository: &Repository, cache: Option<&Path>) -> Self {
         let folder = cache.and_then(|cache| {
-            let shared = fs::canonicalize(repository.common_folder()?).ok()?;
+            let shared = real(&repository.common_folder()?).ok()?;
             let own = shared.join("objects/info");
             if own.join("commit-graph").exists() || own.join("commit-graphs").exists() {
                 return None;
             }
             let name = crate::hash::name_of(shared.as_os_str().as_encoded_bytes());
             let folder = cache.join("graphs").join(name);
-            // git reads a list of folders with colons between them.
-            (!folder.as_os_str().as_encoded_bytes().contains(&b':')).then_some(folder)
+            // git reads a list of folders, and one with the sign in it that is between two of
+            // them would be taken for several.
+            let alone = std::env::join_paths([&folder]);
+            alone.is_ok_and(|all| all == folder).then_some(folder)
         });
         Self { folder }
     }

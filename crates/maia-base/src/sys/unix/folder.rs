@@ -10,7 +10,8 @@ use std::time::SystemTime;
 
 use rustix::fs::{
     AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Timespec, Timestamps, fchmod, fstat,
-    futimens, mkdirat, openat, readlinkat, renameat_with, statat, symlinkat, unlinkat, utimensat,
+    futimens, mkdirat, openat, readlinkat, renameat_with, stat, statat, symlinkat, unlinkat,
+    utimensat,
 };
 use rustix::io::Errno;
 
@@ -75,6 +76,11 @@ impl Folder {
         system::is_mounted(self.as_fd())
     }
 
+    /// Whether it is marked as one not to show, whatever it is called.
+    pub fn is_hidden(&self) -> bool {
+        system::is_hidden(self.as_fd())
+    }
+
     /// Whether reading it has a service on the network bring what is in it.
     pub fn is_away(&self) -> bool {
         system::is_away(self.as_fd())
@@ -88,6 +94,11 @@ impl Folder {
     /// What `name` in it is.
     pub fn look(&self, name: &OsStr) -> io::Result<About> {
         Ok(system::from_stat(&statat(self, name, LOOK)?))
+    }
+
+    /// What `name` in it leads to, when that is a link.
+    pub fn target(&self, name: &OsStr) -> io::Result<About> {
+        Ok(system::from_stat(&statat(self, name, AtFlags::empty())?))
     }
 
     /// The length of `name` in it and what it is, where that is all there is to know.
@@ -232,6 +243,10 @@ fn opened(from: impl AsFd, path: &Path, flags: OFlags) -> io::Result<Folder> {
 
 pub(crate) fn about(file: &File) -> io::Result<About> {
     Ok(system::from_stat(&fstat(file)?))
+}
+
+pub(crate) fn about_at(path: &Path) -> io::Result<About> {
+    Ok(system::from_stat(&stat(path)?))
 }
 
 pub(crate) fn id_of(file: &File) -> io::Result<Id> {

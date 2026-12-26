@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use maia_base::folder::{About, Folder};
-use maia_base::names::from_bytes;
+use maia_base::names::{Unfit, from_bytes, unfit};
 
 /// The end of the name of what is still being written.
 pub(crate) const PART: &str = ".maia-part";
@@ -119,17 +119,16 @@ impl Place {
     }
 }
 
-/// `name` when it is one: one that has a `/` or leads elsewhere would leave the folder.
+/// `name` when it is one: one that has a `/` or leads elsewhere would leave the folder. Whether
+/// something new may be called so is the folder's to say.
 pub(crate) fn valid(name: &OsStr) -> io::Result<&OsStr> {
-    let bytes = name.as_encoded_bytes();
-    if bytes.is_empty()
-        || matches!(bytes, b"." | b"..")
-        || bytes.contains(&b'/')
-        || bytes.contains(&0)
-    {
+    if matches!(name.as_encoded_bytes(), b"" | b"." | b"..") {
         return Err(io::ErrorKind::InvalidFilename.into());
     }
-    Ok(name)
+    match unfit(name) {
+        Some(why @ Unfit::Letter(_)) => Err(io::Error::new(io::ErrorKind::InvalidFilename, why)),
+        _ => Ok(name),
+    }
 }
 
 /// `name` as a disk that knows no case compares it: capital and small letters are the same, and

@@ -14,3 +14,5 @@ pub const JOIN: bool = true;
 pub const ICON_THEMES: bool = true;
 /// Every program has its menus in a bar of the system.
 pub const MENU_BAR: bool = false;
+/// A name that begins with a dot is not shown.
+pub const DOTS_HIDE: bool = true;

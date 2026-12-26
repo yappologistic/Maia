@@ -1,10 +1,12 @@
 //! Files, where the systems differ.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
+use std::fs::{self, DirBuilder, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::{
+    DirBuilderExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
@@ -84,6 +86,15 @@ pub(crate) fn name(bytes: Vec<u8>) -> OsString {
     OsString::from_vec(bytes)
 }
 
+/// The same, as they are.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "not all bytes are names on other systems"
+)]
+pub(crate) fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    Some(OsStr::from_bytes(bytes))
+}
+
 pub(crate) fn unfit(name: &OsStr) -> Option<Unfit> {
     let bytes = name.as_encoded_bytes();
     let stands = bytes.iter().find(|byte| matches!(byte, b'/' | 0));
@@ -100,6 +111,25 @@ pub(crate) fn may_write(path: &Path) -> bool {
 
 pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
     DirBuilder::new().mode(0o700).create(path)
+}
+
+pub(crate) fn is_ours(about: &Metadata) -> bool {
+    about.uid() == rustix::process::getuid().as_raw()
+}
+
+pub(crate) fn writable(rights: &Permissions) -> Permissions {
+    Permissions::from_mode(rights.mode() | 0o200)
+}
+
+pub(crate) fn is_socket(kind: FileType) -> bool {
+    kind.is_socket()
+}
+
+pub(crate) fn is_in_use(error: &io::Error) -> bool {
+    matches!(
+        Errno::from_io_error(error),
+        Some(Errno::BUSY | Errno::TXTBSY)
+    )
 }
 
 /// Whether the file at `path` is a program.
@@ -124,7 +154,6 @@ pub(crate) fn from_address(host: &str, path: Vec<u8>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use std::ffi::{CString, OsStr};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -218,7 +247,7 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
         save_json(&path, &vec![3]).unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,

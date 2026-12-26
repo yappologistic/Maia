@@ -1,11 +1,12 @@
 //! Where a download came from: browsers write the address it was fetched from, and the page that
-//! linked to it, in attributes of the file.
+//! linked to it, on the file.
 
 use std::path::Path;
 
 use maia_base::Wake;
 
-use crate::learn::{Learned, attribute};
+use crate::learn::Learned;
+use crate::sys::notes;
 
 /// What the browser wrote.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,8 +36,7 @@ impl Origin {
 
 /// What was written on the file, if anything.
 pub fn read(path: &Path) -> Option<Origin> {
-    let address = attribute(path, "user.xdg.origin.url");
-    let page = attribute(path, "user.xdg.referrer.url");
+    let [address, page] = notes::origin(path);
     (address.is_some() || page.is_some()).then(|| Origin::new(address, page))
 }
 

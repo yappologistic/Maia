@@ -1,9 +1,10 @@
 //! Archives by their names, and paths that lead into one.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+
+use maia_base::names::from_bytes;
 
 /// What the names of archives end in.
 const ENDINGS: [&[u8]; 28] = [
@@ -48,7 +49,7 @@ pub(super) const SINGLE: [(&[u8], &str); 4] = [
 
 /// Whether `name` ends in `ending`, in any case, and has something before it.
 pub(super) fn ends(name: &OsStr, ending: &[u8]) -> bool {
-    let name = name.as_bytes();
+    let name = name.as_encoded_bytes();
     name.len()
         .checked_sub(ending.len())
         .filter(|&start| start > 0)
@@ -66,11 +67,12 @@ pub fn is_archive(name: impl AsRef<OsStr>) -> bool {
 }
 
 /// A name without its archive ending: "photos" of "photos.tar.gz".
-pub fn stem(name: &OsStr) -> &OsStr {
+pub fn stem(name: &OsStr) -> OsString {
     let fitting = ENDINGS.iter().filter(|ending| ends(name, ending));
     let longest = fitting.map(|ending| ending.len()).max().unwrap_or(0);
-    let bytes = name.as_bytes();
-    OsStr::from_bytes(bytes.get(..bytes.len() - longest).unwrap_or(bytes))
+    let mut bytes = name.as_encoded_bytes().to_vec();
+    bytes.truncate(bytes.len() - longest);
+    from_bytes(bytes)
 }
 
 /// Whether it is one compressed file ("notes.txt.gz"), which then holds a file named by its stem.

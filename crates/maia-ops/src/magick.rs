@@ -2,11 +2,10 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use maia_base::Sockets;
-use maia_base::files::open_plain;
+use maia_base::files::{open_plain, read_exact_at};
 use maia_base::tool::{Tool, Tools};
 
 use crate::job::program::{Program, Said};
@@ -61,8 +60,8 @@ impl Picture {
         let mut at = 8_u64;
         for _ in 0..MOST {
             let (mut length, mut name) = ([0; 4], [0; 4]);
-            self.file.read_exact_at(&mut length, at)?;
-            self.file.read_exact_at(&mut name, at + 4)?;
+            read_exact_at(&self.file, &mut length, at)?;
+            read_exact_at(&self.file, &mut name, at + 4)?;
             match &name {
                 b"acTL" => return Ok(true),
                 b"IDAT" => return Ok(false),

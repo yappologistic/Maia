@@ -163,7 +163,7 @@ mod tests {
 
     /// `topic` with two commits of its own, `main` with one.
     fn branches() -> Fixture {
-        let at = Fixture::new("compare");
+        let at = Fixture::new();
         at.commit("a.txt", "a\n", "Start");
         at.git(&["checkout", "-qb", "topic"]);
         at.commit("b.txt", "b\n", "First on topic");

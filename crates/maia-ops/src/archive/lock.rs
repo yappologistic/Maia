@@ -1,12 +1,12 @@
 //! How an archive is locked, as what is added to it must be locked the same way.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::File;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
+use maia_base::files::read_exact_at;
+use maia_base::names::from_bytes;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
@@ -86,7 +86,7 @@ fn contents(archive: &Path) -> io::Result<Option<Vec<u8>>> {
     let length = file.metadata()?.len();
     let mut tail = vec![0; length.min(END) as usize];
     let start = length - tail.len() as u64;
-    file.read_exact_at(&mut tail, start)?;
+    read_exact_at(&file, &mut tail, start)?;
     let Some(at) = memchr::memmem::rfind(&tail, b"PK\x05\x06") else {
         return Ok(None);
     };
@@ -105,7 +105,7 @@ fn contents(archive: &Path) -> io::Result<Option<Vec<u8>>> {
         if at.checked_add(56).is_none_or(|end| end > length) {
             return Ok(None);
         }
-        file.read_exact_at(&mut record, at)?;
+        read_exact_at(&file, &mut record, at)?;
         let large = (number(&record, 40, 8), number(&record, 48, 8));
         let (Some(large_size), Some(large_start)) = large else {
             return Ok(None);
@@ -117,7 +117,7 @@ fn contents(archive: &Path) -> io::Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     let mut contents = vec![0; size as usize];
-    file.read_exact_at(&mut contents, start)?;
+    read_exact_at(&file, &mut contents, start)?;
     Ok(Some(contents))
 }
 
@@ -146,8 +146,7 @@ fn zip(contents: &[u8]) -> (Locked, Option<OsString>) {
         let length = RECORD + short(28) + short(30) + short(32);
         rest = rest.get(length..).unwrap_or_default();
     }
-    let name = |(_, name)| OsStr::from_bytes(name).to_owned();
-    (how, smallest.map(name))
+    (how, smallest.map(|(_, name)| from_bytes(name.to_vec())))
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! File names: how they sort, and what their extension is.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 
@@ -7,6 +8,22 @@ use std::ffi::{OsStr, OsString};
 /// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
 pub fn from_bytes(bytes: Vec<u8>) -> OsString {
     crate::sys::disk::name(bytes)
+}
+
+/// The name that `bytes` already are. `None` when no name of this system has such bytes, which
+/// can only be when they come from elsewhere, such as an archive.
+pub fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
+    crate::sys::disk::borrowed(bytes)
+}
+
+/// The name that `bytes` are or, when they are none, the closest one there is.
+pub fn os(bytes: &[u8]) -> Cow<'_, OsStr> {
+    borrowed(bytes).map_or_else(|| from_bytes(bytes.to_vec()).into(), Cow::Borrowed)
+}
+
+/// Whether the system takes a name for one that is not to be shown.
+pub fn is_hidden(name: &[u8]) -> bool {
+    crate::can::DOTS_HIDE && name.first() == Some(&b'.')
 }
 
 /// Why nothing here can be called by a name.
