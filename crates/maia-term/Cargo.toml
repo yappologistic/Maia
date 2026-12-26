@@ -1,0 +1,17 @@
+[package]
+name = "maia-term"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-base.workspace = true
+memchr.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "process", "pty", "termios"] }
+vte.workspace = true
+
+[lints]
+workspace = true
