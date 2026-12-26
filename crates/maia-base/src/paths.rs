@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::env;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf, is_separator};
+use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf, is_separator};
 
 use crate::names;
 use crate::sys::{known, places};
@@ -11,7 +11,7 @@ use crate::sys::{known, places};
 /// The person's home folder; the top when the system names none.
 pub fn home() -> PathBuf {
     let home = env::home_dir().filter(|home| home.is_absolute());
-    home.unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR_STR))
+    home.unwrap_or_else(|| PathBuf::from(MAIN_SEPARATOR_STR))
 }
 
 /// A base directory from the environment. The specification has relative ones ignored.
@@ -189,6 +189,15 @@ pub fn separated(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
+/// Words that someone typed to find a path, with what the system has between names in place of
+/// `/`: both are typed where they differ.
+pub fn typed(words: &str) -> Cow<'_, str> {
+    if MAIN_SEPARATOR == '/' || !words.contains('/') {
+        return words.into();
+    }
+    words.replace('/', MAIN_SEPARATOR_STR).into()
+}
+
 /// The bytes of a path with `/` between its names.
 pub fn with_slashes(path: &[u8]) -> Cow<'_, [u8]> {
     if MAIN_SEPARATOR == '/' || !path.contains(&(MAIN_SEPARATOR as u8)) {
@@ -239,7 +248,7 @@ mod tests {
         assert_eq!(expand(" ~ "), home);
         assert_eq!(expand("~/a b"), home.join("a b"));
         assert_eq!(expand("~other/x"), PathBuf::from("~other/x"));
-        let odd = Path::new(std::path::MAIN_SEPARATOR_STR).join("price $ 5%");
+        let odd = Path::new(MAIN_SEPARATOR_STR).join("price $ 5%");
         assert!(expand("/price $ 5%").ends_with(odd.strip_prefix(top(&odd)).unwrap()));
         assert_eq!(
             expand_at("~/x", Path::new("/of/ada")),
@@ -291,5 +300,13 @@ mod tests {
                 assert_ne!(one, other);
             }
         }
+    }
+
+    #[test]
+    fn a_path_is_typed_with_slashes_everywhere() {
+        let path = Path::new("work").join("maia").join("src");
+        assert_eq!(typed("work/maia/src"), path.to_str().unwrap());
+        assert_eq!(typed(path.to_str().unwrap()), path.to_str().unwrap());
+        assert_eq!(typed("no path"), "no path");
     }
 }
