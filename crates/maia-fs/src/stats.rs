@@ -156,7 +156,13 @@ impl Known {
         self.0.get(path).map(|(total, _)| total)
     }
 
-    /// The same. One that is not known is worked out from the next [`Totals::poll`] on.
+    /// The same, unless something in there has changed since.
+    pub fn holding(&self, path: &Path) -> Option<Total> {
+        let known = self.0.get(path).filter(|(_, holds)| *holds);
+        known.map(|(total, _)| total)
+    }
+
+    /// The same as [`get`](Self::get). One that is not known is worked out from the next [`Totals::poll`] on.
     pub fn ask(&self, path: &Path) -> Option<Total> {
         let known = self.0.get(path);
         if !known.is_some_and(|(_, holds)| holds) {
@@ -174,6 +180,25 @@ impl Known {
     /// Changes whenever a total came or was forgotten.
     pub fn generation(&self) -> u64 {
         self.0.generation.load(Ordering::Relaxed)
+    }
+}
+
+/// A folder that is added up. It is done with when this goes, whatever happens on the way.
+struct Work {
+    shared: Arc<Shared>,
+    path: PathBuf,
+    cancel: Cancel,
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        // Nobody waits for what was called off, or for newer work.
+        if self.cancel.is_cancelled() {
+            return;
+        }
+        lock(&self.shared.done).push(std::mem::take(&mut self.path));
+        self.shared.generation.fetch_add(1, Ordering::Relaxed);
+        self.shared.wake.wake();
     }
 }
 
@@ -212,13 +237,21 @@ impl Totals {
         if known || !self.waiting.insert(path.to_path_buf()) {
             return;
         }
-        let (shared, path) = (Arc::clone(&self.shared), path.to_path_buf());
-        let cancel = lock(&shared.cancel).clone();
+        let work = Work {
+            shared: Arc::clone(&self.shared),
+            path: path.to_path_buf(),
+            cancel: lock(&self.shared.cancel).clone(),
+        };
         self.pool.run(move || {
+            let Work {
+                shared,
+                path,
+                cancel,
+            } = &work;
             if cancel.is_cancelled() {
                 return;
             }
-            let (total, children) = count(&path, 3, &cancel);
+            let (total, children) = count(path, 3, cancel);
             if cancel.is_cancelled() {
                 return;
             }
@@ -232,10 +265,6 @@ impl Totals {
                     .map(|(path, total)| (path, (total, true))),
             );
             known.insert(path.clone(), (total, true));
-            drop(known);
-            lock(&shared.done).push(path);
-            shared.generation.fetch_add(1, Ordering::Relaxed);
-            shared.wake.wake();
         });
     }
 

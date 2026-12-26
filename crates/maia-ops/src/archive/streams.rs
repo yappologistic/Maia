@@ -10,6 +10,7 @@ use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::Builder;
 use std::time::SystemTime;
 
 use maia_base::Sockets;
@@ -118,14 +119,15 @@ fn together<T>(
         false
     };
     let (done, ended) = std::thread::scope(|scope| {
-        let program = scope.spawn(|| program.run(hear));
+        let program = Builder::new().spawn_scoped(scope, || program.run(hear))?;
         let done = work();
         if done.as_ref().is_err_and(|error| error.kind() != cut_off) {
             stop.cancel();
         }
         let ended = program.join();
-        (done, ended.unwrap_or_else(|panic| resume_unwind(panic)))
-    });
+        let ended = ended.unwrap_or_else(|panic| resume_unwind(panic));
+        io::Result::Ok((done, ended))
+    })?;
     if asked.into_inner() {
         return Err(Lock::error(None));
     }

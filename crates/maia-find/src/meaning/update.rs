@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
+use std::thread::Builder;
 use std::time::{Duration, Instant};
 
 use maia_base::work::{Cancel, lock};
@@ -109,9 +110,10 @@ pub(super) fn update(
     let (prepared, results) = channel();
     let queue = Mutex::new(batches.1);
     std::thread::scope(|scope| {
+        let mut has_help = false;
         for _ in 0..2 {
             let (queue, prepared) = (&queue, prepared.clone());
-            scope.spawn(move || {
+            let helper = Builder::new().spawn_scoped(scope, move || {
                 loop {
                     let Ok(batch) = lock(queue).recv() else {
                         return;
@@ -122,8 +124,12 @@ pub(super) fn update(
                     }
                 }
             });
+            has_help |= helper.is_ok();
         }
         drop(prepared);
+        if !has_help {
+            return Err(Trouble::Stopped);
+        }
         let mut round = Round {
             settings,
             shared,

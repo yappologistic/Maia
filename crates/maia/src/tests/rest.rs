@@ -99,7 +99,10 @@ impl Stage {
         let job = |it: &Running| format!("{:?}, asked {:?}", it.job.progress(), it.asked);
         let jobs: Vec<_> = app.jobs.running.iter().map(job).collect();
         let next = &app.underway.name_next;
-        panic!("it never comes to rest: {waits}\njobs: {jobs:#?}\nwaits to name {next:?}");
+        let sums = &app.engines.totals;
+        panic!(
+            "it never comes to rest: {waits}\njobs: {jobs:#?}\nwaits to name {next:?}\n{sums:?}"
+        );
     }
 
     /// What still goes on as far as the window can say.

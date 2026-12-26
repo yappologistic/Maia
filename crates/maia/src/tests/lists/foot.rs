@@ -26,7 +26,12 @@ fn the_foot_says_when_folders_or_files_are_not_listed() {
     let mut stage = files();
     stage.app().settings.folder_sizes = false;
     stage.app().settings_changed();
-    // What the folders take is not known then.
+    // What the folders take is not known then, or no longer when something changes.
+    let inside = ["one", "two"].map(|folder| stage.path(folder));
+    for folder in inside {
+        stage.app().engines.totals.forget(&folder);
+    }
+    stage.rest();
     let words = "2 folders, 2 files · 9 B in files · 1 hidden";
     assert_eq!(foot(&stage), words);
     stage.app().settings.show_hidden = true;

@@ -423,11 +423,10 @@ impl Show for Bytes {
             search::bar(app, at, hunt, false, next, close)
         });
         let high = if bar.is_some() { search::BAR } else { 0.0 };
-        let size = [at.size[0], (at.size[1] - high).max(0.0)];
         rune::col()
             .size(at.size[0], at.size[1])
             .children(bar)
-            .child(self.rows(app, Place { size, ..at }))
+            .child(self.rows(app, at.below(high)))
     }
 
     fn bar(&self, app: &App, _: Place) -> Vec<El> {

@@ -71,6 +71,22 @@ pub fn type_words(types: &Types, item: &Item<'_>, full: bool) -> String {
 }
 
 impl Knowledge {
+    /// Whether the person wants the folder at `path` added up. That reads every folder below it.
+    fn adds_up(&self, path: &std::path::Path) -> bool {
+        let drive = self.drives.of(path.parent().unwrap_or(path));
+        lock(&self.settings).sizes_on(drive)
+    }
+
+    /// What is in the folder at `path`, if it is known: it is not worked out for this. Where it is
+    /// not worked out again after a change, what was known before counts for nothing.
+    pub fn total_by_now(&self, path: &std::path::Path) -> Option<Total> {
+        if self.adds_up(path) {
+            self.totals.get(path)
+        } else {
+            self.totals.holding(path)
+        }
+    }
+
     /// What a file says about itself, as far as it was read by now.
     pub fn inside_of(&self, item: &Item<'_>, path: &std::path::Path) -> Option<Fact> {
         (!item.is_folder())
@@ -102,13 +118,10 @@ impl Knowledge {
 impl Facts for Knowledge {
     fn total(&self, path: Path<'_>) -> Option<Total> {
         let path = path();
-        // Adding up reads every folder below: only where the person wants that.
-        let drive = || self.drives.of(path.parent().unwrap_or(&path));
-        let adds_up = lock(&self.settings).sizes_on(drive());
-        if adds_up {
+        if self.adds_up(&path) {
             self.totals.ask(&path)
         } else {
-            self.totals.get(&path)
+            self.totals.holding(&path)
         }
     }
 

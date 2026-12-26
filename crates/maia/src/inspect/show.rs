@@ -28,6 +28,12 @@ impl Place {
     pub fn key(&self, name: &str) -> String {
         format!("show/{}/{}/{name}", self.panel, self.serial)
     }
+
+    /// What is left of it below something so `high`.
+    pub fn below(self, high: f32) -> Self {
+        let size = [self.size[0], (self.size[1] - high).max(0.0)];
+        Self { size, ..self }
+    }
 }
 
 /// The preview of one file. Each kind is a type of its own that keeps its own state.

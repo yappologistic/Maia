@@ -126,9 +126,9 @@ fn taken<'a>(
     files: u64,
     folders: Option<impl Iterator<Item = &'a PathBuf>>,
 ) -> Option<String> {
-    let totals = &app.engines.knowledge.totals;
-    let folders =
-        folders.and_then(|mut all| all.try_fold(0, |sum, path| Some(sum + totals.get(path)?.size)));
+    let knowledge = &app.engines.knowledge;
+    let add = |sum: u64, path: &PathBuf| Some(sum + knowledge.total_by_now(path)?.size);
+    let folders = folders.and_then(|mut all| all.try_fold(0, add));
     match folders {
         Some(folders) => (files + folders > 0).then(|| say::size(files + folders)),
         None => (files > 0).then(|| format!("{} in files", say::size(files))),

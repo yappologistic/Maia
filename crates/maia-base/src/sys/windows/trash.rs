@@ -84,8 +84,11 @@ fn on_own_thread<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
         let _joined = Joined;
         Ok(work())
     };
-    let done = thread::scope(|scope| scope.spawn(joined).join());
-    done.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+    thread::scope(|scope| {
+        let own = thread::Builder::new().spawn_scoped(scope, joined)?;
+        let done = own.join();
+        done.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+    })
 }
 
 fn throw_from_here(paths: &[PathBuf]) -> Vec<Thrown> {
