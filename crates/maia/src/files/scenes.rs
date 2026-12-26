@@ -351,7 +351,7 @@ fn sent(app: &mut App, address: Option<Result<String, String>>) {
         folder: false,
         size: 48_200,
     });
-    app.show_phone(items.into(), 0, None);
+    app.show_phone(items.into(), None);
     let status = Status {
         taken: if address.as_ref().is_some_and(Result::is_ok) {
             vec![(std::net::Ipv4Addr::new(192, 0, 2, 9).into(), 1)]

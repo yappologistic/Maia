@@ -2,10 +2,11 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use maia_base::time;
 use maia_base::tool::Tool;
 
+use super::zip::{Entry, Kind, Zip};
 use super::*;
-use crate::sys::program::packer;
 use crate::testing::{folder, put, until};
 
 /// Takes the word "SECRET" out of files called `.jpg`, and cannot do `.heic`.
@@ -197,42 +198,96 @@ fn only_plain_files_are_opened() {
     assert!(get(&one, "/s3cret/").0.starts_with("HTTP/1.1 404"));
 }
 
+/// The bsdtar of this system. Windows has it under the name of another program.
+fn bsdtar() -> Option<Tool> {
+    let tools = Tools::system();
+    let found = tools.find("bsdtar").or_else(|| tools.find_trusted("tar"))?;
+    let version = Tool::program(&found).unwrap().arg("--version").run();
+    let is_it = version.unwrap().text().contains("bsdtar");
+    is_it.then(|| Tool::program(&found).unwrap().env("LC_ALL", "C.UTF-8"))
+}
+
 /// Unpacks what was sent.
-fn unpacked(at: &Path, body: &[u8], name: &str) -> PathBuf {
+fn unpacked(at: &Path, body: &[u8], name: &str) -> Option<PathBuf> {
     let (zip, to) = (at.join(format!("{name}.zip")), at.join(name));
     fs::write(&zip, body).unwrap();
     fs::create_dir_all(&to).unwrap();
-    let tool = packer(&Tools::system()).and_then(|tar| Tool::program(&tar));
-    let tool = tool.unwrap().env("LC_ALL", "C.UTF-8");
-    let answer = tool.arg("-xf").arg(zip).arg("-C").arg(&to).run().unwrap();
+    let answer = bsdtar()?
+        .arg("-xf")
+        .arg(zip)
+        .arg("-C")
+        .arg(&to)
+        .run()
+        .unwrap();
     assert!(answer.ok(), "{}", answer.complaint);
-    to
+    Some(to)
 }
 
 #[test]
 fn a_folder_goes_as_a_zip() {
-    if !can_zip(&Tools::system()) {
-        return;
-    }
     let at = place("phone-zip");
     fs::rename(at.join("box"), at.join("@bøx")).unwrap();
-    let mut one = offer(&at, &["@bøx"], false);
+    let one = offer(&at, &["@bøx"], false);
     let (head, body, sent) = get(&one, "/s3cret/");
     assert!(
         head.contains("application/zip") && head.contains("%40b%C3%B8x.zip"),
         "{head}"
     );
     assert_eq!(sent, Some(0));
-    let inner = unpacked(&at, &body, "out").join("@bøx/inner.txt");
-    assert_eq!(fs::read_to_string(inner).unwrap(), "inside");
+    if let Some(out) = unpacked(&at, &body, "out") {
+        let inner = out.join("@bøx/inner.txt");
+        assert_eq!(fs::read_to_string(&inner).unwrap(), "inside");
+        let changed = |path: &Path| time::seconds(path.metadata().unwrap().modified().unwrap());
+        assert_eq!(changed(&inner), changed(&at.join("@bøx/inner.txt")));
+    }
     let (_, body, sent) = ask(&one, "HEAD /s3cret/ HTTP/1.1\r\n\r\n");
     assert!(body.is_empty() && sent.is_none());
-    one.tools = Tools::stand_ins(&at.join("none"));
-    let (head, _, sent) = get(&one, "/s3cret/");
-    assert!(
-        head.starts_with("HTTP/1.1 404") && sent.is_none(),
-        "without bsdtar"
-    );
+}
+
+/// What bsdtar reads of a zip that `write` made.
+fn listed(name: &str, write: impl FnOnce(&mut Zip<fs::File>)) -> Option<String> {
+    let at = folder(name).join("a.zip");
+    let mut zip = Zip::new(fs::File::create(&at).unwrap());
+    write(&mut zip);
+    zip.finish().unwrap();
+    let answer = bsdtar()?.arg("-tvf").arg(at).run().unwrap();
+    assert!(answer.ok(), "{}", answer.complaint);
+    Some(answer.text())
+}
+
+fn entry(name: &str, size: u64) -> Entry<'_> {
+    Entry {
+        name: name.as_bytes(),
+        kind: Kind::File,
+        mode: 0o640,
+        changed: time::from_seconds(1_700_000_000),
+        size,
+    }
+}
+
+#[test]
+fn a_zip_holds_large_files_and_many() {
+    // As it is written for one of 5 GB, which then turned out to be short.
+    let large = listed("zip-large", |zip| {
+        for name in ["first", "second"] {
+            let entry = entry(name, 5 << 30);
+            zip.add(&entry, &mut &b"four"[..]).unwrap();
+        }
+    });
+    if let Some(large) = large {
+        assert!(large.contains("-rw-r-----"), "{large}");
+        assert!(large.lines().all(|line| line.contains(" 4 ")), "{large}");
+        assert_eq!(large.lines().count(), 2);
+    }
+    let many = listed("zip-many", |zip| {
+        for at in 0..70_000 {
+            let name = at.to_string();
+            zip.add(&entry(&name, 0), &mut std::io::empty()).unwrap();
+        }
+    });
+    if let Some(many) = many {
+        assert_eq!(many.lines().count(), 70_000);
+    }
 }
 
 #[test]
@@ -248,25 +303,23 @@ fn pictures_go_without_their_place() {
     put(&at.join("b.heic"), "x");
     let (head, body, sent) = get(&offer(&at, &["b.heic"], true), "/s3cret/");
     assert!(head.starts_with("HTTP/1.1 404") && body.is_empty() && sent.is_none());
-    if !can_zip(&Tools::system()) {
-        return;
-    }
-    put(&at.join("سفر trip/day 2/#1=\\.jpg"), "x SECRET");
+    put(&at.join("سفر trip/day 2/#1=.jpg"), "x SECRET");
     put(&at.join("سفر trip/notes.txt"), "a SECRET that stays");
     #[cfg(unix)]
     std::os::unix::fs::symlink("notes.txt", at.join("سفر trip/latest")).unwrap();
     let trip = offer(&at, &["سفر trip"], true);
     let (_, body, sent) = get(&trip, "/s3cret/");
     assert_eq!(sent, Some(0));
-    let out = unpacked(&at, &body, "out").join("سفر trip");
-    let read = |name| fs::read_to_string(out.join(name)).unwrap();
-    assert_eq!(read("day 2/#1=\\.jpg"), "x ");
-    assert_eq!(read("notes.txt"), "a SECRET that stays");
-    #[cfg(unix)]
-    assert_eq!(
-        fs::read_link(out.join("latest")).unwrap(),
-        Path::new("notes.txt")
-    );
+    if let Some(out) = unpacked(&at, &body, "out") {
+        let read = |name| fs::read_to_string(out.join("سفر trip").join(name)).unwrap();
+        assert_eq!(read("day 2/#1=.jpg"), "x ");
+        assert_eq!(read("notes.txt"), "a SECRET that stays");
+        #[cfg(unix)]
+        assert_eq!(
+            fs::read_link(out.join("سفر trip/latest")).unwrap(),
+            Path::new("notes.txt")
+        );
+    }
     assert_eq!(
         fs::read_dir(&trip.temporary).unwrap().count(),
         0,

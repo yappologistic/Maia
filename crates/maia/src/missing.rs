@@ -84,7 +84,7 @@ mod tests {
         let system = stage.folder.path().join("system/etc");
         std::fs::create_dir_all(&system).unwrap();
         std::fs::write(system.join("os-release"), "ID=fedora\n").unwrap();
-        stage.app().notices.complain("Sending folders needs bsdtar");
+        stage.app().notices.complain("Archives need bsdtar");
         stage.rest();
         stage.press_words("How to Install");
         stage.sees("sudo dnf install bsdtar");
