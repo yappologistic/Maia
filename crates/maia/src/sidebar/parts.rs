@@ -7,7 +7,7 @@ use maia_fs::fuzzy::Needle;
 use maia_fs::smart::{SmartFolder, TIMELINE};
 use rune::Icon;
 
-use super::Mark;
+use super::{Mark, RECENT};
 use crate::app::App;
 use crate::places::volumes::Volume;
 use crate::tab::Moment;
@@ -179,8 +179,14 @@ fn recents(app: &App) -> Vec<Spot<'_>> {
     if !app.settings.tracks_recents() {
         return Vec::new();
     }
+    // What stands above them needs no second row.
+    let stands = |path: &PathBuf| {
+        app.saved.bookmarks.contains(path) || app.sidebar.places.iter().any(|it| it.path == *path)
+    };
     let recent = app.sidebar.recent.iter();
     recent
+        .filter(|path| !stands(path))
+        .take(RECENT)
         .map(|path| {
             spot(
                 format!("recent/{}", path.display()),

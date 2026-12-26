@@ -8,7 +8,7 @@ use maia_ui::{
     Button, Dialog as Sheet, Kind, Look, Segments, TextField, empty, found, icons, line, style,
     switch,
 };
-use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, Tx, WakeKey};
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
 
 use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
@@ -16,11 +16,6 @@ use crate::palette::Typed;
 
 const FIND: &str = "themes/find";
 const LIST: &str = "themes/list";
-/// Wakes it to show the theme under the hand.
-const WAKE: WakeKey = WakeKey::new(35);
-/// Seconds the hand rests on a card before the window takes its colours: a window that flickers
-/// through every card on the way is of no use.
-const REST: f64 = 0.18;
 /// Its size where the window has the room.
 const SIZE: [f32; 2] = [820.0, 620.0];
 /// A card, and the room between two.
@@ -63,8 +58,6 @@ pub struct Themes {
     list: Vec<usize>,
     /// The one looked at, a place in `list`.
     at: usize,
-    /// The one under the hand, and when the window takes its colours.
-    under: Option<(usize, f64)>,
     /// How many stand side by side; known once it is drawn.
     wide: Cell<usize>,
 }
@@ -77,7 +70,6 @@ impl Themes {
             shades: Shades::All,
             list: Vec::new(),
             at: 0,
-            under: None,
             wide: Cell::new(1),
         };
         it.look(app);
@@ -106,7 +98,6 @@ impl Themes {
 
     fn go(&mut self, to: usize, app: &mut App, tx: &mut Tx) {
         self.at = to.min(self.list.len().saturating_sub(1));
-        self.under = None;
         app.try_theme(self.marked());
         let row = self.at / self.wide.get().max(1);
         tx.scroll_into_view_in(LIST, format!("themes/row/{row}"));
@@ -180,13 +171,9 @@ fn card(app: &App, at: usize, theme: &'static Theme, on: bool, typed: &Typed) ->
         .focusable(true)
         .no_focus_ring()
         .preserve_focus_on_press(true)
-        .on_hover_change(move |app: &mut App, over, tx: &mut Tx| {
-            let due = tx.clock() + REST;
+        .on_hover_change(move |app: &mut App, over, _: &mut Tx| {
             app.in_dialog(|it: &mut Themes, app| {
-                it.under = over.then_some((at, due));
-                if !over {
-                    app.try_theme(it.marked());
-                }
+                app.try_theme(if over { Some(theme) } else { it.marked() });
                 News::Some
             });
         })
@@ -303,7 +290,7 @@ impl Dialog for Themes {
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let (wide, _) = cx.window_size();
-        let whole = SIZE[0].min(wide / app.zoom() - 48.0);
+        let whole = SIZE[0].min(wide - 48.0);
         let room = whole - 32.0;
         #[expect(
             clippy::cast_possible_truncation,
@@ -449,19 +436,6 @@ impl Dialog for Themes {
         if let Some(to) = to {
             self.go(to, app, tx);
         }
-        News::Some
-    }
-
-    fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
-        let Some((at, due)) = self.under else {
-            return News::None;
-        };
-        if due > tx.clock() {
-            tx.wake_at_key(WAKE, due);
-            return News::None;
-        }
-        self.under = None;
-        app.try_theme(self.list.get(at).and_then(|at| THEMES.get(*at)));
         News::Some
     }
 }

@@ -1,11 +1,14 @@
 //! What is only looked at: text, lines, key caps, how far something is.
 
-use rune::{Align, Color, El, Icon, LiveRegion, LoopSpec, Span, TextStyle};
+use rune::{Align, Color, El, Icon, LiveRegion, LoopSpec, Span, TextStyle, Transition};
 
 use crate::button::Button;
 use crate::icons;
 use crate::look::Look;
 use crate::style;
+
+/// Seconds that are waited for something before it is said that it takes long.
+const LATE: f32 = 0.2;
 
 /// Text on one line, cut with an ellipsis where there is no room.
 pub fn line(words: impl Into<String>, font: TextStyle, color: Color) -> El {
@@ -91,6 +94,7 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
             .center()
             .radius(look.corner(style::TINY))
             .fill(c.field)
+            .border(1.0, c.line)
             .child(
                 rune::text(key.clone())
                     .font(style::SMALL)
@@ -121,14 +125,18 @@ pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
         )
 }
 
-/// A ring that turns.
+/// A ring that turns. It is only seen once it was waited for a while: what is quick needs no
+/// sign.
 pub fn spinner(look: &Look, size: f32, color: Color) -> El {
     let ring = rune::icon(&icons::SPINNER, size).color(color).a11y_hidden();
     if look.still {
-        ring
-    } else {
-        ring.looping(LoopSpec::rotation(0.9))
+        return ring;
     }
+    ring.looping(LoopSpec::rotation(0.9))
+        .animated_changes()
+        .transition(Transition::opacity())
+        .enter_delay(LATE)
+        .enter_in_instant()
 }
 
 /// How much of something there is, from 0 to 1.

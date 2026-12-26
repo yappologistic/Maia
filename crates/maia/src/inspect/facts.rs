@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use maia_base::{say, time};
 use maia_fs::origin::{self, Origin};
 use maia_fs::people;
-use maia_media::colours::{Colours, hex};
 use maia_media::exif;
 use maia_ui::{line, style};
 use rune::{Color, El, ScrollSpec, Tx};
@@ -25,8 +24,8 @@ pub(super) const EDGE: f32 = 14.0;
 const ROW: f32 = 22.0;
 const BUTTON: f32 = 34.0;
 const PAD: f32 = 8.0;
-/// Colours of a picture that are told.
-const MOST_COLOURS: usize = 6;
+/// Languages that are told apart.
+const MOST_LANGUAGES: usize = 6;
 
 /// What is said about a file.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,8 +34,6 @@ pub enum Said {
     Words(String),
     /// Words that lead to an address of the web.
     Web(String, String),
-    /// The colours of a picture, and how much of it each takes.
-    Colours(Vec<([u8; 3], f32)>),
     /// Languages with their colours and shares.
     Shares(Vec<(String, [u8; 3], f32)>),
 }
@@ -71,12 +68,6 @@ impl Fact {
             rare: true,
             ..Self::new(name, words)
         }
-    }
-
-    /// The colours of a picture.
-    pub fn colours(colours: &Colours) -> Option<Self> {
-        let told: Vec<_> = colours.palette.iter().take(MOST_COLOURS).copied().collect();
-        (!told.is_empty()).then(|| Self::of("Colours", Said::Colours(told)))
     }
 }
 
@@ -222,12 +213,21 @@ fn rights(about: &Metadata) -> String {
 fn told(app: &App, now: &Now) -> Vec<Fact> {
     let subject = &now.subject;
     let mut all = Vec::new();
+    if let Some(size) = subject.size.filter(|_| subject.special.is_none()) {
+        let exact = say::count(size as usize, "byte", "bytes");
+        let short = say::size(size);
+        let words = if size < 1000 {
+            exact
+        } else {
+            format!("{short}, {exact}")
+        };
+        all.push(Fact::new("Size", words));
+    }
     if subject.folder {
         let total = app.engines.totals.get(&subject.path);
         if let Some(total) = total {
             let files = say::count(total.files as usize, "file", "files");
             let folders = say::count(total.folders as usize, "folder", "folders");
-            all.push(Fact::new("Size", say::size(total.size)));
             all.push(Fact::new("Holds", format!("{files}, {folders}")));
         }
         if let Some(count) = app.inspect.counted(&subject.path) {
@@ -250,7 +250,7 @@ pub fn code(count: &maia_text::count::Count) -> Vec<Fact> {
         let part = share.lines as f32 / all;
         (share.name.to_owned(), share.colour, part)
     });
-    let shares: Vec<_> = shares.take(MOST_COLOURS).collect();
+    let shares: Vec<_> = shares.take(MOST_LANGUAGES).collect();
     let most = shares.first().map(|(name, ..)| name.clone());
     let words = match most {
         Some(name) if shares.len() == 1 => format!("{more}{lines} of {name}"),
@@ -304,7 +304,6 @@ fn row(app: &App, fact: &Fact, at: Place, wide: f32) -> El {
     let said = match &fact.said {
         Said::Words(words) => value(app, words, at, fact.name),
         Said::Web(words, address) => web(app, words, address, at, fact.name),
-        Said::Colours(colours) => swatches(app, colours, at),
         Said::Shares(shares) => languages(app, shares, at, wide),
     };
     rune::row()
@@ -346,37 +345,6 @@ fn web(app: &App, words: &str, address: &str, at: Place, name: &str) -> El {
     look.told(link, address, &[])
         .cursor(rune::Cursor::Pointer)
         .on_press(move |app: &mut App, _: &mut Tx| app.open_web(&to))
-}
-
-fn swatches(app: &App, colours: &[([u8; 3], f32)], at: Place) -> El {
-    let look = &app.look;
-    let each = colours.iter().enumerate().map(|(number, (colour, share))| {
-        let [red, green, blue] = *colour;
-        let code = hex(*colour);
-        let spot = rune::el()
-            .key(at.key(&format!("facts/colour/{number}")))
-            .size(18.0, 18.0)
-            .radius(look.corner(9.0))
-            .fill(Color::srgb_u8(red, green, blue))
-            .border(1.0, look.colors.ink.alpha(0.16))
-            .role("button")
-            .label(format!("Copy {code}"))
-            .cursor(rune::Cursor::Pointer)
-            .on_press({
-                let code = code.clone();
-                move |app: &mut App, tx: &mut Tx| {
-                    tx.copy(code.clone());
-                    app.notices.say(format!("Copied {code}"));
-                }
-            });
-        let percent = (share * 100.0).round().max(1.0);
-        look.told(
-            spot,
-            &format!("{code} · {percent}% of the picture · click to copy"),
-            &[],
-        )
-    });
-    rune::row().gap(6.0).items_center().children(each)
 }
 
 fn languages(app: &App, shares: &[(String, [u8; 3], f32)], at: Place, wide: f32) -> El {

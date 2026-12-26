@@ -39,9 +39,49 @@ const MEGABYTE: usize = 1 << 20;
 struct Seen {
     /// The places of its items that can be seen.
     places: Range<usize>,
-    /// What was asked for last: the list's version, the places, the side, whether at all.
-    asked: Option<(u64, Range<usize>, u32, bool)>,
+    /// What was asked for last.
+    asked: Option<Asked>,
 }
+
+/// The pictures that a list asks for.
+#[derive(PartialEq)]
+struct Asked {
+    /// The state of the list.
+    version: u64,
+    places: Range<usize>,
+    /// The place whose picture is wanted before all others.
+    first: usize,
+    side: u32,
+    /// Whether there are any at all.
+    allowed: bool,
+}
+
+impl Asked {
+    /// The places among `count` in the order in which their pictures are made: those in sight from
+    /// the first outwards, then half a screen beyond them, to be ready before they come.
+    fn places(&self, count: usize) -> Vec<usize> {
+        let more = self.places.len().div_ceil(2);
+        let all = self.places.start.saturating_sub(more)..(self.places.end + more).min(count);
+        let mut all: Vec<usize> = all.collect();
+        all.sort_by_key(|place| (!self.places.contains(place), place.abs_diff(self.first)));
+        all
+    }
+
+    /// How large the picture at `place` is made. One that is very large is so only in the middle
+    /// of a stack: of the cards further off little is seen, and they would take all the memory.
+    fn side_of(&self, place: usize) -> u32 {
+        if place.abs_diff(self.first) <= NEAR {
+            self.side
+        } else {
+            self.side.min(FAR_SIDE)
+        }
+    }
+}
+
+/// How far from the first place pictures are as large as they can be, and how large they are
+/// further off.
+const NEAR: usize = 2;
+const FAR_SIDE: u32 = 512;
 
 /// What the desktop calls the icons of files and folders.
 struct Names {
@@ -121,7 +161,7 @@ impl Pictures {
     /// Whether the list of the tab `tab` shows small pictures at all.
     pub fn shows_in(&self, tab: u64) -> bool {
         let asked = self.seen.get(&tab).and_then(|seen| seen.asked.as_ref());
-        asked.is_some_and(|asked| asked.3)
+        asked.is_some_and(|asked| asked.allowed)
     }
 
     /// The thumbnail of a file for a square of `size` points, or one of another size meanwhile.
@@ -227,9 +267,13 @@ impl App {
         let Some(tab) = self.tab_of(panel) else {
             return;
         };
+        let stack = tab.mode() == Mode::Stack;
         let size = match tab.mode() {
             Mode::Tiles(size) => size,
-            Mode::Stack => stack::side(self.panels.get(panel).map_or([0.0; 2], |panel| panel.room)),
+            Mode::Stack => {
+                stack::side(self.panels.get(panel).map_or([0.0; 2], |panel| panel.room))
+                    * stack::PIXELS
+            }
             _ => ROW,
         };
         let pictures = &self.engines.pictures;
@@ -239,31 +283,39 @@ impl App {
         };
         // What kind of drive it is may be known later than what is on it.
         let drive = self.engines.drives.of(&tab.path);
-        let allowed = tab.is_real() && self.settings.thumbnails_on(drive);
-        let asks = (tab.version, seen.places.clone(), side, allowed);
+        let asks = Asked {
+            version: tab.version,
+            places: seen.places.clone(),
+            first: if stack {
+                stack::middle(tab)
+            } else {
+                seen.places.start
+            },
+            side,
+            allowed: tab.is_real() && self.settings.thumbnails_on(drive),
+        };
         if seen.asked.as_ref() == Some(&asks) {
             return;
         }
-        let count = tab.view.items.len();
-        let seen = seen.places.start.min(count)..seen.places.end.min(count);
-        // Half a screen on either side is ready before it is scrolled to.
-        let more = seen.len().div_ceil(2);
-        let after = seen.end..(seen.end + more).min(count);
-        let before = seen.start.saturating_sub(more)..seen.start;
-        let wanted = seen.chain(after).chain(before.rev()).filter_map(|place| {
-            let id = *tab.view.items.get(place)?;
-            let item = tab.item(id)?;
-            let fits = !item.is_folder() && item.special().is_none() && shows(item.kind(), size);
-            if !fits || !pictures.thumbnails.can(&item.text()) {
-                return None;
-            }
-            Some(Wanted {
-                path: tab.path_of(id)?.into(),
-                modified: time_of(item.modified()),
-                side,
-            })
-        });
-        let wanted = if allowed {
+        let wanted = asks
+            .places(tab.view.items.len())
+            .into_iter()
+            .filter_map(|place| {
+                let id = *tab.view.items.get(place)?;
+                let item = tab.item(id)?;
+                let can = if item.is_folder() {
+                    stack && !item.is_link()
+                } else {
+                    shows(item.kind(), size) && pictures.thumbnails.can(&item.text())
+                };
+                (can && item.special().is_none()).then_some(())?;
+                Some(Wanted {
+                    path: tab.path_of(id)?.into(),
+                    modified: time_of(item.modified()),
+                    side: asks.side_of(place),
+                })
+            });
+        let wanted = if asks.allowed {
             wanted.collect()
         } else {
             Vec::new()
@@ -402,6 +454,28 @@ mod tests {
             1500
         );
         assert_eq!(time_of(None), None);
+    }
+
+    #[test]
+    fn pictures_come_from_the_first_outwards_and_only_near_it_as_large_as_can_be() {
+        let asks = Asked {
+            version: 0,
+            places: 10..16,
+            first: 12,
+            side: 1024,
+            allowed: true,
+        };
+        let places = asks.places(17);
+        assert_eq!(places.get(..5), Some(&[12, 11, 13, 10, 14][..]));
+        assert_eq!(
+            places.get(6..),
+            Some(&[9, 8, 16, 7][..]),
+            "out of sight last"
+        );
+        assert_eq!(
+            [12, 14, 15].map(|at| asks.side_of(at)),
+            [1024, 1024, FAR_SIDE]
+        );
     }
 
     #[test]

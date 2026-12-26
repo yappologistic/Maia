@@ -321,7 +321,7 @@ fn a_long_history_opens_by_the_kept_graph_the_next_time() {
 fn settle(browser: &mut Browser, done: impl Fn(&mut Browser) -> bool) {
     let begun = Instant::now();
     loop {
-        browser.poll(Instant::now());
+        browser.poll();
         if done(browser) {
             return;
         }
@@ -338,19 +338,17 @@ fn lists_come_back_as_they_were_left() {
     browser.log().want(299);
     settle(&mut browser, |b| b.log().len() >= 300);
     let read = browser.log().len();
-    let now = Instant::now();
-    browser.search("commit 59", now);
-    assert!(
-        browser
-            .poll(now)
-            .is_some_and(|wait| wait <= PAUSE_FOR_TESTS)
+    browser.search("commit 5");
+    browser.search("commit 59");
+    assert_eq!(
+        browser.log().len(),
+        read,
+        "the list stays until something is found"
     );
-    assert!(browser.query().is_none(), "typing has not paused");
-    assert_eq!(browser.poll(now + PAUSE_FOR_TESTS), None);
-    assert!(browser.query().is_some());
+    settle(&mut browser, |b| b.query().is_some());
     settle(&mut browser, |b| b.log().is_complete());
     assert_eq!(browser.log().len(), 16, "59 to 559, and 590 to 599");
-    browser.search(" ", now);
+    browser.search(" ");
     assert_eq!((browser.query(), browser.log().len()), (None, read));
     browser.show_file(Path::new("f3"));
     settle(&mut browser, |b| b.log().is_complete());
@@ -390,5 +388,3 @@ fn lists_come_back_as_they_were_left() {
     settle(&mut browser, |b| !b.log().is_empty());
     assert_eq!(browser.log().get(0).unwrap().subject(), "Newest");
 }
-
-const PAUSE_FOR_TESTS: Duration = Duration::from_millis(250);

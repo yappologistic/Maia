@@ -1,7 +1,6 @@
 //! The search among the commits: a field above them, and how many it found.
 
 use std::path::Path;
-use std::time::Instant;
 
 use maia_base::say;
 use maia_git::history::starting_text;
@@ -10,7 +9,7 @@ use rune::{El, TextEdit, Tx};
 
 use super::History;
 use crate::app::App;
-use crate::git::page::{self, history_mut, waits};
+use crate::git::page::{self, history_mut};
 use crate::git::reader::late;
 use crate::panels::Id;
 
@@ -28,7 +27,7 @@ impl History {
             if self.file().is_none() {
                 typed.insert(&starting_text(within));
             }
-            self.browser.search(&typed.text, Instant::now());
+            self.browser.search(&typed.text);
             self.typed = Some(typed);
         }
         tx.focus_when_shown(field_key(id), false);
@@ -47,8 +46,7 @@ impl History {
 
     fn typing(&mut self) {
         let typed = self.typed.as_ref().map(|typed| typed.text.clone());
-        self.browser
-            .search(&typed.unwrap_or_default(), Instant::now());
+        self.browser.search(&typed.unwrap_or_default());
     }
 
     /// "3 commits", as far as they are counted.
@@ -69,7 +67,8 @@ impl History {
         let c = &look.colors;
         let typed = self.typed.as_ref()?;
         let log = self.browser.log();
-        let looks = self.browser.query().is_some() && !log.is_complete();
+        let looks =
+            self.browser.is_reloading() || self.browser.query().is_some() && !log.is_complete();
         let count = self
             .found()
             .map(|found| line(found, style::META, c.quiet).role("status").pr(4.0));
@@ -95,10 +94,9 @@ impl History {
             .end(end)
             .el(
                 move |app: &mut App| page::field(app, id, page::Field::Search),
-                move |app: &mut App, tx: &mut Tx| {
+                move |app: &mut App, _: &mut Tx| {
                     if let Some(history) = history_mut(app, id) {
                         history.typing();
-                        waits(tx);
                     }
                 },
                 |_: &mut App, _: &mut Tx| {},

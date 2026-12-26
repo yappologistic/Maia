@@ -1,5 +1,5 @@
-//! The sheet of branches: what HEAD is on and how far it is from its remote, and everything that
-//! can be switched to, brought back or opened from there.
+//! The menu of branches: everything that can be switched to, brought back or opened from where HEAD
+//! is, and what the remote is asked for. It hangs from the name of the branch.
 
 mod draw;
 mod menu;
@@ -8,15 +8,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use maia_base::say;
-use maia_config::Command;
 use maia_git::Repository;
 use maia_git::act::Op;
 use maia_git::branches::{Branch, Branches, branches};
-use maia_ui::{Button, Dialog as Sheet, icons};
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
-use super::foot::apart_in_words;
 use super::naming::Named;
+use super::page::page_of;
+use super::{foot, page};
 use crate::app::App;
 use crate::dialog::{self, Dialog, News};
 use crate::tab::Moment;
@@ -25,9 +24,6 @@ const FILTER: &str = "branches/filter";
 const LIST: &str = "branches/list";
 /// Lines the keyboard goes by with a page.
 const PAGE: usize = 8;
-const HIGH: f32 = 32.0;
-/// In a window lower than this the buttons scroll with the branches.
-const LOW: f32 = 440.0;
 
 /// What a line of the list is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,13 +34,15 @@ enum Line {
     Remote(usize),
     Stash(usize),
     Tree(usize),
-    /// A branch that is not there yet, with what was typed for its name.
+    /// A branch that is not there yet, with what was typed for its name, if anything.
     New(String),
 }
 
-/// The sheet.
-pub struct BranchSheet {
+/// The menu.
+pub struct BranchMenu {
     repository: Repository,
+    /// The key of what it hangs from.
+    hook: String,
     known: Option<Result<Branches, String>>,
     reading: Option<Receiver<Result<Branches, String>>>,
     filter: TextEdit,
@@ -55,7 +53,7 @@ pub struct BranchSheet {
     deletes: Option<menu::Deletes>,
 }
 
-impl BranchSheet {
+impl BranchMenu {
     fn read(&mut self, app: &App) {
         let repository = self.repository.clone();
         self.reading = Some(
@@ -87,7 +85,13 @@ impl BranchSheet {
         let mut local: Vec<usize> = (0..found.local.len()).collect();
         local.retain(|&at| found.local.get(at).is_some_and(|it| fits(&it.name)));
         local.sort_by_key(|&at| !found.local.get(at).is_some_and(|it| it.is_current));
-        section("Branches", local.into_iter().map(Line::Local).collect());
+        let name = self.filter.text.trim();
+        let is_there = found.local.iter().any(|branch| branch.name == name);
+        let mut local: Vec<Line> = local.into_iter().map(Line::Local).collect();
+        if name.is_empty() {
+            local.push(Line::New(String::new()));
+        }
+        section("Branches", local);
         let places = |fit: &dyn Fn(usize) -> bool, many: usize, line: fn(usize) -> Line| {
             (0..many).filter(|&at| fit(at)).map(line).collect()
         };
@@ -106,8 +110,6 @@ impl BranchSheet {
             "Work trees",
             places(&tree, found.work_trees.len(), Line::Tree),
         );
-        let name = self.filter.text.trim();
-        let is_there = found.local.iter().any(|branch| branch.name == name);
         if !name.is_empty() && !is_there {
             lines.push(Line::New(name.to_owned()));
         }
@@ -116,6 +118,12 @@ impl BranchSheet {
         if !self.lines.get(self.at).is_some_and(live) {
             self.at = self.lines.iter().position(live).unwrap_or(0);
         }
+    }
+
+    /// The filter says something else.
+    fn typed(&mut self) {
+        self.at = 0;
+        self.lay();
     }
 
     /// Moves the keyboard by `lines`, past the headings.
@@ -162,6 +170,7 @@ impl BranchSheet {
             }
             Line::Stash(_) => Deed::Menu,
             Line::Tree(at) => Deed::Open(found.work_trees.get(*at)?.path.clone()),
+            Line::New(name) if name.is_empty() => Deed::Ask,
             Line::New(name) => {
                 let title = format!("Couldn't create {name}");
                 Deed::Change(Op::Create(name.clone()), title)
@@ -175,73 +184,17 @@ enum Deed {
     Change(Op, String),
     Open(PathBuf),
     Menu,
+    /// The name of a new branch is asked for.
+    Ask,
 }
 
 fn row_key(at: usize) -> String {
     format!("branches/{at}")
 }
 
-impl Dialog for BranchSheet {
-    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
-        let is_low = cx.window_size().1 < LOW;
-        let look = &app.look;
-        let about = match self.current() {
-            Some(branch) => {
-                let follows = match branch.upstream.as_str() {
-                    "" => format!("On {}, which is not published", branch.name),
-                    upstream => format!("On {}, which follows {upstream}", branch.name),
-                };
-                match apart_in_words(branch.ahead, branch.behind).as_str() {
-                    "" => follows,
-                    apart => format!("{follows}. {}", capital(apart)),
-                }
-            }
-            None if self.found().is_some() => "On no branch".to_owned(),
-            None => String::new(),
-        };
-        let to = |key: &str, name: &str, icon, command| {
-            Button::new(look, format!("branches/{key}"), name)
-                .icon(icon)
-                .on_press(move |app: &mut App, tx: &mut Tx| {
-                    app.close_dialog();
-                    app.run(command, tx);
-                })
-                .el()
-        };
-        let list = self.list(app);
-        let (body, foot) = if is_low {
-            // All of it moves, or no branch would be in sight.
-            let all = scrolled().child(self.top(app)).child(list);
-            (vec![all], Vec::new())
-        } else {
-            let foot = vec![
-                to("history", "History", &icons::HISTORY, Command::GitHistory),
-                to(
-                    "changes",
-                    "Changes",
-                    &icons::GIT_COMMIT_HORIZONTAL,
-                    Command::GitChanges,
-                ),
-            ];
-            // What stands for a list is in the middle, and does not move.
-            let has_list = self.found().is_some();
-            let list = if has_list {
-                scrolled().child(list)
-            } else {
-                list
-            };
-            (vec![self.top(app), list], foot)
-        };
-        let foot = self.question(look).unwrap_or(foot);
-        Sheet::new(look, "branches", "Branches")
-            .icon(&icons::GIT_BRANCH)
-            .about(about)
-            .width(520.0)
-            .height(560.0)
-            .flush()
-            .body(body)
-            .foot(foot)
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+impl Dialog for BranchMenu {
+    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+        self.draw(app)
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
@@ -256,7 +209,16 @@ impl Dialog for BranchSheet {
             }
             return News::Some;
         }
-        match event.key {
+        match &event.key {
+            Key::Escape if !self.filter.text.is_empty() => {
+                self.filter = TextEdit::default();
+                self.typed();
+            }
+            // Typed before the field was there.
+            Key::Text(typed) if !tx.text_focused() && !event.mods.ctrl && !event.mods.alt => {
+                self.filter.insert(typed);
+                self.typed();
+            }
             Key::Down => self.step(1, tx),
             Key::Up => self.step(-1, tx),
             Key::PageDown => self.step(PAGE as isize, tx),
@@ -282,6 +244,11 @@ impl Dialog for BranchSheet {
         News::Some
     }
 
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        self.reading.is_some()
+    }
+
     fn poll(&mut self, app: &mut App, _: &mut Tx) -> News {
         let Some(reading) = &self.reading else {
             return News::None;
@@ -302,36 +269,22 @@ impl Dialog for BranchSheet {
     }
 }
 
-fn scrolled() -> El {
-    rune::col()
-        .key(LIST)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .pb(8.0)
-        .scroll(ScrollSpec::default())
-}
-
-fn capital(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
-}
-
 impl App {
-    /// Opens the sheet of branches.
-    pub(crate) fn branch_menu(&mut self, tx: &mut Tx) {
-        self.open_branches();
+    /// Opens the menu of branches under what has the key `hook`, or under the branch that is on
+    /// screen.
+    pub(crate) fn branch_menu(&mut self, hook: Option<String>, tx: &mut Tx) {
+        self.open_branches(hook);
         tx.focus_when_shown(FILTER, false);
     }
 
-    /// Opens the sheet, without the keyboard in its field yet.
-    pub(super) fn open_branches(&mut self) {
+    /// Opens the menu, without the keyboard in its field yet.
+    pub(super) fn open_branches(&mut self, hook: Option<String>) {
         let Some(status) = self.tab().status() else {
             return self.not_in_a_repository();
         };
-        let mut sheet = BranchSheet {
+        let mut menu = BranchMenu {
             repository: status.repository().clone(),
+            hook: hook.unwrap_or_else(|| self.branch_on_screen()),
             known: None,
             reading: None,
             filter: TextEdit::default(),
@@ -339,55 +292,70 @@ impl App {
             at: 0,
             deletes: None,
         };
-        sheet.read(self);
-        self.show(sheet);
+        menu.read(self);
+        self.show(menu);
     }
 
-    /// What the sheet of branches shows may be old by now.
-    pub(super) fn reread_branches(&mut self) {
-        let Some(sheet) = self.dialog_as::<BranchSheet>() else {
-            return;
-        };
-        let repository = sheet.repository.clone();
-        let reading = self
-            .engines
-            .errand(move || branches(&repository).map_err(|why| say::error(&why)));
-        if let Some(sheet) = self.dialog_as::<BranchSheet>() {
-            sheet.reading = Some(reading);
+    /// The key of the branch's name in the panel in front, or of what stands above it all.
+    fn branch_on_screen(&self) -> String {
+        let id = self.panels.active();
+        let has_foot = self.panels.get(id).is_some_and(foot::has_branch);
+        if page_of(self, id).is_some() {
+            page::branch_key(id)
+        } else if has_foot {
+            foot::branch_key(id)
+        } else {
+            format!("strip/{id}")
         }
     }
 
-    /// Has a change made in the repository that the sheet of branches is about.
+    /// What the menu of branches shows may be old by now.
+    pub(super) fn reread_branches(&mut self) {
+        let Some(menu) = self.dialog_as::<BranchMenu>() else {
+            return;
+        };
+        let repository = menu.repository.clone();
+        let reading = self
+            .engines
+            .errand(move || branches(&repository).map_err(|why| say::error(&why)));
+        if let Some(menu) = self.dialog_as::<BranchMenu>() {
+            menu.reading = Some(reading);
+        }
+    }
+
+    /// Has a change made in the repository that the menu of branches is about.
     fn change_here(&mut self, op: Op, title: &str) {
-        if let Some(sheet) = self.dialog_as::<BranchSheet>() {
-            let repository = sheet.repository.clone();
+        if let Some(menu) = self.dialog_as::<BranchMenu>() {
+            let repository = menu.repository.clone();
             self.change_repository(&repository, op, title);
         }
     }
 
     fn new_branch_here(&mut self, tx: &mut Tx) {
-        let Some(sheet) = self.dialog_as::<BranchSheet>() else {
+        let Some(menu) = self.dialog_as::<BranchMenu>() else {
             return;
         };
-        let from = sheet.current().map(|branch| branch.name.clone());
-        let repository = sheet.repository.clone();
+        let from = menu.current().map(|branch| branch.name.clone());
+        let repository = menu.repository.clone();
         let from = from.unwrap_or_else(|| "HEAD".into());
         self.ask_name(&repository, Named::BranchHere { from }, tx);
     }
 
     fn branch_line_pressed(&mut self, at: usize, tx: &mut Tx) {
-        let Some(sheet) = self.dialog_as::<BranchSheet>() else {
+        let Some(menu) = self.dialog_as::<BranchMenu>() else {
             return;
         };
         // It asks something: a key that is held down is no answer to it.
-        if sheet.deletes.is_some() {
+        if menu.deletes.is_some() {
             return;
         }
-        sheet.at = at;
-        let repository = sheet.repository.clone();
-        match sheet.deed(at) {
-            None => {}
+        menu.at = at;
+        let repository = menu.repository.clone();
+        match menu.deed(at) {
+            // HEAD is on it already.
+            None => self.close_dialog(),
             Some(Deed::Menu) => self.branch_line_menu(at, tx),
+            Some(Deed::Ask) => self.new_branch_here(tx),
             Some(Deed::Open(path)) => {
                 self.close_dialog();
                 let panel = self.panels.active();
@@ -401,16 +369,16 @@ impl App {
     }
 
     fn branch_line_menu(&mut self, at: usize, tx: &mut Tx) {
-        // The sheet is lent to itself, since opening a menu changes the window.
+        // The menu is lent to itself, since opening a menu changes the window.
         let Some(dialog) = self.dialog.take() else {
             return;
         };
-        if let Some(sheet) = dialog::seen::<BranchSheet>(dialog.as_ref()) {
-            sheet.line_menu(self, at, None, tx);
+        if let Some(menu) = dialog::seen::<BranchMenu>(dialog.as_ref()) {
+            menu.line_menu(self, at, None, tx);
         }
         self.dialog = Some(dialog);
-        if let Some(sheet) = self.dialog_as::<BranchSheet>() {
-            sheet.at = at;
+        if let Some(menu) = self.dialog_as::<BranchMenu>() {
+            menu.at = at;
         }
     }
 }

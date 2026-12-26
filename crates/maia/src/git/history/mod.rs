@@ -8,7 +8,6 @@ mod row;
 mod search;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use maia_base::Wake;
 use maia_git::Repository;
@@ -137,12 +136,11 @@ impl History {
         self.browser.log().get(row.checked_sub(self.above())?)
     }
 
-    /// Takes in what was read. `now` is asked for the pause after typing, and how soon to ask
-    /// again is given back with whether anything is new.
-    pub fn poll(&mut self, changes: usize, now: Instant) -> (bool, Option<Duration>) {
+    /// Takes in what was read. Whether anything is new.
+    pub fn poll(&mut self, changes: usize) -> bool {
         self.look_at_tips();
         let was_reloading = self.browser.is_reloading();
-        let again = self.browser.poll(now);
+        self.browser.poll();
         let log = self.browser.log();
         let known = Known {
             len: log.len(),
@@ -164,7 +162,7 @@ impl History {
         for reader in [&mut self.reader, &mut self.behind].into_iter().flatten() {
             news |= reader.poll();
         }
-        (news, again)
+        news
     }
 
     /// Whether something is still being read.
@@ -463,6 +461,6 @@ impl History {
         let mut typed = TextEdit::default();
         typed.insert(words);
         self.typed = Some(typed);
-        self.browser.search(words, Instant::now());
+        self.browser.search(words);
     }
 }

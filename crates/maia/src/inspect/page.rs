@@ -16,7 +16,7 @@ use rune::{Cursor, El, Key, KeyEvent, ScrollPos, ScrollSpec, Tx};
 use rune_kit::Markdown;
 
 use super::kit;
-use super::paper::Letters;
+use super::paper::{Letters, scroll_key};
 use super::show::{Place, Show};
 use crate::app::App;
 use crate::panels::Id;
@@ -300,31 +300,6 @@ impl Show for Page {
     fn is_busy(&mut self) -> bool {
         !self.has_asked.get()
     }
-}
-
-/// The keys that move what scrolls under `key`, `line` points at a time.
-pub(super) fn scroll_key(
-    event: &KeyEvent,
-    key: &str,
-    at: ScrollPos,
-    line: f32,
-    tx: &mut Tx,
-) -> bool {
-    if event.mods.ctrl || event.mods.alt {
-        return false;
-    }
-    match &event.key {
-        Key::Up => tx.scroll_to_y(key, at.offset[1] - line),
-        Key::Down => tx.scroll_to_y(key, at.offset[1] + line),
-        Key::Left => tx.scroll_to_x(key, at.offset[0] - line * 2.0),
-        Key::Right => tx.scroll_to_x(key, at.offset[0] + line * 2.0),
-        Key::PageUp => tx.scroll_page(key, -1),
-        Key::PageDown => tx.scroll_page(key, 1),
-        Key::Home => tx.scroll_to_instant(key, 0.0, 0.0),
-        Key::End => tx.scroll_to_bottom_instant(key),
-        _ => return false,
-    }
-    true
 }
 
 impl App {

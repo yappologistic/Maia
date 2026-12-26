@@ -127,9 +127,11 @@ fn a_bookmark_that_is_gone_says_so_until_it_is_back() {
 #[test]
 fn recent_folders_are_the_last_ones_gone_to() {
     let mut stage = stage();
+    std::fs::create_dir(stage.path("Diary")).unwrap();
+    stage.put("Diary/monday.txt", b"");
     stage.app().saved.sidebar_collapsed.clear();
     let now = maia_base::time::now().cast_unsigned();
-    for (name, ago) in [("Work", 50), ("Music", 20), ("never", 10)] {
+    for (name, ago) in [("Work", 50), ("Music", 30), ("Diary", 20), ("never", 10)] {
         let path = stage.path(name);
         let visits = &mut stage.app().saved.visits;
         maia_config::visits::note(visits, &path, now + 100 - ago);
@@ -137,11 +139,14 @@ fn recent_folders_are_the_last_ones_gone_to() {
     stage.app().sidebar.has_gone = true;
     stage.rest();
     let recent = stage.app().sidebar.recent.clone();
-    assert_eq!(recent[..2], [stage.path("Music"), stage.path("Work")]);
-    let key = format!("recent/{}", stage.path("Music").display());
-    stage.click(&key);
-    assert_eq!(stage.names(), ["a.ogg"]);
-    // It is a place too, and only one of the two rows is lit.
+    let last = ["Diary", "Music", "Work"].map(|name| stage.path(name));
+    assert_eq!(recent[..3], last);
+    // Places and bookmarks stand above already.
+    let row = |stage: &Stage, name: &str| format!("recent/{}", stage.path(name).display());
+    let rows = ["Diary", "Music", "Work"].map(|name| stage.count(&row(&stage, name)));
+    assert_eq!(rows, [1, 0, 0]);
+    stage.click(&row(&stage, "Diary"));
+    assert_eq!(stage.names(), ["monday.txt"]);
     let ground = stage.app().look.colors.press;
     let rows = stage.window.elements().into_iter();
     let lit = rows.filter(|el| el.role == "link" && el.fill == ground);

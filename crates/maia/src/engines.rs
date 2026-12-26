@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use maia_base::Wake;
 use maia_base::tool::Tools;
-use maia_base::work::{Pool, lock};
+use maia_base::work::{Cancel, Pool, lock};
 use maia_desktop::appearance;
 use maia_desktop::devices::Devices;
 use maia_desktop::drives::Drives;
@@ -154,6 +154,8 @@ impl Surroundings {
 const ERRANDS: usize = 8;
 /// Long ones at once.
 const LONG: usize = 6;
+/// Previews that are read at once. Going down a list leaves some that cannot be stopped.
+const PREVIEWS: usize = 3;
 
 /// The engines of one window.
 pub struct Engines {
@@ -166,6 +168,8 @@ pub struct Engines {
     /// Threads for work that reads whole files or waits for others, so that nothing short waits
     /// for it.
     pub long: Arc<Pool>,
+    /// Threads that read what is previewed, the latest first.
+    previews: Pool,
     /// The thread that writes what Maia keeps, one after the other.
     keeper: Pool,
     sent: Arc<Sent>,
@@ -282,6 +286,7 @@ impl Engines {
             },
             errands: Arc::new(Pool::new("errands", ERRANDS)),
             long: Arc::new(Pool::new("long errands", LONG)),
+            previews: Pool::new("previews", PREVIEWS),
             keeper: Pool::new("keeper", 1),
             sent: Arc::default(),
             around,
@@ -323,7 +328,9 @@ impl Engines {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        self.on(&self.errands, work)
+        let (work, answer) = self.answered(work);
+        self.errands.run(work);
+        answer
     }
 
     /// The same for what may take long: it never keeps a dialog or a file from opening.
@@ -331,7 +338,9 @@ impl Engines {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        self.on(&self.long, work)
+        let (work, answer) = self.answered(work);
+        self.long.run(work);
+        answer
     }
 
     /// The same for what is written of Maia's own, which waits for nothing else.
@@ -339,23 +348,41 @@ impl Engines {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        self.on(&self.keeper, work)
+        let (work, answer) = self.answered(work);
+        self.keeper.run(work);
+        answer
     }
 
-    fn on<T: Send + 'static>(
+    /// The same for what is looked at now. It goes before what was asked for earlier, and is not
+    /// begun once `cancel` says so.
+    pub fn preview<T: Send + 'static>(
         &self,
-        pool: &Pool,
+        cancel: Cancel,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
+        let (work, answer) = self.answered(work);
+        self.previews.run_first(move || {
+            if !cancel.is_cancelled() {
+                work();
+            }
+        });
+        answer
+    }
+
+    /// `work` as a job whose answer is waited for, and which wakes the window when it is there.
+    fn answered<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> (impl FnOnce() + Send + 'static, Receiver<T>) {
         let (send, answer) = channel();
         let (wake, on_its_way) = (self.bell.wake(), OnItsWay::of(&self.sent));
-        pool.run(move || {
+        let job = move || {
             if send.send(work()).is_ok() {
                 wake.wake();
             }
             drop(on_its_way);
-        });
-        answer
+        };
+        (job, answer)
     }
 
     /// Forgets the errands sent since the last call, once for every frame. With `waits` a moment

@@ -120,19 +120,23 @@ fn a_clean_folder_says_that_nothing_changed() {
 }
 
 #[test]
-fn the_foot_names_the_branch_and_opens_the_sheet() {
+fn the_foot_names_the_branch_and_opens_its_menu() {
     let mut stage = Stage::harbor(demo::clean);
     let id = stage.app().panels.active();
     assert!(stage.shows("main") && stage.shows("\u{2191}1"));
     stage.click(&format!("branch/{id}"));
-    assert!(stage.shows("On main, which follows origin/main. 1 commit to push"));
+    // It hangs from the name, which stays in sight, and lets the files be seen.
+    let menu = stage.rect("branches");
+    let name = stage.rect(&format!("branch/{id}"));
+    assert!(menu[1] + menu[3] <= name[1], "{menu:?} covers {name:?}");
+    assert!(stage.shows("Push 1") && stage.shows("README.md"));
     stage.press("escape");
     stage.go("");
     assert!(!stage.shows("\u{2191}1"));
 }
 
 #[test]
-fn the_sheet_switches_makes_renames_and_deletes_branches() {
+fn the_menu_switches_makes_renames_and_deletes_branches() {
     let mut stage = Stage::harbor(demo::clean);
     stage.run(Command::GitBranches);
     for words in [
@@ -214,7 +218,7 @@ fn the_sheet_switches_makes_renames_and_deletes_branches() {
 }
 
 #[test]
-fn stashes_are_applied_and_dropped_from_the_sheet() {
+fn stashes_are_applied_and_dropped_from_the_menu() {
     let mut stage = Stage::harbor(demo::changed);
     stage.run(Command::GitBranches);
     stage.write("shorter");
