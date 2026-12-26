@@ -47,7 +47,17 @@ pub fn to_path(uri: &str) -> Option<PathBuf> {
         return None;
     }
     let (host, rest) = rest.split_at(rest.find('/')?);
-    let path = unescape(rest);
+    path_on(host, rest)
+}
+
+/// The path in what comes after the host of a `file://` address, whichever that is: a shell puts
+/// in the name of the computer that it runs on.
+pub fn path_after_host(path: impl AsRef<[u8]>) -> Option<PathBuf> {
+    path_on("", path)
+}
+
+fn path_on(host: &str, path: impl AsRef<[u8]>) -> Option<PathBuf> {
+    let path = unescape(path);
     (!path.contains(&0)).then(|| disk::from_address(host, path))?
 }
 

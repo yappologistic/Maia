@@ -232,10 +232,9 @@ fn it_does_not_take_the_keyboard_from_a_field() {
 #[test]
 fn it_does_not_take_the_keyboard_from_the_terminal() {
     let mut stage = copies_while(|stage| {
-        stage.app().terminal_runs(maia_term::Program {
-            path: "/bin/cat".into(),
-            arguments: Vec::new(),
-        });
+        stage
+            .app()
+            .terminal_runs(maia_term::Program::new("/bin/cat"));
         stage.run(maia_config::Command::TerminalPanel);
     });
     stage.write("rks");

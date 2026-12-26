@@ -4,11 +4,9 @@
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 
-use rustix::process::{Pid, Signal, kill_process_group};
-
-use crate::tool::{Running, Tool};
+use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group};
 
 /// A running program with all that it started.
 #[derive(Debug)]
@@ -83,26 +81,15 @@ pub(crate) fn keep_open(command: &mut Command, file: OwnedFd) {
 }
 
 /// Has the child lead a session of its own whose terminal is `terminal`.
-fn own_terminal(command: &mut Command, terminal: OwnedFd) {
+pub(crate) fn own_terminal(command: &mut Command, terminal: OwnedFd) {
     // SAFETY: as above, `setsid` and `ioctl` are async-signal-safe. The descriptor is owned by
     // the closure, so it is open whenever the closure runs.
     unsafe {
         command.pre_exec(move || {
-            if libc::setsid() < 0 || libc::ioctl(terminal.as_raw_fd(), libc::TIOCSCTTY as _, 0) < 0
-            {
+            if libc::setsid() < 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(())
+            Ok(ioctl_tiocsctty(&terminal)?)
         });
-    }
-}
-
-impl Tool {
-    /// Starts it on the far end of a terminal, as the leader of a session of its own.
-    pub fn start_in_terminal(mut self, terminal: OwnedFd) -> io::Result<Running> {
-        let copy = || terminal.try_clone().map(Stdio::from);
-        self.command.stdin(copy()?).stdout(copy()?).stderr(copy()?);
-        own_terminal(&mut self.command, terminal);
-        self.spawn()
     }
 }

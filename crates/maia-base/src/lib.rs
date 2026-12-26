@@ -21,5 +21,5 @@ pub mod uri;
 mod wake;
 pub mod work;
 
-pub use sys::{Sockets, can, extents, memory, network, pipes, signals};
+pub use sys::{InFront, Sockets, can, extents, memory, network, pipes, signals, terminal};
 pub use wake::Wake;

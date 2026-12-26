@@ -16,6 +16,7 @@
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
 //! - `signals`: being asked to end, and crashing
+//! - `terminal`: a program on a terminal of its own
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"
@@ -35,7 +36,7 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
-pub use system::{can, extents, memory, network, pipes, signals};
+pub use system::{can, extents, memory, network, pipes, signals, terminal};
 pub(crate) use system::{clock, confine, disk, mounts, output, places, process};
 
 /// Whom a confined program may still talk to.
@@ -51,4 +52,15 @@ pub enum Sockets {
     /// every one that listens at a path, those that start other programs too, so this stops a
     /// program that means harm only from reaching the network.
     Local,
+}
+
+/// Who reads what is typed on a [`terminal`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InFront {
+    /// The program that was started on it.
+    Itself,
+    /// One that this has started.
+    Another,
+    /// One of them. The system does not say which.
+    Either,
 }

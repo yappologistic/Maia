@@ -15,7 +15,7 @@ unicode-width.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process", "stdio"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "pty", "stdio", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

@@ -212,8 +212,8 @@ name = "maia-term"
 version = "0.8.0"
 dependencies = [
  "maia-base",
+ "maia-testkit",
  "memchr",
- "rustix",
  "vte",
 ]
 
