@@ -61,6 +61,11 @@ fn a_file_does_not_take_its_own_place() {
     assert_eq!(f.read("folder/a.txt"), "the only one");
     assert_eq!(fs::read_dir(f.path("folder")).unwrap().count(), 1);
     assert_eq!(f.trash.list(), []);
+    // One that lies beside it is another.
+    let version = f.write("folder/earlier.txt", "earlier");
+    let to = f.path("folder/a.txt");
+    assert!(f.run(Task::PutBack { version, to }).is_ok());
+    assert_eq!(f.read("folder/a.txt"), "earlier");
 }
 
 #[test]
