@@ -36,6 +36,47 @@ pub(crate) fn system_config() -> Vec<PathBuf> {
     vec!["/etc/xdg".into()]
 }
 
+/// What the system is made of, and what everybody's programs and files are in.
+pub(crate) fn needed() -> Vec<PathBuf> {
+    [
+        "/",
+        "/bin",
+        "/boot",
+        "/dev",
+        "/efi",
+        "/etc",
+        "/gnu",
+        "/home",
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/media",
+        "/mnt",
+        "/nix",
+        "/opt",
+        "/proc",
+        "/root",
+        "/run",
+        "/sbin",
+        "/snap",
+        "/srv",
+        "/sys",
+        "/tmp",
+        "/usr",
+        "/usr/bin",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/local",
+        "/usr/sbin",
+        "/usr/share",
+        "/var",
+        "/var/home",
+        "/var/lib",
+    ]
+    .map(PathBuf::from)
+    .to_vec()
+}
+
 /// Where programs are besides `PATH`.
 pub(crate) fn more_programs() -> Vec<PathBuf> {
     Vec::new()

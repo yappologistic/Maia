@@ -207,3 +207,24 @@ fn a_file_is_known_by_every_name_it_has() {
     assert_ne!(about(&one).id, about(&other).id);
     assert_eq!(Id::of(&File::open(&one).unwrap()).unwrap(), about(&two).id);
 }
+
+#[test]
+fn a_new_link_leads_where_it_was_told() {
+    let room = Room::new("new-link");
+    fs::create_dir(room.0.join("far")).unwrap();
+    fs::write(room.0.join("far/in"), "in").unwrap();
+    let folder = Folder::hold(&room.0).unwrap();
+    folder.new_link(os("link"), &room.0.join("far")).unwrap();
+    assert_eq!(folder.look(os("link")).unwrap().kind, Kind::Link);
+    assert_eq!(fs::read(room.0.join("link/in")).unwrap(), b"in");
+}
+
+#[test]
+fn what_nobody_can_do_without_is_known() {
+    let of = |path: &Path| Folder::open(path, true).unwrap().id().unwrap();
+    assert!(of(&paths::home()).is_needed());
+    let top = std::env::temp_dir();
+    assert!(of(top.ancestors().last().unwrap()).is_needed());
+    let room = Room::new("needed");
+    assert!(!of(&room.0).is_needed());
+}

@@ -59,6 +59,16 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
+/// Has a file that `options` makes be for its owner only.
+pub fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    disk::with_rights_of(options, None)
+}
+
+/// Makes the folder at `path` and those above it, as far as they are missing, for the person only.
+pub fn private_folder(path: &Path) -> io::Result<()> {
+    disk::private_folder(path)
+}
+
 /// Gives the file at `from` the name `to`, over what has it, once all of it is on the disk: a
 /// power cut leaves the old file or the new one, whole.
 pub fn put_over(from: &Path, to: &Path) -> io::Result<()> {
@@ -219,6 +229,32 @@ pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
     disk::take_place(new, old, aside)
 }
 
+/// Whether this person may write to the file at `path`, or make files in the folder there.
+pub fn may_write(path: &Path) -> bool {
+    disk::may_write(path)
+}
+
+/// Makes the folder at `path` for the person only, never one that is there.
+pub fn new_private_folder(path: &Path) -> io::Result<()> {
+    disk::new_private_folder(path)
+}
+
+/// Reads all of `into` from the place `at` of a file.
+pub fn read_exact_at(file: &File, mut into: &mut [u8], mut at: u64) -> io::Result<()> {
+    while !into.is_empty() {
+        match read_at(file, into, at) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(read) => {
+                into = into.split_at_mut(read).1;
+                at += read as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 /// Reads from the place `at` of a file, whatever other threads read of it meanwhile. Gives how
 /// much it was: less than asked for at the end, or at any time.
 pub fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
@@ -359,6 +395,9 @@ mod tests {
         assert_eq!(some, *b"89\0\0");
         assert_eq!(read_at(&file, &mut some, 2).unwrap(), 4);
         assert_eq!(some, *b"2345");
+        read_exact_at(&file, &mut some, 6).unwrap();
+        assert_eq!(some, *b"6789");
+        assert!(read_exact_at(&file, &mut some, 7).is_err());
         assert_eq!(read_at(&file, &mut some, 99).unwrap(), 0);
         drop(file);
         fs::remove_dir_all(at).unwrap();
