@@ -138,6 +138,10 @@ fn a_cancelled_program_ends_at_once() {
 /// Runs the test `name` in a program without a console, as Maia's window is one, and says whether
 /// this is that program. One with a console of its own cannot reach into another's.
 #[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a program of `Tool` gets a console, which is what this is about"
+)]
 fn is_without_console(name: &str) -> bool {
     use std::os::windows::process::CommandExt;
     /// `DETACHED_PROCESS`
