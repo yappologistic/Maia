@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 
 use maia_base::folder::About;
-use maia_testkit::{lend, link, no_text};
+use maia_testkit::{command_lines, lend, link, no_text};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode, over, read, set_mode, tree, until, write};
@@ -418,12 +418,10 @@ fn a_password_is_on_no_command_line() {
             compress_as(&[f.path("noise")], archive.clone(), Some(password)),
             false,
         );
-        let mut seen = false;
+        let mut seen = command_lines().is_none();
         let ours = f.root().to_str().unwrap();
         while !job.is_finished() {
-            for process in fs::read_dir("/proc").unwrap().flatten() {
-                let line = fs::read(process.path().join("cmdline")).unwrap_or_default();
-                let line = String::from_utf8_lossy(&line).replace('\0', " ");
+            for line in command_lines().into_iter().flatten() {
                 if line.contains(ours) {
                     seen |= line.contains(program);
                     assert!(!line.contains(password), "{line}");

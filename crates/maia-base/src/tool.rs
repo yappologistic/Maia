@@ -387,17 +387,21 @@ impl Tool {
     /// one that wants a password reads it from its input, where the terminal would leave it
     /// waiting for keys that never come.
     fn prepare(&mut self) -> io::Result<()> {
-        process::ends_with_us(&mut self.command, !self.patience.is_zero());
         if let Some((writable, sockets)) = self.confined.take() {
             let writable = writable.iter().chain(&self.notes);
             let writable: Vec<&Path> = writable.map(PathBuf::as_path).collect();
             confine::confine(&mut self.command, &writable, sockets)?;
         }
+        // Not before: a system may confine it by putting another command in the place of this one.
+        process::ends_with_us(&mut self.command, !self.patience.is_zero());
         Ok(())
     }
 
     /// Starts what was prepared.
     pub(crate) fn spawn(mut self) -> io::Result<Running> {
+        for given in &self.given {
+            given.keep_open(&mut self.command);
+        }
         let child = self.command.spawn()?;
         Ok(Running {
             group: Group::of(&child),

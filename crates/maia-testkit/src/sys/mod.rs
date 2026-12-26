@@ -19,16 +19,14 @@ pub use linux::SilentDisk;
 #[cfg(not(target_os = "linux"))]
 pub use others::SilentDisk;
 #[cfg(unix)]
-pub use unix::is_private;
-#[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
 use unix::{
     IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
     write_program, write_script,
 };
-#[cfg(windows)]
-pub use windows::is_private;
+#[cfg(unix)]
+pub use unix::{command_lines, is_private};
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
@@ -36,6 +34,8 @@ use windows::{
     IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
     write_program, write_script,
 };
+#[cfg(windows)]
+pub use windows::{command_lines, is_private};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
