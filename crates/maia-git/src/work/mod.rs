@@ -272,7 +272,40 @@ fn new_file(repository: &Repository, path: &Path) -> Diff {
     }
     let is_cut = contents.len() > diff::MOST;
     contents.truncate(diff::MOST);
+    if memchr::memmem::find(&contents, b"\r\n").is_some()
+        && takes_returns(repository, path).unwrap_or(false)
+    {
+        contents = with_plain_ends(&contents);
+    }
     Diff::of_new_file(&contents, is_cut)
+}
+
+/// Whether git takes the `\r\n` of a file as `\n`: because its attributes say so or, where they
+/// say nothing, for every text, as git for Windows is set up.
+fn takes_returns(repository: &Repository, path: &Path) -> io::Result<bool> {
+    let git = Git::open(repository)?;
+    let tool = git.read()?.args(["check-attr", "-z", "text", "eol", "--"]);
+    let said = settled(tool.arg(path).run()?)?;
+    // The path, an attribute and its value, over and over.
+    let mut values = said.split(|&byte| byte == 0).skip(2).step_by(3);
+    let (text, eol) = (values.next(), values.next());
+    let is_said = |value: Option<&[u8]>| value.is_some_and(|value| value != b"unspecified");
+    Ok(if is_said(text) {
+        text != Some(b"unset")
+    } else {
+        is_said(eol) || git.settings.converts_ends()
+    })
+}
+
+fn with_plain_ends(text: &[u8]) -> Vec<u8> {
+    let mut plain = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(|&byte| byte == b'\n') {
+        match line.strip_suffix(b"\r\n") {
+            Some(line) => plain.extend([line, b"\n"].concat()),
+            None => plain.extend(line),
+        }
+    }
+    plain
 }
 
 fn conflicted(repository: &Repository, path: &Path) -> WorkDiff {

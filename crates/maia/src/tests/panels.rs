@@ -1,5 +1,7 @@
 //! Tabs between panels, more windows, and the view a folder keeps.
 
+use std::path::is_separator;
+
 use maia_config::Command;
 use maia_config::settings::Startup;
 use maia_fs::look::SaveScope;
@@ -120,11 +122,11 @@ fn windows_are_opened_for_what_is_chosen() {
         stage.run(command);
         let text = stage.written(&out);
         std::fs::remove_file(&out).unwrap();
-        text.trim().trim_end_matches('/').to_owned()
+        text.trim().trim_end_matches(is_separator).to_owned()
     };
     let of = |path: &std::path::Path| {
         format!("--window\n{}", path.display())
-            .trim_end_matches('/')
+            .trim_end_matches(is_separator)
             .to_owned()
     };
     assert_eq!(opened(&mut stage, Command::NewWindow), of(&home));

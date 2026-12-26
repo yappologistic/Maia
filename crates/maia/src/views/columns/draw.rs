@@ -193,7 +193,7 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     };
     let c = &app.look.colors;
     let chosen = tab.choice.marks.has(id);
-    let ink = if chosen { c.on_selected } else { c.ink };
+    let inks = c.inks(chosen);
     let body = rune::row()
         .key(item_key(id))
         .h(high - 1.0)
@@ -201,7 +201,7 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .px(INSIDE)
         .items_center()
         .hover_group_pointer()
-        .child(named(app, panel.id, tab, (id, &item), high, ink))
+        .child(named(app, panel.id, tab, (id, &item), high, inks))
         .children(after(app, tab, id, &item));
     let body = list::dressed(app, panel, id, &item, body);
     let body = list::handled(app, panel.id, tab, id, body, chosen);
@@ -273,7 +273,7 @@ fn side_row(app: &App, panel: Id, side: &Tab, id: u32, leads: bool, high: f32) -
     };
     let (look, c) = (&app.look, &app.look.colors);
     let sign = sign_of(app, side, id, &item, ROW);
-    let name = marked_name(app, side, (id, &item), Some(sign), high, c.ink);
+    let name = marked_name(app, side, (id, &item), Some(sign), high, c.inks(false));
     let folder = item.is_folder();
     let body = rune::row()
         .key(item_key(id))

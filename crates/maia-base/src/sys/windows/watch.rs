@@ -4,7 +4,7 @@
 //! An open folder shares everything, and still nothing above it can be renamed, moved, thrown away
 //! or taken out. So whoever does that has the watchers step [`aside`] meanwhile.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{File, OpenOptions};
@@ -12,16 +12,16 @@ use std::io;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Components, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
-    FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME,
-    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
-    ReadDirectoryChangesW,
+    FILE_ACTION, FILE_ACTION_MODIFIED, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED,
+    FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION,
+    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FILE_NOTIFY_CHANGE_SIZE, ReadDirectoryChangesW,
 };
 use windows::Win32::System::IO::{
     CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
@@ -51,6 +51,7 @@ struct Loan {
 struct Folder {
     /// What it is called to whoever watches.
     number: i32,
+    /// Where it was when it was asked for, as [`wide::plain`] writes it.
     path: PathBuf,
     /// `None` once it stepped aside. The request is answered then too.
     open: Option<File>,
@@ -105,14 +106,16 @@ pub(crate) fn aside(path: &Path) -> Aside {
     Aside(all.iter().map(step).collect())
 }
 
-/// Whether `path` is `top` or below it. The system does not care for the case of names.
-fn is_in(path: &Path, top: &Path) -> bool {
-    let path = wide::plain(path);
+/// The names from `top` on to `path`, if that is there or below it. The system does not care for
+/// the case of names.
+fn below<'a>(path: &'a Path, top: &Path) -> Option<Components<'a>> {
     let mut names = path.components();
-    top.components().all(|name| {
-        let same = |one: Component<'_>| one.as_os_str().eq_ignore_ascii_case(name.as_os_str());
-        names.next().is_some_and(same)
-    })
+    let same = |one: Component<'_>, other: Component<'_>| {
+        one.as_os_str().eq_ignore_ascii_case(other.as_os_str())
+    };
+    top.components()
+        .all(|name| names.next().is_some_and(|own| same(own, name)))
+        .then_some(names)
 }
 
 impl Drop for Aside {
@@ -183,7 +186,7 @@ impl Watcher {
         let Some((request, length)) = answer else {
             return Ok(());
         };
-        let mut names = Vec::new();
+        let (mut names, mut others) = (Vec::new(), Vec::new());
         let number;
         {
             let mut folders = lock(&self.0.folders);
@@ -192,7 +195,8 @@ impl Watcher {
             };
             number = folder.number;
             if let Some(length) = length {
-                folder.told(length, &mut names);
+                names = folder.told(length);
+                others = folders.moved(&folder.path, &names);
             }
             // One that failed is not asked again, or a share that went away would fail for ever.
             if length.is_some() && folder.ask().is_ok() {
@@ -206,8 +210,11 @@ impl Watcher {
         if names.is_empty() {
             tell(Told::In(number, None));
         }
-        for name in &names {
+        for (_, name) in &names {
             tell(Told::In(number, Some(name)));
+        }
+        for number in others {
+            tell(Told::In(number, None));
         }
         Ok(())
     }
@@ -256,7 +263,7 @@ impl Shared {
         });
         let folder = Folder {
             number,
-            path: path.to_path_buf(),
+            path: wide::plain(path),
             open: Some(open),
             loan: Box::into_raw(loan),
             is_leaving: false,
@@ -276,7 +283,10 @@ impl Shared {
         let (mut numbers, mut closed) = (Vec::new(), Vec::new());
         let mut folders = lock(&self.folders);
         let Folders { open, aside, .. } = &mut *folders;
-        for folder in open.values_mut().filter(|it| is_in(&it.path, path)) {
+        for folder in open
+            .values_mut()
+            .filter(|it| below(&it.path, path).is_some())
+        {
             let Some(file) = folder.open.take() else {
                 continue;
             };
@@ -347,6 +357,27 @@ impl Shared {
     }
 }
 
+impl Folders {
+    /// Those that are watched where `names` in the folder at `top` came or went, and below. The
+    /// system says nothing of it to a folder that is renamed or taken away itself.
+    fn moved(&self, top: &Path, names: &[(FILE_ACTION, OsString)]) -> Vec<i32> {
+        // One that is written to is told of that itself.
+        let names = names
+            .iter()
+            .filter(|(done, _)| *done != FILE_ACTION_MODIFIED);
+        let names: HashSet<OsString> = names.map(|(_, name)| name.to_ascii_lowercase()).collect();
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let is_moved = |folder: &&Folder| {
+            let name = below(&folder.path, top).and_then(|mut names| names.next());
+            name.is_some_and(|name| names.contains(&name.as_os_str().to_ascii_lowercase()))
+        };
+        let open = self.open.values().filter(|it| !it.is_leaving);
+        open.filter(is_moved).map(|it| it.number).collect()
+    }
+}
+
 /// Takes the folder whose request was answered out, unless it was only waiting to go.
 fn take(folders: &mut MutexGuard<'_, Folders>, request: usize) -> Option<Folder> {
     let folder = folders.open.remove(&request)?;
@@ -385,9 +416,9 @@ impl Folder {
         .map_err(|error| wide::error(&error))
     }
 
-    /// Adds the names of an answer that has `length` bytes of them. None are there when there
-    /// were too many, or when it failed.
-    fn told(&self, length: usize, names: &mut Vec<OsString>) {
+    /// What was done to which names, from an answer that has `length` bytes of that. Nothing is
+    /// there when it was too much.
+    fn told(&self, length: usize) -> Vec<(FILE_ACTION, OsString)> {
         // SAFETY: the request was answered, so the loan is ours until the next one.
         let words = unsafe { &(*self.loan).names };
         let bytes: Vec<u8> = words
@@ -395,7 +426,7 @@ impl Folder {
             .take(length.div_ceil(4))
             .flat_map(|word| word.to_ne_bytes())
             .collect();
-        names.extend(Names(Some(&bytes)));
+        Names(Some(&bytes)).collect()
     }
 
     /// Calls the open request off. The answer to that is still to come.
@@ -441,21 +472,22 @@ impl Drop for Shared {
 struct Names<'a>(Option<&'a [u8]>);
 
 impl Iterator for Names<'_> {
-    type Item = OsString;
+    type Item = (FILE_ACTION, OsString);
 
-    fn next(&mut self) -> Option<OsString> {
+    fn next(&mut self) -> Option<Self::Item> {
         let entry = self.0.take()?;
         let number = |at: usize| {
             let bytes = entry.get(at..at + 4)?.try_into().ok()?;
-            usize::try_from(u32::from_le_bytes(bytes)).ok()
+            Some(u32::from_le_bytes(bytes))
         };
-        let (next, length) = (number(0)?, number(8)?);
+        let (next, done, length) = (number(0)? as usize, number(4)?, number(8)? as usize);
         let name = entry.get(12..12 + length)?;
         if next > 0 {
             self.0 = entry.get(next..);
         }
         let letters = name.as_chunks().0.iter().copied().map(u16::from_le_bytes);
-        Some(OsString::from_wide(&letters.collect::<Vec<_>>()))
+        let name = OsString::from_wide(&letters.collect::<Vec<_>>());
+        Some((FILE_ACTION(done), name))
     }
 }
 
@@ -463,6 +495,8 @@ impl Iterator for Names<'_> {
 mod tests {
     use std::ffi::OsStr;
     use std::fs;
+
+    use windows::Win32::Storage::FileSystem::FILE_ACTION_REMOVED;
 
     use super::*;
 
@@ -477,7 +511,10 @@ mod tests {
         let mut bytes = entry(16, "ab");
         bytes.extend(entry(0, "\u{e9}"));
         let names: Vec<_> = Names(Some(&bytes)).collect();
-        assert_eq!(names, ["ab", "\u{e9}"]);
+        assert_eq!(
+            names,
+            ["ab", "\u{e9}"].map(|it| (FILE_ACTION(1), it.into()))
+        );
         bytes.truncate(27);
         assert_eq!(Names(Some(&bytes)).count(), 1);
         assert_eq!(Names(Some(&[])).count(), 0);
@@ -487,11 +524,12 @@ mod tests {
     #[test]
     fn a_path_is_in_a_folder_whatever_its_case() {
         let top = Path::new(r"C:\One\two");
+        let is_in = |path: &str| below(&wide::plain(Path::new(path)), top).is_some();
         for path in [r"C:\One\two", r"c:\one\TWO\three", r"\\?\C:\One\two\x"] {
-            assert!(is_in(Path::new(path), top), "{path}");
+            assert!(is_in(path), "{path}");
         }
         for path in [r"C:\One", r"C:\One\twofold", r"D:\One\two"] {
-            assert!(!is_in(Path::new(path), top), "{path}");
+            assert!(!is_in(path), "{path}");
         }
     }
 
@@ -508,6 +546,25 @@ mod tests {
             };
             watcher.wait(longest, &mut tell).unwrap();
         }
+    }
+
+    /// Writing to a file changes its folder too, and that one is told of the file already.
+    #[test]
+    fn only_what_comes_or_goes_is_handed_on() {
+        let room = std::env::temp_dir().join(format!("maia-hand-on-{}", std::process::id()));
+        fs::create_dir_all(room.join("Shown")).unwrap();
+        let watcher = Watcher::new().unwrap();
+        watcher.add(&room).unwrap();
+        let shown = watcher.add(&room.join("Shown")).unwrap();
+        let folders = lock(&watcher.0.folders);
+        let path = wide::plain(&room);
+        let moved = |done, name: &str| folders.moved(&path, &[(done, name.into())]);
+        assert_eq!(moved(FILE_ACTION_REMOVED, "shown"), [shown]);
+        assert_eq!(moved(FILE_ACTION_MODIFIED, "Shown"), [] as [i32; 0]);
+        assert_eq!(moved(FILE_ACTION_REMOVED, "Show"), [] as [i32; 0]);
+        drop(folders);
+        drop(watcher);
+        fs::remove_dir_all(room).unwrap();
     }
 
     #[test]

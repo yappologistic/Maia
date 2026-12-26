@@ -12,7 +12,7 @@ use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx};
 use super::table::{ALL, Deed, Number, Opt, Own, Part};
 use super::{FIND, LIST, Line, Options, PAUSE, own};
 use crate::app::App;
-use crate::dialog::{News, edit_in};
+use crate::dialog::News;
 use crate::keys::caps;
 use crate::palette::Typed;
 
@@ -54,7 +54,7 @@ pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
         .icon(&icons::SEARCH)
         .first()
         .el(
-            |app: &mut App| edit_in(app, |it: &mut Options| &mut it.find),
+            |app: &mut App| app.field_in(|it: &mut Options| &mut it.find),
             |app: &mut App, tx: &mut Tx| {
                 app.in_dialog(|it: &mut Options, _| {
                     it.look();
@@ -218,11 +218,10 @@ fn keys(it: &Options, app: &App, command: Command) -> El {
         .hover_group()
         .child(
             found(
-                look,
                 info.title,
                 &typed.places(info.title),
                 style::TEXT,
-                c.ink,
+                c.inks(false),
             )
             .grow(1.0)
             .shrink()
@@ -257,7 +256,7 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
         .el()
     });
     let places = typed.places(opt.title);
-    let name = found(look, opt.title, &places, style::LABEL, look.colors.ink);
+    let name = found(opt.title, &places, style::LABEL, look.colors.inks(false));
     rune::row()
         .gap(4.0)
         .min_h(20.0)
@@ -423,7 +422,7 @@ pub fn field(it: &Options, app: &App, at: usize, title: &str, hint: &str) -> El 
     TextField::new(&app.look, control_of(at), &edit, title)
         .hint(hint)
         .el(
-            move |app: &mut App| edit_in(app, |it: &mut Options| it.edits.entry(at).or_default()),
+            move |app: &mut App| app.field_in(|it: &mut Options| it.edits.entry(at).or_default()),
             move |app: &mut App, tx: &mut Tx| {
                 let due = tx.clock() + PAUSE;
                 app.in_dialog(|it: &mut Options, _| {

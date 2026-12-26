@@ -2,6 +2,7 @@ use std::fs;
 
 use maia_base::Wake;
 use maia_fs::tags;
+use maia_testkit::{found, has};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode, set_mode, until};
@@ -10,7 +11,9 @@ use crate::undo::{Keeper, Stack};
 
 fn magick(folder: &Path, args: &[&str]) -> Option<String> {
     let tools = Tools::system();
-    let tool = tools.tool(magick::command(&tools)?).unwrap();
+    let tool = tools
+        .tool(found("ImageMagick", magick::command(&tools))?)
+        .unwrap();
     let answer = tool.args(args).within(folder).run().unwrap();
     Some(String::from_utf8(answer.or_complaint().unwrap()).unwrap())
 }
@@ -167,7 +170,7 @@ fn a_part_is_cut_out_of_a_picture() {
 #[test]
 fn what_is_no_picture_stays_as_it_is() {
     let f = Fixture::new("broken");
-    if available(&Tools::system()).is_err() {
+    if !has("ImageMagick", available(&Tools::system()).is_ok()) {
         return;
     }
     f.write("broken.png", "\u{89}PNG not really");

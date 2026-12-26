@@ -131,7 +131,7 @@ fn about(app: &App, tab: &Tab, at: usize, long: f32) -> El {
     let name = if let Some(field) = app.rename_field(tab, id) {
         rune::el().w(long.min(420.0)).child(field)
     } else {
-        let name = list::name_text(app, tab, &item, style::TITLE, c.ink);
+        let name = list::name_text(app, tab, &item, style::TITLE, c.inks(false));
         let path = tab.path_of(id).unwrap_or_default();
         rune::row()
             .max_w(long)

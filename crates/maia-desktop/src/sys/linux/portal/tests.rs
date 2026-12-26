@@ -466,7 +466,8 @@ fn the_backend_answers_and_closes() {
 #[test]
 fn the_real_portal_is_answered() {
     let places = ["/usr/libexec", "/usr/lib"].map(|at| Path::new(at).join("xdg-desktop-portal"));
-    let Some(program) = places.into_iter().find(|path| path.is_file()) else {
+    let there = places.into_iter().find(|path| path.is_file());
+    let Some(program) = maia_testkit::found("xdg-desktop-portal", there) else {
         return;
     };
     let at = folder("portal-real");

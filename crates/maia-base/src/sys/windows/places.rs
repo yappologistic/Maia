@@ -95,14 +95,15 @@ pub(crate) fn needed() -> Vec<PathBuf> {
     all
 }
 
-/// Where programs are besides `PATH`: git and the program of GitHub, as their installers put them
-/// there for everybody or for one person. Who installs them while Maia runs need not start it anew.
+/// Where programs are besides `PATH`: git, the program of GitHub and 7-Zip, as their installers put
+/// them there for everybody or for one person. Who installs them while Maia runs need not start it
+/// anew.
 pub(crate) fn more_programs() -> Vec<PathBuf> {
     let everybodys = folder("ProgramFiles", r"C:\Program Files".into());
     let own = env::var_os("LOCALAPPDATA").map(|own| Path::new(&own).join("Programs"));
     let homes = [Some(everybodys), own].into_iter().flatten();
     homes
-        .flat_map(|home| [r"Git\cmd", "GitHub CLI"].map(|name| home.join(name)))
+        .flat_map(|home| [r"Git\cmd", "GitHub CLI", "7-Zip"].map(|name| home.join(name)))
         .collect()
 }
 
@@ -227,6 +228,24 @@ mod tests {
             expand("100% of %NOBODY_SET_THIS%/b"),
             r"100% of %NOBODY_SET_THIS%\b"
         );
+    }
+
+    #[test]
+    fn nothing_leads_to_another_computer_but_what_is_there() {
+        use crate::paths::leads_away;
+        let leads = |from: &str, to: &str| leads_away(Path::new(from), Path::new(to));
+        for to in [
+            r"\\nas\share\x",
+            "//nas/share",
+            r"\\?\UNC\nas\share",
+            r"\\.\pipe\x",
+        ] {
+            assert!(leads(r"C:\work", to), "{to}");
+        }
+        assert!(leads(r"\\other\share\y", r"\\nas\share\x"));
+        assert!(!leads(r"\\NAS\share\y", r"\\nas\share\x"));
+        assert!(!leads(r"C:\work", r"D:\x") && !leads(r"\\nas\share", r"C:\x"));
+        assert!(!leads(r"C:\work", r"\\?\C:\x") && !leads(r"C:\work", r"a\b"));
     }
 
     #[test]

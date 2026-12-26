@@ -26,7 +26,7 @@ pub use dialog::{Dialog, scrim};
 pub use field::{TextField, secret_field, text_area};
 pub use files::{FileSign, Paper, drive_sign, file_sign, folder_sign};
 pub use finder::{Finder, hint};
-pub use look::Look;
+pub use look::{Inks, Look};
 pub use menu::{Item, Menu, Sign};
 pub use rail::{Part, rail};
 pub use show::{

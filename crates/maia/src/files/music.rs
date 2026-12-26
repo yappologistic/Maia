@@ -18,7 +18,7 @@ use rune::{Cx, El, TextEdit, Tx};
 
 use super::common::{labelled, name, what};
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 
 /// The width of what the fields are called.
 const SIDE: f32 = 84.0;
@@ -79,7 +79,7 @@ impl Music {
             .hint(if differ { "Several" } else { "" })
             .el(
                 move |app: &mut App| {
-                    edit_in(app, |it: &mut Self| match it.fields.get_mut(at) {
+                    app.field_in(|it: &mut Self| match it.fields.get_mut(at) {
                         Some(field) => &mut field.edit,
                         None => &mut it.spare,
                     })

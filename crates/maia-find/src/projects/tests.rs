@@ -145,6 +145,9 @@ fn the_list_is_there_at_once_the_next_time() {
     assert_eq!(shown(&list), ["maia", "site", "tool", "spike"]);
     list.ask("github");
     assert_eq!(shown(&list), ["tool"], "a folder above it");
+    let above = tree.root().file_name().unwrap();
+    list.ask(above.to_str().unwrap());
+    assert_eq!(list.count(), 0, "all are in the home folder");
     list.ask("zzz");
     assert_eq!(
         (list.count(), list.empty_note()),
@@ -222,7 +225,7 @@ fn git(folder: &Path, args: &[&str]) {
 
 #[test]
 fn what_is_unsaved_is_asked_of_git() {
-    if !Tools::system().have("git") {
+    if !maia_testkit::needs(&["git"]) {
         return;
     }
     let tree = Tree::new();

@@ -15,6 +15,7 @@ use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use super::rows::{self, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
+use crate::finder::How;
 use crate::keys;
 
 const LIST: &str = "code/list";
@@ -261,8 +262,7 @@ impl Code {
             if let Some(line) = line {
                 app.note_line(path.clone(), line);
             }
-            app.show_found(path, false, false);
-            return News::Close;
+            return app.show_found(path, false, How::Here);
         }
         app.edit_at(path, line);
         News::Some

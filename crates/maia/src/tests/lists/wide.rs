@@ -23,7 +23,7 @@ fn narrow() -> Stage {
     let mut stage = stage_of((720.0, 500.0), &many(200));
     stage.app().tab_mut().settings.columns = vec![
         (Column::Name, 300.0),
-        (Column::Type, 160.0),
+        (Column::Created, 160.0),
         (Column::Modified, 200.0),
         (Column::Size, 110.0),
     ];
@@ -64,9 +64,9 @@ fn columns_that_are_too_wide_move_with_their_titles() {
 #[test]
 fn a_column_of_a_wide_list_grows_to_the_right() {
     let mut stage = narrow();
-    let (x, y) = stage.at("grip/Type");
+    let (x, y) = stage.at("grip/Created");
     stage.carry((x, y), (x + 50.0, y));
     let columns = &stage.app().tab().settings.columns;
-    assert!(columns.contains(&(Column::Type, 210.0)), "{columns:?}");
-    assert!((stage.at("grip/Type").0 - x - 50.0).abs() < 0.6);
+    assert!(columns.contains(&(Column::Created, 210.0)), "{columns:?}");
+    assert!((stage.at("grip/Created").0 - x - 50.0).abs() < 0.6);
 }

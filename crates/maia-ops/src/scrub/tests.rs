@@ -1,5 +1,5 @@
 use maia_base::folder::{About, Folder};
-use maia_testkit::stand_in;
+use maia_testkit::{found, needs, stand_in};
 
 use super::*;
 use crate::fixture::{Fixture, has_mode};
@@ -336,10 +336,12 @@ fn other_programs_find_nothing_either() {
         let tool = system.tool(name).unwrap().args(args);
         tool.within(f.root()).run().unwrap()
     };
-    let Some(magick) = crate::magick::command(&system).filter(|_| system.have("exiv2")) else {
-        eprintln!("needs ImageMagick and exiv2: skipped");
+    let Some(magick) = found("ImageMagick", crate::magick::command(&system)) else {
         return;
     };
+    if !needs(&["exiv2"]) {
+        return;
+    }
     run(
         magick,
         &["-size", "96x64", "gradient:red-blue", "photo.jpg"],

@@ -82,7 +82,7 @@ fn a_patch_is_told_by_its_name() {
 #[test]
 fn two_files_are_compared() {
     let tools = Tools::system();
-    if !tools.have("git") {
+    if !maia_testkit::needs(&["git"]) {
         return;
     }
     let folder = Folder::new();

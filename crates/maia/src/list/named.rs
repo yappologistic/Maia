@@ -1,8 +1,8 @@
 //! The name of an item in a row, with its sign before it and its marks after it.
 
 use maia_fs::listing::Item;
-use maia_ui::{dot, icons, style};
-use rune::{Color, El};
+use maia_ui::{Inks, dot, icons, style};
+use rune::El;
 
 use super::{ROW, boxes, handled, name_text};
 use crate::app::App;
@@ -21,10 +21,10 @@ pub fn marked_name(
     (id, item): (u32, &Item<'_>),
     sign: Option<El>,
     high: f32,
-    ink: Color,
+    inks: Inks,
 ) -> El {
     let c = &app.look.colors;
-    let name = name_text(app, tab, item, style::TEXT, ink).truncate_middle();
+    let name = name_text(app, tab, item, style::TEXT, inks).truncate_middle();
     let name = app.rename_field(tab, id).unwrap_or(name);
     let link = item.is_link().then(|| {
         let ink = if item.is_broken() { c.danger } else { c.faint };
@@ -57,7 +57,7 @@ pub fn named(
     tab: &Tab,
     (id, item): (u32, &Item<'_>),
     high: f32,
-    ink: Color,
+    inks: Inks,
 ) -> El {
     let sign = sign_of(app, tab, id, item, ROW);
     let (mark, sign) = if boxes::has(app, tab) {
@@ -66,7 +66,7 @@ pub fn named(
     } else {
         (None, Some(sign))
     };
-    let name = marked_name(app, tab, (id, item), sign, high, ink);
+    let name = marked_name(app, tab, (id, item), sign, high, inks);
     rune::row()
         .shrink()
         .min_w(0.0)

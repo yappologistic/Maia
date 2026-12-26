@@ -1,21 +1,17 @@
 //! How an archive is locked, as what is added to it must be locked the same way.
 
 use std::ffi::OsString;
-use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use maia_base::files::read_exact_at;
 use maia_base::names::from_bytes;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
+use super::contents;
 use super::edit::Shape;
 use super::listing::locked_in;
 use super::{LONGEST_LISTING, Lock, Secret, run, seven};
-
-/// The largest table of contents of a zip that is read; it has some hundred bytes for a file.
-const LARGEST_CONTENTS: u64 = 256 << 20;
 
 /// How what is in an archive is encrypted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +23,28 @@ pub(super) enum Locked {
     Seven {
         names: bool,
     },
+}
+
+impl Locked {
+    /// How bsdtar is told to lock a zip so.
+    pub(super) fn option(self) -> Option<&'static str> {
+        match self {
+            Self::ZipAes => Some("zip:encryption=aes256"),
+            Self::ZipCrypto => Some("zip:encryption=zipcrypt"),
+            Self::No | Self::Seven { .. } => None,
+        }
+    }
+
+    /// How 7z is told to lock what it adds so. It asks for the password.
+    pub(super) fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::No => &[],
+            Self::ZipAes => &["-p", "-mem=AES256"],
+            Self::ZipCrypto => &["-p", "-mem=ZipCrypto"],
+            Self::Seven { names: true } => &["-p", "-mhe=on"],
+            Self::Seven { names: false } => &["-p"],
+        }
+    }
 }
 
 /// How `archive` is locked, and a locked file in it to try the password on. A 7z that hides its
@@ -41,7 +59,7 @@ pub(super) fn of(
     match shape {
         Shape::Tar => Ok((Locked::No, None)),
         Shape::Zip => {
-            let contents = contents(archive)?;
+            let contents = contents::of(archive)?;
             Ok(contents.as_deref().map_or((Locked::No, None), zip))
         }
         Shape::Seven => {
@@ -70,81 +88,23 @@ pub(super) fn of(
     }
 }
 
-/// A number of a zip, whose first byte is its lowest.
-fn number(bytes: &[u8], at: usize, length: usize) -> Option<u64> {
-    let bytes = bytes.get(at..at.checked_add(length)?)?;
-    let add = |all: u64, &byte: &u8| all << 8 | u64::from(byte);
-    Some(bytes.iter().rev().fold(0, add))
-}
-
-/// The table of contents of a zip, which is at its end. `None` when it is not where it should
-/// be.
-fn contents(archive: &Path) -> io::Result<Option<Vec<u8>>> {
-    /// The last record, with the longest comment there can be, and the pointer before it.
-    const END: u64 = 22 + 65_535 + 20;
-    let file = File::open(archive)?;
-    let length = file.metadata()?.len();
-    let mut tail = vec![0; length.min(END) as usize];
-    let start = length - tail.len() as u64;
-    read_exact_at(&file, &mut tail, start)?;
-    let Some(at) = memchr::memmem::rfind(&tail, b"PK\x05\x06") else {
-        return Ok(None);
-    };
-    let small = (number(&tail, at + 12, 4), number(&tail, at + 16, 4));
-    let (Some(mut size), Some(mut start)) = small else {
-        return Ok(None);
-    };
-    if size == 0xffff_ffff || start == 0xffff_ffff {
-        // Too large for those fields: the real ones are in another record.
-        let pointer = at.checked_sub(20).and_then(|at| tail.get(at..));
-        let pointer = pointer.filter(|pointer| pointer.starts_with(b"PK\x06\x07"));
-        let Some(at) = pointer.and_then(|pointer| number(pointer, 8, 8)) else {
-            return Ok(None);
-        };
-        let mut record = [0; 56];
-        if at.checked_add(56).is_none_or(|end| end > length) {
-            return Ok(None);
-        }
-        read_exact_at(&file, &mut record, at)?;
-        let large = (number(&record, 40, 8), number(&record, 48, 8));
-        let (Some(large_size), Some(large_start)) = large else {
-            return Ok(None);
-        };
-        (size, start) = (large_size, large_start);
-    }
-    let fits = start.checked_add(size).is_some_and(|end| end <= length);
-    if size > LARGEST_CONTENTS || !fits {
-        return Ok(None);
-    }
-    let mut contents = vec![0; size as usize];
-    read_exact_at(&file, &mut contents, start)?;
-    Ok(Some(contents))
-}
-
 /// How the files in a zip with these `contents` are locked, and the smallest of those that are.
 fn zip(contents: &[u8]) -> (Locked, Option<OsString>) {
-    const RECORD: usize = 46;
     /// The method an entry with AES has in the place of its own.
-    const AES: u64 = 99;
+    const AES: usize = 99;
     let mut how = Locked::No;
     let mut smallest: Option<(u64, &[u8])> = None;
-    let mut rest = contents;
-    while rest.starts_with(b"PK\x01\x02") {
-        let short = |at| number(rest, at, 2).unwrap_or(0) as usize;
-        let name = rest.get(RECORD..RECORD + short(28)).unwrap_or_default();
-        if short(8) & 1 == 1 && !name.ends_with(b"/") {
-            if number(rest, 10, 2) == Some(AES) {
-                how = Locked::ZipAes;
-            } else if how == Locked::No {
-                how = Locked::ZipCrypto;
-            }
-            let size = number(rest, 24, 4).unwrap_or(0);
-            if smallest.is_none_or(|(known, _)| size < known) {
-                smallest = Some((size, name));
-            }
+    let locked = contents::entries(contents).filter(|entry| entry.is_locked());
+    for entry in locked.filter(|entry| !entry.name().ends_with(b"/")) {
+        if entry.method() == AES {
+            how = Locked::ZipAes;
+        } else if how == Locked::No {
+            how = Locked::ZipCrypto;
         }
-        let length = RECORD + short(28) + short(30) + short(32);
-        rest = rest.get(length..).unwrap_or_default();
+        let size = entry.size().unwrap_or(u64::MAX);
+        if smallest.is_none_or(|(known, _)| size < known) {
+            smallest = Some((size, entry.name()));
+        }
     }
     (how, smallest.map(|(_, name)| from_bytes(name.to_vec())))
 }
@@ -152,7 +112,6 @@ fn zip(contents: &[u8]) -> (Locked, Option<OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::Fixture;
 
     /// An entry of a table of contents.
     fn entry(name: &str, flags: u8, method: u8, size: u8) -> Vec<u8> {
@@ -189,28 +148,5 @@ mod tests {
                 zip(&all[..length]);
             }
         }
-    }
-
-    #[test]
-    fn a_zip_that_lies_about_itself_is_only_not_understood() {
-        let f = Fixture::new("contents");
-        let path = f.path("x.zip");
-        let entry = entry("a", 1, 8, 1);
-        let whole = |size: u32, start: u32| {
-            let mut bytes = b"before".to_vec();
-            bytes.extend_from_slice(&entry);
-            bytes.extend_from_slice(b"PK\x05\x06\0\0\0\0\0\0\0\0");
-            bytes.extend_from_slice(&size.to_le_bytes());
-            bytes.extend_from_slice(&start.to_le_bytes());
-            bytes.extend_from_slice(b"\x07\0comment");
-            std::fs::write(&path, bytes).unwrap();
-            contents(&path).unwrap()
-        };
-        assert_eq!(whole(entry.len() as u32, 6), Some(entry.clone()));
-        for (size, start) in [(entry.len() as u32, 600), (u32::MAX - 1, 1), (u32::MAX, 0)] {
-            assert_eq!(whole(size, start), None);
-        }
-        std::fs::write(&path, "PK").unwrap();
-        assert_eq!(contents(&path).unwrap(), None);
     }
 }

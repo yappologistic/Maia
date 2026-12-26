@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
+use maia_base::can;
 use maia_base::paths::from_slashes;
 use maia_base::tool::Tools;
 use maia_config::Command;
@@ -51,11 +52,27 @@ mod window;
 
 const FRAME: f64 = 1.0 / 60.0;
 
-/// The keys for what is meant with the letter of a switch, with Tab, and in a drag.
+/// What a terminal is opened with on Linux, macOS and Windows.
+const TERMINALS: [&str; 4] = ["xterm", "open", "wt", "pwsh"];
+/// Scripts come in a file on macOS and as base64 on Windows.
+const TERMINAL: &str = r#"{
+    pwd
+    for word; do
+        printf '%s\n' "$word"
+        case "$word" in
+            *.command) cat "$word"; rm "$word" ;;
+        esac
+    done
+    printf '%s' "$word" | base64 -d 2>/dev/null | tr -cd '[:print:]'
+} > 'OUT.part'
+mv 'OUT.part' 'OUT'"#;
+
+/// The keys for what is meant with the letter of a switch, in a drag, and `apart` where macOS has
+/// Control for a command and not Command, which has the key already.
 const MEANT: [(&str, &str); 5] = if CONTROL_APART {
     [
         ("switch", "control"),
-        ("tabs", "control"),
+        ("apart", "control"),
         ("moving", "ctrl"),
         ("copying", "alt"),
         ("linking", "alt ctrl"),
@@ -63,7 +80,7 @@ const MEANT: [(&str, &str); 5] = if CONTROL_APART {
 } else {
     [
         ("switch", "alt"),
-        ("tabs", "ctrl"),
+        ("apart", "ctrl"),
         ("moving", "shift"),
         ("copying", "ctrl"),
         ("linking", "ctrl shift"),
@@ -177,9 +194,29 @@ impl Stage {
         stage
     }
 
-    /// Puts a program called `name` where Maia looks for programs.
-    pub fn tool(&self, name: &str, script: &str) {
-        maia_testkit::stand_in(&self.folder.path().join("tools"), name, script);
+    /// Puts a program called `name` where Maia looks for programs, and says where that is.
+    pub fn tool(&self, name: &str, script: &str) -> PathBuf {
+        maia_testkit::stand_in(&self.folder.path().join("tools"), name, script)
+    }
+
+    /// The same for one that writes what it was given, a line each, to the returned file.
+    pub fn noting(&self, name: &str) -> (PathBuf, PathBuf) {
+        let out = self.folder.path().join(format!("{name}.out"));
+        let script = format!(
+            "printf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'",
+            out.display()
+        );
+        (self.tool(name, &script), out)
+    }
+
+    /// Gives the window a terminal, which writes to the returned file where it was opened, what it
+    /// was given, and the script in that.
+    pub fn terminal_tool(&self) -> PathBuf {
+        let out = self.folder.path().join("terminal.out");
+        for name in TERMINALS {
+            self.tool(name, &TERMINAL.replace("OUT", out.to_str().unwrap()));
+        }
+        out
     }
 
     /// Lets the window use these programs of the computer. False when one is not there: then
@@ -189,15 +226,22 @@ impl Stage {
         tools.iter().all(|tool| maia_testkit::lend(&there, tool))
     }
 
+    /// The same for ImageMagick, which has had two names.
+    pub fn lend_magick(&self) -> bool {
+        let there = maia_testkit::needs_one(&["magick", "convert"]);
+        there.is_some_and(|name| match name {
+            "convert" => self.lend(&["convert", "identify"]),
+            name => self.lend(&[name]),
+        })
+    }
+
     /// Makes an application that opens files of `kind` and writes what it was given to the
-    /// returned file.
-    pub fn application(&self, id: &str, name: &str, kind: &str) -> PathBuf {
-        let out = self.folder.path().join(format!("{id}.out"));
-        let script = format!(
-            "printf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'",
-            out.display()
-        );
-        let script = maia_testkit::stand_in(&self.folder.path().join("tools"), id, &script);
+    /// returned file. None on a system that knows its programs itself: a test starts none of those.
+    pub fn application(&self, id: &str, name: &str, kind: &str) -> Option<PathBuf> {
+        if !can::JOIN {
+            return None;
+        }
+        let (script, out) = self.noting(id);
         let folder = self.path(".local/share/applications");
         std::fs::create_dir_all(&folder).unwrap();
         let entry = format!(
@@ -205,7 +249,8 @@ impl Stage {
             script.display()
         );
         std::fs::write(folder.join(format!("{id}.desktop")), entry).unwrap();
-        out
+        self.window.state.engines.catalogue.refresh();
+        Some(out)
     }
 
     /// What was written to `path` by a program that was started, once it is there.
@@ -321,12 +366,12 @@ impl Stage {
     }
 
     /// The keys that are held with others, by their names or as in [`MEANT`]. `ctrl` is the one
-    /// that commands are given with, Command on macOS.
+    /// that commands are given with, Command on macOS, and `control` the one of that name.
     pub fn mods_of(keys: &str) -> Mods {
         let one = |key: &str| match key {
             "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
-            "ctrl" => Mods::CMD | Mods::CTRL,
-            "control" => Mods::CTRL,
+            "control" if CONTROL_APART => Mods::CTRL,
+            "ctrl" | "control" => Mods::CMD | Mods::CTRL,
             "shift" => Mods::SHIFT,
             "alt" => Mods::ALT,
             key => {
@@ -343,7 +388,7 @@ impl Stage {
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" | "shift" | "alt" | "switch" | "tabs" => {}
+                "ctrl" | "shift" | "alt" | "switch" | "apart" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,
@@ -430,6 +475,14 @@ impl Stage {
     pub fn at(&self, key: &str) -> (f32, f32) {
         let found = self.window.find(key);
         found.unwrap_or_else(|| panic!("no {key}"))
+    }
+
+    pub fn middle_click(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.window.pointer_move(x, y);
+        self.window.button_down(x, y, PointerButton::Middle);
+        self.window.button_up(x, y, PointerButton::Middle);
+        self.rest();
     }
 
     pub fn right_click(&mut self, key: &str) {

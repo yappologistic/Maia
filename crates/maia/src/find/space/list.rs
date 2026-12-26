@@ -3,14 +3,14 @@
 use maia_base::say;
 use maia_find::growth;
 use maia_find::space::{Item, Key as Piece, percent};
-use maia_ui::{Look, check, dot, icons, line, spinner, style};
+use maia_ui::{Inks, Look, check, dot, icons, line, spinner, style};
 use rune::{Color, El, Tx};
 
 use super::ring::shade;
 use super::{LIST, SpaceUsed, on};
 use crate::app::App;
 use crate::dialog::News;
-use crate::find::rows::{self, inks, nothing, row, rows_alone};
+use crate::find::rows::{self, nothing, row, rows_alone};
 use crate::panels::Id;
 
 const HIGH: f32 = 34.0;
@@ -111,7 +111,11 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
     };
     let look = &app.look;
     let here = at == page.space.cursor();
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let name = item.name.to_string_lossy().into_owned();
     let on_it = page.space.is_checked(item);
     // What takes nothing has no slice.
@@ -191,7 +195,11 @@ fn changed(look: &Look, page: &SpaceUsed, item: &Item, here: bool) -> Option<El>
     let change = page.space.change(item)?;
     let words = growth::change(change);
     let c = &look.colors;
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     // On the row with the keyboard the inks are those of the selection.
     let color = match words.as_str() {
         "same" => faint,
@@ -212,7 +220,7 @@ fn changed(look: &Look, page: &SpaceUsed, item: &Item, here: bool) -> Option<El>
 fn grew(look: &Look, page: &SpaceUsed, item: &Item, here: bool) -> Option<El> {
     let (then, now) = (page.space.earlier(item)?, item.size?);
     let c = &look.colors;
-    let (_, faint) = inks(look, here);
+    let Inks { more: faint, .. } = look.colors.inks(here);
     #[expect(clippy::cast_precision_loss, reason = "a bar is a few points long")]
     let long = |size: u64| size as f32 / page.space.peak().max(1) as f32 * BAR;
     let kept = long(then.min(now));

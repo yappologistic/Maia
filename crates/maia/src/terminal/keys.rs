@@ -6,7 +6,8 @@ use maia_config::keys::{CONTROL_APART, Match};
 use maia_term::Key as Told;
 use rune::{Ime, Key, KeyEvent, Mods, Tx};
 
-use super::{FIND, modifiers, paste};
+use super::paste::paste;
+use super::{FIND, modifiers};
 use crate::app::App;
 use crate::keys;
 

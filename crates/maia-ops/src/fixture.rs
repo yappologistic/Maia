@@ -18,6 +18,7 @@ use maia_base::folder::Folder;
 use maia_base::names::unfit;
 use maia_base::tool::Tools;
 use maia_base::{Wake, paths};
+use maia_testkit::found;
 
 pub(crate) use disks::Disk;
 
@@ -78,11 +79,7 @@ impl Fixture {
         let top = f.root.parent().unwrap().to_owned();
         let at = top.join("caseless");
         fs::create_dir(&at).unwrap();
-        f.disk = Disk::caseless(&at);
-        if f.disk.is_none() {
-            eprintln!("no disk without case can be mounted: skipped");
-            return None;
-        }
+        f.disk = Some(Disk::caseless(&at)?);
         f.trash = Trash::at(&top.join("Trash"), std::slice::from_ref(&at));
         f.engine = Engine::new(f.trash.clone(), Tools::system(), Wake::none());
         Some((f, at))
@@ -95,6 +92,11 @@ impl Fixture {
     pub(crate) fn path(&self, name: &str) -> PathBuf {
         // Each name for itself, as paths are written with another letter between them elsewhere.
         self.root.iter().chain(Path::new(name)).collect()
+    }
+
+    /// `far`, for a test that is about nothing else.
+    pub(crate) fn other_disk(&self) -> Option<&PathBuf> {
+        found("a second disk", self.far.as_ref())
     }
 
     /// The odder of two names, where the system takes it.

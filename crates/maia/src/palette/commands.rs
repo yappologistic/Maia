@@ -3,14 +3,14 @@
 use maia_base::command_key;
 use maia_config::Command;
 use maia_config::commands::Category;
-use maia_ui::{IconButton, Part, badge, found, icons, key_caps, line, rail, style};
+use maia_ui::{IconButton, Inks, Part, badge, found, hairline, icons, key_caps, line, rail, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
 use super::signs::{of_category, sign};
 use super::{Typed, rank};
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, HEAD, How, ROW, Row};
+use crate::finder::{self, Finder, Finds, HEAD, How, ROW, Row, Shown};
 use crate::options::keys::KeyEditor;
 
 /// An alias typed in full is what is meant, whatever else fits.
@@ -156,7 +156,7 @@ impl Commands {
         app.in_dialog(|finder: &mut Finder<Self>, app| {
             finder.kind.shelf = shelf;
             finder.kind.look(app);
-            finder.mark(0);
+            finder.begin();
             News::Some
         });
     }
@@ -256,7 +256,8 @@ impl Finds for Commands {
         }
     }
 
-    fn row(&self, app: &App, at: usize, typed: &Typed, marked: bool) -> Row {
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let Shown { typed, inks, .. } = shown;
         let look = &app.look;
         let c = &look.colors;
         let command = match self.lines.get(at) {
@@ -266,35 +267,34 @@ impl Finds for Commands {
         };
         let info = command.info();
         let can = app.can(command);
-        let ink = if can { c.ink } else { c.faint };
+        let ink = if can { inks.name } else { inks.off };
         let name = found(
-            look,
             info.title,
-            &typed.places(info.title),
+            &Typed::new(typed).places(info.title),
             style::TEXT,
-            ink,
+            Inks { name: ink, ..inks },
         );
         let alias = app.saved.aliases.get(info.id);
         let alias = alias.map(|alias| badge(look, alias.clone(), c.accent_text).a11y_hidden());
         let on = (app.is_on(command) == Some(true))
             .then(|| rune::icon(&icons::CHECK, 14.0).color(c.accent_text));
         let across = !typed.is_empty() && self.shelf == Shelf::All;
-        let of = across.then(|| line(info.category.title(), style::META, c.faint).a11y_hidden());
+        let of = across.then(|| line(info.category.title(), style::META, inks.more).a11y_hidden());
         let caps = app.keymap.bindings(command).iter().take(2).map(|binding| {
             let keys: Vec<String> = binding.iter().flat_map(|chord| chord.parts()).collect();
             key_caps(look, &keys)
         });
         let caps = rune::row().gap(8.0).children(caps);
         let parts = std::iter::once(rune::icon(sign(command), 16.0).color(if can {
-            c.quiet
+            inks.more
         } else {
-            c.faint
+            inks.off
         }))
         .chain([name.shrink()])
         .chain(alias)
         .chain(on)
         .chain(of)
-        .chain([rune::spacer(), buttons(app, command, marked), caps]);
+        .chain([rune::spacer(), buttons(app, command, shown.marked), caps]);
         Row::new(info.title, parts.collect())
     }
 
@@ -395,16 +395,25 @@ impl Finds for Commands {
         ]
     }
 
-    fn about(&self, app: &App, at: Option<usize>) -> (String, bool) {
-        let Some(command) = at.and_then(|at| self.at(at)) else {
-            return Default::default();
-        };
-        let about = command.info().about;
-        let words = if app.can(command) {
-            about.to_owned()
-        } else {
-            format!("Not possible here. {about}")
-        };
-        (words, false)
+    /// What the marked one does, on a line of its own: beside the keys most would be cut off.
+    fn note(&self, app: &App, at: Option<usize>) -> Option<El> {
+        let look = &app.look;
+        let told = at.and_then(|at| self.at(at)).map(|command| {
+            let about = command.info().about;
+            if app.can(command) {
+                about.to_owned()
+            } else {
+                format!("Not possible here. {about}")
+            }
+        });
+        let told = line(told.unwrap_or_default(), style::META, look.colors.quiet);
+        let told = told.role("status").shrink().min_w(0.0);
+        let row = rune::row().w_full().h(ROW).px(18.0).items_center();
+        Some(
+            rune::col()
+                .w_full()
+                .child(hairline(look))
+                .child(row.child(told)),
+        )
     }
 }

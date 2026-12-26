@@ -18,7 +18,7 @@ use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::common::{labelled, sign, to_be_typed};
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::find::ask;
 use crate::jobs::Asked;
 use crate::keys;
@@ -236,7 +236,7 @@ impl Taken {
         let field = TextField::new(look, NAME, edit, "New name")
             .wrong(wrong.is_some())
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| it.name.get_or_insert_default()),
+                |app: &mut App| app.field_in(|it: &mut Self| it.name.get_or_insert_default()),
                 |_: &mut App, _: &mut Tx| {},
                 |app: &mut App, _: &mut Tx| app.answer_name(),
             );

@@ -290,7 +290,7 @@ impl Scene<'_> {
                 .items_center()
                 .radius(look.corner(style::CONTROL))
                 .child(sign)
-                .child(found(look, name, &marks, style::TEXT, c.ink).grow(1.0))
+                .child(found(name, &marks, style::TEXT, c.inks(false)).grow(1.0))
                 .child(end);
             if at == 0 { row.fill(c.hover) } else { row }
         });

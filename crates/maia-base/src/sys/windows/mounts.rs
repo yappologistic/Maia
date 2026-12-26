@@ -77,6 +77,8 @@ fn written(wide: &[u16]) -> String {
 }
 
 pub(crate) fn space(path: &Path) -> io::Result<(u64, u64)> {
+    // Only folders are answered for.
+    let path = path.parent().filter(|_| path.is_file()).unwrap_or(path);
     let path = wide::path(path)?;
     let (mut free, mut all) = (0, 0);
     // SAFETY: the path ends in a nul, and all live through the call.

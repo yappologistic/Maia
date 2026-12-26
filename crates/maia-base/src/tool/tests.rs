@@ -59,7 +59,7 @@ fn a_confined_program_changes_only_what_it_may() {
 
 #[test]
 fn a_confined_program_reaches_nobody() {
-    if !crate::can::CONFINE || !Tools::system().have("bash") {
+    if !crate::can::CONFINE || !maia_testkit::needs(&["bash"]) {
         return;
     }
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -183,6 +183,8 @@ fn stand_ins_hide_the_system() {
     let nothing = std::env::temp_dir().join("maia-no-such-tools");
     assert!(!Tools::stand_ins(&nothing).have("sh"));
     assert!(Tools::system().have("sh"));
+    assert!(Tools::stand_ins(&nothing).reach_the_system().is_err());
+    assert!(Tools::system().reach_the_system().is_ok());
     assert!(!Tools::system().have("./sh") && !Tools::stand_ins(&nothing).have("bin/sh"));
     let shell = if cfg!(windows) { "cmd" } else { "sh" };
     let shell = Tools::system().find_trusted(shell).unwrap();

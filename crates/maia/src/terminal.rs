@@ -7,6 +7,7 @@
 mod draw;
 mod keys;
 mod pane;
+mod paste;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -162,6 +163,18 @@ impl Terminal {
         let new = found != self.link;
         self.link = found;
         new
+    }
+
+    /// Where the link under the pointer leads, when its words say something else, and whether it is
+    /// in the upper half of the screen.
+    fn leads(&self) -> Option<(&str, bool)> {
+        let (span, goal) = self.link.as_ref()?;
+        let Goal::Address { address, is_read } = goal else {
+            return None;
+        };
+        let view = self.view.as_ref().filter(|_| !is_read)?;
+        let is_high = span.from.row - view.first.min(span.from.row) < u64::from(view.size.rows / 2);
+        Some((address, is_high))
     }
 
     /// Draws the selection out to the pointer.
@@ -339,7 +352,7 @@ impl App {
     fn open_goal(&mut self, goal: Goal) {
         let launcher = Arc::clone(&self.engines.launcher);
         let (path, line) = match goal {
-            Goal::Address(address) => {
+            Goal::Address { address, .. } => {
                 let open = move || launcher.open_address(&address, None).err();
                 return self.launching.push(self.engines.errand(open));
             }
@@ -377,20 +390,6 @@ impl App {
         if let Some(text) = chosen.filter(|text| !text.is_empty()) {
             tx.copy(text);
         }
-    }
-
-    fn type_pasted(&mut self, text: &str, tx: &mut Tx) {
-        if text.is_empty() {
-            return;
-        }
-        let Some(shell) = self.terminal.shells.shown() else {
-            return;
-        };
-        if !shell.paste(text) {
-            self.notices
-                .complain("The program in the terminal takes no more text just now");
-        }
-        self.terminal.stir(tx.clock());
     }
 
     /// The person's own terminal, in the folder shown.
@@ -523,13 +522,6 @@ impl Terminal {
         tx.wake_after_key(PULL, Duration::from_millis(40));
         true
     }
-}
-
-/// Types the text that was copied.
-fn paste(tx: &mut Tx) {
-    tx.read_clipboard(|app: &mut App, held: &rune::ClipboardContent, tx| {
-        app.type_pasted(held.text(), tx);
-    });
 }
 
 /// The keys held, as programs in a terminal know them.

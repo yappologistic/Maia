@@ -237,6 +237,26 @@ fn the_last_folder_of_a_path_is_worth_more_than_an_empty_field() {
 }
 
 #[test]
+fn the_folder_one_is_in_is_said_whole_before_those_above_it() {
+    let above = "OWMGDVXNZH.WOMAQMWG";
+    let last = "Garden";
+    let folder = format!("{above}/{last}/a.txt");
+    let wide_of = |window: f32| {
+        let mut stage = Stage::sized((window, 600.0), &[&folder]);
+        stage.go(&format!("{above}/{last}"));
+        assert_eq!(crumbs(&stage).last().unwrap(), last);
+        let step = stage.path(&format!("{above}/{last}"));
+        stage.rect(&format!("crumb/{}", step.display()))[2]
+    };
+    let whole = wide_of(1600.0);
+    for window in (700..1200).step_by(20) {
+        #[expect(clippy::cast_precision_loss, reason = "a small number")]
+        let wide = wide_of(window as f32);
+        assert!(wide > whole - 0.5, "{wide} of {whole} at {window}");
+    }
+}
+
+#[test]
 fn the_wheel_opens_places_behind_whatever_it_does_to_items() {
     let mut stage = stage();
     stage.app().settings.middle_click = maia_config::settings::MiddleClick::OpenInSplit;

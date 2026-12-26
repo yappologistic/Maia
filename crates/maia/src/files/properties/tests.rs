@@ -33,11 +33,8 @@ fn the_facts_of_a_file_and_of_the_folder_when_nothing_is_chosen() {
     }
     assert_eq!(stage.shows("0644  -rw-r--r--"), can::PERMISSIONS);
     stage.click("properties/copy");
-    let folder = stage.path("");
-    assert_eq!(
-        stage.copied(),
-        folder.to_str().unwrap().trim_end_matches('/')
-    );
+    let folder = stage.folder.path().join("home");
+    assert_eq!(stage.copied(), folder.to_str().unwrap());
     stage.click("properties/no");
     stage.press("escape");
     stage.app().tab_mut().choice.clear();
@@ -107,9 +104,9 @@ fn what_is_in_a_folder_changes_only_when_that_is_wanted() {
 #[test]
 fn a_checksum_is_compared_with_the_one_that_is_pasted() {
     let mut stage = open(&["a.txt"], &["a.txt"]);
-    if !stage.lend(&["sha256sum"]) {
-        return;
-    }
+    // A system has one of them, or does it without a program.
+    stage.lend(&["sha256sum"]);
+    stage.tool("shasum", "exec /usr/bin/shasum \"$@\"");
     stage.click("properties/sha");
     assert!(stage.shows(SHA));
     stage.click("properties/copy-sum");
@@ -142,8 +139,13 @@ fn tags_and_programs_open_over_it() {
     stage.click("properties/tags");
     assert!(stage.shows("Tags"));
     stage.press("escape");
-    assert!(stage.shows("Permissions"));
-    stage.click("properties/opens");
-    stage.press("escape");
-    assert!(stage.shows("Permissions"));
+    assert!(stage.app().dialog_as::<Properties>().is_some());
+    let can_change = stage.window.find("properties/opens").is_some();
+    assert_eq!(can_change, can::SET_PROGRAMS);
+    if can_change {
+        stage.click("properties/opens");
+        assert!(stage.app().dialog_as::<Properties>().is_none());
+        stage.press("escape");
+    }
+    assert!(stage.app().dialog_as::<Properties>().is_some());
 }

@@ -11,7 +11,7 @@ fn open(folder: PathBuf, git: Option<Git>, recent: Vec<PathBuf>) -> QuickOpen {
 }
 
 fn rows(quick: &QuickOpen) -> Vec<String> {
-    let rows = quick.rows().into_iter();
+    let rows = quick.rows();
     rows.map(slashed).collect()
 }
 
