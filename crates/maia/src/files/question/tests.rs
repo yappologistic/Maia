@@ -160,6 +160,27 @@ fn a_question_left_open_waits_on_the_card_of_its_job() {
     assert_eq!((it.sizes(), it.trashed()), (OLD, 0));
 }
 
+/// The most common answers are on the card itself, and a double click gives only one of them.
+#[test]
+fn the_card_of_a_job_takes_an_answer() {
+    let mut it = Asked::new(false);
+    it.0.press("escape");
+    it.0.click("transfers");
+    assert!(it.0.shows("“Garden plan.pdf” is already in Allotment"));
+    let id = it.0.app().jobs.running[0].job.id;
+    let replace = it.0.at(&format!("job/{id}/Replace"));
+    it.0.double_click(replace);
+    it.0.rest();
+    assert_eq!((it.sizes(), it.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
+    it.0.pause();
+    it.0.click(&format!("job/{id}/Skip"));
+    it.0.pause();
+    it.0.click(&format!("job/{id}/Keep Both"));
+    it.0.rest();
+    assert_eq!((it.sizes(), it.trashed()), ([NEW[0], OLD[1], OLD[2]], 1));
+    assert_eq!(it.size("Seeds (1).csv"), NEW[2]);
+}
+
 #[test]
 fn what_is_typed_as_it_comes_up_answers_nothing() {
     let mut it = Asked::new(false);

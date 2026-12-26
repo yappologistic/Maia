@@ -1,0 +1,8 @@
+//! What this system can do, for what is only on the screen where it works.
+
+/// A program that opens a stranger's file can be kept from the network and from changing files.
+pub const CONFINE: bool = true;
+/// Files have an owner, a group and permission bits.
+pub const PERMISSIONS: bool = true;
+/// A job can be done again as the administrator.
+pub const ADMINISTRATOR: bool = false;

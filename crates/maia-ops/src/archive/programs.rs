@@ -6,14 +6,11 @@
 //! for an option and there may be any number of them.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
-use std::io::{self, Write};
-use std::os::fd::AsRawFd;
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use maia_base::tool::{Tool, Tools};
-use rustix::fs::{MemfdFlags, memfd_create};
 
 use super::names::{SINGLE, ends, ends_in};
 
@@ -80,31 +77,24 @@ pub(super) fn suits_seven(archive: &Path) -> bool {
     ends_in(archive.file_name().unwrap_or_default(), &kinds)
 }
 
-/// A list of names for a program to read, kept in memory and gone with the program.
+/// A list of names for a program to read.
 #[derive(Debug)]
-pub(super) struct Names(File);
+pub(super) struct Names(Vec<u8>);
 
 impl Names {
     /// Each name ended by `end`.
-    pub(super) fn new<N: AsRef<OsStr>>(
-        names: impl IntoIterator<Item = N>,
-        end: u8,
-    ) -> io::Result<Self> {
-        let file = File::from(memfd_create("names", MemfdFlags::CLOEXEC)?);
-        let mut out = io::BufWriter::new(&file);
+    pub(super) fn new<N: AsRef<OsStr>>(names: impl IntoIterator<Item = N>, end: u8) -> Self {
+        let mut list = Vec::new();
         for name in names {
-            out.write_all(name.as_ref().as_bytes())?;
-            out.write_all(&[end])?;
+            list.extend(name.as_ref().as_encoded_bytes());
+            list.push(end);
         }
-        out.flush()?;
-        drop(out);
-        Ok(Self(file))
+        Self(list)
     }
 
     /// Gives it to `tool`, as its next argument.
-    pub(super) fn hand_to(self, tool: Tool) -> Tool {
-        let path = format!("/proc/self/fd/{}", self.0.as_raw_fd());
-        tool.hand(self.0).arg(path)
+    pub(super) fn hand_to(self, tool: Tool) -> io::Result<Tool> {
+        tool.file(&self.0)
     }
 }
 

@@ -204,6 +204,11 @@ pub fn card(app: &App, panel: &Panel, room: [f32; 2]) -> Option<(El, f32)> {
     let id = panel.id;
     let high = app.readme_height(panel, room)?;
     let readme = app.inspect.readmes.get(&id)?;
+    // The preview shows it already, and all of it.
+    let shown = app.inspect.now(id).filter(|_| panel.inspector);
+    if shown.map(|now| &now.subject.path) == readme.file.as_ref().map(|(path, _)| path) {
+        return None;
+    }
     let document = readme.document.as_ref()?;
     let look = &app.look;
     let c = &look.colors;

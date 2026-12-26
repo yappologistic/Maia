@@ -19,7 +19,7 @@ use crate::popup::Lines;
 /// Room at both sides of a cell.
 const PAD: f32 = 10.0;
 /// More than the letters need above and below them.
-const AIR: f32 = 6.0;
+const AIR: f32 = 3.0;
 
 /// A table that is shown.
 pub struct Grid {
@@ -48,6 +48,11 @@ impl Columns {
 
     fn high(&self) -> f32 {
         self.letters.high + AIR
+    }
+
+    /// How high the heads of the columns are, which are pressed.
+    fn head_high(&self) -> f32 {
+        self.high().max(24.0)
     }
 
     /// The column at a point from the start of the row, or the nearest.
@@ -129,7 +134,7 @@ impl Grid {
             wide: columns.wide(),
             pad: 0.0,
             version: self.version,
-            head: Some((head, columns.high() + 1.0)),
+            head: Some((head, columns.head_high() + 1.0)),
             at_end: false,
         };
         let row = move |app: &App, row: usize| {
@@ -163,7 +168,7 @@ impl Grid {
             rune::row()
                 .key(format!("c{column}"))
                 .pin(Some(columns.first + start), Some(0.0), None, None)
-                .size(wide, columns.high())
+                .size(wide, columns.head_high())
                 .px(PAD)
                 .items_center()
                 .fill(if is_in { c.selected } else { c.sheet })
@@ -191,7 +196,7 @@ impl Grid {
         });
         let corner = rune::el()
             .key("corner")
-            .size(columns.first, columns.high())
+            .size(columns.first, columns.head_high())
             .fill(c.sheet)
             .sticky_left(0.0)
             .role("button")
@@ -206,7 +211,7 @@ impl Grid {
             .child(
                 rune::row()
                     .w_full()
-                    .h(columns.high())
+                    .h(columns.head_high())
                     .children(cells)
                     .child(corner),
             )

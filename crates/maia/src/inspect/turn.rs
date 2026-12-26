@@ -29,12 +29,8 @@ use crate::panels::Id;
 const SLOW: WakeKey = WakeKey::new(40);
 /// The first of the numbers for what moves in previews, one for each panel.
 const MOVES: u64 = 1 << 32;
-/// While the keyboard goes on faster than this, nothing is read.
-const RESTS: Duration = Duration::from_millis(70);
 /// How long the last preview stays while the next one is read.
-pub(super) const STAYS: Duration = Duration::from_millis(150);
-/// When it is said that it is still being read.
-pub(super) const TAKES_LONG: Duration = Duration::from_millis(350);
+const STAYS: Duration = Duration::from_millis(150);
 
 /// Previews in the whole window.
 pub struct Inspect {
@@ -113,8 +109,8 @@ pub struct Inspector {
     pub now: Option<Now>,
     /// What will be shown.
     pub coming: Option<Coming>,
-    /// What was wanted last, and since when.
-    wanted: Option<(Version, Instant)>,
+    /// What was wanted last.
+    wanted: Option<Version>,
 }
 
 /// A file that is shown.
@@ -133,11 +129,10 @@ pub struct Now {
 pub struct Coming {
     /// The file.
     pub subject: Subject,
-    /// Since when.
-    pub since: Instant,
-    /// When it begins to be read.
-    due: Instant,
-    reading: Option<Receiver<Loaded>>,
+    /// The last preview does not stand for it any longer.
+    pub is_late: bool,
+    since: Instant,
+    reading: Receiver<Loaded>,
     cancel: Cancel,
 }
 
@@ -370,21 +365,15 @@ impl App {
         }
         let subject = self.subject_of(id);
         let version = subject.as_ref().map(Subject::version);
-        let now = Instant::now();
         let inspector = self.inspect.open.entry(id).or_default();
-        let last = inspector.wanted.as_ref().map(|(version, _)| version);
-        if last == version.as_ref() {
-            self.begin_to_read(id);
+        if inspector.wanted == version {
             return false;
         }
         let Some((subject, version)) = subject.zip(version) else {
             *inspector = Inspector::default();
             return true;
         };
-        // The first one after a while is read at once, others when the keyboard rests.
-        let since = inspector.wanted.as_ref().map(|(_, since)| *since);
-        let hurries = since.is_some_and(|since| since.elapsed() < RESTS);
-        inspector.wanted = Some((version, now));
+        inspector.wanted = Some(version);
         if let Some(shown) = &mut inspector.now
             && shown.subject.path == subject.path
             && let Some(show) = &mut shown.show
@@ -394,43 +383,28 @@ impl App {
             inspector.coming = None;
             return true;
         }
-        inspector.coming = Some(Coming {
-            subject,
-            since: now,
-            due: if hurries { now + RESTS } else { now },
-            reading: None,
-            cancel: Cancel::new(),
-        });
-        self.begin_to_read(id);
+        let coming = self.read(subject);
+        self.inspect.open.entry(id).or_default().coming = Some(coming);
+        self.inspect.wake_for(SLOW, STAYS);
         // Nothing is different yet: the last preview stays for a moment.
         false
     }
 
-    /// Begins to read what is to come, once the keyboard rests on it.
-    fn begin_to_read(&mut self, id: Id) {
-        let coming = self.inspect.of(id).and_then(|it| it.coming.as_ref());
-        let Some(due) = coming
-            .filter(|coming| coming.reading.is_none())
-            .map(|coming| coming.due)
-        else {
-            return;
-        };
-        let left = due.saturating_duration_since(Instant::now());
-        if !left.is_zero() {
-            self.inspect.wake_for(SLOW, left);
-            return;
-        }
-        let loader = self.loader();
-        let coming = self.inspect.open.get_mut(&id);
-        if let Some(coming) = coming.and_then(|it| it.coming.as_mut()) {
-            let (subject, cancel) = (coming.subject.clone(), coming.cancel.clone());
-            let read = move || loader.load(subject, &cancel);
-            coming.reading = Some(self.engines.errand(read));
-            self.inspect.wake_for(SLOW, STAYS);
+    /// Begins to read `subject`.
+    fn read(&self, subject: Subject) -> Coming {
+        let (loader, cancel) = (self.loader(), Cancel::new());
+        let (what, stops) = (subject.clone(), cancel.clone());
+        let read = move || loader.load(what, &stops);
+        Coming {
+            subject,
+            is_late: false,
+            since: Instant::now(),
+            reading: self.engines.preview(cancel.clone(), read),
+            cancel,
         }
     }
 
-    /// Takes in what was read, or says that it takes long.
+    /// Takes in what was read, or lets the last preview go when it takes long.
     fn take_loaded(&mut self, id: Id) -> bool {
         let number = self.number();
         let Some(inspector) = self.inspect.open.get_mut(&id) else {
@@ -439,10 +413,9 @@ impl App {
         let Some(coming) = &mut inspector.coming else {
             return false;
         };
-        let answer = coming.reading.as_ref().map(Receiver::try_recv);
         let thumbnails = &self.engines.pictures.thumbnails;
-        match answer {
-            Some(Ok(loaded)) => {
+        match coming.reading.try_recv() {
+            Ok(loaded) => {
                 let Loaded {
                     subject,
                     mut show,
@@ -473,19 +446,19 @@ impl App {
                 self.inspect.then(Tx::instant);
                 true
             }
-            Some(Err(TryRecvError::Disconnected)) => {
+            Err(TryRecvError::Disconnected) => {
                 inspector.coming = None;
                 true
             }
-            Some(Err(TryRecvError::Empty)) | None => {
-                let since = coming.since.elapsed();
-                let next = [STAYS, TAKES_LONG].into_iter().find(|due| *due > since);
-                if let Some(due) = next {
-                    self.inspect.wake_for(SLOW, due.saturating_sub(since));
+            Err(TryRecvError::Empty) if coming.is_late => false,
+            Err(TryRecvError::Empty) => {
+                let left = STAYS.saturating_sub(coming.since.elapsed());
+                if !left.is_zero() {
+                    self.inspect.wake_for(SLOW, left);
+                    return false;
                 }
-                // Drawn anew at both moments; between them nothing changes, and a frame more
-                // or less costs nothing.
-                since >= STAYS && since < TAKES_LONG + STAYS
+                coming.is_late = true;
+                true
             }
         }
     }
@@ -565,9 +538,9 @@ mod tests {
         let loaded = app.loader().load(subject.clone(), &Cancel::new());
         app.inspect.open.get_mut(&id).unwrap().coming = Some(Coming {
             subject,
+            is_late: false,
             since: now,
-            due: now,
-            reading: Some(reading),
+            reading,
             cancel: Cancel::new(),
         });
         app.begin_editing(id);

@@ -422,6 +422,9 @@ told what to do by [any program](https://example.org/lamp).
    - Turn it off again with `lamp off`.
 3. See [what else it can do](#commands).
 
+- [x] Has a switch
+- [ ] Has a remote control
+
 > It gets warm. Leave a hand's width of air around it.
 
 ```rust
@@ -436,9 +439,6 @@ lamp.turn(true); // it glows
 | `on`    | Turns it on         |   1.0 |
 | `dim`   | Makes it half as light | 1.2 |
 | `off`   | Turns it off        |   1.0 |
-
-- [x] Has a switch
-- [ ] Has a remote control
 ";
 
 /// Values in one another.

@@ -90,7 +90,7 @@ pub fn compare(old: &Path, new: &Path, tools: &Tools, cancel: &Cancel) -> Result
     // git says 1 when they differ, and also when it cannot read one.
     if text.is_empty() {
         let complaint = complaint(&mut git);
-        let status = git.0.wait().map_err(failed)?;
+        let status = git.child.wait().map_err(failed)?;
         if status.success() {
             return Ok(Diff::default());
         }
@@ -122,7 +122,7 @@ pub fn compare(old: &Path, new: &Path, tools: &Tools, cancel: &Cancel) -> Result
 /// Reads what git prints, up to as much as is shown.
 fn read(git: &mut Running, cancel: &Cancel) -> Result<Vec<u8>, Refused> {
     let begun = Instant::now();
-    let Some(mut pipe) = git.0.stdout.take() else {
+    let Some(mut pipe) = git.child.stdout.take() else {
         return Ok(Vec::new());
     };
     let nap = Timespec::try_from(Duration::from_millis(50)).ok();
@@ -154,7 +154,7 @@ fn read(git: &mut Running, cancel: &Cancel) -> Result<Vec<u8>, Refused> {
 
 fn complaint(git: &mut Running) -> String {
     let mut bytes = Vec::new();
-    if let Some(pipe) = git.0.stderr.take() {
+    if let Some(pipe) = git.child.stderr.take() {
         let _ = pipe.take(4096).read_to_end(&mut bytes);
     }
     String::from_utf8_lossy(&bytes).into_owned()

@@ -3,6 +3,7 @@
 use maia_base::say;
 use maia_config::Command;
 use maia_config::settings::InspectorLayout;
+use maia_fs::kind::Kind;
 use maia_ui::{IconButton, Item, empty, hairline, icons, line, spinner, style};
 use rune::{El, PointerEvent, Tx, WheelEvent};
 
@@ -10,7 +11,7 @@ use super::facts::{EDGE, facts};
 use super::options::USUAL;
 use super::show::{Place, Show};
 use super::subject::Subject;
-use super::turn::{Inspector, STAYS, TAKES_LONG};
+use super::turn::Inspector;
 use crate::app::App;
 use crate::beside::{Beside, Line};
 use crate::frame::Rect;
@@ -20,7 +21,7 @@ use crate::panels::Id;
 use crate::popup::Lines;
 
 /// The height of the name above a preview.
-const HEAD: f32 = 50.0;
+const HEAD: f32 = 46.0;
 /// The least width of a list and of an inspector that are beside each other.
 const LEAST_WIDE: f32 = 180.0;
 /// The least height of a list, and of an inspector below it, which has its name and its foot.
@@ -99,10 +100,7 @@ pub fn beside(app: &App, panel: &Panel, room: Rect) -> Option<Result<Beside, El>
 fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let slow = inspector.coming.as_ref().filter(|coming| {
-        inspector.now.is_none() && coming.since.elapsed() >= TAKES_LONG
-            || coming.since.elapsed() >= STAYS
-    });
+    let slow = inspector.coming.as_ref().filter(|coming| coming.is_late);
     let subject = match (slow, &inspector.now) {
         (Some(coming), _) => Some(&coming.subject),
         (None, Some(now)) => Some(&now.subject),
@@ -139,8 +137,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
     let room = [size[0], (size[1] - HEAD - 1.0).max(0.0)];
     let now = inspector.now.as_ref().filter(|_| slow.is_none());
     let Some((now, show)) = now.and_then(|now| Some((now, now.show.as_deref()?))) else {
-        let is_long = slow.is_some_and(|coming| coming.since.elapsed() >= TAKES_LONG);
-        let ring = is_long.then(|| spinner(look, 20.0, c.faint));
+        let ring = slow.map(|_| spinner(look, 20.0, c.faint));
         return body.child(rune::col().size(room[0], room[1]).center().children(ring));
     };
     let room = [room[0], (room[1] - style::FOOT - 1.0).max(0.0)];
@@ -150,7 +147,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
         size: room,
     };
     let sized = |size: [f32; 2]| Place { size, ..at };
-    let has_facts = app.inspect.options.facts;
+    let has_facts = app.saved.shows_facts(now.subject.kind);
     let has_letters = show.has_letters();
     let picture = |size: [f32; 2]| {
         rune::el()
@@ -190,7 +187,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
     };
     body.child(main)
         .child(hairline(look))
-        .child(bar_of(app, show, sized(room)))
+        .child(bar_of(app, now.subject.kind, show, sized(room)))
 }
 
 /// The name of the file, what it is, and what can be done with all of them.
@@ -198,7 +195,13 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
     let look = &app.look;
     let c = &look.colors;
     let mut about = subject.what.clone();
-    if let Some(size) = subject.size.filter(|_| subject.special.is_none()) {
+    let holds = || Some(app.engines.totals.get(&subject.path)?.size);
+    let size = if subject.folder {
+        holds()
+    } else {
+        subject.size
+    };
+    if let Some(size) = size.filter(|_| subject.special.is_none()) {
         about = format!("{about} · {}", say::size(size));
     }
     let words = rune::col()
@@ -225,8 +228,12 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
     let has_room = wide > 250.0;
     let find = (has_room && can(Command::FindInPreview))
         .then(|| button(Command::FindInPreview, &icons::SEARCH, "Find"));
-    let edit = (has_room && can(Command::EditInPreview))
-        .then(|| button(Command::EditInPreview, &icons::PENCIL, "Edit here"));
+    let is_small = subject
+        .size
+        .is_some_and(|size| size <= maia_text::edit::LARGEST);
+    let edits = subject.real && is_small && can(Command::EditInPreview);
+    let edit =
+        (has_room && edits).then(|| button(Command::EditInPreview, &icons::PENCIL, "Edit here"));
     let more = IconButton::new(
         look,
         format!("inspector/{id}/more"),
@@ -253,16 +260,12 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
 }
 
 /// The line below a preview: what it says of itself, and the button for the facts.
-fn bar_of(app: &App, show: &dyn Show, at: Place) -> El {
+fn bar_of(app: &App, kind: Kind, show: &dyn Show, at: Place) -> El {
     let look = &app.look;
-    let is_open = app.inspect.options.facts;
     let about = IconButton::new(look, at.key("about"), &icons::INFO, "Details")
         .size(24.0)
-        .on(is_open)
-        .on_press(|app: &mut App, _: &mut Tx| {
-            let options = &mut app.inspect.options;
-            options.facts = !options.facts;
-        })
+        .on(app.saved.shows_facts(kind))
+        .on_press(move |app: &mut App, _: &mut Tx| app.toggle_facts(kind))
         .el();
     rune::row()
         .size(at.size[0], style::FOOT)
@@ -284,6 +287,13 @@ fn bar_of(app: &App, show: &dyn Show, at: Place) -> El {
 }
 
 impl App {
+    /// Opens or closes the facts, for this kind of file from now on.
+    fn toggle_facts(&mut self, kind: Kind) {
+        let shows = !self.saved.shows_facts(kind);
+        self.saved.facts.insert(kind, shows);
+        self.keep_saved();
+    }
+
     /// The menu of the preview in the panel `id`.
     pub(super) fn preview_menu(&mut self, id: Id, tx: &mut Tx) {
         let mut lines = Lines::new();
@@ -291,14 +301,13 @@ impl App {
             show.menu(self, id, &mut lines);
         }
         lines.rule();
+        if let Some(kind) = self.inspect.now(id).map(|now| now.subject.kind) {
+            let details = Item::act("Details")
+                .signed(Some(&icons::INFO))
+                .turned(self.saved.shows_facts(kind));
+            lines.line(details, move |app, _| app.toggle_facts(kind));
+        }
         let options = &self.inspect.options;
-        let details = Item::act("Details")
-            .signed(Some(&icons::INFO))
-            .turned(options.facts);
-        lines.line(details, |app, _| {
-            let options = &mut app.inspect.options;
-            options.facts = !options.facts;
-        });
         lines.rule().head("Preview at");
         for (label, icon, place) in [
             ("The Better Side", None, InspectorLayout::Auto),

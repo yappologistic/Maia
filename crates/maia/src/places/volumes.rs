@@ -18,10 +18,6 @@ use rune::Icon;
 
 use crate::place;
 
-/// From these shares on a drive is nearly full, and full.
-const NEARLY: f32 = 0.8;
-const FULL: f32 = 0.95;
-
 /// What a volume is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum On {
@@ -33,17 +29,6 @@ pub enum On {
     Stick,
     /// Another computer.
     Share,
-}
-
-/// How much of a volume is in use, as far as it matters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fill {
-    /// There is room.
-    Fine,
-    /// It is nearly full.
-    Nearly,
-    /// It is as good as full.
-    Full,
 }
 
 /// A drive, or a part of one, or a share that is mounted like one.
@@ -82,26 +67,6 @@ impl Volume {
             On::System | On::Disk => &icons::HARD_DRIVE,
             On::Stick => &icons::USB,
             On::Share => &icons::SERVER,
-        }
-    }
-
-    /// How much of it is in use, from 0 to 1.
-    pub fn used(&self) -> Option<f32> {
-        let [total, free] = self.room.filter(|[total, _]| *total > 0)?;
-        #[expect(
-            clippy::cast_precision_loss,
-            clippy::cast_possible_truncation,
-            reason = "it is drawn a few hundred points wide"
-        )]
-        Some((total.saturating_sub(free) as f64 / total as f64) as f32)
-    }
-
-    /// How that is to be taken.
-    pub fn fill(&self) -> Fill {
-        match self.used().unwrap_or_default() {
-            FULL.. => Fill::Full,
-            NEARLY.. => Fill::Nearly,
-            _ => Fill::Fine,
         }
     }
 
@@ -336,10 +301,7 @@ mod tests {
             panic!("{all:?}");
         };
         assert!(system.is_mounted() && system.room.is_some());
-        assert_eq!(
-            (trip.fill(), trip.about().as_str()),
-            (Fill::Full, "4 B free")
-        );
+        assert_eq!(trip.about(), "4 B free");
         assert_eq!(trip.size(), "96 B of 100 B");
         assert_eq!(unmounted.path, Path::new("maia:drive:/dev/sdc1"));
         assert_eq!(unmounted.about(), format!("{size}, not mounted"));

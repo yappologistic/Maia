@@ -69,6 +69,8 @@ pub struct Beneath {
     keeps: bool,
     /// Those that came while the person was at another one. Each opens when no other is.
     next: VecDeque<Box<dyn Dialog>>,
+    /// The one that is open was not drawn yet.
+    is_new: bool,
 }
 
 impl App {
@@ -76,7 +78,7 @@ impl App {
     pub fn show(&mut self, dialog: impl Dialog) {
         self.popup = None;
         self.beneath = Beneath::default();
-        self.dialog = Some(Box::new(dialog));
+        self.uncover(Box::new(dialog));
     }
 
     /// Opens `dialog` over the one that is open, which comes back when it closes.
@@ -87,7 +89,12 @@ impl App {
             // It is at work now, and is put there once it is done.
             None => self.beneath.keeps = true,
         }
-        self.dialog = Some(Box::new(dialog));
+        self.uncover(Box::new(dialog));
+    }
+
+    fn uncover(&mut self, dialog: Box<dyn Dialog>) {
+        self.beneath.is_new = true;
+        self.dialog = Some(dialog);
     }
 
     /// Opens `dialog`, or once the one that is open is closed: for what was asked for a while ago
@@ -146,6 +153,8 @@ impl App {
             self.popup = None;
             self.dialog = self.beneath.next.pop_front();
         }
+        let is_new = std::mem::take(&mut self.beneath.is_new);
+        self.engines.end_errands(is_new);
         self.with_dialog(|dialog, app| dialog.poll(app, tx)) || comes
     }
 

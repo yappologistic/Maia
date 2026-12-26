@@ -3,7 +3,10 @@
 use std::rc::Rc;
 
 use maia_ui::style;
-use rune::{El, Family, GrowthSpec, ScrollPos, ScrollSpec, TextStyle, VirtualDocumentEndpoint};
+use rune::{
+    El, Family, GrowthSpec, Key, KeyEvent, ScrollPos, ScrollSpec, TextStyle, Tx,
+    VirtualDocumentEndpoint,
+};
 
 use crate::app::App;
 
@@ -158,4 +161,23 @@ pub fn end_of(end: &VirtualDocumentEndpoint) -> Option<(usize, usize)> {
         number.parse::<usize>().ok()
     });
     Some((row?, end.byte_offset()))
+}
+
+/// The keys that move what scrolls under `key`, `line` points at a time.
+pub fn scroll_key(event: &KeyEvent, key: &str, at: ScrollPos, line: f32, tx: &mut Tx) -> bool {
+    if event.mods.ctrl || event.mods.alt {
+        return false;
+    }
+    match &event.key {
+        Key::Up => tx.scroll_to_y(key, at.offset[1] - line),
+        Key::Down => tx.scroll_to_y(key, at.offset[1] + line),
+        Key::Left => tx.scroll_to_x(key, at.offset[0] - line * 2.0),
+        Key::Right => tx.scroll_to_x(key, at.offset[0] + line * 2.0),
+        Key::PageUp => tx.scroll_page(key, -1),
+        Key::PageDown => tx.scroll_page(key, 1),
+        Key::Home => tx.scroll_to_instant(key, 0.0, 0.0),
+        Key::End => tx.scroll_to_bottom_instant(key),
+        _ => return false,
+    }
+    true
 }

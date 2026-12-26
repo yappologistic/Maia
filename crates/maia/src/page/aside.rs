@@ -2,8 +2,8 @@
 //! two has the keyboard.
 
 use maia_config::Command;
-use maia_ui::{IconButton, icons};
-use rune::{El, PointerEvent, Tx};
+use maia_ui::{IconButton, icons, line, style};
+use rune::{El, Icon, PointerEvent, Tx};
 
 use super::Page;
 use crate::app::App;
@@ -99,6 +99,34 @@ pub fn beside(app: &App, panel: &Panel, page: &dyn Page, room: Rect) -> Beside {
         list: [list, room.h],
         line,
     }
+}
+
+/// The bar above a page that is about files: its sign and title, what there is to say, `more`
+/// and the buttons every page has.
+pub fn head(
+    app: &App,
+    id: Id,
+    wide: f32,
+    (icon, title, about): (&'static Icon, String, String),
+    more: impl IntoIterator<Item = El>,
+) -> El {
+    let c = &app.look.colors;
+    let words = rune::col()
+        .grow(1.0)
+        .min_w(0.0)
+        .shrink()
+        .child(line(title, style::LABEL, c.ink).truncate_middle())
+        .children((!about.is_empty()).then(|| line(about, style::META, c.quiet).role("status")));
+    rune::row()
+        .w(wide)
+        .h(style::TOOLS)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .child(rune::icon(icon, 16.0).color(c.quiet))
+        .child(words)
+        .children(more)
+        .children(buttons(app, id))
 }
 
 /// The buttons at the end of the bar of a page: whether it has the whole panel, and the way back.

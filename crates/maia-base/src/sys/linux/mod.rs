@@ -1,0 +1,22 @@
+//! Linux.
+
+pub mod can;
+pub(crate) mod confine;
+pub mod extents;
+pub mod memory;
+pub(crate) mod mounts;
+pub(crate) mod places;
+pub(crate) mod process;
+
+pub(crate) use super::unix::{clock, disk, output};
+pub use super::unix::{network, pipes, signals};
+
+/// Where the number of the last error is.
+///
+/// # Safety
+///
+/// It belongs to the thread that asks, and must not be given to another one.
+pub(crate) unsafe fn errno() -> *mut libc::c_int {
+    // SAFETY: it only answers with an address that is valid for the life of the thread.
+    unsafe { libc::__errno_location() }
+}

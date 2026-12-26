@@ -35,6 +35,10 @@ fn the_pictures_of_a_list_are_gone_through() {
     assert!(stage.shows("3 / 3"), "it stops at the end");
     stage.press("home");
     assert!(stage.shows("1 / 3"));
+    // The small ones come for the pointer.
+    let (x, y) = stage.at("viewer/strip");
+    stage.window.pointer_move(x, y);
+    stage.rest();
     stage.click("viewer/small/2");
     assert!(stage.shows("3 / 3"));
     let back = stage.called("button", "Previous picture");
@@ -44,6 +48,23 @@ fn the_pictures_of_a_list_are_gone_through() {
     stage.press("escape");
     assert!(!is_open(&mut stage));
     assert_eq!(stage.chosen(), ["a.jpg"], "the list is at the last one");
+}
+
+#[test]
+fn a_key_brings_the_whole_picture_at_once() {
+    let mut stage = viewing();
+    stage.press("escape");
+    // The first frame draws what the key did. In a second one nothing goes on.
+    let mut is_done = |keys: &str| {
+        stage.strike(keys);
+        stage.window.frame(super::FRAME);
+        !stage.window.frame(super::FRAME)
+    };
+    assert!(is_done("f3"), "opening");
+    assert!(is_done("right"), "the next one");
+    assert!(is_done("escape"), "closing");
+    assert!(is_done("ctrl i"), "the preview");
+    assert!(is_done("ctrl i"), "and closing that");
 }
 
 #[test]
@@ -192,6 +213,18 @@ fn a_readme_stands_below_its_folder() {
         stage.app().saved.readme_hidden,
         [] as [std::path::PathBuf; 0]
     );
+}
+
+#[test]
+fn a_readme_that_is_previewed_is_not_there_twice() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.put("README.md", b"# Lamp\n");
+    stage.sees("Lamp");
+    stage.choose("README.md");
+    stage.press("space");
+    assert!(stage.shows("Lamp") && stage.count("readme/") == 0);
+    stage.choose("a.txt");
+    assert!(stage.shows("Lamp") && stage.count("readme/") > 0);
 }
 
 #[test]

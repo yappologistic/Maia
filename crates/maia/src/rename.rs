@@ -3,12 +3,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use maia_base::names;
 use maia_ops::Task;
 use maia_ui::TextField;
 use rune::{El, TextEdit, Tx};
 
 use crate::app::App;
+use crate::files::to_be_typed;
 use crate::panel::Panel;
 use crate::tab::Tab;
 
@@ -60,22 +60,12 @@ impl App {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        // The part before the extension is what one wants to change, but a folder has none.
         let tab = self.tab();
         let id = tab.listing.find([path.as_path()]).first().copied();
         let is_folder = id
             .and_then(|id| tab.item(id))
             .is_some_and(|item| item.is_folder());
-        let stem = if is_folder {
-            name.len()
-        } else {
-            names::extension_at(name.as_bytes())
-        };
-        let stem = name
-            .get(..stem)
-            .map_or(name.len(), |stem| stem.trim_end_matches('.').len());
-        let mut edit = TextEdit::new(name);
-        (edit.anchor, edit.focus) = (0, stem);
+        let edit = to_be_typed(name, is_folder);
         self.rename = Some(Rename {
             tab: self.tab().id,
             path,

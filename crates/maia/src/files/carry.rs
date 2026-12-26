@@ -12,7 +12,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use maia_base::say;
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_fs::mounts::{self, Mount};
@@ -24,7 +23,7 @@ use rune::{
 };
 
 use super::bring::Way;
-use super::common::{name, sign};
+use super::common::{name, sign, what};
 use crate::app::App;
 use crate::ask::Ask;
 use crate::panels::Id;
@@ -392,7 +391,7 @@ impl App {
         let mut lines = Lines::new();
         lines.head(&format!(
             "{} → {}",
-            say_what(&carry.paths),
+            what(&carry.paths),
             self.name_of_path(&folder)
         ));
         let there = |path: &PathBuf| path.parent() == Some(folder.as_path());
@@ -518,7 +517,7 @@ impl App {
 
     /// Asks whether `program` is started with `files`.
     fn ask_to_run(&mut self, program: PathBuf, files: Vec<PathBuf>) {
-        let title = format!("Open {} with “{}”?", say_what(&files), name(&program));
+        let title = format!("Open {} with “{}”?", what(&files), name(&program));
         let about = "It runs as a program and can do all that you can do.";
         let ask = Ask::new(&icons::PLAY, title, about).about(files.clone());
         self.show(ask.answer("Run", move |app, _| {
@@ -603,7 +602,7 @@ impl App {
             .shadow(4.0, 14.0, c.shadow)
             .child(
                 rune::row().gap(8.0).items_center().children(sign).child(
-                    line(say_what(&carry.paths), style::LABEL, c.ink)
+                    line(what(&carry.paths), style::LABEL, c.ink)
                         .truncate_middle()
                         .shrink()
                         .min_w(0.0),
@@ -629,12 +628,4 @@ pub fn right_tile(app: &App) -> Option<El> {
             .a11y_hidden()
             .child(app.carry_tile()),
     )
-}
-
-/// "“letter.txt”" or "3 items".
-fn say_what(paths: &[PathBuf]) -> String {
-    match paths {
-        [one] => name(one),
-        many => say::count(many.len(), "item", "items"),
-    }
 }

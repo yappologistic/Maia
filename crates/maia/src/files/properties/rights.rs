@@ -224,9 +224,10 @@ impl Rights {
     fn whose(&self, app: &App, items: &[Item]) -> El {
         let look = &app.look;
         let list = |whose: Whose| {
-            let (label, key, all, new, old) = match whose {
+            let (label, beside, key, all, new, old) = match whose {
                 Whose::Owner => (
                     "Owner",
+                    SIDE,
                     "properties/owner",
                     people::users(),
                     self.change.owner,
@@ -234,6 +235,7 @@ impl Rights {
                 ),
                 Whose::Group => (
                     "Group",
+                    0.0,
                     "properties/group",
                     people::groups(),
                     self.change.group,
@@ -250,7 +252,7 @@ impl Rights {
             });
             let select = Select::new(look, key, label, names, at.or(other))
                 .open(self.open == Some(whose))
-                .width(150.0)
+                .width(130.0)
                 .el(
                     move |app: &mut App, open| {
                         in_rights(app, |it, _| it.open = open.then_some(whose));
@@ -267,7 +269,7 @@ impl Rights {
             rune::row()
                 .gap(12.0)
                 .items_center()
-                .child(line(label, style::TEXT, look.colors.quiet))
+                .child(line(label, style::TEXT, look.colors.quiet).min_w(beside))
                 .child(select)
         };
         rune::row()

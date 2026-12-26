@@ -279,7 +279,7 @@ impl Film {
 
 impl FilmState {
     fn read(&self, mut program: Running, size: [u32; 2], stop: &Cancel, wake: &Wake) {
-        let Some(mut pipe) = program.0.stdout.take() else {
+        let Some(mut pipe) = program.child.stdout.take() else {
             return;
         };
         let [width, height] = size;
@@ -391,12 +391,16 @@ impl Sound {
         start("sound", move || {
             let reader = reader.start(Stdio::null(), Stdio::piped(), Stdio::null());
             let program = reader.and_then(|mut reader| {
-                let samples = reader.0.stdout.take().map_or_else(Stdio::null, Stdio::from);
+                let samples = reader
+                    .child
+                    .stdout
+                    .take()
+                    .map_or_else(Stdio::null, Stdio::from);
                 let program = speaker.start(samples, Stdio::null(), Stdio::null())?;
                 Ok((reader, program))
             });
             if let Ok((_reader, mut program)) = program {
-                while !stop.is_cancelled() && matches!(program.0.try_wait(), Ok(None)) {
+                while !stop.is_cancelled() && matches!(program.child.try_wait(), Ok(None)) {
                     std::thread::sleep(LOOK);
                 }
             }
