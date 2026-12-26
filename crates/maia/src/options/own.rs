@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use maia_base::can;
 use maia_config::Command;
 use maia_config::settings::{NewTabShows, Startup};
+use maia_desktop::join::Standing;
 use maia_desktop::update::State;
 use maia_ui::{Button, Select, dot, line, spinner, style, switch};
 use rune::{El, Tx};
@@ -93,6 +94,11 @@ fn number(version: &str) -> &str {
     version.trim_start_matches('v')
 }
 
+/// How Maia has joined the desktop, when that was looked at.
+fn desktop(app: &App) -> Option<&Standing> {
+    app.setup.known.as_ref().map(|known| &known.desktop)
+}
+
 /// Does what the option is there for.
 pub fn act(app: &mut App, own: Own, tx: &mut Tx) {
     match own {
@@ -105,29 +111,17 @@ pub fn act(app: &mut App, own: Own, tx: &mut Tx) {
             app.show_over(actions);
         }
         Own::Default => {
-            let on = app
-                .setup
-                .known
-                .as_ref()
-                .is_some_and(|known| known.desktop.default);
+            let on = desktop(app).is_some_and(|it| it.default);
             app.open_folders_here(!on);
         }
         Own::Picker => {
-            let on = app
-                .setup
-                .known
-                .as_ref()
-                .is_some_and(|known| known.desktop.picker);
+            let on = desktop(app).is_some_and(|it| it.picker);
             app.ask_for_files(!on);
         }
         Own::Tour => app.run(Command::WhatsNew, tx),
         Own::Update => app.next_update(tx),
         Own::Install => {
-            let on = app
-                .setup
-                .known
-                .as_ref()
-                .is_some_and(|known| known.desktop.installed);
+            let on = desktop(app).is_some_and(|it| it.installed);
             app.run(
                 if on {
                     Command::Uninstall
@@ -157,46 +151,12 @@ fn runs(command: Command) -> impl Fn(&mut App, &mut Tx) {
 pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
     let look = &app.look;
     let key = control_of(at);
-    let does = move |app: &mut App, tx: &mut Tx| {
-        app.in_dialog(|_: &mut Options, app| {
-            act(app, own, tx);
-            News::Some
-        });
-    };
+    let does = presses(own);
     let button = |label: &str| Button::new(look, key.clone(), label);
-    let known = app.setup.known.as_ref();
-    let ready = app.setup.is_ready() && known.is_some();
-    let turns = |label, on, off: bool| {
-        let control = switch(look, key.clone(), label, on, move |app: &mut App, _, tx| {
-            does(app, tx);
-        });
-        let busy = (!app.setup.is_ready()).then(|| spinner(look, 14.0, look.colors.quiet));
-        let control = if off {
-            control.opacity(0.45).disabled(true).inert()
-        } else {
-            control
-        };
-        rune::row()
-            .gap(8.0)
-            .items_center()
-            .children(busy)
-            .child(control)
-    };
+    let desktop = desktop(app);
+    let ready = app.setup.is_ready() && desktop.is_some();
     match own {
-        Own::Theme => {
-            let theme = maia_theme::by_id(&app.settings.theme);
-            let colors = theme.colors();
-            let of = [colors.accent, colors.code.string, colors.code.number];
-            rune::row()
-                .gap(10.0)
-                .items_center()
-                .child(
-                    rune::row()
-                        .gap(4.0)
-                        .children(of.map(|color| dot(color, 8.0))),
-                )
-                .child(button(theme.name).on_press(does).el())
-        }
+        Own::Theme => theme(app, own, at),
         Own::Startup => startup(it, app, at),
         Own::NewTab => new_tab(it, app, at),
         Own::Editor => field(it, app, at, "Code editor", "Found by itself"),
@@ -210,64 +170,117 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
                 .children(count)
                 .child(button("Edit").on_press(does).el())
         }
-        Own::Default => turns(
-            "Open folders in Maia",
-            known.is_some_and(|it| it.desktop.default),
-            !ready,
-        ),
-        Own::Picker => {
-            let on = known.is_some_and(|it| it.desktop.picker);
-            let lacks = known.is_some_and(|it| it.desktop.missing.is_some());
-            turns(
-                "Open and Save for other programs",
-                on,
-                !ready || lacks && !on,
-            )
+        Own::Default => {
+            let on = desktop.is_some_and(|it| it.default);
+            turns(app, at, own, "Open folders in Maia", on, !ready)
         }
-        Own::Tour => rune::row()
-            .gap(8.0)
-            .child(button("What’s New").on_press(does).el())
-            .child(
-                Button::new(look, format!("{key}/tour"), "Tour")
-                    .on_press(runs(Command::Welcome))
-                    .el(),
-            ),
+        Own::Picker => {
+            let on = desktop.is_some_and(|it| it.picker);
+            let lacks = desktop.is_some_and(|it| it.missing.is_some());
+            let label = "Open and Save for other programs";
+            turns(app, at, own, label, on, !ready || lacks && !on)
+        }
+        Own::Tour => pair(
+            button("What’s New").on_press(does),
+            Button::new(look, format!("{key}/tour"), "Tour").on_press(runs(Command::Welcome)),
+        ),
         Own::Update => {
-            let state = app.setup.update();
-            let (label, busy) = match &state {
-                State::Idle => ("Check now".into(), false),
-                State::Latest | State::NoWrite(_) => ("Check again".into(), false),
-                State::Checking => ("Checking".into(), true),
-                State::Available(release) if can::UPDATE_ITSELF => {
-                    (format!("Update to {}", release.number()), false)
-                }
-                State::Available(release) => (format!("Get {}", release.number()), false),
-                State::Downloading(_) => ("Downloading".into(), true),
-                State::Installing(_) => ("Installing".into(), true),
-                State::Ready(_) => ("Restart".into(), false),
-                State::Failed(_) => ("Try again".into(), false),
-            };
+            let (label, busy) = next_step(&app.setup.update());
             button(&label).busy(busy).on_press(does).el()
         }
         Own::Install => {
-            let on = known.is_some_and(|it| it.desktop.installed);
+            let on = desktop.is_some_and(|it| it.installed);
             button(if on { "Uninstall" } else { "Install" })
                 .off(!ready)
                 .on_press(does)
                 .el()
         }
-        Own::File => rune::row()
-            .gap(8.0)
-            .child(button("Open").on_press(does).el())
-            .child(
-                Button::new(look, format!("{key}/folder"), "Show folder")
-                    .on_press(|app: &mut App, tx: &mut Tx| {
-                        app.close_dialog();
-                        app.run(Command::RevealConfig, tx);
-                    })
-                    .el(),
+        Own::File => pair(
+            button("Open").on_press(does),
+            Button::new(look, format!("{key}/folder"), "Show folder").on_press(
+                |app: &mut App, tx: &mut Tx| {
+                    app.close_dialog();
+                    app.run(Command::RevealConfig, tx);
+                },
             ),
+        ),
         Own::Reset => button("Reset").on_press(does).el(),
+    }
+}
+
+fn pair(first: Button<'_>, second: Button<'_>) -> El {
+    rune::row().gap(8.0).children([first.el(), second.el()])
+}
+
+/// What is pressed for an option.
+fn presses(own: Own) -> impl Fn(&mut App, &mut Tx) {
+    move |app: &mut App, tx: &mut Tx| {
+        app.in_dialog(|_: &mut Options, app| {
+            act(app, own, tx);
+            News::Some
+        });
+    }
+}
+
+/// A switch for what the desktop is asked to do, which takes a moment.
+fn turns(app: &App, at: usize, own: Own, label: &str, on: bool, off: bool) -> El {
+    let look = &app.look;
+    let does = presses(own);
+    let control = switch(
+        look,
+        control_of(at),
+        label,
+        on,
+        move |app: &mut App, _, tx| does(app, tx),
+    );
+    let busy = (!app.setup.is_ready()).then(|| spinner(look, 14.0, look.colors.quiet));
+    let control = if off {
+        control.opacity(0.45).disabled(true).inert()
+    } else {
+        control
+    };
+    rune::row()
+        .gap(8.0)
+        .items_center()
+        .children(busy)
+        .child(control)
+}
+
+/// Three colours of the theme before the button with its name.
+fn theme(app: &App, own: Own, at: usize) -> El {
+    let theme = maia_theme::by_id(&app.settings.theme);
+    let colors = theme.colors();
+    let of = [colors.accent, colors.code.string, colors.code.number];
+    let dots = of.map(|color| dot(color, 8.0));
+    rune::row()
+        .gap(10.0)
+        .items_center()
+        .child(rune::row().gap(4.0).children(dots))
+        .child(
+            Button::new(&app.look, control_of(at), theme.name)
+                .on_press(presses(own))
+                .el(),
+        )
+}
+
+/// What the button of the updates says, and whether it is at work.
+fn next_step(state: &State) -> (Cow<'static, str>, bool) {
+    match state {
+        State::Idle => ("Check now".into(), false),
+        State::Latest | State::NoWrite(_) => ("Check again".into(), false),
+        State::Checking => ("Checking".into(), true),
+        State::Available(release) => {
+            let does = if can::UPDATE_ITSELF {
+                "Update to"
+            } else {
+                "Get"
+            };
+            (format!("{does} {}", release.number()).into(), false)
+        }
+        State::Downloading(_) => ("Downloading".into(), true),
+        State::Installing(_) => ("Installing".into(), true),
+        State::Ready(_) => ("Restart".into(), false),
+        State::Failed(_) => ("Try again".into(), false),
     }
 }
 
