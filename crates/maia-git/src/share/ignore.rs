@@ -138,12 +138,15 @@ pub fn ignore(
     let added = new.len();
     if added > 0 {
         let mut text = old.clone().unwrap_or_default();
+        // As the lines end that are there.
+        let is_dos = memchr::memmem::find(&text, b"\r\n").is_some();
+        let end: &[u8] = if is_dos { b"\r\n" } else { b"\n" };
         if text.last().is_some_and(|&byte| byte != b'\n') {
-            text.push(b'\n');
+            text.extend_from_slice(end);
         }
         for line in new {
             text.extend_from_slice(line.as_bytes());
-            text.push(b'\n');
+            text.extend_from_slice(end);
         }
         if old.is_some() {
             write_whole(&file, &text)?;
@@ -184,6 +187,10 @@ fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
+    use maia_base::names::unfit;
+
     use super::*;
     use crate::testing::Fixture;
 
@@ -192,50 +199,60 @@ mod tests {
         let at = Fixture::new();
         at.commit("tracked.env", "A=1\n", "Start");
         at.write(".gitignore", "target/");
-        let names = [
-            "notes [draft]*.txt",
-            "back\\slash",
-            "end  ",
-            "!x",
-            "#y",
-            "logs/",
-            "tracked.env",
+        // Not every system takes every name.
+        let is_a_name = |name: &str| unfit(OsStr::new(name.trim_end_matches('/'))).is_none();
+        let mut lines = vec![
+            ("notes [d].txt", "/notes \\[d].txt"),
+            ("notes [draft]*.txt", "/notes \\[draft]\\*.txt"),
+            ("back\\slash", "/back\\\\slash"),
+            ("end  ", "/end\\ \\ "),
+            ("!x", "/!x"),
+            ("#y", "/#y"),
+            ("logs/", "/logs/"),
+            ("tracked.env", "/tracked.env"),
         ];
-        let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
-        for name in [
-            "notes d.txt",
-            "end",
-            "notes [draft]*.txt",
-            "end  ",
-            "logs/a.log",
-            "!x",
-            "#y",
-        ] {
+        lines.retain(|(name, _)| is_a_name(name));
+        let (names, lines): (Vec<&str>, Vec<&str>) = lines.into_iter().unzip();
+        for name in ["notes d.txt", "end", "logs/a.log"] {
             at.write(name, "x\n");
         }
-        let lines = names.iter().map(|name| {
+        for name in names.iter().filter(|name| !name.ends_with('/')) {
+            at.write(name, "A=1\n");
+        }
+        let made = names.iter().map(|name| {
             line_for(Path::new(name.trim_end_matches('/')), name.ends_with('/')).unwrap()
         });
-        let lines: Vec<String> = lines.collect();
-        let told = ignore(&at.repository(), lines.clone(), &paths).unwrap();
+        let made: Vec<String> = made.collect();
+        assert_eq!(made, lines);
+        let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+        let told = ignore(&at.repository(), made.clone(), &paths).unwrap();
         assert_eq!(
             (told.added, &*told.tracked),
-            (7, &["tracked.env".to_owned()][..])
+            (lines.len(), &["tracked.env".to_owned()][..])
         );
         assert_eq!(
             told.note(),
-            "Added 7 lines to .gitignore; git still tracks tracked.env until it's removed with \
-             git rm --cached"
+            format!(
+                "Added {} lines to .gitignore; git still tracks tracked.env until it's removed \
+                 with git rm --cached",
+                lines.len()
+            )
         );
-        assert_eq!(
-            at.text(".gitignore"),
-            "target/\n/notes \\[draft]\\*.txt\n/back\\\\slash\n/end\\ \\ \n/!x\n/#y\n/logs/\n\
-             /tracked.env\n"
-        );
+        let whole = format!("target/\n{}\n", lines.join("\n"));
+        assert_eq!(at.text(".gitignore"), whole);
         let left = at.git(&["ls-files", "--others", "--exclude-standard"]);
         assert_eq!(left, ".gitignore\nend\nnotes d.txt");
-        let again = ignore(&at.repository(), lines[..3].to_vec(), &paths[..3]).unwrap();
+        let again = ignore(&at.repository(), made[..3].to_vec(), &paths[..3]).unwrap();
         assert_eq!(again.note(), ".gitignore already has 3 lines");
+    }
+
+    #[test]
+    fn new_lines_end_as_the_old_ones() {
+        let at = Fixture::new();
+        at.write(".gitignore", "a\r\nb");
+        let told = ignore(&at.repository(), vec!["a".into(), "c".into()], &[]).unwrap();
+        assert_eq!(told.added, 1);
+        assert_eq!(at.text(".gitignore"), "a\r\nb\r\nc\r\n");
     }
 
     #[test]

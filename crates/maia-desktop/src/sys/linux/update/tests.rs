@@ -3,10 +3,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
-use crate::sys::testing::{calls, stand_in};
-use crate::testing::{folder, put, until};
-use crate::update::REPOSITORY;
-use crate::update::fetch::{Fetch, arguments, with};
+use crate::testing::{calls, folder, put, stand_in, until};
+use crate::update::fetch::{arguments, with};
+use crate::update::{REPOSITORY, Updater};
 use maia_base::Wake;
 
 const VERSION: &str = "v9.9.9";
@@ -107,7 +106,7 @@ fn updater(at: &Path, server: &Server) -> Updater {
     let (home, cache) = (at.join("home"), at.join("cache"));
     let mut updater = Updater::new(program, "0.8.0", &home, &cache, tools, Wake::none());
     updater.fetch = server.fetch();
-    updater.trial = trial(true);
+    updater.means.trial = trial(true);
     updater
 }
 
@@ -195,21 +194,21 @@ fn a_wrong_download_changes_nothing() {
     assert!(changed(&named, b"nonsense").contains("couldn't be read"));
     let good = updater(&at, &server);
     let mut release = available(&good);
-    let file = release.files.iter_mut().find(|file| file.name == program);
+    let file = release.files.0.iter_mut().find(|file| file.name == program);
     file.unwrap().sum = Some("1".repeat(64));
     good.install(release.clone());
     assert!(
         failed(wait(&good)).contains("contradict"),
         "what the server knows"
     );
-    let file = release.files.iter_mut().find(|file| file.name == program);
+    let file = release.files.0.iter_mut().find(|file| file.name == program);
     let file = file.unwrap();
     (file.sum, file.size) = (None, Some(1));
     good.install(release);
     assert!(failed(wait(&good)).contains("checksum"), "its size");
     let mut broken = updater(&at, &server);
     broken.fetch = server.fetch();
-    broken.trial = trial(false);
+    broken.means.trial = trial(false);
     assert!(failed(install(&broken)).contains("doesn't run"));
     assert_eq!(read(at.join("bin/maia")), b"\x7fELF old");
     assert_eq!(
@@ -290,7 +289,7 @@ fn a_package_goes_to_its_manager() {
         updater.fetch = bad.fetch();
         assert!(failed(install(&updater)).contains("checksum"));
         updater.fetch = server.fetch();
-        updater.trial = trial(false);
+        updater.means.trial = trial(false);
         assert!(failed(install(&updater)).contains("doesn't run"));
         assert!(!calls(&tools).iter().any(|call| call.starts_with("pkexec")));
     }
@@ -302,7 +301,7 @@ fn an_image_is_replaced_as_a_whole() {
     let mut updater = updater(&at, &Server::new());
     let image = at.join("home/Maia.AppImage");
     put(&image, "\x7fELF old image");
-    updater.program.image = Some(image.clone());
+    updater.means.program.image = Some(image.clone());
     assert_eq!(install(&updater), State::Ready(VERSION.into()));
     assert_eq!(read(image), b"\x7fELF new image");
     assert_eq!(read(at.join("bin/maia")), b"\x7fELF old");
@@ -312,7 +311,7 @@ fn an_image_is_replaced_as_a_whole() {
 fn what_cannot_be_replaced_is_said() {
     let at = folder("update-elsewhere");
     let mut updater = updater(&at, &Server::new());
-    updater.program.file = "/nowhere/maia".into();
+    updater.means.program.file = "/nowhere/maia".into();
     assert_eq!(install(&updater), State::NoWrite("/nowhere".into()));
     assert!(
         updater
@@ -355,7 +354,7 @@ fn the_new_one_starts_when_this_one_has_ended() {
         "/bin/echo \"$4\" > \"$D/pid\"; exec \"$5\"",
     );
     stand_in(&at.join("bin"), "maia", "");
-    updater.program.file = at.join("bin/maia");
+    updater.means.program.file = at.join("bin/maia");
     updater.start_again().unwrap();
     until("it starts", || !calls(&at.join("bin")).is_empty());
     assert_eq!(
@@ -369,7 +368,7 @@ fn a_build_that_does_not_reach_the_disk_replaces_nothing() {
     let at = folder("update-disk");
     let mut updater = updater(&at, &Server::new());
     // Stands in for a disk that fails when it is to write the build down.
-    updater.trial = Trial(Arc::new(|file, _| {
+    updater.means.trial = Trial(Arc::new(|file, _| {
         fs::remove_file(file).unwrap();
         let pipe = rustix::fs::FileType::Fifo;
         rustix::fs::mknodat(rustix::fs::CWD, file, pipe, 0o700.into(), 0).is_ok()

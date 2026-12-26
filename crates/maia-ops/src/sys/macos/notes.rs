@@ -119,8 +119,8 @@ impl Notes {
         notes.filter_map(Note::item).collect()
     }
 
-    /// The system says where each thing is.
-    pub(in crate::sys) fn newest_of(&self, _: &Path) -> Option<PathBuf> {
+    /// Where what was thrown away at a path is, when the system did not say: nothing else knows.
+    pub(in crate::sys) fn find(&self, _: &Path, _since: i64) -> Option<PathBuf> {
         None
     }
 

@@ -52,7 +52,7 @@ fn holding(paths: &[PathBuf], pids: &[u32]) -> Vec<(Process, Hold)> {
 
 #[test]
 fn programs_are_found_by_how_they_hold_a_path() {
-    let tree = Tree::new("holders");
+    let tree = Tree::new();
     tree.file("Photos/beach.jpg", "jpeg");
     tree.file("notes.txt", "words");
     tree.file("other.txt", "else");
@@ -84,7 +84,7 @@ fn programs_are_found_by_how_they_hold_a_path() {
 
 #[test]
 fn only_the_program_asked_about_is_stopped() {
-    let tree = Tree::new("holders-stop");
+    let tree = Tree::new();
     let Some(mut running) = sleeper(&tree, "napper", "", Stdio::null()) else {
         return;
     };
@@ -105,15 +105,15 @@ fn only_the_program_asked_about_is_stopped() {
 
 #[test]
 fn a_program_that_stays_is_made_to_end() {
-    let tree = Tree::new("holders-stubborn");
+    let tree = Tree::new();
     // Tells that it is ready with a file, and does not end when asked.
-    let program = tree.program(
+    let program = maia_testkit::stand_in(
+        tree.root(),
         "stay",
         "trap '' TERM; cd busy; touch ready; read line < ../pipe",
     );
     let pipe = tree.path("pipe");
-    let mode = rustix::fs::Mode::from_raw_mode(0o600);
-    rustix::fs::mknodat(rustix::fs::CWD, &pipe, rustix::fs::FileType::Fifo, mode, 0).unwrap();
+    assert!(maia_testkit::pipe(&pipe));
     tree.folder("busy");
     let running = until(|| {
         let tool = Tool::program(&program).unwrap().within(tree.root());

@@ -5,7 +5,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, setpriority_process};
 
 pub(crate) use super::super::unix::process::{Group, on_its_own};
 use super::super::unix::process::{keep_open, own_session};
@@ -26,6 +26,12 @@ pub(crate) fn ends_with_us(command: &mut Command, gently: bool) {
         });
     }
     own_session(command);
+}
+
+/// Gives the calling thread the lowest priority there is.
+pub(crate) fn come_last() {
+    // Threads have one each here. Without it the work is only a little less polite.
+    let _ = setpriority_process(None, 19);
 }
 
 /// Bytes a program has read, by all its threads.

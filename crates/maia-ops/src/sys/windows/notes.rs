@@ -62,11 +62,12 @@ impl Notes {
         entries.filter_map(one).collect()
     }
 
-    /// The file that was thrown away last at `original`.
-    pub(in crate::sys) fn newest_of(&self, original: &Path) -> Option<PathBuf> {
+    /// What was thrown away at `original` at the moment `since` or later.
+    pub(in crate::sys) fn find(&self, original: &Path, since: i64) -> Option<PathBuf> {
         let folders = self.folders();
         let all = folders.iter().flat_map(|folder| self.list_in(folder));
-        let of_it = all.filter(|item| item.original == original);
+        // One second for the two ways to round.
+        let of_it = all.filter(|item| item.original == original && item.deleted >= Some(since - 1));
         of_it.max_by_key(|item| item.deleted).map(|item| item.file)
     }
 

@@ -268,6 +268,9 @@ fn xfce_pictures(properties: &str) -> impl Iterator<Item = &str> {
         .take(MOST)
 }
 
+/// Pictures that every desktop shows, by their extension.
+pub(crate) const WALLPAPERS: &[&str] = &["jpg", "jpeg", "png", "webp"];
+
 /// Sets `picture`, an absolute path, as the wallpaper of this session. Blocks.
 pub(crate) fn set(session: &Session, tools: &Tools, picture: &Path) -> Result<(), String> {
     let around = Around::look(Path::new("/proc"), Path::new("/sys"));
@@ -318,8 +321,7 @@ fn set_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sys::testing::{calls, stand_in};
-    use crate::testing::{folder, put};
+    use crate::testing::{calls, folder, put, stand_in};
     use crate::wallpaper::is_wallpaper;
 
     fn on(desktops: &[&str]) -> Session {

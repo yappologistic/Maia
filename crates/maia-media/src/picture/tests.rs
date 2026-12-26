@@ -348,13 +348,5 @@ fn only_plain_files_are_read() {
     assert!(load(&folder.file("junk.png", "not a picture"), 64).is_none());
     // A pipe would block a worker for good.
     let pipe = folder.join("pipe.png");
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &pipe,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-        0,
-    )
-    .unwrap();
-    assert!(load(&pipe, 64).is_none());
+    assert!(!maia_testkit::pipe(&pipe) || load(&pipe, 64).is_none());
 }

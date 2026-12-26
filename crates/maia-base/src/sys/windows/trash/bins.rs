@@ -77,7 +77,7 @@ pub(super) fn refusal(path: &Path) -> io::Error {
 }
 
 /// The highest folder of the disk that `path` is on, with its slash.
-fn top(path: &Path) -> Option<HSTRING> {
+pub(super) fn top(path: &Path) -> Option<HSTRING> {
     let path = wide::path(path).ok()?;
     let mut top = [0; 1024];
     // SAFETY: the path lives through the call, which knows how much room there is.
@@ -94,28 +94,22 @@ pub(super) fn is_off_for(path: &Path) -> bool {
 
 /// Whether the person, or whoever runs the computer, has things on this disk deleted at once.
 fn is_off(top: &HSTRING) -> bool {
-    const EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket";
     const POLICIES: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
-    let everywhere = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE];
-    if everywhere
-        .map(|root| is_set(root, POLICIES, "NoRecycleFiles"))
-        .contains(&true)
-    {
-        return true;
-    }
+    let mut everywhere = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter();
+    everywhere.any(|root| is_set(root, POLICIES, "NoRecycleFiles"))
+        || settings(top).is_some_and(|key| is_set(HKEY_CURRENT_USER, &key, "NukeOnDelete"))
+}
+
+/// Where the person's settings for the bin of the disk with the highest folder `top` are.
+pub(super) fn settings(top: &HSTRING) -> Option<String> {
+    const VOLUMES: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
     let mut name = [0; 64];
     // SAFETY: the text lives through the call, which knows how much room there is.
-    if unsafe { GetVolumeNameForVolumeMountPointW(wide::pointer(top), &mut name) }.is_err() {
-        return false;
-    }
+    unsafe { GetVolumeNameForVolumeMountPointW(wide::pointer(top), &mut name) }.ok()?;
     // "\\?\Volume{…}\", of which the settings have what is in the braces, with them.
     let name = String::from_utf16_lossy(&name);
-    let number = name.find('{').zip(name.find('}'));
-    let Some(number) = number.and_then(|(from, to)| name.get(from..=to)) else {
-        return false;
-    };
-    let key = format!(r"{EXPLORER}\Volume\{number}");
-    is_set(HKEY_CURRENT_USER, &key, "NukeOnDelete")
+    let number = name.get(name.find('{')?..=name.find('}')?)?;
+    Some(format!(r"{VOLUMES}\{number}"))
 }
 
 /// Whether a setting of the system is there and on. Nothing is ever changed there.

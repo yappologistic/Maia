@@ -139,6 +139,7 @@ name = "maia-desktop"
 version = "0.8.0"
 dependencies = [
  "maia-base",
+ "maia-testkit",
  "rustix",
  "serde",
  "serde_json",
@@ -150,6 +151,7 @@ version = "0.8.0"
 dependencies = [
  "maia-base",
  "maia-fs",
+ "maia-testkit",
  "memchr",
  "regex-lite",
  "rustix",
@@ -187,13 +189,14 @@ version = "0.8.0"
 dependencies = [
  "fdeflate",
  "maia-base",
+ "maia-testkit",
  "memchr",
  "rune-codecs",
  "rune-deflate",
  "rune-font",
  "rune-svg",
  "rune-webp",
- "rustix",
+ "windows",
 ]
 
 [[package]]

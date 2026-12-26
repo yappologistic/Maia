@@ -1,12 +1,22 @@
 //! What differs between the desktops that Maia runs on.
 //!
-//! Every system has a module with the same names and the same functions in it, so nothing
-//! outside asks which system it is on.
+//! Every system has the same modules with the same functions in them, so nothing outside asks
+//! which system it is on. `linux` speaks to a desktop of freedesktop.org. `native` is for those
+//! where the system itself is the desktop, and leaves to `windows` and `macos` what even those do
+//! in two ways. `unix` has what Linux and macOS share.
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(target_os = "linux"))]
+mod native;
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::*;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use native::*;

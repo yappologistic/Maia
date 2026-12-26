@@ -48,11 +48,13 @@ impl Watch {
         *lock(&self.0)
     }
 
-    /// Takes in what is set now, and wakes the window when that is something else.
-    pub(crate) fn put(&self, now: Appearance, wake: &Wake) {
+    /// Takes in what is set now, and wakes the window when that is something else. False when
+    /// nobody but the one who tells has this any more.
+    pub(crate) fn put(&self, now: Appearance, wake: &Wake) -> bool {
         let before = std::mem::replace(&mut *lock(&self.0), now);
         if before != now {
             wake.wake();
         }
+        Arc::strong_count(&self.0) > 1
     }
 }

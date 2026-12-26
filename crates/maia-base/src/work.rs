@@ -20,6 +20,11 @@ pub fn start(name: &str, work: impl FnOnce() + Send + 'static) -> Option<JoinHan
         .ok()
 }
 
+/// Has the calling thread do its work when nothing else is to be done, for as long as it runs.
+pub fn come_last() {
+    crate::sys::process::come_last();
+}
+
 /// A lock whose holder may have panicked. What it guards is always left whole here, so a panic
 /// elsewhere is no reason for another.
 pub fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

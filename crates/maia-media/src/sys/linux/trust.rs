@@ -9,9 +9,9 @@ use crate::testing::Folder;
 use crate::thumbnail::{Scratch, Surroundings};
 use crate::{media, office, photo_tools};
 
-/// Says whether it was started without a way to more rights, and fails.
+/// Says whether it was started without a way to more rights.
 const CONFINED: &str =
-    r#"grep -q "NoNewPrivs:.*1" /proc/self/status && touch "${0%/*/*}/confined-${0##*/}"; exit 1"#;
+    r#"grep -q "NoNewPrivs:.*1" /proc/self/status && touch "${0%/*/*}/confined-${0##*/}""#;
 
 #[test]
 fn every_program_that_opens_a_file_is_confined() {
@@ -20,7 +20,13 @@ fn every_program_that_opens_a_file_is_confined() {
         "ffprobe", "pdfinfo", "pdftoppm", "magick", "heif-dec", "dcraw", "soffice",
     ];
     for program in programs {
-        folder.script(&format!("bin/{program}"), CONFINED);
+        // All fail but the one after which another is asked.
+        let end = if program == "pdfinfo" {
+            "echo Pages: 1"
+        } else {
+            "exit 1"
+        };
+        folder.program(program, &format!("{CONFINED}; {end}"));
     }
     let file = |name| folder.file(name, "from a stranger");
     let tools = Tools::stand_ins(&folder.join("bin"));
@@ -32,8 +38,8 @@ fn every_program_that_opens_a_file_is_confined() {
     };
     assert!(media::probe(&file("a.mp4"), &tools, &cancel).is_none());
     let pdf = file("a.pdf");
-    assert!(media::page_count(&pdf, &tools, &cancel).is_none());
-    assert!(media::render_page(&pdf, 1, 100, &tools, &cancel).is_none());
+    let pdf = media::Pdf::open(&pdf, &tools, &cancel).unwrap();
+    assert!(pdf.draw(1, 100, &tools, &cancel).is_none());
     assert!(photo_tools::load(&file("a.heic"), 100, &with).is_none());
     assert!(photo_tools::load(&file("a.nef"), 100, &with).is_none());
     let cache = folder.join("cache");

@@ -35,23 +35,24 @@ fn the_least_used_are_forgotten() {
 
 #[test]
 fn zoxides_list_is_read_as_it_prints_it() {
-    let list =
-        b"  12.0 /usr\n   8.5 /with space/dir\ngarbage\n 1.0 relative\n nan /x\n inf /y\n4 /\xff\n";
-    let read = from_zoxide(list);
-    let odd = PathBuf::from(OsStr::from_bytes(b"/\xff"));
-    assert_eq!(
-        read,
-        [
-            ("/usr".into(), 12.0),
-            ("/with space/dir".into(), 8.5),
-            (odd, 4.0)
-        ]
+    let top = if cfg!(windows) { r"C:\" } else { "/" };
+    let list = format!(
+        "  12.0 {top}usr\n   8.5 {top}with space\ngarbage\n 1.0 relative\n nan {top}x\n inf {top}y\n"
     );
+    let at = |name: &str| Path::new(top).join(name);
+    assert_eq!(
+        from_zoxide(list.as_bytes()),
+        [(at("usr"), 12.0), (at("with space"), 8.5)]
+    );
+    // A name that is no text, where there can be one.
+    let odd = [top.as_bytes(), b"\xff"].concat();
+    let read = from_zoxide(&[b"4 ", &*odd, b"\n"].concat());
+    assert_eq!(read, [(PathBuf::from(names::from_bytes(odd)), 4.0)]);
 }
 
 #[test]
 fn folders_that_are_there_are_offered_by_use_and_by_letters() {
-    let tree = Tree::new("jump");
+    let tree = Tree::new();
     for folder in [
         "work/maia",
         "maia-old/docs",
@@ -64,8 +65,9 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     }
     tree.file("a file", "");
     let of_zoxide = tree.path("from-zoxide");
-    tree.program(
-        "bin/zoxide",
+    maia_testkit::stand_in(
+        &tree.path("bin"),
+        "zoxide",
         &format!(
             "[ \"$*\" = 'query --list --score' ] && printf '  9.0 {}\\n 100.0 {}\\n'",
             of_zoxide.display(),

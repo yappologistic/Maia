@@ -108,7 +108,7 @@ fn a_name_can_change_only_its_large_and_small_letters() {
     let f = Fixture::new("rename-case");
     f.write("a.txt", "a");
     f.write("box/x", "x");
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let pairs = [("a.txt", "A.TXT"), ("box", "Box")];
     let pairs = pairs.map(|(from, to)| (f.path(from), to.into())).to_vec();
     f.done(Task::Rename(pairs), &mut stack);

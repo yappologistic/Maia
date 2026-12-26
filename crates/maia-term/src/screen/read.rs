@@ -277,7 +277,7 @@ impl Screen {
 
     /// The line the cursor is in, up to the cursor.
     pub(crate) fn before_cursor(&self) -> String {
-        let row = self.history.next() + self.cursor.y as u64;
+        let row = self.cursor_row();
         let Some(last) = self.cursor.x.checked_sub(1) else {
             return String::new();
         };

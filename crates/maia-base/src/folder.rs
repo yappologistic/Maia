@@ -110,7 +110,8 @@ pub struct About {
     /// What it takes on the disk, in bytes. Less than its length means that parts of it are not
     /// there: holes, or shrunk.
     pub used: u64,
-    /// The names it has.
+    /// The names it has. 0 when that was not told, as Windows does not along with the names of a
+    /// folder.
     pub links: u64,
     /// When it was last read.
     pub accessed: SystemTime,
@@ -252,6 +253,12 @@ impl Names {
     pub fn hidden(&self, index: usize) -> bool {
         names::is_hidden(self.name(index))
             || self.about.get(index).is_some_and(|about| about.is_hidden)
+    }
+
+    /// Whether the name at `index` is hidden or begins with a dot. What does is a program's own on
+    /// every system, also where it is shown.
+    pub fn is_private(&self, index: usize) -> bool {
+        self.name(index).first() == Some(&b'.') || self.hidden(index)
     }
 
     /// Whether the folder has something called `name`.

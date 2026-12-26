@@ -41,8 +41,9 @@ enum Disks {
     These(Arc<[PathBuf]>),
 }
 
-/// Every trash of one person. The one in the home folder takes what is on that disk. Any other disk has its own at its top:
-/// `.Trash/<user number>` where an administrator set that up, else `.Trash-<user number>`.
+/// Every trash of one person. The one in the home folder takes what is on that disk. Any other disk
+/// has its own at its top: `.Trash/<user number>` where an administrator set that up, else
+/// `.Trash-<user number>`.
 #[derive(Clone, Debug)]
 pub(crate) struct Bins {
     home: PathBuf,

@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
-
 use maia_config::Command;
 
 use super::*;
@@ -48,8 +46,7 @@ fn a_program_can_be_made_the_usual_one() {
     stage.rest();
     assert!(stage.shows("from now on"));
     let catalogue = Arc::clone(&stage.app().engines.catalogue);
-    let (types, all) = (catalogue.types(), catalogue.applications());
-    let usual = all.default_for("text/plain", &types).unwrap();
+    let usual = catalogue.programs_for("a.txt").into_iter().next().unwrap();
     assert_eq!(usual.id, "brush.desktop");
 }
 
@@ -81,8 +78,7 @@ fn a_photo_that_is_marked_as_a_program_is_none() {
     let names = ["photo.jpg", "notes.json", "tool", "go.sh", "a.desktop"];
     let mut stage = Stage::new(&names);
     for name in names {
-        let marked = std::fs::Permissions::from_mode(0o777);
-        std::fs::set_permissions(stage.path(name), marked).unwrap();
+        crate::sys::set_mode(&stage.path(name), 0o777).unwrap();
     }
     stage.run(Command::Refresh);
     let tab = stage.app().tab();

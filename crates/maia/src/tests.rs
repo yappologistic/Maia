@@ -123,6 +123,8 @@ impl Stage {
             trash: at("trash"),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
             cache: home.join(".cache"),
+            ours: home.join(".cache/maia"),
+            thumbnails: home.join(".cache/thumbnails"),
             config: at("config"),
             data: at("data"),
             state: at("state"),

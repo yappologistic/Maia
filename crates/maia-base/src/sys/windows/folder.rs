@@ -182,12 +182,25 @@ impl Folder {
 
     /// Opens the file `name` for reading. A link is refused.
     pub fn file(&self, name: &OsStr) -> io::Result<File> {
+        self.read(name, true)
+    }
+
+    /// The same, but not when its bytes are with a service on the network and would have to come
+    /// first.
+    pub fn file_here(&self, name: &OsStr) -> io::Result<File> {
+        self.read(name, false)
+    }
+
+    fn read(&self, name: &OsStr, from_afar: bool) -> io::Result<File> {
         let path = self.at(name)?;
         // The link itself, should it be one: opened that way, a file whose bytes are with a
         // service would not have them brought, so it is opened once more.
         let seen = about(&itself(&path, FILE_READ_ATTRIBUTES.0)?)?;
         if seen.kind == Kind::Link {
             return Err(io::Error::other("it is a link"));
+        }
+        if seen.is_away && !from_afar {
+            return Err(io::Error::other("it is kept elsewhere"));
         }
         let file = File::open(path)?;
         if about(&file)?.id != seen.id {
@@ -595,7 +608,8 @@ impl Entry<'_> {
             },
             size: length(self.long(offset_of!(FILE_ID_BOTH_DIR_INFO, EndOfFile))),
             used: length(self.long(offset_of!(FILE_ID_BOTH_DIR_INFO, AllocationSize))),
-            links: 1,
+            // Without a number nobody could tell that two names are of one file.
+            links: u64::from(number == [0; 16]),
             accessed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastAccessTime)),
             modified: at(offset_of!(FILE_ID_BOTH_DIR_INFO, LastWriteTime)),
             changed: at(offset_of!(FILE_ID_BOTH_DIR_INFO, ChangeTime)),

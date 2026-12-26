@@ -121,6 +121,16 @@ impl Folder {
         Ok(openat(self, name, flags, Mode::empty())?.into())
     }
 
+    /// The same, but not when its bytes are with a service on the network and would have to come
+    /// first.
+    pub fn file_here(&self, name: &OsStr) -> io::Result<File> {
+        let file = self.file(name)?;
+        if system::is_away(file.as_fd()) {
+            return Err(io::Error::other("it is kept elsewhere"));
+        }
+        Ok(file)
+    }
+
     /// Makes the file `name` and opens it for writing, never one that is there.
     pub fn new_file(&self, name: &OsStr) -> io::Result<File> {
         self.made(name, OFlags::RDWR, 0o666)

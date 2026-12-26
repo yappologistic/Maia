@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
-use maia_base::files::open_plain;
+use maia_base::files::open_here;
 use maia_base::work::{self, Cancel, lock};
 
 use crate::language::{by_extension, comments};
@@ -148,7 +148,7 @@ fn count_part(
             continue;
         };
         // Never waits: a pipe can have the name of a source file too.
-        let Some(file) = open_plain(&root.join(file)) else {
+        let Some(file) = open_here(&root.join(file)) else {
             continue;
         };
         text.clear();

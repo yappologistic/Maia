@@ -196,8 +196,7 @@ mod tests {
     use crate::network::Network;
     use crate::sys::linux::dbus::Message;
     use crate::sys::linux::dbus::testing::PrivateBus;
-    use crate::sys::testing::{calls, stand_in};
-    use crate::testing::{folder, put, until};
+    use crate::testing::{calls, folder, put, stand_in, until};
     use maia_base::Wake;
     use maia_base::tool::Tools;
 

@@ -139,7 +139,9 @@ fn what_an_archive_could_not_hold_is_told_in_the_panel() {
     if !stage.lend(&["bsdtar", "7z"]) {
         return;
     }
-    let _socket = std::os::unix::net::UnixListener::bind(stage.path("box/s")).unwrap();
+    if !maia_testkit::pipe(&stage.path("box/s")) {
+        return;
+    }
     let task = Task::Compress {
         sources: vec![stage.path("box")],
         to: stage.path("box.zip"),

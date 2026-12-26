@@ -178,7 +178,7 @@ fn through_own(program: &str, path: &Path, most: u32, with: &Surroundings<'_>) -
 mod tests {
     use super::*;
     use crate::picture::encode_png;
-    use crate::testing::{Folder, plain};
+    use crate::testing::{Folder, plain, shell};
     use crate::thumbnail::Scratch;
     use maia_base::work::Cancel;
 
@@ -200,7 +200,7 @@ mod tests {
             [ \"$(cat)\" = 'what is in the file' ] || exit 1";
         for (before, behind) in [("40 20\\n", ""), ("", "40 20\\n")] {
             let script = format!("{checks}\nprintf '{before}{pam}{behind}'");
-            folder.script("bin/magick", &script);
+            folder.program("magick", &script);
             let picture = read(&folder, "[0] -x:y.tif").unwrap();
             assert_eq!((picture.size, picture.pixels.size()), ([40, 20], [2, 1]));
             assert_eq!(picture.pixels.at(1, 0), [b'd', b'e', b'f', 255]);
@@ -214,13 +214,13 @@ mod tests {
         folder.file("a.nef", "nef");
         let png = encode_png(&plain(200, 100, [5, 6, 7, 255]), &[]).unwrap();
         folder.file("made.png", png);
-        folder.script("bin/magick", "exit 1");
-        folder.script(
-            "bin/heif-dec",
-            &format!("cp {}/made.png \"$2\"", folder.display()),
+        let magick = folder.program("magick", "exit 1");
+        folder.program(
+            "heif-dec",
+            &format!("cp {}/made.png \"$2\"", shell(&folder)),
         );
-        folder.script(
-            "bin/dcraw",
+        folder.program(
+            "dcraw",
             "[ \"$1$2$3\" = -c-w-h ] && printf 'P6 1 1 255 abc'",
         );
         let heic = read(&folder, "a.heic").unwrap();
@@ -231,7 +231,7 @@ mod tests {
         );
         let tools = Tools::stand_ins(&folder.join("bin"));
         assert!(can_read(&tools, "HEIC") && !can_read(&tools, "png"));
-        std::fs::remove_file(folder.join("bin/magick")).unwrap();
+        std::fs::remove_file(magick).unwrap();
         assert!(can_read(&tools, "avif") && !can_read(&tools, "tiff"));
         assert_eq!(
             missing("tif"),

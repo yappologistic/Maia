@@ -19,7 +19,7 @@ impl Secret {
     }
 
     /// The bytes, for the input of a program.
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         &self.0
     }
 }

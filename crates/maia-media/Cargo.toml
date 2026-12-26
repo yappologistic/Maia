@@ -18,7 +18,12 @@ rune-deflate = { workspace = true, features = ["std"] }
 rune-font.workspace = true
 rune-svg = { workspace = true, features = ["svg"] }
 rune-webp = { workspace = true, features = ["std"] }
-rustix = { workspace = true, features = ["event", "fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Data_Pdf", "Foundation", "Storage_Streams"] }
+
+[dev-dependencies]
+maia-testkit.workspace = true
 
 [lints]
 workspace = true

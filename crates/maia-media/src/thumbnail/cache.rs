@@ -2,10 +2,8 @@
 //! Managing Standard keeps them: one PNG for each file and size, named after the file's
 //! address, with the time the file was changed inside.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
@@ -163,16 +161,11 @@ fn write_private(place: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let Some(folder) = place.parent() else {
         return Ok(());
     };
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)?;
+    files::private_folder(folder)?;
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let part = folder.join(format!(".maia-{}-{number}.png", std::process::id()));
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    let written = files::private(options.write(true).create_new(true))
         .open(&part)
         .and_then(|mut file| file.write_all(bytes))
         .and_then(|()| fs::rename(&part, place));
@@ -187,7 +180,7 @@ fn write_private(place: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn address(path: &Path) -> String {
     const PLAIN: &[u8] = b"-._~!$&'()*+,;=:@/";
     let mut out = String::from("file://");
-    let mut rest = path.as_os_str().as_bytes();
+    let mut rest = path.as_os_str().as_encoded_bytes();
     while let Some((&byte, after)) = rest.split_first() {
         if byte.is_ascii_alphanumeric() || PLAIN.contains(&byte) {
             out.push(byte as char);
@@ -207,9 +200,7 @@ pub(super) fn address_of(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Folder, plain};
-    use std::os::unix::ffi::OsStringExt;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::testing::{Folder, is_private, plain};
     use std::time::Duration;
 
     #[test]
@@ -220,8 +211,10 @@ mod tests {
             "file:///home/a%20b/%C3%A4%23%3F%25%5Bx%5D!$&'()*+,;=:@~"
         );
         // A name that is no text keeps its bytes.
-        let bytes = std::ffi::OsString::from_vec(b"/\xff".to_vec());
-        assert_eq!(address(Path::new(&bytes)), "file:///%FF");
+        if cfg!(unix) {
+            let bytes = maia_base::names::from_bytes(b"/\xff".to_vec());
+            assert_eq!(address(Path::new(&bytes)), "file:///%FF");
+        }
         // The example of the standard.
         assert_eq!(
             md5_hex(address(Path::new("/home/jens/photos/me.png")).as_bytes()),
@@ -250,9 +243,7 @@ mod tests {
         // Only the person can read what the files look like.
         let name = md5_hex(address(&path).as_bytes()) + ".png";
         let place = folder.join("thumbnails/normal").join(name);
-        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&place), 0o600);
-        assert_eq!(mode(place.parent().unwrap()), 0o700);
+        assert!(is_private(&place) && is_private(place.parent().unwrap()));
         assert_eq!(fs::read_dir(place.parent().unwrap()).unwrap().count(), 1);
         // One that says it is of another file is none, whatever it is called.
         let other = folder.file("another.png", "x");

@@ -486,6 +486,19 @@ fn only_our_own_prompt_asks_for_certain() {
     assert_eq!(t.screen.command_sent(), 2);
 }
 
+/// Who types faster than the shell sends the next command before it asks for one.
+#[test]
+fn a_command_typed_ahead_is_one() {
+    let mut t = terminal(20, 4, "");
+    t.screen.command_sent();
+    t.feed(b"half\r\n> \x1b]133;A;aid=maia\x07");
+    assert!(t.screen.is_asked_by_ours());
+    t.feed(b"findstr x");
+    assert!(t.screen.is_asked_by_ours(), "it may still be typed");
+    t.feed(b"\r\n");
+    assert!(!t.screen.is_asked_by_ours());
+}
+
 /// A command longer than the parser keeps comes cut off. Half a folder is another folder.
 #[test]
 fn commands_that_were_cut_off_do_nothing() {

@@ -6,6 +6,8 @@
 
 mod bins;
 mod guard;
+#[cfg(test)]
+mod tests;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -40,8 +42,7 @@ type Thrown = io::Result<Option<PathBuf>>;
 /// error is of kind `Unsupported` when its disk has no bin, or the person switched that off.
 pub fn throw(paths: &[PathBuf]) -> Vec<Thrown> {
     // The system wants a thread of a kind that ours may not be.
-    let done = thread::scope(|scope| scope.spawn(|| on_own_thread(paths)).join());
-    done.unwrap_or_else(|_| failed(paths, &io::ErrorKind::Other.into()))
+    on_own_thread(|| throw_from_here(paths)).unwrap_or_else(|error| failed(paths, &error))
 }
 
 fn failed(paths: &[PathBuf], error: &io::Error) -> Vec<Thrown> {
@@ -49,7 +50,8 @@ fn failed(paths: &[PathBuf], error: &io::Error) -> Vec<Thrown> {
     paths.iter().map(one).collect()
 }
 
-fn on_own_thread(paths: &[PathBuf]) -> Vec<Thrown> {
+/// Does `work` where the objects of the system can be used.
+fn on_own_thread<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
     struct Joined;
     impl Drop for Joined {
         fn drop(&mut self) {
@@ -58,11 +60,18 @@ fn on_own_thread(paths: &[PathBuf]) -> Vec<Thrown> {
         }
     }
     let kind = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
-    // SAFETY: the thread is new and ours, and leaves again when `_joined` goes.
-    if let Err(error) = unsafe { CoInitializeEx(None, kind) }.ok() {
-        return failed(paths, &wide::error(&error));
-    }
-    let _joined = Joined;
+    let joined = || {
+        // SAFETY: the thread is new and ours, and leaves again when `_joined` goes.
+        let joined = unsafe { CoInitializeEx(None, kind) }.ok();
+        joined.map_err(|error| wide::error(&error))?;
+        let _joined = Joined;
+        Ok(work())
+    };
+    let done = thread::scope(|scope| scope.spawn(joined).join());
+    done.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+}
+
+fn throw_from_here(paths: &[PathBuf]) -> Vec<Thrown> {
     let paths: Vec<PathBuf> = paths.iter().map(|path| wide::plain(path)).collect();
     let mut done: Vec<Option<Thrown>> = paths.iter().map(|_| None).collect();
     // All at once first, which is many times as quick. One that is refused ends that, and then
@@ -181,84 +190,5 @@ fn item(path: &Path) -> io::Result<(IShellItem, PathBuf)> {
         Ok((item, there))
     } else {
         Err(odd())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::*;
-
-    fn folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("maia-bin-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir(&folder).unwrap();
-        crate::paths::real(&folder).unwrap()
-    }
-
-    #[test]
-    fn a_name_that_the_shell_reads_as_another_is_refused() {
-        let folder = folder("odd");
-        let other = folder.join("notes");
-        fs::write(&other, "other").unwrap();
-        for name in ["notes.", "notes ", "notes. ."] {
-            let path = folder.join(name);
-            fs::write(wide::whole(&path).unwrap(), "odd").unwrap();
-            let refused = item(&path).unwrap_err().to_string();
-            assert!(refused.contains("such a name"), "{refused}");
-        }
-        assert_eq!(fs::read(&other).unwrap(), b"other");
-        fs::remove_dir_all(wide::whole(&folder).unwrap()).unwrap();
-    }
-
-    /// With the bin of this very computer, so only where that is thrown away afterwards.
-    #[test]
-    fn the_real_bin_takes_things_and_says_where() {
-        if std::env::var_os("CI").is_none() {
-            return;
-        }
-        let folder = folder("real");
-        let paths: Vec<PathBuf> = (0..5).map(|n| folder.join(format!("{n}.txt"))).collect();
-        for path in &paths {
-            fs::write(path, path.to_string_lossy().as_bytes()).unwrap();
-        }
-        let mut asked = paths.clone();
-        asked.insert(2, folder.join("not there"));
-        let mut done = throw(&asked);
-        assert!(done.remove(2).is_err());
-        let bins = folders();
-        for (path, there) in paths.iter().zip(done) {
-            let there = there.unwrap().unwrap();
-            assert!(!path.exists(), "{}", path.display());
-            assert_eq!(fs::read(&there).unwrap(), path.to_string_lossy().as_bytes());
-            assert!(bins.iter().any(|bin| there.starts_with(bin)), "{bins:?}");
-        }
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    /// What is reached over the network has no bin, and this computer can be reached so too.
-    #[test]
-    fn what_no_bin_takes_stays() {
-        if std::env::var_os("CI").is_none() {
-            return;
-        }
-        let folder = folder("refused");
-        let here = folder.join("precious.txt");
-        fs::write(&here, "precious").unwrap();
-        let (drive, rest) = here.to_str().unwrap().split_once(r":\").unwrap();
-        let there = PathBuf::from(format!(r"\\localhost\{drive}$\{rest}"));
-        if !there.exists() {
-            eprintln!("this computer shares nothing with itself: skipped");
-            return;
-        }
-        let refused = throw(&[there, folder.join("not there")]);
-        let kinds: Vec<_> = refused
-            .iter()
-            .map(|one| one.as_ref().unwrap_err().kind())
-            .collect();
-        assert_eq!(kinds, [io::ErrorKind::Unsupported, io::ErrorKind::NotFound]);
-        assert_eq!(fs::read(&here).unwrap(), b"precious");
-        fs::remove_dir_all(folder).unwrap();
     }
 }

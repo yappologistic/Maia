@@ -107,7 +107,7 @@ fn own(folder: &Folder<'_>, seen: &Seen) -> Total {
             continue;
         };
         sum.files += 1;
-        if about.links < 2 || lock(seen).insert(about.id) {
+        if about.links == 1 || lock(seen).insert(about.id) {
             sum.size += about.size;
         }
     }
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(children.len(), 1);
         assert_eq!(
             (children[0].0.as_path(), children[0].1.files),
-            (&*root.join("a"), 3)
+            (&*root.join("a"), 2 + u64::from(is_linked))
         );
 
         let mut totals = Totals::new(Wake::none());

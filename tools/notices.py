@@ -15,7 +15,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "THIRD-PARTY-NOTICES.txt"
-TARGET = "x86_64-unknown-linux-gnu"
+# Releases are for these. One text serves all: it names what is built into any of them.
+TARGETS = (
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+)
 PROGRAM = "maia"
 # How the files that hold a licence are named.
 NAMES = ("license", "licence", "copying", "notice", "unlicense", "copyright", "third_party_notices")
@@ -34,10 +41,12 @@ def cargo(*args):
 
 def crates():
     """Every crate that is linked into the program, but for Maia's own."""
-    packages = json.loads(cargo("metadata", "--format-version", "1", "--filter-platform", TARGET))["packages"]
+    packages = json.loads(cargo("metadata", "--format-version", "1"))["packages"]
     # The graph of `metadata` has crates that nothing turns on; `tree` has what is built.
-    tree = cargo("tree", "-p", PROGRAM, "-e", "normal", "--target", TARGET, "--prefix", "none", "--format", "{p}")
-    built = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+    built = set()
+    for target in TARGETS:
+        tree = cargo("tree", "-p", PROGRAM, "-e", "normal", "--target", target, "--prefix", "none", "--format", "{p}")
+        built |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     chosen = [p for p in packages if p["source"] and (p["name"], "v" + p["version"]) in built]
     return sorted(chosen, key=lambda p: (p["name"], p["version"]))
 
@@ -89,6 +98,8 @@ def notices():
 
 
 def main():
+    # What only the other systems build is not here after a build.
+    subprocess.run(["cargo", "fetch", "--locked"], cwd=ROOT, check=True)
     text, count, different = notices()
     if "--check" in sys.argv[1:]:
         if OUT.read_text(encoding="utf-8") != text:

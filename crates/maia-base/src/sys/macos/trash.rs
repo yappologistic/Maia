@@ -37,3 +37,50 @@ fn told(error: &NSError) -> io::Error {
     };
     io::Error::new(kind, error.localizedDescription().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::tool::Tools;
+
+    fn hdiutil(words: &[&str], last: &[&Path]) {
+        let tool = Tools::system().tool("hdiutil").unwrap();
+        let answer = tool.args(words).args(last).run().unwrap();
+        assert!(answer.ok(), "{}", answer.complaint);
+    }
+
+    /// With the Trash of this very computer, so only where that is thrown away afterwards.
+    #[test]
+    fn a_disk_with_no_trash_loses_nothing() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("maia-image-{}", std::process::id()));
+        let (image, disk) = (folder.join("small.dmg"), folder.join("disk"));
+        fs::create_dir_all(&disk).unwrap();
+        let make = [
+            "create", "-size", "8m", "-fs", "MS-DOS", "-volname", "SMALL",
+        ];
+        hdiutil(&make, &[&image]);
+        hdiutil(&["attach", "-nobrowse", "-mountpoint"], &[&disk, &image]);
+        let path = disk.join("precious.txt");
+        fs::write(&path, "precious").unwrap();
+        let gone = disk.join("not there");
+        let mut done = throw(&[path.clone(), gone]);
+        let missing = done.pop().unwrap().unwrap_err();
+        let at = match done.pop().unwrap() {
+            Ok(there) => there.unwrap(),
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
+                path
+            }
+        };
+        let left = fs::read(&at);
+        hdiutil(&["detach", "-force"], &[&disk]);
+        assert_eq!(left.unwrap(), b"precious", "{}", at.display());
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound, "{missing}");
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

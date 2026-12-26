@@ -45,8 +45,8 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::sys::testing::{calls, stand_in};
     use crate::testing::folder;
+    use crate::testing::{calls, stand_in};
 
     #[test]
     fn refusals_and_complaints_are_told() {

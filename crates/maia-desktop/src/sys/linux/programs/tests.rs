@@ -14,8 +14,7 @@ use crate::mime::{FOLDER, Shape, Types, UNKNOWN, short_kind};
 use crate::place::{Folders, Session};
 use crate::sys::linux::dbus::testing::PrivateBus;
 use crate::sys::linux::dbus::{Answer, Kind, Ownership, Value};
-use crate::sys::testing::{calls, stand_in};
-use crate::testing::{folder, put, until};
+use crate::testing::{calls, folder, put, stand_in, until};
 
 /// A small database and three applications below `root`.
 fn computer(root: &Path) -> Folders {

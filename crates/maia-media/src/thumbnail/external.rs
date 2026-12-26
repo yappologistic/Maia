@@ -4,13 +4,12 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use maia_base::files;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
+use maia_base::{files, names};
 
 use super::cache::address_of;
 use super::scratch::Scratch;
@@ -164,22 +163,22 @@ fn fill_in(word: &str, path: &Path, out: &Path, side: u32) -> OsString {
             continue;
         }
         match letters.next() {
-            Some(b'i') => filled.extend(path.as_os_str().as_bytes()),
+            Some(b'i') => filled.extend(path.as_os_str().as_encoded_bytes()),
             Some(b'u') => filled.extend(address_of(path).bytes()),
-            Some(b'o') => filled.extend(out.as_os_str().as_bytes()),
+            Some(b'o') => filled.extend(out.as_os_str().as_encoded_bytes()),
             Some(b's') => filled.extend(side.to_string().bytes()),
             Some(b'%') | None => filled.push(b'%'),
             Some(other) => filled.extend([b'%', other]),
         }
     }
-    OsString::from_vec(filled)
+    names::from_bytes(filled)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::picture::encode_png;
-    use crate::testing::{Folder, plain};
+    use crate::testing::{Folder, plain, shell};
 
     #[test]
     fn a_command_is_split_and_filled_in_once() {
@@ -201,11 +200,11 @@ mod tests {
         let png = encode_png(&plain(40, 20, [1, 2, 3, 255]), &[]).unwrap();
         folder.file("made.png", png);
         // It gets the file, the place and the size as words of their own.
-        folder.script(
-            "bin/pictures",
+        folder.program(
+            "pictures",
             &format!(
-                "[ \"$1\" = \"{0}/a b.film\" ] && [ \"$3\" = 64 ] && cp {0}/made.png \"$2\"",
-                folder.display()
+                "case $1 in *\"a b.film\") [ \"$3\" = 64 ] && cp {0}/made.png \"$2\";; *) exit 1;; esac",
+                shell(&folder)
             ),
         );
         let entry =

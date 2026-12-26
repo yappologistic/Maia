@@ -7,14 +7,13 @@
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io::{self, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use maia_base::work::lock;
-use maia_base::{files, say, time};
+use maia_base::{files, names, say, time};
 use memchr::memchr2;
 
 /// Readings kept of each folder: the newest few days.
@@ -116,7 +115,7 @@ pub fn earlier(book: &Path, folder: &Path, today: i64) -> Option<Reading> {
     let text = files::read_start(book, LONGEST)?;
     let entry = entries(&text)
         .into_iter()
-        .filter(|entry| entry.folder == folder.as_os_str().as_bytes() && entry.day < today)
+        .filter(|entry| entry.folder == folder.as_os_str().as_encoded_bytes() && entry.day < today)
         .max_by_key(|entry| entry.at)?;
     Some(Reading {
         day: entry.day,
@@ -124,7 +123,7 @@ pub fn earlier(book: &Path, folder: &Path, today: i64) -> Option<Reading> {
         folder: folder.to_path_buf(),
         sizes: entry
             .sizes()
-            .map(|(name, size)| (OsStr::from_bytes(name).to_owned(), size))
+            .map(|(name, size)| (names::os(name).into_owned(), size))
             .collect(),
     })
 }
@@ -132,15 +131,15 @@ pub fn earlier(book: &Path, folder: &Path, today: i64) -> Option<Reading> {
 /// Keeps a reading in the file at `book`, in place of one of the same day.
 pub fn note(book: &Path, reading: &Reading) -> io::Result<()> {
     let breaks = |name: &[u8]| memchr2(b'\n', b'\t', name).is_some();
-    let folder = reading.folder.as_os_str().as_bytes();
+    let folder = reading.folder.as_os_str().as_encoded_bytes();
     if breaks(folder) || reading.sizes.len() > MOST_ITEMS {
         return Ok(());
     }
     let mut lines = Vec::new();
     for (name, size) in &reading.sizes {
-        if !breaks(name.as_bytes()) {
+        if !breaks(name.as_encoded_bytes()) {
             write!(lines, "{size}\t")?;
-            lines.extend_from_slice(name.as_bytes());
+            lines.extend_from_slice(name.as_encoded_bytes());
             lines.push(b'\n');
         }
     }
@@ -205,7 +204,6 @@ pub fn change(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::ffi::OsStringExt;
 
     use super::*;
     use crate::testing::Tree;
@@ -226,7 +224,7 @@ mod tests {
 
     #[test]
     fn the_reading_of_an_earlier_day_is_found_again() {
-        let tree = Tree::new("growth");
+        let tree = Tree::new();
         let book = tree.path("maia/space-readings");
         let at = Path::new("/data/Projects");
         let of = |day, sizes: &[(&str, u64)]| reading("/data/Projects", day, sizes);
@@ -253,9 +251,9 @@ mod tests {
 
     #[test]
     fn names_that_would_break_the_file_are_left_out() {
-        let tree = Tree::new("growth-names");
+        let tree = Tree::new();
         let book = tree.path("book");
-        let odd = OsString::from_vec(b"\xff\xfe".to_vec());
+        let odd = names::from_bytes(b"\xff\xfe".to_vec());
         let mut of = reading(
             "/a",
             1,
@@ -284,7 +282,7 @@ mod tests {
 
     #[test]
     fn the_folders_counted_last_are_kept() {
-        let tree = Tree::new("growth-many");
+        let tree = Tree::new();
         let book = tree.path("book");
         for n in 0..FOLDERS as i64 + 20 {
             let mut of = reading(&format!("/many/{n}"), 5, &[("x", 1)]);
