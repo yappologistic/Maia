@@ -1,10 +1,11 @@
-# Every push and pull request: formatting, lints, the rules of xtask, the tests of every crate with
-# the programs installed that Maia runs, and a build of the release.
+# Every pull request, and main after it: formatting, lints, the rules of xtask, the tests of every
+# crate with the programs installed that Maia runs, a build of the release, and the packages for
+# Windows and macOS.
 name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -78,7 +79,7 @@ jobs:
     timeout-minutes: 90
     env:
       # The crates that build on every system.
-      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs -p maia-desktop -p maia-media -p maia-ops
+      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs -p maia-desktop -p maia-media -p maia-ops -p maia-find -p maia
     defaults:
       run:
         shell: bash
@@ -92,11 +93,15 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cargo test --locked $CRATES --all-features --no-fail-fast
 
+  packages:
+    name: Packages
+    uses: ./.github/workflows/packages.yml
+
   # The one check to ask for in the rules of the branch: it passes only when all the others have.
   all:
     name: Everything passed
     if: ${{ !cancelled() }}
-    needs: [look, test, systems, build]
+    needs: [look, test, systems, build, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

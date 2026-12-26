@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, top, until};
 
 const NOW: i64 = 10_000_000;
 
@@ -35,11 +35,11 @@ fn the_least_used_are_forgotten() {
 
 #[test]
 fn zoxides_list_is_read_as_it_prints_it() {
-    let top = if cfg!(windows) { r"C:\" } else { "/" };
+    let top = top();
     let list = format!(
         "  12.0 {top}usr\n   8.5 {top}with space\ngarbage\n 1.0 relative\n nan {top}x\n inf {top}y\n"
     );
-    let at = |name: &str| Path::new(top).join(name);
+    let at = |name: &str| Path::new(&top).join(name);
     assert_eq!(
         from_zoxide(list.as_bytes()),
         [(at("usr"), 12.0), (at("with space"), 8.5)]
@@ -69,7 +69,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
         &tree.path("bin"),
         "zoxide",
         &format!(
-            "[ \"$*\" = 'query --list --score' ] && printf '  9.0 {}\\n 100.0 {}\\n'",
+            "[ \"$*\" = 'query --list --score' ] && printf '  9.0 %s\\n 100.0 %s\\n' '{}' '{}'",
             of_zoxide.display(),
             tree.path("work/maia").display()
         ),
@@ -93,7 +93,7 @@ fn folders_that_are_there_are_offered_by_use_and_by_letters() {
     });
     let names = |jump: &Jump| -> Vec<String> {
         let rows = jump.rows().iter();
-        rows.map(|row| crate::project::relative(&row.path, tree.root()))
+        rows.map(|row| slashed(crate::project::relative(&row.path, tree.root())))
             .collect()
     };
     assert_eq!(

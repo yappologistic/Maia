@@ -18,7 +18,7 @@ impl Tree {
     }
 
     pub(crate) fn path(&self, path: &str) -> PathBuf {
-        self.root().join(path)
+        self.root().join(path).components().collect()
     }
 
     pub(crate) fn folder(&self, path: &str) -> PathBuf {
@@ -48,6 +48,20 @@ impl Tree {
         file.set_modified(maia_base::time::from_seconds(seconds))
             .unwrap();
     }
+}
+
+/// A path with `/` between its names, as the tests write them.
+pub(crate) fn slashed(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref().to_str().unwrap();
+    path.replace(std::path::MAIN_SEPARATOR, "/")
+}
+
+/// The top of a disk: `/`, or a drive.
+pub(crate) fn top() -> String {
+    maia_base::paths::top(&std::env::temp_dir())
+        .to_str()
+        .unwrap()
+        .into()
 }
 
 /// Looks until `ready` gives something. Ten seconds are plenty for anything here.

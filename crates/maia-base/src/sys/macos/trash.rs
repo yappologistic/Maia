@@ -9,11 +9,11 @@ use objc2_foundation::{NSError, NSFileManager, NSURL};
 /// Puts each of `paths` in the Trash, and says where in it that is. A link goes itself. What
 /// cannot go there stays where it is. The error is of kind `Unsupported` when its disk has no
 /// Trash.
-pub fn throw(paths: &[PathBuf]) -> Vec<io::Result<Option<PathBuf>>> {
+pub fn throw(paths: &[PathBuf]) -> Vec<io::Result<PathBuf>> {
     paths.iter().map(|path| one(path)).collect()
 }
 
-fn one(path: &Path) -> io::Result<Option<PathBuf>> {
+fn one(path: &Path) -> io::Result<PathBuf> {
     autoreleasepool(|_| {
         let bad = || io::Error::from(io::ErrorKind::InvalidFilename);
         let url = NSURL::from_file_path(path).ok_or_else(bad)?;
@@ -21,7 +21,9 @@ fn one(path: &Path) -> io::Result<Option<PathBuf>> {
         NSFileManager::defaultManager()
             .trashItemAtURL_resultingItemURL_error(&url, Some(&mut there))
             .map_err(|error| told(&error))?;
-        Ok(there.and_then(|there| there.to_file_path()))
+        let there = there.and_then(|there| there.to_file_path());
+        there
+            .ok_or_else(|| io::Error::other("macOS did not say where it is now: look in the Trash"))
     })
 }
 
@@ -71,7 +73,7 @@ mod tests {
         let mut done = throw(&[path.clone(), gone]);
         let missing = done.pop().unwrap().unwrap_err();
         let at = match done.pop().unwrap() {
-            Ok(there) => there.unwrap(),
+            Ok(there) => there,
             Err(error) => {
                 assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
                 path

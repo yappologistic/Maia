@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, until};
 
 fn bare(folder: PathBuf) -> Place {
     Place {
@@ -26,7 +26,7 @@ fn found(folder: PathBuf, query: &Query) -> Vec<String> {
     let search = Search::start(bare(folder), query, Wake::none()).unwrap();
     finish(&search)
         .into_iter()
-        .map(|file| file.relative)
+        .map(|file| slashed(file.relative))
         .collect()
 }
 
@@ -66,7 +66,7 @@ fn ignored_hidden_and_binary_files_are_passed_over_unless_asked_for() {
     let search = Search::start(place, &query("needle"), Wake::none()).unwrap();
     let files: Vec<String> = finish(&search)
         .into_iter()
-        .map(|file| file.relative)
+        .map(|file| slashed(file.relative))
         .collect();
     assert_eq!(
         files,
@@ -79,7 +79,7 @@ fn ignored_hidden_and_binary_files_are_passed_over_unless_asked_for() {
     };
     let search = Search::start(bare(root), &all, Wake::none()).unwrap();
     let files = finish(&search);
-    let names: Vec<&str> = files.iter().map(|file| &*file.relative).collect();
+    let names: Vec<String> = files.iter().map(|file| slashed(&file.relative)).collect();
     assert_eq!(
         names,
         [
@@ -176,8 +176,8 @@ fn a_search_stops_at_its_bound_with_the_same_lines_each_time() {
             files.iter().map(|file| file.hits.len()).sum::<usize>(),
             MAX_MATCHES
         );
-        assert_eq!(files[1].relative, "many/f0000.txt");
-        assert_eq!(files.last().unwrap().relative, "many/f0047.txt");
+        assert_eq!(slashed(&files[1].relative), "many/f0000.txt");
+        assert_eq!(slashed(&files.last().unwrap().relative), "many/f0047.txt");
         assert_eq!(*before.get_or_insert(files.clone()), files);
     }
 }
@@ -197,7 +197,7 @@ fn large_files_are_read_to_their_end_and_enormous_ones_not_at_all() {
     )
     .unwrap();
     let files = finish(&search);
-    let names: Vec<&str> = files.iter().map(|file| &*file.relative).collect();
+    let names: Vec<String> = files.iter().map(|file| slashed(&file.relative)).collect();
     assert_eq!(names, ["exact", "large"]);
     assert_eq!(files[1].hits[0].line, BLOCK as u32 + 1);
     assert_eq!(search.searched(), 3);

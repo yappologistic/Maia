@@ -1,3 +1,8 @@
+//! Snapper keeps them in `.snapshots/<number>/snapshot` of a subvolume. Timeshift keeps them in
+//! `timeshift-btrfs/snapshots/<date>/@…` at the top of a btrfs file system or, when it copies
+//! files, in `timeshift/snapshots/<date>/localhost` on the disk it copies to. The table of mounts
+//! says which subvolume a file is in and where the top of its file system is.
+
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -5,7 +10,7 @@ use maia_base::mounts::{Mount, holding};
 use maia_base::{files, time};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, ResolveFlags, openat2, statat};
 
-use super::{Found, Keeper, Version};
+use crate::versions::{Found, Keeper, Version};
 
 /// What a snapshot tells about itself is a few lines.
 const LONGEST: u64 = 64 << 10;
@@ -13,7 +18,7 @@ const LONGEST: u64 = 64 << 10;
 const MOST: usize = 10_000;
 
 /// Every copy of `file` in the snapshots, in no order.
-pub(super) fn copies(file: &Path, mounts: &[Mount], found: &mut Found) -> Vec<Version> {
+pub(crate) fn copies(file: &Path, mounts: &[Mount], found: &mut Found) -> Vec<Version> {
     // Without links in it: the snapshots have the folders where they really are.
     let real = file.parent().and_then(|folder| folder.canonicalize().ok());
     let Some((folder, name)) = real.zip(file.file_name()) else {
@@ -169,7 +174,7 @@ fn numbers(text: &str) -> Option<[i32; 6]> {
 }
 
 /// "2026-10-12 08:00:01", said in UTC.
-pub(super) fn utc(text: &str) -> Option<i64> {
+fn utc(text: &str) -> Option<i64> {
     let [year, month, day, hour, minute, second] = numbers(text)?.map(i64::from);
     // A year that begins in March has its odd day at the end.
     let (year, month) = if month > 2 {
@@ -283,3 +288,6 @@ fn timeshift_files(file: &Path, mounts: &[Mount], copies: &mut Vec<Version>, fou
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

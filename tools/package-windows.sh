@@ -2,7 +2,7 @@
 # Packs dist/maia.exe (tools/build.sh makes it) for Windows, into OUT:
 #   Maia-VERSION-windows-ARCH-setup.exe  installs it for one person, without an administrator
 #   Maia-VERSION-windows-ARCH.zip        the program alone: unpack it anywhere, delete it when done
-# Needs makensis, zip and ImageMagick, so it runs on Linux as well.
+# Needs makensis and zip, so it runs on Linux as well.
 # Usage: tools/package-windows.sh VERSION ARCH [OUT]   ARCH is x86_64 or aarch64.
 set -eu
 cd "$(dirname "$0")/.."
@@ -25,8 +25,7 @@ rm -f "$out/$name.zip"
 (cd "$work" && zip -q -X -9 -r "$out/$name.zip" "$name")
 echo "zip: $name.zip"
 
-convert=$(command -v magick || command -v convert)
-"$convert" assets/maia.png -define icon:auto-resize=256,64,48,40,32,24,20,16 "$work/$name/maia.ico"
+cp assets/maia.ico "$work/$name/"
 makensis -V2 -WX -INPUTCHARSET UTF8 -DVERSION="$version" -DNUMBERS="${version%%-*}.0" \
   -DSOURCE="$work/$name" -DOUTFILE="$out/$name-setup.exe" packaging/windows/setup.nsi
 echo "installer: $name-setup.exe"

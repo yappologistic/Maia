@@ -42,11 +42,12 @@ pub fn cache_home() -> PathBuf {
     base("XDG_CACHE_HOME", places::cache)
 }
 
-/// `$XDG_RUNTIME_DIR`, when the session has one.
+/// `$XDG_RUNTIME_DIR`, or what else the system has for this person's session alone.
 pub fn runtime_dir() -> Option<PathBuf> {
     env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
+        .or_else(places::runtime)
 }
 
 /// Where programs of this person's own are installed. The specification gives it no variable.

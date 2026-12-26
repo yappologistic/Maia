@@ -275,7 +275,8 @@ mod tests {
         fs::write(&path, vec![0; 3 << 20]).unwrap();
         let state = State::new(Wake::none());
         let mut seen = 0;
-        let tool = sh("exec cat \"$0\" - > /dev/null").arg(&path);
+        // It is still open while the program waits: how far one is in it is all that macOS knows.
+        let tool = sh("exec 3< \"$0\"; cat <&3 > /dev/null; read more; true").arg(&path);
         // Its input ends only when ours does.
         let (reader, writer) = io::pipe().unwrap();
         std::thread::scope(|scope| {

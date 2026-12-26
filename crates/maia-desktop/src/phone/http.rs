@@ -8,7 +8,8 @@ use maia_base::files::open_plain;
 use maia_base::{say, uri};
 
 use super::address::is_same;
-use super::{Item, Offer, bundle};
+use super::bundle::Bundle;
+use super::{Item, Offer};
 
 /// The longest request read. Browsers of phones send about 1 KB.
 const LONGEST_REQUEST: usize = 32 << 10;
@@ -159,14 +160,14 @@ impl Answer<'_> {
                 let _ = begin(to, &zip, None);
                 return false;
             }
-            let Ok(mut packed) = bundle::Packing::start(self.offer, item, self.clean, self.is_over)
-            else {
+            let Ok(folder) = Bundle::gather(self.offer, item, self.clean, self.is_over) else {
                 refuse(to, "404 Not Found");
                 return false;
             };
             return begin(to, &zip, None).is_ok()
-                && self.pass(&mut packed, to).is_some()
-                && packed.is_whole();
+                && folder
+                    .write(to, self.is_over)
+                    .is_ok_and(|is_whole| is_whole);
         }
         if self.clean && self.offer.cleaner.applies(&item.path) {
             // One that cannot be cleaned is not sent, rather than sent with everything.

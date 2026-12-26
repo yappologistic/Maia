@@ -129,11 +129,7 @@ impl SpaceUsed {
             around.cache.clone(),
             around.bin.clone(),
         );
-        let places = move || Places {
-            home,
-            cache,
-            trashes: bin.folders(),
-        };
+        let places = move || Places::of(home, &cache, bin.folders());
         let root = maia_find::disks::top(self.space.folder());
         let wake = app.engines.bell.wake();
         self.free = Some(FreeUp::start(root, places, books(app).disks, wake));

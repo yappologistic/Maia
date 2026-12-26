@@ -1,4 +1,4 @@
-//! Where the Recycle Bin of each disk is, and why one does not take something.
+//! Where the Recycle Bin of each disk is, and what the person set for it.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,9 @@ use windows::core::{HSTRING, PWSTR};
 
 use super::super::{disk, wide};
 use crate::mounts;
+
+/// The person's own settings.
+pub(super) const OWN: HKEY = HKEY_CURRENT_USER;
 
 /// The folder in which each disk keeps what this person threw away, on the disks that have one.
 pub fn folders() -> Vec<PathBuf> {
@@ -58,12 +61,10 @@ fn person() -> Option<String> {
     }
 }
 
-/// Why the bin did not take what is at `path`.
-pub(super) fn refusal(path: &Path) -> io::Error {
-    let none = |text| io::Error::new(io::ErrorKind::Unsupported, text);
-    let Some(top) = top(path) else {
-        return io::Error::other("the Recycle Bin can't take it");
-    };
+/// An error of kind `Unsupported` when the disk of `path` has no bin that is in use.
+pub(super) fn is_in_use(path: &Path) -> io::Result<()> {
+    let none = |text| Err(io::Error::new(io::ErrorKind::Unsupported, text));
+    let top = top(path).ok_or(io::ErrorKind::NotFound)?;
     // SAFETY: the text lives through the call.
     if unsafe { GetDriveTypeW(wide::pointer(&top)) } != DRIVE_FIXED {
         return none("this disk has no Recycle Bin");
@@ -71,9 +72,7 @@ pub(super) fn refusal(path: &Path) -> io::Error {
     if is_off(&top) {
         return none("the Recycle Bin of this disk is turned off");
     }
-    io::Error::other(
-        "the Recycle Bin can't take it: it may be larger than the bin, or its path too long",
-    )
+    Ok(())
 }
 
 /// The highest folder of the disk that `path` is on, with its slash.
@@ -87,17 +86,18 @@ pub(super) fn top(path: &Path) -> Option<HSTRING> {
     wide::text(wide::plain(&top).as_os_str()).ok()
 }
 
-/// Whether things on the disk of `path` are deleted at once.
-pub(super) fn is_off_for(path: &Path) -> bool {
-    top(path).is_some_and(|top| is_off(&top))
-}
-
 /// Whether the person, or whoever runs the computer, has things on this disk deleted at once.
 fn is_off(top: &HSTRING) -> bool {
-    const POLICIES: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
-    let mut everywhere = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter();
-    everywhere.any(|root| is_set(root, POLICIES, "NoRecycleFiles"))
-        || settings(top).is_some_and(|key| is_set(HKEY_CURRENT_USER, &key, "NukeOnDelete"))
+    let is_set = |number: Option<u32>| number.is_some_and(|number| number != 0);
+    let own = settings(top).and_then(|key| number(OWN, &key, "NukeOnDelete"));
+    is_set(rule("NoRecycleFiles")) || is_set(own)
+}
+
+/// What a rule of whoever runs the computer says, for this person or for everybody.
+pub(super) fn rule(name: &str) -> Option<u32> {
+    const RULES: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+    let of = |root| number(root, RULES, name);
+    of(HKEY_LOCAL_MACHINE).or_else(|| of(HKEY_CURRENT_USER))
 }
 
 /// Where the person's settings for the bin of the disk with the highest folder `top` are.
@@ -112,8 +112,8 @@ pub(super) fn settings(top: &HSTRING) -> Option<String> {
     Some(format!(r"{VOLUMES}\{number}"))
 }
 
-/// Whether a setting of the system is there and on. Nothing is ever changed there.
-fn is_set(root: HKEY, key: &str, name: &str) -> bool {
+/// A number among the settings of the system. Nothing is ever changed there.
+pub(super) fn number(root: HKEY, key: &str, name: &str) -> Option<u32> {
     let (key, name) = (HSTRING::from(key), HSTRING::from(name));
     let mut value = 0_u32;
     let mut size = size_of::<u32>() as u32;
@@ -124,7 +124,7 @@ fn is_set(root: HKEY, key: &str, name: &str) -> bool {
         let at = Some((&raw mut value).cast());
         RegGetValueW(root, &key, &name, kind, None, at, Some(&raw mut size))
     };
-    read == ERROR_SUCCESS && value != 0
+    (read == ERROR_SUCCESS).then_some(value)
 }
 
 #[cfg(test)]
@@ -136,10 +136,6 @@ mod tests {
         assert!(person().unwrap().starts_with("S-1-"));
         let top = String::from_utf16_lossy(&top(&std::env::temp_dir()).unwrap());
         assert!(top.ends_with('\\') && !top.starts_with(r"\\"), "{top}");
-        assert!(!is_set(
-            HKEY_CURRENT_USER,
-            r"Software\Maia is not here",
-            "Nothing"
-        ));
+        assert_eq!(number(OWN, r"Software\Maia is not here", "Nothing"), None);
     }
 }

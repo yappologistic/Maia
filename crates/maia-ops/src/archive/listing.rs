@@ -10,6 +10,8 @@ use maia_base::names::from_bytes;
 use maia_base::time;
 use memchr::memmem;
 
+use crate::sys::archives::printed;
+
 /// Something in an archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -124,6 +126,7 @@ fn inside(name: &[u8]) -> Option<(PathBuf, bool)> {
 
 /// The output of `bsdtar -tvf` in the C locale, seen at `now`.
 pub(super) fn of_bsdtar(out: &[u8], now: SystemTime) -> Listing {
+    let out = printed(out);
     let lines = out.split(|&byte| byte == b'\n');
     Listing::new(lines.filter_map(|line| bsdtar_line(line, now)).collect())
 }
@@ -289,7 +292,7 @@ pub(super) fn of_seven(out: &[u8]) -> Listing {
             dot,
         })
     };
-    Listing::new(blocks(out).filter_map(item).collect())
+    Listing::new(blocks(&printed(out)).filter_map(item).collect())
 }
 
 /// "2026-10-15 19:19:57.7941810", on the local clock.
@@ -307,8 +310,9 @@ fn seven_time(text: &[u8]) -> Option<SystemTime> {
 /// Whether any file in a `7z l -slt -ba` is locked, and the smallest of those, to try a password
 /// on.
 pub(super) fn locked_in(out: &[u8]) -> Option<OsString> {
+    let out = printed(out);
     let locked =
-        blocks(out).filter(|block| block.field("Encrypted") == Some(b"+") && !block.is_folder());
+        blocks(&out).filter(|block| block.field("Encrypted") == Some(b"+") && !block.is_folder());
     let smallest = locked.min_by_key(|block| block.number("Size").unwrap_or(0))?;
     Some(from_bytes(smallest.field("Path")?.to_vec()))
 }

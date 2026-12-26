@@ -16,6 +16,7 @@ pub mod peer;
 pub(crate) mod people;
 pub(crate) mod places;
 pub(crate) mod process;
+pub mod programs;
 pub mod random;
 pub mod terminal;
 pub mod trash;

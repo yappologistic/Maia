@@ -1,6 +1,6 @@
 [package]
 name = "maia"
-description = "A file manager for Linux"
+description = "A file manager"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

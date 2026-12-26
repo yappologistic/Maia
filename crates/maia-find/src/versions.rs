@@ -1,14 +1,7 @@
 //! Previous versions: the earlier copies of a file that are in the snapshots of its disk.
 //!
-//! Snapper keeps them in `.snapshots/<number>/snapshot` of a subvolume. Timeshift keeps them in
-//! `timeshift-btrfs/snapshots/<date>/@…` at the top of a btrfs file system or, when it copies
-//! files, in `timeshift/snapshots/<date>/localhost` on the disk it copies to. The table of mounts
-//! says which subvolume a file is in and where the top of its file system is.
-//!
 //! A version is a plain file at a path, so it is shown and copied like any other. To put one back
 //! is to copy it over the file, or beside it under [`copy_name`].
-
-mod snapshot;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -20,6 +13,7 @@ use maia_base::work::{Cancel, CancelOnDrop, start};
 use maia_base::{Wake, time};
 
 use crate::dupes::find::same_bytes;
+use crate::sys::snapshots;
 
 /// What takes the snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +64,8 @@ pub struct Found {
 }
 
 impl Found {
-    fn lock(&mut self, keeper: Keeper) {
+    /// Notes that snapshots of `keeper` are there and can only be read by an administrator.
+    pub fn lock(&mut self, keeper: Keeper) {
         if !self.locked.contains(&keeper) {
             self.locked.push(keeper);
         }
@@ -104,7 +99,7 @@ impl Found {
 /// of the same size through to tell whether they differ. Nothing is found once `cancel` is given.
 pub fn find(file: &Path, mounts: &[Mount], cancel: &Cancel) -> Found {
     let mut found = Found::default();
-    let mut copies = snapshot::copies(file, mounts, &mut found);
+    let mut copies = snapshots::copies(file, mounts, &mut found);
     copies.sort_by_key(|copy| std::cmp::Reverse(copy.taken));
     let about = |path: &Path| {
         let about = std::fs::symlink_metadata(path).ok()?;

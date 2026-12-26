@@ -245,8 +245,12 @@ pub const ALL: &[Scene] = &[
     ("find-ports", |app| {
         at_home(app, "");
         let port = |address, number, mine: bool| {
-            let uid = if mine { own() } else { 0 };
-            Some(Port::told(true, address, number, uid))
+            Some(Port {
+                tcp: true,
+                address,
+                number,
+                owner: (!mine).then(|| "root".into()),
+            })
         };
         let (any, own) = (Ipv6Addr::UNSPECIFIED.into(), Ipv4Addr::LOCALHOST.into());
         let row = |process, port| Row {
@@ -294,16 +298,13 @@ fn query(text: &str, regex: bool) -> maia_find::code::Query {
     }
 }
 
-fn own() -> u32 {
-    Process::read(std::process::id()).map_or(0, |process| process.uid)
-}
-
 fn process(pid: usize, name: &str, mine: bool) -> Process {
     Process {
         pid: u32::try_from(pid).unwrap_or(0),
         start: 0,
         name: name.into(),
-        uid: if mine { own() } else { own() + 1 },
+        is_mine: mine,
+        owner: (!mine).then(|| "grace".into()),
     }
 }
 

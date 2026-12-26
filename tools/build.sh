@@ -19,12 +19,12 @@ name=maia
 
 # `RUSTFLAGS` takes the place of what .cargo/config.toml says.
 RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort -Zlocation-detail=none \
--Cforce-unwind-tables=no -Cllvm-args=-enable-machine-outliner=always \
+-Cllvm-args=-enable-machine-outliner=always \
 --remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/build/maia"
 
 case "$target" in
   *-linux-*)
-    RUSTFLAGS="$RUSTFLAGS -Clink-arg=-fuse-ld=lld -Clink-arg=-Wl,--icf=all \
+    RUSTFLAGS="$RUSTFLAGS -Cforce-unwind-tables=no -Clink-arg=-fuse-ld=lld -Clink-arg=-Wl,--icf=all \
 -Clink-arg=-Wl,--gc-sections -Clink-arg=-Wl,-O2 -Clink-arg=-Wl,-z,relro,-z,now"
     ;;
   *-windows-msvc)
@@ -37,6 +37,7 @@ case "$target" in
 --remap-path-prefix=$(cygpath -w "$HOME")=/build --remap-path-prefix=$(cygpath -w "$PWD")=/build/maia"
     ;;
   *-apple-darwin)
+    RUSTFLAGS="$RUSTFLAGS -Cforce-unwind-tables=no"
     export MACOSX_DEPLOYMENT_TARGET=13.0
     ;;
 esac

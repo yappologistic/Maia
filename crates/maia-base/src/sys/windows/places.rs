@@ -29,6 +29,11 @@ pub(crate) fn state(home: &Path) -> PathBuf {
     data(home)
 }
 
+/// There is none.
+pub(crate) fn runtime() -> Option<PathBuf> {
+    None
+}
+
 pub(crate) fn cache(home: &Path) -> PathBuf {
     data(home)
 }
@@ -123,6 +128,11 @@ pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
     if name.starts_with("python") && folder.ends_with("WindowsApps") {
         return None;
     }
+    // What other systems call bsdtar is the only tar of this one.
+    let name = match name {
+        "bsdtar" if folder == system() => "tar",
+        _ => name,
+    };
     let whole = Path::new(name)
         .extension()
         .is_some_and(|kind| kind.eq_ignore_ascii_case("exe"));

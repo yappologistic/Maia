@@ -3,6 +3,11 @@
 
 use std::fs;
 use std::sync::MutexGuard;
+use std::time::Duration;
+
+use windows::Win32::UI::Shell::{
+    FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE,
+};
 
 use super::*;
 use crate::tool::Tools;
@@ -57,7 +62,7 @@ fn the_real_bin_takes_things_and_says_where() {
     assert!(done.remove(2).is_err());
     let bins = folders();
     for (path, there) in paths.iter().zip(done) {
-        let there = there.unwrap().unwrap();
+        let there = there.unwrap();
         assert!(!path.exists(), "{}", path.display());
         assert_eq!(fs::read(&there).unwrap(), path.to_string_lossy().as_bytes());
         assert!(bins.iter().any(|bin| there.starts_with(bin)), "{bins:?}");
@@ -148,7 +153,18 @@ fn reg(words: &[&str]) -> Option<String> {
 
 /// The variables that tell [`throws_as_told`] what to do.
 const PATH: &str = "MAIA_TEST_THROW";
-const BARE: &str = "MAIA_TEST_THROW_BARE";
+const WAY: &str = "MAIA_TEST_THROW_WAY";
+
+/// What stands between a thing and its end.
+#[derive(Clone, Copy)]
+enum Way {
+    /// All there is.
+    Whole,
+    /// It is not looked whether there is room.
+    NoRoom,
+    /// Nothing but the guard, with these flags for the system.
+    Guard(FILEOPERATION_FLAGS),
+}
 
 /// Does nothing but in a program of its own, that [`thrown_elsewhere`] starts: the system reads
 /// the settings of the bin once for each program.
@@ -157,51 +173,69 @@ fn throws_as_told() {
     let Some(path) = std::env::var_os(PATH).map(PathBuf::from) else {
         return;
     };
-    if std::env::var_os(BARE).is_none() {
-        let done = throw(&[path]).pop().unwrap();
-        return match done {
-            Ok(there) => println!("\nthrown: {:?}\n", there.is_some()),
-            Err(error) => println!("\nrefused: {:?}: {error}\n", error.kind()),
-        };
-    }
-    // With nothing but the guard between it and the end.
-    let is_refused = on_own_thread(|| {
-        let seen = Arc::new(Mutex::new(Seen::default()));
-        let operation = start(&seen).unwrap();
-        let text = wide::text(path.as_os_str()).unwrap();
-        // SAFETY: the text lives through the call, and all is used on this thread alone.
-        unsafe {
-            let item: IShellItem = SHCreateItemFromParsingName(wide::pointer(&text), None).unwrap();
-            let none = None::<&IFileOperationProgressSink>;
-            operation.DeleteItem(&item, none).unwrap();
-            let _ = operation.PerformOperations();
+    let way = std::env::var(WAY).unwrap();
+    let said = match way.as_str() {
+        "whole" => throw(&[path]).pop().unwrap(),
+        "no room" => {
+            let mut done = vec![None];
+            on_own_thread(|| run(&[path], &[0], &mut done)).unwrap();
+            done.pop().unwrap().unwrap()
         }
-        lock(&seen).refused
-    });
-    println!("\nguarded: {}\n", is_refused.unwrap());
+        flags => {
+            let flags = FILEOPERATION_FLAGS(flags.parse().unwrap());
+            let said = on_own_thread(|| guarded(&path, flags)).unwrap();
+            return println!("\nsaid: {said}\n");
+        }
+    };
+    match said {
+        Ok(there) => println!("\nsaid: thrown to {}\n", there.display()),
+        Err(error) => println!("\nsaid: refused, {:?}: {error}\n", error.kind()),
+    }
 }
 
-/// What a new program says of throwing `path` away, `bare` with the guard alone.
-fn thrown_elsewhere(path: &Path, bare: bool) -> String {
+/// Asks the system itself to throw `path` away, and tells all that the guard saw.
+fn guarded(path: &Path, how: FILEOPERATION_FLAGS) -> String {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    lock(&seen).asked = vec![path.to_owned()];
+    let operation = start(&seen, how).unwrap();
+    let text = wide::text(path.as_os_str()).unwrap();
+    // SAFETY: the text lives through the call, and all is used on this thread alone.
+    let ended = unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(wide::pointer(&text), None).unwrap();
+        let none = None::<&IFileOperationProgressSink>;
+        operation.DeleteItem(&item, none).unwrap();
+        operation.PerformOperations()
+    };
+    let seen = lock(&seen);
+    let ended = ended.map_or_else(|error| error.code().0, |()| 0);
+    let said = seen.said.join("; ");
+    format!("guarded: {}, {ended:#x}, {said}", seen.refused)
+}
+
+/// What a new program says of throwing `path` away.
+fn thrown_elsewhere(path: &Path, way: Way) -> String {
     let ours = std::env::current_exe().unwrap();
     let name = ours.file_stem().unwrap().to_str().unwrap();
     let tool = Tools::stand_ins(ours.parent().unwrap()).tool(name).unwrap();
     let test = concat!(module_path!(), "::throws_as_told");
     let test = test.split_once("::").unwrap().1;
-    let mut tool = tool.args(["--exact", test, "--nocapture"]).env(PATH, path);
-    if bare {
-        tool = tool.env(BARE, "1");
-    }
-    let answer = tool.run().unwrap();
-    assert!(answer.ok(), "{} {}", answer.text(), answer.complaint);
+    let way = match way {
+        Way::Whole => "whole".to_owned(),
+        Way::NoRoom => "no room".to_owned(),
+        Way::Guard(flags) => flags.0.to_string(),
+    };
+    let tool = tool.args(["--exact", test, "--nocapture"]);
+    let tool = tool.env(PATH, path).env(WAY, &way);
+    let answer = match tool.timeout(Duration::from_secs(20)).run() {
+        Ok(answer) => answer,
+        Err(error) => return format!("no answer: {error}"),
+    };
     let text = answer.text();
-    let mut lines = text.lines();
-    let said = lines.find(|line| {
-        ["thrown: ", "refused: ", "guarded: "]
-            .iter()
-            .any(|start| line.starts_with(start))
-    });
-    said.unwrap_or_else(|| panic!("{text}")).to_owned()
+    let said = text.lines().find_map(|line| line.strip_prefix("said: "));
+    said.map_or_else(
+        || format!("no answer: {text} {}", answer.complaint),
+        str::to_owned,
+    )
 }
 
 /// Bytes that are nobody else's.
@@ -211,7 +245,16 @@ fn many(megabytes: usize) -> Vec<u8> {
         .collect()
 }
 
-/// All of it rests on this: the system tells before it deletes what the bin has no room for.
+/// A folder with a small file and a large one of `bytes`.
+fn heavy(folder: &Path, bytes: &[u8]) -> PathBuf {
+    let within = folder.join("box");
+    fs::create_dir(&within).unwrap();
+    fs::write(within.join("large.bin"), bytes).unwrap();
+    fs::write(within.join("small.txt"), "small").unwrap();
+    within
+}
+
+/// The system deletes what the bin has no room for, and says nothing before.
 #[test]
 fn what_is_too_large_for_the_bin_stays_byte_for_byte() {
     if !is_thrown_away() {
@@ -221,25 +264,28 @@ fn what_is_too_large_for_the_bin_stays_byte_for_byte() {
     let folder = folder("large");
     let _setting = Setting::new(&folder, "MaxCapacity", 2);
     let bytes = many(12);
-    let (alone, within) = (folder.join("large.bin"), folder.join("box"));
-    fs::create_dir(&within).unwrap();
+    let alone = folder.join("large.bin");
     fs::write(&alone, &bytes).unwrap();
-    fs::write(within.join("large.bin"), &bytes).unwrap();
-    fs::write(within.join("small.txt"), "small").unwrap();
-    for bare in [false, true] {
-        for path in [&alone, &within] {
-            let said = thrown_elsewhere(path, bare);
-            let expected = if bare {
-                "guarded: true"
-            } else {
-                "refused: Other"
-            };
-            assert!(said.starts_with(expected), "{}: {said}", path.display());
-            assert!(fs::read(&alone).unwrap() == bytes);
-            assert!(fs::read(within.join("large.bin")).unwrap() == bytes);
-            assert_eq!(fs::read(within.join("small.txt")).unwrap(), b"small");
-        }
+    let within = heavy(&folder, &bytes);
+    let is_whole = || {
+        fs::read(&alone).unwrap() == bytes
+            && fs::read(within.join("large.bin")).unwrap() == bytes
+            && fs::read(within.join("small.txt")).unwrap() == b"small"
+    };
+    for path in [&alone, &within] {
+        let said = thrown_elsewhere(path, Way::Whole);
+        assert!(
+            said.starts_with("refused, Other"),
+            "{}: {said}",
+            path.display()
+        );
+        assert!(is_whole(), "{}: {said}", path.display());
     }
+    // Should that ever not be seen, a file is still held by its net.
+    let said = thrown_elsewhere(&alone, Way::NoRoom);
+    assert!(said.starts_with("refused, Other"), "{said}");
+    assert!(is_whole(), "{said}");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2, "{said}");
     fs::remove_dir_all(folder).unwrap();
 }
 
@@ -255,17 +301,108 @@ fn nothing_goes_where_the_bin_is_turned_off() {
     fs::create_dir(&within).unwrap();
     let path = within.join("precious.txt");
     fs::write(&path, "precious").unwrap();
-    for bare in [false, true] {
+    let ways = [
+        (Way::Whole, "refused, Unsupported"),
+        (Way::Guard(HOW), "guarded: true"),
+    ];
+    for (way, expected) in ways {
         for thing in [&path, &within] {
-            let said = thrown_elsewhere(thing, bare);
-            let expected = if bare {
-                "guarded: true"
-            } else {
-                "refused: Unsupported"
-            };
+            let said = thrown_elsewhere(thing, way);
             assert!(said.starts_with(expected), "{}: {said}", thing.display());
             assert_eq!(fs::read(&path).unwrap(), b"precious");
         }
     }
     fs::remove_dir_all(folder).unwrap();
+}
+
+/// Writes past the tests, which show only what went wrong.
+fn tell(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(io::stderr(), "bin: {line}");
+}
+
+/// Shows what the system does with its bin, which is written nowhere: how much one holds that
+/// nobody set, what is deleted for good, and what the guard hears of it. Nothing hangs on it.
+#[test]
+fn what_the_system_does_is_told() {
+    if !is_thrown_away() {
+        return;
+    }
+    let _turn = turn();
+    let folder = folder("told");
+    let top = bins::top(&folder).unwrap();
+    let key = bins::settings(&top).unwrap();
+    let set = || bins::number(bins::OWN, &key, "MaxCapacity");
+    let before = set();
+    let file = folder.join("first.txt");
+    fs::write(&file, "first").unwrap();
+    let said = thrown_elsewhere(&file, Way::Whole);
+    let disk = crate::mounts::space(&folder).unwrap().0 >> 20;
+    tell(&format!(
+        "a disk of {disk} MB: {before:?}, then {:?} MB; {said}",
+        set()
+    ));
+
+    let silent = FOF_NO_UI.0 | FOFX_RECYCLEONDELETE.0;
+    let asking = FOF_NO_UI.0 & !FOF_NOCONFIRMATION.0;
+    let ways = [
+        ("ours", HOW.0),
+        ("no undo", silent),
+        ("warning", HOW.0 | FOF_WANTNUKEWARNING.0),
+        ("early", HOW.0 | FOFX_EARLYFAILURE.0),
+        ("both", HOW.0 | FOF_WANTNUKEWARNING.0 | FOFX_EARLYFAILURE.0),
+        ("record", silent | FOFX_ADDUNDORECORD.0),
+        (
+            "asking",
+            FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0 | asking | FOF_WANTNUKEWARNING.0,
+        ),
+    ];
+    let small = Setting::new(&folder, "MaxCapacity", 2);
+    let bytes = many(3);
+    for (name, flags) in ways {
+        for kind in ["file", "folder", "many", "deep"] {
+            let path = laid(&folder, kind, &bytes);
+            let said = thrown_elsewhere(&path, Way::Guard(FILEOPERATION_FLAGS(flags)));
+            let is_there = if path.exists() { "there" } else { "gone" };
+            tell(&format!("{name}, {kind}: {is_there}; {said}"));
+            let path = wide::whole(&path).unwrap();
+            let _ = fs::remove_file(&path).or_else(|_| fs::remove_dir_all(&path));
+        }
+    }
+    // Whether what went last takes the room of what went before.
+    let mut there = Vec::new();
+    for name in ["one.bin", "two.bin", "three.bin"] {
+        let path = folder.join(name);
+        fs::write(&path, &bytes[..1 << 20]).unwrap();
+        let said = thrown_elsewhere(&path, Way::NoRoom);
+        there.extend(said.strip_prefix("thrown to ").map(PathBuf::from));
+        let left: Vec<bool> = there.iter().map(|path| path.exists()).collect();
+        tell(&format!("{name}: {left:?}; {said}"));
+    }
+    drop(small);
+    fs::remove_dir_all(wide::whole(&folder).unwrap()).unwrap();
+}
+
+/// Something in `folder` that a bin with room for less than `bytes` cannot hold.
+fn laid(folder: &Path, kind: &str, bytes: &[u8]) -> PathBuf {
+    match kind {
+        "file" => {
+            let path = folder.join("large.bin");
+            fs::write(&path, bytes).unwrap();
+            path
+        }
+        "folder" => heavy(folder, bytes),
+        "many" => {
+            let within = heavy(folder, &bytes[..1 << 20]);
+            fs::copy(within.join("large.bin"), within.join("other.bin")).unwrap();
+            within
+        }
+        _ => {
+            let within = folder.join("deep");
+            let deep = within.join("a".repeat(120)).join("b".repeat(120));
+            fs::create_dir_all(wide::whole(&deep).unwrap()).unwrap();
+            fs::write(wide::whole(&deep.join("x")).unwrap(), "x").unwrap();
+            within
+        }
+    }
 }

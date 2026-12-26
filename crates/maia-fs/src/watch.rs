@@ -316,22 +316,21 @@ mod tests {
                 let _ = tell.send(Instant::now());
             });
         });
-        let change = |name: &str| {
-            let begun = Instant::now();
-            fs::write(folder.path().join(name), "x").unwrap();
-            begun
-        };
+        let change = |name: &str| fs::write(folder.path().join(name), "x").unwrap();
         change("a");
         assert_eq!(wait(&watch).folders, [folder.path()]);
         let told = Instant::now();
-        let late = told.saturating_duration_since(heard.recv().unwrap());
-        assert!(late < SETTLE / 2, "{late:?}");
-        let begun = change("b");
+        change("b");
         change("c");
         let files = wait(&watch).files;
-        assert!(begun.elapsed() > SETTLE / 2, "{:?}", begun.elapsed());
-        let names: Vec<_> = files.iter().filter_map(|file| file.file_name()).collect();
-        assert_eq!(names, ["b", "c"]);
+        assert!(told.elapsed() > SETTLE / 2, "{:?}", told.elapsed());
+        let late = told.saturating_duration_since(heard.recv().unwrap());
+        assert!(late < SETTLE / 2, "{late:?}");
+        let names = files.iter().filter_map(|file| file.file_name());
+        // To make a file and to write to it are two events, and a system may tell the second one
+        // only now. The folder is read once either way.
+        let later: Vec<_> = names.filter(|name| *name != "a").collect();
+        assert_eq!(later, ["b", "c"]);
     }
 
     #[cfg(target_os = "linux")]
