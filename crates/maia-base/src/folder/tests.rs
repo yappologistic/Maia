@@ -48,7 +48,8 @@ fn a_folder_tells_its_names_and_what_they_are() {
     assert_eq!(names.len(), 502);
     let at = |name: &str| (0..names.len()).find(|&at| names.name(at) == name.as_bytes());
     let hidden = at(".hidden").unwrap();
-    assert!(names.hidden(hidden) && names.what(hidden) == Kind::File);
+    assert_eq!(names.hidden(hidden), crate::can::DOTS_HIDE);
+    assert_eq!(names.what(hidden), Kind::File);
     assert_eq!(names.look(&folder, hidden).unwrap().size, 4);
     let inner = at("in\u{e9}\u{1f30a}").unwrap();
     assert_eq!(names.what(inner), Kind::Folder);
@@ -58,6 +59,37 @@ fn a_folder_tells_its_names_and_what_they_are() {
         (names.name(502), names.what(502)),
         (&b""[..], Kind::Unknown)
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_mark_hides_a_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const HIDDEN: u32 = 2;
+    const SYSTEM: u32 = 4;
+    let room = Room::new("mark");
+    let mut options = fs::File::options();
+    options.write(true).create_new(true);
+    for (name, mark) in [
+        ("plain", 0),
+        ("secret", HIDDEN),
+        ("system", HIDDEN | SYSTEM),
+    ] {
+        options.attributes(mark).open(room.0.join(name)).unwrap();
+    }
+    let folder = Folder::open(&room.0, true).unwrap();
+    let mut names = Names::default();
+    names.read(&folder).unwrap();
+    for at in 0..names.len() {
+        let name = names.name(at);
+        assert_eq!(names.hidden(at), name != b"plain");
+        assert_eq!(
+            names.look(&folder, at).unwrap().is_system,
+            name == b"system"
+        );
+        let looked = folder.look(names.os(at)).unwrap();
+        assert_eq!(looked.is_hidden, names.hidden(at));
+    }
 }
 
 #[test]
