@@ -19,7 +19,7 @@ use maia_ops::Trash;
 use maia_ui::{Item as Line, icons, line, style};
 use rune::{
     Drag, DragItem, DragPayload, DropFeedback, El, Mods, PayloadDragOutcome, Phase, Pick, Picked,
-    PointerButton, Tx, WakeKey,
+    PointerButton, PointerEvent, Tx, WakeKey,
 };
 
 use super::bring::Way;
@@ -38,6 +38,10 @@ const SPRING: Duration = Duration::from_millis(600);
 const SPRINGS: WakeKey = WakeKey::new(21);
 /// Points the pointer moves with the right button down before it carries something.
 const SLACK: f32 = 6.0;
+/// Points from where it was picked up within which nothing is let go: that was a click that slipped.
+/// The press may have brought something else under the pointer meanwhile, as a card that is drawn
+/// out does.
+const SLIP: f32 = 16.0;
 /// Where what is carried is drawn, from the pointer.
 const BESIDE: [f32; 2] = [14.0, 10.0];
 
@@ -80,6 +84,8 @@ pub struct Carry {
     paths: Arc<[PathBuf]>,
     /// They come from this window, not from another program.
     own: bool,
+    /// Where they were picked up, when that was in this window.
+    from: Option<[f32; 2]>,
     mounts: Vec<Mount>,
     bin: Trash,
     over: Option<Over>,
@@ -101,12 +107,19 @@ impl Carry {
         Self {
             paths,
             own,
+            from: None,
             bin: app.engines.around.bin.clone(),
             mounts: mounts::all(),
             over: None,
             since: Instant::now(),
             right: None,
         }
+    }
+
+    /// Whether the pointer at `at` has carried them anywhere yet.
+    fn is_meant(&self, at: PointerEvent) -> bool {
+        self.from
+            .is_none_or(|[x, y]| (at.window_x - x).hypot(at.window_y - y) >= SLIP)
     }
 
     /// Whether `path` is on the drive that all of them are on.
@@ -177,11 +190,18 @@ pub fn lands(app: &App, el: El, target: Target) -> El {
             carried.is_some_and(|carried| takes(&accept, &carried.paths))
         })
         .on_payload_hover(move |app: &mut App, hovers, tx: &mut Tx| {
-            app.carry_over(&hover, hovers.over(), tx.mods(), tx);
+            let carry = app.files.carry.as_ref();
+            let is_meant = hovers
+                .point()
+                .zip(carry)
+                .is_none_or(|(at, it)| it.is_meant(at));
+            app.carry_over(&hover, hovers.over() && is_meant, tx.mods(), tx);
         })
-        .on_payload_drop_as(move |app: &mut App, _: &Carried, _, tx: &mut Tx| {
-            app.carry_over(&land, true, tx.mods(), tx);
-            app.let_go(tx);
+        .on_payload_drop_as(move |app: &mut App, _: &Carried, at, tx: &mut Tx| {
+            if app.files.carry.as_ref().is_some_and(|it| it.is_meant(at)) {
+                app.carry_over(&land, true, tx.mods(), tx);
+                app.let_go(tx);
+            }
         })
         .on_drop_hover(move |app: &mut App, on, tx: &mut Tx| {
             if on {
@@ -260,7 +280,9 @@ pub fn carries_what(el: El, what: impl Fn(&App) -> Option<Carried> + 'static) ->
         .drag_preview(App::carry_tile)
         .on_payload_drag_start(|app: &mut App, payload, _: &mut Tx| {
             if let Some(carried) = payload.downcast_ref::<Carried>() {
-                app.files.carry = Some(Carry::new(app, carried.paths.as_slice().into(), true));
+                let carry = Carry::new(app, carried.paths.as_slice().into(), true);
+                let from = app.input.pointed;
+                app.files.carry = Some(Carry { from, ..carry });
             }
         })
         .on_payload_drag_end(|app: &mut App, outcome, _: &mut Tx| {
