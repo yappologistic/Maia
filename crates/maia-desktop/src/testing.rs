@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 /// An empty folder of a test's own.
 pub(crate) fn folder(name: &str) -> PathBuf {
     static SWEPT: Once = Once::new();
-    let all = std::env::temp_dir().join("maia-desktop-tests");
+    let all = std::env::temp_dir().join("maia-desktop");
     // What earlier runs left goes when the next one begins.
     SWEPT.call_once(|| {
         for run in fs::read_dir(&all).into_iter().flatten().flatten() {

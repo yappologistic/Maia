@@ -108,3 +108,68 @@ unsafe extern "system" fn on_step(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::fs;
+
+    use crate::folder::{About, Folder};
+
+    #[test]
+    fn a_copy_has_the_streams_and_marks_and_one_broken_off_leaves_nothing() {
+        let folder = std::env::temp_dir().join(format!("maia-copy-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let from = folder.join("from.bin");
+        fs::write(&from, vec![7; 5 << 20]).unwrap();
+        let note = |name: &str| folder.join(format!("{name}:Zone.Identifier"));
+        fs::write(note("from.bin"), "[ZoneTransfer]").unwrap();
+        let mut rights = fs::metadata(&from).unwrap().permissions();
+        rights.set_readonly(true);
+        fs::set_permissions(&from, rights).unwrap();
+        let (open, source) = (
+            Folder::hold(&folder).unwrap(),
+            fs::File::open(&from).unwrap(),
+        );
+        let name = OsStr::new("to.bin");
+        let mut most = 0;
+        open.copy_file(&source, name, &mut |done| {
+            most = most.max(done);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(most, 5 << 20);
+        let about = About::of(&source).unwrap();
+        open.finish_file(name, (&source, &about), true, true)
+            .unwrap();
+        let there = fs::metadata(folder.join(name)).unwrap();
+        assert!(there.permissions().readonly());
+        assert_eq!(there.modified().unwrap(), about.modified);
+        assert_eq!(
+            there.created().unwrap(),
+            fs::metadata(&from).unwrap().created().unwrap()
+        );
+        assert_eq!(fs::read(note("to.bin")).unwrap(), b"[ZoneTransfer]");
+
+        let taken = open.copy_file(&source, name, &mut |_| Ok(())).unwrap_err();
+        assert_eq!(taken.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::metadata(folder.join(name)).unwrap().len(), 5 << 20);
+        let name = OsStr::new("half.bin");
+        let ended = open.copy_file(&source, name, &mut |done| {
+            if done > 0 {
+                Err(std::io::Error::other("enough"))
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(ended.unwrap_err().to_string(), "enough");
+        assert!(open.look(name).is_err());
+        drop((open, source));
+        for name in ["from.bin", "to.bin"] {
+            let path = folder.join(name);
+            let rights = fs::metadata(&path).unwrap().permissions();
+            fs::set_permissions(path, super::super::disk::writable(&rights)).unwrap();
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

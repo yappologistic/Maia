@@ -7,7 +7,7 @@ use maia_base::tool::Tools;
 
 use super::*;
 use crate::project::relative;
-use crate::testing::{Tree, until};
+use crate::testing::{TOP, Tree, slashed, until};
 
 const MAIN: &str = "ref: refs/heads/main\n";
 
@@ -76,7 +76,7 @@ fn repositories_are_found_with_their_branches() {
     let found = find(tree.root(), &Cancel::new());
     let paths: Vec<String> = found
         .iter()
-        .map(|path| relative(path, tree.root()))
+        .map(|path| slashed(relative(path, tree.root())))
         .collect();
     assert_eq!(
         paths,
@@ -156,8 +156,9 @@ fn the_list_is_there_at_once_the_next_time() {
     let mut list = Projects::start(place, None, Wake::none());
     until(|| list.poll().then_some(()));
     assert_eq!(shown(&list), ["maia", "tool", "spike"]);
-    tree.file("odd", "relative\n\n/a\n");
-    assert_eq!(find::kept(&tree.path("odd")), [Path::new("/a")]);
+    let whole = Path::new(TOP).join("a");
+    tree.file("odd", format!("relative\n\n{}\n", whole.display()));
+    assert_eq!(find::kept(&tree.path("odd")), [whole]);
 }
 
 #[test]

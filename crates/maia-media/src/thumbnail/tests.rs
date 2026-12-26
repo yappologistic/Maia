@@ -22,7 +22,7 @@ fn maker(folder: &Folder) -> Maker {
         data: vec![folder.join("data")],
         type_of: Arc::new(
             |name| match Path::new(name).extension().and_then(OsStr::to_str) {
-                Some("mp4") => "video/mp4".to_owned(),
+                Some("mp4" | "film") => "video/mp4".to_owned(),
                 Some("heic") => "image/heif".to_owned(),
                 _ => "application/octet-stream".to_owned(),
             },
@@ -143,7 +143,7 @@ fn music_shows_the_cover_of_its_album() {
     let folder = Folder::new();
     folder.file("made.png", encode_png(&plain(30, 30, GREEN), &[]).unwrap());
     let script = format!(
-        "case \"$*\" in *\"file:{0}/a song.mp3\"*) cat {0}/made.png;; *) exit 1;; esac",
+        "case \"$*\" in *\"a song.mp3\"*) cat {0}/made.png;; *) exit 1;; esac",
         shell(&folder)
     );
     folder.program("ffmpeg", &script);
@@ -163,9 +163,9 @@ fn what_can_have_a_thumbnail_is_known_by_its_name() {
     for name in ["a.PNG", "a.jpeg", "a.svg", "a.woff2"] {
         assert!(maker.can(name), "{name}");
     }
-    assert!(!maker.can("a.mp4"), "the thumbnailers have not been read");
+    assert!(!maker.can("a.film"), "the thumbnailers have not been read");
     maker.thumbnailers();
-    assert!(maker.can("a.mp4") && !maker.can("a.txt") && !maker.can("png"));
+    assert!(maker.can("a.film") && !maker.can("a.txt") && !maker.can("png"));
 }
 
 #[test]

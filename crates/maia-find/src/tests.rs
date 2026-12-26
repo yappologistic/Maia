@@ -70,7 +70,11 @@ fn searches_for_names_wake() {
     });
     assert!(projects.count() == 1 && !projects.poll());
     let known = tree.path("at/src").display().to_string();
-    maia_testkit::stand_in(&tree.path("bin"), "zoxide", &format!("echo ' 3.0 {known}'"));
+    maia_testkit::stand_in(
+        &tree.path("bin"),
+        "zoxide",
+        &format!("printf ' 3.0 %s\\n' '{known}'"),
+    );
     let tools = Tools::stand_ins(&tree.path("bin"));
     let visits = std::collections::HashMap::new();
     let start = |wake| crate::jump::Jump::start(&visits, at(), 0, &tools, wake);
@@ -122,8 +126,7 @@ fn searches_for_space_wake() {
     assert_eq!(news.len(), 2, "the folder and its size");
     let places = crate::free_up::Places {
         home: at.clone(),
-        cache: at.join(".cache"),
-        trashes: Vec::new(),
+        ..Default::default()
     };
     let start =
         |wake| crate::free_up::FreeUp::start(at.clone(), || places, tree.path("days"), wake);

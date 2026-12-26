@@ -60,6 +60,13 @@ impl Page {
     }
 }
 
+/// What hides a file is its name on one system, and a mark on another.
+const SEEN: &str = if can::DOTS_HIDE {
+    "Hidden files are the ones whose names begin with a dot, mostly settings. Pictures can show what is on them right in the list."
+} else {
+    "Hidden files are mostly settings that programs keep. Pictures can show what is on them right in the list."
+};
+
 /// The tour.
 pub const TOUR: &[Page] = &[
     Page::new(
@@ -90,12 +97,7 @@ pub const TOUR: &[Page] = &[
             clicks,
         )
     },
-    Page::new(
-        "What you see",
-        "Hidden files are the ones whose names begin with a dot, mostly settings. Pictures can show what is on them right in the list.",
-        &[Command::ToggleHidden],
-        seen,
-    ),
+    Page::new("What you see", SEEN, &[Command::ToggleHidden], seen),
     Page::new(
         "Two extras",
         "Both can wait. They are in Options when you want them later.",

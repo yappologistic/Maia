@@ -55,26 +55,25 @@ fn byte(char: char) -> Option<u8> {
         .and_then(|byte| byte.try_into().ok())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use std::os::unix::ffi::OsStrExt;
+    use maia_testkit::no_text;
 
     use super::*;
 
     #[test]
     fn bytes_that_are_no_text_come_back_as_they_were() {
         for name in [
-            &b"plain \xc3\xa9.txt"[..],
-            b"bad\xff\xfe-\xc3\xa9.txt",
-            b"\x80",
+            OsString::from("plain \u{e9}.txt"),
+            no_text("bad", "-\u{e9}.txt"),
+            no_text("", ""),
         ] {
-            let name = OsStr::from_bytes(name);
-            let text = Text::of(name);
+            let text = Text::of(&name);
             assert_eq!(text.name(&text.text), name);
         }
-        let text = Text::of(OsStr::from_bytes(b"bad\xff.txt"));
+        let text = Text::of(&no_text("bad", ".txt"));
         let changed = text.text.replace("bad", "good");
-        assert_eq!(text.name(&changed).as_bytes(), b"good\xff.txt");
+        assert_eq!(text.name(&changed), no_text("good", ".txt"));
         // The same character typed by someone is that character.
         let plain = Text::of(OsStr::new("\u{10ffff}"));
         assert_eq!(plain.name(&plain.text), "\u{10ffff}");

@@ -10,7 +10,7 @@ use std::time::Duration;
 use maia_base::say;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
-use maia_desktop::phone::{self, Cleaner, Item, Offer, SPAN, Sharing, Status, qr};
+use maia_desktop::phone::{Cleaner, Item, Offer, SPAN, Sharing, Status, qr};
 use maia_ops::scrub;
 use maia_ui::{
     Button, Dialog as Sheet, Look, icons, line, meter, mono, spinner, style, switch, words,
@@ -44,8 +44,6 @@ impl Cleaner for Scrubber {
 
 pub(super) struct Phone {
     items: Vec<Item>,
-    /// Folders that cannot be sent here.
-    left_out: usize,
     /// Until this goes, files can be fetched.
     sharing: Option<Sharing>,
     status: Status,
@@ -278,11 +276,6 @@ impl Dialog for Phone {
         } else {
             "To a phone".to_owned()
         };
-        let left_out = (self.left_out > 0).then(|| {
-            let what = say::count(self.left_out, "folder is", "folders are");
-            let why = format!("{what} left out: sending folders needs bsdtar.");
-            words(why, style::TEXT, c.quiet)
-        });
         let side = rune::col()
             .grow(1.0)
             .shrink()
@@ -291,7 +284,6 @@ impl Dialog for Phone {
             .children(self.address(app))
             .children(self.items(look))
             .children(self.place(app))
-            .children(left_out)
             .children(self.taken(look));
         let narrow = cx.window_size().0 < 560.0;
         let both = if narrow {
@@ -369,40 +361,19 @@ impl App {
                 })
             })
             .collect();
-        let Some((offer, left_out)) = self.offer(items) else {
-            return self.notices.complain("Sending folders needs bsdtar");
-        };
-        let items = offer.items.clone();
-        let sharing = share(offer, self);
-        self.show_phone(items, left_out, sharing);
-    }
-
-    /// What can be sent of `items`, and how many folders cannot. `None` when nothing can.
-    fn offer(&self, mut items: Vec<Item>) -> Option<(Offer, usize)> {
         let tools = self.engines.around.tools.clone();
-        let all = items.len();
-        if !phone::can_zip(&tools) {
-            items.retain(|item| !item.folder);
-        }
-        let left_out = all - items.len();
-        (!items.is_empty()).then(|| {
-            let offer = Offer {
-                items,
-                clean: self.settings.share_without_place,
-                cleaner: Arc::new(Scrubber(tools.clone())),
-                temporary: self.passing_folder(),
-                tools,
-            };
-            (offer, left_out)
-        })
+        let offer = Offer {
+            items: items.clone(),
+            clean: self.settings.share_without_place,
+            cleaner: Arc::new(Scrubber(tools.clone())),
+            temporary: self.passing_folder(),
+            tools,
+        };
+        let sharing = share(offer, self);
+        self.show_phone(items, sharing);
     }
 
-    pub(super) fn show_phone(
-        &mut self,
-        items: Vec<Item>,
-        left_out: usize,
-        sharing: Option<Sharing>,
-    ) {
+    pub(super) fn show_phone(&mut self, items: Vec<Item>, sharing: Option<Sharing>) {
         let tools = &self.engines.around.tools;
         let photos = items.iter().filter(|it| !it.folder);
         let photos = photos.filter(|it| scrub::applies(&it.path));
@@ -419,7 +390,6 @@ impl App {
         };
         self.show(Phone {
             items,
-            left_out,
             sharing,
             status,
             left: SPAN,

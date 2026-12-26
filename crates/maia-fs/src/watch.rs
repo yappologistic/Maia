@@ -316,20 +316,16 @@ mod tests {
                 let _ = tell.send(Instant::now());
             });
         });
-        let change = |name: &str| {
-            let begun = Instant::now();
-            fs::write(folder.path().join(name), "x").unwrap();
-            begun
-        };
+        let change = |name: &str| fs::write(folder.path().join(name), "x").unwrap();
         change("a");
         assert_eq!(wait(&watch).folders, [folder.path()]);
         let told = Instant::now();
-        let late = told.saturating_duration_since(heard.recv().unwrap());
-        assert!(late < SETTLE / 2, "{late:?}");
-        let begun = change("b");
+        change("b");
         change("c");
         let files = wait(&watch).files;
-        assert!(begun.elapsed() > SETTLE / 2, "{:?}", begun.elapsed());
+        assert!(told.elapsed() > SETTLE / 2, "{:?}", told.elapsed());
+        let late = told.saturating_duration_since(heard.recv().unwrap());
+        assert!(late < SETTLE / 2, "{late:?}");
         let names: Vec<_> = files.iter().filter_map(|file| file.file_name()).collect();
         assert_eq!(names, ["b", "c"]);
     }

@@ -88,7 +88,7 @@ pub fn with_line(path: &str, line: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Tree;
+    use crate::testing::{Tree, slashed};
 
     #[test]
     fn paths_are_written_from_the_projects_top() {
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(root(&at("nothing/here"), home), at("nothing/here"));
         assert_eq!(git_root(&at("nothing/here"), home), None);
         let file = at("repo/crates/a/src/lib.rs");
-        assert_eq!(relative(&file, &at("repo")), "crates/a/src/lib.rs");
+        assert_eq!(slashed(relative(&file, &at("repo"))), "crates/a/src/lib.rs");
         assert_eq!(with_line("src/lib.rs", 12), "src/lib.rs:12");
         assert_eq!(relative(&file, &at("other")), file.to_string_lossy());
         assert_eq!(relative(&file, &file), file.to_string_lossy());

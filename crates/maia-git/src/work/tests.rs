@@ -19,7 +19,7 @@ fn listed(list: &[ChangedFile]) -> Vec<Told> {
 
 fn diff_of(at: &Fixture, path: &str, list: List) -> WorkDiff {
     let work = read(at);
-    let file = work.list(list).iter().find(|f| f.shown() == path);
+    let file = work.list(list).iter().find(|f| f.path == Path::new(path));
     let file = file.unwrap_or_else(|| panic!("no {path} in {work:?}"));
     work_diff(&at.repository(), file, list).unwrap()
 }

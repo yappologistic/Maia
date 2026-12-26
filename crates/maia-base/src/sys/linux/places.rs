@@ -23,6 +23,11 @@ pub(crate) fn state(home: &Path) -> PathBuf {
     home.join(".local/state")
 }
 
+/// A session that has one names it.
+pub(crate) fn runtime() -> Option<PathBuf> {
+    None
+}
+
 pub(crate) fn cache(home: &Path) -> PathBuf {
     home.join(".cache")
 }

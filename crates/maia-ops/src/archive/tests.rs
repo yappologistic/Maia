@@ -1,10 +1,12 @@
 //! With the real programs, as it is their ways that matter. Each test makes its own archives.
 
 use std::ffi::OsString;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+use maia_base::folder::About;
+use maia_testkit::{lend, link, no_text};
 
 use super::*;
-use crate::fixture::{Fixture, over, read, tree, until, write};
+use crate::fixture::{Fixture, has_mode, over, read, set_mode, tree, until, write};
 use crate::job::{Engine, Job, Note, Outcome, Task};
 use crate::undo::Stack;
 
@@ -22,8 +24,7 @@ fn only(f: &Fixture, names: &[&str]) -> Tools {
     let folder = f.root().parent().unwrap().join("bin");
     fs::create_dir_all(&folder).unwrap();
     for name in names {
-        let real = Tools::system().find(name).unwrap();
-        std::os::unix::fs::symlink(real, folder.join(name)).unwrap();
+        assert!(lend(&folder, name), "{name}");
     }
     Tools::stand_ins(&folder)
 }
@@ -124,9 +125,11 @@ fn what_is_compressed_comes_out_again() {
     f.write("in/Trip photos/beach – é.txt", "sand");
     f.write("in/-notes.txt", "hello");
     f.write("in/@odd [x]*.txt", "odd");
-    std::os::unix::fs::symlink("-notes.txt", f.path("in/link")).unwrap();
-    let names = ["Trip photos", "-notes.txt", "@odd [x]*.txt", "link"];
-    let sources = names.map(|name| f.path("in").join(name));
+    let mut names = vec!["Trip photos", "-notes.txt", "@odd [x]*.txt"];
+    if link("-notes.txt", &f.path("in/link")) {
+        names.push("link");
+    }
+    let sources: Vec<PathBuf> = names.iter().map(|name| f.path("in").join(name)).collect();
     let archives = f.engine.archives();
     for kind in KINDS {
         let archive = f.path(&format!("out/pack.{kind}"));
@@ -180,7 +183,7 @@ fn an_archive_of_one_thing_needs_no_folder_and_writes_over_nothing() {
     f.write("in/docs/a.txt", "from the archive");
     f.write("docs/a.txt", "was here");
     // One that may not be written to, as in many a tarball.
-    fs::set_permissions(f.path("in/docs"), PermissionsExt::from_mode(0o555)).unwrap();
+    set_mode(&f.path("in/docs"), 0o555);
     let archive = f.path("x.tar.gz");
     went_well(
         &f.run(compress_as(&[f.path("in/docs")], archive.clone(), None)),
@@ -500,7 +503,7 @@ fn what_is_in_an_archive_changes_and_changes_back() {
             let mut args = vec!["-cf", path, flag, "--"];
             args.extend(names);
             tool("bsdtar", &f.path("in"), &args);
-            fs::set_permissions(&archive, PermissionsExt::from_mode(0o640)).unwrap();
+            set_mode(&archive, 0o640);
             let before = contents(&archive, None);
             let mut stack = Stack::default();
             let mut step = |change: Change| {
@@ -509,8 +512,7 @@ fn what_is_in_an_archive_changes_and_changes_back() {
                     .wait();
                 went_well(&outcome, &format!("{what}: {change:?}"));
                 stack.record(outcome.record.expect("something to undo"));
-                let mode = PermissionsExt::mode(&fs::metadata(&archive).unwrap().permissions());
-                assert_eq!(mode & 0o777, 0o640, "{what}");
+                assert!(has_mode(&archive, 0o640), "{what}");
                 let hidden = fs::read_dir(f.root()).unwrap().flatten();
                 assert_eq!(
                     hidden.filter(|e| is_hidden(&e.file_name())).count(),
@@ -720,7 +722,9 @@ fn a_link_in_an_archive_does_not_lead_a_move_out_of_it() {
     let archive = f.path("x.tar");
     let path = archive.to_str().unwrap();
     // The name is a link to a real folder first, and a folder with a file later.
-    std::os::unix::fs::symlink(f.path("private"), f.path("link")).unwrap();
+    if !link(f.path("private"), &f.path("link")) {
+        return;
+    }
     let to_docs = [
         "-cf",
         path,
@@ -920,16 +924,14 @@ fn what_is_opened_is_unpacked_once_and_not_kept_for_ever() {
         };
         let path = open();
         assert_eq!(read(&path), format!("version {n}"));
-        let made = fs::metadata(&path).unwrap().ino();
-        assert_eq!(
-            (open(), fs::metadata(&path).unwrap().ino()),
-            (path.clone(), made)
-        );
+        let id = || About::at(&path).unwrap().id;
+        let made = id();
+        assert_eq!((open(), id()), (path.clone(), made));
         opened.push(path);
     }
     assert_eq!(fs::read_dir(&cache).unwrap().count(), MOST_OPENED);
     assert!(opened.last().unwrap().exists() && !opened[0].exists());
-    assert_eq!(fs::metadata(&cache).unwrap().mode() & 0o777, 0o700);
+    assert!(has_mode(&cache, 0o700));
     for n in 0..MOST_PASSWORDS + 3 {
         archives.set_password(Path::new(&format!("/x/{n}.zip")), secret("p"));
     }
@@ -939,19 +941,20 @@ fn what_is_opened_is_unpacked_once_and_not_kept_for_ever() {
 
 #[test]
 fn names_a_locale_cannot_say_go_in_and_out() {
-    use std::os::unix::ffi::OsStringExt;
     if !installed(&["bsdtar"]) {
         return;
     }
     let f = Fixture::new("bytes");
-    let odd = [
-        b"bad\xff".to_vec(),
-        b"new\nline".to_vec(),
-        b"back\\slash".to_vec(),
-        b"^x$".to_vec(),
-    ];
-    let odd = odd.map(OsString::from_vec);
     f.folder("in");
+    let line = OsString::from("new\nline");
+    let odd = [
+        no_text("bad", ""),
+        line.clone(),
+        "back\\slash".into(),
+        "^x$".into(),
+    ];
+    // Each system refuses some of them.
+    let odd: Vec<OsString> = odd.into_iter().filter(|name| f.takes(name)).collect();
     for name in &odd {
         fs::write(f.path("in").join(name), "x").unwrap();
     }
@@ -973,10 +976,12 @@ fn names_a_locale_cannot_say_go_in_and_out() {
             );
         }
         // One that no line can hold is still deleted, and only it.
-        let gone = Change::Delete(vec![PathBuf::from(&odd[1])]);
-        went_well(&f.run(change_in(&archive, gone)), kind);
-        let listing = f.engine.archives().list(&archive, &Cancel::new()).unwrap();
-        assert_eq!(listing.all().len(), 3, "{kind}");
+        let gone = Change::Delete(vec![PathBuf::from(&line)]);
+        if odd.contains(&line) {
+            went_well(&f.run(change_in(&archive, gone)), kind);
+            let listing = f.engine.archives().list(&archive, &Cancel::new()).unwrap();
+            assert_eq!(listing.all().len(), odd.len() - 1, "{kind}");
+        }
         fs::remove_dir_all(f.path("out")).unwrap();
     }
 }
@@ -986,31 +991,30 @@ fn what_is_unpacked_is_not_looked_for_through_a_link_nor_runs_as_its_owner() {
     let f = Fixture::new("unpacked");
     f.write("outside/x", "not from the archive");
     f.folder("inside");
-    std::os::unix::fs::symlink(f.path("outside"), f.path("inside/link")).unwrap();
     let inside = f.place("inside").enter().unwrap();
-    assert!(unpack::found(&inside, Path::new("link/x")).is_err());
+    if link(f.path("outside"), &f.path("inside/link")) {
+        assert!(unpack::found(&inside, Path::new("link/x")).is_err());
+    }
     assert!(unpack::found(&inside, Path::new("../outside/x")).is_err());
     if !installed(&["bsdtar"]) {
         return;
     }
     let program = f.write("program", "x");
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o4755)).unwrap();
+    set_mode(&program, 0o4755);
     tool("bsdtar", f.root(), &["-cf", "x.tar", "program"]);
     let outcome = f.run(extract_from(&f.path("x.tar"), &[], &f.folder("out")));
     went_well(&outcome, "tar");
-    let mode = fs::metadata(f.path("out/program")).unwrap().mode();
-    assert_eq!(mode & 0o7777, 0o755);
+    assert!(has_mode(&f.path("out/program"), 0o755));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn programs_that_open_an_archive_are_confined() {
     let f = Fixture::new("confined");
     let folder = f.root().parent().unwrap().join("bin");
-    fs::create_dir_all(&folder).unwrap();
     for name in ["bsdtar", "bsdcat"] {
         let said = r#"grep NoNewPrivs /proc/self/status >> "${0%/*/*}/said"; exit 1"#;
-        fs::write(folder.join(name), format!("#!/bin/sh\n{said}\n")).unwrap();
-        fs::set_permissions(folder.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        maia_testkit::stand_in(&folder, name, said);
     }
     let tools = Tools::stand_ins(&folder);
     for name in ["a.tar", "a.xz"] {
@@ -1027,6 +1031,7 @@ fn programs_that_open_an_archive_are_confined() {
     assert!(said.lines().all(|line| line.ends_with('1')), "{said}");
 }
 
+#[cfg(unix)]
 #[test]
 fn what_an_archive_cannot_hold_is_told() {
     if !installed(&["bsdtar", "7z"]) {
@@ -1035,11 +1040,9 @@ fn what_an_archive_cannot_hold_is_told() {
     let f = Fixture::new("left-out");
     f.write("box/a.txt", "a");
     f.write("other/b.txt", "b");
-    let mode = rustix::fs::Mode::from_raw_mode(0o600);
-    let pipe = f.path("box/deep/pipe");
     f.folder("box/deep");
-    let fifo = rustix::fs::FileType::Fifo;
-    rustix::fs::mknodat(rustix::fs::CWD, &pipe, fifo, mode, 0).unwrap();
+    let odd = f.path("box/deep/pipe");
+    assert!(maia_testkit::pipe(&odd));
     // Its path must be short.
     let _socket = std::os::unix::net::UnixListener::bind(f.path("box/s")).unwrap();
     let socket = f.path("box/s");
@@ -1052,7 +1055,7 @@ fn what_an_archive_cannot_hold_is_told() {
         paths.sort();
         paths
     };
-    let all = [pipe.clone(), socket.clone()];
+    let all = [odd.clone(), socket.clone()];
     for (sources, name, password) in [
         (&one[..], "a.zip", None),
         (&one, "a.7z", None),
@@ -1069,12 +1072,12 @@ fn what_an_archive_cannot_hold_is_told() {
     let listed = tool("bsdtar", f.root(), &["-tf", "a.tar.gz"]);
     assert!(String::from_utf8(listed).unwrap().contains("box/deep/pipe"));
     let change = Change::Add {
-        sources: vec![pipe.clone()],
+        sources: vec![odd.clone()],
         into: PathBuf::new(),
         replace: false,
     };
     let outcome = f.run(change_in(&f.path("a.zip"), change));
-    assert_eq!(left_out(&outcome), [pipe]);
+    assert_eq!(left_out(&outcome), [odd]);
 }
 
 /// What is in all files below `at`, sorted.

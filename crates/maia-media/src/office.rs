@@ -212,7 +212,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::testing::{Folder, is_running, wait};
+    use crate::testing::{Folder, is_running};
 
     /// A LibreOffice that notes what it was asked for, and fails or takes its time for some.
     const PRETEND: &str = r#"here=$(dirname "$0"); echo "$*" >> "$here/log"
@@ -304,7 +304,19 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
         let path = folder.file("slow.odt", "");
         let gone = || {
             let child = fs::read_to_string(folder.join("bin/child")).unwrap();
-            wait(|| (!is_running(&child)).then_some(()));
+            let begun = Instant::now();
+            while is_running(&child) {
+                let list = Tools::system().tool("ps").unwrap().args(["-axj"]).run();
+                let list = list.unwrap().text();
+                let ours: Vec<&str> = list
+                    .lines()
+                    .filter(|it| it.contains(child.trim()))
+                    .collect();
+                assert!(
+                    begun.elapsed() < Duration::from_secs(5),
+                    "{child} {ours:#?}"
+                );
+            }
         };
         let begun = Instant::now();
         let short = Duration::from_millis(300);
@@ -343,7 +355,8 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
         for number in 0..=MOST_KEPT {
             let path = folder.file(&format!("{number}.pdf"), "x");
             let time = SystemTime::UNIX_EPOCH + Duration::from_secs(number as u64);
-            File::open(path).unwrap().set_modified(time).unwrap();
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_modified(time).unwrap();
         }
         keep_newest(&folder).unwrap();
         assert!(!folder.join("0.pdf").exists() && folder.join("1.pdf").exists());

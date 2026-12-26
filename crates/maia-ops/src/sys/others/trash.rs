@@ -77,7 +77,7 @@ impl Bins {
         let name = original.file_name().unwrap_or(at.name());
         let seen = landing::beside(at, at, name)?;
         let done = self.put(&real_of(&seen.path()), Some(&original));
-        if done.is_err() {
+        if done.is_err() && seen.taken() {
             seen.move_to(at)?;
         }
         done
@@ -98,12 +98,13 @@ impl Bins {
             None => trash::throw(&paths),
             Some(folders) => paths.iter().map(|path| folders.throw(path)).collect(),
         };
+        // What was deleted for good would look the same, so it has to be said.
+        let nowhere = || io::Error::other("the system took it and did not say where it is now");
         let one = |(thrown, (path, original)): (io::Result<_>, &(PathBuf, Option<&Path>))| {
             let item = Item {
                 file: match thrown? {
                     Some(file) => file,
-                    // It is there, and what is said of it by the system has to tell which it is.
-                    None => self.notes.newest_of(path).unwrap_or_else(|| path.clone()),
+                    None => self.notes.find(path, now).ok_or_else(nowhere)?,
                 },
                 original: original.unwrap_or(path).to_owned(),
                 deleted: Some(now),
@@ -159,8 +160,10 @@ impl Folders {
         let bin = disk.map_or_else(|| self.home.clone(), |disk| bin_on(disk));
         let out_of_order = |error: io::Error| {
             let why = say::error(&error);
-            io::Error::other(format!("the trash can't be used ({why})"))
+            io::Error::other(format!("the trash of its disk can't be used ({why})"))
         };
+        #[cfg(test)]
+        tests::refuse(disk.unwrap_or(&self.home), out_of_order)?;
         files::private_folder(&bin).map_err(out_of_order)?;
         let at = Place::new(path)?;
         let into = Place::new(&bin.join("x")).map_err(out_of_order)?;
@@ -216,5 +219,70 @@ impl Throwing<'_> {
         let one =
             |looked: io::Result<_>| looked.and_then(|_| thrown.next().unwrap_or_else(nothing));
         looked.into_iter().map(one).collect()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use maia_base::Wake;
+    use maia_base::tool::Tools;
+
+    use super::*;
+    use crate::Trash;
+    use crate::fixture::Fixture;
+    use crate::job::{Engine, Task};
+    use crate::undo::Stack;
+
+    /// With the trash of this very computer, so only where that is thrown away afterwards.
+    #[test]
+    fn the_real_trash_takes_things_and_undo_brings_them_back() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let f = Fixture::new("real-trash");
+        let trash = Trash::system();
+        let engine = Engine::new(trash.clone(), Tools::system(), Wake::none());
+        let paths = vec![f.write("one.txt", "one"), f.write("box/two.txt", "two")];
+        let before = f.tree();
+        let thrown = engine.start(Task::Trash(paths.clone()), false).wait();
+        assert!(thrown.is_ok(), "{:?}", thrown.problems);
+        assert_eq!(f.tree(), ["box/"]);
+        let listed = trash.list();
+        assert!(
+            paths
+                .iter()
+                .all(|path| listed.iter().any(|item| item.original == *path))
+        );
+        let mut stack = Stack::default();
+        stack.record(thrown.record.unwrap());
+        let undo = Task::Undo(stack.undo().unwrap());
+        let back = engine.start(undo, false).wait();
+        assert!(back.is_ok(), "{:?}", back.problems);
+        assert_eq!(f.tree(), before);
+
+        // One that a newer file took the place of goes back to its own name.
+        let aside = f.write(".one.txt.old", "old");
+        let item = trash.put_named(&aside, &paths[0]).unwrap();
+        std::fs::remove_file(&paths[0]).unwrap();
+        let listed = trash.list().into_iter().find(|one| one.file == item.file);
+        assert_eq!(listed.unwrap().original, paths[0]);
+        trash.restore(&item).unwrap();
+        assert_eq!(f.read("one.txt"), "old");
+        let item = trash.put(&paths[0]).unwrap();
+        trash.purge(&item).unwrap();
+        assert!(trash.list().iter().all(|one| one.file != item.file));
+    }
+
+    /// Where the trash is on the disk with the highest folder `top`.
+    pub(crate) fn on_disk(top: &Path) -> PathBuf {
+        bin_on(top)
+    }
+
+    /// Says what the system would of a disk that has room for no trash, or for none just now.
+    pub(super) fn refuse(top: &Path, now: fn(io::Error) -> io::Error) -> io::Result<()> {
+        crate::trash::tests::refuse(top).map_err(|error| match error.kind() {
+            io::ErrorKind::PermissionDenied => io::ErrorKind::Unsupported.into(),
+            _ => now(error),
+        })
     }
 }

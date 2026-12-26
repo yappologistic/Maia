@@ -48,14 +48,11 @@ fn the_code_has_an_empty_margin_and_dark_corners() {
 }
 
 #[test]
-fn folders_need_a_program_and_are_left_out_without_it() {
-    let mut stage = Stage::new(&["a.txt", "folder/x"]);
+fn a_folder_goes_as_a_zip() {
+    let mut stage = Stage::new(&["folder/x"]);
     stage.select(&["folder"]);
     stage.run(Command::SendToPhone);
-    assert!(stage.shows("Sending folders needs bsdtar"));
-    stage.select(&["a.txt", "folder"]);
-    stage.run(Command::SendToPhone);
-    assert!(stage.shows("1 folder is left out"));
+    assert!(stage.shows("folder.zip"));
 }
 
 #[test]

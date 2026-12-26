@@ -68,7 +68,7 @@ const SYSTEMS: [&str; 10] = [
 ];
 
 /// Crates that still have such code between the rest. None may join them.
-const MIXED: &[&str] = &["crates/maia/", "crates/maia-find/", "crates/maia-ops/"];
+const MIXED: &[&str] = &["crates/maia/"];
 
 /// Whether `path` may know the system: below a folder `sys`, which has one interface for all.
 fn knows_the_system(path: &str) -> bool {
@@ -85,7 +85,10 @@ pub(super) fn check(path: &str, text: &str, problems: &mut Vec<String>) {
     if path == "xtask/src/tidy/source.rs" {
         return;
     }
-    let is_test = name == "tests.rs" || path.contains("/tests/");
+    let is_test = name == "tests.rs"
+        || ["/tests/", "/fixture/", "/fixture.rs"]
+            .iter()
+            .any(|part| path.contains(part));
     let tests = tests(text);
     let in_tests = |number: usize| tests.iter().any(|lines| lines.contains(&number));
     let code = lines(text).filter(|(number, _)| !in_tests(*number)).count();

@@ -1,6 +1,7 @@
 //! A script is a program when its first line names the shell.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
@@ -68,4 +69,13 @@ pub fn is_private(path: &Path) -> bool {
 /// The path without links in it.
 pub(crate) fn real_path(path: &Path) -> PathBuf {
     path.canonicalize().expect("a real path")
+}
+
+/// A letter of the old Latin alphabet, which is half of one in ours.
+pub(super) fn letter_alone() -> OsString {
+    OsString::from_vec(vec![0xe9])
+}
+
+pub(super) fn make_junction(_: &Path, _: &Path) -> bool {
+    false
 }

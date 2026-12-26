@@ -65,6 +65,12 @@ impl Work {
         }
     }
 
+    /// How many files are in conflict. Nothing can be committed while there are any.
+    pub fn in_conflict(&self) -> usize {
+        let files = self.staged.iter().chain(&self.unstaged);
+        files.filter(|file| file.change == Change::Conflict).count()
+    }
+
     /// "2 staged, 3 not staged" with a middle dot between.
     pub fn summary(&self) -> String {
         let files = |n| maia_base::say::count(n, "file", "files");

@@ -29,6 +29,11 @@ pub(crate) fn state(home: &Path) -> PathBuf {
     data(home)
 }
 
+/// There is none.
+pub(crate) fn runtime() -> Option<PathBuf> {
+    None
+}
+
 pub(crate) fn cache(home: &Path) -> PathBuf {
     data(home)
 }

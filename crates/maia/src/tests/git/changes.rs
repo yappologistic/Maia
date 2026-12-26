@@ -210,6 +210,10 @@ fn conflicts_are_settled_and_the_merge_goes_on() {
     ] {
         assert!(stage.shows(words), "{words}");
     }
+    assert!(
+        !stage.shows("Amend the last commit"),
+        "nothing can be committed"
+    );
     tap(&mut stage, "keep/0/theirs");
     until(&mut stage, |stage| {
         let text = std::fs::read_to_string(stage.path("harbor/src/lamp.rs")).unwrap();
@@ -219,6 +223,7 @@ fn conflicts_are_settled_and_the_merge_goes_on() {
     until(&mut stage, |stage| {
         stage.shows("Nothing is left in conflict")
     });
+    assert!(stage.shows("Amend the last commit"));
     tap(&mut stage, "Continue");
     until(&mut stage, |stage| !stage.shows("Merging"));
     assert_eq!(

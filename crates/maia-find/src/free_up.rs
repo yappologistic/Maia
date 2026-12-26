@@ -21,6 +21,15 @@ use crate::disks::{self, Day};
 use crate::sized::sized;
 pub use find::{Found, Places, Thing, What, find, reach};
 
+/// What a cache of a tool is below.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Above {
+    /// The folder for caches.
+    Cache,
+    /// The home folder.
+    Home,
+}
+
 /// A kind of thing that can go. They stand in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {

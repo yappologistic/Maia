@@ -1,7 +1,7 @@
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use maia_testkit::stand_in;
 
 use super::*;
-use crate::fixture::Fixture;
+use crate::fixture::{Fixture, has_mode};
 
 const SECRETS: [&str; 6] = [
     "Canon",
@@ -269,11 +269,10 @@ fn a_picture_that_can_not_be_cleaned_is_refused() {
             "{name}"
         );
     }
-    let script = "#!/bin/sh\nfor last; do :; done\nprintf 'cleaned %s' \"${last##*/}\"\n";
-    fs::write(bin.join("exiftool"), script).unwrap();
-    fs::set_permissions(bin.join("exiftool"), fs::Permissions::from_mode(0o755)).unwrap();
+    let script = "for last; do :; done; printf 'cleaned %s' \"${last##*[/\\\\]}\"";
+    stand_in(&bin, "exiftool", script);
     assert_eq!(clean("photo.heic").unwrap(), b"cleaned photo.heic");
-    fs::write(bin.join("exiftool"), "#!/bin/sh\nexit 1\n").unwrap();
+    stand_in(&bin, "exiftool", "exit 1");
     assert_eq!(
         clean("photo.heic").unwrap_err().to_string(),
         "exiftool couldn't read it"
@@ -313,11 +312,7 @@ fn copies_to_share_keep_their_names() {
             "the original is as it was"
         );
     }
-    let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
-    assert_eq!(
-        (mode(&shared[0]), mode(shared[0].parent().unwrap())),
-        (0o600, 0o700)
-    );
+    assert!(has_mode(&shared[0], 0o600) && has_mode(shared[0].parent().unwrap(), 0o700));
     assert!(!f.path("run/maia-shared-1-1").exists() && f.path("run/other").exists());
     let before = fs::read_dir(&runtime).unwrap().count();
     let refused = copies(&[files[0].clone(), f.write("b.heic", "")]).unwrap_err();

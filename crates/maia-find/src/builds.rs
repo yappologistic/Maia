@@ -350,7 +350,7 @@ impl Scan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Tree, until};
+    use crate::testing::{Tree, slashed, until};
     use std::collections::HashMap;
 
     const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# more";
@@ -419,7 +419,7 @@ mod tests {
         let mut got: Vec<(String, &str)> = found
             .iter()
             .map(|one| {
-                let path = crate::project::relative(&one.path, tree.root());
+                let path = slashed(crate::project::relative(&one.path, tree.root()));
                 (path, one.build.title())
             })
             .collect();
@@ -459,8 +459,9 @@ mod tests {
         assert!(!still("gone/node_modules", Build::NodePackages));
         assert!(!is_still(Path::new("/"), Build::Cache));
         // The folder it is in may be reached by a link, as a home on another disk is.
-        tree.link("web", "linked");
-        assert!(still("linked/dist", Build::Output));
+        if tree.link("web", "linked") {
+            assert!(still("linked/dist", Build::Output));
+        }
         tree.file("web/dist/.git/HEAD", "ref: refs/heads/main");
         assert!(!still("web/dist", Build::Output), "someone's work is in it");
         assert!(still("web/node_modules", Build::NodePackages));
@@ -469,6 +470,7 @@ mod tests {
         assert!(!still("borrowed/node_modules", Build::NodePackages));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_mounted_folder_is_told_from_another() {
         let is_mounted = |path| {

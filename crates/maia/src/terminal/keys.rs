@@ -154,7 +154,8 @@ impl App {
                     shell.key(Told::Character(letter), held);
                 }
             }
-            Key::Text(text) => shell.text(text, held.alt && !CONTROL_APART),
+            // With both held, or with Option, the keyboard has made another letter of it already.
+            Key::Text(text) => shell.text(text, held.alt && !held.ctrl && !CONTROL_APART),
             key => match told(key) {
                 Some(key) => shell.key(key, held),
                 None => return false,

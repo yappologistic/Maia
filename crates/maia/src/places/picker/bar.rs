@@ -1,5 +1,6 @@
 //! The bar along the foot of the window that asks for a file.
 
+use maia_desktop::picker::Picker;
 use maia_desktop::portal::{Choice, Mode};
 use maia_ui::{Button, IconButton, Item, Kind, Look, TextField, check, icons, line, style};
 use rune::{El, Tx};
@@ -19,6 +20,8 @@ const SAID: f32 = 90.0;
 const PAD: f32 = 12.0;
 /// The width of a window from which on the bar of a dialog to save says what is saved.
 const TITLED: f32 = 720.0;
+/// The button that has what does not fit.
+const MORE: f32 = 30.0;
 
 /// About how wide `text` is in the type of buttons. What is laid out by it is cut off in the
 /// worst case, not placed wrong.
@@ -35,106 +38,55 @@ enum Opens {
     All,
 }
 
+/// The room of the bar that is not given away yet. It is taken from the right.
+struct Room {
+    right: f32,
+    /// What the name, or the words in its place, keep.
+    keep: f32,
+}
+
+impl Room {
+    /// Takes `wide` points and says where they begin, when they are there.
+    fn take(&mut self, wide: f32) -> Option<f32> {
+        let left = self.right - wide;
+        (left >= self.keep).then(|| {
+            self.right = left - 8.0;
+            left
+        })
+    }
+}
+
 /// The bar of a window that is `size` large.
 pub fn bar(app: &App, picking: &Picking, size: (f32, f32)) -> El {
     let look = &app.look;
-    let c = &look.colors;
     let picker = &picking.picker;
-    let pick = picker.pick();
     let (said, can) = picking.summary(app.tab());
     let label = picker.accept_label().to_owned();
     let answer = (width(&label) + 28.0).clamp(80.0, 180.0);
     let top = size.1 - HIGH;
-    // From the right: what is always there, then the filter, then questions as long as the name
-    // keeps its room.
-    let mut right = size.0 - PAD - answer - 8.0 - 80.0 - PAD;
-    let saving = pick.mode == Mode::Save;
-    let keep = PAD + if saving { NAMED } else { SAID } + 8.0;
-    let mut place = |wide: f32| {
-        let left = right - wide;
-        (left >= keep).then(|| right = left - 8.0).map(|()| left)
+    let is_saving = picker.pick().mode == Mode::Save;
+    let room = Room {
+        right: size.0 - PAD - answer - 8.0 - 80.0 - PAD,
+        keep: PAD + if is_saving { NAMED } else { SAID } + 8.0,
     };
-    let mut parts = Vec::new();
-    if let Some(filter) = picker.filter().and_then(|at| pick.filters.get(at)) {
-        let wide = (width(&filter.name) + 34.0).clamp(80.0, 220.0);
-        if let Some(left) = place(wide) {
-            let label = format!("Filter: {}", filter.name);
-            let at = [left, top];
-            parts.push(chooser(
-                look,
-                "filter",
-                &label,
-                &filter.name,
-                wide,
-                at,
-                Opens::Filters,
-            ));
-        }
-    }
-    let mut left_out = parts.is_empty() && !pick.filters.is_empty();
-    // Room for the button that has those that do not fit.
-    let more = 30.0;
-    for (at, question) in pick.choices.iter().enumerate().rev() {
-        let is_last = at == 0;
-        let on = picker.chosen().get(at).map_or("", String::as_str);
-        let words = answer_of(question, on);
-        let wide = if question.options.is_empty() {
-            (width(&question.label) + 34.0).min(240.0)
-        } else {
-            (width(&question.label) + width(&words) + 44.0).clamp(80.0, 260.0)
-        };
-        let spare = if is_last { 0.0 } else { more + 8.0 };
-        // Asked with what comes after it in mind.
-        let fits = place(wide + spare).map(|left| left + spare);
-        let Some(left) = fits.filter(|_| !left_out) else {
-            left_out = true;
-            break;
-        };
-        parts.push(if question.options.is_empty() {
-            tick(look, at, &question.label, on == "true", wide)
-        } else {
-            let words = format!("{}: {words}", question.label);
-            let key = format!("question/{at}");
-            chooser(
-                look,
-                &key,
-                &words,
-                &words,
-                wide,
-                [left, top],
-                Opens::Question(at),
-            )
-        });
-    }
+    let (parts, left_out) = choices(look, picker, room, top);
     let more = left_out.then(|| {
         IconButton::new(look, "pick/more", &icons::ELLIPSIS, "More Choices")
-            .size(more)
+            .size(MORE)
             .on_press(move |app: &mut App, tx: &mut Tx| {
                 app.pick_choices(Opens::All, [PAD, top], tx);
             })
             .el()
     });
-    let title = line(picker.title(), style::LABEL, c.ink)
-        .role("heading")
-        .truncate();
-    let left = if saving {
-        let field = TextField::new(look, NAME, &picking.name, "Name").el(
-            |app: &mut App| match &mut app.picking {
-                Some(picking) => &mut picking.name,
-                None => &mut app.nowhere,
-            },
-            |_: &mut App, _: &mut Tx| {},
-            |app: &mut App, tx: &mut Tx| app.pick_go(tx),
-        );
-        let title = (size.0 > TITLED).then(|| title.max_w(240.0));
-        rune::row()
-            .gap(12.0)
-            .items_center()
-            .children(title)
-            .child(field.grow(1.0).shrink().max_w(460.0))
+    let left = if is_saving {
+        name_field(look, picking, size.0 > TITLED)
     } else {
-        let said = (!said.is_empty()).then(|| line(said, style::META, c.quiet).truncate());
-        rune::col().justify_center().child(title).children(said)
+        let said =
+            (!said.is_empty()).then(|| line(said, style::META, look.colors.quiet).truncate());
+        rune::col()
+            .justify_center()
+            .child(title(look, picker))
+            .children(said)
     };
     rune::row()
         .key("pick")
@@ -147,7 +99,7 @@ pub fn bar(app: &App, picking: &Picking, size: (f32, f32)) -> El {
         .items_center()
         .child(left.grow(1.0).shrink().min_w(0.0))
         .children(more)
-        .children(parts.into_iter().rev())
+        .children(parts)
         .child(
             Button::new(look, "pick/cancel", "Cancel")
                 .on_press(|app: &mut App, tx: &mut Tx| app.pick_nothing(tx))
@@ -162,6 +114,79 @@ pub fn bar(app: &App, picking: &Picking, size: (f32, f32)) -> El {
                 .el()
                 .w(answer),
         )
+}
+
+/// What can be chosen besides files, as much of it as there is `room` for: the filter, then
+/// questions. And whether something is left out.
+fn choices(look: &Look, picker: &Picker, mut room: Room, top: f32) -> (Vec<El>, bool) {
+    let pick = picker.pick();
+    let mut parts = Vec::new();
+    if let Some(filter) = picker.filter().and_then(|at| pick.filters.get(at)) {
+        let wide = (width(&filter.name) + 34.0).clamp(80.0, 220.0);
+        if let Some(left) = room.take(wide) {
+            let (label, at) = (format!("Filter: {}", filter.name), [left, top]);
+            let opens = Opens::Filters;
+            parts.push(chooser(
+                look,
+                "filter",
+                &label,
+                &filter.name,
+                wide,
+                at,
+                opens,
+            ));
+        }
+    }
+    let mut left_out = parts.is_empty() && !pick.filters.is_empty();
+    for (at, question) in pick.choices.iter().enumerate().rev() {
+        let on = picker.chosen().get(at).map_or("", String::as_str);
+        let words = answer_of(question, on);
+        let wide = if question.options.is_empty() {
+            (width(&question.label) + 34.0).min(240.0)
+        } else {
+            (width(&question.label) + width(&words) + 44.0).clamp(80.0, 260.0)
+        };
+        // When others come after it, there has to be room for the button that has them.
+        let spare = if at == 0 { 0.0 } else { MORE + 8.0 };
+        let fits = room.take(wide + spare).map(|left| left + spare);
+        let Some(left) = fits.filter(|_| !left_out) else {
+            left_out = true;
+            break;
+        };
+        parts.push(if question.options.is_empty() {
+            tick(look, at, &question.label, on == "true", wide)
+        } else {
+            let words = format!("{}: {words}", question.label);
+            let key = format!("question/{at}");
+            let opens = Opens::Question(at);
+            chooser(look, &key, &words, &words, wide, [left, top], opens)
+        });
+    }
+    parts.reverse();
+    (parts, left_out)
+}
+
+fn title(look: &Look, picker: &Picker) -> El {
+    line(picker.title(), style::LABEL, look.colors.ink)
+        .role("heading")
+        .truncate()
+}
+
+/// The field for the name to save under, after the title where there is room for it.
+fn name_field(look: &Look, picking: &Picking, is_titled: bool) -> El {
+    let field = TextField::new(look, NAME, &picking.name, "Name").el(
+        |app: &mut App| match &mut app.picking {
+            Some(picking) => &mut picking.name,
+            None => &mut app.nowhere,
+        },
+        |_: &mut App, _: &mut Tx| {},
+        |app: &mut App, tx: &mut Tx| app.pick_go(tx),
+    );
+    rune::row()
+        .gap(12.0)
+        .items_center()
+        .children(is_titled.then(|| title(look, &picking.picker).max_w(240.0)))
+        .child(field.grow(1.0).shrink().max_w(460.0))
 }
 
 /// The words of the option with the id `on`.

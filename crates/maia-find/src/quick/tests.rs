@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, until};
 use std::fmt::Write as _;
 
 const HOME: &str = "/home/nobody";
@@ -12,7 +12,7 @@ fn open(folder: PathBuf, git: Option<Git>, recent: Vec<PathBuf>) -> QuickOpen {
 
 fn rows(quick: &QuickOpen) -> Vec<String> {
     let rows = quick.rows().into_iter();
-    rows.map(|path| path.display().to_string()).collect()
+    rows.map(slashed).collect()
 }
 
 fn ask(quick: &mut QuickOpen, query: &str) -> Vec<String> {

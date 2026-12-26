@@ -254,7 +254,8 @@ mod tests {
         }
         f.write("Downloads/folder.zip/x", "x");
         f.write("Downloads/Videos/clip 9.mp4", "was here");
-        std::os::unix::fs::symlink("trip.jpg", f.path("Downloads/link.jpg")).unwrap();
+        // It has no kind of its own, so it stays; one that cannot be made is not there to stay.
+        maia_testkit::link("trip.jpg", &f.path("Downloads/link.jpg"));
         let folder = f.path("Downloads");
         let taken = |path: &Path| match &*name_of(path) {
             "trip.jpg" => Some((2022, 3)),

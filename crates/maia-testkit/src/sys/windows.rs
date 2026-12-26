@@ -1,8 +1,9 @@
 //! Only an `.exe` is a program. One is made that gives the script beside it to the shell of Git, or
 //! starts the program that a list beside it names.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -117,3 +118,18 @@ static BUILT: LazyLock<PathBuf> = LazyLock::new(|| {
     }
     built
 });
+
+/// The first half of a letter that takes two.
+pub(super) fn letter_alone() -> OsString {
+    OsString::from_wide(&[0xd800])
+}
+
+pub(super) fn make_junction(to: &Path, at: &Path) -> bool {
+    // It is a word of the shell and no program.
+    let words = ["/d", "/c", "mklink", "/j"].map(OsStr::new);
+    let shell = Tools::system()
+        .tool("cmd")
+        .expect("the shell of the system");
+    let shell = shell.args(words).args([at.as_os_str(), to.as_os_str()]);
+    shell.run().is_ok_and(|answer| answer.ok())
+}

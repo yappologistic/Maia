@@ -1,7 +1,7 @@
 use maia_base::folder::About;
 
 use super::*;
-use crate::testing::{Tree, until};
+use crate::testing::{Tree, slashed, until};
 
 const NOW: i64 = 1_800_000_000;
 
@@ -15,7 +15,7 @@ fn all(tree: &Tree) -> Duplicates {
 }
 
 fn names(tree: &Tree, set: &Set) -> Vec<String> {
-    let relative = |copy: &Copy| crate::project::relative(&copy.path, tree.root());
+    let relative = |copy: &Copy| slashed(crate::project::relative(&copy.path, tree.root()));
     set.files.iter().map(relative).collect()
 }
 

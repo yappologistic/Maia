@@ -19,7 +19,7 @@ use maia_desktop::devices::Devices;
 use maia_desktop::drives::Drives;
 use maia_desktop::mime::{Catalogue, Launcher};
 use maia_desktop::network::Network;
-use maia_desktop::place::{Folders, Kernel, Session};
+use maia_desktop::place::{Display, Folders, Kernel, Session};
 use maia_desktop::program::Program;
 use maia_fs::learn::Learned;
 use maia_fs::mounts::DriveKinds;
@@ -195,7 +195,7 @@ pub struct Engines {
     pub catalogue: Arc<Catalogue>,
     /// Starts programs.
     pub launcher: Arc<Launcher>,
-    /// Whether the desktop is dark; nothing where there is no desktop to ask.
+    /// Whether the desktop is dark; nothing where nothing is shown.
     pub appearance: Option<appearance::Watch>,
     /// What is in archives.
     pub archives: Archives,
@@ -276,8 +276,9 @@ impl Engines {
             wake.clone(),
         );
         let ops = Engine::new(bin, tools, wake.clone());
+        let is_shown = around.session.display != Display::None;
         let appearance =
-            bus.map(|bus| appearance::Watch::start(Some(bus), folders.clone(), wake.clone()));
+            is_shown.then(|| appearance::Watch::start(bus, folders.clone(), wake.clone()));
         Self {
             // The same that jobs use, so that a password is asked for once.
             archives: ops.archives().clone(),

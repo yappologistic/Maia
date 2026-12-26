@@ -101,8 +101,8 @@ impl Place {
         !matches!(self.look(), Err(error) if error.kind() == io::ErrorKind::NotFound)
     }
 
-    /// Moves what is here to `to`, if nothing is there; what the computer needs stays. The kernel looks and moves in one step;
-    /// a file system that cannot gets the look, then the move.
+    /// Moves what is here to `to`, if nothing is there; what the computer needs stays. The kernel
+    /// looks and moves in one step; a file system that cannot gets the look, then the move.
     pub(crate) fn move_to(&self, to: &Self) -> io::Result<()> {
         self.look()?.may_go()?;
         self.folder.rename_new(&self.name, &to.folder, &to.name)

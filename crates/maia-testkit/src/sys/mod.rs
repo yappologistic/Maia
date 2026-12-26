@@ -9,7 +9,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use maia_base::tool::Tools;
@@ -24,7 +24,8 @@ pub use unix::is_private;
 pub(crate) use unix::real_path;
 #[cfg(unix)]
 use unix::{
-    IS_THERE, hide_dotted, link_program, make_link, make_pipe, write_program, write_script,
+    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
+    write_program, write_script,
 };
 #[cfg(windows)]
 pub use windows::is_private;
@@ -32,7 +33,8 @@ pub use windows::is_private;
 pub(crate) use windows::real_path;
 #[cfg(windows)]
 use windows::{
-    IS_THERE, hide_dotted, link_program, make_link, make_pipe, write_program, write_script,
+    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe,
+    write_program, write_script,
 };
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
@@ -72,6 +74,12 @@ pub fn link(to: impl AsRef<Path>, at: &Path) -> bool {
     make_link(to.as_ref(), at)
 }
 
+/// Has the empty name `at` lead to the folder `to` the way Windows does for anybody, which is no
+/// link and yet leads elsewhere. False on other systems.
+pub fn junction(to: &Path, at: &Path) -> bool {
+    make_junction(to, at)
+}
+
 /// Has the system hide what is at `at`. Its name begins with a dot, which is all it takes on Linux
 /// and macOS; Windows wants a mark too.
 pub fn hide(at: &Path) {
@@ -82,6 +90,15 @@ pub fn hide(at: &Path) {
 /// none among its files.
 pub fn pipe(at: &Path) -> bool {
     make_pipe(at)
+}
+
+/// A name with something that is no text between `before` and `after`. The disks of macOS take no
+/// such name.
+pub fn no_text(before: &str, after: &str) -> OsString {
+    let mut name = OsString::from(before);
+    name.push(letter_alone());
+    name.push(after);
+    name
 }
 
 /// Whether the program is still there whose number a script gave as `$$` or `$!`. One that has
@@ -151,6 +168,9 @@ mod tests {
             assert_eq!(std::fs::read_to_string(at("link/file")).unwrap(), "it");
             assert!(link(at("sub/file"), &at("link")));
             assert_eq!(std::fs::read_to_string(at("link")).unwrap(), "it");
+        }
+        if junction(&at("sub"), &at("door")) {
+            assert_eq!(std::fs::read_to_string(at("door/file")).unwrap(), "it");
         }
         assert_eq!(pipe(&at("pipe")), at("pipe").exists());
     }

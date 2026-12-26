@@ -1,7 +1,6 @@
 //! The message of the commit, and what was stopped part way.
 
 use maia_base::say;
-use maia_git::changed::Change;
 use maia_ui::{Button, Kind, TextField, icons, line, style, switch, text_area};
 use rune::{El, Tx};
 
@@ -94,8 +93,7 @@ impl Changes {
         let c = &look.colors;
         let work = self.page.work()?;
         let doing = work.doing?;
-        let both = work.staged.iter().chain(&work.unstaged);
-        let left = both.filter(|file| file.change == Change::Conflict).count();
+        let left = work.in_conflict();
         let what = match left {
             0 => "Nothing is left in conflict".to_owned(),
             left => format!("{} in conflict", say::count(left, "file", "files")),
@@ -138,7 +136,9 @@ impl Changes {
                     .children(skip)
                     .child(button(Deed::Abort, "Stop\u{2026}", Kind::Quiet).el()),
             );
-        Some(rune::row().w_full().px(12.0).pt(12.0).child(what))
+        // The files are next to it until there is a message to write.
+        let below = if left > 0 { 6.0 } else { 0.0 };
+        Some(rune::row().w_full().px(12.0).pt(12.0).pb(below).child(what))
     }
 }
 
