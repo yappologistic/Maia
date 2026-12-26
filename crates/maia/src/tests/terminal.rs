@@ -255,8 +255,13 @@ fn text_is_selected_copied_and_pasted() {
 fn links_open_where_they_lead() {
     let mut it = Stage::new(&["Letters/bank.txt", "notes.md"]);
     let letters = it.path("Letters");
-    let shown = letters.display().to_string().replace('\\', "\\\\");
-    it.terminal_prints(&format!("{shown}\\nnotes.md\\n"));
+    let written = |path: &Path| path.display().to_string().replace('\\', "\\\\");
+    // The folder it is in is told as shells do.
+    it.terminal_prints(&format!(
+        "\\033]9;9;{}\\033\\\\{}\\nnotes.md\\n",
+        written(&it.path("")),
+        written(&letters)
+    ));
     it.run(Command::NewTerminal);
     it.terminal_shows("notes.md");
     let ctrl = Stage::mods_of("ctrl");

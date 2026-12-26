@@ -255,13 +255,25 @@ fn a_task_runs_in_a_terminal() {
         &[("Makefile", "build:\n\tcc a.c\n\nclean:\n\trm a\n")],
     );
     let told = stage.folder.path().join("told");
-    stage.tool("xterm", &format!("echo \"$PWD $@\" > '{}'", told.display()));
+    // Some terminals take no command but a script, in a file or in a word.
+    for (terminal, says) in [
+        ("xterm", "echo \"$@\""),
+        ("open", "cat \"$last\""),
+        ("pwsh", "printf %s \"$last\" | base64 -d | tr -d '\\000'"),
+    ] {
+        let told = told.display();
+        let script = format!("for last; do :; done\n{says} > '{told}'");
+        stage.tool(terminal, &script);
+    }
     stage.run(Command::RunTask);
     stage.sees("clean");
     stage.write("clea");
     stage.press("enter");
     stage.comes_to("the terminal runs", |_| {
-        std::fs::read_to_string(&told).is_ok_and(|told| told.contains("make clean"))
+        std::fs::read_to_string(&told).is_ok_and(|told| {
+            let plain = told.replace('\'', "");
+            plain.contains("make clean")
+        })
     });
     assert!(stage.app().over.dialog.is_none());
 }
