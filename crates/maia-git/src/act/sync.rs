@@ -168,22 +168,7 @@ pub(super) fn push(
     };
     let ahead = counts(git)?.map(|(ahead, _)| ahead);
     if let Some(replace) = replace {
-        if replace.upstream != upstream {
-            return Err(Refused::because(format!(
-                "{name} follows {upstream} now. Look again before replacing it."
-            )));
-        }
-        let lease = format!("--force-with-lease={}:{}", replace.branch, replace.at);
-        return match over_network(change, &["push", "--quiet", &lease]) {
-            Ok(_) => Ok(format!("Pushed, replacing {upstream}")),
-            Err(error) if error.to_string().contains("stale info") => {
-                Err(Refused::because(format!(
-                    "{upstream} changed since it was last fetched, so it wasn't replaced. Fetch \
-                     and look first."
-                )))
-            }
-            Err(error) => Err(explained(&error)),
-        };
+        return push_over(change, &name, &upstream, replace);
     }
     if let Err(error) = over_network(change, &["push", "--quiet"]) {
         let lower = error.to_string().to_lowercase();
@@ -207,6 +192,29 @@ pub(super) fn push(
         Some(ahead) => format!("Pushed {} to {upstream}", commits(ahead)),
         None => format!("Pushed to {upstream}"),
     })
+}
+
+/// Puts the branch `name` in the place of `upstream` when that is still what the person saw.
+fn push_over(
+    change: &Change<'_>,
+    name: &str,
+    upstream: &str,
+    replace: &Replace,
+) -> Result<String, Refused> {
+    if replace.upstream != upstream {
+        return Err(Refused::because(format!(
+            "{name} follows {upstream} now. Look again before replacing it."
+        )));
+    }
+    let lease = format!("--force-with-lease={}:{}", replace.branch, replace.at);
+    match over_network(change, &["push", "--quiet", &lease]) {
+        Ok(_) => Ok(format!("Pushed, replacing {upstream}")),
+        Err(error) if error.to_string().contains("stale info") => Err(Refused::because(format!(
+            "{upstream} changed since it was last fetched, so it wasn't replaced. Fetch \
+                 and look first."
+        ))),
+        Err(error) => Err(explained(&error)),
+    }
 }
 
 /// Refuses `deed`, which joins `what` with HEAD, when what came there since the two parted would be
