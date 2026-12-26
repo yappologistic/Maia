@@ -16,6 +16,7 @@ use super::facts::Fact;
 use super::show::{Place, Show};
 use super::wait::{Wait, said};
 use crate::app::App;
+use crate::keys;
 use crate::panels::Id;
 use crate::popup::Lines;
 
@@ -369,7 +370,7 @@ impl Show for Film {
     }
 
     fn key(&mut self, app: &mut App, _: Id, event: &KeyEvent, _: &mut Tx) -> bool {
-        if event.mods.ctrl || event.mods.alt {
+        if !keys::plain(event.mods) {
             return false;
         }
         match &event.key {

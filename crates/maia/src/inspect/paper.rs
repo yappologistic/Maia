@@ -9,6 +9,7 @@ use rune::{
 };
 
 use crate::app::App;
+use crate::keys;
 
 /// Rows that are built together. The framework keeps something for every part it lists, which is
 /// too much for each line of a log with millions of them.
@@ -165,7 +166,7 @@ pub fn end_of(end: &VirtualDocumentEndpoint) -> Option<(usize, usize)> {
 
 /// The keys that move what scrolls under `key`, `line` points at a time.
 pub fn scroll_key(event: &KeyEvent, key: &str, at: ScrollPos, line: f32, tx: &mut Tx) -> bool {
-    if event.mods.ctrl || event.mods.alt {
+    if !keys::plain(event.mods) {
         return false;
     }
     match &event.key {

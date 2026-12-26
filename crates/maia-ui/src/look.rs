@@ -3,6 +3,8 @@
 use maia_theme::Colors;
 use rune::{Color, El};
 
+use crate::show::cap;
+
 /// Colours and choices, made once whenever one of them changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
@@ -80,7 +82,7 @@ impl Look {
         if keys.is_empty() || !self.tooltips {
             el
         } else {
-            el.help_keys(keys.iter().map(String::as_str))
+            el.help_keys(keys.iter().map(|key| cap(key)))
         }
     }
 }

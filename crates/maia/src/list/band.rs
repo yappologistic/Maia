@@ -108,7 +108,7 @@ impl App {
             };
             let scroll = scroll_of(tab, &app.look);
             let at = [pointer[0] - x, pointer[1] - y];
-            let keep = mods.ctrl || mods.shift;
+            let keep = mods.cmd || mods.shift;
             app.band = Some(Band {
                 panel,
                 from: [at[0] + scroll[0], at[1] + scroll[1]],

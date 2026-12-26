@@ -18,6 +18,7 @@ use super::page::page_of;
 use super::{foot, page};
 use crate::app::App;
 use crate::dialog::{self, Dialog, News};
+use crate::keys;
 use crate::tab::Moment;
 
 const FILTER: &str = "branches/filter";
@@ -215,7 +216,7 @@ impl Dialog for BranchMenu {
                 self.typed();
             }
             // Typed before the field was there.
-            Key::Text(typed) if !tx.text_focused() && !event.mods.ctrl && !event.mods.alt => {
+            Key::Text(typed) if !tx.text_focused() && keys::types(event.mods) => {
                 self.filter.insert(typed);
                 self.typed();
             }

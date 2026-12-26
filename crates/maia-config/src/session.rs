@@ -233,9 +233,9 @@ mod tests {
 
     #[test]
     fn a_name_that_is_no_text_does_not_stop_the_rest_from_being_saved() {
-        use std::os::unix::ffi::OsStringExt;
         let mut layout = layout(Node::Leaf(0), &[2]);
-        layout.panels[0].tabs[0].path = std::ffi::OsString::from_vec(b"/\xff".to_vec()).into();
+        layout.panels[0].tabs[0].path =
+            maia_base::names::from_bytes(b"/\xed\xa0\x80".to_vec()).into();
         layout.panels[0].tabs[1].path = "/fine".into();
         assert!(serde_json::to_string(&layout).is_err());
         let written = serde_json::to_string(&layout.writable()).unwrap();

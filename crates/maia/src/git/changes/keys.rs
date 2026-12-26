@@ -63,7 +63,7 @@ impl Changes {
         event: &KeyEvent,
         tx: &mut Tx,
     ) -> Result<Option<Deed>, ()> {
-        if event.key == Key::Enter && (event.mods.ctrl || event.mods.cmd) {
+        if event.key == Key::Enter && event.mods.cmd {
             return Ok(Some(Deed::Commit));
         }
         if tx.text_focused() {

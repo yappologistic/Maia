@@ -20,6 +20,7 @@ use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
 use crate::find::ask;
 use crate::jobs::Asked;
+use crate::keys;
 use crate::rename::wrong_name;
 
 const NAME: &str = "taken/name";
@@ -377,7 +378,7 @@ impl Dialog for Taken {
         let Key::Text(letter) = &event.key else {
             return News::None;
         };
-        if event.mods.ctrl || event.mods.alt {
+        if !keys::types(event.mods) {
             return News::None;
         }
         let letter = letter.to_uppercase();

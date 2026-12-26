@@ -146,7 +146,7 @@ impl Dialog for Quick {
         if !rows::is_return(event, tx) {
             return News::None;
         }
-        let way = match (event.mods.ctrl, event.mods.shift) {
+        let way = match (event.mods.cmd, event.mods.shift) {
             (true, _) => Way::Apart,
             (false, true) => Way::Edit,
             (false, false) => Way::Here,
@@ -186,11 +186,7 @@ fn file(app: &App, at: usize) -> El {
         .child(rows::found(look, &name, typed, style::TEXT, ink).max_w(420.0))
         .child(folder)
         .on_press(rows::on(move |quick: &mut Quick, app, tx| {
-            let way = if tx.mods().ctrl {
-                Way::Apart
-            } else {
-                Way::Here
-            };
+            let way = if tx.mods().cmd { Way::Apart } else { Way::Here };
             quick.choose(app, at, way)
         }))
 }

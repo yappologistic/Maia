@@ -60,6 +60,9 @@ impl App {
     /// Whether `command` can be done at all. `None` for one that is run all the same when it does not
     /// fit what is chosen: it then says what to choose, which a key without an effect would not.
     fn may(&self, command: Command) -> Option<bool> {
+        if !command.is_here() {
+            return Some(false);
+        }
         if let Some(can) = self.can_terminal(command) {
             return Some(can);
         }

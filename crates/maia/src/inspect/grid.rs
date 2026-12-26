@@ -296,7 +296,7 @@ impl Grid {
 
     /// A key while the table has the keyboard.
     pub fn press(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if event.mods.ctrl {
+        if event.mods.cmd {
             return match &event.key {
                 Key::Text(letter) if letter == "c" => self.copy(app, tx),
                 Key::Text(letter) if letter == "a" => {

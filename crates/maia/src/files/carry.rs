@@ -118,7 +118,7 @@ impl Carry {
     /// How they come into `folder` with the keys `mods` held.
     fn way(&self, folder: &Path, mods: Mods) -> Option<Way> {
         let is_trash = destination::is_trash(folder, &self.trash);
-        let way = match (mods.ctrl, mods.shift) {
+        let way = match (mods.cmd, mods.shift) {
             // Whoever wants to keep the originals does not want this.
             (true, _) if is_trash => return None,
             (false, _) if is_trash => Way::Move,

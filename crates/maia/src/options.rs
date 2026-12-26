@@ -116,7 +116,7 @@ impl Options {
             found(&Typed::new(&self.find.text))
         } else if self.part == Part::Keys {
             let of = |category: Category| {
-                let all = Command::ALL.iter().copied();
+                let all = Command::here();
                 let all = all.filter(move |command| command.info().category == category);
                 std::iter::once(Line::Head(category.title())).chain(all.map(Line::Keys))
             };
@@ -304,9 +304,8 @@ fn found(typed: &Typed) -> Vec<Line> {
     if all.first().is_some_and(|(rank, _)| *rank >= NAMED) {
         all.retain(|(rank, _)| *rank >= NAMED);
     }
-    let mut commands: Vec<(Rank, Command)> = Command::ALL
-        .iter()
-        .filter_map(|command| Some((typed.rank(command.info().title)?, *command)))
+    let mut commands: Vec<(Rank, Command)> = Command::here()
+        .filter_map(|command| Some((typed.rank(command.info().title)?, command)))
         .collect();
     commands.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
     let mut lines: Vec<Line> = all.into_iter().map(|(_, at)| Line::One(at)).collect();
@@ -324,7 +323,7 @@ impl Dialog for Options {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        if event.mods.ctrl && matches!(event.key, Key::PageDown | Key::PageUp) {
+        if event.mods.cmd && matches!(event.key, Key::PageDown | Key::PageUp) {
             self.turn_by(event.key == Key::PageDown, app, tx);
             return News::Some;
         }

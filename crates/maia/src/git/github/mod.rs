@@ -366,7 +366,7 @@ impl Page for GitHubPage {
         if tx.text_focused() {
             return News::None;
         }
-        let has_mods = event.mods.ctrl || event.mods.alt || event.mods.cmd;
+        let has_mods = !keys::plain(event.mods);
         match &event.key {
             Key::Up if !has_mods => self.step(-1, tx),
             Key::Down if !has_mods => self.step(1, tx),

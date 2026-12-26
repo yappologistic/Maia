@@ -16,6 +16,7 @@
 //! - `places`: where settings, caches and programs belong
 //! - `process`: a program with all it started, as one thing that can be ended
 //! - `signals`: being asked to end, and crashing
+//! - `words`: what a person calls things there
 #![expect(
     unsafe_code,
     reason = "the one place for it; every block says why it is sound"

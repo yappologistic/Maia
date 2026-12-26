@@ -23,6 +23,7 @@ use rune::{Key, KeyEvent, Tx, WakeKey};
 use super::picture::ZOOM;
 use super::pictures::time_of;
 use crate::app::App;
+use crate::keys;
 use crate::menus::Where;
 use crate::panels::Id;
 use crate::popup::Lines;
@@ -84,7 +85,7 @@ enum Deed {
 impl Deed {
     /// What a key stands for.
     fn of(event: &KeyEvent) -> Option<Self> {
-        let is_plain = !event.mods.ctrl && !event.mods.alt;
+        let is_plain = keys::plain(event.mods);
         Some(match &event.key {
             Key::Escape => Self::Close,
             Key::Left if is_plain => Self::Back,
@@ -241,11 +242,11 @@ impl App {
             return true;
         }
         // What the window is asked, but nothing for the list behind it.
-        let command = crate::keys::chord(event).map(|chord| {
+        let command = keys::chord(event).map(|chord| {
             let clock = tx.clock();
             self.pressed.press(&self.keymap, chord, clock)
         });
-        if let Some(crate::keys::Meaning::Run(command)) = command {
+        if let Some(keys::Meaning::Run(command)) = command {
             match command {
                 Command::Quit => tx.quit(),
                 Command::ViewPictures => self.close_viewer(),

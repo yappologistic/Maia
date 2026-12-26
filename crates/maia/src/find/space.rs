@@ -21,6 +21,7 @@ use super::rows::{self, status, step};
 use crate::app::App;
 use crate::dialog::News;
 use crate::files::what;
+use crate::keys;
 use crate::page::Page;
 use crate::panel::Panel;
 use crate::panels::Id;
@@ -511,7 +512,7 @@ impl SpaceUsed {
 }
 
 fn plain(event: &KeyEvent) -> bool {
-    !event.mods.ctrl && !event.mods.alt && !event.mods.logo
+    keys::plain(event.mods) && !event.mods.logo
 }
 
 impl Page for SpaceUsed {
@@ -553,7 +554,7 @@ impl Page for SpaceUsed {
         if event.key == Key::Escape && self.ask.take().is_some() {
             return News::Some;
         }
-        if event.key == Key::Tab && !event.mods.ctrl {
+        if event.key == Key::Tab && !event.mods.cmd {
             let at = ALL.iter().position(|shown| *shown == self.shown);
             let step = if event.mods.shift { 2 } else { 1 };
             let next = ALL.get((at.unwrap_or(0) + step) % 3);

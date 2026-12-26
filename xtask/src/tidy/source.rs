@@ -70,7 +70,6 @@ const SYSTEMS: [&str; 10] = [
 /// Crates that still have such code between the rest. None may join them.
 const MIXED: [&str; 10] = [
     "crates/maia/",
-    "crates/maia-config/",
     "crates/maia-desktop/",
     "crates/maia-find/",
     "crates/maia-fs/",
