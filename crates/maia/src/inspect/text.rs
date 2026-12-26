@@ -2,6 +2,7 @@
 
 mod blame;
 mod level;
+mod paint;
 mod row;
 pub(super) mod search;
 
