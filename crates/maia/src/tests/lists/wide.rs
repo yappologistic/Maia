@@ -24,7 +24,7 @@ fn narrow() -> Stage {
     stage.app().tab_mut().settings.columns = vec![
         (Column::Name, 300.0),
         (Column::Created, 160.0),
-        (Column::Modified, 200.0),
+        (Column::Accessed, 200.0),
         (Column::Size, 110.0),
     ];
     stage.app().tab_mut().refresh();
