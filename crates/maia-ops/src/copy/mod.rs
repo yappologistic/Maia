@@ -214,6 +214,11 @@ impl<'a> Copier<'a> {
         }
     }
 
+    /// What it copies takes its own room on the disk.
+    pub(crate) fn never_share(&self) {
+        self.ways.never_share();
+    }
+
     /// For a destination on a network.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
         self.settle_each |= on;

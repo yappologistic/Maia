@@ -103,6 +103,8 @@ fn some(app: &mut App) {
     write(&film, &vec![7; LARGE]);
     let into = folder.join("Backup");
     let _ = std::fs::create_dir_all(&into);
+    // Copied where the original is, it would be there before anybody sees it.
+    app.engines.ops.never_share();
     copy(app, vec![film], &into);
     if let Some(first) = app.jobs.running.first() {
         until(|| first.job.progress().part() > 0.3);
