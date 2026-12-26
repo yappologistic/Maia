@@ -11,7 +11,7 @@ use maia_base::files::free_name;
 use maia_ops::Task;
 use maia_ops::archive::{Format, Level, Secret, can_lock_seven, stem};
 use maia_ui::{
-    Button, Dialog as Sheet, Kind, Segments, TextField, icons, secret_field, style, words,
+    Button, Dialog as Sheet, Kind, Look, Segments, TextField, icons, secret_field, style, words,
 };
 use rune::{Cx, El, SecretInput, TextEdit, Tx};
 
@@ -211,6 +211,90 @@ fn first_name(to: &Path, format: Format) -> TextEdit {
     edit
 }
 
+/// The parts of the dialog.
+impl Compress {
+    fn name_field(&self, look: &Look) -> El {
+        TextField::new(look, NAME, &self.name, "Name")
+            .wrong(self.name_trouble().is_some())
+            .el(
+                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.name),
+                |app: &mut App, _: &mut Tx| {
+                    if let Some(it) = app.dialog_as::<Self>() {
+                        it.named();
+                    }
+                },
+                |app: &mut App, tx: &mut Tx| app.compress_now(tx),
+            )
+    }
+
+    fn formats(&self, look: &Look) -> El {
+        Segments::new(
+            look,
+            "compress/format",
+            "Format",
+            Format::ALL.map(Format::label),
+            Format::ALL
+                .iter()
+                .position(|it| *it == self.format)
+                .unwrap_or(0),
+        )
+        .does(KINDS)
+        .fills()
+        .el(|app: &mut App, at, _| {
+            if let Some((it, format)) = app.dialog_as::<Self>().zip(Format::ALL.get(at)) {
+                it.turn_into(*format);
+            }
+        })
+    }
+
+    fn levels(&self, look: &Look) -> El {
+        Segments::new(
+            look,
+            "compress/level",
+            "Size",
+            Level::ALL.map(Level::label),
+            Level::ALL
+                .iter()
+                .position(|it| *it == self.level)
+                .unwrap_or(1),
+        )
+        .does(LEVELS)
+        .fills()
+        .el(|app: &mut App, at, _| {
+            if let Some((it, level)) = app.dialog_as::<Self>().zip(Level::ALL.get(at)) {
+                it.level = *level;
+            }
+        })
+    }
+
+    /// The password once more, as nobody sees what is typed.
+    fn again(&self, look: &Look) -> Option<El> {
+        (self.locks() && !self.password.is_empty()).then(|| {
+            let field = secret_field(
+                look,
+                AGAIN,
+                &self.again,
+                "The same again",
+                |app: &mut App| secret_in(app, |it: &mut Self| &mut it.again),
+                |app: &mut App, tx: &mut Tx| app.compress_now(tx),
+            );
+            labelled(look, "", SIDE, field)
+        })
+    }
+
+    /// What is wrong, or what the archive will be called when that is not what was typed.
+    fn said(&self, look: &Look) -> Option<El> {
+        let c = &look.colors;
+        let mut said = self.trouble().map(|why| (why, c.danger));
+        if said.is_none() && self.to.file_name() != Some(self.name.text.trim().as_ref()) {
+            let told = format!("It will be called “{}”.", name(&self.to));
+            said = Some((told, c.quiet));
+        }
+        let said = said.filter(|(words, _)| !words.is_empty());
+        said.map(|(why, ink)| labelled(look, "", SIDE, words(why, style::TEXT, ink)))
+    }
+}
+
 impl Dialog for Compress {
     fn poll(&mut self, app: &mut App, _: &mut Tx) -> News {
         self.poll_free(&app.engines)
@@ -227,88 +311,27 @@ impl Dialog for Compress {
             [one] => format!("Compress “{}”", name(one)),
             many => format!("Compress {} items", many.len()),
         };
-        let trouble = self.trouble();
-        let field = TextField::new(look, NAME, &self.name, "Name")
-            .wrong(self.name_trouble().is_some())
-            .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.name),
-                |app: &mut App, _: &mut Tx| {
-                    if let Some(it) = app.dialog_as::<Self>() {
-                        it.named();
-                    }
-                },
-                |app: &mut App, tx: &mut Tx| app.compress_now(tx),
-            );
-        let format = Segments::new(
-            look,
-            "compress/format",
-            "Format",
-            Format::ALL.map(Format::label),
-            Format::ALL
-                .iter()
-                .position(|it| *it == self.format)
-                .unwrap_or(0),
-        )
-        .does(KINDS)
-        .fills()
-        .el(|app: &mut App, at, _| {
-            if let Some((it, format)) = app.dialog_as::<Self>().zip(Format::ALL.get(at)) {
-                it.turn_into(*format);
-            }
-        });
-        let level = Segments::new(
-            look,
-            "compress/level",
-            "Size",
-            Level::ALL.map(Level::label),
-            Level::ALL
-                .iter()
-                .position(|it| *it == self.level)
-                .unwrap_or(1),
-        )
-        .does(LEVELS)
-        .fills()
-        .el(|app: &mut App, at, _| {
-            if let Some((it, level)) = app.dialog_as::<Self>().zip(Level::ALL.get(at)) {
-                it.level = *level;
-            }
-        });
-        let again = (self.locks() && !self.password.is_empty()).then(|| {
-            let field = secret_field(
-                look,
-                AGAIN,
-                &self.again,
-                "The same again",
-                |app: &mut App| secret_in(app, |it: &mut Self| &mut it.again),
-                |app: &mut App, tx: &mut Tx| app.compress_now(tx),
-            );
-            labelled(look, "", SIDE, field)
-        });
-        let c = &look.colors;
-        let mut said = trouble.clone().map(|why| (why, c.danger));
-        if said.is_none() && self.to.file_name() != Some(self.name.text.trim().as_ref()) {
-            let told = format!("It will be called “{}”.", name(&self.to));
-            said = Some((told, c.quiet));
-        }
-        let said = said.filter(|(words, _)| !words.is_empty());
-        let said = said.map(|(why, ink)| labelled(look, "", SIDE, words(why, style::TEXT, ink)));
         let rows = [
-            labelled(look, "Name", SIDE, field),
-            labelled(look, "Format", SIDE, format),
-            labelled(look, "Level", SIDE, level),
+            labelled(look, "Name", SIDE, self.name_field(look)),
+            labelled(look, "Format", SIDE, self.formats(look)),
+            labelled(look, "Level", SIDE, self.levels(look)),
             self.password_row(app),
         ];
         Sheet::new(look, "compress", what)
             .icon(&icons::PACKAGE)
             .width(440.0)
-            .body(rows.into_iter().chain(again).chain(said))
+            .body(
+                rows.into_iter()
+                    .chain(self.again(look))
+                    .chain(self.said(look)),
+            )
             .foot([
                 Button::new(look, "compress/no", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
                     .el(),
                 Button::new(look, "compress/yes", "Compress")
                     .kind(Kind::Main)
-                    .off(trouble.is_some())
+                    .off(self.trouble().is_some())
                     .on_press(|app: &mut App, tx: &mut Tx| app.compress_now(tx))
                     .el(),
             ])

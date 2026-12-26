@@ -3,6 +3,7 @@
 
 use std::process::Stdio;
 
+use maia_base::can;
 use maia_base::tool::Running;
 
 use super::*;
@@ -51,6 +52,9 @@ fn a_folder_is_sorted_and_put_back() {
 
 #[test]
 fn a_version_takes_the_place_of_the_file_or_one_beside_it() {
+    if !can::SNAPSHOTS {
+        return;
+    }
     for beside in [true, false] {
         let mut stage = Stage::new(&["a.txt"]);
         let home = stage.path("");
@@ -103,6 +107,10 @@ fn a_file_without_snapshots_says_so() {
         "a folder has none"
     );
     stage.press("down");
+    assert_eq!(stage.app().can(Command::PreviousVersions), can::SNAPSHOTS);
+    if !can::SNAPSHOTS {
+        return;
+    }
     stage.run(Command::PreviousVersions);
     stage.comes_to("it says so", |stage| {
         let app = &stage.window.state;

@@ -152,7 +152,7 @@ pub(super) const ALL: &[Scene] = &[
     ("look-viewer", |app| view(app, "IMG_0004.jpg")),
     ("look-viewer-strip", |app| {
         view(app, "IMG_0006.jpg");
-        app.point_at_strip(560.0);
+        app.point_in_viewer(Some(560.0));
     }),
     ("look-viewer-zoomed", |app| {
         view(app, "IMG_0004.jpg");

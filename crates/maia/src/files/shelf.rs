@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use maia_ui::{Button, IconButton, Kind, icons, line, style};
+use maia_ui::{Button, IconButton, Kind, Look, icons, line, style};
 use rune::{El, ScrollSpec, Tx};
 
 use super::bring::Way;
@@ -236,12 +236,33 @@ pub fn shelf(app: &App, wide: f32) -> Option<El> {
         .role("region")
         .label("Shelf");
     let card = lands(app, card, Target::Shelf);
+    let head = head(look, count);
+    if count == 0 {
+        return Some(card.child(head));
+    }
+    let head = carried(head, None);
+    let rows = shelf.items.iter().map(|it| row(app, it));
+    let list = rune::col()
+        .key("shelf/list")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .px(6.0)
+        .scroll(ScrollSpec::default())
+        .children(rows);
+    Some(card.child(head).child(list).child(foot(app)))
+}
+
+/// What the shelf is called, how much is on it, and a button that takes all of it off.
+fn head(look: &Look, count: usize) -> El {
+    let c = &look.colors;
     let words = if count == 0 {
         "Put on the Shelf"
     } else {
         "Shelf"
     };
-    let mut head = rune::row()
+    let head = rune::row()
         .key("shelf/all")
         .h(HEAD)
         .w_full()
@@ -257,27 +278,20 @@ pub fn shelf(app: &App, wide: f32) -> Option<El> {
                 .min_w(0.0),
         );
     if count == 0 {
-        return Some(card.child(head));
+        return head;
     }
-    head = head
-        .child(line(maia_base::say::number(count as u64), style::META, c.quiet).grow(1.0))
+    head.child(line(maia_base::say::number(count as u64), style::META, c.quiet).grow(1.0))
         .child(
             IconButton::new(look, "shelf/clear", &icons::X, "Clear the shelf")
                 .size(24.0)
                 .on_press(|app: &mut App, _: &mut Tx| app.clear_shelf())
                 .el(),
-        );
-    let head = carried(head, None);
-    let rows = shelf.items.iter().map(|it| row(app, it));
-    let list = rune::col()
-        .key("shelf/list")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .px(6.0)
-        .scroll(ScrollSpec::default())
-        .children(rows);
+        )
+}
+
+/// The buttons that bring all that is on it into the folder in front.
+fn foot(app: &App) -> El {
+    let look = &app.look;
     let here = app.tab().is_real() && app.tab().smart.is_none();
     let button = |key, words, way, kind| {
         Button::new(look, key, words)
@@ -289,15 +303,14 @@ pub fn shelf(app: &App, wide: f32) -> Option<El> {
             .shrink()
             .min_w(0.0)
     };
-    let foot = rune::row()
+    rune::row()
         .h(FOOT)
         .w_full()
         .px(8.0)
         .gap(6.0)
         .items_center()
         .child(button("shelf/copy", "Copy Here", Way::Copy, Kind::Plain))
-        .child(button("shelf/move", "Move Here", Way::Move, Kind::Main));
-    Some(card.child(head).child(list).child(foot))
+        .child(button("shelf/move", "Move Here", Way::Move, Kind::Main))
 }
 
 /// The shelf over the list, for a window without a sidebar.
