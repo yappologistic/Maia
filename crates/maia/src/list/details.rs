@@ -335,14 +335,10 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     } else {
         round
     };
-    let (ink, quiet) = if chosen {
-        (c.on_selected, c.quiet_on_selected)
-    } else {
-        (c.ink, c.quiet)
-    };
+    let inks = c.inks(chosen);
     let cells = columns.iter().map(|&(column, width)| {
         if column == Column::Name {
-            return names(app, panel, id, &item, width, ink);
+            return names(app, panel, id, &item, width, inks);
         }
         let cell = rune::row()
             .size(width, high)
@@ -350,11 +346,11 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             .px(INSIDE)
             .items_center();
         match column {
-            Column::Tags => cell.gap(6.0).children(tags(app, tab, id, true, quiet)),
-            Column::Usage => cell.children(usage(app, tab, id, quiet)),
+            Column::Tags => cell.gap(6.0).children(tags(app, tab, id, true, inks.more)),
+            Column::Usage => cell.children(usage(app, tab, id, inks.more)),
             _ => {
                 let text = cells::say(app, tab, id, &item, column);
-                let text = line(text, style::META, quiet).truncate();
+                let text = line(text, style::META, inks.more).truncate();
                 if column.is_number() {
                     cell.justify_end().child(text.align(Align::End))
                 } else {
@@ -401,14 +397,16 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
 }
 
 /// The name with its sign before it and its marks after it.
-fn names(app: &App, panel: &Panel, id: u32, item: &Item<'_>, width: f32, ink: rune::Color) -> El {
+fn names(
+    app: &App,
+    panel: &Panel,
+    id: u32,
+    item: &Item<'_>,
+    width: f32,
+    inks: maia_ui::Inks,
+) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let c = &look.colors;
-    let quiet = if tab.choice.marks.has(id) {
-        c.quiet_on_selected
-    } else {
-        c.quiet
-    };
     let high = look.row();
     let opens = tab.is_tree().then(|| arrow(app, panel, id, item, high));
     let below = if tab.is_tree() {
@@ -424,16 +422,16 @@ fn names(app: &App, panel: &Panel, id: u32, item: &Item<'_>, width: f32, ink: ru
             .min_w(0.0)
             .ml(4.0)
     });
-    let marks = tags(app, tab, id, false, c.quiet);
+    let marks = tags(app, tab, id, false, inks.more);
     rune::row()
         .size(width, high)
         .shrink()
         .items_center()
         .pl(below)
         .children(opens)
-        .child(named(app, panel.id, tab, (id, item), high, ink))
+        .child(named(app, panel.id, tab, (id, item), high, inks))
         .children(within)
-        .children(crate::find::found_line(app, tab, id, quiet))
+        .children(crate::find::found_line(app, tab, id, inks.more))
         .child(rune::row().gap(3.0).pl(8.0).items_center().children(marks))
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id))

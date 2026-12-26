@@ -52,6 +52,21 @@ mod window;
 
 const FRAME: f64 = 1.0 / 60.0;
 
+/// What a terminal is opened with on Linux, macOS and Windows.
+const TERMINALS: [&str; 4] = ["xterm", "open", "wt", "pwsh"];
+/// Scripts come in a file on macOS and as base64 on Windows.
+const TERMINAL: &str = r#"{
+    pwd
+    for word; do
+        printf '%s\n' "$word"
+        case "$word" in
+            *.command) cat "$word"; rm "$word" ;;
+        esac
+    done
+    printf '%s' "$word" | base64 -d 2>/dev/null | tr -cd '[:print:]'
+} > 'OUT.part'
+mv 'OUT.part' 'OUT'"#;
+
 /// The keys for what is meant with the letter of a switch, with Tab, and in a drag.
 const MEANT: [(&str, &str); 5] = if CONTROL_APART {
     [
@@ -193,6 +208,16 @@ impl Stage {
         (self.tool(name, &script), out)
     }
 
+    /// Gives the window a terminal, which writes to the returned file where it was opened, what it
+    /// was given, and the script in that.
+    pub fn terminal_tool(&self) -> PathBuf {
+        let out = self.folder.path().join("terminal.out");
+        for name in TERMINALS {
+            self.tool(name, &TERMINAL.replace("OUT", out.to_str().unwrap()));
+        }
+        out
+    }
+
     /// Lets the window use these programs of the computer. False when one is not there: then
     /// there is nothing to test.
     pub fn lend(&self, tools: &[&str]) -> bool {
@@ -331,12 +356,12 @@ impl Stage {
     }
 
     /// The keys that are held with others, by their names or as in [`MEANT`]. `ctrl` is the one
-    /// that commands are given with, Command on macOS.
+    /// that commands are given with, Command on macOS, and `control` the one of that name.
     pub fn mods_of(keys: &str) -> Mods {
         let one = |key: &str| match key {
             "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
-            "ctrl" => Mods::CMD | Mods::CTRL,
-            "control" => Mods::CTRL,
+            "control" if CONTROL_APART => Mods::CTRL,
+            "ctrl" | "control" => Mods::CMD | Mods::CTRL,
             "shift" => Mods::SHIFT,
             "alt" => Mods::ALT,
             key => {
@@ -440,6 +465,14 @@ impl Stage {
     pub fn at(&self, key: &str) -> (f32, f32) {
         let found = self.window.find(key);
         found.unwrap_or_else(|| panic!("no {key}"))
+    }
+
+    pub fn middle_click(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.window.pointer_move(x, y);
+        self.window.button_down(x, y, PointerButton::Middle);
+        self.window.button_up(x, y, PointerButton::Middle);
+        self.rest();
     }
 
     pub fn right_click(&mut self, key: &str) {

@@ -6,14 +6,13 @@ use std::path::Path;
 
 use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
-use maia_ui::{Look, file_sign, folder_sign, hint, line, live_text, style};
-use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
+use maia_ui::{Inks, Look, file_sign, folder_sign, hint, line, live_text, style};
+use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::finder::whole;
 use crate::keys;
-use crate::list::lit;
 use crate::signs;
 
 /// Rows a page is, when the list does not say.
@@ -51,7 +50,7 @@ pub fn step(at: &mut usize, count: usize, event: &KeyEvent, empty: bool) -> bool
 
 /// Whether a key is for the list: a button that has the focus keeps its own.
 pub fn is_free(tx: &Tx) -> bool {
-    let on_list = |key: &str| key.contains("/list");
+    let on_list = |key: &str| key.contains("/list") || key.contains("/row/");
     tx.text_focused() || tx.focused().is_none_or(on_list)
 }
 
@@ -193,23 +192,10 @@ pub fn sign(look: &Look, path: &Path, folder: bool, size: f32) -> El {
 
 /// `name` with the letters that `typed` finds in the accent, cut at its end where there is no
 /// room.
-pub fn found(look: &Look, name: &str, typed: &str, font: rune::TextStyle, ink: Color) -> El {
-    let places = (!typed.trim().is_empty())
-        .then(|| Needle::new(typed).places(name))
-        .flatten()
-        .map(|(_, places)| places)
-        .unwrap_or_default();
-    lit(name.to_owned(), &places, font, ink, look.colors.accent_text).truncate()
-}
-
-/// The inks of a row's name and of the rest, where the keyboard is and elsewhere.
-pub fn inks(look: &Look, here: bool) -> (Color, Color) {
-    let c = &look.colors;
-    if here {
-        (c.on_selected, c.quiet_on_selected)
-    } else {
-        (c.ink, c.quiet)
-    }
+pub fn found(name: &str, typed: &str, font: rune::TextStyle, inks: Inks) -> El {
+    let places = Needle::new(typed.trim()).places(name);
+    let places = places.map(|(_, places)| places).unwrap_or_default();
+    maia_ui::found(name, &places, font, inks)
 }
 
 /// The words at the left of the foot of a sheet, which are read out when they change.

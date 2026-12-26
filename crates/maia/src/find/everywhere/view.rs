@@ -1,65 +1,139 @@
 //! How Search Everywhere looks.
 
-use maia_base::say;
-use maia_find::meaning::{MODEL, Phase, is_picture, terms};
-use maia_ui::{Button, Finder, Kind, TextField, icons, line, meter, spinner, style, words};
-use rune::{Color, Cx, El, Mods, Span, Tx};
+use std::path::{Path, PathBuf};
 
-use super::{Everywhere, LIST, Line};
+use maia_base::say;
+use maia_find::meaning::{Hit, MODEL, Phase, is_picture, terms};
+use maia_ui::{Button, Inks, Kind, icons, line, meter, spinner, style, words};
+use rune::{Color, El, Span, Tx};
+
+use super::{Everywhere, Line};
 use crate::app::App;
 use crate::dialog::News;
-use crate::find::rows::{self, EDGE, ONE, hints, nothing, row, rows, status};
-use crate::find::{name_of, short};
+use crate::find::name_of;
+use crate::find::rows;
+use crate::finder::{self, Finds, HEAD, How, ROW, Row, Shown};
 
-const HEAD: f32 = 28.0;
 /// A name with two lines of what is in the file.
 const TALL: f32 = 70.0;
 /// Letters of a passage before the first word that was asked for.
 const LEAD: usize = 30;
 
-pub(super) fn view(it: &Everywhere, app: &App, cx: &mut Cx<App>) -> El {
-    let look = &app.look;
-    let hint = if app.settings.semantic_search {
-        "Search by name, or describe what you are looking for…"
-    } else {
-        "Search files and folders by name…"
-    };
-    let count = it.lines.len();
-    let field = TextField::new(look, "everywhere/field", &it.typed, "Search everywhere")
-        .hint(hint)
-        .icon(&icons::SEARCH)
-        .bare()
-        .large()
-        .follows(rows::lead(LIST, count, it.at))
-        .el(
-            |app: &mut App| app.field_in(|it: &mut Everywhere| &mut it.typed),
-            rows::on(|it: &mut Everywhere, app, tx| {
-                it.changed(app, tx);
-                News::Some
-            }),
-            |_: &mut App, _: &mut Tx| {},
-        );
-    let list = if count > 0 {
-        rows(app, LIST, count, high, one)
-    } else if it.asked().is_empty() {
-        rune::el()
-    } else {
-        nothing(look, empty_words(it, app))
-    };
-    let keys: [(&[&str], &str); 2] = [(&["Enter"], "Show"), (&["Ctrl", "Enter"], "New tab")];
-    Finder::new(look, "everywhere", "Search Everywhere", field)
-        .width(680.0)
-        .body([list])
-        .body(note(it, app))
-        .foot([status(look, told(it, app))])
-        .foot(hints(look, rows::wide(cx), &keys))
-        .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+impl Finds for Everywhere {
+    const KEY: &'static str = "everywhere";
+    const WIDTH: f32 = 680.0;
+
+    fn high(&self, at: usize) -> f32 {
+        match self.lines.get(at) {
+            Some(Line::Head(..)) => HEAD,
+            Some(Line::Meant(_)) => TALL,
+            _ => ROW,
+        }
+    }
+
+    fn label(&self) -> String {
+        "Search everywhere".into()
+    }
+
+    fn hint(&self, app: &App) -> String {
+        if app.settings.semantic_search {
+            "Search by name, or describe what you are looking for…".into()
+        } else {
+            "Search files and folders by name…".into()
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn is_row(&self, at: usize) -> bool {
+        !matches!(self.lines.get(at), Some(Line::Head(..)))
+    }
+
+    fn id(&self, at: usize) -> String {
+        match self.lines.get(at) {
+            Some(Line::Head(name, _)) => format!("head/{name}"),
+            Some(Line::Recent(at)) => key(self.recent.get(*at)),
+            Some(Line::Name(at)) => key(self.named.get(*at).map(|found| &found.path)),
+            Some(Line::Meant(at)) => key(self.hits.get(*at).map(|hit| &hit.path)),
+            Some(Line::Weak(_)) => "weak".into(),
+            None => String::new(),
+        }
+    }
+
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let inks = shown.inks;
+        let row = match self.lines.get(at) {
+            Some(Line::Head(name, count)) => Some(finder::heading(app, name, *count)),
+            Some(Line::Weak(count)) => {
+                let count = say::count(*count, "weaker match", "weaker matches");
+                let label = format!("Show {count}");
+                let sign = rune::icon(&icons::CHEVRON_DOWN, 16.0).color(inks.more);
+                let words = line(label.clone(), style::TEXT, inks.name);
+                Some(Row::new(label, vec![sign, words]))
+            }
+            Some(Line::Recent(at)) => {
+                let path = self.recent.get(*at);
+                path.map(|path| place(app, path, false, shown))
+            }
+            Some(Line::Name(at)) => {
+                let found = self.named.get(*at);
+                found.map(|found| place(app, &found.path, found.folder, shown))
+            }
+            Some(Line::Meant(at)) => {
+                let hit = self.hits.get(*at);
+                hit.map(|hit| meant(app, &self.text, hit, inks))
+            }
+            None => None,
+        };
+        row.unwrap_or_else(|| Row::new("", Vec::new()))
+    }
+
+    fn typed(&mut self, app: &mut App, text: &str) {
+        self.ask(app, text);
+    }
+
+    fn choose(&mut self, app: &mut App, at: usize, how: How, _: &mut Tx) -> News {
+        self.open(app, at, how)
+    }
+
+    fn poll(&mut self, app: &mut App, _: &mut Tx) -> News {
+        News::when(self.take(app))
+    }
+
+    fn nothing(&self, app: &App) -> El {
+        let words = if self.text.is_empty() {
+            "Files that were opened lately are listed here"
+        } else {
+            empty_words(self, app)
+        };
+        finder::nothing(app, words)
+    }
+
+    fn note(&self, app: &App) -> Option<El> {
+        note(self, app)
+    }
+
+    fn keys(&self) -> Vec<(&'static str, &'static str)> {
+        vec![("Enter", "Show"), ("Ctrl+Enter", "New tab")]
+    }
+
+    fn about(&self, app: &App, _: Option<usize>) -> (String, bool) {
+        (told(self, app), false)
+    }
+}
+
+/// The key of the row of the file at `path`, which has one row.
+fn key(path: Option<&PathBuf>) -> String {
+    path.map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn empty_words(it: &Everywhere, app: &App) -> &'static str {
     if it.names.walking() {
         "Nothing by that name so far"
-    } else if it.answered == it.asked() && app.meaning().is_some() {
+    } else if it.answered == it.text && app.meaning().is_some() {
         "Nothing by that name, and nothing that stands out by meaning"
     } else {
         "Nothing by that name"
@@ -113,7 +187,7 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
     let plain = |text: String| words(text, style::TEXT, c.quiet).grow(1.0);
     let (sign, text, deed) = match app.meaning().map(maia_find::meaning::Meaning::phase) {
         // Said once, before anything is typed: names are what most people want.
-        None if it.asked().is_empty() => (
+        None if it.text.is_empty() => (
             rune::icon(&icons::SPARKLES, 16.0).color(c.quiet),
             plain(
                 "Files can be found by what they are about too, with a model that runs on this \
@@ -193,131 +267,65 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
     Some(strip)
 }
 
-fn high(app: &App, at: usize) -> f32 {
-    let line = app
-        .dialog_ref::<Everywhere>()
-        .and_then(|it| it.lines.get(at));
-    match line {
-        Some(Line::Head(_)) => HEAD,
-        Some(Line::Meant(_)) => TALL,
-        _ => ONE,
-    }
-}
-
-fn one(app: &App, at: usize) -> El {
-    let Some(it) = app.dialog_ref::<Everywhere>() else {
-        return rune::el();
-    };
-    let look = &app.look;
-    let c = &look.colors;
-    let here = at == it.at;
-    let (ink, faint) = rows::inks(look, here);
-    let el = match it.lines.get(at) {
-        Some(Line::Head(name)) => {
-            return rune::row()
-                .h(HEAD)
-                .px(10.0)
-                .pb(4.0)
-                .items_end()
-                .child(line(*name, style::HEAD, c.quiet).role("heading"));
-        }
-        Some(Line::Weak(count)) => {
-            let label = format!(
-                "Show {}",
-                say::count(*count, "weaker match", "weaker matches")
-            );
-            row(look, ONE, here)
-                .child(rune::icon(&icons::CHEVRON_DOWN, 16.0).color(faint))
-                .child(line(label, style::TEXT, ink))
-        }
-        Some(Line::Recent(at)) => match it.recent.get(*at) {
-            Some(path) => place(app, path, false, "", here),
-            None => return rune::el(),
-        },
-        Some(Line::Name(at)) => match it.named.get(*at) {
-            Some(found) => place(app, &found.path, found.folder, it.asked(), here),
-            None => return rune::el(),
-        },
-        Some(Line::Meant(at)) => match it.hits.get(*at) {
-            Some(hit) => meant(app, it, hit, here),
-            None => return rune::el(),
-        },
-        None => return rune::el(),
-    };
-    el.on_press(rows::on(move |it: &mut Everywhere, app, _| {
-        it.choose(app, at, false)
-    }))
-    .on_press_with(
-        Mods::CMD,
-        rows::on(move |it: &mut Everywhere, app, _| it.choose(app, at, true)),
-    )
-}
-
 /// A file or folder: its sign, its name and where it is.
-fn place(app: &App, path: &std::path::Path, folder: bool, typed: &str, here: bool) -> El {
-    let look = &app.look;
-    let (ink, faint) = rows::inks(look, here);
-    let above = path.parent().unwrap_or(path);
-    let above = short(above, &app.engines.around.folders.home);
-    row(look, ONE, here)
-        .child(rows::sign(look, path, folder, 16.0))
-        .child(rows::found(look, &name_of(path), typed, style::TEXT, ink).max_w(400.0))
-        .child(
-            line(above, style::META, faint)
-                .truncate_middle()
-                .shrink()
-                .min_w(0.0),
-        )
+fn place(app: &App, path: &Path, folder: bool, shown: Shown<'_>) -> Row {
+    let inks = shown.inks;
+    let name = name_of(path);
+    let above = app.short(path.parent().unwrap_or(path));
+    let label = format!("{name}, in {above}");
+    let parts = vec![
+        rows::sign(&app.look, path, folder, 16.0),
+        rows::found(&name, shown.typed, style::TEXT, inks).shrink(),
+        line(above, style::META, inks.more)
+            .truncate_middle()
+            .shrink_by(4.0),
+    ];
+    Row::new(label, parts)
 }
 
-fn meant(app: &App, it: &Everywhere, hit: &maia_find::meaning::Hit, here: bool) -> El {
-    let look = &app.look;
-    let (ink, faint) = rows::inks(look, here);
-    let above = hit.path.parent().unwrap_or(&hit.path);
+/// A file that is about what was asked for, with the words that say so.
+fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
+    let name = name_of(&hit.path);
+    let above = app.short(hit.path.parent().unwrap_or(&hit.path));
+    let label = format!("{name}, in {above}");
     let head = rune::row()
         .w_full()
         .gap(10.0)
         .items_center()
-        .child(line(name_of(&hit.path), style::LABEL, ink).max_w(360.0))
+        .child(line(name, style::LABEL, inks.name).max_w(360.0))
         .child(
-            line(app.short(above), style::META, faint)
+            line(above, style::META, inks.more)
                 .truncate_middle()
                 .shrink()
                 .min_w(0.0),
         );
-    let picture = is_picture(&hit.path);
-    let (text, marks) = if picture {
+    let (text, marks) = if is_picture(&hit.path) {
         ("Picture".to_owned(), Vec::new())
     } else {
-        around(
-            &hit.passage,
-            &terms(it.asked()),
-            if here { ink } else { look.colors.ink },
-        )
+        around(&hit.passage, &terms(asked), inks.name)
     };
     let passage = rune::rich(text, marks)
         .font(style::META)
-        .color(faint)
+        .color(inks.more)
         .wrap()
         .max_lines(2);
-    row(look, TALL, here)
-        .items_start()
-        .pt(EDGE + 1.0)
-        .child(rows::sign(look, &hit.path, false, 16.0).mt(1.0))
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(2.0)
-                .child(head)
-                .child(passage),
-        )
+    let words = rune::col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(2.0)
+        .child(head)
+        .child(passage);
+    let sign = rows::sign(&app.look, &hit.path, false, 16.0);
+    Row::new(label, vec![sign.mt(1.0).self_start(), words])
 }
 
 /// The passage from a little before the first word asked for, with those words marked.
 fn around(passage: &str, asked: &[String], ink: Color) -> (String, Vec<Span>) {
-    let flat = passage.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The lines of a table and the signs in front of headings and lists are no words.
+    let is_word = |word: &&str| word.contains(char::is_alphanumeric);
+    let words: Vec<&str> = passage.split_whitespace().filter(is_word).collect();
+    let flat = words.join(" ");
     let first = asked
         .iter()
         .filter_map(|word| find(&flat, word, 0))
@@ -394,6 +402,8 @@ mod tests {
         assert_eq!(marked, ["Rent", "flat", "rent"]);
         let (text, marks) = around("Short", &asked, Color::BLACK);
         assert_eq!((text.as_str(), marks.len()), ("Short", 0));
+        let (text, _) = around("## Costs\n| Rent | 640 |\n|---|---|", &asked, Color::BLACK);
+        assert_eq!(text, "Costs Rent 640");
         let (text, _) = around("İstanbul RENT ıİ", &asked, Color::BLACK);
         assert_eq!(text, "İstanbul RENT ıİ");
     }

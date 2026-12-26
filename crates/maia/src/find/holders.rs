@@ -1,11 +1,13 @@
 //! What's Using: the programs that have a file open or listen on a port, and stopping them.
 
 use maia_find::holders::{Holders, Process, Row, What};
-use maia_ui::{Button, Dialog as Sheet, TextField, hairline, icons, line, spinner, style, words};
+use maia_ui::{
+    Button, Dialog as Sheet, Inks, TextField, hairline, icons, line, spinner, style, words,
+};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::ask::{self, Ask};
-use super::rows::{self, TWO, inks, row, rows, rows_alone, status, step};
+use super::rows::{self, TWO, row, rows, rows_alone, status, step};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
@@ -241,7 +243,11 @@ fn one(app: &App, at: usize) -> El {
     };
     let look = &app.look;
     let here = at == it.at;
-    let (ink, faint) = inks(look, here);
+    let Inks {
+        name: ink,
+        more: faint,
+        ..
+    } = look.colors.inks(here);
     let name = process.as_ref().map_or_else(
         || "Another user's program".to_owned(),
         |process| process.name.clone(),

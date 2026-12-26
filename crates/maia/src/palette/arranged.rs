@@ -1,13 +1,13 @@
 //! The layouts that were saved, to lay one out or to delete one.
 
 use maia_fs::fuzzy::{Needle, Scratch};
-use maia_ui::{IconButton, found, icons, line, style};
+use maia_ui::{IconButton, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
-use super::Typed;
 use crate::app::App;
 use crate::dialog::News;
-use crate::finder::{self, Finder, Finds, How, Row};
+use crate::find::rows;
+use crate::finder::{self, Finder, Finds, How, Row, Shown};
 
 /// The layouts there are.
 pub struct Layouts {
@@ -78,13 +78,12 @@ impl Finds for Layouts {
             .unwrap_or_default()
     }
 
-    fn row(&self, app: &App, at: usize, _: &Typed, marked: bool) -> Row {
-        let (look, c) = (&app.look, &app.look.colors);
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
+        let Shown { typed, inks, .. } = shown;
+        let look = &app.look;
         let Some((name, about)) = self.names.get(at) else {
             return finder::heading(app, "", 0);
         };
-        let places = Needle::new(&self.text).places(name);
-        let places = places.map(|(_, places)| places).unwrap_or_default();
         let own = name.clone();
         let delete = IconButton::new(
             look,
@@ -98,12 +97,12 @@ impl Finds for Layouts {
             Self::forget(app, &own);
         })
         .el()
-        .group_opacity(if marked { 1.0 } else { 0.0 }, 1.0);
+        .group_opacity(if shown.marked { 1.0 } else { 0.0 }, 1.0);
         let parts = vec![
-            rune::icon(&icons::LAYOUT_DASHBOARD, 16.0).color(c.quiet),
-            found(look, name, &places, style::TEXT, c.ink).shrink(),
+            rune::icon(&icons::LAYOUT_DASHBOARD, 16.0).color(inks.more),
+            rows::found(name, typed, style::TEXT, inks).shrink(),
             rune::spacer(),
-            line(about.clone(), style::META, c.quiet),
+            line(about.clone(), style::META, inks.more),
             delete,
         ];
         Row::new(format!("{name}, {about}"), parts)

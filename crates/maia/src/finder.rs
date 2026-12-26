@@ -3,13 +3,16 @@
 //! drawn and closed is the same everywhere.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
-use maia_ui::{Finder as Sheet, TextField, hairline, hint, icons, line, style, words};
-use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx};
+use maia_ui::{Finder as Sheet, Inks, TextField, hairline, hint, icons, line, style, words};
+use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, Mods, ScrollSpec, Side, TextEdit, Tx};
 
 use crate::app::App;
 use crate::dialog::{Dialog, News, edit_in};
-use crate::palette::Typed;
+use crate::find::rows;
+use crate::panels::Id;
+use crate::tab::Moment;
 
 /// The height of a row and of a heading over some.
 pub const ROW: f32 = 34.0;
@@ -33,6 +36,26 @@ pub enum How {
     Here,
     /// In a tab of its own.
     Aside,
+    /// In a tab of its own that is not gone to, with the finder still open.
+    Behind,
+}
+
+impl How {
+    /// What the keys that are held with Return or a press say.
+    pub fn of(mods: Mods) -> Self {
+        if mods.cmd { Self::Aside } else { Self::Here }
+    }
+}
+
+/// How a row is shown.
+#[derive(Clone, Copy)]
+pub struct Shown<'a> {
+    /// What is typed in the field.
+    pub typed: &'a str,
+    /// Whether Return chooses it.
+    pub marked: bool,
+    /// The colours on its ground.
+    pub inks: Inks,
 }
 
 /// What a row shows, from the left, and what it is called.
@@ -43,6 +66,8 @@ pub struct Row {
     pub parts: Vec<El>,
     /// Whether what is under a heading is shown, for one that folds it.
     pub open: Option<bool>,
+    /// Whether it is checked, for one that can be.
+    pub checked: Option<bool>,
 }
 
 impl Row {
@@ -52,6 +77,7 @@ impl Row {
             label: label.into(),
             parts,
             open: None,
+            checked: None,
         }
     }
 }
@@ -74,6 +100,11 @@ pub trait Finds: Sized + 'static {
 
     /// What is typed in the field.
     fn label(&self) -> String;
+
+    /// What the field says while nothing is typed.
+    fn hint(&self, _: &App) -> String {
+        self.label()
+    }
 
     /// What it is for, over the field, when the field does not say it.
     fn title(&self) -> Option<String> {
@@ -106,8 +137,8 @@ pub trait Finds: Sized + 'static {
     /// A name for the one at `at` that no other has.
     fn id(&self, at: usize) -> String;
 
-    /// The one at `at`. `marked` is the one Return chooses.
-    fn row(&self, app: &App, at: usize, typed: &Typed, marked: bool) -> Row;
+    /// The one at `at`.
+    fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row;
 
     /// Takes in what is typed now. The first row is marked then.
     fn typed(&mut self, app: &mut App, text: &str);
@@ -130,7 +161,11 @@ pub trait Finds: Sized + 'static {
         None
     }
 
-    /// The row to mark after that, or once more has come in, when it is no longer the first.
+    /// Hears what rows are on the screen.
+    fn seen(&mut self, _: Range<usize>) {}
+
+    /// The row to mark after that, or once more has come in, where it is neither the first nor the
+    /// one that someone went to.
     fn settled(&mut self) -> Option<usize> {
         None
     }
@@ -145,6 +180,16 @@ pub trait Finds: Sized + 'static {
 
     /// What stands at the right of the field.
     fn end(&self, _: &App) -> Vec<El> {
+        Vec::new()
+    }
+
+    /// What stands under the list.
+    fn note(&self, _: &App) -> Option<El> {
+        None
+    }
+
+    /// Buttons at the foot.
+    fn deeds(&self, _: &App) -> Vec<El> {
         Vec::new()
     }
 
@@ -166,6 +211,9 @@ pub struct Finder<T> {
     pub kind: T,
     edit: TextEdit,
     at: usize,
+    /// Someone went to the row that is marked: it stays the one while others come in. The first
+    /// one is marked until then.
+    gone_to: bool,
 }
 
 impl<T: Finds> Finder<T> {
@@ -181,6 +229,7 @@ impl<T: Finds> Finder<T> {
             kind,
             edit: TextEdit::new(text),
             at: 0,
+            gone_to: false,
         };
         finder.settle();
         finder
@@ -202,9 +251,16 @@ impl<T: Finds> Finder<T> {
     }
 
     /// Marks the one at `at`, or the next below it that can be.
-    pub fn mark(&mut self, at: usize) {
-        self.at = at;
+    fn mark(&mut self, at: usize) {
+        (self.at, self.gone_to) = (at, true);
         self.settle();
+    }
+
+    /// Marks the first row, or the one that the kind says is meant now.
+    pub fn begin(&mut self) {
+        (self.at, self.gone_to) = (0, false);
+        self.settle();
+        self.find_again();
     }
 
     /// Types `text` in place of what is there.
@@ -216,7 +272,8 @@ impl<T: Finds> Finder<T> {
     fn look(&mut self, app: &mut App) {
         let text = self.edit.text.clone();
         self.kind.typed(app, &text);
-        self.mark(0);
+        (self.at, self.gone_to) = (0, false);
+        self.settle();
     }
 
     /// Goes on to what can be marked, from where the mark is.
@@ -247,7 +304,7 @@ impl<T: Finds> Finder<T> {
             _ => None,
         };
         if let Some(at) = ahead.last().copied().or_else(over) {
-            self.at = at;
+            (self.at, self.gone_to) = (at, true);
         }
     }
 
@@ -286,6 +343,13 @@ impl<T: Finds> Finder<T> {
             .virtual_row_heights(|app: &App, at| {
                 app.dialog_ref::<Self>().map(|finder| finder.high(at))
             })
+            .on_visible_rows(|app: &mut App, rows| {
+                app.in_dialog(|finder: &mut Self, _| {
+                    finder.kind.seen(rows);
+                    News::None
+                });
+                false
+            })
             .reveal_selected(true)
             .virtual_selected_row(marked.as_deref());
         rune::col()
@@ -308,6 +372,7 @@ impl<T: Finds> Finder<T> {
     fn typing(&self, app: &App, large: bool) -> El {
         let look = &app.look;
         let mut field = TextField::new(look, Self::field(), &self.edit, self.kind.label())
+            .hint(self.kind.hint(app))
             .icon(self.kind.icon())
             .bare()
             .first()
@@ -370,8 +435,17 @@ impl<T: Finds> Finder<T> {
         let look = &app.look;
         let c = &look.colors;
         let marked = self.marked() == Some(at);
-        let typed = Typed::new(&self.edit.text);
-        let Row { label, parts, open } = self.kind.row(app, at, &typed, marked);
+        let shown = Shown {
+            typed: &self.edit.text,
+            marked,
+            inks: c.inks(marked),
+        };
+        let Row {
+            label,
+            parts,
+            open,
+            checked,
+        } = self.kind.row(app, at, shown);
         let id = self.kind.id(at);
         let row = rune::row()
             .key(Self::key_of(&id))
@@ -384,7 +458,7 @@ impl<T: Finds> Finder<T> {
             .radius(look.corner(style::CONTROL))
             .hover_group()
             .children(parts);
-        let (press, aside) = (id.clone(), id);
+        let (press, behind) = (id.clone(), id);
         if !self.kind.is_row(at) {
             let Some(open) = open else {
                 return row.role("presentation");
@@ -396,16 +470,18 @@ impl<T: Finds> Finder<T> {
                     Self::press(app, &press, How::Here, tx);
                 });
         }
+        let row = match checked {
+            Some(on) => row.role("checkbox").checked(on),
+            None => row.role("option"),
+        };
         let row = row
-            .role("option")
             .a11y_selected(marked)
             .preserve_focus_on_press(true)
             .on_press(move |app: &mut App, tx: &mut Tx| {
-                let how = if tx.mods().cmd { How::Aside } else { How::Here };
-                Self::press(app, &press, how, tx);
+                Self::press(app, &press, How::of(tx.mods()), tx);
             })
             .on_middle_press(move |app: &mut App, tx: &mut Tx| {
-                Self::press(app, &aside, How::Aside, tx);
+                Self::press(app, &behind, How::Behind, tx);
             });
         let row = if marked {
             row.fill(c.selected)
@@ -422,28 +498,35 @@ impl<T: Finds> Finder<T> {
             let at = (0..finder.kind.count()).find(|at| finder.kind.id(*at) == id);
             let Some(at) = at else { return News::Some };
             if finder.kind.is_row(at) {
-                finder.at = at;
+                (finder.at, finder.gone_to) = (at, true);
             }
-            let news = finder.kind.choose(app, at, how, tx);
-            finder.after(app, news)
+            finder.work(app, |kind, app| kind.choose(app, at, how, tx))
         });
     }
 
-    /// Marks the row that the kind says is meant now.
-    pub fn find_again(&mut self) {
+    fn find_again(&mut self) {
         if let Some(at) = self.kind.settled() {
             self.mark(at);
         }
     }
 
-    /// Takes in what the kind made of itself.
-    pub fn after(&mut self, app: &mut App, news: News) -> News {
+    /// Lets the kind `work`. The row that someone went to stays marked, wherever it is then.
+    pub fn work(&mut self, app: &mut App, work: impl FnOnce(&mut T, &mut App) -> News) -> News {
+        let marked = self.marked().filter(|_| self.gone_to);
+        let marked = marked.map(|at| self.kind.id(at));
+        let news = work(&mut self.kind, app);
         if let Some(text) = self.kind.retype() {
             self.retype(&text, app);
             self.find_again();
             return News::Some;
         }
         if news == News::Some {
+            let mut rows = 0..self.kind.count();
+            if let Some(at) = marked.and_then(|id| rows.find(|at| self.kind.id(*at) == id)) {
+                self.at = at;
+            } else if !self.gone_to {
+                self.at = 0;
+            }
             self.settle();
         }
         news
@@ -496,7 +579,9 @@ impl<T: Finds> Dialog for Finder<T> {
             .width(T::WIDTH)
             .title(title)
             .body([middle])
+            .body(self.kind.note(app))
             .foot([about])
+            .foot(self.kind.deeds(app))
             .foot(keys.take(if wide < NARROW { 2 } else { usize::MAX }));
         let sheet = match T::HEIGHT {
             Some(points) => sheet.always(points),
@@ -506,9 +591,10 @@ impl<T: Finds> Dialog for Finder<T> {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        let news = self.kind.key(app, self.marked(), event, tx);
+        let marked = self.marked();
+        let news = self.work(app, |kind, app| kind.key(app, marked, event, tx));
         if news != News::None {
-            return self.after(app, news);
+            return news;
         }
         let mods = event.mods;
         match &event.key {
@@ -516,13 +602,11 @@ impl<T: Finds> Dialog for Finder<T> {
             Key::Up if !mods.alt => self.step(false, 1),
             Key::PageDown if !mods.cmd => self.step(true, PAGE),
             Key::PageUp if !mods.cmd => self.step(false, PAGE),
-            Key::Enter => {
-                let how = if mods.cmd { How::Aside } else { How::Here };
+            Key::Enter if rows::is_return(event, tx) => {
                 let Some(at) = self.marked() else {
                     return News::Some;
                 };
-                let news = self.kind.choose(app, at, how, tx);
-                return self.after(app, news);
+                return self.work(app, |kind, app| kind.choose(app, at, How::of(mods), tx));
             }
             _ => return News::None,
         }
@@ -530,8 +614,22 @@ impl<T: Finds> Dialog for Finder<T> {
     }
 
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
-        let news = self.kind.poll(app, tx);
-        self.after(app, news)
+        self.work(app, |kind, app| kind.poll(app, tx))
+    }
+}
+
+impl App {
+    /// Goes `to` a place in the panel `id`, for a finder that found it.
+    pub fn go_as(&mut self, id: Id, to: Moment, how: How) -> News {
+        match how {
+            How::Here => self.go(id, to),
+            How::Aside | How::Behind => self.new_tab(id, to, how == How::Aside),
+        }
+        if how == How::Behind {
+            News::Some
+        } else {
+            News::Close
+        }
     }
 }
 
@@ -583,3 +681,6 @@ pub fn nothing(app: &App, what: &str) -> El {
         .px(24.0)
         .align(Align::Center)
 }
+
+#[cfg(test)]
+mod tests;

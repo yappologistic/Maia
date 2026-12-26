@@ -218,11 +218,10 @@ fn keys(it: &Options, app: &App, command: Command) -> El {
         .hover_group()
         .child(
             found(
-                look,
                 info.title,
                 &typed.places(info.title),
                 style::TEXT,
-                c.ink,
+                c.inks(false),
             )
             .grow(1.0)
             .shrink()
@@ -257,7 +256,7 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
         .el()
     });
     let places = typed.places(opt.title);
-    let name = found(look, opt.title, &places, style::LABEL, look.colors.ink);
+    let name = found(opt.title, &places, style::LABEL, look.colors.inks(false));
     rune::row()
         .gap(4.0)
         .min_h(20.0)

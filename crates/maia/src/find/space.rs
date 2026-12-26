@@ -23,6 +23,7 @@ use super::rows::{self, status, step};
 use crate::app::App;
 use crate::dialog::News;
 use crate::files::what;
+use crate::finder::How;
 use crate::keys;
 use crate::page::Page;
 use crate::panel::Panel;
@@ -224,11 +225,9 @@ impl SpaceUsed {
     /// Shows what the keyboard is at in the list of its folder.
     fn show_in_list(&self, app: &mut App) -> News {
         let Some(item) = self.space.current() else {
-            app.show_found(self.space.folder().to_path_buf(), true, false);
-            return News::Close;
+            return app.show_found(self.space.folder().to_path_buf(), true, How::Here);
         };
-        app.show_found(self.space.path(item), false, false);
-        News::Close
+        app.show_found(self.space.path(item), false, How::Here)
     }
 
     /// Takes in what can go, and deletes what was looked at once more.

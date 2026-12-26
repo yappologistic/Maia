@@ -46,6 +46,8 @@ pub struct QuickOpen {
     asked: Option<String>,
     asking: CancelOnDrop,
     hits: Vec<u32>,
+    /// What is shown while nothing is asked.
+    first: Vec<u32>,
     recent: Vec<PathBuf>,
     seen: bool,
     _listing: CancelOnDrop,
@@ -78,6 +80,7 @@ impl QuickOpen {
             asked: None,
             asking: CancelOnDrop::default(),
             hits: Vec::new(),
+            first: Vec::new(),
             recent,
             seen: false,
             _listing: CancelOnDrop(cancel),
@@ -103,9 +106,12 @@ impl QuickOpen {
     /// Takes in what is new. True when the rows may have changed.
     pub fn poll(&mut self) -> bool {
         let listed = self.shared.listed.get().is_some() && !std::mem::replace(&mut self.seen, true);
-        if self.shared.listed.get().is_none() {
+        let Some(all) = self.shared.listed.get() else {
             self.seen = false;
             return false;
+        };
+        if listed {
+            self.first = first(all, &self.recent);
         }
         self.go_on();
         let answer = lock(&self.shared.answer).take();
@@ -146,27 +152,16 @@ impl QuickOpen {
     }
 
     /// The paths to show, from the project's top, best first.
-    pub fn rows(&self) -> Vec<&Path> {
-        let Some(Listed { root, paths }) = self.shared.listed.get() else {
-            return Vec::new();
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &Path> {
+        let paths = self.shared.listed.get().map(|listed| &listed.paths);
+        let rows = if self.query.is_empty() {
+            &self.first
+        } else {
+            &self.hits
         };
-        if !self.query.is_empty() {
-            return self.hits.iter().map(|&hit| paths.get(hit)).collect();
-        }
-        let recent = self.recent.iter().filter_map(|path| {
-            let path = path.strip_prefix(root).ok()?;
-            paths.find(path)
-        });
-        let mut rows: Vec<u32> = Vec::with_capacity(SHOWN);
-        for place in recent.chain(0..paths.len() as u32) {
-            if rows.len() == SHOWN {
-                break;
-            }
-            if !rows.contains(&place) {
-                rows.push(place);
-            }
-        }
-        rows.into_iter().map(|place| paths.get(place)).collect()
+        let rows = if paths.is_some() { &**rows } else { &[] };
+        rows.iter()
+            .map(move |row| paths.map_or(Path::new(""), |paths| paths.get(*row)))
     }
 
     /// What is said where the rows would be, when there are none.
@@ -177,6 +172,24 @@ impl QuickOpen {
             Some(_) => "No file by that name",
         }
     }
+}
+
+/// The files opened lately and then the others, as they are listed.
+fn first(Listed { root, paths }: &Listed, recent: &[PathBuf]) -> Vec<u32> {
+    let recent = recent.iter().filter_map(|path| {
+        let path = path.strip_prefix(root).ok()?;
+        paths.find(path)
+    });
+    let mut rows: Vec<u32> = Vec::with_capacity(SHOWN);
+    for place in recent.chain(0..paths.len() as u32) {
+        if rows.len() == SHOWN {
+            break;
+        }
+        if !rows.contains(&place) {
+            rows.push(place);
+        }
+    }
+    rows
 }
 
 #[cfg(test)]
