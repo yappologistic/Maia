@@ -1,14 +1,14 @@
 use std::fs::File;
-use std::io::{self, Write};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, setpriority_process};
 
-pub(crate) use super::super::unix::process::{Group, on_its_own};
-use super::super::unix::process::{keep_open, own_session};
+use super::super::unix::process::own_session;
+pub(crate) use super::super::unix::process::{Given, Group, on_its_own};
 
 /// Prepares a program that ends when we do, however that comes about. One that is stopped
 /// `gently` is asked to end, any other is killed.
@@ -56,18 +56,10 @@ impl End {
     }
 }
 
-/// What a program is given besides its arguments lives in the command here.
-#[derive(Debug)]
-pub(crate) struct Given;
+/// Where a program finds the files it has open, by their numbers.
+pub(crate) const OPEN_FILES: &str = "/proc/self/fd";
 
-impl Given {
-    /// Gives `command` a file that holds `bytes`, as its next argument. It has no name, so nobody
-    /// else finds it.
-    pub(crate) fn to(command: &mut Command, bytes: &[u8]) -> io::Result<Self> {
-        let mut file = File::from(memfd_create("given", MemfdFlags::CLOEXEC)?);
-        file.write_all(bytes)?;
-        command.arg(format!("/proc/self/fd/{}", file.as_raw_fd()));
-        keep_open(command, file.into());
-        Ok(Self)
-    }
+/// A file that nobody else finds.
+pub(crate) fn nameless() -> io::Result<File> {
+    Ok(memfd_create("given", MemfdFlags::CLOEXEC)?.into())
 }
