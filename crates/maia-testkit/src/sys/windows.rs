@@ -39,11 +39,12 @@ pub(super) fn write_script(folder: &Path, name: &str, script: &str) -> PathBuf {
 /// The runner starts the program itself: a shell between them would take far longer than most
 /// programs do.
 pub(super) fn link_program(folder: &Path, name: &str, real: &Path, variables: &[(&str, &OsStr)]) {
-    let mut lent = format!("{}\n", real.to_str().expect("a path that is text"));
-    for (name, value) in variables {
-        lent += &format!("{name}={}\n", value.to_str().expect("a text"));
-    }
-    std::fs::write(folder.join(format!("{name}.lent")), lent).expect("a file");
+    let text = |text: &OsStr| text.to_str().expect("a text").to_owned();
+    let set = variables
+        .iter()
+        .map(|(name, to)| format!("{name}={}", text(to)));
+    let lent: Vec<String> = [text(real.as_os_str())].into_iter().chain(set).collect();
+    std::fs::write(folder.join(format!("{name}.lent")), lent.join("\n")).expect("a file");
     copy_runner(folder, name);
 }
 
