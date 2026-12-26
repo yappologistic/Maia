@@ -13,8 +13,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::SystemTime;
 
-use maia_base::folder::{self, Kind, Names};
+use maia_base::folder::{self, About, Id, Kind, Names};
 use maia_base::work::{lock, threads};
 
 pub(crate) use seen::Seen;
@@ -26,6 +27,22 @@ use crate::place::Place;
 
 /// Names removed by one thread at a time.
 const BATCH: usize = 64;
+
+/// Old files of the person's that lie where only ours do, as they could go nowhere else. The one
+/// who asked was told where.
+static SPARED: Mutex<Vec<Spared>> = Mutex::new(Vec::new());
+
+/// One of them. Whatever gets its number once it is gone has another date.
+type Spared = (Id, SystemTime);
+
+fn spared(about: &About) -> Spared {
+    (about.id, about.modified)
+}
+
+/// Has [`ours`] leave what is at `at` alone from now on.
+pub(crate) fn spare(at: &Place) {
+    lock(&SPARED).extend(at.look().map(|about| spared(&about)));
+}
 
 /// Removes what a job made itself, read only or not. It cannot be stopped: half of it is of no
 /// use to anyone.
@@ -90,6 +107,8 @@ struct Removal<'a> {
     top: &'a Place,
     state: Option<&'a State>,
     ours: bool,
+    /// Never goes with what is ours.
+    spared: Vec<Spared>,
     /// Only what is as it was then goes.
     seen: Option<&'a Seen>,
     failure: Mutex<Option<Failure>>,
@@ -107,16 +126,24 @@ impl Removal<'_> {
         if !ours {
             about.may_go().map_err(fail)?;
         }
-        if !about.is_folder() {
-            return at.unlink().map_err(fail);
-        }
         let removal = Removal {
             top: at,
             state,
             ours,
+            spared: if ours {
+                lock(&SPARED).clone()
+            } else {
+                Vec::new()
+            },
             seen,
             failure: Mutex::default(),
         };
+        removal.spares(&about).map_err(fail)?;
+        if !about.is_folder() {
+            let held = removal.known(at.folder(), at.folder_path(), at.name());
+            let _held = held.map_err(fail)?;
+            return at.unlink().map_err(fail);
+        }
         let folder = at
             .folder()
             .enter(at.name())
@@ -228,13 +255,25 @@ impl Removal<'_> {
         self.state.map_or(Ok(()), State::check)
     }
 
-    /// An error when `name` is not what was copied. It stays that while what comes back is there.
+    fn spares(&self, about: &About) -> io::Result<()> {
+        if self.spared.contains(&spared(about)) {
+            let text = "it is the only one there is of an old file";
+            return Err(io::Error::other(text));
+        }
+        Ok(())
+    }
+
+    /// An error when `name` is to be spared or is not what was copied. It stays that while what
+    /// comes back is there.
     fn known(
         &self,
         folder: &folder::Folder,
         path: &Path,
         name: &OsStr,
     ) -> io::Result<Option<File>> {
+        if !self.spared.is_empty() {
+            self.spares(&folder.look(name)?)?;
+        }
         match self.seen {
             Some(seen) => seen.hold(folder, path, name),
             None => Ok(None),

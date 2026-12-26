@@ -9,17 +9,17 @@ use std::io;
 use std::path::Path;
 
 use maia_base::files::free_name;
+use maia_base::folder::About;
+use maia_base::{say, the_bin};
 
 use crate::job::Work;
 use crate::job::outcome::Note;
-use crate::place::{Place, part_name};
+use crate::place::Place;
 use crate::remove;
 use crate::trash::{Item, Trash};
 
 /// Names tried when other programs keep taking the one that was free a moment ago.
 const TRIES: usize = 100;
-/// The end of the hidden name of an old file that could go neither back nor to the trash.
-pub(crate) const KEPT: &str = ".maia-kept";
 
 /// Gives what is at `part` the name `name` in `folder`'s folder, or "name (1)" and on when it is
 /// taken. Says where it ended up.
@@ -110,67 +110,93 @@ pub(crate) fn over(part: &Place, target: &Place, trash: &Trash) -> io::Result<Ol
     }
 }
 
-/// Gives the old one, which is at `part` and could not go back to `target`, a name that is seen.
-/// Whoever made `part` takes what is there away after an error, as an unfinished copy. So where
-/// even that name cannot be had, it stays in the folder it is in, under one that nobody clears.
-fn shown(part: &Place, target: &Place, error: &io::Error) -> io::Error {
-    let error = maia_base::say::error(error);
-    let now = beside(part, target, target.name()).map(|now| now.name().to_owned());
-    let now = now.unwrap_or_else(|_| {
-        let mut name = part_name(target.name());
-        name.push(KEPT);
-        let kept = part.beside(name);
-        let at = part.move_to(&kept).map_or(part, |()| &kept);
-        at.path().into_os_string()
-    });
+/// Gives what waits at `hidden` its name `to` back after `error`, and says so when somebody has
+/// that by now.
+pub(crate) fn back(hidden: &Place, to: &Place, error: io::Error) -> io::Error {
+    match hidden.move_to(to) {
+        Ok(()) => error,
+        Err(_) => shown(hidden, to, &error),
+    }
+}
+
+/// Gives the old one, which is at `hidden` and could not go back to `target`, a name that is seen.
+/// Whoever made `hidden` takes what is there away after an error, as an unfinished copy. So where
+/// even that name cannot be had, it stays where it is and is spared.
+fn shown(hidden: &Place, target: &Place, error: &io::Error) -> io::Error {
+    let error = say::error(error);
+    if !hidden.taken() {
+        // It did go away, and the error says where to look for it.
+        return io::Error::other(error);
+    }
+    let now = if let Ok(now) = beside(hidden, target, target.name()) {
+        now.name().to_owned()
+    } else {
+        remove::spare(hidden);
+        hidden.path().into_os_string()
+    };
+    let old = target.name().to_string_lossy();
     let now = now.to_string_lossy();
-    io::Error::other(format!("{error}; the one that was there is now “{now}”"))
+    io::Error::other(format!("{error}; the old “{old}” is now “{now}”"))
 }
 
 /// For disks that cannot swap two names in one step: the old one goes first, and comes back if
 /// the new one does not make it.
 fn without_swap(part: &Place, target: &Place, trash: &Trash) -> io::Result<Old> {
-    let old = match trash.put_as(target, None) {
-        Ok(item) => Old::Trashed(item),
+    let item = match trash.put_as(target, None) {
+        Ok(item) => item,
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            return set_aside(part, target).map(|()| Old::Gone);
+            let old = change_places(part, target)?;
+            return remove::ours(&old).map(|()| Old::Gone);
         }
         Err(error) => return Err(error),
     };
     if let Err(error) = part.move_to(target) {
-        if let Old::Trashed(item) = &old {
-            trash.restore(item)?;
+        if trash.restore(&item).is_err() {
+            let (error, old) = (say::error(&error), target.name().to_string_lossy());
+            let error = format!(concat!("{}; the old “{}” is in ", the_bin!()), error, old);
+            return Err(io::Error::other(error));
         }
         return Err(error);
     }
-    Ok(old)
+    Ok(Old::Trashed(item))
 }
 
-/// Puts what is at `part` in the place of something of ours at `target`, which nobody will miss.
-pub(crate) fn over_ours(part: &Place, target: &Place) -> io::Result<()> {
-    match part.swap_with(target) {
-        Ok(()) => remove::ours(part),
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => set_aside(part, target),
-        Err(error) => Err(error),
+/// Puts what is at `part` in the place of what is at `target` and was made by us a moment ago.
+/// Nobody will miss that, but what somebody made of it since goes to the trash: `is_ours` looks at
+/// it once more when nobody finds it under its name any longer.
+pub(crate) fn over_ours(
+    part: &Place,
+    target: &Place,
+    trash: &Trash,
+    is_ours: impl Fn(&About) -> bool,
+) -> io::Result<Old> {
+    let old = change_places(part, target)?;
+    if old.look().is_ok_and(|about| is_ours(&about)) {
+        return remove::ours(&old).map(|()| Old::Ours);
     }
+    let put = trash.put_as(&old, Some(&target.path()));
+    put.map(Old::Trashed)
+        .map_err(|error| shown(&old, target, &error))
 }
 
-/// Puts what is at `part` in the place of what is at `target`, which is taken away once the new one
-/// is there.
-fn set_aside(part: &Place, target: &Place) -> io::Result<()> {
+/// Has what is at `part` and at `target` change places, and says where the old one is.
+fn change_places(part: &Place, target: &Place) -> io::Result<Place> {
+    match part.swap_with(target) {
+        Ok(()) => return Ok(part.clone()),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+        Err(error) => return Err(error),
+    }
     let aside = target.part_for(target.name());
     target.move_to(&aside)?;
-    if let Err(error) = part.move_to(target) {
-        aside.move_to(target)?;
-        return Err(error);
+    match part.move_to(target) {
+        Ok(()) => Ok(aside),
+        Err(error) => Err(back(&aside, target, error)),
     }
-    remove::ours(&aside)
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::Path;
 
     use super::*;
     use crate::fixture::Fixture;
@@ -222,7 +248,7 @@ mod tests {
         let error = shown(&part, &target, &io::Error::other("no room"));
         assert_eq!(
             error.to_string(),
-            "no room; the one that was there is now “a (1).txt”"
+            "no room; the old “a.txt” is now “a (1).txt”"
         );
         assert_eq!(f.tree(), ["a (1).txt: old", "a.txt: new"]);
     }
@@ -242,16 +268,51 @@ mod tests {
         let part = stage.place("new");
         fs::write(part.path(), "old").unwrap();
         let said = shown(&part, &target, &io::Error::other("no room")).to_string();
-        let kept = said.split(['“', '”']).nth(1).unwrap().to_owned();
+        let kept = part.path();
+        assert!(said.contains(kept.to_str().unwrap()), "{said}");
         // As whoever made it does after an error.
-        assert!(part.unlink().is_err());
+        assert!(remove::ours(&part).is_err());
         drop(stage);
-        assert_eq!(fs::read_to_string(&kept).unwrap(), "old", "{said}");
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "old");
         // Any other is gone with its folder.
-        fs::remove_file(&kept).unwrap();
-        fs::remove_dir(Path::new(&kept).parent().unwrap()).unwrap();
+        fs::remove_dir_all(kept.parent().unwrap()).unwrap();
         drop(Stage::new(&f.place("a.txt"), OsStr::new("a.txt")).unwrap());
         assert_eq!(f.tree(), ["a.txt: new"]);
+    }
+
+    #[test]
+    fn what_somebody_made_of_ours_since_is_not_lost() {
+        let f = Fixture::new("over-ours");
+        for (is_ours, trashed) in [(true, 0), (false, 1)] {
+            f.write("a.txt", "old");
+            f.write(".part", "new");
+            let (part, target) = (f.place(".part"), f.place("a.txt"));
+            over_ours(&part, &target, &f.trash, |_| is_ours).unwrap();
+            assert_eq!(f.tree(), ["a.txt: new"]);
+            let trash = f.trash.list();
+            assert_eq!(trash.len(), trashed);
+            for item in trash {
+                assert_eq!(item.original, target.path());
+                assert_eq!(fs::read_to_string(item.file).unwrap(), "old");
+            }
+        }
+    }
+
+    #[test]
+    fn one_that_went_aside_comes_back_under_its_name_or_beside_it() {
+        let f = Fixture::new("over-back");
+        let failed = || io::Error::other("no room");
+        for (name, said) in [
+            ("a.txt", "no room"),
+            ("a (1).txt", "no room; the old “a.txt” is now “a (1).txt”"),
+        ] {
+            f.write(".aside", "old");
+            let error = back(&f.place(".aside"), &f.place("a.txt"), failed());
+            assert_eq!(
+                (error.to_string(), f.read(name)),
+                (said.into(), "old".into())
+            );
+        }
     }
 
     #[test]
