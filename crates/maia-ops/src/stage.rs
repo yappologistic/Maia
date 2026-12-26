@@ -6,12 +6,17 @@
 use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use maia_base::folder::Names;
 
 use crate::landing::KEPT;
 use crate::place::Place;
 use crate::remove;
+
+/// How many milliseconds are waited for one that cannot go yet: on some systems whoever looks at
+/// new files, as programs against viruses do, keeps them for a moment.
+const WAITS: [u64; 5] = [5, 20, 60, 150, 400];
 
 #[derive(Debug)]
 pub(crate) struct Stage {
@@ -60,7 +65,39 @@ impl Drop for Stage {
         if !(0..names.len()).any(is_kept) {
             // Closed first: some systems keep a folder that is open.
             self.inside = self.at.clone();
-            let _ = remove::ours(&self.at);
+            let is_gone = || remove::ours(&self.at).is_ok() || self.at.look().is_err();
+            if !is_gone() {
+                WAITS.iter().any(|wait| {
+                    std::thread::sleep(Duration::from_millis(*wait));
+                    is_gone()
+                });
+            }
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    use super::*;
+
+    #[test]
+    fn one_that_is_looked_into_goes_a_moment_later() {
+        let folder = maia_testkit::TempFolder::new();
+        let beside = Place::new(&folder.path().join("a.txt")).unwrap();
+        let stage = Stage::new(&beside, "a.txt".as_ref()).unwrap();
+        let mut looks = OpenOptions::new();
+        looks.write(true).create_new(true).share_mode(0);
+        let held = looks.open(stage.path().join("new")).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(60));
+                drop(held);
+            });
+            drop(stage);
+        });
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 }
