@@ -66,20 +66,25 @@ jobs:
       - run: ./target/release/maia --version
 
   systems:
-    name: Lints and tests on ${{ matrix.name }}
+    name: ${{ matrix.part }} on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
+        system: [Windows, macOS]
+        part: [The crates, The program]
         include:
-          - name: Windows
+          - system: Windows
             runner: windows-2025
-          - name: macOS
+          - system: macOS
             runner: macos-15
+          - part: The crates
+            which: --workspace --exclude maia --exclude xtask
+          - part: The program
+            which: --package maia
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
-      # The crates that build on every system.
-      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs -p maia-desktop -p maia-media -p maia-ops -p maia-find -p maia
+      WHICH: ${{ matrix.which }}
     defaults:
       run:
         shell: bash
@@ -88,10 +93,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy --locked $CRATES --all-targets --all-features -- -D warnings
+        with:
+          key: ${{ matrix.part }}
+          cache-on-failure: true
+      - run: cargo clippy --locked $WHICH --all-targets --all-features -- -D warnings
       # Also when the lints found something: a run on another system should say all there is to say.
       - if: ${{ !cancelled() }}
-        run: cargo test --locked $CRATES --all-features --no-fail-fast
+        run: cargo test --locked $WHICH --all-features --no-fail-fast
 
   packages:
     name: Packages
