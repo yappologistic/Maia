@@ -2,9 +2,10 @@
 //! starts the program that a list beside it names.
 
 use std::ffi::{OsStr, OsString};
+use std::fs::{File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::fs::{symlink_dir, symlink_file};
+use std::os::windows::fs::{OpenOptionsExt, symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -76,6 +77,13 @@ pub fn shell() -> PathBuf {
 /// How every program that runs was called. `None` where the system does not say soon.
 pub fn command_lines() -> Option<Vec<String>> {
     None
+}
+
+/// Makes the file `at` and opens it so that nobody else can, nor remove it, while it is.
+pub fn only_ours(at: &Path) -> File {
+    let mut looks = OpenOptions::new();
+    looks.write(true).create_new(true).share_mode(0);
+    looks.open(at).expect("a new file")
 }
 
 pub(super) fn hide_dotted(at: &Path) {
