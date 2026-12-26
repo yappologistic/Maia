@@ -196,7 +196,7 @@ impl Family {
     }
 }
 
-/// The program that a message says is missing (“Sending folders needs bsdtar”), when it is one
+/// The program that a message says is missing (“Editing tags needs ffmpeg”), when it is one
 /// whose package is known: the message can then offer the way to install it.
 pub fn program_in(message: &str) -> Option<&'static str> {
     let after = |verb: &str| message.split_once(verb).map(|(_, rest)| rest);
@@ -273,7 +273,7 @@ mod tests {
             "",
             "not in its own packages"
         );
-        assert_eq!(program_in("Sending folders needs bsdtar"), Some("bsdtar"));
+        assert_eq!(program_in("Editing tags needs ffmpeg"), Some("ffmpeg"));
         assert_eq!(program_in("Encrypted 7z archives need 7z."), Some("7z"));
         assert_eq!(program_in("bsdtar is not installed"), Some("bsdtar"));
         assert_eq!(program_in("Compare needs two panels"), None);

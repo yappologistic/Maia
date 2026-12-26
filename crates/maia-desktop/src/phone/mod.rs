@@ -4,7 +4,7 @@
 //! A small server listens on this computer's address in the local network, nowhere else, and
 //! answers only computers of that network that know the address, which has 128 random bits in
 //! it. One file is served as it is; for several there is a page of links. A folder goes as a
-//! zip that bsdtar writes straight into the connection. The server ends with the [`Sharing`],
+//! zip that is written straight into the connection. The server ends with the [`Sharing`],
 //! when its time is over, or with Maia.
 
 mod address;
@@ -13,6 +13,7 @@ mod http;
 pub mod qr;
 #[cfg(test)]
 mod tests;
+mod zip;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -72,13 +73,13 @@ pub trait Cleaner: Send + Sync {
 /// What is shared, and with what help.
 #[derive(Clone)]
 pub struct Offer {
-    /// The files and folders. Folders need bsdtar: see [`can_zip`].
+    /// The files and folders.
     pub items: Vec<Item>,
     /// Whether pictures go without their place, to begin with.
     pub clean: bool,
     /// Does that.
     pub cleaner: Arc<dyn Cleaner>,
-    /// Finds bsdtar and the firewall's program.
+    /// Finds the firewall's program.
     pub tools: Tools,
     /// A folder for cleaned copies while a folder of pictures is packed. They are deleted.
     pub temporary: PathBuf,
@@ -90,11 +91,6 @@ impl fmt::Debug for Offer {
             .field("items", &self.items)
             .finish_non_exhaustive()
     }
-}
-
-/// Whether folders can be sent here.
-pub fn can_zip(tools: &Tools) -> bool {
-    sys::program::packer(tools).is_ok()
 }
 
 /// What the window shows of a [`Sharing`].

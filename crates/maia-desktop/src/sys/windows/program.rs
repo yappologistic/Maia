@@ -1,9 +1,7 @@
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata};
 use std::io;
-use std::path::{Path, PathBuf};
-
-use maia_base::tool::Tools;
+use std::path::Path;
 
 /// No file is marked as a program: its name says that, as it says every other type.
 pub(crate) fn is_executable(_: &Metadata) -> bool {
@@ -18,13 +16,6 @@ pub(crate) fn mode_of(about: &Metadata) -> u32 {
 /// Makes a folder. What is in the temporary folder is this person's alone.
 pub(crate) fn make_private(folder: &Path) -> io::Result<()> {
     fs::create_dir(folder)
-}
-
-/// The program that writes zips. Windows has had bsdtar since 2018, under the name of another
-/// program that people bring along, which writes none.
-pub(crate) fn packer(tools: &Tools) -> io::Result<PathBuf> {
-    let missing = || io::Error::new(io::ErrorKind::NotFound, "This Windows has no tar");
-    tools.find_trusted("tar").ok_or_else(missing)
 }
 
 /// Whether `file` has the mark of what came from the internet, by which Windows asks before it
