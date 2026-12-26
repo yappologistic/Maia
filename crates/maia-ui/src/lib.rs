@@ -30,7 +30,7 @@ pub use look::{Inks, Look};
 pub use menu::{Item, Menu, Sign};
 pub use rail::{Part, rail};
 pub use show::{
-    badge, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter, mono,
-    notice, spinner, words,
+    badge, chevron, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter,
+    mono, notice, spinner, words,
 };
 pub use slider::Slider;

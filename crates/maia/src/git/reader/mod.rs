@@ -21,7 +21,7 @@ pub use as_of::AsOf;
 pub use bar::{Around, BAR};
 pub use keys::scroll_lines;
 pub use menu::{act, danger, lead_to, tell_of};
-pub use rows::{Place, counts, file_name, in_words, letter, sign, view};
+pub use rows::{Place, view};
 
 use super::diff::Seen;
 

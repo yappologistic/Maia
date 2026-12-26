@@ -5,7 +5,7 @@ use std::cell::Cell;
 use maia_base::say;
 use maia_text::select::{Place as Spot, Selection, copied};
 use maia_text::tree::{Kind, Part, Step, Tree};
-use maia_ui::{Item, icons};
+use maia_ui::{Item, chevron, icons};
 use rune::{ColorSpan, El, Key, KeyEvent, ScrollPos, Tx};
 
 use super::bar;
@@ -79,11 +79,7 @@ impl Values {
             };
             spans.push(ColorSpan::new(bytes.start as u32, bytes.end as u32, color));
         }
-        let sign = match about.is_open {
-            Some(true) => Some(&icons::CHEVRON_DOWN),
-            Some(false) => Some(&icons::CHEVRON_RIGHT),
-            None => None,
-        };
+        let sign = about.is_open.map(chevron);
         let fold = move |app: &mut App, _: &mut Tx| {
             if let Some(values) = app.inspect.show_as::<Self>(id) {
                 values.toggle(node);

@@ -11,12 +11,12 @@ use maia_ui::{IconButton, icons, line, spinner, style};
 use rune::{El, ScrollSpec, TextStyle, Tx, WheelEvent};
 
 use super::finished;
-use super::rows::sign;
 use crate::app::App;
 use crate::git::code::{self, Tint};
 use crate::git::diff::{self, HIGH, Shot, shifted};
 use crate::git::naming::short;
 use crate::git::page::{reader_mut, reader_of};
+use crate::git::parts::kind;
 use crate::panels::Id;
 
 /// The width of a letter in the font of code, and of a digit of the numbers beside it.
@@ -127,10 +127,9 @@ impl AsOf {
             })
             .el()
         });
-        let sign = sign(&self.path);
         bar.gap(8.0)
             .child(super::bar::back(look, id))
-            .child(rune::icon(sign.icon, 16.0).color(sign.color(look)))
+            .child(kind(look, &self.path))
             .child(
                 line(name.to_string_lossy().into_owned(), style::SECTION, c.ink)
                     .truncate_middle()

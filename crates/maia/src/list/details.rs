@@ -6,7 +6,7 @@ use maia_config::Command;
 use maia_fs::listing::Item;
 use maia_fs::look::Column;
 use maia_fs::view::{Row, View};
-use maia_ui::{IconButton, Look, icons, line, style};
+use maia_ui::{IconButton, Look, chevron, icons, line, style};
 use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use super::named::{APART, named};
@@ -442,11 +442,6 @@ fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32) -> El {
         return place;
     };
     let open = tab.open.contains(&path);
-    let sign = if open {
-        &icons::CHEVRON_DOWN
-    } else {
-        &icons::CHEVRON_RIGHT
-    };
     let panel = panel.id;
     place
         .key("arrow")
@@ -461,7 +456,7 @@ fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32) -> El {
                 app.unfold(panel, &path, !open);
             }
         })
-        .child(rune::icon(sign, 13.0).color(look.colors.faint))
+        .child(rune::icon(chevron(open), 13.0).color(look.colors.faint))
 }
 
 /// The tags of an item: a dot for each colour, and the words when there is a column for them.
