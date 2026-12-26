@@ -88,10 +88,17 @@ impl Changes {
         })
     }
 
+    /// Whether some file is in conflict.
+    pub(super) fn is_in_conflict(&self) -> bool {
+        self.page.work().is_some_and(|work| work.in_conflict() > 0)
+    }
+
     /// Whether a commit can be made, or what it waits for.
     pub(super) fn can_commit(&self) -> Result<(), &'static str> {
         let has_staged = self.page.work().is_some_and(|work| !work.staged.is_empty());
-        if self.page.draft.summary.trim().is_empty() {
+        if self.is_in_conflict() {
+            Err("Settle what is in conflict first")
+        } else if self.page.draft.summary.trim().is_empty() {
             Err("Write a summary first")
         } else if !has_staged && !self.page.draft.is_amending() {
             Err("Stage something first")

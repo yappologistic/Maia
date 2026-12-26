@@ -108,7 +108,7 @@ impl Changes {
         }
         match &event.key {
             Key::Up => {
-                if !self.step(id, -1, tx) {
+                if !self.step(id, -1, tx) && !self.is_in_conflict() {
                     tx.focus_when_shown(message::summary_key(id), false);
                 }
             }
