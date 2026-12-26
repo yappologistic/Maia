@@ -286,25 +286,19 @@ impl Stage {
     /// The keys that are held with others: by their names, or for what they mean while something
     /// is dragged. `ctrl` is the one that commands are given with, Command on macOS.
     pub fn mods_of(keys: &str) -> Mods {
-        let mut mods = Mods::default();
-        for key in keys.split(' ') {
-            let (copying, linking) = if CONTROL_APART {
-                ("alt", "alt ctrl")
-            } else {
-                ("ctrl", "ctrl shift")
-            };
-            mods = mods
-                | match key {
-                    "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
-                    "ctrl" => Mods::CMD | Mods::CTRL,
-                    "shift" => Mods::SHIFT,
-                    "alt" => Mods::ALT,
-                    "copying" => Self::mods_of(copying),
-                    "linking" => Self::mods_of(linking),
-                    _ => Mods::NONE,
-                };
-        }
-        mods
+        let one = |key: &str| match key {
+            "ctrl" if CONTROL_APART => Mods::CMD | Mods::LOGO,
+            "ctrl" => Mods::CMD | Mods::CTRL,
+            "shift" => Mods::SHIFT,
+            "alt" => Mods::ALT,
+            "copying" if CONTROL_APART => Mods::ALT,
+            "copying" => Self::mods_of("ctrl"),
+            "linking" if CONTROL_APART => Self::mods_of("alt ctrl"),
+            "linking" => Self::mods_of("ctrl shift"),
+            _ => Mods::NONE,
+        };
+        keys.split(' ')
+            .fold(Mods::NONE, |held, key| held | one(key))
     }
 
     fn key_of(keys: &str) -> KeyEvent {
