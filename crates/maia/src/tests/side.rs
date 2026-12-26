@@ -111,7 +111,9 @@ fn a_bookmark_that_is_gone_says_so_until_it_is_back() {
     let mut stage = stage();
     let gone = stage.path("gone");
     assert_eq!(stage.app().sidebar.mark(&gone), Mark::Gone);
-    std::os::unix::fs::symlink(stage.path("Music"), &gone).unwrap();
+    if !maia_testkit::link(stage.path("Music"), &gone) {
+        return;
+    }
     let note = stage.path("note.txt");
     stage.app().saved.bookmarks.push(note.clone());
     stage.rest();

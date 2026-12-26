@@ -140,6 +140,8 @@ fn a_program_that_uses_a_file_is_stopped_once_that_is_confirmed() {
     });
 }
 
+/// Elsewhere a program is not given a port of another one.
+#[cfg(unix)]
 #[test]
 fn a_port_is_found_by_its_number() {
     let mut stage = Stage::new(&["a.txt"]);

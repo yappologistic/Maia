@@ -5,6 +5,13 @@ use std::path::PathBuf;
 /// What the name of a variable begins with.
 pub(crate) const VARIABLE: char = '$';
 
+/// What a word of a shell is in quotes for.
+pub(crate) const SPEAKS: &str = "'\"$`\\!*?&;|<>()[]{}#~";
+
+pub(crate) fn quote(path: &str) -> String {
+    crate::names::shell_word(path)
+}
+
 /// Whether `typed` begins with a drive. There is one tree here for all of them.
 pub(crate) fn begins_drive(_: &str) -> bool {
     false
@@ -39,6 +46,16 @@ pub(crate) fn expand(text: &str) -> OsString {
 #[cfg(test)]
 mod tests {
     use super::expand;
+    use crate::names::path_word;
+
+    #[test]
+    fn a_path_is_quoted_when_a_shell_would_read_something_in_it() {
+        assert_eq!(path_word("/srv/a-b_c.txt"), "/srv/a-b_c.txt");
+        assert_eq!(path_word("/a b"), "'/a b'");
+        assert_eq!(path_word("/it's $5"), r"'/it'\''s $5'");
+        assert_eq!(path_word(r"/x\'; ls"), r"'/x'\\''\''; ls'");
+        assert_eq!(path_word("/new\nline"), "'/new\nline'");
+    }
 
     #[test]
     fn names_that_are_known_are_replaced() {
