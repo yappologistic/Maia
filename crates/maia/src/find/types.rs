@@ -11,8 +11,6 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 
 const LIST: &str = "types/list";
-/// The rows the sheet has room for before it scrolls.
-const SHOWN: usize = 12;
 
 struct Types {
     /// Each with how many there are and an example.
@@ -113,7 +111,7 @@ impl Dialog for Types {
                 |_: &mut App, _: &mut Tx| {},
             );
         let list = if count > 0 {
-            rows(LIST, count, |_, _| ONE, one)
+            rows(app, LIST, count, |_, _| ONE, one)
         } else {
             nothing(look, "No type by that name")
         };
@@ -128,7 +126,6 @@ impl Dialog for Types {
         };
         Finder::new(look, "types", "Filter by Type", field)
             .width(420.0)
-            .height(52.0 + 57.0 + rows::high(self.all.len().clamp(1, SHOWN), ONE))
             .body([list])
             .foot([
                 status(look, told),

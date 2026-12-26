@@ -119,7 +119,7 @@ impl Marks {
 
 impl Finds for Marks {
     const KEY: &'static str = "marks";
-    const SIZE: [f32; 2] = [480.0, 340.0];
+    const WIDTH: f32 = 480.0;
     const TYPES: bool = false;
 
     fn label(&self) -> String {

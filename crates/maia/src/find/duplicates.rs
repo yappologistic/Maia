@@ -201,7 +201,7 @@ impl Dialog for Sheets {
         let look = &app.look;
         let count = self.lines.len();
         let list = if count > 0 {
-            rows_alone(LIST, count, self.at, high, one)
+            rows_alone(app, LIST, count, self.at, high, one)
         } else if self.found.done() {
             rows::nothing_alone(LIST, nothing(look, "No duplicates here"))
         } else {
@@ -225,7 +225,6 @@ impl Dialog for Sheets {
             ))
             .icon(&icons::COPY)
             .width(760.0)
-            .height(600.0)
             .flush()
             .body(bar.into_iter().chain([maia_ui::hairline(look), list]))
             .foot(self.foot(app, rows::wide(cx) < rows::NARROW))

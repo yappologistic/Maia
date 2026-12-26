@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use maia_ui::{TextField, hairline, icons, key_caps, line, style, words};
+use maia_ui::{Finder as Sheet, TextField, hairline, hint, icons, line, style, words};
 use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx};
 
 use crate::app::App;
@@ -14,16 +14,17 @@ use crate::palette::Typed;
 /// The height of a row and of a heading over some.
 pub const ROW: f32 = 34.0;
 pub const HEAD: f32 = 30.0;
-/// The field with the room around it.
-const FIELD: f32 = 48.0;
+/// Around the rows.
+const EDGE: f32 = 6.0;
+/// Higher than any window.
+const ENDLESS: f32 = 4000.0;
 /// Rows Page Up and Page Down go by.
 const PAGE: usize = 8;
-/// From the top of the window, where it has the room.
-const TOP: f32 = 60.0;
 /// Under this a window has no room for what stands at the side.
 const NARROW: f32 = 560.0;
-/// The height of a list with nothing in it.
-const NONE: f32 = 120.0;
+/// The height of a list with nothing in it, and the most one that hangs from something can have.
+const NONE: f32 = 96.0;
+const HANGING: f32 = 380.0;
 
 /// Where to go to what was chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,11 +60,10 @@ impl Row {
 pub trait Finds: Sized + 'static {
     /// The key of its elements.
     const KEY: &'static str;
-    /// How wide it is and how high its list can be.
-    const SIZE: [f32; 2] = [620.0, 442.0];
-    /// Whether the list is as high as that whatever is in it, for one that changes a lot while
-    /// one types.
-    const FIXED: bool = false;
+    /// How wide it is.
+    const WIDTH: f32 = 640.0;
+    /// How high the list is whatever is in it, for one with something beside it.
+    const HEIGHT: Option<f32> = None;
     /// Whether one types to find in it. Else keys go to the kind, and `lead` stands there.
     const TYPES: bool = true;
 
@@ -256,7 +256,6 @@ impl<T: Finds> Finder<T> {
         if count == 0 {
             return rune::col()
                 .h_full()
-                .shrink()
                 .grow(1.0)
                 .min_w(0.0)
                 .center()
@@ -289,34 +288,78 @@ impl<T: Finds> Finder<T> {
             })
             .reveal_selected(true)
             .virtual_selected_row(marked.as_deref());
-        let list = rune::col()
+        rune::col()
             .key(format!("{}/list", T::KEY))
+            .h_full()
             .grow(1.0)
             .min_w(0.0)
             .shrink()
-            .padding(6.0)
+            .padding(EDGE)
             .scroll(ScrollSpec::default())
-            .scroll_margin(6.0)
-            .child(rows);
-        list.h_full()
-    }
-
-    /// The height of the list where the window has the room for it.
-    fn list_high(&self) -> f32 {
-        let [_, most] = T::SIZE;
-        let count = self.kind.count();
-        if T::FIXED {
-            most
-        } else if count == 0 {
-            NONE
-        } else {
-            let high: f32 = (0..count).map(|at| self.high(at)).sum();
-            (high + 12.0).min(most)
-        }
+            .scroll_margin(EDGE)
+            .child(rows)
     }
 
     fn high(&self, at: usize) -> f32 {
         self.kind.high(at)
+    }
+
+    /// The field to type in.
+    fn typing(&self, app: &App, large: bool) -> El {
+        let look = &app.look;
+        let mut field = TextField::new(look, Self::field(), &self.edit, self.kind.label())
+            .icon(self.kind.icon())
+            .bare()
+            .first()
+            .end(self.kind.end(app));
+        if large {
+            field = field.large();
+        }
+        if let Some(at) = self.marked() {
+            field = field.follows(Self::key_of(&self.kind.id(at)));
+        }
+        field.el(
+            |app: &mut App| edit_in(app, |it: &mut Self| &mut it.edit),
+            |app: &mut App, _: &mut Tx| {
+                app.in_dialog(|it: &mut Self, app| {
+                    it.look(app);
+                    News::Some
+                });
+            },
+            |_: &mut App, _: &mut Tx| {},
+        )
+    }
+
+    /// The same as a small list under the element `hook`, with the window as bright as before.
+    fn hanging(app: &App, hook: &str, label: String, lead: El, list: El) -> El {
+        let look = &app.look;
+        let lead = rune::row()
+            .w_full()
+            .h(38.0)
+            .px(12.0)
+            .items_center()
+            .child(lead.grow(1.0));
+        let panel = rune::col()
+            .key(T::KEY)
+            .w(T::WIDTH)
+            .max_w_full()
+            .max_h(HANGING)
+            .role("dialog")
+            .label(label)
+            .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
+            .child(lead)
+            .child(hairline(look))
+            .child(list);
+        let panel = look
+            .float(panel, style::SHEET)
+            .clip_soft(0.0)
+            .transition(look.pops())
+            .motion(look.calm())
+            .anchored_fit(hook, Side::Bottom, Align::Start, 4.0);
+        rune::col()
+            .key(format!("{}/layer", T::KEY))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .child(panel)
     }
 
     fn key_of(id: &str) -> String {
@@ -414,125 +457,56 @@ impl<T: Finds> Finder<T> {
 impl<T: Finds> Dialog for Finder<T> {
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
-        let c = &look.colors;
-        let (wide, high) = cx.window_size();
-        let zoom = app.zoom();
-        let (wide, high) = (wide / zoom, high / zoom);
-        let [width, _] = T::SIZE;
-        let field = Self::field();
-        let hangs = self.kind.under().map(str::to_owned);
-        let mut typing = TextField::new(look, field, &self.edit, self.kind.label())
-            .icon(self.kind.icon())
-            .bare()
-            .first()
-            .end(self.kind.end(app));
-        if hangs.is_none() {
-            typing = typing.large();
-        }
-        if let Some(at) = self.marked() {
-            typing = typing.follows(Self::key_of(&self.kind.id(at)));
-        }
-        let typing = typing.el(
-            |app: &mut App| edit_in(app, |it: &mut Self| &mut it.edit),
-            |app: &mut App, _: &mut Tx| {
-                app.in_dialog(|it: &mut Self, app| {
-                    it.look(app);
-                    News::Some
-                });
-            },
-            |_: &mut App, _: &mut Tx| {},
-        );
-        let side = self.kind.side(app, wide >= NARROW);
-        let middle = rune::row()
-            .w_full()
-            .h(self.list_high())
-            .shrink()
-            .min_h(0.0)
-            .children(side)
-            .child(self.list(app));
-        let (about, wrong) = self.kind.about(app, self.marked());
-        let keys = self.kind.keys();
-        let hints = keys.into_iter().map(|(keys, what)| {
-            let caps: Vec<String> = keys.split('+').map(str::to_owned).collect();
-            rune::row()
-                .gap(6.0)
-                .items_center()
-                .child(key_caps(look, &caps))
-                .child(line(what, style::META, c.quiet))
-        });
-        let foot = rune::row()
-            .w_full()
-            .h(36.0)
-            .px(16.0)
-            .gap(14.0)
-            .items_center()
-            .child(
-                line(about, style::META, if wrong { c.danger } else { c.quiet })
-                    .role("status")
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0),
-            )
-            .children(hints.take(if wide < NARROW { 2 } else { usize::MAX }));
-        let title = self.kind.title().map(|title| {
-            line(title, style::SECTION, c.ink)
-                .role("heading")
-                .px(16.0)
-                .pt(14.0)
-        });
+        let wide = cx.window_size().0;
+        let hangs = self.kind.under();
         let lead = if T::TYPES {
-            typing.w_full()
+            self.typing(app, hangs.is_none())
         } else {
-            line(self.kind.lead(app), style::TEXT, c.quiet)
+            line(self.kind.lead(app), style::TEXT, look.colors.quiet)
                 .truncate_middle()
                 .shrink()
         };
-        let foot = hangs.is_none().then(|| [hairline(look), foot]);
-        let field_high = if !T::TYPES || hangs.is_some() {
-            38.0
-        } else {
-            FIELD
-        };
-        let panel = rune::col()
-            .key(T::KEY)
-            .w(width)
-            .max_w_full()
-            .max_h_full()
-            .role("dialog")
-            .label(self.kind.title().unwrap_or_else(|| self.kind.label()))
-            .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
-            .children(title)
-            .child(
-                rune::col()
-                    .w_full()
-                    .h(field_high)
-                    .px(if hangs.is_some() { 12.0 } else { 16.0 })
-                    .justify_center()
-                    .child(lead),
-            )
-            .child(hairline(look))
-            .child(middle)
-            .children(foot.into_iter().flatten());
-        let panel = look
-            .float(panel, style::SHEET)
-            .clip_soft(0.0)
-            .transition(look.pops())
-            .motion(look.calm());
-        let layer = rune::col().key(format!("{}/layer", T::KEY)).pin(
-            Some(0.0),
-            Some(0.0),
-            Some(0.0),
-            Some(0.0),
-        );
+        let count = self.kind.count();
+        let rows = whole((0..count).map(|at| self.high(at)));
+        let middle = rune::row()
+            .w_full()
+            .grow(1.0)
+            .flex_basis(if count > 0 { rows + EDGE * 2.0 } else { NONE })
+            .shrink()
+            .min_h(0.0)
+            .children(self.kind.side(app, wide >= NARROW))
+            .child(self.list(app));
         if let Some(hook) = hangs {
-            return layer.child(panel.anchored_fit(hook, Side::Bottom, Align::Start, 4.0));
+            return Self::hanging(app, hook, self.kind.label(), lead, middle);
         }
-        layer
-            .items_center()
-            .px(16.0)
-            .pt(if high < 560.0 { 12.0 } else { TOP })
-            .pb(16.0)
-            .child(panel)
+        let (about, wrong) = self.kind.about(app, self.marked());
+        let ink = if wrong {
+            look.colors.danger
+        } else {
+            look.colors.quiet
+        };
+        let about = line(about, style::META, ink)
+            .role("status")
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0);
+        let keys = self.kind.keys().into_iter().map(|(keys, does)| {
+            let caps: Vec<&str> = keys.split('+').collect();
+            hint(look, &caps, does)
+        });
+        let title = self.kind.title();
+        let name = title.clone().unwrap_or_else(|| self.kind.label());
+        let sheet = Sheet::new(look, T::KEY, name, lead)
+            .width(T::WIDTH)
+            .title(title)
+            .body([middle])
+            .foot([about])
+            .foot(keys.take(if wide < NARROW { 2 } else { usize::MAX }));
+        let sheet = match T::HEIGHT {
+            Some(points) => sheet.always(points),
+            None => sheet,
+        };
+        sheet.el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
@@ -563,6 +537,19 @@ impl<T: Finds> Dialog for Finder<T> {
         let news = self.kind.poll(app, tx);
         self.after(app, news)
     }
+}
+
+/// The height of a list whose rows are as high as these, for a sheet to be as high as it. Those
+/// that no window has room for are not added up.
+pub fn whole(rows: impl Iterator<Item = f32>) -> f32 {
+    let mut high = 0.0;
+    for row in rows {
+        high += row;
+        if high > ENDLESS {
+            break;
+        }
+    }
+    high
 }
 
 /// A heading over some rows.
