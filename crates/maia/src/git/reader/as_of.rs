@@ -11,7 +11,6 @@ use maia_ui::{IconButton, icons, line, spinner, style};
 use rune::{El, ScrollSpec, TextStyle, Tx, WheelEvent};
 
 use super::finished;
-use super::head::late;
 use super::rows::sign;
 use crate::app::App;
 use crate::git::code::{self, Tint};
@@ -151,9 +150,7 @@ impl AsOf {
         let look = &app.look;
         let place = rune::col().size(room[0], room[1]);
         match &self.held {
-            None => place
-                .center()
-                .child(late(look, spinner(look, 18.0, look.colors.quiet))),
+            None => place.center().child(spinner(look, 18.0, look.colors.quiet)),
             Some(Held::Nothing(why)) => {
                 place.child(maia_ui::empty(look, &icons::FILE, why.clone(), "", None))
             }
