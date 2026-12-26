@@ -1,0 +1,208 @@
+//! A program with all it started: a job of the system, which ends with the last who holds it.
+
+use std::ffi::OsString;
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::mem::size_of;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_TEMPORARY;
+use windows::Win32::System::Console::{
+    AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAndIoAccountingInformation, JobObjectExtendedLimitInformation,
+    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+};
+use windows::Win32::System::Threading::{
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, OpenThread, ResumeThread, SuspendThread,
+    THREAD_SUSPEND_RESUME,
+};
+use windows::core::{BOOL, PCWSTR};
+
+use crate::work::lock;
+
+/// A running program with all that it started.
+#[derive(Debug)]
+pub(crate) struct Group {
+    /// Without one, only the program itself can be ended.
+    job: Option<OwnedHandle>,
+    process: u32,
+}
+
+impl Group {
+    /// That of a program which just started. What it starts from now on belongs to it.
+    pub(crate) fn of(child: &Child) -> Self {
+        Self {
+            job: job_of(child).ok(),
+            process: child.id(),
+        }
+    }
+
+    /// Asks it to end, as Ctrl+C in its console would.
+    pub(crate) fn ask_to_end(&self) {
+        /// A process has one console at a time.
+        static CONSOLE: LazyLock<Mutex<()>> = LazyLock::new(Mutex::default);
+        let _turn = lock(&CONSOLE);
+        // SAFETY: the handler has the signature that is asked for and lives as long as the
+        // process. It takes the key for this process, which is on the same console for a moment.
+        unsafe {
+            if AttachConsole(self.process).is_err() {
+                return;
+            }
+            if SetConsoleCtrlHandler(Some(ignore), true).is_ok() {
+                let _ = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+                // It is delivered on a thread of its own, which has to find the handler.
+                std::thread::sleep(Duration::from_millis(20));
+                let _ = SetConsoleCtrlHandler(Some(ignore), false);
+            }
+            let _ = FreeConsole();
+        }
+    }
+
+    /// Ends it.
+    pub(crate) fn kill(&self) {
+        if let Some(job) = &self.job {
+            // SAFETY: the job is open. It fails when nothing is left to end.
+            let _ = unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), 1) };
+        }
+    }
+
+    /// Has it stand still.
+    pub(crate) fn pause(&self) {
+        // SAFETY: the function is called with an open thread.
+        self.each_thread(|thread| unsafe { SuspendThread(thread) });
+    }
+
+    /// Lets it go on.
+    pub(crate) fn resume(&self) {
+        // SAFETY: as above.
+        self.each_thread(|thread| unsafe { ResumeThread(thread) });
+    }
+
+    /// Does something to each thread of the program.
+    fn each_thread(&self, act: impl Fn(HANDLE) -> u32) {
+        // SAFETY: it makes a list, which the handle owns from here on.
+        let Ok(list) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {
+            return;
+        };
+        // SAFETY: the system just gave us this handle, and nobody else has it.
+        let _owned = unsafe { OwnedHandle::from_raw_handle(list.0) };
+        let mut entry = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the list is open and `entry` says how long it is.
+        let mut more = unsafe { Thread32First(list, &raw mut entry) }.is_ok();
+        while more {
+            if entry.th32OwnerProcessID == self.process {
+                // SAFETY: a thread that is over is not opened; one that is, is closed again.
+                unsafe {
+                    if let Ok(thread) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID)
+                    {
+                        let thread = OwnedHandle::from_raw_handle(thread.0);
+                        act(HANDLE(thread.as_raw_handle()));
+                    }
+                }
+            }
+            // SAFETY: as above.
+            more = unsafe { Thread32Next(list, &raw mut entry) }.is_ok();
+        }
+    }
+}
+
+unsafe extern "system" fn ignore(_what: u32) -> BOOL {
+    true.into()
+}
+
+/// A job that `child` is in, and that ends all in it when the last handle to it is closed: also
+/// when we crash.
+fn job_of(child: &Child) -> windows::core::Result<OwnedHandle> {
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: the job has no name and is ours alone from here on; what is set is of the type that
+    // its kind asks for and as long as is said; the process is open as long as `child`.
+    unsafe {
+        let job = CreateJobObjectW(None, PCWSTR::null())?;
+        let owned = OwnedHandle::from_raw_handle(job.0);
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        )?;
+        AssignProcessToJobObject(job, HANDLE(child.as_raw_handle()))?;
+        Ok(owned)
+    }
+}
+
+/// Prepares a program that ends when we do, and shows no console.
+pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
+    command.creation_flags(CREATE_NO_WINDOW.0);
+}
+
+/// Has the child outlive us, without our console.
+pub(crate) fn on_its_own(command: &mut Command) {
+    command.creation_flags(CREATE_NO_WINDOW.0 | CREATE_NEW_PROCESS_GROUP.0);
+}
+
+/// Bytes a program has read, with all it started.
+pub(crate) fn bytes_read(_: &Child, group: &Group) -> Option<u64> {
+    let job = group.job.as_ref()?;
+    let mut counts = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
+    // SAFETY: the job is open, and `counts` is of the type that its kind asks for.
+    unsafe {
+        QueryInformationJobObject(
+            Some(HANDLE(job.as_raw_handle())),
+            JobObjectBasicAndIoAccountingInformation,
+            (&raw mut counts).cast(),
+            size_of::<JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION>() as u32,
+            None,
+        )
+    }
+    .ok()?;
+    Some(counts.IoInfo.ReadTransferCount)
+}
+
+/// A file that a program is given, there for as long as this is.
+#[derive(Debug)]
+pub(crate) struct Given(PathBuf);
+
+impl Given {
+    /// Gives `command` a file that holds `bytes`, as its next argument.
+    pub(crate) fn to(command: &mut Command, bytes: &[u8]) -> io::Result<Self> {
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        let number = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = OsString::from(format!("maia-{}-{number}.list", std::process::id()));
+        let path = std::env::temp_dir().join(name);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .attributes(FILE_ATTRIBUTE_TEMPORARY.0)
+            .open(&path)?;
+        let given = Self(path);
+        file.write_all(bytes)?;
+        command.arg(&given.0);
+        Ok(given)
+    }
+}
+
+impl Drop for Given {
+    fn drop(&mut self) {
+        // It is in the folder for what may be deleted, so one that stays does no harm.
+        let _ = std::fs::remove_file(&self.0);
+    }
+}

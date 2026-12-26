@@ -1,16 +1,17 @@
 //! Paths as `file://` addresses, the way every desktop passes files around.
 
-use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+
+use crate::sys::disk;
 
 /// The `file://` address of an absolute path. Any byte a name may hold comes back from it.
 pub fn from_path(path: &Path) -> String {
-    let bytes = path.as_os_str().as_bytes();
+    let (host, bytes) = disk::address(path);
     let mut out = String::with_capacity(bytes.len() + 16);
     out.push_str("file://");
-    for &byte in bytes {
-        push_escaped(&mut out, byte, b"/-_.~");
+    out.push_str(&host);
+    for byte in bytes {
+        push_escaped(&mut out, byte, disk::PLAIN);
     }
     out
 }
@@ -45,9 +46,9 @@ pub fn to_path(uri: &str) -> Option<PathBuf> {
     if !scheme.eq_ignore_ascii_case("file://") {
         return None;
     }
-    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let (host, rest) = rest.split_at(rest.find('/')?);
     let path = unescape(rest);
-    (rest.starts_with('/') && !path.contains(&0)).then(|| OsString::from_vec(path).into())
+    (!path.contains(&0)).then(|| disk::from_address(host, path))?
 }
 
 /// `%XX` turned back into the byte it stands for; anything else as it is.
@@ -82,20 +83,21 @@ mod tests {
         assert_eq!(to_path("smb://nas/x"), None);
         assert_eq!(to_path("file:///a%00b"), None);
         assert_eq!(to_path("é"), None);
-        assert_eq!(to_path("file://localhost/a%20b"), Some("/a b".into()));
         // Only two hex digits are an escape; a sign is not one.
-        assert_eq!(to_path("file:///a%+1b"), Some("/a%+1b".into()));
-        assert_eq!(to_path("file:///100%"), Some("/100%".into()));
+        assert_eq!(unescape("a%20b%+1c 100%"), b"a b%+1c 100%");
     }
 
     #[test]
     fn any_name_comes_back_from_its_address() {
-        let every: Vec<u8> = (1..=255).collect();
-        let path = PathBuf::from(OsString::from_vec([b"/dir/", every.as_slice()].concat()));
+        let path = std::env::temp_dir()
+            .join("a b")
+            .join("\u{e9}#?%41&\u{1f30a}");
         let uri = from_path(&path);
-        assert!(uri.is_ascii() && !uri.contains(' '));
-        assert_eq!(to_path(&uri), Some(path));
-        assert_eq!(escape("a/é.x".as_bytes()), "a%2F%C3%A9.x");
+        assert!(uri.starts_with("file:///") && uri.is_ascii() && !uri.contains([' ', '#', '?']));
+        assert_eq!(to_path(&uri), Some(path.clone()));
+        let named = uri.replacen("file://", "FILE://localhost", 1);
+        assert_eq!(to_path(&named), Some(path));
+        assert_eq!(escape("a/\u{e9}.x".as_bytes()), "a%2F%C3%A9.x");
         assert_eq!(unescape("Photos/a%20b.jpg"), b"Photos/a b.jpg");
     }
 }

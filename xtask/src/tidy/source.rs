@@ -21,7 +21,11 @@ const PLACES: [(&str, &[&str], &str); 9] = [
     ),
     (
         "Command::new(",
-        &["crates/maia-base/src/tool.rs", "xtask/"],
+        &[
+            "crates/maia-base/src/tool.rs",
+            "crates/maia-base/src/sys/",
+            "xtask/",
+        ],
         "programs are started through maia_base::tool, which finds, limits and stops them",
     ),
     (
@@ -48,6 +52,40 @@ const PLACES: [(&str, &[&str], &str); 9] = [
     ("include!(", &[], "code is written out, not put together"),
 ];
 
+/// What only one system has, or what asks which one it is.
+const SYSTEMS: [&str; 10] = [
+    "std::os::",
+    "rustix::",
+    "libc::",
+    "windows::",
+    "objc2",
+    "target_os",
+    "cfg(unix",
+    "cfg(windows",
+    "cfg!(unix",
+    "cfg!(windows",
+];
+
+/// Crates that still have such code between the rest. None may join them.
+const MIXED: [&str; 11] = [
+    "crates/maia/",
+    "crates/maia-config/",
+    "crates/maia-desktop/",
+    "crates/maia-find/",
+    "crates/maia-fs/",
+    "crates/maia-git/",
+    "crates/maia-media/",
+    "crates/maia-ops/",
+    "crates/maia-term/",
+    "crates/maia-testkit/",
+    "crates/maia-text/",
+];
+
+/// Whether `path` may know the system: below a folder `sys`, which has one interface for all.
+fn knows_the_system(path: &str) -> bool {
+    path.contains("/src/sys/") || path.starts_with("xtask/") || path.ends_with("/src/sys.rs")
+}
+
 pub(super) fn check(path: &str, text: &str, problems: &mut Vec<String>) {
     let name = path.rsplit('/').next().unwrap_or(path);
     let folder = path.strip_suffix("/build.rs");
@@ -67,6 +105,7 @@ pub(super) fn check(path: &str, text: &str, problems: &mut Vec<String>) {
             "it has more than {LONGEST} lines; give each idea a file"
         ));
     }
+    let is_shared = !knows_the_system(path) && !MIXED.iter().any(|crate_| path.starts_with(crate_));
     for (number, line) in lines(text) {
         let said = line.trim_start();
         if said.starts_with("//") {
@@ -78,6 +117,13 @@ pub(super) fn check(path: &str, text: &str, problems: &mut Vec<String>) {
                 }
             }
             continue;
+        }
+        if is_shared && !is_test && !in_tests(number) {
+            for word in SYSTEMS.iter().filter(|word| line.contains(**word)) {
+                problems.push(format!(
+                    "line {number}: `{word}`: what differs between systems lives in a folder `sys`"
+                ));
+            }
         }
         for (word, places, why) in PLACES {
             // Tests may make programs and colours of their own, but not skip themselves.
@@ -156,6 +202,25 @@ mod tests {
         let mut problems = Vec::new();
         check(path, text, &mut problems);
         problems
+    }
+
+    #[test]
+    fn only_one_place_knows_the_system() {
+        for code in [
+            "use std::os::unix::fs::MetadataExt;",
+            "#[cfg(windows)]",
+            "if cfg!(unix) {",
+            "#[cfg(target_os = \"macos\")]",
+        ] {
+            assert_eq!(
+                found("crates/maia-base/src/files.rs", code).len(),
+                1,
+                "{code}"
+            );
+            assert!(found("crates/maia-base/src/sys/mod.rs", code).is_empty());
+            let test = format!("#[cfg(test)]\nmod tests {{\n{code}\n}}\n");
+            assert!(found("crates/maia-base/src/files.rs", &test).is_empty());
+        }
     }
 
     #[test]

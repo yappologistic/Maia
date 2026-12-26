@@ -196,7 +196,7 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
             .args(packing.names);
         return work_with(program(tool), state, Some((password, 4)));
     }
-    let names = Names::new(packing.names, 0)?;
+    let names = Names::new(packing.names, 0);
     let temporary = std::env::temp_dir();
     let tool = bsdtar(work.tools)?
         .arg("-cvf")
@@ -208,7 +208,7 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
         // It reads the archive that it adds to, which may be a stranger's. A 7z it puts together
         // in the folder for temporary files.
         .confined([archive.parent().unwrap_or(archive), &temporary], Sockets::None);
-    let tool = names.hand_to(tool);
+    let tool = names.hand_to(tool)?;
     let tool = if let Some((along, but)) = packing.along {
         // From the top of the archive only, and one on each line: that is all it reads.
         let anchored = but.iter().map(|path| {
@@ -216,10 +216,10 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
             pattern.push(literal(path));
             pattern
         });
-        let without = Names::new(anchored, b'\n')?;
+        let without = Names::new(anchored, b'\n');
         let mut arg = OsString::from("@");
         arg.push(along);
-        without.hand_to(tool.arg("-X")).arg(arg)
+        without.hand_to(tool.arg("-X"))?.arg(arg)
     } else {
         tool
     };

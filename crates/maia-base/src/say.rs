@@ -97,7 +97,8 @@ mod tests {
     #[test]
     fn errors_lose_their_number_and_nothing_else() {
         let denied = std::io::Error::from_raw_os_error(13);
-        assert_eq!(error(&denied), "Permission denied");
+        let said = error(&denied);
+        assert!(!said.is_empty() && denied.to_string() == format!("{said} (os error 13)"));
         assert_eq!(error(&"plain (words)"), "plain (words)");
     }
 

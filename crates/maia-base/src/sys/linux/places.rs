@@ -1,0 +1,64 @@
+//! Where things are kept, by the XDG base directory rules, and where programs are.
+
+use std::path::{Path, PathBuf};
+
+pub(crate) use super::super::unix::names::expand;
+
+/// The folder of ours in each base directory.
+pub(crate) const OUR_CONFIG: &str = "maia";
+pub(crate) const OUR_DATA: &str = "maia";
+pub(crate) const OUR_STATE: &str = "maia";
+pub(crate) const OUR_CACHE: &str = "maia";
+
+/// The person's base directories, when the environment names none.
+pub(crate) fn config(home: &Path) -> PathBuf {
+    home.join(".config")
+}
+
+pub(crate) fn data(home: &Path) -> PathBuf {
+    home.join(".local/share")
+}
+
+pub(crate) fn state(home: &Path) -> PathBuf {
+    home.join(".local/state")
+}
+
+pub(crate) fn cache(home: &Path) -> PathBuf {
+    home.join(".cache")
+}
+
+/// The data and the configuration directories of the system, when the environment names none.
+pub(crate) fn system_data() -> Vec<PathBuf> {
+    vec!["/usr/local/share".into(), "/usr/share".into()]
+}
+
+pub(crate) fn system_config() -> Vec<PathBuf> {
+    vec!["/etc/xdg".into()]
+}
+
+/// Where programs are besides `PATH`.
+pub(crate) fn more_programs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Where only an administrator puts programs. NixOS and Guix keep the setuid copies and the
+/// system's programs below /run.
+pub(crate) fn trusted_programs() -> Vec<PathBuf> {
+    [
+        "/usr/bin",
+        "/bin",
+        "/usr/sbin",
+        "/sbin",
+        "/run/wrappers/bin",
+        "/run/setuid-programs",
+        "/run/current-system/sw/bin",
+        "/run/current-system/profile/bin",
+    ]
+    .map(PathBuf::from)
+    .to_vec()
+}
+
+/// The program `name` in `folder`, when it is there and can be run.
+pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
+    Some(folder.join(name)).filter(|path| super::disk::is_program(path))
+}
