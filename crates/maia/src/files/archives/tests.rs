@@ -162,7 +162,7 @@ fn a_file_in_an_archive_is_opened_from_a_copy() {
     stage.run(Command::Activate);
     let opened = stage.written(&out);
     let opened = Path::new(opened.trim());
-    assert!(opened.starts_with(stage.path(".cache")));
+    assert!(opened.starts_with(stage.folder.path().join("cache")));
     assert_eq!(fs::read(opened).unwrap(), b"top.txt");
 }
 
