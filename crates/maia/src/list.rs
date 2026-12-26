@@ -399,9 +399,7 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
             app.ribbon_moved(on, &at);
             tx.live_only();
         });
-    // What is found later may belong before what is there. That stays under the eyes of whoever
-    // has moved the list, and everyone else sees the first of all.
-    with_bars(look, el.scroll_anchor_off_top(), ways)
+    with_bars(look, el, ways)
 }
 
 #[cfg(test)]

@@ -9,19 +9,15 @@ fn drag(stage: &mut Stage, from: (f32, f32), to: (f32, f32)) {
 
 #[test]
 fn the_bar_at_the_edge_moves_a_long_list() {
-    for (zoom, role) in [(0.0, "row"), (0.3, "option")] {
+    for zoom in [0.0, 0.3] {
         let mut stage = stage_of((1000.0, 700.0), &many(3000));
         stage.app().set_zoom(zoom);
         stage.rest();
-        let seen = |stage: &Stage, name: &str| {
-            let mut labels = stage.labels(role).into_iter();
-            labels.any(|label| label.starts_with(name))
-        };
-        assert!(seen(&stage, "000.txt"));
+        assert!(stage.shows("000.txt"));
         let right = 1000.0 - 14.0;
         let top = if zoom == 0.0 { 130.0 } else { 100.0 };
         drag(&mut stage, (right, top), (right, 690.0));
-        assert!(seen(&stage, "2999.txt"), "the end is there at {zoom}");
+        assert!(stage.shows("2999.txt"), "the end is there at {zoom}");
         assert!(
             stage.app().tab().choice.marks.is_empty(),
             "nothing is chosen"
