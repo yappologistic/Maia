@@ -196,11 +196,6 @@ impl<'a> Walk<'a> {
             }
             Event::SoftBreak | Event::HardBreak => self.said(" "),
             Event::Rule => self.notes_from = None,
-            // A box that nobody can press is no box: words say it to everyone.
-            Event::TaskListMarker(is_done) => {
-                let state = if is_done { "Done" } else { "To do" };
-                self.edit((range, format!("**{state}** \u{b7}")));
-            }
             _ => {}
         }
     }
