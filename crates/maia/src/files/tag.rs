@@ -15,7 +15,7 @@ use rune::{Cx, El, TextEdit, Tx};
 
 use super::common::{name, what};
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::list::label_color;
 use crate::writes::Written;
 
@@ -115,7 +115,7 @@ impl Dialog for Labels {
             .icon(&icons::PLUS)
             .wrong(trouble.is_some())
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.new),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.new),
                 |_: &mut App, _: &mut Tx| {},
                 |app: &mut App, _: &mut Tx| app.label_new(),
             );

@@ -9,7 +9,7 @@ use maia_ui::{Finder as Sheet, Inks, TextField, hairline, hint, icons, line, sty
 use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, Mods, ScrollSpec, Side, TextEdit, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::find::rows;
 use crate::panels::Id;
 use crate::tab::Moment;
@@ -384,7 +384,7 @@ impl<T: Finds> Finder<T> {
             field = field.follows(Self::key_of(&self.kind.id(at)));
         }
         field.el(
-            |app: &mut App| edit_in(app, |it: &mut Self| &mut it.edit),
+            |app: &mut App| app.field_in(|it: &mut Self| &mut it.edit),
             |app: &mut App, _: &mut Tx| {
                 app.in_dialog(|it: &mut Self, app| {
                     it.look(app);

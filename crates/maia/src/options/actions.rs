@@ -7,7 +7,7 @@ use maia_ui::{
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 
 /// Actions there can be. A menu with more is a list to search, not to read.
 const MOST: usize = 64;
@@ -361,7 +361,7 @@ fn written(look: &Look, field: Field, edit: &TextEdit) -> El {
     }
     let input = input
         .el(
-            move |app: &mut App| edit_in(app, |it: &mut Actions| it.edit(field)),
+            move |app: &mut App| app.field_in(|it: &mut Actions| it.edit(field)),
             move |app: &mut App, _: &mut Tx| {
                 app.in_dialog(|it: &mut Actions, app| {
                     let text: String = it.edit(field).text.chars().take(LONGEST).collect();

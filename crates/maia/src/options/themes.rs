@@ -11,7 +11,7 @@ use maia_ui::{
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
 
 use crate::app::App;
-use crate::dialog::{Dialog, News, edit_in};
+use crate::dialog::{Dialog, News};
 use crate::keys;
 use crate::palette::Typed;
 
@@ -293,7 +293,7 @@ impl Themes {
             .icon(&icons::SEARCH)
             .first()
             .el(
-                |app: &mut App| edit_in(app, |it: &mut Self| &mut it.find),
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.find),
                 |app: &mut App, _: &mut Tx| {
                     app.in_dialog(|it: &mut Self, app| {
                         it.look(app);
