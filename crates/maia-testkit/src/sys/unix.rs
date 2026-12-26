@@ -1,7 +1,6 @@
 //! A script is a program when its first line names the shell.
 
 use std::ffi::OsStr;
-use std::os::unix::fs::symlink;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 

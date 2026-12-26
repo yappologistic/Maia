@@ -47,7 +47,7 @@ fn what_differs_is_shown_in_one_list_and_side_by_side() {
     assert!(stage.app().settings.diff_side);
     assert!(stage.shows("old line") && stage.shows("new line"));
     stage.click("differs/turn");
-    assert!(stage.shows("1 line added"));
+    stage.sees("1 line added");
     stage.press("escape");
     assert!(!stage.shows("1 line added") && stage.shows("c.txt"));
 }
