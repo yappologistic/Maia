@@ -30,9 +30,11 @@ shot() {
   fi
 }
 
-types() {
+# Presses the keys that are written as Windows has them for SendKeys ($1) and as AppleScript has them
+# ($2).
+press() {
   if [ $system = macos ]; then
-    osascript -e "tell application \"System Events\" to keystroke \"$1\""
+    osascript -e "tell application \"System Events\" to $2"
   else
     KEYS=$1 powershell -NoProfile -Command '
       Add-Type -AssemblyName System.Windows.Forms
@@ -40,17 +42,18 @@ types() {
   fi
   sleep 2
 }
+types() { press "$1" "keystroke \"$1\""; }
+enter() { press '~' 'key code 36'; }
+escape() { press '{ESC}' 'key code 53'; }
+# With Ctrl, which is the Command key on a Mac.
+with_ctrl() { press "^$1" "keystroke \"$1\" using command down"; }
 
 files=$work/Garden
-mkdir -p "$files/Letters" "$files/Pictures" "$work/ready" "$work/own"
+mkdir -p "$files/Letters" "$files/Pictures" "$work/own"
 printf '# The garden\n\nWhat grows where.\n' > "$files/Readme.md"
 for name in Apples Beans Carrots Dill; do echo "$name" > "$files/$name.txt"; done
 cp assets/maia.png "$files/Pictures/Flower.png"
-
 own=$(native "$work/own")
-RUNE_READY_DIR=$(native "$work/ready") HOME=$own USERPROFILE=$own APPDATA=$own LOCALAPPDATA=$own \
-  "$program" "$(native "$files")" > "$work/said" 2>&1 &
-running=$!
 
 fail() {
   echo "$1" >&2
@@ -61,27 +64,68 @@ fail() {
   exit 1
 }
 
-for _ in $(seq 120); do
-  [ -z "$(ls "$work/ready")" ] || break
-  kill -0 "$running" 2> /dev/null || fail "it ended before it drew anything"
-  sleep 0.5
-done
-[ -n "$(ls "$work/ready")" ] || fail "nothing was drawn within a minute"
-cat "$work/ready"/*
-echo
-sleep 3
-shot window
+opens() {
+  rm -rf "$work/ready"
+  mkdir "$work/ready"
+  RUNE_READY_DIR=$(native "$work/ready") HOME=$own USERPROFILE=$own APPDATA=$own LOCALAPPDATA=$own \
+    "$program" "$(native "$1")" > "$work/said" 2>&1 &
+  running=$!
+  for _ in $(seq 120); do
+    [ -z "$(ls "$work/ready")" ] || break
+    kill -0 "$running" 2> /dev/null || fail "it ended before it drew anything"
+    sleep 0.5
+  done
+  [ -n "$(ls "$work/ready")" ] || fail "nothing was drawn within a minute"
+  cat "$work/ready"/*
+  echo
+  sleep 3
+}
+
+closes() {
+  if [ $system = macos ]; then
+    kill -TERM "$running"
+  else
+    # Without /F it only closes the window.
+    MSYS2_ARG_CONV_EXCL='*' taskkill /PID "$(cat "/proc/$running/winpid")"
+  fi
+  for _ in $(seq 40); do kill -0 "$running" 2> /dev/null || break; sleep 0.5; done
+  kill -0 "$running" 2> /dev/null && fail "it did not go when asked"
+  [ -z "$(find "$work/own" -name crash.log)" ] || fail "it crashed"
+}
+
+opens "$files"
+shot welcome
+closes
+
+# From here on it has been welcomed.
+if [ $system = macos ]; then data="$work/own/Library/Application Support/Maia/Data"
+else data=$work/own/Maia/Data; fi
+[ -d "$data" ] || fail "it kept nothing in $data"
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+printf '{"seen_version": "%s"}' "$version" > "$data/userdata.json"
+
+opens "$files"
+shot files
 types ca
 shot filtered
+escape
+with_ctrl ,
+shot options
+escape
+press '^+p' 'keystroke "p" using {command down, shift down}'
+types 'terminal panel'
+shot palette
+enter
+sleep 3
+types 'echo hello'
+enter
+shot terminal
+closes
 
-if [ $system = macos ]; then
-  kill -TERM "$running"
-else
-  # Without /F it only closes the window.
-  MSYS2_ARG_CONV_EXCL='*' taskkill /PID "$(cat "/proc/$running/winpid")"
-fi
-for _ in $(seq 40); do kill -0 "$running" 2> /dev/null || break; sleep 0.5; done
-kill -0 "$running" 2> /dev/null && fail "it did not go when asked"
-[ -z "$(find "$work/own" -name crash.log)" ] || fail "it crashed"
+opens "$files/Pictures"
+press '{DOWN}' 'key code 125'
+press ' ' 'key code 49'
+shot picture
+closes
 rm -rf "$work"
 echo "the window opened, listened and closed"

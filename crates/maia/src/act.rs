@@ -22,7 +22,7 @@ impl App {
         if tx.key_repeat() && !repeats(command) {
             return;
         }
-        self.popup_at = self.popup.take().map(|popup| popup.hook);
+        self.over.popup_at = self.over.popup.take().map(|popup| popup.hook);
         if self.run_in_archive(command, tx) || self.may(command) == Some(false) {
             if let Some(why) = self.why_not_find(command) {
                 self.notices.say(why);

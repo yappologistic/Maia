@@ -41,7 +41,7 @@ fn everything_is_found_by_name_and_shown_where_it_is() {
     stage.comes_to("the file is shown", |stage| {
         stage.window.state.tab().cursor_path().as_ref() == Some(&file)
     });
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     // With Ctrl in a tab of its own.
     stage.run(Command::SearchEverywhere);
     stage.write("music");
@@ -190,7 +190,7 @@ fn a_line_of_code_is_opened_in_the_editor() {
         told.contains("lamp.rs") && told.contains('2')
     });
     assert!(
-        stage.app().dialog.is_some(),
+        stage.app().over.dialog.is_some(),
         "the list of what is left stays"
     );
 }
@@ -263,7 +263,7 @@ fn a_task_runs_in_a_terminal() {
     stage.comes_to("the terminal runs", |_| {
         std::fs::read_to_string(&told).is_ok_and(|told| told.contains("make clean"))
     });
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]
@@ -293,7 +293,10 @@ fn a_smart_folder_is_made_changed_renamed_and_removed() {
     stage.press("ctrl a");
     stage.write("~/nowhere");
     stage.press("enter");
-    assert!(stage.app().dialog.is_some(), "a folder that is not there");
+    assert!(
+        stage.app().over.dialog.is_some(),
+        "a folder that is not there"
+    );
     stage.press("ctrl a");
     stage.write("~/in");
     stage.press("tab");

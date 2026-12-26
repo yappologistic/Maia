@@ -88,7 +88,12 @@ fn filter(app: &App) -> Option<El> {
         .icon(&icons::SEARCH)
         .end([close])
         .el(
-            |app: &mut App| app.sidebar.filter.as_mut().unwrap_or(&mut app.nowhere),
+            |app: &mut App| {
+                app.sidebar
+                    .filter
+                    .as_mut()
+                    .unwrap_or(&mut app.input.nowhere)
+            },
             |_: &mut App, _: &mut Tx| {},
             |app: &mut App, tx: &mut Tx| {
                 // The one that fits best, the first of several.

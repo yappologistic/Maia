@@ -234,7 +234,7 @@ impl App {
     }
 
     fn print_now(&mut self) {
-        let Some(open) = self.dialog.take() else {
+        let Some(open) = self.over.dialog.take() else {
             return;
         };
         let open: Box<dyn std::any::Any> = open;

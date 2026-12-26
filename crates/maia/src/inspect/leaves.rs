@@ -7,9 +7,10 @@ use maia_media::camera::{Camera, Fit, Original, Place as Frame, wheel_factor};
 use maia_media::office;
 use maia_media::preview::{Page, Pages, Shown, page_side};
 use maia_media::viewer::Seen;
-use maia_ui::{IconButton, Item, icons, line, style, words};
-use rune::{Align, Cursor, Drag, El, Key, KeyEvent, Phase, Tx, WheelEvent};
+use maia_ui::{icons, line, style, words};
+use rune::{Align, Cursor, Drag, El, Key, KeyEvent, Tx, WheelEvent};
 
+use super::bar::Deed;
 use super::canvas;
 use super::facts::Fact;
 use super::picture::ZOOM;
@@ -204,16 +205,10 @@ impl Show for Leaves {
                     true
                 })
                 .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
-                    let Some(leaves) = app.inspect.show_as::<Self>(id) else {
-                        return;
-                    };
-                    if drag.phase == Phase::Down {
-                        drag.data_xy = leaves.camera.offset;
-                    } else {
-                        let [x, y] = drag.data_xy;
-                        leaves.camera.offset = [x + drag.dx, y + drag.dy];
+                    if let Some(leaves) = app.inspect.show_as::<Self>(id)
+                        && canvas::drag(&mut leaves.camera, drag, tx)
+                    {
                         leaves.stay();
-                        tx.instant();
                     }
                 }),
         }
@@ -221,66 +216,35 @@ impl Show for Leaves {
 
     fn bar(&self, app: &App, at: Place) -> Vec<El> {
         let look = &app.look;
-        let id = at.panel;
         let pages = self.pages.borrow();
-        let (page, count) = (pages.page(), pages.count());
-        let button = |icon, label: &str, keys: &str, off: bool, deed: fn(&mut Self)| {
-            IconButton::new(look, at.key(label), icon, label)
-                .keys(vec![keys.to_owned()])
-                .size(24.0)
-                .off(off)
-                .on_press(move |app: &mut App, _: &mut Tx| {
-                    if let Some(leaves) = app.inspect.show_as::<Self>(id) {
-                        deed(leaves);
-                    }
-                })
-                .el()
-        };
-        let Some(count) = count else {
+        let page = pages.page();
+        let Some(count) = pages.count() else {
             return Vec::new();
         };
         let words = line(format!("{page} of {count}"), style::META, look.colors.quiet)
             .role("status")
             .px(4.0);
+        let zoom = self.camera.zoom;
+        let back = Deed::<Self>::new("Previous page", "Page Up", |it| it.turn(-1));
+        let on = Deed::<Self>::new("Next page", "Page Down", |it| it.turn(1));
+        let out = Deed::<Self>::new("Zoom out", "−", |it| it.zoom(1.0 / ZOOM, [0.0; 2]));
+        let closer = Deed::<Self>::new("Zoom in", "+", |it| it.zoom(ZOOM, [0.0; 2]));
         vec![
-            button(
-                &icons::CHEVRON_LEFT,
-                "Previous page",
-                "Page Up",
-                page <= 1,
-                |it| {
-                    it.turn(-1);
-                },
-            ),
+            back.button(look, at, "back", &icons::CHEVRON_LEFT)
+                .off(page <= 1)
+                .el(),
             words,
-            button(
-                &icons::CHEVRON_RIGHT,
-                "Next page",
-                "Page Down",
-                page >= count,
-                |it| {
-                    it.turn(1);
-                },
-            ),
+            on.button(look, at, "on", &icons::CHEVRON_RIGHT)
+                .off(page >= count)
+                .el(),
             rune::el().grow(1.0),
-            button(
-                &icons::ZOOM_OUT,
-                "Zoom out",
-                "−",
-                self.camera.zoom <= 1.0,
-                |it| {
-                    it.zoom(1.0 / ZOOM, [0.0; 2]);
-                },
-            ),
-            button(
-                &icons::ZOOM_IN,
-                "Zoom in",
-                "+",
-                self.camera.zoom >= MOST,
-                |it| {
-                    it.zoom(ZOOM, [0.0; 2]);
-                },
-            ),
+            out.button(look, at, "out", &icons::ZOOM_OUT)
+                .off(zoom <= 1.0)
+                .el(),
+            closer
+                .button(look, at, "closer", &icons::ZOOM_IN)
+                .off(zoom >= MOST)
+                .el(),
         ]
     }
 
@@ -293,19 +257,16 @@ impl Show for Leaves {
     }
 
     fn menu(&self, _: &App, id: Id, lines: &mut Lines) {
-        let mut line = |label: &str, keys: &str, deed: fn(&mut Self)| {
-            let item = Item::act(label).keyed(vec![keys.to_owned()]);
-            lines.line(item, move |app: &mut App, _| {
-                if let Some(leaves) = app.inspect.show_as::<Self>(id) {
-                    deed(leaves);
-                }
-            });
-        };
-        line("Next Page", "Page Down", |it| it.turn(1));
-        line("Previous Page", "Page Up", |it| it.turn(-1));
-        line("First Page", "Home", |it| it.go_to(1));
-        line("Last Page", "End", |it| it.go_to(u32::MAX));
-        line("Zoom to Fit", "0", Self::fit);
+        let all: [Deed<Self>; 5] = [
+            Deed::new("Next Page", "Page Down", |it| it.turn(1)),
+            Deed::new("Previous Page", "Page Up", |it| it.turn(-1)),
+            Deed::new("First Page", "Home", |it| it.go_to(1)),
+            Deed::new("Last Page", "End", |it| it.go_to(u32::MAX)),
+            Deed::new("Zoom to Fit", "0", Self::fit),
+        ];
+        for deed in all {
+            deed.line(id, None, lines);
+        }
     }
 
     fn key(&mut self, app: &mut App, _: Id, event: &KeyEvent, tx: &mut Tx) -> bool {

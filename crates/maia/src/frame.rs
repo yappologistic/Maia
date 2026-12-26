@@ -41,6 +41,8 @@ pub struct Frame {
     pub side: Option<Rect>,
     /// The tabs of each panel: those of the ones at the top are in the bar.
     pub strips: Vec<(Id, Rect)>,
+    /// The room that all panels share.
+    pub files: Rect,
     /// The panels, each with its inspector.
     pub panels: Vec<(Id, Rect)>,
     /// The lines between panels.
@@ -98,6 +100,7 @@ impl Frame {
                 ..area
             });
         }
+        frame.files = area;
         frame.lay(tree, area, &mut Vec::new());
         frame
     }

@@ -3,10 +3,10 @@
 
 use maia_media::Pixels;
 use maia_media::camera::{Camera, Fit, Original, Place};
-use maia_media::colours::{Colours, glow_strength};
+use maia_media::colours::glow_strength;
 use maia_media::viewer::Seen;
-use maia_ui::{Look, style};
-use rune::{Color, El, ImageFilter, SurfaceFit};
+use maia_ui::{Look, empty, icons, style};
+use rune::{Color, Drag, El, ImageFilter, Phase, SurfaceFit, Tx};
 
 use super::textures::Textures;
 
@@ -31,6 +31,30 @@ pub fn rect(place: &Place, camera: &Camera, of: Original) -> [f32; 4] {
 pub fn percent(place: &Place, camera: &Camera, of: Original) -> f32 {
     let scale = place.scale(of, Fit::Inside) * camera.zoom;
     scale * place.pixel_ratio * 100.0
+}
+
+/// Said in place of a picture that cannot be read.
+pub fn failed(look: &Look) -> El {
+    let why = "It is damaged, or of a kind Maia does not know.";
+    empty(
+        look,
+        &icons::IMAGE,
+        "This picture cannot be shown",
+        why,
+        None,
+    )
+}
+
+/// Has what is looked at go along with the pointer that drags it. Whether it moved.
+pub fn drag(camera: &mut Camera, drag: &mut Drag, tx: &mut Tx) -> bool {
+    if drag.phase == Phase::Down {
+        drag.data_xy = camera.offset;
+        return false;
+    }
+    let [x, y] = drag.data_xy;
+    camera.offset = [x + drag.dx, y + drag.dy];
+    tx.instant();
+    true
 }
 
 /// The picture where it lies.
@@ -135,7 +159,8 @@ fn grid(look: &Look, place: &Place, [x, y]: [f32; 2], each: f32, size: [u32; 2])
 }
 
 /// A little of the picture's own colours around it.
-pub fn glow(textures: &Textures, seen: &Seen, colours: &Colours, size: [f32; 2]) -> Option<El> {
+pub fn glow(textures: &Textures, seen: &Seen, size: [f32; 2]) -> Option<El> {
+    let colours = seen.colours.as_ref()?;
     let tones: Vec<[u8; 3]> = colours.glow.iter().flatten().copied().collect();
     if tones.is_empty() {
         return None;
@@ -166,7 +191,7 @@ pub fn map(
     seen: &Seen,
     place: &Place,
     camera: &Camera,
-) -> Option<(El, [f32; 2])> {
+) -> Option<El> {
     let [x, y, wide, high] = rect(place, camera, seen.of);
     let is_whole = wide <= place.size[0] + 1.0 && high <= place.size[1] + 1.0;
     if is_whole || place.size[0] < MAP * 2.0 || place.size[1] < MAP * 1.6 {
@@ -197,7 +222,7 @@ pub fn map(
         .border(1.0, look.colors.edge)
         .pixels_fit(&pixels, SurfaceFit::Fill)
         .child(frame);
-    Some((map, small))
+    Some(map)
 }
 
 #[cfg(test)]

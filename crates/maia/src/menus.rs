@@ -24,7 +24,11 @@ impl App {
     /// The menu of the item `on` and all that is chosen, or of the folder itself.
     pub fn menu_at(&mut self, on: Option<u32>, tx: &mut Tx) {
         self.engines.learn_programs();
-        let hook = self.pointed.is_none().then(|| self.menu_place(on, tx));
+        let hook = self
+            .input
+            .pointed
+            .is_none()
+            .then(|| self.menu_place(on, tx));
         let lines = match on {
             Some(_) => self.item_lines(),
             None => self.folder_lines(),

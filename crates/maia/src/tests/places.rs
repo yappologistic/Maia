@@ -40,7 +40,7 @@ fn a_place_is_found_by_its_name_wherever_it_is_known_from() {
     assert_eq!(rows(&stage), ["holiday"]);
     stage.press("enter");
     assert_eq!(stage.app().tab().path, holiday);
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     stage.press("alt left");
     // This folder is only known from the list in the open tab.
     stage.press("ctrl p");
@@ -101,7 +101,7 @@ fn a_path_that_is_not_there_is_said() {
     stage.write("~/Nowhere/");
     assert!(stage.shows("Nothing in that folder matches"));
     stage.press("enter");
-    assert!(stage.app().dialog.is_some());
+    assert!(stage.app().over.dialog.is_some());
     assert!(stage.shows("No such file"));
     // An empty folder is there, though nothing is in it.
     stage.press("escape");
@@ -138,7 +138,7 @@ fn a_folder_is_picked_unless_it_is_refused() {
     assert!(!stage.shows("Not there"));
     stage.press("enter");
     assert!(stage.shows("took To"));
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     assert_eq!(stage.app().saved.destinations, [into]);
 }
 
@@ -149,7 +149,7 @@ fn an_address_is_connected_to() {
     stage.write("smb://nas/media");
     assert!(stage.shows("Press Enter to connect"));
     stage.press("enter");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
     stage.comes_to("nothing on this computer can: that is said", |stage| {
         !stage.app().notices.all().is_empty()
     });

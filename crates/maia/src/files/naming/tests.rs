@@ -53,7 +53,7 @@ fn a_name_that_is_taken_stops_all_of_them() {
     stage.write("$1$1");
     stage.click("naming/case/2");
     stage.press("escape");
-    assert!(stage.app().dialog.is_none() && stage.is("a.txt"));
+    assert!(stage.app().over.dialog.is_none() && stage.is("a.txt"));
 }
 
 #[test]

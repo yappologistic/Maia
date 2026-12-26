@@ -7,7 +7,7 @@ use super::Stage;
 impl Stage {
     /// Presses the tag of the element whose key ends with `key`.
     fn press_tag(&mut self, key: &str, other: bool) {
-        let name = self.app().hints.as_ref().unwrap().tag_of(key);
+        let name = self.app().input.hints.as_ref().unwrap().tag_of(key);
         let name = name.unwrap_or_else(|| panic!("{key} has no tag"));
         let last = name.chars().count() - 1;
         for (at, letter) in name.chars().enumerate() {
@@ -28,18 +28,18 @@ fn letters_press_what_they_are_on() {
     let rows = stage.app().tab().view.items.clone();
     let row = |at: usize| crate::list::item_key(rows[at]);
     stage.press("ctrl j");
-    assert!(stage.app().hints.is_some());
+    assert!(stage.app().input.hints.is_some());
     stage.press_tag(&row(1), false);
-    assert!(stage.app().hints.is_none());
+    assert!(stage.app().input.hints.is_none());
     assert_eq!(stage.chosen(), ["a.txt"]);
     stage.press("ctrl j");
-    let boxes = stage.app().hints.as_ref().unwrap().all_of("box");
+    let boxes = stage.app().input.hints.as_ref().unwrap().all_of("box");
     assert!(boxes.is_empty(), "nobody sees them");
     stage.press("escape");
     stage.select(&["Work", "a.txt", "b.txt"]);
     stage.rest();
     stage.press("ctrl j");
-    let boxes = stage.app().hints.as_ref().unwrap().all_of("box");
+    let boxes = stage.app().input.hints.as_ref().unwrap().all_of("box");
     assert_eq!(boxes.len(), 3, "each row has a box of its own");
     stage.write(&boxes[2]);
     assert_eq!(stage.chosen(), ["Work", "a.txt"]);
@@ -47,17 +47,20 @@ fn letters_press_what_they_are_on() {
     stage.press("ctrl j");
     stage.press_tag(&row(2), true);
     assert_eq!(stage.chosen(), ["b.txt"]);
-    assert!(stage.app().popup.is_some());
+    assert!(stage.app().over.popup.is_some());
     // Over a menu only its own lines have tags.
     stage.press("ctrl j");
-    assert_eq!(stage.app().hints.as_ref().unwrap().tag_of(&row(1)), None);
+    assert_eq!(
+        stage.app().input.hints.as_ref().unwrap().tag_of(&row(1)),
+        None
+    );
     assert!(
         !stage.labels("menuitem").is_empty(),
         "and it is still drawn"
     );
     stage.press("escape");
-    assert!(stage.app().hints.is_none());
-    assert!(stage.app().popup.is_some(), "the menu is still there");
+    assert!(stage.app().input.hints.is_none());
+    assert!(stage.app().over.popup.is_some(), "the menu is still there");
 }
 
 #[test]
@@ -69,7 +72,14 @@ fn a_tag_is_on_what_it_presses_whatever_the_size_of_the_font() {
         stage.rest();
         let row = crate::list::item_key(stage.app().tab().view.items[2]);
         stage.press("ctrl j");
-        let tag = stage.app().hints.as_ref().unwrap().tag_of(&row).unwrap();
+        let tag = stage
+            .app()
+            .input
+            .hints
+            .as_ref()
+            .unwrap()
+            .tag_of(&row)
+            .unwrap();
         let elements = stage.window.elements();
         let rect = |key: &str| elements.iter().find(|el| el.key.as_deref() == Some(key));
         let [_, top, _, high] = rect(&row).unwrap().rect;
@@ -87,7 +97,14 @@ fn a_line_of_a_menu_is_pressed_by_its_letters() {
     let elements = stage.window.elements();
     let line = elements.iter().find(is_it).unwrap().key.clone().unwrap();
     stage.press("ctrl j");
-    let tag = stage.app().hints.as_ref().unwrap().tag_of(&line).unwrap();
+    let tag = stage
+        .app()
+        .input
+        .hints
+        .as_ref()
+        .unwrap()
+        .tag_of(&line)
+        .unwrap();
     let (x, y) = stage.at(&format!("hint/{tag}"));
     let top = stage.window.element_at(x, y).unwrap();
     assert!(top.path().contains("hints"), "{} lies over it", top.path());
@@ -99,14 +116,21 @@ fn a_line_of_a_menu_is_pressed_by_its_letters() {
 fn letters_that_fit_nothing_give_up() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.press("ctrl j");
-    let first = stage.app().hints.as_ref().unwrap().tag_of("i0").unwrap();
+    let first = stage
+        .app()
+        .input
+        .hints
+        .as_ref()
+        .unwrap()
+        .tag_of("i0")
+        .unwrap();
     let letter = first.chars().next().unwrap().to_string();
     if first.len() > 1 {
         stage.press(&letter);
-        assert!(stage.app().hints.is_some());
+        assert!(stage.app().input.hints.is_some());
         stage.press("backspace");
     }
     stage.press("1");
-    assert!(stage.app().hints.is_none());
+    assert!(stage.app().input.hints.is_none());
     assert_eq!(stage.chosen(), [""; 0]);
 }

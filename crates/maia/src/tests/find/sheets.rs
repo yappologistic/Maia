@@ -106,7 +106,7 @@ fn a_file_without_snapshots_says_so() {
     stage.run(Command::PreviousVersions);
     stage.comes_to("it says so", |stage| {
         let app = &stage.window.state;
-        app.dialog.is_some() && stage.shows("snapshot")
+        app.over.dialog.is_some() && stage.shows("snapshot")
     });
 }
 
@@ -129,7 +129,10 @@ fn a_program_that_uses_a_file_is_stopped_once_that_is_confirmed() {
     stage.sees("Cancel");
     assert!(program.child.try_wait().unwrap().is_none(), "it asks first");
     stage.press("escape");
-    assert!(stage.app().dialog.is_some(), "Escape is for the question");
+    assert!(
+        stage.app().over.dialog.is_some(),
+        "Escape is for the question"
+    );
     assert!(!stage.shows("Cancel"));
     stage.press("enter");
     stage.sees("Cancel");

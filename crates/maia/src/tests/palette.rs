@@ -25,7 +25,7 @@ fn a_command_is_found_by_its_name_and_run_by_return() {
     assert_eq!(options(&stage).first().unwrap(), "New Folder");
     assert!(stage.shows("Recent"));
     stage.press("escape");
-    assert!(stage.app().dialog.is_none());
+    assert!(stage.app().over.dialog.is_none());
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn what_is_not_possible_stays_in_the_palette() {
     stage.press("ctrl shift p");
     stage.write("close left tabs");
     stage.press("enter");
-    assert!(stage.app().dialog.is_some());
+    assert!(stage.app().over.dialog.is_some());
     assert!(stage.shows("Not possible here."));
 }
 

@@ -222,7 +222,7 @@ fn a_right_press_that_does_not_move_is_a_menu() {
     stage.window.secondary_down(at.0, at.1);
     stage.window.secondary_up(at.0, at.1);
     stage.rest();
-    assert!(stage.app().popup.is_some() && !stage.shows("Move Here"));
+    assert!(stage.app().over.popup.is_some() && !stage.shows("Move Here"));
 }
 
 #[test]

@@ -411,13 +411,13 @@ impl App {
 
     fn branch_line_menu(&mut self, at: usize, tx: &mut Tx) {
         // The menu is lent to itself, since opening a menu changes the window.
-        let Some(dialog) = self.dialog.take() else {
+        let Some(dialog) = self.over.dialog.take() else {
             return;
         };
         if let Some(menu) = dialog::seen::<BranchMenu>(dialog.as_ref()) {
             menu.line_menu(self, at, None, tx);
         }
-        self.dialog = Some(dialog);
+        self.over.dialog = Some(dialog);
         if let Some(menu) = self.dialog_as::<BranchMenu>() {
             menu.at = at;
         }

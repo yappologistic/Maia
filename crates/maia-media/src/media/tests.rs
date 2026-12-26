@@ -184,10 +184,9 @@ fn a_film_nobody_looks_at_is_not_decoded() {
     let begun = Instant::now();
     wait(|| (!runs(&folder, "log.film")).then_some(()));
     assert!(begun.elapsed() >= UNSEEN_FOR);
-    assert!(
-        player.is_playing() && runs(&folder, "log.sound"),
-        "the sound goes on"
-    );
+    // The sound goes on. Its program may take longer to start than the film was looked at.
+    wait(|| runs(&folder, "log.sound").then_some(()));
+    assert!(player.is_playing());
     // Looked at again, it goes on where it is by now.
     wait(|| player.frame());
     let started = lines(&folder, "log");

@@ -112,7 +112,7 @@ impl Earlier {
         let into = app.paste_folder();
         if set.cut {
             app.forget_cut(&set.paths);
-            app.cut.retain(|path| !set.paths.contains(path));
+            app.underway.cut.retain(|path| !set.paths.contains(path));
         }
         app.transfer(set.paths, into, set.cut, Conflict::Ask);
         News::Close

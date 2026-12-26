@@ -96,14 +96,14 @@ impl Stage {
         let app = &self.window.state;
         let job = |it: &Running| format!("{:?}, asked {:?}", it.job.progress(), it.asked);
         let jobs: Vec<_> = app.jobs.running.iter().map(job).collect();
-        let next = &app.name_next;
+        let next = &app.underway.name_next;
         panic!("it never comes to rest: {waits}\njobs: {jobs:#?}\nwaits to name {next:?}");
     }
 
     /// What still goes on as far as the window can say.
     fn is_busy_with(&self, moves: bool) -> impl Iterator<Item = &'static str> {
         let app = &self.window.state;
-        let open = app.dialog.as_deref();
+        let open = app.over.dialog.as_deref();
         // Behind a paused job, or one with an open question, others wait.
         let stands = |it: &Running| {
             it.job.is_paused() || matches!(it.asked, Asked::Left(_) | Asked::Waits(_))
@@ -120,7 +120,7 @@ impl Stage {
             ("the places", app.sidebar.is_looking()),
             ("an answer", !app.later.is_empty()),
             ("a program that is started", !app.launching.is_empty()),
-            ("a name that is asked for", app.name_next.is_some()),
+            ("a name that is asked for", app.underway.name_next.is_some()),
         ];
         parts
             .into_iter()

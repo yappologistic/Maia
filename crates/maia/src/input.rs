@@ -22,13 +22,13 @@ pub struct Typing {
 
 /// Notes where the pointer is pressed, for a menu to open there.
 pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
-    app.pointed = Some([at.window_x, at.window_y]);
+    app.input.pointed = Some([at.window_x, at.window_y]);
 }
 
 /// Every key press comes here first. True when it was for Maia, not for a field.
 pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
-    app.pointed = None;
-    if app.hints.is_some() {
+    app.input.pointed = None;
+    if app.input.hints.is_some() {
         if !tx.key_repeat() {
             app.hint_key(event, tx);
         }
@@ -48,30 +48,30 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.key_repeat() && !app.goes_on(event, tx) {
         return app.key_again(event, tx);
     }
-    if app.popup.is_some() {
+    if app.over.popup.is_some() {
         return app.menu_key(event, tx);
     }
-    if app.dialog.is_none() && app.viewer_key(event, tx) {
+    if app.over.dialog.is_none() && app.viewer_key(event, tx) {
         return true;
     }
-    if app.dialog.is_none() && app.terminal_key(event, tx) {
+    if app.over.dialog.is_none() && app.terminal_key(event, tx) {
         return true;
     }
-    if app.dialog.is_none() && app.picker_key(event, tx) {
+    if app.over.dialog.is_none() && app.picker_key(event, tx) {
         return true;
     }
     let field = tx.text_focused();
-    if app.rename.is_some() && event.key == Key::Escape {
+    if app.underway.rename.is_some() && event.key == Key::Escape {
         app.rename_never(tx);
         return true;
     }
-    if field && app.dialog.is_none() && app.preview_field_key(event, tx) {
+    if field && app.over.dialog.is_none() && app.preview_field_key(event, tx) {
         return true;
     }
     if field && app.field_key(event, tx) {
         return true;
     }
-    if app.dialog.is_some() {
+    if app.over.dialog.is_some() {
         return app.dialog_key(event, tx);
     }
     if app.page_key(event, tx) {
@@ -86,7 +86,7 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(chord) = keys::chord(event) else {
         return false;
     };
-    let chord = if app.pressed.so_far().is_empty() {
+    let chord = if app.input.pressed.so_far().is_empty() {
         keys::known(&app.keymap, chord, tx.key_base())
     } else {
         // The key after others.
@@ -100,7 +100,7 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     if letter && !field && app.settings.char_key_action != CharKeyAction::TriggerHotkey {
         return app.typed(event, tx);
     }
-    match app.pressed.press(&app.keymap, chord, tx.clock()) {
+    match app.input.pressed.press(&app.keymap, chord, tx.clock()) {
         Meaning::Run(command) => {
             app.run(command, tx);
             true
@@ -112,13 +112,13 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// A button of the mouse that nothing under the pointer had a use for. True when a command has it.
 pub fn button(app: &mut App, button: PointerButton, tx: &mut Tx) -> bool {
-    if app.popup.is_some() || app.dialog.is_some() || app.is_viewing() {
+    if app.over.popup.is_some() || app.over.dialog.is_some() || app.is_viewing() {
         return false;
     }
     let Some(chord) = keys::of_mouse(button, tx.mods()) else {
         return false;
     };
-    match app.pressed.press(&app.keymap, chord, tx.clock()) {
+    match app.input.pressed.press(&app.keymap, chord, tx.clock()) {
         Meaning::Run(command) => app.run(command, tx),
         Meaning::Start => {}
         Meaning::Nothing => return false,
@@ -137,7 +137,7 @@ impl App {
             .focused()
             .is_some_and(|key| key.ends_with(&crate::chrome::filter_key(id)));
         if in_path && event.key == Key::Escape {
-            self.typing_path = None;
+            self.underway.typing_path = None;
             tx.blur();
             return true;
         }
@@ -280,7 +280,7 @@ impl App {
             return false;
         }
         if self.settings.char_key_action != CharKeyAction::Jump {
-            self.filtering = Some(id);
+            self.underway.filtering = Some(id);
             let Some(tab) = self.tab_of_mut(id) else {
                 return false;
             };
@@ -291,12 +291,12 @@ impl App {
             return true;
         }
         let now = tx.clock();
-        if now - self.typing.at > TYPING {
-            self.typing.text.clear();
+        if now - self.input.typing.at > TYPING {
+            self.input.typing.text.clear();
         }
-        self.typing.at = now;
-        self.typing.text.push_str(&typed.to_lowercase());
-        let text = self.typing.text.clone();
+        self.input.typing.at = now;
+        self.input.typing.text.push_str(&typed.to_lowercase());
+        let text = self.input.typing.text.clone();
         self.jump_to(&text);
         true
     }
@@ -335,8 +335,8 @@ impl App {
     /// Escape: closes what was opened last, or undoes what narrows the list, one at a time.
     fn step_back(&mut self, tx: &mut Tx) -> bool {
         let id = self.panels.active();
-        if !self.pressed.so_far().is_empty() {
-            self.pressed = Pressed::default();
+        if !self.input.pressed.so_far().is_empty() {
+            self.input.pressed = Pressed::default();
             return true;
         }
         if !self.lists_keys() && self.close_page() {
@@ -355,8 +355,8 @@ impl App {
         } else if !tab.choice.marks.is_empty() {
             self.tab_mut().choice.clear();
         } else if self.close_side_filter(tx) {
-        } else if !self.cut.is_empty() {
-            self.cut.clear();
+        } else if !self.underway.cut.is_empty() {
+            self.underway.cut.clear();
         } else {
             return false;
         }

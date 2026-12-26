@@ -101,7 +101,7 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2]) -> El {
                 }
             },
         )
-        .virtual_rows_version((tab_id, tab.version, app.learned, app.presses.asked))
+        .virtual_rows_version((tab_id, tab.version, app.learned, app.input.presses.asked))
         .virtual_row_heights(move |_: &App, _| high);
     let laid = Arc::new(lay(&tab.view, look));
     let rows = tells_what_is_seen(rows, id, tab_id, &laid);

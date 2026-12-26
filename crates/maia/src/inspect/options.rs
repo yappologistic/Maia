@@ -17,9 +17,9 @@ pub struct Options {
     /// Whether lines of text are numbered.
     pub numbers: bool,
     /// Whether long lines of code go on below.
-    pub wraps_code: bool,
+    wraps_code: bool,
     /// The same for what is written to be read.
-    pub wraps_prose: bool,
+    wraps_prose: bool,
     /// Whether it is said who wrote each line.
     pub blame: bool,
     /// Whether logs show what is written to them.
@@ -57,6 +57,25 @@ impl Default for Options {
 }
 
 impl Options {
+    /// Whether long lines go on below, of what is written to be read or of code.
+    pub fn wraps(&self, is_prose: bool) -> bool {
+        if is_prose {
+            self.wraps_prose
+        } else {
+            self.wraps_code
+        }
+    }
+
+    /// Turns that on or off.
+    pub fn turn_wrap(&mut self, is_prose: bool) {
+        let wraps = if is_prose {
+            &mut self.wraps_prose
+        } else {
+            &mut self.wraps_code
+        };
+        *wraps = !*wraps;
+    }
+
     /// How much of the panel the inspector takes.
     pub fn share(&self) -> f32 {
         self.share

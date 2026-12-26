@@ -403,7 +403,7 @@ impl App {
         for (panel, _) in front {
             self.want_pictures(panel);
         }
-        if self.dialog.is_none() {
+        if self.over.dialog.is_none() {
             self.engines.pictures.over.clear();
         }
         self.want_those_over();
