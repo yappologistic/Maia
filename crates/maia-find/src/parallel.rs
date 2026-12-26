@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use maia_base::work::{Cancel, threads};
+use maia_base::work::{Cancel, threads, together};
 
 /// Calls `each` for every number below `count`, on `most` threads at most, and gives back what
 /// it returned in order: `None` for the numbers left when `cancel` was given. Each thread has a
@@ -27,24 +27,14 @@ pub(crate) fn map<L: Default, T: Send>(
     };
     let mut out: Vec<Option<T>> = Vec::new();
     out.resize_with(count, || None);
-    let mut place = |done: Vec<(usize, T)>| {
-        for (at, value) in done {
-            if let Some(slot) = out.get_mut(at) {
-                *slot = Some(value);
-            }
+    for (at, value) in together(threads(most.max(1)).min(count), work)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(slot) = out.get_mut(at) {
+            *slot = Some(value);
         }
-    };
-    std::thread::scope(|scope| {
-        let others: Vec<_> = (1..threads(most.max(1)).min(count))
-            .map(|_| scope.spawn(work))
-            .collect();
-        place(work());
-        // What a thread that panicked had done is lost, no more.
-        others
-            .into_iter()
-            .filter_map(|other| other.join().ok())
-            .for_each(&mut place);
-    });
+    }
     out
 }
 

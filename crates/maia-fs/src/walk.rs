@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 use maia_base::folder::{self, Id, Kind, Medium, Names};
-use maia_base::work::{Cancel, lock, threads};
+use maia_base::work::{Cancel, lock, threads, together};
 
 /// The deepest folder entered. Real trees stay far below; one that was made to be endless ends.
 const DEEPEST: u16 = 512;
@@ -129,19 +129,11 @@ where
     } else {
         options.threads
     };
-    let mut gathered = Vec::with_capacity(count);
-    std::thread::scope(|scope| {
-        let work = || {
-            let mut mine = L::default();
-            serve(root, options, cancel, &shared, &visit, &mut mine);
-            mine
-        };
-        let others: Vec<_> = (1..count).map(|_| scope.spawn(work)).collect();
-        gathered.push(work());
-        // A visitor that panicked loses its thread's part, no more.
-        gathered.extend(others.into_iter().filter_map(|other| other.join().ok()));
-    });
-    Ok(gathered)
+    Ok(together(count, || {
+        let mut mine = L::default();
+        serve(root, options, cancel, &shared, &visit, &mut mine);
+        mine
+    }))
 }
 
 /// Counts a folder as done even when its visitor panics, so that the others end.

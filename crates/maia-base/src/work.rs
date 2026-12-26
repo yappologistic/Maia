@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -38,30 +38,59 @@ pub fn threads(most: usize) -> usize {
         .clamp(1, most)
 }
 
+/// Has `most` threads at most do `work`, this one among them, and gives back what each returned.
+/// They have to share what there is to do: where the system has no more threads to give, those there
+/// are do all of it. What one that panicked had done is lost, no more.
+pub fn together<R: Send>(most: usize, work: impl Fn() -> R + Sync) -> Vec<R> {
+    thread::scope(|scope| {
+        let others: Vec<_> = (1..most)
+            .map_while(|_| thread::Builder::new().spawn_scoped(scope, &work).ok())
+            .collect();
+        let mut done = vec![work()];
+        done.extend(others.into_iter().filter_map(|other| other.join().ok()));
+        done
+    })
+}
+
+/// Does both, at once where the system has a thread to give.
+pub fn both(one: impl FnOnce() + Send, other: impl FnOnce()) {
+    let one = Mutex::new(Some(one));
+    let first = || {
+        let one = lock(&one).take();
+        if let Some(one) = one {
+            one();
+        }
+    };
+    thread::scope(|scope| {
+        let has_thread = thread::Builder::new().spawn_scoped(scope, first).is_ok();
+        other();
+        if !has_thread {
+            first();
+        }
+    });
+}
+
 /// Has several threads work on the numbers below `end`, a stretch each, and gives their results in
-/// order. Fewer than `least` numbers for each are not worth a thread. The calling thread waits, so
-/// it is not for the one that draws.
+/// order. Fewer than `least` numbers for each are not worth a thread. The calling thread is one of
+/// them, so it is not for the one that draws.
 pub fn split<R: Send>(end: u32, least: u32, work: impl Fn(Range<u32>) -> R + Sync) -> Vec<R> {
     let parts = (end / least.max(1)).clamp(1, threads(8) as u32);
     let part = |n: u32| {
         let at = |n: u32| (u64::from(end) * u64::from(n) / u64::from(parts)) as u32;
         at(n)..at(n + 1)
     };
-    if parts == 1 {
-        return vec![work(0..end)];
-    }
-    thread::scope(|scope| {
-        let work = &work;
-        let threads: Vec<_> = (0..parts)
-            .map(|n| scope.spawn(move || work(part(n))))
-            .collect();
-        let panicked = |thread: thread::ScopedJoinHandle<'_, R>| {
-            thread
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-        };
-        threads.into_iter().map(panicked).collect()
-    })
+    let next = AtomicU32::new(0);
+    let each = || {
+        let take = || Some(next.fetch_add(1, Ordering::Relaxed)).filter(|n| *n < parts);
+        let parts = std::iter::from_fn(take);
+        parts.map(|n| (n, work(part(n)))).collect::<Vec<_>>()
+    };
+    let mut done: Vec<_> = together(parts as usize, each)
+        .into_iter()
+        .flatten()
+        .collect();
+    done.sort_unstable_by_key(|(n, _)| *n);
+    done.into_iter().map(|(_, done)| done).collect()
 }
 
 /// Tells work that its result is no longer wanted. Clones are the same signal.
@@ -239,6 +268,27 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
+
+    #[test]
+    fn several_do_all_there_is_to_do_once() {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let take = || Some(next.fetch_add(1, Ordering::Relaxed)).filter(|n| *n < 1000);
+            std::iter::from_fn(take).collect::<Vec<_>>()
+        };
+        let done = together(4, work);
+        assert_eq!(done.len(), 4);
+        let mut all: Vec<_> = done.into_iter().flatten().collect();
+        all.sort_unstable();
+        assert_eq!(all, (0..1000).collect::<Vec<_>>());
+        assert_eq!(together(0, || 5), [5], "whoever asks is always one of them");
+        let (mut one, mut other) = (0, 0);
+        both(|| one += 1, || other += 1);
+        assert_eq!((one, other), (1, 1));
+        let parts = split(100, 7, |range| range);
+        let all: Vec<u32> = parts.into_iter().flatten().collect();
+        assert_eq!(all, (0..100).collect::<Vec<_>>(), "in order");
+    }
 
     #[test]
     fn a_pool_does_everything_with_no_more_threads_than_it_may() {
