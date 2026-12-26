@@ -195,6 +195,26 @@ fn a_readme_stands_below_its_folder() {
 }
 
 #[test]
+fn a_readme_is_not_shown_twice() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.put("README.md", b"# Lamp\n");
+    stage.sees("Lamp");
+    let high = |stage: &Stage| {
+        let all = stage.window.elements();
+        let card = all
+            .iter()
+            .find(|el| el.label.as_deref() == Some("README of this folder"));
+        card.map(|el| el.rect[3])
+    };
+    assert!(high(&stage).unwrap() < 100.0, "no higher than its one line");
+    stage.choose("README.md");
+    stage.run(Command::ToggleInspector);
+    assert_eq!(high(&stage), None);
+    stage.choose("a.txt");
+    assert!(high(&stage).is_some());
+}
+
+#[test]
 fn an_empty_readme_takes_no_room() {
     let mut stage = Stage::new(&[]);
     stage.put("README", b" \n");
