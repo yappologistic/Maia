@@ -14,6 +14,7 @@ use maia_git::Repository;
 use maia_git::compare::Order;
 use maia_git::history::{Browser, Commit, Found, tips};
 use maia_git::job::{Job, Outcome};
+use maia_git::status::Counts;
 use rune::{TextEdit, Tx};
 
 pub use keys::Asked;
@@ -62,8 +63,8 @@ pub struct History {
     pub typed: Option<TextEdit>,
     /// The commit that waits for another to be compared with.
     marked: Option<At>,
-    /// Files that are not committed, as the row above the commits says.
-    changes: usize,
+    /// What is not committed, as the row above the commits says.
+    changes: Counts,
     /// The widest row of the graph so far.
     lanes: u8,
     known: Known,
@@ -100,7 +101,7 @@ impl History {
             is_inside: false,
             typed: None,
             marked: None,
-            changes: 0,
+            changes: Counts::default(),
             lanes: 1,
             known: Known::default(),
             version: 0,
@@ -120,7 +121,7 @@ impl History {
 
     /// Whether what is not committed has a row: only in the whole history.
     fn has_changes_row(&self) -> bool {
-        self.changes > 0 && self.browser.query().is_none() && self.file().is_none()
+        self.changes.paths > 0 && self.browser.query().is_none() && self.file().is_none()
     }
 
     /// The rows above the first commit.
@@ -137,7 +138,7 @@ impl History {
     }
 
     /// Takes in what was read. Whether anything is new.
-    pub fn poll(&mut self, changes: usize) -> bool {
+    pub fn poll(&mut self, changes: Counts) -> bool {
         self.look_at_tips();
         let was_reloading = self.browser.is_reloading();
         self.browser.poll();

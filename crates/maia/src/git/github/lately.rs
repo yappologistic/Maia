@@ -107,14 +107,10 @@ fn about(app: &App, page: &GitHubPage, profile: &Profile, item: &Item, at: usize
     let look = &app.look;
     let c = &look.colors;
     let here = profile.clone_of(&item.repository);
-    let place = match here {
-        Some(root) => format!("On this computer at {}", app.short(root)),
-        None => "On GitHub".to_owned(),
-    };
-    let place = match &item.hash {
-        Some(hash) => format!("{} \u{b7} {place}", short(hash)),
-        None => place,
-    };
+    let hash = item.hash.as_deref().map(|hash| short(hash).to_owned());
+    let folder = here.map(|root| format!("On this computer at {}", app.short(root)));
+    let place: Vec<String> = hash.into_iter().chain(folder).collect();
+    let place = (!place.is_empty()).then(|| place.join(" \u{b7} "));
     let files = item.hash.is_some().then(|| match &page.files {
         None => late(look, spinner(look, 14.0, c.quiet)).h(24.0),
         Some(files) => {
@@ -165,7 +161,7 @@ fn about(app: &App, page: &GitHubPage, profile: &Profile, item: &Item, at: usize
         .pb(12.0)
         .gap(4.0)
         .children(files)
-        .child(line(place, style::META, c.quiet).truncate_middle())
+        .children(place.map(|it| line(it, style::META, c.quiet).truncate_middle()))
         .child(
             rune::row()
                 .flex_wrap()

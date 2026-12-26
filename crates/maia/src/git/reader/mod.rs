@@ -11,7 +11,7 @@ mod rows;
 use maia_base::{Wake, say};
 use maia_git::Repository;
 use maia_git::changed::ChangedFile;
-use maia_git::commit::{Between, Details, details, files_between};
+use maia_git::commit::{Between, Details, details, files_between, is_picture};
 use maia_git::compare::{Comparison, Order, Since, compare};
 use maia_git::history::{Commit, RefKind};
 use maia_git::job::{Job, Outcome};
@@ -28,6 +28,9 @@ use super::diff::Seen;
 
 /// Changes that stay open at once. Past them the first that was opened folds.
 const MOST_OPEN: usize = 24;
+
+/// The pictures of a commit that are shown without being asked for.
+const MOST_PICTURES: usize = 4;
 
 /// The commits of one side of a comparison that are listed.
 const MOST_COMMITS: usize = 200;
@@ -265,6 +268,7 @@ impl Reader {
             let known = done.map_err(|why| say::error(&why));
             self.tree = known.as_ref().ok().and_then(|it| Tree::of(&it.files));
             self.details = Some(known);
+            self.unfold_pictures();
         }
         for open in &mut self.open {
             if let Some(mut seen) = finished(&mut open.reading) {
@@ -395,6 +399,15 @@ impl Reader {
             seen: None,
             reading: Some(job),
         });
+    }
+
+    /// A picture says at once what became of it, so the first few are open from the start.
+    fn unfold_pictures(&mut self) {
+        let files = self.order().into_iter();
+        let pictures = files.filter(|&at| self.file(at).is_some_and(|it| is_picture(&it.path)));
+        for file in pictures.take(MOST_PICTURES).collect::<Vec<_>>() {
+            self.unfold(file);
+        }
     }
 
     /// Opens the change of a file below it, or folds it.

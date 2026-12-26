@@ -171,7 +171,7 @@ impl Reader {
                 let most = if self.large.is_some() {
                     (room[1] - 72.0).max(120.0)
                 } else {
-                    280.0
+                    (room[0] * 0.3).clamp(96.0, 280.0)
                 };
                 diff::pictures(look, both, most)
             }
@@ -341,6 +341,7 @@ impl Reader {
                 .into_iter()
                 .chain([blocks(look, lines)])
                 .collect(),
+            None if is_open => Vec::new(),
             None => vec![line("Not text", style::META, c.quiet)],
         };
         let large = IconButton::new(
@@ -496,7 +497,9 @@ pub fn counts(look: &Look, lines: Lines) -> Vec<El> {
     let c = &look.colors;
     let side = |many: u32, sign: &str, color| {
         let words = format!("{sign}{}", say::number(u64::from(many)));
-        (many > 0).then(|| line(words, style::META, color))
+        let words = rune::text(words).font(style::META).color(color);
+        // The name beside it gives way first.
+        (many > 0).then(|| words.nowrap())
     };
     let added = side(lines.added, "+", c.good);
     let removed = side(lines.removed, "\u{2212}", c.danger);

@@ -3,6 +3,7 @@
 use maia_base::{say, time};
 use maia_git::history::{Commit, Row};
 use maia_git::people;
+use maia_git::status::Counts;
 use maia_ui::{Look, line, spinner, style};
 use rune::{El, Span, Tx};
 
@@ -118,7 +119,7 @@ impl History {
     fn changes_row(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let many = say::count(self.changes, "file", "files");
+        let many = in_words(self.changes);
         self.frame(app, id, row, has_keys)
             .label(format!("Uncommitted changes, {many}"))
             .child(graph::row(
@@ -195,6 +196,17 @@ impl History {
                     .color(c.quiet)
                     .nowrap(),
             )
+    }
+}
+
+/// "2 staged · 5 not staged", or only how many files where nothing is staged.
+fn in_words(changes: Counts) -> String {
+    let number = |many: usize| say::number(many as u64);
+    let staged = format!("{} staged", number(changes.staged));
+    match (changes.staged, changes.unstaged) {
+        (0, _) => say::count(changes.paths, "file", "files"),
+        (_, 0) => staged,
+        (_, unstaged) => format!("{staged} \u{b7} {} not staged", number(unstaged)),
     }
 }
 

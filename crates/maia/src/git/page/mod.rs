@@ -115,7 +115,7 @@ impl GitPage {
                 history.look();
             }
         }
-        let many = self.status.as_ref().map_or(0, |status| status.changes());
+        let counts = self.status.as_ref().map(|status| status.counts());
         let is_side = app.settings.diff_side;
         if let Some(changes) = &mut self.changes {
             changes.turn(is_side);
@@ -126,7 +126,7 @@ impl GitPage {
         }
         if let Some(history) = &mut self.history {
             history.turn(is_side);
-            news |= history.poll(many);
+            news |= history.poll(counts.unwrap_or_default());
             if is_wide {
                 news |= history.follow();
             }

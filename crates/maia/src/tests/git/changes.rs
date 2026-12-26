@@ -260,7 +260,7 @@ fn stopping_at_conflicts_leads_to_the_changes() {
             .app()
             .tab()
             .status()
-            .is_some_and(|it| it.changes() == 0)
+            .is_some_and(|it| it.counts().paths == 0)
     });
     stage.run(Command::GitBranches);
     stage.write("fix");
