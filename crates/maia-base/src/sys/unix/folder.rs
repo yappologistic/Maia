@@ -10,7 +10,8 @@ use std::time::SystemTime;
 
 use rustix::fs::{
     AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Timespec, Timestamps, fchmod, fstat,
-    futimens, mkdirat, openat, readlinkat, renameat_with, statat, symlinkat, unlinkat, utimensat,
+    futimens, mkdirat, openat, readlinkat, renameat_with, stat, statat, symlinkat, unlinkat,
+    utimensat,
 };
 use rustix::io::Errno;
 
@@ -232,6 +233,10 @@ fn opened(from: impl AsFd, path: &Path, flags: OFlags) -> io::Result<Folder> {
 
 pub(crate) fn about(file: &File) -> io::Result<About> {
     Ok(system::from_stat(&fstat(file)?))
+}
+
+pub(crate) fn about_at(path: &Path) -> io::Result<About> {
+    Ok(system::from_stat(&stat(path)?))
 }
 
 pub(crate) fn id_of(file: &File) -> io::Result<Id> {

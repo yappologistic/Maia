@@ -27,6 +27,7 @@ pub enum By {
 
 /// The folder a file of this name goes to when it is sorted by kind.
 pub fn kind_folder(name: &OsStr) -> Option<&'static str> {
+    let as_name = name;
     let name = name.as_encoded_bytes().to_ascii_lowercase();
     let ending = name.get(extension_at(&name)..).unwrap_or_default();
     // Packages first: many are archives too. A comic is one as well, but it is read, not
@@ -38,7 +39,6 @@ pub fn kind_folder(name: &OsStr) -> Option<&'static str> {
         b"" => return None,
         _ => {}
     }
-    let as_name: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(&name);
     if is_archive(as_name) || is_single(as_name) {
         let package = memchr::memmem::find(&name, b".pkg.tar.").is_some();
         return Some(if package { "Installers" } else { "Archives" });

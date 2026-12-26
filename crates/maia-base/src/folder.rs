@@ -130,6 +130,11 @@ impl About {
         system::about(file)
     }
 
+    /// Of what is at `path`, links followed. Nothing is opened that would have to wait.
+    pub fn at(path: &Path) -> io::Result<Self> {
+        system::about_at(path)
+    }
+
     /// Whether it is a folder.
     pub fn is_folder(&self) -> bool {
         self.kind == Kind::Folder

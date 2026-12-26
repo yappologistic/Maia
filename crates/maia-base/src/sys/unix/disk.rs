@@ -1,10 +1,12 @@
 //! Files, where the systems differ.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
+use std::fs::{self, DirBuilder, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{
+    DirBuilderExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
@@ -100,6 +102,25 @@ pub(crate) fn may_write(path: &Path) -> bool {
 
 pub(crate) fn new_private_folder(path: &Path) -> io::Result<()> {
     DirBuilder::new().mode(0o700).create(path)
+}
+
+pub(crate) fn is_ours(about: &Metadata) -> bool {
+    about.uid() == rustix::process::getuid().as_raw()
+}
+
+pub(crate) fn writable(rights: &Permissions) -> Permissions {
+    Permissions::from_mode(rights.mode() | 0o200)
+}
+
+pub(crate) fn is_socket(kind: FileType) -> bool {
+    kind.is_socket()
+}
+
+pub(crate) fn is_in_use(error: &io::Error) -> bool {
+    matches!(
+        Errno::from_io_error(error),
+        Some(Errno::BUSY | Errno::TXTBSY)
+    )
 }
 
 /// Whether the file at `path` is a program.

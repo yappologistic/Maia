@@ -1,7 +1,7 @@
 //! Reading and writing files so that a crash, a full disk or a strange file does no harm.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -232,6 +232,27 @@ pub fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
 /// Whether this person may write to the file at `path`, or make files in the folder there.
 pub fn may_write(path: &Path) -> bool {
     disk::may_write(path)
+}
+
+/// Whether the file that `about` is of belongs to this person. Where nobody else can write to the
+/// folders of a person, all that is in them does.
+pub fn is_ours(about: &Metadata) -> bool {
+    disk::is_ours(about)
+}
+
+/// `rights` with that of the owner to change the file, or what is in the folder.
+pub fn writable(rights: &Permissions) -> Permissions {
+    disk::writable(rights)
+}
+
+/// Whether a program made it to be talked to at.
+pub fn is_socket(kind: FileType) -> bool {
+    disk::is_socket(kind)
+}
+
+/// Whether another program has the file, and it may be free in a moment.
+pub fn is_in_use(error: &io::Error) -> bool {
+    disk::is_in_use(error)
 }
 
 /// Makes the folder at `path` for the person only, never one that is there.

@@ -1,23 +1,14 @@
 //! Gives files the rights and owners back that a change took from them, or does the change again.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use rustix::fs::{AtFlags, FileType, Gid, Uid, chownat, fstat};
+use rustix::fs::FileType;
 
-use super::{held, set_mode};
+use super::{Held, set_mode};
 use crate::job::state::State;
+use crate::permissions::{Permitted, Rights};
 use crate::place::Place;
-
-/// Mode, owner and group.
-pub type Rights = [u32; 3];
-
-/// Something whose rights changed, from what they were to what they became.
-pub type Permitted = (PathBuf, Rights, Rights);
-
-/// How many of them are written down. One change of more than that has no Undo: remembering it
-/// would cost more than all other changes together.
-pub(crate) const MOST_CHANGED: usize = 100_000;
 
 /// Turns each from its later rights to its earlier ones, or with `again` the other way. What has
 /// others by now is left alone. `changed` has folders before what is in them. Gives back those
@@ -60,12 +51,12 @@ pub(crate) fn turn(changed: &[Permitted], again: bool, state: &State) -> Vec<Per
 
 fn widen(path: &Path, now: Rights, to: Rights) -> io::Result<()> {
     let at = Place::new(path)?;
-    let itself = held(at.folder(), at.name())?;
-    let about = fstat(&itself)?;
-    if [about.st_mode & 0o7777, about.st_uid, about.st_gid] != now {
+    let itself = Held::of(at.folder(), at.name())?;
+    let (kind, rights) = itself.look()?;
+    if rights != now {
         return Err(io::Error::other("its permissions changed since"));
     }
-    if FileType::from_raw_mode(about.st_mode) != FileType::Directory {
+    if kind != FileType::Directory {
         return Ok(());
     }
     set_mode(&itself, now[0] | to[0])
@@ -73,13 +64,12 @@ fn widen(path: &Path, now: Rights, to: Rights) -> io::Result<()> {
 
 fn settle(path: &Path, [mode, owner, group]: Rights) -> io::Result<()> {
     let at = Place::new(path)?;
-    let itself = held(at.folder(), at.name())?;
-    let about = fstat(&itself)?;
-    if [about.st_uid, about.st_gid] != [owner, group] {
-        let (owner, group) = (Uid::from_raw(owner), Gid::from_raw(group));
-        chownat(&itself, "", Some(owner), Some(group), AtFlags::EMPTY_PATH)?;
+    let itself = Held::of(at.folder(), at.name())?;
+    let (kind, [_, user, users]) = itself.look()?;
+    if [user, users] != [owner, group] {
+        itself.give(Some(owner), Some(group))?;
     }
-    if FileType::from_raw_mode(about.st_mode) == FileType::Symlink {
+    if kind == FileType::Symlink {
         return Ok(());
     }
     set_mode(&itself, mode)

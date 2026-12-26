@@ -383,6 +383,14 @@ pub(crate) fn about(file: &File) -> io::Result<About> {
     })
 }
 
+/// The same of what is at `path`, links followed.
+pub(crate) fn about_at(path: &Path) -> io::Result<About> {
+    let mut options = OpenOptions::new();
+    options.access_mode(FILE_READ_ATTRIBUTES.0);
+    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
+    about(&options.open(path)?)
+}
+
 fn kind(attributes: FILE_FLAGS_AND_ATTRIBUTES, tag: u32) -> Kind {
     /// Set in the tag of everything that stands for another name: symbolic links, junctions and
     /// folders where a disk is mounted. Others, such as those of a file kept by a service, stand

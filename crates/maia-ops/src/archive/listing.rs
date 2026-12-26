@@ -2,11 +2,11 @@
 //! folder. The programs' words are as little to be trusted as the archive.
 
 use std::collections::HashSet;
-use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use maia_base::names::from_bytes;
 use maia_base::time;
 use memchr::memmem;
 
@@ -39,7 +39,10 @@ pub struct Listing {
 fn folder_and_name(path: &Path) -> (&[u8], &[u8]) {
     let folder = path.parent().unwrap_or(Path::new(""));
     let name = path.file_name().unwrap_or_default();
-    (folder.as_os_str().as_bytes(), name.as_bytes())
+    (
+        folder.as_os_str().as_encoded_bytes(),
+        name.as_encoded_bytes(),
+    )
 }
 
 impl Listing {
@@ -91,7 +94,7 @@ impl Listing {
     /// What is directly in the folder `path`, sorted by the bytes of its names; the empty path is
     /// the top.
     pub fn folder(&self, path: &Path) -> &[Item] {
-        let wanted = path.as_os_str().as_bytes();
+        let wanted = path.as_os_str().as_encoded_bytes();
         let folder = |item: &Item| folder_and_name(&item.path).0.cmp(wanted);
         let start = self.items.partition_point(|item| folder(item).is_lt());
         let end = self.items.partition_point(|item| folder(item).is_le());
@@ -109,7 +112,7 @@ impl Listing {
 /// would name real files.
 fn inside(name: &[u8]) -> Option<(PathBuf, bool)> {
     let mut path = PathBuf::new();
-    for part in Path::new(OsStr::from_bytes(name)).components() {
+    for part in Path::new(&from_bytes(name.to_vec())).components() {
         match part {
             Component::Normal(part) => path.push(part),
             Component::CurDir => {}
@@ -307,7 +310,7 @@ pub(super) fn locked_in(out: &[u8]) -> Option<OsString> {
     let locked =
         blocks(out).filter(|block| block.field("Encrypted") == Some(b"+") && !block.is_folder());
     let smallest = locked.min_by_key(|block| block.number("Size").unwrap_or(0))?;
-    Some(OsString::from_vec(smallest.field("Path")?.to_vec()))
+    Some(from_bytes(smallest.field("Path")?.to_vec()))
 }
 
 #[cfg(test)]
@@ -338,7 +341,7 @@ nonsense
 ";
         let now = at(2027, 1, 2, 12, 0);
         let listing = of_bsdtar(out, now);
-        let odd = OsString::from_vec(b"a\\b\xc3\xa9\n\xff".to_vec());
+        let odd = from_bytes(b"a\\b\xc3\xa9\n\xff".to_vec());
         let top = [
             "a\\b\u{e9}\n\u{fffd}",
             "deep",

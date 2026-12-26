@@ -10,11 +10,9 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use maia_base::names::{extension_at, number_at};
+use maia_base::names::{extension_at, from_bytes, number_at};
 use maia_base::tool::Tools;
 use maia_base::work::lock;
 
@@ -106,7 +104,7 @@ pub fn available(tools: &Tools) -> Result<(), &'static str> {
 
 /// ImageMagick's name for the kind of picture that has this name.
 fn format(path: &Path) -> Option<&'static str> {
-    let name = path.file_name()?.as_bytes();
+    let name = path.file_name()?.as_encoded_bytes();
     let ending = name.get(extension_at(name)..)?.to_ascii_lowercase();
     Some(match &*ending {
         b"jpg" | b"jpeg" => "JPEG",
@@ -260,10 +258,10 @@ fn copy(
     let stage = Stage::new(&from, &name)?;
     let part = stage.place("new");
     let to = create(&part)?;
-    let mode = std::fs::metadata(path)?.mode() & 0o777;
+    let rights = std::fs::metadata(path)?.permissions();
     let new = to.try_clone()?;
     magick::write(work.tools, work.state, picture, reading, args, (format, to))?;
-    new.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    new.set_permissions(rights)?;
     landing::beside(&part, &from, &name)
 }
 
@@ -277,7 +275,7 @@ fn unknown() -> io::Error {
 
 /// "photo (1920 px).jpg" for "photo.jpg" and "1920 px".
 fn named(name: &OsStr, what: &str) -> OsString {
-    let bytes = name.as_bytes();
+    let bytes = name.as_encoded_bytes();
     let (stem, ending) = bytes.split_at(number_at(bytes));
-    OsString::from_vec([stem, format!(" ({what})").as_bytes(), ending].concat())
+    from_bytes([stem, format!(" ({what})").as_bytes(), ending].concat())
 }

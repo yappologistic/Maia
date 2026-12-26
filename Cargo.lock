@@ -197,7 +197,6 @@ dependencies = [
 name = "maia-ops"
 version = "0.8.0"
 dependencies = [
- "libc",
  "maia-base",
  "maia-fs",
  "maia-testkit",
