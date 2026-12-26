@@ -162,8 +162,8 @@ fn path_line(told: &[u8]) -> Option<PathBuf> {
 }
 
 /// An error for something that only a person's change of the disk explains.
-pub(crate) fn odd(why: &str) -> io::Error {
-    io::Error::other(why.to_owned())
+pub(crate) fn odd(why: impl Into<String>) -> io::Error {
+    io::Error::other(why.into())
 }
 
 #[cfg(test)]

@@ -10,8 +10,9 @@ use super::Changes;
 use super::deeds::Deed;
 use crate::app::App;
 use crate::git::diff::{Draw, HIGH, across, note};
-use crate::git::page::{changes_mut, changes_of};
-use crate::git::reader::{BAR, counts, file_name, letter};
+use crate::git::page::{changes_mut, changes_of, with_changes};
+use crate::git::parts::{counts, file_name, letter, ways};
+use crate::git::reader::BAR;
 use crate::panels::Id;
 
 impl Changes {
@@ -50,11 +51,7 @@ impl Changes {
             let key = format!("git/{id}/back");
             IconButton::new(look, key, &icons::ARROW_LEFT, "Back")
                 .keys(vec!["Esc".into()])
-                .on_press(move |app: &mut App| {
-                    if let Some(changes) = changes_mut(app, id) {
-                        changes.is_inside = false;
-                    }
-                })
+                .on_press(with_changes(id, move |changes| changes.is_inside = false))
                 .el()
         });
         let bar = bar.children(back);
@@ -95,6 +92,11 @@ impl Changes {
             .on_press(move |app: &mut App| app.do_with_changes(id, Deed::Discard(at)))
             .el()
         });
+        let ways = (self.laid.is_some() && width >= 380.0).then(|| {
+            let wrap = with_changes(id, Changes::wrap);
+            let ways = ways(look, id, self.is_side, self.wraps, wrap);
+            rune::row().gap(4.0).children(ways)
+        });
         let numbers = file
             .lines
             .filter(|_| has_room)
@@ -104,7 +106,7 @@ impl Changes {
             .child(rune::el().grow(1.0))
             .children(numbers)
             .children(has_back.then(|| self.steps(look, id)).into_iter().flatten())
-            .children((self.laid.is_some() && width >= 380.0).then(|| self.ways(app, id)))
+            .children(ways)
             .children(discard)
             .child(move_file.ml(4.0))
     }
@@ -126,26 +128,6 @@ impl Changes {
             step(-1, &icons::CHEVRON_UP, "Previous File", "["),
             step(1, &icons::CHEVRON_DOWN, "Next File", "]"),
         ]
-    }
-
-    fn ways(&self, app: &App, id: Id) -> El {
-        let look = &app.look;
-        let side = format!("git/{id}/side");
-        let side = IconButton::new(look, side, &icons::COLUMNS_2, "Side by Side")
-            .on(self.is_side)
-            .on_press(|app: &mut App| app.toggle_diff_side())
-            .el();
-        let wrap = format!("git/{id}/wrap");
-        let wrap = IconButton::new(look, wrap, &icons::WRAP_TEXT, "Wrap Long Lines")
-            .on(self.wraps)
-            .on_press(move |app: &mut App| {
-                if let Some(changes) = changes_mut(app, id) {
-                    changes.wraps = !changes.wraps;
-                    changes.across = 0.0;
-                }
-            })
-            .el();
-        rune::row().gap(4.0).child(side).child(wrap)
     }
 
     fn change_below(&self, app: &App, id: Id, room: [f32; 2]) -> El {
@@ -197,6 +179,11 @@ impl Changes {
                     .zip(changes_mut(app, id))
                     .is_some_and(|(by, changes)| changes.move_across(by, room[0]))
             })
+    }
+
+    fn wrap(&mut self) {
+        self.wraps = !self.wraps;
+        self.across = 0.0;
     }
 
     fn move_across(&mut self, by: f32, width: f32) -> bool {

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use maia_base::files;
-use maia_base::work::{Cancel, lock, threads};
+use maia_base::work::{Cancel, lock, threads, together};
 
 /// Bytes read in one go.
 const PIECE: u64 = 1 << 20;
@@ -73,13 +73,7 @@ pub(super) fn run<R: Send>(
             }
         }
     };
-    let extra = threads(THREADS).min(count as usize).saturating_sub(1);
-    std::thread::scope(|scope| {
-        for _ in 0..extra {
-            scope.spawn(work);
-        }
-        work();
-    });
+    together(threads(THREADS).min(count as usize), work);
 }
 
 struct Order<R, T> {

@@ -11,7 +11,7 @@ use super::{Refused, Trash, last_part, named, short};
 use crate::branches::Stash;
 use crate::changed::{Change as What, ChangedFile};
 use crate::git::{Change, Git, Hooks, said, settled};
-use crate::paths::{from_git, to_git};
+use crate::paths::{list_from_git, to_git};
 use crate::words::name_some;
 
 /// The unstaged changes to one file, as the person saw them listed when they said that they
@@ -158,11 +158,8 @@ fn in_the_way(git: &Git, from: &str, to: &str) -> io::Result<Vec<String>> {
     // What only changes there can be gone from the branch here, so more than the new ones count.
     let args = ["diff-tree", "-r", "-z", "--no-renames", "--name-only"];
     let coming = git.ask(args.into_iter().chain(["--diff-filter=d", from, to]))?;
-    let coming: Vec<PathBuf> = coming
-        .split(|&byte| byte == 0)
-        .filter(|name| !name.is_empty())
-        .filter_map(|name| occupied(git, &from_git(name)))
-        .collect();
+    let coming = list_from_git(&coming).filter_map(|path| occupied(git, &path));
+    let coming: Vec<PathBuf> = coming.collect();
     if coming.is_empty() {
         return Ok(Vec::new());
     }

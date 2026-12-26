@@ -5,6 +5,7 @@
 //! it is read in the background, so output of any speed costs a frame's work and no more.
 
 mod draw;
+mod find;
 mod keys;
 mod pane;
 mod paste;
@@ -301,51 +302,6 @@ impl App {
         if std::mem::take(&mut terminal.has_keys) {
             tx.blur();
         }
-    }
-
-    /// Opens the search, with the text selected in it.
-    pub(crate) fn find_in_terminal(&mut self, tx: &mut Tx) {
-        let Some(shell) = self.terminal.shells.shown() else {
-            return;
-        };
-        let chosen = shell.selected_text().filter(|text| !text.contains('\n'));
-        let search = shell.search.get_or_insert_with(Search::default);
-        if let Some(chosen) = chosen {
-            search.set_query(chosen);
-        }
-        let mut edit = TextEdit::new(search.query());
-        (edit.anchor, edit.focus) = (0, edit.text.len());
-        self.terminal.find = Some(edit);
-        self.terminal.stale = true;
-        tx.focus_when_shown(FIND, false);
-    }
-
-    /// Closes the search and goes back to typing.
-    pub(crate) fn end_terminal_search(&mut self, tx: &mut Tx) {
-        self.terminal.find = None;
-        if let Some(shell) = self.terminal.shells.shown() {
-            shell.search = None;
-        }
-        self.type_in_terminal(tx);
-    }
-
-    /// What is searched for was changed.
-    fn terminal_query(&mut self) {
-        let Terminal { shells, find, .. } = &mut self.terminal;
-        if let (Some(shell), Some(edit)) = (shells.shown(), find) {
-            shell
-                .search
-                .get_or_insert_with(Search::default)
-                .set_query(edit.text.as_str());
-        }
-        self.terminal.stale = true;
-    }
-
-    fn step_terminal_search(&mut self, forward: bool) {
-        if let Some(shell) = self.terminal.shells.shown() {
-            shell.step_search(forward);
-        }
-        self.terminal.stale = true;
     }
 
     /// Opens what the link under the pointer leads to.

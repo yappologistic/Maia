@@ -161,6 +161,15 @@ pub fn late(look: &Look, el: El) -> El {
         .enter_in_instant()
 }
 
+/// The arrow of something that folds: down over what it holds, to the side of what is hidden.
+pub fn chevron(is_open: bool) -> &'static Icon {
+    if is_open {
+        &icons::CHEVRON_DOWN
+    } else {
+        &icons::CHEVRON_RIGHT
+    }
+}
+
 /// How much of something there is, from 0 to 1.
 pub fn meter(look: &Look, share: f32, color: Color) -> El {
     let share = share.clamp(0.0, 1.0);

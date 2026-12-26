@@ -43,6 +43,23 @@ pub(super) fn decode_icon(bytes: &[u8], most: u32) -> Option<Raw> {
     Some(Raw::plain(rgba, size))
 }
 
+/// As many colours as `count`, each in as many bytes as `entry`.
+fn palette(bytes: Option<&[u8]>, entry: usize, count: usize) -> Vec<[u8; 4]> {
+    let colour = |entry: &[u8]| match *entry {
+        [blue, green, red, ..] => [red, green, blue, 255],
+        _ => [0, 0, 0, 255],
+    };
+    let entries = bytes.unwrap_or_default().chunks_exact(entry);
+    entries.take(count).map(colour).collect()
+}
+
+/// The masks that are written at `at`.
+fn masks(bytes: &[u8], at: usize, has_alpha: bool) -> Option<[u32; 4]> {
+    let alpha = if has_alpha { bytes.le32(at + 12)? } else { 0 };
+    let [red, green, blue] = [bytes.le32(at)?, bytes.le32(at + 4)?, bytes.le32(at + 8)?];
+    Some([red, green, blue, alpha])
+}
+
 impl Layout {
     fn read(bytes: &[u8], header: usize, pixels: Option<usize>) -> Option<Self> {
         let header_size = bytes.le32(header)? as usize;
@@ -73,13 +90,7 @@ impl Layout {
                 0 => 1 << depth,
                 count => count.min(1 << depth),
             };
-            let at = header + header_size;
-            let colours = bytes.get(at..).unwrap_or_default().chunks_exact(entry);
-            let colour = |entry: &[u8]| match *entry {
-                [blue, green, red, ..] => [red, green, blue, 255],
-                _ => [0, 0, 0, 255],
-            };
-            colours.take(count as usize).map(colour).collect()
+            palette(bytes.get(header + header_size..), entry, count as usize)
         } else {
             vec![]
         };
@@ -90,17 +101,7 @@ impl Layout {
             _ => {
                 // In the header when it is long enough for them, else right behind it.
                 let at = header + if header_size >= 52 { 40 } else { header_size };
-                let alpha = if header_size >= 56 || packing == 6 {
-                    bytes.le32(at + 12)?
-                } else {
-                    0
-                };
-                [
-                    bytes.le32(at)?,
-                    bytes.le32(at + 4)?,
-                    bytes.le32(at + 8)?,
-                    alpha,
-                ]
+                masks(bytes, at, header_size >= 56 || packing == 6)?
             }
         };
         let behind = header + header_size + palette.len() * entry;

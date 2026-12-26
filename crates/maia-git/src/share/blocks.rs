@@ -12,7 +12,7 @@ use maia_base::work::Cancel;
 
 use crate::diff::is_text;
 use crate::git::{Git, settled};
-use crate::paths::{self, from_git};
+use crate::paths::{self, list_from_git};
 use crate::repository::Repository;
 
 /// A file is cut after so many bytes; a chat or an issue takes no more.
@@ -190,10 +190,7 @@ fn known_files(repository: &Repository, folder: &Path) -> io::Result<Vec<PathBuf
         tool.arg(within)
     };
     let told = settled(tool.run()?)?;
-    let files = told
-        .split(|&byte| byte == 0)
-        .filter(|name| !name.is_empty())
-        .map(from_git)
+    let files = list_from_git(&told)
         .filter(|file| !is_hidden(file.strip_prefix(within).unwrap_or(file)))
         .filter_map(|file| repository.inside(&file))
         .filter(|file| fs::symlink_metadata(file).is_ok_and(|about| about.is_file()));

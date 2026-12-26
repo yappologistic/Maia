@@ -6,7 +6,7 @@ use maia_config::Command;
 use maia_fs::listing::Item;
 use maia_fs::look::Column;
 use maia_fs::view::{Row, View};
-use maia_ui::{IconButton, Look, icons, line, style};
+use maia_ui::{IconButton, Look, chevron, icons, line, style};
 use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use super::named::{APART, named};
@@ -409,12 +409,13 @@ fn names(
         0.0
     };
     let within = (!tab.is_tree() && item.depth() > 0).then(|| {
-        let folder = item.folder().display().to_string();
+        // The sign keeps it apart from a name that has spaces in it.
+        let folder = format!("› {}", item.folder().display());
         line(folder, style::META, c.faint)
             .truncate_head()
             .shrink()
             .min_w(0.0)
-            .ml(4.0)
+            .ml(8.0)
     });
     let marks = tags(app, tab, id, false, inks.more);
     rune::row()
@@ -425,7 +426,7 @@ fn names(
         .children(opens)
         .child(named(app, panel.id, tab, (id, item), high, inks))
         .children(within)
-        .children(crate::find::found_line(app, tab, id, inks.more))
+        .children(crate::find::found_line(tab, id, inks))
         .child(rune::row().gap(3.0).pl(8.0).items_center().children(marks))
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id))
@@ -442,11 +443,6 @@ fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32) -> El {
         return place;
     };
     let open = tab.open.contains(&path);
-    let sign = if open {
-        &icons::CHEVRON_DOWN
-    } else {
-        &icons::CHEVRON_RIGHT
-    };
     let panel = panel.id;
     place
         .key("arrow")
@@ -461,7 +457,7 @@ fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32) -> El {
                 app.unfold(panel, &path, !open);
             }
         })
-        .child(rune::icon(sign, 13.0).color(look.colors.faint))
+        .child(rune::icon(chevron(open), 13.0).color(look.colors.faint))
 }
 
 /// The tags of an item: a dot for each colour, and the words when there is a column for them.

@@ -1,5 +1,6 @@
 //! Folders and files as signs: a line in a list, a sheet of paper in a grid.
 
+use maia_theme::between;
 use rune::{Color, El, Icon};
 
 use crate::look::Look;
@@ -95,10 +96,11 @@ pub fn file_sign(look: &Look, sign: &FileSign, size: f32, word: Paper) -> El {
             .color(color)
             .pin(Some(0.0), Some(0.0), None, None)
     };
-    let ground = if c.dark {
-        c.sheet.mix(c.ink, 0.13)
+    // The paper has a little of the colour, so that kinds can be told apart from afar.
+    let (ground, edge) = if c.dark {
+        (c.sheet.mix(hue, 0.24), hue.alpha(0.4))
     } else {
-        c.sheet
+        (c.sheet.mix(hue, 0.07), hue.alpha(0.45))
     };
     let word = word.filter(|_| size >= 56.0).map(|word| {
         let font = rune::TextStyle::new((size * 0.115).max(8.0), 700.0);
@@ -108,16 +110,13 @@ pub fn file_sign(look: &Look, sign: &FileSign, size: f32, word: Paper) -> El {
         .pin(Some(0.0), Some(size * 0.26), Some(0.0), Some(size * 0.1))
         .center()
         .gap(size * 0.05)
-        .child(rune::icon(sign.icon, size * 0.36).color(hue))
+        .child(rune::icon(sign.icon, size * 0.4).color(hue))
         .children(word);
     rune::el()
         .size(size, size)
         .child(layer(&PAPER, ground))
-        .child(layer(
-            &PAPER_EDGE,
-            c.ink.alpha(if c.dark { 0.22 } else { 0.28 }),
-        ))
-        .child(layer(&PAPER_FOLD, c.ink.alpha(0.13)))
+        .child(layer(&PAPER_EDGE, edge))
+        .child(layer(&PAPER_FOLD, hue.alpha(0.3)))
         .child(middle)
 }
 
@@ -126,7 +125,7 @@ pub fn file_sign(look: &Look, sign: &FileSign, size: f32, word: Paper) -> El {
 pub fn folder_sign(look: &Look, size: f32, tint: Option<Color>, sign: Option<&'static Icon>) -> El {
     let c = &look.colors;
     let tint = tint.unwrap_or(c.accent);
-    let front = tint.mix(Color::WHITE, if c.dark { 0.12 } else { 0.38 });
+    let front = between(tint, Color::WHITE, if c.dark { 0.25 } else { 0.5 });
     let back = tint.mix(Color::BLACK, if c.dark { 0.22 } else { 0.04 });
     let layer = |icon: &'static Icon, color: Color| {
         rune::icon(icon, size)

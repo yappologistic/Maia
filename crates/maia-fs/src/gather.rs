@@ -2,6 +2,7 @@
 //! everything below one.
 
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use maia_base::Wake;
 use maia_base::folder::{self, Kind, Names};
-use maia_base::work::{Cancel, CancelOnDrop, Pool, start, threads};
+use maia_base::work::{Cancel, CancelOnDrop, Pool, split, start};
 
 use crate::listing::{About, Batch, Builder};
 use crate::sys::about::about;
@@ -19,7 +20,7 @@ use crate::walk::{Folder, Options, on_virtual, walk};
 /// costs some 70 bytes.
 pub const MOST: u32 = 4_000_000;
 /// Files of one folder asked about by one thread; fewer are not worth a second one.
-const SHARE: usize = 2_000;
+const SHARE: u32 = 2_000;
 /// Items sent on together while more are being found.
 const TOGETHER: usize = 8_192;
 /// Results nobody took yet, before those finding more wait.
@@ -31,30 +32,20 @@ pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
     let open = folder::Folder::open(path, true)?;
     let mut names = Names::default();
     names.read(&open)?;
-    let count = threads(8).min(names.len().div_ceil(SHARE)).max(1);
-    let share = names.len().div_ceil(count).max(1);
-    let ask = |part: usize| {
-        let range = part * share..((part + 1) * share).min(names.len());
+    let ask = |range: Range<u32>| {
         // One that is gone by now is left out.
         let one = |index| Some((index, about(&open, &names, index).ok()?));
+        let range = range.start as usize..range.end as usize;
         range.filter_map(one).collect::<Vec<_>>()
     };
     let mut builder = Builder::default();
     // What is shown in a hidden folder that was opened is not hidden itself.
     let is_hidden = !below.as_os_str().is_empty() && open.is_hidden();
     builder.folder(below, is_hidden);
-    std::thread::scope(|scope| {
-        let others: Vec<_> = (1..count)
-            .map(|part| scope.spawn(move || ask(part)))
-            .collect();
-        let parts = std::iter::once(ask(0));
-        let others = others
-            .into_iter()
-            .map(|other| other.join().unwrap_or_default());
-        for (index, about) in parts.chain(others).flatten() {
-            builder.item(names.name(index), &about);
-        }
-    });
+    let count = u32::try_from(names.len()).unwrap_or(u32::MAX);
+    for (index, about) in split(count, SHARE, ask).into_iter().flatten() {
+        builder.item(names.name(index), &about);
+    }
     Ok(builder.finish())
 }
 
@@ -375,7 +366,7 @@ mod tests {
         }
         assert_eq!(
             read_folder(&root, Path::new("")).unwrap().len(),
-            3 * SHARE + 2
+            3 * SHARE as usize + 2
         );
         assert!(read_folder(&root.join("top"), Path::new("")).is_err());
     }

@@ -21,7 +21,7 @@ use std::sync::Arc;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
-use maia_ui::{Inks, Look, dot, found, icons, style};
+use maia_ui::{Inks, Look, chevron, dot, found, style};
 use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
@@ -230,14 +230,19 @@ pub fn about_item(app: &App, tab: &Tab, id: u32, item: &Item<'_>) -> String {
 
 /// A name with the letters that the filter found in the accent.
 pub fn name_text(app: &App, tab: &Tab, item: &Item<'_>, font: rune::TextStyle, inks: Inks) -> El {
+    let (name, places) = name_found(app, tab, item);
+    found(&name, &places, font, inks)
+}
+
+/// The name as it is shown, and which of its letters the filter found.
+fn name_found(app: &App, tab: &Tab, item: &Item<'_>) -> (String, Vec<usize>) {
     let name = name_of(item, app.settings.show_ext);
     let typed = tab.filter.text.as_str();
     let places = (!typed.is_empty())
         .then(|| Needle::new(&tab.wanted().words).places(&name))
         .flatten()
-        .filter(|(_, places)| !places.is_empty());
-    let places = places.map(|(_, places)| places).unwrap_or_default();
-    found(&name, &places, font, inks)
+        .map(|(_, places)| places);
+    (name, places.unwrap_or_default())
 }
 
 /// A dot for each colour that the file at `path` was given.
@@ -297,11 +302,7 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
     };
     let c = &look.colors;
     let label = group.label.clone();
-    let sign = if group.closed {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_DOWN
-    };
+    let sign = chevron(!group.closed);
     let fold = {
         let label = label.clone();
         move |app: &mut App, _: &mut Tx| {
@@ -394,9 +395,7 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
             app.ribbon_moved(on, &at);
             tx.live_only();
         });
-    // What is found later may belong before what is there. That stays under the eyes of whoever
-    // has moved the list, and everyone else sees the first of all.
-    with_bars(look, el.scroll_anchor_off_top(), ways)
+    with_bars(look, el, ways)
 }
 
 #[cfg(test)]

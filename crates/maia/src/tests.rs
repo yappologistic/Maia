@@ -585,9 +585,10 @@ impl Stage {
 
     /// Whether these words are on screen.
     pub fn shows(&self, words: &str) -> bool {
-        self.window
-            .elements()
-            .iter()
-            .any(|el| !el.exiting && el.text.as_ref().is_some_and(|text| text.contains(words)))
+        // Where a line may end within a name is not seen.
+        let has = |text: &str| text.contains(words) || text.replace('\u{200b}', "").contains(words);
+        let elements = self.window.elements();
+        let mut texts = elements.iter().filter(|el| !el.exiting);
+        texts.any(|el| el.text.as_ref().is_some_and(|text| has(text)))
     }
 }

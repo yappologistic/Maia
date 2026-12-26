@@ -1,20 +1,16 @@
 //! The files that are staged and those that are not.
 
-use std::path::Path;
-
 use maia_git::changed::ChangedFile;
 use maia_git::work::List;
-use maia_ui::{Button, IconButton, Kind, Look, check, empty, icons, line, spinner, style};
+use maia_ui::{Button, IconButton, Kind, Look, check, chevron, empty, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx};
 
 use super::deeds::Deed;
 use super::{Changes, Line};
 use crate::app::App;
-use crate::git::page::{changes_mut, changes_of};
-use crate::git::reader::{counts, file_name, in_words, letter, sign};
+use crate::git::page::{changes_mut, changes_of, with_changes};
+use crate::git::parts::{HIGH, counts, file_name, in_words, kind, letter, option};
 use crate::panels::Id;
-
-const HIGH: f32 = 30.0;
 
 /// The key of the viewport.
 pub fn key(id: Id) -> String {
@@ -60,11 +56,7 @@ impl Changes {
                 "Amend the Last Commit",
             )
             .kind(Kind::Quiet)
-            .on_press(move |app: &mut App, _: &mut Tx| {
-                if let Some(changes) = changes_mut(app, id) {
-                    changes.page.amend(true);
-                }
-            });
+            .on_press(with_changes(id, move |changes| changes.page.amend(true)));
             let has_commit = self.page.work().is_some_and(|work| work.head.is_some());
             return place.child(empty(
                 look,
@@ -126,11 +118,6 @@ impl Changes {
         };
         let place = list as usize;
         let folded = self.folded.get(place).copied().unwrap_or_default();
-        let icon = if folded {
-            &icons::CHEVRON_RIGHT
-        } else {
-            &icons::CHEVRON_DOWN
-        };
         let fold = rune::row()
             .key(format!("git/{id}/list/{place}"))
             .h(26.0)
@@ -141,7 +128,7 @@ impl Changes {
             .role("button")
             .expanded(!folded)
             .label(format!("{name}, {many}"))
-            .child(rune::icon(icon, 14.0).color(c.quiet))
+            .child(rune::icon(chevron(!folded), 14.0).color(c.quiet))
             .child(line(name, style::HEAD, c.quiet))
             .child(line(many.to_string(), style::META, c.quiet));
         let fold = look.answers(fold, None).on_press(move |app: &mut App| {
@@ -184,19 +171,12 @@ impl Changes {
         has_keys: bool,
     ) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let is_at = self
             .at
             .as_ref()
             .is_some_and(|(l, path)| *l == list && *path == file.path);
-        let ground = match (is_at, has_keys) {
-            (true, true) => Some(c.selected),
-            (true, false) => Some(c.hover),
-            _ => None,
-        };
         let name = file.shown();
         let discard = (list == List::Unstaged).then(|| discard(look, id, at, &name));
-        let kind = sign(Path::new(&file.path));
         let numbers = file.lines.map(|lines| counts(look, lines));
         let row = rune::row()
             .key(format!("git/{id}/changed/{}/{at}", list as usize))
@@ -208,24 +188,15 @@ impl Changes {
             .items_center()
             .radius(look.corner(style::CONTROL))
             .hover_group()
-            .role("option")
-            .a11y_selected(is_at)
-            .focusable(true)
-            .tab_index(-1)
-            .no_focus_ring()
             .label(in_words(file))
             .child(tick(look, id, (list, at), &name))
             .child(letter(look, file.change, &file.explained()))
-            .child(rune::icon(kind.icon, 16.0).color(kind.color(look)))
+            .child(kind(look, &file.path))
             .child(file_name(look, file, true, width.max(360.0)))
             .child(rune::el().grow(1.0))
             .children(discard)
             .children(numbers.into_iter().flatten());
-        let row = match ground {
-            Some(ground) => row.fill(ground),
-            None => row.hover_fill(c.hover),
-        };
-        let row = row
+        let row = option(look, row, is_at, has_keys)
             .on_press(move |app: &mut App| app.work_file_pressed(id, list, at))
             .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
                 app.work_file_menu(id, list, at, tx);

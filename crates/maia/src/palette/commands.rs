@@ -182,7 +182,7 @@ impl App {
 }
 
 /// The buttons of the row of `command`, there while the hand or the keyboard is at it.
-fn buttons(app: &App, command: Command, marked: bool) -> El {
+fn buttons(app: &App, command: Command, Shown { marked, inks, .. }: Shown<'_>) -> El {
     let look = &app.look;
     let id = command.info().id;
     let starred = app.is_starred(command);
@@ -202,7 +202,7 @@ fn buttons(app: &App, command: Command, marked: bool) -> El {
             });
         });
     if starred {
-        star = star.ink(look.colors.accent_text);
+        star = star.ink(inks.found);
     }
     let keys = IconButton::new(
         look,
@@ -259,7 +259,6 @@ impl Finds for Commands {
     fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
         let Shown { typed, inks, .. } = shown;
         let look = &app.look;
-        let c = &look.colors;
         let command = match self.lines.get(at) {
             Some(Line::One(command, _)) => *command,
             Some(Line::Head(name, count)) => return finder::heading(app, name, *count),
@@ -275,9 +274,9 @@ impl Finds for Commands {
             Inks { name: ink, ..inks },
         );
         let alias = app.saved.aliases.get(info.id);
-        let alias = alias.map(|alias| badge(look, alias.clone(), c.accent_text).a11y_hidden());
+        let alias = alias.map(|alias| badge(look, alias.clone(), inks.found).a11y_hidden());
         let on = (app.is_on(command) == Some(true))
-            .then(|| rune::icon(&icons::CHECK, 14.0).color(c.accent_text));
+            .then(|| rune::icon(&icons::CHECK, 14.0).color(inks.found));
         let across = !typed.is_empty() && self.shelf == Shelf::All;
         let of = across.then(|| line(info.category.title(), style::META, inks.more).a11y_hidden());
         let caps = app.keymap.bindings(command).iter().take(2).map(|binding| {
@@ -294,7 +293,7 @@ impl Finds for Commands {
         .chain(alias)
         .chain(on)
         .chain(of)
-        .chain([rune::spacer(), buttons(app, command, shown.marked), caps]);
+        .chain([rune::spacer(), buttons(app, command, shown), caps]);
         Row::new(info.title, parts.collect())
     }
 

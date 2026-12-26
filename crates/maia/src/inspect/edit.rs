@@ -375,12 +375,11 @@ impl Show for Editing {
             (true, false) => search::BAR,
             _ => 0.0,
         };
-        let size = [at.size[0], (at.size[1] - above).max(0.0)];
         rune::col()
             .size(at.size[0], at.size[1])
             .children(bar)
             .children(row)
-            .child(self.editor(app, Place { size, ..at }))
+            .child(self.editor(app, at.below(above)))
     }
 
     fn bar(&self, app: &App, at: Place) -> Vec<El> {
