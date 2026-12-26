@@ -9,6 +9,7 @@ use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
 use crate::job::name_of;
+use crate::place::Place;
 use crate::sys::administrator as system;
 
 /// What is done as administrator.
@@ -59,7 +60,22 @@ impl Errand {
         format!("{what} as administrator")
     }
 
+    /// What will not be where it was.
+    fn going(&self) -> &[PathBuf] {
+        match self {
+            Self::Move(paths, _) | Self::Delete(paths) => paths,
+            Self::Rename(from, _) => std::slice::from_ref(from),
+            _ => &[],
+        }
+    }
+
     pub(crate) fn run(&self, tools: &Tools, cancel: &Cancel) -> io::Result<()> {
+        for path in self.going() {
+            // What only an administrator can see is not one of those.
+            if let Ok(about) = Place::new(path).and_then(|at| at.look()) {
+                about.may_go()?;
+            }
+        }
         system::carry_out(self, tools, cancel)
     }
 }

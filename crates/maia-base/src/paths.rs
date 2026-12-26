@@ -93,6 +93,11 @@ pub fn cache_dir() -> PathBuf {
     cache_home().join(places::OUR_CACHE)
 }
 
+/// The small pictures of files. Where all programs of the desktop share them, it is that folder.
+pub fn thumbnails() -> PathBuf {
+    places::thumbnails(&cache_home())
+}
+
 /// A folder that everybody has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[expect(missing_docs, reason = "they say what they are for")]

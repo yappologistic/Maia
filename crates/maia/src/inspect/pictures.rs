@@ -128,8 +128,8 @@ impl Pictures {
             .collect();
         let maker = Arc::new(Maker::new(Sources {
             tools: around.tools.clone(),
-            shared: around.cache.join("thumbnails"),
-            scratch: around.cache.join("maia/making"),
+            shared: around.thumbnails.clone(),
+            scratch: around.ours.join("making"),
             data,
             type_of: Arc::new(move |name| {
                 let types = types.types();

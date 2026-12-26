@@ -1,8 +1,8 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use maia_base::work::Cancel;
+use maia_testkit::{lend, stand_in};
 
 use super::*;
 use crate::ffmpeg;
@@ -77,9 +77,8 @@ fn files_of_one_kind_can_become_what_there_are_programs_for() {
         one_of_each.iter().all(|names| of(names).is_empty()),
         "no program is there"
     );
-    for name in ["convert", "ffmpeg", "pdfunite", "pdfseparate"] {
-        fs::write(f.path(name), "").unwrap();
-        fs::set_permissions(f.path(name), fs::Permissions::from_mode(0o755)).unwrap();
+    for name in ["magick", "ffmpeg", "pdfunite", "pdfseparate"] {
+        stand_in(f.root(), name, "");
     }
     assert_eq!(of(&["a.PNG"]), [Jpg, Webp, PicturePdf]);
     assert_eq!(of(&["a.jpeg", "b.jpg"]), [Png, Webp, PicturePdf]);
@@ -214,8 +213,7 @@ fn a_heic_goes_through_libheif_when_imagemagick_can_not() {
     }
     let bin = f.folder("bin");
     let name = magick::command(&Tools::system()).unwrap();
-    let real = Tools::system().find(name).unwrap();
-    std::os::unix::fs::symlink(real, bin.join(name)).unwrap();
+    assert!(lend(&bin, name));
     let decoded = f.path("decoded.png");
     fs::write(f.path("phone.heic"), b"\0\0\0\x18ftypheic\0\0\0\0mif1heic").unwrap();
     let engine = crate::Engine::new(
@@ -229,9 +227,8 @@ fn a_heic_goes_through_libheif_when_imagemagick_can_not() {
             .wait()
     };
     assert_eq!(run().problems.len(), 1);
-    let script = format!("#!/bin/sh\n/bin/cp '{}' \"$2\"\n", decoded.display());
-    fs::write(bin.join("heif-dec"), script).unwrap();
-    fs::set_permissions(bin.join("heif-dec"), fs::Permissions::from_mode(0o755)).unwrap();
+    let script = format!("/bin/cp '{}' \"$2\"", decoded.display());
+    stand_in(&bin, "heif-dec", &script);
     let outcome = run();
     assert_eq!(made(&outcome), ["phone.jpg"], "{:?}", outcome.problems);
     assert!(

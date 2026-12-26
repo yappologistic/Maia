@@ -6,7 +6,11 @@ use crate::testing::{Folder, sample, wait};
 /// Pictures on the first, third and tenth of May 2024 by when their files changed, and one that
 /// says itself that it was taken on the first of June.
 fn calendar(folder: &Folder) -> Calendar {
-    let facts = Facts::new(Tools::stand_ins(folder), folder.join("facts"), Wake::none());
+    let facts = Facts::new(
+        &Tools::stand_ins(folder),
+        folder.join("facts"),
+        Wake::none(),
+    );
     let shot = |name: &str, day| Shot {
         path: folder
             .file(

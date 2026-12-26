@@ -211,7 +211,7 @@ pub fn day_text(day: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{TOP, Tree};
+    use crate::testing::{self, Tree};
 
     const GB: u64 = 1 << 30;
 
@@ -268,7 +268,8 @@ mod tests {
         assert!(folder.starts_with(&top));
         let used = days(&book, &top)[0].used;
         assert!(used <= total);
-        assert_eq!(super::top(Path::new(TOP)), Path::new(TOP));
+        let whole = testing::top();
+        assert_eq!(super::top(Path::new(&whole)), Path::new(&whole));
     }
 
     #[cfg(target_os = "linux")]

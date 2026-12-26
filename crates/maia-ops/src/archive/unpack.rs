@@ -114,8 +114,9 @@ pub(super) fn unpack(
     }
 }
 
-/// What was unpacked at `path` in the folder of `inside`. No link on the way is followed: an archive could have
-/// one that leads into the person's own files, which would then be moved away as if unpacked.
+/// What was unpacked at `path` in the folder of `inside`. No link on the way is followed: an
+/// archive could have one that leads into the person's own files, which would then be moved away as
+/// if unpacked.
 pub(super) fn found(inside: &Place, path: &Path) -> io::Result<Place> {
     let mut parts = path.components().map(|part| match part {
         Component::Normal(name) => Ok(name),

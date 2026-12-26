@@ -1,6 +1,6 @@
 # Maia
 
-A fast, keyboard-first file manager for Linux, written in Rust with
+A fast, keyboard-first file manager for Linux, Windows and macOS, written in Rust with
 [Rune](https://github.com/anomalyco/rune). One file of about 27 MB with split panels, tabs,
 live filtering, previews, git and background file operations. It opens in about a tenth of a second and
 stands still, drawing nothing, while nothing changes.
@@ -15,32 +15,41 @@ stands still, drawing nothing, while nothing changes.
 
 ## Install
 
-You need a Wayland or X11 desktop and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36
-and later). Maia draws with Vulkan, and by itself where there is none, such as in a virtual machine or
-over a remote desktop. The
-[latest release](https://github.com/yappologistic/Maia/releases/latest) has each of
-these for x86_64 and ARM64:
+The [latest release](https://github.com/yappologistic/Maia/releases/latest) has these, each for x86_64
+and ARM64:
 
-| Package | For |
-|---|---|
-| `maia_VERSION_amd64.deb` | Debian, Ubuntu, Mint, Pop!_OS: `sudo apt install ./maia_*.deb` |
-| `maia-VERSION-1.x86_64.rpm` | Fedora, RHEL, openSUSE: `sudo dnf install ./maia-*.rpm` |
-| `maia-VERSION-1-x86_64.pkg.tar.zst` | Arch, Manjaro, EndeavourOS: `sudo pacman -U maia-*.pkg.tar.zst` |
-| `Maia-VERSION-x86_64.AppImage` | any distribution: make it executable and run it |
-| `maia-VERSION-linux-x86_64.tar.gz` | unpack and run `install.sh` (to `~/.local`, or `/usr/local` as root) |
-| `maia-linux-x86_64` | the program alone: run it with `--install` |
+| | File | How |
+|---|---|---|
+| **Windows** 10 (1809), 11 | `Maia-VERSION-windows-x86_64-setup.exe` | run it: it installs for you alone, without an administrator |
+| | `Maia-VERSION-windows-x86_64.zip` | unpack it anywhere and run `maia.exe` |
+| **macOS** 13 and later | `Maia-VERSION-macos.dmg` | open it and drag Maia to Applications |
+| **Debian**, Ubuntu, Mint, Pop!_OS | `maia_VERSION_amd64.deb` | `sudo apt install ./maia_*.deb` |
+| **Fedora**, RHEL, openSUSE | `maia-VERSION-1.x86_64.rpm` | `sudo dnf install ./maia-*.rpm` |
+| **Arch**, Manjaro, EndeavourOS | `maia-VERSION-1-x86_64.pkg.tar.zst` | `sudo pacman -U maia-*.pkg.tar.zst` |
+| **Any Linux** | `Maia-VERSION-x86_64.AppImage` | make it executable and run it |
+| | `maia-VERSION-linux-x86_64.tar.gz` | unpack and run `install.sh` (to `~/.local`, or `/usr/local` as root) |
+| | `maia-linux-x86_64` | the program alone: run it with `--install` |
+
+Maia is not signed with a paid certificate, so Windows and macOS ask before they start it the first time.
+[docs/platforms.md](docs/platforms.md) says how to answer, what Maia writes to a computer, how it is
+removed, and what differs between the systems.
+
+Linux needs a Wayland or X11 desktop and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and
+later). Maia draws with Vulkan there, and by itself where there is none, such as in a virtual machine or
+over a remote desktop.
 
 To build it yourself you need [rustup](https://rustup.rs), which fetches the right Rust, and a C
-linker:
+linker (on Windows the Build Tools for Visual Studio, on macOS `xcode-select --install`):
 
 ```bash
 git clone https://github.com/yappologistic/Maia.git
 cd Maia
 cargo build --release
-./target/release/maia --install
 ```
 
-`--install` puts Maia in `~/.local/bin` and your app launcher, and `--uninstall` takes
+### On Linux
+
+`./target/release/maia --install` puts Maia in `~/.local/bin` and your app launcher, and `--uninstall` takes
 it out again. To have other apps open folders in Maia, turn on
 Options > System > Open folders in Maia, or run `maia --set-default`.
 
@@ -53,6 +62,8 @@ and GTK 4.18 or later ask the portal by themselves; Firefox does with
 xdg-desktop-portal older than 1.20.1 finds Maia only when it came from the .deb or .rpm.
 The dialog's window class is `io.github.yappologistic.Maia.Picker`, for a window rule
 that floats it.
+
+### Programs it works with
 
 Maia uses these when they are installed and works without them: `bsdtar` and `7z`
 (archives), `ffmpeg` (video, sound, music tags), poppler (PDFs), LibreOffice (Office

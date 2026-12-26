@@ -12,12 +12,11 @@
 //!   the change would run are on that list like everything else: see [`crate::hooks`].
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use maia_base::names::from_bytes;
+use maia_base::names::borrowed;
 use maia_base::paths::real;
 use maia_base::tool::Tool;
 
@@ -261,9 +260,9 @@ impl Settings {
 
     /// What to set over the settings so that no filter of the repository's own runs, nor any
     /// other of its programs that git starts unasked.
-    fn quieted(&self, filters: Filters) -> Vec<(OsString, &'static str)> {
+    fn quieted(&self, filters: Filters) -> Vec<(Vec<u8>, &'static str)> {
         let mut over = Vec::new();
-        let mut set = |name: Vec<u8>, value| over.push((from_bytes(name), value));
+        let mut set = |name: Vec<u8>, value| over.push((name, value));
         // A filter of the person's own is not safe either when the repository tells it what to run.
         let lfs = self
             .own()
@@ -443,6 +442,9 @@ pub(crate) fn quiet_git(
     let mut count = before.and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
     let mut tool = plain_git(repository)?;
     for (name, value) in settings.quieted(filters) {
+        // One that cannot be told to git as it is would stay as the repository has it.
+        let name =
+            borrowed(&name).ok_or_else(|| odd("One of its settings has a name that is no text"))?;
         tool = tool
             .env(&format!("GIT_CONFIG_KEY_{count}"), name)
             .env(&format!("GIT_CONFIG_VALUE_{count}"), value);

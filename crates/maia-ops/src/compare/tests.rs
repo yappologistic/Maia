@@ -1,5 +1,6 @@
 use std::fs;
-use std::os::unix::fs::symlink;
+
+use maia_testkit::link;
 
 use super::*;
 use crate::fixture::{Fixture, tree};
@@ -56,7 +57,9 @@ fn one_folder_in_the_other_plans_nothing() {
     let f = Fixture::new("inside");
     f.write("photos/2026/a.jpg", "a");
     f.write("photos-old/b.jpg", "b");
-    symlink(f.path("photos/2026"), f.path("this-year")).unwrap();
+    if !link(f.path("photos/2026"), &f.path("this-year")) {
+        return;
+    }
     let paths = ["photos", "this-year", "photos-old"].map(|name| f.path(name));
     let [photos, year, old] = &paths;
     assert!(one_inside_other(photos, year) && one_inside_other(year, photos));
@@ -122,7 +125,9 @@ fn a_file_cut_off_there_is_told_though_it_is_not_older() {
     dated(&f, "b/film", before);
     f.write("a/link", "a file here");
     dated(&f, "a/link", before);
-    symlink("same", f.path("b/link")).unwrap();
+    if !link("same", &f.path("b/link")) {
+        return;
+    }
     let (a, b) = (f.path("a"), f.path("b"));
     let plan = plan(&a, &b, &Cancel::new()).unwrap();
     let differs = ["film", "link", "newer there"].map(|name| b.join(name));
@@ -137,7 +142,9 @@ fn what_cannot_be_listed_is_neither_empty_nor_the_same() {
     f.write("b/music/y.flac", "y");
     let missing = f.path("a/music");
     // A folder by its name on one side that leads out: neither listed nor followed.
-    symlink(f.path("b"), &missing).unwrap();
+    if !link(f.path("b"), &missing) {
+        return;
+    }
     let cancel = Cancel::new();
     let gone = plan(&f.path("nowhere"), &f.path("b"), &cancel).unwrap();
     assert_eq!(gone.unreadable, [f.path("nowhere")]);
@@ -146,17 +153,26 @@ fn what_cannot_be_listed_is_neither_empty_nor_the_same() {
         differs(&f.path("nowhere"), &f.path("nowhere"), &cancel),
         Some(true)
     );
-    // As anyone but the administrator, who may read everything.
-    if !rustix::process::geteuid().is_root() {
-        use std::os::unix::fs::PermissionsExt;
-        fs::remove_file(&missing).unwrap();
-        f.write("a/music/x.flac", "x");
-        let shut = |mode| fs::set_permissions(&missing, fs::Permissions::from_mode(mode)).unwrap();
-        shut(0o000);
-        let plan = plan(&f.path("a"), &f.path("b"), &cancel).unwrap();
-        shut(0o755);
-        assert_eq!(plan.unreadable, [missing]);
-        assert!(plan.extra.is_empty() && plan.update.is_empty(), "{plan:?}");
-        assert_eq!(plan.copy.len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn what_may_not_be_read_is_not_taken_for_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    // The administrator may read everything.
+    if rustix::process::geteuid().is_root() {
+        return;
     }
+    let f = Fixture::new("shut");
+    f.write("a/top.txt", "t");
+    f.write("b/music/y.flac", "y");
+    f.write("a/music/x.flac", "x");
+    let missing = f.path("a/music");
+    let shut = |mode| fs::set_permissions(&missing, fs::Permissions::from_mode(mode)).unwrap();
+    shut(0o000);
+    let plan = plan(&f.path("a"), &f.path("b"), &Cancel::new()).unwrap();
+    shut(0o755);
+    assert_eq!(plan.unreadable, [missing]);
+    assert!(plan.extra.is_empty() && plan.update.is_empty(), "{plan:?}");
+    assert_eq!(plan.copy.len(), 1);
 }

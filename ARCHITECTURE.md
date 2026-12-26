@@ -17,7 +17,7 @@ the window. This page says what is where, what may use what, and what has to sta
 | `maia-text` | text: reading, changing, comparing, colouring, tables, trees, databases |
 | `maia-media` | pictures, films, sound, documents, fonts: thumbnails, previews, facts |
 | `maia-term` | the terminal: shells, what they print, what is typed |
-| `maia-desktop` | the Linux desktop: opening files, drives, shares, portals, updates |
+| `maia-desktop` | the desktop around it: opening files, drives, shares, portals, updates |
 | `maia-config` | settings, bookmarks, sessions, commands and their keys |
 | `maia-base` | what all of them need: paths, workers, running programs, writing files safely |
 | `maia-testkit` | folders for tests |
@@ -51,6 +51,23 @@ Views read state. They do not read files, start programs or wait for a lock that
   cancel, and an `Outcome` with a `Record` that undoes it. The interface never touches a file itself.
 - **Everything else** is an errand on a small pool, or an engine with a thread of its own. Each can be
   cancelled, each has a bound on what it keeps, and each is stopped by dropping it.
+
+## Linux, Windows and macOS
+
+The program is the same on each, and only folders called `sys` know which one it runs on. In such a folder
+`linux/`, `windows/` and `macos/` have the same modules with the same functions, `unix/` has what two of
+them share, and `sys/mod.rs` takes one. The rest of the crate calls these functions and never asks. `cargo
+xtask tidy` refuses the name of a system, and the crates that call one, everywhere else.
+
+- `maia-base/src/sys` is the foundation, and the only place with `unsafe`: an open folder, programs with
+  all they start, the confinement, the terminal, watching, what a disk is.
+- Other crates have a `sys` of their own for what only they do: the Recycle Bin in `maia-ops`, opening
+  files in `maia-desktop`.
+- `maia_base::can` has one constant for each thing that not every system can do. Whoever draws asks that
+  one, never which system it is, and a control that can do nothing is not on the screen.
+- `maia_base::words` has what a person calls things there: Trash or Recycle Bin, Finder or Explorer.
+
+What it does to a computer is held to the rules in [docs/platforms.md](docs/platforms.md).
 
 ## What must always hold
 

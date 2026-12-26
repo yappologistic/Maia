@@ -47,9 +47,8 @@ printf '# The garden\n\nWhat grows where.\n' > "$files/Readme.md"
 for name in Apples Beans Carrots Dill; do echo "$name" > "$files/$name.txt"; done
 cp assets/maia.png "$files/Pictures/Flower.png"
 
-RUNE_READY_DIR=$(native "$work/ready") HOME=$(native "$work/own") \
-  XDG_CONFIG_HOME=$(native "$work/own/config") XDG_DATA_HOME=$(native "$work/own/data") \
-  XDG_STATE_HOME=$(native "$work/own/state") XDG_CACHE_HOME=$(native "$work/own/cache") \
+own=$(native "$work/own")
+RUNE_READY_DIR=$(native "$work/ready") HOME=$own USERPROFILE=$own APPDATA=$own LOCALAPPDATA=$own \
   "$program" "$(native "$files")" > "$work/said" 2>&1 &
 running=$!
 

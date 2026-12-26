@@ -1,12 +1,13 @@
 //! Copies, checked byte for byte, with files that make trouble by their name.
 
-use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::time::Duration;
 
+use maia_testkit::{link, no_text, pipe};
+
 use super::*;
-use crate::fixture::{Fixture, unmount, until};
+use crate::fixture::{Disk, Fixture, until};
 use crate::job::state::State;
 
 /// A file named so has its first byte changed once it is copied, as a failing drive would.
@@ -48,7 +49,7 @@ pub(super) fn meddle(state: &State, to: Side<'_>, from: Side<'_>) -> io::Result<
 fn is_elsewhere(to: Side<'_>) -> bool {
     use std::os::fd::{AsFd, AsRawFd};
     let open = to.folder.as_fd().as_raw_fd();
-    let path = fs::read_link(format!("/proc/self/fd/{open}")).unwrap();
+    let path = std::fs::read_link(format!("/proc/self/fd/{open}")).unwrap();
     path.ends_with(ELSEWHERE)
 }
 
@@ -82,7 +83,9 @@ fn a_link_in_the_way_is_not_written_through() {
     let f = Fixture::new("planted");
     f.write("from.txt", "new");
     f.write("precious.txt", "precious");
-    std::os::unix::fs::symlink(f.path("precious.txt"), f.path("to.txt")).unwrap();
+    if !link(f.path("precious.txt"), &f.path("to.txt")) {
+        return;
+    }
     let failure = copy_one(&f, "from.txt", "to.txt", Purpose::Copy).unwrap_err();
     assert_eq!(failure.error.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(f.read("precious.txt"), "precious");
@@ -90,7 +93,7 @@ fn a_link_in_the_way_is_not_written_through() {
     assert!(f.path("to.txt").is_symlink());
     // Nor is a folder's name followed when it became a link after it was listed.
     f.write("secret/s.txt", "s");
-    std::os::unix::fs::symlink(f.path("secret"), f.path("folder")).unwrap();
+    assert!(link(f.path("secret"), &f.path("folder")));
     let copied = copy_one(&f, "folder", "copy", Purpose::Copy).unwrap();
     assert_eq!(copied.made.len(), 1);
     assert!(f.path("copy").is_symlink());
@@ -140,15 +143,10 @@ fn tree_of(f: &Fixture, name: &str) -> Vec<String> {
 fn what_is_not_a_file_is_left_out_and_said() {
     let f = Fixture::new("pipe");
     f.write("from/ok.txt", "ok");
-    let pipe = f.path("from/pipe");
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &pipe,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o644),
-        0,
-    )
-    .unwrap();
+    let at = f.path("from/pipe");
+    if !pipe(&at) {
+        return;
+    }
     let state = state();
     let copied = Copier::new(&state, Purpose::Copy, false, 2)
         .copy(&Piece {
@@ -163,7 +161,7 @@ fn what_is_not_a_file_is_left_out_and_said() {
     let problems = lock(&state.ledger).problems.clone();
     assert_eq!(problems.len(), 1);
     assert!(
-        problems[0].path == pipe && problems[0].text.contains("pipe"),
+        problems[0].path == at && problems[0].text.contains("pipe"),
         "{problems:?}"
     );
 }
@@ -173,17 +171,9 @@ fn a_full_disk_leaves_no_half_file() {
     // A disk of one megabyte, where this may be mounted.
     let f = Fixture::new("full");
     let small = f.folder("small");
-    let options = Some(c"size=1m");
-    let mounted = rustix::mount::mount(
-        "tmpfs",
-        &small,
-        "tmpfs",
-        rustix::mount::MountFlags::empty(),
-        options,
-    );
-    if mounted.is_err() {
+    let Some(disk) = Disk::small(&small, 1024) else {
         return;
-    }
+    };
     for n in 0..6 {
         f.write(&format!("from/{n}.bin"), &"x".repeat(300_000));
     }
@@ -191,10 +181,8 @@ fn a_full_disk_leaves_no_half_file() {
     let failure = copy_one(&f, "from", "small/to", Purpose::Copy);
     let left = tree_of(&f, "small");
     // A program that another test starts may hold a file that is gone for a moment longer.
-    until("the room to be free again", || {
-        rustix::fs::statvfs(&small).unwrap().f_bavail > 200
-    });
-    unmount(&small);
+    until("the room to be free again", || disk.free() > 200);
+    drop(disk);
     let failure = failure.unwrap_err();
     assert_eq!(
         failure.error.kind(),
@@ -209,7 +197,10 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
     let f = Fixture::new("deep");
     // Deeper than a path may be long.
     let mut place = f.place("from");
-    let name = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&[0xe9; 200]);
+    let name = &no_text(&"x".repeat(199), "");
+    if !f.takes(name) {
+        return;
+    }
     place.folder().new_folder(place.name()).unwrap();
     for _ in 0..30 {
         place = place.enter().unwrap().beside(name);

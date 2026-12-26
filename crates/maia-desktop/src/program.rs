@@ -1,7 +1,6 @@
 //! Which file on the disk this Maia is.
 
 use std::env;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -43,10 +42,4 @@ impl Program {
     pub fn starts(&self) -> &Path {
         self.image.as_deref().unwrap_or(&self.file)
     }
-}
-
-/// Whether two paths lead to the same file.
-pub(crate) fn is_same(a: &Path, b: &Path) -> bool {
-    let real = |path| fs::canonicalize(path).ok();
-    real(a).is_some_and(|a| Some(a) == real(b))
 }

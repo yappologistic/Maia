@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn the_second_launch_reaches_the_first() {
         let socket = place("single");
-        let request = asked(Ask::Open(vec!["/tmp".into()]));
+        let request = asked(Ask::Open(vec![std::env::temp_dir()]));
         assert!(!forward(&socket, &request), "nobody is there yet");
         let Launch::First(listener) = launch(&socket, &request) else {
             panic!("the first launch is the first");

@@ -1,15 +1,16 @@
 //! Reading a file for its preview, on another thread.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::files::read_start;
+use maia_base::files::{self, read_start};
 use maia_base::work::Cancel;
 use maia_base::{Wake, say};
 use maia_desktop::mime::Catalogue;
 use maia_git::Repository;
-use maia_media::books;
 use maia_media::preview::{Means, Preview, Subject as File};
+use maia_media::{books, font};
 use maia_ops::archive::{Archives, Lock, is_archive, is_single, split};
 use maia_text::database::{Database, is_database, is_database_name};
 use maia_text::large::View;
@@ -40,6 +41,8 @@ const MOST_UNPACKED: u64 = 64 << 20;
 const MOST_ALONE: u64 = 16 << 20;
 /// Said of what is larger than that.
 const TOO_LARGE: &str = "Too large to unpack for a preview";
+/// Said of a file whose content a cloud service keeps.
+const ELSEWHERE: &str = "Not on this computer. Opening it fetches it.";
 
 /// What reading takes, for a thread of its own.
 pub struct Loader {
@@ -119,14 +122,14 @@ impl App {
     pub(super) fn loader(&self) -> Loader {
         let engines = &self.engines;
         let around = &engines.around;
-        let ours = around.cache.join("maia");
+        let ours = &around.ours;
         let maker = Arc::clone(&engines.pictures.maker);
         Loader {
             archives: engines.archives.clone(),
             means: Means {
                 tools: around.tools.clone(),
                 documents: ours.join("documents"),
-                fonts: Some(around.folders.data.join("fonts")),
+                fonts: font::folder(&around.folders.home, &around.folders.data),
                 archive: Some(Arc::new(Shelf(engines.archives.clone()))),
             },
             catalogue: Arc::clone(&engines.catalogue),
@@ -172,6 +175,10 @@ impl Loader {
         let mut file = subject.path.clone();
         if !subject.real {
             file = self.unpack(&subject.path, cancel)?;
+        }
+        if fs::metadata(&file).is_ok_and(|about| files::is_elsewhere(&about)) {
+            // To look into it would fetch it, and it may be a film.
+            return Err(Some(ELSEWHERE.into()));
         }
         *at = Some(file.clone());
         if subject.size == Some(0) && subject.real {
@@ -257,7 +264,7 @@ impl Loader {
     fn file(&self, file: &Path, subject: &mut Subject) -> Result<Box<dyn Show>, Option<String>> {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         // Before anything else: what cannot be opened is not said to be broken.
-        if let Err(error) = std::fs::File::open(file) {
+        if let Err(error) = fs::File::open(file) {
             return Err(Some(say::error(&error)));
         }
         let start = is_database_name(&name)

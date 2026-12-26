@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 
 use crate::places::volumes::Rooms;
-use crate::sys::make_runnable;
+use crate::sys::set_mode;
 
 /// Drives: device, disk, name, file system, bytes, whether it comes out, and its folder.
 type Row = (
@@ -96,7 +96,7 @@ fn program(tools: &Path, name: &str, script: &str) -> io::Result<()> {
     let path = tools.join(name);
     let script = format!("#!/bin/sh\nT='{}'\n{script}\n", tools.display());
     fs::write(&path, script)?;
-    make_runnable(&path)
+    set_mode(&path, 0o755)
 }
 
 /// What GVFS says and asks here. The share on `nas` wants a password and `studio` was never seen

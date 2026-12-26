@@ -198,9 +198,12 @@ fn saving_asks_before_it_replaces() {
     assert_eq!(picker.go(&shown), Step::AskName);
     picker.name = "no/such/x".into();
     assert!(matches!(picker.go(&shown), Step::Say(_)));
-    std::os::unix::fs::symlink("/nowhere/else", here.join("link")).unwrap();
-    picker.name = "link".into();
-    assert!(matches!(picker.go(&shown), Step::AskReplace { .. }));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/nowhere/else", here.join("link")).unwrap();
+        picker.name = "link".into();
+        assert!(matches!(picker.go(&shown), Step::AskReplace { .. }));
+    }
     picker.name = here.join("x").to_str().unwrap().to_owned();
     let nowhere = Shown {
         folder: None,

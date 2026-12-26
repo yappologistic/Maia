@@ -20,6 +20,7 @@ every change to `maia-ops`, `maia-base` and `maia-desktop` as if your own files 
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the crates, what may use what, how a frame is made, what must always hold |
 | [docs/development.md](docs/development.md) | setup, every check with its command, pictures, measuring |
+| [docs/platforms.md](docs/platforms.md) | what Maia may do to a computer, and what differs between the systems |
 | [docs/files.md](docs/files.md) | the files Maia reads and writes, and what older versions wrote |
 | each crate's `src/lib.rs` | what the crate is for and where its edges are |
 
@@ -48,6 +49,8 @@ something is done, and paste the real output. For anything that can be seen, mak
   tolerance. `#[expect(lint, reason = "...")]` with a true reason is the only way round a lint.
 - No `unwrap`, `expect`, `panic!` or `todo!` outside tests, no `unsafe` outside `maia-base/src/sys`, no
   program started except through `maia_base::tool`, nothing slow on the thread that draws.
+- What differs between Linux, Windows and macOS lives in folders called `sys` and nowhere else
+  (`ARCHITECTURE.md` says how). A change there is done when the machines of CI for all three are green.
 - Every module and public item says what a caller has to know. Comments say why. Plain, short sentences.
 
 ## Security

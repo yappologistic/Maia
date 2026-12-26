@@ -14,7 +14,7 @@ use crate::landing;
 use crate::permissions;
 use crate::place::{Place, valid};
 use crate::remove;
-use crate::trash::Item;
+use crate::trash::{AT_ONCE, Item, Throwing};
 
 /// Goes through `things` with `one`, says what fails, and gives back the paths of the rest.
 pub(super) fn each_of<T>(
@@ -39,14 +39,28 @@ pub(super) fn each_of<T>(
     done
 }
 
-/// `each_of` for things that are gone after it.
-pub(super) fn each<T>(
+/// Puts `paths` in the trash, and gives those that went.
+pub(crate) fn throw_away(
     work: &Work<'_>,
-    things: &[T],
-    path: impl Fn(&T) -> &Path,
-    one: impl FnMut(&T) -> io::Result<()>,
-) {
-    lock(&work.state.ledger).gone = each_of(work, things, path, one);
+    throwing: &mut Throwing<'_>,
+    paths: &[PathBuf],
+) -> Vec<PathBuf> {
+    let mut done = Vec::new();
+    for some in paths.chunks(AT_ONCE) {
+        let Some(first) = some.first() else { break };
+        if work.state.stop() {
+            break;
+        }
+        work.state.current_path(first);
+        for (path, thrown) in some.iter().zip(throwing.put_all(some)) {
+            match thrown {
+                Ok(_) => done.push(path.clone()),
+                Err(error) => work.state.problem(path, &error),
+            }
+            work.state.item_done();
+        }
+    }
+    done
 }
 
 /// Puts `item` back where it was. With `over` what is there by now goes to the trash first, and

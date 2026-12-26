@@ -1,9 +1,10 @@
 //! The README of a folder, whose start is shown above its files.
 
 use std::ffi::OsStr;
+use std::io::Read;
 use std::path::Path;
 
-use maia_base::files::read_start;
+use maia_base::files::open_here;
 
 use crate::encoding::Written;
 use crate::markdown::Page;
@@ -36,7 +37,9 @@ pub fn find<'a>(files: impl IntoIterator<Item = &'a OsStr>) -> Option<usize> {
 /// A README, or its start, ready to be laid out. `None` when there is nothing to read in it. For a
 /// worker.
 pub fn read(path: &Path) -> Option<Page> {
-    let bytes = read_start(path, MOST_BYTES)?;
+    let mut bytes = Vec::new();
+    let file = open_here(path)?;
+    file.take(MOST_BYTES).read_to_end(&mut bytes).ok()?;
     let written = Written::of(&bytes)?;
     let start = bytes.strip_prefix(written.mark()).unwrap_or(&bytes);
     let mut text = written.encoding.read(start).into_owned();

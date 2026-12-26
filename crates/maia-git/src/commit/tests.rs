@@ -47,9 +47,15 @@ fn a_commit_lists_its_files_and_counts() {
             .iter()
             .all(|file| file.change == Change::Added)
     );
-    at.git(&["mv", "old name.txt", "new\tname.txt"]);
+    // One of the names that git would write with quotes and numbers.
+    let odd = if cfg!(windows) {
+        "new n\u{e4}me.txt"
+    } else {
+        "new\tname.txt"
+    };
+    at.git(&["mv", "old name.txt", odd]);
     at.git(&["rm", "-q", "gone.txt"]);
-    at.write("new\tname.txt", format!("{text}six\n"));
+    at.write(odd, format!("{text}six\n"));
     at.write("dir/a.txt", "a\nB\nc\n");
     at.commit(
         "pic.png",
@@ -61,7 +67,7 @@ fn a_commit_lists_its_files_and_counts() {
     assert_eq!(details.body, "Why it was done.\n\nAnd more.");
     assert_eq!(details.summary(), "4 files changed");
     assert_eq!((details.added, details.removed), (3, 2));
-    let renamed = file_of(&details, "new\tname.txt");
+    let renamed = file_of(&details, odd);
     assert_eq!(renamed.change, Change::Renamed);
     assert_eq!(renamed.from, Some(PathBuf::from("old name.txt")));
     assert_eq!(
@@ -93,7 +99,7 @@ fn a_commit_lists_its_files_and_counts() {
     };
     assert_eq!(text_of("dir/a.txt"), ["a", "B", "c"]);
     assert_eq!(text_of("gone.txt"), ["x"]);
-    assert_eq!(text_of("new\tname.txt").len(), 6);
+    assert_eq!(text_of(odd).len(), 6);
     let shown = contents(&repository, &commit, file_of(&details, "pic.png")).unwrap();
     assert!(matches!(shown, Contents::Picture(_)));
 }

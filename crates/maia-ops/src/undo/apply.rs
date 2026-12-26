@@ -11,7 +11,7 @@ use maia_base::work::lock;
 use maia_fs::tags;
 
 use super::{Kind, Pairs, Undoing};
-use crate::job::Work;
+use crate::job::{Work, throw_away};
 use crate::landing::{self, Old};
 use crate::permissions::{self, Permitted};
 use crate::place::Place;
@@ -190,8 +190,7 @@ impl Hand<'_> {
     }
 
     fn trash(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
-        let mut throwing = self.work.trash.throwing();
-        let gone = self.each(paths, |_, path| throwing.put(path).map(drop));
+        let gone = throw_away(self.work, &mut self.work.trash.throwing(), paths);
         lock(&self.work.state.ledger)
             .gone
             .extend(gone.iter().cloned());

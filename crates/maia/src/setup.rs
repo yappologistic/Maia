@@ -157,7 +157,7 @@ impl App {
                 around.program.clone()?,
                 VERSION,
                 &around.folders.home,
-                &around.cache.join("maia"),
+                &around.ours,
                 around.tools.clone(),
                 self.engines.bell.wake(),
             ));

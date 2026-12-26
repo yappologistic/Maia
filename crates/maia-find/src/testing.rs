@@ -56,8 +56,13 @@ pub(crate) fn slashed(path: impl AsRef<Path>) -> String {
     path.replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-/// The top of a disk.
-pub(crate) const TOP: &str = if cfg!(windows) { r"C:\" } else { "/" };
+/// The top of a disk: `/`, or a drive.
+pub(crate) fn top() -> String {
+    maia_base::paths::top(&std::env::temp_dir())
+        .to_str()
+        .unwrap()
+        .into()
+}
 
 /// Looks until `ready` gives something. Ten seconds are plenty for anything here.
 pub(crate) fn until<T>(mut ready: impl FnMut() -> Option<T>) -> T {

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
+use maia_base::can;
 use maia_base::work::Pool;
 use maia_config::{Command, Saved, Session};
 use maia_testkit::SilentDisk;
@@ -365,10 +366,12 @@ fn a_dialog_is_complete_in_its_first_picture() {
     stage.select(&["a.txt"]);
     // The types and programs of the desktop are read once, which takes longer than a moment.
     stage.press("alt enter");
+    stage.sees("Text ·");
     stage.press("escape");
     stage.strike("alt enter");
     stage.window.frame(FRAME);
-    for words in ["TXT File ·", "Permissions", "0644"] {
-        assert!(stage.shows(words), "no {words}");
+    assert!(stage.shows("Text ·"));
+    for words in ["Permissions", "0644"] {
+        assert_eq!(stage.shows(words), can::PERMISSIONS, "{words}");
     }
 }

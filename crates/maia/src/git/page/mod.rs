@@ -81,7 +81,7 @@ impl GitPage {
 
     fn history(&mut self, app: &App) -> &mut History {
         self.history.get_or_insert_with(|| {
-            let cache = app.engines.around.cache.join("maia/history");
+            let cache = app.engines.around.ours.join("history");
             let wake = app.engines.bell.wake();
             let is_side = app.settings.diff_side;
             History::new(&self.repository, Some(cache), &wake, is_side)

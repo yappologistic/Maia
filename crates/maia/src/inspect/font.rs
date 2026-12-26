@@ -80,18 +80,24 @@ impl Font {
         true
     }
 
-    fn can_install(&self) -> bool {
-        let end = self.path.extension().and_then(|end| end.to_str());
-        self.is_there && self.wrong.is_none() && end.is_some_and(font::can_install)
+    /// The folder it can be installed in.
+    fn folder(&self, app: &App) -> Option<PathBuf> {
+        let end = self.path.extension()?.to_str()?;
+        if !self.is_there || self.wrong.is_some() || !font::can_install(end) {
+            return None;
+        }
+        let folders = &app.engines.around.folders;
+        font::folder(&folders.home, &folders.data)
     }
 
     fn install(&mut self, app: &App) {
         if self.is_installed || self.installing.is_some() {
             return;
         }
-        let around = &app.engines.around;
-        let (path, tools) = (self.path.clone(), around.tools.clone());
-        let fonts = around.folders.data.join("fonts");
+        let Some(fonts) = self.folder(app) else {
+            return;
+        };
+        let (path, tools) = (self.path.clone(), app.engines.around.tools.clone());
         let install = move || font::install(&path, &fonts, &tools);
         self.installing = Some(app.engines.long_errand(install));
     }
@@ -120,9 +126,7 @@ impl Font {
 impl Font {
     /// The button that installs it, or that it is.
     fn offer(&self, app: &App, at: Place) -> Option<El> {
-        if !self.can_install() {
-            return None;
-        }
+        self.folder(app)?;
         let look = &app.look;
         let id = at.panel;
         let row = rune::row().pt(4.0).h(34.0).gap(6.0).items_center();

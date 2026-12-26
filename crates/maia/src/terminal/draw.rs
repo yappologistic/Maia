@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use maia_term::{CursorShape, Line, Looks, Paint, Palette, Rgb, Size, Span as Cells, Style};
+use maia_term::{
+    Colour, CursorShape, Line, Looks, Paint, Palette, Rgb, Size, Span as Cells, Style,
+};
+use maia_theme::{contrast, readable};
 use maia_ui::style;
 use rune::{Color, El, ImePurpose, Span, TextDecoration, TextStyle, memo, rich};
 
@@ -79,6 +82,12 @@ fn rgb(color: Color) -> Rgb {
 
 fn color([red, green, blue]: Rgb) -> Color {
     Color::srgb_u8(red, green, blue)
+}
+
+/// Whether a letter is a piece of a picture, whose colours are meant as they are: blocks, and the
+/// shapes that lead from one ground to the next in a prompt.
+fn is_drawing(letter: char) -> bool {
+    matches!(letter, '\u{2580}'..='\u{259f}' | '\u{e0b0}'..='\u{e0d7}')
 }
 
 /// The sixteen colours programs know by number, from the theme's.
@@ -173,14 +182,28 @@ impl Brush {
         }
     }
 
-    fn paint(&self, style: Style) -> Paint {
-        self.palette.paint(style)
+    /// The colour of `text`, as far from what is behind it as it takes to be read. Programs do not
+    /// know the theme: the colours they ask for are for a black or a white terminal.
+    fn ink(&self, style: Style, text: &str) -> Color {
+        let Paint { ink, paper } = self.palette.paint(style);
+        let (ink, paper) = (color(ink), paper.map_or(self.colors.sheet, color));
+        if style.looks.has(Looks::HIDDEN) || text.chars().any(is_drawing) {
+            return ink;
+        }
+        // Text that asked for no colour loses nothing by another.
+        let least = match style.ink {
+            _ if style.looks.has(Looks::DIM) => 2.0,
+            Colour::Default => 4.5,
+            _ => 3.0,
+        };
+        let on_dark = contrast(paper, Color::WHITE) > contrast(paper, Color::BLACK);
+        readable(ink, &[paper], least, on_dark)
     }
 
     fn row(&self, line: &Line, marks: &[(Mark, usize, usize)]) -> El {
         let mut row = rune::el().w_full().h(self.cell[1]);
         for span in &line.spans {
-            if let Some(paper) = self.paint(span.style).paper {
+            if let Some(paper) = self.palette.paint(span.style).paper {
                 let from = usize::from(span.columns.start);
                 let ground = self.at(from, usize::from(span.columns.end) - from);
                 row = row.child(ground.fill(color(paper)));
@@ -203,10 +226,8 @@ impl Brush {
                 weight: if bold { 700.0 } else { self.font.weight },
                 ..self.font
             };
-            let text = rune::text(letters)
-                .font(font)
-                .nowrap()
-                .color(color(self.paint(own.style).ink));
+            let ink = self.ink(own.style, &letters);
+            let text = rune::text(letters).font(font).nowrap().color(ink);
             self.at(own.column.into(), own.columns.into())
                 .center()
                 .child(text)
@@ -216,7 +237,8 @@ impl Brush {
     fn text(&self, line: &Line) -> El {
         let spans = line.spans.iter().map(|span| {
             let looks = span.style.looks;
-            let ink = color(self.paint(span.style).ink);
+            let text = line.text.get(span.bytes.clone()).unwrap_or_default();
+            let ink = self.ink(span.style, text);
             let mut own = Span::new(span.bytes.start, span.bytes.end).color(ink);
             if looks.has(Looks::BOLD) {
                 own = own.weight(700.0);
@@ -412,6 +434,42 @@ mod tests {
         assert_eq!((size.columns, size.rows), (80, 5));
         let none = fits([0.0, 0.0], one);
         assert_eq!((none.columns, none.rows), (2, 1), "never none");
+    }
+
+    #[test]
+    fn what_programs_colour_can_be_read_in_every_theme() {
+        for theme in &maia_theme::THEMES {
+            let colors = theme.colors();
+            let brush = Brush {
+                palette: palette(&colors),
+                colors,
+                font: style::CODE,
+                cell: cell(13.0),
+            };
+            let numbers = || (0..=u8::MAX).map(Colour::Palette);
+            for own in numbers().chain([Colour::Default]) {
+                let on = |ink, paper, looks| Style { ink, paper, looks };
+                let none = Looks::default();
+                for style in [
+                    on(own, Colour::Default, none),
+                    on(Colour::Default, own, none),
+                    on(Colour::Palette(7), own, none),
+                ] {
+                    let ground = brush.palette.paint(style).paper;
+                    let ground = ground.map_or(colors.sheet, color);
+                    let seen = contrast(brush.ink(style, "a"), ground);
+                    let least = if style.ink == Colour::Default {
+                        4.5
+                    } else {
+                        3.0
+                    };
+                    assert!(seen >= least, "{}: {style:?} has {seen}", theme.id);
+                }
+                let picture = on(own, Colour::Default, none);
+                let meant = color(brush.palette.paint(picture).ink);
+                assert_eq!(brush.ink(picture, "\u{2580}"), meant);
+            }
+        }
     }
 
     #[test]

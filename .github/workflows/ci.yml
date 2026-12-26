@@ -1,10 +1,10 @@
-# Every push and pull request: formatting, lints, the rules of xtask, the tests of every crate with
-# the programs installed that Maia runs, and a build of the release.
+# Every pull request, and main after it: formatting, lints, the rules of xtask, the tests of every
+# crate with the programs installed that Maia runs, and a build of the release.
 name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -78,7 +78,7 @@ jobs:
     timeout-minutes: 90
     env:
       # The crates that build on every system.
-      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs -p maia-find
+      CRATES: -p maia-base -p maia-git -p maia-testkit -p maia-text -p maia-term -p maia-fs -p maia-desktop -p maia-media -p maia-ops -p maia-find
     defaults:
       run:
         shell: bash

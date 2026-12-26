@@ -1,5 +1,6 @@
 //! Addresses of shares and devices.
 
+use maia_base::can;
 use maia_base::uri::unescape;
 
 use super::{Kind, Login};
@@ -56,9 +57,10 @@ impl Kind {
     }
 }
 
-/// Whether `text` is the address of a share: `smb://nas/media`, `sftp://me@host`.
+/// Whether `text` is the address of a share: `smb://nas/media`, `sftp://me@host`. None is where
+/// Maia opens no shares.
 pub fn is_address(text: &str) -> bool {
-    Kind::of(text.trim()).is_some() && !is_plugged(text.trim())
+    can::NETWORK_PLACES && Kind::of(text.trim()).is_some() && !is_plugged(text.trim())
 }
 
 /// An address the way it is opened, and who asks. A password in what was typed goes into the
@@ -99,46 +101,6 @@ pub fn label(address: &str) -> String {
     }
 }
 
-/// The parts of an address that a program wants one by one, unescaped.
-pub(crate) struct Parts {
-    pub(crate) scheme: String,
-    pub(crate) user: String,
-    pub(crate) host: String,
-    pub(crate) port: Option<u16>,
-    /// Without a slash at its beginning.
-    pub(crate) path: String,
-}
-
-impl Parts {
-    /// `None` when a part could be mistaken for something else: an option, or a second line.
-    pub(crate) fn of(address: &str) -> Option<Self> {
-        let (scheme, rest) = address.split_once("://")?;
-        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-        let (user, host) = host.rsplit_once('@').unwrap_or(("", host));
-        // An address of IPv6 is in brackets and has colons of its own.
-        let (host, port) = match host.rsplit_once(':') {
-            Some((name, port)) if !port.contains(']') => (name, Some(port.parse().ok()?)),
-            _ => (host, None),
-        };
-        let readable = |part: &str| String::from_utf8(unescape(part)).ok();
-        let parts = Self {
-            scheme: scheme.to_ascii_lowercase(),
-            user: readable(user)?,
-            host: readable(host)?,
-            port,
-            path: readable(path.trim_end_matches('/'))?,
-        };
-        let is_odd = |part: &str| part.starts_with('-') || part.contains(char::is_control);
-        let is_host = !parts.host.is_empty()
-            && parts
-                .host
-                .chars()
-                .all(|c| c.is_alphanumeric() || "-._[]:%".contains(c));
-        let is_odd = is_odd(&parts.user) || is_odd(&parts.host) || is_odd(&parts.path);
-        (is_host && !is_odd).then_some(parts)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,7 +114,7 @@ mod tests {
             " dav://host/x ",
             "mtp://Pixel/",
         ] {
-            assert!(is_address(text), "{text}");
+            assert_eq!(is_address(text), can::NETWORK_PLACES, "{text}");
         }
         for text in [
             "/home/me",
@@ -165,6 +127,11 @@ mod tests {
         ] {
             assert!(!is_address(text), "{text}");
         }
+        assert_eq!(label("smb://nas/my%20media/"), "my media on nas");
+        assert_eq!(label("sftp://me@host/srv"), "me@host");
+        if !can::NETWORK_PLACES {
+            return;
+        }
         assert_eq!(
             typed(" ssh://me@host/srv ").unwrap().0,
             "sftp://me@host/srv"
@@ -173,21 +140,5 @@ mod tests {
         assert_eq!(address, "smb://me@nas/media", "the password is not in it");
         assert!(login.user == "me" && login.password == Secret::new("p@ss:w".into()));
         assert_eq!(typed("smb://nas/a@b").unwrap().0, "smb://nas/a@b");
-        assert_eq!(label("smb://nas/my%20media/"), "my media on nas");
-        assert_eq!(label("sftp://me@host/srv"), "me@host");
-        let parts = Parts::of("dav://me@[fe80::1]:8080/a%20b/").unwrap();
-        assert_eq!(
-            (parts.host.as_str(), parts.port, parts.path.as_str()),
-            ("[fe80::1]", Some(8080), "a b")
-        );
-        for odd in [
-            "sftp://-oProxyCommand=x/",
-            "sftp://-x@host/",
-            "sftp://ho st/",
-            "sftp://h:x/",
-            "ftp://h/%0Ax",
-        ] {
-            assert!(Parts::of(odd).is_none(), "{odd}");
-        }
     }
 }

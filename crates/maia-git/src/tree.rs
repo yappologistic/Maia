@@ -159,6 +159,8 @@ impl Tree {
 
 #[cfg(test)]
 mod tests {
+    use std::path::MAIN_SEPARATOR;
+
     use super::*;
     use crate::changed::Change;
 
@@ -193,6 +195,7 @@ mod tests {
                 }
                 TreeRow::File(at) => files[at].shown(),
             };
+            let name = name.replace(MAIN_SEPARATOR, "/");
             format!("{}{name}", "  ".repeat(depth.into()))
         };
         tree.rows().iter().map(row).collect()

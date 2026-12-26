@@ -7,7 +7,7 @@ use maia_base::tool::Tools;
 
 use super::*;
 use crate::project::relative;
-use crate::testing::{TOP, Tree, slashed, until};
+use crate::testing::{Tree, slashed, top, until};
 
 const MAIN: &str = "ref: refs/heads/main\n";
 
@@ -156,7 +156,7 @@ fn the_list_is_there_at_once_the_next_time() {
     let mut list = Projects::start(place, None, Wake::none());
     until(|| list.poll().then_some(()));
     assert_eq!(shown(&list), ["maia", "tool", "spike"]);
-    let whole = Path::new(TOP).join("a");
+    let whole = Path::new(&top()).join("a");
     tree.file("odd", format!("relative\n\n{}\n", whole.display()));
     assert_eq!(find::kept(&tree.path("odd")), [whole]);
 }

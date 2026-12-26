@@ -47,10 +47,11 @@ pub(super) fn out_of_order(why: &io::Error) -> io::Error {
 /// Whether a folder could not be made because this person can never make one there. A disk that
 /// is full or fails is no such reason.
 fn is_never(why: &io::Error) -> bool {
-    matches!(
-        Errno::from_io_error(why),
-        Some(Errno::ROFS | Errno::ACCESS | Errno::PERM | Errno::NOSYS | Errno::OPNOTSUPP)
-    )
+    why.kind() == io::ErrorKind::PermissionDenied
+        || matches!(
+            Errno::from_io_error(why),
+            Some(Errno::ROFS | Errno::NOSYS | Errno::OPNOTSUPP)
+        )
 }
 
 impl Bin {
@@ -86,7 +87,7 @@ impl Bin {
         let name = OsString::from(format!(".Trash-{user}"));
         let made = make(&folder, &name);
         #[cfg(test)]
-        let made = made.and_then(|()| super::tests::refuse(top));
+        let made = made.and_then(|()| crate::trash::tests::refuse(top));
         made.map_err(|error| match error {
             error if is_never(&error) => no_place(&error),
             error => out_of_order(&error),

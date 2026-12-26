@@ -33,11 +33,10 @@ pub mod photo_tools;
 pub mod picture;
 mod pixels;
 pub mod preview;
+mod sys;
 #[cfg(test)]
 mod testing;
 pub mod thumbnail;
-#[cfg(test)]
-mod trust;
 pub mod viewer;
 
 pub use pixels::{Pixels, number};

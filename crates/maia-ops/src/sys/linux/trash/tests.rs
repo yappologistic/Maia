@@ -10,17 +10,9 @@ use crate::job::{Conflict, Task};
 use crate::undo::Stack;
 use crate::{Transfer, Trash};
 
-/// The top of a disk where this person can make no folder, and of one that is full.
-pub(crate) const FORBIDDEN: &str = "forbidden";
-pub(crate) const FULL: &str = "full";
-
-/// What the disk at `top` says when a trash is made on it.
-pub(super) fn refuse(top: &Path) -> io::Result<()> {
-    match top.file_name().and_then(OsStr::to_str) {
-        Some(FORBIDDEN) => Err(rustix::io::Errno::ACCESS.into()),
-        Some(FULL) => Err(rustix::io::Errno::NOSPC.into()),
-        _ => Ok(()),
-    }
+/// Where the trash of this person is on the disk with the highest folder `top`.
+pub(crate) fn on_disk(top: &Path) -> PathBuf {
+    top.join(format!(".Trash-{}", rustix::process::getuid().as_raw()))
 }
 
 /// The file that says where `item` was.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{TOP, Tree, until};
+use crate::testing::{Tree, top, until};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::AtomicBool;
@@ -403,7 +403,7 @@ fn without_ollama_it_says_so_and_goes_at_once() {
 
 #[test]
 fn folders_are_read_from_a_list() {
-    let top = Path::new(TOP);
+    let top = PathBuf::from(top());
     let (home, notes) = (top.join("home"), top.join("notes"));
     let list = format!(" ~/Documents , {},, here ", notes.display());
     assert_eq!(folders(&list, &home), [home.join("Documents"), notes]);

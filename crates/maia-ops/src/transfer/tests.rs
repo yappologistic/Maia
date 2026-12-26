@@ -1,21 +1,21 @@
 //! Copying, moving, sorting and syncing through the engine, on real files.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::symlink;
 use std::time::{Duration, SystemTime};
 
 use maia_base::Wake;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
+use maia_testkit::{link, no_text, pipe};
 
 use super::*;
 use crate::copy::tests::{ELSEWHERE, FOLLOWING, SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, read, tree, until, write};
 use crate::job::{Engine, Note, Outcome, Remark, Task};
-use crate::sys::trash::tests::{FORBIDDEN, FULL};
+use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
+use crate::trash::tests::{FORBIDDEN, FULL};
 use crate::undo::{Kind, Record};
 
 fn copying(f: &Fixture, names: &[&str], into: &str) -> Transfer {
@@ -126,9 +126,12 @@ fn replacing_only_what_is_older_and_landing_under_another_name() {
 fn a_folder_does_not_go_into_itself() {
     let f = Fixture::new("itself");
     f.write("src/inner/x.txt", "x");
-    symlink(f.path("src"), f.path("alias")).unwrap();
+    let mut inside = vec!["src", "src/inner"];
+    if link(f.path("src"), &f.path("alias")) {
+        inside.push("alias/inner");
+    }
     let before = f.tree();
-    for into in ["src", "src/inner", "alias/inner"] {
+    for into in inside {
         for task in [Task::Copy, Task::Move] {
             let outcome = f.run(task(copying(&f, &["src"], into)));
             assert_eq!(outcome.problems.len(), 1, "{into}");
@@ -151,8 +154,10 @@ fn a_folder_does_not_go_into_itself() {
 #[test]
 fn names_keep_their_bytes() {
     let f = Fixture::new("bytes");
-    let raw = |bytes: &[u8]| OsStr::from_bytes(bytes).to_os_string();
-    let name = raw(b"caf\xe9.txt");
+    let name = no_text("caf", ".txt");
+    if !f.takes(&name) {
+        return;
+    }
     let source = f.folder("src").join(&name);
     let into = f.folder("dst");
     fs::write(&source, "latin-1").unwrap();
@@ -166,13 +171,13 @@ fn names_keep_their_bytes() {
     for _ in 0..2 {
         assert!(f.run(Task::Copy(once.clone())).is_ok());
     }
-    let two = [raw(b"caf\xe9 (1).txt"), name];
+    let two = [no_text("caf", " (1).txt"), name];
     assert_eq!(names(&into), two);
     assert!(f.run(Task::Move(all(once, Conflict::Replace))).is_ok());
     assert_eq!(names(&into), two);
     assert!(!source.exists());
     // As long as a name can be.
-    let long = raw(&[0xff; 255]);
+    let long = no_text(&"x".repeat(254), "");
     let source = f.path("src").join(&long);
     fs::write(&source, "new").unwrap();
     fs::write(into.join(&long), "old").unwrap();
@@ -180,6 +185,29 @@ fn names_keep_their_bytes() {
     let outcome = f.run(Task::Copy(all(transfer, Conflict::Replace)));
     assert!(outcome.is_ok(), "{}", texts(&outcome));
     assert_eq!(read(&into.join(&long)), "new");
+}
+
+#[test]
+fn what_lies_deep_goes_everywhere() {
+    let f = Fixture::new("deep");
+    let deep = format!("src/{}/{}", "a".repeat(140), "b".repeat(140));
+    f.write(&format!("{deep}/x.txt"), "x");
+    f.folder("dst");
+    let before = f.tree();
+    let mut stack = crate::undo::Stack::default();
+    f.done(Task::Copy(copying(&f, &["src"], "dst")), &mut stack);
+    assert_eq!(f.read(&format!("dst/{deep}/x.txt")), "x");
+    f.done(
+        Task::Rename(vec![(f.path(&deep).join("x.txt"), "y.txt".into())]),
+        &mut stack,
+    );
+    f.done(Task::Trash(vec![f.path(&deep).join("y.txt")]), &mut stack);
+    f.done(Task::Move(copying(&f, &[&deep], "dst")), &mut stack);
+    assert!(!f.path(&deep).exists());
+    for _ in 0..4 {
+        assert!(f.undo(&mut stack).is_ok());
+    }
+    assert_eq!(f.tree(), before);
 }
 
 #[test]
@@ -330,12 +358,14 @@ fn a_move_to_another_disk_keeps_what_it_could_not_copy_whole() {
     let Some(far) = f.far.clone() else { return };
     f.write("trip/raw/1.raw", "raw");
     f.write("trip/notes.txt", "n");
-    let socket = f.path("trip/raw/agent.sock");
-    let bound = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let odd = f.path("trip/raw/pipe");
+    if !pipe(&odd) {
+        return;
+    }
     let go = || f.run(Task::Move(Transfer::new(vec![f.path("trip")], &far)));
     let outcome = go();
     assert!(
-        texts(&outcome).contains("agent.sock"),
+        texts(&outcome).contains("trip/raw/pipe"),
         "{}",
         texts(&outcome)
     );
@@ -344,8 +374,7 @@ fn a_move_to_another_disk_keeps_what_it_could_not_copy_whole() {
         outcome.record.is_none(),
         "a move that Undo cannot take back"
     );
-    drop(bound);
-    fs::remove_file(socket).unwrap();
+    fs::remove_file(odd).unwrap();
     fs::remove_dir_all(far.join("trip")).unwrap();
     let outcome = go();
     assert!(outcome.is_ok(), "{}", texts(&outcome));
@@ -579,8 +608,8 @@ fn replaced_at(f: &Fixture, top: &str) -> (Outcome, Option<String>, String, usiz
 fn what_cannot_go_to_the_trash_just_now_is_not_replaced() {
     let f = Fixture::new("trash-broken");
     // A disk that is full, and one where something else has the name of the trash.
-    let user = rustix::process::getuid().as_raw();
-    f.write(&format!("blocked/.Trash-{user}"), "in the way");
+    fs::create_dir(f.path("blocked")).unwrap();
+    fs::write(on_disk(&f.path("blocked")), "in the way").unwrap();
     for top in [FULL, "blocked"] {
         let (outcome, _, now, trashed) = replaced_at(&f, top);
         assert_eq!((now.as_str(), trashed), ("old", 0), "{top}");
@@ -866,9 +895,9 @@ fn a_move_to_another_disk_that_is_not_whole_tells_what_it_did() {
     let Some(far) = f.far.clone() else { return };
     f.write("box/a.txt", "new a");
     f.write("box/b.txt", "b");
-    let (pipe, mode) = (f.path("box/pipe"), 0o600.into());
-    let fifo = rustix::fs::FileType::Fifo;
-    rustix::fs::mknodat(rustix::fs::CWD, &pipe, fifo, mode, 0).unwrap();
+    if !pipe(&f.path("box/pipe")) {
+        return;
+    }
     write(&far.join("box/a.txt"), "old a");
     let transfer = all(Transfer::new(vec![f.path("box")], &far), Conflict::Merge);
     let outcome = f.run(Task::Move(transfer));

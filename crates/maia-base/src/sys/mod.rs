@@ -24,6 +24,7 @@
 //! - `programs` (not on Linux): what runs, others' programs too
 //! - `random`: numbers that nobody can guess
 //! - `signals`: being asked to end, and crashing
+//! - `trash` (not Linux, where programs do it themselves): the Recycle Bin and the Trash
 //! - `watch`: being told what is done in folders
 //! - `words`: what a person calls things there
 //! - `terminal`: a program on a terminal of its own
@@ -71,13 +72,26 @@ pub use system::terminal;
 pub(crate) use system::watch;
 
 /// What only this system has, for the `sys` folders of other crates.
+///
+/// - `desktop`: what a system that is its own desktop does for programs, where elsewhere one is
+///   asked over D-Bus
+/// - `door`: a named pipe for one person, where sockets do not say who is there
+/// - `peer`: who is at the other end of a socket
 pub mod own {
+    #[cfg(not(target_os = "linux"))]
+    pub use super::system::desktop;
+    #[cfg(windows)]
+    pub use super::system::door;
     #[cfg(windows)]
     pub use super::system::listeners;
+    #[cfg(unix)]
+    pub use super::system::peer;
     #[cfg(windows)]
     pub use super::system::pictures;
     #[cfg(not(target_os = "linux"))]
     pub use super::system::programs;
+    #[cfg(not(target_os = "linux"))]
+    pub use super::system::trash;
 }
 
 /// Whom a confined program may still talk to.

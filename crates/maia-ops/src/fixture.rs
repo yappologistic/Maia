@@ -1,14 +1,23 @@
 //! A folder for one test, with a trash of its own and, where the machine has one, a second disk.
 
-mod caseless;
+#[cfg(target_os = "linux")]
+#[path = "fixture/linux/mod.rs"]
+mod disks;
+#[cfg(not(target_os = "linux"))]
+#[path = "fixture/others.rs"]
+mod disks;
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use maia_base::Wake;
+use maia_base::folder::Folder;
 use maia_base::tool::Tools;
+use maia_base::{Wake, paths};
+
+pub(crate) use disks::Disk;
 
 use crate::job::{Engine, Job, Outcome, Task};
 use crate::place::Place;
@@ -21,7 +30,7 @@ pub(crate) struct Fixture {
     pub(crate) far: Option<PathBuf>,
     pub(crate) trash: Trash,
     pub(crate) engine: Engine,
-    disk: Option<caseless::Disk>,
+    disk: Option<Disk>,
 }
 
 impl Fixture {
@@ -31,30 +40,25 @@ impl Fixture {
 
     pub(crate) fn with_tools(name: &str, tools: Tools) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let temporary = std::env::temp_dir().canonicalize().unwrap();
+        let temporary = paths::real(&std::env::temp_dir()).unwrap();
         // A test that failed leaves its folder, and process numbers come round again.
         let (top, far) = loop {
             let next = NEXT.fetch_add(1, Ordering::Relaxed);
             let name = format!("maia-ops-{name}-{}-{next}", std::process::id());
-            let (top, far) = (temporary.join(&name), Path::new("/dev/shm").join(&name));
-            if far.exists() {
-                continue;
-            }
+            let top = temporary.join(&name);
             match fs::create_dir(&top) {
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 made => {
                     made.unwrap();
-                    break (top, fs::create_dir(&far).is_ok().then_some(far));
+                    break (top, disks::elsewhere(&name));
                 }
             }
         };
         // The trash is beside what tests look at, not among it.
         let root = top.join("files");
         fs::create_dir(&root).unwrap();
-        let far = far.filter(|far| {
-            use std::os::unix::fs::MetadataExt;
-            fs::metadata(far).unwrap().dev() != fs::metadata(&root).unwrap().dev()
-        });
+        let disk = |at: &Path| Folder::open(at, true).unwrap().id().unwrap().disk;
+        let far = far.filter(|far| disk(far) != disk(&root) || fs::remove_dir(far).is_err());
         let trash = Trash::at(&top.join("Trash"), far.as_slice());
         Self {
             root,
@@ -72,7 +76,7 @@ impl Fixture {
         let top = f.root.parent().unwrap().to_owned();
         let at = top.join("caseless");
         fs::create_dir(&at).unwrap();
-        f.disk = caseless::Disk::mount(&at);
+        f.disk = Disk::caseless(&at);
         if f.disk.is_none() {
             eprintln!("no disk without case can be mounted: skipped");
             return None;
@@ -87,7 +91,16 @@ impl Fixture {
     }
 
     pub(crate) fn path(&self, name: &str) -> PathBuf {
-        self.root.join(name)
+        // Each name for itself, as paths are written with another letter between them elsewhere.
+        self.root.iter().chain(Path::new(name)).collect()
+    }
+
+    /// Whether the disk has room for something called `name`.
+    pub(crate) fn takes(&self, name: &OsStr) -> bool {
+        let at = self.root.join(name);
+        fs::write(&at, "")
+            .and_then(|()| fs::remove_file(at))
+            .is_ok()
     }
 
     pub(crate) fn place(&self, name: &str) -> Place {
@@ -178,11 +191,9 @@ pub(crate) fn tree(root: &Path) -> Vec<String> {
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap().flatten() {
             let path = entry.path();
-            let name = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
+            let names = path.strip_prefix(root).unwrap().iter();
+            let name = names.map(|name| name.to_string_lossy()).collect::<Vec<_>>();
+            let name = name.join("/");
             let kind = entry.file_type().unwrap();
             if kind.is_dir() {
                 out.push(format!("{name}/"));
@@ -216,23 +227,30 @@ pub(crate) fn until(what: &str, mut yes: impl FnMut() -> bool) {
     }
 }
 
-/// Unmounts what a test mounted. A program that another test starts at this moment holds what is
-/// open here until it runs, so a disk in use is asked again.
-pub(crate) fn unmount(at: &Path) {
-    let flags = rustix::mount::UnmountFlags::empty();
-    until("the disk to be free", || {
-        match rustix::mount::unmount(at, flags) {
-            Err(rustix::io::Errno::BUSY) => false,
-            done => {
-                done.unwrap();
-                true
-            }
-        }
-    });
-}
-
 /// Waits for the job to be over without going past a question.
 pub(crate) fn over(job: &Job) -> Outcome {
     until("the job", || job.is_finished());
     job.wait()
+}
+
+/// Gives the file at `path` a mode, where files have one.
+#[cfg(unix)]
+pub(crate) fn set_mode(path: &Path, mode: u32) {
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+    fs::set_permissions(path, mode).unwrap();
+}
+
+#[cfg(not(unix))]
+pub(crate) fn set_mode(_: &Path, _: u32) {}
+
+/// Whether the file at `path` has that mode, where files have one.
+#[cfg(unix)]
+pub(crate) fn has_mode(path: &Path, mode: u32) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).unwrap().permissions().mode() & 0o7777 == mode
+}
+
+#[cfg(not(unix))]
+pub(crate) fn has_mode(path: &Path, _: u32) -> bool {
+    path.exists()
 }

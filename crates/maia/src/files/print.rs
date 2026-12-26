@@ -6,6 +6,7 @@ mod tests;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use maia_base::can;
 use maia_desktop::send::print::{self, Printers};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, dot, icons, line, spinner, style, words};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx};
@@ -124,11 +125,13 @@ impl Dialog for Print {
                 }
             },
         );
+        // Elsewhere the program that prints asks for them.
+        let asks = can::PRINTERS && !names.is_empty();
         let copies = labelled(look, "Copies", SIDE, rune::row().child(copies));
         Sheet::new(look, "print", format!("Print {}", what(&self.files)))
             .icon(&icons::PRINTER)
             .width(400.0)
-            .body(std::iter::once(printers).chain((!names.is_empty()).then_some(copies)))
+            .body(std::iter::once(printers).chain(asks.then_some(copies)))
             .foot([
                 Button::new(look, "print/no", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
@@ -151,6 +154,7 @@ impl Dialog for Print {
         match &event.key {
             Key::Up => self.at = self.at.saturating_sub(1),
             Key::Down => self.at = (self.at + 1).min(last),
+            Key::Left | Key::Right if !can::PRINTERS => return News::None,
             Key::Left => self.copies = self.copies.saturating_sub(1).max(1),
             Key::Right => self.copies = (self.copies + 1).min(MOST_COPIES),
             Key::Enter if !self.names().is_empty() => {

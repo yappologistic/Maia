@@ -86,9 +86,9 @@ fn files_go_into_the_index_and_out() {
     assert_eq!(read(&at).staged.len(), 3);
     assert!(!one.moved(&Ok(String::new())));
     // A name that looks like a pattern is a name.
-    at.write("*.txt", "star\n");
+    at.write("[b].txt", "in brackets\n");
     at.write("b.txt", "b\n");
-    does(&at, &Op::Stage(paths(&["*.txt"])));
+    does(&at, &Op::Stage(paths(&["[b].txt"])));
     assert_eq!(read(&at).unstaged.len(), 1);
     for outside in ["../a.txt", "new/../b.txt", "/etc/passwd", "."] {
         let said = refuses(&at, &Op::Stage(paths(&[outside])));
@@ -131,7 +131,8 @@ fn what_is_discarded_can_be_found_again() {
     at.git(&["add", "gone.txt"]);
     let work = read(&at);
     let discard = |path: &str| {
-        let file = work.unstaged.iter().find(|file| file.shown() == path);
+        let mut files = work.unstaged.iter();
+        let file = files.find(|file| file.path == Path::new(path));
         Discard::of(file.unwrap()).unwrap()
     };
     let tracked = discard("a.txt");
@@ -153,8 +154,9 @@ fn what_is_discarded_can_be_found_again() {
     let again = refuses(&at, &Op::Discard(tracked));
     assert!(again.starts_with("There was nothing to discard"), "{again}");
     // A file git doesn't know is in no stash.
-    let untracked = discard("new/");
-    assert_eq!(untracked.question(), "Move new to the trash?");
+    let untracked = discard("new");
+    let bin = maia_base::words::THE_BIN;
+    assert_eq!(untracked.question(), format!("Move new to {bin}?"));
     let binned = Mutex::new(Vec::new());
     let trash = |path: &Path| {
         binned.lock().unwrap().push(path.to_owned());
@@ -162,7 +164,7 @@ fn what_is_discarded_can_be_found_again() {
     };
     let op = Op::Discard(untracked);
     let said = run(&at.repository(), &op, &[], &trash).unwrap();
-    assert_eq!(said, "Moved new to the trash");
+    assert_eq!(said, format!("Moved new to {bin}"));
     assert_eq!(*binned.lock().unwrap(), [at.root().join("new")]);
     // Staged since: it is no longer what was seen.
     at.git(&["add", "new"]);
@@ -409,18 +411,20 @@ fn a_reset_minds_folders_and_files_in_the_way() {
     let at = Fixture::new();
     let first = at.commit("a.txt", "one\n", "Start");
     let last = at.commit("x/y/z.txt", "z\n", "Deep");
+    let deep: PathBuf = ["x", "y", "z.txt"].iter().collect();
+    let deep = deep.display().to_string();
     does(&at, &Op::ResetFiles(first));
     let _ = fs::remove_dir_all(at.root().join("x"));
     at.write("x", "a file where a folder is to be\n");
     assert!(refuses(&at, &Op::ResetFiles(last.clone())).contains("overwrite x,"));
     fs::remove_file(at.root().join("x")).unwrap();
     at.write("x/y/z.txt/mine", "a folder where a file is to be\n");
-    assert!(refuses(&at, &Op::ResetFiles(last.clone())).contains("x/y/z.txt"));
+    assert!(refuses(&at, &Op::ResetFiles(last.clone())).contains(&deep));
     fs::remove_dir_all(at.root().join("x")).unwrap();
     // One that is ignored is no less the person's.
     at.write(".git/info/exclude", "x\n");
     at.write("x/y/z.txt", "secret\n");
-    assert!(refuses(&at, &Op::ResetFiles(last)).contains("x/y/z.txt"));
+    assert!(refuses(&at, &Op::ResetFiles(last)).contains(&deep));
     assert_eq!(at.text("x/y/z.txt"), "secret\n");
 }
 

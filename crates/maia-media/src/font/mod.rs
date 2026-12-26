@@ -9,7 +9,6 @@ mod unpack;
 use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,6 +18,8 @@ use rune_font::{FontRef, name_id};
 
 pub use draw::{Line, tile};
 
+use crate::sys;
+
 /// The largest font file that is read. The largest with all of Chinese in them take 30 MB.
 const LARGEST: u64 = 64 << 20;
 
@@ -27,6 +28,12 @@ pub fn is_font(extension: &str) -> bool {
     extension.eq_ignore_ascii_case("woff")
         || extension.eq_ignore_ascii_case("woff2")
         || can_install(extension)
+}
+
+/// The person's own folder of fonts, which every program sees. `home` is their folder and `data`
+/// that of the data of programs. None where a font that lies in a folder is not installed by it.
+pub fn folder(home: &Path, data: &Path) -> Option<PathBuf> {
+    sys::fonts(home, data)
 }
 
 /// Whether a font with this extension can be installed: the desktop takes these as they are.
@@ -192,7 +199,6 @@ fn copy(path: &Path, fonts: &Path) -> io::Result<PathBuf> {
         let mut target = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o644)
             .open(&part)?;
         io::copy(&mut source, &mut target)?;
         target.sync_all()?;

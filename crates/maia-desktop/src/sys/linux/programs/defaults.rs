@@ -13,7 +13,12 @@ const LONGEST: u64 = 8 << 20;
 
 /// Makes the application with this id the one that opens files of type `mime`, for this person.
 /// Writes the list that every desktop reads, so no tool of a desktop is needed for it.
-pub fn set_default(folders: &Folders, session: &Session, id: &str, mime: &str) -> io::Result<()> {
+pub(crate) fn set_default(
+    folders: &Folders,
+    session: &Session,
+    id: &str,
+    mime: &str,
+) -> io::Result<()> {
     let odd = |c: char| c.is_control() || matches!(c, ';' | '=' | '[' | ']');
     if id.is_empty() || !mime.contains('/') || id.contains(odd) || mime.contains(odd) {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -61,7 +66,7 @@ fn read(list: &Path) -> Option<String> {
 
 /// The application this person made the default for `mime`, whatever is installed. Reads two
 /// small files.
-pub fn current_default(folders: &Folders, session: &Session, mime: &str) -> Option<String> {
+pub(crate) fn current_default(folders: &Folders, session: &Session, mime: &str) -> Option<String> {
     let own = session
         .desktops
         .iter()

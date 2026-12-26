@@ -15,6 +15,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
+use super::super::system::attributes;
 use super::super::system::folder::{self as system, LOOK};
 use crate::folder::{About, Id, Kind, Medium};
 
@@ -53,7 +54,13 @@ impl Folder {
     /// Opens the folder at `path`, links followed, to change what is in it. Until it is closed
     /// this very folder is worked in, whatever becomes of its path.
     pub fn hold(path: &Path) -> io::Result<Self> {
-        Self::open(path, true)
+        match (Self::open(path, true), system::WITHOUT_READING) {
+            // That may be allowed where reading its names is not.
+            (Err(error), Some(flags)) if error.kind() == io::ErrorKind::PermissionDenied => {
+                opened(CWD, path, flags).map_err(|_| error)
+            }
+            (done, _) => done,
+        }
     }
 
     /// Opens the folder `name` in this one, for the same. A link is refused.
@@ -197,6 +204,12 @@ impl Folder {
             let _ = utimensat(to, to_name, &dates(&about), AtFlags::SYMLINK_NOFOLLOW);
         }
         Ok(())
+    }
+
+    /// Gives it what the disk keeps of `from` besides names, dates and rights. `moved` when it
+    /// takes its place, and is no copy.
+    pub fn copy_attributes(&self, from: &Self, moved: bool) {
+        attributes::copy(from.as_fd(), self.as_fd(), moved);
     }
 
     /// Gives it the dates of another.
