@@ -697,7 +697,7 @@ impl App {
         !wrong.is_empty()
     }
 
-    fn poll_watch(&mut self) -> bool {
+    pub fn poll_watch(&mut self) -> bool {
         let changes = self.engines.watch.poll();
         if !changes.folders.is_empty() {
             self.stirred();
@@ -730,7 +730,7 @@ impl App {
 
     /// Takes in what tabs read. Whether one in front has changed, and how soon one wants to be
     /// asked again.
-    fn poll_tabs(&mut self) -> (bool, Option<Duration>) {
+    pub fn poll_tabs(&mut self) -> (bool, Option<Duration>) {
         let (mut changed, mut due, mut opened) = (false, None, false);
         for panel in self.panels.iter_mut() {
             let front = panel.front();
@@ -745,33 +745,6 @@ impl App {
             self.rewatch();
         }
         (changed, due)
-    }
-
-    /// Waits until everything that is on its way is there, for pictures and tests.
-    #[cfg(any(test, feature = "pictures"))]
-    pub fn settle(&mut self) {
-        for _ in 0..400 {
-            self.poll_watch();
-            self.see_devices();
-            self.sidebar.poll_marks();
-            let (_, due) = self.poll_tabs();
-            self.poll_astray();
-            self.engines.totals.poll();
-            self.poll_statuses();
-            self.poll_pictures(self.engines.pictures.density());
-            let busy = self.panels.iter().any(|panel| panel.tab().is_busy());
-            let looks = self.sidebar.is_looking() || !self.engines.devices.is_known();
-            let made = self.engines.pictures.is_idle()
-                && self.engines.totals.is_idle()
-                && !self.git.is_busy()
-                && self.pages_rest();
-            let told = self.engines.watch.is_quiet();
-            let still = !busy && due.is_none() && !looks && made && told && self.views_settled();
-            if still && self.inspect_settled() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
     }
 }
 
