@@ -11,6 +11,22 @@ fn a_new_folder_is_made_and_named() {
     assert_eq!(stage.chosen(), ["Lamps"]);
 }
 
+/// What was typed stays, and another part of it is chosen each time.
+#[test]
+fn rename_pressed_again_chooses_the_next_part_of_the_name() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.press("down");
+    stage.press("f2");
+    stage.write("b");
+    let mut chosen = || {
+        stage.press("f2");
+        let edit = &stage.app().rename.as_ref().unwrap().edit;
+        let part = edit.anchor.min(edit.focus)..edit.anchor.max(edit.focus);
+        edit.text.get(part).unwrap().to_owned()
+    };
+    assert_eq!([chosen(), chosen(), chosen()], ["b", "b.txt", "txt"]);
+}
+
 /// It is of a kind that opens, and typing leaves that to it.
 #[test]
 fn a_new_file_keeps_its_extension_when_it_is_named() {

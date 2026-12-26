@@ -10,7 +10,7 @@ use rune::Tx;
 
 use crate::app::App;
 use crate::clipboard::{self, Files};
-use crate::files::{How, NEW_FILE, Order, on_clipboard, what};
+use crate::files::{How, NEW_FILE, Order, choose_next_part, on_clipboard, what};
 
 impl App {
     pub(super) fn run_files(&mut self, command: Command, tx: &mut Tx) -> bool {
@@ -40,6 +40,11 @@ impl App {
             }
             Command::NewFolder => self.make(true),
             Command::NewFile => self.make(false),
+            Command::Rename if self.rename.is_some() => {
+                self.rename
+                    .iter_mut()
+                    .for_each(|it| choose_next_part(&mut it.edit));
+            }
             Command::Rename => {
                 let mut paths = self.tab().targets();
                 match paths.len() {
