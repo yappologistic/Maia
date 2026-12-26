@@ -55,22 +55,34 @@ fn head(look: &Look, name: &str) -> El {
         .mb(8.0)
 }
 
+/// Their picture, which leads to their page.
+fn portrait(app: &App, profile: &Profile, size: f32) -> El {
+    let own = (profile.login.as_str(), title(profile));
+    link(
+        &app.look,
+        "github/self".into(),
+        "Open Your Profile on GitHub",
+        format!("https://github.com/{}", profile.login),
+        rune::el().size(size, size).radius(size / 2.0).child(face(
+            app,
+            own,
+            &profile.picture,
+            size,
+        )),
+    )
+}
+
+/// Makes `el` lead to those who follow them.
+fn to_followers(look: &Look, profile: &Profile, el: El) -> El {
+    let told = format!("{}, open your followers on GitHub", counts(profile));
+    let key = "github/followers".into();
+    link(look, key, &told, profile.followers_address(), el)
+}
+
 /// All of it, in a column of its own.
 pub fn whole(app: &App, profile: &Profile, width: f32) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let own = (profile.login.as_str(), title(profile));
-    let page = format!("https://github.com/{}", profile.login);
-    let picture = link(
-        look,
-        "github/self".into(),
-        "Open Your Profile on GitHub",
-        page,
-        rune::el()
-            .size(PICTURE, PICTURE)
-            .radius(PICTURE / 2.0)
-            .child(face(app, own, &profile.picture, PICTURE)),
-    );
     let text = |text: &str, font, ink| words(text.to_owned(), font, ink).w_full();
     let status = (!profile.status.is_empty()).then(|| {
         rune::row()
@@ -95,7 +107,7 @@ pub fn whole(app: &App, profile: &Profile, width: f32) -> El {
         .pt(24.0)
         .pb(24.0)
         .items_start()
-        .child(picture)
+        .child(portrait(app, profile, PICTURE))
         .child(text(title(profile), style::TITLE, c.ink).mt(12.0))
         .child(text(&handle(profile), style::META, c.quiet).mt(2.0))
         .children(status)
@@ -183,14 +195,7 @@ fn people(app: &App, profile: &Profile) -> El {
         .radius(look.corner(style::TINY))
         .children((!profile.faces.is_empty()).then(|| rune::row().children(faces)))
         .child(line(counts(profile), style::META, c.ink));
-    let told = format!("{}, open your followers on GitHub", counts(profile));
-    link(
-        look,
-        "github/followers".into(),
-        &told,
-        profile.followers_address(),
-        row,
-    )
+    to_followers(look, profile, row)
 }
 
 fn badges(look: &Look, profile: &Profile) -> Option<El> {
@@ -319,44 +324,26 @@ fn languages(look: &Look, profile: &Profile, width: f32) -> Option<El> {
 pub fn short(app: &App, profile: &Profile, width: f32) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let own = (profile.login.as_str(), title(profile));
-    let page = format!("https://github.com/{}", profile.login);
-    let picture = link(
-        look,
-        "github/self".into(),
-        "Open Your Profile on GitHub",
-        page,
-        rune::el()
-            .size(48.0, 48.0)
-            .radius(24.0)
-            .child(face(app, own, &profile.picture, 48.0)),
-    );
     let counts = line(counts(profile), style::META, c.quiet)
         .shrink()
         .min_w(0.0);
-    let followers = link(
-        look,
-        "github/followers".into(),
-        &format!("{}, open your followers on GitHub", self::counts(profile)),
-        profile.followers_address(),
-        rune::row()
-            .h(24.0)
-            .max_w(width - 64.0)
-            .items_center()
-            .radius(look.corner(style::TINY))
-            .child(counts),
-    );
+    let followers = rune::row()
+        .h(24.0)
+        .max_w(width - 64.0)
+        .items_center()
+        .radius(look.corner(style::TINY))
+        .child(counts);
     let who = rune::col()
         .grow(1.0)
         .min_w(0.0)
         .items_start()
         .child(line(title(profile).to_owned(), style::SECTION, c.ink).max_w(width - 64.0))
         .child(line(handle(profile), style::META, c.quiet).max_w(width - 64.0))
-        .child(followers);
+        .child(to_followers(look, profile, followers));
     rune::row()
         .w(width)
         .pt(16.0)
         .gap(16.0)
-        .child(picture)
+        .child(portrait(app, profile, 48.0))
         .child(who)
 }

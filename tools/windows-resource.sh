@@ -1,6 +1,7 @@
 #!/bin/sh
-# Makes OUT/maia.res, what Windows shows of maia.exe (packaging/windows/maia.rc), and OUT/maia.ico.
-# Needs ImageMagick, and rc.exe from the Windows SDK or windres.
+# Makes OUT/maia.res, what Windows shows of maia.exe (packaging/windows/maia.rc).
+# Needs rc.exe from the Windows SDK or windres. The icon is made of assets/maia.png with
+#   magick assets/maia.png -strip -define icon:auto-resize=256,64,48,40,32,24,20,16 assets/maia.ico
 # Usage: tools/windows-resource.sh OUT
 set -eu
 cd "$(dirname "$0")/.."
@@ -10,9 +11,7 @@ mkdir -p "$out"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 numbers=$(printf '%s' "${version%%-*}" | tr . ,),0
 printf '#define MAIA_VERSION "%s"\n#define MAIA_NUMBERS %s\n' "$version" "$numbers" > "$out/version.h"
-cp packaging/windows/maia.rc packaging/windows/maia.exe.manifest "$out/"
-convert=$(command -v magick || command -v convert)
-"$convert" assets/maia.png -define icon:auto-resize=256,64,48,40,32,24,20,16 "$out/maia.ico"
+cp packaging/windows/maia.rc packaging/windows/maia.exe.manifest assets/maia.ico "$out/"
 
 cd "$out"
 if command -v windres > /dev/null; then

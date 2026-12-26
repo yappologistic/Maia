@@ -184,15 +184,9 @@ impl AsOf {
                     .py(8.0)
                     .child(rows)
                     .on_wheel(move |app: &mut App, wheel: WheelEvent, _: &mut Tx| {
-                        let wheel = app.wheel_way(wheel);
-                        let by = if wheel.mods.shift {
-                            -wheel.dy
-                        } else {
-                            -wheel.dx
-                        };
-                        let is_across = by.abs() > wheel.dy.abs() || wheel.mods.shift;
+                        let by = diff::across(app, wheel);
                         let as_of = reader_mut(app, id).and_then(|reader| reader.as_of.as_mut());
-                        let Some(as_of) = as_of.filter(|it| is_across && !it.wraps) else {
+                        let Some((by, as_of)) = by.zip(as_of.filter(|it| !it.wraps)) else {
                             return false;
                         };
                         as_of.across = (as_of.across + by).clamp(0.0, beyond.max(0.0));

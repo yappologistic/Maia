@@ -306,16 +306,7 @@ connect($s, pack_sockaddr_un("{}")) and print "it answers"' >> "$here/found""#,
             let child = fs::read_to_string(folder.join("bin/child")).unwrap();
             let begun = Instant::now();
             while is_running(&child) {
-                let list = Tools::system().tool("ps").unwrap().args(["-axj"]).run();
-                let list = list.unwrap().text();
-                let ours: Vec<&str> = list
-                    .lines()
-                    .filter(|it| it.contains(child.trim()))
-                    .collect();
-                assert!(
-                    begun.elapsed() < Duration::from_secs(5),
-                    "{child} {ours:#?}"
-                );
+                assert!(begun.elapsed() < Duration::from_secs(5), "{child}");
             }
         };
         let begun = Instant::now();

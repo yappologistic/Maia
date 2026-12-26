@@ -1,6 +1,7 @@
 //! What differs between the systems.
 //!
 //! - `administrator`: doing something with an administrator's rights
+//! - `archives`: how the programs for archives speak
 //! - `copying`: one file into another, with all that is known of it
 //! - `disks`: which disk is under a path
 //! - `permissions`: changing what may be done with files and whose they are
@@ -20,4 +21,4 @@ mod system;
 #[cfg(unix)]
 mod unix;
 
-pub(crate) use system::{administrator, copying, disks, permissions, trash};
+pub(crate) use system::{administrator, archives, copying, disks, permissions, trash};

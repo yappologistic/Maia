@@ -326,8 +326,11 @@ mod tests {
         assert!(told.elapsed() > SETTLE / 2, "{:?}", told.elapsed());
         let late = told.saturating_duration_since(heard.recv().unwrap());
         assert!(late < SETTLE / 2, "{late:?}");
-        let names: Vec<_> = files.iter().filter_map(|file| file.file_name()).collect();
-        assert_eq!(names, ["b", "c"]);
+        let names = files.iter().filter_map(|file| file.file_name());
+        // To make a file and to write to it are two events, and a system may tell the second one
+        // only now. The folder is read once either way.
+        let later: Vec<_> = names.filter(|name| *name != "a").collect();
+        assert_eq!(later, ["b", "c"]);
     }
 
     #[cfg(target_os = "linux")]

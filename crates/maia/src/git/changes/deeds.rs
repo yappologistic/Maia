@@ -15,10 +15,9 @@ use super::Changes;
 use crate::app::App;
 use crate::git::page::changes_mut;
 use crate::git::questions::Confirm;
-use crate::git::reader::{act, danger};
+use crate::git::reader::{act, danger, lead_to, tell_of};
 use crate::panels::Id;
 use crate::popup::Lines;
-use crate::tab::Moment;
 
 /// What the person wants done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,7 +211,6 @@ impl Changes {
         let path = self.repository.root().join(&file.path);
         let can_discard = list == List::Unstaged && Discard::of(&file).is_some();
         let is_gone = file.change == Change::Deleted;
-        let (open, seen, of) = (path.clone(), path.clone(), path.clone());
         let (moved, given_up) = (file.path.clone(), file.path);
         let (name, icon) = match list {
             List::Staged => ("Unstage", &icons::MINUS),
@@ -228,29 +226,9 @@ impl Changes {
                     app.do_with_file(id, list, &given_up, Deed::Discard);
                 },
             )
-            .rule()
-            .line(
-                act("Open", &icons::EXTERNAL_LINK, is_gone),
-                move |app: &mut App, _: &mut Tx| app.open_files(vec![open.clone()]),
-            )
-            .line(
-                act("Show in Folder", &icons::FOLDER_OPEN, is_gone),
-                move |app: &mut App, _: &mut Tx| {
-                    let folder = seen.parent().unwrap_or(&seen).to_owned();
-                    app.go(id, Moment::at(folder, seen.clone()));
-                },
-            )
-            .line(
-                act("File History", &icons::HISTORY, false),
-                move |app: &mut App, _: &mut Tx| app.show_file_history(&of),
-            )
-            .rule()
-            .line(
-                act("Copy Path", &icons::LINK, false),
-                move |app: &mut App, tx: &mut Tx| {
-                    app.copy_path(&path, false, tx);
-                },
-            );
+            .rule();
+        lead_to(&mut lines, id, &path, is_gone);
+        tell_of(&mut lines, path);
         lines
     }
 }

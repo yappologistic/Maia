@@ -98,14 +98,9 @@ impl Bins {
             None => trash::throw(&paths),
             Some(folders) => paths.iter().map(|path| folders.throw(path)).collect(),
         };
-        // What was deleted for good would look the same, so it has to be said.
-        let nowhere = || io::Error::other("the system took it and did not say where it is now");
         let one = |(thrown, (path, original)): (io::Result<_>, &(PathBuf, Option<&Path>))| {
             let item = Item {
-                file: match thrown? {
-                    Some(file) => file,
-                    None => self.notes.find(path, now).ok_or_else(nowhere)?,
-                },
+                file: thrown?,
                 original: original.unwrap_or(path).to_owned(),
                 deleted: Some(now),
             };
@@ -154,7 +149,7 @@ fn bin_on(disk: &Path) -> PathBuf {
 
 impl Folders {
     /// Does what the system would with what is at `path`.
-    fn throw(&self, path: &Path) -> io::Result<Option<PathBuf>> {
+    fn throw(&self, path: &Path) -> io::Result<PathBuf> {
         let within = self.disks.iter().filter(|disk| path.starts_with(disk));
         let disk = within.max_by_key(|disk| disk.as_os_str().len());
         let bin = disk.map_or_else(|| self.home.clone(), |disk| bin_on(disk));
@@ -170,7 +165,7 @@ impl Folders {
         for number in 1.. {
             let to = into.beside(name_in_bin(at.name(), number));
             match at.move_to(&to) {
-                Ok(()) => return Ok(Some(to.path())),
+                Ok(()) => return Ok(to.path()),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
                     return Err(out_of_order(error));

@@ -110,96 +110,23 @@ impl App {
     ) {
         let tab = self.tab_of(id);
         let branch = tab.and_then(|tab| Some(tab.status()?.branch().to_owned()));
-        let branch = branch.filter(|name| name != "HEAD" && !name.is_empty());
-        let is_head = told.refs.iter().any(|it| it.kind == RefKind::Head);
-        let hash = told.hash.clone();
-        let of = At {
-            hash: hash.clone(),
+        let about = About {
+            repository,
+            hash: told.hash.clone(),
             subject: told.subject.clone(),
+            branch: branch.filter(|name| name != "HEAD" && !name.is_empty()),
+            is_head: told.refs.iter().any(|it| it.kind == RefKind::Head),
         };
         let mut lines = Lines::new();
-        let change = |op: fn(String) -> Op, what: &'static str| {
-            let (repository, hash) = (repository.clone(), hash.clone());
-            move |app: &mut App, _: &mut Tx| {
-                let title = format!("Couldn't {what} {}", short(&hash));
-                app.change_repository(&repository, op(hash.clone()), title);
-            }
-        };
-        // These name the branch, so they are for that one and no other.
-        let change_here = |op: fn(String) -> Op, what: &'static str| {
-            let (repository, hash, branch) = (repository.clone(), hash.clone(), branch.clone());
-            move |app: &mut App, _: &mut Tx| {
-                let title = format!("Couldn't {what} {}", short(&hash));
-                let op = op(hash.clone());
-                let op = match &branch {
-                    Some(branch) => op.on(branch),
-                    None => op,
-                };
-                app.change_repository(&repository, op, title);
-            }
-        };
-        let name = |what: fn(At) -> Named| {
-            let (repository, of) = (repository.clone(), of.clone());
-            move |app: &mut App, tx: &mut Tx| app.ask_name(&repository, what(of.clone()), tx)
-        };
-        let onto = branch.as_deref().unwrap_or("HEAD");
-        lines
-            .head(&format!("{} {}", short(&hash), told.subject))
-            .line(
-                act(
-                    "Check Out This Commit",
-                    &icons::GIT_COMMIT_HORIZONTAL,
-                    is_head,
-                ),
-                change(Op::Checkout, "check out"),
-            )
-            .line(
-                act("Create Branch Here\u{2026}", &icons::GIT_BRANCH, false),
-                name(Named::BranchAt),
-            )
-            .line(
-                act("Create Tag Here\u{2026}", &icons::TAG, false),
-                name(Named::Tag),
-            )
-            .rule()
-            .line(
-                act(format!("Cherry-Pick onto {onto}"), &icons::PLUS, is_head),
-                change_here(Op::CherryPick, "cherry-pick"),
-            )
-            .line(
-                act("Revert This Commit", &icons::UNDO_2, false),
-                change_here(Op::Revert, "revert"),
-            );
-        if let Some(branch) = branch {
-            let (repository, at) = (repository.clone(), of.clone());
-            lines.line(
-                danger(
-                    format!("Reset {branch} to Here\u{2026}"),
-                    &icons::HISTORY,
-                    is_head,
-                ),
-                move |app: &mut App, _: &mut Tx| {
-                    app.show(Reset {
-                        repository: repository.clone(),
-                        branch: branch.clone(),
-                        at: at.clone(),
-                    });
-                },
-            );
-        }
+        lines.head(&format!("{} {}", short(&told.hash), told.subject));
+        about.begin_lines(&mut lines);
         lines.rule();
-        mark_lines(&mut lines, id, &of, marked);
+        about.change_lines(&mut lines);
+        lines.rule();
+        mark_lines(&mut lines, id, &about.at(), marked);
         let tags = told.refs.iter().filter(|it| it.kind == RefKind::Tag);
-        for tag in tags {
-            let (repository, name) = (repository.clone(), tag.name.clone());
-            lines.line(
-                danger(format!("Delete Tag {name}"), &icons::TRASH_2, false),
-                move |app: &mut App, _: &mut Tx| {
-                    let title = format!("Couldn't delete {name}");
-                    app.change_repository(&repository, Op::DeleteTag(name.clone()), title);
-                },
-            );
-        }
+        tags.for_each(|tag| about.tag_line(&mut lines, tag.name.clone()));
+        let hash = about.hash;
         lines.rule().line(
             act("Copy Hash", &icons::COPY, false),
             move |app: &mut App, tx: &mut Tx| app.copy_hash(&hash, tx),
@@ -217,6 +144,109 @@ impl App {
         if let Some((told, repository, marked)) = shown {
             self.menu_of_commit((id, None), &told, (repository, marked), tx);
         }
+    }
+}
+
+/// The commit a menu is about.
+struct About {
+    repository: Repository,
+    hash: String,
+    subject: String,
+    /// The branch that is checked out.
+    branch: Option<String>,
+    /// Whether it is the commit that is checked out.
+    is_head: bool,
+}
+
+impl About {
+    fn at(&self) -> At {
+        At {
+            hash: self.hash.clone(),
+            subject: self.subject.clone(),
+        }
+    }
+
+    /// Makes the change `op`. `what` it does is said when it can't.
+    fn change(&self, op: Op, what: &str) -> impl Fn(&mut App, &mut Tx) + use<> {
+        let repository = self.repository.clone();
+        let title = format!("Couldn't {what} {}", short(&self.hash));
+        move |app, _| app.change_repository(&repository, op.clone(), title.clone())
+    }
+
+    /// The same on the branch the menu names, and on no other.
+    fn change_here(&self, op: Op, what: &str) -> impl Fn(&mut App, &mut Tx) + use<> {
+        let op = match &self.branch {
+            Some(branch) => op.on(branch),
+            None => op,
+        };
+        self.change(op, what)
+    }
+
+    /// Asks for the name of what is made at the commit.
+    fn name(&self, what: fn(At) -> Named) -> impl Fn(&mut App, &mut Tx) + use<> {
+        let (repository, at) = (self.repository.clone(), self.at());
+        move |app, tx| app.ask_name(&repository, what(at.clone()), tx)
+    }
+
+    /// What begins at the commit.
+    fn begin_lines(&self, lines: &mut Lines) {
+        let sign = &icons::GIT_COMMIT_HORIZONTAL;
+        lines
+            .line(
+                act("Check Out This Commit", sign, self.is_head),
+                self.change(Op::Checkout(self.hash.clone()), "check out"),
+            )
+            .line(
+                act("Create Branch Here\u{2026}", &icons::GIT_BRANCH, false),
+                self.name(Named::BranchAt),
+            )
+            .line(
+                act("Create Tag Here\u{2026}", &icons::TAG, false),
+                self.name(Named::Tag),
+            );
+    }
+
+    /// What changes the branch that is checked out.
+    fn change_lines(&self, lines: &mut Lines) {
+        let onto = self.branch.as_deref().unwrap_or("HEAD");
+        lines
+            .line(
+                act(
+                    format!("Cherry-Pick onto {onto}"),
+                    &icons::PLUS,
+                    self.is_head,
+                ),
+                self.change_here(Op::CherryPick(self.hash.clone()), "cherry-pick"),
+            )
+            .line(
+                act("Revert This Commit", &icons::UNDO_2, false),
+                self.change_here(Op::Revert(self.hash.clone()), "revert"),
+            );
+        if let Some(branch) = self.branch.clone() {
+            let name = format!("Reset {branch} to Here\u{2026}");
+            let (repository, at) = (self.repository.clone(), self.at());
+            lines.line(
+                danger(name, &icons::HISTORY, self.is_head),
+                move |app: &mut App, _: &mut Tx| {
+                    app.show(Reset {
+                        repository: repository.clone(),
+                        branch: branch.clone(),
+                        at: at.clone(),
+                    });
+                },
+            );
+        }
+    }
+
+    fn tag_line(&self, lines: &mut Lines, name: String) {
+        let repository = self.repository.clone();
+        lines.line(
+            danger(format!("Delete Tag {name}"), &icons::TRASH_2, false),
+            move |app: &mut App, _: &mut Tx| {
+                let title = format!("Couldn't delete {name}");
+                app.change_repository(&repository, Op::DeleteTag(name.clone()), title);
+            },
+        );
     }
 }
 

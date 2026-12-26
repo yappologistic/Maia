@@ -87,40 +87,47 @@ fn the_shells_go_along_with_the_panel() {
     }
 }
 
+/// Waits until the shell shown asks for a command in `folder`, and has done so more often than
+/// `before`. Returns how often it did.
+fn wait_in(shells: &mut Shells, folder: &Path, before: u64) -> u64 {
+    let pty = shells.shown().unwrap().pty();
+    let asks = |screen: &mut Screen| {
+        screen.prompts() > before && !screen.before_cursor().trim().is_empty()
+    };
+    let is_in = || pty.is_idle() && pty.folder().as_deref() == Some(folder) && pty.screen(asks);
+    assert!(comes(is_in), "not in {}\n{}", folder.display(), state(pty));
+    pty.screen(|screen| screen.prompts())
+}
+
 fn goes_along(program: Program) {
     let folder = TempFolder::new();
     let odd = subfolder(&folder, "a b & echo no; it's 100% \u{2019}[1]");
     let docs = subfolder(&folder, "docs");
     let mut shells = Shells::new(program, Wake::none());
     shells.open(panel(folder.path())).unwrap();
-    let is_in = |shells: &mut Shells, folder: &Path| {
-        let shell = shells.shown().unwrap();
-        shell.pty().is_idle() && shell.pty().folder().as_deref() == Some(folder)
-    };
-    wait_for("the prompt", || is_in(&mut shells, folder.path()));
+    let asked = wait_in(&mut shells, folder.path(), 0);
     assert_eq!(
         shells.shown().unwrap().name().short,
         folder.path().file_name().unwrap().to_string_lossy()
     );
     shells.follow(panel(&odd));
-    wait_for("the odd one", || is_in(&mut shells, &odd));
+    let asked = wait_in(&mut shells, &odd, asked);
     let shown = text(shells.shown().unwrap().pty());
     assert!(!shown.lines().any(|line| line.trim() == "no"), "{shown}");
     // Nothing is typed after a command that is half typed, nor into a program.
     shells.shown().unwrap().text("echo half", false);
     shells.follow(panel(&docs));
     std::thread::sleep(Duration::from_millis(300));
-    assert!(is_in(&mut shells, &odd));
+    wait_in(&mut shells, &odd, 0);
     enter(&mut shells, "");
-    wait_for("the whole of it", || {
-        let shown = text(shells.shown().unwrap().pty());
-        shown.lines().any(|line| line == "half")
-    });
-    wait_for("the prompt", || is_in(&mut shells, &odd));
+    let asked = wait_in(&mut shells, &odd, asked);
+    let shown = text(shells.shown().unwrap().pty());
+    assert!(shown.lines().any(|line| line == "half"), "{shown}");
     enter(&mut shells, "findstr x");
     std::thread::sleep(Duration::from_millis(500));
-    let before = text(shells.shown().unwrap().pty());
-    assert!(!shells.shown().unwrap().pty().is_idle(), "{before}");
+    let pty = shells.shown().unwrap().pty();
+    let before = text(pty);
+    assert!(!pty.is_idle(), "{}", state(pty));
     shells.follow(panel(folder.path()));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(text(shells.shown().unwrap().pty()), before);
@@ -129,7 +136,7 @@ fn goes_along(program: Program) {
         ..Modifiers::default()
     };
     shells.shown().unwrap().key(Key::Character('c'), ctrl);
-    wait_for("its end", || is_in(&mut shells, &odd));
+    let asked = wait_in(&mut shells, &odd, asked);
     shells.follow(panel(&docs));
-    wait_for("docs", || is_in(&mut shells, &docs));
+    wait_in(&mut shells, &docs, asked);
 }

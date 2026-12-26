@@ -25,7 +25,7 @@ use windows::Win32::Storage::FileSystem::{
     FILE_DISPOSITION_INFO_EX_FLAGS, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_FLAGS_AND_ATTRIBUTES, FILE_ID_BOTH_DIR_INFO, FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO,
     FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO,
+    FILE_SHARE_DELETE, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO,
     FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo, FileBasicInfo, FileDispositionInfo,
     FileDispositionInfoEx, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo,
     FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo, FileIdInfo, FileStandardInfo,
@@ -180,18 +180,44 @@ impl Folder {
         self.look(name).map(|about| (about.size, about.kind))
     }
 
+    /// What `name` in it is, for whoever takes it away on the strength of that. A file cannot be
+    /// written to until what comes with it is closed, and one that is being written to is an
+    /// error: its times are only set when the writer is through.
+    pub fn look_and_hold(&self, name: &OsStr) -> io::Result<(About, Option<File>)> {
+        let seen = self.look(name)?;
+        if seen.kind != Kind::File {
+            return Ok((seen, None));
+        }
+        let held = self.file_at_rest(name)?;
+        Ok((about(&held)?, Some(held)))
+    }
+
     /// Opens the file `name` for reading. A link is refused.
     pub fn file(&self, name: &OsStr) -> io::Result<File> {
-        self.read(name, true)
+        self.read(
+            name,
+            true,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        )
+    }
+
+    /// The same, where nobody is to write to it before it is closed. An error when somebody
+    /// already does.
+    pub fn file_at_rest(&self, name: &OsStr) -> io::Result<File> {
+        self.read(name, true, FILE_SHARE_READ | FILE_SHARE_DELETE)
     }
 
     /// The same, but not when its bytes are with a service on the network and would have to come
     /// first.
     pub fn file_here(&self, name: &OsStr) -> io::Result<File> {
-        self.read(name, false)
+        self.read(
+            name,
+            false,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        )
     }
 
-    fn read(&self, name: &OsStr, from_afar: bool) -> io::Result<File> {
+    fn read(&self, name: &OsStr, from_afar: bool, others: FILE_SHARE_MODE) -> io::Result<File> {
         let path = self.at(name)?;
         // The link itself, should it be one: opened that way, a file whose bytes are with a
         // service would not have them brought, so it is opened once more.
@@ -202,7 +228,8 @@ impl Folder {
         if seen.is_away && !from_afar {
             return Err(io::Error::other("it is kept elsewhere"));
         }
-        let file = File::open(path)?;
+        let mut options = OpenOptions::new();
+        let file = options.read(true).share_mode(others.0).open(path)?;
         if about(&file)?.id != seen.id {
             return Err(io::Error::other("it changed into something else"));
         }

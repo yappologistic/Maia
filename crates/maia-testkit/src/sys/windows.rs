@@ -63,6 +63,11 @@ pub(super) fn make_link(to: &Path, at: &Path) -> bool {
     made.is_ok() && at.symlink_metadata().is_ok()
 }
 
+/// How every program that runs was called. `None` where the system does not say soon.
+pub fn command_lines() -> Option<Vec<String>> {
+    None
+}
+
 pub(super) fn hide_dotted(at: &Path) {
     let mark = Tools::system().tool("attrib").expect("attrib");
     let at: PathBuf = at.components().collect();

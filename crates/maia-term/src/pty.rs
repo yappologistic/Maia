@@ -48,6 +48,9 @@ pub(crate) struct Shared {
     shown: AtomicBool,
     ended: AtomicBool,
     wake: Wake,
+    /// All it printed, as it came.
+    #[cfg(test)]
+    heard: Mutex<Vec<u8>>,
 }
 
 /// Input the program did not take yet.
@@ -104,6 +107,8 @@ impl Pty {
             shown: AtomicBool::new(true),
             ended: AtomicBool::new(false),
             wake,
+            #[cfg(test)]
+            heard: Mutex::default(),
         });
         let listener = Arc::clone(&shared);
         let pty = Self { shared };
@@ -115,6 +120,16 @@ impl Pty {
     /// Does something with the screen. Output waits meanwhile, so it should be quick.
     pub fn screen<R>(&self, look: impl FnOnce(&mut Screen) -> R) -> R {
         self.shared.screen(look)
+    }
+
+    /// What it printed last, with what is not seen in it.
+    #[cfg(test)]
+    pub(crate) fn heard(&self) -> String {
+        let heard = lock(&self.shared.heard);
+        let last = heard.len().saturating_sub(4096);
+        String::from_utf8_lossy(&heard[last..])
+            .escape_debug()
+            .to_string()
     }
 
     /// Whether the screen changed since this was last asked. Output from now on wakes again, so
@@ -263,6 +278,8 @@ impl Shared {
             _ => return Heard::End,
         };
         let mut rest = buffer.get(..count).unwrap_or_default();
+        #[cfg(test)]
+        lock(&self.heard).extend_from_slice(rest);
         while !rest.is_empty() {
             while self.waiting.load(Ordering::Acquire) > 0 {
                 std::thread::yield_now();

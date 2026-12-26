@@ -69,7 +69,7 @@ impl App {
             }
             Command::ToggleSelection => {
                 let tab = self.tab_mut();
-                if let Some(id) = tab.choice.at(&tab.view) {
+                if let Some(id) = tab.at() {
                     tab.choice.toggle(id);
                 }
             }

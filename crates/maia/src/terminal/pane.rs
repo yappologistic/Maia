@@ -1,7 +1,7 @@
 //! The card the terminal is on: its tabs, its search, and the pointer over its screen.
 
 use maia_config::Command;
-use maia_term::{Button as Held, MouseEvent};
+use maia_term::{Button as Held, MouseEvent, Place};
 use maia_ui::{IconButton, Item, TextField, icons, line, style};
 use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent};
 
@@ -210,8 +210,7 @@ fn search(app: &App, alone: bool, steps: bool) -> El {
     let Some(edit) = &app.terminal.find else {
         return rune::el();
     };
-    let shells = &app.terminal.shells;
-    let shell = shells.list().get(shells.shown_index());
+    let shell = app.terminal.shells.front();
     let found = shell.and_then(|shell| shell.search.as_ref());
     let none = found.is_none_or(|search| search.matches().is_empty());
     let count = found
@@ -390,56 +389,10 @@ fn dragged(app: &mut App, drag: &mut Drag, tx: &mut Tx) {
         }
     }
     let terminal = &mut app.terminal;
-    let Some(shell) = terminal.shells.shown() else {
-        return;
-    };
-    if shell.mouse(event, column, row, modifiers(mods)) {
-        return;
-    }
-    match (drag.phase, button) {
-        (Phase::Down, PointerButton::Primary) => {
-            (terminal.pressed, terminal.stale) = (None, true);
-            match drag.clicks {
-                1 if mods.shift && shell.selection().is_some() => shell.select(place, true),
-                1 => {
-                    shell.select_nothing();
-                    terminal.pressed = Some(place);
-                }
-                2 => shell.select_word(place),
-                _ => shell.select_line(place),
-            }
-        }
-        (Phase::Move, PointerButton::Primary) if drag.clicks == 1 => {
-            let bottom = drag.h - PAD[1] * 0.5;
-            terminal.pull = if drag.y < 0.0 {
-                1
-            } else if drag.y > bottom {
-                -1
-            } else {
-                0
-            };
-            terminal.draw_out(place);
-        }
-        (Phase::Up, PointerButton::Primary) => {
-            (terminal.pull, terminal.pressed) = (0, None);
-            if shell.selection().is_some() {
-                tx.offer_primary_selection(|app: &App| {
-                    let shells = &app.terminal.shells;
-                    let shell = shells.list().get(shells.shown_index());
-                    shell
-                        .and_then(maia_term::Shell::selected_text)
-                        .unwrap_or_default()
-                });
-            }
-        }
-        (Phase::Down, PointerButton::Middle) => {
-            tx.read_primary_selection(|app: &mut App, text, tx| {
-                if let Some(text) = text {
-                    app.type_pasted(&text, tx);
-                }
-            });
-        }
-        _ => {}
+    let shell = terminal.shells.shown();
+    // A program that asked for the mouse has it.
+    if shell.is_some_and(|shell| !shell.mouse(event, column, row, modifiers(mods))) {
+        app.select_in_terminal(drag, (button, mods.shift), place, tx);
     }
 }
 
@@ -491,6 +444,64 @@ fn turned(app: &mut App, wheel: WheelEvent, tx: &mut Tx) -> bool {
 }
 
 impl App {
+    /// Marks text with the pointer, which is at `place`, or types what was marked last.
+    fn select_in_terminal(
+        &mut self,
+        drag: &Drag,
+        (button, is_shift): (PointerButton, bool),
+        place: Place,
+        tx: &mut Tx,
+    ) {
+        let terminal = &mut self.terminal;
+        let Some(shell) = terminal.shells.shown() else {
+            return;
+        };
+        match (drag.phase, button) {
+            (Phase::Down, PointerButton::Primary) => {
+                (terminal.pressed, terminal.stale) = (None, true);
+                match drag.clicks {
+                    1 if is_shift && shell.selection().is_some() => shell.select(place, true),
+                    1 => {
+                        shell.select_nothing();
+                        terminal.pressed = Some(place);
+                    }
+                    2 => shell.select_word(place),
+                    _ => shell.select_line(place),
+                }
+            }
+            (Phase::Move, PointerButton::Primary) if drag.clicks == 1 => {
+                let bottom = drag.h - PAD[1] * 0.5;
+                terminal.pull = if drag.y < 0.0 {
+                    1
+                } else if drag.y > bottom {
+                    -1
+                } else {
+                    0
+                };
+                terminal.draw_out(place);
+            }
+            (Phase::Up, PointerButton::Primary) => {
+                (terminal.pull, terminal.pressed) = (0, None);
+                if shell.selection().is_some() {
+                    tx.offer_primary_selection(|app: &App| {
+                        let shell = app.terminal.shells.front();
+                        shell
+                            .and_then(maia_term::Shell::selected_text)
+                            .unwrap_or_default()
+                    });
+                }
+            }
+            (Phase::Down, PointerButton::Middle) => {
+                tx.read_primary_selection(|app: &mut App, text, tx| {
+                    if let Some(text) = text {
+                        app.type_pasted(&text, tx);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
     fn terminal_menu(&mut self, tx: &mut Tx) {
         let mods = tx.mods();
         let Some(shell) = self.terminal.shells.shown() else {

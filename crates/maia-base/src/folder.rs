@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::names;
 use crate::paths;
@@ -152,6 +152,29 @@ impl About {
             ));
         }
         Ok(())
+    }
+
+    /// How long it takes until a change from then on is sure to show in the times. The clocks of
+    /// disks go in steps, so of two changes in one step the second leaves no trace; until then
+    /// the same size and times do not prove the same bytes.
+    pub fn unsure_for(&self) -> Duration {
+        /// The longest step of a system's clock is a third of this.
+        const STEP: Duration = Duration::from_millis(50);
+        /// Some disks count in steps of two seconds.
+        const COARSE: Duration = Duration::from_millis(2100);
+        let now = SystemTime::now();
+        let rest = |at: SystemTime| {
+            let in_second = at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+            let is_coarse = in_second.subsec_nanos() == 0;
+            let step = if is_coarse { COARSE } else { STEP };
+            // A disk on the network has a clock of its own, which may be ahead a little.
+            match now.duration_since(at) {
+                Ok(ago) => step.checked_sub(ago),
+                Err(ahead) => (ahead.duration() < step).then(|| step + ahead.duration()),
+            }
+        };
+        let rests = [self.changed, self.modified].into_iter().filter_map(rest);
+        rests.max().unwrap_or_default()
     }
 
     /// Whether it is a folder.

@@ -131,6 +131,18 @@ impl Folder {
         Ok(file)
     }
 
+    /// The same, where nobody is to write to it before it is closed. This system keeps nobody
+    /// from that: a change shows in the times.
+    pub fn file_at_rest(&self, name: &OsStr) -> io::Result<File> {
+        self.file(name)
+    }
+
+    /// What `name` in it is, for whoever takes it away on the strength of that. Nothing has to be
+    /// held here for the times to be right.
+    pub fn look_and_hold(&self, name: &OsStr) -> io::Result<(About, Option<File>)> {
+        Ok((self.look(name)?, None))
+    }
+
     /// Makes the file `name` and opens it for writing, never one that is there.
     pub fn new_file(&self, name: &OsStr) -> io::Result<File> {
         self.made(name, OFlags::RDWR, 0o666)
