@@ -10,3 +10,5 @@ pub const ADMINISTRATOR: bool = true;
 pub const FLUSH: bool = true;
 /// Maia installs itself among the programs of the desktop and answers for files there.
 pub const JOIN: bool = true;
+/// The desktop has a set of icons for files that programs take theirs from.
+pub const ICON_THEMES: bool = true;
