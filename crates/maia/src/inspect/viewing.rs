@@ -259,6 +259,14 @@ impl App {
         true
     }
 
+    /// The pointer moved over the viewer, `near` on the row of small pictures or elsewhere.
+    pub(crate) fn point_in_viewer(&mut self, near: Option<f32>) {
+        self.stir_viewer();
+        if let Some(viewing) = &mut self.inspect.viewing {
+            viewing.near = near;
+        }
+    }
+
     /// Somebody is there: what is written over the picture shows again.
     pub(crate) fn stir_viewer(&mut self) {
         if let Some(viewing) = &mut self.inspect.viewing {
@@ -506,14 +514,4 @@ fn shot_of(tab: &Tab, id: u32) -> Option<Shot> {
 /// Whether an item of a list can be looked at here.
 pub fn is_picture(item: &maia_fs::listing::Item<'_>) -> bool {
     item.kind() == Kind::Picture && !item.is_folder() && item.special().is_none()
-}
-
-#[cfg(any(test, feature = "pictures"))]
-impl App {
-    /// Rests the pointer over the row of small pictures.
-    pub(crate) fn point_at_strip(&mut self, x: f32) {
-        if let Some(viewing) = &mut self.inspect.viewing {
-            viewing.near = Some(x);
-        }
-    }
 }
