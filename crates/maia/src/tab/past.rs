@@ -9,6 +9,8 @@ pub struct Moment {
     pub path: PathBuf,
     /// The item the keyboard was at.
     pub cursor: Option<PathBuf>,
+    /// The item it was at when everything was let go.
+    pub left: Option<PathBuf>,
     /// The items that were chosen.
     pub chosen: Vec<PathBuf>,
     /// How far down it was.
@@ -30,6 +32,7 @@ impl Moment {
             path,
             chosen: vec![item.clone()],
             cursor: Some(item),
+            left: None,
             scroll: 0.0,
         }
     }

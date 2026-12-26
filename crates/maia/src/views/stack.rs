@@ -62,8 +62,9 @@ pub struct Stacks {
 
 /// The place of the card that is out of the row.
 pub fn middle(tab: &Tab) -> usize {
-    let at = tab.choice.cursor.and_then(|id| tab.view.place(id));
-    at.unwrap_or(0)
+    tab.in_front()
+        .and_then(|id| tab.view.place(id))
+        .unwrap_or(0)
 }
 
 /// The places whose cards can be in sight when the one at `middle` is out.
@@ -177,7 +178,7 @@ impl App {
     fn card_pressed(&mut self, panel: Id, item: Option<u32>, tx: &mut Tx) {
         let tab = self.tab_of(panel);
         let out = tab.filter(|tab| !tab.choice.marks.is_empty());
-        let out = out.and_then(|tab| tab.choice.cursor);
+        let out = out.and_then(Tab::in_front);
         match (&self.views.stacks.press, out, item) {
             // Where the first was beside them as well, nothing is chosen any more.
             (Press::Second, Some(out), _) => self.item_opened(panel, out, tx),
