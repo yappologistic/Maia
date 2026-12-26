@@ -95,14 +95,15 @@ pub(crate) fn needed() -> Vec<PathBuf> {
     all
 }
 
-/// Where programs are besides `PATH`: git and the program of GitHub, as their installers put them
-/// there for everybody or for one person. Who installs them while Maia runs need not start it anew.
+/// Where programs are besides `PATH`: git, the program of GitHub and 7-Zip, as their installers put
+/// them there for everybody or for one person. Who installs them while Maia runs need not start it
+/// anew.
 pub(crate) fn more_programs() -> Vec<PathBuf> {
     let everybodys = folder("ProgramFiles", r"C:\Program Files".into());
     let own = env::var_os("LOCALAPPDATA").map(|own| Path::new(&own).join("Programs"));
     let homes = [Some(everybodys), own].into_iter().flatten();
     homes
-        .flat_map(|home| [r"Git\cmd", "GitHub CLI"].map(|name| home.join(name)))
+        .flat_map(|home| [r"Git\cmd", "GitHub CLI", "7-Zip"].map(|name| home.join(name)))
         .collect()
 }
 
