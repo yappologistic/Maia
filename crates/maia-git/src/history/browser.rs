@@ -2,15 +2,11 @@
 //! list as it was.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use maia_base::{Wake, time};
 
 use super::{Found, Listing, Log, Query, Subject};
 use crate::repository::Repository;
-
-/// How long typing pauses before a search begins.
-const PAUSE: Duration = Duration::from_millis(250);
 
 /// The lists of one repository's history, one of them shown. Lists that are left are kept as
 /// they were, so coming back is at once and scrolls to nowhere new.
@@ -24,10 +20,8 @@ pub struct Browser {
     whole: Option<Log>,
     /// The list that the search narrows.
     unsearched: Option<Log>,
-    /// What was typed, and since when, until the search for it has begun.
-    typed: Option<(String, Instant)>,
     sought: Option<String>,
-    /// The list that was read anew, until it has something to show.
+    /// The list that comes next, until it has something to show.
     fresh: Option<Log>,
 }
 
@@ -46,16 +40,20 @@ impl Browser {
             wake: wake.clone(),
             whole: None,
             unsearched: None,
-            typed: None,
             sought: None,
             fresh: None,
         }
     }
 
-    /// Puts what was read anew in its place, before another list comes there.
+    /// Puts the list that comes next in its place.
     fn settle(&mut self) {
-        if let Some(fresh) = self.fresh.take() {
-            self.shown = fresh;
+        let Some(fresh) = self.fresh.take() else {
+            return;
+        };
+        let is_searched = fresh.listing().query.is_some();
+        let before = std::mem::replace(&mut self.shown, fresh);
+        if is_searched && before.listing().query.is_none() {
+            self.unsearched.get_or_insert(before);
         }
     }
 
@@ -86,52 +84,35 @@ impl Browser {
         self.shown.listing().query.as_ref()
     }
 
-    /// Takes in what is new. Returns how soon to call this again even without a wake, which is
-    /// so while a search waits for the typing to pause.
-    pub fn poll(&mut self, now: Instant) -> Option<Duration> {
-        if let Some(fresh) = &mut self.fresh {
-            fresh.poll();
-            if !fresh.is_empty() || fresh.is_complete() {
-                self.shown = self.fresh.take()?;
-            }
-        } else {
+    /// Takes in what is new.
+    pub fn poll(&mut self) {
+        let Some(fresh) = &mut self.fresh else {
             self.shown.poll();
-        }
-        let (_, since) = self.typed.as_ref()?;
-        let left = PAUSE.saturating_sub(now.saturating_duration_since(*since));
-        if !left.is_zero() {
-            return Some(left);
-        }
-        let (typed, _) = self.typed.take()?;
-        self.narrow(&typed);
-        None
-    }
-
-    /// Something was typed in the search. It begins once typing pauses; nothing left to look
-    /// for brings the list back at once.
-    pub fn search(&mut self, typed: &str, now: Instant) {
-        if Query::parse(typed, time::now()).is_empty() {
-            self.end_search();
-        } else {
-            self.typed = Some((typed.to_owned(), now));
-        }
-    }
-
-    fn narrow(&mut self, typed: &str) {
-        let query = Query::parse(typed, time::now());
-        if self.query() == Some(&query) {
             return;
+        };
+        fresh.poll();
+        if !fresh.is_empty() || fresh.is_complete() {
+            self.settle();
         }
-        let list = self.list(self.shown.listing().of.clone(), Some(query));
-        self.settle();
-        let before = std::mem::replace(&mut self.shown, list);
-        self.unsearched.get_or_insert(before);
-        self.sought = None;
+    }
+
+    /// Looks for what was typed. The list stays as it is until the first commit is found, and
+    /// nothing left to look for brings it back at once.
+    pub fn search(&mut self, typed: &str) {
+        let query = Query::parse(typed, time::now());
+        if query.is_empty() {
+            return self.end_search();
+        }
+        let next = self.fresh.as_ref().unwrap_or(&self.shown).listing();
+        if next.query.as_ref() != Some(&query) {
+            self.fresh = Some(self.list(next.of.clone(), Some(query)));
+            self.sought = None;
+        }
     }
 
     /// The list as it was before the search.
     pub fn end_search(&mut self) {
-        self.typed = None;
+        self.fresh.take_if(|fresh| fresh.listing().query.is_some());
         self.settle();
         if let Some(before) = self.unsearched.take() {
             self.shown = before;
@@ -162,18 +143,19 @@ impl Browser {
     /// Reads everything anew, because HEAD, a branch or a tag moved. A search stays, over the
     /// new history. The list stays as it is until the new one has begun.
     pub fn reload(&mut self) {
-        let Listing { of, query, .. } = self.shown.listing().clone();
+        let next = self.fresh.as_ref().unwrap_or(&self.shown);
+        let Listing { of, query, .. } = next.listing().clone();
         if self.whole.is_some() {
             self.whole = Some(self.list(Subject::Everything, None));
         }
-        if self.unsearched.is_some() {
+        if query.is_some() {
             self.unsearched = Some(self.list(of.clone(), None));
         }
         self.fresh = Some(self.list(of, query));
         self.sought = None;
     }
 
-    /// Whether the list is being read anew.
+    /// Whether another list is about to come in place of this one.
     pub fn is_reloading(&self) -> bool {
         self.fresh.is_some()
     }
