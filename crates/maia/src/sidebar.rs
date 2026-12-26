@@ -97,8 +97,6 @@ pub struct Sidebar {
     pub is_pointed: bool,
     /// The bookmark that is being moved.
     pub moving: Option<Moving>,
-    /// The row whose menu was opened last.
-    pub asked: String,
     marks: HashMap<PathBuf, Mark>,
     /// The bookmarks that were looked at, and whether folders were gone to since.
     marked: Vec<PathBuf>,
@@ -130,7 +128,6 @@ impl Sidebar {
             recent: Vec::new(),
             is_pointed: false,
             moving: None,
-            asked: String::new(),
             marks: HashMap::new(),
             marked: Vec::new(),
             has_gone: true,
