@@ -203,7 +203,7 @@ impl App {
     /// does not come back into the archive.
     pub fn open_packed(&mut self, path: PathBuf, _: &mut Tx) {
         let archives = self.engines.archives.clone();
-        let cache = self.engines.around.cache.join("maia").join("opened");
+        let cache = self.engines.around.ours.join("opened");
         let launcher = std::sync::Arc::clone(&self.engines.launcher);
         let asked = path.clone();
         self.later(

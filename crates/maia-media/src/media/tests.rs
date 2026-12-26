@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -7,7 +8,7 @@ use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
 use super::*;
-use crate::testing::{Folder, wait};
+use crate::testing::{Folder, is_running, shell, wait};
 
 #[test]
 fn a_probe_reads_what_ffprobe_says() {
@@ -55,31 +56,32 @@ format.tags.creation_time="1904-01-01T00:00:00Z"
 #[test]
 fn a_page_of_a_pdf_comes_from_poppler() {
     let folder = Folder::new();
-    folder.script(
-        "bin/pdfinfo",
+    folder.program(
+        "pdfinfo",
         "[ \"$1\" = -- ] && printf 'Title: x\\nPages:          12\\n'",
     );
     let expected = "-f 3 -l 3 -singlefile -scale-to 100 --";
-    folder.script(
-        "bin/pdftoppm",
+    folder.program(
+        "pdftoppm",
         &format!("[ \"${{*%% /*}}\" = '{expected}' ] && printf 'P6 2 1 255 abcdef'"),
     );
     let tools = Tools::stand_ins(&folder.join("bin"));
     let path = Path::new("/a.pdf");
-    assert_eq!(page_count(path, &tools, &Cancel::new()), Some(12));
-    let page = render_page(path, 3, 100, &tools, &Cancel::new()).unwrap();
+    let cancel = Cancel::new();
+    let pdf = Pdf::open(path, &tools, &cancel).unwrap();
+    assert_eq!(pdf.pages(), 12);
+    let page = pdf.draw(3, 100, &tools, &cancel).unwrap();
     assert_eq!(page.size, [2, 1]);
     assert_eq!(page.pixels.at(1, 0), [b'd', b'e', b'f', 255]);
-    assert_eq!(render_page(path, 4, 100, &tools, &Cancel::new()), None);
+    assert_eq!(pdf.draw(4, 100, &tools, &cancel), None);
 }
 
 /// Programs that play: each notes how it was started and that it runs. The film has pictures of
 /// 2 × 2 that count up, one in a hundredth of a second.
 fn programs(folder: &Folder, frames: u32) -> Tools {
-    let log = folder.join("log");
-    let log = log.display();
-    folder.script(
-        "bin/ffmpeg",
+    let log = shell(&folder.join("log"));
+    folder.program(
+        "ffmpeg",
         &format!(
             "case \"$*\" in *\" -vn \"*) echo \"samples $*\" >> {log}.read; echo samples; exec sleep 30;; esac
 echo \"ffmpeg $*\" >> {log}; echo $$ >> {log}.film
@@ -87,8 +89,8 @@ n=0; while [ $n -lt {frames} ]; do printf \"\\\\$(printf %03o $n)bcdefghijklmnop
 n=$((n+1)); sleep 0.01; done"
         ),
     );
-    folder.script(
-        "bin/ffplay",
+    folder.program(
+        "ffplay",
         &format!(
             "read sent; echo \"ffplay $* < $sent\" >> {log}; echo $$ >> {log}.sound; exec sleep 30"
         ),
@@ -113,7 +115,7 @@ fn lines(folder: &Folder, name: &str) -> Vec<String> {
 /// Whether the program that wrote its number last is still there.
 fn runs(folder: &Folder, name: &str) -> bool {
     let number = lines(folder, name).pop();
-    number.is_some_and(|number| Path::new("/proc").join(number).exists())
+    number.is_some_and(|number| is_running(&number))
 }
 
 #[test]
@@ -218,4 +220,58 @@ fn a_film_stops_at_its_end_and_plays_again_from_the_start() {
             assert!(player.position() < 0.2);
         }
     }
+}
+
+/// Two pages of 200 × 100: one whose left half is red, and one that lies on its side.
+fn two_pages() -> Vec<u8> {
+    let red = "1 0 0 rg 0 0 100 100 re f";
+    let parts = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 100] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 5 0 R >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 5 0 R /Rotate 90 >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{red}\nendstream", red.len()),
+    ];
+    let mut file = "%PDF-1.4\n".to_owned();
+    let mut places = "0000000000 65535 f \n".to_owned();
+    for (number, part) in (1..).zip(&parts) {
+        writeln!(places, "{:010} 00000 n ", file.len()).unwrap();
+        write!(file, "{number} 0 obj\n{part}\nendobj\n").unwrap();
+    }
+    let table = file.len();
+    write!(
+        file,
+        "xref\n0 6\n{places}trailer\n<< /Size 6 /Root 1 0 R >>\n"
+    )
+    .unwrap();
+    write!(file, "startxref\n{table}\n%%EOF\n").unwrap();
+    file.into_bytes()
+}
+
+/// Runs only where something draws pages. Where Windows is only played, nothing does.
+#[test]
+fn pages_are_drawn_as_they_are() {
+    let (tools, cancel) = (Tools::system(), Cancel::new());
+    if maia_testkit::is_played() {
+        return;
+    }
+    let folder = Folder::new();
+    let path = folder.file("two pages.pdf", two_pages());
+    let Some(pdf) = Pdf::open(&path, &tools, &cancel) else {
+        // Without Poppler, or with one that does not run when it is shut in.
+        assert!(!Pdf::can(&Tools::stand_ins(&folder)));
+        return;
+    };
+    assert_eq!(pdf.pages(), 2);
+    let is_red = |[red, green, blue, _]: [u8; 4]| red > 200 && green < 70 && blue < 70;
+    let first = pdf.draw(1, 400, &tools, &cancel).unwrap().pixels;
+    assert_eq!(first.size(), [400, 200]);
+    assert!(is_red(first.at(20, 20)) && is_red(first.at(20, 180)));
+    assert_eq!(first.at(380, 100), [255; 4], "paper is white");
+    let turned = pdf.draw(2, 400, &tools, &cancel).unwrap().pixels;
+    assert_eq!(turned.size(), [200, 400]);
+    assert!(is_red(turned.at(100, 20)) && !is_red(turned.at(100, 380)));
+    assert!(pdf.draw(3, 400, &tools, &cancel).is_none());
+    // It is not held open.
+    fs::rename(&path, folder.join("moved.pdf")).unwrap();
 }

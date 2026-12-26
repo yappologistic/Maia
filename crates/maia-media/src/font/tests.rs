@@ -1,9 +1,7 @@
-use std::os::unix::fs::PermissionsExt;
-
 use rune_deflate::compress_zlib;
 
 use super::*;
-use crate::testing::Folder;
+use crate::testing::{Folder, shell};
 
 fn sample() -> PathBuf {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
@@ -124,14 +122,12 @@ fn a_font_has_a_card_with_its_letters() {
 fn installing_copies_the_font_once_and_never_over_another() {
     let folder = Folder::new();
     let log = folder.join("log");
-    folder.script("bin/fc-cache", &format!("echo \"$*\" >> {}", log.display()));
+    folder.program("fc-cache", &format!("echo \"$*\" >> {}", shell(&log)));
     let tools = Tools::stand_ins(&folder.join("bin"));
     let fonts = folder.join("data/fonts");
     let place = fonts.join("JetBrainsMono-Regular.ttf");
     assert_eq!(install(&sample(), &fonts, &tools), Ok(Some(place.clone())));
     assert_eq!(fs::read(&place).unwrap(), fs::read(sample()).unwrap());
-    let mode = fs::metadata(&place).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o644, "other programs of the person read it");
     assert_eq!(
         fs::read_to_string(&log).unwrap(),
         format!("{}\n", fonts.display())

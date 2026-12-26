@@ -8,8 +8,9 @@ use maia_base::tool::Tools;
 use maia_base::work::{Cancel, CancelOnDrop, Pool, lock};
 
 use crate::books::{self, Archive};
+use crate::media::Pdf;
+use crate::office;
 use crate::pixels::{self, Pixels};
-use crate::{media, office};
 
 /// Pages are drawn in steps of so many pixels, not anew for every pixel a window grows.
 const STEP: u32 = 128;
@@ -88,7 +89,7 @@ struct State {
 /// What a page is drawn from, once the document is open.
 #[derive(Debug)]
 enum Opened {
-    Pdf(PathBuf),
+    Pdf(Pdf),
     Comic(Vec<PathBuf>),
 }
 
@@ -251,7 +252,7 @@ impl Shared {
 
     fn draw(&self, source: &Opened, (page, side): (u32, u32), cancel: &Cancel) -> Option<Pixels> {
         let picture = match (source, &self.document) {
-            (Opened::Pdf(path), _) => media::render_page(path, page, side, &self.tools, cancel),
+            (Opened::Pdf(pdf), _) => pdf.draw(page, side, &self.tools, cancel),
             (Opened::Comic(pages), Document::Comic(path, archive)) => {
                 let member = pages.get(page as usize - 1)?;
                 books::comic_page(
@@ -270,9 +271,10 @@ impl Document {
     /// What its pages are drawn from and how many there are, or why it cannot be shown.
     fn open(&self, tools: &Tools, cancel: &Cancel) -> Result<(Opened, u32), String> {
         let pdf = |path: &Path| {
-            let count = media::page_count(path, tools, cancel).filter(|count| *count > 0);
-            let count = count.ok_or("Can't render this PDF")?;
-            Ok((Opened::Pdf(path.to_owned()), count))
+            let pdf = Pdf::open(path, tools, cancel).filter(|pdf| pdf.pages() > 0);
+            let pdf = pdf.ok_or("Can't render this PDF")?;
+            let count = pdf.pages();
+            Ok((Opened::Pdf(pdf), count))
         };
         match self {
             Self::Pdf(path) => pdf(path),
