@@ -45,6 +45,8 @@ fn the_history_opens_in_place_of_the_files_and_closes_again() {
         "Parent",
         "1 file changed",
         "ships.rs",
+        // The only change of a commit is open from the start.
+        "Reads one line of the table.",
     ] {
         assert!(stage.shows(words), "{words}");
     }
