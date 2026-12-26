@@ -6,12 +6,11 @@ mod view;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use maia_base::say;
 use maia_find::code::{FileHits, MAX_MATCHES, Place, Query, Search, TODO_TAGS};
 use maia_find::project::with_line;
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, WakeKey};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::rows::{self, step};
 use crate::app::App;
@@ -21,9 +20,6 @@ const LIST: &str = "code/list";
 /// The key of the field that says what to look for, and of the one that says in which files.
 const FIELD: &str = "code/field";
 const FILES: &str = "code/files";
-/// How long the person stops typing before files are read.
-const PAUSE: Duration = Duration::from_millis(150);
-const ASK: WakeKey = WakeKey::new(102);
 
 pub(super) struct Code {
     folder: PathBuf,
@@ -40,7 +36,6 @@ pub(super) struct Code {
     done: bool,
     found: Vec<FileHits>,
     wrong: Option<String>,
-    due: Option<f64>,
     closed: HashSet<PathBuf>,
     lines: Vec<Line>,
     at: usize,
@@ -93,7 +88,6 @@ pub(super) fn open_with(app: &mut App, query: Query, project: bool) {
         done: true,
         found: Vec::new(),
         wrong: None,
-        due: None,
         closed: HashSet::new(),
         lines: Vec::new(),
         at: 0,
@@ -129,15 +123,8 @@ impl Code {
         News::Some
     }
 
-    /// Something was typed: it is looked for after a pause.
-    fn changed(&mut self, tx: &mut Tx) -> News {
-        self.due = Some(tx.clock() + PAUSE.as_secs_f64());
-        tx.wake_after_key(ASK, PAUSE);
-        News::Some
-    }
-
+    /// Looks for what is typed, in place of what was looked for before.
     fn start(&mut self, app: &mut App) {
-        self.due = None;
         self.query.text.clone_from(&self.typed.text);
         self.query.files.clone_from(&self.files.text);
         if !self.query.todo {
@@ -382,8 +369,8 @@ impl Dialog for Code {
             return self.copy(app, tx);
         }
         if rows::is_return(event, tx) {
-            if self.due.is_some() {
-                self.start(app);
+            // What is listed is not what was asked for: nothing of it was chosen.
+            if self.old {
                 return News::Some;
             }
             return self.choose(app, self.at, event.mods.ctrl);
@@ -391,12 +378,8 @@ impl Dialog for Code {
         News::None
     }
 
-    fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
-        let starts = self.due.is_some_and(|due| tx.clock() >= due);
-        if starts {
-            self.start(app);
-        }
-        if !self.take() && !starts {
+    fn poll(&mut self, _: &mut App, tx: &mut Tx) -> News {
+        if !self.take() {
             return News::None;
         }
         tx.instant();

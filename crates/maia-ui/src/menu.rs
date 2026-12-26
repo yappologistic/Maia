@@ -2,12 +2,23 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, Icon, ScrollSpec, Tx};
+use rune::{Color, El, Icon, Pixels, ScrollSpec, Tx};
 
 use crate::icons;
 use crate::look::Look;
-use crate::show::{key_caps, line};
+use crate::show::{found, key_caps, line};
 use crate::style;
+
+/// What stands before a line of a menu.
+#[derive(Clone, Debug)]
+pub enum Sign {
+    /// One of Maia's own signs.
+    Icon(&'static Icon),
+    /// A dot of this colour.
+    Dot(Color),
+    /// The icon that the theme of the desktop has under this name.
+    Named(String),
+}
 
 /// A line of a menu.
 #[derive(Clone, Debug)]
@@ -22,10 +33,10 @@ pub enum Item {
         label: String,
         /// What it says in fewer words beside that: a count, a program.
         note: String,
-        /// The sign before it.
-        icon: Option<&'static Icon>,
-        /// A dot of this colour in place of the sign.
-        dot: Option<Color>,
+        /// What stands before it.
+        sign: Option<Sign>,
+        /// The letters of what it says that were looked for, counted in `char`s and in order.
+        found: Vec<usize>,
         /// Its keys.
         keys: Vec<String>,
         /// Whether it is on, for what is on or off.
@@ -47,8 +58,8 @@ impl Item {
         Self::Act {
             label: label.into(),
             note: String::new(),
-            icon: None,
-            dot: None,
+            sign: None,
+            found: Vec::new(),
             keys: Vec::new(),
             on: None,
             more: false,
@@ -65,10 +76,26 @@ impl Item {
 
     /// With a sign before it.
     #[must_use]
-    pub fn signed(self, sign: Option<&'static Icon>) -> Self {
+    pub fn signed(self, icon: impl Into<Option<&'static Icon>>) -> Self {
+        self.behind(icon.into().map(Sign::Icon))
+    }
+
+    /// With anything before it.
+    #[must_use]
+    pub fn behind(self, new: Option<Sign>) -> Self {
         self.with(|item| {
-            if let Self::Act { icon, .. } = item {
-                *icon = sign;
+            if let Self::Act { sign, .. } = item {
+                *sign = new;
+            }
+        })
+    }
+
+    /// With the letters at these places in the accent.
+    #[must_use]
+    pub fn lit(self, places: Vec<usize>) -> Self {
+        self.with(|item| {
+            if let Self::Act { found, .. } = item {
+                *found = places;
             }
         })
     }
@@ -160,19 +187,37 @@ pub struct Menu<'a> {
     open: Option<usize>,
     width: f32,
     top: Option<El>,
+    icons: Option<Icons<'a>>,
 }
+
+/// Finds icons of the theme by their names, as far as they are there yet.
+type Icons<'a> = &'a dyn Fn(&str) -> Option<Pixels>;
 
 /// What is told of a line of a menu, by its place.
 type Told<S> = Rc<dyn Fn(&mut S, usize, &mut Tx)>;
 
 /// The height of a line, and the room at the edge of a menu.
 const LINE: f32 = 28.0;
+const SIGN: f32 = 15.0;
 const EDGE: f32 = 4.0;
+/// The height of a name of what follows, and of a line that parts.
+const HEAD: f32 = 24.0;
+const RULE: f32 = 9.0;
 
 impl<'a> Menu<'a> {
     /// How far a menu that opens beside a line of another stands above that line, so that its
     /// first line is level with it.
     pub const RISE: f32 = EDGE + 1.0;
+
+    /// How high a menu with `items` and nothing above them is where there is room for it.
+    pub fn height(items: &[Item]) -> f32 {
+        let high = |item: &Item| match item {
+            Item::Rule => RULE,
+            Item::Head(_) => HEAD,
+            Item::Act { .. } => LINE,
+        };
+        items.iter().map(high).sum::<f32>() + Self::RISE * 2.0
+    }
 
     /// A menu with `items`. `key` is its own in the window.
     pub fn new(look: &'a Look, key: impl Into<String>, items: &'a [Item]) -> Self {
@@ -185,6 +230,7 @@ impl<'a> Menu<'a> {
             open: None,
             width: 268.0,
             top: None,
+            icons: None,
         }
     }
 
@@ -223,6 +269,13 @@ impl<'a> Menu<'a> {
         self
     }
 
+    /// Where it has the icons of the theme from.
+    #[must_use]
+    pub fn icons(mut self, icons: Icons<'a>) -> Self {
+        self.icons = Some(icons);
+        self
+    }
+
     /// The key of the line at `place`, which what it opens stands beside.
     pub fn line_key(key: &str, place: usize) -> String {
         format!("{key}/{place}")
@@ -243,7 +296,7 @@ impl<'a> Menu<'a> {
         let signs = self.items.iter().any(|item| {
             matches!(
                 item,
-                Item::Act { icon: Some(_), .. } | Item::Act { on: Some(_), .. }
+                Item::Act { sign: Some(_), .. } | Item::Act { on: Some(_), .. }
             )
         });
         // What opens more and what can be pinned share the last column.
@@ -262,12 +315,13 @@ impl<'a> Menu<'a> {
             let el = match item {
                 Item::Rule => rune::el()
                     .w_full()
+                    .h(RULE)
                     .px(8.0)
-                    .py(4.0)
+                    .py((RULE - 1.0) / 2.0)
                     .child(rune::el().w_full().h(1.0).fill(c.line)),
                 Item::Head(name) => rune::row()
                     .w_full()
-                    .h(24.0)
+                    .h(HEAD)
                     .px(8.0)
                     .items_center()
                     .child(line(name.clone(), style::SMALL, c.quiet)),
@@ -320,8 +374,8 @@ impl<'a> Menu<'a> {
         let Item::Act {
             label,
             note,
-            icon,
-            dot,
+            sign,
+            found: places,
             keys,
             on,
             more,
@@ -334,14 +388,21 @@ impl<'a> Menu<'a> {
         };
         let ink = if *danger { c.danger } else { c.ink };
         let here = self.marked == Some(place);
-        let sign = match (icon, on) {
-            (_, Some(true)) => rune::icon(&icons::CHECK, 15.0).color(dot.unwrap_or(c.accent_text)),
-            _ if dot.is_some() => rune::row()
-                .size(15.0, 15.0)
+        let sign = match (sign, on) {
+            (Some(Sign::Dot(own)), Some(true)) => rune::icon(&icons::CHECK, SIGN).color(*own),
+            (_, Some(true)) => rune::icon(&icons::CHECK, SIGN).color(c.accent_text),
+            (Some(Sign::Dot(color)), _) => rune::row()
+                .size(SIGN, SIGN)
                 .center()
-                .child(crate::show::dot(dot.unwrap_or(c.quiet), 9.0)),
-            (Some(icon), _) => rune::icon(*icon, 15.0).color(if *danger { ink } else { c.quiet }),
-            _ => rune::el().size(15.0, 15.0),
+                .child(crate::show::dot(*color, 9.0)),
+            (Some(Sign::Icon(icon)), _) => {
+                rune::icon(*icon, SIGN).color(if *danger { ink } else { c.quiet })
+            }
+            (Some(Sign::Named(name)), _) => match self.icons.and_then(|icons| icons(name)) {
+                Some(pixels) => rune::el().size(SIGN, SIGN).pixels(&pixels),
+                None => rune::icon(&icons::APP_WINDOW, SIGN).color(c.quiet),
+            },
+            (None, _) => rune::el().size(SIGN, SIGN),
         };
         let mut row = rune::row()
             .key(Self::line_key(&self.key, place))
@@ -366,7 +427,7 @@ impl<'a> Menu<'a> {
             .focusable(true)
             .no_focus_ring()
             .children(signs.then_some(sign))
-            .child(line(label.clone(), style::TEXT, ink).grow(1.0));
+            .child(found(look, label, places, style::TEXT, ink).grow(1.0));
         if let Some(on) = on {
             row = row.checked(*on);
         }

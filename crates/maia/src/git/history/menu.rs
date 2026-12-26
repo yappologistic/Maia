@@ -204,7 +204,7 @@ impl App {
             act("Copy Hash", &icons::COPY, false),
             move |app: &mut App, tx: &mut Tx| app.copy_hash(&hash, tx),
         );
-        let under = row.map(|row| Hook::Under(format!("git/{id}/row/{row}")));
+        let under = row.map(|row| Hook::Item(format!("git/{id}/row/{row}")));
         self.open_menu(lines, under, tx);
     }
 

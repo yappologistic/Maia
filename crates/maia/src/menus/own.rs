@@ -45,7 +45,7 @@ impl App {
         let mut inner = Lines::new();
         for action in &own {
             let run = (*action).clone();
-            let item = Item::act(action.name.trim()).signed(Some(&icons::WRENCH));
+            let item = Item::act(action.name.trim()).signed(&icons::WRENCH);
             let known = format!("custom:{}", action.name);
             let into = if own.len() == 1 {
                 &mut *lines

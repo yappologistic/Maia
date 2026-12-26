@@ -432,16 +432,12 @@ fn open_lines(id: u64) -> Lines {
         }
     };
     lines
-        .line(with(Item::act("Open"), &icons::EXTERNAL_LINK), open(false))
-        .line(with(Item::act("Open in New Tab"), &icons::PLUS), open(true));
+        .line(Item::act("Open").signed(&icons::EXTERNAL_LINK), open(false))
+        .line(
+            Item::act("Open in New Tab").signed(&icons::PLUS),
+            open(true),
+        );
     lines
-}
-
-fn with(mut item: Item, sign: &'static rune::Icon) -> Item {
-    if let Item::Act { icon, .. } = &mut item {
-        *icon = Some(sign);
-    }
-    item
 }
 
 /// The menu of the smart folder `id` in the sidebar.
@@ -450,7 +446,7 @@ pub fn smart_menu(app: &mut App, id: u64, tx: &mut Tx) {
     lines
         .rule()
         .line(
-            with(Item::act("Edit…"), &icons::SLIDERS_HORIZONTAL),
+            Item::act("Edit…").signed(&icons::SLIDERS_HORIZONTAL),
             move |app, _| {
                 if let Some(smart) = app.smart_of(id) {
                     app.edit_smart(Some(id), &smart);
@@ -458,7 +454,7 @@ pub fn smart_menu(app: &mut App, id: u64, tx: &mut Tx) {
             },
         )
         .line(
-            with(Item::act("Rename…"), &icons::PENCIL),
+            Item::act("Rename…").signed(&icons::PENCIL),
             move |app, _| {
                 if let Some(smart) = app.smart_of(id) {
                     app.show(Rename {
@@ -470,7 +466,7 @@ pub fn smart_menu(app: &mut App, id: u64, tx: &mut Tx) {
         )
         .rule()
         .line(
-            with(Item::act("Remove from Sidebar"), &icons::X),
+            Item::act("Remove from Sidebar").signed(&icons::X),
             move |app, _| app.drop_smart(id),
         )
         .rule()
@@ -485,7 +481,7 @@ pub fn tag_menu(app: &mut App, tag: &str, tx: &mut Tx) {
     if maia_fs::tags::label(tag).is_none() {
         let tag = tag.to_owned();
         lines.line(
-            with(Item::act("Rename Tag…"), &icons::PENCIL),
+            Item::act("Rename Tag…").signed(&icons::PENCIL),
             move |app, _| {
                 app.show(Rename {
                     typed: all_of(&tag),
@@ -495,11 +491,8 @@ pub fn tag_menu(app: &mut App, tag: &str, tx: &mut Tx) {
         );
     }
     let tag = tag.to_owned();
-    let mut remove = with(Item::act("Remove from All Files…"), &icons::TRASH_2);
-    if let Item::Act { danger, .. } = &mut remove {
-        *danger = true;
-    }
-    lines.line(remove, move |app, _| app.drop_tag(tag.clone()));
+    let remove = Item::act("Remove from All Files…").signed(&icons::TRASH_2);
+    lines.line(remove.dangerous(), move |app, _| app.drop_tag(tag.clone()));
     app.open_menu(lines, None, tx);
 }
 

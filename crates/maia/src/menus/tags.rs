@@ -1,7 +1,7 @@
 //! The tags of what is chosen: put on and taken off from its menu.
 
 use maia_fs::tags::LABELS;
-use maia_ui::{Item, icons};
+use maia_ui::{Item, Sign, icons};
 
 use super::Where;
 use crate::app::App;
@@ -29,10 +29,8 @@ impl App {
         let on = |tag: &str| paths.iter().all(|path| tags.has(path, tag));
         let mut offer = |tag: &str| {
             let (name, is_on) = (tag.to_owned(), on(tag));
-            let mut item = Item::act(tag).turned(is_on);
-            if let Item::Act { dot, .. } = &mut item {
-                *dot = label_color(&self.look, tag);
-            }
+            let dot = label_color(&self.look, tag).map(Sign::Dot);
+            let item = Item::act(tag).turned(is_on).behind(dot);
             lines.known(&format!("tag:{tag}"), item, move |app, _| {
                 let paths = app.tab().targets();
                 if is_on {
@@ -54,7 +52,7 @@ impl App {
             .filter(|tag| maia_fs::tags::label(tag).is_none())
             .take(OTHERS);
         others.for_each(|tag| offer(tag));
-        let item = Item::act("New Tag…").signed(Some(&icons::PLUS));
+        let item = Item::act("New Tag…").signed(&icons::PLUS);
         lines.rule().known("new_tag", item, |app, tx| {
             let ask = Name::new("New tag", "", "Add", |app, typed, _| {
                 let name = typed.trim();

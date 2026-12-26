@@ -463,7 +463,7 @@ impl App {
 
     fn cells_menu(&mut self, id: Id, tx: &mut Tx) {
         let mut lines = Lines::new();
-        let item = maia_ui::Item::act("Copy").signed(Some(&maia_ui::icons::COPY));
+        let item = maia_ui::Item::act("Copy").signed(&maia_ui::icons::COPY);
         lines.line(item, move |app, tx| {
             app.with_show(id, |show, app| {
                 if let Some(grid) = show.as_a::<Grid>() {

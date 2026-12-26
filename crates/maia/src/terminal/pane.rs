@@ -501,19 +501,8 @@ impl App {
         }
         let nothing = shell.selection().is_none();
         let act = |label: &str, icon, keys: &[&str], off| {
-            let mut item = Item::act(label);
-            if let Item::Act {
-                icon: sign,
-                keys: caps,
-                off: is_off,
-                ..
-            } = &mut item
-            {
-                *sign = Some(icon);
-                *caps = keys.iter().map(|key| (*key).to_owned()).collect();
-                *is_off = off;
-            }
-            item
+            let keys = keys.iter().map(|key| (*key).to_owned()).collect();
+            Item::act(label).signed(icon).keyed(keys).off_when(off)
         };
         let mut lines = Lines::new();
         lines

@@ -1,7 +1,8 @@
 # A version tag (v0.8.0) builds Maia for x86_64 and ARM64 on Ubuntu 22.04, so that what is
 # downloaded runs on glibc 2.35 and newer, and publishes it as that tag's release: the program alone
 # (what Update fetches), a tarball, a .deb, an .rpm, a pacman package and an AppImage for each, their
-# checksums, and the licence notices. Every package is installed or run once before it is published.
+# checksums, and the licence notices. packages.yml adds the installers for Windows and the disk image
+# for macOS. Every package is installed or run once before it is published.
 # The tag's message is the text of the release.
 name: Release
 
@@ -113,8 +114,11 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  packages:
+    uses: ./.github/workflows/packages.yml
+
   release:
-    needs: build
+    needs: [build, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Only what publishes may write, and it runs nothing that was built.
@@ -126,6 +130,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: out
+          pattern: maia-*
           merge-multiple: true
 
       - name: Publish

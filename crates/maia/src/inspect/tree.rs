@@ -299,7 +299,7 @@ impl App {
         let mut lines = Lines::new();
         lines
             .line(
-                Item::act("Copy Value").signed(Some(&icons::COPY)),
+                Item::act("Copy Value").signed(&icons::COPY),
                 move |app, tx| {
                     app.notices.say(copied(&text));
                     tx.copy(text.clone());

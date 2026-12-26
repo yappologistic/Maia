@@ -12,6 +12,11 @@ use crate::list::STOPS;
 /// stand beside each other in it.
 const WIDE: f32 = 288.0;
 const SEARCHED: f32 = 312.0;
+/// The room between a menu and the edge of the window.
+const EDGE: f32 = 8.0;
+/// The height of what is above the lines, with the line across under it.
+const FIELD: f32 = style::HIGH + 5.0;
+const SIGNS: f32 = 41.0;
 
 /// The key of one of the menus of the popup `id`.
 pub(super) fn level_key(id: u64, level: usize) -> String {
@@ -30,29 +35,23 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
         .key("popup")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .modal_tx(true, |app: &mut App, _: &mut Tx| app.popup = None);
-    let first = match &popup.hook {
-        Hook::Under(key) => key.clone(),
+    let corner = format!("menu/{}/at", popup.id);
+    let point = rune::el().key(corner.clone()).size(1.0, 1.0);
+    layer = layer.children(match &popup.hook {
+        Hook::Under(_) => None,
+        Hook::Item(key) => Some(point.anchored(key.clone(), Side::Bottom, Align::Start, 1.0)),
         Hook::Point([x, y]) => {
-            let hook = format!("menu/{}/at", popup.id);
-            layer = layer.child(
-                rune::el()
-                    .key(hook.clone())
-                    .pin(
-                        Some(x.clamp(0.0, wide)),
-                        Some(y.clamp(0.0, high)),
-                        None,
-                        None,
-                    )
-                    .size(1.0, 1.0),
-            );
-            hook
+            let (x, y) = (x.clamp(0.0, wide), y.clamp(0.0, high));
+            Some(point.pin(Some(x), Some(y), None, None))
         }
-    };
+    });
+    let icons = |name: &str| app.program_icon(name);
     for (at, level) in popup.levels.iter().enumerate() {
         let key = level_key(popup.id, at);
         let next = popup.levels.get(at + 1).map(|next| next.beside);
         let searched = at == 0 && popup.whole.searched;
         let menu = Menu::new(&app.look, key, &level.lines.items)
+            .icons(&icons)
             .marked(level.marked)
             .open(next)
             .width(if searched { SEARCHED } else { WIDE }.min(wide - 16.0))
@@ -65,9 +64,24 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
                 move |app: &mut App, line, tx: &mut Tx| app.menu_point(at, line, tx),
                 move |app: &mut App, line, tx: &mut Tx| app.menu_choose(at, line, tx),
                 move |app: &mut App, line, tx: &mut Tx| app.menu_pin(at, line, tx),
-            );
+            )
+            .on_pointer_move_local(|app: &mut App, at, tx: &mut Tx| {
+                app.menu_moved([at.window_x, at.window_y], tx);
+            });
         layer = layer.child(if at == 0 {
-            menu.anchored_fit(first.clone(), Side::Bottom, Align::Start, 2.0)
+            // As high as the menu is with all its lines, however few of them are found: what is
+            // typed must not move it.
+            let whole = rune::col()
+                .h(height(popup))
+                .max_h(high - EDGE * 2.0)
+                .child(menu.shrink().min_h(0.0));
+            match &popup.hook {
+                Hook::Under(key) => {
+                    whole.anchored_fit(key.clone(), Side::Bottom, Align::Start, 2.0)
+                }
+                // Beside a point it moves up as far as it must to be seen whole.
+                _ => whole.anchored(corner.clone(), Side::Right, Align::Start, 0.0),
+            }
         } else {
             let line = Menu::line_key(&level_key(popup.id, at - 1), level.beside);
             // Where there is no room beside each other, one opens over the other.
@@ -80,6 +94,14 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
         });
     }
     Some(layer)
+}
+
+/// The height of the first menu before anything is typed.
+fn height(popup: &Popup) -> f32 {
+    let whole = &popup.whole;
+    let field = (whole.searched || whole.sized).then_some(FIELD);
+    let signs = (!whole.bar.is_empty()).then_some(SIGNS);
+    popup.high + field.unwrap_or_default() + signs.unwrap_or_default()
 }
 
 /// How large the items are drawn, between the smallest pictures and the largest.
@@ -106,7 +128,7 @@ fn size(app: &App, popup: &Popup) -> El {
     });
     let row = rune::row()
         .w_full()
-        .h(36.0)
+        .h(style::HIGH)
         .px(8.0)
         .items_center()
         .justify_between()

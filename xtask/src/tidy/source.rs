@@ -24,6 +24,7 @@ const PLACES: [(&str, &[&str], &str); 9] = [
         &[
             "crates/maia-base/src/tool.rs",
             "crates/maia-base/src/sys/",
+            "crates/maia-testkit/src/sys/windows/runner.rs",
             "xtask/",
         ],
         "programs are started through maia_base::tool, which finds, limits and stops them",
@@ -67,7 +68,7 @@ const SYSTEMS: [&str; 10] = [
 ];
 
 /// Crates that still have such code between the rest. None may join them.
-const MIXED: [&str; 11] = [
+const MIXED: [&str; 10] = [
     "crates/maia/",
     "crates/maia-config/",
     "crates/maia-desktop/",
@@ -77,7 +78,6 @@ const MIXED: [&str; 11] = [
     "crates/maia-media/",
     "crates/maia-ops/",
     "crates/maia-term/",
-    "crates/maia-testkit/",
     "crates/maia-text/",
 ];
 
