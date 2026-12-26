@@ -1,5 +1,3 @@
-use maia_base::folder::About;
-
 use super::*;
 use crate::testing::{Tree, slashed, until};
 

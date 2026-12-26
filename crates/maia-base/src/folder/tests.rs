@@ -196,7 +196,7 @@ fn nobody_writes_to_a_file_that_is_held_where_that_can_be() {
     let folder = Folder::hold(&room.0).unwrap();
     let path = room.0.join("a");
     fs::write(&path, "words").unwrap();
-    let writes = || fs::File::options().write(true).open(&path);
+    let writes = || File::options().write(true).open(&path);
     let (about, held) = folder.look_and_hold(os("a")).unwrap();
     assert_eq!((about.kind, about.size), (Kind::File, 5));
     assert_eq!(writes().is_err(), cfg!(windows));

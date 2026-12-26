@@ -406,7 +406,9 @@ impl Reader {
         let files = self.order();
         let is_only = files.len() == 1;
         let is_first = |it: &ChangedFile| is_only || is_picture(&it.path);
-        let first = files.into_iter().filter(|&at| self.file(at).is_some_and(is_first));
+        let first = files
+            .into_iter()
+            .filter(|&at| self.file(at).is_some_and(is_first));
         for file in first.take(MOST_PICTURES).collect::<Vec<_>>() {
             self.unfold(file);
         }

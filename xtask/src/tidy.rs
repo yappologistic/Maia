@@ -23,7 +23,7 @@ const BINARIES: [&str; 4] = [
     "crates/maia-media/samples/",
 ];
 /// What such a file may be.
-const BINARY_KINDS: [&str; 6] = ["ttf", "png", "webp", "jpg", "gif", "mp4"];
+const BINARY_KINDS: [&str; 7] = ["ttf", "png", "ico", "webp", "jpg", "gif", "mp4"];
 
 /// Looks at everything and says what it found, one line each.
 pub(crate) fn check(root: &Path) -> Result<Vec<String>, String> {
@@ -118,6 +118,7 @@ fn is_of_kind(kind: &str, bytes: &[u8]) -> bool {
     match kind {
         "ttf" => bytes.starts_with(b"\0\x01\0\0"),
         "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "ico" => bytes.starts_with(b"\0\0\x01\0"),
         "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
         "jpg" => bytes.starts_with(b"\xff\xd8\xff"),
         "gif" => bytes.starts_with(b"GIF8"),

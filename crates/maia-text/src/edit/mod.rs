@@ -199,7 +199,7 @@ impl Edit {
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
         let bytes = self.bytes(text)?;
-        if anyway == Anyway::No && self.changed_since()? {
+        if anyway == Anyway::No && self.changed_since() {
             return Err(Unsaved::Ask(Doubt::Changed));
         }
         let new = Replacement::write(&self.target, &bytes, anyway)?;
@@ -248,12 +248,10 @@ impl Edit {
         self.written.write(&text).map_err(unknown)
     }
 
-    fn changed_since(&self) -> Result<bool, Unsaved> {
-        // The link leads to another file now, or to none.
-        if paths::real(&self.path).ok().as_ref() != Some(&self.target) {
-            return Ok(true);
-        }
-        Ok(!self.is_known(&self.target))
+    /// Whether the link leads to another file now, or to none, or the file has another text.
+    fn changed_since(&self) -> bool {
+        let leads_there = paths::real(&self.path).ok().as_ref() == Some(&self.target);
+        !leads_there || !self.is_known(&self.target)
     }
 
     /// Whether the file has the text that is known. Its times would not say so for sure: two

@@ -324,7 +324,7 @@ fn the_card_in_front_is_the_one_that_is_meant() {
     stage.press("shift right");
     assert_eq!(stage.chosen(), ["folder", "a.txt"]);
     stage.press("escape");
-    assert!(stage.chosen().is_empty());
+    assert_eq!(stage.chosen(), Vec::<String>::new());
     assert_eq!(front(&stage), "a.txt");
     stage.press("right");
     assert_eq!(stage.chosen(), ["b.txt"]);

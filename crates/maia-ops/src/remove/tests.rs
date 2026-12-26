@@ -1,5 +1,4 @@
 use std::fs;
-use std::time::Duration;
 
 use maia_testkit::link;
 
@@ -140,7 +139,7 @@ fn an_original_that_changed_meanwhile_stays_whole() {
         ("box/7/a.txt", |path| {
             let written = path.metadata().unwrap().modified().unwrap();
             fs::write(path, "written to since").unwrap();
-            let file = fs::File::options().write(true).open(path).unwrap();
+            let file = File::options().write(true).open(path).unwrap();
             file.set_modified(written).unwrap();
         }),
         ("box/7", |path| fs::write(path.join("new"), "n").unwrap()),
