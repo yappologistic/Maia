@@ -1,6 +1,5 @@
 //! The terminal under the files.
 
-#[cfg(target_os = "linux")]
 use std::path::Path;
 
 use maia_config::Command;
