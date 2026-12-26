@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
+use maia_base::can;
 use maia_base::paths::from_slashes;
 use maia_base::tool::Tools;
 use maia_config::Command;
@@ -51,10 +52,11 @@ mod window;
 
 const FRAME: f64 = 1.0 / 60.0;
 
-/// The keys for what is meant with the letter of a switch, and while something is dragged.
-const MEANT: [(&str, &str); 4] = if CONTROL_APART {
+/// The keys for what is meant with the letter of a switch, with Tab, and in a drag.
+const MEANT: [(&str, &str); 5] = if CONTROL_APART {
     [
         ("switch", "control"),
+        ("tabs", "control"),
         ("moving", "ctrl"),
         ("copying", "alt"),
         ("linking", "alt ctrl"),
@@ -62,6 +64,7 @@ const MEANT: [(&str, &str); 4] = if CONTROL_APART {
 } else {
     [
         ("switch", "alt"),
+        ("tabs", "ctrl"),
         ("moving", "shift"),
         ("copying", "ctrl"),
         ("linking", "ctrl shift"),
@@ -143,7 +146,7 @@ impl Stage {
             },
             kernel: Kernel::stand_in(&at("kernel")),
             tools: Tools::stand_ins(&at("tools")),
-            shell: maia_term::Program::new("/bin/sh"),
+            shell: maia_term::Program::new(maia_testkit::shell()),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
             cache: home.join(".cache"),
             ours: home.join(".cache/maia"),
@@ -175,9 +178,19 @@ impl Stage {
         stage
     }
 
-    /// Puts a program called `name` where Maia looks for programs.
-    pub fn tool(&self, name: &str, script: &str) {
-        maia_testkit::stand_in(&self.folder.path().join("tools"), name, script);
+    /// Puts a program called `name` where Maia looks for programs, and says where that is.
+    pub fn tool(&self, name: &str, script: &str) -> PathBuf {
+        maia_testkit::stand_in(&self.folder.path().join("tools"), name, script)
+    }
+
+    /// The same for one that writes what it was given, a line each, to the returned file.
+    pub fn noting(&self, name: &str) -> (PathBuf, PathBuf) {
+        let out = self.folder.path().join(format!("{name}.out"));
+        let script = format!(
+            "printf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'",
+            out.display()
+        );
+        (self.tool(name, &script), out)
     }
 
     /// Lets the window use these programs of the computer. False when one is not there: then
@@ -188,14 +201,12 @@ impl Stage {
     }
 
     /// Makes an application that opens files of `kind` and writes what it was given to the
-    /// returned file.
-    pub fn application(&self, id: &str, name: &str, kind: &str) -> PathBuf {
-        let out = self.folder.path().join(format!("{id}.out"));
-        let script = format!(
-            "printf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'",
-            out.display()
-        );
-        let script = maia_testkit::stand_in(&self.folder.path().join("tools"), id, &script);
+    /// returned file. None on a system that knows its programs itself: a test starts none of those.
+    pub fn application(&self, id: &str, name: &str, kind: &str) -> Option<PathBuf> {
+        if !can::JOIN {
+            return None;
+        }
+        let (script, out) = self.noting(id);
         let folder = self.path(".local/share/applications");
         std::fs::create_dir_all(&folder).unwrap();
         let entry = format!(
@@ -203,7 +214,8 @@ impl Stage {
             script.display()
         );
         std::fs::write(folder.join(format!("{id}.desktop")), entry).unwrap();
-        out
+        self.window.state.engines.catalogue.refresh();
+        Some(out)
     }
 
     /// What was written to `path` by a program that was started, once it is there.
@@ -341,7 +353,7 @@ impl Stage {
         let mut key = Key::Escape;
         for part in keys.split(' ') {
             match part {
-                "ctrl" | "shift" | "alt" | "switch" => {}
+                "ctrl" | "shift" | "alt" | "switch" | "tabs" => {}
                 "up" => key = Key::Up,
                 "down" => key = Key::Down,
                 "left" => key = Key::Left,

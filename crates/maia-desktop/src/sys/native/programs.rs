@@ -65,6 +65,7 @@ type Known = HashMap<OsString, Vec<Application>>;
 #[derive(Debug)]
 pub struct Catalogue {
     folders: Folders,
+    tools: Tools,
     types: OnceLock<Arc<Types>>,
     applications: Mutex<Option<Arc<Applications>>>,
     known: Arc<Mutex<Known>>,
@@ -72,9 +73,10 @@ pub struct Catalogue {
 
 impl Catalogue {
     /// Nothing is asked before somebody wants to know.
-    pub fn new(folders: Folders, _: Session, _: Tools) -> Self {
+    pub fn new(folders: Folders, _: Session, tools: Tools) -> Self {
         Self {
             folders,
+            tools,
             types: OnceLock::new(),
             applications: Mutex::default(),
             known: Arc::default(),
@@ -90,8 +92,13 @@ impl Catalogue {
     /// The applications. The first call reads a folder or two.
     pub fn applications(&self) -> Arc<Applications> {
         let mut now = lock(&self.applications);
-        let read = || Arc::new(Applications(shell::applications(&self.folders)));
-        Arc::clone(now.get_or_insert_with(read))
+        Arc::clone(now.get_or_insert_with(|| self.read()))
+    }
+
+    fn read(&self) -> Arc<Applications> {
+        let is_asked = self.tools.reach_the_system().is_ok();
+        let all = is_asked.then(|| shell::applications(&self.folders));
+        Arc::new(Applications(all.unwrap_or_default()))
     }
 
     /// The programs that open a file called `name`, the usual one first.
@@ -102,10 +109,10 @@ impl Catalogue {
             return known.clone();
         }
         let (tell, told) = sync_channel(1);
-        let known = Arc::clone(&self.known);
+        let (known, tools) = (Arc::clone(&self.known), self.tools.clone());
         // Some systems start a program to answer this, and a menu cannot wait for that.
         work::start("programs", move || {
-            let programs = ask(&ending);
+            let programs = ask(&tools, &ending);
             let mut known = lock(&known);
             if known.len() >= MOST {
                 known.clear();
@@ -127,12 +134,12 @@ impl Catalogue {
     /// Asks again for all that was asked before; true when something changed. For a worker: at
     /// start, and when a menu of applications opens.
     pub fn refresh(&self) -> bool {
-        let now = Arc::new(Applications(shell::applications(&self.folders)));
+        let now = self.read();
         let before = lock(&self.applications).replace(Arc::clone(&now));
         let mut is_new = before != Some(now);
         let endings: Vec<OsString> = lock(&self.known).keys().cloned().collect();
         for ending in endings {
-            let programs = ask(&ending);
+            let programs = ask(&self.tools, &ending);
             let before = lock(&self.known).insert(ending, programs.clone());
             is_new |= before != Some(programs);
         }
@@ -146,7 +153,10 @@ impl Catalogue {
     }
 }
 
-fn ask(ending: &OsStr) -> Vec<Application> {
+fn ask(tools: &Tools, ending: &OsStr) -> Vec<Application> {
+    if tools.reach_the_system().is_err() {
+        return Vec::new();
+    }
     programs_for(ending).into_iter().map(Into::into).collect()
 }
 
@@ -208,7 +218,7 @@ impl Launcher {
 
     /// Shows the system's own list of programs to open the file with.
     pub fn choose_program(&self, path: &Path) -> Result<(), String> {
-        words(shell::choose_program(path))
+        words(shell::choose_program(&self.tools, path))
     }
 
     /// What [`Launcher::open`] would do with `path`.

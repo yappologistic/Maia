@@ -10,6 +10,8 @@ pub const ADMINISTRATOR: bool = false;
 pub const FLUSH: bool = true;
 /// Maia installs itself among the programs of the desktop and answers for files there.
 pub const JOIN: bool = false;
+/// A drive is mounted and unlocked when Maia asks for it. Elsewhere the system does that itself.
+pub const MOUNT: bool = false;
 /// A disk can be erased and made ready for files.
 pub const FORMAT: bool = false;
 /// Maia opens shares, phones and cameras itself. Elsewhere they are drives or paths.

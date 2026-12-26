@@ -236,6 +236,10 @@ fn every_command_does_something() {
 }
 
 fn wrong_with(command: Command) -> Option<&'static str> {
+    if !command.is_here() {
+        let is_offered = files().app().can(command);
+        return is_offered.then_some("is offered on a system that has it not");
+    }
     let mut taken = false;
     files()
         .window

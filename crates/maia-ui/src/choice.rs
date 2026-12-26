@@ -84,6 +84,9 @@ pub struct Segments<'a> {
 }
 
 impl<'a> Segments<'a> {
+    /// Between its edge and a choice.
+    const INSET: f32 = 2.0;
+
     /// The choices `names`, of which the one `at` holds. `label` is what is chosen.
     pub fn new<T: Into<String>>(
         look: &'a Look,
@@ -121,68 +124,69 @@ impl<'a> Segments<'a> {
     /// The element. `choose` gets the place of the choice.
     pub fn el<S: 'static>(self, choose: impl Fn(&mut S, usize, &mut Tx) + 'static) -> El {
         let look = self.look;
-        let c = &look.colors;
         let choose = Rc::new(choose);
-        let inset = 2.0;
-        let mut whole = rune::row()
+        let choices = self.names.iter().enumerate().map(|(place, name)| {
+            let choose = Rc::clone(&choose);
+            self.choice(place, name)
+                .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
+        });
+        let whole = rune::row()
             .key(self.key.clone())
             .h(style::HIGH)
-            .padding(inset)
+            .padding(Self::INSET)
             .gap(2.0)
             .radius(look.corner(style::CONTROL))
-            .fill(c.field)
+            .fill(look.colors.field)
             .role("radiogroup")
-            .label(self.label)
-            .focus_group();
-        whole = if self.fills {
+            .label(self.label.clone())
+            .focus_group()
+            .children(choices);
+        if self.fills {
             whole.w_full()
         } else {
             whole.shrink().min_w(0.0)
+        }
+    }
+
+    /// The choice at `place`, raised when it holds.
+    fn choice(&self, place: usize, name: &str) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let on = place == self.at;
+        let text = rune::text(name.to_owned())
+            .font(style::LABEL)
+            .color(if on { c.ink } else { c.quiet })
+            .nowrap()
+            .truncate();
+        let mut one = rune::row()
+            .key(format!("{}/{place}", self.key))
+            .h_full()
+            .px(10.0)
+            .center()
+            .radius(look.corner(style::CONTROL - Self::INSET))
+            .role("radio")
+            .checked(on)
+            .focus_selected(on)
+            .shrink()
+            .min_w(0.0)
+            .child(text);
+        if let Some(does) = self.does.get(place) {
+            one = look.told(one, does, &[]);
+        }
+        one = one.label(name.to_owned());
+        if self.fills {
+            one = one.grow(1.0);
+        }
+        if !on {
+            return look.answers(one, None);
+        }
+        let ground = if c.dark {
+            c.sheet.mix(c.ink, 0.16)
+        } else {
+            c.sheet
         };
-        whole.children(self.names.into_iter().enumerate().map(|(place, name)| {
-            let on = place == self.at;
-            let choose = Rc::clone(&choose);
-            let does = self.does.get(place).copied();
-            let ink = if on { c.ink } else { c.quiet };
-            let mut one = rune::row()
-                .key(format!("{}/{place}", self.key))
-                .h_full()
-                .px(10.0)
-                .center()
-                .radius(look.corner(style::CONTROL - inset))
-                .role("radio")
-                .checked(on)
-                .focus_selected(on)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    rune::text(name.clone())
-                        .font(style::LABEL)
-                        .color(ink)
-                        .nowrap()
-                        .truncate(),
-                );
-            if let Some(does) = does {
-                one = look.told(one, does, &[]);
-            }
-            one = one.label(name);
-            if self.fills {
-                one = one.grow(1.0);
-            }
-            if on {
-                let ground = if c.dark {
-                    c.sheet.mix(c.ink, 0.16)
-                } else {
-                    c.sheet
-                };
-                one = look
-                    .answers(one, Some(ground))
-                    .shadow(1.0, 2.0, c.shadow.alpha(0.2));
-            } else {
-                one = look.answers(one, None);
-            }
-            one.on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
-        }))
+        look.answers(one, Some(ground))
+            .shadow(1.0, 2.0, c.shadow.alpha(0.2))
     }
 }
 
@@ -242,76 +246,29 @@ impl<'a> Select<'a> {
         show: impl Fn(&mut S, bool) + 'static,
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
     ) -> El {
-        let look = self.look;
-        let c = &look.colors;
         let show = Rc::new(show);
-        let now = self
-            .at
-            .and_then(|at| self.names.get(at))
-            .cloned()
-            .unwrap_or_default();
-        let toggle = Rc::clone(&show);
-        let open = self.open;
-        let field = rune::row()
-            .key(self.key.clone())
-            .h(style::HIGH)
-            .w(self.width)
-            .pl(10.0)
-            .pr(8.0)
-            .gap(6.0)
-            .items_center()
-            .radius(look.corner(style::CONTROL))
-            .role("combobox")
-            .label(format!("{}: {now}", self.label))
-            .expanded(open)
-            .child(line(now, style::TEXT, c.ink).grow(1.0))
-            .child(rune::icon(&icons::CHEVRON_DOWN, 14.0).color(c.quiet));
-        let field = look
-            .answers(field, Some(c.field))
+        let (toggle, open) = (Rc::clone(&show), self.open);
+        let field = self
+            .field()
             .on_press(move |state: &mut S| toggle(state, !open));
         if !open {
             return field;
         }
         let choose = Rc::new(choose);
-        let mut list = rune::col()
-            .w_full()
-            .role("listbox")
-            .label(self.label)
-            .focus_group();
-        for (place, name) in self.names.into_iter().enumerate() {
-            let on = self.at == Some(place);
+        let rows = self.names.iter().enumerate().map(|(place, name)| {
             let (choose, show) = (Rc::clone(&choose), Rc::clone(&show));
-            let sign = if on {
-                rune::icon(&icons::CHECK, 14.0).color(c.accent_text)
-            } else {
-                rune::el().size(14.0, 14.0)
-            };
-            let row = rune::row()
-                .key(format!("{}/{place}", self.key))
-                .w_full()
-                .h(28.0)
-                .px(8.0)
-                .gap(8.0)
-                .items_center()
-                .radius(look.corner(style::CONTROL))
-                .role("option")
-                .label(name.clone())
-                .checked(on)
-                .focus_selected(on)
-                .child(sign)
-                .child(line(name, style::TEXT, c.ink).grow(1.0));
-            let mut row = look
-                .answers(row, on.then_some(c.field))
-                .focus_ring(2.0, -2.0, c.accent)
+            self.row(place, name)
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     show(state, false);
                     choose(state, place, tx);
-                });
-            if on {
-                row = row.autofocus();
-            }
-            list = list.child(row);
-        }
+                })
+        });
+        let list = rune::col()
+            .w_full()
+            .role("listbox")
+            .label(self.label.clone())
+            .focus_group()
+            .children(rows);
         let list = rune::col()
             .w_full()
             .shrink()
@@ -329,6 +286,59 @@ impl<'a> Select<'a> {
             .child(list);
         rune::row()
             .child(field)
-            .portal(LISTS, look.float(menu, style::MENU))
+            .portal(LISTS, self.look.float(menu, style::MENU))
+    }
+
+    /// What is always there: the choice that holds.
+    fn field(&self) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let now = self.at.and_then(|at| self.names.get(at));
+        let now = now.cloned().unwrap_or_default();
+        let field = rune::row()
+            .key(self.key.clone())
+            .h(style::HIGH)
+            .w(self.width)
+            .pl(10.0)
+            .pr(8.0)
+            .gap(6.0)
+            .items_center()
+            .radius(look.corner(style::CONTROL))
+            .role("combobox")
+            .label(format!("{}: {now}", self.label))
+            .expanded(self.open)
+            .child(line(now, style::TEXT, c.ink).grow(1.0))
+            .child(rune::icon(&icons::CHEVRON_DOWN, 14.0).color(c.quiet));
+        look.answers(field, Some(c.field))
+    }
+
+    /// The choice at `place` in the list.
+    fn row(&self, place: usize, name: &str) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let on = self.at == Some(place);
+        let sign = if on {
+            rune::icon(&icons::CHECK, 14.0).color(c.accent_text)
+        } else {
+            rune::el().size(14.0, 14.0)
+        };
+        let row = rune::row()
+            .key(format!("{}/{place}", self.key))
+            .w_full()
+            .h(28.0)
+            .px(8.0)
+            .gap(8.0)
+            .items_center()
+            .radius(look.corner(style::CONTROL))
+            .role("option")
+            .label(name.to_owned())
+            .checked(on)
+            .focus_selected(on)
+            .child(sign)
+            .child(line(name.to_owned(), style::TEXT, c.ink).grow(1.0));
+        let row = look
+            .answers(row, on.then_some(c.field))
+            .focus_ring(2.0, -2.0, c.accent);
+        if on { row.autofocus() } else { row }
     }
 }
