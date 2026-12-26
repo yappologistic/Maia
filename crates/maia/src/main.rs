@@ -44,6 +44,7 @@ mod place;
 mod places;
 mod pointer;
 mod popup;
+mod quit;
 mod rename;
 mod repeat;
 #[cfg(any(test, feature = "pictures"))]

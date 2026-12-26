@@ -146,9 +146,18 @@ pub fn spinner(look: &Look, size: f32, color: Color) -> El {
     if look.still {
         return ring;
     }
-    ring.looping(LoopSpec::rotation(0.9))
-        .animated_changes()
-        .transition(Transition::opacity())
+    late(
+        look,
+        ring.looping(LoopSpec::rotation(0.9)).animated_changes(),
+    )
+}
+
+/// `el`, but only once it has been waited for a while: what is quick needs no sign.
+pub fn late(look: &Look, el: El) -> El {
+    if look.still {
+        return el;
+    }
+    el.transition(Transition::opacity())
         .enter_delay(LATE)
         .enter_in_instant()
 }

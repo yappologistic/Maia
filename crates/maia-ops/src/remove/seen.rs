@@ -2,12 +2,9 @@
 
 use std::ffi::{OsStr, OsString};
 use std::hash::{BuildHasher, RandomState};
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use maia_fs::walk::{Names, open_folder};
-use rustix::fs::{AtFlags, FileType, Statx, StatxFlags, StatxTimestamp, statx};
+use maia_base::folder::{About, Folder, Names};
 
 use crate::job::state::State;
 use crate::place::Place;
@@ -48,11 +45,12 @@ impl Seen {
     }
 
     /// Whether `name` in the folder that is open and at `path` is as it was.
-    pub(super) fn is_same(&self, open: &OwnedFd, path: &Path, name: &OsStr) -> bool {
-        look(open, name).is_some_and(|about| self.has(path, name, &about))
+    pub(super) fn is_same(&self, open: &Folder, path: &Path, name: &OsStr) -> bool {
+        open.look(name)
+            .is_ok_and(|about| self.has(path, name, &about))
     }
 
-    fn has(&self, folder: &Path, name: &OsStr, about: &Statx) -> bool {
+    fn has(&self, folder: &Path, name: &OsStr, about: &About) -> bool {
         // It may have had other names then that are gone by now.
         [false, true].iter().any(|&others| {
             let mark = self.mark(folder, name, about, others);
@@ -62,66 +60,52 @@ impl Seen {
 
     /// Taking away one of a file's names counts as a change to the file, so with several names
     /// only writing to it does.
-    fn mark(&self, folder: &Path, name: &OsStr, about: &Statx, has_others: bool) -> u64 {
-        let time = |at: StatxTimestamp| (at.tv_sec, at.tv_nsec);
-        let changed = (!has_others).then(|| time(about.stx_ctime));
-        let (kind, size) = (kind(about).as_raw_mode(), about.stx_size);
-        let written = time(about.stx_mtime);
+    fn mark(&self, folder: &Path, name: &OsStr, about: &About, has_others: bool) -> u64 {
+        let changed = (!has_others).then_some(about.changed);
+        let (kind, size, written) = (about.kind, about.size, about.modified);
         self.hash
             .hash_one((folder.as_os_str(), name, kind, size, written, changed))
     }
 }
 
-fn kind(about: &Statx) -> FileType {
-    FileType::from_raw_mode(about.stx_mode.into())
-}
-
-fn has_others(about: &Statx) -> bool {
-    about.stx_nlink > 1 && kind(about) != FileType::Directory
-}
-
-fn look(folder: &OwnedFd, name: &OsStr) -> Option<Statx> {
-    let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
-    statx(folder, name, flags, StatxFlags::BASIC_STATS).ok()
+fn has_others(about: &About) -> bool {
+    about.links > 1 && !about.is_folder()
 }
 
 /// Shows `at` and all below it to `go_on`, each with the path of its folder, its name and how it
 /// looks, or without that when it cannot be looked at. The path of the first that it says no to.
 fn walk(
     at: &Place,
-    mut go_on: impl FnMut(&Path, &OsStr, Option<&Statx>) -> bool,
+    mut go_on: impl FnMut(&Path, &OsStr, Option<&About>) -> bool,
 ) -> Option<PathBuf> {
     /// One folder on the way down. Only those are open, however many lie beside them.
     struct Inside {
-        open: OwnedFd,
+        open: Folder,
         path: PathBuf,
         folders: Vec<OsString>,
     }
     let mut names = Names::default();
     let mut way: Vec<Inside> = Vec::new();
-    let about = look(at.folder(), at.name());
+    let about = at.look().ok();
     if !go_on(at.folder_path(), at.name(), about.as_ref()) {
         return Some(at.path());
     }
-    if about.is_none_or(|about| kind(&about) != FileType::Directory) {
+    if !about.is_some_and(|about| about.is_folder()) {
         return None;
     }
-    let mut next = Some((
-        open_folder(at.folder(), Path::new(at.name()), false),
-        at.path(),
-    ));
+    let mut next = Some((at.folder().enter(at.name()), at.path()));
     loop {
         if let Some((folder, path)) = next.take() {
-            let read = folder.and_then(|folder| names.read(folder.as_fd()).map(|()| folder));
+            let read = folder.and_then(|folder| names.read(&folder).map(|()| folder));
             if let Ok(open) = read {
                 let mut folders = Vec::new();
                 for index in 0..names.len() {
-                    let name = OsStr::from_bytes(names.name(index));
-                    let about = look(&open, name);
+                    let name = names.os(index);
+                    let about = open.look(name).ok();
                     if !go_on(&path, name, about.as_ref()) {
                         return Some(path.join(name));
                     }
-                    if about.is_some_and(|about| kind(&about) == FileType::Directory) {
+                    if about.is_some_and(|about| about.is_folder()) {
                         folders.push(name.to_owned());
                     }
                 }
@@ -136,7 +120,7 @@ fn walk(
         }
         let inside = way.last_mut()?;
         if let Some(name) = inside.folders.pop() {
-            let open = open_folder(&inside.open, Path::new(&name), false);
+            let open = inside.open.enter(&name);
             next = Some((open, inside.path.join(name)));
         } else {
             way.pop();

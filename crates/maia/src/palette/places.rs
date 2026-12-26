@@ -7,10 +7,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::say;
+use maia_base::{mounts, say};
 use maia_fs::fuzzy::Needle;
 use maia_fs::kind::Kind;
-use maia_fs::mounts;
 use maia_ui::{IconButton, file_sign, folder_sign, found, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
@@ -131,9 +130,9 @@ impl Places {
         let known: Vec<PathBuf> = known.cloned().collect();
         app.later(
             move || {
-                let mounts = mounts::all(Path::new(mounts::TABLE));
+                let mounts = mounts::all();
                 let about = |path: PathBuf| {
-                    if mounts::holding(&mounts, &path).is_some_and(mounts::Mount::is_remote) {
+                    if mounts::is_remote(&mounts, &path) {
                         return None;
                     }
                     let there = std::fs::metadata(&path).ok().map(|about| about.is_dir());

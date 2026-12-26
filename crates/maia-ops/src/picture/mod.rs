@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 use maia_base::names::{extension_at, number_at};
 use maia_base::tool::Tools;
 use maia_base::work::lock;
-use rustix::fs::{Mode, OFlags, openat};
 
 pub use self::crop::{Area, Crop, Grip};
 pub use self::size::{MOST_PERCENT, MOST_SIDE, Size};
@@ -269,9 +268,7 @@ fn copy(
 }
 
 pub(crate) fn create(part: &Place) -> io::Result<File> {
-    let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-    let mode = Mode::from_raw_mode(0o666);
-    Ok(openat(part.folder(), part.name(), flags, mode)?.into())
+    part.folder().new_file(part.name())
 }
 
 fn unknown() -> io::Error {

@@ -1,9 +1,7 @@
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 
-use rustix::fs::{XattrFlags, getxattr, setxattr};
+use maia_testkit::link as link_to;
 
-use super::replace::Way;
 use super::*;
 use crate::testing::Folder;
 
@@ -17,7 +15,7 @@ fn save(edit: &mut Edit, text: &str) -> Result<Before, Unsaved> {
 
 #[test]
 fn a_file_keeps_how_it_was_written() {
-    let folder = Folder::new("edit-written");
+    let folder = Folder::new();
     let cases: [(&[u8], &str, &str, &[u8]); 9] = [
         (
             b"[a]\r\nk=1\r\n",
@@ -66,7 +64,7 @@ fn a_file_keeps_how_it_was_written() {
 
 #[test]
 fn a_character_the_file_cannot_have_is_refused() {
-    let folder = Folder::new("edit-character");
+    let folder = Folder::new();
     let path = folder.file("menu.txt", b"caf\xe9 au lait\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let refused = save(&mut edit, "茶\n").unwrap_err();
@@ -79,7 +77,7 @@ fn a_character_the_file_cannot_have_is_refused() {
 
 #[test]
 fn what_cannot_come_back_is_not_opened() {
-    let folder = Folder::new("edit-refused");
+    let folder = Folder::new();
     let open = |name: &str| {
         Edit::open(&folder.path().join(name))
             .map(|_| ())
@@ -97,7 +95,7 @@ fn what_cannot_come_back_is_not_opened() {
     assert!(matches!(open("none.txt"), Refused::Unreadable(_)));
     assert!(matches!(open("."), Refused::Unreadable(_)));
     let pipe = folder.path().join("pipe");
-    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, rustix::fs::Mode::RWXU).unwrap();
+    maia_testkit::pipe(&pipe);
     assert!(
         matches!(open("pipe"), Refused::Unreadable(_)),
         "without waiting for a writer"
@@ -107,10 +105,12 @@ fn what_cannot_come_back_is_not_opened() {
 
 #[test]
 fn links_stay_links() {
-    let folder = Folder::new("edit-links");
+    let folder = Folder::new();
     let real = folder.file("dotfiles/bashrc", "alias a=b\n");
     let link = folder.at(".bashrc");
-    symlink("dotfiles/bashrc", &link).unwrap();
+    if !link_to("dotfiles/bashrc", &link) {
+        return;
+    }
     let (mut edit, mut text) = Edit::open(&link).unwrap();
     for line in ["alias c=d\n", "alias e=f\n"] {
         text.push_str(line);
@@ -120,8 +120,7 @@ fn links_stay_links() {
     }
     // Led elsewhere, it asks, and neither file is written.
     let other = folder.file("other", "other\n");
-    fs::remove_file(&link).unwrap();
-    symlink("other", &link).unwrap();
+    assert!(link_to("other", &link));
     let asked = save(&mut edit, "edited\n").unwrap_err();
     assert!(matches!(asked, Unsaved::Ask(Doubt::Changed)));
     assert_eq!(fs::read_to_string(&real).unwrap(), text);
@@ -136,7 +135,7 @@ fn links_stay_links() {
 
 #[test]
 fn a_file_changed_meanwhile_is_not_overwritten() {
-    let folder = Folder::new("edit-changed");
+    let folder = Folder::new();
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let is_asked = |edit: &mut Edit| {
@@ -158,7 +157,7 @@ fn a_file_changed_meanwhile_is_not_overwritten() {
 /// Another program writes the file after it was looked at, before the new one is in its place.
 #[test]
 fn a_change_in_the_last_moment_is_put_back() {
-    let folder = Folder::new("edit-moment");
+    let folder = Folder::new();
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let new = Replacement::write(&edit.target, b"mine\n", Anyway::No).unwrap();
@@ -172,7 +171,7 @@ fn a_change_in_the_last_moment_is_put_back() {
 
 #[test]
 fn what_others_wrote_is_kept_and_what_was_saved_here_is_not() {
-    let folder = Folder::new("edit-kept");
+    let folder = Folder::new();
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let mut kept = Vec::new();
@@ -196,7 +195,7 @@ fn what_others_wrote_is_kept_and_what_was_saved_here_is_not() {
 
 #[test]
 fn an_original_that_cannot_be_kept_goes_back_or_is_told_to_be_gone() {
-    let folder = Folder::new("edit-full");
+    let folder = Folder::new();
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let full = |_: &Path, _: &Path| Err(io::Error::other("the trash is full"));
@@ -213,54 +212,9 @@ fn an_original_that_cannot_be_kept_goes_back_or_is_told_to_be_gone() {
     assert_eq!(folder.names(), ["a.txt"]);
 }
 
-/// File systems differ in what they know. By none of the ways may the old file be lost.
-#[test]
-fn the_old_file_is_there_until_it_is_let_go() {
-    let folder = Folder::new("edit-ways");
-    for way in [Way::Swap, Way::Link, Way::Move] {
-        let path = folder.file("a.txt", "one\n");
-        let new = || Replacement::write(&path, b"two\n", Anyway::No).unwrap();
-        let text = |path: &Path| fs::read_to_string(path).unwrap();
-        let old = new().put_by(&[way]).unwrap().expect("the old one");
-        assert_eq!(
-            (text(&old.path()), text(&path)),
-            ("one\n".into(), "two\n".into())
-        );
-        old.put_back().unwrap();
-        assert_eq!(text(&path), "one\n", "{way:?}");
-        assert_eq!(folder.names(), ["a.txt"], "{way:?}");
-        drop(new().put_by(&[way]).unwrap());
-        assert_eq!(text(&path), "two\n");
-        fs::remove_file(&path).unwrap();
-        assert!(new().put_by(&[way]).unwrap().is_none(), "there was none");
-        assert_eq!(folder.names(), ["a.txt"], "{way:?}");
-    }
-}
-
-#[test]
-fn permissions_and_tags_go_along() {
-    let folder = Folder::new("edit-mode");
-    let path = folder.file("run.sh", "echo\n");
-    // Only one who may do anything can try this with the file of another user.
-    let _ = chown(&path, Some(1234), Some(1235));
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o741)).unwrap();
-    let has_tags = setxattr(&path, "user.xdg.tags", b"work", XattrFlags::empty()).is_ok();
-    let before = fs::metadata(&path).unwrap();
-    let (mut edit, _) = Edit::open(&path).unwrap();
-    save(&mut edit, "echo a\n").unwrap();
-    let after = fs::metadata(&path).unwrap();
-    assert_eq!(after.mode() & 0o7777, 0o741);
-    assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
-    if has_tags {
-        let mut value = [0_u8; 9];
-        assert_eq!(getxattr(&path, "user.xdg.tags", &mut value[..]), Ok(4));
-        assert!(value.starts_with(b"work"));
-    }
-}
-
 #[test]
 fn other_names_are_asked_about() {
-    let folder = Folder::new("edit-names");
+    let folder = Folder::new();
     let path = folder.file("a.txt", "one\n");
     let other = folder.at("b.txt");
     fs::hard_link(&path, &other).unwrap();

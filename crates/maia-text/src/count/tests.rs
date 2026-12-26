@@ -9,7 +9,7 @@ fn paths(names: &[&str]) -> Vec<PathBuf> {
 
 #[test]
 fn a_project_is_counted_by_language() {
-    let folder = Folder::new("count");
+    let folder = Folder::new();
     folder.file("src/main.rs", "fn main() {\n    // hi\n    run();\n}\n");
     folder.file("src/lib.RS", "fn a() {}\n");
     folder.file("tool.py", "x = 1\n");
@@ -18,7 +18,7 @@ fn a_project_is_counted_by_language() {
     folder.file("Cargo.lock", "a = 1\n".repeat(50));
     folder.file("notes.txt", "a\nb\n");
     let pipe = folder.path().join("src/pipe.rs");
-    rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, rustix::fs::Mode::RWXU).unwrap();
+    maia_testkit::pipe(&pipe);
     let names = [
         "src/main.rs",
         "src/lib.RS",
@@ -46,7 +46,7 @@ fn a_project_is_counted_by_language() {
 
 #[test]
 fn a_huge_project_is_counted_in_part() {
-    let folder = Folder::new("count-huge");
+    let folder = Folder::new();
     folder.file("a.rs", "a\n");
     let count = |files| {
         count(
@@ -64,7 +64,7 @@ fn a_huge_project_is_counted_in_part() {
 /// Going down a list of folders asks for one after another: only the last is worth counting.
 #[test]
 fn the_folder_shown_last_is_counted_next() {
-    let folder = Folder::new("count-next");
+    let folder = Folder::new();
     for name in ["a", "b", "c"] {
         folder.file(&format!("{name}/x.rs"), "x\n");
     }

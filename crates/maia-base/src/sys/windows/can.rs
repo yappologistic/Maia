@@ -9,3 +9,5 @@ pub const PERMISSIONS: bool = false;
 pub const INSTALL_ITSELF: bool = false;
 /// A job can be done again as the administrator.
 pub const ADMINISTRATOR: bool = false;
+/// All that was written to a disk can be made to reach it at once. Where not, each file is.
+pub const FLUSH: bool = false;

@@ -11,7 +11,7 @@ use super::deeds::Deed;
 use super::{Changes, Line};
 use crate::app::App;
 use crate::git::page::{changes_mut, changes_of};
-use crate::git::reader::{counts, file_name, in_words, late, letter, sign};
+use crate::git::reader::{counts, file_name, in_words, letter, sign};
 use crate::panels::Id;
 
 const HIGH: f32 = 30.0;
@@ -51,7 +51,7 @@ impl Changes {
         }
         if self.page.work().is_none() {
             let wait = spinner(look, 18.0, look.colors.quiet).label("Loading");
-            return place.center().child(late(look, wait));
+            return place.center().child(wait);
         }
         if self.is_clean() && !self.page.draft.is_amending() {
             let amend = Button::new(

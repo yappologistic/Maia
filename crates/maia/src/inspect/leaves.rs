@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
-use maia_media::camera::{Camera, Fit, Place as Frame, wheel_factor};
+use maia_media::camera::{Camera, Fit, Original, Place as Frame, wheel_factor};
 use maia_media::office;
 use maia_media::preview::{Page, Pages, Shown, page_side};
 use maia_media::viewer::Seen;
@@ -34,7 +34,7 @@ pub struct Leaves {
     /// What is said while it is opened, when that takes long for a reason.
     waits_for: &'static str,
     camera: Camera,
-    drawn: Cell<Option<(Frame, [u32; 2])>>,
+    drawn: Cell<Option<(Frame, Original)>>,
     /// The page and the number of its picture that were drawn last.
     seen: Cell<(u32, u64)>,
     /// The size pages are asked for in, 0 before anything was drawn.
@@ -97,9 +97,9 @@ impl Leaves {
 
     /// Moves the page back into its place.
     fn stay(&mut self) {
-        if let Some((frame, size)) = self.drawn.get() {
-            let scale = frame.scale(size, Fit::Inside) * self.camera.zoom;
-            let shown = size.map(|side| side as f32 * scale);
+        if let Some((frame, of)) = self.drawn.get() {
+            let scale = frame.scale(of, Fit::Inside) * self.camera.zoom;
+            let shown = of.size.map(|side| side as f32 * scale);
             self.camera.stay_inside(&frame, shown);
         }
     }
@@ -136,16 +136,19 @@ impl Leaves {
             size: room,
             pixel_ratio: app.engines.pictures.density(),
         };
-        let size = [page.pixels.width(), page.pixels.height()];
-        self.drawn.set(Some((frame, size)));
+        let of = Original {
+            size: page.pixels.size(),
+            is_drawing: false,
+        };
+        self.drawn.set(Some((frame, of)));
         self.seen.set((page.number, page.id));
         let seen = Seen {
             id: page.id,
             pixels: page.pixels.clone(),
-            size,
+            of,
             colours: None,
         };
-        let [x, y, wide, high] = canvas::rect(&frame, &self.camera, size);
+        let [x, y, wide, high] = canvas::rect(&frame, &self.camera, of);
         let textures = &app.engines.pictures.textures;
         let pixels = textures.of(seen.id, &seen.pixels);
         rune::el()

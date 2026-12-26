@@ -11,12 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use maia_base::Wake;
 use maia_base::paths::short;
 use maia_base::tool::{Answer, Tools};
 use maia_base::work::start;
+use maia_base::{Wake, mounts};
 use maia_fs::fuzzy::{Needle, Scratch};
-use maia_fs::mounts;
 use serde::{Deserialize, Serialize};
 
 /// Folders remembered. Past a quarter more, the least used are forgotten.
@@ -288,11 +287,11 @@ fn zoxide(tools: &Tools) -> Vec<(PathBuf, f64)> {
 
 /// Tells which of `paths` are folders. Each mount has a thread, for one may never answer.
 fn look(paths: Vec<PathBuf>, tell: &Sender<News>, wake: &Wake) {
-    let table = mounts::all(Path::new(mounts::TABLE));
-    let mut by_mount: HashMap<Option<PathBuf>, Vec<PathBuf>> = HashMap::new();
+    let table = mounts::all();
+    let mut by_mount: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     // Two names of one mount are one: the thread belongs to the folder it appears in.
     for path in paths.into_iter().collect::<HashSet<_>>() {
-        let mount = mounts::holding(&table, &path).map(|mount| mount.path.clone());
+        let mount = mounts::top(&table, &path).to_owned();
         by_mount.entry(mount).or_default().push(path);
     }
     for paths in by_mount.into_values() {

@@ -59,6 +59,20 @@ pub(super) struct Phone {
 }
 
 impl Phone {
+    /// Takes in how it stands, and closes when it is over. Why it never began stays to be read.
+    fn heard(&mut self, status: Status, left: Duration) -> News {
+        if matches!(status.address, Some(Err(_))) {
+            self.sharing = None;
+        } else if status.over || left.is_zero() {
+            return News::Close;
+        }
+        if self.news(status, left) {
+            News::Some
+        } else {
+            News::None
+        }
+    }
+
     fn news(&mut self, status: Status, left: Duration) -> bool {
         let is_new = status != self.status || left.as_secs() != self.left.as_secs();
         if let Some(Ok(address)) = &status.address
@@ -322,19 +336,16 @@ impl Dialog for Phone {
         let Some(sharing) = &self.sharing else {
             return News::None;
         };
-        let (status, left) = (sharing.status(), sharing.left());
-        if status.over || left.is_zero() {
+        let news = self.heard(sharing.status(), sharing.left());
+        if self.sharing.is_some() {
+            // On to the next whole second.
+            let rest = Duration::from_nanos(u64::from(self.left.subsec_nanos()) + 1_000_000);
+            tx.wake_after_key(TICK, rest);
+        }
+        if matches!(news, News::Close) {
             app.notices.say("Nothing is sent to the phone any more");
-            return News::Close;
         }
-        // On to the next whole second.
-        let rest = Duration::from_nanos(u64::from(left.subsec_nanos()) + 1_000_000);
-        tx.wake_after_key(TICK, rest);
-        if self.news(status, left) {
-            News::Some
-        } else {
-            News::None
-        }
+        news
     }
 }
 

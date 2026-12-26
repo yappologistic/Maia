@@ -68,7 +68,7 @@ const SYSTEMS: [&str; 10] = [
 ];
 
 /// Crates that still have such code between the rest. None may join them.
-const MIXED: [&str; 9] = [
+const MIXED: [&str; 8] = [
     "crates/maia/",
     "crates/maia-desktop/",
     "crates/maia-find/",
@@ -77,7 +77,6 @@ const MIXED: [&str; 9] = [
     "crates/maia-media/",
     "crates/maia-ops/",
     "crates/maia-term/",
-    "crates/maia-text/",
 ];
 
 /// Whether `path` may know the system: below a folder `sys`, which has one interface for all.

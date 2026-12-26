@@ -52,7 +52,7 @@ fn odd_lines() -> Vec<String> {
 
 #[test]
 fn every_line_is_found() {
-    let folder = Folder::new("large-lines");
+    let folder = Folder::new();
     let lines = odd_lines();
     for text in [lines.join("\n"), lines.join("\r\n") + "\r\n"] {
         let file = open(&folder, text.as_bytes(), TEXT);
@@ -68,7 +68,7 @@ fn every_line_is_found() {
 
 #[test]
 fn a_view_of_lines_comes_at_once() {
-    let folder = Folder::new("large-view");
+    let folder = Folder::new();
     let lines: Vec<_> = (0..300_000).map(|n| format!("line {n}\n")).collect();
     let text = lines.concat();
     let file = open(&folder, text.as_bytes(), TEXT);
@@ -96,7 +96,7 @@ fn a_view_of_lines_comes_at_once() {
 /// However much is asked for, no more is read than is held, so that it comes to an end.
 #[test]
 fn asking_for_everything_stays_small() {
-    let folder = Folder::new("large-all");
+    let folder = Folder::new();
     let file = open(&folder, &vec![b'\n'; 8 << 20], TEXT);
     for _ in 0..3 {
         file.want_lines(0..u64::MAX);
@@ -115,7 +115,7 @@ fn asking_for_everything_stays_small() {
 
 #[test]
 fn other_encodings_have_lines_too() {
-    let folder = Folder::new("large-encodings");
+    let folder = Folder::new();
     let lines: Vec<_> = (0..40_000)
         .map(|n| format!("Zeile {n} \u{a0a} Größe"))
         .collect();
@@ -147,7 +147,7 @@ fn other_encodings_have_lines_too() {
 
 #[test]
 fn a_search_finds_lines_in_order() {
-    let folder = Folder::new("large-search");
+    let folder = Folder::new();
     let line = |n| {
         let word = if n % 100_000 == 7 {
             "Needle needle"
@@ -186,7 +186,7 @@ fn a_search_finds_lines_in_order() {
 
 #[test]
 fn a_search_ends_when_it_has_enough() {
-    let folder = Folder::new("large-enough");
+    let folder = Folder::new();
     let file = open(&folder, "a a\n".repeat(2_000_000).as_bytes(), TEXT);
     let search = file.search("a").unwrap();
     wait_for("the search", || search.is_done().then_some(()));
@@ -200,7 +200,7 @@ fn a_search_ends_when_it_has_enough() {
 
 #[test]
 fn bytes_are_shown_and_found() {
-    let folder = Folder::new("large-bytes");
+    let folder = Folder::new();
     let mut bytes = vec![0_u8; 3 << 20];
     bytes[(1 << 20) - 2..(1 << 20) + 2].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
     bytes[(3 << 20) - 5..].copy_from_slice(b"Word\n");
@@ -223,7 +223,7 @@ fn bytes_are_shown_and_found() {
 
 #[test]
 fn copying_takes_what_the_lines_have() {
-    let folder = Folder::new("large-copy");
+    let folder = Folder::new();
     let text = odd_lines().join("\n") + "\n";
     let file = open(&folder, text.as_bytes(), TEXT);
     let lines = Lines::new(text);
@@ -246,7 +246,7 @@ fn copying_takes_what_the_lines_have() {
 
 #[test]
 fn copying_ends_somewhere() {
-    let folder = Folder::new("large-cut");
+    let folder = Folder::new();
     let line = "é".repeat(499) + "!\n";
     let file = open(
         &folder,
@@ -261,7 +261,7 @@ fn copying_ends_somewhere() {
 /// A file cut short by another program is shown as far as it goes.
 #[test]
 fn a_file_that_shrinks_has_empty_lines() {
-    let folder = Folder::new("large-shrunk");
+    let folder = Folder::new();
     let file = open(&folder, "line\n".repeat(1 << 20).as_bytes(), TEXT);
     std::fs::OpenOptions::new()
         .write(true)
@@ -279,4 +279,17 @@ fn a_file_that_shrinks_has_empty_lines() {
         LargeFile::open(folder.path(), TEXT, Wake::none()).is_none(),
         "a folder"
     );
+}
+
+#[test]
+fn a_file_that_is_shown_can_be_renamed_and_deleted() {
+    let folder = Folder::new();
+    let file = open(&folder, "a\nb\n".repeat(1000).as_bytes(), TEXT);
+    let elsewhere = folder.at("elsewhere");
+    std::fs::rename(folder.at("large"), &elsewhere).unwrap();
+    assert_eq!(line(&file, 1), "b");
+    std::fs::remove_file(&elsewhere).unwrap();
+    // The name is free at once, for whoever writes the file anew.
+    std::fs::write(&elsewhere, "new").unwrap();
+    assert_eq!(line(&file, 1000), "a");
 }

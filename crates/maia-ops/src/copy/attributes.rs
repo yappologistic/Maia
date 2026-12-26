@@ -3,11 +3,12 @@
 
 use std::ffi::CStr;
 use std::io;
-use std::os::fd::BorrowedFd;
+use std::os::fd::{AsFd, BorrowedFd};
 
+use maia_base::folder::{About, Rights};
 use rustix::fs::{
-    Gid, Mode, Stat, Timespec, Timestamps, Uid, XattrFlags, fchmod, fchown, fgetxattr,
-    fgetxattr_query, flistxattr, flistxattr_query, fsetxattr, fstat, futimens,
+    Gid, Mode, Uid, XattrFlags, fchmod, fchown, fgetxattr, fgetxattr_query, flistxattr,
+    flistxattr_query, fsetxattr, fstat,
 };
 use rustix::io::Errno;
 
@@ -32,54 +33,39 @@ pub(crate) enum Purpose {
 /// Only a failure to set the permissions counts: a file that was private must not become less so
 /// in silence, while a disk without dates or attributes is an ordinary thing.
 pub(crate) fn copy(
-    from: BorrowedFd<'_>,
-    to: BorrowedFd<'_>,
-    about: &Stat,
+    from: &impl AsFd,
+    to: &impl AsFd,
+    about: &About,
     purpose: Purpose,
 ) -> io::Result<()> {
+    let (from, to) = (from.as_fd(), to.as_fd());
     // First of all, while the new file is still open to us alone.
     extended(from, to, purpose);
-    let owned = purpose == Purpose::Move && give(to, about);
-    permissions(to, about, owned)?;
-    let times = times(about);
-    let _ = futimens(to, &times);
+    if let Some(rights) = about.rights {
+        let owned = purpose == Purpose::Move && give(to, rights);
+        permissions(to, rights, owned)?;
+    }
     Ok(())
 }
 
-/// The dates of a file, to be set on another.
-pub(crate) fn times(about: &Stat) -> Timestamps {
-    // The kernel has the fractions as unsigned in one place and signed in another; they are
-    // below a billion in both.
-    Timestamps {
-        last_access: Timespec {
-            tv_sec: about.st_atime,
-            tv_nsec: about.st_atime_nsec as _,
-        },
-        last_modification: Timespec {
-            tv_sec: about.st_mtime,
-            tv_nsec: about.st_mtime_nsec as _,
-        },
-    }
-}
-
 /// Hands a moved file to its owner, which only an administrator can. True when it is theirs.
-fn give(to: BorrowedFd<'_>, about: &Stat) -> bool {
-    let (user, group) = (Uid::from_raw(about.st_uid), Gid::from_raw(about.st_gid));
+fn give(to: BorrowedFd<'_>, rights: Rights) -> bool {
+    let (user, group) = (Uid::from_raw(rights.user), Gid::from_raw(rights.group));
     let Ok(now) = fstat(to) else { return false };
-    (now.st_uid == about.st_uid && now.st_gid == about.st_gid)
+    (now.st_uid == rights.user && now.st_gid == rights.group)
         || fchown(to, Some(user), Some(group)).is_ok()
 }
 
-fn permissions(to: BorrowedFd<'_>, about: &Stat, owned: bool) -> io::Result<()> {
-    let mut mode = about.st_mode & 0o7777;
+fn permissions(to: BorrowedFd<'_>, rights: Rights, owned: bool) -> io::Result<()> {
+    let mut mode = rights.mode;
     if mode & 0o6000 != 0 && !owned {
         // "Run as the owner" on a file that now has another one would lend out the rights of
         // whoever made the copy.
         let now = fstat(to)?;
-        if now.st_uid != about.st_uid {
+        if now.st_uid != rights.user {
             mode &= !0o4000;
         }
-        if now.st_gid != about.st_gid {
+        if now.st_gid != rights.group {
             mode &= !0o2000;
         }
     }
@@ -129,6 +115,5 @@ fn extended(from: BorrowedFd<'_>, to: BorrowedFd<'_>, purpose: Purpose) {
 /// Copies the extended attributes of the file at `from` to the one at `to`, the `SELinux` label
 /// too: for a program that writes a changed file anew and puts it in the old one's place.
 pub fn copy_attributes(from: &std::fs::File, to: &std::fs::File) {
-    use std::os::fd::AsFd;
     extended(from.as_fd(), to.as_fd(), Purpose::Move);
 }

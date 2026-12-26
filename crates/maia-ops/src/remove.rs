@@ -7,18 +7,14 @@ mod seen;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::{CStr, CString, OsStr};
+use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::fd::OwnedFd;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use maia_base::folder::{self, Kind, Names};
 use maia_base::work::{lock, threads};
-use maia_fs::walk::{Names, open_folder};
-use rustix::fs::{AtFlags, FileType, Mode, StatxAttributes, StatxFlags, fchmod, statx, unlinkat};
-use rustix::io::Errno;
 
 pub(crate) use seen::Seen;
 
@@ -58,15 +54,30 @@ fn has_changed() -> io::Error {
 
 /// A folder whose contents are going.
 struct Folder {
-    open: OwnedFd,
+    /// Closed before it goes itself: some systems keep a folder that is open.
+    open: RwLock<Option<folder::Folder>>,
     path: PathBuf,
-    names: Vec<(CString, FileType)>,
+    names: Vec<(OsString, Kind)>,
     /// The folder it is in, and its index there; none for the first.
     up: Option<(Arc<Folder>, usize)>,
     /// What is in it and not yet dealt with.
     left: AtomicUsize,
     /// Something in it stays, so it does as well.
     stays: AtomicBool,
+}
+
+impl Folder {
+    /// Does something in it. Only the last thing done in it closes it.
+    fn with<T>(&self, work: impl FnOnce(&folder::Folder) -> io::Result<T>) -> io::Result<T> {
+        let open = self.open.read().unwrap_or_else(PoisonError::into_inner);
+        open.as_ref()
+            .map_or(Err(io::ErrorKind::NotFound.into()), work)
+    }
+
+    fn close(&self) {
+        let mut open = self.open.write().unwrap_or_else(PoisonError::into_inner);
+        *open = None;
+    }
 }
 
 enum Errand {
@@ -91,8 +102,7 @@ impl Removal<'_> {
         seen: Option<&Seen>,
     ) -> Result<(), Failure> {
         let fail = |error: io::Error| Failure::at(at.path(), error);
-        let about = at.stat().map_err(fail)?;
-        if FileType::from_raw_mode(about.st_mode) != FileType::Directory {
+        if !at.look().map_err(fail)?.is_folder() {
             return at.unlink().map_err(fail);
         }
         let removal = Removal {
@@ -102,7 +112,9 @@ impl Removal<'_> {
             seen,
             failure: Mutex::default(),
         };
-        let folder = open_folder(at.folder(), Path::new(at.name()), false)
+        let folder = at
+            .folder()
+            .enter(at.name())
             .and_then(|open| removal.enter(open, at.path(), None))
             .map_err(fail)?;
         let first = errands(&folder);
@@ -118,27 +130,27 @@ impl Removal<'_> {
 
     fn enter(
         &self,
-        open: OwnedFd,
+        open: folder::Folder,
         path: PathBuf,
         up: Option<(Arc<Folder>, usize)>,
     ) -> io::Result<Arc<Folder>> {
-        if is_mounted(&open) {
+        if open.is_mounted() {
             return Err(io::Error::new(
                 io::ErrorKind::ResourceBusy,
                 "another disk is mounted here",
             ));
         }
         if self.ours {
-            let _ = fchmod(&open, Mode::from_raw_mode(0o700));
+            let _ = open.unlock();
         }
         let mut read = Names::default();
         read.read(&open)?;
         let mut names: Vec<_> = (0..read.len())
-            .map(|index| (read.name_c(index).to_owned(), read.what(index)))
+            .map(|index| (read.os(index).to_owned(), read.what(index)))
             .collect();
-        names.sort_by_key(|(_, what)| *what == FileType::Directory);
+        names.sort_by_key(|(_, what)| *what == Kind::Folder);
         Ok(Arc::new(Folder {
-            open,
+            open: RwLock::new(Some(open)),
             path,
             left: AtomicUsize::new(names.len()),
             names,
@@ -153,11 +165,15 @@ impl Removal<'_> {
                 let Some((name, _)) = above.names.get(index) else {
                     return;
                 };
-                let path = above.path.join(os(name));
+                let path = above.path.join(name);
                 let entered = self
                     .checkpoint()
-                    .and_then(|()| self.known(&above, name))
-                    .and_then(|()| open_folder(&above.open, Path::new(os(name)), false))
+                    .and_then(|()| {
+                        above.with(|open| {
+                            self.known(open, &above.path, name)?;
+                            open.enter(name)
+                        })
+                    })
                     .and_then(|open| {
                         self.enter(open, path.clone(), Some((Arc::clone(&above), index)))
                     });
@@ -178,22 +194,24 @@ impl Removal<'_> {
             }
             Errand::Files(folder, start, end) => {
                 for (name, _) in folder.names.get(start..end).unwrap_or_default() {
-                    let known = self.checkpoint().and_then(|()| self.known(&folder, name));
-                    let gone = known.and_then(|()| {
-                        match unlinkat(&folder.open, name, AtFlags::empty()) {
-                            // Someone else was quicker, which is just as well.
-                            Ok(()) | Err(Errno::NOENT) => Ok(()),
-                            Err(error) => Err(error.into()),
-                        }
+                    let gone = self.checkpoint().and_then(|()| {
+                        folder.with(|open| {
+                            self.known(open, &folder.path, name)?;
+                            match open.remove_file(name) {
+                                // Someone else was quicker, which is just as well.
+                                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                                other => other,
+                            }
+                        })
                     });
                     match gone {
                         Ok(()) => {
                             if let Some(state) = self.state {
-                                state.passing(os(name));
+                                state.passing(name);
                                 state.file_done();
                             }
                         }
-                        Err(error) => self.keep(&folder, folder.path.join(os(name)), error),
+                        Err(error) => self.keep(&folder, folder.path.join(name), error),
                     }
                 }
                 self.done(&folder, end - start);
@@ -206,9 +224,9 @@ impl Removal<'_> {
     }
 
     /// An error when `name` is not what was copied.
-    fn known(&self, folder: &Folder, name: &CStr) -> io::Result<()> {
+    fn known(&self, folder: &folder::Folder, path: &Path, name: &OsStr) -> io::Result<()> {
         match self.seen {
-            Some(seen) if !seen.is_same(&folder.open, &folder.path, os(name)) => Err(has_changed()),
+            Some(seen) if !seen.is_same(folder, path, name) => Err(has_changed()),
             _ => Ok(()),
         }
     }
@@ -229,21 +247,22 @@ impl Removal<'_> {
                 let (name, _) = above.names.get(*index)?;
                 Some((above, name))
             });
+            folder.close();
             let gone = match above {
                 _ if stays => Ok(()),
-                Some((above, name)) => unlinkat(&above.open, name, AtFlags::REMOVEDIR),
-                None => unlinkat(self.top.folder(), self.top.name(), AtFlags::REMOVEDIR),
+                Some((above, name)) => above.with(|open| open.remove_folder(name)),
+                None => self.top.folder().remove_folder(self.top.name()),
             };
             let Some((above, _)) = above else {
                 if let Err(error) = gone {
-                    self.keep(&folder, folder.path.clone(), error.into());
+                    self.keep(&folder, folder.path.clone(), error);
                 }
                 return;
             };
             if stays {
                 above.stays.store(true, Ordering::Relaxed);
             } else if let Err(error) = gone {
-                self.keep(above, folder.path.clone(), error.into());
+                self.keep(above, folder.path.clone(), error);
             }
             count = 1;
             let above = Arc::clone(above);
@@ -256,20 +275,9 @@ fn errands(folder: &Arc<Folder>) -> Vec<Errand> {
     let count = folder.names.len();
     let files = folder
         .names
-        .partition_point(|(_, what)| *what != FileType::Directory);
+        .partition_point(|(_, what)| *what != Kind::Folder);
     let folders = (files..count).map(|index| Errand::Folder(Arc::clone(folder), index));
     let runs = (0..files).step_by(BATCH);
     let runs = runs.map(|at| Errand::Files(Arc::clone(folder), at, (at + BATCH).min(files)));
     folders.chain(runs).collect()
-}
-
-fn os(name: &CStr) -> &OsStr {
-    OsStr::from_bytes(name.to_bytes())
-}
-
-/// Whether the folder is where another file system begins. Kernels before 5.8 do not say; its
-/// removal then fails at the end, as it is in use.
-fn is_mounted(folder: &OwnedFd) -> bool {
-    statx(folder, c"", AtFlags::EMPTY_PATH, StatxFlags::empty())
-        .is_ok_and(|about| about.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
 }

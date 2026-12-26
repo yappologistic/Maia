@@ -1,16 +1,16 @@
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
 use maia_base::tool::Tool;
+use maia_testkit::stand_in;
 
 use super::*;
+use crate::sys::NOTHING;
 use crate::testing::{Folder, wait_for};
 
 /// A program that writes down what it is asked, a line in one go, and gives fixed answers.
-const STAND_IN: &str = r#"#!/bin/sh
-asked=$(printf '%s ' "$*" | tr '\n' ' ')
-printf '%s\n' "$asked" >> "$0.log"
+const STAND_IN: &str = r#"asked=$(printf '%s ' "$*" | tr '\n' ' ')
+printf '%s\n' "$asked" >> "${0%/*}/log"
 case "$*" in
   *-version*) echo "VERSION 2025-09-22";;
   *sqlite_master*) printf 'table,"odd ""name"""\ntable,people\nview,adults\n';;
@@ -23,12 +23,10 @@ esac
 "#;
 
 fn stand_ins(folder: &Folder, version: &str) -> (Tools, PathBuf) {
-    let program = folder.file("tools/sqlite3", STAND_IN.replace("VERSION", version));
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-    (
-        Tools::stand_ins(program.parent().unwrap()),
-        folder.path().join("tools/sqlite3.log"),
-    )
+    let tools = folder.path().join("tools");
+    stand_in(&tools, "sqlite3", &STAND_IN.replace("VERSION", version));
+    let log = tools.join("log");
+    (Tools::stand_ins(&tools), log)
 }
 
 fn entries(database: &Database) -> Arc<Vec<Entry>> {
@@ -42,7 +40,7 @@ fn rows(database: &mut Database, entry: usize) -> Result<Arc<Table>, Unreadable>
 
 #[test]
 fn a_database_is_asked_only_to_be_read() {
-    let folder = Folder::new("database");
+    let folder = Folder::new();
     let (tools, log) = stand_ins(&folder, "3.50.6");
     let path = folder.file("x.db", "");
     let mut database = Database::open(&path, &tools, Wake::none());
@@ -77,18 +75,16 @@ fn a_database_is_asked_only_to_be_read() {
         .filter(|line| !line.contains("-version"))
         .collect();
     assert!(asked.len() >= 5);
+    let start = format!("-readonly -batch -bail -init {NOTHING} -csv -safe ");
     for line in asked {
-        assert!(
-            line.starts_with("-readonly -batch -bail -init /dev/null -csv -safe "),
-            "{line}"
-        );
+        assert!(line.starts_with(&start), "{line}");
         assert!(line.contains("x.db?mode=ro&immutable=1 SELECT "), "{line}");
     }
 }
 
 #[test]
 fn views_are_left_alone_without_safe_mode() {
-    let folder = Folder::new("database-old");
+    let folder = Folder::new();
     let (tools, _) = stand_ins(&folder, "3.36.0");
     let database = Database::open(&folder.file("x.db", ""), &tools, Wake::none());
     assert!(
@@ -105,13 +101,12 @@ fn views_are_left_alone_without_safe_mode() {
 /// With the real program, where there is one.
 #[test]
 fn a_real_database_is_read_and_left_as_it_is() {
-    let Some(program) = Tools::system().find("sqlite3") else {
+    let tools = Tools::system();
+    let Some(program) = tools.find("sqlite3") else {
         return;
     };
-    let folder = Folder::new("database-real");
-    symlink(&program, folder.at("tools/sqlite3")).unwrap();
-    let tools = Tools::stand_ins(&folder.path().join("tools"));
-    let path = folder.at("real?.db");
+    let folder = Folder::new();
+    let path = folder.at("real#.db");
     let make = "CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT, photo BLOB); \
         INSERT INTO people VALUES(1, 'Ada', x'00ff00ff'), (2, 'Grace, R.', NULL); \
         CREATE TABLE sqliteish(x); CREATE TABLE empty(a, \"b c\"); \
@@ -167,13 +162,9 @@ fn a_real_database_is_read_and_left_as_it_is() {
         entries(&database)[2].rows.filter(|&rows| rows == 501)
     });
     assert_eq!(fs::read(&path).unwrap(), before);
-    assert_eq!(
-        folder.names(),
-        ["real?.db", "tools"],
-        "nothing was made beside it"
-    );
+    assert_eq!(folder.names(), ["real#.db"], "nothing was made beside it");
     assert!(!database.is_behind());
-    folder.file("real?.db-wal", "x");
+    folder.file("real#.db-wal", "x");
     assert!(Database::open(&path, &tools, Wake::none()).is_behind());
     let broken = Database::open(
         &folder.file("broken.db", "no database ".repeat(99)),

@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn a_readme_is_read_when_there_is_something_in_it() {
-        let folder = Folder::new("readme");
+        let folder = Folder::new();
         let read = |path: &Path| read(path).map(|page| page.text);
         assert_eq!(
             read(&folder.file("a", "# Title\n")).as_deref(),
@@ -77,7 +77,7 @@ mod tests {
         let long = read(&folder.file("a", "A line of it.\n".repeat(9000))).unwrap();
         assert!(long.len() < MOST_BYTES as usize && long.ends_with("A line of it."));
         let pipe = folder.at("pipe");
-        rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, rustix::fs::Mode::RWXU).unwrap();
+        maia_testkit::pipe(&pipe);
         assert_eq!(read(&pipe), None, "without waiting for a writer");
     }
 }

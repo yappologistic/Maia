@@ -206,3 +206,75 @@ impl Drop for Given {
         let _ = std::fs::remove_file(&self.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::tool::Tools;
+    use crate::work::Cancel;
+
+    /// Runs the test `name` in a program without a console, as Maia's window is one, and says whether
+    /// this is that program. One with a console of its own cannot reach into another's.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a program of `Tool` gets a console, which is what this is about"
+    )]
+    fn is_without_console(name: &str) -> bool {
+        /// `DETACHED_PROCESS`
+        const DETACHED: u32 = 8;
+        if std::env::var_os("MAIA_TEST_DETACHED").is_some() {
+            return true;
+        }
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env("MAIA_TEST_DETACHED", "1")
+            .creation_flags(DETACHED)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned();
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+        false
+    }
+
+    #[test]
+    fn what_is_asked_to_end_can_clean_up() {
+        if !is_without_console("sys::system::process::tests::what_is_asked_to_end_can_clean_up") {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("maia-ask-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (lock, ready) = (folder.join("lock"), folder.join("ready"));
+        fs::write(&lock, "").unwrap();
+        let script = format!(
+            "try {{ $null = New-Item '{}'; while (1) {{ Start-Sleep -Milliseconds 10 }} }} \
+             finally {{ Remove-Item '{}' }}",
+            ready.display(),
+            lock.display()
+        );
+        let cancel = Cancel::new();
+        let ours = cancel.clone();
+        let (tx, answer) = std::sync::mpsc::channel();
+        let run = move || {
+            let shell = Tools::system().tool("powershell").unwrap();
+            let ran = shell
+                .args(["-NoProfile", "-Command", &script])
+                .cancel(&ours)
+                .gently(Duration::from_secs(20))
+                .run();
+            tx.send(ran).unwrap();
+        };
+        crate::work::start("test", run);
+        let begun = Instant::now();
+        while !ready.exists() {
+            assert!(begun.elapsed() < Duration::from_secs(60), "it never began");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        cancel.cancel();
+        assert!(answer.recv().unwrap().is_err());
+        assert!(!lock.exists(), "it had the time to take its lock away");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}

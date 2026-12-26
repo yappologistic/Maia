@@ -1,0 +1,207 @@
+//! An open folder. What is done in it is done by the names in it, so nobody who swaps a folder
+//! on the way there for a link leads it elsewhere.
+
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::time::SystemTime;
+
+pub use crate::sys::folder::Folder;
+use crate::sys::folder::{self as system, Buffer};
+
+/// What a name in a folder stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// It has bytes to read.
+    File,
+    /// It has names in it.
+    Folder,
+    /// It leads elsewhere: a symbolic link, or a junction. Whoever looks at a name sees the link
+    /// and never what it leads to.
+    Link,
+    /// A device, a pipe or a socket. Reading one can wait for ever, or never end.
+    Special,
+    /// The disk does not say.
+    #[default]
+    Unknown,
+}
+
+/// Tells one file from every other, whatever it is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Id {
+    /// The number of its file system.
+    pub disk: u64,
+    /// Its number there.
+    pub number: u128,
+}
+
+/// What a disk is, as far as reading from it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Medium {
+    /// One of this computer.
+    Local,
+    /// Across a network: slow, and stuck when the other end is gone.
+    Network,
+    /// The system's own, such as `/proc`: enormous, endless, or changed by being read.
+    System,
+}
+
+impl Medium {
+    /// Of the disk that `path` is on. This asks the disk, which can take long.
+    pub fn of(path: &Path) -> io::Result<Self> {
+        system::medium(path)
+    }
+}
+
+/// Whose a file is, and what they may do with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rights {
+    /// The twelve bits of it.
+    pub mode: u32,
+    /// The number of its owner.
+    pub user: u32,
+    /// The number of its group.
+    pub group: u32,
+}
+
+/// What a file is, besides its bytes and its name.
+#[derive(Clone, Copy, Debug)]
+pub struct About {
+    /// What it is itself; a link is a link.
+    pub kind: Kind,
+    /// Which one it is.
+    pub id: Id,
+    /// Its length in bytes.
+    pub size: u64,
+    /// What it takes on the disk, in bytes. Less than its length means that parts of it are not
+    /// there: holes, or shrunk.
+    pub used: u64,
+    /// The names it has.
+    pub links: u64,
+    /// When it was last read.
+    pub accessed: SystemTime,
+    /// When its bytes last changed.
+    pub modified: SystemTime,
+    /// When anything about it last changed, its name and rights too. Nobody can set this one.
+    pub changed: SystemTime,
+    /// Its bytes are with a service on the network and come when they are read.
+    pub is_away: bool,
+    /// Whose it is and what they may do, where files have that (see
+    /// [`PERMISSIONS`](crate::can::PERMISSIONS)).
+    pub rights: Option<Rights>,
+}
+
+impl About {
+    /// Of an open file.
+    pub fn of(file: &File) -> io::Result<Self> {
+        system::about(file)
+    }
+
+    /// Whether it is a folder.
+    pub fn is_folder(&self) -> bool {
+        self.kind == Kind::Folder
+    }
+}
+
+/// A name in a folder and what it is, before asking the file itself.
+#[derive(Clone, Copy, Debug)]
+struct Found {
+    /// Where the name starts among the others.
+    at: u32,
+    length: u16,
+    kind: Kind,
+}
+
+/// The names in one folder, read with as few calls as the system allows. Reading another one
+/// reuses the memory.
+#[derive(Debug, Default)]
+pub struct Names {
+    bytes: Vec<u8>,
+    found: Vec<Found>,
+    /// What each is, where the system says so along with the names.
+    about: Vec<About>,
+    buffer: Buffer,
+}
+
+impl Names {
+    /// Reads every name in `folder`, `.` and `..` aside, once for each time it is opened. An error
+    /// partway keeps what came before it, as `ls` does.
+    pub fn read(&mut self, folder: &Folder) -> io::Result<()> {
+        self.bytes.clear();
+        self.found.clear();
+        self.about.clear();
+        let (bytes, found, all) = (&mut self.bytes, &mut self.found, &mut self.about);
+        system::read(folder, &mut self.buffer, |name, kind, about| {
+            let at = u32::try_from(bytes.len()).map_err(|_| io::ErrorKind::OutOfMemory)?;
+            let length = u16::try_from(name.len()).map_err(|_| io::ErrorKind::InvalidFilename)?;
+            bytes.extend_from_slice(name);
+            found.push(Found { at, length, kind });
+            all.extend(about);
+            Ok(())
+        })
+    }
+
+    /// How many there are.
+    pub fn len(&self) -> usize {
+        self.found.len()
+    }
+
+    /// Whether the folder is empty.
+    pub fn is_empty(&self) -> bool {
+        self.found.is_empty()
+    }
+
+    /// The name at `index`; empty past the end.
+    pub fn name(&self, index: usize) -> &[u8] {
+        self.found.get(index).map_or(&[], |found| {
+            let at = found.at as usize;
+            let end = at + usize::from(found.length);
+            self.bytes.get(at..end).unwrap_or_default()
+        })
+    }
+
+    /// The name at `index` as the system takes it.
+    pub fn os(&self, index: usize) -> &OsStr {
+        // Every name was given to us as the bytes of one.
+        system::name(self.name(index))
+    }
+
+    /// What the name at `index` is; a link is a link here, whatever it leads to.
+    pub fn what(&self, index: usize) -> Kind {
+        self.found
+            .get(index)
+            .map_or(Kind::Unknown, |found| found.kind)
+    }
+
+    /// What is known of the file at `index` of the names of `folder`. Where the system says it
+    /// along with the names nothing is asked, and it does not say then how many names a file has.
+    pub fn look(&self, folder: &Folder, index: usize) -> io::Result<About> {
+        match self.about.get(index) {
+            Some(about) => Ok(*about),
+            None => folder.look(self.os(index)),
+        }
+    }
+
+    /// The length of the file at `index` of the names of `folder`, and what it is, for when that is
+    /// all there is to know.
+    pub fn size(&self, folder: &Folder, index: usize) -> io::Result<(u64, Kind)> {
+        match self.about.get(index) {
+            Some(about) => Ok((about.size, about.kind)),
+            None => folder.size(self.os(index)),
+        }
+    }
+
+    /// Whether the name at `index` begins with a dot.
+    pub fn hidden(&self, index: usize) -> bool {
+        self.name(index).first() == Some(&b'.')
+    }
+
+    /// Whether the folder has something called `name`.
+    pub fn has(&self, name: &[u8]) -> bool {
+        (0..self.len()).any(|index| self.name(index) == name)
+    }
+}
+
+#[cfg(test)]
+mod tests;

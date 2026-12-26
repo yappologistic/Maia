@@ -1,19 +1,19 @@
 //! Reading places into listings, away from the frame: a folder, a few folders of a tree, or
 //! everything below one.
 
+use std::ffi::OsStr;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
+use maia_base::folder::{self, Kind, Names};
 use maia_base::work::{Cancel, CancelOnDrop, Pool, start, threads};
-use rustix::fs::{AtFlags, CWD, FileType, Statx, StatxFlags, StatxTimestamp, statx};
+use rustix::fs::{AtFlags, FileType, Statx, StatxFlags, StatxTimestamp, statx};
 
 use crate::listing::{About, Batch, Builder};
-use crate::read::{Names, open_folder};
 use crate::walk::{Folder, Options, on_virtual, walk};
 
 /// Most items collected below one folder: past it a list is of no use to a person, and each
@@ -48,7 +48,7 @@ fn has(about: &Statx, what: StatxFlags) -> bool {
 
 /// What the file `name` in `folder` says about itself; a link says what its target does, or what
 /// it does itself when that is missing.
-pub fn about(folder: BorrowedFd<'_>, name: impl rustix::path::Arg + Copy) -> io::Result<About> {
+pub fn about(folder: &folder::Folder, name: &OsStr) -> io::Result<About> {
     let own = statx(
         folder,
         name,
@@ -76,7 +76,7 @@ pub fn about(folder: BorrowedFd<'_>, name: impl rustix::path::Arg + Copy) -> io:
 /// Reads the folder at `path`, whose items are kept as being in `below`. Big folders are asked
 /// about on several threads.
 pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
-    let open = open_folder(CWD, path, true)?;
+    let open = folder::Folder::open(path, true)?;
     let mut names = Names::default();
     names.read(&open)?;
     let count = threads(8).min(names.len().div_ceil(SHARE)).max(1);
@@ -84,7 +84,7 @@ pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
     let ask = |part: usize| {
         let range = part * share..((part + 1) * share).min(names.len());
         // One that is gone by now is left out.
-        let one = |index| Some((index, about(open.as_fd(), names.name_c(index)).ok()?));
+        let one = |index| Some((index, about(&open, names.os(index)).ok()?));
         range.filter_map(one).collect::<Vec<_>>()
     };
     let mut builder = Builder::default();
@@ -265,13 +265,13 @@ fn gather(
     let visit = |folder: &mut Folder<'_>, (): &(), found: &mut Found| {
         found.builder.folder(folder.below_root());
         for index in 0..folder.names.len() {
-            if folder.names.what(index) == FileType::Directory && !choose.enter(folder, index) {
+            if folder.names.what(index) == Kind::Folder && !choose.enter(folder, index) {
                 folder.skip(index);
             }
             if !choose.may(folder, index) {
                 continue;
             }
-            let Ok(about) = about(folder.open, folder.names.name_c(index)) else {
+            let Ok(about) = about(folder.open, folder.names.os(index)) else {
                 continue;
             };
             let name = folder.names.name(index);

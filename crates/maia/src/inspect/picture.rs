@@ -30,6 +30,8 @@ pub(super) const ZOOM: f32 = 1.25;
 
 /// From which width on its colours are told in the line below it, and how many of them.
 const COLOURED: f32 = 340.0;
+/// From which width on there are buttons for zooming. Keys, the wheel and the menu do it too.
+const ROOMY: f32 = 240.0;
 const MOST_COLOURS: usize = 5;
 
 /// One picture.
@@ -65,16 +67,14 @@ impl Picture {
 
     fn zoom(&mut self, factor: f32, point: [f32; 2]) {
         if let Some((frame, seen)) = &*self.drawn.borrow() {
-            self.viewer
-                .borrow_mut()
-                .zoom(factor, point, frame, seen.size);
+            self.viewer.borrow_mut().zoom(factor, point, frame, seen.of);
         }
     }
 
     /// Shows it as it fits, filling its place, or a pixel for a pixel.
     fn fit(&mut self, fit: Fit) {
         if let Some((frame, seen)) = &*self.drawn.borrow() {
-            let zoom = frame.scale(seen.size, fit) / frame.scale(seen.size, Fit::Inside);
+            let zoom = frame.scale(seen.of, fit) / frame.scale(seen.of, Fit::Inside);
             let camera = &mut self.viewer.borrow_mut().camera;
             camera.offset = [0.0; 2];
             camera.zoom = zoom;
@@ -182,7 +182,7 @@ impl Show for Picture {
         });
         let picture = canvas::picture(look, &pictures.textures, &seen, &frame, &camera);
         let is_whole = {
-            let [_, _, wide, high] = canvas::rect(&frame, &camera, seen.size);
+            let [_, _, wide, high] = canvas::rect(&frame, &camera, seen.of);
             wide <= room[0] + 0.5 && high <= room[1] + 0.5
         };
         let corner = look.corner(style::TINY);
@@ -245,10 +245,12 @@ impl Show for Picture {
     fn bar(&self, app: &App, at: Place) -> Vec<El> {
         let look = &app.look;
         let panel = at.panel;
-        let words = self.drawn.borrow().as_ref().map(|(frame, seen)| {
-            let percent = canvas::percent(frame, &self.viewer.borrow().camera, seen.size);
-            format!("{} · {percent:.0}%", dimensions(seen.size))
-        });
+        let drawn = self.drawn.borrow();
+        let Some((frame, seen)) = &*drawn else {
+            return Vec::new();
+        };
+        let percent = canvas::percent(frame, &self.viewer.borrow().camera, seen.of);
+        let words = format!("{} · {percent:.0}%", dimensions(seen.of.size));
         let button = |icon, label: &str, keys: &str, deed: fn(&mut Self)| {
             IconButton::new(look, at.key(label), icon, label)
                 .keys(vec![keys.to_owned()])
@@ -260,13 +262,15 @@ impl Show for Picture {
                 })
                 .el()
         };
-        let words = line(words.unwrap_or_default(), style::META, look.colors.quiet)
+        let words = line(words, style::META, look.colors.quiet)
             .truncate()
             .min_w(0.0)
             .shrink();
-        let drawn = self.drawn.borrow();
-        let colours = drawn.as_ref().and_then(|(_, seen)| seen.colours.as_deref());
+        let colours = seen.colours.as_deref();
         let colours = colours.filter(|_| at.size[0] >= COLOURED);
+        if at.size[0] < ROOMY {
+            return vec![words];
+        }
         vec![
             words,
             swatches(app, colours, at),

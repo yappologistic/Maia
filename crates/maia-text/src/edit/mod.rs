@@ -3,7 +3,6 @@
 //! The file keeps how it was written: its encoding and mark, its line breaks, its missing last
 //! one, its owner, permissions and attributes, and the links that lead to it.
 
-mod replace;
 #[cfg(test)]
 mod tests;
 
@@ -13,11 +12,11 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use maia_base::files::open_plain;
-use maia_base::say;
+use maia_base::{paths, say};
 
 use crate::encoding::{Encoding, Written};
 use crate::stamp::Stamp;
-use replace::Replacement;
+use crate::sys::replace::Replacement;
 
 /// The largest file that is edited here, in bytes. In a longer one, typing would lag.
 pub const LARGEST: u64 = 256 << 10;
@@ -138,7 +137,7 @@ pub enum Anyway {
 impl Edit {
     /// Opens a file, and gives its text with plain line breaks.
     pub fn open(path: &Path) -> Result<(Self, String), Refused> {
-        let target = path.canonicalize().map_err(Refused::Unreadable)?;
+        let target = paths::real(path).map_err(Refused::Unreadable)?;
         let missing = || Refused::Unreadable(io::ErrorKind::InvalidInput.into());
         let file = open_plain(&target).ok_or_else(missing)?;
         let stamp = Stamp::of(&file).map_err(Refused::Unreadable)?;
@@ -258,7 +257,7 @@ impl Edit {
 
     fn changed_since(&self) -> Result<bool, Unsaved> {
         // The link leads to another file now, or to none.
-        if self.path.canonicalize().ok().as_ref() != Some(&self.target) {
+        if paths::real(&self.path).ok().as_ref() != Some(&self.target) {
             return Ok(true);
         }
         let stamp = Stamp::at(&self.target)?;

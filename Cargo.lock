@@ -230,6 +230,7 @@ name = "maia-text"
 version = "0.8.0"
 dependencies = [
  "maia-base",
+ "maia-testkit",
  "memchr",
  "rune-markdown",
  "rustix",

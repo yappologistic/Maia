@@ -40,6 +40,23 @@ fn go_down_to(stage: &mut Stage, name: &str) {
 }
 
 #[test]
+fn a_narrow_page_goes_from_change_to_change() {
+    let mut stage = Stage::harbor_sized((640.0, 480.0), demo::changed);
+    stage.run(Command::GitChanges);
+    go_down_to(&mut stage, "notes.txt");
+    stage.press("enter");
+    assert!(stage.shows("Ask the pilots about the new buoy.") && !stage.shows("Stage All"));
+    tap(&mut stage, "step/-1");
+    until(&mut stage, |stage| {
+        stage.shows("use std::time::{Duration, SystemTime};")
+    });
+    tap(&mut stage, "step/1");
+    until(&mut stage, |stage| {
+        stage.shows("Ask the pilots about the new buoy.")
+    });
+}
+
+#[test]
 fn both_lists_and_the_change_are_shown() {
     let mut stage = changes(demo::changed);
     for words in [
@@ -188,7 +205,8 @@ fn conflicts_are_settled_and_the_merge_goes_on() {
         "Merging",
         "1 file in conflict",
         "Conflict 1 of 1",
-        "fix/lamp",
+        "Keep main",
+        "Keep fix/lamp",
     ] {
         assert!(stage.shows(words), "{words}");
     }
@@ -260,7 +278,7 @@ fn stopping_at_conflicts_leads_to_the_changes() {
             .app()
             .tab()
             .status()
-            .is_some_and(|it| it.changes() == 0)
+            .is_some_and(|it| it.counts().paths == 0)
     });
     stage.run(Command::GitBranches);
     stage.write("fix");

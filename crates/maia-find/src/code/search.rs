@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use maia_base::Wake;
 use maia_base::files::read_start;
+use maia_base::folder::Kind;
 use maia_base::work::{Cancel, CancelOnDrop, lock, start};
 use maia_fs::walk::{Folder, Options, on_virtual};
-use rustix::fs::FileType;
 use std::os::unix::ffi::OsStrExt;
 
 use super::{Hit, MAX_BYTES, MAX_MATCHES, Matcher, PER_FILE, Query, TODO_TAGS, hits_in, todo_tag};
@@ -230,8 +230,8 @@ impl Task {
         let below = if folder.depth == 0 { start } else { below - 1 };
         for at in 0..folder.names.len() {
             let what = folder.names.what(at);
-            let is_folder = what == FileType::Directory;
-            if !is_folder && what != FileType::RegularFile {
+            let is_folder = what == Kind::Folder;
+            if !is_folder && what != Kind::File {
                 continue;
             }
             let name = folder.names.name(at);

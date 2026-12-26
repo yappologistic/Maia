@@ -53,7 +53,7 @@ impl App {
         let camera = viewer.camera;
         let textures = &self.engines.pictures.textures;
         if let Sight::Ready(seen) = &scene.current {
-            viewing.drawn.set(Some((frame, seen.size)));
+            viewing.drawn.set(Some((frame, seen.of)));
         }
         let lies = |seen: &Seen| canvas::picture(look, textures, seen, &frame, &camera);
         let shown = |sight: &Sight| match sight {
@@ -122,7 +122,7 @@ impl App {
         let line = match (viewer.compare(), &scene.current) {
             (Some(Compare::Over(_, at)), Sight::Ready(seen)) => {
                 // It is as long as what it divides.
-                let [_, top, _, high] = canvas::rect(&frame, &camera, seen.size);
+                let [_, top, _, high] = canvas::rect(&frame, &camera, seen.of);
                 let end = (top + high).min(size[1]);
                 Some(wipe_line(look, size, size[0] * at, [top.max(0.0), end]))
             }

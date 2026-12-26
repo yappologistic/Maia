@@ -9,6 +9,8 @@
 
 pub mod crash;
 pub mod files;
+pub mod folder;
+pub mod mounts;
 pub mod names;
 pub mod output;
 pub mod paths;

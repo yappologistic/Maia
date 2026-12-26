@@ -13,7 +13,7 @@ use maia_config::Command;
 use maia_fs::kind::Kind;
 use maia_fs::tags::LABELS;
 use maia_media::calendar::Shot;
-use maia_media::camera::{Camera, Place as Frame};
+use maia_media::camera::{Camera, Original, Place as Frame};
 use maia_media::viewer::Viewer;
 use maia_ops::Task;
 use maia_ops::picture::{self, Turn};
@@ -52,7 +52,7 @@ pub struct Viewing {
     serial: u64,
     strip: u64,
     /// Where the picture lies and its size, as it was drawn last.
-    drawn: Cell<Option<(Frame, [u32; 2])>>,
+    drawn: Cell<Option<(Frame, Original)>>,
     /// How far across the row of small pictures the pointer is.
     near: Option<f32>,
     /// It is dark around pictures, whatever the theme is.
@@ -125,14 +125,14 @@ impl Viewing {
     }
 
     fn zoom(&mut self, factor: f32, point: [f32; 2]) {
-        if let Some((frame, size)) = self.drawn.get() {
-            self.viewer.get_mut().zoom(factor, point, &frame, size);
+        if let Some((frame, of)) = self.drawn.get() {
+            self.viewer.get_mut().zoom(factor, point, &frame, of);
         }
     }
 
     fn toggle_zoom(&mut self) {
-        if let Some((frame, size)) = self.drawn.get() {
-            self.viewer.get_mut().toggle_zoom(&frame, size);
+        if let Some((frame, of)) = self.drawn.get() {
+            self.viewer.get_mut().toggle_zoom(&frame, of);
         }
     }
 }
@@ -249,7 +249,7 @@ impl App {
         });
         if let Some(keys::Meaning::Run(command)) = command {
             match command {
-                Command::Quit => tx.quit(),
+                Command::Quit => tx.request_quit(),
                 Command::ViewPictures => self.close_viewer(),
                 _ => {}
             }
@@ -282,9 +282,9 @@ impl App {
             Deed::Smaller => viewing.zoom(1.0 / ZOOM, middle),
             Deed::Fits => viewer.camera = Camera::default(),
             Deed::Pixels => {
-                if let Some((frame, size)) = viewing.drawn.get() {
+                if let Some((frame, of)) = viewing.drawn.get() {
                     viewer.camera = Camera::default();
-                    viewer.zoom_to_pixels(&frame, size);
+                    viewer.zoom_to_pixels(&frame, of);
                 }
             }
             Deed::Pause => viewer.toggle_animation(),

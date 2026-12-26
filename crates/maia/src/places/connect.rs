@@ -150,7 +150,7 @@ impl Connect {
             Self::ADDRESS,
             "Address",
             &self.address,
-            "smb://server/share, sftp://name@host",
+            "smb://server/share, sftp://name@host, ftp://host",
             |it| &mut it.address,
         );
         let mut parts = vec![address];
@@ -162,7 +162,7 @@ impl Connect {
                 look,
                 "connect/password",
                 &self.password,
-                "Password",
+                "Optional",
                 |app: &mut App| secret_in(app, |it: &mut Self| &mut it.password),
                 |app: &mut App, _: &mut Tx| Self::go(app),
             );

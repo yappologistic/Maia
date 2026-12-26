@@ -7,6 +7,7 @@ mod cells;
 mod details;
 mod flow;
 mod glance;
+pub mod named;
 mod names;
 mod ribbon;
 mod tiles;

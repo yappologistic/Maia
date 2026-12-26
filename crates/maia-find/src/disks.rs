@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use maia_base::work::lock;
-use maia_base::{files, say, time};
-use maia_fs::mounts;
+use maia_base::{files, mounts, say, time};
 
 /// Readings kept of each disk: a little over a year.
 const KEEP: usize = 400;

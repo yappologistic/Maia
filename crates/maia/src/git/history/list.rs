@@ -7,7 +7,6 @@ use super::History;
 use super::row::HIGH;
 use crate::app::App;
 use crate::git::page::{history_mut, history_of};
-use crate::git::reader::late;
 use crate::panels::Id;
 
 /// Commits asked for past the last one in sight.
@@ -152,11 +151,7 @@ impl History {
         }
         if !log.is_complete() {
             let wait = spinner(look, 18.0, look.colors.quiet).label("Loading");
-            return rune::col()
-                .w_full()
-                .h_full()
-                .center()
-                .child(late(look, wait));
+            return rune::col().w_full().h_full().center().child(wait);
         }
         let [what, why] = if self.browser.query().is_some() {
             ["No commits match", "Try fewer words, or part of a word"]

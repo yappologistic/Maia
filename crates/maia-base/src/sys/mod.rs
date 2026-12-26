@@ -8,6 +8,7 @@
 //! - `confine`: takes from a program what it has no use for
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
+//! - `folder`: an open folder, and what is done in it
 //! - `memory`: the allocator
 //! - `mounts`: where disks are
 //! - `network`: the addresses of this computer
@@ -36,8 +37,10 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
+#[cfg(all(test, windows))]
+pub(crate) use system::links;
 pub use system::{can, extents, memory, network, pipes, signals};
-pub(crate) use system::{clock, confine, disk, mounts, output, places, process};
+pub(crate) use system::{clock, confine, disk, folder, mounts, output, places, process};
 
 /// Whom a confined program may still talk to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -38,7 +38,7 @@ impl Reader {
             maia_ui::notice(look, icon, look.colors.danger, why.clone())
         });
         let is_coming = trouble.is_none() && self.details.is_none();
-        let wait = is_coming.then(|| late(look, spinner(look, 16.0, look.colors.quiet)));
+        let wait = is_coming.then(|| spinner(look, 16.0, look.colors.quiet));
         head.children(trouble).children(wait)
     }
 
@@ -191,14 +191,4 @@ fn parents(app: &App, id: Id, told: &Told) -> Option<El> {
             .child(line(name, style::META, app.look.colors.quiet))
             .children(links.map(|hash| commit_link(app, id, hash))),
     )
-}
-
-/// `el`, but only once it has been waited for a while: what is quick needs no sign.
-pub fn late(look: &maia_ui::Look, el: El) -> El {
-    if look.still {
-        return el;
-    }
-    el.transition(rune::Transition::opacity())
-        .enter_delay(0.2)
-        .enter_in_instant()
 }

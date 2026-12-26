@@ -12,9 +12,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use maia_base::mounts::{self, Mount};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
-use maia_fs::mounts::{self, Mount};
 use maia_ops::destination;
 use maia_ui::{Item as Line, icons, line, style};
 use rune::{
@@ -101,7 +101,7 @@ impl Carry {
             paths,
             own,
             trash: app.engines.around.trash.clone(),
-            mounts: mounts::all(Path::new(mounts::TABLE)),
+            mounts: mounts::all(),
             over: None,
             since: Instant::now(),
             right: None,
@@ -110,9 +110,10 @@ impl Carry {
 
     /// Whether `path` is on the drive that all of them are on.
     fn on_one_drive(&self, path: &Path) -> bool {
-        let of = |path: &Path| mounts::holding(&self.mounts, path).map(|mount| &mount.path);
-        let there = of(path);
-        self.paths.iter().all(|path| of(path) == there)
+        let there = mounts::top(&self.mounts, path);
+        self.paths
+            .iter()
+            .all(|path| mounts::top(&self.mounts, path) == there)
     }
 
     /// How they come into `folder` with the keys `mods` held.
