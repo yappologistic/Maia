@@ -5,9 +5,10 @@ use std::cell::Cell;
 use maia_base::say;
 use maia_text::select::{Place as Spot, Selection, copied};
 use maia_text::tree::{Kind, Part, Step, Tree};
-use maia_ui::{Item, icons, line, style};
+use maia_ui::{Item, icons};
 use rune::{ColorSpan, El, Key, KeyEvent, ScrollPos, Tx};
 
+use super::bar;
 use super::facts::EDGE;
 use super::paper::scroll_key;
 use super::paper::{Letters, Paper, end_of};
@@ -202,16 +203,11 @@ impl Show for Values {
                 .note()
                 .unwrap_or_else(|| say::count(self.tree.rows().len(), "row", "rows")),
         };
-        let words = line(words, style::META, app.look.colors.quiet);
-        vec![words.grow(1.0).min_w(0.0).shrink()]
+        bar::told(app, words)
     }
 
     fn has_letters(&self) -> bool {
         true
-    }
-
-    fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
-        super::text::text_sizes(app, lines);
     }
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {

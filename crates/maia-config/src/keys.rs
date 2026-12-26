@@ -151,7 +151,8 @@ impl Chord {
                 let same = matches!(letter, 'a' | 'c' | 'v' | 'x' | 'y') && !self.shift;
                 !self.alt && (same || letter == 'z')
             }
-            Key::Named(name) if MOVES.contains(&name) => !self.alt,
+            // Option goes from word to word.
+            Key::Named(name) if MOVES.contains(&name) => CONTROL_APART || !self.alt,
             Key::Named(name) if PLAIN.contains(&name) => !self.alt && !commands,
             // Option types signs of its own.
             key => key.types() && !commands && (CONTROL_APART || !self.alt),
@@ -390,16 +391,13 @@ mod tests {
         ] {
             assert!(edits(own), "{own}");
         }
-        for command in [
-            "Ctrl+P",
-            "Alt+Left",
-            "F2",
-            "Mouse4",
-            "Ctrl+Shift+C",
-            "Ctrl+Tab",
-            "Alt+A",
-        ] {
+        for command in ["Ctrl+P", "F2", "Mouse4", "Ctrl+Shift+C", "Ctrl+Tab"] {
             assert!(!edits(command), "{command}");
         }
+        // Option is for the text there: it types signs and goes from word to word.
+        for with_alt in ["Alt+A", "Alt+Left", "Alt+Backspace"] {
+            assert_eq!(edits(with_alt), CONTROL_APART, "{with_alt}");
+        }
+        assert!(!edits("Alt+Up"));
     }
 }

@@ -13,9 +13,10 @@ use maia_media::colours::{Colours, hex};
 use maia_media::facts::dimensions;
 use maia_media::thumbnail::side_for;
 use maia_media::viewer::{Seen, Sight, Viewer};
-use maia_ui::{IconButton, Item, icons, line, spinner, style};
+use maia_ui::{icons, line, spinner, style};
 use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Tx, WheelEvent};
 
+use super::bar::Deed;
 use super::canvas;
 use super::facts::Fact;
 use super::show::{Place, Show};
@@ -220,24 +221,13 @@ impl Show for Picture {
 
     fn bar(&self, app: &App, at: Place) -> Vec<El> {
         let look = &app.look;
-        let panel = at.panel;
         let drawn = self.drawn.borrow();
         let Some((frame, seen)) = &*drawn else {
             return Vec::new();
         };
         let percent = canvas::percent(frame, &self.viewer.borrow().camera, seen.of);
         let words = format!("{} · {percent:.0}%", dimensions(seen.of.size));
-        let button = |icon, label: &str, keys: &str, deed: fn(&mut Self)| {
-            IconButton::new(look, at.key(label), icon, label)
-                .keys(vec![keys.to_owned()])
-                .size(24.0)
-                .on_press(move |app: &mut App, _: &mut Tx| {
-                    if let Some(picture) = app.inspect.show_as::<Self>(panel) {
-                        deed(picture);
-                    }
-                })
-                .el()
-        };
+        let button = |name, icon, deed: Deed<Self>| deed.button(look, at, name, icon).el();
         let words = line(words, style::META, look.colors.quiet)
             .truncate()
             .min_w(0.0)
@@ -251,15 +241,21 @@ impl Show for Picture {
             words,
             swatches(app, colours, at),
             rune::el().grow(1.0),
-            button(&icons::ZOOM_OUT, "Zoom out", "−", |it| {
-                it.zoom(1.0 / ZOOM, [0.0; 2]);
-            }),
-            button(&icons::ZOOM_IN, "Zoom in", "+", |it| {
-                it.zoom(ZOOM, [0.0; 2]);
-            }),
-            button(&icons::MAXIMIZE, "Zoom to fit", "0", |it| {
-                it.fit(Fit::Inside);
-            }),
+            button(
+                "out",
+                &icons::ZOOM_OUT,
+                Deed::new("Zoom out", "−", |it| it.zoom(1.0 / ZOOM, [0.0; 2])),
+            ),
+            button(
+                "closer",
+                &icons::ZOOM_IN,
+                Deed::new("Zoom in", "+", |it| it.zoom(ZOOM, [0.0; 2])),
+            ),
+            button(
+                "fit",
+                &icons::MAXIMIZE,
+                Deed::new("Zoom to fit", "0", |it| it.fit(Fit::Inside)),
+            ),
         ]
     }
 
@@ -282,27 +278,26 @@ impl Show for Picture {
     }
 
     fn menu(&self, app: &App, panel: Id, lines: &mut Lines) {
-        let mut line = |label: &str, icon, keys: &str, deed: fn(&mut Self)| {
-            let item = Item::act(label).signed(icon).keyed(vec![keys.to_owned()]);
-            lines.line(item, move |app: &mut App, _| {
-                if let Some(picture) = app.inspect.show_as::<Self>(panel) {
-                    deed(picture);
-                }
-            });
-        };
-        line("Zoom to Fit", &icons::MAXIMIZE, "0", |it| {
-            it.fit(Fit::Inside);
-        });
-        line("Actual Pixels", &icons::SCAN_SEARCH, "1", |it| {
-            it.fit(Fit::Actual);
-        });
-        line("Fill the Preview", &icons::EXPAND, "2", |it| {
-            it.fit(Fit::Fill);
-        });
+        let mut line = |icon, deed: Deed<Self>| deed.line(panel, Some(icon), lines);
+        line(
+            &icons::MAXIMIZE,
+            Deed::new("Zoom to Fit", "0", |it| it.fit(Fit::Inside)),
+        );
+        line(
+            &icons::SCAN_SEARCH,
+            Deed::new("Actual Pixels", "1", |it| it.fit(Fit::Actual)),
+        );
+        line(
+            &icons::EXPAND,
+            Deed::new("Fill the Preview", "2", |it| it.fit(Fit::Fill)),
+        );
         if self.moves() {
-            line("Play or Pause", &icons::PLAY, "K", |it| {
-                it.viewer.borrow_mut().toggle_animation();
-            });
+            line(
+                &icons::PLAY,
+                Deed::new("Play or Pause", "K", |it| {
+                    it.viewer.borrow_mut().toggle_animation();
+                }),
+            );
         }
         lines.command(app, Command::InspectorMinimap, None);
     }

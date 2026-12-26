@@ -6,9 +6,9 @@ use std::sync::Arc;
 use maia_base::say;
 use maia_text::select::copied;
 use maia_text::table::{By, Cells, Table, one_line};
-use maia_ui::{line, style};
 use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollPos, Tx};
 
+use super::bar;
 use super::paper::{Letters, Paper};
 use super::show::{Place, Show};
 use super::tree::reveal;
@@ -404,16 +404,11 @@ impl Show for Grid {
     }
 
     fn bar(&self, app: &App, _: Place) -> Vec<El> {
-        let words = line(self.words(), style::META, app.look.colors.quiet);
-        vec![words.grow(1.0).min_w(0.0).shrink()]
+        bar::told(app, self.words())
     }
 
     fn has_letters(&self) -> bool {
         true
-    }
-
-    fn menu(&self, app: &App, _: Id, lines: &mut Lines) {
-        super::text::text_sizes(app, lines);
     }
 
     fn key(&mut self, app: &mut App, at: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
