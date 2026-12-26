@@ -259,11 +259,7 @@ fn links_open_where_they_lead() {
     it.terminal_prints(&format!("{shown}\\nnotes.md\\n"));
     it.run(Command::NewTerminal);
     it.terminal_shows("notes.md");
-    let ctrl = Mods {
-        ctrl: true,
-        cmd: true,
-        ..Mods::default()
-    };
+    let ctrl = Stage::mods_of("ctrl");
     let at = it.cell(3.0, 0.0);
     it.window.pointer_move(at.0, at.1);
     it.held(ctrl);
