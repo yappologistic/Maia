@@ -181,7 +181,7 @@ struct Feed<'a> {
 
 impl<'a> Feed<'a> {
     fn new(mut running: Running, shared: &'a Shared, wake: &'a Wake) -> io::Result<Self> {
-        let out = running.0.stdout.take();
+        let out = running.child.stdout.take();
         Ok(Self {
             out: out.ok_or_else(|| odd("git gave no output"))?,
             running,
@@ -297,10 +297,10 @@ impl<'a> Feed<'a> {
     fn check_end(&mut self) -> io::Result<()> {
         const MOST_COMPLAINT: u64 = 4 << 10;
         let mut complaint = Vec::new();
-        if let Some(errors) = self.running.0.stderr.take() {
+        if let Some(errors) = self.running.child.stderr.take() {
             errors.take(MOST_COMPLAINT).read_to_end(&mut complaint)?;
         }
-        if self.running.0.wait()?.success() {
+        if self.running.child.wait()?.success() {
             return Ok(());
         }
         let complaint = String::from_utf8_lossy(&complaint);

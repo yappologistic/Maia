@@ -55,7 +55,10 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
         .end(choices.map(|it| choice(app, code, it)))
         .el(
             |app: &mut App| app.field_in(|code: &mut Code| &mut code.typed),
-            rows::on(|code: &mut Code, _, tx| code.changed(tx)),
+            rows::on(|code: &mut Code, app, _| {
+                code.start(app);
+                News::Some
+            }),
             |_: &mut App, _: &mut Tx| {},
         );
     let place = Segments::new(
@@ -78,7 +81,10 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
         .icon(&icons::FUNNEL)
         .el(
             |app: &mut App| app.field_in(|code: &mut Code| &mut code.files),
-            rows::on(|code: &mut Code, _, tx| code.changed(tx)),
+            rows::on(|code: &mut Code, app, _| {
+                code.start(app);
+                News::Some
+            }),
             |_: &mut App, _: &mut Tx| {},
         );
     let more = [

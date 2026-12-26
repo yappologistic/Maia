@@ -303,9 +303,7 @@ impl Show for Picture {
 
     fn menu(&self, app: &App, panel: Id, lines: &mut Lines) {
         let mut line = |label: &str, icon, keys: &str, deed: fn(&mut Self)| {
-            let item = Item::act(label)
-                .signed(Some(icon))
-                .keyed(vec![keys.to_owned()]);
+            let item = Item::act(label).signed(icon).keyed(vec![keys.to_owned()]);
             lines.line(item, move |app: &mut App, _| {
                 if let Some(picture) = app.inspect.show_as::<Self>(panel) {
                     deed(picture);

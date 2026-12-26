@@ -309,7 +309,7 @@ impl Page for GitPage {
                     Some(Asked::FileMenu(at)) => {
                         let reader = self.history.as_ref().and_then(|it| it.reader.as_ref());
                         if let Some(path) = reader.and_then(|it| it.path_at(at)) {
-                            let under = Hook::Under(format!("git/{id}/file/{at}"));
+                            let under = Hook::Item(format!("git/{id}/file/{at}"));
                             app.file_menu(id, at, path, Some(under));
                         }
                         true
