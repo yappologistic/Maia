@@ -14,13 +14,17 @@ use maia_base::tool::Tools;
 #[cfg(target_os = "linux")]
 pub use linux::SilentDisk;
 #[cfg(unix)]
+pub use unix::is_private;
+#[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
-use unix::{link_program, make_link, make_pipe, write_program};
+use unix::{IS_THERE, link_program, make_link, make_pipe, write_program};
+#[cfg(windows)]
+pub use windows::is_private;
 #[cfg(windows)]
 pub(crate) use windows::real_path;
 #[cfg(windows)]
-use windows::{link_program, make_link, make_pipe, write_program};
+use windows::{IS_THERE, link_program, make_link, make_pipe, write_program};
 
 /// Makes a program called `name` in `folder` that does what `script` says to the shell, for
 /// [`Tools::stand_ins`], and says where it is. In the script `$0` is a path in `folder` too, and
@@ -53,6 +57,20 @@ pub fn pipe(at: &Path) -> bool {
     make_pipe(at)
 }
 
+/// Whether the program is still there whose number a script gave as `$$` or `$!`. One that has
+/// ended is gone, also when nobody has asked how.
+pub fn is_running(number: &str) -> bool {
+    let shell = Tools::system().tool("sh").expect("a shell");
+    let ask = shell.args(["-c", IS_THERE, number.trim()]);
+    ask.run().expect("the shell runs").ok()
+}
+
+/// Whether the system is only played by Wine, which has the calls but little behind them: it draws
+/// no pages and knows nothing of films.
+pub fn is_played() -> bool {
+    std::env::var_os("WINEPREFIX").is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +92,26 @@ mod tests {
         stand_in(folder.path(), "say", "echo \"${0%/*}\" > \"${0%/*}/where\"");
         assert!(run().unwrap().ok(), "it can be made anew");
         assert!(folder.path().join("where").exists());
+    }
+
+    #[test]
+    fn a_program_is_there_until_it_ends() {
+        let folder = TempFolder::new();
+        let number = folder.path().join("number");
+        let script = "echo $$ > \"${0%/*}/number\"; exec sleep 30";
+        stand_in(folder.path(), "stay", script);
+        let stay = Tools::stand_ins(folder.path()).tool("stay").unwrap();
+        let null = std::process::Stdio::null;
+        let stay = stay.start(null(), null(), null()).unwrap();
+        let number = loop {
+            let said = std::fs::read_to_string(&number).unwrap_or_default();
+            if said.ends_with('\n') {
+                break said;
+            }
+        };
+        assert!(is_running(&number));
+        drop(stay);
+        while is_running(&number) {}
     }
 
     #[test]

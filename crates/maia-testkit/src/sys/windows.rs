@@ -46,6 +46,15 @@ pub(super) fn make_pipe(_: &Path) -> bool {
     false
 }
 
+/// For the shell, about the program numbered `$0`.
+pub(super) const IS_THERE: &str = "kill -0 \"$0\"";
+
+/// Whether only the person can read what is there, where that is a matter of its permissions. Here
+/// it is one of the folder it is in.
+pub fn is_private(path: &Path) -> bool {
+    path.exists()
+}
+
 /// The path without links in it, and without the `\\?\` that few programs take.
 pub(crate) fn real_path(path: &Path) -> PathBuf {
     let path = path.canonicalize().expect("a real path");
