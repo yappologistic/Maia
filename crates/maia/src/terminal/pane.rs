@@ -2,13 +2,14 @@
 
 use maia_config::Command;
 use maia_term::{Button as Held, MouseEvent, Place};
-use maia_ui::{IconButton, Item, TextField, icons, line, style};
+use maia_ui::{IconButton, Item, icons, line, style};
 use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent};
 
 use super::draw::{PAD, rows};
+use super::find;
 use super::keys::HELD;
 use super::paste::paste;
-use super::{FIND, SCREEN, modifiers};
+use super::{SCREEN, modifiers};
 use crate::app::App;
 use crate::frame::Rect;
 use crate::keys;
@@ -26,8 +27,7 @@ pub(super) fn height(left: f32) -> f32 {
 /// The bar with the tabs, and how wide a tab is.
 const HEAD: f32 = 34.0;
 const TAB: [f32; 2] = [64.0, 200.0];
-/// How wide the search is, and the room it leaves for the tabs or else takes from them.
-const SEARCH: f32 = 330.0;
+/// The room the search leaves for the tabs, or else takes from them.
 const BESIDE: f32 = 260.0;
 /// Rows a notch of the wheel goes.
 const NOTCH: f32 = 3.0;
@@ -70,9 +70,9 @@ fn head(app: &App, wide: f32) -> El {
     let c = &look.colors;
     let count = app.terminal.shells.list().len();
     let searching = app.terminal.find.is_some();
-    let narrow = searching && wide < SEARCH + BESIDE;
+    let narrow = searching && wide < find::WIDE + BESIDE;
     // Where not even the search has room, the keys go from match to match.
-    let least = searching && wide < SEARCH;
+    let least = searching && wide < find::WIDE;
     let mut bar = rune::row()
         .key("terminal/head")
         .w_full()
@@ -93,9 +93,8 @@ fn head(app: &App, wide: f32) -> El {
             .child(tabs(app, count));
     }
     if searching {
-        bar = bar.child(search(app, narrow, !least));
+        bar = bar.child(find::field(app, narrow, !least));
     }
-    let find = |app: &mut App, tx: &mut Tx| app.run(Command::FindInTerminal, tx);
     let button = |key: &str, icon, label: &str, command| {
         IconButton::new(look, format!("terminal/{key}"), icon, label)
             .keys(keys::caps(&app.keymap, command))
@@ -109,7 +108,7 @@ fn head(app: &App, wide: f32) -> El {
                 "Find in terminal",
                 Command::FindInTerminal,
             )
-            .on_press(find)
+            .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::FindInTerminal, tx))
             .el(),
         );
     }
@@ -202,81 +201,6 @@ fn tabs(app: &App, count: usize) -> El {
                 .on_press(move |app: &mut App, tx: &mut Tx| app.show_terminal(at, tx))
                 .on_middle_press(move |app: &mut App, tx: &mut Tx| app.close_terminal(at, tx))
         }))
-}
-
-/// The field to search what was printed, with how many times it is there.
-fn search(app: &App, alone: bool, steps: bool) -> El {
-    let look = &app.look;
-    let c = &look.colors;
-    let Some(edit) = &app.terminal.find else {
-        return rune::el();
-    };
-    let shell = app.terminal.shells.front();
-    let found = shell.and_then(|shell| shell.search.as_ref());
-    let none = found.is_none_or(|search| search.matches().is_empty());
-    let count = found
-        .filter(|search| !search.query().is_empty())
-        .map(|search| {
-            line(
-                search.count(),
-                style::SMALL,
-                if none { c.danger } else { c.quiet },
-            )
-            .key("terminal/count")
-            .role("status")
-        });
-    let step = |key: &str, icon, label: &str, forward: bool| {
-        IconButton::new(look, format!("terminal/{key}"), icon, label)
-            .size(24.0)
-            .off(none)
-            .on_press(move |app: &mut App, _: &mut Tx| app.step_terminal_search(forward))
-            .el()
-    };
-    let field = TextField::new(look, FIND, edit, "Find in terminal")
-        .icon(&icons::SEARCH)
-        .end(count)
-        .el(
-            |app: &mut App| match &mut app.terminal.find {
-                Some(edit) => edit,
-                None => &mut app.input.nowhere,
-            },
-            |app: &mut App, _: &mut Tx| app.terminal_query(),
-            |_: &mut App, _: &mut Tx| {},
-        );
-    let field = rune::row()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .child(field.grow(1.0).shrink().h(26.0));
-    let steps = steps.then(|| {
-        [
-            step("before", &icons::CHEVRON_UP, "Match before", false),
-            step("next", &icons::CHEVRON_DOWN, "Next match", true),
-        ]
-    });
-    let row = rune::row()
-        .key("terminal/searching")
-        .gap(2.0)
-        .items_center()
-        .child(field)
-        .children(steps.into_iter().flatten())
-        .child(
-            IconButton::new(
-                look,
-                "terminal/unsearch",
-                &icons::WINDOW_CLOSE,
-                "End search",
-            )
-            .size(24.0)
-            .on_press(|app: &mut App, tx: &mut Tx| app.end_terminal_search(tx))
-            .el(),
-        )
-        .child(rune::el().size(1.0, 16.0).mx(4.0).fill(c.line));
-    if alone {
-        row.grow(1.0).shrink().min_w(0.0)
-    } else {
-        row.w(SEARCH)
-    }
 }
 
 fn screen(app: &App, room: [f32; 2]) -> El {
