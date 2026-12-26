@@ -99,6 +99,8 @@ jobs:
       - run: cargo clippy --locked $WHICH --all-targets --all-features -- -D warnings
       # Also when the lints found something: a run on another system should say all there is to say.
       - if: ${{ !cancelled() }}
+        # One that waits for ever is named in the log after a minute.
+        timeout-minutes: 30
         run: cargo test --locked $WHICH --all-features --no-fail-fast
 
   packages:
