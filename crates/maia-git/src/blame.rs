@@ -5,6 +5,8 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use maia_base::tool::Tool;
+
 use crate::git::{Git, settled};
 use crate::repository::{Repository, odd};
 
@@ -81,18 +83,20 @@ pub fn blame(repository: &Repository, file: &Path) -> io::Result<Blame> {
         .relative(file)
         .ok_or_else(|| odd("Not in this repository"))?;
     let git = Git::open(repository)?;
-    let ask = || {
-        let tool = git.read()?.most_output(MOST_OUTPUT).timeout(PATIENCE);
-        let tool = tool.args(["blame", "--porcelain", "--no-textconv", "--"]);
-        io::Result::Ok(tool.arg(path))
+    let ask = |git: Tool| {
+        let git = git.most_output(MOST_OUTPUT).timeout(PATIENCE);
+        let git = git.args(["blame", "--porcelain", "--no-textconv", "--"]);
+        git.arg(path).run()
     };
-    let mut answer = ask()?.run()?;
+    let mut answer = ask(git.read()?)?;
     if !answer.ok() && answer.complaint.contains("object name list") {
         // Many people have a list of commits to pass over in their settings for every
-        // repository, and git gives up where one has no such list. Their settings say nothing
-        // else that matters here.
-        let alone = ask()?.env("GIT_CONFIG_GLOBAL", NONE);
-        answer = alone.env("GIT_CONFIG_NOSYSTEM", "1").run()?;
+        // repository, and git gives up where one has no such list. Of their other settings only
+        // how lines end matters here: without that no line would be the one that was committed.
+        let ends = git.settings.value("core.autocrlf").unwrap_or("false");
+        let alone = git.read()?.arg("-c").arg(format!("core.autocrlf={ends}"));
+        let alone = alone.env("GIT_CONFIG_GLOBAL", NONE);
+        answer = ask(alone.env("GIT_CONFIG_NOSYSTEM", "1"))?;
     }
     if answer.complaint.contains("no such path") || answer.complaint.contains("no such ref") {
         return Err(odd("Not committed"));
@@ -191,8 +195,9 @@ mod tests {
         at.commit("a.txt", "one\n", "First");
         let settings = at.outside("settings");
         let mut text = std::fs::read_to_string(&settings).unwrap();
-        text += "[blame]\n\tignoreRevsFile = gone\n";
+        text += "[blame]\n\tignoreRevsFile = gone\n[core]\n\tautocrlf = true\n";
         std::fs::write(&settings, text).unwrap();
+        at.write("a.txt", "one\r\n");
         let file = at.root().join("a.txt");
         assert!(blame(&at.repository(), &file).is_err());
         // This one goes by the settings it is told, as git does.
@@ -206,7 +211,8 @@ mod tests {
                 paths::text(&real)
             ),
         );
-        assert_eq!(blame(&at.repository(), &file).unwrap().len(), 1);
+        let blame = blame(&at.repository(), &file).unwrap();
+        assert_eq!(blame.line(0).map(|line| &*line.subject), Some("First"));
     }
 
     #[test]

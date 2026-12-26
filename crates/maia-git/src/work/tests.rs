@@ -299,6 +299,18 @@ fn a_new_file_says_nothing_of_line_ends_that_git_converts() {
     let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
     assert_eq!((diff.text(0).as_ref(), diff.counts()), ("one", (2, 0)));
     at.git(&["config", "core.autocrlf", "false"]);
+    for (attributes, shown) in [
+        ("", "one\u{240d}"),
+        ("* text=auto", "one"),
+        ("*.txt eol=crlf", "one"),
+        ("*.txt -text", "one\u{240d}"),
+    ] {
+        at.write(".gitattributes", attributes);
+        let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
+        assert_eq!(diff.text(0), shown, "{attributes}");
+    }
+    // What a person keeps as it is stays so where all else is converted.
+    at.git(&["config", "core.autocrlf", "true"]);
     let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
     assert_eq!(diff.text(0), "one\u{240d}");
 }

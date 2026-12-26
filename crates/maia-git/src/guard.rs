@@ -195,6 +195,14 @@ impl Settings {
         std::str::from_utf8(&self.last(name)?.value).ok()
     }
 
+    /// Whether every text of the work tree ends its lines in `\r\n` without git keeping it so.
+    pub(crate) fn converts_ends(&self) -> bool {
+        let value = self.value("core.autocrlf").unwrap_or_default();
+        ["true", "input", "yes", "on", "1"]
+            .iter()
+            .any(|it| value.eq_ignore_ascii_case(it))
+    }
+
     /// Whether the value git goes by for `name` is the repository's own; `None` without one.
     pub(crate) fn is_own(&self, name: &str) -> Option<bool> {
         self.last(name).map(|setting| setting.own)
