@@ -26,7 +26,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let look = &app.look;
     let c = &look.colors;
     let tab = panel.tab();
-    let is_chosen = tab.choice.marks.len() > 0;
+    let is_chosen = !tab.choice.marks.is_empty();
     let left = if is_chosen {
         chosen(app, tab)
     } else {

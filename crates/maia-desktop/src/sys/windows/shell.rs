@@ -17,19 +17,23 @@ pub(crate) fn applications(_: &Folders) -> Vec<Application> {
     Vec::new()
 }
 
-pub(crate) fn open(_: &Tools, path: &Path) -> io::Result<()> {
+pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
+    tools.reach_the_system()?;
     desktop::open(path)
 }
 
-pub(crate) fn open_address(_: &Tools, address: &str) -> io::Result<()> {
+pub(crate) fn open_address(tools: &Tools, address: &str) -> io::Result<()> {
+    tools.reach_the_system()?;
     desktop::open_address(address)
 }
 
-pub(crate) fn open_with(_: &Tools, id: &str, files: &[PathBuf]) -> io::Result<()> {
+pub(crate) fn open_with(tools: &Tools, id: &str, files: &[PathBuf]) -> io::Result<()> {
+    tools.reach_the_system()?;
     desktop::open_with(id, files)
 }
 
-pub(crate) fn choose_program(path: &Path) -> io::Result<()> {
+pub(crate) fn choose_program(tools: &Tools, path: &Path) -> io::Result<()> {
+    tools.reach_the_system()?;
     desktop::choose_program(path)
 }
 
