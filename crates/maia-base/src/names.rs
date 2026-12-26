@@ -1,0 +1,244 @@
+//! File names: how they sort, and what their extension is.
+
+use std::cmp::Ordering;
+
+/// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a
+/// backslash a meaning within the quotes too, so none is left there.
+pub fn shell_word(text: &str) -> String {
+    let mut word = String::with_capacity(text.len() + 2);
+    word.push('\'');
+    for letter in text.chars() {
+        match letter {
+            '\'' => word.push_str(r"'\''"),
+            '\\' => word.push_str(r"'\\'"),
+            letter => word.push(letter),
+        }
+    }
+    word.push('\'');
+    word
+}
+
+/// Where the extension of `name` starts, without its dot; the length when it has none.
+/// A leading dot hides a file, it does not begin an extension: `.bashrc` has none.
+pub fn extension_at(name: &[u8]) -> usize {
+    match name.iter().rposition(|&b| b == b'.') {
+        Some(at) if at > 0 => at + 1,
+        _ => name.len(),
+    }
+}
+
+/// Where a number goes that tells `name` from one like it: before the extension, and for a
+/// compressed tar before both, as "photos.tar (1).gz" would be no tar any more. At the end of a
+/// name without one.
+pub fn number_at(name: &[u8]) -> usize {
+    let extension = extension_at(name);
+    if extension == name.len() {
+        return extension;
+    }
+    let (stem, _) = name.split_at(extension - 1);
+    match stem.len().checked_sub(4) {
+        Some(at) if at > 0 && stem.split_at(at).1.eq_ignore_ascii_case(b".tar") => at,
+        _ => stem.len(),
+    }
+}
+
+/// Names in the order a person expects: digits as numbers (`page 9` before `page 10`), case
+/// and leading zeros only to settle a tie.
+///
+/// A total order over any bytes, so a sort never sees a contradiction.
+pub fn natural(a: &[u8], b: &[u8]) -> Ordering {
+    if a.is_ascii() && b.is_ascii() {
+        return natural_folded(a, b, |b| b.to_ascii_lowercase()).then_with(|| a.cmp(b));
+    }
+    let fold = |s: &[u8]| String::from_utf8_lossy(s).to_lowercase();
+    natural_folded(fold(a).as_bytes(), fold(b).as_bytes(), |b| b).then_with(|| a.cmp(b))
+}
+
+/// The first letters of a name as a number that compares as [`natural`] does. Names with the same
+/// number have to be compared themselves; most in a folder differ early enough.
+pub fn natural_start(name: &[u8]) -> u128 {
+    let folded;
+    let mut rest = name;
+    if !name.is_ascii() {
+        folded = String::from_utf8_lossy(name).to_lowercase().into_bytes();
+        rest = &folded;
+    }
+    let mut start = [0; 16];
+    let mut slots = start.iter_mut();
+    let mut put = |byte: u8| slots.next().map(|slot| *slot = byte).is_some();
+    while let Some((&byte, after)) = rest.split_first() {
+        if !byte.is_ascii_digit() {
+            rest = after;
+            if !put(byte.to_ascii_lowercase()) {
+                break;
+            }
+            continue;
+        }
+        // Of two numbers the one with more digits is larger, so their count goes first. A digit
+        // before it keeps its place among other letters.
+        let (digits, after) = number(rest);
+        rest = after;
+        let count = u8::try_from(digits.len()).unwrap_or(u8::MAX);
+        if !(put(b'0') && put(count)) || count == u8::MAX || !digits.iter().all(|&b| put(b)) {
+            break;
+        }
+    }
+    u128::from_be_bytes(start)
+}
+
+fn natural_folded(mut a: &[u8], mut b: &[u8], fold: impl Fn(u8) -> u8) -> Ordering {
+    loop {
+        match (a.split_first(), b.split_first()) {
+            (None, None) => return Ordering::Equal,
+            (None, _) => return Ordering::Less,
+            (_, None) => return Ordering::Greater,
+            (Some((x, rest_a)), Some((y, rest_b))) => {
+                if x.is_ascii_digit() && y.is_ascii_digit() {
+                    let (number_a, after_a) = number(a);
+                    let (number_b, after_b) = number(b);
+                    let order = number_a
+                        .len()
+                        .cmp(&number_b.len())
+                        .then_with(|| number_a.cmp(number_b));
+                    if order != Ordering::Equal {
+                        return order;
+                    }
+                    (a, b) = (after_a, after_b);
+                } else {
+                    let order = fold(*x).cmp(&fold(*y));
+                    if order != Ordering::Equal {
+                        return order;
+                    }
+                    (a, b) = (rest_a, rest_b);
+                }
+            }
+        }
+    }
+}
+
+/// The digits `s` starts with, without leading zeros, and what follows them.
+fn number(s: &[u8]) -> (&[u8], &[u8]) {
+    let end = s
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(s.len());
+    let (digits, rest) = s.split_at(end);
+    let start = digits
+        .iter()
+        .position(|&b| b != b'0')
+        .unwrap_or(digits.len());
+    (digits.split_at(start).1, rest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_goes_before_all_that_says_what_it_is() {
+        for (name, stem) in [
+            ("a.txt", "a"),
+            ("a.tar.gz", "a"),
+            ("a.b.TAR.zst", "a.b"),
+            ("a.tar", "a"),
+            (".tar.gz", ".tar"),
+            ("guitar.gz", "guitar"),
+            (".bashrc", ".bashrc"),
+            ("folder", "folder"),
+            ("", ""),
+        ] {
+            assert_eq!(number_at(name.as_bytes()), stem.len(), "{name}");
+        }
+    }
+
+    fn sorted(mut names: Vec<&str>) -> Vec<&str> {
+        names.sort_by(|a, b| natural(a.as_bytes(), b.as_bytes()));
+        names
+    }
+
+    #[test]
+    fn numbers_count_as_numbers() {
+        assert_eq!(
+            sorted(vec!["page 10", "page 9", "Page 1", "page 010", "page"]),
+            ["page", "Page 1", "page 9", "page 010", "page 10"]
+        );
+        assert_eq!(
+            sorted(vec![
+                "99999999999999999999999",
+                "100000000000000000000000",
+                "2"
+            ]),
+            ["2", "99999999999999999999999", "100000000000000000000000"]
+        );
+    }
+
+    #[test]
+    fn case_only_settles_a_tie_in_any_script() {
+        assert_eq!(sorted(vec!["b", "A", "a", "B"]), ["A", "a", "B", "b"]);
+        assert_eq!(sorted(vec!["Éa", "éb", "éa"]), ["Éa", "éa", "éb"]);
+    }
+
+    #[test]
+    fn the_order_never_contradicts_itself() {
+        let names: Vec<Vec<u8>> = [
+            "",
+            "0",
+            "00",
+            "a0",
+            "a00",
+            "a1",
+            "A1",
+            "a01",
+            "é1",
+            "É01",
+            "a\u{0}",
+            "a\u{0}b",
+            "a:",
+            "a/",
+            "a10",
+            "a9z",
+            "a9",
+            "a99999999999999999999",
+            "a100000000000000000000",
+            "a long name one",
+            "a long name one 2",
+            "a long name one 10",
+        ]
+        .iter()
+        .map(|s| s.as_bytes().to_vec())
+        .chain([vec![0xff, b'1'], vec![0xff, b'0', b'1']])
+        .collect();
+        for a in &names {
+            for b in &names {
+                let starts = natural_start(a).cmp(&natural_start(b));
+                assert!(starts.is_eq() || starts == natural(a, b), "{a:?} {b:?}");
+                assert_eq!(natural(a, b), natural(b, a).reverse());
+                assert_eq!(natural(a, b) == Ordering::Equal, a == b);
+                for c in &names {
+                    if natural(a, b).is_lt() && natural(b, c).is_lt() {
+                        assert!(natural(a, c).is_lt(), "{a:?} {b:?} {c:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_leading_dot_is_no_extension() {
+        let ext = |s: &str| s.split_at(extension_at(s.as_bytes())).1.to_owned();
+        assert_eq!(ext("a.tar.gz"), "gz");
+        assert_eq!(ext(".bashrc"), "");
+        assert_eq!(ext(".config.json"), "json");
+        assert_eq!(ext("Makefile"), "");
+    }
+
+    #[test]
+    fn a_word_is_the_same_in_every_shell() {
+        assert_eq!(shell_word("a b"), "'a b'");
+        assert_eq!(shell_word("it's"), r"'it'\''s'");
+        assert_eq!(shell_word(r"a\b"), r"'a'\\'b'");
+        // Without its backslash within the quotes, fish finds no quote in there that ends them.
+        let word = shell_word(r"x\'; touch gone; #");
+        assert_eq!(word, r"'x'\\''\''; touch gone; #'");
+    }
+}

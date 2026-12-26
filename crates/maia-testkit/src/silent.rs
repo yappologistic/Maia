@@ -1,0 +1,77 @@
+//! A disk that does not answer, as a share whose computer is off.
+
+use std::ffi::CString;
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rustix::mount::{MountFlags, UnmountFlags, mount, unmount};
+
+/// How long something may take that does not wait for the disk.
+const SOON: Duration = Duration::from_secs(1);
+/// After this the disk is gone, so that a test that waits for it comes to its end.
+const GIVES_UP: Duration = Duration::from_secs(5);
+
+/// Whoever asks anything of it waits until it is dropped.
+#[derive(Debug)]
+pub struct SilentDisk {
+    at: PathBuf,
+    /// The end of the program that should be the disk. Nobody reads the questions; closing it
+    /// ends the wait for all of them.
+    fuse: Mutex<Option<File>>,
+}
+
+impl SilentDisk {
+    /// Puts one over the folder `at`. `None` where this may not be mounted.
+    pub fn mount(at: &Path) -> Option<Self> {
+        let mut how = File::options();
+        let fuse = how.read(true).write(true).open("/dev/fuse").ok()?;
+        let number = fuse.as_raw_fd();
+        let how = format!("fd={number},rootmode=40755,user_id=0,group_id=0");
+        let how = CString::new(how).ok()?;
+        mount("silent", at, "fuse", MountFlags::empty(), Some(&*how)).ok()?;
+        Some(Self {
+            at: at.to_owned(),
+            fuse: Mutex::new(Some(fuse)),
+        })
+    }
+
+    /// Does `work`, which has nothing to wait for.
+    ///
+    /// # Panics
+    ///
+    /// When it waited for the disk.
+    pub fn is_not_waited_for<T>(&self, what: &str, work: impl FnOnce() -> T) -> T {
+        let (over, is_over) = std::sync::mpsc::channel::<()>();
+        let (made, took) = thread::scope(|scope| {
+            scope.spawn(move || {
+                if is_over.recv_timeout(GIVES_UP).is_err() {
+                    close(&self.fuse);
+                }
+            });
+            let begun = Instant::now();
+            let made = work();
+            let took = begun.elapsed();
+            let _ = over.send(());
+            (made, took)
+        });
+        assert!(took < SOON, "{what} waited {took:?} for a disk");
+        made
+    }
+}
+
+fn close(fuse: &Mutex<Option<File>>) {
+    let fuse = fuse.lock().unwrap_or_else(PoisonError::into_inner).take();
+    drop(fuse);
+}
+
+impl Drop for SilentDisk {
+    fn drop(&mut self) {
+        // In this order: what asks next, once those that wait were let go, finds the folder below.
+        let _ = unmount(&self.at, UnmountFlags::DETACH);
+        close(&self.fuse);
+    }
+}

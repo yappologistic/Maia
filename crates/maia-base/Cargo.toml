@@ -1,0 +1,19 @@
+[package]
+name = "maia-base"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+memchr.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "process", "stdio"] }
+serde.workspace = true
+serde_json.workspace = true
+unicode-width.workspace = true
+
+[lints]
+workspace = true
