@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use maia_base::the_bin;
 use maia_config::settings::CustomAction;
 use maia_config::settings::RecentsStore;
 use maia_config::{Command, Saved, Session, Settings};
@@ -190,9 +191,11 @@ fn windows_undo_what_they_did_and_know_what_others_took_back() {
     until(&mut other, &|app| labels(app).len() == 2);
 
     // Taken back here, it is not to be had there, nor offered by a button that is still up.
-    other
-        .notices
-        .offer("Moved a.txt to the trash", "Undo", Command::Undo);
+    other.notices.offer(
+        concat!("Moved a.txt to ", the_bin!()),
+        "Undo",
+        Command::Undo,
+    );
     stage.run(Command::Undo);
     assert!(stage.is("a.txt"));
     stage.app().jobs.finish();
@@ -204,7 +207,10 @@ fn windows_undo_what_they_did_and_know_what_others_took_back() {
     until(&mut next, &|app| labels(app).len() == 2);
     assert_eq!(
         labels(&next),
-        ["Move a.txt to the trash", "Rename b.txt to c.txt"]
+        [
+            concat!("Move a.txt to ", the_bin!()),
+            "Rename b.txt to c.txt"
+        ]
     );
     assert!(next.jobs.stack.next_redo().is_some());
 }

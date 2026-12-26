@@ -131,24 +131,30 @@ mod tests {
 
     #[test]
     fn files_that_gnome_cut_are_read_back() {
-        let list = ["file:///tmp/a%20b".to_owned(), "file:///tmp/c".to_owned()];
-        let Some(Files::Some { paths, cut }) = read_gnome(&gnome(&list, true)) else {
+        let paths = ["a b", "c"].map(|name| std::env::temp_dir().join(name));
+        let list = paths.each_ref().map(|path| uri::from_path(path));
+        assert!(list[0].ends_with("/a%20b"));
+        let Some(Files::Some { paths: read, cut }) = read_gnome(&gnome(&list, true)) else {
             panic!("no files");
         };
         assert!(cut);
-        assert_eq!(paths, [PathBuf::from("/tmp/a b"), PathBuf::from("/tmp/c")]);
+        assert_eq!(read, paths);
         assert!(read_gnome("move\nfile:///tmp/c").is_none());
         assert!(read_gnome("copy\n").is_none());
     }
 
     #[test]
     fn a_list_of_addresses_skips_remarks_and_what_is_no_file() {
-        let list = b"# from a browser\r\nfile:///a\r\nhttps://example.com/b\r\n".to_vec();
-        let Some(Files::Some { paths, cut }) = take(LIST, list) else {
+        let a = std::env::temp_dir().join("a");
+        let list = format!(
+            "# from a browser\r\n{}\r\nhttps://example.com/b\r\n",
+            uri::from_path(&a)
+        );
+        let Some(Files::Some { paths, cut }) = take(LIST, list.into_bytes()) else {
             panic!("no files")
         };
         assert!(!cut);
-        assert_eq!(paths, [PathBuf::from("/a")]);
+        assert_eq!(paths, [a]);
         assert!(take(LIST, b"https://example.com/".to_vec()).is_none());
     }
 }
