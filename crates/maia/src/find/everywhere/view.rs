@@ -2,7 +2,7 @@
 
 use maia_base::say;
 use maia_find::meaning::{MODEL, Phase, is_picture, terms};
-use maia_ui::{Button, Finder, Kind, TextField, icons, line, meter, spinner, style, words};
+use maia_ui::{Button, Finder, Kind, Look, TextField, icons, line, meter, spinner, style, words};
 use rune::{Color, Cx, El, Mods, Span, Tx};
 
 use super::{Everywhere, LIST, Line};
@@ -150,21 +150,11 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
                 },
             )),
         ),
-        Some(Phase::Fetching { done, total }) => {
-            let text = Phase::Fetching { done, total }.text();
-            #[expect(clippy::cast_precision_loss, reason = "a bar is a few hundred points")]
-            let share = if total == 0 {
-                0.0
-            } else {
-                done as f32 / total as f32
-            };
-            let bar = rune::col()
-                .grow(1.0)
-                .gap(6.0)
-                .child(line(text, style::META, c.quiet))
-                .child(meter(look, share, c.accent));
-            (rune::icon(&icons::DOWNLOAD, 16.0).color(c.quiet), bar, None)
-        }
+        Some(phase @ Phase::Fetching { done, total }) => (
+            rune::icon(&icons::DOWNLOAD, 16.0).color(c.quiet),
+            fetching(look, phase.text(), done, total),
+            None,
+        ),
         Some(Phase::Failed(why)) => (
             rune::icon(&icons::TRIANGLE_ALERT, 16.0).color(c.danger),
             plain(why),
@@ -191,6 +181,21 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
         .child(text)
         .children(deed);
     Some(strip)
+}
+
+/// How much of the model is here.
+fn fetching(look: &Look, text: String, done: u64, total: u64) -> El {
+    #[expect(clippy::cast_precision_loss, reason = "a bar is a few hundred points")]
+    let share = if total == 0 {
+        0.0
+    } else {
+        done as f32 / total as f32
+    };
+    rune::col()
+        .grow(1.0)
+        .gap(6.0)
+        .child(line(text, style::META, look.colors.quiet))
+        .child(meter(look, share, look.colors.accent))
 }
 
 fn high(app: &App, at: usize) -> f32 {
