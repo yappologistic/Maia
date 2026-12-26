@@ -6,6 +6,8 @@ use crate::notches::Notches;
 
 /// The smallest and the largest a preview may be, as a share of the panel.
 const SHARES: [f32; 2] = [0.15, 0.85];
+/// How much of the panel a preview takes at first.
+pub const USUAL: f32 = 0.42;
 /// How far the text of previews is made smaller or larger, in points.
 const STEPS: [i32; 2] = [-6, 16];
 
@@ -50,7 +52,7 @@ impl Default for Options {
             facts: true,
             all_facts: false,
             place: None,
-            share: 0.42,
+            share: USUAL,
             step: 0,
             notches: Notches::default(),
         }

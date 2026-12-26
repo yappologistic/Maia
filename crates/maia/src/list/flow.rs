@@ -159,13 +159,6 @@ impl Flow {
         Some([top, top + f64::from(self.sizes.high)])
     }
 
-    /// Where the item at `place` begins: from the top, and from the left.
-    pub fn spot(&self, place: usize) -> Option<[f64; 2]> {
-        let [top, _] = self.span(place)?;
-        let column = (place - self.run_of(place)?.places.start) % self.sizes.across;
-        Some([top, column as f64 * f64::from(self.sizes.wide)])
-    }
-
     /// The place of the item nearest to the point `down` from the top and `across` from the left.
     pub fn nearest(&self, down: f64, across: f32) -> Option<usize> {
         let full = |run: &&Run| !run.places.is_empty();

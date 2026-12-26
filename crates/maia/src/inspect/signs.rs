@@ -8,7 +8,7 @@ use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
-use rune::{El, SurfaceFit, Transition};
+use rune::{El, SurfaceFit};
 
 use super::pictures::time_of;
 use crate::app::App;
@@ -18,8 +18,6 @@ use crate::tab::Tab;
 
 /// How large the sign in a row is.
 pub const ROW: f32 = 18.0;
-/// A picture made less than this many seconds ago fades in; one that was there already is there.
-const NEW: f32 = 0.25;
 
 /// The sign of `item` by its type alone.
 pub fn plain_sign(look: &Look, item: &Item<'_>, size: f32) -> El {
@@ -128,9 +126,6 @@ fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
             .radius(look.corner(corner))
             .border(1.0, look.colors.ink.alpha(0.1));
     }
-    if !look.still && thumbnail.made.elapsed().as_secs_f32() < NEW {
-        el = el.transition(Transition::opacity()).motion(look.calm());
-    }
     if kind == Kind::Video && size >= 56.0 {
         el = el.child(film_badge(size));
     }
@@ -188,14 +183,7 @@ impl App {
             .radius(corner)
             .pixels_fit(&pixels, SurfaceFit::Fill)
             .a11y_hidden();
-        let is_new = !self.look.still && thumbnail.made.elapsed().as_secs_f32() < NEW;
-        Some(if is_new {
-            cover
-                .transition(Transition::opacity())
-                .motion(self.look.calm())
-        } else {
-            cover.transition(Transition::none())
-        })
+        Some(cover)
     }
 }
 

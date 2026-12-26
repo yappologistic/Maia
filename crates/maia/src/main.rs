@@ -9,6 +9,7 @@ mod act;
 mod app;
 mod ask;
 mod astray;
+mod beside;
 mod chrome;
 mod clipboard;
 mod dialog;

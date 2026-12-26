@@ -376,8 +376,6 @@ impl App {
 
 impl Finds for Places {
     const KEY: &'static str = "goto";
-    const SIZE: [f32; 2] = [640.0, 442.0];
-    const FIXED: bool = true;
 
     fn label(&self) -> String {
         match &self.pick {

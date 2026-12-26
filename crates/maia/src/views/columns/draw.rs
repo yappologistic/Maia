@@ -8,7 +8,7 @@ use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_fs::view::Row;
 use maia_ui::{icons, style, words};
-use rune::{Align, Color, Current, El, ScrollPos, ScrollSpec, Transition, Tx};
+use rune::{Align, Color, Current, El, ScrollPos, ScrollSpec, Tx};
 
 use super::{Strip, column_key, strip_key};
 use crate::app::App;
@@ -232,7 +232,6 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .w_full()
         .px(INSIDE)
         .items_center()
-        .transition(Transition::none())
         .children(boxed)
         .child(list::handled(app, panel.id, tab, id, grip, true))
         .children(after);
@@ -313,7 +312,6 @@ fn side_row(app: &App, panel: Id, side: &Tab, id: u32, leads: bool, high: f32) -
         .w_full()
         .px(INSIDE)
         .items_center()
-        .transition(Transition::none())
         .radius(look.corner(style::CONTROL))
         .role("option")
         .label(item.text())

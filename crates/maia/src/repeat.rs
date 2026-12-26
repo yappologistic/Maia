@@ -59,7 +59,7 @@ impl App {
             Key::Text(letter) => {
                 !is_over
                     && !self.is_viewing()
-                    && self.tab().page.is_none()
+                    && self.lists_keys()
                     && self.settings.char_key_action != CharKeyAction::TriggerHotkey
                     && !letter.trim().is_empty()
             }

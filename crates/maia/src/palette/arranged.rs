@@ -49,7 +49,7 @@ impl Layouts {
 
 impl Finds for Layouts {
     const KEY: &'static str = "layouts";
-    const SIZE: [f32; 2] = [480.0, 380.0];
+    const WIDTH: f32 = 480.0;
 
     fn label(&self) -> String {
         if self.deletes {

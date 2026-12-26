@@ -15,8 +15,25 @@ pub fn scrim(look: &Look, key: impl Into<String>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .items_center()
         .fill(look.colors.shade)
-        .transition(rune::Transition::opacity())
-        .motion(look.calm())
+}
+
+/// From the top of the window to whatever opens over it, as a share of its height, and at most.
+const ABOVE: f32 = 0.1;
+const ABOVE_MOST: f32 = 104.0;
+
+/// The most a dialog takes for a list, however long that is.
+const LONG: f32 = 600.0;
+
+/// `panel` over the whole window, shaded. The top edge of everything that opens is at the same
+/// place and stays there: a panel grows and shrinks at its foot, and one that takes the place of
+/// another starts where that one did.
+pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
+    let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
+    scrim(look, format!("{key}/scrim"))
+        .px(16.0)
+        .pb(16.0)
+        .child(above)
+        .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
 /// A dialog: what it is, what is in it, and what can be done.
@@ -83,7 +100,8 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// As high as this where the window has the room, whatever is in it.
+    /// As high as this where the window has the room, whatever is in it: for one whose parts take
+    /// each other's place. Else it is as high as what is in it.
     #[must_use]
     pub fn height(mut self, points: f32) -> Self {
         self.height = Some(points);
@@ -196,8 +214,6 @@ impl<'a> Dialog<'a> {
         let mut panel = rune::col()
             .key(self.key.clone())
             .w(self.width)
-            .max_w_full()
-            .max_h_full()
             .role(if self.alert { "alertdialog" } else { "dialog" })
             .label(self.title)
             .modal_tx(!self.alert, move |state: &mut S, tx: &mut Tx| {
@@ -206,13 +222,12 @@ impl<'a> Dialog<'a> {
             .child(head)
             .children(body)
             .children(foot);
-        if let Some(height) = self.height {
-            panel = panel.h(height);
-        }
+        panel = match self.height {
+            Some(height) => panel.h(height),
+            None if self.flush => panel.max_h(LONG),
+            None => panel,
+        };
         let panel = look.float(panel, style::SHEET).clip_soft(0.0);
-        scrim(look, format!("{}/scrim", self.key))
-            .justify_center()
-            .padding(24.0)
-            .child(panel)
+        stand(look, &self.key, panel)
     }
 }

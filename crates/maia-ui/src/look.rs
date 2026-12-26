@@ -1,9 +1,7 @@
 //! What a view has to know to draw itself.
 
 use maia_theme::Colors;
-use rune::{Color, El, Spring, Transition};
-
-use crate::style;
+use rune::{Color, El};
 
 /// Colours and choices, made once whenever one of them changes.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,33 +43,6 @@ impl Look {
         (28.0 * self.room).round().max(20.0)
     }
 
-    /// The curve of what answers the hand.
-    pub fn quick(&self) -> Spring {
-        if self.still {
-            Spring::NONE
-        } else {
-            style::QUICK
-        }
-    }
-
-    /// The curve of what comes and goes.
-    pub fn calm(&self) -> Spring {
-        if self.still {
-            Spring::NONE
-        } else {
-            style::CALM
-        }
-    }
-
-    /// How a menu comes: from a little smaller, and gone at once.
-    pub fn pops(&self) -> Transition {
-        if self.still {
-            return Transition::none();
-        }
-        let come = Transition::opacity().combined(Transition::offset(0.0, -4.0));
-        Transition::asymmetric(come, Transition::opacity())
-    }
-
     /// `el` as something that floats over the window: its ground, its edge and its shadow.
     pub fn float(&self, el: El, corner: f32) -> El {
         let c = &self.colors;
@@ -93,7 +64,6 @@ impl Look {
         };
         el.hover_fill(on(c.hover))
             .press_fill(on(c.press))
-            .motion(self.quick())
             .focus_ring(2.0, 1.0, c.accent)
             .focusable(true)
             .press_on_return()
