@@ -15,13 +15,14 @@ use windows::Win32::UI::Shell::{
 use windows::core::{PCWSTR, PWSTR};
 
 use super::open::known;
-use super::{Shell, taken};
+use super::taken;
 use crate::sys::desktop::{MOST_PROGRAMS, Program};
+use crate::sys::system::apartment::Apartment;
 use crate::sys::system::wide::{error, pointer, text};
 
 /// The programs for files with the ending `ending`, given without its dot, the usual one first.
 pub fn programs_for(ending: &OsStr) -> Vec<Program> {
-    let _shell = Shell::ready();
+    let _shell = Apartment::enter();
     let mut programs: Vec<Program> = handlers(ending)
         .into_iter()
         .map(|(program, _)| program)
@@ -39,7 +40,7 @@ pub fn programs_for(ending: &OsStr) -> Vec<Program> {
 
 /// Opens `files` with the program `id`, one of those for the ending of the first.
 pub fn open_with(id: &str, files: &[PathBuf]) -> io::Result<()> {
-    let _shell = Shell::ready();
+    let _shell = Apartment::enter();
     let ending = files
         .first()
         .and_then(|file| file.extension())

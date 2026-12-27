@@ -176,17 +176,7 @@ fn numbers(text: &str) -> Option<[i32; 6]> {
 /// "2026-10-12 08:00:01", said in UTC.
 fn utc(text: &str) -> Option<i64> {
     let [year, month, day, hour, minute, second] = numbers(text)?.map(i64::from);
-    // A year that begins in March has its odd day at the end.
-    let (year, month) = if month > 2 {
-        (year, month - 3)
-    } else {
-        (year - 1, month + 9)
-    };
-    let leap_days = year / 4 - year / 100 + year / 400;
-    let days = year * 365 + leap_days + (153 * month + 2) / 5 + day - 1;
-    // From the 1st of March of the year 0 to 1970.
-    let days = days - 719_468;
-    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
+    Some(time::day_of(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
 /// A snapshot of Timeshift.

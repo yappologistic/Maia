@@ -12,7 +12,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
 
-use super::Shell;
+use crate::sys::system::apartment::Apartment;
 use crate::sys::system::trash;
 use crate::sys::system::wide::{error, pointer, text};
 
@@ -84,7 +84,7 @@ pub fn choose_program(path: &Path) -> io::Result<()> {
         pcszClass: PCWSTR::null(),
         oaifInFlags: OAIF_EXEC | OAIF_HIDE_REGISTRATION,
     };
-    let _shell = Shell::ready();
+    let _shell = Apartment::enter();
     // SAFETY: `about` and the path in it are live locals, and it belongs to no window.
     let answer = unsafe { SHOpenWithDialog(None, &raw const about) };
     match answer {
@@ -153,7 +153,7 @@ fn execute(
         nShow: SW_SHOWNORMAL.0,
         ..SHELLEXECUTEINFOW::default()
     };
-    let _shell = Shell::ready();
+    let _shell = Apartment::enter();
     // SAFETY: `about` says its own size, and every text in it lives until the end of this function.
     let answer = unsafe { ShellExecuteExW(&raw mut about) };
     match answer {
