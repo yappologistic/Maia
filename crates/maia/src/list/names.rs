@@ -161,9 +161,7 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .child(rune::el().grow(1.0))
         .children(crate::git::at_end(look, tab, id));
     handled(
-        app,
         panel.id,
-        tab,
         id,
         super::dressed(app, panel, id, &item, row),
         chosen,

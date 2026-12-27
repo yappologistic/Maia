@@ -224,9 +224,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
         body
     };
     handled(
-        app,
         panel.id,
-        tab,
         id,
         super::dressed(app, panel, id, &item, body).label(label),
         true,
