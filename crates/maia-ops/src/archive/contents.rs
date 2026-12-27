@@ -64,8 +64,10 @@ pub(super) fn of(archive: &Path) -> io::Result<Option<Vec<u8>>> {
     }
     let mut contents = vec![0; size as usize];
     read_exact_at(&file, &mut contents, start)?;
-    // Another archive may have a zip at its end, which counts from its own start.
-    let is_one = contents.is_empty() || contents.starts_with(ENTRY);
+    // Another archive may have a zip at its end, which counts from its own start. One without
+    // files is nothing but its end: elsewhere a comment only says that there are none.
+    let is_none = contents.is_empty() && length == tail.len() as u64 && at == 0;
+    let is_one = is_none || contents.starts_with(ENTRY);
     Ok(is_one.then_some(contents))
 }
 
@@ -270,5 +272,13 @@ mod tests {
         let within = b"others PK\x05\x06\0\0\0\0\0\0\0\0\x03\0\0\0\0\0\0\0\0\0";
         std::fs::write(&path, within).unwrap();
         assert_eq!(of(&path).unwrap(), None, "a zip in something else");
+        let nothing = [&b"PK\x05\x06"[..], &[0; 18]].concat();
+        std::fs::write(&path, &nothing).unwrap();
+        assert_eq!(of(&path).unwrap(), Some(Vec::new()));
+        // Its comment looks like the end of one without files, which would then be left out of all
+        // that is written anew.
+        let full = [&entry[..], b"PK\x05\x06", &[0; 18], &nothing[..]].concat();
+        std::fs::write(&path, full).unwrap();
+        assert_eq!(of(&path).unwrap(), None, "files that are hidden");
     }
 }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use maia_base::Wake;
 use maia_base::files::{read_start, write_whole};
-use maia_base::paths::home;
+use maia_base::paths::{home, top};
 use maia_base::tool::{self, Tools};
 use maia_base::work::Cancel;
 use serde_json::Value;
@@ -229,7 +229,7 @@ fn gh(tools: &Tools, args: &[&str], cancel: &Cancel) -> Option<tool::Answer> {
         .ok()?
         .args(args)
         // Not in a work tree, whose settings it would read.
-        .within(home().ancestors().last().unwrap_or(&home()))
+        .within(top(&home()))
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1")
