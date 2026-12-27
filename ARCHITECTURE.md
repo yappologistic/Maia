@@ -61,8 +61,8 @@ xtask tidy` refuses the name of a system, and the crates that call one, everywhe
 
 - `maia-base/src/sys` is the foundation, and the only place with `unsafe`: an open folder, programs with
   all they start, the confinement, the terminal, watching, what a disk is.
-- Other crates have a `sys` of their own for what only they do: the Recycle Bin in `maia-ops`, opening
-  files in `maia-desktop`.
+- Other crates have a `sys` of their own for what only they do: how deleting is taken back in `maia-ops`,
+  which program opens a file in `maia-desktop`.
 - `maia_base::can` has one constant for each thing that not every system can do. Whoever draws asks that
   one, never which system it is, and a control that can do nothing is not on the screen.
 - `maia_base::words` has what a person calls things there: Trash or Recycle Bin, Finder or Explorer.

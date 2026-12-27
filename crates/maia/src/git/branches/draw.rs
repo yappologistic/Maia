@@ -13,6 +13,7 @@ use super::{BranchMenu, FILTER, LIST, Line, row_key};
 use crate::app::App;
 use crate::dialog;
 use crate::git::foot::{apart, apart_in_words};
+use crate::git::parts::option;
 
 const WIDE: f32 = 348.0;
 /// As high as this it still is a menu; more branches than that are scrolled through or typed for.
@@ -216,24 +217,15 @@ impl BranchMenu {
             .gap(9.0)
             .items_center()
             .radius(look.corner(style::CONTROL))
-            .role("option")
-            .focusable(true)
-            .tab_index(-1)
-            .no_focus_ring()
             .hover_group()
-            .a11y_selected(is_at)
             .child(sign)
             .child(name.grow(1.0).flex_basis(0.0).min_w(0.0))
             .child(line(shown.note.clone(), style::META, c.quiet).max_w(WIDE * 0.4))
             .child(end);
         let label = format!("{}{also}, {}, {}", shown.name, shown.note, shown.told);
         let row = look.told(row, &shown.told, &[]).label(label);
-        let row = if is_at {
-            row.fill(c.hover)
-        } else {
-            row.hover_fill(c.hover)
-        };
-        row.on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_pressed(at, tx))
+        option(look, row, is_at, false)
+            .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_pressed(at, tx))
             .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
                 app.branch_line_menu(at, tx);
             })

@@ -149,3 +149,21 @@ fn five_steps_of_use() {
         [5, 5, 4, 4, 3, 2, 1]
     );
 }
+
+#[test]
+fn the_end_of_the_search_is_seen_on_the_last_wake() {
+    let tree = Tree::new();
+    let visits = [(tree.path("gone"), visit(1, 10))].into();
+    let tools = Tools::stand_ins(&tree.path("bin"));
+    let (tell, woken) = channel();
+    let wake = Wake::new(move || {
+        let _ = tell.send(());
+    });
+    let mut jump = Jump::start(&visits, tree.path("here"), NOW, &tools, wake);
+    assert_eq!(jump.empty_note(), "No folder like that so far");
+    while !jump.done {
+        woken.recv_timeout(Duration::from_secs(10)).unwrap();
+        jump.poll();
+    }
+    assert!(jump.empty_note().contains("yet"));
+}

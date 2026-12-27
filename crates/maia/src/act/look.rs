@@ -91,14 +91,14 @@ impl App {
         match command {
             Command::ViewColumns => {
                 let settings = &mut self.tab_mut().settings;
-                settings.column_view = !settings.column_view;
                 settings.stack_view = false;
+                settings.column_view ^= true;
                 self.tab_mut().refresh();
             }
             Command::ViewStack => {
                 let settings = &mut self.tab_mut().settings;
-                settings.stack_view = !settings.stack_view;
                 settings.column_view = false;
+                settings.stack_view ^= true;
                 self.tab_mut().refresh();
             }
             Command::ZoomIn | Command::ZoomOut => {
@@ -109,27 +109,8 @@ impl App {
                     self.set_zoom(Mode::zoom_step(tab.settings.zoom, larger));
                 }
             }
-            Command::ToggleFlatten if self.tab().is_tree() => {
-                let path = self.tab().path.clone();
-                if !self.tab_mut().deep.stop() {
-                    let open = !self.tab().is_unfolded();
-                    self.unfold_all(id, &path, open);
-                }
-            }
-            Command::ToggleFlatten => {
-                let flat = !self.tab().flat;
-                let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
-                self.tab_mut().set_flat(flat, &rules, &shop);
-                self.rewatch();
-            }
-            // What was clicked last is what one looks for something in.
-            Command::FocusFilter if self.inspect.focus == Some(id) => self.find_in_preview(),
-            // In a history the filter is a search among its commits.
-            Command::FocusFilter if self.filters_history(tx) => {}
-            Command::FocusFilter => {
-                self.underway.filtering = Some(id);
-                tx.focus_when_shown(chrome::filter_key(id), false);
-            }
+            Command::ToggleFlatten => self.toggle_flat(id),
+            Command::FocusFilter => self.go_to_filter(id, tx),
             Command::ToggleHidden => self.change(|settings| &mut settings.show_hidden),
             Command::ToggleSystem => self.change(|settings| &mut settings.show_system),
             Command::ToggleExtensions => self.change(|settings| &mut settings.show_ext),
@@ -181,6 +162,33 @@ impl App {
             Command::SavedView => tab.scope.is_some(),
             _ => return None,
         })
+    }
+
+    /// Shows what is below the folder too, or no longer: all of a tree unfolded, else in one list.
+    fn toggle_flat(&mut self, id: Id) {
+        if !self.tab().is_tree() {
+            let flat = !self.tab().flat;
+            let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
+            self.tab_mut().set_flat(flat, &rules, &shop);
+            self.rewatch();
+        } else if !self.tab_mut().deep.stop() {
+            let path = self.tab().path.clone();
+            let open = !self.tab().is_unfolded();
+            self.unfold_all(id, &path, open);
+        }
+    }
+
+    fn go_to_filter(&mut self, id: Id, tx: &mut Tx) {
+        // What was clicked last is what one looks for something in.
+        if self.inspect.focus == Some(id) {
+            self.find_in_preview();
+            return;
+        }
+        // In a history the filter is a search among its commits.
+        if !self.filters_history(tx) {
+            self.underway.filtering = Some(id);
+            tx.focus_when_shown(chrome::filter_key(id), false);
+        }
     }
 
     fn change(&mut self, which: impl Fn(&mut maia_config::Settings) -> &mut bool) {

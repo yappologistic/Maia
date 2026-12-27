@@ -12,6 +12,7 @@ use super::name_of;
 use super::rows::{self, ONE, nothing, row, rows, status};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
+use crate::files::sign;
 
 const LIST: &str = "tidy/list";
 
@@ -152,7 +153,7 @@ fn one(app: &App, at: usize) -> El {
         .guessed
         .then(|| line("by file date", style::META, c.quiet));
     row(look, ONE, false)
-        .child(rows::sign(look, &to.file, false, 16.0))
+        .child(sign(look, &to.file, false, 16.0))
         .child(
             line(name, style::TEXT, c.ink)
                 .truncate_middle()
@@ -162,7 +163,7 @@ fn one(app: &App, at: usize) -> El {
         )
         .children(guessed)
         .child(rune::icon(&icons::ARROW_RIGHT, 13.0).color(c.faint))
-        .child(rows::sign(look, &it.folder.join(&to.into), true, 16.0))
+        .child(sign(look, &it.folder.join(&to.into), true, 16.0))
         .child(
             line(to.into.clone(), style::TEXT, c.ink)
                 .w(104.0)

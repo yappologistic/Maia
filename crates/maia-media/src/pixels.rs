@@ -71,6 +71,12 @@ impl Pixels {
         pixels.get(index).copied().unwrap_or_default()
     }
 
+    /// Whether nothing of it can be seen.
+    pub fn is_clear(&self) -> bool {
+        let (pixels, _) = self.rgba.as_chunks::<PIXEL>();
+        pixels.iter().all(|[.., alpha]| *alpha == 0)
+    }
+
     /// Its rows, from the top.
     pub fn rows(&self) -> impl Iterator<Item = &[u8]> {
         self.rgba.chunks_exact(self.width as usize * PIXEL)

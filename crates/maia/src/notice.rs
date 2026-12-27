@@ -120,9 +120,12 @@ impl Notices {
         self.list.retain(|notice| notice.words != words);
     }
 
-    /// Takes away what offers `command`, which would do something else by now.
-    pub fn forget_offers(&mut self, command: Command) {
-        let is_it = |notice: &Notice| matches!(notice.offer, Some((_, of)) if of == command);
+    /// Takes away what offers Undo or Redo. By now those would be about another change.
+    pub fn end_undo(&mut self) {
+        let is_it = |notice: &Notice| {
+            let offer = notice.offer.as_ref();
+            offer.is_some_and(|(_, of)| matches!(of, Command::Undo | Command::Redo))
+        };
         self.list.retain(|notice| !is_it(notice));
     }
 

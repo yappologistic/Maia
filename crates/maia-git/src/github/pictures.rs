@@ -20,7 +20,7 @@ use super::address::{self, SIZE, Source, is_known, source};
 use super::web::{Reply, get};
 use crate::git::Git;
 use crate::hash::name_of;
-use crate::job::{Job, Outcome};
+use crate::job::{Answer, Job};
 use crate::repository::Repository;
 
 /// How long an answer holds, a picture or none.
@@ -63,25 +63,6 @@ enum Found {
 
 type Origin = Option<(String, String)>;
 
-#[derive(Debug)]
-enum Origins {
-    Asked(Job<Origin>),
-    Known(Origin),
-}
-
-impl Origins {
-    /// Takes in the answer. True when it has just come.
-    fn is_known_now(&mut self) -> bool {
-        let Self::Asked(job) = self else { return false };
-        *self = match job.take() {
-            Outcome::Working => return false,
-            Outcome::Done(known) => Self::Known(known),
-            Outcome::Lost => Self::Known(None),
-        };
-        true
-    }
-}
-
 /// Pictures by author or by address. Off until switched on; while off it reads nothing and
 /// asks nothing.
 #[derive(Debug)]
@@ -94,7 +75,7 @@ pub struct Pictures {
     /// Ends every question of the time before it was last switched off.
     until_off: Cancel,
     known: HashMap<String, State>,
-    origins: HashMap<PathBuf, Origins>,
+    origins: HashMap<PathBuf, Answer<Origin>>,
     found: Arc<Mutex<Vec<(String, Found)>>>,
     /// Something came since [`Self::poll`] was last asked.
     is_new: bool,
@@ -203,7 +184,7 @@ impl Pictures {
     pub fn poll(&mut self) -> bool {
         self.take_in();
         for origin in self.origins.values_mut() {
-            self.is_new |= origin.is_known_now();
+            self.is_new |= origin.has_come();
         }
         std::mem::take(&mut self.is_new)
     }
@@ -236,14 +217,11 @@ impl Pictures {
             let job = Job::ask("git origin", &self.wake, move |cancel| {
                 origin(&of.until(cancel))
             });
-            self.origins.insert(root.to_owned(), Origins::Asked(job));
+            self.origins.insert(root.to_owned(), Answer::Asked(job));
         }
         let origin = self.origins.get_mut(root)?;
-        self.is_new |= origin.is_known_now();
-        match origin {
-            Origins::Known(known) => Some(known.clone()),
-            Origins::Asked(_) => None,
-        }
+        self.is_new |= origin.has_come();
+        origin.get().cloned()
     }
 
     fn ask(&mut self, key: &str, source: Source) {

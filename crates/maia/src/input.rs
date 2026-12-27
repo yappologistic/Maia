@@ -74,6 +74,18 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     if app.over.dialog.is_some() {
         return app.dialog_key(event, tx);
     }
+    if !field && tx.focused().is_some() && tx.focus_visible() {
+        // At a button that Tab led to.
+        match event.key {
+            // On to the next one, not into the next panel.
+            Key::Tab => return false,
+            Key::Escape => {
+                tx.blur();
+                return true;
+            }
+            _ => {}
+        }
+    }
     if app.page_key(event, tx) {
         return true;
     }

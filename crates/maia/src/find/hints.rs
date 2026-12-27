@@ -198,7 +198,7 @@ mod tests {
         for (_, known) in KNOWN {
             for (_, stands) in known {
                 let filter = read(stands);
-                assert!(filter.has_conditions(), "{stands}");
+                assert!(!filter.conditions_at.is_empty(), "{stands}");
                 assert!(filter.mistakes_at.is_empty(), "{stands}");
             }
         }

@@ -11,7 +11,7 @@ use maia_base::names::shown;
 use maia_base::say;
 
 use crate::git::{Git, settled};
-use crate::paths::{self, AT_ONCE, from_git};
+use crate::paths::{self, AT_ONCE, list_from_git};
 use crate::repository::{Repository, odd};
 
 /// No list of patterns is as long.
@@ -125,39 +125,17 @@ pub fn ignore(
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let had = old.as_deref().unwrap_or_default();
-    let had: HashSet<&[u8]> = had
-        .split(|&byte| byte == b'\n')
-        .flat_map(|line| [line, line.trim_ascii_end()])
-        .collect();
-    let mut new: Vec<&str> = Vec::new();
-    for line in &lines {
-        if !had.contains(line.as_bytes()) && !new.contains(&line.as_str()) {
-            new.push(line);
-        }
-    }
-    let added = new.len();
+    let is_new = old.is_none();
+    let mut text = old.unwrap_or_default();
+    let added = add(&mut text, &lines);
     if added > 0 {
-        let mut text = old.clone().unwrap_or_default();
-        // As the lines end that are there.
-        let is_dos = memchr::memmem::find(&text, b"\r\n").is_some();
-        let end: &[u8] = if is_dos { b"\r\n" } else { b"\n" };
-        if text.last().is_some_and(|&byte| byte != b'\n') {
-            text.extend_from_slice(end);
-        }
-        for line in new {
-            text.extend_from_slice(line.as_bytes());
-            text.extend_from_slice(end);
-        }
-        if old.is_some() {
-            write_whole(&file, &text)?;
-        } else {
+        if is_new {
             // With the permissions of any new file: others work on the project too.
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&file)?;
+            let mut options = OpenOptions::new();
+            let mut file = options.write(true).create_new(true).open(&file)?;
             file.write_all(&text)?;
+        } else {
+            write_whole(&file, &text)?;
         }
     }
     let tracked = tracked(&Git::open(repository)?, paths)?;
@@ -168,17 +146,38 @@ pub fn ignore(
     })
 }
 
+/// Adds those of `lines` to the text of a `.gitignore` that it does not have, and says how many.
+fn add(text: &mut Vec<u8>, lines: &[String]) -> usize {
+    let had: HashSet<&[u8]> = text
+        .split(|&byte| byte == b'\n')
+        .flat_map(|line| [line, line.trim_ascii_end()])
+        .collect();
+    let mut new: Vec<&str> = Vec::new();
+    for line in lines {
+        if !had.contains(line.as_bytes()) && !new.contains(&line.as_str()) {
+            new.push(line);
+        }
+    }
+    // As the lines end that are there.
+    let is_dos = memchr::memmem::find(text, b"\r\n").is_some();
+    let end: &[u8] = if is_dos { b"\r\n" } else { b"\n" };
+    if !new.is_empty() && text.last().is_some_and(|&byte| byte != b'\n') {
+        text.extend_from_slice(end);
+    }
+    for line in &new {
+        text.extend_from_slice(line.as_bytes());
+        text.extend_from_slice(end);
+    }
+    new.len()
+}
+
 /// Those that git tracks, or something in them.
 fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
     let mut found = Vec::new();
     for some in paths.chunks(AT_ONCE) {
         let tool = git.read()?.args(["ls-files", "-z", "--"]).args(some);
         let told = settled(tool.run()?)?;
-        let files: Vec<PathBuf> = told
-            .split(|&byte| byte == 0)
-            .filter(|name| !name.is_empty())
-            .map(from_git)
-            .collect();
+        let files: Vec<PathBuf> = list_from_git(&told).collect();
         let is_tracked = |path: &&PathBuf| files.iter().any(|file| file.starts_with(path));
         let names = some.iter().filter(is_tracked);
         found.extend(names.map(shown));

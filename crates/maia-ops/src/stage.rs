@@ -6,9 +6,14 @@
 use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::place::Place;
 use crate::remove;
+
+/// How many milliseconds are waited for one that cannot go yet: on some systems whoever looks at
+/// new files, as programs against viruses do, keeps them for a moment.
+const WAITS: [u64; 5] = [5, 20, 60, 150, 400];
 
 #[derive(Debug)]
 pub(crate) struct Stage {
@@ -52,6 +57,33 @@ impl Drop for Stage {
     fn drop(&mut self) {
         // Closed first: some systems keep a folder that is open.
         self.inside = self.at.clone();
-        let _ = remove::ours(&self.at);
+        let is_gone = || remove::ours(&self.at).is_ok() || self.at.look().is_err();
+        if !is_gone() {
+            WAITS.iter().any(|wait| {
+                std::thread::sleep(Duration::from_millis(*wait));
+                is_gone()
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_that_is_looked_into_goes_a_moment_later() {
+        let folder = maia_testkit::TempFolder::new();
+        let beside = Place::new(&folder.path().join("a.txt")).unwrap();
+        let stage = Stage::new(&beside, "a.txt".as_ref()).unwrap();
+        let held = maia_testkit::only_ours(&stage.path().join("new"));
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(60));
+                drop(held);
+            });
+            drop(stage);
+        });
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 }

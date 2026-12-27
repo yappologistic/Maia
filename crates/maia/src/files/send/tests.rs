@@ -39,21 +39,13 @@ fn a_folder_that_makes_no_sense_is_not_taken() {
     assert!(stage.is("far/deep"));
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "an archive made by another program"
-)]
 #[test]
 fn what_is_in_an_archive_is_copied_out() {
     let mut stage = Stage::new(&["pack/one.txt", "pack/two.txt", "out/"]);
     if !stage.lend(&["bsdtar"]) {
         return;
     }
-    let made = std::process::Command::new("bsdtar")
-        .args(["-cf", "pack.tar", "pack"])
-        .current_dir(stage.path(""))
-        .status();
-    assert!(made.unwrap().success());
+    assert!(stage.done_by("bsdtar", &["-cf", "pack.tar", "pack"]));
     let panel = stage.app().panels.active();
     let inside = stage.path("pack.tar/pack");
     stage

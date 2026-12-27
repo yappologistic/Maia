@@ -14,6 +14,7 @@ use maia_base::work::{Cancel, lock};
 use super::clash::{Answer, Clash};
 use super::fresh::Fresh;
 use super::outcome::{Ledger, Note, Problem, Remark};
+use crate::trash::NoTrash;
 
 /// The least time between two wakes for progress: more often than this nobody can see.
 const BETWEEN_WAKES: u64 = 40;
@@ -124,6 +125,8 @@ pub(crate) struct State {
     asked: Condvar,
     pub(crate) ledger: Mutex<Ledger>,
     fresh: Mutex<Fresh>,
+    /// Where the person knows that what is replaced is gone for good.
+    told: Mutex<NoTrash>,
     wake: Wake,
     born: Instant,
     /// Milliseconds from `born` to the last wake and the last name.
@@ -167,6 +170,7 @@ impl State {
             asked: Condvar::new(),
             ledger: Mutex::default(),
             fresh: Mutex::default(),
+            told: Mutex::default(),
             wake,
             born: Instant::now(),
             woken: AtomicU64::new(0),
@@ -287,7 +291,7 @@ impl State {
     }
 
     /// Whether the person wants it to stop waiting for its turn, to start or to be cancelled.
-    pub(crate) fn told(&self) -> bool {
+    pub(crate) fn is_called(&self) -> bool {
         self.cancelled() || lock(&self.inner).start_now
     }
 
@@ -418,6 +422,16 @@ impl State {
     /// Whether what is at `path` came there with this job.
     pub(crate) fn is_fresh(&self, path: &Path) -> bool {
         lock(&self.fresh).has(path)
+    }
+
+    /// The person was told this, and said to go on.
+    pub(crate) fn tell(&self, none: NoTrash) {
+        lock(&self.told).join(none);
+    }
+
+    /// Where the person knows that what is replaced is gone for good.
+    pub(crate) fn told(&self) -> NoTrash {
+        lock(&self.told).clone()
     }
 
     /// Notes what is to be known about `path`, though nothing went wrong.

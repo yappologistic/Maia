@@ -36,6 +36,10 @@ const PHOTOSHOP: u16 = 0x8649;
 const LISTS: [u16; 2] = [0x014a, 0x8769];
 /// The field that leads to the list with the place.
 const PLACE: u16 = 0x8825;
+/// Where the parts of a picture are, and the fields with their lengths.
+const PICTURE: [(u16, u16); 3] = [(0x0111, 0x0117), (0x0144, 0x0145), (0x0201, 0x0202)];
+/// What a picture that is pressed as in a JPEG needs besides.
+const TABLES: u16 = 0x015b;
 
 struct Field {
     number: u16,
@@ -48,6 +52,18 @@ struct Field {
 struct Tiff<'a> {
     bytes: &'a mut [u8],
     little: bool,
+}
+
+/// What there is to do, once all lists were looked at.
+#[derive(Default)]
+struct Found {
+    gone: Vec<Range<usize>>,
+    photoshop: Vec<Range<usize>>,
+    /// The lists with a place, and the fields that lead there: the list and where in it.
+    places: Vec<usize>,
+    leads: Vec<(usize, usize)>,
+    /// The bytes of the pictures, in order. A field may say that it is longer than it is.
+    picture: Vec<Range<usize>>,
 }
 
 impl Tiff<'_> {
@@ -109,22 +125,75 @@ impl Tiff<'_> {
         part.unwrap_or_default()
     }
 
-    fn blank(&mut self, field: &Field) {
-        let value = self.value(field);
-        self.part(value).fill(0);
-    }
-
-    /// Empties the list with the place: its values, then the list itself.
-    fn empty(&mut self, at: usize) {
-        let (fields, end) = self.list(at);
-        for field in &fields {
-            self.blank(field);
+    /// The numbers that a field has.
+    fn numbers(&self, field: &Field) -> Vec<usize> {
+        let value = self.value(field).unwrap_or(0..0);
+        match field.kind {
+            3 => value
+                .step_by(2)
+                .filter_map(|at| self.u16(at).map(usize::from))
+                .collect(),
+            _ => value
+                .step_by(4)
+                .filter_map(|at| self.u32(at).map(|it| it as usize))
+                .collect(),
         }
-        let end = end.min(self.bytes.len());
-        self.part((at < end).then_some(at..end)).fill(0);
     }
 
-    fn clean(&mut self) {
+    /// Blanks `range`, but not what is part of a picture.
+    fn blank(&mut self, range: Range<usize>, picture: &[Range<usize>]) {
+        let mut from = range.start;
+        let first = picture.partition_point(|part| part.end <= from);
+        for part in picture.iter().skip(first) {
+            if part.start >= range.end {
+                break;
+            }
+            self.part((from < part.start).then_some(from..part.start))
+                .fill(0);
+            from = part.end;
+        }
+        self.part((from < range.end).then_some(from..range.end))
+            .fill(0);
+    }
+
+    /// Takes the field at `lead` out of the list at `at`. The only one stays, as there is no list
+    /// of none.
+    fn take_out(&mut self, (at, lead): (usize, usize)) {
+        let count = self.u16(at).unwrap_or(0);
+        // What follows the list says where the next is.
+        let end = at + 2 + usize::from(count) * 12 + 4;
+        if count < 2 || end > self.bytes.len() || lead + 12 > end {
+            return;
+        }
+        self.bytes.copy_within(lead + 12..end, lead);
+        self.part(Some(end - 12..end)).fill(0);
+        let count = count - 1;
+        let count = if self.little {
+            count.to_le_bytes()
+        } else {
+            count.to_be_bytes()
+        };
+        self.part(Some(at..at + 2)).copy_from_slice(&count);
+    }
+
+    /// Where the picture of the list with these `fields` is.
+    fn picture(&self, fields: &[Field]) -> Vec<Range<usize>> {
+        let field = |number| fields.iter().find(|field| field.number == number);
+        let numbers = |number| field(number).map_or(Vec::new(), |field| self.numbers(field));
+        let parts = PICTURE.iter().flat_map(|&(starts, lengths)| {
+            let lengths = numbers(lengths);
+            numbers(starts).into_iter().zip(lengths)
+        });
+        let parts = parts.map(|(start, length)| start..start.saturating_add(length));
+        let tables = field(TABLES).and_then(|field| self.value(field));
+        parts
+            .chain(tables)
+            .filter(|part| !part.is_empty())
+            .collect()
+    }
+
+    fn look(&self) -> Found {
+        let mut found = Found::default();
         let mut waiting: VecDeque<usize> = self.u32(4).map(|at| at as usize).into_iter().collect();
         let mut seen = HashSet::new();
         while let Some(at) = waiting.pop_front() {
@@ -134,25 +203,63 @@ impl Tiff<'_> {
             }
             let (fields, end) = self.list(at);
             waiting.extend(self.u32(end).map(|next| next as usize));
+            found.picture.extend(self.picture(&fields));
             for field in &fields {
-                if GONE.contains(&field.number) {
-                    self.blank(field);
-                } else if field.number == PHOTOSHOP {
-                    let value = self.value(field);
-                    photoshop(self.part(value));
-                } else if field.number == PLACE {
-                    if let Some(place) = self.u32(field.at) {
-                        self.empty(place as usize);
+                match field.number {
+                    PHOTOSHOP => found.photoshop.extend(self.value(field)),
+                    PLACE => {
+                        found
+                            .places
+                            .extend(self.u32(field.at).map(|at| at as usize));
+                        found.leads.push((at, field.at - 8));
                     }
-                } else if LISTS.contains(&field.number) {
-                    let value = self.value(field).unwrap_or(0..0);
-                    let lists = value.step_by(4).take(MOST_LISTS);
-                    let lists = lists.filter_map(|at| self.u32(at)).map(|at| at as usize);
-                    waiting.extend(lists.collect::<Vec<_>>());
+                    number if GONE.contains(&number) => found.gone.extend(self.value(field)),
+                    number if LISTS.contains(&number) => {
+                        waiting.extend(self.numbers(field).into_iter().take(MOST_LISTS));
+                    }
+                    _ => {}
                 }
             }
         }
+        found.picture = in_order(found.picture);
+        found
     }
+
+    fn clean(&mut self) {
+        let found = self.look();
+        for range in found.gone {
+            self.blank(range, &found.picture);
+        }
+        for range in found.photoshop {
+            photoshop(self.part(Some(range)));
+        }
+        // The values of the place, then the list itself.
+        for at in found.places {
+            let (fields, end) = self.list(at);
+            let values: Vec<_> = fields.iter().filter_map(|it| self.value(it)).collect();
+            let list = at..end.min(self.bytes.len());
+            for range in values.into_iter().chain([list]) {
+                self.blank(range, &found.picture);
+            }
+        }
+        // The last of a list first, as those after it move.
+        for lead in found.leads.into_iter().rev() {
+            self.take_out(lead);
+        }
+    }
+}
+
+/// The same bytes as `parts`, in order and none twice.
+fn in_order(mut parts: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    parts.sort_unstable_by_key(|part| part.start);
+    let mut all: Vec<Range<usize>> = Vec::new();
+    for part in parts {
+        match all.last_mut() {
+            Some(last) if part.start <= last.end => last.end = last.end.max(part.end),
+            _ => all.push(part),
+        }
+    }
+    all
 }
 
 /// Blanks what tells place and camera in a TIFF, or in Exif without its heading. Whether it is

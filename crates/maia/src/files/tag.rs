@@ -289,23 +289,25 @@ impl App {
         }
         let changed = !over.is_empty();
         for (it, tags::Outcome { changes, failed }) in over {
+            let is_changed = !changes.is_empty();
+            // Before the notice, as it ends what was offered about an older change.
+            if is_changed {
+                let files = changes.into_iter();
+                let files = files.map(|it| (it.path, it.before, it.after)).collect();
+                self.changed(Record::New(Change {
+                    label: it.label,
+                    kind: Kind::Tagged(files),
+                }));
+            }
             if let Some((path, why)) = failed.first() {
                 let more = failed.len() - 1;
                 let more = (more > 0).then(|| format!(", and {more} more"));
                 let words = format!("Cannot tag {}: {why}", name(path));
                 self.notices.complain(words + &more.unwrap_or_default());
-            } else if changes.is_empty() {
-                self.notices.say("That is so already");
-            } else {
+            } else if is_changed {
                 self.notices.offer(it.done, "Undo", Command::Undo);
-            }
-            if !changes.is_empty() {
-                let files = changes.into_iter();
-                let files = files.map(|it| (it.path, it.before, it.after)).collect();
-                self.jobs.stack.record(Record::New(Change {
-                    label: it.label,
-                    kind: Kind::Tagged(files),
-                }));
+            } else {
+                self.notices.say("That is so already");
             }
             if let Some(edit) = it.everywhere {
                 if failed.is_empty() {

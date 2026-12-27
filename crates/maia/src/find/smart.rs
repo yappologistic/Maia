@@ -6,7 +6,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use maia_base::say;
 use maia_config::Command;
 use maia_fs::smart::{SmartFolder, by_id, fresh_id, timeline};
-use maia_ui::{Button, Dialog as Sheet, Item, Kind, TextField, icons, style, words};
+use maia_ui::{
+    Button, Dialog as Sheet, Item, Kind, TextField, icons, style, to_be_replaced, words,
+};
 use rune::{Cx, El, KeyEvent, TextEdit, Tx};
 
 use super::hints::{conditions, mistake, read};
@@ -279,14 +281,6 @@ impl Dialog for Rename {
     }
 }
 
-/// All of a name selected, to be typed over.
-pub(super) fn all_of(name: &str) -> TextEdit {
-    let mut edit = TextEdit::new(name);
-    edit.anchor = 0;
-    edit.focus = edit.text.len();
-    edit
-}
-
 impl App {
     fn edit_smart(&mut self, id: Option<u64>, smart: &SmartFolder) {
         let title = match id {
@@ -296,7 +290,7 @@ impl App {
         let edit = Edit {
             id,
             title,
-            name: all_of(&smart.name),
+            name: to_be_replaced(&smart.name),
             root: TextEdit::new(self.typed_as(&smart.root)),
             query: TextEdit::new(smart.query_text()),
             wrong: None,
@@ -459,7 +453,7 @@ pub fn smart_menu(app: &mut App, id: u64, tx: &mut Tx) {
                 if let Some(smart) = app.smart_of(id) {
                     app.show(Rename {
                         of: Named::Smart(id),
-                        typed: all_of(&smart.name),
+                        typed: to_be_replaced(&smart.name),
                     });
                 }
             },
@@ -484,7 +478,7 @@ pub fn tag_menu(app: &mut App, tag: &str, tx: &mut Tx) {
             Item::act("Rename Tag…").signed(&icons::PENCIL),
             move |app, _| {
                 app.show(Rename {
-                    typed: all_of(&tag),
+                    typed: to_be_replaced(&tag),
                     of: Named::Tag(tag.clone()),
                 });
             },

@@ -65,3 +65,17 @@ fn what_the_keyboard_is_at_stays_in_sight_when_the_list_changes() {
         }
     }
 }
+
+#[test]
+fn a_name_that_turns_text_round_is_not_read_as_another() {
+    let mut stage = Stage::new(&["invoice_\u{202e}gpj.exe"]);
+    for view in [
+        Command::ViewDetails,
+        Command::ViewList,
+        Command::ViewMedium,
+        Command::ViewColumns,
+    ] {
+        stage.run(view);
+        assert!(stage.shows("invoice_<U+202E>gpj"), "{view:?}");
+    }
+}

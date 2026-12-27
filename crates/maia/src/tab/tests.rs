@@ -444,3 +444,25 @@ fn all_that_was_read_of_a_long_tree_is_listed() {
     assert_eq!(listed(&tab)[..6], ["one", "a", "a2", "two", "a", "b"]);
     assert_eq!(tab.targets(), [bench.path("two/b")]);
 }
+
+#[test]
+fn the_end_of_a_search_in_files_is_something_new() {
+    let bench = Bench::new(&["a.txt", "b.txt"]);
+    fs::write(bench.path("a.txt"), "the lamp is lit\n").unwrap();
+    let mut tab = bench.tab();
+    tab.search_contents(true);
+    // Again and again, for what is found and the end may come together.
+    for words in ["lamp", "lit", "the"].into_iter().cycle().take(30) {
+        tab.set_filter(words);
+        let start = Instant::now();
+        loop {
+            let was_busy = tab.inside.as_ref().unwrap().is_busy();
+            let is_new = tab.poll(&bench.rules, &bench.shop);
+            if !tab.inside.as_ref().unwrap().is_busy() {
+                assert!(is_new || !was_busy, "nobody would hear that it is over");
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
+    }
+}

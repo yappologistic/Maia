@@ -63,7 +63,7 @@ pub enum Side {
 }
 
 /// Where the parts of a conflict are in the file's bytes.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Place {
     all: Range<usize>,
     ours: Range<usize>,
@@ -88,12 +88,7 @@ fn places(text: &[u8]) -> Vec<Place> {
     }
     let mut found = Vec::new();
     let mut part = Part::Outside;
-    let mut now = Place {
-        all: 0..0,
-        ours: 0..0,
-        theirs: 0..0,
-        line: 0,
-    };
+    let mut now = Place::default();
     let mut end = 0;
     for (number, whole) in text.split_inclusive(|&byte| byte == b'\n').enumerate() {
         let start = end;
@@ -117,15 +112,7 @@ fn places(text: &[u8]) -> Vec<Place> {
             Part::Theirs if marker(line, b">>>>>>>").is_some() => {
                 now.all.end = end;
                 part = Part::Outside;
-                found.push(std::mem::replace(
-                    &mut now,
-                    Place {
-                        all: 0..0,
-                        ours: 0..0,
-                        theirs: 0..0,
-                        line: 0,
-                    },
-                ));
+                found.push(std::mem::take(&mut now));
             }
             Part::Ours => now.ours.end = end,
             Part::Theirs => now.theirs.end = end,

@@ -13,7 +13,7 @@ use maia_base::Wake;
 use maia_git::Repository;
 use maia_git::compare::Order;
 use maia_git::history::{Browser, Commit, Found, tips};
-use maia_git::job::{Job, Outcome};
+use maia_git::job::{Job, take};
 use maia_git::status::Counts;
 use rune::{TextEdit, Tx};
 
@@ -329,17 +329,12 @@ impl History {
     }
 
     fn look_at_tips(&mut self) {
-        match self.looking.as_mut().map(Job::take) {
-            Some(Outcome::Working) => return,
-            Some(Outcome::Done(Ok(now))) => {
-                if self.tips.replace(now).is_some_and(|before| before != now) {
-                    self.reload();
-                }
-            }
-            Some(Outcome::Done(Err(_)) | Outcome::Lost) | None => {}
+        if let Some(Ok(now)) = take(&mut self.looking)
+            && self.tips.replace(now).is_some_and(|before| before != now)
+        {
+            self.reload();
         }
-        self.looking = None;
-        if std::mem::take(&mut self.looks_again) {
+        if self.looking.is_none() && std::mem::take(&mut self.looks_again) {
             let repository = self.repository.clone();
             let job = Job::ask("tips", &self.wake, move |cancel| {
                 tips(&repository.until(cancel))

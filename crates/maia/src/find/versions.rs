@@ -6,14 +6,15 @@ mod preview;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use maia_base::{mounts, say, the_bin, time};
+use maia_base::files::free_name;
+use maia_base::{mounts, paths, say, the_bin, time};
 use maia_find::versions::{Version, Versions, copy_name};
 use maia_ops::Task;
 use maia_ui::{Button, Dialog as Sheet, Inks, Kind, hairline, icons, line, style, words};
 use rune::{Cx, El, KeyEvent, Tx};
 
 use super::name_of;
-use super::rows::{self, TWO, nothing, row, rows_alone, status, step};
+use super::rows::{self, TWO, nothing, row, rows_alone, status, step, two};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use preview::Preview;
@@ -81,10 +82,8 @@ impl Earlier {
         let name = name_of(&self.file);
         let day = day(app, version);
         let (to, done) = if beside {
-            let wanted = self
-                .file
-                .with_file_name(copy_name(&self.file, version.taken));
-            let to = free(wanted);
+            let copy = copy_name(&self.file, version.taken);
+            let to = free_name(paths::above(&self.file), &copy);
             let done = format!("Saved the version from {day} as {}", name_of(&to));
             (to, done)
         } else {
@@ -95,28 +94,6 @@ impl Earlier {
         app.start(Task::PutBack { version, to }, Some(done));
         News::Close
     }
-}
-
-/// `wanted`, or the first name like it that nothing has: "a (2).txt".
-fn free(wanted: PathBuf) -> PathBuf {
-    let taken = |path: &PathBuf| path.symlink_metadata().is_ok();
-    if !taken(&wanted) {
-        return wanted;
-    }
-    let stem = wanted.file_stem().unwrap_or_default().to_os_string();
-    let numbered = (2_u32..).map(|number| {
-        let mut name = stem.clone();
-        name.push(format!(" ({number})"));
-        if let Some(end) = wanted.extension() {
-            name.push(".");
-            name.push(end);
-        }
-        wanted.with_file_name(name)
-    });
-    numbered
-        .into_iter()
-        .find(|path| !taken(path))
-        .unwrap_or(wanted)
 }
 
 /// When a version is from, as the person writes dates.
@@ -267,15 +244,10 @@ fn one(app: &App, at: usize) -> El {
     // Some snapshots are an hour apart: the time tells them apart.
     let about = format!("{} · {kept}", time::format(moment(version), "%H:%M"));
     row(look, TWO, here)
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(1.0)
-                .child(line(day, style::TEXT, ink).truncate())
-                .child(line(about, style::META, faint).truncate()),
-        )
+        .child(two(
+            line(day, style::TEXT, ink).truncate(),
+            line(about, style::META, faint).truncate(),
+        ))
         .child(line(say::size(version.size), style::META, faint))
         .on_press(rows::on(move |it: &mut Earlier, app, _| it.choose(app, at)))
 }

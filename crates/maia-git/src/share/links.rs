@@ -9,7 +9,7 @@ use maia_base::say;
 use maia_base::uri::escape;
 
 use crate::git::{Git, settled};
-use crate::paths::{AT_ONCE, from_git, to_git};
+use crate::paths::{AT_ONCE, list_from_git, to_git};
 use crate::repository::{Repository, odd};
 
 /// Something in a work tree to link to.
@@ -102,7 +102,7 @@ fn missing(git: &Git, places: &[Place]) -> io::Result<Vec<String>> {
             .read()?
             .args(["ls-tree", "-z", "--name-only", "--full-tree", "HEAD", "--"]);
         let told = settled(tool.args(some).run()?)?;
-        let there: HashSet<PathBuf> = told.split(|&byte| byte == 0).map(from_git).collect();
+        let there: HashSet<PathBuf> = list_from_git(&told).collect();
         let gone = some.iter().filter(|path| !there.contains(**path));
         missing.extend(gone.map(shown));
     }
@@ -111,27 +111,8 @@ fn missing(git: &Git, places: &[Place]) -> io::Result<Vec<String>> {
 
 /// The website of a remote: `https://github.com/owner/name` and its kind.
 fn website(address: &str) -> io::Result<(String, Forge)> {
-    let folder = || odd("The remote is a folder, not a website");
-    // On Windows its colon would make a host of the letter of the drive.
-    if Path::new(address.trim()).is_absolute() {
-        return Err(folder());
-    }
-    let (scheme, host, path) = match address.trim().split_once("://") {
-        Some((scheme, rest)) => {
-            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-            (scheme.to_ascii_lowercase(), host, path)
-        }
-        // "git@github.com:owner/name"
-        None => match address.trim().split_once(':') {
-            Some((host, path)) if !host.is_empty() && !host.contains('/') => {
-                ("ssh".to_owned(), host, path)
-            }
-            _ => return Err(folder()),
-        },
-    };
-    if scheme == "file" {
-        return Err(folder());
-    }
+    let parts = parts_of(address.trim());
+    let (scheme, host, path) = parts.ok_or_else(|| odd("The remote is a folder, not a website"))?;
     // Before the @ is a user, or a password, which goes into no link.
     let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
     let (host, port) = host.split_once(':').unwrap_or((host, ""));
@@ -164,22 +145,40 @@ fn website(address: &str) -> io::Result<(String, Forge)> {
             known.clone_into(&mut host);
         }
     }
-    let has = |word: &str| host.contains(word);
-    let forge = if has("github") {
-        Forge::GitHub
-    } else if has("gitlab") {
-        Forge::GitLab
-    } else if host == "codeberg.org" || has("gitea") || has("forgejo") {
-        Forge::Gitea
-    } else if has("bitbucket") {
-        Forge::Bitbucket
-    } else if host == "git.sr.ht" {
-        Forge::SourceHut
-    } else {
-        return Err(io::Error::other(format!("No web page is known for {host}")));
-    };
+    let forge = forge_of(&host);
+    let forge = forge.ok_or_else(|| odd(format!("No web page is known for {host}")))?;
     let web = if scheme == "http" { "http" } else { "https" };
     Ok((format!("{web}://{host}{port}/{path}"), forge))
+}
+
+/// The scheme, host and path of a remote's address. `None` for a folder.
+fn parts_of(address: &str) -> Option<(String, &str, &str)> {
+    // On Windows its colon would make a host of the letter of the drive.
+    if Path::new(address).is_absolute() {
+        return None;
+    }
+    if let Some((scheme, rest)) = address.split_once("://") {
+        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let scheme = scheme.to_ascii_lowercase();
+        return (scheme != "file").then_some((scheme, host, path));
+    }
+    // "git@github.com:owner/name"
+    let (host, path) = address.split_once(':')?;
+    (!host.is_empty() && !host.contains('/')).then(|| ("ssh".to_owned(), host, path))
+}
+
+/// What runs the website of a host, by its name.
+fn forge_of(host: &str) -> Option<Forge> {
+    let has = |word: &str| host.contains(word);
+    Some(match host {
+        "codeberg.org" => Forge::Gitea,
+        "git.sr.ht" => Forge::SourceHut,
+        _ if has("github") => Forge::GitHub,
+        _ if has("gitlab") => Forge::GitLab,
+        _ if has("gitea") || has("forgejo") => Forge::Gitea,
+        _ if has("bitbucket") => Forge::Bitbucket,
+        _ => return None,
+    })
 }
 
 fn link(site: &str, forge: Forge, commit: &str, place: &Place) -> String {

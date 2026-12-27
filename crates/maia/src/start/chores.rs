@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_base::Wake;
-use maia_base::names::{shown, spelled, turns_text};
+use maia_base::names::shown;
+use maia_base::text::{spelled, turns};
 pub use maia_desktop::join::Joined;
 use maia_desktop::mime::{Catalogue, Launcher};
 use maia_desktop::program::Program;
@@ -122,7 +123,7 @@ pub(super) fn which(around: &Surroundings, files: &[PathBuf]) -> String {
 
 /// `words` without letters that would make a terminal do something: names of files may have any.
 pub(super) fn harmless(words: &str) -> String {
-    let odd = |letter: char| turns_text(letter) || (letter.is_control() && letter != '\n');
+    let odd = |letter: char| turns(letter) || (letter.is_control() && letter != '\n');
     spelled(words.into(), odd).into_owned()
 }
 

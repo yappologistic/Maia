@@ -11,14 +11,28 @@ use crate::sys::{CAPS, TOGETHER};
 /// Seconds that are waited for something before it is said that it takes long.
 const LATE: f32 = 0.2;
 
+/// `text` with a sign in the place of each mark that has what follows it run the other way: what
+/// reads `invoice_exe.jpg` may be `invoice_gpj.exe` with one. Letters that are written from right
+/// to left need none. Every letter keeps its place.
+fn straight(text: String) -> String {
+    const TURNS: [std::ops::RangeInclusive<char>; 2] =
+        ['\u{202a}'..='\u{202e}', '\u{2066}'..='\u{2069}'];
+    let turns = |c: char| TURNS.iter().any(|marks| marks.contains(&c));
+    if text.is_ascii() || !text.contains(turns) {
+        return text;
+    }
+    text.replace(turns, "\u{fffd}")
+}
+
 /// Text on one line, cut with an ellipsis where there is no room.
 pub fn line(words: impl Into<String>, font: TextStyle, color: Color) -> El {
-    rune::text(words.into()).font(font).color(color).truncate()
+    let words = straight(words.into());
+    rune::text(words).font(font).color(color).truncate()
 }
 
 /// Text on as many lines as it needs.
 pub fn words(words: impl Into<String>, font: TextStyle, color: Color) -> El {
-    rune::text(words.into())
+    rune::text(straight(words.into()))
         .font(font)
         .color(color)
         .wrap()
@@ -47,7 +61,7 @@ pub fn found(words: &str, places: &[usize], font: TextStyle, inks: Inks) -> El {
         };
     }
     spans.extend(run.map(lit));
-    rune::rich(words.to_owned(), spans)
+    rune::rich(straight(words.to_owned()), spans)
         .font(font)
         .color(inks.name)
         .truncate()
@@ -55,7 +69,7 @@ pub fn found(words: &str, places: &[usize], font: TextStyle, inks: Inks) -> El {
 
 /// Text in the font of code that can be selected and copied.
 pub fn mono(look: &Look, words: impl Into<String>) -> El {
-    rune::text(words.into())
+    rune::text(straight(words.into()))
         .font(style::CODE)
         .color(look.colors.ink)
         .wrap()
@@ -161,6 +175,15 @@ pub fn late(look: &Look, el: El) -> El {
         .enter_in_instant()
 }
 
+/// The arrow of something that folds: down over what it holds, to the side of what is hidden.
+pub fn chevron(is_open: bool) -> &'static Icon {
+    if is_open {
+        &icons::CHEVRON_DOWN
+    } else {
+        &icons::CHEVRON_RIGHT
+    }
+}
+
 /// How much of something there is, from 0 to 1.
 pub fn meter(look: &Look, share: f32, color: Color) -> El {
     let share = share.clamp(0.0, 1.0);
@@ -218,4 +241,21 @@ pub fn notice(look: &Look, icon: &'static Icon, color: Color, what: impl Into<St
         .fill(color.alpha(0.1))
         .child(rune::icon(icon, 16.0).color(color).mt(1.0))
         .child(words(what, style::TEXT, look.colors.ink).grow(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_cannot_be_read_as_another_one() {
+        let name = "invoice_\u{202e}gpj.exe";
+        assert_eq!(straight(name.into()), "invoice_\u{fffd}gpj.exe");
+        for plain in [
+            "a \u{2014} \u{201c}b\u{201d}",
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt",
+        ] {
+            assert_eq!(straight(plain.into()), plain);
+        }
+    }
 }

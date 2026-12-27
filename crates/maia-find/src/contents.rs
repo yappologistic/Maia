@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use maia_base::Wake;
 use maia_base::files::{is_elsewhere, open_plain};
 use maia_base::folder::Kind;
-use maia_base::work::{Cancel, CancelOnDrop, lock, start, threads};
+use maia_base::work::{Cancel, CancelOnDrop, lock, start, threads, together};
 use maia_fs::walk::{Folder, Options, on_virtual, walk};
 
 use crate::code::{Matcher, Span};
@@ -135,12 +135,10 @@ impl Task {
                 }
             }
         };
-        std::thread::scope(|scope| {
-            for _ in 1..threads(8).min(files.len().div_ceil(SHARE)) {
-                scope.spawn(|| work(&mut Buffer::default()));
-            }
-            work(buffer);
-        });
+        match threads(8).min(files.len().div_ceil(SHARE)) {
+            0 | 1 => work(buffer),
+            count => drop(together(count, || work(&mut Buffer::default()))),
+        }
     }
 
     /// The first line of `file` that matches; none in one that is not text.

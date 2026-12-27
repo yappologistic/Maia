@@ -138,22 +138,6 @@ pub(super) fn of_bsdtar(out: &[u8], now: SystemTime) -> Listing {
     Listing::new(lines.filter_map(|line| bsdtar_line(line, now)).collect())
 }
 
-/// The same, or `None` when it may not say what is in the archive: a name has letters that the
-/// person's language does not have, or the months are not in English.
-pub(super) fn of_plain(out: &[u8], now: SystemTime) -> Option<Listing> {
-    let is_known = |line: &[u8]| {
-        let words = line.split(|&byte| byte == b' ');
-        let month = words.filter(|word| !word.is_empty()).nth(5);
-        month.is_some_and(|word| MONTHS.iter().any(|month| month.as_bytes() == word))
-    };
-    let text = printed(out);
-    let mut lines = text
-        .split(|&byte| byte == b'\n')
-        .filter(|line| !line.is_empty());
-    let is_plain = |byte: &u8| byte.is_ascii() && !b"?\\".contains(byte);
-    (text.iter().all(is_plain) && lines.all(is_known)).then(|| of_bsdtar(out, now))
-}
-
 /// "-rw-r--r--  0 ann  staff  6 Oct 14 22:57 a/b.txt"
 fn bsdtar_line(line: &[u8], now: SystemTime) -> Option<Item> {
     let mut fields: [&str; 8] = [""; 8];
@@ -472,25 +456,6 @@ Encrypted = -
         assert!(listing.is_folder(Path::new("d")));
         assert_eq!(locked_in(out), Some("d/small".into()));
         assert_eq!(locked_in(b"Path = x\nEncrypted = -\n"), None);
-    }
-
-    #[test]
-    fn a_print_that_may_not_say_all_is_not_taken() {
-        let now = at(2026, 12, 26, 12, 0);
-        let line = |month: &str, name: &str| {
-            format!("-rw-r--r--  0 0      0           2 {month} 26 20:40 {name}\r\n").into_bytes()
-        };
-        let known = |out: &[u8]| of_plain(out, now).map(|listing| listing.all().len());
-        let plain = [line("Dec", "a"), line("Oct", "b c")].concat();
-        assert_eq!(known(&plain), Some(2));
-        assert_eq!(known(b""), Some(0));
-        for odd in [
-            line("Dez", "a"),
-            line("Dec", "??.txt"),
-            line("Dec", "Zo\\353"),
-        ] {
-            assert_eq!(known(&[plain.clone(), odd].concat()), None);
-        }
     }
 
     #[test]

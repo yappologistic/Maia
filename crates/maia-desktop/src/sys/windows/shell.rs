@@ -5,10 +5,10 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::internet;
 use maia_base::own::desktop;
 use maia_base::tool::{Tool, Tools};
 
-use super::program::is_from_the_internet;
 use crate::mime::Application;
 use crate::place::Folders;
 
@@ -49,7 +49,7 @@ pub(crate) fn run(
 /// Runs a command of the person's, without a console. A program from the internet is run by the
 /// shell all the same, for that asks.
 pub(crate) fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
-    if is_from_the_internet(program) {
+    if internet::is_from_there(program) {
         return desktop::run(program, arguments, folder);
     }
     Tool::program(program)?

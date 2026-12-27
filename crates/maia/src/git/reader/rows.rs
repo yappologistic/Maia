@@ -1,33 +1,25 @@
 //! The list of what is shown: the head, the commits of a comparison, the files and the changes
 //! that are open below them.
 
-use std::path::Path;
-
-use maia_base::names::shown;
 use maia_base::{say, time};
-use maia_fs::kind::Kind;
-use maia_git::changed::{BLOCKS, Change, ChangedFile, Lines};
+use maia_git::changed::{ChangedFile, Lines};
 use maia_git::people;
 use maia_git::tree::TreeFolder;
-use maia_ui::{FileSign, IconButton, Look, icons, line, spinner, style};
+use maia_ui::{IconButton, chevron, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
 
 use super::{About, Line, Reader};
 use crate::app::App;
+use crate::files::name_of;
 use crate::git::diff::{self, Draw, Seen};
 use crate::git::faces::disc;
-use crate::git::marks::sign_of_change;
 use crate::git::naming::short;
-use crate::git::page::{reader_mut, reader_of};
+use crate::git::page::{reader_mut, reader_of, with_reader};
+use crate::git::parts::{HIGH, blocks, counts, file_name, fold_row, in_words, kind, letter, ways};
 use crate::panels::Id;
-use crate::signs;
 
-/// The height of a file's row.
-const HIGH: f32 = 30.0;
 /// How far a folder moves what is in it.
 const STEP: f32 = 16.0;
-/// A name this short is whole; a longer one gives way after its folder has.
-const SHORT: usize = 14;
 
 /// Where a reader is drawn.
 #[derive(Clone, Copy)]
@@ -189,13 +181,8 @@ impl Reader {
             (&known.old, &two.names[0], two.folded[0])
         };
         let words = side.heading(name);
-        let row = fold_row(look, format!("git/{id}/side/{is_new}"), &words, folded).on_press(
-            move |app: &mut App| {
-                if let Some(reader) = reader_mut(app, id) {
-                    reader.fold_side(is_new);
-                }
-            },
-        );
+        let row = fold_row(look, format!("git/{id}/side/{is_new}"), &words, folded)
+            .on_press(with_reader(id, move |reader| reader.fold_side(is_new)));
         rune::row().w_full().px(8.0).child(row)
     }
 
@@ -294,18 +281,20 @@ impl Reader {
                 (&icons::LIST_TREE, "Group by Folder")
             };
             IconButton::new(look, format!("git/{id}/tree"), icon, words)
-                .on_press(move |app: &mut App| {
-                    if let Some(reader) = reader_mut(app, id) {
-                        reader.group(!by_folder);
-                    }
-                })
+                .on_press(with_reader(id, move |reader| reader.group(!by_folder)))
                 .el()
         });
         bar.child(line(found.summary(), style::SECTION, c.ink).role("heading"))
             .children(counts(look, sum))
             .child(rune::el().grow(1.0))
             .children(tree)
-            .children(self.way_buttons(app, id))
+            .children(ways(
+                look,
+                id,
+                self.is_side,
+                self.wraps,
+                with_reader(id, Reader::wrap),
+            ))
     }
 
     fn folder_row(&self, app: &App, id: Id, at: usize, folder: &TreeFolder, depth: u16) -> El {
@@ -313,11 +302,8 @@ impl Reader {
         let folded = self.tree.as_ref().is_some_and(|tree| tree.is_folded(at));
         let words = format!("{} \u{b7} {}", folder.name, folder.files);
         let key = format!("git/{id}/folder/{at}");
-        let row = fold_row(look, key, &words, folded).on_press(move |app: &mut App| {
-            if let Some(reader) = reader_mut(app, id) {
-                reader.fold(at);
-            }
-        });
+        let row = fold_row(look, key, &words, folded)
+            .on_press(with_reader(id, move |reader| reader.fold(at)));
         let into = f32::from(depth.min(8)) * STEP;
         rune::row().w_full().pl(8.0 + into).pr(8.0).child(row)
     }
@@ -341,14 +327,10 @@ impl Reader {
             look,
             format!("git/{id}/large/{at}"),
             &icons::MAXIMIZE,
-            format!("Open the Change of {} Large", name(&file.path)),
+            format!("Open the Change of {} Large", name_of(&file.path)),
         )
         .size(24.0)
-        .on_press(move |app: &mut App| {
-            if let Some(reader) = reader_mut(app, id) {
-                reader.show_large(Some(at));
-            }
-        })
+        .on_press(with_reader(id, move |reader| reader.show_large(Some(at))))
         .el()
         .pin(None, Some(0.0), Some(0.0), None)
         .group_opacity(0.0, 1.0);
@@ -360,11 +342,6 @@ impl Reader {
             .justify_end()
             .children(end.map(|end| end.group_opacity(1.0, 0.0)))
             .child(large);
-        let turned = if is_open {
-            &icons::CHEVRON_DOWN
-        } else {
-            &icons::CHEVRON_RIGHT
-        };
         let row = rune::row()
             .key(format!("git/{id}/file/{at}"))
             .w_full()
@@ -378,171 +355,21 @@ impl Reader {
             .role("button")
             .expanded(is_open)
             .label(in_words(file))
-            .child(rune::icon(turned, 14.0).color(c.quiet))
+            .child(rune::icon(chevron(is_open), 14.0).color(c.quiet))
             .child(letter(look, file.change, &file.explained()))
-            .child(rune::icon(sign(&file.path).icon, 16.0).color(sign(&file.path).color(look)))
+            .child(kind(look, &file.path))
             .child(file_name(look, file, !in_tree, place.room[0]))
             .child(rune::el().grow(1.0))
             .children(numbers.into_iter().flat_map(|lines| counts(look, lines)))
             .child(end);
         let row = look
             .answers(row, is_at.then_some(c.selected))
-            .on_press(move |app: &mut App| {
-                if let Some(reader) = reader_mut(app, id) {
-                    reader.toggle(at);
-                }
-            })
-            .on_double_press(move |app: &mut App| {
-                if let Some(reader) = reader_mut(app, id) {
-                    reader.show_large(Some(at));
-                }
-            })
+            .on_press(with_reader(id, move |reader| reader.toggle(at)))
+            .on_double_press(with_reader(id, move |reader| reader.show_large(Some(at))))
             .on_secondary_press(move |app: &mut App, _, _: &mut Tx| {
                 app.changed_file_menu(id, at);
             });
         let into = f32::from(depth.min(8)) * STEP;
         rune::row().w_full().pl(12.0 + into).pr(8.0).child(row)
     }
-}
-
-/// The heading of something that folds.
-pub fn fold_row(look: &Look, key: String, words: &str, folded: bool) -> El {
-    let c = &look.colors;
-    let icon = if folded {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_DOWN
-    };
-    let row = rune::row()
-        .key(key)
-        .w_full()
-        .h(HIGH)
-        .px(8.0)
-        .gap(8.0)
-        .items_center()
-        .radius(look.corner(style::CONTROL))
-        .role("button")
-        .expanded(!folded)
-        .label(words.to_owned())
-        .child(rune::icon(icon, 14.0).color(c.quiet))
-        .child(
-            line(words.to_owned(), style::LABEL, c.ink)
-                .shrink()
-                .min_w(0.0),
-        );
-    look.answers(row, None)
-}
-
-fn name(path: &Path) -> String {
-    shown(path.file_name().unwrap_or(path.as_os_str()))
-}
-
-/// The sign of the file at `path`, by its name.
-pub fn sign(path: &Path) -> &'static FileSign {
-    let name = path.file_name().unwrap_or_default().as_encoded_bytes();
-    signs::of_kind(Kind::of(name, false, false))
-}
-
-/// "M" on a ground of its colour, and what it means.
-pub fn letter(look: &Look, change: Change, told: &str) -> El {
-    let sign = sign_of_change(look, change);
-    let badge = rune::row()
-        .size(18.0, 18.0)
-        .center()
-        .radius(look.corner(style::TINY))
-        .fill(sign.color.alpha(0.13))
-        .role("img")
-        .child(line(sign.letter, style::HEAD, sign.color).a11y_hidden());
-    look.told(badge, told, &[])
-}
-
-/// The name of a changed file, what it was called, and the folder it is in.
-pub fn file_name(look: &Look, file: &ChangedFile, with_folder: bool, width: f32) -> El {
-    let c = &look.colors;
-    let now = line(name(&file.path), style::TEXT, c.ink).truncate_middle();
-    let now = if file.change == Change::Deleted {
-        now.strike(0, name(&file.path).len(), None).color(c.quiet)
-    } else {
-        now
-    };
-    let now = if name(&file.path).chars().count() <= SHORT {
-        now
-    } else {
-        now.shrink().min_w(48.0)
-    };
-    let was = file.from.as_deref().map(name);
-    let was = was.filter(|was| *was != name(&file.path));
-    let was = was.map(|was| {
-        let was = line(was, style::TEXT, c.quiet).truncate_middle();
-        [
-            was.shrink().min_w(24.0),
-            line("\u{2192}", style::TEXT, c.quiet),
-        ]
-    });
-    let folder = file.path.parent().filter(|it| !it.as_os_str().is_empty());
-    let folder = folder.filter(|_| with_folder && width >= 360.0);
-    let folder = folder.map(|folder| {
-        line(shown(folder), style::META, c.quiet)
-            .truncate_head()
-            .shrink()
-            .min_w(0.0)
-    });
-    rune::row()
-        .gap(6.0)
-        .items_center()
-        .shrink()
-        .min_w(48.0)
-        .children(was.into_iter().flatten())
-        .child(now)
-        .children(folder)
-}
-
-/// "+20" and "−7". A side without lines is not said.
-pub fn counts(look: &Look, lines: Lines) -> Vec<El> {
-    let c = &look.colors;
-    let side = |many: u32, sign: &str, color| {
-        let words = format!("{sign}{}", say::number(u64::from(many)));
-        let words = rune::text(words).font(style::META).color(color);
-        // The name beside it gives way first.
-        (many > 0).then(|| words.nowrap())
-    };
-    let added = side(lines.added, "+", c.good);
-    let removed = side(lines.removed, "\u{2212}", c.danger);
-    added.into_iter().chain(removed).collect()
-}
-
-/// A file for those who hear it: its path, what became of it, and how many lines changed.
-pub fn in_words(file: &ChangedFile) -> String {
-    let mut words = format!("{}, {}", file.shown(), file.explained());
-    let lines = file.lines.unwrap_or_default();
-    for (many, what) in [(lines.added, "added"), (lines.removed, "removed")] {
-        if many > 0 {
-            words = format!("{words}, {} {what}", say::number(u64::from(many)));
-        }
-    }
-    words
-}
-
-/// Five small blocks that say how much of a change was added and removed.
-pub fn blocks(look: &Look, lines: Lines) -> El {
-    let c = &look.colors;
-    let (added, removed) = lines.blocks();
-    let block = |at: u8| {
-        let color = if at < added {
-            c.good
-        } else if at < added + removed {
-            c.danger
-        } else {
-            c.line
-        };
-        rune::el()
-            .size(7.0, 7.0)
-            .radius(look.corner(1.5))
-            .fill(color)
-    };
-    rune::row()
-        .gap(2.0)
-        .items_center()
-        .a11y_hidden()
-        .children((0..BLOCKS).map(block))
 }

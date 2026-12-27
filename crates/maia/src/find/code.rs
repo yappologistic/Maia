@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use maia_base::say;
 use maia_find::code::{FileHits, MAX_MATCHES, Place, Query, Search, TODO_TAGS};
 use maia_find::project::with_line;
+use maia_ui::to_be_replaced;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::rows::{self, step};
@@ -75,13 +76,10 @@ pub(super) fn open(app: &mut App, todo: bool) {
 
 /// Opens it on `query`, in the whole project or in the folder that is shown.
 pub(super) fn open_with(app: &mut App, query: Query, project: bool) {
-    // What was searched for last is there, and gone with the first letter typed.
-    let mut typed = TextEdit::new(&query.text);
-    typed.anchor = 0;
-    typed.focus = typed.text.len();
     let mut code = Code {
         folder: app.tab().path.clone(),
-        typed,
+        // What was searched for last is there, and gone with the first letter typed.
+        typed: to_be_replaced(&query.text),
         files: TextEdit::new(&query.files),
         query,
         project,
@@ -299,7 +297,7 @@ impl Code {
     }
 
     fn is_busy(&self) -> bool {
-        self.search.as_ref().is_some_and(|search| !search.done())
+        self.search.is_some() && !self.done
     }
 
     /// The line at the foot.
@@ -326,7 +324,7 @@ impl Code {
             let files = say::count(self.found.len(), "file", "files");
             parts.push(format!("{lines} in {files}"));
         }
-        if parts.is_empty() && search.done() {
+        if parts.is_empty() && self.done {
             let files = say::count(search.searched(), "file", "files");
             parts.push(format!("Nothing in {files}"));
         }
@@ -336,7 +334,7 @@ impl Code {
         if search.capped() {
             let most = say::number(MAX_MATCHES as u64);
             parts.push(format!("stopped at {most} lines"));
-        } else if !search.done() {
+        } else if !self.done {
             parts.push("searching…".into());
         }
         parts.join(" · ")

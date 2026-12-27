@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use maia_config::Command;
 use maia_ops::{Phase, Transfer};
 
+use super::panel::waiting;
 use super::*;
 use crate::files::scenes;
 use crate::tests::Stage;

@@ -396,3 +396,34 @@ fn a_hook_of_the_repository_is_asked_about_once() {
     stage.click("refusal/run");
     until(&mut stage, |stage| count(stage) != before);
 }
+
+#[test]
+fn tab_goes_through_the_message_to_its_button() {
+    fn focused(stage: &Stage) -> String {
+        let all = stage.window.elements().into_iter();
+        all.filter(|el| el.focused)
+            .filter_map(|el| el.key)
+            .collect()
+    }
+    let mut stage = changes(demo::changed);
+    stage.press("home");
+    stage.press("up");
+    stage.write("Say more");
+    for ending in ["/body", "/amend", "/commit"] {
+        stage.press("tab");
+        let now = focused(&stage);
+        assert!(now.ends_with(ending), "{now} is not {ending}");
+    }
+    stage.press("shift tab");
+    assert!(focused(&stage).ends_with("/amend"));
+    // Back to the files, and the page stays.
+    stage.press("escape");
+    assert_eq!(focused(&stage), "");
+    for key in ["up", "tab", "tab"] {
+        stage.press(key);
+    }
+    assert!(focused(&stage).ends_with("/amend"));
+    // Space is for them from here on.
+    stage.press("down");
+    assert_eq!(focused(&stage), "");
+}

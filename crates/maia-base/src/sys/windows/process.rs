@@ -268,8 +268,8 @@ pub(crate) fn bytes_read(_: &Child, group: &Group) -> Option<u64> {
 pub(crate) struct Given(PathBuf);
 
 impl Given {
-    /// Gives `command` a file that holds `bytes`, as its next argument.
-    pub(crate) fn to(command: &mut Command, bytes: &[u8]) -> io::Result<Self> {
+    /// Gives `command` a file that holds `bytes`, as its next argument after `before`.
+    pub(crate) fn to(command: &mut Command, before: &str, bytes: &[u8]) -> io::Result<Self> {
         static MADE: AtomicU32 = AtomicU32::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = OsString::from(format!("maia-{}-{number}.list", std::process::id()));
@@ -281,7 +281,9 @@ impl Given {
             .open(&path)?;
         let given = Self(path);
         file.write_all(bytes)?;
-        command.arg(&given.0);
+        let mut arg = OsString::from(before);
+        arg.push(&given.0);
+        command.arg(arg);
         Ok(given)
     }
 

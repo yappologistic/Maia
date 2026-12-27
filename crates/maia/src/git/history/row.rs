@@ -13,6 +13,7 @@ use crate::git::faces::disc;
 use crate::git::graph::{self, Node};
 use crate::git::naming::short;
 use crate::git::page::is_wide;
+use crate::git::parts::option;
 use crate::git::pills::pills;
 use crate::git::reader::refs;
 use crate::panels::Id;
@@ -85,13 +86,6 @@ impl History {
 
     fn frame(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {
         let look = &app.look;
-        let c = &look.colors;
-        let is_at = self.at == row;
-        let ground = match (is_at, has_keys) {
-            (true, true) => Some(c.selected),
-            (true, false) => Some(c.hover),
-            _ => None,
-        };
         let wide = is_wide(app, id);
         let frame = rune::row()
             .key(format!("git/{id}/row/{row}"))
@@ -99,17 +93,9 @@ impl History {
             .h(HIGH)
             .pr(12.0)
             .gap(6.0)
-            .items_center()
-            .role("option")
-            .a11y_selected(is_at)
-            .focusable(true)
-            .tab_index(-1)
-            .no_focus_ring();
-        let frame = match ground {
-            Some(ground) => frame.fill(ground),
-            None => frame.hover_fill(c.hover),
-        };
-        frame.on_press(move |app: &mut App, tx: &mut Tx| app.commit_pressed(id, row, wide, tx))
+            .items_center();
+        option(look, frame, self.at == row, has_keys)
+            .on_press(move |app: &mut App, tx: &mut Tx| app.commit_pressed(id, row, wide, tx))
     }
 
     fn changes_row(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {

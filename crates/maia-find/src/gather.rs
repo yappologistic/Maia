@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use maia_base::folder::{self, Kind};
 use maia_base::names;
-use maia_base::work::{Cancel, threads};
+use maia_base::work::{Cancel, threads, together};
 use maia_fs::walk::{Folder, Options, walk};
 
 /// The most files listed. Their names take about 100 MB then; a project or a home that has more
@@ -105,12 +105,7 @@ impl Files {
             }
         };
         let count = threads(8).min(self.len().div_ceil(HANDFUL)).max(1);
-        std::thread::scope(|scope| {
-            for _ in 1..count {
-                scope.spawn(work);
-            }
-            work();
-        });
+        together(count, work);
     }
 }
 

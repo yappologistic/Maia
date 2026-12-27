@@ -161,7 +161,7 @@ impl Editing {
                     format!("Saved {name}")
                 });
                 if let Some(was) = kept {
-                    app.jobs.stack.record(Record::New(Change {
+                    app.changed(Record::New(Change {
                         label: format!("Edit {name}"),
                         kind: Did::Replaced(vec![was]),
                     }));
@@ -376,12 +376,11 @@ impl Show for Editing {
             (true, false) => search::BAR,
             _ => 0.0,
         };
-        let size = [at.size[0], (at.size[1] - above).max(0.0)];
         rune::col()
             .size(at.size[0], at.size[1])
             .children(bar)
             .children(row)
-            .child(self.editor(app, Place { size, ..at }))
+            .child(self.editor(app, at.below(above)))
     }
 
     fn bar(&self, app: &App, at: Place) -> Vec<El> {

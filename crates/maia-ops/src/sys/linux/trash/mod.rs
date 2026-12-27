@@ -22,7 +22,7 @@ use maia_base::{mounts, paths, time};
 
 use crate::place::{Place, valid};
 use crate::trash::{Item, real as real_of};
-use bin::{Bin, SHARED, mount_of, out_of_order, top_of};
+use bin::{Bin, SHARED, mount_of, no_place, out_of_order, top_of};
 
 /// How much of a name is kept in the trash: with a number and ".trashinfo" it has to fit in the
 /// 255 bytes a name has. The whole name is in the `.trashinfo` file.
@@ -48,6 +48,8 @@ enum Disks {
 pub(crate) struct Bins {
     home: PathBuf,
     disks: Disks,
+    /// Those of them that can have none, in tests.
+    barren: Arc<[PathBuf]>,
     user: u32,
     /// The bins used so far, by the mount they are for: a thousand files thrown away look for
     /// their trash once. Those of other disks are let go after each job.
@@ -66,17 +68,20 @@ impl Bins {
         Self {
             home: paths::data_home().join("Trash"),
             disks: Disks::Mounted,
+            barren: Arc::default(),
             user: rustix::process::getuid().as_raw(),
             known: Arc::default(),
         }
     }
 
     /// A trash at `home` for everything but what is below one of `disks`, which are treated as
-    /// disks of their own. For tests, which must not touch the person's.
-    pub(crate) fn at(home: &Path, disks: &[PathBuf]) -> Self {
+    /// disks of their own; those that are `barren` can have none. For tests, which must not touch the
+    /// person's.
+    pub(crate) fn at(home: &Path, disks: &[PathBuf], barren: &[PathBuf]) -> Self {
         Self {
             home: home.to_path_buf(),
             disks: Disks::These(disks.into()),
+            barren: barren.into(),
             ..Self::system()
         }
     }
@@ -103,27 +108,34 @@ impl Bins {
         put_in(&bin, at, &original.map_or(real, real_of))
     }
 
-    /// The trash for what is in `folder`, whose path has no links: its disk is looked for from
-    /// there up.
-    fn bin_for(&self, folder: &Path) -> io::Result<Arc<Bin>> {
-        let (key, top) = match &self.disks {
+    /// The highest folder of the disk that `folder` is on, none for the one with the home trash.
+    fn disk_of(&self, folder: &Path) -> Option<PathBuf> {
+        match &self.disks {
             Disks::These(disks) => {
                 let within = disks.iter().filter(|top| folder.starts_with(top));
-                let top = within.max_by_key(|top| top.as_os_str().len()).cloned();
-                (top.clone().unwrap_or_default(), top)
+                within.max_by_key(|top| top.as_os_str().len()).cloned()
             }
             Disks::Mounted => {
                 // The home trash may not exist yet, nor the folder it goes in: the disk it will
                 // be on is that of the nearest folder above it that does.
                 let home = self.home.ancestors().find_map(mount_of);
-                if mount_of(folder) == home {
-                    (PathBuf::new(), None)
-                } else {
-                    let top = top_of(&folder.join("x"));
-                    (top.clone(), Some(top))
-                }
+                (mount_of(folder) != home).then(|| top_of(&folder.join("x")))
             }
-        };
+        }
+    }
+
+    /// Whether there can be no trash for what is in `folder`, whose path has no links. None is made
+    /// to find that out.
+    pub(crate) fn is_missing(&self, folder: &Path) -> bool {
+        self.disk_of(folder)
+            .is_some_and(|top| self.barren.contains(&top) || Bin::is_missing(&top, self.user))
+    }
+
+    /// The trash for what is in `folder`, whose path has no links: its disk is looked for from
+    /// there up.
+    fn bin_for(&self, folder: &Path) -> io::Result<Arc<Bin>> {
+        let top = self.disk_of(folder);
+        let key = top.clone().unwrap_or_default();
         if let Some(bin) = lock(&self.known).get(&key)
             // It may have been emptied away, or its disk swapped for another.
             && bin.is_there()
@@ -131,6 +143,9 @@ impl Bins {
             return Ok(Arc::clone(bin));
         }
         let bin = match &top {
+            Some(top) if self.barren.contains(top) => {
+                return Err(no_place(&io::ErrorKind::PermissionDenied.into()));
+            }
             Some(top) => Bin::on_disk(top, self.user)?,
             None => Bin::home(&self.home)?,
         };

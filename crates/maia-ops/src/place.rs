@@ -8,10 +8,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use maia_base::folder::{About, Folder};
-use maia_base::names::{Unfit, from_bytes, unfit};
+use maia_base::names::{PART, Unfit, from_bytes, unfit};
 
-/// The end of the name of what is still being written.
-pub(crate) const PART: &str = ".maia-part";
 /// How much of a name its part keeps. A name has 255 bytes at most, and the rest is needed for
 /// what tells parts apart.
 const PART_KEEPS: usize = 200;
@@ -180,6 +178,8 @@ fn start_of(name: &[u8], most: usize) -> &[u8] {
 
 #[cfg(test)]
 mod tests {
+    use maia_base::names::is_part;
+
     use super::*;
 
     #[test]
@@ -190,9 +190,7 @@ mod tests {
         assert_ne!(one.name(), two.name());
         for part in [one, two] {
             let bytes = part.name().as_encoded_bytes();
-            assert!(
-                bytes.starts_with(".\u{e9}\u{e9}".as_bytes()) && bytes.ends_with(PART.as_bytes())
-            );
+            assert!(bytes.starts_with(".\u{e9}\u{e9}".as_bytes()) && is_part(bytes));
             assert!(bytes.len() < 250, "{}", bytes.len());
         }
     }

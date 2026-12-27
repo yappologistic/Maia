@@ -129,6 +129,60 @@ impl Format {
         );
         notice(look, &icons::TRIANGLE_ALERT, look.colors.danger, what)
     }
+
+    /// What the drive can be formatted as.
+    fn kinds(&self, look: &Look) -> El {
+        Segments::new(
+            look,
+            "format/as",
+            "Format as",
+            Filesystem::ALL.map(Filesystem::name),
+            Filesystem::ALL
+                .iter()
+                .position(|known| *known == self.filesystem)
+                .unwrap_or_default(),
+        )
+        .fills()
+        .el(|app: &mut App, at, _: &mut Tx| {
+            let chosen = Filesystem::ALL.get(at).copied();
+            if let (Some(it), Some(kind)) = (app.dialog_as::<Self>(), chosen) {
+                it.choose(kind);
+            }
+        })
+    }
+
+    fn choose(&mut self, kind: Filesystem) {
+        if self.busy {
+            return;
+        }
+        // A label that was not changed fits what is chosen now.
+        if self.label.text == suggested_label(&self.drive, self.filesystem) {
+            self.label = TextEdit::new(suggested_label(&self.drive, kind));
+        }
+        self.filesystem = kind;
+    }
+
+    /// The field in which one types what the drive is called before it is erased.
+    fn sure(&self, look: &Look) -> El {
+        let title = self.drive.title();
+        let confirm = TextField::new(look, NAME, &self.typed, format!("Type {title} to confirm"))
+            .hint("Name of the drive")
+            .el(
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
+                |_: &mut App, _: &mut Tx| {},
+                |app: &mut App, _: &mut Tx| Self::go(app),
+            );
+        rune::col()
+            .w_full()
+            .gap(6.0)
+            .mt(4.0)
+            .child(words(
+                format!("Type “{title}” to confirm that this is the drive."),
+                style::TEXT,
+                look.colors.ink,
+            ))
+            .child(rune::row().w_full().child(confirm.grow(1.0)))
+    }
 }
 
 /// A field with what it is before it.
@@ -167,29 +221,6 @@ impl Dialog for Format {
             disk_name(&self.drive),
             self.drive.disk.device
         );
-        let kinds = Segments::new(
-            look,
-            "format/as",
-            "Format as",
-            Filesystem::ALL.map(Filesystem::name),
-            Filesystem::ALL
-                .iter()
-                .position(|known| *known == self.filesystem)
-                .unwrap_or_default(),
-        )
-        .fills()
-        .el(|app: &mut App, at, _: &mut Tx| {
-            if let (Some(it), Some(kind)) =
-                (app.dialog_as::<Self>(), Filesystem::ALL.get(at).copied())
-                && !it.busy
-            {
-                // One that was not changed fits what is chosen now.
-                if it.label.text == suggested_label(&it.drive, it.filesystem) {
-                    it.label = TextEdit::new(suggested_label(&it.drive, kind));
-                }
-                it.filesystem = kind;
-            }
-        });
         let label = self.label();
         let name = TextField::new(look, LABEL, &self.label, "Name")
             .hint("No name")
@@ -202,13 +233,6 @@ impl Dialog for Format {
         let wrong = label
             .err()
             .map(|why| below(line(why, style::META, c.danger).role("alert")));
-        let confirm = TextField::new(look, NAME, &self.typed, format!("Type {title} to confirm"))
-            .hint("Name of the drive")
-            .el(
-                |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
-                |_: &mut App, _: &mut Tx| {},
-                |app: &mut App, _: &mut Tx| Self::go(app),
-            );
         let refused = self
             .refused
             .as_ref()
@@ -216,26 +240,21 @@ impl Dialog for Format {
         let about_kind = below(words(self.filesystem.about(), style::META, c.quiet));
         let body = [
             self.loss(look),
-            labelled(look, "Format as", kinds),
+            labelled(look, "Format as", self.kinds(look)),
             about_kind,
             labelled(look, "Name", name),
         ];
-        let sure = rune::col()
-            .w_full()
-            .gap(6.0)
-            .mt(4.0)
-            .child(words(
-                format!("Type “{title}” to confirm that this is the drive."),
-                style::TEXT,
-                c.ink,
-            ))
-            .child(rune::row().w_full().child(confirm.grow(1.0)));
         Sheet::new(look, "format", format!("Format “{title}”"))
             .icon(&icons::HARD_DRIVE)
             .about(about)
             .width(460.0)
             .alert()
-            .body(body.into_iter().chain(wrong).chain([sure]).chain(refused))
+            .body(
+                body.into_iter()
+                    .chain(wrong)
+                    .chain([self.sure(look)])
+                    .chain(refused),
+            )
             .foot([
                 Button::new(look, "format/no", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())

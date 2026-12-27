@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_find::contents::{Search, Where};
-use maia_ui::style;
-use rune::{Color, El, Span, Tx};
+use maia_ui::{Inks, style};
+use rune::{El, Span, Tx};
 
 use crate::app::App;
 use crate::tab::{Rules, Tab, Workshop};
@@ -63,12 +63,12 @@ impl Tab {
         self.refresh();
     }
 
-    /// Starts, stops and takes in the search in files. True when the list has to be worked out
-    /// again.
+    /// Starts, stops and takes in the search in files. True when something on screen has changed.
     pub fn poll_inside(&mut self, rules: &Rules, shop: &Workshop) -> bool {
         let Some(mut inside) = self.inside.take() else {
             return false;
         };
+        let was_busy = inside.is_busy();
         let now = Asked {
             words: self.wanted().words.clone(),
             flat: self.flat,
@@ -99,13 +99,16 @@ impl Tab {
             }
         }
         changed |= self.take_inside(&mut inside);
+        // That the last files had nothing changes no row, but it is the end of the wait.
+        let ended = was_busy && !inside.is_busy();
         self.inside = Some(inside);
         if changed {
             self.refresh();
         }
-        changed
+        changed || ended
     }
 
+    /// True when the list has to be worked out again.
     fn take_inside(&mut self, inside: &mut Inside) -> bool {
         let Some(search) = &inside.search else {
             return false;
@@ -155,19 +158,18 @@ impl App {
 }
 
 /// The line beside a name that says where the filter's words are in the file.
-pub fn found_line(app: &App, tab: &Tab, id: u32, ink: Color) -> Option<El> {
+pub fn found_line(tab: &Tab, id: u32, inks: Inks) -> Option<El> {
     if !tab.searches_contents() {
         return None;
     }
     let text = tab.line_in(&tab.path_of(id)?)?;
     let words = tab.wanted().words.trim();
-    let c = &app.look.colors;
     let found = maia_find::code::Matcher::new(words, false, false, false).ok()?;
     let mut places = Vec::new();
     found.find(text, &mut places);
     let spans = places.into_iter();
-    let lit = |(from, to)| Span::new(from, to).color(c.accent_text).weight(650.0);
+    let lit = |(from, to)| Span::new(from, to).color(inks.found).weight(650.0);
     let text = rune::rich(text.to_owned(), spans.map(lit).collect::<Vec<_>>());
-    let text = text.font(style::META).color(ink).nowrap();
+    let text = text.font(style::META).color(inks.more).nowrap();
     Some(text.truncate().shrink().min_w(0.0).ml(8.0))
 }

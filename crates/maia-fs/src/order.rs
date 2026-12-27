@@ -5,7 +5,6 @@
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::thread;
 
 use maia_base::{names, work};
 
@@ -227,10 +226,12 @@ fn sort<T: Send>(all: &mut [T], compare: &(impl Fn(&T, &T) -> Ordering + Sync), 
         return;
     }
     let (low, _, high) = all.select_nth_unstable_by(all.len() / 2, compare);
-    thread::scope(|scope| {
-        scope.spawn(|| sort(low, compare, threads / 2));
-        sort(high, compare, threads - threads / 2);
-    });
+    let half = threads / 2;
+    let (low, high) = (
+        || sort(low, compare, half),
+        || sort(high, compare, threads - half),
+    );
+    work::both(low, high);
 }
 
 #[cfg(test)]

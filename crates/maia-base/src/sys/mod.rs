@@ -10,6 +10,7 @@
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
 //! - `folder`: an open folder, and what is done in it
+//! - `internet`: the mark of what came from there
 //! - `known`: the folders everybody has
 //! - `listeners` (Windows only): what listens on the network
 //! - `memory`: the allocator
@@ -54,6 +55,7 @@ pub(crate) use system::confine;
 pub(crate) use system::disk;
 pub use system::extents;
 pub(crate) use system::folder;
+pub(crate) use system::internet;
 pub(crate) use system::known;
 pub(crate) use system::letters;
 #[cfg(all(test, windows))]

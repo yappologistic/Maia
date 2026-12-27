@@ -1,12 +1,14 @@
 //! Data as a tree of keys and values that can be folded.
 
 use std::cell::Cell;
+use std::ops::Range;
 
 use maia_base::say;
 use maia_text::select::{Place as Spot, Selection, copied};
 use maia_text::tree::{Kind, Part, Step, Tree};
-use maia_ui::{Item, icons};
-use rune::{ColorSpan, El, Key, KeyEvent, ScrollPos, Tx};
+use maia_theme::Colors;
+use maia_ui::{Item, chevron, icons};
+use rune::{Color, ColorSpan, El, Key, KeyEvent, ScrollPos, Tx};
 
 use super::bar;
 use super::facts::EDGE;
@@ -33,6 +35,17 @@ pub struct Values {
     version: u64,
     longest: usize,
     at: Cell<ScrollPos>,
+}
+
+fn color_of(part: Part, c: &Colors) -> Color {
+    match part {
+        Part::Key => c.code.property,
+        Part::Count => c.quiet,
+        Part::Value(Kind::Text) => c.code.string,
+        Part::Value(Kind::Number | Kind::Date) => c.code.number,
+        Part::Value(Kind::Boolean | Kind::Null) => c.code.keyword,
+        Part::Value(Kind::Map | Kind::List) => c.ink,
+    }
 }
 
 impl Values {
@@ -67,23 +80,11 @@ impl Values {
         let c = &look.colors;
         let node = *self.tree.rows().get(row)?;
         let about = self.tree.row(node);
-        let mut spans: Vec<ColorSpan> = Vec::new();
-        for (bytes, part) in &about.parts {
-            let color = match part {
-                Part::Key => c.code.property,
-                Part::Count => c.quiet,
-                Part::Value(Kind::Text) => c.code.string,
-                Part::Value(Kind::Number | Kind::Date) => c.code.number,
-                Part::Value(Kind::Boolean | Kind::Null) => c.code.keyword,
-                Part::Value(Kind::Map | Kind::List) => c.ink,
-            };
-            spans.push(ColorSpan::new(bytes.start as u32, bytes.end as u32, color));
-        }
-        let sign = match about.is_open {
-            Some(true) => Some(&icons::CHEVRON_DOWN),
-            Some(false) => Some(&icons::CHEVRON_RIGHT),
-            None => None,
+        let span = |(bytes, part): &(Range<usize>, Part)| {
+            ColorSpan::new(bytes.start as u32, bytes.end as u32, color_of(*part, c))
         };
+        let spans: Vec<ColorSpan> = about.parts.iter().map(span).collect();
+        let sign = about.is_open.map(chevron);
         let fold = move |app: &mut App, _: &mut Tx| {
             if let Some(values) = app.inspect.show_as::<Self>(id) {
                 values.toggle(node);

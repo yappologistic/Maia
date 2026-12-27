@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use maia_base::Wake;
 use maia_base::files::{read_start, write_whole};
 use maia_base::paths::home;
-use maia_base::tool::{Answer, Tools};
+use maia_base::tool::{self, Tools};
 use maia_base::work::Cancel;
 use serde_json::Value;
 
@@ -21,7 +21,7 @@ use super::profile::{Item, LATELY, Profile, WHO};
 use super::web::{Reply, get};
 use crate::changed::files;
 use crate::git::Git;
-use crate::job::{Job, Outcome, take};
+use crate::job::{Answer, Job, take};
 use crate::paths;
 use crate::people::ago;
 use crate::repository::Repository;
@@ -77,12 +77,6 @@ pub struct ItemFile {
     pub removed: u32,
 }
 
-#[derive(Debug)]
-enum Files {
-    Asked(Job<Vec<ItemFile>>),
-    There(Vec<ItemFile>),
-}
-
 /// The state of the page.
 #[derive(Debug)]
 pub struct Page {
@@ -95,7 +89,7 @@ pub struct Page {
     asked_at: Option<Instant>,
     reading: Option<Job<Option<(Profile, SystemTime)>>>,
     asking: Option<Job<Result<Profile, Trouble>>>,
-    files: HashMap<String, Files>,
+    files: HashMap<String, Answer<Vec<ItemFile>>>,
 }
 
 impl Page {
@@ -175,10 +169,8 @@ impl Page {
                 self.updated = Some(SystemTime::now());
                 self.trouble = None;
                 // Answers that failed may not fail again.
-                self.files.retain(|_, files| match files {
-                    Files::Asked(_) => true,
-                    Files::There(files) => !files.is_empty(),
-                });
+                self.files
+                    .retain(|_, files| files.get().is_none_or(|files| !files.is_empty()));
                 is_new = true;
             }
             Some(Err(trouble)) => {
@@ -224,25 +216,16 @@ impl Page {
                 let found = here.or_else(|| files_there(&tools, &repository, &commit, cancel));
                 found.unwrap_or_default()
             });
-            self.files.insert(hash.clone(), Files::Asked(job));
+            self.files.insert(hash.clone(), Answer::Asked(job));
         }
         let files = self.files.get_mut(&hash)?;
-        if let Files::Asked(job) = files {
-            match job.take() {
-                Outcome::Working => return None,
-                Outcome::Done(found) => *files = Files::There(found),
-                Outcome::Lost => *files = Files::There(Vec::new()),
-            }
-        }
-        match files {
-            Files::There(files) => Some(files),
-            Files::Asked(_) => None,
-        }
+        files.has_come();
+        files.get().map(Vec::as_slice)
     }
 }
 
 /// Asks `gh`. It never asks back, and tells nobody that there is a newer one.
-fn gh(tools: &Tools, args: &[&str], cancel: &Cancel) -> Option<Answer> {
+fn gh(tools: &Tools, args: &[&str], cancel: &Cancel) -> Option<tool::Answer> {
     let tool = tools
         .tool("gh")
         .ok()?
@@ -259,7 +242,7 @@ fn gh(tools: &Tools, args: &[&str], cancel: &Cancel) -> Option<Answer> {
 }
 
 /// One question in GitHub's own language, with the account it is about.
-fn question(tools: &Tools, text: &str, id: Option<&str>, cancel: &Cancel) -> Option<Answer> {
+fn question(tools: &Tools, text: &str, id: Option<&str>, cancel: &Cancel) -> Option<tool::Answer> {
     let text = format!("query={text}");
     let id = id.map(|id| format!("id={id}"));
     let mut args = vec!["api", "graphql", "--hostname", "github.com", "-f", &text];
@@ -270,7 +253,7 @@ fn question(tools: &Tools, text: &str, id: Option<&str>, cancel: &Cancel) -> Opt
     gh(tools, &args, cancel)
 }
 
-fn json(answer: &Answer) -> Option<Value> {
+fn json(answer: &tool::Answer) -> Option<Value> {
     serde_json::from_slice(&answer.out).ok()
 }
 

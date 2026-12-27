@@ -1,7 +1,6 @@
 //! Putting text on the screen.
 
-use maia_base::names::turns_text;
-use maia_base::text::columns;
+use maia_base::text::{columns, turns};
 
 use super::{Letters, Screen};
 use crate::cell::{Looks, Style};
@@ -104,7 +103,7 @@ impl Screen {
     /// A combining mark goes with the character written before it. What only turns the
     /// direction of text is left out: it would show a line in another order than it has.
     fn mark(&mut self, mark: char) {
-        if turns_text(mark) {
+        if turns(mark) {
             return;
         }
         let column = if self.wrap_next {

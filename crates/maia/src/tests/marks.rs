@@ -1,7 +1,7 @@
 //! Names with marks in them that are not seen and turn the text round, by which a program can read
 //! as if it were a picture. Every place that shows a name writes them out.
 
-use maia_base::names::turns_text;
+use maia_base::text::turns;
 use maia_config::Command;
 
 use super::Stage;
@@ -35,10 +35,7 @@ fn turned(stage: &Stage) -> Vec<String> {
     let elements = stage.window.elements();
     let read = elements.iter().filter(|el| el.role != "textbox");
     let texts = read.flat_map(|el| el.text.iter().chain(&el.help));
-    texts
-        .filter(|text| text.contains(turns_text))
-        .cloned()
-        .collect()
+    texts.filter(|text| text.contains(turns)).cloned().collect()
 }
 
 #[test]

@@ -8,6 +8,7 @@ use super::History;
 use super::row::HIGH;
 use crate::app::App;
 use crate::git::page::{history_mut, history_of};
+use crate::git::parts::kind;
 use crate::panels::Id;
 
 /// Commits asked for past the last one in sight.
@@ -50,7 +51,6 @@ impl History {
                 .shrink()
                 .min_w(0.0)
         });
-        let sign = crate::git::reader::sign(file);
         let whole = IconButton::new(
             look,
             format!("git/{id}/whole"),
@@ -72,7 +72,7 @@ impl History {
                 .pr(12.0)
                 .gap(8.0)
                 .items_center()
-                .child(rune::icon(sign.icon, 16.0).color(sign.color(look)))
+                .child(kind(look, file))
                 .child(
                     line(shown(name), style::SECTION, c.ink)
                         .truncate_middle()

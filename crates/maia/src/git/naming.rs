@@ -2,7 +2,7 @@
 
 use maia_git::Repository;
 use maia_git::act::Op;
-use maia_ui::{Button, Dialog as Sheet, Kind, TextField, icons, style, words};
+use maia_ui::{Button, Dialog as Sheet, Kind, TextField, icons, style, to_be_replaced, words};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
@@ -211,12 +211,10 @@ impl App {
 
     /// The same without the keyboard in the field.
     pub(super) fn show_naming(&mut self, repository: &Repository, what: Named) {
-        let mut name = TextEdit::new(match &what {
+        let name = to_be_replaced(match &what {
             Named::Branch(name) => name,
             _ => "",
         });
-        name.anchor = 0;
-        name.focus = name.text.len();
         self.show(Naming {
             repository: repository.clone(),
             what,

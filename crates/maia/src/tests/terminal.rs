@@ -281,7 +281,7 @@ fn links_open_where_they_lead() {
 }
 
 #[test]
-fn lines_that_a_shell_would_run_are_asked_about() {
+fn lines_that_would_be_taken_one_by_one_are_asked_about() {
     let mut it = Stage::new(&["a.txt"]);
     it.terminal_prints("ready\\n");
     it.run(Command::NewTerminal);

@@ -8,6 +8,7 @@ use maia_base::names::shown;
 use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
 use maia_base::{say, the_bin};
+use maia_ops::NoTrash;
 use maia_ops::compare::{self, Plan};
 use maia_ui::{
     Button, Dialog as Sheet, Kind, Look, badge, check, dot, icons, line, spinner, style, words,
@@ -16,7 +17,7 @@ use rune::{Color, Cx, El, ScrollSpec, Tx};
 
 use crate::app::App;
 use crate::dialog::{Dialog, News};
-use crate::files::common::name;
+use crate::files::common::{GONE_FOR_GOOD, name};
 
 /// The height of a row of the list.
 const ROW: f32 = 26.0;
@@ -38,7 +39,9 @@ struct Sync {
     from: PathBuf,
     to: PathBuf,
     plan: Option<Plan>,
-    planning: Receiver<Option<Plan>>,
+    /// Where what it replaces is gone for good.
+    no_trash: NoTrash,
+    planning: Receiver<Option<(Plan, NoTrash)>>,
     cancel: Cancel,
     /// What only the other side has goes to the trash.
     mirror: bool,
@@ -56,13 +59,18 @@ pub fn open(app: &mut App, from: PathBuf, to: PathBuf) {
     }
     let cancel = Cancel::new();
     let (here, there, stop) = (from.clone(), to.clone(), cancel.clone());
-    let planning = app
-        .engines
-        .long_errand(move || compare::plan(&here, &there, &stop));
+    let trash = app.engines.around.bin.clone();
+    let planning = app.engines.long_errand(move || {
+        let plan = compare::plan(&here, &there, &stop)?;
+        let old = plan.update.iter().map(|(_, to)| to).chain(&plan.extra);
+        let no_trash = NoTrash::of(&trash, old.map(PathBuf::as_path));
+        Some((plan, no_trash))
+    });
     app.show(Sync {
         from,
         to,
         plan: None,
+        no_trash: NoTrash::default(),
         planning,
         cancel,
         mirror: false,
@@ -169,7 +177,7 @@ impl Sync {
     }
 
     /// What it comes to, in a few lines.
-    fn summary(look: &Look, plan: &Plan) -> Vec<El> {
+    fn summary(&self, look: &Look, plan: &Plan) -> Vec<El> {
         let c = &look.colors;
         let row = |color: Color, text: String| {
             rune::row()
@@ -191,10 +199,15 @@ impl Sync {
         if !plan.update.is_empty() {
             let files = say::count(
                 plan.update.len(),
-                "newer file replaces the one there, which goes",
-                "newer files replace the ones there, which go",
+                "newer file replaces the one there",
+                "newer files replace the ones there",
             );
-            rows.push(row(c.good, format!("{files} to {THE_BIN}")));
+            rows.push(if self.no_trash.is_empty() {
+                let go = if plan.update.len() == 1 { "goes" } else { "go" };
+                row(c.good, format!("{files}, which {go} to {THE_BIN}"))
+            } else {
+                row(c.danger, format!("{files}. {GONE_FOR_GOOD}"))
+            });
         }
         if !plan.differs.is_empty() {
             let files = say::count(
@@ -217,7 +230,8 @@ impl Sync {
 
     /// The box to make it an exact copy.
     fn mirror_row(&self, look: &Look, plan: &Plan) -> Option<El> {
-        if plan.extra.is_empty() {
+        // What can't go to the trash stays.
+        if plan.extra.is_empty() || !self.no_trash.is_empty() {
             return None;
         }
         let items = say::count(plan.extra.len(), "item that is", "items that are");
@@ -253,7 +267,8 @@ impl Sync {
     fn start(&self, app: &mut App) -> News {
         let task = self.plan.as_ref().and_then(|plan| plan.task(self.mirror));
         let Some(task) = task else { return News::Some };
-        app.start(task, Some(format!("“{}” is up to date", name(&self.to))));
+        let done = format!("“{}” is up to date", name(&self.to));
+        app.start_told(task, Some(done), self.no_trash.clone());
         News::Close
     }
 }
@@ -284,7 +299,7 @@ impl Dialog for Sync {
                 body.push(words("Everything is there already.", style::TEXT, c.ink));
             }
             Some(plan) => {
-                body.extend(Self::summary(look, plan));
+                body.extend(self.summary(look, plan));
                 body.extend(self.mirror_row(look, plan));
                 if self.count() > 0 {
                     body.push(self.list(look));
@@ -328,14 +343,14 @@ impl Dialog for Sync {
             return News::None;
         }
         match self.planning.try_recv() {
-            Ok(Some(plan)) => {
+            Ok(Some((plan, no_trash))) => {
                 let key = if plan.task(false).is_some() {
                     "sync/yes"
                 } else {
                     "sync/no"
                 };
                 tx.focus_when_shown(key, false);
-                self.plan = Some(plan);
+                (self.plan, self.no_trash) = (Some(plan), no_trash);
                 tx.instant();
                 News::Some
             }

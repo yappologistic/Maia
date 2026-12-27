@@ -15,6 +15,7 @@ mod history;
 mod marks;
 mod naming;
 mod page;
+mod parts;
 mod pills;
 mod questions;
 mod reader;

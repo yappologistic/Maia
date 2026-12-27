@@ -388,19 +388,19 @@ impl Show for Text {
             search::bar(app, at, hunt, false, next, close)
         });
         let high = if bar.is_some() { search::BAR } else { 0.0 };
-        let size = [at.size[0], (at.size[1] - high).max(0.0)];
+        let room = at.below(high);
         let note = self.note.as_ref().map(|note| {
             maia_ui::notice(&app.look, &icons::INFO, app.look.colors.quiet, note.clone())
                 .pin(None, None, Some(12.0), Some(12.0))
-                .max_w((size[0] - 24.0).max(0.0))
+                .max_w((room.size[0] - 24.0).max(0.0))
         });
         rune::col()
             .size(at.size[0], at.size[1])
             .children(bar)
             .child(
                 rune::col()
-                    .size(size[0], size[1])
-                    .child(self.rows(app, Place { size, ..at }))
+                    .size(room.size[0], room.size[1])
+                    .child(self.rows(app, room))
                     .children(note),
             )
     }

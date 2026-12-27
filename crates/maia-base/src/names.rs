@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 
 use crate::sys::places;
+use crate::text::{spelled, turns};
 
 /// The name that `bytes` are, as [`std::ffi::OsStr::as_encoded_bytes`] gives them: any at all on
 /// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
@@ -29,9 +30,17 @@ pub fn os(bytes: &[u8]) -> Cow<'_, OsStr> {
     borrowed(bytes).map_or_else(|| from_bytes(bytes.to_vec()).into(), Cow::Borrowed)
 }
 
-/// Whether the system takes a name for one that is not to be shown.
+/// What the names of our own work in progress end in; they begin with a dot.
+pub const PART: &str = ".maia-part";
+
+/// Whether something is called as our own work in progress is.
+pub fn is_part(name: &[u8]) -> bool {
+    name.first() == Some(&b'.') && name.ends_with(PART.as_bytes())
+}
+
+/// Whether a name is not to be shown: the system takes it for hidden, or it is work in progress.
 pub fn is_hidden(name: &[u8]) -> bool {
-    crate::can::DOTS_HIDE && name.first() == Some(&b'.')
+    name.first() == Some(&b'.') && (crate::can::DOTS_HIDE || is_part(name))
 }
 
 /// Why nothing here can be called by a name.
@@ -69,37 +78,12 @@ pub fn unfit(name: &OsStr) -> Option<Unfit> {
     crate::sys::disk::unfit(name)
 }
 
-/// Whether `mark` is not seen itself and only turns the direction of the text around it. It can
-/// have a name end in "gpj" that ends in "exe". Letters of a script that goes from right to left
-/// need none of them.
-pub fn turns_text(mark: char) -> bool {
-    matches!(
-        mark,
-        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
-/// `text` with every letter that is `odd` written out by its number: `<U+202E>`.
-pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
-    if !text.contains(&odd) {
-        return text;
-    }
-    let written = |letter| {
-        if odd(letter) {
-            format!("<U+{:04X}>", u32::from(letter))
-        } else {
-            letter.to_string()
-        }
-    };
-    text.chars().map(written).collect::<String>().into()
-}
-
 /// The name or the path of a file as it is shown to be read. What is not seen in it is written
 /// out: what turns text round, ends a line or is no letter at all. Only for the eyes: what is
 /// typed over, compared or copied is the name as it is.
 pub fn shown(name: impl AsRef<OsStr>) -> String {
     let ends_line = |letter| matches!(letter, '\u{2028}' | '\u{2029}');
-    let odd = |letter: char| letter.is_control() || turns_text(letter) || ends_line(letter);
+    let odd = |letter: char| letter.is_control() || turns(letter) || ends_line(letter);
     spelled(name.as_ref().to_string_lossy(), odd).into_owned()
 }
 
@@ -403,5 +387,12 @@ mod tests {
         // Without its backslash within the quotes, fish finds no quote in there that ends them.
         let word = shell_word(r"x\'; touch gone; #");
         assert_eq!(word, r"'x'\\''\''; touch gone; #'");
+    }
+
+    #[test]
+    fn work_in_progress_is_hidden_on_every_system() {
+        assert!(is_hidden(b".film.mkv.1a-2.maia-part"));
+        assert_eq!(is_hidden(b".film.mkv"), crate::can::DOTS_HIDE);
+        assert!(!is_hidden(b"film.maia-part") && !is_hidden(b"film.mkv") && !is_hidden(b""));
     }
 }
