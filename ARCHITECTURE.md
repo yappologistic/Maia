@@ -87,7 +87,8 @@ write but their own result, as far as the kernel can do that. They can still rea
 The one that plays sound has to reach the desktop, so it gets samples and never the file. Thumbnailers
 that other programs installed are the exception, since some of them build a sandbox of their own. Git
 runs without the hooks, filters and programs that a repository brings with it, until the person was
-shown them and agreed.
+shown them and agreed. `maia-git/src/guard.rs` finds these programs, and `reach.rs` what would have git call
+another computer.
 
 **The window answers.** Nothing on the thread that draws takes longer than a frame, and work that a
 person no longer waits for is cancelled.
@@ -104,6 +105,9 @@ version since 0.1 wrote them.
   of it. `frame.rs` works out where everything lies; drawing, dragging and keys all read it there.
 - `list/` has one module for each way to show a list. All of them ask `flow.rs` where an item is.
 - `dialog.rs` is the trait of what opens over the window, `popup.rs` are menus.
+- `git/` has the pages of git and GitHub: `page/` is what a tab holds, with `history/`, `changes/` and `reader/`,
+  the commit or comparison beside them. `parts.rs` has what their lists and bars share.
+- `terminal/` draws the shells of `maia-term` and gives them the keys. What Maia keeps for itself is in `keys.rs`.
 - `scenes.rs` puts the window into the states that pictures and tests look at.
 
 ## Adding to it
