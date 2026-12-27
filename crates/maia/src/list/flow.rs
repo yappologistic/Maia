@@ -163,10 +163,6 @@ impl Flow {
     pub fn corner(&self, place: usize) -> Option<(f64, f32)> {
         let [top, _] = self.span(place)?;
         let column = (place - self.run_of(place)?.places.start) % self.sizes.across;
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "no list is that many items wide"
-        )]
         Some((top, column as f32 * self.sizes.wide))
     }
 
@@ -177,11 +173,6 @@ impl Flow {
         let above = self.runs.iter().take(above).rev().find(full);
         let run = above.or_else(|| self.runs.iter().find(full))?;
         let from = run.top + self.head_of(run);
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a number that is too large or below zero becomes the nearest there is"
-        )]
         let [row, column] = [
             (down - from) / f64::from(self.sizes.high),
             f64::from(across / self.sizes.wide.max(1.0)),
@@ -244,11 +235,6 @@ impl Flow {
     /// runs in order.
     pub fn touched(&self, [left, right]: [f32; 2], [top, bottom]: [f64; 2]) -> Vec<Range<usize>> {
         let wide = self.sizes.wide.max(1.0);
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a number that is too large or below zero becomes the nearest there is"
-        )]
         let column = |x: f32| (x / wide).floor().max(0.0) as usize;
         let columns = column(left)..(column(right) + 1).min(self.sizes.across);
         let mut found = Vec::new();
@@ -264,11 +250,6 @@ impl Flow {
                 break;
             }
             let from = run.top + self.head_of(run);
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "a number that is too large or below zero becomes the nearest there is"
-            )]
             let row = |y: f64| ((y - from) / f64::from(self.sizes.high)).floor().max(0.0) as usize;
             if bottom < from {
                 continue;

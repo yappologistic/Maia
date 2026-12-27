@@ -24,9 +24,7 @@ impl Notches {
         self.rest = (self.rest + by).clamp(-8.0, 8.0);
         let whole = self.rest.trunc();
         self.rest -= whole;
-        #[expect(clippy::cast_possible_truncation, reason = "eight at most")]
-        let whole = whole as i32;
-        whole
+        whole as i32
     }
 }
 

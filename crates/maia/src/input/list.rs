@@ -133,10 +133,6 @@ fn step_of(key: &Key, tab: &Tab, laid: &Laid, room: [f32; 2]) -> Option<Step> {
     } else {
         ([Key::Up, Key::Down], [Key::Left, Key::Right])
     };
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a screen has not that many rows"
-    )]
     let page = {
         let long = if laid.along { room[0] } else { room[1] };
         ((long / laid.sizes.high) as isize - 1).max(1)

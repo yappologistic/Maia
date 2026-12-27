@@ -10,7 +10,8 @@ Use the **Bug report** issue form. It asks for:
 
 - Maia's version (`maia --version`, or About Maia in the command palette) and how you
   installed it.
-- Your distribution, desktop, and whether it runs Wayland or X11.
+- Your system: which Windows or macOS, or your distribution, its desktop, and whether it runs
+  Wayland or X11.
 - What you did, what you expected and what happened. Steps that make it happen again
   are worth more than anything else.
 - A screenshot or a short recording if it's about how something looks or moves. Check

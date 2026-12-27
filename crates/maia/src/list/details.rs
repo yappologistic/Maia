@@ -379,7 +379,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         body = body.opacity(0.5);
     }
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
-    let body = handled(app, panel.id, tab, id, body, chosen);
+    let body = handled(panel.id, id, body, chosen);
     rune::row().h(high).w_full().px(EDGE).child(body)
 }
 
@@ -503,10 +503,6 @@ fn usage(app: &App, tab: &Tab, id: u32, ink: rune::Color) -> Option<El> {
     Some(maia_ui::meter(&app.look, share(bytes, all), c.accent))
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "it is drawn a hundred points wide"
-)]
 fn share(part: u64, whole: u64) -> f32 {
     if whole == 0 {
         0.0

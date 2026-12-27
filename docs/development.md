@@ -4,7 +4,7 @@
 
 You need the Rust that `rust-toolchain.toml` names (rustup fetches it) and a C linker. Maia needs
 no libraries with headers. Tests of some engines use the programs that Maia runs itself; each says which one is
-missing: `git`, `bsdtar`, `7z`, `ffmpeg`, `pdftoppm`, `sqlite3`.
+missing: `git`, `bsdtar`, `7z`, `ffmpeg`, poppler, `sqlite3`, ImageMagick, `exiv2`, LibreOffice.
 
 ```sh
 cargo run --release        # the program
@@ -23,7 +23,7 @@ quick from the start.
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | lints, with the strict ones on |
 | `cargo clippy --workspace -- -D warnings` | the same for the program as it is released |
 | `cargo test --workspace` | behaviour |
-| `cargo xtask tidy` | what the others cannot see: private text, hidden characters, programs that are run past `maia_base::tool`, colours outside the themes, the order of the crates, workflows |
+| `cargo xtask tidy` | what the others cannot see: private text, hidden characters, programs that are run past `maia_base::tool`, colours outside the themes, the names of systems outside `sys`, files that are too long, the order of the crates, workflows |
 
 Tests work in folders of their own, on invented files. They never read the real home folder, open a
 window, or use the network. A test of the window builds the whole app without a screen, presses real keys
@@ -45,8 +45,8 @@ invented files only. Set `HOME` to a folder made for it.
 
 ## Measuring
 
-Measure before and after, on the same files, and say how. The engines have benches
-(`cargo bench -p maia-fs`). For the window, `--snap` prints how long frames took.
+Measure before and after, on the same files, and say how. `cargo bench -p maia-fs -- FOLDER` times the parts
+of a list. For the window, `--snap` prints how long frames took.
 
 ## Dependencies
 

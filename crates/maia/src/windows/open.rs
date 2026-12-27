@@ -22,12 +22,9 @@ impl App {
             Command::OpenInNewWindow => {
                 let places = self.places_chosen(MOST).into_iter();
                 // A window on a file is one on its folder, with the file chosen.
-                let mut places: Vec<PathBuf> = places
+                let places: Vec<PathBuf> = places
                     .map(|mut place| place.cursor.take().unwrap_or(place.path))
                     .collect();
-                if places.is_empty() {
-                    places.push(self.tab().path.clone());
-                }
                 self.window_on(&places);
             }
             Command::OpenTabInWindow => {

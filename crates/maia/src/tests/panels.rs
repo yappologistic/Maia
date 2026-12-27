@@ -109,6 +109,26 @@ fn a_view_is_kept_for_a_folder_for_all_below_it_or_for_every_one() {
 }
 
 #[test]
+fn the_shown_folder_opens_in_a_tab_when_nothing_is_chosen() {
+    let mut stage = Stage::new(&["Work/a.txt"]);
+    stage.go("Work");
+    stage.run(Command::OpenInNewTab);
+    let tabs = tabs(&mut stage);
+    assert_eq!(tabs, [["Work", "Work"]]);
+}
+
+#[test]
+fn copying_to_the_other_panel_says_when_there_is_none() {
+    for command in [Command::CopyToOther, Command::MoveToOther] {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.select(&["a.txt"]);
+        assert!(!stage.app().can(command));
+        stage.run(command);
+        assert!(stage.shows("There is no other panel"), "{command:?}");
+    }
+}
+
+#[test]
 fn windows_are_opened_for_what_is_chosen() {
     let mut stage = two_tabs();
     let out = stage.folder.path().join("window.out");

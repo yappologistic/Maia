@@ -1,6 +1,7 @@
 //! GVFS, through `gio`: listing, mounting with its questions, and the folders.
 
 use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -134,41 +135,8 @@ impl Network {
         let (Some(mut out), Some(mut err)) = streams else {
             return Err("gio cannot be talked to".into());
         };
-        let mut complaint = String::new();
-        let (mut is_out_open, mut is_err_open) = (true, true);
-        while is_out_open || is_err_open {
-            let left = talk.until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err("The server didn't answer".into());
-            }
-            let timeout = Timespec::try_from(left).ok();
-            let mut waiting = Vec::with_capacity(2);
-            if is_out_open {
-                waiting.push(PollFd::new(&out, PollFlags::IN));
-            }
-            if is_err_open {
-                waiting.push(PollFd::new(&err, PollFlags::IN));
-            }
-            let ready: Vec<bool> = match poll(&mut waiting, timeout.as_ref()) {
-                Ok(_) => waiting
-                    .iter()
-                    .map(|stream| !stream.revents().is_empty())
-                    .collect(),
-                Err(rustix::io::Errno::INTR) => continue,
-                Err(error) => return Err(say::error(&std::io::Error::from(error)).into()),
-            };
-            let mut ready = ready.into_iter();
-            if is_out_open && ready.next() == Some(true) {
-                is_out_open = read(&mut out, &mut talk.unanswered);
-                talk.answer()?;
-            }
-            if is_err_open && ready.next() == Some(true) {
-                is_err_open = read(&mut err, &mut complaint);
-            }
-            if talk.unanswered.len() + complaint.len() > MOST_SAID {
-                return Err("gio says too much".into());
-            }
-        }
+        let complaint = talk.hear(&mut out, &mut err)?;
+        // Nothing more is said to it.
         drop(talk);
         let status = running.child.wait().map_err(|error| say::error(&error))?;
         if status.success() || complaint.contains("already mounted") {
@@ -210,6 +178,51 @@ struct Talk<'a> {
 }
 
 impl Talk<'_> {
+    /// Listens until both streams end, and answers what is asked on `out`. Gives what was said on
+    /// `err`.
+    fn hear(
+        &mut self,
+        out: &mut (impl Read + AsFd),
+        err: &mut (impl Read + AsFd),
+    ) -> Result<String, Failure> {
+        let mut complaint = String::new();
+        let (mut is_out_open, mut is_err_open) = (true, true);
+        while is_out_open || is_err_open {
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err("The server didn't answer".into());
+            }
+            let timeout = Timespec::try_from(left).ok();
+            let mut waiting = Vec::with_capacity(2);
+            if is_out_open {
+                waiting.push(PollFd::new(out, PollFlags::IN));
+            }
+            if is_err_open {
+                waiting.push(PollFd::new(err, PollFlags::IN));
+            }
+            let ready: Vec<bool> = match poll(&mut waiting, timeout.as_ref()) {
+                Ok(_) => waiting
+                    .iter()
+                    .map(|stream| !stream.revents().is_empty())
+                    .collect(),
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(say::error(&std::io::Error::from(error)).into()),
+            };
+            let mut ready = ready.into_iter();
+            if is_out_open && ready.next() == Some(true) {
+                is_out_open = read(out, &mut self.unanswered);
+                self.answer()?;
+            }
+            if is_err_open && ready.next() == Some(true) {
+                is_err_open = read(err, &mut complaint);
+            }
+            if self.unanswered.len() + complaint.len() > MOST_SAID {
+                return Err("gio says too much".into());
+            }
+        }
+        Ok(complaint)
+    }
+
     /// Answers when what it said ends with a question.
     fn answer(&mut self) -> Result<(), Failure> {
         let said = self.unanswered.trim_end_matches(' ');

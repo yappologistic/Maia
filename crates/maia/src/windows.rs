@@ -1,4 +1,4 @@
-//! Windows, layouts, and Maia itself: installing it, keeping it up to date, getting to know it.
+//! More windows of Maia, and layouts: panels with their tabs, kept under a name.
 
 mod layouts;
 mod open;

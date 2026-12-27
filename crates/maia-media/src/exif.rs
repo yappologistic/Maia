@@ -29,7 +29,7 @@ pub enum Turn {
 
 impl Turn {
     /// The turn an orientation number stands for; anything but 1 to 8 is upright.
-    pub fn from_number(number: u16) -> Self {
+    pub(crate) fn from_number(number: u16) -> Self {
         match number {
             2 => Self::Mirrored,
             3 => Self::HalfTurn,

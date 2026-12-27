@@ -102,7 +102,6 @@ impl<'a> Slider<'a> {
             .radius(look.corner(6.0))
             .touch_drag_axis(true)
             .on_step(move |state: &mut S, steps, tx: &mut Tx| {
-                #[expect(clippy::cast_precision_loss, reason = "steps are a few")]
                 let to = now + steps as f32 * step;
                 stepped(state, to.clamp(least, most), true, tx);
             })

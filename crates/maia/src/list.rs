@@ -1,4 +1,5 @@
-//! The list of a panel: how its items are drawn, and what the pointer does to them.
+//! The list of a panel: how its items are drawn. What a click on one does is in [`crate::pointer`],
+//! and what a key does in [`crate::input`].
 
 pub mod band;
 mod bars;
@@ -390,7 +391,7 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
 
 /// `el` with everything the pointer can do to the item `id`. `drags` says whether a drag that
 /// begins on it carries the item, and does not choose others.
-pub fn handled(app: &App, panel: Id, tab: &Tab, id: u32, el: El, drags: bool) -> El {
+pub fn handled(panel: Id, id: u32, el: El, drags: bool) -> El {
     let el = el
         .on_pressing_change(move |app: &mut App, down, tx: &mut Tx| {
             if down {
@@ -401,7 +402,6 @@ pub fn handled(app: &App, panel: Id, tab: &Tab, id: u32, el: El, drags: bool) ->
         .on_double_press(move |app: &mut App, tx: &mut Tx| app.item_opened(panel, id, tx))
         .on_middle_press(move |app: &mut App, tx: &mut Tx| app.item_middle(panel, id, tx))
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.item_menu(panel, id, tx));
-    let _ = (app, tab);
     if drags {
         crate::files::carries(el, panel, id)
     } else {

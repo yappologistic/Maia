@@ -1,4 +1,4 @@
-//! The path of a panel: folders to press, or a field to type one.
+//! The path of a panel: folders to press.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -220,19 +220,20 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         .grow(1.0)
         .min_w(REST)
         .label("Type a path")
-        .on_press(move |app: &mut App, tx: &mut Tx| app.edit_path(id, tx));
+        .on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id));
     row.children(ribbon).children((!is_tight).then_some(rest))
 }
 
 /// The ribbon that adds the folder of `panel` to the bookmarks and takes it away again. Where the
-/// folder is none yet it is seen while the pointer is on the path.
+/// folder is none yet it is seen while the pointer is on the path; one that is in the sidebar
+/// already is not offered.
 fn ribbon(app: &App, panel: &Panel) -> Option<El> {
     let tab = panel.tab();
     let has_place = app.sidebar.places.iter().any(|it| it.path == tab.path);
-    if !tab.is_real() || has_place {
+    let is_on = app.saved.bookmarks.contains(&tab.path);
+    if !tab.is_real() || has_place && !is_on {
         return None;
     }
-    let is_on = app.saved.bookmarks.contains(&tab.path);
     let (icon, label) = if is_on {
         (&icons::BOOKMARK_FILLED, "Remove Bookmark")
     } else {
@@ -273,7 +274,7 @@ fn plain(app: &App, panel: &Panel, room: f32) -> El {
         .child(text.shrink());
     let own = path.clone();
     look.answers(row, None)
-        .on_press(move |app: &mut App, tx: &mut Tx| app.edit_path(id, tx))
+        .on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id))
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
             app.crumb_menu(id, own.clone(), tx);
         })

@@ -689,7 +689,7 @@ commands! {
     CheckUpdates, "check_updates", General, "Check for Updates",
         "Ask GitHub whether a newer Maia is out, and update from Options.", [];
     ChooseTheme, "choose_theme", General, "Choose Theme",
-        "See every color theme side by side, with its code colors, and pick one.", [];
+        "See every colour theme side by side, with its code colours, and pick one.", [];
     MainMenu, "main_menu", General, "Main Menu",
         "Open the main menu.", ["F10"];
     QuickMenu, "quick_menu", General, "Quick Menu",

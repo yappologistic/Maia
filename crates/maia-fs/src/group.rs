@@ -79,11 +79,11 @@ pub const MONTHS: [&str; 12] = [
 ];
 
 /// What the items without one are under when grouped by tag.
-pub const NO_TAGS: &str = "No tags";
+const NO_TAGS: &str = "No tags";
 /// What pictures without a date are under.
-pub const NO_DATE: &str = "No date";
+const NO_DATE: &str = "No date";
 /// What files that say nothing of where they came from are under.
-pub const NO_ORIGIN: &str = "Unknown";
+const NO_ORIGIN: &str = "Unknown";
 
 /// The group of one item.
 enum Label {

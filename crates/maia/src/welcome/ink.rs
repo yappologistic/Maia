@@ -64,11 +64,6 @@ impl Ink {
     /// The ink over `room`, on a screen with `density` pixels to a point.
     pub fn over(&self, look: &Look, room: [f32; 2], density: f32) -> El {
         let side = DOT / density.max(0.1);
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "between one and `MOST`"
-        )]
         let [across, down] = room.map(|long| (long / side).ceil().clamp(1.0, MOST as f32) as u32);
         self.want(Some(Sheet {
             across,
@@ -159,11 +154,6 @@ fn print(shared: &Shared, dots: &Pixels) {
 
 /// The dots of `sheet` at `time`, in white of the strength each has. `cloud` is only kept to be
 /// used again.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "places on a small sheet"
-)]
 fn picture(sheet: Sheet, time: f32, cloud: &mut Vec<f32>) -> Vec<u8> {
     let (across, down) = (sheet.across as usize, sheet.down as usize);
     // Worked out at every other dot and in between by its neighbours: a quarter of the work, and
@@ -233,10 +223,6 @@ fn layered(mut x: f32, mut y: f32, layers: u32) -> f32 {
 fn noise(x: f32, y: f32) -> f32 {
     let (left, top) = (x.floor(), y.floor());
     let (u, v) = (eased(0.0, 1.0, x - left), eased(0.0, 1.0, y - top));
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a small sheet and two minutes"
-    )]
     let (left, top) = (left as i32, top as i32);
     let upper = between(corner(left, top), corner(left + 1, top), u);
     let lower = between(corner(left, top + 1), corner(left + 1, top + 1), u);
