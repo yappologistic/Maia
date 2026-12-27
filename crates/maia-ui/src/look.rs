@@ -74,17 +74,21 @@ impl Look {
 
     /// Text that says more about `el` once the pointer rests on it, when that is wanted.
     pub fn helped(&self, el: El, more: impl Into<String>) -> El {
-        if self.tooltips { el.help(more) } else { el }
+        self.helped_with(el, more, &[])
+    }
+
+    /// The same with the keys that do it, as this system writes them.
+    pub(crate) fn helped_with(&self, el: El, more: impl Into<String>, keys: &[String]) -> El {
+        if self.tooltips {
+            el.help(more).help_keys(keys.iter().map(|key| cap(key)))
+        } else {
+            el
+        }
     }
 
     /// Text that says what `el` is once the pointer rests on it, and to a screen reader always.
     pub fn told(&self, el: El, what: &str, keys: &[String]) -> El {
-        let el = self.helped(el.label(what), what);
-        if keys.is_empty() || !self.tooltips {
-            el
-        } else {
-            el.help_keys(keys.iter().map(|key| cap(key)))
-        }
+        self.helped_with(el.label(what), what, keys)
     }
 }
 

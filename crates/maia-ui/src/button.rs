@@ -154,10 +154,8 @@ impl<'a> Button<'a> {
             .children(sign)
             .child(words)
             .children((!self.caps.is_empty()).then(|| key_caps(look, &self.caps)));
-        if let Some(help) = self.help.filter(|_| look.tooltips) {
-            button = button
-                .help(help)
-                .help_keys(self.keys.iter().map(String::as_str));
+        if let Some(help) = self.help {
+            button = look.helped_with(button, help, &self.keys);
         }
         match self.press {
             Some(press) if !still => look.answers(button, ground).on_press(press),
