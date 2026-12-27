@@ -6,7 +6,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 
 use maia_base::folder::Folder;
-use rustix::fs::{AtFlags, FileType, Gid, Mode, RawMode, Uid, chmodat, chownat, statat};
+use rustix::fs::{AtFlags, FileType, Gid, Mode, RawMode, Uid, chmodat, chownat, fstat, statat};
 
 use crate::permissions::Rights;
 
@@ -31,6 +31,13 @@ impl Held {
         let mode = u32::from(about.st_mode) & 0o7777;
         let rights = [mode, about.st_uid, about.st_gid];
         Ok((FileType::from_raw_mode(about.st_mode), rights))
+    }
+
+    /// Whether it is a folder where another disk begins.
+    pub(crate) fn is_mounted(&self) -> bool {
+        let above = fstat(&self.folder).map(|about| about.st_dev);
+        let own = statat(&self.folder, &self.name, AtFlags::SYMLINK_NOFOLLOW);
+        above != own.map(|about| about.st_dev)
     }
 
     /// The folder that it is.

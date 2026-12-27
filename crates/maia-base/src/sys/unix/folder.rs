@@ -81,7 +81,12 @@ impl Folder {
 
     /// Whether another disk begins here.
     pub fn is_mounted(&self) -> bool {
-        system::is_mounted(self.as_fd())
+        Self::is_mounted_at(self)
+    }
+
+    /// The same of the folder that `held` was opened to hold on to.
+    pub fn is_mounted_at(held: impl AsFd) -> bool {
+        system::is_mounted(held.as_fd())
     }
 
     /// Whether it is marked as one not to show, whatever it is called.

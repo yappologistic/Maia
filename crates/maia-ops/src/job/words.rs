@@ -111,7 +111,7 @@ impl Label {
 }
 
 /// One thing by its name, several by their number: "notes.txt", "3 items".
-pub fn named<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> String {
+pub fn named(paths: impl IntoIterator<Item = impl AsRef<Path>>) -> String {
     let mut paths = paths.into_iter();
     match (paths.next(), paths.next()) {
         (Some(one), None) => name_of(one),

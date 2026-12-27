@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use maia_config::Command;
-use maia_ui::Item;
+use maia_ui::{Entry, Item};
 use rune::{Icon, Tx};
 
 use crate::app::App;
@@ -185,10 +185,7 @@ impl Lines {
         if !inner.items.iter().any(Item::is_live) {
             return self;
         }
-        let mut item = Item::act(name).signed(icon);
-        if let Item::Act { more, .. } = &mut item {
-            *more = true;
-        }
+        let item = Item::act(name).signed(icon).with(|entry| entry.more = true);
         self.add(item, Act::More(Rc::new(inner)), "")
     }
 
@@ -229,7 +226,7 @@ impl Lines {
         };
         for pin in pins {
             if let Some((item, line)) = self.known_as(pin) {
-                top.add(told(item, Some(true)), line.act, &line.id);
+                top.add(item.pinned(Some(true)), line.act, &line.id);
             }
         }
         top.rule();
@@ -245,7 +242,7 @@ impl Lines {
                         Act::More(inner) => Act::More(Rc::new(inner.told(pins))),
                         act => act.clone(),
                     };
-                    top.add(told(item.clone(), can.then_some(false)), act, &line.id);
+                    top.add(item.clone().pinned(can.then_some(false)), act, &line.id);
                 }
             }
         }
@@ -257,7 +254,7 @@ impl Lines {
         let mut own = self.clone();
         for (item, line) in own.items.iter_mut().zip(&mut own.deeds) {
             let can = !line.id.is_empty();
-            *item = told(item.clone(), can.then(|| pins.contains(&line.id)));
+            *item = item.clone().pinned(can.then(|| pins.contains(&line.id)));
             if let Act::More(inner) = &line.act {
                 line.act = Act::More(Rc::new(inner.told(pins)));
             }
@@ -306,19 +303,16 @@ impl Lines {
         };
         for (_, item, line) in found.into_iter().take(FOUND) {
             let pinned = (self.pins && !line.id.is_empty()).then(|| pins.contains(&line.id));
-            lines.add(told(item, pinned), line.act, &line.id);
+            lines.add(item.pinned(pinned), line.act, &line.id);
         }
         lines
     }
 
     fn gather(&self, typed: &Typed, inside: &str, found: &mut Vec<(i32, Item, Line)>) {
         for (item, line) in self.pairs() {
-            let Item::Act { label, sign, .. } = item else {
+            let Some(Entry { label, sign, .. }) = item.entry().filter(|entry| !entry.off) else {
                 continue;
             };
-            if !item.is_live() {
-                continue;
-            }
             if let Act::More(inner) = &line.act {
                 let inside = if inside.is_empty() {
                     label.clone()
@@ -329,8 +323,8 @@ impl Lines {
                 inner.gather(typed, &inside, found);
                 // One without a sign shows that of the menu it is in.
                 for (_, item, _) in found.iter_mut().skip(from) {
-                    if let Item::Act { sign: own, .. } = item {
-                        *own = own.take().or_else(|| sign.clone());
+                    if let Item::Act(own) = item {
+                        own.sign = own.sign.take().or_else(|| sign.clone());
                     }
                 }
                 continue;
@@ -353,28 +347,15 @@ impl Lines {
 /// `item` of the menu that `within` opens, for a place outside of it: with the name of that menu
 /// beside it, and its sign when it has none.
 fn from_within(item: Item, within: &Item) -> Item {
-    let Item::Act { label, sign, .. } = within else {
+    let Some(within) = within.entry() else {
         return item;
     };
-    let mut item = item;
-    if let Item::Act {
-        note, sign: own, ..
-    } = &mut item
-    {
-        if note.is_empty() {
-            note.clone_from(label);
+    item.with(|entry| {
+        if entry.note.is_empty() {
+            entry.note.clone_from(&within.label);
         }
-        *own = own.take().or_else(|| sign.clone());
-    }
-    item
-}
-
-/// `item` that says whether it is pinned, or that it cannot be.
-fn told(mut item: Item, is: Option<bool>) -> Item {
-    if let Item::Act { pinned, .. } = &mut item {
-        *pinned = is;
-    }
-    item
+        entry.sign = entry.sign.take().or_else(|| within.sign.clone());
+    })
 }
 
 #[cfg(test)]
@@ -385,8 +366,8 @@ mod tests {
         let name = |item: &Item| match item {
             Item::Rule => "-".to_owned(),
             Item::Head(name) => format!("[{name}]"),
-            Item::Act { label, note, .. } if note.is_empty() => label.clone(),
-            Item::Act { label, note, .. } => format!("{label} ({note})"),
+            Item::Act(entry) if entry.note.is_empty() => entry.label.clone(),
+            Item::Act(entry) => format!("{} ({})", entry.label, entry.note),
         };
         lines.items.iter().map(name).collect()
     }
@@ -445,9 +426,9 @@ mod tests {
         assert_eq!(found("op"), ["Open", "Properties"]);
         assert_eq!(found("nothing"), [""; 0]);
         // The letters that were looked for are lit, those of the menu it is in are not.
-        let lit = |typed: &str| match &sample().find(typed, &[]).items[0] {
-            Item::Act { found, .. } => found.clone(),
-            _ => Vec::new(),
+        let lit = |typed: &str| {
+            let found = sample().find(typed, &[]);
+            found.items[0].entry().unwrap().found.clone()
         };
         assert_eq!(lit("comp tar"), [0, 1, 2]);
         assert_eq!(lit("compress"), [0; 0]);

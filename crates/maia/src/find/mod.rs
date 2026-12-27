@@ -54,7 +54,10 @@ pub use versions::show as show_versions;
 impl App {
     pub(crate) fn run_find(&mut self, command: Command, tx: &mut Tx) -> bool {
         match command {
-            Command::SearchEverywhere => everywhere::open(self),
+            Command::SearchEverywhere => {
+                let text = self.tab().not_found().unwrap_or_default().to_owned();
+                self.search_everywhere(&text);
+            }
             Command::ContentSearch => self.toggle_contents(tx),
             Command::CodeSearch => code::open(self, false),
             Command::FindTodos => code::open(self, true),
@@ -180,7 +183,7 @@ impl App {
         if !tab.is_real() || self.is_trash(tab) {
             return None;
         }
-        let targets = tab.choice.targets(&tab.view);
+        let targets = tab.meant();
         let [id] = targets.as_slice() else {
             return None;
         };
@@ -207,6 +210,11 @@ impl App {
                     .ask(question)
             },
         ))
+    }
+
+    /// Opens Search Everywhere with `text` typed.
+    pub fn search_everywhere(&mut self, text: &str) {
+        everywhere::open_with(self, text);
     }
 
     /// Shows `path` in its folder, or the folder that it is.

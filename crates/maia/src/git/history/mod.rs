@@ -27,6 +27,10 @@ use super::reader::{Reader, Told};
 /// What the keyboard goes past with a page before the list was drawn.
 const PAGE: usize = 12;
 
+/// When this many commits more were read than there were above the one that the keyboard was at,
+/// it is gone: one that was amended, or on a branch that was deleted.
+const NEWER: usize = 1_000;
+
 /// Where the keyboard is in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Spot {
@@ -72,6 +76,8 @@ pub struct History {
     version: u64,
     /// The rows in sight.
     page: usize,
+    /// The place after the last commit in sight.
+    last: usize,
     /// The row to bring in sight at the next chance.
     reveals: Option<usize>,
     is_side: bool,
@@ -106,6 +112,7 @@ impl History {
             known: Known::default(),
             version: 0,
             page: PAGE,
+            last: 0,
             reveals: None,
             is_side,
             tips: None,
@@ -195,18 +202,16 @@ impl History {
     /// Finds the row that the keyboard was at, or the first commit.
     fn find_spot(&mut self) {
         let found = match &self.spot {
-            Spot::Changes if self.has_changes_row() => Some(0),
-            Spot::Changes => None,
-            Spot::Commit(hash) => {
-                // The row it was at first; then all that is there.
-                let is_it = |row: &usize| self.commit_at(*row).is_some_and(|it| it.hash() == hash);
-                let near = [self.at, self.at + 1, self.at.saturating_sub(1)];
-                let near = near.into_iter().find(is_it);
-                near.or_else(|| (0..self.rows()).find(is_it))
-            }
+            Spot::Changes if self.has_changes_row() => Found::At(0),
+            Spot::Changes => Found::Nowhere,
+            Spot::Commit(hash) if hash.is_empty() => Found::Nowhere,
+            Spot::Commit(hash) => self.row_of(hash),
         };
-        if let Some(at) = found {
-            self.at = at;
+        let log = self.browser.log();
+        if let Found::At(row) = found {
+            self.at = row;
+        } else if found == Found::NotYet && log.is_graph() && log.len() < self.at + NEWER {
+            // It may be among those that are still to come.
         } else if self.reader.is_none()
             || !self.is_inside
             || self.spot == Spot::Commit(String::new())
@@ -215,6 +220,20 @@ impl History {
             if let Some(commit) = self.commit_at(self.at) {
                 self.spot = Spot::Commit(commit.hash().to_owned());
             }
+        }
+    }
+
+    /// The row of the commit called `hash`.
+    fn row_of(&self, hash: &str) -> Found {
+        // Most often it is where it was, or next to that.
+        let is_it = |row: &usize| self.commit_at(*row).is_some_and(|it| it.hash() == hash);
+        let near = [self.at, self.at + 1, self.at.saturating_sub(1)];
+        if let Some(row) = near.into_iter().find(is_it) {
+            return Found::At(row);
+        }
+        match self.browser.log().find(hash) {
+            Found::At(at) => Found::At(self.above() + at),
+            other => other,
         }
     }
 
@@ -263,9 +282,7 @@ impl History {
     /// In a wide panel the commit that the keyboard is at is always beside the list. True when
     /// that has changed.
     pub fn follow(&mut self) -> bool {
-        let is_comparing =
-            self.behind.is_some() || self.reader.as_ref().is_some_and(|it| it.told().is_none());
-        if self.is_inside || is_comparing || self.spot == Spot::Changes {
+        if self.is_inside || self.is_comparing() || self.spot == Spot::Changes {
             return false;
         }
         let before = self.reader.as_ref().and_then(Reader::told);
@@ -345,7 +362,7 @@ impl History {
 
     /// Reads everything anew: a branch has moved, or the person asks for it.
     pub fn reload(&mut self) {
-        self.browser.reload();
+        self.browser.reload(self.at.max(self.last) + list::AHEAD);
     }
 
     /// Shows changes side by side or not.
@@ -388,7 +405,7 @@ impl History {
             self.reader = Some(behind);
             return true;
         }
-        let is_comparing = self.reader.as_ref().is_some_and(|it| it.told().is_none());
+        let is_comparing = self.is_comparing();
         if is_comparing {
             self.reader = None;
         }

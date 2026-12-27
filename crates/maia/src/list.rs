@@ -11,7 +11,7 @@ pub mod named;
 mod names;
 mod nothing;
 mod ribbon;
-mod tiles;
+pub mod tiles;
 mod zoom;
 
 use std::path::Path;
@@ -142,9 +142,16 @@ pub fn key(tab: &Tab) -> String {
     }
 }
 
-/// The key of an item in the list of the tab.
-pub fn item_key(id: u32) -> String {
-    format!("i{id}")
+/// The key of the item `id` of the tab numbered `tab`. No other panel or column has the same: a
+/// menu hangs from it.
+pub fn item_key(tab: u64, id: u32) -> String {
+    format!("i{tab}-{id}")
+}
+
+/// The item whose key this is.
+pub fn item_with_key(key: &str) -> Option<u32> {
+    let (_, id) = key.strip_prefix('i')?.split_once('-')?;
+    id.parse().ok()
 }
 
 /// The list of `panel` in `room`.
@@ -194,6 +201,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             }
         })
         .child(content)
+        .children(app.hand(id, room))
         .children(ribbon::ribbon(app, panel, room, zoom::titles(tab, look)))
         .children(bands)
 }
@@ -392,7 +400,9 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
                     tab.across.snap([-at.offset[0], 0.0]);
                 }
             }
-            // Nothing drawn depends on it: the list moves by itself.
+            // Nothing drawn depends on it but the cards of a folder, which go back: the list moves
+            // by itself.
+            app.inspect.hands.leave();
             app.ribbon_moved(on, &at);
             tx.live_only();
         });

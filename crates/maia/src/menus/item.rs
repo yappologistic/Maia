@@ -68,6 +68,12 @@ const COPY_AS: [(Command, &str); 6] = [
     (Command::CopyWebLink, "Web Link"),
 ];
 
+const SEND: [(Command, &str); 3] = [
+    (Command::SendToPhone, "To a Phone…"),
+    (Command::Email, "By Email"),
+    (Command::Print, "To a Printer…"),
+];
+
 impl App {
     /// The menu of what is chosen.
     pub(super) fn item_lines(&self) -> Lines {
@@ -128,21 +134,40 @@ impl App {
 
     fn file_lines(&self, lines: &mut Lines, chosen: &Chosen) {
         self.signs_of(lines);
+        self.open_lines(lines, chosen);
+        self.own_actions(lines, false);
+        lines.rule();
+        self.bring_lines(lines, chosen);
+        lines.rule();
+        self.change_lines(lines, chosen);
+        lines
+            .more("Tags", Some(&icons::TAG), self.tag_lines())
+            .more("Send", Some(&icons::SEND), self.named_lines(&SEND, true));
+        lines.rule();
+        self.keep_lines(lines, chosen);
+        lines
+            .rule()
+            .offer_all(self, &[Command::DeletePermanent, Command::Properties]);
+    }
+
+    /// What opens it, and where.
+    fn open_lines(&self, lines: &mut Lines, chosen: &Chosen) {
         lines.offer_all(self, &[Command::Activate]);
         if chosen.any(|one| !one.is_folder) {
             lines.more("Open With", Some(&icons::EXTERNAL_LINK), self.programs());
         }
         let inner = self.named_lines(&OPEN_IN, true);
-        lines.more("Open In", Some(&icons::APP_WINDOW), inner);
-        lines.offer_all(
-            self,
-            &[
-                Command::OpenInEditor,
-                Command::OpenLinkTarget,
-                Command::OpenWebLink,
-                Command::CompareFiles,
-            ],
-        );
+        lines
+            .more("Open In", Some(&icons::APP_WINDOW), inner)
+            .offer_all(
+                self,
+                &[
+                    Command::OpenInEditor,
+                    Command::OpenLinkTarget,
+                    Command::OpenWebLink,
+                    Command::CompareFiles,
+                ],
+            );
         let id = Command::OpenTerminal.info().id;
         let mut item = Item::act("Open Terminal Here").signed(sign(Command::OpenTerminal));
         let folder = self.folder_of_chosen();
@@ -150,15 +175,13 @@ impl App {
             item = item.keyed(crate::keys::caps(&self.keymap, Command::OpenTerminal));
         }
         lines.known(id, item, move |app, _| app.terminal_at(folder.clone()));
-        self.own_actions(lines, false);
-        lines.rule();
-        if chosen.one().is_some_and(|one| one.is_folder) && self.can(Command::Paste) {
-            lines.named(
-                self,
-                Command::Paste,
-                Some(sign(Command::Paste)),
-                "Paste Into Folder",
-            );
+    }
+
+    /// What brings files into it, and it to other folders.
+    fn bring_lines(&self, lines: &mut Lines, chosen: &Chosen) {
+        let paste = Command::Paste;
+        if chosen.one().is_some_and(|one| one.is_folder) && self.can(paste) {
+            lines.named(self, paste, Some(sign(paste)), "Paste Into Folder");
         }
         lines.offer_all(
             self,
@@ -170,31 +193,19 @@ impl App {
             ],
         );
         self.taking_copies(lines);
-        lines.rule();
-        self.change_lines(lines, chosen);
-        lines
-            .more("Tags", Some(&icons::TAG), self.tag_lines())
-            .more(
-                "Send",
-                Some(&icons::SEND),
-                self.named_lines(
-                    &[
-                        (Command::SendToPhone, "To a Phone…"),
-                        (Command::Email, "By Email"),
-                        (Command::Print, "To a Printer…"),
-                    ],
-                    true,
-                ),
-            )
-            .rule();
+    }
+
+    /// What keeps it at hand, and what else there is to know about it.
+    fn keep_lines(&self, lines: &mut Lines, chosen: &Chosen) {
         if chosen.is_folders() {
-            let known = Command::ToggleBookmark.info().id;
-            lines.known(known, self.bookmark_item(), |app, tx| {
-                app.run(Command::ToggleBookmark, tx);
-            });
+            self.bookmark_line(lines);
         }
         self.share_lines(lines);
-        let pinned = self.is_pinned_to_top();
+        let (icon, name) = if self.is_pinned_to_top() {
+            (&icons::PIN_OFF, "Unpin From Top")
+        } else {
+            (&icons::PIN, "Pin To Top")
+        };
         let mut more = Lines::new();
         more.offer_all(
             self,
@@ -205,20 +216,9 @@ impl App {
             ],
         );
         lines
-            .named(
-                self,
-                Command::PinToTop,
-                Some(if pinned { &icons::PIN_OFF } else { &icons::PIN }),
-                if pinned {
-                    "Unpin From Top"
-                } else {
-                    "Pin To Top"
-                },
-            )
+            .named(self, Command::PinToTop, Some(icon), name)
             .offer_all(self, &[Command::AddToShelf])
-            .more("More", Some(&icons::ELLIPSIS), more)
-            .rule()
-            .offer_all(self, &[Command::DeletePermanent, Command::Properties]);
+            .more("More", Some(&icons::ELLIPSIS), more);
     }
 
     /// What makes something else of files.
@@ -260,7 +260,7 @@ impl App {
     /// The folder that is chosen, or the one a chosen item is in.
     fn folder_of_chosen(&self) -> PathBuf {
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         let first = ids
             .first()
             .and_then(|id| Some((tab.item(*id)?, tab.path_of(*id)?)));
@@ -301,7 +301,7 @@ impl App {
     fn programs(&self) -> Lines {
         let mut lines = Lines::new();
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         let first = ids.iter().filter_map(|id| tab.item(*id));
         if let Some(file) = first.into_iter().find(|item| !item.is_folder()) {
             let mut programs = self.engines.catalogue.programs_for(&file.text());
@@ -325,43 +325,10 @@ impl App {
         lines
     }
 
-    /// Opens the files that are chosen with the application `id`.
-    fn open_by(&mut self, id: &str) {
-        let files: Vec<PathBuf> = {
-            let tab = self.tab();
-            let ids = tab.choice.targets(&tab.view);
-            let files = ids
-                .iter()
-                .filter(|id| tab.item(**id).is_some_and(|item| !item.is_folder()));
-            files.filter_map(|id| tab.path_of(*id)).collect()
-        };
-        self.open_files_by(id, files);
-    }
-
-    /// Opens `files` with the application `id`.
-    pub(crate) fn open_files_by(&mut self, id: &str, files: Vec<PathBuf>) {
-        let Some(program) = self.engines.catalogue.application(id) else {
-            return self.notices.complain("That application is gone");
-        };
-        if self.settings.tracks_recents() {
-            for file in &files {
-                self.saved.note_recent(file);
-            }
-            self.keep_saved();
-        }
-        let within = self.tab().is_real().then(|| self.tab().path.clone());
-        let launcher = std::sync::Arc::clone(&self.engines.launcher);
-        self.launching.push(self.engines.errand(move || {
-            launcher
-                .launch(&program, &files, within.as_deref(), None)
-                .err()
-        }));
-    }
-
     /// Whether all that is chosen stays at the top of its folder.
     fn is_pinned_to_top(&self) -> bool {
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         // Few are pinned: when more are chosen than that, some are not.
         !ids.is_empty()
             && ids.len() <= self.saved.pinned.len()

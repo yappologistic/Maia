@@ -24,7 +24,7 @@ impl App {
                 }
                 Some(Glance::Cursor | Glance::Ordered) => {
                     if let Some(id) = tab.choice.cursor {
-                        tx.scroll_into_view_in(key(tab), item_key(id));
+                        tx.scroll_into_view_in(key(tab), item_key(tab.id, id));
                     }
                     continue;
                 }

@@ -353,6 +353,42 @@ fn one_file_is_known_to_be_written_when_the_other_could_not_be() {
 }
 
 #[test]
+fn damaged_settings_of_which_no_copy_can_be_kept_are_left_alone() {
+    let mut stage = Stage::new(&["a/"]);
+    let file = stage.folder.path().join("config").join(Settings::FILE);
+    std::fs::create_dir_all(file.with_extension("json.bak")).unwrap();
+    std::fs::write(&file, "{ mine, half written").unwrap();
+    stage.app().settings.show_hidden = true;
+    for _ in 0..3 {
+        let own = CustomAction::default();
+        stage.app().settings.custom_actions.push(own);
+        stage.app().keep_settings();
+        wait(&mut stage, 2.0);
+        stage.comes_to("it is said", |stage| stage.app().notices.complaints() > 0);
+        stage.rest();
+    }
+    assert!(stage.app().settings.show_hidden, "it goes on without");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text, "{ mine, half written");
+    let app = stage.app();
+    assert!(
+        app.notices
+            .all()
+            .iter()
+            .any(|it| it.words.contains("damaged"))
+    );
+    let said: Vec<_> = app.notices.all().iter().map(|it| &it.words).collect();
+    assert_eq!(app.notices.complaints(), 1, "{said:?}");
+    // A copy can be kept again.
+    std::fs::remove_dir(file.with_extension("json.bak")).unwrap();
+    app.keep_settings();
+    let config = stage.folder.path().join("config");
+    stage.comes_to("it is written", |_| Settings::load(&config).show_hidden);
+    let kept = std::fs::read_to_string(file.with_extension("json.bak")).unwrap();
+    assert_eq!(kept, "{ mine, half written");
+}
+
+#[test]
 fn what_another_window_no_longer_writes_down_is_still_known_here() {
     let mut stage = Stage::new(&["in/"]);
     stage.go("in");

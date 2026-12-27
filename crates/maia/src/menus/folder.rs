@@ -10,7 +10,6 @@ use super::Where;
 use crate::app::App;
 use crate::palette::sign;
 use crate::panels::Id;
-use crate::place;
 use crate::popup::Lines;
 
 /// Ways to show a folder, and what a menu calls them where it has said that they are that.
@@ -60,7 +59,11 @@ impl App {
                         Command::ShelfCopyHere,
                     ],
                 );
-                lines.rule().offer_all(self, &[Command::OpenTerminal]);
+                let whole = match place {
+                    Where::Archive => Command::ExtractHere,
+                    _ => Command::OpenTerminal,
+                };
+                lines.rule().offer_all(self, &[whole]);
                 self.own_actions(&mut lines, true);
             }
         }
@@ -94,13 +97,7 @@ impl App {
                         ],
                     )
                     .rule();
-                if !place::is_drawn(&self.tab().path) {
-                    lines.known(
-                        Command::ToggleBookmark.info().id,
-                        self.bookmark_item(),
-                        |app, tx| app.run(Command::ToggleBookmark, tx),
-                    );
-                }
+                self.bookmark_line(&mut lines);
             }
             _ => {}
         }
@@ -111,15 +108,17 @@ impl App {
     }
 
     /// The line that adds what is chosen, or this folder, to the bookmarks or takes it away.
-    pub(super) fn bookmark_item(&self) -> Item {
+    pub(super) fn bookmark_line(&self, lines: &mut Lines) {
         let name = if self.is_on(Command::ToggleBookmark) == Some(true) {
             "Remove Bookmark"
         } else {
             "Add Bookmark"
         };
-        Item::act(name)
+        let command = Command::ToggleBookmark;
+        let item = Item::act(name)
             .signed(&icons::BOOKMARK)
-            .keyed(crate::keys::caps(&self.keymap, Command::ToggleBookmark))
+            .keyed(crate::keys::caps(&self.keymap, command));
+        lines.known(command.info().id, item, move |app, tx| app.run(command, tx));
     }
 
     pub(super) fn views(&self) -> Lines {

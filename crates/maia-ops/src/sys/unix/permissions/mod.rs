@@ -18,6 +18,7 @@ use super::super::system::held::Held;
 use crate::job::state::State;
 use crate::permissions::{Change, MOST_CHANGED, Permitted, Rights};
 use crate::place::Place;
+use crate::remove::mounted_here;
 
 /// A folder held by itself, and the mode it is still to get.
 type Later = (Held, u32);
@@ -33,7 +34,7 @@ struct Level {
     last: Option<Later>,
 }
 
-/// Changes `top`, and with `deep` everything inside it. `failed` is told what could not be, and
+/// Changes `top`, and with `deep` everything inside it but other disks. `failed` is told what could not be, and
 /// `changed` gets what was, one more than are kept at most.
 pub(crate) fn apply(
     top: &Path,
@@ -118,6 +119,9 @@ fn one(
 ) -> io::Result<(Option<Later>, (Rights, Rights))> {
     let itself = Held::of(folder, name)?;
     let (kind, before) = itself.look()?;
+    if inside.is_some() && kind == FileType::Directory && itself.is_mounted() {
+        return Err(mounted_here());
+    }
     let [old, user, users] = before;
     let rights = |mode| {
         let owner = change.owner.unwrap_or(user);

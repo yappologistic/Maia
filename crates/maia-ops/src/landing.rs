@@ -99,9 +99,10 @@ pub(crate) fn over(part: &Place, target: &Place, trash: &Trash, told: &NoTrash) 
     // The old one has the hidden name now.
     match trash.put_as(part, Some(&target.path())) {
         Ok(item) => Ok(Old::Trashed(item)),
-        Err(error) if goes_for_good(&error, target, told) => remove::ours(part).map(|()| Old::Gone),
         Err(error) => {
-            let error = kept(error);
+            let Some(error) = stays(error, target, part, told) else {
+                return remove::ours(part).map(|()| Old::Gone);
+            };
             if part.swap_with(target).is_err() {
                 return Err(shown(part, target, &error));
             }
@@ -110,18 +111,13 @@ pub(crate) fn over(part: &Place, target: &Place, trash: &Trash, told: &NoTrash) 
     }
 }
 
-/// Whether what is at `target` may be deleted after `error` of the trash.
-fn goes_for_good(error: &io::Error, target: &Place, told: &NoTrash) -> bool {
-    error.kind() == io::ErrorKind::Unsupported
-        && target.folder().id().is_ok_and(|folder| told.has(folder))
-}
-
-/// The `error` of the trash, for something that is therefore not replaced.
-fn kept(error: io::Error) -> io::Error {
+/// Why the old one, which is at `old` and was at `target`, stays after `error` of the trash. Nothing
+/// when the person knows that it is deleted instead.
+fn stays(error: io::Error, target: &Place, old: &Place, told: &NoTrash) -> Option<io::Error> {
     if error.kind() == io::ErrorKind::Unsupported {
-        return unkept();
+        return told.allows(target, old).err();
     }
-    error
+    Some(error)
 }
 
 /// Said of what is not replaced, as the person did not know that it would be deleted.
@@ -166,11 +162,13 @@ fn shown(hidden: &Place, target: &Place, error: &io::Error) -> io::Error {
 fn without_swap(part: &Place, target: &Place, trash: &Trash, told: &NoTrash) -> io::Result<Old> {
     let item = match trash.put_as(target, None) {
         Ok(item) => item,
-        Err(error) if goes_for_good(&error, target, told) => {
+        Err(error) => {
+            if let Some(error) = stays(error, target, target, told) {
+                return Err(error);
+            }
             let old = change_places(part, target)?;
             return remove::ours(&old).map(|()| Old::Gone);
         }
-        Err(error) => return Err(kept(error)),
     };
     if let Err(error) = part.move_to(target) {
         if trash.restore(&item).is_err() {

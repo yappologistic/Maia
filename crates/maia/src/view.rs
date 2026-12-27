@@ -71,7 +71,6 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(app.picking.as_ref().map(|it| picker::bar(app, it, size)))
         .children(shelf)
         .children(app.loose_chip(&frame.panels))
-        .children(app.hand())
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(app, frame.files, size))
         // Nothing under a dialog hears of a press while it is open.
@@ -79,7 +78,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             let dialog = dialog.view(app, cx);
             dialog.on_any_press(crate::input::pointed)
         }))
-        .children(popup(app, size))
+        .children(popup(app, cx, size))
         .children(files::right_tile(app))
         .children(chrome::docking(app, size))
         .children(app.hint_layer())

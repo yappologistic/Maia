@@ -33,7 +33,7 @@ What changes how a file is written:
   time, with everything it does know kept.
 - A value that makes no sense costs that value and not the file.
 - A file with something in it that Maia cannot read is copied to `config.json.bak` before a new one is
-  written.
+  written. Where no copy can be made the file stays as it is: Maia says so and goes on without writing.
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.
 
 Nothing else is written outside the folders a person works in. Copies in progress are named

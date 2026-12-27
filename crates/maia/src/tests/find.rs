@@ -51,6 +51,29 @@ fn everything_is_found_by_name_and_shown_where_it_is() {
 }
 
 #[test]
+fn what_is_not_here_is_looked_for_everywhere_without_typing_it_again() {
+    let mut stage = Stage::new(&["Documents/letters/harbor.txt", "Music/"]);
+    let file = stage.path("Documents/letters/harbor.txt");
+    let found = |stage: &mut Stage| {
+        stage.sees("harbor.txt");
+        stage.press("enter");
+        stage.comes_to("the file is shown", |stage| {
+            stage.window.state.tab().cursor_path().as_ref() == Some(&file)
+        });
+    };
+    stage.press("ctrl p");
+    stage.write("harb");
+    stage.press("enter");
+    found(&mut stage);
+    stage.go("Music");
+    stage.go("");
+    stage.app().tab_mut().set_filter("harb");
+    stage.rest();
+    stage.click("search the home folder");
+    found(&mut stage);
+}
+
+#[test]
 fn files_opened_last_are_offered_before_anything_is_typed() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     let (there, gone) = (stage.path("a.txt"), stage.path("gone.txt"));
@@ -190,6 +213,27 @@ fn folding_a_file_leaves_the_keyboard_at_its_line() {
     assert_eq!(place(&mut stage), second.trim_end_matches(":1"));
     stage.click("code/list/1");
     assert_eq!(place(&mut stage), second);
+}
+
+#[test]
+fn what_is_found_far_along_a_line_is_in_sight() {
+    let line = format!("let words = [{}\"needle\"];\n", "\"straw\", ".repeat(18));
+    for (wide, most) in [(420.0, 20), (1180.0, 60)] {
+        let mut stage = Stage::sized((wide, 700.0), &["src/"]);
+        with_texts(&mut stage, &[("src/a.rs", &line)]);
+        stage.run(Command::CodeSearch);
+        stage.write("needle");
+        stage.sees("1 line in 1 file");
+        let elements = stage.window.elements();
+        let mut texts = elements.iter().filter_map(|el| el.text.as_deref());
+        let shown = texts.find(|text| text.contains("\"needle\"")).unwrap();
+        assert!(shown.starts_with('…'), "{shown}");
+        assert!(shown.find("needle").unwrap() < most, "{shown}");
+        // One at the start is shown from there.
+        stage.press("ctrl a");
+        stage.write("let words");
+        stage.comes_to("the whole line", |stage| stage.shows("let words = ["));
+    }
 }
 
 #[test]

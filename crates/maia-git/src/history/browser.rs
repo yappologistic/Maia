@@ -23,6 +23,8 @@ pub struct Browser {
     sought: Option<String>,
     /// The list that comes next, until it has something to show.
     fresh: Option<Log>,
+    /// How many commits that has to have before.
+    enough: usize,
 }
 
 impl Browser {
@@ -42,6 +44,7 @@ impl Browser {
             unsearched: None,
             sought: None,
             fresh: None,
+            enough: 1,
         }
     }
 
@@ -91,7 +94,7 @@ impl Browser {
             return;
         };
         fresh.poll();
-        if !fresh.is_empty() || fresh.is_complete() {
+        if fresh.len() >= self.enough || fresh.is_complete() {
             self.settle();
         }
     }
@@ -106,6 +109,7 @@ impl Browser {
         let next = self.fresh.as_ref().unwrap_or(&self.shown).listing();
         if next.query.as_ref() != Some(&query) {
             self.fresh = Some(self.list(next.of.clone(), Some(query)));
+            self.enough = 1;
             self.sought = None;
         }
     }
@@ -141,8 +145,9 @@ impl Browser {
     }
 
     /// Reads everything anew, because HEAD, a branch or a tag moved. A search stays, over the
-    /// new history. The list stays as it is until the new one has begun.
-    pub fn reload(&mut self) {
+    /// new history. The list stays as it is until the new one has come as far as `enough`
+    /// commits, so that what is in sight stays there.
+    pub fn reload(&mut self, enough: usize) {
         let next = self.fresh.as_ref().unwrap_or(&self.shown);
         let Listing { of, query, .. } = next.listing().clone();
         if self.whole.is_some() {
@@ -151,7 +156,9 @@ impl Browser {
         if query.is_some() {
             self.unsearched = Some(self.list(of.clone(), None));
         }
-        self.fresh = Some(self.list(of, query));
+        let fresh = self.list(of, query);
+        fresh.want(enough);
+        (self.fresh, self.enough) = (Some(fresh), enough);
         self.sought = None;
     }
 

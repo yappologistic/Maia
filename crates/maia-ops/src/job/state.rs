@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
@@ -126,7 +126,7 @@ pub(crate) struct State {
     pub(crate) ledger: Mutex<Ledger>,
     fresh: Mutex<Fresh>,
     /// Where the person knows that what is replaced is gone for good.
-    told: Mutex<NoTrash>,
+    told: Mutex<Arc<NoTrash>>,
     wake: Wake,
     born: Instant,
     /// Milliseconds from `born` to the last wake and the last name.
@@ -426,12 +426,12 @@ impl State {
 
     /// The person was told this, and said to go on.
     pub(crate) fn tell(&self, none: NoTrash) {
-        lock(&self.told).join(none);
+        Arc::make_mut(&mut *lock(&self.told)).join(none);
     }
 
     /// Where the person knows that what is replaced is gone for good.
-    pub(crate) fn told(&self) -> NoTrash {
-        lock(&self.told).clone()
+    pub(crate) fn told(&self) -> Arc<NoTrash> {
+        Arc::clone(&lock(&self.told))
     }
 
     /// Notes what is to be known about `path`, though nothing went wrong.

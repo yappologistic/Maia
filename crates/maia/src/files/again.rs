@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use maia_base::meant::Meant;
 use maia_ops::administrator::Errand;
 use maia_ops::convert::Conversion;
 use maia_ops::{Conflict, Outcome, Task, Transfer};
@@ -14,11 +15,8 @@ pub fn what_failed(task: &Task, outcome: &Outcome) -> Option<Task> {
     if outcome.problems.is_empty() || outcome.more_problems > 0 {
         return None;
     }
-    let failed = |path: &PathBuf| outcome.problems.iter().any(|it| it.item == *path);
-    let part = |paths: &[PathBuf]| -> Option<Vec<PathBuf>> {
-        let paths: Vec<PathBuf> = paths.iter().filter(|path| failed(path)).cloned().collect();
-        (!paths.is_empty()).then_some(paths)
-    };
+    let failed = |path: &Path| outcome.problems.iter().any(|it| it.item == path);
+    let part = |paths: &[PathBuf]| those(paths, |path| failed(path));
     let rest = |transfer: &Transfer| {
         Some(Transfer {
             sources: part(&transfer.sources)?,
@@ -31,7 +29,8 @@ pub fn what_failed(task: &Task, outcome: &Outcome) -> Option<Task> {
         Task::Copy(transfer) => Task::Copy(rest(transfer)?),
         Task::Move(transfer) => Task::Move(rest(transfer)?),
         Task::Trash(paths) => Task::Trash(part(paths)?),
-        Task::Delete(paths) => Task::Delete(part(paths)?),
+        // Only what the person said may go goes, also the second time.
+        Task::Delete(things) => Task::Delete(those(things, |it| failed(it.path()))?),
         Task::Permissions {
             paths,
             change,
@@ -57,17 +56,21 @@ pub fn what_failed(task: &Task, outcome: &Outcome) -> Option<Task> {
     })
 }
 
+/// Those of `things` that `are`, when there are any.
+fn those<T: Clone>(things: &[T], are: impl Fn(&T) -> bool) -> Option<Vec<T>> {
+    let those: Vec<T> = things.iter().filter(|it| are(it)).cloned().collect();
+    (!those.is_empty()).then_some(those)
+}
+
 /// What an administrator does of `task` for the things that were `refused`.
 pub fn as_administrator(task: &Task, refused: &[&Path]) -> Option<Errand> {
-    let part = |paths: &[PathBuf]| -> Option<Vec<PathBuf>> {
-        let is_refused = |path: &&PathBuf| refused.contains(&path.as_path());
-        let paths: Vec<PathBuf> = paths.iter().filter(is_refused).cloned().collect();
-        (!paths.is_empty()).then_some(paths)
-    };
+    let part = |paths: &[PathBuf]| those(paths, |path| refused.contains(&path.as_path()));
     Some(match task {
         Task::Copy(transfer) => Errand::Copy(part(&transfer.sources)?, transfer.into.clone()),
         Task::Move(transfer) => Errand::Move(part(&transfer.sources)?, transfer.into.clone()),
-        Task::Trash(paths) | Task::Delete(paths) => Errand::Delete(part(paths)?),
+        // Nobody was asked yet whether these are deleted for good.
+        Task::Trash(paths) => Errand::Delete(part(paths)?.into_iter().map(Meant::unseen).collect()),
+        Task::Delete(things) => Errand::Delete(those(things, |it| refused.contains(&it.path()))?),
         Task::NewFolder(into, name) => Errand::NewFolder(into.join(name)),
         Task::NewFile(into, name) => Errand::NewFile(into.join(name)),
         Task::Rename(plan) => match plan.as_slice() {
@@ -123,7 +126,8 @@ mod tests {
     fn an_administrator_does_what_was_refused_and_no_more() {
         let trash = Task::Trash(vec!["/a".into(), "/b".into()]);
         let errand = as_administrator(&trash, &[Path::new("/b")]);
-        assert_eq!(errand, Some(Errand::Delete(vec!["/b".into()])));
+        let meant = Meant::unseen("/b".into());
+        assert_eq!(errand, Some(Errand::Delete(vec![meant])));
         let named = Task::Rename(vec![("/etc/a".into(), "b".into())]);
         let errand = as_administrator(&named, &[Path::new("/etc/a")]);
         assert_eq!(

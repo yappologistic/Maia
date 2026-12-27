@@ -45,6 +45,6 @@ pub use pictures::time_of;
 pub use readme::card as readme;
 pub use signs::{ROW, plain_sign, sign_of, thumbnail};
 pub use turn::Inspect;
-#[cfg(feature = "pictures")]
+#[cfg(any(test, feature = "pictures"))]
 pub(crate) use viewing::Pointer;
 pub use viewing::is_picture;

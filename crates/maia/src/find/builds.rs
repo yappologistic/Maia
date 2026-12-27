@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use maia_base::meant::Meant;
 use maia_base::names::shown;
 use maia_base::words::{BIN, THE_BIN};
 use maia_base::{bin, the_bin};
@@ -24,7 +25,7 @@ const LIST: &str = "builds/list";
 const OLD: i64 = 30 * 86_400;
 
 /// The folders that are what they were, and how many are not.
-type Sure = (Vec<PathBuf>, usize);
+type Sure = (Vec<Meant>, usize);
 
 pub(super) struct Builds {
     root: PathBuf,
@@ -142,7 +143,7 @@ impl Builds {
             let still = chosen
                 .into_iter()
                 .filter(|(path, build)| is_still(path, *build));
-            let still: Vec<PathBuf> = still.map(|(path, _)| path).collect();
+            let still = Meant::all(still.map(|(path, _)| path));
             let other = all - still.len();
             (still, other)
         });
@@ -307,10 +308,7 @@ impl Dialog for Builds {
             .flush()
             .body(bar.into_iter().chain([maia_ui::hairline(look), list]))
             .foot(self.foot(app, rows::wide(cx) < rows::NARROW))
-            .el(rows::on(|it: &mut Self, _, _| match it.ask.take() {
-                Some(_) => News::Some,
-                None => News::Close,
-            }))
+            .el(rows::on(|it: &mut Self, _, _| ask::close(&mut it.ask)))
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
@@ -346,6 +344,17 @@ impl Dialog for Builds {
             };
         }
         News::None
+    }
+
+    /// The question before folders go says how much that is, which may still be added up.
+    fn waits(&self, event: &KeyEvent, tx: &Tx) -> bool {
+        let asks = rows::is_return(event, tx) || event.key == Key::Delete && rows::is_free(tx);
+        asks && self.size().is_none()
+    }
+
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        !self.done || self.sure.is_some()
     }
 
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
@@ -402,7 +411,7 @@ impl Builds {
 }
 
 impl App {
-    fn clear_builds(&mut self, still: Vec<PathBuf>, other: usize, for_good: bool) {
+    fn clear_builds(&mut self, still: Vec<Meant>, other: usize, for_good: bool) {
         if other > 0 {
             let folders = folders(other);
             self.notices.complain(format!(
@@ -417,6 +426,7 @@ impl App {
             self.start(Task::Delete(still), Some(format!("Deleted {what}")));
         } else {
             let done = format!("Moved {what} to {THE_BIN}");
+            let still = still.iter().map(|it| it.path().to_owned()).collect();
             self.start(Task::Trash(still), Some(done));
         }
     }
@@ -461,4 +471,43 @@ fn one(app: &App, at: usize) -> El {
         ))
         .child(size)
         .on_press(rows::on(move |it: &mut Builds, _, _| it.toggle(at)))
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_find::builds::Build;
+
+    use super::*;
+    use crate::tests::Stage;
+
+    #[test]
+    fn a_key_that_asks_waits_until_it_is_known_how_much_goes() {
+        for (key, asks) in [
+            ("enter", "Move 1 folder (9.0 KB)"),
+            ("delete", "Move 1 folder (9.0 KB)"),
+            ("shift delete", "Delete 1 folder (9.0 KB) for good?"),
+        ] {
+            let mut stage = Stage::new(&["empty/"]);
+            let (path, empty) = (stage.path("one/target"), stage.path("empty"));
+            open(stage.app(), empty);
+            stage.rest();
+            stage
+                .app()
+                .dialog_as::<Builds>()
+                .unwrap()
+                .found
+                .push(Found {
+                    path: path.clone(),
+                    build: Build::Rust,
+                    modified: None,
+                    size: None,
+                });
+            stage.press("space");
+            stage.press(key);
+            assert!(!stage.shows(asks), "{key}: too early");
+            let it = stage.app().dialog_as::<Builds>().unwrap();
+            it.take_in(vec![Heard::Size(path, 9_000)]);
+            stage.sees(asks);
+        }
+    }
 }

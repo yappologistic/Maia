@@ -95,7 +95,7 @@ impl Chosen {
         let chosen = if tab.choice.marks.is_empty() {
             Vec::new()
         } else {
-            tab.choice.targets(&tab.view)
+            tab.meant()
         };
         let real = tab.is_real() && tab.smart.is_none() && tab.trouble.is_none();
         Self {

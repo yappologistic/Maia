@@ -348,7 +348,7 @@ impl App {
             return;
         }
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         let items: Vec<Item> = ids
             .into_iter()
             .filter_map(|id| {
