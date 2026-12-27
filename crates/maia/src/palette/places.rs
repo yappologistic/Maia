@@ -199,11 +199,11 @@ impl Places {
 
     /// The path of `folder` as it is typed to see what is in it.
     fn as_typed(app: &App, folder: &Path) -> String {
-        let short = app.short(folder);
-        if short.ends_with(MAIN_SEPARATOR) {
-            short
+        let typed = app.typed_as(folder);
+        if typed.ends_with(MAIN_SEPARATOR) {
+            typed
         } else {
-            short + MAIN_SEPARATOR_STR
+            typed + MAIN_SEPARATOR_STR
         }
     }
 
@@ -345,9 +345,15 @@ impl App {
         paths::expand_at(typed, &self.engines.around.folders.home)
     }
 
-    /// `path` as it is shown and typed, with the home folder as `~`.
+    /// `path` as it is shown, with the home folder as `~`.
     pub fn short(&self, path: &Path) -> String {
         paths::short_at(path, &self.engines.around.folders.home)
+    }
+
+    /// `path` as it is typed, which [`App::expand`] takes back.
+    pub fn typed_as(&self, path: &Path) -> String {
+        let typed = paths::from_home(path, &self.engines.around.folders.home);
+        typed.to_string_lossy().into_owned()
     }
 }
 
@@ -520,6 +526,10 @@ impl Finds for Places {
         let at = (0..self.count()).find(is_it)?;
         self.marks = None;
         Some(at)
+    }
+
+    fn waits(&self) -> bool {
+        self.is_path() && self.reading.is_some()
     }
 
     fn nothing(&self, app: &App) -> El {

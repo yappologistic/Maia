@@ -34,14 +34,23 @@ pub fn parse(text: &str) -> Vec<String> {
     tags
 }
 
-/// A file's tags; none when it has none or its disk can't keep any.
+/// A file's tags; none when it has none, its disk can't keep any or they can't be read.
 pub fn read(path: &Path) -> Vec<String> {
-    notes::tags(path)
+    notes::tags(path).unwrap_or_default()
 }
 
 /// Gives the file exactly these tags.
 pub fn write(path: &Path, tags: &[String]) -> io::Result<()> {
     notes::set_tags(path, tags)
+}
+
+/// Gives the file the tags `to` in place of `from`. An error when it has others now, or some that
+/// can't be read.
+pub fn exchange(path: &Path, from: &[String], to: &[String]) -> io::Result<()> {
+    if notes::tags(path)? != from {
+        return Err(io::Error::other("its tags changed since"));
+    }
+    write(path, to)
 }
 
 /// A key that orders tags: colour labels in their order, then words from A to Z.
@@ -182,17 +191,8 @@ impl Tags {
     pub fn edit(&self, paths: &[PathBuf], edit: &Edit) -> Outcome {
         let mut outcome = Outcome::default();
         for path in paths {
-            let before = read(path);
-            let after = edit.apply(&before);
-            if before == after {
-                continue;
-            }
-            match self.store(path, &after) {
-                Ok(()) => outcome.changes.push(Change {
-                    path: path.clone(),
-                    before,
-                    after,
-                }),
+            match self.edit_one(path, edit) {
+                Ok(change) => outcome.changes.extend(change),
                 Err(error) => outcome
                     .failed
                     .push((path.clone(), maia_base::say::error(&error))),
@@ -201,28 +201,19 @@ impl Tags {
         outcome
     }
 
-    /// Takes changes back, or makes them `again`; a file whose tags were changed since is left as
-    /// it is. The changes in the outcome read as they did when first made.
-    pub fn restore(&self, changes: &[Change], again: bool) -> Outcome {
-        let mut outcome = Outcome::default();
-        for change in changes {
-            let (now, then) = if again {
-                (&change.before, &change.after)
-            } else {
-                (&change.after, &change.before)
-            };
-            let done = if read(&change.path) == *now {
-                self.store(&change.path, then)
-                    .map_err(|error| maia_base::say::error(&error))
-            } else {
-                Err("its tags changed since".into())
-            };
-            match done {
-                Ok(()) => outcome.changes.push(change.clone()),
-                Err(why) => outcome.failed.push((change.path.clone(), why)),
-            }
+    /// `None` when the file has these tags already. Tags that can't be read are never written over.
+    fn edit_one(&self, path: &Path, edit: &Edit) -> io::Result<Option<Change>> {
+        let before = notes::tags(path)?;
+        let after = edit.apply(&before);
+        if before == after {
+            return Ok(None);
         }
-        outcome
+        self.store(path, &after)?;
+        Ok(Some(Change {
+            path: path.to_path_buf(),
+            before,
+            after,
+        }))
     }
 
     /// Every file below `root` that has `tag`. `enter` says which folders to look into. For a
@@ -322,10 +313,17 @@ mod tests {
             store.search(&folder, "WORK", &everywhere, &Cancel::new()),
             std::slice::from_ref(&file)
         );
-        assert_eq!(store.restore(&made.changes, false).changes, made.changes);
-        assert_eq!(read(&file), [] as [String; 0]);
-        write(&file, &tags(&["other"])).unwrap();
-        assert_eq!(store.restore(&made.changes, true).failed.len(), 1);
+        exchange(&file, &tags(&["work"]), &tags(&["other"])).unwrap();
+        exchange(&file, &tags(&["work"]), &[]).unwrap_err();
         assert_eq!(read(&file), tags(&["other"]));
+        // Some disks keep no more than some thousand bytes. Whatever is there stays.
+        let many: Vec<String> = (0..1_000).map(|n| format!("tag {n}")).collect();
+        let _ = write(&file, &many);
+        let mut had = read(&file);
+        assert!(had == many || had == ["other"], "{had:?}");
+        let made = store.edit(std::slice::from_ref(&file), &Edit::Remove(had[0].clone()));
+        assert_eq!(made.changes.len(), 1);
+        had.remove(0);
+        assert_eq!(read(&file), had);
     }
 }

@@ -1,5 +1,6 @@
 //! The rules that names are made by, and the names they make.
 
+use maia_base::names::shown;
 use maia_ops::rename::{Case, TAG_WORDS};
 use maia_ui::{IconButton, Look, Segments, Select, TextField, icons, line, style, words};
 use rune::{El, Span, TextEdit, Tx};
@@ -130,7 +131,7 @@ impl Naming {
         let Some(row) = self.batch.rows().get(at) else {
             return rune::el();
         };
-        let name = row.name.to_string_lossy().into_owned();
+        let name = shown(&row.name);
         if row.problem.is_some() {
             return line(name, style::TEXT, c.danger).truncate().shrink();
         }

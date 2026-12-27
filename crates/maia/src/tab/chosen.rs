@@ -1,0 +1,89 @@
+//! What is chosen in a tab and where the keyboard is, for the keys and for what is done to files.
+
+use std::path::{Path, PathBuf};
+
+use super::{Glance, Moment, Reach, Step, Tab};
+use crate::list::Mode;
+
+impl Tab {
+    /// Whether keys and commands are for what is chosen: a page may hide it, or have the
+    /// keyboard beside it.
+    pub fn shows_choice(&self) -> bool {
+        !self.page_has_keys() || self.page.as_ref().is_some_and(|page| page.shows_choice())
+    }
+
+    /// The items something is done to: the ones chosen, or the one the keyboard is at. None while
+    /// a page hides them, for nothing may be done to a file that nobody sees.
+    pub fn targets(&self) -> Vec<PathBuf> {
+        if !self.shows_choice() {
+            return Vec::new();
+        }
+        self.paths(self.choice.targets(&self.view))
+    }
+
+    /// The item that stands in front in a view which has one there, chosen or not.
+    pub fn in_front(&self) -> Option<u32> {
+        let from = || self.choice.from().filter(|id| self.view.has(*id));
+        (self.mode() == Mode::Stack)
+            .then(|| from().or_else(|| self.view.items.first().copied()))
+            .flatten()
+    }
+
+    /// The item that is meant while nothing is chosen, by what opens it.
+    pub fn first(&self) -> Option<u32> {
+        if !self.is_here() {
+            return None;
+        }
+        let is_free = self.choice.cursor.is_none() && self.choice.marks.is_empty();
+        let front = self.in_front().filter(|_| is_free);
+        front.or_else(|| self.choice.first(&self.view))
+    }
+
+    /// Where the keyboard is, with the item that is meant while it is nowhere.
+    pub fn at(&self) -> Option<u32> {
+        self.choice.cursor.or_else(|| self.first())
+    }
+
+    /// Moves the keyboard and shows where it came to.
+    pub fn step(&mut self, step: Step, reach: Reach) {
+        if !self.is_here() {
+            return;
+        }
+        if let Some(front) = self.in_front() {
+            self.choice.go_on_from(Some(front));
+        }
+        if self.choice.go(&self.view, step, reach) {
+            self.glance = Some(Glance::Cursor);
+        }
+    }
+
+    /// Chooses all that is listed.
+    pub fn choose_all(&mut self) {
+        if self.is_here() {
+            self.choice.add(&self.view, 0..self.view.items.len());
+        }
+    }
+
+    /// Chooses what is not chosen, and nothing else.
+    pub fn invert(&mut self) {
+        if self.is_here() {
+            self.choice.invert(&self.view);
+        }
+    }
+
+    /// Chooses the item at `path` alone and shows it, now or once it is read.
+    pub fn choose_path(&mut self, path: &Path) {
+        let found = self
+            .listing
+            .find([path])
+            .first()
+            .copied()
+            .filter(|id| self.view.has(*id));
+        if let Some(id) = found {
+            self.choice.only(id);
+            self.glance = Some(Glance::Cursor);
+        } else {
+            self.restore = Some(Moment::at(self.path.clone(), path.to_owned()));
+        }
+    }
+}

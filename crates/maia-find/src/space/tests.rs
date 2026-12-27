@@ -31,6 +31,23 @@ fn rows(space: &Space) -> Vec<(&str, Option<u64>)> {
 }
 
 #[test]
+fn a_folder_that_changed_since_it_was_added_up_is_added_up_again() {
+    let (tree, books) = fixture();
+    let mut totals = Totals::new(Wake::none());
+    totals.want(&tree.path("at"));
+    until(|| totals.poll().then_some(()));
+    let small = tree.file("at/Small/more.txt", "some more");
+    totals.forget(small.parent().unwrap());
+    let mut space = Space::start(tree.path("at"), books, Wake::none());
+    counted(&mut space, &mut totals);
+    assert!(
+        rows(&space).contains(&("Small", Some(19))),
+        "{:?}",
+        rows(&space)
+    );
+}
+
+#[test]
 fn the_biggest_come_first_as_sizes_come_in() {
     let (tree, books) = fixture();
     let mut totals = Totals::new(Wake::none());

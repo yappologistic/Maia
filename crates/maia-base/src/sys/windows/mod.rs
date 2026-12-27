@@ -29,6 +29,7 @@ pub(crate) mod process;
 pub mod programs;
 pub mod random;
 pub mod signals;
+pub mod streams;
 pub mod terminal;
 pub mod trash;
 pub(crate) mod watch;

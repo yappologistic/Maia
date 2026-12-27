@@ -223,10 +223,15 @@ pub fn short(path: &Path) -> String {
 
 /// The same for a person whose home folder is `home`.
 pub fn short_at(path: &Path, home: &Path) -> String {
+    names::shown(&*from_home(path, home))
+}
+
+/// `path` as the person whose home folder is `home` would type it: `~` stands for that folder.
+pub fn from_home<'a>(path: &'a Path, home: &Path) -> Cow<'a, Path> {
     match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => Path::new("~").join(rest).display().to_string(),
-        Err(_) => path.display().to_string(),
+        Ok(rest) if rest.as_os_str().is_empty() => Path::new("~").into(),
+        Ok(rest) => Path::new("~").join(rest).into(),
+        Err(_) => path.into(),
     }
 }
 
@@ -306,6 +311,11 @@ mod tests {
             below.display().to_string()
         );
         assert_eq!(short(Path::new("/nowhere/at/all")), "/nowhere/at/all");
+        let odd = home().join("a\u{202e}b");
+        assert!(short(&odd).ends_with("a<U+202E>b"));
+        // What is typed leads back to it.
+        let typed = from_home(&odd, &home()).to_string_lossy().into_owned();
+        assert_eq!(expand(&typed), odd);
     }
 
     #[test]

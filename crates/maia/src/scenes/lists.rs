@@ -145,7 +145,7 @@ fn long(app: &mut App) {
     let (rules, shop) = (app.rules.clone(), app.engines.shop.clone());
     let tab = app.tab_mut();
     tab.sort_by(SortKey::Modified, Some(true));
-    tab.read_again(&rules, &shop);
+    tab.read(&rules, &shop);
     app.settle();
 }
 

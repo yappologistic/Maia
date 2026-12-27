@@ -1,5 +1,6 @@
 //! How the calendar is drawn.
 
+use maia_base::names::shown;
 use maia_base::{say, time};
 use maia_media::calendar::{Date, Month};
 use maia_ui::{Button, IconButton, Look, hairline, icons, line, spinner, style};
@@ -298,7 +299,7 @@ impl Days {
         let look: &Look = &app.look;
         let shot = self.shot(at)?;
         let corner = look.corner(style::TINY);
-        let name = shot.path.file_name().unwrap_or_default().to_string_lossy();
+        let name = shown(shot.path.file_name().unwrap_or_default());
         let cover = app.cover(&shot.path, shot.modified, [STRIP, STRIP], corner);
         let picture = rune::el()
             .key("picture")

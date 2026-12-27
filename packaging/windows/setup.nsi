@@ -6,7 +6,8 @@
 ;   HKCU\...\CurrentVersion\Uninstall\Maia the entry in "Installed apps"
 ; It registers no file types, starts nothing with Windows, adds nothing to Explorer and leaves PATH
 ; alone. The uninstaller takes away the three things above by name, and nothing else: a file that
-; somebody else put into the folder stays, and so do Maia's settings.
+; somebody else put into the folder stays, and so do Maia's settings. Where another program of the
+; same name has one of those places, nothing is installed.
 ;
 ; tools/package-windows.sh gives VERSION, NUMBERS, SOURCE and OUTFILE.
 
@@ -16,6 +17,8 @@ ManifestSupportedOS Win10
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 CRCCheck force
+; A file that cannot be written ends it. Nobody is asked to go on without, and /S does not either.
+AllowSkipFiles off
 
 !include "MUI2.nsh"
 !include "WinVer.nsh"
@@ -23,12 +26,11 @@ CRCCheck force
 !include "FileFunc.nsh"
 
 !define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia"
+!define PUBLISHER "yappologistic"
 !define PAGE "https://github.com/yappologistic/Maia"
 
 Name "Maia"
 OutFile "${OUTFILE}"
-; The folder is not asked for: the uninstaller must never be let loose on one with other things.
-InstallDir "$LOCALAPPDATA\Programs\Maia"
 BrandingText "Maia ${VERSION}"
 
 VIProductVersion "${NUMBERS}"
@@ -36,7 +38,7 @@ VIAddVersionKey "ProductName" "Maia"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Installs Maia"
-VIAddVersionKey "CompanyName" "yappologistic"
+VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 
 !define MUI_ICON "${SOURCE}\maia.ico"
@@ -53,6 +55,27 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+
+; The folder is always this one. It is not asked for, and neither /D= on the command line nor the
+; place where the uninstaller lies changes it: files are written and deleted here by name, which
+; must never happen in a folder with other things.
+!macro OwnFolder
+  SetShellVarContext current
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Maia"
+!macroend
+
+; Ends it because of `WHAT`, which something else put there.
+!macro LeaveAlone WHAT
+  MessageBox MB_OK|MB_ICONSTOP "${WHAT}$\r$\n$\r$\nThis is not from Maia's installer, so nothing was changed. Move it away or remove the program it belongs to, then try again." /SD IDOK
+  SetErrorLevel 4
+  Quit
+!macroend
+
+!macro LeaveFileAlone PATH
+  ${If} ${FileExists} "${PATH}"
+    !insertmacro LeaveAlone "${PATH}"
+  ${EndIf}
+!macroend
 
 ; Waits until nobody runs the program: Windows does not let a file that runs be written.
 !macro WaitUntilClosed
@@ -73,6 +96,28 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   ${Loop}
 !macroend
 
+; Gives `FROM`, if it is there, the name `TO`, which nothing may have. Tries for ten seconds: a virus scanner holds what
+; was just written for a moment.
+!macro Move FROM TO
+  StrCpy $0 0
+  ${Do}
+    Rename "${FROM}" "${TO}"
+    ${IfNot} ${FileExists} "${FROM}"
+    ${OrIf} $0 >= 40
+      ${ExitDo}
+    ${EndIf}
+    Sleep 250
+    IntOp $0 $0 + 1
+  ${Loop}
+!macroend
+
+; Ends it with the program that was there before in its place.
+!macro NotReplaced
+  Delete "$INSTDIR\maia.new"
+  SetErrorLevel 2
+  Abort "maia.exe is in use and could not be replaced. Close Maia and try again."
+!macroend
+
 Function .onInit
   ${IfNot} ${AtLeastWin10}
   ${OrIf} ${AtMostWin10}
@@ -87,40 +132,75 @@ Function .onInit
     SetErrorLevel 3
     Quit
   ${EndIf}
+  !insertmacro OwnFolder
+  ReadRegStr $0 HKCU "${ENTRY}" "Publisher"
+  ${If} $0 != "${PUBLISHER}"
+    ReadRegStr $1 HKCU "${ENTRY}" "DisplayName"
+    ${If} "$0$1" != ""
+      !insertmacro LeaveAlone "$1 ($0)"
+    ${EndIf}
+    !insertmacro LeaveFileAlone "$INSTDIR\maia.exe"
+    !insertmacro LeaveFileAlone "$INSTDIR\maia.new"
+    !insertmacro LeaveFileAlone "$INSTDIR\maia.old"
+    !insertmacro LeaveFileAlone "$INSTDIR\uninstall.exe"
+    !insertmacro LeaveFileAlone "$INSTDIR\LICENSE.txt"
+    !insertmacro LeaveFileAlone "$INSTDIR\THIRD-PARTY-NOTICES.txt"
+    !insertmacro LeaveFileAlone "$SMPROGRAMS\Maia.lnk"
+  ${EndIf}
   !insertmacro WaitUntilClosed
 FunctionEnd
 
 Function un.onInit
+  !insertmacro OwnFolder
   !insertmacro WaitUntilClosed
 FunctionEnd
 
 Section "Maia"
-  SetShellVarContext current
   SetOutPath "$INSTDIR"
-  File "${SOURCE}\maia.exe"
-  File "${SOURCE}\LICENSE.txt"
-  File "${SOURCE}\THIRD-PARTY-NOTICES.txt"
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Maia.lnk" "$INSTDIR\maia.exe"
-
-  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  ; First, as it says that what is here is ours: the next one goes on where this was interrupted.
+  WriteRegStr HKCU "${ENTRY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "Maia"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "$INSTDIR\maia.exe"
-  WriteRegStr HKCU "${ENTRY}" "Publisher" "yappologistic"
   WriteRegStr HKCU "${ENTRY}" "URLInfoAbout" "${PAGE}"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${ENTRY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${ENTRY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegDWORD HKCU "${ENTRY}" "EstimatedSize" $0
   WriteRegDWORD HKCU "${ENTRY}" "NoModify" 1
   WriteRegDWORD HKCU "${ENTRY}" "NoRepair" 1
+
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  File "${SOURCE}\LICENSE.txt"
+  File "${SOURCE}\THIRD-PARTY-NOTICES.txt"
+  ; An earlier try may have ended while the program was aside.
+  ${IfNot} ${FileExists} "$INSTDIR\maia.exe"
+    Rename "$INSTDIR\maia.old" "$INSTDIR\maia.exe"
+  ${EndIf}
+  Delete "$INSTDIR\maia.old"
+  ; Written beside the one that is there, which goes on working when the disk is full. That one then
+  ; goes aside, and comes back when the new one cannot have its place.
+  File "/oname=maia.new" "${SOURCE}\maia.exe"
+  !insertmacro Move "$INSTDIR\maia.exe" "$INSTDIR\maia.old"
+  ${If} ${FileExists} "$INSTDIR\maia.exe"
+    !insertmacro NotReplaced
+  ${EndIf}
+  !insertmacro Move "$INSTDIR\maia.new" "$INSTDIR\maia.exe"
+  ${IfNot} ${FileExists} "$INSTDIR\maia.exe"
+    !insertmacro Move "$INSTDIR\maia.old" "$INSTDIR\maia.exe"
+    !insertmacro NotReplaced
+  ${EndIf}
+  Delete "$INSTDIR\maia.old"
+  CreateShortcut "$SMPROGRAMS\Maia.lnk" "$INSTDIR\maia.exe"
+
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "${VERSION}"
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${ENTRY}" "EstimatedSize" $0
 SectionEnd
 
 Section "Uninstall"
-  SetShellVarContext current
   Delete "$SMPROGRAMS\Maia.lnk"
   Delete "$INSTDIR\maia.exe"
+  Delete "$INSTDIR\maia.new"
+  Delete "$INSTDIR\maia.old"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"

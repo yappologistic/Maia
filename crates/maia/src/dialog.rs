@@ -7,6 +7,8 @@ use std::collections::VecDeque;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
+use crate::early::Early;
+use crate::find::rows::is_return;
 
 /// Something over the window.
 pub trait Dialog: Any {
@@ -23,6 +25,11 @@ pub trait Dialog: Any {
     /// opens replaces this one.
     fn poll(&mut self, _app: &mut App, _tx: &mut Tx) -> News {
         News::None
+    }
+
+    /// Whether what it lists answers something typed before. Return waits for the answer then.
+    fn waits(&self) -> bool {
+        false
     }
 
     /// Whether something it shows is still on its way.
@@ -86,6 +93,7 @@ impl App {
     }
 
     fn uncover(&mut self, dialog: Box<dyn Dialog>) {
+        self.input.early = None;
         self.over.beneath.is_new = true;
         self.over.dialog = Some(dialog);
     }
@@ -128,6 +136,7 @@ impl App {
 
     /// Closes the dialog that is open.
     pub fn close_dialog(&mut self) {
+        self.input.early = None;
         self.over.dialog = self.over.beneath.all.pop();
     }
 
@@ -153,6 +162,11 @@ impl App {
 
     /// Gives a key to the dialog that is open. True when it took it.
     pub(crate) fn dialog_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let waits = self.over.dialog.as_ref().is_some_and(|it| it.waits());
+        if waits && is_return(event, tx) {
+            self.input.early = Some(Early::Dialog(event.clone()));
+            return true;
+        }
         self.with_dialog(|dialog, app| dialog.key(app, event, tx))
     }
 
@@ -167,7 +181,7 @@ impl App {
                 self.over.beneath.put(dialog);
             }
         } else if news == News::Close {
-            self.over.dialog = self.over.beneath.all.pop();
+            self.close_dialog();
         } else {
             self.over.dialog = Some(dialog);
         }

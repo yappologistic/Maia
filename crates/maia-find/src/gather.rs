@@ -32,7 +32,7 @@ pub(crate) fn name_order(a: &[u8], b: &[u8]) -> Ordering {
             .find(|order| order.is_ne());
         return first.unwrap_or_else(|| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
     }
-    let lower = |name| String::from_utf8_lossy(name).to_lowercase();
+    let lower = |name| names::text(name).to_lowercase();
     lower(a).cmp(&lower(b)).then_with(|| a.cmp(b))
 }
 

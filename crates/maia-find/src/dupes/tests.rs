@@ -208,3 +208,11 @@ fn a_file_written_to_meanwhile_is_noticed() {
         .unwrap();
     assert!(!find::stayed(&file, &before));
 }
+
+#[test]
+fn numbers_that_differ_in_their_upper_half_are_told_apart() {
+    let number = |high: u128, low: u128| find::short(high << 64 | low);
+    assert_eq!(number(0, 7), 7);
+    assert_ne!(number(1, 7), number(2, 7));
+    assert_ne!(number(5, 3), number(3, 5));
+}

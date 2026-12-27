@@ -17,6 +17,11 @@ pub(crate) fn applications(_: &Folders) -> Vec<Application> {
     Vec::new()
 }
 
+/// The folder of `program`.
+pub(crate) fn origin(program: &Path) -> String {
+    program.parent().unwrap_or(program).display().to_string()
+}
+
 pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
     tools.reach_the_system()?;
     desktop::open(path)

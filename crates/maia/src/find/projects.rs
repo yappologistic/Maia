@@ -147,6 +147,10 @@ impl Finds for Recent {
         News::when(self.projects.poll())
     }
 
+    fn waits(&self) -> bool {
+        self.projects.count() == 0 && self.projects.is_looking()
+    }
+
     fn seen(&mut self, rows: Range<usize>) {
         self.projects.on_screen(rows);
     }

@@ -380,7 +380,7 @@ fn named(name: &str) -> Result<&str, Refused> {
 /// The last part of a path, as it is shown.
 fn last_part(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
+    maia_base::names::shown(name)
 }
 
 #[cfg(test)]

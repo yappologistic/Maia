@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
+use maia_base::names::shown;
 use maia_ui::{Button, IconButton, Kind, Look, icons, line, style};
 use rune::{El, ScrollSpec, Tx};
 
@@ -369,7 +370,7 @@ fn row(app: &App, it: &Kept) -> El {
         );
     let row = look
         .answers(row, None)
-        .help(it.path.display().to_string())
+        .help(shown(&it.path))
         .on_press(move |app: &mut App, _: &mut Tx| app.show_file(&path));
     carried(row, Some(it.path.clone()), it.folder == Some(true))
 }

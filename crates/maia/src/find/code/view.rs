@@ -15,6 +15,7 @@ use crate::dialog::News;
 use crate::files::sign;
 use crate::find::name_of;
 use crate::find::rows::{self, hints, nothing, row, rows, status};
+use crate::input::pointed;
 use crate::keys;
 
 const FILE: f32 = 34.0;
@@ -85,7 +86,7 @@ pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
         .most(560.0)
         .bar([place(look, code), files(look, code).grow(1.0).min_w(160.0)])
         .bar(MORE.map(|it| choice(app, code, it)))
-        .body([found(code, app)])
+        .body([found(code, app).on_any_press(pointed)])
         .foot(busy)
         .foot([status(look, code.told(app))])
         .foot(hints(look, rows::wide(cx), &keys))

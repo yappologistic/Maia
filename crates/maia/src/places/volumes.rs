@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use maia_base::Wake;
 use maia_base::mounts::{self, Mount};
+use maia_base::names::shown;
 use maia_base::say;
 use maia_base::work::{self, lock};
 use maia_desktop::devices::Snapshot;
@@ -91,13 +92,13 @@ impl Volume {
         match (&self.drive, self.room) {
             (_, Some(room)) => {
                 let [total, free] = room.map(say::size);
-                format!("{}\n{free} free of {total}", self.path.display())
+                format!("{}\n{free} free of {total}", shown(&self.path))
             }
             (Some(drive), None) if !self.is_mounted() => {
                 let deed = if self.is_locked() { "unlock" } else { "mount" };
                 format!("{}\nPress to {deed}", drive.device)
             }
-            _ => self.path.display().to_string(),
+            _ => shown(&self.path),
         }
     }
 

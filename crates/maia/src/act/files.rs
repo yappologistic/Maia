@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use maia_base::words::THE_BIN;
 use maia_config::Command;
@@ -54,17 +53,9 @@ impl App {
             }
             Command::Undo => self.take_back(true),
             Command::Redo => self.take_back(false),
-            Command::SelectAll => {
-                let tab = self.tab_mut();
-                let view = Arc::clone(&tab.view);
-                tab.choice.add(&view, 0..view.items.len());
-            }
+            Command::SelectAll => self.tab_mut().choose_all(),
             Command::SelectNone => self.tab_mut().choice.clear(),
-            Command::InvertSelection => {
-                let tab = self.tab_mut();
-                let view = Arc::clone(&tab.view);
-                tab.choice.invert(&view);
-            }
+            Command::InvertSelection => self.tab_mut().invert(),
             Command::ToggleSelection => {
                 let tab = self.tab_mut();
                 if let Some(id) = tab.at() {

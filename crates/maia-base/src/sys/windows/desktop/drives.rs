@@ -35,33 +35,13 @@ use windows::Win32::System::WindowsProgramming::{
 };
 use windows::core::{HSTRING, PWSTR};
 
+use crate::sys::desktop::Volume;
 use crate::sys::system::watch;
 use crate::sys::system::wide::{error, pointer};
 
 /// How often a drive that something still uses is asked for again. Programs that look at a
 /// new file for harm hold it for a moment.
 const TRIES: u32 = 10;
-
-/// A drive that files are on.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Volume {
-    /// Where it is, `E:\`.
-    pub root: PathBuf,
-    /// The name it was given; that of a share is `\\server\share`.
-    pub name: String,
-    /// What it is formatted as, `NTFS`; nothing for a share.
-    pub filesystem: String,
-    /// Its bytes; 0 for a share, which might take long to say.
-    pub size: u64,
-    /// Its disk, the same text for all that are on one.
-    pub disk: String,
-    /// What the maker calls the disk.
-    pub model: String,
-    /// It can be taken out.
-    pub removable: bool,
-    /// Another computer has it.
-    pub remote: bool,
-}
 
 /// Keeps Windows from asking for a disk where a drive has none, on this thread.
 struct Quiet(THREAD_ERROR_MODE);

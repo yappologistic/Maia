@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use maia_base::names::shown;
 use maia_base::{names, say};
 use maia_fs::gather::read_folder;
 use maia_fs::kind::Kind;
@@ -58,7 +59,7 @@ impl Contents {
         let all = (0..listing.end()).filter_map(|id| listing.item(id));
         let (hidden, seen): (Vec<_>, Vec<_>) = all.partition(maia_fs::listing::Item::is_hidden);
         let entries = seen.iter().map(|item| Entry {
-            name: item.text().into_owned(),
+            name: shown(&*item.text()),
             folder: item.is_folder(),
             kind: item.kind(),
             size: (!item.is_folder()).then(|| item.size()),
@@ -72,7 +73,7 @@ impl Contents {
             let name = item.path.file_name()?;
             Some(Entry {
                 kind: Kind::of(name.as_encoded_bytes(), item.folder, false),
-                name: name.to_string_lossy().into_owned(),
+                name: shown(name),
                 folder: item.folder,
                 size: item.size.filter(|_| !item.folder),
             })

@@ -30,6 +30,16 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 
 ARM computers with Windows take the `aarch64` files. The `.zip` writes nothing to the registry.
 
+The Windows installer writes to that one folder only, whatever its command line says, and leaves another
+program called Maia alone. With `/S` it asks nothing and says how it went with its exit code:
+
+| Code | What it means |
+| --- | --- |
+| 0 | Maia is installed. |
+| 2 | Maia is open, or a file could not be written. A Maia that was there still works: close it and try again. |
+| 3 | This Windows is too old, or has 32 bits. |
+| 4 | Something that is not from this installer has the place. Nothing was changed. |
+
 Neither program is signed with a paid certificate, so both systems ask at the first start:
 
 - **Windows** says that it protected your PC. Choose *More info*, then *Run anyway*. The checksums of the

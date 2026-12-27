@@ -165,6 +165,7 @@ fn nothing_is_said_of_a_question_before_its_answer() {
     quick.poll();
     if quick.hits.is_none() {
         assert_eq!((quick.count(), quick.empty_note()), (Some(FILES.len()), ""));
+        assert!(quick.is_waiting());
         until(|| quick.poll().then_some(()));
     }
     assert_eq!(rows(&quick), ["src/main.rs", "docs/main notes.md"]);
@@ -174,4 +175,5 @@ fn nothing_is_said_of_a_question_before_its_answer() {
     assert_eq!(rows(&quick), [""; 0]);
     until(|| quick.poll().then_some(()));
     assert_eq!(rows(&quick), ["src/view/list.rs"]);
+    assert!(!quick.is_waiting());
 }

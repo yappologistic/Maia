@@ -3,6 +3,8 @@
 //! The letters must appear in order. Best is the start of the name, then letters side by side,
 //! then the starts of words, then anything early in it. Case never matters.
 
+use maia_base::names;
+
 /// Start letters tried in one name. It bounds the work a long, repetitive name costs.
 const STARTS: usize = 8;
 
@@ -25,7 +27,7 @@ pub struct Scratch {
 impl Needle {
     /// `typed` without its spaces, in lower case.
     pub fn new(typed: &str) -> Self {
-        let letters: Vec<char> = typed
+        let letters: Vec<char> = names::text(typed.as_bytes())
             .to_lowercase()
             .chars()
             .filter(|c| !c.is_whitespace())
@@ -55,9 +57,7 @@ impl Needle {
             return search(ascii, &Bytes(name), &mut scratch.trial, &mut scratch.best);
         }
         scratch.letters.clear();
-        scratch
-            .letters
-            .extend(String::from_utf8_lossy(name).chars());
+        scratch.letters.extend(names::text(name).chars());
         search(
             &self.letters,
             &Letters(&scratch.letters),
@@ -97,7 +97,7 @@ impl Words {
 
     /// How well what is called `name` and is at `path` fits, or `None` when it does not. A name counts for more.
     pub fn score(&self, name: &str, path: &str, scratch: &mut Scratch) -> Option<i32> {
-        let path = path.to_lowercase();
+        let path = names::text(path.as_bytes()).to_lowercase();
         self.0
             .iter()
             .map(|(needle, word)| {
@@ -381,6 +381,19 @@ mod tests {
         assert_eq!(score("stage/two", "Home", far), Some(0));
         assert_eq!(score("home sun", "Home", far), None);
         assert_eq!(score(" ", "Home", far), Some(0));
+    }
+
+    #[test]
+    fn a_letter_in_pieces_is_found_as_the_one_it_is_where_the_system_has_such() {
+        let (pieces, whole) = ("U\u{308}ber.txt", "\u{dc}ber.txt");
+        let needle = Needle::new("\u{fc}ber");
+        let score = |name: &str| needle.score(name.as_bytes(), &mut Scratch::default());
+        let is_one = names::text(pieces.as_bytes()) == whole;
+        assert_eq!(score(pieces).is_some(), is_one);
+        assert_eq!(score(pieces) == score(whole), is_one);
+        let words = Words::new("\u{fc}ber");
+        let found = words.score("Home", pieces, &mut Scratch::default());
+        assert_eq!(found.is_some(), is_one);
     }
 
     #[test]

@@ -4,11 +4,13 @@ use std::ffi::OsStr;
 use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::names::PART;
 use crate::sys::{cloud, disk};
 
 /// The largest file of ours that is read back. They are a few hundred kilobytes at most.
@@ -45,22 +47,21 @@ pub fn read_start(path: &Path, limit: u64) -> Option<Vec<u8>> {
 /// leaves the old file or the new one, never half of either. Folders are made as needed, the
 /// new file is for its owner only unless one was there, whose permissions it keeps.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    /// Two threads may write the same file, and each needs a part of its own.
+    static WRITTEN: AtomicUsize = AtomicUsize::new(0);
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(folder)?;
     let replaced = fs::metadata(path).ok();
-    let mut name = path
-        .file_name()
-        .ok_or(io::ErrorKind::InvalidInput)?
-        .to_owned();
-    name.push(format!(".{}.part", std::process::id()));
-    let part = folder.join(name);
+    path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let number = WRITTEN.fetch_add(1, Ordering::Relaxed);
+    let part = folder.join(format!(".{}-{number}{PART}", std::process::id()));
     let written = (|| {
         let mut options = OpenOptions::new();
         options.write(true).create(true).truncate(true);
         let mut file = disk::with_rights_of(&mut options, replaced.as_ref()).open(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&part, path)
+        disk::rename_over(&part, path)
     })();
     if written.is_err() {
         // The part is of no use to anyone; the error that matters is already in hand.
@@ -93,7 +94,7 @@ pub fn put_over(from: &Path, to: &Path) -> io::Result<()> {
     let file = disk::without_waiting(options.read(true).write(true)).open(from);
     let file = file.or_else(|_| disk::without_waiting(OpenOptions::new().read(true)).open(from));
     file?.sync_all()?;
-    fs::rename(from, to)
+    disk::rename_over(from, to)
 }
 
 /// Whether `words` are somewhere in the plain file at `path`, however long it is.
@@ -366,6 +367,30 @@ mod tests {
             assert!(!holds(&path, b"maiam"));
         }
         assert!(!holds(&at, b"maia"));
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn of_two_who_write_a_file_at_once_one_is_there_whole() {
+        let at = folder("twice");
+        let path = at.join("it");
+        std::thread::scope(|threads| {
+            for letter in *b"abcd" {
+                let path = &path;
+                threads.spawn(move || {
+                    for _ in 0..20 {
+                        write_whole(path, &vec![letter; 20_000]).unwrap();
+                    }
+                });
+            }
+        });
+        let read = fs::read(&path).unwrap();
+        assert!(read.len() == 20_000 && read.iter().all(|one| Some(one) == read.first()));
+        assert_eq!(
+            fs::read_dir(&at).unwrap().count(),
+            1,
+            "nothing is left over"
+        );
         fs::remove_dir_all(at).unwrap();
     }
 

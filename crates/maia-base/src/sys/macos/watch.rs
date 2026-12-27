@@ -170,8 +170,9 @@ impl Watcher {
         })
     }
 
-    /// Watches the folder at `path` too, and gives its number. Something may be told of it before
-    /// this answers. A disk that does not answer keeps whoever asks.
+    /// Watches the folder at `path` too, and gives its number, which may be the one that it has
+    /// by another path. Something may be told of it before this answers. A disk that does not
+    /// answer keeps whoever asks.
     pub fn add(&self, path: &Path) -> io::Result<i32> {
         let path = path.canonicalize()?;
         let about = path.metadata()?;
@@ -180,6 +181,9 @@ impl Watcher {
         }
         let (number, edition) = {
             let mut folders = lock(&self.shared.folders);
+            if let Some(known) = folders.watched.get(&path) {
+                return Ok(known.number);
+            }
             let number = folders.next;
             folders.next += 1;
             folders.edition += 1;
@@ -203,14 +207,7 @@ impl Watcher {
         let Some(path) = folders.paths.remove(&number) else {
             return;
         };
-        // Whoever asked for the same folder after that has it now.
-        if folders
-            .watched
-            .get(&path)
-            .is_some_and(|it| it.number == number)
-        {
-            folders.watched.remove(&path);
-        }
+        folders.watched.remove(&path);
         folders.edition += 1;
         let is_last = folders.watched.is_empty();
         drop(folders);

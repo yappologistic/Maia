@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_git::Repository;
 use maia_git::act::Finished;
 use maia_git::status::Status;
@@ -283,7 +284,7 @@ impl Page for GitPage {
             Part::History => "History",
             Part::Changes => "Changes",
         };
-        format!("{} \u{b7} {what}", name.to_string_lossy())
+        format!("{} \u{b7} {what}", shown(name))
     }
 
     fn icon(&self) -> &'static Icon {
