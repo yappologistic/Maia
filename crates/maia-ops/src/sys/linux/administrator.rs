@@ -7,7 +7,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use maia_base::files::mounted_within;
+use maia_base::files::{mounted_below, mounted_within};
 use maia_base::tool::{Tool, Tools};
 use maia_base::work::Cancel;
 use rustix::fs::{CWD, FileType, Mode, OFlags, fstat, openat};
@@ -149,9 +149,16 @@ pub(crate) fn carry_out(errand: &Errand, tools: &Tools, cancel: &Cancel) -> io::
     if let Errand::Rename(_, to) | Errand::NewFile(to) = errand {
         taken(to)?;
     }
-    if let Errand::Delete(things) = errand
-        && let Some(disk) = things.iter().find_map(|it| mounted_within(it.path()))
-    {
+    // The commands would empty it, or give all that is on it away.
+    let disk = match errand {
+        Errand::Delete(things) => things.iter().find_map(|it| mounted_within(it.path())),
+        Errand::Move(paths, _) => paths.iter().find_map(|path| mounted_within(path)),
+        Errand::Permissions {
+            paths, deep: true, ..
+        } => paths.iter().find_map(|path| mounted_below(path)),
+        _ => None,
+    };
+    if let Some(disk) = disk {
         let text = format!("“{}” is a disk that is mounted there", disk.display());
         return Err(io::Error::new(io::ErrorKind::ResourceBusy, text));
     }
@@ -295,15 +302,33 @@ mod tests {
         let Some(disk) = Disk::again(from, &at) else {
             return;
         };
-        let run = |path| Errand::Delete(vec![Meant::now(path)]).run(&tools, &Cancel::new());
-        let refused = [run(f.path("box")), run(at)];
+        let go = |errand: Errand| errand.run(&tools, &Cancel::new());
+        let run = |path| go(Errand::Delete(vec![Meant::now(path)]));
+        let rights = |path| {
+            go(Errand::Permissions {
+                paths: vec![path],
+                owner: None,
+                mode: Some("o+r".into()),
+                deep: true,
+            })
+        };
+        let refused = [
+            run(f.path("box")),
+            run(at.clone()),
+            go(Errand::Move(vec![f.path("box")], f.folder("to"))),
+            rights(f.path("box")),
+        ];
         let ran = f.path("bin/pkexec.log").exists();
+        // Who asks for the disk itself means what is on it.
+        let itself = rights(at);
         drop(disk);
+        itself.unwrap();
         for refused in refused {
             let text = refused.unwrap_err().to_string();
             assert!(text.contains("my disk” is a disk"), "{text}");
         }
         assert!(!ran);
+        std::fs::remove_file(f.path("bin/pkexec.log")).unwrap();
         run(f.path("box")).unwrap();
         assert!(f.path("bin/pkexec.log").exists());
     }
