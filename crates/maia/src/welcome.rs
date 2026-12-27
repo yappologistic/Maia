@@ -457,7 +457,8 @@ impl App {
     }
 
     /// On a start: the tour or what is new, when it is time for it. That is written down at
-    /// once, so that neither comes a second time.
+    /// once, so that neither comes a second time. A window that asks for a file does not call this:
+    /// it is there for that alone.
     pub fn greet(&mut self) {
         let first = !self.engines.around.is_known();
         let pages = due(first, &self.saved.seen_version);
@@ -465,13 +466,10 @@ impl App {
             VERSION.clone_into(&mut self.saved.seen_version);
             self.keep_saved();
         }
-        // A window that asks for a file is there for that alone.
-        if let Some(pages) = pages.filter(|_| self.picking.is_none()) {
+        if let Some(pages) = pages {
             self.later(|| (), move |app, (), tx| app.show_pages(pages, true, tx));
         }
-        if self.picking.is_none() {
-            self.tell_of_drafts();
-        }
+        self.tell_of_drafts();
     }
 
     pub(super) fn run_welcome(&mut self, command: Command, tx: &mut Tx) -> bool {
