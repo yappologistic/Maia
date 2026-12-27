@@ -60,6 +60,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .children(busy)
         .child(rune::el().grow(1.0))
         .children(crate::git::foot_branch(app, panel, wide))
+        .children(crate::git::foot_changes(app, panel, wide))
         .children(room)
         .children(jobs)
 }

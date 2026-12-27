@@ -51,7 +51,7 @@ fn the_first_start_shows_the_tour_and_an_update_what_is_new() {
     assert!(stage.shows("Welcome to Maia"));
     assert_eq!(stage.app().saved.seen_version, VERSION);
     stage.press("escape");
-    assert!(stage.shows("It is in the command palette: Welcome Tour"));
+    assert!(stage.shows("“Welcome Tour” in the command palette shows it again"));
 
     // The next start: what it kept says that it was here, and has seen this version.
     let app = stage.app();
