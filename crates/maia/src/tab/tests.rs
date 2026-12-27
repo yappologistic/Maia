@@ -553,3 +553,23 @@ fn the_end_of_a_search_in_files_is_something_new() {
     bench.settle(&mut tab);
     assert!(!tab.is_sifting(), "there is nothing to look for");
 }
+
+#[test]
+fn letters_lead_to_the_next_name_that_begins_with_them() {
+    let bench = Bench::new(&["Apple", "\u{c4}rger", "avocado", "birch", "\u{e4}rmel"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("Apple"));
+    for (typed, there) in [
+        ("a", "avocado"),
+        ("a", "Apple"),
+        ("aa", "avocado"),
+        ("ap", "Apple"),
+        ("app", "Apple"),
+        ("\u{e4}", "\u{c4}rger"),
+        ("\u{e4}\u{e4}", "\u{e4}rmel"),
+        ("birches", "\u{e4}rmel"),
+    ] {
+        tab.jump_to(typed);
+        assert_eq!(chosen(&tab), [there], "{typed}");
+    }
+}

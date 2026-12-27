@@ -86,4 +86,34 @@ impl Tab {
             self.restore = Some(Moment::at(self.path.clone(), path.to_owned()));
         }
     }
+    /// Goes to the next name that begins with `typed`, in small letters. The same letter again goes
+    /// on to the one after it.
+    pub fn jump_to(&mut self, typed: &str) {
+        if !self.is_here() {
+            return;
+        }
+        let first = typed.chars().next();
+        let is_one = typed.chars().all(|letter| Some(letter) == first);
+        let wanted = match first {
+            Some(letter) if is_one => typed.get(..letter.len_utf8()).unwrap_or(typed),
+            _ => typed,
+        };
+        let here = self.choice.cursor.and_then(|id| self.view.place(id));
+        let from = here.map_or(0, |here| here + usize::from(is_one));
+        let begins = |id: &&u32| {
+            let item = self.item(**id);
+            item.is_some_and(|item| begins_with(&item.text(), wanted))
+        };
+        let (before, after) = self.view.items.split_at(from.min(self.view.items.len()));
+        if let Some(id) = after.iter().chain(before).find(begins).copied() {
+            self.choice.only(id);
+            self.glance = Some(Glance::Cursor);
+        }
+    }
+}
+
+/// Whether `name` begins with `wanted`, which is in small letters.
+fn begins_with(name: &str, wanted: &str) -> bool {
+    let mut letters = name.chars().flat_map(char::to_lowercase);
+    wanted.chars().all(|letter| letters.next() == Some(letter))
 }
