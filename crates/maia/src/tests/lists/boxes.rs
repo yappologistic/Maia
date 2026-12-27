@@ -115,7 +115,7 @@ fn a_band_chooses_what_it_touches_and_what_was_chosen_while_files_go() {
     stage.window.pointer_up(x - 32.0, 0.0);
     stage.hold("");
     stage.rest();
-    assert!(stage.chosen().is_empty());
+    assert_eq!(stage.chosen(), [""; 0]);
 }
 
 #[test]
