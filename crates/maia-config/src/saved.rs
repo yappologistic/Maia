@@ -52,12 +52,15 @@ pub struct Saved {
     /// Commands chosen from the palette, the newest first.
     pub recent_cmds: Vec<String>,
     /// The windows of git projects as they were left, by the project's folder.
+    #[serde(deserialize_with = "read::each_named")]
     pub workspaces: HashMap<PathBuf, Layout>,
     /// Places marked with a letter.
     pub marks: BTreeMap<String, PathBuf>,
     /// Layouts saved under a name.
+    #[serde(deserialize_with = "read::each_named")]
     pub layouts: BTreeMap<String, Layout>,
     /// Views saved for folders.
+    #[serde(deserialize_with = "read::each_named")]
     pub views: HashMap<PathBuf, SavedView>,
     /// The view of all others.
     pub default_view: Option<ViewSettings>,
@@ -83,6 +86,7 @@ pub struct Saved {
     /// Folders whose README was closed.
     pub readme_hidden: Vec<PathBuf>,
     /// Kinds of files whose facts were opened or closed below their preview.
+    #[serde(deserialize_with = "read::each_named")]
     pub facts: BTreeMap<Kind, bool>,
 }
 

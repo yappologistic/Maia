@@ -32,7 +32,8 @@ What changes how a file is written:
 - `session.json` is written every few seconds while something changed, so that a crash costs little.
 - A setting that is not in `config.json` or `userdata.json` has its default. One that Maia does not know,
   as a later version may have written it, stays in the file.
-- A value that makes no sense costs that value and not the file. It stays until another is chosen.
+- A value that makes no sense costs that value and not the file, and one of many, as the view of one
+  folder, not the others. It stays until another is chosen.
 - A file with something in it that Maia cannot read is copied to `config.json.bak` before a new one is
   written, and Maia says so when it starts. Where no copy can be made the file
   stays as it is: Maia says so and goes on without writing.

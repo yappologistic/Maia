@@ -176,8 +176,23 @@ mod tests {
             };
             mine.views.insert("/b".into(), view);
         });
-        assert!(all["views"].get("/a").is_none(), "it is in the copy");
+        assert_eq!(all["views"]["/a"]["view"], "Sphere", "it is not in the way");
         assert!(all["views"].get("/b").is_some());
+    }
+
+    #[test]
+    fn one_that_goes_by_a_name_and_is_not_understood_does_not_cost_the_others() {
+        let text = r#"{"version":2,"hotkeys":{"copy":"Ctrl+C","cut":["F9"]}}"#;
+        let (mine, all) = after::<Settings>("named", text, |mine| {
+            mine.hotkeys.insert("paste".into(), vec!["F8".into()]);
+        });
+        assert_eq!(mine.hotkeys["cut"], ["F9"]);
+        let written = serde_json::json!({"copy": "Ctrl+C", "cut": ["F9"], "paste": ["F8"]});
+        assert_eq!(all["hotkeys"], written);
+        let text = r#"{"facts":{"Hologram":true,"Audio":false}}"#;
+        let (mine, all) = after::<Saved>("kinds", text, |mine| mine.tags.push("new".into()));
+        assert!(!mine.shows_facts(maia_fs::kind::Kind::Audio));
+        assert_eq!(all["facts"]["Hologram"], true);
     }
 
     #[test]

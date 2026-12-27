@@ -291,6 +291,7 @@ pub struct Settings {
     /// Whether everything below a folder includes other disks.
     pub cross_filesystems: bool,
     /// Keys chosen for commands, by the command's id.
+    #[serde(deserialize_with = "read::each_named")]
     pub hotkeys: BTreeMap<String, Vec<String>>,
     /// The person's own commands.
     #[serde(deserialize_with = "read::each")]
