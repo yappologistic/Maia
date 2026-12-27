@@ -8,7 +8,6 @@ use rune::{Cx, El, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
 use crate::early::Early;
-use crate::find::rows::is_return;
 
 /// Something over the window.
 pub trait Dialog: Any {
@@ -27,8 +26,9 @@ pub trait Dialog: Any {
         News::None
     }
 
-    /// Whether what it lists answers something typed before. Return waits for the answer then.
-    fn waits(&self) -> bool {
+    /// Whether the key `event` can do its work only once something that is on its way is there. It
+    /// waits for that then.
+    fn waits(&self, _event: &KeyEvent, _tx: &Tx) -> bool {
         false
     }
 
@@ -162,12 +162,17 @@ impl App {
 
     /// Gives a key to the dialog that is open. True when it took it.
     pub(crate) fn dialog_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        let waits = self.over.dialog.as_ref().is_some_and(|it| it.waits());
-        if waits && is_return(event, tx) {
+        if self.dialog_waits(event, tx) {
             self.input.early = Some(Early::Dialog(event.clone()));
             return true;
         }
         self.with_dialog(|dialog, app| dialog.key(app, event, tx))
+    }
+
+    /// Whether the dialog that is open can do what the key is for only later.
+    pub(crate) fn dialog_waits(&self, event: &KeyEvent, tx: &Tx) -> bool {
+        let dialog = self.over.dialog.as_ref();
+        dialog.is_some_and(|dialog| dialog.waits(event, tx))
     }
 
     fn with_dialog(&mut self, with: impl FnOnce(&mut dyn Dialog, &mut Self) -> News) -> bool {

@@ -1,5 +1,5 @@
-//! Return pressed before the answer to what is typed is there: it waits for that answer and then
-//! does what it would have done. Any other key and any press of a button forgets it, so nothing
+//! A key pressed before what it is for is there, such as Return right after the last letter typed:
+//! it waits for the answer and then does what it would have done. Any other key and any press of a button forgets it, so nothing
 //! happens that nobody waits for.
 
 use rune::{KeyEvent, Tx};
@@ -17,11 +17,11 @@ pub enum Early {
 }
 
 impl App {
-    /// Does what Return was pressed for, once what is listed answers what is typed.
+    /// Does what a key was pressed for, once that can be done.
     pub fn poll_early(&mut self, tx: &mut Tx) -> bool {
         let waits = match &self.input.early {
             None => return false,
-            Some(Early::Dialog(_)) => self.over.dialog.as_ref().is_some_and(|it| it.waits()),
+            Some(Early::Dialog(event)) => self.dialog_waits(event, tx),
             Some(Early::Filter(id)) => self.tab_of(*id).is_some_and(Tab::is_sifting),
         };
         if waits {
