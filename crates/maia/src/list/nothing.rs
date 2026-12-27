@@ -82,8 +82,13 @@ impl Nothing {
         if tab.contents.is_some() {
             let title = format!("No file here has “{typed}” in it");
             Self::new(&icons::TEXT_SEARCH, title).way(Way::Clear)
-        } else if !typed.is_empty() {
-            Self::new(&icons::SEARCH, format!("Nothing matches “{typed}”")).way(Way::Clear)
+        } else if let Some(typed) = tab.not_found() {
+            Self::new(&icons::SEARCH, format!("Nothing matches “{typed}”"))
+                .way(Way::Clear)
+                .way(Way::Run(
+                    Command::SearchEverywhere,
+                    "search the home folder",
+                ))
         } else if place::is_computer(&tab.path) {
             Self::new(&icons::HARD_DRIVE, "No drives")
                 .why("Drives show up here when they are mounted or plugged in.")
