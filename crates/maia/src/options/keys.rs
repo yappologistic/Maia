@@ -41,8 +41,16 @@ pub struct KeyEditor {
 }
 
 impl KeyEditor {
-    /// About `command`.
+    /// About `command`. It listens at once for the first keys of one that has none.
     pub fn new(app: &App, command: Command) -> Self {
+        if app.keymap.bindings(command).is_empty() {
+            Self::hearing(app, command)
+        } else {
+            Self::showing(app, command)
+        }
+    }
+
+    fn showing(app: &App, command: Command) -> Self {
         let alias = app.saved.aliases.get(command.info().id);
         let alias = to_be_replaced(alias.map_or("", String::as_str));
         Self {
@@ -58,7 +66,7 @@ impl KeyEditor {
     pub fn hearing(app: &App, command: Command) -> Self {
         Self {
             state: State::Hears(Vec::new(), 0.0),
-            ..Self::new(app, command)
+            ..Self::showing(app, command)
         }
     }
 
@@ -66,7 +74,7 @@ impl KeyEditor {
     pub fn naming(app: &App, command: Command) -> Self {
         Self {
             names: true,
-            ..Self::new(app, command)
+            ..Self::showing(app, command)
         }
     }
 
