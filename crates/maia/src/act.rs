@@ -66,9 +66,6 @@ impl App {
         if let Some(can) = self.can_terminal(command) {
             return Some(can);
         }
-        if let Some(can) = self.can_git(command) {
-            return Some(can);
-        }
         if let Some(can) = self.can_find(command) {
             return Some(can);
         }
@@ -87,9 +84,7 @@ impl App {
             Command::CloseLeftTabs => self.panels.now().front() > 0,
             Command::FocusNextPanel | Command::FocusPrevPanel => self.stops().len() > 1,
             Command::WidenPage => self.can_widen(self.panels.active()),
-            Command::ClosePanel | Command::CopyToOther | Command::MoveToOther => {
-                self.panels.count() > 1
-            }
+            Command::ClosePanel => self.panels.count() > 1,
             Command::GroupExpandAll => tab.view.groups.iter().any(|group| group.closed),
             Command::GroupCollapseAll => {
                 tab.is_tree() && !tab.open.is_empty()

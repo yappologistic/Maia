@@ -355,6 +355,23 @@ fn outside_of_a_repository_the_commands_are_off() {
 }
 
 #[test]
+fn outside_of_a_repository_the_commands_say_so() {
+    for command in [
+        Command::GitHistory,
+        Command::GitSearch,
+        Command::GitBranches,
+        Command::OnlyChanged,
+        Command::CopyWebLink,
+        Command::GitIgnore,
+    ] {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.select(&["a.txt"]);
+        stage.run(command);
+        assert!(stage.shows("Not in a git repository"), "{command:?}");
+    }
+}
+
+#[test]
 fn a_repositorys_own_programs_run_only_when_the_person_agrees() {
     let mut stage = Stage::harbor(demo::clean);
     let ran = stage.folder.path().join("ran");

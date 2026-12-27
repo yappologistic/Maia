@@ -220,8 +220,9 @@ impl App {
         true
     }
 
-    /// Whether a command of git's has something to do; `None` for all others.
-    pub(crate) fn can_git(&self, command: Command) -> Option<bool> {
+    /// Whether a command of git's has something to do; `None` for all others. Run all the same, it
+    /// says what is missing.
+    pub(crate) fn fits_git(&self, command: Command) -> Option<bool> {
         let tab = self.tab();
         match command {
             Command::GitHistory
