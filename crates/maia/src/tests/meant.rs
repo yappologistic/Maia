@@ -1,0 +1,135 @@
+//! What is done is done to what the person saw and chose, not to what took its place.
+
+use maia_config::Command;
+
+use super::Stage;
+use crate::git::demo;
+
+const PHOTO: &[u8] = include_bytes!("../../../maia-media/samples/grey.jpg");
+
+#[test]
+fn a_page_over_the_list_keeps_file_commands_from_what_it_hides() {
+    let mut stage = Stage::harbor(demo::clean);
+    stage.pick("README.md");
+    let files = [
+        Command::Trash,
+        Command::DeletePermanent,
+        Command::Rename,
+        Command::Cut,
+        Command::Copy,
+        Command::Duplicate,
+        Command::Activate,
+        Command::Paste,
+        Command::NewFolder,
+    ];
+    for command in [Command::Trash, Command::Rename, Command::NewFolder] {
+        assert!(stage.app().can(command), "{command:?}");
+    }
+    for page in [Command::GitChanges, Command::SpaceUsed] {
+        stage.run(page);
+        assert!(stage.app().tab().page.is_some(), "{page:?}");
+        for command in files {
+            assert!(!stage.app().can(command), "{command:?} over {page:?}");
+        }
+        stage.press("delete");
+        stage.press("shift delete");
+        stage.run(Command::Trash);
+        assert!(stage.is("harbor/README.md"));
+        assert!(stage.app().over.dialog.is_none(), "over {page:?}");
+        stage.app().close_page();
+        stage.rest();
+    }
+    stage.press("delete");
+    stage.comes_to("it is gone", |stage| !stage.is("harbor/README.md"));
+}
+
+#[test]
+fn a_day_of_the_calendar_goes_to_the_trash() {
+    let mut stage = Stage::new(&[]);
+    for name in ["a.jpg", "b.jpg"] {
+        std::fs::write(stage.path(name), PHOTO).unwrap();
+    }
+    stage.run(Command::Refresh);
+    stage.run(Command::ViewCalendar);
+    stage.window.update(|app, _| app.calendar_ready(false));
+    stage.rest();
+    stage.app().tab_mut().choice.clear();
+    let path = stage.path("a.jpg");
+    stage.app().tab_mut().choose_path(&path);
+    stage.press("delete");
+    stage.comes_to("it is gone", |stage| !stage.is("a.jpg"));
+    assert!(stage.is("b.jpg"));
+}
+
+#[test]
+fn a_finished_copy_leaves_a_newer_choice_alone() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt"]);
+    stage.select(&["a.txt"]);
+    stage.press("ctrl shift d");
+    let copy = stage.chosen();
+    assert!(copy != ["a.txt"] && copy.len() == 1, "{copy:?}");
+    stage.press("ctrl shift d");
+    assert_ne!(stage.chosen(), copy, "the newest copy is chosen");
+    // The person goes on while it is still being made.
+    stage.select(&["a.txt"]);
+    stage.strike("ctrl shift d");
+    stage.strike("end");
+    stage.rest();
+    assert_eq!(stage.names().len(), 6);
+    assert_eq!(stage.chosen(), ["c.txt"]);
+    stage.press("delete");
+    assert!(!stage.is("c.txt") && stage.names().len() == 5);
+}
+
+#[test]
+fn a_new_folder_is_not_named_over_a_newer_choice() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.select(&["a.txt"]);
+    stage.press("ctrl shift n");
+    assert!(stage.app().underway.rename.is_some());
+    stage.press("escape");
+    stage.select(&["a.txt"]);
+    stage.strike("ctrl shift n");
+    stage.strike("end");
+    stage.rest();
+    assert_eq!(stage.names().len(), 4);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    assert!(stage.app().underway.rename.is_none());
+}
+
+#[test]
+fn an_action_runs_where_it_was_asked_for() {
+    let mut stage = Stage::new(&["one/a.txt", "two/b.txt"]);
+    stage.app().settings.custom_actions = vec![maia_config::settings::CustomAction {
+        name: "Mark".into(),
+        command: "touch marked".into(),
+        confirm: true,
+        ..Default::default()
+    }];
+    assert!(stage.lend(&["sh", "touch"]));
+    stage.go("one");
+    let action = stage.app().settings.custom_actions[0].clone();
+    stage.app().run_own(&action, true);
+    stage.rest();
+    assert!(stage.shows("Run “Mark” in one?"));
+    // The folder on screen changes below the question, as when another window asks for one.
+    stage.go("two");
+    stage.click("ask/0");
+    stage.comes_to("it ran", |stage| {
+        stage.is("one/marked") || stage.is("two/marked")
+    });
+    assert!(stage.is("one/marked"));
+}
+
+#[test]
+fn a_question_about_a_file_is_not_about_another_of_its_name() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.select(&["a.txt"]);
+    stage.run(Command::DeletePermanent);
+    std::fs::rename(stage.path("b.txt"), stage.path("a.txt")).unwrap();
+    stage.click("ask/0");
+    stage.comes_to("it is said", |stage| {
+        !stage.app().files.transfers.ended.is_empty()
+    });
+    assert_eq!(std::fs::read(stage.path("a.txt")).unwrap(), b"b.txt");
+}

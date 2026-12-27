@@ -1,0 +1,4 @@
+[profile.default]
+# A test that waits for something that never comes fails here and says which one it was.
+slow-timeout = { period = "30s", terminate-after = 4 }
+fail-fast = false

@@ -1,130 +1,142 @@
 #!/usr/bin/env python3
-"""Write assets/THIRD-PARTY-NOTICES.txt: the licence texts of every crate built into
-Maia on Linux, as each crate ships them, so a copy of the program carries the notices
-its licences ask for. Identical texts are printed once with every crate that uses them.
+"""Writes assets/THIRD-PARTY-NOTICES.txt: the licences of everything that is built into Maia, as
+its authors ship them, so that a copy of the program carries the notices they ask for. A text that
+several crates share is printed once, with all of their names.
 
-Run after a dependency changes:  tools/notices.py
+Run it after a dependency changes:  tools/notices.py
+With --check it writes nothing and fails when the file is not up to date.
 """
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "assets", "THIRD-PARTY-NOTICES.txt")
-NAMES = ("license", "licence", "copying", "notice", "unlicense", "copyright")
-# Crates offering several licences that are taken under one: (its file, the licence,
-# where to find the crate).
-# What is built in besides the crates, with its licence beside this script's output.
-ASSETS = ("OFL.txt", "SOLAR-LICENSE.txt", "SMITHAY-CLIPBOARD-LICENSE.txt")
-CHOSEN = {"nohash-hasher": ("LICENSE-APACHE", "Apache-2.0", "https://crates.io/crates/nohash-hasher")}
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "assets" / "THIRD-PARTY-NOTICES.txt"
+# Releases are for these. One text serves all: it names what is built into any of them.
+TARGETS = (
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+)
+PROGRAM = "maia"
+# How the files that hold a licence are named.
+NAMES = ("license", "licence", "copying", "notice", "unlicense", "copyright", "third_party_notices")
+# What is built in besides the crates: what it is, and its licence.
+ASSETS = (
+    ("Google Sans Flex, the font of the interface", "fonts/GoogleSansFlex-OFL.txt"),
+    ("JetBrains Mono, the font of code and the terminal", "fonts/JetBrainsMono-OFL.txt"),
+    ("Lucide, the icons of the interface", "LUCIDE-LICENSE.txt"),
+)
+
+
+# For crates that offer it alone and ship no text.
+MIT = """MIT License
+
+Copyright (c) {authors}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
+
+def cargo(*args):
+    ran = subprocess.run(["cargo", *args, "--offline"], cwd=ROOT, check=True, capture_output=True, text=True)
+    return ran.stdout
 
 
 def crates():
-    meta = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--offline", "--filter-platform", "x86_64-unknown-linux-gnu"],
-        cwd=ROOT, check=True, capture_output=True, text=True).stdout)
-    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    packages = {p["id"]: p for p in meta["packages"]}
-    root = meta["resolve"]["root"]
-    # What the program links: normal dependencies, not build scripts' or tests'.
-    seen, todo = set(), [root]
-    while todo:
-        i = todo.pop()
-        if i in seen:
-            continue
-        seen.add(i)
-        for d in nodes[i]["deps"]:
-            if any(k["kind"] is None for k in d["dep_kinds"]):
-                todo.append(d["pkg"])
-    seen.discard(root)
-    # The metadata's graph also holds optional crates that another's feature names with
-    # `dep?/feature` (egui-winit's `arboard?/wayland-data-control`), though nothing turns
-    # them on; cargo tree lists what is built, so only those are kept.
-    tree = subprocess.run(
-        ["cargo", "tree", "--offline", "-e", "normal", "--target", "x86_64-unknown-linux-gnu", "--prefix", "none", "--format", "{p}"],
-        cwd=ROOT, check=True, capture_output=True, text=True).stdout
-    built = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
-    seen = {i for i in seen if (packages[i]["name"], "v" + packages[i]["version"]) in built}
-    return sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["version"]))
+    """Every crate that is linked into the program, but for Maia's own."""
+    packages = json.loads(cargo("metadata", "--format-version", "1"))["packages"]
+    # The graph of `metadata` has crates that nothing turns on; `tree` has what is built.
+    built = set()
+    for target in TARGETS:
+        tree = cargo("tree", "-p", PROGRAM, "-e", "normal", "--target", target, "--prefix", "none", "--format", "{p}")
+        built |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+    chosen = [p for p in packages if p["source"] and (p["name"], "v" + p["version"]) in built]
+    return sorted(chosen, key=lambda p: (p["name"], p["version"]))
 
 
-def texts(package):
-    folder = os.path.dirname(package["manifest_path"])
+def authors(package):
+    """Names only: the addresses in a manifest are not for this file."""
+    names = [re.sub(r"\s*<[^>]*>", "", name) for name in package.get("authors") or []]
+    return ", ".join(names) or f"the authors of {package['name']}"
+
+
+def licences(package):
+    """The texts that a crate ships. One from a repository of many crates may have them at its top."""
+    folder = Path(package["manifest_path"]).parent
     found = []
-    if package.get("license_file"):
-        found.append(os.path.join(folder, package["license_file"]))
-    for name in sorted(os.listdir(folder)):
-        path = os.path.join(folder, name)
-        if os.path.isfile(path) and name.lower().startswith(NAMES) and path not in found:
-            found.append(path)
-    # 0BSD asks for no notice; a crate that offers it beside another licence is
-    # taken under the other, whose text is here.
-    rest = [p for p in found if "0bsd" not in os.path.basename(p).lower()]
-    if rest:
-        found = rest
-    if package["name"] in CHOSEN:
-        found = [p for p in found if os.path.basename(p) == CHOSEN[package["name"]][0]]
-    out = []
-    for path in found:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            out.append(f.read().strip())
-    return out
+    while not found:
+        found = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name.lower().startswith(NAMES)]
+        if not package["source"].startswith("git+") or (folder / ".git").exists() or folder == folder.parent:
+            break
+        folder = folder.parent
+    # 0BSD asks for no notice, and a crate that offers it has another licence beside it.
+    found = [p for p in found if "0bsd" not in p.name.lower()] or found
+    return [p.read_text(encoding="utf-8", errors="replace").strip() for p in found]
+
+
+def notices():
+    texts, listing, without = {}, [], []
+    for package in crates():
+        label = f"{package['name']} {package['version']}"
+        source = package.get("repository") or f"https://crates.io/crates/{package['name']}"
+        listing.append(f"  {label:<40} {package.get('license') or 'see its licence'}\n    {source}")
+        bodies = licences(package)
+        if not bodies and package.get("license") == "MIT":
+            bodies = [MIT.format(authors=authors(package))]
+        if not bodies:
+            without.append(package)
+        for body in bodies:
+            texts.setdefault(hashlib.sha256(body.encode()).digest(), (body, []))[1].append(label)
+    # A crate that ships no text is taken under the Apache-2.0 it offers, whose text needs no line of its own.
+    apache = next((users for body, users in texts.values() if "TERMS AND CONDITIONS FOR USE" in body), None)
+    for package in without:
+        if apache is None or "Apache-2.0" not in (package.get("license") or ""):
+            sys.exit(f"{package['name']} ships no licence and does not offer Apache-2.0: add its notice by hand")
+        apache.append(f"{package['name']} {package['version']} (by {authors(package)}; it ships no licence text)")
+
+    line = "\n" + "=" * 78 + "\n"
+    parts = [
+        "Maia is free software under the GNU General Public License, version 3 or later (LICENSE).\n"
+        "It is built with the crates below. Each keeps its own licence; their texts follow, and then those\n"
+        "of the fonts and icons.\n\n" + "\n".join(listing) + "\n"
+    ]
+    parts += [f"{line}Used by: {', '.join(users)}\n\n{body}\n" for body, users in texts.values()]
+    for what, name in ASSETS:
+        parts.append(f"{line}Built in: {what}\n\n{(ROOT / 'assets' / name).read_text(encoding='utf-8').rstrip()}\n")
+    return "".join(parts), len(listing), len(texts)
 
 
 def main():
-    groups, order, missing = {}, [], []
-    listing = []
-    for p in crates():
-        label = f"{p['name']} {p['version']}"
-        source = p.get("repository") or f"https://crates.io/crates/{p['name']}"
-        licence = p.get("license") or "see its licence file"
-        if p["name"] in CHOSEN:
-            _, chosen, source = CHOSEN[p["name"]]
-            licence = f"{licence}, taken as {chosen}"
-        listing.append(f"  {label:<40} {licence}\n    {source}")
-        bodies = texts(p)
-        if not bodies:
-            missing.append(p)
-        for body in bodies:
-            key = hashlib.sha256(body.encode()).hexdigest()
-            if key not in groups:
-                groups[key] = (body, [])
-                order.append(key)
-            groups[key][1].append(label)
-    # A crate that ships no licence file is taken under the Apache-2.0 its licence
-    # offers, whose text needs no copyright line of its own: listed with that text.
-    apache = next((k for k in order if "Apache License" in groups[k][0] and "TERMS AND CONDITIONS FOR USE" in groups[k][0]), None)
-    for p in missing:
-        if apache is None or "Apache-2.0" not in (p.get("license") or ""):
-            sys.exit(f"{p['name']}: no licence file and no Apache-2.0 option; add its notice by hand")
-        # Names only: the addresses in a manifest are for crates.io, not for this file.
-        authors = ", ".join(re.sub(r"\s*<[^>]*>", "", a) for a in p.get("authors") or []) or "its authors"
-        groups[apache][1].append(f"{p['name']} {p['version']} (by {authors}; its package ships no licence file)")
-    with open(OUT, "w", encoding="utf-8") as f:
-        f.write("Maia is free software under the GNU General Public License, version 3 (LICENSE).\n")
-        f.write("It is built with the crates below; each keeps its own licence, and their texts follow.\n")
-        f.write("The bundled fonts, the interface icons (Solar, by 480 Design, CC BY 4.0) and the\n")
-        f.write("clipboard code taken from smithay-clipboard keep their own licences; their texts\n")
-        f.write("close this file.\n\n")
-        f.write("\n".join(listing) + "\n")
-        for key in order:
-            body, users = groups[key]
-            f.write("\n" + "=" * 78 + "\n")
-            f.write("Used by: " + ", ".join(users) + "\n\n")
-            f.write(body + "\n")
-        # The files in assets/ for what is built in besides crates: the packages install this
-        # file alone, so the texts go in it.
-        for name in ASSETS:
-            with open(os.path.join(ROOT, "assets", name), encoding="utf-8") as src:
-                f.write("\n" + "=" * 78 + "\n")
-                f.write(f"Built in: {name}\n\n")
-                f.write(src.read().rstrip() + "\n")
-    print(f"{OUT}: {len(listing)} crates, {len(order)} distinct texts")
-    if missing:
-        print("under Apache-2.0, shipping no licence file: " + ", ".join(p["name"] for p in missing))
+    # What only the other systems build is not here after a build.
+    subprocess.run(["cargo", "fetch", "--locked"], cwd=ROOT, check=True)
+    text, count, different = notices()
+    if "--check" in sys.argv[1:]:
+        if OUT.read_text(encoding="utf-8") != text:
+            sys.exit(f"{OUT.relative_to(ROOT)} is not up to date: run tools/notices.py")
+        return
+    OUT.write_text(text, encoding="utf-8")
+    print(f"{OUT.relative_to(ROOT)}: {count} crates, {different} different texts")
 
 
 if __name__ == "__main__":

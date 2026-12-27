@@ -38,21 +38,24 @@ Anything a user can see needs a picture of it: a screenshot, a GIF or a short vi
 you tried a fix, show before and after, made the same way both times. Run Maia somewhere
 safe; any of these does:
 
-- **The simulated user** (no window at all). `MAIA_SIM_SHOTS=shots tools/sim.sh <journey>`
-  saves a PNG at every `s.shot("name")` in the journey. With `MAIA_SIM_LOOK` set, the
-  file is named `name@<look>.png`.
-- **A real window in a sandbox** (Wayland). `tools/window.sh` runs the release build with
-  an empty home and no network, and drives it through a pipe, so your own mouse and
-  keyboard are never used:
+- **A picture without a window.** The feature `pictures` draws a state of the window, a scene, into a file:
 
   ```bash
-  tools/window.sh build && tools/window.sh start
-  tools/window.sh send key ctrl+p
+  cargo run --features pictures -- --list-scenes
+  HOME=$(mktemp -d) cargo run --features pictures -- --scene home --snap home.png --scale 2
+  ```
+
+- **A real window in a sandbox.** `tools/window.sh` runs the release build on a screen of its own, with
+  an empty home and no network, so your own mouse, keyboard and files are never used:
+
+  ```bash
+  cargo build --release && tools/window.sh start
+  tools/window.sh key ctrl+p
   tools/window.sh shot step1          # target/window/shots/step1.png
   tools/window.sh stop
   ```
 
-  A few numbered shots make a GIF: `magick -delay 60 target/window/shots/step*.png proof.gif`.
+  A few numbered shots make a film: `magick -delay 60 target/window/shots/step*.png proof.gif`.
 - **A virtual machine, a container with a nested compositor, or a spare user account**,
   recorded with any screen recorder. Say which.
 

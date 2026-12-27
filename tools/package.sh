@@ -1,12 +1,14 @@
 #!/bin/sh
-# Package a built Maia (dist/maia) for Linux distributions, into OUT:
+# Packs dist/maia (tools/build.sh makes it) for Linux distributions, into OUT:
 #   maia-VERSION-linux-ARCH.tar.gz   the program, launcher entry, icon and an install.sh
 #   maia_VERSION_DEBARCH.deb         Debian, Ubuntu, Mint, Pop!_OS and the like
 #   maia-VERSION-1.ARCH.rpm          Fedora, openSUSE, RHEL and the like (needs rpmbuild)
 #   maia-VERSION-1-ARCH.pkg.tar.zst  Arch Linux and the like (needs zstd and bsdtar)
-#   Maia-VERSION-ARCH.AppImage       runs anywhere with FUSE (needs appimagetool)
+#   Maia-VERSION-ARCH.AppImage       runs anywhere with FUSE (needs appimagetool, and in
+#                                    APPIMAGE_RUNTIME the runtime that is named below)
 # Usage: tools/package.sh VERSION ARCH [OUT]   ARCH is x86_64 or aarch64.
-# A format whose tool is missing is skipped with a note; CI has them all.
+# A format whose tool is missing is left out with a note; the release workflow has them all and fails
+# when one is missing.
 set -eu
 V=$1; A=$2; OUT=${3:-out}
 # pacman versions can't hold a hyphen (1.0.0-rc1 is 1.0.0_rc1); file names keep the tag's.
@@ -14,7 +16,7 @@ PV=$(printf '%s' "$V" | tr - _)
 C=$(dirname "$(dirname "$(readlink -f "$0")")")
 BIN=$C/dist/maia
 ID=io.github.yappologistic.Maia
-[ -x "$BIN" ] || { echo "no $BIN: run ./build-dist.sh first" >&2; exit 1; }
+[ -x "$BIN" ] || { echo "no $BIN: run tools/build.sh first" >&2; exit 1; }
 case "$A" in
   x86_64) DEB=amd64 ;;
   aarch64) DEB=arm64 ;;
@@ -52,16 +54,26 @@ install -Dm644 "$C/README.md" "$T/README.md"
 cat > "$T/install.sh" <<'SH'
 #!/bin/sh
 # Install Maia for this user (~/.local) or, as root, for everyone (/usr/local).
-set -e
+set -eu
+ID=io.github.yappologistic.Maia
 D=$(dirname "$(readlink -f "$0")")
 if [ "$(id -u)" = 0 ]; then P=${PREFIX:-/usr/local}; else P=${PREFIX:-$HOME/.local}; fi
-for f in bin/maia share/applications/io.github.yappologistic.Maia.desktop share/icons/hicolor/256x256/apps/io.github.yappologistic.Maia.png share/metainfo/io.github.yappologistic.Maia.metainfo.xml; do
+# Others have a program of this name too. Every Maia has its id in it.
+if [ -e "$P/bin/maia" ] && ! grep -q "$ID" "$P/bin/maia"; then
+  echo "$P/bin/maia is another program and was left as it is" >&2
+  exit 1
+fi
+for f in "share/applications/$ID.desktop" "share/icons/hicolor/256x256/apps/$ID.png" "share/metainfo/$ID.metainfo.xml" bin/maia; do
   mkdir -p "$P/$(dirname "$f")"
-  cp "$D/$f" "$P/$f.new" && mv -f "$P/$f.new" "$P/$f"
+  # Beside it, then over it: what is there stays whole when the disk is full.
+  new=$(mktemp "$P/$f.XXXXXX")
+  trap 'rm -f "$new"' EXIT
+  cp "$D/$f" "$new"
+  if [ "$f" = bin/maia ]; then chmod 755 "$new"; else chmod 644 "$new"; fi
+  mv -f "$new" "$P/$f"
 done
-chmod 755 "$P/bin/maia"
 # Earlier versions' SVG icon would win over the PNG at every size.
-rm -f "$P/share/icons/hicolor/scalable/apps/io.github.yappologistic.Maia.svg"
+rm -f "$P/share/icons/hicolor/scalable/apps/$ID.svg"
 touch "$P/share/icons/hicolor"
 command -v update-desktop-database >/dev/null && update-desktop-database "$P/share/applications" 2>/dev/null || true
 echo "Installed to $P/bin/maia"
@@ -88,14 +100,14 @@ Version: $V
 Architecture: $DEB
 Maintainer: yappologistic <yappologistic@users.noreply.github.com>
 Installed-Size: $KB
-Depends: libc6 (>= 2.35), libegl1, libxkbcommon0
-Recommends: libwayland-client0, libx11-6, xdg-utils, libarchive-tools, git, gvfs-backends, gvfs-fuse
+Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0
+Recommends: libvulkan1, mesa-vulkan-drivers | vulkan-icd, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, xdg-utils, libarchive-tools, git, gvfs-backends, gvfs-fuse
 Suggests: ffmpeg, poppler-utils, imagemagick, 7zip | p7zip-full, udisks2, libreoffice-core
 Section: utils
 Priority: optional
 Homepage: https://github.com/yappologistic/Maia
 Description: Fast, keyboard-first file manager
- A file manager drawn on the GPU, with split panels, tabs, live filtering,
+ A file manager with split panels, tabs, live filtering,
  previews, git history and staging, and background file operations.
 EOF
   dpkg-deb --root-owner-group -Zxz --build "$R" "$OUT/maia_${V}_$DEB.deb" >/dev/null
@@ -124,12 +136,12 @@ Summary: Fast, keyboard-first file manager
 License: GPL-3.0-or-later
 URL: https://github.com/yappologistic/Maia
 AutoReqProv: no
-Requires: libc.so.6$L, libEGL.so.1$L, libxkbcommon.so.0$L
-Recommends: /usr/bin/xdg-open, /usr/bin/bsdtar, /usr/bin/git, (gvfs-mtp or gvfs-backends), (gvfs-gphoto2 or gvfs-backends), gvfs-fuse
+Requires: libc.so.6$L, libgcc_s.so.1$L, libxkbcommon.so.0$L
+Recommends: libvulkan.so.1$L, libwayland-client.so.0$L, libxkbcommon-x11.so.0$L, /usr/bin/xdg-open, /usr/bin/bsdtar, /usr/bin/git, (gvfs-mtp or gvfs-backends), (gvfs-gphoto2 or gvfs-backends), gvfs-fuse
 Suggests: /usr/bin/ffmpeg, /usr/bin/pdftoppm, /usr/bin/udisksctl
 
 %description
-A file manager drawn on the GPU, with split panels, tabs, live filtering,
+A file manager with split panels, tabs, live filtering,
 previews, git history and staging, and background file operations.
 
 %install
@@ -173,10 +185,13 @@ size = $SZ
 arch = $A
 license = GPL-3.0-or-later
 depend = glibc
-depend = libglvnd
+depend = gcc-libs
 depend = libxkbcommon
+optdepend = vulkan-icd-loader: draw on the GPU
+optdepend = vulkan-driver: draw on the GPU
 optdepend = wayland: Wayland
 optdepend = libx11: X11
+optdepend = libxkbcommon-x11: X11
 optdepend = xdg-utils: open files with other programs
 optdepend = libarchive: more archive formats
 optdepend = git: git history and staging
@@ -199,8 +214,18 @@ else
 fi
 
 # ---------------------------------------------------------------- AppImage
+# The runtime is the first code that runs in an AppImage. Left alone, appimagetool downloads
+# whatever is newest at that moment, so it is given a fixed one: release 20251108 of
+# github.com/AppImage/type2-runtime.
+case "$A" in
+  x86_64) RUNTIME=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+  aarch64) RUNTIME=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+esac
 AIT=${APPIMAGETOOL:-$(command -v appimagetool || true)}
-if [ -n "$AIT" ]; then
+if [ -n "$AIT" ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
+  # A copy, so that what was checked is what is used.
+  cp "$APPIMAGE_RUNTIME" "$W/runtime"
+  echo "$RUNTIME  $W/runtime" | sha256sum -c - >/dev/null || { echo "$APPIMAGE_RUNTIME is another runtime" >&2; exit 1; }
   R=$W/Maia.AppDir
   tree "$R/usr"
   cp "$C/packaging/$ID.desktop" "$R/$ID.desktop"
@@ -208,9 +233,9 @@ if [ -n "$AIT" ]; then
   ln -s "$ID.png" "$R/.DirIcon"
   ln -s usr/bin/maia "$R/AppRun"
   # Without FUSE (a CI runner) appimagetool, itself an AppImage, unpacks and runs.
-  ARCH=$A APPIMAGE_EXTRACT_AND_RUN=1 "$AIT" --no-appstream "$R" "$OUT/Maia-$V-$A.AppImage" >/dev/null
+  ARCH=$A APPIMAGE_EXTRACT_AND_RUN=1 "$AIT" --no-appstream --runtime-file "$W/runtime" "$R" "$OUT/Maia-$V-$A.AppImage" >/dev/null
   chmod 755 "$OUT/Maia-$V-$A.AppImage"
   echo "AppImage: Maia-$V-$A.AppImage"
 else
-  echo "AppImage: skipped (no appimagetool)"
+  echo "AppImage: skipped (no appimagetool, or no APPIMAGE_RUNTIME)"
 fi

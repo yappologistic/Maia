@@ -1,0 +1,264 @@
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+use maia_base::files::may_write;
+use maia_base::folder::{Folder, Id, Kind, Names};
+use maia_base::paths::with_slashes;
+use maia_base::work::Cancel;
+
+use super::{Above, Group};
+use crate::builds::{self, Build};
+use crate::project::git_root;
+use crate::rules::above;
+use crate::sys::caches;
+
+/// Folders of build output listed at most: nobody chooses among more.
+const MOST: usize = 10_000;
+
+/// Things of one trash that are kept in mind at most. A trash with more is emptied in turns.
+const MOST_THINGS: usize = 500_000;
+
+/// Where the things are that have a fixed place.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    /// The home folder.
+    pub home: PathBuf,
+    /// The folders of what comes back when it is needed, each with what it is.
+    pub kept: Vec<(PathBuf, What)>,
+    /// The trash folders of all disks, those with `files` and `info` in them.
+    pub trashes: Vec<PathBuf>,
+}
+
+impl Places {
+    /// Those of this system, below the home folder and the folder for caches.
+    pub fn of(home: PathBuf, cache: &Path, trashes: Vec<PathBuf>) -> Self {
+        let thumbnails = caches::THUMBNAILS.map(|name| (cache.join(name), What::Thumbnails));
+        let of_tools = caches::OF_TOOLS.iter().map(|&(above, path, name)| {
+            let above = match above {
+                Above::Cache => cache,
+                Above::Home => &home,
+            };
+            (above.join(path), What::Cache(name))
+        });
+        Self {
+            kept: thumbnails.into_iter().chain(of_tools).collect(),
+            home,
+            trashes,
+        }
+    }
+}
+
+/// Something in the trash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thing {
+    /// Its name in the trash's `files`.
+    name: OsString,
+    number: u128,
+    /// Whether there is a note of where it came from.
+    noted: bool,
+}
+
+/// What was found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum What {
+    /// Build output or packages.
+    Build {
+        /// Which.
+        build: Build,
+        /// Whether it is surely nothing but that. `build` and `dist` are also names people give
+        /// to folders they fill themselves, so one of those has to be ignored by its repository.
+        certain: bool,
+    },
+    /// Downloads, and of which tool.
+    Cache(&'static str),
+    /// The thumbnails that file managers share.
+    Thumbnails,
+    /// A trash with what is in it.
+    Trash(Vec<Thing>),
+}
+
+/// A folder that could go, or for a trash whose contents could.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The folder.
+    pub path: PathBuf,
+    /// What it is.
+    pub what: What,
+    identity: Id,
+}
+
+impl Found {
+    /// The kind it is listed under.
+    pub fn group(&self) -> Group {
+        match self.what {
+            What::Build { build, .. } => build.into(),
+            What::Cache(_) => Group::Caches,
+            What::Thumbnails => Group::Thumbnails,
+            What::Trash(_) => Group::Trash,
+        }
+    }
+
+    pub(super) fn is_certain(&self) -> bool {
+        !matches!(self.what, What::Build { certain: false, .. })
+    }
+
+    /// What to delete, looked at just now; empty when the folder is no longer the one found.
+    pub(super) fn still_there(&self) -> Vec<PathBuf> {
+        let Some(open) = real(&self.path)
+            .filter(|open| open.id().ok() == Some(self.identity) && !open.is_mounted())
+        else {
+            return Vec::new();
+        };
+        match &self.what {
+            What::Build { build, .. } if !builds::is_still(&self.path, *build) => Vec::new(),
+            What::Trash(things) => self.things_still_there(&open, things),
+            _ => vec![self.path.clone()],
+        }
+    }
+
+    fn things_still_there(&self, trash: &Folder, things: &[Thing]) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        let Ok(files) = trash.enter(OsStr::new("files")) else {
+            return paths;
+        };
+        for thing in things {
+            if number(&files, &thing.name) != Some(thing.number) {
+                continue;
+            }
+            paths.push(self.path.join("files").join(&thing.name));
+            if thing.noted {
+                paths.push(self.path.join("info").join(note(&thing.name)));
+            }
+        }
+        paths
+    }
+}
+
+/// Opens a folder that is one itself, not a link to one.
+fn real(path: &Path) -> Option<Folder> {
+    Folder::open(path, false).ok()
+}
+
+fn number(folder: &Folder, name: &OsStr) -> Option<u128> {
+    Some(folder.look(name).ok()?.id.number)
+}
+
+/// The name of the note that goes with something in the trash.
+fn note(name: &OsStr) -> OsString {
+    let mut name = name.to_os_string();
+    name.push(".trashinfo");
+    name
+}
+
+/// Where the search for build output goes from `root`: to the home folder when that is below it,
+/// because the rest of a system disk holds nobody's projects.
+pub fn reach<'a>(root: &'a Path, home: &'a Path) -> &'a Path {
+    if home.starts_with(root) { home } else { root }
+}
+
+/// Hands everything below `root` that could go to `found`: the trash, the thumbnails and the
+/// downloads first, then build output, from several threads. Only what is on the disk of `root`
+/// and in a folder this person may change, so never what the system installed.
+pub fn find(root: &Path, places: &Places, cancel: &Cancel, found: impl Fn(Found) + Sync) {
+    let Some(disk) = Folder::open(root, true).and_then(|root| root.id()).ok() else {
+        return;
+    };
+    // The folder, when it is one that can go.
+    let on_disk = |path: &Path| {
+        let open = real(path)?;
+        let identity = open.id().ok()?;
+        (identity.disk == disk.disk && !open.is_mounted()).then_some((open, identity))
+    };
+    let here = |path: &Path| {
+        let above = path.parent()?;
+        on_disk(path).filter(|_| path.starts_with(root) && may_write(above))
+    };
+    for trash in &places.trashes {
+        if !trash.starts_with(root) || !may_write(trash) {
+            continue;
+        }
+        if let Some((open, identity)) = on_disk(trash)
+            && let things = things(&open)
+            && !things.is_empty()
+        {
+            found(Found {
+                path: trash.clone(),
+                what: What::Trash(things),
+                identity,
+            });
+        }
+    }
+    let mut taken = places.trashes.clone();
+    for (path, what) in places.kept.iter().cloned() {
+        if let Some((_, identity)) = here(&path) {
+            found(Found {
+                path: path.clone(),
+                what,
+                identity,
+            });
+        }
+        taken.push(path);
+    }
+    let from = reach(root, &places.home);
+    if on_disk(from).is_none() && from != root {
+        return;
+    }
+    let count = AtomicUsize::new(0);
+    builds::find(from, cancel, |one| {
+        // What is in the trash or a cache is that, not somebody's project.
+        if taken.iter().any(|taken| one.path.starts_with(taken)) {
+            return;
+        }
+        if let Some((_, identity)) = here(&one.path)
+            && count.fetch_add(1, Relaxed) < MOST
+        {
+            found(Found {
+                what: What::Build {
+                    build: one.build,
+                    certain: one.build != Build::Output || is_ignored(&one.path, &places.home),
+                },
+                path: one.path,
+                identity,
+            });
+        }
+    });
+}
+
+/// Whether the repository a folder is in leaves it out.
+fn is_ignored(path: &Path, home: &Path) -> bool {
+    git_root(path, home).is_some_and(|top| {
+        let rules = above(path, &top, None);
+        let path = with_slashes(path.as_os_str().as_encoded_bytes());
+        rules.ignores(&path, true)
+    })
+}
+
+/// What is in an open trash.
+fn things(trash: &Folder) -> Vec<Thing> {
+    let read = |name: &str| {
+        let open = trash.enter(OsStr::new(name)).ok()?;
+        let mut names = Names::default();
+        names.read(&open).ok()?;
+        Some((open, names))
+    };
+    let Some((files, names)) = read("files") else {
+        return Vec::new();
+    };
+    let info = trash.enter(OsStr::new("info")).ok();
+    let is_noted = |name: &OsStr| {
+        let kind = |info: &Folder| info.look(&note(name)).ok().map(|about| about.kind);
+        info.as_ref().and_then(kind) == Some(Kind::File)
+    };
+    let thing = |at: usize| {
+        let name = names.os(at);
+        Some(Thing {
+            name: name.to_owned(),
+            number: number(&files, name)?,
+            noted: is_noted(name),
+        })
+    };
+    (0..names.len().min(MOST_THINGS))
+        .filter_map(thing)
+        .collect()
+}

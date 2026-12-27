@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Maia</string>
+  <key>CFBundleDisplayName</key>
+  <string>Maia</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.yappologistic.Maia</string>
+  <key>CFBundleExecutable</key>
+  <string>maia</string>
+  <key>CFBundleIconFile</key>
+  <string>maia</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.utilities</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>GPL-3.0-or-later</string>
+  <!-- The words macOS shows when it asks whether Maia may look into these. -->
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Maia shows the files on your desktop when you open that folder.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Maia shows your documents when you open that folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Maia shows your downloads when you open that folder.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Maia shows the files on a drive when you open it.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Maia shows the files on a server when you open it.</string>
+</dict>
+</plist>

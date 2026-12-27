@@ -1,0 +1,26 @@
+[package]
+name = "maia-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-theme.workspace = true
+rune.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rune = { workspace = true, features = ["dbus", "x11"] }
+
+# Without the first nothing is drawn; the second is how the fonts of the system are spaced.
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["metal-backend", "aat"] }
+
+[features]
+# What tests and pictures of the window need: drawing without a display.
+tooling = ["rune/tooling"]
+
+[lints]
+workspace = true

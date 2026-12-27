@@ -1,0 +1,396 @@
+//! Tabs between panels, more windows, and the view a folder keeps.
+
+use std::path::is_separator;
+
+use maia_config::Command;
+use maia_config::settings::Startup;
+use maia_fs::look::SaveScope;
+
+use super::Stage;
+use crate::app::App;
+
+fn tabs(stage: &mut Stage) -> Vec<Vec<String>> {
+    let app = stage.app();
+    let leaves = app.panels.tree.leaves();
+    let panels = leaves.iter().filter_map(|id| app.panels.get(*id));
+    let names = panels.map(|panel| panel.tabs().iter().map(crate::tab::Tab::title).collect());
+    names.collect()
+}
+
+fn tab(stage: &mut Stage, name: &str) -> (f32, f32) {
+    let key = stage.called("tab", name);
+    stage.at(&key)
+}
+
+/// The key of the tab on the folder `name`.
+fn tab_key(stage: &Stage, name: &str) -> String {
+    let panels = &stage.window.state.panels;
+    let mut tabs = panels.iter().flat_map(crate::panel::Panel::tabs);
+    let is_it = |tab: &&crate::tab::Tab| tab.title() == name;
+    format!("tab/{}", tabs.find(is_it).unwrap().id)
+}
+
+fn panel(stage: &mut Stage, at: usize) -> [f32; 4] {
+    let id = stage.app().panels.tree.leaves()[at];
+    let elements = stage.window.elements();
+    let key = format!("panel/{id}");
+    let found = elements.iter().find(|it| it.key.as_ref() == Some(&key));
+    found.unwrap().rect
+}
+
+fn two_tabs() -> Stage {
+    let mut stage = Stage::new(&["one/a.txt", "two/b.txt"]);
+    stage.go("one");
+    stage.run(Command::NewTab);
+    stage.go("two");
+    stage
+}
+
+#[test]
+fn a_tab_let_go_at_a_side_becomes_a_panel_and_goes_back_into_the_other() {
+    let mut stage = two_tabs();
+    let [x, y, w, h] = panel(&mut stage, 0);
+    let from = tab(&mut stage, "one");
+    stage.carry(from, (x + w * 0.95, y + h * 0.5));
+    assert_eq!(tabs(&mut stage), [["two"], ["one"]]);
+    assert!(stage.app().underway.docking.is_none());
+
+    // Into the middle of the other: the panel that was left empty is gone.
+    let [x, y, w, h] = panel(&mut stage, 0);
+    let from = tab(&mut stage, "one");
+    stage.carry(from, (x + w * 0.5, y + h * 0.5));
+    assert_eq!(tabs(&mut stage), [["two", "one"]]);
+    assert_eq!(stage.app().tab().title(), "one");
+}
+
+#[test]
+fn ctrl_leaves_the_tab_and_its_own_panel_takes_nothing() {
+    let mut stage = two_tabs();
+    let [x, y, w, h] = panel(&mut stage, 0);
+    let from = tab(&mut stage, "one");
+    stage.carry(from, (x + w * 0.5, y + h * 0.5));
+    assert_eq!(tabs(&mut stage), [["one", "two"]], "it is there already");
+    stage.hold("copying");
+    stage.carry(from, (x + w * 0.5, y + h * 0.95));
+    stage.hold("");
+    assert_eq!(tabs(&mut stage), [vec!["one", "two"], vec!["one"]]);
+}
+
+#[test]
+fn a_view_is_kept_for_a_folder_for_all_below_it_or_for_every_one() {
+    let mut stage = Stage::new(&["one/inner/a.txt", "two/b.txt"]);
+    stage.go("one");
+    stage.run(Command::ViewLarge);
+    let large = stage.app().tab().settings.zoom;
+    let keep = |stage: &mut Stage, name: &str| {
+        stage.run(Command::SavedView);
+        let line = stage.called("menuitemcheckbox", name);
+        stage.click(&line);
+    };
+    keep(&mut stage, "For This and All Below");
+    assert_eq!(stage.app().tab().scope, Some(SaveScope::Subfolders));
+    stage.go("two");
+    stage.run(Command::ViewDetails);
+    let plain = stage.app().tab().settings.zoom;
+    assert!(plain < large);
+    stage.go("one/inner");
+    assert_eq!(stage.app().tab().settings.zoom, large);
+    stage.go("two");
+    assert_eq!(stage.app().tab().settings.zoom, plain);
+    stage.go("one");
+    keep(&mut stage, "Nowhere");
+    assert!(stage.app().saved.views.is_empty());
+
+    stage.run(Command::SavedView);
+    let line = stage.called("menuitem", "Use for Every Folder");
+    stage.click(&line);
+    let usual = stage.app().saved.default_view.clone();
+    assert_eq!(usual.map(|view| view.zoom), Some(large));
+}
+
+#[test]
+fn the_shown_folder_opens_in_a_tab_when_nothing_is_chosen() {
+    let mut stage = Stage::new(&["Work/a.txt"]);
+    stage.go("Work");
+    stage.run(Command::OpenInNewTab);
+    let tabs = tabs(&mut stage);
+    assert_eq!(tabs, [["Work", "Work"]]);
+}
+
+#[test]
+fn copying_to_the_other_panel_says_when_there_is_none() {
+    for command in [Command::CopyToOther, Command::MoveToOther] {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.select(&["a.txt"]);
+        assert!(!stage.app().can(command));
+        stage.run(command);
+        assert!(stage.shows("There is no other panel"), "{command:?}");
+    }
+}
+
+#[test]
+fn windows_are_opened_for_what_is_chosen() {
+    let mut stage = two_tabs();
+    let out = stage.folder.path().join("window.out");
+    let script = format!(
+        "printf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'",
+        out.display()
+    );
+    stage.tool("maia", &script);
+    let home = stage.path("");
+    let opened = |stage: &mut Stage, command: Command| {
+        stage.run(command);
+        let text = stage.written(&out);
+        std::fs::remove_file(&out).unwrap();
+        text.trim().trim_end_matches(is_separator).to_owned()
+    };
+    let of = |path: &std::path::Path| {
+        format!("--window\n{}", path.display())
+            .trim_end_matches(is_separator)
+            .to_owned()
+    };
+    assert_eq!(opened(&mut stage, Command::NewWindow), of(&home));
+    let two = stage.path("two");
+    assert_eq!(opened(&mut stage, Command::OpenTabInWindow), of(&two));
+    assert_eq!(tabs(&mut stage), [["one"]], "the tab went with it");
+    stage.go("");
+    stage.choose("two");
+    assert_eq!(opened(&mut stage, Command::OpenInNewWindow), of(&two));
+    // The last tab stays where it is.
+    opened(&mut stage, Command::OpenTabInWindow);
+    assert_eq!(tabs(&mut stage).len(), 1);
+}
+
+#[test]
+fn the_wheel_goes_the_other_way_when_that_is_set() {
+    let names: Vec<String> = (0..200).map(|at| format!("{at:03}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    let first = |stage: &Stage| stage.shows("000.txt");
+    let turn = |stage: &mut Stage, by: f32| {
+        let (x, y) = (590.0, 400.0);
+        stage.window.pointer_move(x, y);
+        let wheel = rune::WheelEvent::new(0.0, by).at(x, y);
+        stage.window.wheel_event(wheel);
+        // Turns close together are one, and go where the first went.
+        for _ in 0..60 {
+            stage.window.frame(super::FRAME);
+        }
+        stage.rest();
+    };
+    for view in [Command::ViewDetails, Command::ViewList] {
+        stage.run(view);
+        for (reverse, down) in [(false, -2500.0), (true, 2500.0)] {
+            stage.app().settings.reverse_scroll = reverse;
+            stage.app().keep_settings();
+            stage.rest();
+            turn(&mut stage, -down);
+            assert!(first(&stage), "{view:?} {reverse}: it is at the top");
+            turn(&mut stage, down);
+            assert!(!first(&stage), "{view:?} {reverse}: down");
+            turn(&mut stage, -down);
+            assert!(first(&stage), "{view:?} {reverse}: up again");
+        }
+    }
+}
+
+#[test]
+fn an_item_is_chosen_when_the_button_goes_down_or_when_it_comes_up() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let (x, y) = stage.at(&stage.item("b.txt"));
+    let down = |stage: &mut Stage| {
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.frame(super::FRAME);
+        stage.chosen()
+    };
+    assert_eq!(down(&mut stage), ["b.txt"]);
+    stage.window.pointer_up(x, y);
+    stage.rest();
+    stage.choose("a.txt");
+    stage.app().settings.act_on_press = false;
+    stage.app().keep_settings();
+    stage.rest();
+    assert_eq!(down(&mut stage), ["a.txt"]);
+    stage.window.pointer_up(x, y);
+    stage.rest();
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}
+
+#[test]
+fn what_was_opened_lately_has_a_dot() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let dots = |stage: &mut Stage| {
+        let elements = stage.window.elements();
+        elements
+            .iter()
+            .filter(|it| it.key.as_deref() == Some("recent"))
+            .count()
+    };
+    let path = stage.path("a.txt");
+    stage.app().saved.recents = vec![path];
+    stage.run(Command::Refresh);
+    assert_eq!(dots(&mut stage), 1);
+    stage.app().settings.highlight_recents = false;
+    stage.app().keep_settings();
+    stage.rest();
+    assert_eq!(dots(&mut stage), 0);
+}
+
+#[test]
+fn a_tab_lands_where_the_pointer_is_and_keeps_its_pin() {
+    let mut stage = two_tabs();
+    let [x, y, w, h] = panel(&mut stage, 0);
+    let from = tab(&mut stage, "one");
+    stage.carry(from, (x + w * 0.95, y + h * 0.5));
+    stage.go("");
+    stage.app().tab_mut().pinned = true;
+    stage.rest();
+    let home = stage.app().tab().title();
+    // Before the one there, since the pointer is over its first half.
+    let key = format!("tab/{}", stage.app().tab().id);
+    let [left, top, wide, high] = stage.rect(&key);
+    let from = (left + wide * 0.5, top + high * 0.5);
+    let key = tab_key(&stage, "two");
+    let [left, top, wide, high] = stage.rect(&key);
+    stage.carry(from, (left + wide * 0.75, top + high * 0.5));
+    assert_eq!(tabs(&mut stage), [[home.as_str(), "two"]], "pins are first");
+    assert!(stage.app().tab().pinned);
+    stage.run(Command::PinTab);
+
+    stage.run(Command::SplitRight);
+    stage.go("one");
+    let from = tab(&mut stage, "one");
+    let [left, top, wide, high] = stage.rect(&key);
+    stage.carry(from, (left + wide * 0.25, top + high * 0.5));
+    assert_eq!(tabs(&mut stage), [[home.as_str(), "one", "two"]]);
+}
+
+#[test]
+fn ctrl_copies_a_tab_within_its_own_strip() {
+    let mut stage = two_tabs();
+    let from = tab(&mut stage, "two");
+    let key = tab_key(&stage, "one");
+    let [left, top, wide, high] = stage.rect(&key);
+    stage.hold("copying");
+    stage.carry(from, (left + wide * 0.2, top + high * 0.5));
+    stage.hold("");
+    assert_eq!(tabs(&mut stage), [["two", "one", "two"]]);
+    assert_eq!(stage.app().panels.now().front(), 0);
+}
+
+#[test]
+fn the_wheel_closes_a_tab_but_not_a_pinned_one() {
+    let mut stage = two_tabs();
+    stage.app().panels.now_mut().pin(0);
+    stage.rest();
+    let one = tab_key(&stage, "one");
+    stage.press_with(&one, rune::PointerButton::Middle);
+    assert_eq!(tabs(&mut stage), [["one", "two"]]);
+    let two = tab_key(&stage, "two");
+    stage.press_with(&two, rune::PointerButton::Middle);
+    assert_eq!(tabs(&mut stage), [["one"]]);
+}
+
+#[test]
+fn the_last_tab_makes_room_for_the_home_folder() {
+    let mut stage = two_tabs();
+    let home = stage.path("");
+    stage.app().panels.now_mut().pin(0);
+    stage.run(Command::CloseAllTabs);
+    assert_eq!(tabs(&mut stage), [["one"]], "the pinned one stays");
+    // It is all there is.
+    stage.run(Command::CloseAllTabs);
+    assert_eq!(stage.app().panels.now().tabs().len(), 1);
+    assert_eq!(stage.app().tab().path, home);
+    assert!(!stage.app().tab().pinned);
+    stage.run(Command::ReopenTab);
+    assert_eq!(stage.window.state.tab().path, stage.path("one"));
+
+    // Where there is another panel, the one that is empty goes.
+    stage.run(Command::SplitRight);
+    stage.run(Command::CloseAllTabs);
+    assert_eq!(stage.app().panels.count(), 1);
+    stage.run(Command::CloseAllTabs);
+    assert_eq!(stage.app().panels.count(), 1);
+    stage.run(Command::CloseTab);
+    assert_eq!(stage.app().tab().path, home);
+}
+
+#[test]
+fn a_layout_brings_the_size_of_the_window_back() {
+    use crate::keep::Placed;
+    let mut stage = Stage::new(&["one/"]);
+    let at = |size: (u32, u32), maximized| rune::WindowPlacement {
+        content_size: size,
+        scale: 1.0,
+        maximized,
+        ..rune::WindowPlacement::default()
+    };
+    stage.app().placed_at(&at((800, 600), false));
+    stage.app().keep_layout("Narrow".into());
+    stage.app().placed_at(&at((1900, 1000), true));
+    stage.app().keep_layout("Whole".into());
+    let kept = |name: &str| Placed::of_layout(&stage.window.state.saved.layouts[name]);
+    let narrow = Some((800.0, 600.0));
+    assert_eq!(kept("Narrow").asks(false), (false, narrow));
+    assert_eq!(kept("Narrow").asks(true), (true, narrow));
+    assert_eq!(kept("Whole").asks(false), (true, None));
+    assert_eq!(kept("Whole").asks(true), (false, None));
+    assert_eq!(Placed::default().asks(true), (false, None));
+
+    // A window that begins with it opens like that.
+    let mut stage = Stage::with((1000.0, 700.0), &[], |around, home| {
+        let mut first = App::open(around.clone(), &[home]);
+        first.placed_at(&at((800, 600), false));
+        first.keep_layout("Narrow".into());
+        first.settings.startup = Startup::Layout("Narrow".into());
+        first.keep_settings();
+        first.finish();
+        App::open(around, &[])
+    });
+    assert_eq!(stage.app().placed.size(), narrow);
+}
+
+#[test]
+fn a_double_press_on_a_tab_says_what_its_folder_is() {
+    let mut stage = two_tabs();
+    let at = tab(&mut stage, "one");
+    stage.double_click(at);
+    assert_eq!(stage.app().tab().title(), "one", "it is in front too");
+    assert_eq!(stage.labels("dialog"), ["one"]);
+    stage.sees("inode/directory");
+}
+
+#[test]
+fn a_double_press_between_panels_gives_both_the_same_room() {
+    let mut stage = two_tabs();
+    stage.run(Command::SplitRight);
+    let all = stage.window.elements();
+    let divider = all.iter().find(|el| {
+        let key = el.key.as_deref().unwrap_or_default();
+        key.starts_with("divider/")
+    });
+    let [x, y, w, h] = divider.unwrap().rect;
+    let at = (x + w * 0.5, y + h * 0.5);
+    stage.carry(at, (at.0 + 120.0, at.1));
+    let [_, _, left, _] = panel(&mut stage, 0);
+    let [_, _, right, _] = panel(&mut stage, 1);
+    assert!(left > right + 200.0);
+    stage.double_click((at.0 + 120.0, at.1));
+    let [_, _, left, _] = panel(&mut stage, 0);
+    let [_, _, right, _] = panel(&mut stage, 1);
+    assert!((left - right).abs() < 1.0, "{left} and {right}");
+}
+
+#[test]
+fn keys_go_to_the_panel_in_which_a_band_chose_something() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let (left, key) = (stage.app().panels.active(), stage.item("b.txt"));
+    stage.run(Command::SplitRight);
+    assert_ne!(stage.app().panels.active(), left);
+    let (x, y) = stage.at(&key);
+    stage.carry((x, y + 200.0), (x + 20.0, y));
+    assert_eq!(stage.app().panels.active(), left);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}

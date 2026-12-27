@@ -1,0 +1,38 @@
+//! Windows, from version 10 on.
+
+mod apartment;
+mod attributes;
+pub mod can;
+pub(crate) mod clock;
+pub(crate) mod cloud;
+pub(crate) mod confine;
+mod copying;
+pub mod desktop;
+pub mod digest;
+pub(crate) mod disk;
+pub mod door;
+pub mod extents;
+pub(crate) mod folder;
+pub(crate) mod internet;
+pub(crate) mod known;
+pub(crate) mod letters;
+pub(crate) mod links;
+pub mod listeners;
+pub mod memory;
+pub(crate) mod mounts;
+pub mod network;
+pub(crate) mod output;
+pub(crate) mod people;
+pub mod pictures;
+pub mod pipes;
+pub(crate) mod places;
+pub(crate) mod process;
+pub mod programs;
+pub mod random;
+pub mod signals;
+pub mod streams;
+pub mod terminal;
+pub mod trash;
+pub(crate) mod watch;
+mod wide;
+mod words;

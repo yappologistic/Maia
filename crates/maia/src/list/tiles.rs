@@ -1,0 +1,248 @@
+//! Items as pictures with their names below.
+
+use std::sync::Arc;
+
+use maia_fs::look::SortKey;
+use maia_fs::view::View;
+use maia_ui::{Look, line, style};
+use rune::{Align, El, ScrollSpec, Tx};
+
+use super::{
+    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
+    sign_of, tells_what_is_seen,
+};
+use crate::app::App;
+use crate::inspect::hand;
+use crate::panel::Panel;
+use crate::tab::Tab;
+
+const EDGE: f32 = 8.0;
+/// Around the picture in its tile, and between it and the name.
+const INSIDE: f32 = 8.0;
+/// The height of a line of a name.
+const LINE: f32 = 16.0;
+
+/// How wide a tile is at least and how high it is, for pictures of `size`.
+fn tile(size: f32) -> [f32; 2] {
+    [
+        size * 1.17 + 34.0,
+        size + INSIDE * 2.0 + 4.0 + LINE * 2.0 + detail(size),
+    ]
+}
+
+/// The room for a line about the item: large tiles have it.
+fn detail(size: f32) -> f32 {
+    if size >= 88.0 { LINE } else { 0.0 }
+}
+
+pub(super) fn lay(view: &View, look: &Look, size: f32, room: [f32; 2]) -> Laid {
+    let inner = (room[0] - EDGE * 2.0).max(1.0);
+    let [least, high] = tile(size);
+    let across = (inner / least).floor().max(1.0) as usize;
+    let wide = inner / across as f32;
+    let gap = (6.0 * look.room).round();
+    let sizes = Sizes {
+        wide,
+        high: high + gap,
+        head: look.row() + 4.0,
+        across,
+    };
+    Laid {
+        flow: Flow::new(view, sizes),
+        sizes,
+        along: false,
+        inset: [EDGE, EDGE],
+    }
+}
+
+pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
+    let (tab, id) = (panel.tab(), panel.id);
+    let laid = Arc::new(lay(&tab.view, &app.look, size, room));
+    let (tab_id, count) = (tab.id, laid.flow.lines());
+    let (view, build) = (Arc::clone(&tab.view), Arc::clone(&laid));
+    let (keys, highs) = (Arc::clone(&laid), Arc::clone(&laid));
+    let beyond = if app.settings.scroll_beyond {
+        room[1] * 0.5
+    } else {
+        EDGE
+    };
+    let rows = rune::col()
+        .key("rows")
+        .w_full()
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            count,
+            laid.sizes.high,
+            move |_: &App, at| super::names::line_key(&keys.flow, &view, at).into(),
+            move |app: &App, at| {
+                let Some(panel) = app.panels.get(id).filter(|panel| panel.tab().id == tab_id)
+                else {
+                    return rune::el();
+                };
+                app.seek(shelf(app, panel, &build, at, size))
+            },
+        )
+        .virtual_rows_version((
+            tab_id,
+            tab.version,
+            app.learned,
+            app.input.presses.asked,
+            laid.sizes.across,
+        ))
+        .virtual_row_heights(move |_: &App, at| highs.flow.line_height(at));
+    let rows = tells_what_is_seen(rows, id, tab_id, &laid);
+    let list = rune::col()
+        .size(room[0], room[1])
+        .scroll(ScrollSpec::default())
+        .px(EDGE)
+        .pt(EDGE)
+        .pb(beyond)
+        .child(rows)
+        .on_background_press(move |app: &mut App, tx: &mut Tx| app.blank_pressed(id, tx));
+    keeps_place(
+        &app.look,
+        super::band::starts(list, id),
+        id,
+        tab,
+        Ways::Down,
+    )
+}
+
+/// Where the sign of the item `id` of `tab` is in the list, which has `room`, and how large.
+pub fn sign_at(tab: &Tab, look: &Look, id: u32, room: [f32; 2]) -> Option<([f32; 2], f32)> {
+    let Mode::Tiles(size) = tab.mode() else {
+        return None;
+    };
+    let laid = lay(&tab.view, look, size, room);
+    let (down, across) = laid.flow.corner(tab.view.place(id)?)?;
+    let left = EDGE + across + (laid.sizes.wide - size) / 2.0;
+    let top = (down - f64::from(tab.scroll)) as f32 + EDGE + INSIDE;
+    Some(([left, top], size))
+}
+
+fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
+    let (look, tab) = (&app.look, panel.tab());
+    let high = laid.flow.line_height(at);
+    match laid.flow.line(at) {
+        Some(Line::Head(group)) => heading(look, panel.id, tab, group, high),
+        Some(Line::Items(places)) => {
+            let items = tab.view.items.get(places).unwrap_or_default();
+            rune::row()
+                .h(high)
+                .w_full()
+                .children(items.iter().map(|id| {
+                    rune::col()
+                        .w(laid.sizes.wide)
+                        .items_center()
+                        .child(one(app, panel, *id, size))
+                }))
+        }
+        None => rune::el(),
+    }
+}
+
+/// Lets a name go on in the next line before its ending, so that it is not broken inside of it.
+/// `places` are letters of the name.
+fn in_two((mut name, mut places): (String, Vec<usize>)) -> (String, Vec<usize>) {
+    /// It has no width, and a line may end there.
+    const BREAK: char = '\u{200b}';
+    if let Some(at) = name.rfind('.').filter(|at| *at > 0) {
+        let before = name.get(..at).map_or(0, |name| name.chars().count());
+        for place in places.iter_mut().filter(|place| **place >= before) {
+            *place += 1;
+        }
+        name.insert(at, BREAK);
+    }
+    (name, places)
+}
+
+fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
+    let (look, tab) = (&app.look, panel.tab());
+    let [wide, high] = tile(size);
+    let Some(item) = tab.item(id) else {
+        return rune::el().size(wide, high);
+    };
+    let c = &look.colors;
+    let chosen = tab.choice.marks.has(id);
+    let inks = c.inks(chosen);
+    let font = style::META.lh(LINE);
+    let bar = app.meter_of_drive(tab, id);
+    let (name, places) = in_two(super::name_found(app, tab, &item));
+    let name = maia_ui::found(&name, &places, font, inks)
+        .wrap_anywhere()
+        .max_lines(if bar.is_some() { 1 } else { 2 })
+        .align(Align::Center)
+        .w_full();
+    let name = app.rename_field(tab, id, true).unwrap_or(name);
+    let words = (detail(size) > 0.0).then(|| {
+        let column = match tab.settings.sort {
+            SortKey::Modified => maia_fs::look::Column::Modified,
+            SortKey::Type => maia_fs::look::Column::Type,
+            _ => maia_fs::look::Column::Size,
+        };
+        cells::say(app, tab, id, &item, column)
+    });
+    let mark = crate::git::in_words(look, tab, id).map(str::to_owned);
+    let label = words
+        .iter()
+        .chain(&mark)
+        .fold(item.text().into_owned(), |label, words| {
+            format!("{label}, {words}")
+        });
+    let about = words.map(|words| {
+        line(words, style::SMALL.lh(LINE), inks.more)
+            .align(Align::Center)
+            .w_full()
+    });
+    let picture = sign_of(app, tab, id, &item, size);
+    let body = rune::col()
+        .key(item_key(tab, id))
+        .size(wide, high)
+        .px(INSIDE)
+        .pt(INSIDE)
+        .items_center()
+        .hover_group_pointer()
+        .child(crate::git::at_corner(look, tab, id, size, picture))
+        .child(
+            rune::col()
+                .w_full()
+                .mt(4.0)
+                .child(name)
+                .children(bar)
+                .children(about),
+        )
+        .children(boxes::at_corner(app, panel.id, tab, id, &item));
+    let body = if item.is_folder() && tab.is_real() {
+        hand::comes_out_of(
+            body,
+            hand::Folder {
+                panel: panel.id,
+                id,
+            },
+        )
+    } else {
+        body
+    };
+    handled(
+        panel.id,
+        id,
+        super::dressed(app, panel, id, &item, body).label(label),
+        true,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_may_go_on_before_its_ending() {
+        let in_two = |name: &str, places: &[usize]| in_two((name.into(), places.into()));
+        let (name, places) = in_two("\u{e9}t\u{e9}.tar.gz", &[0, 6, 7, 8]);
+        assert_eq!(name, "\u{e9}t\u{e9}.tar\u{200b}.gz");
+        assert_eq!(places, [0, 6, 8, 9]);
+        for name in ["Makefile", ".bashrc", ""] {
+            assert_eq!(in_two(name, &[0]), (name.to_owned(), vec![0]));
+        }
+    }
+}

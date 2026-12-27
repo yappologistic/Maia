@@ -1,0 +1,23 @@
+[package]
+name = "maia-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-base.workspace = true
+rune-deflate = { workspace = true, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "rand"] }
+
+[dev-dependencies]
+maia-testkit.workspace = true
+
+[lints]
+workspace = true

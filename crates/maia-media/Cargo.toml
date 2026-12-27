@@ -1,0 +1,29 @@
+[package]
+name = "maia-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maia-base.workspace = true
+# Packs thumbnails six times as fast as the general encoder.
+fdeflate.workspace = true
+memchr.workspace = true
+# The decoders the interface links anyway, so the program carries each of them once.
+rune-codecs = { workspace = true, features = ["std"] }
+rune-deflate = { workspace = true, features = ["std"] }
+rune-font.workspace = true
+rune-svg = { workspace = true, features = ["svg"] }
+rune-webp = { workspace = true, features = ["std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Data_Pdf", "Foundation", "Storage_Streams"] }
+
+[dev-dependencies]
+maia-testkit.workspace = true
+
+[lints]
+workspace = true

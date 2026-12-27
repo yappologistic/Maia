@@ -1,0 +1,199 @@
+//! Boxes to choose items by. The one of an item takes the place of its sign: where the pointer is,
+//! and on what is chosen as long as that is more than one.
+
+use std::sync::Arc;
+
+use maia_fs::listing::Item;
+use maia_ui::{Look, check};
+use rune::{Drag, El, Phase, Tx};
+
+use super::named::APART;
+use super::{Mode, ROW, lay};
+use crate::app::App;
+use crate::panels::Id;
+use crate::tab::Tab;
+
+/// How far a box can be hit around the place of a sign in a row.
+const AROUND: f32 = 4.0;
+/// The room of a box at the corner of a tile, which it is hit in too.
+const CORNER: f32 = 28.0;
+
+/// Whether the items of `tab` have boxes. Nothing is done to several drives at once.
+pub(super) fn has(app: &App, tab: &Tab) -> bool {
+    app.settings.selection_boxes && !tab.shows_drives()
+}
+
+/// `el` seen while the pointer is on the item it belongs to, and always when it `stays`.
+fn appears(el: El, stays: bool) -> El {
+    if stays {
+        el
+    } else {
+        el.group_opacity(0.0, 1.0)
+    }
+}
+
+/// The box that chooses everything, or nothing, over the signs of the rows. `None` when there are
+/// no boxes.
+pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
+    let look = &app.look;
+    let (chosen, count) = (tab.choice.marks.len(), tab.view.items.len());
+    let choose = move |app: &mut App, _: &mut Tx| {
+        if let Some(tab) = app.tab_of_mut(panel) {
+            if chosen == count {
+                tab.choice.marks.clear();
+            } else {
+                tab.choose_all();
+            }
+        }
+    };
+    let every = chosen == count && count > 0;
+    has(app, tab).then(|| {
+        let side = ROW + AROUND * 2.0;
+        let el = rune::row()
+            .key("choose-all")
+            .pin(Some(-AROUND), Some(-AROUND), None, None)
+            .size(side, side)
+            .center()
+            .role("checkbox")
+            .label("Select all")
+            .checked(every)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, look.colors.accent)
+            .on_press(choose)
+            .child(check(look, every, chosen > 0 && !every));
+        appears(el, chosen > 1)
+    })
+}
+
+/// The box of the item `id` in a room `wide` and `high`, which is where the item begins. A drag
+/// from it goes over others, which become what it became.
+fn of(
+    look: &Look,
+    tab: &Tab,
+    panel: Id,
+    (id, item): (u32, &Item<'_>),
+    [wide, high]: [f32; 2],
+) -> El {
+    let on = tab.choice.marks.has(id);
+    rune::row()
+        .key("box")
+        .size(wide, high)
+        .center()
+        .role("checkbox")
+        .label(format!("Select {}", item.text()))
+        .checked(on)
+        .focusable(true)
+        // Space does the same for the item the keyboard is at; Tab goes past the list.
+        .tab_index(-1)
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            // The pointer did it when its button went down.
+            if tx.press_clicks() == 0 {
+                app.box_turned(panel, id);
+            }
+        })
+        // Pressing it twice turns it twice, and opens nothing.
+        .on_double_press(|_: &mut App, _: &mut Tx| {})
+        .on_drag(move |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
+            Phase::Down => {
+                let on = app.box_turned(panel, id);
+                let path = app.tab_of(panel).and_then(|tab| tab.path_of(id));
+                app.underway.ticking = path.map(|path| (path, on));
+            }
+            Phase::Move => app.boxes_ticked(panel, id, [drag.x, drag.y]),
+            Phase::Up => app.underway.ticking = None,
+        })
+        .child(check(look, on, false))
+}
+
+/// Whether the box of the item `id` is there without the pointer.
+fn stays(tab: &Tab, id: u32) -> bool {
+    tab.choice.marks.len() > 1 && tab.choice.marks.has(id)
+}
+
+/// The box of the item `id` over its `sign`, for the beginning of a row that is `high` points high
+/// and the group that hovers: in the same place, so that nothing moves.
+pub(super) fn over(
+    look: &Look,
+    panel: Id,
+    tab: &Tab,
+    (id, item): (u32, &Item<'_>),
+    sign: El,
+    high: f32,
+) -> El {
+    let stays = stays(tab, id);
+    let mark = of(look, tab, panel, (id, item), [ROW + AROUND * 2.0, high]);
+    let mark = mark.pin(Some(-AROUND), Some(0.0), None, None);
+    rune::row()
+        .size(ROW + APART, high)
+        .items_center()
+        .children((!stays).then(|| sign.group_opacity(1.0, 0.0)))
+        .child(appears(mark, stays))
+}
+
+/// The box of the item `id` for the upper left corner of its tile.
+pub(super) fn at_corner(app: &App, panel: Id, tab: &Tab, id: u32, item: &Item<'_>) -> Option<El> {
+    has(app, tab).then(|| {
+        let room = [CORNER, CORNER];
+        let mark = of(&app.look, tab, panel, (id, item), room);
+        let mark = mark.pin(Some(0.0), Some(0.0), None, None);
+        appears(mark, stays(tab, id))
+    })
+}
+
+impl App {
+    /// Chooses the item `id` too, or no longer. Whether it is chosen now.
+    fn box_turned(&mut self, panel: Id, id: u32) -> bool {
+        self.panels.focus(panel);
+        let Some(tab) = self.tab_of_mut(panel) else {
+            return false;
+        };
+        tab.choice.toggle(id);
+        let on = tab.choice.marks.has(id);
+        self.choice_moved(panel);
+        on
+    }
+
+    /// Makes the boxes from the one that was pressed to the one `x` points right of the corner of
+    /// the item `under` and `y` below it all the same, or among tiles, where a hand goes across
+    /// lines, that one alone. The one that was pressed has another number than `under` once the
+    /// folder was read again.
+    fn boxes_ticked(&mut self, panel: Id, under: u32, [x, y]: [f32; 2]) {
+        let look = std::rc::Rc::clone(&self.look);
+        let Some(panel) = self.panels.get_mut(panel) else {
+            return;
+        };
+        let (id, room) = (panel.id, panel.room);
+        let tab = panel.tab_mut();
+        let laid = lay(tab, &look, room);
+        let Some((pressed, on)) = &self.underway.ticking else {
+            return;
+        };
+        let first = if tab.path_of(under).as_ref() == Some(pressed) {
+            Some(under)
+        } else {
+            tab.listing.find([pressed.as_path()]).first().copied()
+        };
+        let from = first.and_then(|first| tab.view.place(first));
+        let corner = tab.view.place(under).and_then(|at| laid.flow.corner(at));
+        let (Some(from), Some((top, left))) = (from, corner) else {
+            return;
+        };
+        let [down, across] = if laid.along { [x, y] } else { [y, x] };
+        let Some(to) = laid.flow.nearest(top + f64::from(down), left + across) else {
+            return;
+        };
+        let view = Arc::clone(&tab.view);
+        let before = tab.choice.marks.len();
+        let cursor = tab.choice.cursor;
+        let from = if matches!(tab.mode(), Mode::Tiles(_)) {
+            to
+        } else {
+            from
+        };
+        tab.choice.set(&view, from.min(to)..from.max(to) + 1, *on);
+        tab.choice.cursor = view.items.get(to).copied();
+        if tab.choice.marks.len() != before || tab.choice.cursor != cursor {
+            self.choice_moved(id);
+        }
+    }
+}

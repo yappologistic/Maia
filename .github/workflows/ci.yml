@@ -1,53 +1,140 @@
-# Every push and pull request: the build (with and without the screen reader), the
-# unit tests, and the simulated users in their sandbox, with the tools the previews,
-# conversions and archives use installed as a desktop would have them.
+# Every pull request, and main after it: formatting, lints, the rules of xtask, the tests of every
+# crate with the programs installed that Maia runs, a build of the release, and the packages for
+# Windows and macOS.
 name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A newer push makes the checks of the one before it needless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
 jobs:
-  test:
+  look:
+    name: Format and rules
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
-      - name: Tools
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - run: cargo xtask tidy
+      - run: cargo test --locked -p xtask
+
+  test:
+    name: Lints and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Programs that Maia runs
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg imagemagick exiv2 poppler-utils \
-            p7zip-full zip libarchive-tools sqlite3 woff2 dbus libglib2.0-bin fontconfig ffmpegthumbnailer
-          # Thumbnailers a desktop has: music covers (no Ubuntu package installs one alone)
-          # and PDFs (evince's is held to AppArmor's paths, which the sandbox is not on).
-          printf '#!/bin/sh\npdftoppm -png -singlefile -scale-to "$1" "$2" "$3.p" && mv "$3.p.png" "$3"\n' | sudo tee /usr/local/bin/pdf-thumbnail >/dev/null
-          sudo chmod +x /usr/local/bin/pdf-thumbnail
-          printf '[Thumbnailer Entry]\nTryExec=pdf-thumbnail\nExec=pdf-thumbnail %%s %%i %%o\nMimeType=application/pdf;\n' | sudo tee /usr/share/thumbnailers/pdf.thumbnailer >/dev/null
-          printf '[Thumbnailer Entry]\nTryExec=ffmpeg\nExec=ffmpeg -loglevel quiet -y -i %%i -an -frames:v 1 -vf scale=%%s:-2 -f image2 -c:v png %%o\nMimeType=audio/mpeg;audio/flac;audio/ogg;audio/mp4;\n' \
-            | sudo tee /usr/share/thumbnailers/ffmpeg-audio.thumbnailer >/dev/null
-          # Ubuntu's ImageMagick 6 has no magick command; the app and tests call it so,
-          # also as `magick identify` and the like, which are commands of their own there.
-          if ! command -v magick; then
-            printf '#!/bin/sh\ncase "$1" in identify|mogrify|composite|compare|montage|stream) t=$1; shift; exec "$t" "$@" ;; esac\nexec convert "$@"\n' | sudo tee /usr/local/bin/magick >/dev/null
-            sudo chmod +x /usr/local/bin/magick
-          fi
-          git config --global user.name CI
-          git config --global user.email ci@example.invalid
-      - name: Build
+          sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg imagemagick exiv2 \
+            poppler-utils 7zip zip libarchive-tools sqlite3 dbus fontconfig git perl \
+            xdg-desktop-portal libreoffice-writer-nogui xvfb libxkbcommon0 libxkbcommon-x11-0
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      # As it is released, without what only tests and pictures use.
+      - run: cargo clippy --locked --workspace -- -D warnings
+      - run: cargo test --locked --workspace --all-features
+      - name: The licence notices are up to date
+        run: tools/notices.py --check
+
+  build:
+    name: Release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --release
+      - run: ./target/release/maia --version
+
+  systems:
+    name: ${{ matrix.part }} on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [Windows, macOS]
+        part: [The crates, The program]
+        include:
+          - system: Windows
+            runner: windows-2025
+          - system: macOS
+            runner: macos-15
+          - part: The crates
+            which: --workspace --exclude maia --exclude xtask
+          - part: The program
+            which: --package maia
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      WHICH: ${{ matrix.which }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.part }}
+          cache-on-failure: true
+      # A test that finds none of what it needs fails here.
+      - name: Programs that Maia runs
+        if: runner.os == 'macOS'
         run: |
-          cargo build --locked
-          cargo check --locked --features screen-reader
-      - name: Unit tests
-        run: cargo test --locked --features testkit -- --skip "sim::"
-      - name: Simulated users
+          brew install --quiet ffmpeg imagemagick exiv2 poppler sevenzip coreutils
+          command -v 7z || ln -s "$(command -v 7zz)" "$(brew --prefix)/bin/7z"
+      - name: Programs that Maia runs
+        if: runner.os == 'Windows'
         run: |
-          # Ubuntu 24.04 keeps unprivileged namespaces, which bwrap needs, behind AppArmor.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          tools/sim.sh "sim::"
+          of=mingw-w64-ucrt-x86_64
+          /c/msys64/usr/bin/pacman -Sy --noconfirm --needed \
+            $of-ffmpeg $of-imagemagick $of-exiv2 $of-poppler $of-sqlite3
+          # Last, so that nothing else is taken from there.
+          echo "PATH=$(cygpath -wp "$PATH:/c/msys64/ucrt64/bin")" >> "$GITHUB_ENV"
+      - run: cargo clippy --locked $WHICH --all-targets --all-features -- -D warnings
+      # Also when the lints found something: a run on another system should say all there is to say.
+      - if: ${{ !cancelled() }}
+        # One that waits for ever is named in the log after a minute.
+        timeout-minutes: 30
+        run: cargo test --locked $WHICH --all-features --no-fail-fast
+
+  packages:
+    name: Packages
+    uses: ./.github/workflows/packages.yml
+
+  # The one check to ask for in the rules of the branch: it passes only when all the others have.
+  all:
+    name: Everything passed
+    if: ${{ !cancelled() }}
+    needs: [look, test, systems, build, packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "not every check passed: $RESULTS"; exit 1; }
+          done

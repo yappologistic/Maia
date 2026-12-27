@@ -1,0 +1,60 @@
+//! How the desktop is set to look: light or dark, its accent colour, more contrast.
+
+use std::sync::{Arc, Mutex};
+
+use maia_base::Wake;
+use maia_base::work::{self, lock};
+
+use crate::place::Folders;
+use crate::sys;
+
+/// Light or dark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "they say it themselves")]
+pub enum Scheme {
+    Light,
+    Dark,
+}
+
+/// What the desktop is set to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Appearance {
+    /// Whether applications should be light or dark; `None` when there is no preference.
+    pub scheme: Option<Scheme>,
+    /// The accent colour in sRGB, each part from 0 to 1.
+    pub accent: Option<[f32; 3]>,
+    /// More contrast is asked for.
+    pub high_contrast: bool,
+}
+
+/// Follows the desktop's settings.
+#[derive(Clone, Debug)]
+pub struct Watch(Arc<Mutex<Appearance>>);
+
+impl Watch {
+    /// Starts to follow them on a thread of its own, waking the window at every change. The
+    /// first answer comes a moment later; until then nothing is set.
+    pub fn start(address: Option<String>, folders: Folders, wake: Wake) -> Self {
+        let watch = Self(Arc::default());
+        let shared = watch.clone();
+        work::start("appearance", move || {
+            sys::appearance::follow(&shared, address, &folders, &wake);
+        });
+        watch
+    }
+
+    /// What is set now.
+    pub fn get(&self) -> Appearance {
+        *lock(&self.0)
+    }
+
+    /// Takes in what is set now, and wakes the window when that is something else. False when
+    /// nobody but the one who tells has this any more.
+    pub(crate) fn put(&self, now: Appearance, wake: &Wake) -> bool {
+        let before = std::mem::replace(&mut *lock(&self.0), now);
+        if before != now {
+            wake.wake();
+        }
+        Arc::strong_count(&self.0) > 1
+    }
+}

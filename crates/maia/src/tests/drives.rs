@@ -1,0 +1,430 @@
+//! The page of the drives and what is done with them, by programs that only say they did it.
+
+use std::fs;
+use std::path::Path;
+
+use maia_base::can;
+use maia_config::Command;
+use maia_fs::look::{GroupBy, SortKey};
+use rune::PointerButton;
+
+use super::Stage;
+use crate::app::App;
+use crate::place;
+use crate::scenes::made_up;
+
+/// What udisks answers here: it writes down what it was asked, and `lsblk` says it is so.
+const UDISKS: &str = r#"D=$(dirname "$0"); S="$D/../home/"Mounted/stick; echo "$*" >> "$D/asked"
+case "$1" in
+mount) mkdir -p "$S"; echo hello > "$S/inside.txt"
+  sed -i "/$(basename "$3")\"/s|MOUNTPOINTS=\"\"|MOUNTPOINTS=\"$(cd "$S"; pwd)\"|" "$D/rows"
+  echo "Mounted $3 at somewhere" ;;
+unmount) while [ -e "$D/slow" ]; do sleep 0.02; done
+  if [ -e "$D/busy" ]; then echo "Error unmounting $3: target is busy" >&2; exit 1; fi
+  sed -i "/$(basename "$3")\"/s|MOUNTPOINTS=\"[^\"]*\"|MOUNTPOINTS=\"\"|" "$D/rows" ;;
+unlock) if [ "$(cat)" != "open sesame" ]; then
+    echo "Error unlocking $3: No key available with this passphrase" >&2; exit 1; fi
+  echo "PATH=\"/dev/dm-0\" PKNAME=\"sdc1\" LABEL=\"Vault\" FSTYPE=\"ext4\" SIZE=\"1000\" RM=\"1\" HOTPLUG=\"1\" TYPE=\"crypt\" MOUNTPOINTS=\"\"" >> "$D/rows" ;;
+esac"#;
+
+/// A window on the page of made-up drives.
+fn stage() -> Stage {
+    let stage = Stage::with((1100.0, 700.0), &["note.txt"], |around, home| {
+        let kernel = around.kernel.mounts.parent().unwrap().to_owned();
+        made_up::drives(&kernel, &home.with_file_name("tools")).unwrap();
+        let app = App::open(around, &[place::COMPUTER.into(), home]);
+        made_up::rooms(&app.engines.rooms);
+        app
+    });
+    stage.tool("udisksctl", UDISKS);
+    stage
+}
+
+impl Stage {
+    fn asked(&self) -> String {
+        fs::read_to_string(self.folder.path().join("tools/asked")).unwrap_or_default()
+    }
+
+    /// Changes what `lsblk` prints.
+    fn plug(&mut self, change: impl FnOnce(String) -> String) {
+        let rows = self.folder.path().join("tools/rows");
+        let text = change(fs::read_to_string(&rows).unwrap());
+        fs::write(rows, text).unwrap();
+        self.app().engines.devices.look_again();
+    }
+
+    pub(super) fn says(&mut self, words: &str) -> bool {
+        let all = self.app().notices.all();
+        all.iter().any(|notice| notice.words.contains(words))
+    }
+
+    fn open(&mut self, name: &str) {
+        let key = self.item(name);
+        self.click(&key);
+        self.run(Command::Activate);
+    }
+
+    fn menu(&mut self, name: &str, deed: &str) {
+        let key = self.item(name);
+        self.press_with(&key, PointerButton::Secondary);
+        self.press_words(deed);
+    }
+
+    /// Presses the line of a menu, or the button, that says `words`.
+    pub fn press_words(&mut self, words: &str) {
+        let key = self
+            .window
+            .elements()
+            .iter()
+            .filter(|el| !el.exiting && el.label.as_deref() == Some(words))
+            .find_map(|el| el.key.clone());
+        let key = key.unwrap_or_else(|| panic!("nothing says {words}"));
+        self.click(&key);
+    }
+}
+
+#[test]
+fn the_page_shows_drives_with_their_room() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    let names = [
+        "Archive",
+        "Encrypted 128 GB",
+        "Old Windows",
+        "Studio",
+        "System",
+        "Trip to Norway",
+    ];
+    assert_eq!(stage.names(), names);
+    for words in [
+        "1.7 TB of 2.0 TB",
+        "260 GB free",
+        "exFAT",
+        "Not mounted",
+        "Locked",
+        "6 drives",
+    ] {
+        assert!(stage.shows(words), "{words}");
+    }
+    assert_eq!(stage.window.a11y_audit(), []);
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    stage.rest();
+    let order = [
+        "Trip to Norway",
+        "Archive",
+        "System",
+        "Studio",
+        "Old Windows",
+        "Encrypted 128 GB",
+    ];
+    assert_eq!(stage.names(), order, "the fullest first");
+    stage.app().tab_mut().sort_by(SortKey::Size, Some(true));
+    stage.rest();
+    assert_eq!(stage.names()[..3], ["Studio", "Archive", "System"]);
+    stage.app().tab_mut().group_by(GroupBy::FileSystem);
+    stage.rest();
+    assert!(stage.shows("NFS") && stage.shows("Btrfs"));
+}
+
+#[test]
+fn going_to_a_drive_says_what_is_free_only_where_that_is_known() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.run(Command::GoTo);
+    let rows = stage.labels("option");
+    for row in ["Old Windows", "Trip to Norway, 1.0 GB free"] {
+        assert!(rows.iter().any(|label| label == row), "{rows:?}");
+    }
+}
+
+#[test]
+fn a_drive_that_comes_or_goes_shows_at_once() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.plug(|rows| {
+        rows + "PATH=\"/dev/sdd1\" PKNAME=\"\" LABEL=\"Camera\" FSTYPE=\"vfat\" SIZE=\"1000\" \
+                RM=\"1\" HOTPLUG=\"1\" TYPE=\"part\" MOUNTPOINTS=\"\"\n"
+    });
+    stage.comes_to("it is listed", |stage| {
+        stage.names().contains(&"Camera".into())
+    });
+    let key = stage.item("Camera");
+    stage.click(&key);
+    stage.plug(|rows| rows.replace("Old Windows", "Older Windows"));
+    stage.comes_to("another name", |stage| {
+        stage.names().contains(&"Older Windows".into())
+    });
+    assert_eq!(stage.app().tab().targets(), [place::of_drive("/dev/sdd1")]);
+}
+
+#[test]
+fn opening_a_drive_mounts_it_first() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.open("Old Windows");
+    stage.comes_to("it is open", |stage| stage.names() == ["inside.txt"]);
+    assert_eq!(stage.asked(), "mount -b /dev/sda2\n");
+    assert_eq!(stage.path("Mounted/stick"), stage.window.state.tab().path);
+    // Back is the page of drives, which never was left for a drive that is not there.
+    stage.run(Command::Back);
+    assert!(place::is_computer(&stage.app().tab().path));
+}
+
+#[test]
+fn who_went_elsewhere_stays_there_when_a_drive_is_mounted() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    let key = stage.item("Old Windows");
+    stage.click(&key);
+    stage.window.update(|app, tx| {
+        app.run(Command::Activate, tx);
+        app.run(Command::Home, tx);
+    });
+    stage.comes_to("it is mounted", |stage| stage.says("Mounted Old Windows"));
+    let home = stage.path("");
+    assert_eq!(stage.app().tab().path, home);
+}
+
+/// The drives stay in sight until the folder is read that one goes to.
+#[test]
+fn drives_are_not_added_up_on_the_way_out() {
+    let mut stage = stage();
+    let home = stage.path("");
+    let app = stage.app();
+    app.tab_mut().path = home;
+    assert!(app.tab().shows_drives());
+    stage.window.frame(0.02);
+    let totals = &stage.app().engines.totals;
+    assert!(totals.is_idle(), "{totals:?}");
+}
+
+#[test]
+fn a_locked_drive_asks_for_its_passphrase() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.open("Encrypted 128 GB");
+    assert!(stage.shows("Unlock “Encrypted 128 GB”"));
+    assert_eq!(stage.asked(), "", "nothing before there is a passphrase");
+    stage.write("open");
+    assert_eq!(stage.window.a11y_audit(), []);
+    stage.press("enter");
+    stage.comes_to("it was wrong", |stage| stage.shows("Wrong passphrase"));
+    stage.write("open sesame");
+    stage.press("enter");
+    stage.comes_to("it is open", |stage| stage.names() == ["inside.txt"]);
+    assert!(stage.app().over.dialog.is_none());
+    let asked = stage.asked();
+    assert!(
+        asked.contains("unlock -b /dev/sdc1") && !asked.contains("sesame"),
+        "{asked}"
+    );
+}
+
+#[test]
+fn tabs_leave_a_drive_that_is_unmounted_or_ejected() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.open("Old Windows");
+    stage.comes_to("it is open", |stage| stage.names() == ["inside.txt"]);
+    stage.comes_to("it is known", |stage| {
+        let drive = stage.app().drive("/dev/sda2");
+        drive.is_some_and(|drive| drive.is_mounted())
+    });
+    stage
+        .window
+        .update(|app, _| app.drive_act("/dev/sda2", &maia_desktop::drives::Act::Unmount, None));
+    assert!(
+        place::is_computer(&stage.app().tab().path),
+        "before anything is asked"
+    );
+    stage.comes_to("it is over", |stage| stage.says("Unmounted Old Windows"));
+    stage.menu("Trip to Norway", "Eject");
+    stage.comes_to("it is out", |stage| {
+        stage.says("Trip to Norway can be safely removed")
+    });
+    let asked = stage.asked();
+    assert!(
+        asked.ends_with("unmount -b /dev/sdb1\npower-off -b /dev/sdb\n"),
+        "{asked}"
+    );
+}
+
+#[test]
+fn a_drive_in_use_says_by_what() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    fs::write(stage.folder.path().join("tools/busy"), "").unwrap();
+    stage.menu("Trip to Norway", "Unmount");
+    stage.comes_to("it is told", |stage| {
+        stage.shows("“Trip to Norway” is in use") && !stage.shows("Looking for what uses it")
+    });
+    assert_eq!(stage.window.a11y_audit(), []);
+    fs::remove_file(stage.folder.path().join("tools/busy")).unwrap();
+    stage.press_words("Try Again");
+    stage.comes_to("it is unmounted", |stage| {
+        stage.says("Unmounted Trip to Norway")
+    });
+}
+
+#[test]
+fn formatting_takes_the_name_of_the_drive() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    stage.menu("Trip to Norway", "Format…");
+    for words in [
+        "31.0 GB, SanDisk Ultra, /dev/sdb",
+        "every partition and every file. It holds “Trip to Norway”.",
+    ] {
+        assert!(stage.shows(words), "{words}");
+    }
+    assert_eq!(stage.window.a11y_audit(), []);
+    // Return in the field of the new name only goes on to the next one.
+    stage.press("enter");
+    stage.write("Trip to Norwa");
+    stage.press("enter");
+    stage.click("format/yes");
+    assert_eq!(stage.asked(), "", "it is not the whole name");
+    let drive = stage.app().drive("/dev/sdb1").unwrap();
+    assert!(!stage.app().is_drive_busy(&drive));
+    stage.click("format/name");
+    stage.press("end");
+    stage.write("y");
+    stage.click("format/yes");
+    // There is no system bus here, so that nothing could be erased.
+    stage.comes_to("it was begun", |stage| {
+        stage.shows("This needs udisks and the system's message bus")
+    });
+    assert!(
+        stage.shows("Format “Trip to Norway”"),
+        "it can be tried again"
+    );
+}
+
+#[test]
+fn a_format_that_is_asked_for_is_off_when_the_drive_is_another() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    stage.menu("Trip to Norway", "Format…");
+    stage.press("enter");
+    stage.write("Trip to Norway");
+    // Another stick in the same port, with the same name.
+    stage.plug(|rows| {
+        rows.replace("SanDisk Ultra", "Kingston")
+            .replace("31000000000", "64000000000")
+    });
+    stage.comes_to("it is gone", |stage| stage.app().over.dialog.is_none());
+    assert!(stage.says("Trip to Norway is no longer connected. Nothing was erased."));
+    assert_eq!(stage.asked(), "");
+}
+
+/// The disk may be empty by the time that something goes wrong.
+#[test]
+fn a_format_that_failed_never_says_that_nothing_was_erased() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    stage.menu("Trip to Norway", "Format…");
+    stage.press("enter");
+    stage.write("Trip to Norway");
+    stage.press("enter");
+    let why = "This needs udisks and the system's message bus";
+    stage.comes_to("it failed", |stage| stage.shows(why));
+    stage.plug(|rows| {
+        let rows = rows.lines().filter(|row| !row.contains("/dev/sdb1"));
+        rows.fold(String::new(), |all, row| all + row + "\n")
+    });
+    stage.comes_to("its partition is gone", |stage| {
+        stage.app().over.dialog.is_none()
+    });
+    assert!(stage.says(&format!("Couldn’t format Trip to Norway: {why}")));
+    assert!(!stage.says("Nothing was erased"));
+}
+
+#[test]
+fn a_question_about_a_drive_hears_only_its_own_answer() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    stage.menu("Trip to Norway", "Format…");
+    stage.press("enter");
+    stage.write("Trip to Norway");
+    let slow = stage.folder.path().join("tools/slow");
+    fs::write(&slow, "").unwrap();
+    let unmount = maia_desktop::drives::Act::Unmount;
+    stage.app().drive_act("/dev/sdb1", &unmount, None);
+    stage.strike("enter");
+    stage.soon("it is refused", |stage| {
+        stage.shows("Trip to Norway is busy")
+    });
+    fs::remove_file(slow).unwrap();
+    stage.comes_to("it is unmounted", |stage| {
+        stage.says("Unmounted Trip to Norway")
+    });
+    assert!(stage.shows("Format “Trip to Norway”"), "it is still asked");
+    stage.write("Trip to Norway");
+    let yes = stage.window.elements().into_iter();
+    let mut yes = yes.filter(|el| el.key.as_deref() == Some("format/yes"));
+    assert!(yes.any(|el| !el.disabled), "it can be tried again");
+}
+
+#[test]
+fn only_what_comes_out_can_be_formatted() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    for device in ["/dev/nvme0n1p2", "/dev/sda1", "/dev/sda2"] {
+        stage.window.update(|app, _| app.ask_format(device));
+        assert!(stage.app().over.dialog.is_none(), "{device}");
+    }
+    assert!(stage.says("Only a removable drive can be formatted here"));
+}
+
+#[test]
+fn a_drive_at_a_place_everyone_has_stands_in_the_sidebar_once() {
+    let mut stage = Stage::with((1000.0, 700.0), &[], |around, home| {
+        let line = |at: usize, path: &Path| {
+            format!(
+                "{at} 1 8:{at} / {} rw - ext4 /dev/sda{at} rw\n",
+                path.display()
+            )
+        };
+        let table = line(1, Path::new("/")) + &line(2, &home);
+        fs::write(&around.kernel.mounts, table).unwrap();
+        App::open(around, &[home])
+    });
+    let home = stage.app().engines.around.folders.home.clone();
+    let keys: Vec<String> = stage
+        .window
+        .elements()
+        .iter()
+        .filter_map(|el| el.key.clone())
+        .collect();
+    let of_home = |key: &&String| key.contains("place/") && key.ends_with(home.to_str().unwrap());
+    assert_eq!(keys.iter().filter(of_home).count(), 1, "{keys:?}");
+    // The page of drives has it.
+    stage.run(Command::Computer);
+    assert_eq!(stage.names(), ["home", "System"]);
+}

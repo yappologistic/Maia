@@ -1,0 +1,165 @@
+# Builds what Windows and macOS download, and tries each on a computer of its kind: the installer is
+# run, started, updated and removed, with a look at the registry before and after; the disk image is
+# opened and what is in it started. Nothing is published here: release.yml does that with a tag.
+name: Packages for Windows and macOS
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # The one tools/build.sh names.
+  NIGHTLY: nightly-2026-12-15
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: maia.exe (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x86_64
+          - runner: windows-11-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src
+      - run: MAIA_TOOLCHAIN="$NIGHTLY" MAIA_TARGET="$ARCH-pc-windows-msvc" tools/build.sh
+      - name: Check the build
+        run: |
+          ./dist/maia.exe --version
+          # Nobody's folders in it, with either slash.
+          if grep -aqiE 'Users.runneradmin' dist/maia.exe; then exit 1; fi
+      - run: tools/try-window.sh ./dist/maia.exe pictures
+      # Also to be read where only the log can be: `base64 -d` of what stands between the marks.
+      - if: ${{ !cancelled() }}
+        run: |
+          for picture in pictures/*.png; do
+            echo "::group::$picture"; base64 < "$picture"; echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-windows-${{ matrix.arch }}
+          path: pictures/*.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-windows-${{ matrix.arch }}
+          path: dist/maia.exe
+          if-no-files-found: error
+
+  windows-setup:
+    name: Installers for Windows
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis zip
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: programs
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p dist
+          for arch in x86_64 aarch64; do
+            cp "programs/program-windows-$arch/maia.exe" dist/maia.exe
+            tools/package-windows.sh "$version" "$arch" out
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maia-windows
+          path: out/*
+          if-no-files-found: error
+
+  windows-try:
+    name: Install and remove (${{ matrix.arch }})
+    needs: windows-setup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x86_64
+          - runner: windows-11-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: maia-windows
+          path: out
+      # Windows would bring its own apps up to date in the meantime, which writes to the registry too.
+      - shell: powershell
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\WindowsStore /v AutoDownload /t REG_DWORD /d 2 /f
+          foreach ($service in 'InstallService', 'wuauserv') {
+            Set-Service $service -StartupType Disabled -ErrorAction SilentlyContinue
+            Stop-Service $service -Force -ErrorAction SilentlyContinue
+          }
+          exit 0
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tools/try-setup.sh "./out/Maia-$version-windows-$ARCH-setup.exe" "$version"
+
+  macos:
+    name: Maia.app
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src \
+            --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - run: |
+          for arch in aarch64 x86_64; do
+            MAIA_TOOLCHAIN="$NIGHTLY" MAIA_TARGET="$arch-apple-darwin" tools/build.sh
+            mv dist/maia "dist/maia-$arch"
+            # Nobody's folders in it.
+            if grep -aq "$HOME" "dist/maia-$arch"; then exit 1; fi
+          done
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tools/package-macos.sh "$version" out dist/maia-aarch64 dist/maia-x86_64
+          tools/try-dmg.sh "out/Maia-$version-macos.dmg" "$version"
+      - run: tools/try-window.sh ./dist/maia-aarch64 pictures
+      # Also to be read where only the log can be: `base64 -d` of what stands between the marks.
+      - if: ${{ !cancelled() }}
+        run: |
+          for picture in pictures/*.png; do
+            echo "::group::$picture"; base64 < "$picture"; echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-macos
+          path: pictures/*.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maia-macos
+          path: out/*
+          if-no-files-found: error

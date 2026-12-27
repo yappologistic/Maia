@@ -1,0 +1,119 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use crate::fixture::Fixture;
+use crate::job::{Outcome, Task};
+use crate::undo::Stack;
+
+fn rename(f: &Fixture, plan: &[(&str, &str)]) -> Outcome {
+    let plan: Vec<(PathBuf, OsString)> = plan
+        .iter()
+        .map(|(from, to)| (f.path(from), (*to).into()))
+        .collect();
+    f.run(Task::Rename(plan))
+}
+
+#[test]
+fn names_are_handed_on_in_a_line_and_round_a_circle() {
+    let f = Fixture::new("rename");
+    for name in ["a", "b", "c", "x", "y", "z", "alone"] {
+        f.write(name, name);
+    }
+    let before = f.tree();
+    // a to b to c to d, in the order that would lose most; x, y and z take each other's.
+    let plan = [
+        ("a", "b"),
+        ("b", "c"),
+        ("c", "d"),
+        ("x", "y"),
+        ("y", "z"),
+        ("z", "x"),
+        ("alone", "Alone"),
+    ];
+    let outcome = rename(&f, &plan);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    let after = [
+        "Alone: alone",
+        "b: a",
+        "c: b",
+        "d: c",
+        "x: z",
+        "y: x",
+        "z: y",
+    ];
+    assert_eq!(f.tree(), after);
+    let mut stack = Stack::default();
+    stack.record(outcome.record.unwrap());
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), before);
+    assert!(f.redo(&mut stack).is_ok());
+    assert_eq!(f.tree(), after);
+}
+
+#[test]
+fn a_taken_name_is_refused_and_so_are_those_that_wait_for_it() {
+    let f = Fixture::new("taken");
+    for name in ["a", "b", "c", "there"] {
+        f.write(name, name);
+    }
+    // b cannot go, so its name is not free for a; c has nothing to do with it.
+    let outcome = rename(
+        &f,
+        &[("a", "b"), ("b", "there"), ("c", "free"), ("gone", "x")],
+    );
+    assert_eq!(f.tree(), ["a: a", "b: b", "free: c", "there: there"]);
+    let texts: Vec<String> = outcome.problems.iter().map(|p| p.text.clone()).collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(
+        texts.iter().any(|text| text.contains("“there”")),
+        "{texts:?}"
+    );
+    let Some(crate::undo::Record::New(change)) = outcome.record else {
+        panic!("no record")
+    };
+    assert_eq!(change.kind.count(), 1, "only the one that was renamed");
+    for bad in ["", ".", "..", "a/b"] {
+        let outcome = rename(&f, &[("a", bad)]);
+        assert!(outcome.problems.len() == 1 && outcome.record.is_none());
+    }
+    assert!(rename(&f, &[("a", "a")]).record.is_none());
+}
+
+#[test]
+fn a_name_does_not_lead_to_another_folder() {
+    let f = Fixture::new("leads-away");
+    f.write("a", "a");
+    f.folder("sub");
+    f.folder("here");
+    for name in ["sub/a", "../a", "..", "", "here/../b"] {
+        let outcome = rename(&f, &[("a", name)]);
+        assert_eq!(outcome.problems.len(), 1, "{name}");
+    }
+    assert_eq!(f.tree(), ["a: a", "here/", "sub/"]);
+}
+
+#[test]
+fn a_circle_that_breaks_leaves_every_file() {
+    let f = Fixture::new("circle");
+    f.write("a", "a");
+    f.write("b", "b");
+    // Two want the same name: one gets it, the other stays.
+    let outcome = rename(&f, &[("a", "c"), ("b", "c")]);
+    assert_eq!(outcome.problems.len(), 1);
+    assert_eq!(f.tree(), ["b: b", "c: a"]);
+}
+
+#[test]
+fn a_name_can_change_only_its_large_and_small_letters() {
+    let f = Fixture::new("rename-case");
+    f.write("a.txt", "a");
+    f.write("box/x", "x");
+    let mut stack = Stack::default();
+    let pairs = [("a.txt", "A.TXT"), ("box", "Box")];
+    let pairs = pairs.map(|(from, to)| (f.path(from), to.into())).to_vec();
+    f.done(Task::Rename(pairs), &mut stack);
+    assert_eq!(f.tree(), ["A.TXT: a", "Box/", "Box/x: x"]);
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), ["a.txt: a", "box/", "box/x: x"]);
+    assert_eq!(f.trash.list().len(), 0);
+}

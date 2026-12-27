@@ -1,0 +1,193 @@
+//! The sidebar: places, bookmarks, drives, servers, smart folders and tags.
+
+mod rows;
+
+use maia_ui::{IconButton, TextField, chevron, icons, line, style, words};
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx};
+
+use crate::app::App;
+use crate::files::{self, Target};
+use crate::frame::Rect;
+use crate::sidebar::parts::{Open, Part, is_open, parts};
+
+/// The field that narrows it down.
+pub const FILTER: &str = "side-filter";
+/// The room it takes.
+const FIELD: f32 = 42.0;
+
+/// The sidebar in `rect`.
+pub fn side(app: &App, rect: Rect) -> El {
+    let field = filter(app);
+    let taken = if field.is_some() { FIELD } else { 0.0 };
+    let mut list = rune::col().w_full().gap(1.0).pt(4.0).pb(12.0);
+    let parts = parts(app);
+    if parts.is_empty() && app.sidebar.sieve().is_some() {
+        let c = &app.look.colors;
+        let nothing = words("Nothing here has that name", style::META, c.quiet);
+        list = list.child(nothing.px(10.0).py(12.0).role("status"));
+    }
+    // One place may stand here twice, as a bookmark and among the recent ones: the first is lit.
+    let spots = parts.iter().flat_map(|part| &part.spots);
+    let here = spots
+        .into_iter()
+        .find(|spot| app.is_at(&spot.goal))
+        .map(|spot| &spot.key);
+    for part in &parts {
+        if !part.key.is_empty() {
+            list = list.child(section(app, part));
+        }
+        for spot in &part.spots {
+            list = list.child(rows::row(app, spot, here == Some(&spot.key), rect.w));
+        }
+    }
+    let scroll = rune::col()
+        .key("side-list")
+        .size(rect.w, (rect.h - app.shelf_high() - taken).max(0.0))
+        .px(8.0)
+        .scroll(ScrollSpec::default())
+        .child(list);
+    let grip = rune::el()
+        .key("side-grip")
+        .pin(None, Some(0.0), Some(0.0), None)
+        .size(6.0, rect.h)
+        .cursor(Cursor::ResizeColumn)
+        .preserve_focus_on_press(true)
+        .on_drag(|app: &mut App, drag: &mut Drag, _: &mut Tx| {
+            if drag.phase == Phase::Down {
+                drag.data = app.sidebar.width;
+            }
+            let by = if drag.cancelled() { 0.0 } else { drag.dx };
+            app.sidebar.set_width(drag.data + by);
+        });
+    let shelf = files::shelf(app, rect.w - 16.0)
+        .map(|shelf| shelf.pin(Some(8.0), None, None, Some(style::GAP)));
+    rune::col()
+        .key("side")
+        .role("navigation")
+        .label("Places")
+        .pin(Some(rect.x), Some(rect.y), None, None)
+        .size(rect.w, rect.h)
+        .on_hover_change(|app: &mut App, on, _: &mut Tx| app.sidebar.is_pointed = on)
+        .children(field)
+        .child(scroll)
+        .children(shelf)
+        .child(grip)
+}
+
+/// The field over the list, while there is one.
+fn filter(app: &App) -> Option<El> {
+    let look = &app.look;
+    let edit = app.sidebar.filter.as_ref()?;
+    let close = IconButton::new(look, "side-filter-close", &icons::X, "Close the filter")
+        .size(24.0)
+        .on_press(|app: &mut App, tx: &mut Tx| {
+            app.close_side_filter(tx);
+        })
+        .el();
+    let field = TextField::new(look, FILTER, edit, "Filter the sidebar")
+        .hint("Filter")
+        .icon(&icons::SEARCH)
+        .end([close])
+        .el(
+            |app: &mut App| {
+                app.sidebar
+                    .filter
+                    .as_mut()
+                    .unwrap_or(&mut app.input.nowhere)
+            },
+            |_: &mut App, _: &mut Tx| {},
+            |app: &mut App, tx: &mut Tx| {
+                // The one that fits best, the first of several.
+                let all = parts(app).into_iter().flat_map(|part| part.spots);
+                let best = all.rev().max_by_key(|spot| spot.fits);
+                if let Some(goal) = best.map(|spot| spot.goal) {
+                    app.close_side_filter(tx);
+                    app.go_to_goal(&goal, Open::Here);
+                }
+            },
+        );
+    Some(
+        rune::col()
+            .w_full()
+            .h(FIELD)
+            .px(8.0)
+            .pt(4.0)
+            .child(field.w_full()),
+    )
+}
+
+/// The name of a part, which folds it.
+fn section(app: &App, part: &Part<'_>) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let (key, open) = (part.key, is_open(app, part.key));
+    let count = (!open).then(|| line(part.count.to_string(), style::META, c.quiet));
+    let row = rune::row()
+        .key(format!("section/{key}"))
+        .h(26.0)
+        .mt(12.0)
+        .px(10.0)
+        .gap(4.0)
+        .items_center()
+        .radius(look.corner(style::CONTROL))
+        .hover_group()
+        .role("button")
+        .expanded(open)
+        .label(part.name)
+        .child(line(part.name, style::HEAD, c.quiet))
+        .child(
+            rune::icon(chevron(open), 12.0)
+                .color(c.faint)
+                .group_opacity(if open { 0.0 } else { 1.0 }, 1.0),
+        )
+        .child(rune::el().grow(1.0))
+        .children(count);
+    let row = if open {
+        row
+    } else {
+        row.a11y_value(part.count.to_string())
+    };
+    let row = look
+        .answers(row, None)
+        .on_press(move |app: &mut App, _: &mut Tx| {
+            let closed = &mut app.saved.sidebar_collapsed;
+            match closed.iter().position(|known| known == key) {
+                Some(at) => {
+                    closed.remove(at);
+                }
+                None => closed.push(key.to_owned()),
+            }
+            app.keep_saved();
+        });
+    if key == "bookmarks" {
+        files::lands(app, row, Target::Bookmarks)
+    } else {
+        row
+    }
+}
+
+impl App {
+    /// Shows the field that narrows the sidebar down, and the sidebar with it.
+    pub fn filter_side(&mut self, tx: &mut Tx) {
+        self.sidebar.open = true;
+        self.sidebar.filter.get_or_insert_with(Default::default);
+        tx.focus_when_shown(FILTER, true);
+    }
+
+    /// Letters typed while the pointer is over the sidebar.
+    pub fn type_over_side(&mut self, typed: &str, tx: &mut Tx) {
+        let filter = self.sidebar.filter.take().unwrap_or_default();
+        // Letters that come before the field has the keyboard go on from there.
+        self.sidebar.filter = Some(rune::TextEdit::new(format!("{}{typed}", filter.text)));
+        tx.focus_when_shown(FILTER, false);
+    }
+
+    /// Takes the field away. True when there was one.
+    pub fn close_side_filter(&mut self, tx: &mut Tx) -> bool {
+        let was = self.sidebar.filter.take().is_some();
+        if was && tx.focused().is_some_and(|key| key.ends_with(FILTER)) {
+            tx.blur();
+        }
+        was
+    }
+}

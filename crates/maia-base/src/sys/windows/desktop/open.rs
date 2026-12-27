@@ -1,0 +1,218 @@
+//! Opening files and addresses the way the shell of Windows does. It heeds the mark that files from
+//! the internet have, and asks before it runs one of those.
+
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::Path;
+
+use windows::Win32::UI::Shell::{
+    OAIF_EXEC, OAIF_HIDE_REGISTRATION, OPENASINFO, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+    SHOpenWithDialog, ShellExecuteExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, PCWSTR};
+
+use crate::sys::system::apartment::Apartment;
+use crate::sys::system::disk::whole;
+use crate::sys::system::trash;
+use crate::sys::system::wide::{error, pointer, text};
+
+/// Addresses that a link may lead to. Others start programs that were never made for what a
+/// stranger writes.
+const SCHEMES: [&str; 3] = ["http:", "https:", "mailto:"];
+
+/// Opens a file or folder with the program that is set for it, or the Recycle Bin.
+pub fn open(path: &Path) -> io::Result<()> {
+    if path == Path::new(trash::FRONT) {
+        return execute(None, path.as_os_str(), None, None);
+    }
+    let path = whole(path)?;
+    let folder = path.parent().map(Path::to_owned);
+    match meant(&path) {
+        Some(what) => execute(None, &what, None, folder.as_deref()),
+        None => choose_program(&path),
+    }
+}
+
+/// What the shell takes for `path` and nothing else. It would rather open "x.exe" than the "x"
+/// beside it, so a folder ends in a stroke. `None` for a file where only a person can say it.
+fn meant(path: &Path) -> Option<OsString> {
+    /// The endings that it tries.
+    const TRIED: [&str; 6] = ["pif", "com", "exe", "bat", "lnk", "cmd"];
+    if path.is_dir() {
+        return Some(path.join("").into_os_string());
+    }
+    let is_there = |ending: &&str| path.with_extension(ending).symlink_metadata().is_ok();
+    let is_unsure = path.extension().is_none() && TRIED.iter().any(is_there);
+    (!is_unsure).then(|| path.as_os_str().to_owned())
+}
+
+/// Opens a web page or a mail to write.
+pub fn open_address(address: &str) -> io::Result<()> {
+    let start = address
+        .get(..8.min(address.len()))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !SCHEMES.iter().any(|scheme| start.starts_with(scheme)) || address.contains(char::is_control)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "This is no address of a page",
+        ));
+    }
+    execute(None, OsStr::new(address), None, None)
+}
+
+/// Has the program that is set for the file print it.
+pub fn print(path: &Path) -> io::Result<()> {
+    let path = whole(path)?;
+    let folder = path.parent().map(Path::to_owned);
+    execute(Some("print"), path.as_os_str(), None, folder.as_deref())
+}
+
+/// Runs the program at `program` in `folder`, as if it had been opened there.
+pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
+    let program = whole(program)?;
+    let ending = program.extension().unwrap_or_default().to_ascii_lowercase();
+    if !arguments.is_empty() && ending != "exe" && ending != "com" {
+        // A script reads its line again and again, and would take a name for a command.
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Only a program can be given files",
+        ));
+    }
+    let mut line = OsString::new();
+    for argument in arguments {
+        push_quoted(&mut line, argument)?;
+    }
+    execute(
+        None,
+        program.as_os_str(),
+        Some(&line),
+        Some(&whole(folder)?),
+    )
+}
+
+/// Shows the list of Windows with the programs that can open the file, to open it once.
+pub fn choose_program(path: &Path) -> io::Result<()> {
+    let path = text(whole(path)?.as_os_str())?;
+    let about = OPENASINFO {
+        pcszFile: pointer(&path),
+        pcszClass: PCWSTR::null(),
+        oaifInFlags: OAIF_EXEC | OAIF_HIDE_REGISTRATION,
+    };
+    let _shell = Apartment::enter();
+    // SAFETY: `about` and the path in it are live locals, and it belongs to no window.
+    let answer = unsafe { SHOpenWithDialog(None, &raw const about) };
+    match answer {
+        // The person closed it.
+        Err(closed) if closed.code().0 as u32 == 0x8007_04c7 => Ok(()),
+        answer => answer.map_err(|why| error(&why)),
+    }
+}
+
+/// Adds `argument` to a line of arguments so that a program reads it back as it is.
+fn push_quoted(line: &mut OsString, argument: &OsStr) -> io::Result<()> {
+    let words = argument.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    if !line.is_empty() {
+        line.push(" ");
+    }
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for letter in words.chars() {
+        if letter == '"' {
+            // Those before a quote are doubled, and the quote gets one of its own.
+            out.extend(std::iter::repeat_n('\\', slashes + 1));
+        }
+        slashes = if letter == '\\' { slashes + 1 } else { 0 };
+        out.push(letter);
+    }
+    out.extend(std::iter::repeat_n('\\', slashes));
+    out.push('"');
+    line.push(out);
+    Ok(())
+}
+
+fn execute(
+    verb: Option<&str>,
+    what: &OsStr,
+    arguments: Option<&OsStr>,
+    folder: Option<&Path>,
+) -> io::Result<()> {
+    let what = text(what)?;
+    let verb = verb.map(HSTRING::from);
+    let arguments = arguments.map(text).transpose()?;
+    let folder = folder.map(|folder| text(folder.as_os_str())).transpose()?;
+    let to = |text: &Option<HSTRING>| text.as_ref().map_or(PCWSTR::null(), pointer);
+    let mut about = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // The thread may end as soon as this is back.
+        fMask: SEE_MASK_NOASYNC,
+        lpVerb: to(&verb),
+        lpFile: pointer(&what),
+        lpParameters: to(&arguments),
+        lpDirectory: to(&folder),
+        nShow: SW_SHOWNORMAL.0,
+        ..SHELLEXECUTEINFOW::default()
+    };
+    let _shell = Apartment::enter();
+    // SAFETY: `about` says its own size, and every text in it lives until the end of this function.
+    let answer = unsafe { ShellExecuteExW(&raw mut about) };
+    match answer {
+        // Windows asked, and the person said no.
+        Err(refused) if refused.code().0 as u32 == 0x8007_04c7 => Ok(()),
+        answer => answer.map_err(|why| error(&why)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_beside_what_is_opened_is_not_taken_for_it() {
+        let at = std::env::temp_dir().join(format!("maia-meant-{}", std::process::id()));
+        std::fs::create_dir_all(at.join("Photos")).unwrap();
+        for name in ["Photos.exe", "notes", "letter"] {
+            std::fs::write(at.join(name), "").unwrap();
+        }
+        let folder = meant(&at.join("Photos")).unwrap();
+        assert!(folder.to_str().unwrap().ends_with(r"\Photos\"));
+        for name in ["Photos.exe", "notes", "letter"] {
+            assert_eq!(meant(&at.join(name)).unwrap(), at.join(name));
+        }
+        std::fs::write(at.join("notes.bat"), "").unwrap();
+        assert_eq!(meant(&at.join("notes")), None);
+        assert_eq!(meant(Path::new(r"C:\")).unwrap(), r"C:\");
+        std::fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn arguments_are_read_back_as_they_were() {
+        let mut line = OsString::new();
+        for argument in ["a b", r"C:\x\", "say \"hi\"", r"\"] {
+            push_quoted(&mut line, OsStr::new(argument)).unwrap();
+        }
+        assert_eq!(line, r#""a b" "C:\x\\" "say \"hi\"" "\\""#);
+    }
+
+    #[test]
+    fn only_pages_and_mails_are_addresses() {
+        for address in [
+            "ms-msdt:/id x",
+            "file:///c:/x.exe",
+            r"C:\x.exe",
+            "javascript:x",
+            "",
+            "https:\n",
+        ] {
+            assert!(open_address(address).is_err(), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_script_gets_no_files() {
+        let why = run(Path::new(r"C:\x.bat"), &["a & b".into()], Path::new(r"C:\")).unwrap_err();
+        assert_eq!(why.kind(), io::ErrorKind::InvalidInput);
+    }
+}

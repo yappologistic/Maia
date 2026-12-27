@@ -1,0 +1,194 @@
+//! What a key press does, from the whole window down to the list.
+
+mod list;
+mod wheel;
+
+use maia_config::Command;
+use maia_config::keys::Chord;
+use maia_config::settings::CharKeyAction;
+use rune::{Key, KeyEvent, Mods, PointerButton, PointerEvent, Tx};
+
+pub use list::Typing;
+pub use wheel::wheel;
+
+use crate::app::App;
+use crate::chrome;
+use crate::keys::{self, Meaning, Pressed};
+
+/// Hears of every press of a button: notes where the pointer is, for a menu to open there.
+pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
+    app.input.pointed = Some([at.window_x, at.window_y]);
+    app.input.early = None;
+    app.hold_no_keys();
+}
+
+/// Every key press comes here first. True when it was for Maia, not for a field.
+pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
+    app.input.pointed = None;
+    if !tx.key_repeat() {
+        app.input.early = None;
+    }
+    let in_field = tx.text_focused();
+    app.key_over_all(event, tx)
+        .or_else(|| app.key_in_part(event, in_field, tx))
+        .unwrap_or_else(|| app.key_of_command(event, in_field, tx))
+}
+
+/// A button of the mouse that nothing under the pointer had a use for. True when a command has it.
+pub fn button(app: &mut App, button: PointerButton, tx: &mut Tx) -> bool {
+    if app.over.popup.is_some() || app.over.dialog.is_some() || app.is_viewing() {
+        return false;
+    }
+    let Some(chord) = keys::of_mouse(button, tx.mods()) else {
+        return false;
+    };
+    app.press_chord(chord, tx)
+}
+
+impl App {
+    /// A key for what goes before everything else: the letters over what can be pressed, a menu,
+    /// and a key that is held.
+    fn key_over_all(&mut self, event: &KeyEvent, tx: &mut Tx) -> Option<bool> {
+        if self.input.hints.is_some() {
+            if !tx.key_repeat() {
+                self.hint_key(event, tx);
+            }
+            return Some(true);
+        }
+        // Over menus and dialogs as well.
+        let own = self.keymap.bindings(Command::Hints);
+        if keys::chord(event).is_some_and(|chord| own.iter().any(|own| *own == [chord])) {
+            Self::show_hints(tx);
+            return Some(true);
+        }
+        if tx.key_repeat() && !self.goes_on(event, tx) {
+            return Some(self.key_again(event, tx));
+        }
+        let is_menu = self.over.popup.is_some();
+        is_menu.then(|| self.menu_key(event, tx))
+    }
+
+    /// A key for the part of the window that has the keyboard.
+    fn key_in_part(&mut self, event: &KeyEvent, in_field: bool, tx: &mut Tx) -> Option<bool> {
+        let is_free = self.over.dialog.is_none();
+        if is_free && self.holds_key(event) {
+            return Some(true);
+        }
+        if is_free
+            && (self.viewer_key(event, tx)
+                || self.terminal_key(event, tx)
+                || self.picker_key(event, tx))
+        {
+            return Some(true);
+        }
+        if self.underway.rename.is_some() && event.key == Key::Escape {
+            self.rename_never(tx);
+            return Some(true);
+        }
+        if in_field && (is_free && self.preview_field_key(event, tx) || self.field_key(event, tx)) {
+            return Some(true);
+        }
+        if !is_free {
+            return Some(self.dialog_key(event, tx));
+        }
+        if !in_field && tx.focused().is_some() && tx.focus_visible() {
+            // At a button that Tab led to.
+            match event.key {
+                // On to the next one, not into the next panel.
+                Key::Tab => return Some(false),
+                Key::Escape => {
+                    tx.blur();
+                    return Some(true);
+                }
+                _ => {}
+            }
+        }
+        let is_taken = self.page_key(event, tx)
+            || !in_field && (self.show_key(event, tx) || self.lists_keys() && self.list_key(event));
+        is_taken.then_some(true)
+    }
+
+    /// A key that no part has a use for: one of a command, or a letter.
+    fn key_of_command(&mut self, event: &KeyEvent, in_field: bool, tx: &mut Tx) -> bool {
+        let Some(chord) = keys::chord(event) else {
+            return false;
+        };
+        let chord = if self.input.pressed.so_far().is_empty() {
+            keys::known(&self.keymap, chord, tx.key_base())
+        } else {
+            // The key after others.
+            keys::bare(chord, tx.key_base())
+        };
+        if in_field && chord.edits() {
+            return false;
+        }
+        let is_letter =
+            matches!(&event.key, Key::Text(text) if text != " ") && event.mods == Mods::default();
+        let types = self.settings.char_key_action != CharKeyAction::TriggerHotkey;
+        if is_letter && !in_field && types {
+            return self.typed(event, tx);
+        }
+        self.press_chord(chord, tx) || !in_field && self.typed(event, tx)
+    }
+
+    /// Does what `chord` means after the ones before it. False when that is nothing.
+    fn press_chord(&mut self, chord: Chord, tx: &mut Tx) -> bool {
+        match self.input.pressed.press(&self.keymap, chord, tx.clock()) {
+            Meaning::Run(command) => self.run(command, tx),
+            Meaning::Start => {}
+            Meaning::Nothing => return false,
+        }
+        true
+    }
+
+    /// A key in a field: what the list or the window still takes of it.
+    fn field_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let id = self.panels.active();
+        let is_in = |tx: &Tx, key: &str| tx.focused().is_some_and(|at| at.ends_with(key));
+        if event.key == Key::Escape && is_in(tx, chrome::SIDE_FILTER) {
+            return self.close_side_filter(tx);
+        }
+        if !is_in(tx, &chrome::filter_key(id)) {
+            return false;
+        }
+        match event.key {
+            Key::Escape => self.clear_filter(id, tx),
+            Key::Up | Key::Down | Key::PageUp | Key::PageDown if !event.mods.cmd => {
+                return self.list_key(event);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Escape: closes what was opened last, or undoes what narrows the list, one at a time.
+    fn step_back(&mut self, tx: &mut Tx) -> bool {
+        let id = self.panels.active();
+        if !self.input.pressed.so_far().is_empty() {
+            self.input.pressed = Pressed::default();
+            return true;
+        }
+        if !self.lists_keys() && self.close_page() {
+            return true;
+        }
+        if self.tab_mut().deep.stop() {
+            return true;
+        }
+        let tab = self.tab();
+        if !tab.filter.text.is_empty() || tab.searches_contents() {
+            self.clear_filter(id, tx);
+        } else if tab.flat && tab.smart.is_none() {
+            self.run(Command::ToggleFlatten, tx);
+        } else if self.picking.is_some() {
+            self.pick_nothing(tx);
+        } else if !tab.choice.marks.is_empty() {
+            self.tab_mut().choice.clear();
+        } else if self.close_side_filter(tx) {
+        } else if !self.underway.cut.is_empty() {
+            self.underway.cut.clear();
+        } else {
+            return false;
+        }
+        true
+    }
+}

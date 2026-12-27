@@ -1,0 +1,206 @@
+//! What the columns of the details view say, and how wide they are.
+
+use maia_base::names::shown;
+use maia_base::{say, time};
+use maia_fs::facts::Facts;
+use maia_fs::listing::Item;
+use maia_fs::look::{Column, GroupBy, SortKey};
+use maia_ui::Look;
+
+use crate::app::App;
+use crate::tab::Tab;
+
+/// The least width of the names, also where folders open among them, and of any other column.
+pub(super) const NAMES: f32 = 180.0;
+pub(super) const NAMES_IN_TREE: f32 = 260.0;
+const LEAST: f32 = 48.0;
+/// What makes room, one after the other, where a list is too narrow for all.
+const GIVE_WAY: [Column; 3] = [Column::Files, Column::Folders, Column::Type];
+/// How much narrower names get before more than that has to go.
+const TIGHT: f32 = 0.75;
+/// What there is to say of a drive.
+const DRIVES: [Column; 4] = [Column::Name, Column::Type, Column::Size, Column::Usage];
+/// Of drives these say more than of files.
+const LEAST_OF_DRIVES: [(Column, f32); 2] = [(Column::Size, 150.0), (Column::Usage, 200.0)];
+
+/// The columns `tab` shows and the widths that were chosen for them: those the person picked, and
+/// what the trash and the Computer page say besides. The name is always one of them.
+pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
+    let mut columns = tab.settings.columns.clone();
+    if !columns.iter().any(|(column, _)| *column == Column::Name) {
+        columns.insert(0, (Column::Name, Column::Name.starting_width()));
+    }
+    let mut also = |new: &[Column]| {
+        for column in new {
+            if !columns.iter().any(|(known, _)| known == column) {
+                columns.push((*column, column.starting_width()));
+            }
+        }
+    };
+    if bin.around(tab.listing.root()).is_some() {
+        also(&[Column::Original, Column::Deleted]);
+    }
+    if tab.shows_drives() {
+        also(&[Column::Type, Column::Size, Column::Usage]);
+        // Nothing else is known of a drive.
+        columns.retain(|(column, _)| DRIVES.contains(column));
+        for (column, width) in &mut columns {
+            if let Some((_, least)) = LEAST_OF_DRIVES.iter().find(|(known, _)| known == column) {
+                *width = width.max(*least);
+            }
+        }
+    }
+    // Counts of what is in folders say nothing where there are none. That a filter hides those
+    // there are does not make the columns jump.
+    let is_narrowed = !tab.filter.text.is_empty() && !tab.flat;
+    let counted = if is_narrowed {
+        &tab.view.all
+    } else {
+        &tab.view.shown
+    };
+    if counted.folders == 0 && (is_narrowed || !tab.view.items.is_empty()) {
+        columns.retain(|(column, _)| {
+            !matches!(column, Column::Folders | Column::Files)
+                || matches!(tab.settings.sort, SortKey::Folders | SortKey::Files)
+        });
+    }
+    columns
+}
+
+/// The widths of `columns` in a list `wide` points wide: names take what the others leave. When
+/// that is less than `names`, what can be done without goes, but for what `stays`; then names get
+/// tighter, and at last the date goes. When that is not enough either the columns are wider than
+/// the list, which then moves sideways.
+pub fn fit(
+    mut columns: Vec<(Column, f32)>,
+    wide: f32,
+    names: f32,
+    stays: impl Fn(Column) -> bool,
+) -> Vec<(Column, f32)> {
+    let others = |columns: &[(Column, f32)]| -> f32 {
+        let others = columns.iter().filter(|(column, _)| *column != Column::Name);
+        others.map(|(_, width)| width.max(LEAST)).sum()
+    };
+    let tight = names * TIGHT;
+    let steps = GIVE_WAY.map(|column| (column, names)).into_iter();
+    for (going, least) in steps.chain([(Column::Modified, tight)]) {
+        if others(&columns) + least > wide && !stays(going) {
+            columns.retain(|(column, _)| *column != going);
+        }
+    }
+    let others = others(&columns);
+    for (column, width) in &mut columns {
+        *width = if *column == Column::Name {
+            (wide - others).max(tight)
+        } else {
+            width.max(LEAST)
+        };
+    }
+    columns
+}
+
+/// What `column` says of `item`, as far as it is known.
+pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column) -> String {
+    if let Some(words) = app.say_of_drive(tab, id, column) {
+        return words;
+    }
+    let settings = &app.settings;
+    let facts = &app.engines.knowledge;
+    let path = || tab.path_of(id).unwrap_or_default();
+    let date = |at: Option<i64>| at.map(|at| time::date(at, &settings.date_format));
+    let nanos = |at: Option<i64>| date(at.map(|at| at.div_euclid(1_000_000_000)));
+    let total = || item.is_folder().then(|| facts.total(&path)).flatten();
+    let inside = || facts.inside_of(item, &path());
+    let text = match column {
+        Column::Type => Some(facts.short_type_name(item)),
+        Column::Size if item.is_folder() => total().map(|total| say::size(total.size)),
+        Column::Size => Some(say::size(item.size())),
+        Column::Folders => total().map(|total| say::number(total.folders)),
+        Column::Files => total().map(|total| say::number(total.files)),
+        Column::Modified => nanos(item.modified()),
+        Column::Created => nanos(item.created()),
+        Column::Accessed => nanos(item.accessed()),
+        Column::Deleted => date(facts.trashed(&path).and_then(|was| was.deleted)),
+        Column::Original => facts
+            .trashed(&path)
+            .map(|was| maia_base::paths::short(was.original.parent().unwrap_or(&was.original))),
+        Column::Permissions => Some(say::mode(item.mode(), item.is_folder())),
+        Column::Extension => {
+            (!item.is_folder()).then(|| shown(&*String::from_utf8_lossy(item.extension())))
+        }
+        // They are drawn, not written.
+        Column::Name | Column::Tags | Column::Usage => None,
+        Column::Taken => date(inside().and_then(|fact| fact.taken)),
+        Column::Dimensions => inside()
+            .and_then(|fact| fact.size)
+            .map(maia_media::facts::dimensions),
+        Column::Duration => inside()
+            .and_then(|fact| fact.duration)
+            .map(|seconds| time::length(seconds.round() as u64)),
+    };
+    text.unwrap_or_default()
+}
+
+/// Whether a list grouped by `group` has more to say about it in `column`.
+pub(super) fn is_ordered_by(tab: &Tab, column: Column) -> bool {
+    column.sort_key() == Some(tab.settings.sort)
+        || (column == Column::Type && tab.settings.group == GroupBy::Type)
+}
+
+/// The height of the line of titles.
+pub(super) fn head(look: &Look) -> f32 {
+    (30.0 * look.room.min(1.2)).round()
+}
+
+#[cfg(test)]
+mod tests {
+    use Column::{Files, Modified, Name, Size, Type};
+
+    use super::*;
+
+    fn columns(of: &[(Column, f32)]) -> Vec<(Column, f32)> {
+        of.to_vec()
+    }
+
+    #[test]
+    fn names_take_what_the_others_leave() {
+        let chosen = columns(&[(Name, 320.0), (Size, 90.0), (Type, 10.0)]);
+        let fitted = fit(chosen, 700.0, NAMES, |_| false);
+        assert_eq!(fitted, [(Name, 562.0), (Size, 90.0), (Type, LEAST)]);
+    }
+
+    #[test]
+    fn a_narrow_list_gives_up_what_says_least_and_keeps_names_that_can_be_read() {
+        let chosen = columns(&[(Type, 130.0), (Name, 320.0), (Files, 70.0), (Size, 90.0)]);
+        let at = |wide: f32, ordered: Option<Column>| {
+            fit(chosen.clone(), wide, NAMES, |column| {
+                Some(column) == ordered
+            })
+        };
+        let all = [(Type, 130.0), (Name, 190.0), (Files, 70.0), (Size, 90.0)];
+        assert_eq!(at(480.0, None), all);
+        assert_eq!(
+            at(469.0, None),
+            [(Type, 130.0), (Name, 249.0), (Size, 90.0)]
+        );
+        assert_eq!(at(390.0, None), [(Name, 300.0), (Size, 90.0)]);
+        // What the list is ordered by stays, and it moves sideways when that is too much.
+        assert_eq!(
+            at(390.0, Some(Files)),
+            [(Name, 230.0), (Files, 70.0), (Size, 90.0)]
+        );
+        assert_eq!(at(200.0, None), [(Name, NAMES * TIGHT), (Size, 90.0)]);
+    }
+
+    #[test]
+    fn the_size_is_worth_more_than_the_date() {
+        let chosen = columns(&[(Name, 320.0), (Modified, 150.0), (Size, 90.0)]);
+        let at = |wide: f32| fit(chosen.clone(), wide, NAMES, |_| false);
+        assert_eq!(
+            at(400.0),
+            [(Name, 160.0), (Modified, 150.0), (Size, 90.0)],
+            "names get tighter first"
+        );
+        assert_eq!(at(340.0), [(Name, 250.0), (Size, 90.0)]);
+    }
+}

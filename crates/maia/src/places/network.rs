@@ -1,0 +1,226 @@
+//! Servers, phones and cameras: opening them, answering what they ask, and closing them.
+
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+
+use maia_desktop::network::{Failure, Login, Opened, Place, Question, label};
+use maia_ui::{Item, icons};
+use rune::Tx;
+
+use super::connect::Connect;
+use super::drives::{Landing, Way};
+use crate::app::App;
+use crate::popup::Lines;
+
+/// A share or a device that is being opened.
+pub(super) struct Joining {
+    address: String,
+    /// What is written on it.
+    name: String,
+    /// Where it opens.
+    to: Landing,
+    done: Receiver<Result<Opened, Failure>>,
+    questions: Receiver<Asked>,
+    /// What waits for an answer now. It is on screen as soon as no other dialog is.
+    asked: Option<Asked>,
+}
+
+/// A question, and where its answer goes. The thread that asked waits until this is gone.
+struct Asked {
+    question: Question,
+    answer: Sender<usize>,
+}
+
+impl App {
+    /// Whether the place at `address` is being opened or closed.
+    pub fn is_joining(&self, address: &str) -> bool {
+        let mut all = self.places.joining.iter();
+        all.any(|it| it.address == address) || self.places.leaving.iter().any(|it| it == address)
+    }
+
+    /// Opens the share or the device at `address` and shows it in the panel in front.
+    pub fn connect(&mut self, address: String, login: Login, way: Way) {
+        if self.is_joining(&address) {
+            return;
+        }
+        let mut known = self.places.seen.places.iter();
+        let known = known.find(|place| place.address == address);
+        let name = known.map_or_else(|| label(&address), |place| place.name.clone());
+        let (network, wake) = (self.engines.network.clone(), self.engines.bell.wake());
+        let (ask, questions) = channel();
+        let server = address.clone();
+        let done = self.engines.long_errand(move || {
+            network.open(&server, &login, &|question| {
+                let (answer, chosen) = channel();
+                let question = question.clone();
+                ask.send(Asked { question, answer }).ok()?;
+                wake.wake();
+                chosen.recv().ok()
+            })
+        });
+        self.places.joining.push(Joining {
+            address,
+            name,
+            to: self.landing(self.panels.active(), way),
+            done,
+            questions,
+            asked: None,
+        });
+    }
+
+    /// Nobody waits for the place at `address` any more.
+    pub(super) fn give_up(&mut self, address: &str) {
+        self.places.joining.retain(|it| it.address != address);
+    }
+
+    /// What the server at `address` asks.
+    pub(super) fn question_of(&self, address: &str) -> Option<&Question> {
+        let mut all = self.places.joining.iter();
+        let joining = all.find(|it| it.address == address)?;
+        joining.asked.as_ref().map(|asked| &asked.question)
+    }
+
+    /// Answers it with its choice `at`.
+    pub(super) fn answer_server(&mut self, address: &str, at: usize) {
+        let mut all = self.places.joining.iter_mut();
+        let joining = all.find(|it| it.address == address);
+        if let Some(asked) = joining.and_then(|it| it.asked.take()) {
+            // When nobody waits any more there is nothing to answer.
+            let _ = asked.answer.send(at);
+        }
+    }
+
+    /// Takes in what became of what is being opened.
+    pub(super) fn poll_joining(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        let mut waiting = Vec::new();
+        for mut it in std::mem::take(&mut self.places.joining) {
+            if let Ok(asked) = it.questions.try_recv() {
+                it.asked = Some(asked);
+                changed = true;
+            }
+            match it.done.try_recv() {
+                Ok(result) => {
+                    changed = true;
+                    self.joined(it, result, tx);
+                }
+                Err(TryRecvError::Empty) => waiting.push(it),
+                Err(TryRecvError::Disconnected) => {}
+            }
+        }
+        self.places.joining = waiting;
+        // One after the other, and none while the person is at another dialog.
+        let mut asks = self.places.joining.iter().filter(|it| it.asked.is_some());
+        if self.over.dialog.is_none()
+            && let Some(it) = asks.next()
+        {
+            let question = Connect::trying(&it.address);
+            self.show(question);
+            changed = true;
+        }
+        changed
+    }
+
+    fn joined(&mut self, it: Joining, result: Result<Opened, Failure>, tx: &mut Tx) {
+        let Joining {
+            address, name, to, ..
+        } = it;
+        let address = address.as_str();
+        let here = Connect::is_for(self, address);
+        self.engines.devices.look_again();
+        match result {
+            Ok(opened) => {
+                if maia_desktop::network::is_address(address) {
+                    self.saved.note_server(address);
+                    self.keep_saved();
+                }
+                if here {
+                    self.close_dialog();
+                }
+                match opened.advice {
+                    Some(advice) => self.notices.say(advice),
+                    None => self.notices.say(format!("Connected to {name}")),
+                }
+                if self.waits(&to) {
+                    self.land_at(&to, opened.folder);
+                }
+            }
+            Err(Failure::Cancelled) if here => self.close_dialog(),
+            Err(Failure::Cancelled) => {}
+            Err(why) if here => {
+                let is_login = why == Failure::Login;
+                self.in_dialog::<Connect>(|it, _| it.refused(why.to_string()));
+                if is_login {
+                    tx.focus_when_shown(Connect::USER, true);
+                }
+            }
+            // There is a place to give a name and a password.
+            Err(Failure::Login) => {
+                self.show_next(Connect::closed_to_us(address));
+                tx.focus_when_shown(Connect::USER, true);
+            }
+            Err(why) => {
+                let words = format!("Couldn’t connect to {name}: {why}");
+                self.notices.complain(words);
+            }
+        }
+    }
+
+    /// Closes a share or a device. Tabs that are in it go to the drives first, since what is
+    /// open in it keeps it.
+    pub fn disconnect(&mut self, of: &Place) {
+        if self.is_joining(&of.address) {
+            return;
+        }
+        if let Some(folder) = &of.folder {
+            self.leave(std::slice::from_ref(folder));
+        }
+        self.places.leaving.push(of.address.clone());
+        let (network, place) = (self.engines.network.clone(), of.clone());
+        self.later(
+            move || {
+                let result = network.close(&place);
+                (place, result)
+            },
+            |app, (place, result), _| {
+                app.places.leaving.retain(|it| *it != place.address);
+                app.engines.devices.look_again();
+                let name = &place.name;
+                match result {
+                    Ok(()) => app.notices.say(format!("Disconnected {name}")),
+                    Err(why) => app
+                        .notices
+                        .complain(format!("Couldn’t disconnect {name}: {why}")),
+                }
+            },
+        );
+    }
+
+    /// The share or the device whose folder is `path`.
+    pub fn share_at(&self, path: &std::path::Path) -> Option<&Place> {
+        let mut all = self.places.seen.places.iter();
+        all.find(|place| place.folder.as_deref() == Some(path))
+    }
+
+    /// Adds what can be done with a share or a device to `lines`.
+    pub fn share_deeds(&self, of: &Place, lines: &mut Lines) {
+        let busy = self.is_joining(&of.address);
+        let place = of.clone();
+        if of.is_mounted {
+            let item = Item::act("Disconnect").signed(&icons::UNPLUG);
+            lines.line(item.off_when(busy), move |app, _| app.disconnect(&place));
+        } else {
+            let item = Item::act("Connect").signed(&icons::PLUG);
+            lines.line(item.off_when(busy), move |app, _| {
+                app.connect(place.address.clone(), Login::default(), Way::Here);
+            });
+        }
+        if maia_desktop::network::is_address(&of.address) {
+            let address = of.address.clone();
+            let item = Item::act("Copy Address").signed(&icons::CLIPBOARD_COPY);
+            lines.line(item, move |app, tx| {
+                tx.copy(address.clone());
+                app.notices.say("Copied");
+            });
+        }
+    }
+}

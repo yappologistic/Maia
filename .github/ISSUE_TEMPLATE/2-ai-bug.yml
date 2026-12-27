@@ -79,6 +79,7 @@ body:
       options:
         - Wayland
         - X11
+        - Windows or macOS
         - Not sure
     validations:
       required: true

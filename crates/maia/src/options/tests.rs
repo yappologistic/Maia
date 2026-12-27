@@ -1,0 +1,97 @@
+//! The options themselves: that none is missing, and that each can be turned and put back.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use maia_config::Settings;
+
+use super::table::{ALL, Deed, Own};
+
+/// Settings that are set elsewhere: by dragging, or in the editor of a command's keys.
+const ELSEWHERE: [&str; 3] = ["version", "readme_height", "hotkeys"];
+
+/// Each setting as it is, by its name.
+fn written(settings: &Settings) -> BTreeMap<String, String> {
+    let all = format!("{settings:#?}");
+    let mut named = BTreeMap::new();
+    let mut name = "";
+    for line in all.lines() {
+        // Four spaces are a field of the settings; more are what is in one.
+        let field = line
+            .strip_prefix("    ")
+            .filter(|line| !line.starts_with(' '));
+        if let Some((field, _)) = field.and_then(|line| line.split_once(':')) {
+            name = field;
+        }
+        named
+            .entry(name.to_owned())
+            .or_insert_with(String::new)
+            .push_str(line);
+    }
+    named.remove("");
+    named
+}
+
+#[test]
+fn every_setting_has_an_option() {
+    let usual = written(&Settings::default());
+    let mut reached: BTreeSet<&str> = ELSEWHERE.into();
+    for opt in ALL {
+        let mut now = Settings::default();
+        match &opt.deed {
+            Deed::Switch(get, set) => {
+                let on = get(&now);
+                set(&mut now, !on);
+            }
+            Deed::Choice(names, get, set) => {
+                let at = get(&now);
+                assert!(at < names.len());
+                set(&mut now, (at + 1) % names.len());
+                assert_eq!(get(&now), (at + 1) % names.len(), "{}", opt.title);
+            }
+            Deed::Number(it) => (it.set)(&mut now, it.ends[1]),
+            Deed::Text(_, _, set) => set(&mut now, "typed".into()),
+            Deed::Own(Own::Theme) => now.theme = "Night".into(),
+            Deed::Own(Own::Startup) => now.startup = maia_config::settings::Startup::Home,
+            Deed::Own(Own::NewTab) => now.new_tab = maia_config::settings::NewTabShows::Home,
+            Deed::Own(Own::Editor) => now.editor = "vi".into(),
+            Deed::Own(Own::Actions) => now.custom_actions.clear(),
+            Deed::Own(_) => continue,
+        }
+        let changed = written(&now);
+        let of = usual
+            .iter()
+            .filter(|(name, was)| changed.get(*name) != Some(was));
+        let of: Vec<&str> = of.map(|(name, _)| name.as_str()).collect();
+        assert_eq!(of.len(), 1, "{} changes {of:?}", opt.title);
+        reached.extend(of);
+        if !matches!(opt.deed, Deed::Own(Own::Actions)) {
+            assert!(!opt.is_usual(&now), "{}", opt.title);
+            opt.put_back(&mut now);
+            assert!(opt.is_usual(&now), "{}", opt.title);
+            assert_eq!(written(&now), usual, "{}", opt.title);
+        }
+    }
+    let all: BTreeSet<&str> = usual.keys().map(String::as_str).collect();
+    let missing: Vec<&&str> = all.difference(&reached).collect();
+    assert!(missing.is_empty(), "no option for {missing:?}");
+}
+
+#[test]
+fn no_two_options_are_called_the_same() {
+    let names: BTreeSet<&str> = ALL.iter().map(|opt| opt.title).collect();
+    assert_eq!(names.len(), ALL.len());
+}
+
+#[test]
+fn what_is_kept_by_hand_between_two_choices_shows_the_next() {
+    let size = ALL.iter().find(|opt| opt.title == "Memory for pictures");
+    let Some(Deed::Choice(names, get, _)) = size.map(|opt| &opt.deed) else {
+        panic!("it is a choice");
+    };
+    let at = |megabytes| {
+        let mut now = Settings::default();
+        now.asset_cache_mb = megabytes;
+        names[get(&now)]
+    };
+    assert_eq!([at(16), at(200), at(4096)], ["32 MB", "256 MB", "2 GB"]);
+}
