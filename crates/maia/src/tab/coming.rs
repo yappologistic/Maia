@@ -178,7 +178,7 @@ impl Tab {
         self.view = Arc::new(view);
         self.version += 1;
         self.sifts = self.inside.as_ref().is_some_and(Inside::waits);
-        if self.restore.is_none() {
+        if self.restore.is_none() && !self.uncover_made() {
             self.choice.keep_listed(&self.view);
         }
         if let Some(listing) = then {

@@ -36,6 +36,7 @@ impl Tab {
         {
             self.choice.put_back(chosen, Some(first));
             self.glance = Some(Glance::Cursor);
+            self.has_made = true;
         }
         if is_whole || !self.awaits() {
             self.awaited = None;
@@ -45,6 +46,19 @@ impl Tab {
         if let Some(awaited) = &mut self.awaited {
             awaited.before = marked;
         }
+    }
+
+    /// Empties the filter when it hides what was just made and is chosen: whoever makes something
+    /// is to see it. True when it did.
+    pub(super) fn uncover_made(&mut self) -> bool {
+        let is_hidden = std::mem::take(&mut self.has_made)
+            && !self.filter.text.is_empty()
+            && !self.choice.marks.iter().any(|id| self.view.has(id));
+        if is_hidden {
+            self.drop_filter();
+            self.glance = Some(Glance::Cursor);
+        }
+        is_hidden
     }
 
     /// Chooses the items at `paths`, which were just made, once they are read.

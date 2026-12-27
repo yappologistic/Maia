@@ -56,6 +56,12 @@ impl Tab {
         front.or_else(|| self.choice.first(&self.view))
     }
 
+    /// The first that the filter found, while nothing is chosen. Whoever typed a name there means
+    /// it.
+    pub fn found(&self) -> Option<u32> {
+        self.first().filter(|_| !self.filter.text.is_empty())
+    }
+
     /// Where the keyboard is, with the item that is meant while it is nowhere.
     pub fn at(&self) -> Option<u32> {
         self.choice.cursor.or_else(|| self.first())
