@@ -7,17 +7,17 @@ use rune::{El, Icon, SecretInput, Span, TextEdit, Tx};
 
 use crate::icons;
 use crate::look::Look;
-use crate::show::line;
+use crate::show::{line, turns};
 use crate::style;
+
+/// The height of a line of what is typed, whatever its size.
+const LINE: f32 = 20.0;
 
 /// Whether `letter` is not seen in a field although it is there: it does something to the text
 /// around it, such as turning its direction, or it is no letter at all.
 fn unseen(letter: char) -> bool {
-    let turns = matches!(
-        letter,
-        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    );
-    turns || letter.is_control()
+    let is_mark = matches!(letter, '\u{61c}' | '\u{200e}' | '\u{200f}');
+    is_mark || turns(letter) || letter.is_control()
 }
 
 /// `text` in a field with all of it chosen, so that typing replaces it.
@@ -177,24 +177,16 @@ impl<'a> TextField<'a> {
                 changed(state, tx);
             })
         };
-        let input = rune::text_input(self.edit, font.lh(20.0))
+        let input = rune::text_input(self.edit, font.lh(LINE))
             .single_line()
             .key(self.key.clone())
             .label(self.label)
             .invalid(self.wrong)
-            .placeholder(self.hint, c.quiet)
-            .color(c.ink)
-            .caret_color(c.accent)
-            .selection_color(c.marked)
             .active_descendant(self.follows)
-            .no_focus_ring()
-            // All of the field can be pressed, not only the line in it.
-            .py((style::HIGH - 20.0) / 2.0)
-            .min_w(0.0)
-            .grow(1.0)
             .on_edit(move |state: &mut S| edit(state))
             .on_input_change(move |state: &mut S, tx: &mut Tx| changed(state, tx))
             .on_submit(done);
+        let input = typed(look, input, self.hint).selection_color(c.marked);
         let input = if self.first { input.autofocus() } else { input };
         let input = if self.spans.is_empty() {
             input
@@ -262,23 +254,15 @@ pub fn text_area<S: 'static>(
     edit: impl for<'e> Fn(&'e mut S) -> &'e mut TextEdit + 'static,
     changed: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
-    let c = &look.colors;
-    let input = rune::text_input(text, style::TEXT.lh(20.0))
+    let input = rune::text_input(text, style::TEXT.lh(LINE))
         .key(key.to_owned())
         .label(label)
-        .placeholder(label, c.quiet)
-        .color(c.ink)
-        .caret_color(c.accent)
-        .selection_color(c.marked)
-        .no_focus_ring()
         .return_inserts_newline(true)
-        .py((style::HIGH - 20.0) / 2.0)
         .min_h(high)
         .max_h(most)
-        .min_w(0.0)
-        .grow(1.0)
         .on_edit(edit)
         .on_input_change(changed);
+    let input = typed(look, input, label).selection_color(look.colors.marked);
     let field = rune::row()
         .key(format!("{key}/field"))
         .min_w(0.0)
@@ -295,17 +279,9 @@ pub fn secret_field<S: 'static>(
     edit: impl for<'e> Fn(&'e mut S) -> &'e mut SecretInput + 'static,
     done: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
-    let c = &look.colors;
-    let input = rune::secret_input(secret, style::TEXT.lh(20.0))
+    let input = rune::secret_input(secret, style::TEXT.lh(LINE))
         .key(key.to_owned())
         .label(label)
-        .placeholder(label, c.quiet)
-        .color(c.ink)
-        .caret_color(c.accent)
-        .no_focus_ring()
-        .py((style::HIGH - 20.0) / 2.0)
-        .min_w(0.0)
-        .grow(1.0)
         .on_secret_edit(edit)
         .on_submit(done);
     let field = rune::row()
@@ -313,8 +289,22 @@ pub fn secret_field<S: 'static>(
         .h(style::HIGH)
         .min_w(0.0)
         .items_center()
-        .child(input);
+        .child(typed(look, input, label));
     framed(look, field, false)
+}
+
+/// `input` as every field has it: `hint` while it is empty, and all the room there is.
+fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
+    let c = &look.colors;
+    input
+        .placeholder(hint, c.quiet)
+        .color(c.ink)
+        .caret_color(c.accent)
+        .no_focus_ring()
+        // All of the field can be pressed, not only the line in it.
+        .py((style::HIGH - LINE) / 2.0)
+        .min_w(0.0)
+        .grow(1.0)
 }
 
 fn framed(look: &Look, field: El, wrong: bool) -> El {

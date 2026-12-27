@@ -11,13 +11,15 @@ use crate::sys::{CAPS, TOGETHER};
 /// Seconds that are waited for something before it is said that it takes long.
 const LATE: f32 = 0.2;
 
+/// Whether `letter` is a mark that has what follows it run the other way.
+pub(crate) fn turns(letter: char) -> bool {
+    matches!(letter, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// `text` with a sign in the place of each mark that has what follows it run the other way: what
 /// reads `invoice_exe.jpg` may be `invoice_gpj.exe` with one. Letters that are written from right
 /// to left need none. Every letter keeps its place.
 fn straight(text: String) -> String {
-    const TURNS: [std::ops::RangeInclusive<char>; 2] =
-        ['\u{202a}'..='\u{202e}', '\u{2066}'..='\u{2069}'];
-    let turns = |c: char| TURNS.iter().any(|marks| marks.contains(&c));
     if text.is_ascii() || !text.contains(turns) {
         return text;
     }
