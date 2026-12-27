@@ -173,6 +173,6 @@ pub(crate) fn nameless() -> io::Result<File> {
         .create_new(true)
         .mode(0o600)
         .open(&path)?;
-    std::fs::remove_file(path)?;
+    fs::remove_file(path)?;
     Ok(file)
 }
