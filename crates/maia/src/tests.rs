@@ -475,7 +475,11 @@ impl Stage {
         let tab = self.window.state.tab();
         let mut items = tab.view.items.iter();
         let id = items.find(|id| tab.item(**id).is_some_and(|item| item.text() == name));
-        crate::list::item_key(tab.id, *id.expect("it is listed"))
+        crate::list::item_key(
+            self.window.state.panels.active(),
+            tab,
+            *id.expect("it is listed"),
+        )
     }
 
     /// The left, the top, the width and the height of the element `key`.

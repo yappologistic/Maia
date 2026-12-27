@@ -72,7 +72,7 @@ pub(super) fn open(app: &mut App, todo: bool) {
     let kept = app.find.code.clone().filter(|_| !todo);
     let (mut query, project) = kept.unwrap_or((Query::default(), true));
     if let Some(text) = app.tab().not_found() {
-        query.text = text.to_owned();
+        text.clone_into(&mut query.text);
     }
     open_with(app, Query { todo, ..query }, project);
 }

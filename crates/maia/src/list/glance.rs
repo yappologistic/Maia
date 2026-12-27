@@ -11,7 +11,7 @@ impl App {
     pub fn poll_glances(&mut self, tx: &mut Tx) {
         let look = std::rc::Rc::clone(&self.look);
         for panel in self.panels.iter_mut() {
-            let room = panel.room;
+            let (room, panel_id) = (panel.room, panel.id);
             let tab = panel.tab_mut();
             if tab.view.items.is_empty() {
                 continue;
@@ -24,7 +24,7 @@ impl App {
                 }
                 Some(Glance::Cursor | Glance::Ordered) => {
                     if let Some(id) = tab.choice.cursor {
-                        tx.scroll_into_view_in(key(tab), item_key(tab.id, id));
+                        tx.scroll_into_view_in(key(tab), item_key(panel_id, tab, id));
                     }
                     continue;
                 }

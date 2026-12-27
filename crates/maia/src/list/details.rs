@@ -12,7 +12,7 @@ use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use super::named::{APART, named};
 use super::{
-    Flow, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
+    Flow, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place, row_key,
     tells_what_is_seen,
 };
 use crate::app::App;
@@ -101,7 +101,7 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
 /// Every row of the list, `wide` points wide; only those that are seen are made.
 fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> El {
     let (tab, id, high) = (panel.tab(), panel.id, app.look.row());
-    let (view, tab_id) = (Arc::clone(&tab.view), tab.id);
+    let tab_id = tab.id;
     rune::col()
         .key("rows")
         .w(wide)
@@ -109,11 +109,7 @@ fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> E
         .virtual_rows(
             tab.view.rows(),
             high,
-            move |_: &App, row| match view.row(row) {
-                Some(Row::Item(item)) => item_key(tab_id, item).into(),
-                Some(Row::Group(at)) => format!("g{at}").into(),
-                None => "".into(),
-            },
+            row_key(id, tab),
             move |app: &App, row| {
                 let Some(panel) = app.panels.get(id).filter(|panel| panel.tab().id == tab_id)
                 else {
@@ -347,7 +343,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         }
     });
     let body = rune::row()
-        .key(item_key(tab.id, id))
+        .key(item_key(panel.id, tab, id))
         .h(high)
         .w_full()
         .px(INSIDE)

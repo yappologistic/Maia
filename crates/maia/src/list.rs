@@ -14,6 +14,8 @@ mod ribbon;
 pub mod tiles;
 mod zoom;
 
+use std::borrow::Cow;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,6 +24,7 @@ use maia_base::names::shown;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
+use maia_fs::view::Row;
 use maia_ui::{Inks, Look, chevron, dot, found, style};
 use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
@@ -142,10 +145,32 @@ pub fn key(tab: &Tab) -> String {
     }
 }
 
-/// The key of the item `id` of the tab numbered `tab`. No other panel or column has the same: a
-/// menu hangs from it.
-pub fn item_key(tab: u64, id: u32) -> String {
-    format!("i{tab}-{id}")
+/// The key of the item `id` that `tab` lists in `panel`. No other in the window has it, for a menu
+/// hangs from it, and it stays when the tab goes to a folder that stood beside its own.
+pub fn item_key(panel: Id, tab: &Tab, id: u32) -> String {
+    key_in(folder_key(panel, tab), id)
+}
+
+/// What the keys of all items have in common that `tab` lists in `panel`.
+fn folder_key(panel: Id, tab: &Tab) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (panel, tab.listing.root()).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The key of the item `id` where all have `folder` in common.
+fn key_in(folder: u64, id: u32) -> String {
+    format!("i{folder:x}-{id}")
+}
+
+/// The key of every row of what `tab` lists in `panel`.
+pub fn row_key(panel: Id, tab: &Tab) -> impl for<'a> Fn(&'a App, usize) -> Cow<'a, str> + use<> {
+    let (view, folder) = (Arc::clone(&tab.view), folder_key(panel, tab));
+    move |_, row| match view.row(row) {
+        Some(Row::Item(id)) => key_in(folder, id).into(),
+        Some(Row::Group(at)) => format!("g{at}").into(),
+        None => "".into(),
+    }
 }
 
 /// The item whose key this is.
