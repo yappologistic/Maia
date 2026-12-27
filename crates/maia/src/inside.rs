@@ -1,22 +1,29 @@
 //! Archives in lists: a path below an archive's own is a folder in it.
 
+use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use maia_base::work::Cancel;
 use maia_fs::listing::{About, Batch, Builder};
+use maia_fs::stats::{Known, Total};
 use maia_ops::archive::{Archives, Listing, Lock, is_archive};
 
 use crate::tab::{InArchive, ReadArchive, Trouble};
 
-/// Reads folders in archives with `archives`.
-pub fn reader(archives: Archives) -> ReadArchive {
-    Arc::new(move |path| read(&archives, path))
+/// Reads folders in archives with `archives`, and has `known` told what is in the folders there.
+pub fn reader(archives: Archives, known: Known) -> ReadArchive {
+    Arc::new(move |path| {
+        read(&archives, path, |folder, total| {
+            known.told(path.join(folder), total);
+        })
+    })
 }
 
 /// What is in the folder `path` of an archive; `None` when no file on the way there is one.
-fn read(archives: &Archives, path: &Path) -> Option<InArchive> {
+fn read(archives: &Archives, path: &Path, tell: impl Fn(&OsStr, Total)) -> Option<InArchive> {
     let archive = path
         .ancestors()
         .find(|above| is_archive(above) && above.is_file())?;
@@ -33,7 +40,31 @@ fn read(archives: &Archives, path: &Path) -> Option<InArchive> {
     if !listing.is_folder(below) {
         return Some(Err(Trouble::Gone));
     }
+    for (folder, total) in totals(&listing, below) {
+        tell(folder, total);
+    }
     Some(Ok((archive.into(), batch(&listing, below))))
+}
+
+/// What is in each folder that is directly in `below`, by its name.
+fn totals<'a>(listing: &'a Listing, below: &Path) -> HashMap<&'a OsStr, Total> {
+    let mut totals: HashMap<&OsStr, Total> = HashMap::new();
+    for item in listing.all() {
+        let mut names = item.path.strip_prefix(below).into_iter().flatten();
+        let Some(folder) = names.next() else { continue };
+        if names.next().is_some() {
+            let total = totals.entry(folder).or_default();
+            total.size += item.size.unwrap_or_default();
+            *if item.folder {
+                &mut total.folders
+            } else {
+                &mut total.files
+            } += 1;
+        } else if item.folder {
+            totals.entry(folder).or_default();
+        }
+    }
+    totals
 }
 
 fn batch(listing: &Listing, below: &Path) -> Batch {
@@ -98,14 +129,14 @@ mod tests {
         std::fs::write(&archive, tar()).unwrap();
         let archives = Archives::new(Tools::system());
 
-        let (at, batch) = read(&archives, &archive).unwrap().unwrap();
+        let (at, batch) = read(&archives, &archive, |_, _| {}).unwrap().unwrap();
         assert_eq!(at, archive);
         assert_eq!(
             names(&archive, batch),
             [archive.join("notes"), archive.join("top.txt")]
         );
         let below = archive.join("notes");
-        let (_, batch) = read(&archives, &below).unwrap().unwrap();
+        let (_, batch) = read(&archives, &below, |_, _| {}).unwrap().unwrap();
         assert_eq!(names(&below, batch), [below.join("a.txt")]);
     }
 
@@ -116,9 +147,9 @@ mod tests {
         std::fs::write(&archive, tar()).unwrap();
         let archives = Archives::new(Tools::system());
         for below in ["none", "top.txt"] {
-            let found = read(&archives, &archive.join(below)).unwrap();
+            let found = read(&archives, &archive.join(below), |_, _| {}).unwrap();
             assert_eq!(found.err(), Some(Trouble::Gone), "{below}");
         }
-        assert!(read(&archives, &dir.path().join("none")).is_none());
+        assert!(read(&archives, &dir.path().join("none"), |_, _| {}).is_none());
     }
 }

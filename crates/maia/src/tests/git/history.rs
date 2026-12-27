@@ -1,8 +1,11 @@
+use std::fmt::Write;
+use std::path::Path;
+
 use super::*;
 
 const NEWEST: &str = "Read when the ships are due";
 
-fn history(make: fn(&std::path::Path, &Tools) -> std::io::Result<()>) -> Stage {
+fn history(make: fn(&Path, &Tools) -> std::io::Result<()>) -> Stage {
     let mut stage = Stage::harbor(make);
     stage.app().pages.fills = true;
     stage.run(Command::GitHistory);
@@ -365,4 +368,56 @@ fn a_history_beside_the_files_goes_along_within_its_repository() {
     stage.press("escape");
     stage.go("");
     assert!(!stage.shows(NEWEST));
+}
+
+/// A repository of many commits, more than are read at first.
+fn long(root: &Path, tools: &Tools) -> std::io::Result<()> {
+    demo::clean(root, tools)?;
+    let mut all = String::new();
+    for n in 1..=600 {
+        let from = if n == 1 {
+            "from refs/heads/main^0\n"
+        } else {
+            ""
+        };
+        let _ = write!(
+            all,
+            "commit refs/heads/main\ncommitter Ada Lovelace <ada@example.com> {} +0000\n\
+             data <<END\nCommit {n}\nEND\n{from}\n",
+            1_900_000_000 + n
+        );
+    }
+    demo::git(tools, root, &["fast-import", "--quiet"], &all)?;
+    demo::git(tools, root, &["reset", "-q", "--hard", "main"], "").map(drop)
+}
+
+#[test]
+fn the_keyboard_stays_at_its_commit_when_the_history_is_read_again() {
+    let mut stage = history(long);
+    stage.press("end");
+    until(&mut stage, |stage| !stage.shows("Loading"));
+    stage.press("end");
+    for _ in 0..200 {
+        stage.strike("up");
+    }
+    stage.rest();
+    let at = read(&stage);
+    let number: usize = at.trim_start_matches("Commit ").parse().unwrap();
+    stage.git(&["tag", "far-down", &format!("main~{}", 600 - number)]);
+    stage.run(Command::Refresh);
+    until(&mut stage, |stage| {
+        let all = stage.window.elements();
+        all.iter().any(|el| el.text.as_deref() == Some("far-down"))
+    });
+    stage.press("menu");
+    assert!(offers(&stage, "Delete Tag far-down"));
+    stage.press("escape");
+    // One that is gone is not waited for.
+    stage.press("home");
+    stage.git(&["commit", "-q", "--amend", "--allow-empty", "-m", "Another"]);
+    stage.run(Command::Refresh);
+    until(&mut stage, |stage| stage.shows("Another"));
+    stage.press("down");
+    stage.press("up");
+    assert_eq!(read(&stage), "Another");
 }

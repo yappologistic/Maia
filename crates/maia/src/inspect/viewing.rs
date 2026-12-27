@@ -53,10 +53,18 @@ pub struct Viewing {
     strip: u64,
     /// Where the picture lies and its size, as it was drawn last.
     drawn: Cell<Option<(Frame, Original)>>,
-    /// How far across the row of small pictures the pointer is.
-    near: Option<f32>,
+    pointer: Pointer,
     /// It is dark around pictures, whatever the theme is.
     look: Look,
+}
+
+/// What the pointer is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Pointer {
+    Picture,
+    /// The row of small pictures, so far across it.
+    Row(f32),
+    Button,
 }
 
 /// Something the viewer does.
@@ -81,6 +89,26 @@ enum Deed {
     Over,
     Undo,
     Close,
+}
+
+impl Pointer {
+    /// Whether what lies over the picture stays. A button does not go from under the pointer,
+    /// unless the pictures change by themselves, when nothing is to be in their way.
+    fn holds(self, viewer: &Viewer, now: Instant) -> bool {
+        match self {
+            Self::Row(_) => true,
+            Self::Button if !viewer.is_sliding() => true,
+            Self::Button | Self::Picture => viewer.is_stirred(now),
+        }
+    }
+
+    /// How far across the row of small pictures it is.
+    fn across_row(self) -> Option<f32> {
+        match self {
+            Self::Row(x) => Some(x),
+            Self::Picture | Self::Button => None,
+        }
+    }
 }
 
 impl Deed {
@@ -190,7 +218,7 @@ impl App {
             serial: self.number(),
             strip: self.number(),
             drawn: Cell::new(None),
-            near: None,
+            pointer: Pointer::Picture,
             look,
         });
         true
@@ -259,11 +287,11 @@ impl App {
         true
     }
 
-    /// The pointer moved over the viewer, `near` on the row of small pictures or elsewhere.
-    pub(crate) fn point_in_viewer(&mut self, near: Option<f32>) {
+    /// The pointer moved over the viewer and is on this now.
+    pub(crate) fn point_in_viewer(&mut self, pointer: Pointer) {
         self.stir_viewer();
         if let Some(viewing) = &mut self.inspect.viewing {
-            viewing.near = near;
+            viewing.pointer = pointer;
         }
     }
 
@@ -433,7 +461,7 @@ impl App {
             viewer.changed(&shot.path, time);
             changed = true;
         }
-        let stirred = viewer.is_stirred(now);
+        let stirred = viewing.pointer.holds(viewer, now);
         changed |= stirred != std::mem::replace(&mut viewing.stirred, stirred);
         let due = viewer.next_in(now);
         if let Some(due) = due {

@@ -142,9 +142,16 @@ pub fn key(tab: &Tab) -> String {
     }
 }
 
-/// The key of an item in the list of the tab.
-pub fn item_key(id: u32) -> String {
-    format!("i{id}")
+/// The key of the item `id` of the tab numbered `tab`. No other panel or column has the same: a
+/// menu hangs from it.
+pub fn item_key(tab: u64, id: u32) -> String {
+    format!("i{tab}-{id}")
+}
+
+/// The item whose key this is.
+pub fn item_with_key(key: &str) -> Option<u32> {
+    let (_, id) = key.strip_prefix('i')?.split_once('-')?;
+    id.parse().ok()
 }
 
 /// The list of `panel` in `room`.

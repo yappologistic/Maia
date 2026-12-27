@@ -102,6 +102,20 @@ impl Faces {
         is_new
     }
 
+    /// The disc of a commit's author, `who` by address and name, with their picture once there is
+    /// one.
+    pub fn author(
+        &self,
+        look: &Look,
+        who: (&str, &str),
+        commit: &str,
+        of: &Repository,
+        size: f32,
+    ) -> El {
+        let picture = self.of_author(who.0, commit, of);
+        disc(look, picture.as_ref(), who, size)
+    }
+
     /// The picture of a commit's author, once there is one.
     pub fn of_author(&self, email: &str, commit: &str, of: &Repository) -> Option<Pixels> {
         let mut inner = self.0.borrow_mut();

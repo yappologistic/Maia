@@ -15,6 +15,7 @@ mod astray;
 mod beside;
 mod chrome;
 mod clipboard;
+mod code;
 mod dialog;
 mod dress;
 mod early;
@@ -75,6 +76,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use maia_base::signals;
 use maia_desktop::single::Listener;
 use rune::{App as Window, AppSpec, RunOptions, Waker, WindowSpec};
 
@@ -114,6 +116,9 @@ fn window(
     let mut window = dressed(Window::new(spec(App::begin)).with_state(app));
     // Nothing else sets it.
     let _ = known.set(window.handle());
+    // The session ends, or somebody ends Maia. Nobody is asked anything then.
+    let handle = window.handle();
+    signals::install(move || handle.quit());
     rune::try_run_windows_with_args(RunOptions::default(), [], move |displays| {
         let screens: Vec<Screen> = displays.iter().filter_map(Screen::of).collect();
         if let Some(placed) = placed.opening(&screens) {

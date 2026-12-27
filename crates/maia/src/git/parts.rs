@@ -122,14 +122,7 @@ pub fn file_name(look: &Look, file: &ChangedFile, with_folder: bool, width: f32)
             line("\u{2192}", style::TEXT, c.quiet),
         ]
     });
-    let folder = file.path.parent().filter(|it| !it.as_os_str().is_empty());
-    let folder = folder.filter(|_| with_folder && width >= 360.0);
-    let folder = folder.map(|folder| {
-        line(shown(folder), style::META, c.quiet)
-            .truncate_head()
-            .shrink()
-            .min_w(0.0)
-    });
+    let has_folder = with_folder && width >= 360.0;
     rune::row()
         .gap(6.0)
         .items_center()
@@ -137,7 +130,14 @@ pub fn file_name(look: &Look, file: &ChangedFile, with_folder: bool, width: f32)
         .min_w(48.0)
         .children(was.into_iter().flatten())
         .child(now)
-        .children(folder)
+        .children(has_folder.then(|| folder_of(look, &file.path)).flatten())
+}
+
+/// The folder in the repository that the file at `path` is in, unless that is the first one.
+pub fn folder_of(look: &Look, path: &Path) -> Option<El> {
+    let folder = path.parent().filter(|it| !it.as_os_str().is_empty())?;
+    let folder = line(shown(folder), style::META, look.colors.quiet);
+    Some(folder.truncate_head().shrink().min_w(0.0))
 }
 
 /// "+20" and "−7". A side without lines is not said.

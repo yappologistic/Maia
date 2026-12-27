@@ -120,3 +120,16 @@ fn an_action_runs_where_it_was_asked_for() {
     });
     assert!(stage.is("one/marked"));
 }
+
+#[test]
+fn a_question_about_a_file_is_not_about_another_of_its_name() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.select(&["a.txt"]);
+    stage.run(Command::DeletePermanent);
+    std::fs::rename(stage.path("b.txt"), stage.path("a.txt")).unwrap();
+    stage.click("ask/0");
+    stage.comes_to("it is said", |stage| {
+        !stage.app().files.transfers.ended.is_empty()
+    });
+    assert_eq!(std::fs::read(stage.path("a.txt")).unwrap(), b"b.txt");
+}

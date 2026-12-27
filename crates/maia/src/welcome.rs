@@ -464,6 +464,9 @@ impl App {
         if let Some(pages) = pages.filter(|_| self.picking.is_none()) {
             self.later(|| (), move |app, (), tx| app.show_pages(pages, true, tx));
         }
+        if self.picking.is_none() {
+            self.tell_of_drafts();
+        }
     }
 
     pub(super) fn run_welcome(&mut self, command: Command, tx: &mut Tx) -> bool {

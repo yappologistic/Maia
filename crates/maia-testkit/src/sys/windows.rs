@@ -99,6 +99,10 @@ pub(super) fn mark(at: &Path) -> bool {
     std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").is_ok()
 }
 
+pub(super) fn end_signal(_: u32) -> bool {
+    false
+}
+
 pub(super) fn make_pipe(_: &Path) -> bool {
     false
 }

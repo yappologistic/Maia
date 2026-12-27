@@ -26,6 +26,11 @@ impl Held {
         Ok((FileType::from_raw_mode(about.st_mode), rights))
     }
 
+    /// Whether it is a folder where another disk begins.
+    pub(crate) fn is_mounted(&self) -> bool {
+        Folder::is_mounted_at(&self.0)
+    }
+
     /// The folder that it is, whatever its name leads to by now.
     pub(crate) fn enter(&self) -> io::Result<Folder> {
         Folder::of(&self.0)

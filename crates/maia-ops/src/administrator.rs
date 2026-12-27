@@ -3,8 +3,9 @@
 //! says which.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use maia_base::meant::Meant;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
@@ -19,8 +20,8 @@ pub enum Errand {
     Copy(Vec<PathBuf>, PathBuf),
     /// Moves things into a folder.
     Move(Vec<PathBuf>, PathBuf),
-    /// Deletes things for good.
-    Delete(Vec<PathBuf>),
+    /// Deletes things for good, each only while it is what the person was asked about.
+    Delete(Vec<Meant>),
     /// Makes this folder.
     NewFolder(PathBuf),
     /// Makes this empty file.
@@ -65,22 +66,33 @@ impl Errand {
     /// What it is about, for a label: "3 items as administrator".
     pub(crate) fn what(&self) -> String {
         let what = match self {
-            Self::Copy(paths, _)
-            | Self::Move(paths, _)
-            | Self::Delete(paths)
-            | Self::Permissions { paths, .. } => crate::job::named(paths),
+            Self::Copy(paths, _) | Self::Move(paths, _) | Self::Permissions { paths, .. } => {
+                crate::job::named(paths)
+            }
+            Self::Delete(things) => crate::job::named(things),
             Self::NewFolder(path) | Self::NewFile(path) => name_of(path),
             Self::Rename(from, to) => format!("{} to {}", name_of(from), name_of(to)),
         };
         format!("{what} as administrator")
     }
 
-    /// What will not be where it was.
-    fn going(&self) -> &[PathBuf] {
+    /// The same, about what is there now: for when the person is asked whether to do it. This looks
+    /// at the disk, so it is for a worker.
+    #[must_use]
+    pub fn as_seen_now(self) -> Self {
         match self {
-            Self::Move(paths, _) | Self::Delete(paths) => paths,
-            Self::Rename(from, _) => std::slice::from_ref(from),
-            _ => &[],
+            Self::Delete(things) => Self::Delete(things.into_iter().map(Meant::again).collect()),
+            other => other,
+        }
+    }
+
+    /// What will not be where it was.
+    fn going(&self) -> Vec<&Path> {
+        match self {
+            Self::Move(paths, _) => paths.iter().map(PathBuf::as_path).collect(),
+            Self::Delete(things) => things.iter().map(Meant::path).collect(),
+            Self::Rename(from, _) => vec![from],
+            _ => Vec::new(),
         }
     }
 
@@ -90,6 +102,9 @@ impl Errand {
             if let Ok(about) = Place::new(path).and_then(|at| at.look()) {
                 about.may_go()?;
             }
+        }
+        if let Self::Delete(things) = self {
+            things.iter().try_for_each(Meant::check)?;
         }
         system::carry_out(self, tools, cancel)
     }

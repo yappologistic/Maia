@@ -78,7 +78,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             let dialog = dialog.view(app, cx);
             dialog.on_any_press(crate::input::pointed)
         }))
-        .children(popup(app, size))
+        .children(popup(app, cx, size))
         .children(files::right_tile(app))
         .children(chrome::docking(app, size))
         .children(app.hint_layer())

@@ -37,7 +37,7 @@ pub const ALL: &[Scene] = &[
         ] {
             app.saved.note_recent(&home.join(name));
         }
-        everywhere::open(app);
+        everywhere::open_with(app, "");
     }),
     ("find-everywhere-names", |app| {
         at_home(app, "");
@@ -58,7 +58,7 @@ pub const ALL: &[Scene] = &[
         app.find.ollama = Some(Local::at(1));
         app.settings.semantic_search = true;
         app.settings_changed();
-        everywhere::open(app);
+        everywhere::open_with(app, "");
     }),
     ("find-quick", |app| {
         at_home(app, "Projects/harbor");

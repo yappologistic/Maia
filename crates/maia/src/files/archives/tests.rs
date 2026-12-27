@@ -53,6 +53,30 @@ fn what_is_chosen_is_taken_out_beside_the_archive() {
 }
 
 #[test]
+fn what_is_in_a_folder_of_an_archive_is_added_up() {
+    let Some(mut stage) = stage() else { return };
+    let notes = stage.path("old.zip/notes");
+    let total = stage.app().engines.totals.get(&notes);
+    let total = total.expect("it is known with the list");
+    assert_eq!((total.files, total.folders), (1, 0));
+}
+
+#[test]
+fn all_of_an_archive_is_taken_out_from_within() {
+    let Some(mut stage) = stage() else { return };
+    // Below the last row nothing is chosen.
+    let (x, y) = (600.0, 500.0);
+    stage.window.pointer_move(x, y);
+    stage.window.secondary_down(x, y);
+    stage.window.secondary_up(x, y);
+    stage.rest();
+    let line = stage.called("menuitem", "Extract Here");
+    stage.click(&line);
+    stage.rest();
+    assert!(stage.is("old/top.txt") && stage.is("old/notes/a.txt"));
+}
+
+#[test]
 fn whole_archives_are_taken_out_from_the_list() {
     let Some(mut stage) = stage() else { return };
     enter(&mut stage, "");

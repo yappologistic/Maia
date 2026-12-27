@@ -64,9 +64,13 @@ impl App {
 
     /// The window goes: everything is written before it does.
     pub fn finish(&mut self) {
+        // First, as there may be little time.
+        self.keep_drafts();
         self.keep_workspace();
         self.finish_files();
         self.finish_jobs();
+        // What was being saved is there now, or could not be.
+        self.keep_drafts();
         if let Some(picking) = &mut self.picking {
             // One window that asked for a file is not how the person left things.
             return picking.tell();

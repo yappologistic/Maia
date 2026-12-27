@@ -142,14 +142,16 @@ impl Git {
         self.agreed.push((root.to_owned(), programs));
     }
 
+    /// What the person agreed that the repository at `root` runs.
+    fn agreed_to(&self, root: &Path) -> &[OwnProgram] {
+        let known = self.agreed.iter().find(|(at, _)| at == root);
+        known.map_or(&[], |(_, programs)| programs)
+    }
+
     /// Whether the person agreed that the repository at `root` runs `program` as it was before.
     fn agreed_before(&self, root: &Path, program: &OwnProgram) -> bool {
-        let known = self.agreed.iter().find(|(at, _)| at == root);
-        known.is_some_and(|(_, known)| {
-            known
-                .iter()
-                .any(|known| known.is_same(program) && known != program)
-        })
+        let mut known = self.agreed_to(root).iter();
+        known.any(|known| known.is_same(program) && known != program)
     }
 
     /// The message that was typed for the next commit in the work tree at `root`.
@@ -266,13 +268,7 @@ impl App {
         op: Op,
         title: impl Into<String>,
     ) {
-        let agreed = self
-            .git
-            .agreed
-            .iter()
-            .find(|(at, _)| at == repository.root());
-        let agreed = agreed.map(|(_, programs)| programs.clone());
-        let agreed = agreed.unwrap_or_default();
+        let agreed = self.git.agreed_to(repository.root()).to_vec();
         let writes = &self.engines.writes;
         let held = if let Some(doing) = op.doing() {
             writes.begin_long(doing.trim_end_matches('\u{2026}').to_owned())

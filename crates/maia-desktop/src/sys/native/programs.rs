@@ -180,6 +180,17 @@ pub struct Described {
     pub command: Vec<OsString>,
 }
 
+/// A program that a desktop entry from elsewhere starts. There are no such entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Foreign {
+    /// What it calls itself.
+    pub name: String,
+    /// What runs.
+    pub command: String,
+    /// The program.
+    pub application: Application,
+}
+
 /// Has the system open files and start programs. What it starts outlives Maia. The system may ask
 /// the person before it is back, so this is for a worker; an error is words for the person.
 #[derive(Clone, Debug)]
@@ -213,6 +224,11 @@ impl Launcher {
     /// Opens a file or folder with the program that is set for it.
     pub fn open(&self, path: &Path, _: Option<&str>) -> Result<(), String> {
         words(shell::open(&self.tools, path))
+    }
+
+    /// Never one: the system asks by itself before it starts what came from elsewhere.
+    pub fn foreign(&self, _: &Path) -> Option<Foreign> {
+        None
     }
 
     /// Opens a web page or a mail to write.

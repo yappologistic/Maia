@@ -266,9 +266,12 @@ impl App {
         self.launch(files);
     }
 
-    /// Has the system open these.
+    /// Has the system open these. What starts a program that is not installed asks first.
     pub fn launch(&mut self, files: Vec<PathBuf>) {
         let launcher = Arc::clone(&self.engines.launcher);
+        let is_entry = |file: &PathBuf| file.extension().is_some_and(|it| it == "desktop");
+        let (entries, files) = files.into_iter().partition(is_entry);
+        self.open_entries(entries);
         self.launching.push(self.engines.errand(move || {
             files
                 .iter()

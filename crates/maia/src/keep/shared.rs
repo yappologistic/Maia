@@ -101,6 +101,8 @@ pub(super) struct Keep {
     work: Option<Work>,
     /// Writing went wrong. It is tried again with the next change, not over and over.
     failed: bool,
+    /// What was said of it, which is not said again until writing went well.
+    told: String,
 }
 
 impl Keep {
@@ -113,6 +115,7 @@ impl Keep {
             due: None,
             work: None,
             failed: false,
+            told: String::new(),
         }
     }
 
@@ -212,8 +215,13 @@ impl App {
             keep.failed = true;
             let why = maia_base::say::error(error);
             let words = format!("Your settings could not be written: {why}");
-            self.notices.complain(words);
-            changed = true;
+            if keep.told != words {
+                keep.told.clone_from(&words);
+                self.notices.complain(words);
+                changed = true;
+            }
+        } else if wrote {
+            keep.told.clear();
         }
         let keep = &mut self.keep.files;
         if let Ok(Some(now)) = news.settings {

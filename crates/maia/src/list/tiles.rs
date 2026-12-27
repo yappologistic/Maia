@@ -209,7 +209,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     });
     let picture = sign_of(app, tab, id, &item, size);
     let body = rune::col()
-        .key(item_key(id))
+        .key(item_key(tab.id, id))
         .size(wide, high)
         .px(INSIDE)
         .pt(INSIDE)

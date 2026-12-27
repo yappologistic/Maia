@@ -269,6 +269,27 @@ fn back_leads_to_where_one_was_and_forward_there_again() {
 }
 
 #[test]
+fn back_to_a_smart_folder_finds_what_it_is_to_find_now() {
+    let mut stage = Stage::new(&["in/one.txt", "in/two.md"]);
+    let root = stage.path("in");
+    let smart = maia_fs::smart::SmartFolder {
+        name: "Texts".into(),
+        root,
+        query: "one".into(),
+        ..Default::default()
+    };
+    stage.app().keep_smart(smart);
+    stage.sees("one.txt");
+    stage.run(Command::Home);
+    let mut kept = stage.app().saved.smart[0].clone();
+    kept.query = "two".into();
+    stage.app().keep_smart(kept);
+    stage.run(Command::Back);
+    stage.sees("two.md");
+    assert!(!stage.shows("one.txt"));
+}
+
+#[test]
 fn up_from_a_list_of_everything_below_is_the_folder_and_back_the_list_again() {
     let mut stage = Stage::new(&["in/deep/a.txt", "in/b.txt"]);
     stage.go("in");

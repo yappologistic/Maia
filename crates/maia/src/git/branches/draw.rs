@@ -7,13 +7,13 @@ use maia_ui::{
     Button, IconButton, Kind, Look, TextField, dot, hairline, icons, late, line, spinner, style,
     words,
 };
-use rune::{Align, El, ScrollSpec, Side, Tx};
+use rune::{Cx, El, ScrollSpec, Side, Tx};
 
 use super::{BranchMenu, FILTER, LIST, Line, row_key};
 use crate::app::App;
-use crate::dialog;
 use crate::git::foot::{apart, apart_in_words};
 use crate::git::parts::option;
+use crate::popup::hung;
 
 const WIDE: f32 = 348.0;
 /// As high as this it still is a menu; more branches than that are scrolled through or typed for.
@@ -109,7 +109,7 @@ impl BranchMenu {
     }
 
     /// The menu, over the whole window.
-    pub(super) fn draw(&self, app: &App) -> El {
+    pub(super) fn draw(&self, app: &App, cx: &Cx<App>) -> El {
         let look = &app.look;
         let menu = if self.known.is_some() {
             let menu = rune::col()
@@ -132,7 +132,7 @@ impl BranchMenu {
             .key("branches/over")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .modal_tx(true, |app: &mut App, _: &mut Tx| app.close_dialog())
-            .child(menu.anchored_fit(self.hook.clone(), Side::Top, Align::Start, EDGE))
+            .child(hung(cx, menu, &self.hook, Side::Top))
     }
 
     fn list(&self, app: &App) -> El {
@@ -238,10 +238,7 @@ impl BranchMenu {
             .bare()
             .follows(marked)
             .el(
-                |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
-                    Some(menu) => &mut menu.filter,
-                    None => &mut app.input.nowhere,
-                },
+                |app: &mut App| app.field_in(|menu: &mut Self| &mut menu.filter),
                 |app: &mut App, _: &mut Tx| {
                     if let Some(menu) = app.dialog_as::<Self>() {
                         menu.typed();

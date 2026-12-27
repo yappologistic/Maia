@@ -8,11 +8,11 @@ use super::History;
 use super::row::HIGH;
 use crate::app::App;
 use crate::git::page::{history_mut, history_of};
-use crate::git::parts::kind;
+use crate::git::parts::{folder_of, kind};
 use crate::panels::Id;
 
 /// Commits asked for past the last one in sight.
-const AHEAD: usize = 100;
+pub(super) const AHEAD: usize = 100;
 
 /// The key of the viewport.
 pub fn key(id: Id) -> String {
@@ -44,13 +44,6 @@ impl History {
         let c = &look.colors;
         let file = self.file()?;
         let name = file.file_name().unwrap_or(file.as_os_str());
-        let folder = file.parent().filter(|it| !it.as_os_str().is_empty());
-        let folder = folder.map(|folder| {
-            line(shown(folder), style::META, c.quiet)
-                .truncate_head()
-                .shrink()
-                .min_w(0.0)
-        });
         let whole = IconButton::new(
             look,
             format!("git/{id}/whole"),
@@ -78,7 +71,7 @@ impl History {
                         .truncate_middle()
                         .role("heading"),
                 )
-                .children(folder)
+                .children(folder_of(look, file))
                 .child(rune::el().grow(1.0))
                 .child(whole),
         )
@@ -118,6 +111,7 @@ impl History {
                 if let Some(history) = history_mut(app, id) {
                     history.page = rows.len().saturating_sub(1).max(1);
                     let last = rows.end.saturating_sub(above);
+                    history.last = last;
                     history.browser.log().want(last + AHEAD);
                 }
                 false

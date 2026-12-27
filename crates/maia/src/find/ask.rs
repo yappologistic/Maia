@@ -5,9 +5,10 @@ use maia_ui::{Button, Kind, Look, style, words};
 use rune::{El, Tx};
 
 use crate::app::App;
+use crate::dialog::News;
 
-/// A question is not answered sooner than this many seconds after it came up. The button that says yes is
-/// where the one that asked was, so the second press of a double click would answer unread.
+/// A question is not answered sooner than this many seconds after it came up. The button that says
+/// yes is where the one that asked was, so the second press of a double click would answer unread.
 pub const UNREAD: f64 = 0.35;
 
 /// A question.
@@ -32,8 +33,16 @@ impl Ask {
     }
 }
 
-/// The parts of a foot that asks `ask`. In a `narrow` one the buttons are below the question, which
-/// is never cut: it says how much goes.
+/// Closes a sheet, or only takes back what it asks.
+pub fn close<T>(ask: &mut Option<T>) -> News {
+    match ask.take() {
+        Some(_) => News::Some,
+        None => News::Close,
+    }
+}
+
+/// The parts of a foot that asks `ask`. In a `narrow` one the buttons are below the question,
+/// which is never cut: it says how much goes.
 pub fn foot(
     look: &Look,
     key: &str,
