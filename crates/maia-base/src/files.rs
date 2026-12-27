@@ -47,30 +47,44 @@ pub fn read_start(path: &Path, limit: u64) -> Option<Vec<u8>> {
 /// leaves the old file or the new one, never half of either. Folders are made as needed, the
 /// new file is for its owner only unless one was there, whose permissions it keeps.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    /// Two threads may write the same file, and each needs a part of its own.
-    static WRITTEN: AtomicUsize = AtomicUsize::new(0);
+    make_whole(path, |file| file.write_all(bytes))
+}
+
+/// The same with what `fill` writes.
+fn make_whole(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(folder)?;
     let replaced = fs::metadata(path).ok();
     path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    let number = WRITTEN.fetch_add(1, Ordering::Relaxed);
-    let part = folder.join(format!(".{}-{number}{PART}", std::process::id()));
-    let written = (|| {
-        // Whatever has that name was left by a program that had our number, or put there for us to
-        // write into something else.
-        let _ = fs::remove_file(&part);
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        let mut file = disk::with_rights_of(&mut options, replaced.as_ref()).open(&part)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        disk::rename_over(&part, path)
-    })();
+    let mut options = OpenOptions::new();
+    let (part, mut file) = new_part(
+        folder,
+        disk::with_rights_of(&mut options, replaced.as_ref()),
+    )?;
+    let written = fill(&mut file).and_then(|()| file.sync_all());
+    drop(file);
+    let written = written.and_then(|()| disk::rename_over(&part, path));
     if written.is_err() {
         // The part is of no use to anyone; the error that matters is already in hand.
         let _ = fs::remove_file(&part);
     }
     written
+}
+
+/// Makes a hidden file in `folder` for what is not whole yet. Whatever is there is left alone: a
+/// program that had our number may have left it, or somebody put it there to be written into.
+fn new_part(folder: &Path, options: &mut OpenOptions) -> io::Result<(PathBuf, File)> {
+    /// Two threads may write the same file, and each needs a part of its own.
+    static WRITTEN: AtomicUsize = AtomicUsize::new(0);
+    options.write(true).create_new(true);
+    loop {
+        let number = WRITTEN.fetch_add(1, Ordering::Relaxed);
+        let part = folder.join(format!(".{}-{number}{PART}", std::process::id()));
+        match options.open(&part) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            made => return made.map(|file| (part, file)),
+        }
+    }
 }
 
 /// Has a file that `options` makes be for its owner only.
@@ -120,14 +134,26 @@ pub fn holds(path: &Path, words: &[u8]) -> bool {
 
 /// Saves `value` as JSON, whole or not at all. People keep their settings elsewhere and link to
 /// them: the link stays one. A file that is there and cannot be read is left as it is, as nobody
-/// can have seen what would be lost.
-pub fn save_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+/// can have seen what would be lost, and so is a damaged one of which no copy can be kept.
+pub fn save_json<T: Serialize + DeserializeOwned>(path: &Path, value: &T) -> io::Result<()> {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    if read_start(&path, LARGEST_OWN).is_none() && path.exists() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "It can't be read, so it was left as it is",
-        ));
+    match load_json::<T>(&path) {
+        Loaded::Missing if path.exists() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "It can't be read, so it was left as it is",
+            ));
+        }
+        Loaded::Damaged(Err(error), _) => {
+            let why = crate::say::error(&error);
+            return Err(io::Error::new(
+                error.kind(),
+                format!(
+                    "It is damaged and no copy of it can be kept, so it was left as it is: {why}"
+                ),
+            ));
+        }
+        _ => {}
     }
     write_whole(&path, &serde_json::to_vec_pretty(value)?)
 }
@@ -174,8 +200,9 @@ pub enum Loaded<T> {
     Read(T),
     /// There is no such file.
     Missing,
-    /// It is damaged. A copy was kept under this name, and the words say what is wrong.
-    Damaged(PathBuf, String),
+    /// It is damaged. A copy was kept under this name, or why there is none, and the words say what
+    /// is wrong.
+    Damaged(io::Result<PathBuf>, String),
 }
 
 impl<T: Default> Loaded<T> {
@@ -196,14 +223,18 @@ pub fn load_json<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
     };
     match serde_json::from_slice(&bytes) {
         Ok(value) => Loaded::Read(value),
-        Err(error) => {
-            let mut aside = path.as_os_str().to_owned();
-            aside.push(".bak");
-            let aside = PathBuf::from(aside);
-            let _ = fs::copy(path, &aside);
-            Loaded::Damaged(aside, error.to_string())
-        }
+        Err(error) => Loaded::Damaged(keep_aside(path), error.to_string()),
     }
+}
+
+/// Copies the file at `path` beside itself, whole or not at all, and says where to.
+fn keep_aside(path: &Path) -> io::Result<PathBuf> {
+    let mut damaged = open_plain(path).ok_or(io::ErrorKind::NotFound)?;
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".bak");
+    let aside = PathBuf::from(aside);
+    make_whole(&aside, |copy| io::copy(&mut damaged, copy).map(drop))?;
+    Ok(aside)
 }
 
 /// A name for `name` in `folder` that nothing there has: "name (1).ext", "name (2).ext".
@@ -410,6 +441,7 @@ mod tests {
         write_whole(&at.join("ours"), b"ours").unwrap();
         assert_eq!(fs::read_to_string(at.join("ours")).unwrap(), "ours");
         assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 1_002);
         fs::remove_dir_all(at).unwrap();
     }
 
@@ -421,11 +453,30 @@ mod tests {
         let Loaded::Damaged(aside, _) = load_json::<Vec<u8>>(&path) else {
             panic!("it was understood");
         };
-        assert_eq!(fs::read_to_string(aside).unwrap(), "{oops");
+        assert_eq!(fs::read_to_string(aside.unwrap()).unwrap(), "{oops");
         assert!(matches!(
             load_json::<Vec<u8>>(&at.join("none")),
             Loaded::Missing
         ));
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_is_not_written_over_when_no_copy_can_be_kept() {
+        let at = folder("no-copy");
+        let path = at.join("x.json");
+        fs::write(&path, "{oops").unwrap();
+        // A folder has the name.
+        let aside = at.join("x.json.bak");
+        fs::create_dir(&aside).unwrap();
+        let refused = save_json(&path, &vec![1_u8]).unwrap_err().to_string();
+        assert!(refused.starts_with("It is damaged"), "{refused}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{oops");
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 2);
+        fs::remove_dir(&aside).unwrap();
+        save_json(&path, &vec![1_u8]).unwrap();
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "{oops");
+        assert!(matches!(load_json::<Vec<u8>>(&path), Loaded::Read(v) if v == [1]));
         fs::remove_dir_all(at).unwrap();
     }
 
