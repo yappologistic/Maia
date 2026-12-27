@@ -204,6 +204,7 @@ fn all_groups_are_folded_and_opened_at_once_where_there_are_any() {
     assert_eq!(can(&mut stage), [true, false], "all are open");
     stage.run(Command::GroupCollapseAll);
     assert_eq!((stage.names(), can(&mut stage)), (vec![], [false, true]));
+    assert!(stage.shows("3 in closed groups") && !stage.shows("filtered out"));
     stage.run(Command::GroupExpandAll);
     assert_eq!(stage.names(), ["a.txt", "b.txt", "c.txt"]);
 }

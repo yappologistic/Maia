@@ -200,6 +200,12 @@ fn listed(app: &App, tab: &Tab) -> String {
         all.folders,
         shown.folders,
     ) + missing(settings.show_files, all.files, shown.files);
+    let closed = tab.view.groups.iter().filter(|group| group.closed);
+    let folded: usize = closed.map(|group| group.count).sum();
+    let filtered = filtered.saturating_sub(folded);
+    if folded > 0 {
+        add(format!("{} in closed groups", say::number(folded as u64)));
+    }
     if tab.view.hidden > 0 && tab.view.hidden >= filtered {
         add(format!("{} hidden", say::number(tab.view.hidden as u64)));
     } else if filtered > 0 {
