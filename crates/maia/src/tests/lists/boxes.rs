@@ -88,7 +88,7 @@ fn a_drag_over_boxes_goes_on_while_files_go() {
 }
 
 #[test]
-fn a_band_adds_to_what_was_chosen_while_files_go() {
+fn a_band_chooses_what_it_touches_and_what_was_chosen_while_files_go() {
     let (mut stage, at) = boxes();
     stage.select(&["003.txt"]);
     let end = stage.rect(&stage.item("011.txt"));
@@ -104,10 +104,18 @@ fn a_band_adds_to_what_was_chosen_while_files_go() {
     first_goes(&mut stage);
     stage.window.pointer_move(x - 31.0, to);
     stage.rest();
-    stage.window.pointer_up(x - 31.0, to);
+    // The last but one is above it now.
+    assert_eq!(stage.chosen(), ["003.txt", "011.txt"]);
+    // In another place there is nothing left for it to choose from.
+    std::fs::create_dir(stage.path("next")).unwrap();
+    std::fs::write(stage.path("next/other.txt"), "").unwrap();
+    stage.go("next");
+    stage.window.pointer_move(x - 32.0, 0.0);
+    stage.rest();
+    stage.window.pointer_up(x - 32.0, 0.0);
     stage.hold("");
     stage.rest();
-    assert_eq!(stage.chosen(), ["003.txt", "010.txt", "011.txt"]);
+    assert!(stage.chosen().is_empty());
 }
 
 #[test]
