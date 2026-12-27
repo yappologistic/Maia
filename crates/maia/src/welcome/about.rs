@@ -42,7 +42,7 @@ impl Dialog for About {
                 .max_w(320.0),
             )
             .child(
-                Button::new(look, "about/place", "github.com/yappologistic/Maia")
+                Button::new(look, "about/place", PLACE.trim_start_matches("https://"))
                     .help("Opens in the browser", Vec::new())
                     .on_press(|app: &mut App, _: &mut Tx| app.open_page_of(PLACE))
                     .el(),

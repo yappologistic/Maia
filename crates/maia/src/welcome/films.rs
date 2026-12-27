@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use maia_config::Command;
-use maia_ui::{dot, found, icons, key_caps, line, style};
+use maia_ui::{dot, icons, key_caps, line, style};
 use rune::{Color, Easing, El, LoopSpec};
 
 use super::film::{CAMERA, Film, HOME, Ink, Row, Scene, row};
@@ -57,17 +57,25 @@ pub const GO_TO: Film = Film {
     },
 };
 
+const PICTURES: [Row; 4] = [
+    row("Camera/", "5 items"),
+    row("Holiday photos/", "42 items"),
+    row("Wallpapers/", "18 items"),
+    row("scan.pdf", "640 KB"),
+];
+
+/// The folder of pictures with the first one in it chosen.
+fn camera_chosen(it: &Scene<'_>) -> El {
+    let mut rows = PICTURES;
+    rows[0] = rows[0].chosen();
+    it.panel("Pictures", &rows)
+}
+
 /// The palette: a command by its name.
 pub const PALETTE: Film = Film {
     acts: &[1.2, 0.6, 0.4, 1.6, 2.6],
     tells: 3,
     draw: |it| {
-        let before = [
-            row("Camera/", "5 items").chosen(),
-            row("Holiday photos/", "42 items"),
-            row("Wallpapers/", "18 items"),
-            row("scan.pdf", "640 KB"),
-        ];
         let command = |command: Command| {
             let look = &it.app.look;
             let sign = rune::icon(sign_of(command), 15.0).color(look.colors.quiet);
@@ -92,20 +100,16 @@ pub const PALETTE: Film = Film {
                 ],
             ),
             4 => {
-                let after = [
-                    row("Camera/", "5 items"),
-                    row("Holiday photos/", "42 items"),
-                    row("Wallpapers/", "18 items"),
-                    row("Camera.zip", "19 MB").chosen(),
-                    row("scan.pdf", "640 KB"),
-                ];
+                let [camera, holidays, wallpapers, scan] = PICTURES;
+                let packed = row("Camera.zip", "19 MB").chosen();
+                let after = [camera, holidays, wallpapers, packed, scan];
                 let says = it.says("Packed Camera.zip", true);
                 return it.plays(2, [it.panel("Pictures", &after)], Some(says), None);
             }
-            _ => return it.plays(2, [it.panel("Pictures", &before)], None, None),
+            _ => return it.plays(2, [camera_chosen(it)], None, None),
         };
         let over = it.finds(typed, found);
-        let list = it.panel("Pictures", &before);
+        let list = camera_chosen(it);
         it.plays(2, [list], Some(over), Some(Command::Palette))
     },
 };
@@ -409,13 +413,7 @@ pub const MENU: Film = Film {
     acts: &[1.2, 1.6, 2.2],
     tells: 2,
     draw: |it| {
-        let rows = [
-            row("Camera/", "5 items").chosen(),
-            row("Holiday photos/", "42 items"),
-            row("Wallpapers/", "18 items"),
-            row("scan.pdf", "640 KB"),
-        ];
-        let list = it.panel("Pictures", &rows);
+        let list = camera_chosen(it);
         let (typed, commands): (_, &[Command]) = match it.act {
             0 => return it.plays(2, [list], None, None),
             1 => (
@@ -437,7 +435,6 @@ pub const MENU: Film = Film {
         };
         let look = &it.app.look;
         let c = &look.colors;
-        let marks: Vec<usize> = (0..typed.len()).collect();
         let field = (!typed.is_empty()).then(|| {
             rune::row()
                 .h(30.0)
@@ -457,7 +454,7 @@ pub const MENU: Film = Film {
                 .items_center()
                 .radius(look.corner(style::CONTROL))
                 .child(rune::icon(sign_of(*command), 14.0).color(c.quiet))
-                .child(found(command.info().title, &marks, style::TEXT, c.inks(false)).grow(1.0))
+                .child(it.name(command.info().title, typed))
                 .child(key_caps(look, &caps(&it.app.keymap, *command)));
             if at == 0 { row.fill(c.hover) } else { row }
         });
