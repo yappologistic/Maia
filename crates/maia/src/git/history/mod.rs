@@ -27,6 +27,10 @@ use super::reader::{Reader, Told};
 /// What the keyboard goes past with a page before the list was drawn.
 const PAGE: usize = 12;
 
+/// When this many commits more were read than there were above the one that the keyboard was at,
+/// it is gone: one that was amended, or on a branch that was deleted.
+const NEWER: usize = 1_000;
+
 /// Where the keyboard is in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Spot {
@@ -72,6 +76,8 @@ pub struct History {
     version: u64,
     /// The rows in sight.
     page: usize,
+    /// The place after the last commit in sight.
+    last: usize,
     /// The row to bring in sight at the next chance.
     reveals: Option<usize>,
     is_side: bool,
@@ -106,6 +112,7 @@ impl History {
             known: Known::default(),
             version: 0,
             page: PAGE,
+            last: 0,
             reveals: None,
             is_side,
             tips: None,
@@ -197,12 +204,20 @@ impl History {
         let found = match &self.spot {
             Spot::Changes if self.has_changes_row() => Some(0),
             Spot::Changes => None,
+            Spot::Commit(hash) if hash.is_empty() => None,
             Spot::Commit(hash) => {
                 // The row it was at first; then all that is there.
+                let log = self.browser.log();
                 let is_it = |row: &usize| self.commit_at(*row).is_some_and(|it| it.hash() == hash);
                 let near = [self.at, self.at + 1, self.at.saturating_sub(1)];
-                let near = near.into_iter().find(is_it);
-                near.or_else(|| (0..self.rows()).find(is_it))
+                match near.into_iter().find(is_it) {
+                    Some(row) => Some(row),
+                    None => match log.find(hash) {
+                        Found::At(at) => Some(self.above() + at),
+                        Found::NotYet if log.is_graph() && log.len() < self.at + NEWER => return,
+                        Found::NotYet | Found::Nowhere => None,
+                    },
+                }
             }
         };
         if let Some(at) = found {
@@ -345,7 +360,7 @@ impl History {
 
     /// Reads everything anew: a branch has moved, or the person asks for it.
     pub fn reload(&mut self) {
-        self.browser.reload();
+        self.browser.reload(self.at.max(self.last) + list::AHEAD);
     }
 
     /// Shows changes side by side or not.

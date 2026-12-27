@@ -12,7 +12,7 @@ use crate::git::parts::kind;
 use crate::panels::Id;
 
 /// Commits asked for past the last one in sight.
-const AHEAD: usize = 100;
+pub(super) const AHEAD: usize = 100;
 
 /// The key of the viewport.
 pub fn key(id: Id) -> String {
@@ -118,6 +118,7 @@ impl History {
                 if let Some(history) = history_mut(app, id) {
                     history.page = rows.len().saturating_sub(1).max(1);
                     let last = rows.end.saturating_sub(above);
+                    history.last = last;
                     history.browser.log().want(last + AHEAD);
                 }
                 false
