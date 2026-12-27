@@ -109,6 +109,12 @@ impl Folder {
         Ok(system::from_stat(&statat(self, name, LOOK)?))
     }
 
+    /// Whether a new file under `name` is told from the one before it by its number and the day it
+    /// was made. No system here has one take over that day from another.
+    pub fn tells_apart(&self, _: &OsStr) -> bool {
+        true
+    }
+
     /// What `name` in it leads to, when that is a link.
     pub fn target(&self, name: &OsStr) -> io::Result<About> {
         Ok(system::from_stat(&statat(self, name, AtFlags::empty())?))
