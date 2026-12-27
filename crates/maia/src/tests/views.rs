@@ -365,6 +365,28 @@ fn without_pictures_there_is_no_calendar() {
     assert!(stage.window.state.tab().page.is_none());
 }
 
+/// Two round corners on each other leave a rim of the lower one.
+#[test]
+fn what_dims_a_card_covers_its_corners_too() {
+    let names: Vec<String> = (10..40).map(|n| format!("{n}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    stage.run(Command::ViewStack);
+    stage.rest();
+    let card = stage.rect(&stage.item("30.txt"));
+    let is_whole = |rect: [f32; 4]| rect.iter().zip(card).all(|(at, of)| (at - of).abs() < 0.01);
+    let whole = stage
+        .window
+        .instances()
+        .iter()
+        .filter(|it| is_whole(it.rect));
+    let dims: Vec<_> = whole
+        .filter(|it| (0.3..0.99).contains(&it.fill[3]))
+        .collect();
+    assert_eq!(dims.len(), 1, "{card:?}");
+    assert_eq!(dims[0].radii, [0.0; 4]);
+}
+
 #[test]
 fn the_card_in_front_is_the_one_that_is_meant() {
     let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt", "folder/in.txt"]);

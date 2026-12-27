@@ -300,13 +300,19 @@ impl App {
 
     /// Return in the filter: what it found first is opened.
     pub fn filter_done(&mut self, id: Id, tx: &mut Tx) {
-        let Some(tab) = self.tab_of(id) else { return };
+        let Some(tab) = self.tab_of_mut(id) else {
+            return;
+        };
         if tab.is_sifting() {
             self.input.early = Some(Early::Filter(id));
             return;
         }
         let first = tab.view.items.first().filter(|_| tab.is_here());
         if let Some(first) = tab.choice.cursor.or(first.copied()) {
+            // It stays in hand once the filter is emptied.
+            if !tab.choice.marks.has(first) {
+                tab.choice.only(first);
+            }
             self.open_items(id, &[first], tx);
         }
     }

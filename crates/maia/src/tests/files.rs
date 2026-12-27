@@ -54,6 +54,22 @@ fn what_a_filter_found_first_is_renamed_and_does_not_get_out_of_sight() {
 }
 
 #[test]
+fn what_a_filter_found_and_opened_is_still_in_hand_when_all_are_shown_again() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "server.log"]);
+    let Some(out) = stage.application("reader", "Reader", "text/plain") else {
+        return;
+    };
+    stage.press("ctrl f");
+    stage.write("b");
+    assert_eq!(stage.names(), ["b.txt"]);
+    stage.press("enter");
+    assert!(stage.written(&out).contains("b.txt"));
+    stage.press("escape");
+    assert_eq!(stage.names(), ["a.txt", "b.txt", "server.log"]);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}
+
+#[test]
 fn a_new_folder_is_seen_and_named_though_a_filter_would_hide_it() {
     let mut stage = Stage::new(&["a.txt", "server.log"]);
     stage.press("ctrl f");

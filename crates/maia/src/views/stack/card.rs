@@ -59,8 +59,9 @@ impl Card<'_> {
             .shadow(side * 0.04, side * 0.12, shadow)
             .shape(back(c, row, sunk))
             .child(face)
-            // It sinks as a whole: what is behind it must not show through.
-            .child(over(side).radius(round).fill(c.sheet.alpha(sunk)))
+            // It sinks as a whole, so that what is behind it does not show through, and to the very
+            // corners: round ones would leave a dot of the picture on each.
+            .child(over(side).fill(c.sheet.alpha(sunk)))
             .children(tells.then(|| {
                 over(side)
                     .radius(look.corner(CORNER + 1.0))
