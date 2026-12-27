@@ -121,13 +121,15 @@ impl App {
         tx.blur();
     }
 
-    /// The field in place of the name of the item `id`, while that is being changed.
-    pub fn rename_field(&self, tab: &Tab, id: u32) -> Option<El> {
+    /// The field in place of the name of the item `id`, while that is being changed. In a tile it
+    /// is `narrow`.
+    pub fn rename_field(&self, tab: &Tab, id: u32, narrow: bool) -> Option<El> {
         let rename = self.underway.rename.as_ref()?;
         if rename.tab != tab.id || tab.path_of(id).as_ref() != Some(&rename.path) {
             return None;
         }
         let field = TextField::new(&self.look, FIELD, &rename.edit, "New name")
+            .narrow(narrow)
             .wrong(rename.wrong.is_some())
             .el(
                 |app: &mut Self| match &mut app.underway.rename {

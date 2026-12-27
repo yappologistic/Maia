@@ -126,3 +126,25 @@ fn a_name_from_right_to_left_is_shown_as_it_is() {
         assert!(stage.shows(name), "{name}");
     }
 }
+
+#[test]
+fn a_field_takes_out_what_is_not_seen_in_a_name() {
+    let mut stage = stage();
+    stage.select(&["other.txt"]);
+    stage.run(Command::Rename);
+    let takes_out = "Take out U+202E";
+    assert!(!stage.labels("button").iter().any(|it| it == takes_out));
+    stage.press("escape");
+    stage.select(&[FILE]);
+    stage.run(Command::Rename);
+    let button = stage.called("button", takes_out);
+    stage.click(&button);
+    // The field stays, and the name is not given before it is taken.
+    let typed = stage.app().underway.rename.as_ref().unwrap();
+    assert_eq!(typed.edit.text, "photogpj.exe");
+    assert!(!stage.labels("button").iter().any(|it| it == takes_out));
+    stage.press("enter");
+    stage.comes_to("the new name", |stage| {
+        stage.names().iter().any(|name| name == "photogpj.exe")
+    });
+}
