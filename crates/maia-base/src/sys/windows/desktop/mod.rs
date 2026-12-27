@@ -11,11 +11,13 @@ mod open;
 mod printer;
 mod programs;
 
-pub use drives::{Volume, eject, letters, volumes};
-pub use look::{Look, look, set_wallpaper};
+pub use drives::{eject, letters, volumes};
+pub use look::{look, set_wallpaper};
 pub use open::{choose_program, open, open_address, print, run};
 pub use printer::printer;
-pub use programs::{Program, open_with, programs_for};
+pub use programs::{open_with, programs_for};
+
+pub use crate::sys::desktop::{Look, Program, Volume};
 
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{

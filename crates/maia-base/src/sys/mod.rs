@@ -34,6 +34,8 @@
     reason = "the one place for it; every block says why it is sound"
 )]
 
+#[cfg(not(target_os = "linux"))]
+mod desktop;
 pub(crate) mod log;
 #[cfg(unix)]
 mod unix;

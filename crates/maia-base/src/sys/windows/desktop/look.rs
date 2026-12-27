@@ -12,18 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::sys::desktop::Look;
 use crate::sys::system::wide::{error, text};
-
-/// What is set.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Look {
-    /// Whether programs should be dark, when that is said.
-    pub dark: Option<bool>,
-    /// The accent colour in sRGB, each part from 0 to 1.
-    pub accent: Option<[f32; 3]>,
-    /// More contrast is asked for.
-    pub high_contrast: bool,
-}
 
 /// How Windows is set to look now. Takes some microseconds.
 pub fn look() -> Look {

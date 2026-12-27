@@ -8,18 +8,7 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{NSArray, NSString, NSURL};
 
 use super::{path_of, workspace};
-
-/// More applications than this for one ending are not listed.
-const MOST: usize = 40;
-
-/// An application that opens files.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Program {
-    /// What tells it from the others: the path of its bundle.
-    pub id: String,
-    /// What it is called.
-    pub name: String,
-}
+use crate::sys::desktop::{MOST_PROGRAMS, Program};
 
 impl Program {
     fn at(url: &NSURL) -> Option<Self> {
@@ -61,7 +50,7 @@ fn listed(ending: &NSString) -> Option<Vec<Program>> {
     {
         if let Some(program) = Program::at(&url)
             && !programs.contains(&program)
-            && programs.len() < MOST
+            && programs.len() < MOST_PROGRAMS
         {
             programs.push(program);
         }

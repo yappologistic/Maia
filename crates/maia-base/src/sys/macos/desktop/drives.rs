@@ -14,27 +14,7 @@ use objc2_foundation::{
 };
 
 use super::path_of;
-
-/// A volume that files are on.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Volume {
-    /// Where it is, `/Volumes/Photos`.
-    pub root: PathBuf,
-    /// The name it was given.
-    pub name: String,
-    /// What it is formatted as, in words.
-    pub filesystem: String,
-    /// Its bytes; 0 for a share, which might take long to say.
-    pub size: u64,
-    /// Its disk, the same text for all that are on one.
-    pub disk: String,
-    /// What the maker calls the disk; macOS says it only to those who ask much longer.
-    pub model: String,
-    /// It can be taken out.
-    pub removable: bool,
-    /// Another computer has it.
-    pub remote: bool,
-}
+use crate::sys::desktop::Volume;
 
 /// A sign that changes when a volume comes or goes. It asks no disk.
 pub fn letters() -> u64 {
