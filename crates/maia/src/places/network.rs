@@ -1,28 +1,26 @@
 //! Servers, phones and cameras: opening them, answering what they ask, and closing them.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use maia_desktop::network::{Failure, Login, Opened, Place, Question, label};
 use maia_ui::{Item, icons};
 use rune::Tx;
 
 use super::connect::Connect;
+use super::drives::{Landing, Way};
 use crate::app::App;
-use crate::panels::Id;
 use crate::popup::Lines;
-use crate::tab::Moment;
 
 /// A share or a device that is being opened.
 pub(super) struct Joining {
     address: String,
     /// What is written on it.
     name: String,
-    /// The panel it opens in, and whether in a tab of its own.
-    panel: Id,
-    aside: bool,
+    /// Where it opens.
+    to: Landing,
     done: Receiver<Result<Opened, Failure>>,
     questions: Receiver<Asked>,
-    /// What waits for an answer now.
+    /// What waits for an answer now. It is on screen as soon as no other dialog is.
     asked: Option<Asked>,
 }
 
@@ -39,8 +37,8 @@ impl App {
         all.any(|it| it.address == address) || self.places.leaving.iter().any(|it| it == address)
     }
 
-    /// Opens the share or the device at `address` and goes there; `aside` in a tab of its own.
-    pub fn connect(&mut self, address: String, login: Login, aside: bool) {
+    /// Opens the share or the device at `address` and shows it in the panel in front.
+    pub fn connect(&mut self, address: String, login: Login, way: Way) {
         if self.is_joining(&address) {
             return;
         }
@@ -49,9 +47,9 @@ impl App {
         let name = known.map_or_else(|| label(&address), |place| place.name.clone());
         let (network, wake) = (self.engines.network.clone(), self.engines.bell.wake());
         let (ask, questions) = channel();
-        let to = address.clone();
+        let server = address.clone();
         let done = self.engines.long_errand(move || {
-            network.open(&to, &login, &|question| {
+            network.open(&server, &login, &|question| {
                 let (answer, chosen) = channel();
                 let question = question.clone();
                 ask.send(Asked { question, answer }).ok()?;
@@ -62,8 +60,7 @@ impl App {
         self.places.joining.push(Joining {
             address,
             name,
-            panel: self.panels.active(),
-            aside,
+            to: self.landing(self.panels.active(), way),
             done,
             questions,
             asked: None,
@@ -95,53 +92,39 @@ impl App {
     /// Takes in what became of what is being opened.
     pub(super) fn poll_joining(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        let mut done = Vec::new();
-        let mut ask = None;
-        // The server waits while the person is at another dialog.
-        let can_ask =
-            |it: &Joining| self.over.dialog.is_none() || Connect::is_for(self, &it.address);
-        let can_ask: Vec<bool> = self.places.joining.iter().map(can_ask).collect();
-        let mut can_ask = can_ask.into_iter();
-        self.places.joining.retain_mut(|it| {
-            if can_ask.next() == Some(true)
-                && let Ok(asked) = it.questions.try_recv()
-            {
+        let mut waiting = Vec::new();
+        for mut it in std::mem::take(&mut self.places.joining) {
+            if let Ok(asked) = it.questions.try_recv() {
                 it.asked = Some(asked);
-                ask = Some(it.address.clone());
                 changed = true;
             }
             match it.done.try_recv() {
                 Ok(result) => {
-                    let (address, name) = (
-                        std::mem::take(&mut it.address),
-                        std::mem::take(&mut it.name),
-                    );
-                    done.push((address, name, it.panel, it.aside, result));
-                    false
+                    changed = true;
+                    self.joined(it, result, tx);
                 }
-                Err(why) => why == std::sync::mpsc::TryRecvError::Empty,
+                Err(TryRecvError::Empty) => waiting.push(it),
+                Err(TryRecvError::Disconnected) => {}
             }
-        });
-        if let Some(address) = ask
-            && !Connect::is_for(self, &address)
-        {
-            self.show(Connect::trying(&address));
         }
-        for (address, name, panel, aside, result) in done {
+        self.places.joining = waiting;
+        // One after the other, and none while the person is at another dialog.
+        let mut asks = self.places.joining.iter().filter(|it| it.asked.is_some());
+        if self.over.dialog.is_none()
+            && let Some(it) = asks.next()
+        {
+            let question = Connect::trying(&it.address);
+            self.show(question);
             changed = true;
-            self.joined(&address, &name, (panel, aside), result, tx);
         }
         changed
     }
 
-    fn joined(
-        &mut self,
-        address: &str,
-        name: &str,
-        (panel, aside): (Id, bool),
-        result: Result<Opened, Failure>,
-        tx: &mut Tx,
-    ) {
+    fn joined(&mut self, it: Joining, result: Result<Opened, Failure>, tx: &mut Tx) {
+        let Joining {
+            address, name, to, ..
+        } = it;
+        let address = address.as_str();
         let here = Connect::is_for(self, address);
         self.engines.devices.look_again();
         match result {
@@ -157,11 +140,8 @@ impl App {
                     Some(advice) => self.notices.say(advice),
                     None => self.notices.say(format!("Connected to {name}")),
                 }
-                let to = Moment::new(opened.folder);
-                if aside {
-                    self.new_tab(panel, to, true);
-                } else {
-                    self.go(panel, to);
+                if self.waits(&to) {
+                    self.land_at(&to, opened.folder);
                 }
             }
             Err(Failure::Cancelled) if here => self.close_dialog(),
@@ -231,7 +211,7 @@ impl App {
         } else {
             let item = Item::act("Connect").signed(&icons::PLUG);
             lines.line(item.off_when(busy), move |app, _| {
-                app.connect(place.address.clone(), Login::default(), false);
+                app.connect(place.address.clone(), Login::default(), Way::Here);
             });
         }
         if maia_desktop::network::is_address(&of.address) {

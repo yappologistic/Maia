@@ -19,6 +19,7 @@ use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::panels::Id;
 use crate::place;
 use crate::places::computer::room_meter;
+use crate::places::drives;
 
 /// The group of the folder that is typed.
 const ITSELF: &str = "itself";
@@ -303,7 +304,12 @@ impl Places {
         let Some((address, login)) = maia_desktop::network::typed(&self.text) else {
             return News::Some;
         };
-        app.connect(address, login, how != How::Here);
+        let way = if how == How::Here {
+            drives::Way::Here
+        } else {
+            drives::Way::Tab(true)
+        };
+        app.connect(address, login, way);
         News::Close
     }
 }

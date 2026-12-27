@@ -14,7 +14,7 @@ use crate::panels::{Edge, Id};
 use crate::place;
 use crate::tab::Moment;
 
-/// Where a drive is shown once it is mounted.
+/// Where a drive is shown once it is mounted, or a share once it is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Way {
     /// In the tab that asked for it.
@@ -25,7 +25,7 @@ pub enum Way {
     Split(Edge),
 }
 
-/// A place in the window that waits for a drive.
+/// A place in the window that waits for a drive or a share.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Landing {
     panel: Id,
@@ -102,16 +102,20 @@ impl App {
 
     /// Mounts the drive `device` and shows it in the panel `id`.
     fn open_drive(&mut self, device: &str, id: Id, way: Way) {
-        let from = self
-            .tab_of(id)
-            .map(|tab| (tab.id, tab.path.clone()))
-            .unwrap_or_default();
-        let to = Landing {
+        let to = self.landing(id, way);
+        self.drive_act(device, &Act::Mount, Some(to));
+    }
+
+    /// The panel `id` as it is now, for what opens in it later.
+    pub(super) fn landing(&self, id: Id, way: Way) -> Landing {
+        let tab = self.tab_of(id);
+        Landing {
             panel: id,
             way,
-            from,
-        };
-        self.drive_act(device, &Act::Mount, Some(to));
+            from: tab
+                .map(|tab| (tab.id, tab.path.clone()))
+                .unwrap_or_default(),
+        }
     }
 
     /// Does `act` with the drive `device`, and shows what it holds at `to` when it is there.
@@ -244,12 +248,12 @@ impl App {
     }
 
     /// Whether the place `to` still is as it was when the drive was asked for.
-    fn waits(&self, to: &Landing) -> bool {
+    pub(super) fn waits(&self, to: &Landing) -> bool {
         let tab = self.tab_of(to.panel);
         to.way != Way::Here || tab.is_some_and(|tab| (tab.id, &tab.path) == (to.from.0, &to.from.1))
     }
 
-    fn land_at(&mut self, to: &Landing, folder: PathBuf) {
+    pub(super) fn land_at(&mut self, to: &Landing, folder: PathBuf) {
         let moment = Moment::new(folder);
         match to.way {
             Way::Here => self.go(to.panel, moment),

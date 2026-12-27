@@ -10,6 +10,7 @@ use rune::Icon;
 
 use super::{Mark, RECENT};
 use crate::app::App;
+use crate::places::drives::Way;
 use crate::places::volumes::Volume;
 use crate::tab::Moment;
 
@@ -304,7 +305,12 @@ impl App {
             Goal::Share(share) => {
                 let Some(folder) = &share.folder else {
                     let address = share.address.clone();
-                    return self.connect(address, Login::default(), open != Open::Here);
+                    let way = match open {
+                        Open::Here => Way::Here,
+                        Open::Apart => Way::Tab(true),
+                        Open::Aside => Way::Tab(false),
+                    };
+                    return self.connect(address, Login::default(), way);
                 };
                 folder.clone()
             }
