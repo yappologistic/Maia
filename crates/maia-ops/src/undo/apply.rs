@@ -254,12 +254,7 @@ impl Hand<'_> {
             } else {
                 (after, before)
             };
-            let changed = if tags::read(path) == *now {
-                tags::write(path, to)
-            } else {
-                Err(io::Error::other("its tags changed since"))
-            };
-            match changed {
+            match tags::exchange(path, now, to) {
                 Ok(()) => done.push(file.clone()),
                 Err(error) => self.work.state.problem(path, &error),
             }
