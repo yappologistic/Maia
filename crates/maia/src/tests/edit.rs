@@ -53,9 +53,28 @@ fn what_is_typed_is_saved_and_undone() {
     assert!(stage.shows("Saved notes.txt") && !stage.shows("Not saved"));
     stage.press("escape");
     assert!(text(&mut stage).is_empty(), "it is over");
+    assert_eq!(stage.chosen(), ["notes.txt"]);
     assert!(stage.shows("No one lamp"), "the preview has the new text");
     stage.run(Command::Undo);
     stage.wait_until(|stage| on_disk(stage) == "one lamp\ntwo lamps\n");
+}
+
+/// Not every system can put a new file in the place of an old one in one step, and a list that is
+/// read between the two does not have it.
+#[test]
+fn a_file_that_was_away_while_it_was_saved_is_still_chosen() {
+    let mut stage = editing();
+    stage.press("ctrl home");
+    stage.write("No ");
+    std::fs::rename(stage.path("notes.txt"), stage.path("aside")).unwrap();
+    stage.run(Command::Refresh);
+    assert_eq!(stage.names(), ["folder", "aside"]);
+    std::fs::rename(stage.path("aside"), stage.path("notes.txt")).unwrap();
+    stage.press("ctrl s");
+    stage.run(Command::Refresh);
+    stage.press("escape");
+    assert_eq!(stage.chosen(), ["notes.txt"]);
+    assert!(stage.shows("No one lamp"), "the preview has the new text");
 }
 
 /// The disk takes its time, and whoever asked for the editor types on.

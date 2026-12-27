@@ -1,7 +1,8 @@
-//! What was just made is chosen, once it is listed and unless the person went on meanwhile.
+//! What was just made is chosen, once it is listed and unless the person went on meanwhile. What was
+//! chosen and is written anew stays so.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::{Glance, Tab};
@@ -12,6 +13,8 @@ const AWAITED: Duration = Duration::from_secs(5);
 /// What was just made and is to be chosen.
 pub(super) struct Awaited {
     paths: Vec<PathBuf>,
+    /// It is to be seen as well. What was there before is only to be chosen as it was.
+    is_new: bool,
     since: Instant,
     /// What the person was at then. When it is something else by now, that stays.
     before: Held,
@@ -32,6 +35,7 @@ impl Tab {
         let Some(awaited) = &self.awaited else {
             return;
         };
+        let is_new = awaited.is_new;
         if !self.still_holds(&awaited.before) {
             self.awaited = None;
             return;
@@ -40,13 +44,16 @@ impl Tab {
         let chosen = self.listing.find(paths);
         let is_whole = chosen.len() >= awaited.paths.len();
         if let Some(first) = chosen.first().copied()
-            && (is_whole || chosen.iter().any(|id| !self.choice.marks.has(*id)))
+            && (is_whole && is_new || chosen.iter().any(|id| !self.choice.marks.has(*id)))
         {
             self.choice.put_back(chosen, Some(first));
-            self.glance = Some(Glance::Cursor);
-            self.has_made = true;
+            if is_new {
+                self.glance = Some(Glance::Cursor);
+                self.has_made = true;
+            }
         }
-        if is_whole || !self.awaits() {
+        // What was there before can be gone from one more listing.
+        if is_whole && is_new || !self.awaits() {
             self.awaited = None;
             return;
         }
@@ -74,9 +81,24 @@ impl Tab {
         let before = self.held();
         self.awaited = (!paths.is_empty()).then(|| Awaited {
             paths: paths.to_vec(),
+            is_new: true,
             since: Instant::now(),
             before,
         });
+    }
+
+    /// The file at `path`, which was chosen, has been written anew and stays chosen. Where a system
+    /// needs two steps for that, a list that was read between them does not have it.
+    pub fn stays_chosen(&mut self, path: &Path) {
+        let before = self.held();
+        if self.awaited.is_none() && before.chosen.iter().all(|chosen| chosen == path) {
+            self.awaited = Some(Awaited {
+                paths: vec![path.to_owned()],
+                is_new: false,
+                since: Instant::now(),
+                before,
+            });
+        }
     }
 
     /// Whether something that was just made is still to be chosen.

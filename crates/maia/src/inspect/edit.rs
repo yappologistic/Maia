@@ -477,7 +477,14 @@ impl Show for Editing {
 
     fn poll(&mut self, app: &mut App, at: Id) -> bool {
         let serial = app.inspect.now(at).map_or(0, |now| now.serial);
+        let was_saving = self.is_saving();
         let changed = self.take_saved(app, serial);
+        if was_saving
+            && !self.is_saving()
+            && let Some(tab) = app.tab_of_mut(at)
+        {
+            tab.stays_chosen(&self.path);
+        }
         // Once: each time lets go of what is being read, and it would never come.
         if self.is_over && !self.is_saving() && !std::mem::replace(&mut self.has_left, true) {
             app.inspect_again(at);
