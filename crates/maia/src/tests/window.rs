@@ -233,33 +233,91 @@ fn the_keyboard_begins_at_the_first_item_of_a_folder() {
     assert_eq!(stage.chosen(), ["zoo"]);
 }
 
+/// What the tab in front shows: where, whether everything below is listed, and the smart folder.
+fn here(stage: &Stage) -> (PathBuf, bool, Option<String>) {
+    let tab = stage.window.state.tab();
+    let smart = tab.smart.as_ref().map(|smart| smart.name.clone());
+    (tab.path.clone(), tab.flat, smart)
+}
+
 #[test]
-fn back_and_up_leave_the_list_of_everything_below_first() {
-    let mut stage = Stage::new(&["in/deep/a.txt"]);
-    let here = |stage: &Stage| {
-        let tab = stage.window.state.tab();
-        (tab.path.clone(), tab.flat)
-    };
-    let within = stage.path("in");
-    for command in [Command::Back, Command::Up] {
-        stage.go("in");
-        stage.run(Command::ToggleFlatten);
-        assert_eq!(here(&stage), (within.clone(), true));
-        assert!(stage.app().can(command));
-        stage.run(command);
-        assert_eq!(here(&stage), (within.clone(), false));
-        stage.run(command);
-        assert_eq!(here(&stage), (stage.path(""), false));
-    }
-    // A smart folder is left for where it was opened from.
+fn back_leads_to_where_one_was_and_forward_there_again() {
+    let mut stage = Stage::new(&["in/deep/a.txt", "in/b.txt"]);
     stage.go("in");
+    let folder = here(&stage);
+    stage.run(Command::ToggleFlatten);
+    let below = here(&stage);
+    assert_eq!((&below.0, below.1), (&folder.0, true));
     stage.run(Command::Timeline);
-    assert!(stage.app().tab().smart.is_some());
-    stage.run(Command::Back);
-    assert_eq!(here(&stage), (within, false));
-    stage.run(Command::Timeline);
+    let found = here(&stage);
+    assert_eq!(found.2.as_deref(), Some("Timeline"));
+    let order = stage.app().tab().settings.clone();
+    stage.run(Command::Home);
+    let home = here(&stage);
+    for was in [&found, &below, &folder, &home] {
+        stage.run(Command::Back);
+        assert_eq!(&here(&stage), was);
+        if was == &found {
+            assert_eq!(stage.app().tab().settings, order, "its own look came along");
+        }
+    }
+    for next in [&folder, &below, &found, &home] {
+        stage.run(Command::Forward);
+        assert_eq!(&here(&stage), next);
+    }
+    assert!(!stage.app().can(Command::Forward));
+}
+
+#[test]
+fn up_from_a_list_of_everything_below_is_the_folder_and_back_the_list_again() {
+    let mut stage = Stage::new(&["in/deep/a.txt", "in/b.txt"]);
+    stage.go("in");
+    let folder = here(&stage);
+    for list in [Command::ToggleFlatten, Command::Timeline] {
+        stage.run(list);
+        let below = here(&stage);
+        assert!(below.1);
+        stage.run(Command::Up);
+        assert_eq!(here(&stage), (below.0.clone(), false, None));
+        stage.run(Command::Back);
+        assert_eq!(here(&stage), below);
+        stage.run(Command::Back);
+        assert_eq!(here(&stage), folder);
+    }
     stage.run(Command::Up);
-    assert_eq!(here(&stage), (stage.path(""), false));
+    assert_eq!(here(&stage).0, stage.path(""));
+}
+
+#[test]
+fn a_list_of_everything_below_opened_and_closed_again_leaves_no_steps() {
+    let mut stage = Stage::new(&["in/deep/a.txt", "in/b.txt"]);
+    stage.go("in");
+    let behind = |stage: &mut Stage| stage.app().tab().past.behind().count();
+    let before = behind(&mut stage);
+    for _ in 0..3 {
+        stage.run(Command::ToggleFlatten);
+        assert_eq!(behind(&mut stage), before + 1);
+        stage.run(Command::ToggleFlatten);
+        assert_eq!(behind(&mut stage), before);
+    }
+}
+
+#[test]
+fn a_tab_or_a_panel_made_from_one_shows_the_same() {
+    let mut stage = Stage::new(&["in/deep/a.txt", "in/b.txt"]);
+    stage.go("in");
+    for list in [Command::Timeline, Command::ToggleFlatten] {
+        stage.go("in");
+        stage.run(list);
+        let shown = here(&stage);
+        for another in [Command::DuplicateTab, Command::SplitRight] {
+            stage.run(another);
+            assert_eq!(here(&stage), shown, "{another:?}");
+            // The way back of a new tab begins with it.
+            assert!(!stage.app().can(Command::Back));
+        }
+        stage.run(Command::ClosePanel);
+    }
 }
 
 struct Side;

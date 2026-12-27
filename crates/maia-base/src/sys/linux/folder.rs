@@ -6,8 +6,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use rustix::fs::{
-    AtFlags, FileType, FsWord, OFlags, RawDir, Stat, StatxAttributes, StatxFlags, fstatfs, statfs,
-    statx, syncfs,
+    AtFlags, FileType, FsWord, OFlags, RawDir, Stat, Statx, StatxAttributes, StatxFlags, fstatfs,
+    stat, statfs, statx, syncfs,
 };
 use rustix::io::Errno;
 
@@ -75,10 +75,23 @@ pub(crate) fn size(folder: BorrowedFd<'_>, name: &OsStr) -> io::Result<(u64, Kin
     Ok((about.stx_size, kind))
 }
 
-/// Kernels before 5.8 do not say; removing such a folder then fails at the end, as it is in use.
 pub(crate) fn is_mounted(folder: BorrowedFd<'_>) -> bool {
     statx(folder, c"", AtFlags::EMPTY_PATH, StatxFlags::empty())
-        .is_ok_and(|about| about.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
+        .is_ok_and(|about| begins_a_disk(folder, &about))
+}
+
+/// Kernels before 5.8 do not say it. There a folder on another disk than the one above it counts,
+/// as does one of which that cannot be told.
+fn begins_a_disk(folder: BorrowedFd<'_>, about: &Statx) -> bool {
+    if about
+        .stx_attributes_mask
+        .contains(StatxAttributes::MOUNT_ROOT)
+    {
+        return about.stx_attributes.contains(StatxAttributes::MOUNT_ROOT);
+    }
+    let disk = |of: &Statx| (of.stx_dev_major, of.stx_dev_minor);
+    let above = statx(folder, c"..", AtFlags::empty(), StatxFlags::empty());
+    !above.is_ok_and(|above| disk(&above) == disk(about))
 }
 
 /// Only names hide things here.
@@ -137,6 +150,14 @@ pub(crate) fn medium_of(folder: BorrowedFd<'_>) -> io::Result<Medium> {
     Ok(named(fstatfs(folder)?.f_type))
 }
 
+/// Whether the disk is a program: sshfs, rclone, or a phone. The kernel does not tell it of a flush.
+/// One that has a device, as for NTFS on a stick, has written to that, which the kernel flushes.
+pub(crate) fn is_a_program(path: &Path) -> bool {
+    const FUSE: FsWord = 0x6573_5546;
+    statfs(path).is_ok_and(|disk| disk.f_type == FUSE)
+        && stat(path).is_ok_and(|about| rustix::fs::major(about.st_dev) == 0)
+}
+
 fn named(kind: FsWord) -> Medium {
     match kind {
         0x9fa0            // proc
@@ -167,5 +188,23 @@ fn named(kind: FsWord) -> Medium {
         | 0x0102_1997     // 9P
         => Medium::Network,
         _ => Medium::Local,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_is_seen_where_the_kernel_does_not_say_it() {
+        for (path, is_disk) in [("/proc", true), ("/proc/self", false)] {
+            let folder = Folder::open(Path::new(path), true).unwrap();
+            let empty = StatxFlags::empty();
+            let mut about = statx(&folder, c"", AtFlags::EMPTY_PATH, empty).unwrap();
+            assert_eq!(begins_a_disk(folder.as_fd(), &about), is_disk, "{path}");
+            about.stx_attributes = StatxAttributes::empty();
+            about.stx_attributes_mask = StatxAttributes::empty();
+            assert_eq!(begins_a_disk(folder.as_fd(), &about), is_disk, "{path}");
+        }
     }
 }

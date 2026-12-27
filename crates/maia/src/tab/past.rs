@@ -2,11 +2,17 @@
 
 use std::path::PathBuf;
 
+use maia_fs::smart::SmartFolder;
+
 /// A place as it was left.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moment {
     /// The place.
     pub path: PathBuf,
+    /// The smart folder that was shown, which looks in the place.
+    pub smart: Option<SmartFolder>,
+    /// Whether the files at any depth were listed.
+    pub flat: bool,
     /// The item the keyboard was at.
     pub cursor: Option<PathBuf>,
     /// The item it was at when everything was let go.
@@ -32,8 +38,17 @@ impl Moment {
             path,
             chosen: vec![item.clone()],
             cursor: Some(item),
-            left: None,
-            scroll: 0.0,
+            ..Self::default()
+        }
+    }
+
+    /// What `smart` finds.
+    pub fn found(smart: SmartFolder) -> Self {
+        Self {
+            path: smart.root.clone(),
+            smart: Some(smart),
+            flat: true,
+            ..Self::default()
         }
     }
 }

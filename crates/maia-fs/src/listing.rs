@@ -702,7 +702,8 @@ impl Listing {
             self.push(batch);
             return false;
         };
-        self.rebuild(Self::new(&self.root), |at, old| {
+        let fresh = Self::new(&self.root);
+        self.rebuild(fresh, |at, old| {
             Some(Arc::clone(if at == known { &batch } else { old }))
         });
         true
@@ -714,20 +715,20 @@ impl Listing {
     pub fn begin_again(&mut self, root: impl Into<Arc<Batch>>, keep: impl Fn(&Path) -> bool) {
         let mut fresh = Self::new(&self.root);
         fresh.push(root);
-        // A walk may have read one in several pieces.
         let mut kept = HashSet::new();
         self.rebuild(fresh, |_, batch| {
             let [only] = &*batch.parents else {
                 return None;
             };
             let below = batch.parent_path(only);
-            let stays = below != Path::new("") && keep(below) && kept.insert(below.to_owned());
+            // A walk may have read one in several pieces.
+            let stays = below != Path::new("") && keep(below) && kept.insert(below.to_path_buf());
             stays.then(|| Arc::clone(batch))
         });
     }
 
-    /// Goes on from `fresh` with what `now` makes of each batch and its place. What is known to be
-    /// gone from one that stays the same is still gone.
+    /// Adds to `fresh` what `now` makes of each batch and its place, and has that be the listing.
+    /// What is known to be gone from one that stays the same is still gone.
     fn rebuild(
         &mut self,
         mut fresh: Self,
@@ -902,8 +903,8 @@ mod tests {
         let mut root = Builder::default();
         root.folder(Path::new(""), false);
         root.item(b"a", &About::made_up(true, 0, None));
-        listing.begin_again(root.finish(), |below| below == Path::new("a/b"));
-        assert_eq!(left(&listing), all[..1]);
+        listing.begin_again(root.finish(), |_| true);
+        assert_eq!(left(&listing), all);
     }
 
     #[test]

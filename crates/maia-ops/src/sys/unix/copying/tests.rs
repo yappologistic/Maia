@@ -16,6 +16,14 @@ use crate::copy::{Copier, Piece};
 use crate::fixture::Fixture;
 
 #[test]
+fn a_disk_without_permissions_is_known_by_every_answer() {
+    for error in [Errno::PERM, Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS] {
+        assert!(has_none(error), "{error}");
+    }
+    assert!(!has_none(Errno::IO) && !has_none(Errno::ROFS));
+}
+
+#[test]
 fn every_way_gives_the_same_bytes() {
     let f = Fixture::new("content");
     let sizes = [0, 1, 4095, 4096, 128 << 10, (128 << 10) + 1, 9 << 20];

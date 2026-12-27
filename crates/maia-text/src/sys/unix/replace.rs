@@ -7,18 +7,15 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::files::{Attributes, copy_attributes};
 use maia_base::say;
 use rustix::fs::{
-    AtFlags, Gid, Mode, OFlags, RenameFlags, Stat, Uid, XattrFlags, fchmod, fchown, fgetxattr,
-    flistxattr, fsetxattr, fstat, fsync, linkat, open, openat, renameat, renameat_with, unlinkat,
+    AtFlags, Gid, Mode, OFlags, RenameFlags, Stat, Uid, fchmod, fchown, fstat, fsync, linkat, open,
+    openat, renameat, renameat_with, unlinkat,
 };
 use rustix::io::Errno;
 
 use crate::edit::{Anyway, Doubt, Unsaved};
-
-/// Bytes read of a file's attributes: their names, and the value of each. The kernel allows 64 KB,
-/// which nothing that goes with a text comes near.
-const ATTRIBUTES: usize = 64 << 10;
 
 /// A new file, written and on the disk, that is not yet in its place.
 pub(crate) struct Replacement {
@@ -53,7 +50,7 @@ impl Replacement {
         // From a descriptor, so that all of it is of one file.
         let read = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let old = match openat(&folder, name, read, Mode::empty()) {
-            Ok(old) => Some(old),
+            Ok(old) => Some(File::from(old)),
             Err(Errno::NOENT) => None,
             Err(error) => return Err(io::Error::from(error).into()),
         };
@@ -81,10 +78,10 @@ impl Replacement {
         Ok(new)
     }
 
-    fn take_after(&self, old: &OwnedFd, about: &Stat, anyway: Anyway) -> Result<(), Unsaved> {
+    fn take_after(&self, old: &File, about: &Stat, anyway: Anyway) -> Result<(), Unsaved> {
         let new = fstat(&self.file).map_err(io::Error::from)?;
         let mut mode = Mode::from_raw_mode(about.st_mode & 0o7777);
-        let mut takes = Takes::All;
+        let mut which = Attributes::All;
         if (new.st_uid, new.st_gid) != (about.st_uid, about.st_gid) {
             let owner = (new.st_uid != about.st_uid).then_some(Uid::from_raw(about.st_uid));
             let group = Some(Gid::from_raw(about.st_gid));
@@ -95,11 +92,11 @@ impl Replacement {
                 // What the old group was allowed is not given to another one, and nobody gets a
                 // program that runs with the rights of someone else.
                 mode &= Mode::from_raw_mode(0o707);
-                takes = Takes::Tags;
+                which = Attributes::Tags;
             }
         }
         fchmod(&self.file, mode).map_err(io::Error::from)?;
-        copy_attributes(old, &self.file, takes);
+        copy_attributes(old, &self.file, which);
         Ok(())
     }
 
@@ -241,45 +238,12 @@ fn create_beside(folder: &OwnedFd) -> io::Result<(OsString, File)> {
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
-/// Which attributes the new file gets.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Takes {
-    /// Tags, access lists and labels.
-    All,
-    /// Only what programs and people wrote on it. An access list is about the owner and group,
-    /// which are others now.
-    Tags,
-}
-
-/// Takes over attributes. What the disk does not allow is left out: the text is what matters.
-fn copy_attributes(from: &OwnedFd, to: &File, takes: Takes) {
-    let mut names = vec![0_u8; ATTRIBUTES];
-    let mut value = vec![0_u8; ATTRIBUTES];
-    let Ok(length) = flistxattr(from, &mut names[..]) else {
-        return;
-    };
-    let names = names.get(..length).unwrap_or_default();
-    for name in names
-        .split(|&byte| byte == 0)
-        .filter(|name| !name.is_empty())
-    {
-        if takes == Takes::Tags && !name.starts_with(b"user.") {
-            continue;
-        }
-        if let Ok(length) = fgetxattr(from, name, &mut value[..])
-            && let Some(value) = value.get(..length)
-        {
-            let _ = fsetxattr(to, name, value, XattrFlags::empty());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 
-    use rustix::fs::{getxattr, setxattr};
+    use rustix::fs::{XattrFlags, getxattr, setxattr};
 
     use super::*;
     use crate::testing::Folder;
@@ -327,5 +291,25 @@ mod tests {
             assert_eq!(getxattr(&path, "user.xdg.tags", &mut value[..]), Ok(4));
             assert!(value.starts_with(b"work"));
         }
+    }
+
+    #[test]
+    fn a_large_attribute_goes_along() {
+        let folder = Folder::new();
+        let path = folder.file("a.txt", "one\n");
+        // As large as this disk takes. That of a macOS disk has no limit to speak of.
+        let sizes = [200 << 10, 60 << 10, 3 << 10];
+        let name = "user.large";
+        let fits = |size: &usize| {
+            let value = vec![b'x'; *size];
+            setxattr(&path, name, &value, XattrFlags::empty()).is_ok()
+        };
+        let Some(size) = sizes.into_iter().find(fits) else {
+            return;
+        };
+        let new = Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+        drop(new.put_in_place().unwrap());
+        let mut value = vec![0_u8; size + 1];
+        assert_eq!(getxattr(&path, name, &mut value[..]), Ok(size));
     }
 }

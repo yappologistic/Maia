@@ -1,5 +1,6 @@
 //! Windows, from version 10 on.
 
+mod apartment;
 mod attributes;
 pub mod can;
 pub(crate) mod clock;

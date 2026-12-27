@@ -36,14 +36,19 @@ pub fn turns(mark: char) -> bool {
     )
 }
 
-/// `text` with every letter that is `odd` written out by its number: `<U+202E>`.
+/// The number of a letter that is not to be shown as itself: `<U+202E>`.
+pub fn named(letter: char) -> String {
+    format!("<U+{:04X}>", u32::from(letter))
+}
+
+/// `text` with every letter that is `odd` written out by its number.
 pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
     if !text.contains(&odd) {
         return text;
     }
     let written = |letter| {
         if odd(letter) {
-            format!("<U+{:04X}>", u32::from(letter))
+            named(letter)
         } else {
             letter.to_string()
         }

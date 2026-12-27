@@ -10,11 +10,13 @@ use std::os::unix::fs::{
 };
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
+use rustix::fs::{Access, CWD, RenameFlags, access, renameat, renameat_with, statat};
 use rustix::io::Errno;
 
 use super::super::system::attributes;
 pub(crate) use super::super::system::copying::from_the_disk;
+use super::super::system::folder::LOOK;
+use crate::files::Attributes;
 use crate::names::Unfit;
 
 /// Has opening a named pipe not wait for somebody to write to it.
@@ -45,17 +47,42 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
     folder.try_lock().map(|()| folder)
 }
 
+/// Whether the file system does not know how to do what was asked. macOS has two numbers for that,
+/// which are one and the same on Linux.
+pub(crate) fn is_beyond(error: Errno) -> bool {
+    error == Errno::INVAL || io::Error::from(error).kind() == io::ErrorKind::Unsupported
+}
+
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Ok(()) => Ok(()),
-        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-            if fs::symlink_metadata(to).is_ok() {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
-            fs::rename(from, to)
-        }
-        Err(error) => Err(error.into()),
+    rename_new_at(CWD, from, CWD, to)
+}
+
+/// Moves `from`, as seen from the folder `at`, to `to` as seen from `there`, if nothing is there.
+/// The kernel looks and moves in one step; a file system that cannot gets the look, then the move.
+pub(crate) fn rename_new_at(
+    at: impl AsFd,
+    from: &Path,
+    there: impl AsFd,
+    to: &Path,
+) -> io::Result<()> {
+    match renameat_with(&at, from, &there, to, RenameFlags::NOREPLACE) {
+        Err(error) if is_beyond(error) => look_and_rename(at, from, there, to),
+        other => Ok(other?),
     }
+}
+
+fn look_and_rename(at: impl AsFd, from: &Path, there: impl AsFd, to: &Path) -> io::Result<()> {
+    // What cannot be told counts as taken.
+    if !matches!(statat(&there, to, LOOK), Err(Errno::NOENT)) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    // Asked again without the condition, so that a real "invalid", such as a folder moved into
+    // itself, is still said.
+    Ok(renameat(at, from, there, to)?)
+}
+
+pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
 }
 
 pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
@@ -74,9 +101,10 @@ pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()>
         });
     }
     rename_new(old, aside)?;
-    fs::rename(new, old).inspect_err(|_| {
+    // Somebody may have put a file there meanwhile, which is not ours to write over.
+    rename_new(new, old).inspect_err(|_| {
         // What went wrong first is said. When this does too, the old one keeps the other name.
-        let _ = fs::rename(aside, old);
+        let _ = rename_new(aside, old);
     })
 }
 
@@ -135,8 +163,8 @@ pub(crate) fn is_in_use(error: &io::Error) -> bool {
     )
 }
 
-pub(crate) fn copy_attributes(from: &File, to: &File, moved: bool) {
-    attributes::copy(from.as_fd(), to.as_fd(), moved);
+pub(crate) fn copy_attributes(from: &File, to: &File, which: Attributes) {
+    attributes::copy(from.as_fd(), to.as_fd(), which);
 }
 
 /// Whether the file at `path` is a program.
@@ -181,6 +209,16 @@ mod tests {
     }
 
     #[test]
+    fn both_numbers_of_not_supported_are_known() {
+        for error in [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS, Errno::INVAL] {
+            assert!(is_beyond(error), "{error}");
+        }
+        for error in [Errno::EXIST, Errno::XDEV, Errno::ACCESS] {
+            assert!(!is_beyond(error), "{error}");
+        }
+    }
+
+    #[test]
     fn a_dangling_link_counts_as_taken() {
         let at = folder("link");
         symlink("nowhere", at.join("x")).unwrap();
@@ -188,6 +226,23 @@ mod tests {
         fs::write(at.join("y"), "y").unwrap();
         assert!(rename_new(&at.join("y"), &at.join("x")).is_err());
         assert_eq!(fs::read_to_string(at.join("y")).unwrap(), "y");
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn without_a_step_for_it_only_a_name_that_is_surely_free_is_taken() {
+        let at = folder("look");
+        fs::write(at.join("a"), "a").unwrap();
+        fs::write(at.join("b"), "b").unwrap();
+        let moved = |to: &Path| look_and_rename(CWD, &at.join("a"), CWD, &at.join(to));
+        // Nothing can be found out about the second.
+        for to in ["b", "b/c"] {
+            let error = moved(Path::new(to)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{to}");
+        }
+        assert_eq!(fs::read_to_string(at.join("b")).unwrap(), "b");
+        moved(Path::new("c")).unwrap();
+        assert_eq!(fs::read_to_string(at.join("c")).unwrap(), "a");
         fs::remove_dir_all(at).unwrap();
     }
 

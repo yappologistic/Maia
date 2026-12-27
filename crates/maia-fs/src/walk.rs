@@ -260,10 +260,5 @@ pub fn on_virtual(path: &Path) -> bool {
     Medium::of(path).is_ok_and(|medium| medium == Medium::System)
 }
 
-/// Whether `path` is on a network. This asks the file system, which can take long when it is.
-pub fn on_network(path: &Path) -> bool {
-    Medium::of(path).is_ok_and(|medium| medium == Medium::Network)
-}
-
 #[cfg(test)]
 mod tests;

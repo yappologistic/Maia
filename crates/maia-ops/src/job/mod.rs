@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use maia_base::Wake;
+use maia_base::folder::answers_by_file;
 use maia_base::names;
 use maia_base::tool::Tools;
 use maia_base::work::{lock, start};
@@ -336,10 +337,8 @@ impl<'a> Work<'a> {
         });
         let paths: Vec<&Path> = paths.collect();
         let at_once = disks::at_once(&disks::disks_of(paths.iter().copied()));
-        let far = paths
-            .last()
-            .is_some_and(|path| maia_fs::walk::on_network(path));
-        let copier = Copier::new(self.state, purpose, self.check, at_once).settle_each(far);
+        let by_file = paths.last().is_some_and(|path| answers_by_file(path));
+        let copier = Copier::new(self.state, purpose, self.check, at_once).settle_each(by_file);
         if !self.shares {
             copier.never_share();
         }

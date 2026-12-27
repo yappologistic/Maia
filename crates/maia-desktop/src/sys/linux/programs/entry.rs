@@ -35,6 +35,13 @@ pub struct Application {
     pub file: PathBuf,
 }
 
+impl Application {
+    /// What tells it from others of its name: a package and a Flatpak have ids of their own.
+    pub(crate) fn origin(&self) -> String {
+        self.id.trim_end_matches(".desktop").to_owned()
+    }
+}
+
 /// What a desktop entry is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Entry {

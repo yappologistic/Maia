@@ -91,7 +91,7 @@ pub(crate) fn finish_folder(
     about: &About,
     purpose: Purpose,
 ) -> io::Result<()> {
-    to.copy_attributes(from, purpose == Purpose::Move);
+    to.copy_attributes(from, purpose.attributes());
     let _ = to.set_dates(about);
     Ok(())
 }

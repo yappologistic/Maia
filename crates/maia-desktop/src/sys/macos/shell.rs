@@ -35,6 +35,15 @@ pub(crate) fn applications(folders: &Folders) -> Vec<Application> {
     found
 }
 
+/// Where the application in `bundle` is: the one that it is a part of, or its folder.
+pub(crate) fn origin(bundle: &Path) -> String {
+    let around = bundle.parent().unwrap_or(bundle);
+    let is_application = |it: &&Path| it.extension().is_some_and(|it| it == "app");
+    let whole = around.ancestors().filter(is_application).last();
+    let whole = whole.and_then(Path::file_stem).map(Path::new);
+    whole.unwrap_or(around).display().to_string()
+}
+
 fn application(bundle: &Path) -> Option<Application> {
     bundle.extension().filter(|it| *it == "app")?;
     Some(Application {
@@ -87,11 +96,16 @@ pub(crate) fn run(
     if arguments.is_empty() && internet::is_from_there(program) {
         return open(tools, program);
     }
-    start(program, arguments, folder)
+    start(tools, program, arguments, folder)
 }
 
 /// Runs a command of the person's.
-pub(crate) fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
+pub(crate) fn start(
+    _: &Tools,
+    program: &Path,
+    arguments: &[OsString],
+    folder: &Path,
+) -> io::Result<()> {
     if !internet::is_from_there(program) {
         return Tool::program(program)?
             .args(arguments)
@@ -166,6 +180,14 @@ fn say(tool: Tool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_of_an_application_comes_from_it() {
+        let of = |path: &str| origin(Path::new(path));
+        let part = "/Applications/Xcode_16.2.app/Contents/Applications/Instruments.app";
+        assert_eq!(of(part), "Xcode_16.2");
+        assert_eq!(of("/Applications/Mail.app"), "/Applications");
+    }
 
     #[test]
     fn no_name_ends_the_quotes_around_it() {

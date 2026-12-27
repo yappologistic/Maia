@@ -7,11 +7,17 @@ so that a crash or a full disk leaves the old one as it was.
 | File | What is in it |
 | --- | --- |
 | `~/.config/maia/config.json` | the settings, custom actions and changed keys |
-| `~/.local/share/maia/userdata.json` | bookmarks, recent files, views of folders, layouts, tags, smart folders |
-| `~/.local/state/maia/session.json` | the last window: its panels, tabs, size and place |
+| `~/.local/share/maia/userdata.json` | what Maia remembers: bookmarks, recent files and the folders gone to most, views of folders, layouts, marks, tags, smart folders, addresses of servers without a password, and what was starred, pinned or folded |
+| `~/.local/state/maia/session.json` | the last window: its panels and tabs, its size and place, the sidebar, the height of the terminal, and how much of a panel a page beside the list takes |
 | `~/.local/state/maia/undo.json` | what can be undone and redone, so that a restart does not take it away |
+| `~/.local/state/maia/disks` | how full each disk was, a line a day, for the chart of its month |
+| `~/.local/state/maia/growth` | the sizes of folders when they were last added up, to say what grew since |
+| `~/.local/state/maia/projects` | the projects found on this computer |
+| `~/.local/state/maia/meaning` | what search by meaning knows of the files, once it is turned on |
 | `~/.local/share/maia/picker-folder` | the folder that the Open and Save window was last in |
-| `~/.local/share/maia/previous-file-chooser.json` | what `--unset-picker` gives back to the desktop |
+| `~/.local/share/maia/previous-file-chooser.json`, `previous-file-manager` | what the desktop used before Maia, to give it back. Linux only |
+| `~/.local/share/maia/trash.jsonl` | what Maia put in the Trash, which macOS does not tell. macOS only |
+| `~/.local/state/maia/kept/` | the second names that files have for a moment while they go to the Recycle Bin. Windows only |
 | `~/.local/state/maia/crash.log` | where Maia was when it crashed; it stays on this computer |
 | `~/.cache/thumbnails/` | thumbnails, shared with other programs as freedesktop.org describes |
 | `~/.cache/maia/` | what can be worked out again; it can be deleted at any time |

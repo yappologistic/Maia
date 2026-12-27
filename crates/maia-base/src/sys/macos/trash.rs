@@ -4,9 +4,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use objc2::rc::autoreleasepool;
-use objc2_foundation::{
-    NSError, NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask, NSURL,
-};
+use objc2_foundation::{NSError, NSFileManager, NSURL};
+
+use crate::folder::Medium;
 
 /// Puts each of `paths` in the Trash, and says where in it that is. A link goes itself. What
 /// cannot go there stays where it is. The error is of kind `Unsupported` when its disk has no
@@ -15,33 +15,12 @@ pub fn throw(paths: &[PathBuf]) -> Vec<io::Result<PathBuf>> {
     paths.iter().map(|path| one(path)).collect()
 }
 
-/// Whether the disk of `path` has no Trash and can have none.
+/// Whether the disk of `path` is taken to have no Trash: it is on another computer.
 ///
-/// The Trash of a disk is made when something is first thrown away there, and until then the system
-/// says that there is none. So a disk that seems to have none is asked to make it, as it would for
-/// the first file: an empty hidden folder may be left there.
+/// The system cannot be asked. It says that a disk has none, also when it may make one, and makes
+/// it all the same with the first file that is thrown away there.
 pub fn is_missing(path: &Path) -> bool {
-    let is_unsupported = |make: bool| {
-        folder_of(path, make).is_err_and(|error| error.kind() == io::ErrorKind::Unsupported)
-    };
-    is_unsupported(false) && is_unsupported(true)
-}
-
-/// Asks for the Trash of the disk of `path`, and has it made when there is none and `make` is set.
-fn folder_of(path: &Path, make: bool) -> io::Result<()> {
-    autoreleasepool(|_| {
-        let bad = || io::Error::from(io::ErrorKind::InvalidFilename);
-        let url = NSURL::from_file_path(path).ok_or_else(bad)?;
-        NSFileManager::defaultManager()
-            .URLForDirectory_inDomain_appropriateForURL_create_error(
-                NSSearchPathDirectory::TrashDirectory,
-                NSSearchPathDomainMask::UserDomainMask,
-                Some(&url),
-                make,
-            )
-            .map(drop)
-            .map_err(|error| told(&error))
-    })
+    Medium::of(path).is_ok_and(|medium| medium != Medium::Local)
 }
 
 fn one(path: &Path) -> io::Result<PathBuf> {
@@ -105,8 +84,8 @@ mod tests {
         let mut done = throw(&[path.clone(), gone]);
         let missing = done.pop().unwrap().unwrap_err();
         let thrown = done.pop().unwrap();
-        // What is said before something is replaced has to hold, one way and the other.
-        assert_eq!(is_missing, thrown.is_err(), "{thrown:?}");
+        // Nobody is told that something will be gone which then is not.
+        assert!(!is_missing || thrown.is_err(), "{thrown:?}");
         let at = match thrown {
             Ok(there) => there,
             Err(error) => {

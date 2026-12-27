@@ -248,7 +248,7 @@ fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
     let Some(to) = app.leads(id, command) else {
         return button.off(true).el();
     };
-    let to = app.name_of_path(&to);
+    let to = app.name_of(&to);
     let button = button.help(format!("{} to {to}", command.info().title));
     if command == Command::Up {
         return button.el();

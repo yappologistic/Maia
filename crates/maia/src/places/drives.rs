@@ -177,7 +177,7 @@ impl App {
         // Folders on it may be being added up.
         self.engines.totals.stop();
         let computer = Path::new(place::COMPUTER);
-        let view = self.view_of(computer);
+        let view = self.saved.saved_view_for(computer);
         for tab in self.panels.iter_mut().flat_map(Panel::tabs_mut) {
             if folders.iter().any(|folder| tab.path.starts_with(folder)) {
                 let to = Moment::new(computer.into());

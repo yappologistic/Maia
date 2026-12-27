@@ -36,6 +36,13 @@ pub struct Application {
     pub icon: String,
 }
 
+impl Application {
+    /// What tells it from others of its name.
+    pub(crate) fn origin(&self) -> String {
+        shell::origin(Path::new(&self.id))
+    }
+}
+
 impl From<Program> for Application {
     fn from(program: Program) -> Self {
         Self {
@@ -276,7 +283,7 @@ impl Launcher {
             let found = self.tools.find(name);
             found.ok_or_else(|| format!("{name} is not installed"))?
         };
-        words(shell::start(&path, arguments, folder))
+        words(shell::start(&self.tools, &path, arguments, folder))
     }
 
     /// Runs a program with files as its arguments, in the folder it is in.

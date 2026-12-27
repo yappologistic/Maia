@@ -90,6 +90,17 @@ diff "$work/before" "$work/during"
 "$setup" /S
 "$folder/maia.exe" --version | tr -d '\r' | grep -qx "maia $version"
 
+# When something else holds the new program open, as a virus scanner does, the old one stays and works.
+powershell -NoProfile -Command "\$file = [IO.File]::Open('$(cygpath -w "$folder")\\maia.new',
+  'OpenOrCreate', 'Read', 'ReadWrite'); Start-Sleep 30" &
+holder=$!
+for _ in $(seq 60); do [ ! -f "$folder/maia.new" ] || break; sleep 1; done
+if "$setup" /S; then echo "a program that is held was replaced" >&2; exit 1; fi
+"$folder/maia.exe" --version | tr -d '\r' | grep -qx "maia $version"
+wait "$holder"
+"$setup" /S
+[ "$(ls "$folder" | wc -l)" -eq 4 ]
+
 # A file of somebody else is not taken away with it.
 echo mine > "$folder/mine.txt"
 # Nor is one from the folder that the uninstaller was copied to.
