@@ -1,5 +1,8 @@
 //! The tour, what is new, and what Maia is.
 
+use std::path::Path;
+
+use maia_base::can;
 use maia_config::Command;
 
 use super::Stage;
@@ -67,6 +70,18 @@ fn the_first_start_shows_the_tour_and_an_update_what_is_new() {
 }
 
 #[test]
+fn the_page_of_extras_speaks_of_as_many_as_there_are() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Welcome);
+    for _ in 0..5 {
+        stage.press("right");
+    }
+    assert!(stage.shows("Search by what files are about"));
+    assert_eq!(stage.shows("Open folders in Maia"), can::JOIN);
+    assert_eq!(stage.shows("Two extras"), can::JOIN);
+}
+
+#[test]
 fn a_theme_is_seen_in_the_whole_window_while_the_hand_is_at_it() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::Welcome);
@@ -100,15 +115,14 @@ fn a_film_plays_a_few_times_and_then_rests_on_what_it_is_about() {
         was = is;
     }
     assert_eq!(arrived, 4);
-    assert!(stage.shows("~/Pictures"), "it rests with the folder found");
+    // As this system writes it.
+    let found = Path::new("~").join("Pictures").display().to_string();
+    assert!(stage.shows(&found), "it rests with the folder found");
     stage.app().settings.animations = false;
     stage.app().settings_changed();
     stage.press("left");
     stage.press("right");
-    assert!(
-        stage.shows("~/Pictures"),
-        "nothing moves, so it is there at once"
-    );
+    assert!(stage.shows(&found), "nothing moves, so it is there at once");
 }
 
 #[test]

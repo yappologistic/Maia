@@ -3,6 +3,7 @@
 use maia_base::can;
 use maia_config::Command;
 use maia_config::settings::{Settings, ThumbMode};
+use maia_theme::Theme;
 use maia_ui::{Button, Segments, icons, line, style, switch, words};
 use rune::{El, Icon, Tx};
 
@@ -21,12 +22,8 @@ pub struct Page {
     pub words: &'static str,
     /// The commands it is about.
     pub commands: &'static [Command],
-    /// The seconds that each act of what it shows is on screen; none when nothing goes on.
-    pub acts: &'static [f64],
-    /// The act that tells the most, for a window in which nothing moves.
-    pub tells: usize,
-    /// What there is to see and to choose.
-    pub shows: fn(&Scene<'_>) -> El,
+    /// What there is to see and to choose. It has no acts when nothing goes on.
+    pub film: Film,
 }
 
 impl Page {
@@ -34,16 +31,14 @@ impl Page {
         title: &'static str,
         words: &'static str,
         commands: &'static [Command],
-        shows: fn(&Scene<'_>) -> El,
+        draw: fn(&Scene<'_>) -> El,
     ) -> Self {
-        Self {
-            title,
-            words,
-            commands,
+        let film = Film {
             acts: &[],
             tells: 0,
-            shows,
-        }
+            draw,
+        };
+        Self::film(title, words, commands, film)
     }
 
     const fn film(
@@ -53,9 +48,10 @@ impl Page {
         film: Film,
     ) -> Self {
         Self {
-            acts: film.acts,
-            tells: film.tells,
-            ..Self::new(title, words, commands, film.draw)
+            title,
+            words,
+            commands,
+            film,
         }
     }
 }
@@ -65,6 +61,20 @@ const SEEN: &str = if can::DOTS_HIDE {
     "Hidden files are the ones whose names begin with a dot, mostly settings. Pictures can show what is on them right in the list."
 } else {
     "Hidden files are mostly settings that programs keep. Pictures can show what is on them right in the list."
+};
+
+/// The heading of the page of extras and what it says. Maia opens the folders of other programs on
+/// some systems only, so there may be one extra less.
+const EXTRAS: (&str, &str) = if can::JOIN {
+    (
+        "Two extras",
+        "Both can wait. They are in Options when you want them later.",
+    )
+} else {
+    (
+        "One extra",
+        "It can wait. It is in Options when you want it later.",
+    )
 };
 
 /// The tour.
@@ -87,23 +97,18 @@ pub const TOUR: &[Page] = &[
         &[Command::FontBigger, Command::FontSmaller],
         sizes,
     ),
-    Page {
-        acts: films::CLICKS,
-        tells: 3,
-        ..Page::new(
-            "Opening things",
-            "Two clicks open a file, as on most desktops, or one does, as on the web. Enter always opens what the keyboard is at.",
-            &[Command::Activate],
-            clicks,
-        )
-    },
-    Page::new("What you see", SEEN, &[Command::ToggleHidden], seen),
-    Page::new(
-        "Two extras",
-        "Both can wait. They are in Options when you want them later.",
-        &[Command::Options],
-        extras,
+    Page::film(
+        "Opening things",
+        "Two clicks open a file, as on most desktops, or one does, as on the web. Enter always opens what the keyboard is at.",
+        &[Command::Activate],
+        Film {
+            acts: films::CLICKS,
+            tells: 3,
+            draw: clicks,
+        },
     ),
+    Page::new("What you see", SEEN, &[Command::ToggleHidden], seen),
+    Page::new(EXTRAS.0, EXTRAS.1, &[Command::Options], extras),
     Page::film(
         "Go anywhere by typing",
         "Go To finds a folder by a few letters of its name, or takes a path and completes it.",
@@ -199,12 +204,15 @@ fn tile(app: &App, version: Option<&str>) -> El {
 /// Themes to begin with: the plain ones, and a few that look like nothing else.
 const THEMES: [&str; 6] = ["Day", "Night", "Graphite", "TokyoNight", "Mocha", "Paper"];
 
+/// The one on the card `at`.
+fn theme(at: usize) -> Option<&'static Theme> {
+    THEMES.get(at).map(|id| maia_theme::by_id(id))
+}
+
 fn themes(it: &Scene<'_>) -> El {
     let app = it.app;
     let kept = app.theme().id;
-    let theme = |at: usize| THEMES.get(at).map(|id| maia_theme::by_id(id));
-    let cards = THEMES.iter().map(|id| {
-        let theme = maia_theme::by_id(id);
+    let cards = (0..THEMES.len()).filter_map(theme).map(|theme| {
         // Within the line around the card, which says which one is chosen.
         let picture = sample(&app.look, theme).w_full().h(112.0);
         Card {
@@ -220,17 +228,12 @@ fn themes(it: &Scene<'_>) -> El {
         "Theme",
         it.room[0],
         cards.collect(),
-        move |app, at| {
+        |app, at| {
             if let Some(theme) = theme(at) {
                 app.keep_theme(theme);
             }
         },
-        Some(|app, at| {
-            app.try_theme(
-                at.and_then(|at| THEMES.get(at))
-                    .map(|id| maia_theme::by_id(id)),
-            );
-        }),
+        Some(|app, at| app.try_theme(at.and_then(theme))),
     );
     let follow = said(
         app,
@@ -399,16 +402,12 @@ fn extras(it: &Scene<'_>) -> El {
         app.settings.semantic_search,
         |settings, on| settings.semantic_search = on,
     );
-    let card = |icon, of: El| {
-        let row = rune::row().w_full().gap(16.0).items_center();
-        card(app, row.child(badge(app, icon)).child(of.grow(1.0)))
-    };
     rune::col()
         .max_w(560.0)
         .w_full()
         .gap(12.0)
-        .children(folders.map(|folders| card(&icons::FOLDER_OPEN, folders)))
-        .child(card(&icons::SPARKLES, meaning))
+        .children(folders.map(|folders| card(app, &icons::FOLDER_OPEN, folders)))
+        .child(card(app, &icons::SPARKLES, meaning))
 }
 
 fn also(it: &Scene<'_>) -> El {
@@ -438,14 +437,12 @@ fn also(it: &Scene<'_>) -> El {
     ];
     let cards = of.map(|(icon, name, about)| {
         let text = rune::col()
-            .grow(1.0)
             .shrink()
             .min_w(0.0)
             .gap(1.0)
             .child(line(name, style::LABEL, look.colors.ink))
             .child(words(about, style::TEXT, look.colors.quiet));
-        let row = rune::row().w_full().gap(16.0).items_center();
-        card(app, row.child(badge(app, icon)).child(text))
+        card(app, icon, text)
     });
     let all = Button::new(look, "tour/keys", "Keys of all commands")
         .on_press(|app: &mut App, tx: &mut Tx| {
@@ -460,10 +457,16 @@ fn also(it: &Scene<'_>) -> El {
         .child(rune::row().pt(4.0).child(all))
 }
 
-/// Something that stands by itself on the page.
-fn card(app: &App, of: El) -> El {
+/// Something that stands by itself on the page, with a sign before it.
+fn card(app: &App, icon: &'static Icon, of: El) -> El {
     let look = &app.look;
-    of.px(16.0)
+    rune::row()
+        .w_full()
+        .gap(16.0)
+        .items_center()
+        .child(badge(app, icon))
+        .child(of.grow(1.0))
+        .px(16.0)
         .py(12.0)
         .radius(look.corner(style::MENU))
         .border(1.0, look.colors.line)

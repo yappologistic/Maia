@@ -90,15 +90,15 @@ impl Play {
     fn go_on(&mut self, page: &Page, still: bool, clock: f64) -> bool {
         let was = self.act;
         let ends = still || self.rounds >= ROUNDS;
-        let Some(length) = page.acts.get(self.act).filter(|_| !ends) else {
-            (self.act, self.due) = (page.tells, None);
+        let Some(length) = page.film.acts.get(self.act).filter(|_| !ends) else {
+            (self.act, self.due) = (page.film.tells, None);
             return self.act != was;
         };
         let due = *self.due.get_or_insert(clock + length);
         if clock >= due {
-            self.act = (self.act + 1) % page.acts.len();
+            self.act = (self.act + 1) % page.film.acts.len();
             self.rounds += usize::from(self.act == 0);
-            self.due = page.acts.get(self.act).map(|length| clock + length);
+            self.due = page.film.acts.get(self.act).map(|length| clock + length);
         }
         self.act != was
     }
@@ -283,7 +283,7 @@ impl Welcome {
             .padding(PAD)
             .center()
             .children(ink)
-            .child((page.shows)(&scene))
+            .child((page.film.draw)(&scene))
     }
 
     /// The words with the buttons under them, and the picture at their side.
@@ -457,7 +457,8 @@ impl App {
     }
 
     /// On a start: the tour or what is new, when it is time for it. That is written down at
-    /// once, so that neither comes a second time.
+    /// once, so that neither comes a second time. A window that asks for a file does not call this:
+    /// it is there for that alone.
     pub fn greet(&mut self) {
         let first = !self.engines.around.is_known();
         let pages = due(first, &self.saved.seen_version);
@@ -465,13 +466,10 @@ impl App {
             VERSION.clone_into(&mut self.saved.seen_version);
             self.keep_saved();
         }
-        // A window that asks for a file is there for that alone.
-        if let Some(pages) = pages.filter(|_| self.picking.is_none()) {
+        if let Some(pages) = pages {
             self.later(|| (), move |app, (), tx| app.show_pages(pages, true, tx));
         }
-        if self.picking.is_none() {
-            self.tell_of_drafts();
-        }
+        self.tell_of_drafts();
     }
 
     pub(super) fn run_welcome(&mut self, command: Command, tx: &mut Tx) -> bool {

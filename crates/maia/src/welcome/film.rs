@@ -111,6 +111,38 @@ impl Scene<'_> {
     ) -> El {
         let look = &self.app.look;
         let c = &look.colors;
+        let window = rune::row()
+            .size(SIZE[0], SIZE[1])
+            .padding(8.0)
+            .radius(look.corner(style::SHEET))
+            .fill(c.desk)
+            .border(1.0, c.edge)
+            .shadow(2.0, 6.0, c.shadow.alpha(0.5))
+            .shadow(16.0, 40.0, c.shadow)
+            .child(self.side(at))
+            .child(
+                rune::row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .gap(8.0)
+                    .children(panels),
+            )
+            .children(over);
+        // What is pressed is told as it happens, and its room is there before.
+        let pressed = pressed.map(|command| self.pressed(command));
+        let whole = rune::col()
+            .size(SIZE[0], SIZE[1] + KEYS)
+            .items_center()
+            .child(window)
+            .child(rune::row().h(KEYS).items_end().children(pressed));
+        self.fit(whole)
+    }
+
+    /// The sidebar, with the place `at` open.
+    fn side(&self, at: usize) -> El {
+        let look = &self.app.look;
+        let c = &look.colors;
         let places = PLACES.iter().enumerate().map(|(place, (icon, name))| {
             let on = place == at;
             let row = rune::row()
@@ -135,39 +167,13 @@ impl Scene<'_> {
             .fill(c.sheet)
             .child(rune::icon(&icons::SEARCH, 12.0).color(c.quiet))
             .child(line("Go to…", style::META, c.quiet));
-        let side = rune::col()
+        rune::col()
             .w(132.0)
             .h_full()
             .pr(8.0)
             .gap(1.0)
             .child(field)
-            .children(places);
-        let window = rune::row()
-            .size(SIZE[0], SIZE[1])
-            .padding(8.0)
-            .radius(look.corner(style::SHEET))
-            .fill(c.desk)
-            .border(1.0, c.edge)
-            .shadow(2.0, 6.0, c.shadow.alpha(0.5))
-            .shadow(16.0, 40.0, c.shadow)
-            .child(side)
-            .child(
-                rune::row()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .h_full()
-                    .gap(8.0)
-                    .children(panels),
-            )
-            .children(over);
-        // What is pressed is told as it happens, and its room is there before.
-        let pressed = pressed.map(|command| self.pressed(command));
-        let whole = rune::col()
-            .size(SIZE[0], SIZE[1] + KEYS)
-            .items_center()
-            .child(window)
-            .child(rune::row().h(KEYS).items_end().children(pressed));
-        self.fit(whole)
+            .children(places)
     }
 
     /// `whole` as large as the room lets it be, but no larger than one can take in at a look.
@@ -198,17 +204,15 @@ impl Scene<'_> {
 
     /// A list called `name`.
     pub fn panel(&self, name: &'static str, rows: &[Row]) -> El {
-        let look = &self.app.look;
-        self.sheet(name)
-            .child(
-                rune::col()
-                    .w_full()
-                    .padding(6.0)
-                    .children(rows.iter().map(|row| self.row(row))),
-            )
-            .radius(look.corner(10.0))
+        self.sheet(name).child(
+            rune::col()
+                .w_full()
+                .padding(6.0)
+                .children(rows.iter().map(|row| self.row(row))),
+        )
     }
 
+    /// What a panel stands on, with `name` at its top.
     pub fn sheet(&self, name: &'static str) -> El {
         let look = &self.app.look;
         let c = &look.colors;
@@ -234,6 +238,7 @@ impl Scene<'_> {
             .child(hairline(look))
     }
 
+    /// An item of a list.
     pub fn row(&self, of: &Row) -> El {
         let look = &self.app.look;
         let c = &look.colors;
@@ -280,8 +285,6 @@ impl Scene<'_> {
             .child(rune::el().size(1.5, 18.0).fill(c.accent));
         let any = !rows.is_empty();
         let rows = rows.into_iter().enumerate().map(|(at, (sign, name, end))| {
-            // The letters that were typed, where the name begins with them.
-            let marks: Vec<usize> = (0..typed.len()).collect();
             let row = rune::row()
                 .w_full()
                 .h(32.0)
@@ -290,7 +293,7 @@ impl Scene<'_> {
                 .items_center()
                 .radius(look.corner(style::CONTROL))
                 .child(sign)
-                .child(found(name, &marks, style::TEXT, c.inks(false)).grow(1.0))
+                .child(self.name(name, typed))
                 .child(end);
             if at == 0 { row.fill(c.hover) } else { row }
         });
@@ -305,6 +308,13 @@ impl Scene<'_> {
             .pin(Some(0.0), Some(44.0), Some(0.0), None)
             .justify_center()
             .child(look.float(sheet, style::SHEET))
+    }
+
+    /// A `name` that was found, which begins with what was `typed`.
+    pub fn name(&self, name: &str, typed: &str) -> El {
+        let marks: Vec<usize> = (0..typed.len()).collect();
+        let inks = self.app.look.colors.inks(false);
+        found(name, &marks, style::TEXT, inks).grow(1.0)
     }
 
     /// What the window says at its foot.
