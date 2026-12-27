@@ -15,8 +15,8 @@ use crate::options::keys::KeyEditor;
 
 /// An alias typed in full is what is meant, whatever else fits.
 const ALIAS: rank::Rank = 5000;
-/// What a word of its description adds: less than any fit of the name.
-const ABOUT: rank::Rank = 200;
+/// How far what only a word of its description fits stands behind the others.
+const BEHIND: rank::Rank = 300;
 /// The height of a row in short lists.
 const SHORT: f32 = 28.0;
 
@@ -84,7 +84,7 @@ impl Commands {
                     return Some((ALIAS, command));
                 }
                 let rank = typed.rank_with(info.title, info.category.title());
-                let about = || Some(typed.rank_with(info.title, info.about)?.min(ABOUT));
+                let about = || Some(typed.rank_with(info.title, info.about)? - BEHIND);
                 Some((rank.or_else(about)?, command))
             })
             .collect();
