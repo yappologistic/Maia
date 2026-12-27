@@ -380,7 +380,7 @@ impl Dialog for Properties {
 
     #[cfg(test)]
     fn is_busy(&self) -> bool {
-        self.facts.is_none() || self.changing || self.sum.is_busy()
+        self.facts.is_none() || self.sum.is_busy()
     }
 }
 
