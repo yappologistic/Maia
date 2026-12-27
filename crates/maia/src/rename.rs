@@ -76,7 +76,7 @@ impl App {
 
     /// Gives the file the name that was typed.
     pub fn rename_done(&mut self, tx: &mut Tx) {
-        let Some(rename) = &mut self.underway.rename else {
+        let Some(rename) = &self.underway.rename else {
             return;
         };
         let name = rename.edit.text.clone();
@@ -85,25 +85,18 @@ impl App {
             self.rename_never(tx);
             return;
         }
-        let (path, tab) = (rename.path.clone(), rename.tab);
+        let (path, number) = (rename.path.clone(), rename.tab);
         let mut tabs = self.panels.iter().flat_map(Panel::tabs);
-        let tab = tabs.find(|it| it.id == tab);
-        rename.wrong = tab.and_then(|tab| trouble(tab, &path, &name));
+        let tab = tabs.find(|tab| tab.id == number);
+        let wrong = tab.and_then(|tab| trouble(tab, &path, &name));
         drop(tabs);
-        if rename.wrong.is_none() && self.is_taken_in_archive(&path, &name) {
-            let taken = || Some(TAKEN.to_owned());
-            self.underway
-                .rename
-                .iter_mut()
-                .for_each(|it| it.wrong = taken());
-        }
-        if let Some(why) = self
-            .underway
-            .rename
-            .as_ref()
-            .and_then(|it| it.wrong.clone())
-        {
-            self.notices.complain(why);
+        let is_taken = || self.is_taken_in_archive(&path, &name);
+        let wrong = wrong.or_else(|| is_taken().then(|| TAKEN.to_owned()));
+        if let Some(why) = wrong {
+            self.notices.complain(why.clone());
+            if let Some(rename) = &mut self.underway.rename {
+                rename.wrong = Some(why);
+            }
             return;
         }
         self.rename_never(tx);

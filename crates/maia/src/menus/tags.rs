@@ -39,7 +39,6 @@ impl App {
                 }
             });
         };
-        LABELS.into_iter().for_each(&mut offer);
         let mut known = tags.known();
         for tag in &self.saved.tags {
             if !known.iter().any(|one| one.eq_ignore_ascii_case(tag)) {
@@ -50,7 +49,10 @@ impl App {
             .iter()
             .filter(|tag| maia_fs::tags::label(tag).is_none())
             .take(OTHERS);
-        others.for_each(|tag| offer(tag));
+        LABELS
+            .into_iter()
+            .chain(others.map(String::as_str))
+            .for_each(&mut offer);
         let item = Item::act("New Tag…").signed(&icons::PLUS);
         lines.rule().known("new_tag", item, |app, tx| {
             let ask = Name::new("New tag", "", "Add", |app, typed, _| {
