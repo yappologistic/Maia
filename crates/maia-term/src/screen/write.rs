@@ -1,6 +1,6 @@
 //! Putting text on the screen.
 
-use maia_base::text::columns;
+use maia_base::text::{columns, turns};
 
 use super::{Letters, Screen};
 use crate::cell::{Looks, Style};
@@ -168,5 +168,5 @@ fn printable(text: &[u8]) -> usize {
 
 /// Whether `mark` only turns the direction of text, which can have it read as something else.
 pub(super) fn turns_text(mark: char) -> bool {
-    matches!(mark, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    turns(mark) || matches!(mark, '\u{200e}' | '\u{200f}')
 }

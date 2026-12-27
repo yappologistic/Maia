@@ -77,5 +77,9 @@ do something in it or refresh, unless the folder above it is on screen too, as i
 says nothing of it. And while Maia shows a folder, other programs cannot rename or move one that it is in. Maia itself
 can.
 
+On Windows Maia reads and writes zip, tar and tar.gz by itself, so names in any script come out as they went in.
+A tar.xz, tar.bz2 or tar.zst also takes the program for its compression or 7z, and 7z does its own archives, rar, iso images
+and those with a password. Only what can be made is offered.
+
 Git, ffmpeg, ImageMagick and others are used when they are installed, on every system. Setup in Maia says which
 are there.

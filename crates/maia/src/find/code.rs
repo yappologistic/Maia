@@ -297,7 +297,7 @@ impl Code {
     }
 
     fn is_busy(&self) -> bool {
-        self.search.as_ref().is_some_and(|search| !search.done())
+        self.search.is_some() && !self.done
     }
 
     /// The line at the foot.
@@ -324,7 +324,7 @@ impl Code {
             let files = say::count(self.found.len(), "file", "files");
             parts.push(format!("{lines} in {files}"));
         }
-        if parts.is_empty() && search.done() {
+        if parts.is_empty() && self.done {
             let files = say::count(search.searched(), "file", "files");
             parts.push(format!("Nothing in {files}"));
         }
@@ -334,7 +334,7 @@ impl Code {
         if search.capped() {
             let most = say::number(MAX_MATCHES as u64);
             parts.push(format!("stopped at {most} lines"));
-        } else if !search.done() {
+        } else if !self.done {
             parts.push("searching…".into());
         }
         parts.join(" · ")

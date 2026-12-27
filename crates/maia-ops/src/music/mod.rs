@@ -1,6 +1,8 @@
 //! Music tags: title, artist, album, album artist, track, year, genre and the cover of a sound
-//! file. `ffprobe` reads them and `ffmpeg` writes them, copying the sound as it is.
+//! file. `ffprobe` reads them. `ffmpeg` writes them, but for those of an Ogg, and never the sound.
 
+mod id3;
+mod ogg;
 mod tags;
 #[cfg(test)]
 mod tests;
@@ -28,7 +30,7 @@ fn ending(path: &Path) -> String {
 
 /// Whether the tags of a file of this name can be written.
 pub fn is_taggable(path: &Path) -> bool {
-    write::format(&ending(path)).is_some()
+    write::How::of(&ending(path)).is_some()
 }
 
 /// Whether a file of this name can hold a cover.

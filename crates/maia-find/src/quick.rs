@@ -45,10 +45,12 @@ pub struct QuickOpen {
     /// The question being answered, or answered in `hits`.
     asked: Option<String>,
     asking: CancelOnDrop,
-    hits: Vec<u32>,
+    /// The last answer, with its question.
+    hits: Option<(String, Vec<u32>)>,
     /// What is shown while nothing is asked.
     first: Vec<u32>,
     recent: Vec<PathBuf>,
+    /// The files are listed, and `first` is made of them.
     seen: bool,
     _listing: CancelOnDrop,
 }
@@ -79,7 +81,7 @@ impl QuickOpen {
             query: String::new(),
             asked: None,
             asking: CancelOnDrop::default(),
-            hits: Vec::new(),
+            hits: None,
             first: Vec::new(),
             recent,
             seen: false,
@@ -87,29 +89,36 @@ impl QuickOpen {
         }
     }
 
+    fn listed(&self) -> Option<&Listed> {
+        self.shared.listed.get().filter(|_| self.seen)
+    }
+
     /// The top of the project, once its files are listed.
     pub fn root(&self) -> Option<&Path> {
-        self.shared.listed.get().map(|listed| &*listed.root)
+        self.listed().map(|listed| &*listed.root)
     }
 
     /// How many files there are, once listed. [`MAX_FILES`] means that there may be more.
     pub fn count(&self) -> Option<usize> {
-        self.shared.listed.get().map(|listed| listed.paths.len())
+        self.listed().map(|listed| listed.paths.len())
     }
 
     /// Looks for `query`. The rows stay those of the last question until this one is answered.
     pub fn ask(&mut self, query: &str) {
         query.trim().clone_into(&mut self.query);
+        if self.query.is_empty() {
+            // What comes next has nothing to do with it.
+            (self.asked, self.hits) = (None, None);
+        }
         self.go_on();
     }
 
     /// Takes in what is new. True when the rows may have changed.
     pub fn poll(&mut self) -> bool {
-        let listed = self.shared.listed.get().is_some() && !std::mem::replace(&mut self.seen, true);
         let Some(all) = self.shared.listed.get() else {
-            self.seen = false;
             return false;
         };
+        let listed = !std::mem::replace(&mut self.seen, true);
         if listed {
             self.first = first(all, &self.recent);
         }
@@ -117,16 +126,13 @@ impl QuickOpen {
         let answer = lock(&self.shared.answer).take();
         let answer = answer.filter(|(query, _)| self.asked.as_ref() == Some(query));
         let answered = answer.is_some();
-        if let Some((_, hits)) = answer {
-            self.hits = hits;
-        }
+        self.hits = answer.or_else(|| self.hits.take());
         listed || answered
     }
 
     /// Starts the work on the question typed, unless that is under way or done.
     fn go_on(&mut self) {
-        let ready = self.shared.listed.get().is_some();
-        if !ready || self.query.is_empty() || self.asked.as_ref() == Some(&self.query) {
+        if !self.seen || self.query.is_empty() || self.asked.as_ref() == Some(&self.query) {
             return;
         }
         self.asked = Some(self.query.clone());
@@ -153,13 +159,12 @@ impl QuickOpen {
 
     /// The paths to show, from the project's top, best first.
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &Path> {
-        let paths = self.shared.listed.get().map(|listed| &listed.paths);
+        let paths = self.listed().map(|listed| &listed.paths);
         let rows = if self.query.is_empty() {
-            &self.first
+            self.first.as_slice()
         } else {
-            &self.hits
+            self.hits.as_ref().map_or(&[][..], |(_, hits)| hits)
         };
-        let rows = if paths.is_some() { &**rows } else { &[] };
         rows.iter()
             .map(move |row| paths.map_or(Path::new(""), |paths| paths.get(*row)))
     }
@@ -169,7 +174,9 @@ impl QuickOpen {
         match self.count() {
             None => "Listing the project's files…",
             Some(0) => "No files in this project",
-            Some(_) => "No file by that name",
+            Some(_) if self.hits.is_some() => "No file by that name",
+            // The answer is on its way.
+            Some(_) => "",
         }
     }
 }

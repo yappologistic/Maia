@@ -24,6 +24,12 @@ pub fn columns_of(text: &str) -> usize {
     }
 }
 
+/// Whether `mark` is not seen and has what follows it run the other way. Letters that are written
+/// from right to left do so by themselves.
+pub fn turns(mark: char) -> bool {
+    matches!(mark, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// What is searched for. ASCII letters match in either case, unless it was asked to be exact.
 #[derive(Clone, Debug)]
 pub struct Needle {
