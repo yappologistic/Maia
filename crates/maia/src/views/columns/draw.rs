@@ -167,7 +167,7 @@ fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
 fn short_word(app: &App, tab: &Tab) -> Option<El> {
     let what = match &tab.trouble {
         Some(Trouble::Said(why)) => why.clone(),
-        _ => Nothing::of(tab)?.title,
+        _ => Nothing::of(app, tab)?.title,
     };
     let ink = app.look.colors.quiet;
     let word = words(what, style::META, ink).align(Align::Center).w_full();
