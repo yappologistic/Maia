@@ -13,11 +13,6 @@ impl Marks {
         Self::default()
     }
 
-    /// Every number below `end`.
-    pub fn up_to(end: u32) -> Self {
-        (0..end).collect()
-    }
-
     fn at(id: u32) -> (usize, u64) {
         (id as usize / 64, 1 << (id % 64))
     }
@@ -125,6 +120,6 @@ mod tests {
         assert!(marks.remove(64) && !marks.remove(64) && !marks.remove(9_999));
         assert!(marks.has(200) && !marks.has(64) && !marks.has(9_999));
         assert_eq!(marks.len(), 2);
-        assert_eq!(Marks::up_to(130).iter().count(), 130);
+        assert_eq!((0..130).collect::<Marks>().iter().count(), 130);
     }
 }

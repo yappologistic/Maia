@@ -42,7 +42,7 @@ pub enum SortKey {
 
 impl SortKey {
     /// Whether the largest or newest comes first when this is first chosen.
-    pub fn starts_descending(self) -> bool {
+    fn starts_descending(self) -> bool {
         !matches!(
             self,
             Self::Name | Self::Type | Self::Original | Self::Tags | Self::Colour

@@ -48,7 +48,7 @@ impl Id {
 
     /// Whether it is a folder that the system or the person cannot do without: the system's own,
     /// those that hold everybody's programs and files, and the person's home with all it is in.
-    pub fn is_needed(&self) -> bool {
+    fn is_needed(&self) -> bool {
         static NEEDED: LazyLock<Vec<Id>> = LazyLock::new(needed);
         NEEDED.contains(self)
     }

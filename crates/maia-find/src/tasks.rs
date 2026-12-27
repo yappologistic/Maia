@@ -117,7 +117,7 @@ pub fn detect(start: &Path, home: &Path) -> Vec<Group> {
 }
 
 /// The groups of the manifests in `folder`.
-pub fn detect_in(folder: &Path) -> Vec<Group> {
+fn detect_in(folder: &Path) -> Vec<Group> {
     let mut groups = Vec::new();
     let mut add = |source: String, tasks: List| {
         if !tasks.0.is_empty() {
