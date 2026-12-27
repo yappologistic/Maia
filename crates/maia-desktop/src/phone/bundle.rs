@@ -1,8 +1,9 @@
 //! A folder as a zip, written while it is sent.
 
-use std::fs;
+use std::ffi::OsString;
+use std::fs::{self, Metadata};
 use std::io::{self, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -72,6 +73,25 @@ fn over() -> io::Error {
     io::ErrorKind::ConnectionAborted.into()
 }
 
+/// What it is in a zip; `None` for a pipe and the like, which has no content to send.
+fn kind_of(about: &Metadata) -> Option<Kind> {
+    if about.is_dir() {
+        Some(Kind::Folder)
+    } else if about.is_symlink() {
+        Some(Kind::Link)
+    } else {
+        about.is_file().then_some(Kind::File)
+    }
+}
+
+/// The names in `folder`, the last one first.
+fn names_in(folder: &Path) -> Vec<OsString> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut names: Vec<_> = entries.map(|entry| entry.file_name()).collect();
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    names
+}
+
 impl Bundle {
     /// Looks at all that is in the folder of `item`. With `clean`, its pictures go in without
     /// their place; it fails when one cannot be cleaned, or the sharing ended.
@@ -97,21 +117,12 @@ impl Bundle {
                 fs::symlink_metadata(&path)
             };
             let Ok(about) = about else { continue };
-            let kind = if about.is_dir() {
-                Kind::Folder
-            } else if about.is_symlink() {
-                Kind::Link
-            } else if about.is_file() {
-                Kind::File
-            } else {
+            let Some(kind) = kind_of(&about) else {
                 continue;
             };
             if kind == Kind::Folder {
                 name.push(b'/');
-                let entries = fs::read_dir(&path).into_iter().flatten().flatten();
-                let mut names: Vec<_> = entries.map(|entry| entry.file_name()).collect();
-                names.sort_unstable_by(|a, b| b.cmp(a));
-                waiting.extend(names.into_iter().map(|inner| {
+                waiting.extend(names_in(&path).into_iter().map(|inner| {
                     let within = [&name, inner.as_encoded_bytes()].concat();
                     (path.join(inner), within)
                 }));
