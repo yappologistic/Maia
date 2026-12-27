@@ -310,6 +310,8 @@ fn what_is_chosen_is_shared_and_ignored() {
     );
     assert_eq!(stage.said(), "Copied 1 file as code blocks");
     stage.run(Command::GitIgnore);
+    let said = stage.said();
+    assert!(said.contains("git still tracks README.md"), "{said}");
     let lines = || std::fs::read_to_string(stage.path("harbor/.gitignore")).unwrap();
     assert!(lines().contains("/README.md"));
     stage.run(Command::GitIgnoreExt);
