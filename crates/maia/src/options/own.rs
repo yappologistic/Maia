@@ -99,11 +99,11 @@ fn desktop(app: &App) -> Option<&Standing> {
     app.setup.known.as_ref().map(|known| &known.desktop)
 }
 
-/// Does what the option is there for.
-pub fn act(app: &mut App, own: Own, tx: &mut Tx) {
+/// Does what the option is there for, which was found by `typed`.
+pub fn act(app: &mut App, own: Own, typed: &str, tx: &mut Tx) {
     match own {
         Own::Theme => {
-            let themes = Themes::open(app);
+            let themes = Themes::finding(app, typed);
             app.show_over(themes);
         }
         Own::Actions => {
@@ -215,8 +215,8 @@ fn pair(first: Button<'_>, second: Button<'_>) -> El {
 /// What is pressed for an option.
 fn presses(own: Own) -> impl Fn(&mut App, &mut Tx) {
     move |app: &mut App, tx: &mut Tx| {
-        app.in_dialog(|_: &mut Options, app| {
-            act(app, own, tx);
+        app.in_dialog(|it: &mut Options, app| {
+            act(app, own, &it.find.text, tx);
             News::Some
         });
     }

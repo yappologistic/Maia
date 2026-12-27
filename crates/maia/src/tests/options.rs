@@ -160,6 +160,31 @@ fn the_keys_of_every_command_are_a_press_away() {
 }
 
 #[test]
+fn the_name_of_a_theme_typed_in_options_leads_to_it() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Options);
+    stage.write("tokyo");
+    stage.press("enter");
+    let themes = stage
+        .app()
+        .dialog_ref::<crate::options::themes::Themes>()
+        .is_some();
+    assert!(themes);
+    assert!(
+        stage
+            .labels("option")
+            .iter()
+            .all(|name| name.contains("Tokyo"))
+    );
+    stage.press("escape");
+    // What is in no name of a theme opens all of them.
+    stage.press("ctrl a");
+    stage.write("colour theme");
+    stage.press("enter");
+    assert!(stage.labels("option").len() > 5);
+}
+
+#[test]
 fn themes_are_tried_by_arrows_kept_by_return_and_left_by_escape() {
     let mut stage = Stage::new(&["a.txt"]);
     let was = stage.app().look.colors;
