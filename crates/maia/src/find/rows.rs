@@ -2,7 +2,7 @@
 //! and how a row of it looks.
 
 use maia_fs::fuzzy::Needle;
-use maia_ui::{Inks, Look, hint, line, live_text, style};
+use maia_ui::{Inks, Look, line, live_text, style};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
@@ -184,15 +184,6 @@ pub fn status(look: &Look, words: impl Into<String>) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-}
-
-/// What keys do, for the right of the foot; nothing in a window that is too narrow.
-pub fn hints(look: &Look, wide: f32, hints: &[(&[&str], &str)]) -> Vec<El> {
-    if wide < NARROW {
-        return Vec::new();
-    }
-    let hints = hints.iter().map(|(keys, does)| hint(look, keys, does));
-    hints.collect()
 }
 
 /// Words in place of the rows.
