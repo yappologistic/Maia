@@ -30,6 +30,17 @@ pub struct Described {
     pub command: Vec<OsString>,
 }
 
+/// A program that a desktop entry from elsewhere starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Foreign {
+    /// What it calls itself.
+    pub name: String,
+    /// What runs.
+    pub command: String,
+    /// The entry as it was read, so that this runs and not what it says by then.
+    pub application: Application,
+}
+
 /// Starts applications. What it starts outlives Maia. Its methods read files and may ask the
 /// bus, so they are for a worker; an error is words for the person.
 #[derive(Clone, Debug)]
@@ -165,26 +176,53 @@ impl Launcher {
         }
     }
 
-    /// Starts what a desktop entry is about. One that came from elsewhere must be marked as
-    /// executable: it can run anything while its icon and name say something else.
-    fn open_entry(&self, path: &Path, token: Option<&str>) -> Result<(), String> {
+    /// The program that the desktop entry at `path` starts, when it is not one of those that are
+    /// installed: it can run anything while its icon and name say something else, so whoever opens
+    /// it is asked first. It must be marked as executable too, or [`Launcher::open`] says why not.
+    pub fn foreign(&self, path: &Path) -> Option<Foreign> {
         use std::os::unix::fs::PermissionsExt;
-        let installed = self
-            .folders
-            .all_data()
-            .any(|data| path.starts_with(data.join("applications")));
-        let marked = path
-            .metadata()
-            .is_ok_and(|about| about.permissions().mode() & 0o100 != 0);
+        let is_marked = |path: &Path| {
+            path.metadata()
+                .is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o100 != 0)
+        };
+        if path.extension()? != "desktop" || self.is_installed(path) || !is_marked(path) {
+            return None;
+        }
+        let Some(Entry::Application(mut application)) = self.entry(path) else {
+            return None;
+        };
+        // Over the bus something else could start than what the person is shown.
+        application.on_bus = false;
+        let command = commands(&application, &[]).into_iter().next()?;
+        let words: Vec<_> = command.iter().map(|it| it.to_string_lossy()).collect();
+        Some(Foreign {
+            name: application.name.clone(),
+            command: words.join(" "),
+            application,
+        })
+    }
+
+    fn is_installed(&self, path: &Path) -> bool {
+        let mut data = self.folders.all_data();
+        data.any(|data| path.starts_with(data.join("applications")))
+    }
+
+    fn entry(&self, path: &Path) -> Option<Entry> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        match Entry::read(path, &name, &self.session, &self.tools) {
+        Entry::read(path, &name, &self.session, &self.tools)
+    }
+
+    /// Starts what a desktop entry is about, for one that is installed.
+    fn open_entry(&self, path: &Path, token: Option<&str>) -> Result<(), String> {
+        match self.entry(path) {
             Some(Entry::Link(address)) if is_web(&address) => self.open_address(&address, token),
             Some(Entry::Link(_)) => Err("The link leads to no web page".into()),
-            Some(Entry::Application(application)) if installed || marked => {
+            Some(Entry::Application(application)) if self.is_installed(path) => {
                 self.start(&application, &[], path.parent(), token)
             }
             Some(Entry::Application(application)) => Err(format!(
-                "This starts “{}”. Make it executable if you trust it",
+                "This starts “{}”, which is not installed. If you trust it, make it executable and \
+                 open it from its folder",
                 application.name
             )),
             None => Err("This starts nothing that is installed".into()),
