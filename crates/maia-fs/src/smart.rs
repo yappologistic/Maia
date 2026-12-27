@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::paths;
+use maia_base::{paths, people};
 use serde::{Deserialize, Serialize};
 
 use crate::facts::{self, Facts, Nothing};
@@ -16,7 +16,6 @@ use crate::look::{GroupBy, SortKey, ViewSettings};
 use crate::query::{Filter, Search, With, parse};
 use crate::tags::{self, Tags};
 use crate::walk::Folder;
-use maia_base::people;
 
 /// A search that is kept, as it is written in the person's data.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

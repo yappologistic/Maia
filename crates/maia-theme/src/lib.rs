@@ -131,16 +131,11 @@ impl Theme {
         ] = self.colors.map(Color::srgb);
         let (dark, strong) = (self.is_dark(), self.is_strong());
         let share = |light: f32, night: f32| if dark { night } else { light };
-        // What the sheet lies on: a step darker than the darkest of the theme's own grounds, so
-        // that the sheet's edge is seen without a line around it.
-        let mut desk = sidebar;
-        if contrast(desk, list) < 1.05 && !strong {
-            desk = if dark {
-                desk.mix(Color::BLACK, 0.3)
-            } else {
-                between(desk, ink, 0.04)
-            };
-        }
+        let desk = if strong {
+            sidebar
+        } else {
+            below_sheet(sidebar, list, ink, dark)
+        };
         let grounds = [desk, list, raised, window];
         let ink = readable(ink, &grounds, READABLE, dark);
         let quiet = readable(quiet, &grounds, READABLE, dark);
@@ -150,18 +145,6 @@ impl Theme {
             list
         } else {
             raised
-        };
-        let on = |fill: Color, own: Color| {
-            let own = if contrast(fill, own) >= READABLE {
-                own
-            } else {
-                Color::WHITE
-            };
-            if contrast(fill, own) >= READABLE {
-                own
-            } else {
-                darkest(fill)
-            }
         };
         let on_selected = on(selected, ink);
         let line = if strong {
@@ -446,8 +429,28 @@ fn marked(field: Color, accent: Color, ink: Color) -> Color {
     fill
 }
 
+/// What the sheet, which is `list`, lies on: `own`, or a step darker where the edge of the sheet
+/// would not be seen without a line around it.
+fn below_sheet(own: Color, list: Color, ink: Color, dark: bool) -> Color {
+    if contrast(own, list) >= 1.05 {
+        own
+    } else if dark {
+        own.mix(Color::BLACK, 0.3)
+    } else {
+        between(own, ink, 0.04)
+    }
+}
+
+/// The colour of text on `fill`: `own` if it can be read there, else white, else what is read best.
+fn on(fill: Color, own: Color) -> Color {
+    [own, Color::WHITE]
+        .into_iter()
+        .find(|ink| contrast(fill, *ink) >= READABLE)
+        .unwrap_or_else(|| black_or_white(fill))
+}
+
 /// Black or white, whichever is read better on `fill`.
-fn darkest(fill: Color) -> Color {
+fn black_or_white(fill: Color) -> Color {
     if contrast(fill, Color::BLACK) > contrast(fill, Color::WHITE) {
         Color::BLACK
     } else {

@@ -1,7 +1,7 @@
 //! Folders as Maia sees them: read quickly, kept small, sorted, grouped, searched and watched.
 //!
 //! * [`walk`] visits every folder below one, on several threads; [`gather`] reads places with it.
-//! * [`listing::Listing`] holds what was read, in columns: a few dozen bytes an item.
+//! * [`listing::Listing`] holds what was read, in a few dozen bytes an item.
 //! * [`view`] turns a listing into the rows shown: what is hidden, the filter, the order, groups
 //!   and the unfolded tree. It is a pure function, so a big one runs on a worker.
 //! * [`query`] is the language of the filter and of smart folders, [`fuzzy`] its matcher.

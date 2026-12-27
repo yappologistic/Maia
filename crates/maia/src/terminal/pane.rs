@@ -368,10 +368,6 @@ fn turned(app: &mut App, wheel: WheelEvent, tx: &mut Tx) -> bool {
         None => wheel.unrouted_dy.unwrap_or(wheel.dy) / cell[1],
     };
     terminal.turned += far;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "rows of a turn of the wheel"
-    )]
     let rows = terminal.turned.trunc() as isize;
     if rows == 0 {
         tx.live_only();

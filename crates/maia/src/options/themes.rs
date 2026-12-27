@@ -374,11 +374,6 @@ impl Dialog for Themes {
         let (wide, _) = cx.window_size();
         let whole = SIZE[0].min(wide - 48.0);
         let room = whole - 32.0;
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a few cards, never fewer than one"
-        )]
         let fit = ((room + GAP) / (CARD[0] + GAP)).max(1.0) as usize;
         self.wide.set(fit);
         let above = rune::row()

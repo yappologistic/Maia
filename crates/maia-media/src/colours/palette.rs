@@ -220,7 +220,7 @@ fn colourful((_, saturation, light): (f32, f32, f32)) -> f32 {
 
 /// The number a picture sorts by: the hue of the most colourful of its larger colours, from
 /// red to violet, light before dark. Those without a colour come last, from white to black.
-pub fn sort_number(palette: &[Share]) -> u64 {
+pub(crate) fn sort_number(palette: &[Share]) -> u64 {
     /// Before every number of a picture without a colour.
     const GREY: u64 = 1 << 32;
     let darkness = |light: f32| ((1.0 - light) * 999.0) as u64;

@@ -102,7 +102,7 @@ pub fn taken_key(seconds: i64) -> u64 {
 }
 
 /// The moment again.
-pub fn taken_seconds(key: u64) -> i64 {
+pub(crate) fn taken_seconds(key: u64) -> i64 {
     (key ^ (1 << 63)).cast_signed()
 }
 
@@ -113,7 +113,7 @@ pub struct Nothing;
 impl Facts for Nothing {}
 
 /// What the filter by type calls the item's type.
-pub fn full_type(facts: &dyn Facts, item: &Item<'_>) -> String {
+pub(crate) fn full_type(facts: &dyn Facts, item: &Item<'_>) -> String {
     item.special()
         .map_or_else(|| facts.type_name(item), str::to_owned)
 }
@@ -121,7 +121,7 @@ pub fn full_type(facts: &dyn Facts, item: &Item<'_>) -> String {
 /// Something worked out from an item's type, once for each type rather than for each item. There
 /// are few types, and asking for one is slow.
 #[derive(Debug)]
-pub struct ByType<T> {
+pub(crate) struct ByType<T> {
     /// By extension: what holds for folders, for programs, and for other files.
     known: HashMap<Box<[u8]>, [Option<T>; 3]>,
 }
@@ -139,7 +139,7 @@ impl<T: Clone> ByType<T> {
     const MOST: usize = 4_096;
 
     /// What `work_out` gives for the item, or gave for one of the same type.
-    pub fn of(&mut self, item: &Item<'_>, facts: &dyn Facts, work_out: impl Fn() -> T) -> T {
+    pub(crate) fn of(&mut self, item: &Item<'_>, facts: &dyn Facts, work_out: impl Fn() -> T) -> T {
         if facts.is_named(item.name()) || item.special().is_some() {
             return work_out();
         }

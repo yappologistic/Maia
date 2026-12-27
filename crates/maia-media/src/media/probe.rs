@@ -73,7 +73,7 @@ struct Stream {
 }
 
 /// Reads the answer of `ffprobe -of flat`: lines of `name="value"`.
-pub fn parse_probe(said: &[u8]) -> Option<Probe> {
+pub(crate) fn parse_probe(said: &[u8]) -> Option<Probe> {
     let said = String::from_utf8_lossy(said);
     let mut probe = Probe::default();
     let mut streams: Vec<Stream> = vec![];

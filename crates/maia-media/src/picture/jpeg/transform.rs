@@ -126,8 +126,8 @@ fn four(block: &[i16; 64], factors: &[f32; 64], out: &mut [u8], stride: usize) {
             *value = f32::from(level) * factor;
         }
     }
-    let lines = turn4(&pass4(&lines));
-    let lines = turn4(&pass4(&lines));
+    let lines = turned(&pass4(&lines));
+    let lines = turned(&pass4(&lines));
     for (line, out) in lines.iter().zip(out.chunks_mut(stride.max(4))) {
         if let Some(out) = out.first_chunk_mut::<4>() {
             *out = line.map(byte);
@@ -159,20 +159,6 @@ fn pass4(lines: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
     out
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    reason = "all lengths are in the types, and no index reaches them"
-)]
-fn turn4(lines: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    let mut out = [[0.0; 4]; 4];
-    for (row, line) in lines.iter().enumerate() {
-        for (out, &value) in out.iter_mut().zip(line) {
-            out[row] = value;
-        }
-    }
-    out
-}
-
 fn eight(block: &[i16; 64], factors: &[f32; 64], out: &mut [u8], stride: usize) {
     let mut lines = [[0.0_f32; 8]; 8];
     let rows = block
@@ -185,8 +171,8 @@ fn eight(block: &[i16; 64], factors: &[f32; 64], out: &mut [u8], stride: usize) 
             *value = f32::from(level) * factor;
         }
     }
-    let lines = turn8(&pass8(&lines));
-    let lines = turn8(&pass8(&lines));
+    let lines = turned(&pass8(&lines));
+    let lines = turned(&pass8(&lines));
     for (line, out) in lines.iter().zip(out.chunks_mut(stride.max(8))) {
         if let Some(out) = out.first_chunk_mut::<8>() {
             *out = line.map(byte);
@@ -194,12 +180,13 @@ fn eight(block: &[i16; 64], factors: &[f32; 64], out: &mut [u8], stride: usize) 
     }
 }
 
+/// Rows as columns.
 #[expect(
     clippy::indexing_slicing,
     reason = "all lengths are in the types, and no index reaches them"
 )]
-fn turn8(lines: &[Line; 8]) -> [Line; 8] {
-    let mut out = [[0.0; 8]; 8];
+fn turned<const N: usize>(lines: &[[f32; N]; N]) -> [[f32; N]; N] {
+    let mut out = [[0.0; N]; N];
     for (row, line) in lines.iter().enumerate() {
         for (out, &value) in out.iter_mut().zip(line) {
             out[row] = value;

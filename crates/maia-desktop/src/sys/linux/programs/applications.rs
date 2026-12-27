@@ -84,7 +84,7 @@ impl Applications {
     /// The applications that open files of type `mime`, the default first: defaults, then what
     /// the person added, then what the applications say of themselves. The same for what the
     /// type is a kind of comes after, so a text editor is there for every source file.
-    pub fn that_open(&self, mime: &str, types: &Types) -> Vec<&Application> {
+    pub(crate) fn that_open(&self, mime: &str, types: &Types) -> Vec<&Application> {
         let mut found = Found {
             of: self,
             seen: HashSet::new(),
@@ -105,7 +105,7 @@ impl Applications {
     }
 
     /// The application that opens files of type `mime`.
-    pub fn default_for(&self, mime: &str, types: &Types) -> Option<&Application> {
+    pub(crate) fn default_for(&self, mime: &str, types: &Types) -> Option<&Application> {
         self.that_open(mime, types).into_iter().next()
     }
 

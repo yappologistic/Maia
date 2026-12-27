@@ -3,6 +3,7 @@ use std::sync::Arc;
 use maia_base::Wake;
 use maia_base::tool::Tools;
 
+use super::palette::sort_number;
 use super::*;
 use crate::picture::encode_png;
 use crate::pixels::Pixels;

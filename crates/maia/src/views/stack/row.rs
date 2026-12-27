@@ -52,7 +52,6 @@ impl Row {
 
     /// The upper left corner of the card that stands `from` places from the one that is out:
     /// before it when that is negative.
-    #[expect(clippy::cast_precision_loss, reason = "a few cards")]
     pub fn place(&self, from: isize) -> [f32; 2] {
         let inwards = match from {
             0 => return self.out,
@@ -77,7 +76,6 @@ impl Row {
 
 /// How far a card has sunk into the ground, from 0 to 1: those behind over a long way, the few in
 /// front soon, so that they do not pile up before the one that is out.
-#[expect(clippy::cast_precision_loss, reason = "a few cards")]
 pub fn sunk(from: isize) -> f32 {
     if from > 0 {
         smooth((from as f32 - 10.0) / 16.0)

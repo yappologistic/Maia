@@ -69,10 +69,6 @@ impl SpaceUsed {
             }
             Piece::Others => (format!("{} more", say::number(rest.0 as u64)), rest.1),
         };
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "it is written as whole percents"
-        )]
         let share = percent(size as f32 / self.space.total().max(1) as f32);
         let row = match piece {
             Piece::Row(row) => Some(row),

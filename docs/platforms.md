@@ -70,7 +70,7 @@ well on a system is not on screen there:
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| Programs that open files from strangers are kept from your other files and the network | no, so Maia does not start them | yes | yes, with bubblewrap |
+| Programs that open files from strangers are kept from the network and from changing your files | no, so Maia does not start them | yes | yes, from Linux 5.19 on; before that only from the network |
 | Films and music beside the list | no, for that reason; Enter opens them in your player | with ffmpeg | with ffmpeg |
 | Looking into the trash, putting back any item, emptying it | the Recycle Bin of Windows opens | the Trash of macOS opens | in Maia |
 | Undo of deleting | yes | yes | yes |

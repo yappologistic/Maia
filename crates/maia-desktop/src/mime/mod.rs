@@ -9,7 +9,7 @@ use std::collections::HashMap;
 pub use crate::sys::programs::{
     Application, Applications, Catalogue, Described, Foreign, Launcher,
 };
-pub use types::{Shape, Types, short_kind};
+pub use types::{Shape, Types};
 
 /// Where each of `programs` comes from when another has the same name, which tells them apart.
 pub fn origins(programs: &[&Application]) -> Vec<Option<String>> {

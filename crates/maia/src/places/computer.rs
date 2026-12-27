@@ -25,11 +25,6 @@ pub fn room_meter(look: &Look, [total, free]: [u64; 2], fine: Color) -> Option<E
     if total == 0 {
         return None;
     }
-    #[expect(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        reason = "it is drawn a few hundred points wide"
-    )]
     let used = (total.saturating_sub(free) as f64 / total as f64) as f32;
     let color = match used {
         FULL.. => look.colors.danger,
