@@ -1,6 +1,7 @@
 //! The branch at the foot of a panel, and what git is doing there.
 
 use maia_base::say;
+use maia_git::act::Doing;
 use maia_git::status::Status;
 use maia_ui::{icons, line, spinner, style};
 use rune::{El, Tx};
@@ -61,13 +62,15 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
         none if none.is_empty() => "Branches".to_owned(),
         some => some,
     };
-    let sign = if app.git.changes.is_busy(status.root()) {
+    let is_busy = app.git.changes.is_busy(status.root());
+    let sign = if is_busy {
         spinner(look, 12.0, c.quiet)
     } else {
         rune::icon(&icons::GIT_BRANCH, 13.0).color(c.quiet)
     };
     let name = branch_name(status);
     let shown = doing.unwrap_or(name).to_owned();
+    let stopped = status.stopped().filter(|_| !is_busy).map(Doing::label);
     let id = panel.id;
     let chip = rune::row()
         .key(branch_key(id))
@@ -84,8 +87,15 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
                 .shrink()
                 .min_w(0.0),
         )
+        .children(stopped.map(|what| line(what, style::META, c.warn)))
         .children((!counts.is_empty()).then(|| line(counts.clone(), style::META, c.ink)));
-    let label = format!("{shown} {counts}, {told}");
+    let said = [Some(shown.as_str()), stopped, Some(counts.as_str())];
+    let said: Vec<&str> = said
+        .into_iter()
+        .flatten()
+        .filter(|it| !it.is_empty())
+        .collect();
+    let label = format!("{}, {told}", said.join(" "));
     let chip = look.told(look.answers(chip, None), &told, &[]).label(label);
     Some(chip.on_press(move |app: &mut App, tx: &mut Tx| {
         app.panels.focus(id);

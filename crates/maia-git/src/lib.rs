@@ -22,6 +22,7 @@ mod hash;
 pub mod history;
 mod hooks;
 pub mod job;
+mod locks;
 mod paths;
 pub mod people;
 mod reach;
@@ -36,5 +37,6 @@ mod words;
 pub mod work;
 
 pub use guard::{OwnProgram, Runs};
+pub use locks::OldLock;
 pub use repository::Repository;
 pub use versions::Versions;

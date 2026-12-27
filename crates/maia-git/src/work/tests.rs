@@ -104,6 +104,33 @@ fn before_the_first_commit_everything_is_new() {
 }
 
 #[test]
+fn a_lock_that_a_git_left_behind_is_told_of_and_left_alone() {
+    let at = Fixture::new();
+    at.commit("a.txt", "a\n", "Start");
+    at.write("a.txt", "b\n");
+    let path = at.root().join(".git").join("index.lock");
+    let lock = std::fs::File::create(&path).unwrap();
+    let stage = || {
+        let op = Op::Stage(vec!["a.txt".into()]);
+        run(&at.repository(), &op, &[], &|_| Ok(())).unwrap_err()
+    };
+    // It is there for a moment whenever a git is at work.
+    assert_eq!(read(&at).lock, None);
+    let said = stage().to_string();
+    assert!(said.starts_with("Another git is at work"), "{said}");
+    let hours = std::time::Duration::from_hours(3);
+    lock.set_modified(std::time::SystemTime::now() - hours)
+        .unwrap();
+    let known = read(&at).lock.expect("it is told of");
+    assert_eq!(known.path(), path);
+    let said = stage().to_string();
+    assert!(said.contains("index.lock is from 3 hours ago"), "{said}");
+    assert!(path.exists());
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(read(&at).lock, None);
+}
+
+#[test]
 fn a_file_in_conflict_shows_its_two_sides() {
     let at = Fixture::new();
     at.commit("a.txt", "base\n", "Start");

@@ -272,11 +272,11 @@ impl Changes {
         self.lines.iter().position(is_it)
     }
 
-    /// Whether nothing is changed and nothing was stopped part way.
+    /// Whether nothing is changed, and nothing was stopped part way or stands in the way.
     pub fn is_clean(&self) -> bool {
         self.page
             .work()
-            .is_some_and(|work| work.is_empty() && work.doing.is_none())
+            .is_some_and(|work| work.is_empty() && work.doing.is_none() && work.lock.is_none())
     }
 
     /// Whether there is nothing to list or to commit, so that one thing is said of all.

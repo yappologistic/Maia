@@ -66,7 +66,10 @@ impl Changes {
                 has_commit.then_some(amend),
             ));
         }
-        let above = self.stopped(app, id).into_iter();
+        let above = self
+            .locked(app, id)
+            .into_iter()
+            .chain(self.stopped(app, id));
         // No commit can be made of files in conflict, so there is more room for these.
         let above = above.chain((!self.is_in_conflict()).then(|| self.message(app, id)));
         let files = scrolled(id);
