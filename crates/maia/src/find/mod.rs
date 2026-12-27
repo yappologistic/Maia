@@ -183,7 +183,7 @@ impl App {
         if !tab.is_real() || self.is_trash(tab) {
             return None;
         }
-        let targets = tab.choice.targets(&tab.view);
+        let targets = tab.meant();
         let [id] = targets.as_slice() else {
             return None;
         };

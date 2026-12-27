@@ -60,7 +60,7 @@ impl App {
             Command::ContextMenu => {
                 let tab = self.tab();
                 let chosen = if tab.shows_choice() {
-                    tab.choice.targets(&tab.view)
+                    tab.meant()
                 } else {
                     Vec::new()
                 };

@@ -229,17 +229,11 @@ impl App {
             .command(self, Command::AddressBar, Some(sign(Command::AddressBar)))
             .line(
                 Item::act("Short Path").turned(self.settings.compact_paths),
-                |app, _| {
-                    app.settings.compact_paths = !app.settings.compact_paths;
-                    app.keep_settings();
-                },
+                |app, _| app.change(|settings| &mut settings.compact_paths),
             )
             .line(
                 Item::act("Folders as Buttons").turned(self.settings.breadcrumbs),
-                |app, _| {
-                    app.settings.breadcrumbs = !app.settings.breadcrumbs;
-                    app.keep_settings();
-                },
+                |app, _| app.change(|settings| &mut settings.breadcrumbs),
             );
         self.open_menu(lines, None, tx);
     }
