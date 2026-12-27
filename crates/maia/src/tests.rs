@@ -117,6 +117,15 @@ impl Stage {
         Self::with(size, files, |around, home| App::open(around, &[home]))
     }
 
+    /// The same, where the home folder is on a disk that can have no trash.
+    pub fn without_trash(files: &[&str]) -> Self {
+        Self::with((1000.0, 700.0), files, |around, home| {
+            let trash = around.config.with_file_name("trash");
+            let bin = maia_ops::Trash::missing_at(&trash, std::slice::from_ref(&home));
+            App::open(Surroundings { bin, ..around }, &[home])
+        })
+    }
+
     /// The same, after `prepare` has put more in the folder that everything is in.
     pub fn prepared(size: (f32, f32), files: &[&str], prepare: impl FnOnce(&Path)) -> Self {
         Self::with(size, files, |around, home| {
@@ -164,9 +173,9 @@ impl Stage {
             tools: Tools::stand_ins(&at("tools")),
             shell: maia_term::Program::new(maia_testkit::shell()),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
-            cache: home.join(".cache"),
-            ours: home.join(".cache/maia"),
-            thumbnails: home.join(".cache/thumbnails"),
+            cache: at("cache"),
+            ours: at("cache/maia"),
+            thumbnails: at("cache/thumbnails"),
             config: at("config"),
             data: at("data"),
             state: at("state"),

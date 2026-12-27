@@ -1,5 +1,6 @@
 use std::fs;
 
+use maia_config::Command;
 use maia_ops::{Task, Transfer};
 
 use super::*;
@@ -60,7 +61,7 @@ fn each_answer_does_what_it_says_and_undo_takes_all_back() {
     assert_eq!(it.sizes(), [OLD[0], OLD[1], NEW[2]]);
     assert_eq!(it.size("Garden plan (1).pdf"), NEW[0]);
     assert_eq!(it.0.trashed(), 1, "what was replaced is not in the trash");
-    it.0.run(maia_config::Command::Undo);
+    it.0.run(Command::Undo);
     assert_eq!(it.sizes(), OLD);
     assert_eq!(it.size("Garden plan (1).pdf"), None);
 }
@@ -206,7 +207,7 @@ fn copies_while(writes: impl FnOnce(&mut Stage)) -> Stage {
 
 #[test]
 fn it_does_not_take_the_keyboard_from_a_field() {
-    let mut stage = copies_while(|stage| stage.run(maia_config::Command::FocusFilter));
+    let mut stage = copies_while(|stage| stage.run(Command::FocusFilter));
     assert!(stage.shows("A job has a question about “a.txt”"));
     assert!(!stage.shows("Keep Both"));
     stage.write("birds");
@@ -229,12 +230,56 @@ fn it_does_not_take_the_keyboard_from_a_field() {
 fn it_does_not_take_the_keyboard_from_the_terminal() {
     let mut stage = copies_while(|stage| {
         stage.terminal_prints("");
-        stage.run(maia_config::Command::TerminalPanel);
+        stage.run(Command::TerminalPanel);
     });
     stage.write("rks");
     stage.pause();
     assert!(!stage.shows("Keep Both"));
     assert_eq!(stage.app().jobs.running.len(), 1);
-    stage.run(maia_config::Command::TerminalPanel);
+    stage.run(Command::TerminalPanel);
     stage.sees("Keep Both");
+}
+
+#[test]
+fn without_a_trash_a_question_says_that_what_is_replaced_is_gone() {
+    let mut stage = Stage::without_trash(&["there/a.txt", "from/a.txt"]);
+    fs::write(stage.path("from/a.txt"), "new").unwrap();
+    let task = Task::Copy(Transfer {
+        otherwise: Conflict::Ask,
+        ..Transfer::new(vec![stage.path("from/a.txt")], stage.path("there"))
+    });
+    stage.window.update(|app, _| app.start(task, None));
+    stage.wait_until(|stage| stage.shows("“a.txt” is already there"));
+    assert!(stage.shows(GONE_FOR_GOOD) && !stage.shows("goes to"));
+    // The card of the job answers too, and says the same.
+    stage.press("escape");
+    stage.run(Command::Transfers);
+    assert!(stage.shows(GONE_FOR_GOOD));
+    stage.pause();
+    stage.click("job/1/Replace");
+    stage.rest();
+    let now = fs::read_to_string(stage.path("there/a.txt"));
+    assert_eq!(now.unwrap(), "new");
+}
+
+#[test]
+fn a_job_that_replaces_without_asking_asks_where_there_is_no_trash() {
+    let mut stage = Stage::without_trash(&["a.txt", "b.txt"]);
+    fs::write(stage.path("b.txt"), "earlier").unwrap();
+    let old = fs::read_to_string(stage.path("a.txt")).unwrap();
+    let put_back = Task::PutBack {
+        version: stage.path("b.txt"),
+        to: stage.path("a.txt"),
+    };
+    for (answer, now) in [("ask/no", old.as_str()), ("ask/0", "earlier")] {
+        let task = put_back.clone();
+        stage.window.update(|app, _| app.start(task, None));
+        stage.wait_until(|stage| stage.shows("Restore a.txt?"));
+        assert!(stage.shows(GONE_FOR_GOOD));
+        assert_eq!(fs::read_to_string(stage.path("a.txt")).unwrap(), old);
+        stage.click(answer);
+        stage.rest();
+        let is = fs::read_to_string(stage.path("a.txt")).unwrap();
+        assert_eq!(is, now, "{:?}", stage.app().notices.all());
+    }
 }

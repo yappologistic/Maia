@@ -9,6 +9,8 @@ use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 
+use maia_base::text::turns;
+
 pub use patch::{Direction, Patch};
 
 /// The most that is read of a file's change.
@@ -201,7 +203,6 @@ impl Diff {
 /// Bytes of a line as they are shown. What only turns the direction of text is named, as it can
 /// have code read as other code than it is.
 pub(crate) fn shown(raw: &[u8]) -> Cow<'_, str> {
-    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     let text = match String::from_utf8_lossy(raw) {
         // All of them begin with this byte, and nearly no line has it.
         text if memchr::memchr(0xe2, raw).is_some() && text.contains(turns) => {

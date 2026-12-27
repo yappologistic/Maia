@@ -17,6 +17,14 @@ macro_rules! the_bin {
     };
 }
 
+/// That a disk has none, as a sentence without its end.
+#[macro_export]
+macro_rules! no_bin {
+    () => {
+        "There is no trash there"
+    };
+}
+
 /// The key that commands are given with, before the one it is held for.
 #[macro_export]
 macro_rules! command_key {

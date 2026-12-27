@@ -62,6 +62,12 @@ pub fn throw(paths: &[PathBuf]) -> Vec<Thrown> {
     on_own_thread(|| throw_from_here(paths)).unwrap_or_else(|error| failed(paths, &error))
 }
 
+/// Whether the disk of `path` has no bin, or the person switched that off.
+pub fn is_missing(path: &Path) -> bool {
+    bins::is_in_use(&wide::plain(path))
+        .is_err_and(|error| error.kind() == io::ErrorKind::Unsupported)
+}
+
 fn failed(paths: &[PathBuf], error: &io::Error) -> Vec<Thrown> {
     let one = |_| Err(io::Error::new(error.kind(), error.to_string()));
     paths.iter().map(one).collect()

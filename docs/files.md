@@ -31,4 +31,6 @@ What changes how a file is written:
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.
 
 Nothing else is written outside the folders a person works in. Copies in progress are named
-`.NAME….maia-part` in the folder they are for, and are cleaned up when the job ends.
+`.NAME….maia-part` in the folder they are for, and are cleaned up when the job ends. One that a
+crash or a power cut left there may be deleted by hand once no Maia is at work in that folder. Look
+into it first: where a disk cannot swap two names, it can be the old version of the file.

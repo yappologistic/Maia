@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use maia_base::names::extension_at;
+use maia_base::no_bin;
 use maia_fs::kind::Kind;
 use maia_ui::{IconButton, Look, file_sign, folder_sign, icons, line, style, words};
 use rune::{El, TextEdit, Tx};
@@ -25,6 +26,9 @@ pub fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
 }
+
+/// What happens to what is replaced on a disk without a trash.
+pub const GONE_FOR_GOOD: &str = concat!(no_bin!(), ": what is replaced is gone for good");
 
 /// What a new file is called until it is given a name.
 pub const NEW_FILE: &str = "New file.txt";

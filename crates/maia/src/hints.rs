@@ -29,6 +29,10 @@ const PRESSED: [&str; 11] = [
     "menuitemcheckbox",
     "menuitemradio",
 ];
+/// What is there to be read, and what alone can be pressed in it: a table has rows, and a page can
+/// have boxes to tick, which are only shown.
+const READ: [&str; 2] = ["document", "table"];
+const PRESSED_THERE: [&str; 2] = ["button", "link"];
 /// What is smaller cannot be seen, and what is a larger part of the window holds other things.
 const LEAST: f32 = 4.0;
 const MOST: f32 = 0.2;
@@ -115,23 +119,20 @@ fn targets(elements: &[ElementInfo]) -> Vec<Target> {
         let seen = w >= LEAST && h >= LEAST && w * h <= whole * MOST && el.opacity > 0.0;
         role && seen && !el.inert && !el.disabled && !el.exiting
     };
+    let above = |el: &ElementInfo| el.parent.and_then(|at| elements.get(at));
     let mut all: Vec<Target> = elements
         .iter()
         .filter(is_target)
         .filter_map(|el| {
             let [x, y, w, h] = el.visible;
-            let mut above = el.parent;
-            let mut within = None;
-            while let Some(outer) = above.and_then(|at| elements.get(at)) {
-                if outer.key.is_some() {
-                    within.clone_from(&outer.key);
-                    break;
-                }
-                above = outer.parent;
+            let mut around = std::iter::successors(above(el), |outer| above(outer));
+            let is_shown = around.clone().any(|outer| READ.contains(&outer.role));
+            if is_shown && !PRESSED_THERE.contains(&el.role) {
+                return None;
             }
             Some(Target {
                 key: el.key.clone()?,
-                within,
+                within: around.find_map(|outer| outer.key.clone()),
                 role: el.role,
                 rect: Rect { x, y, w, h },
             })
@@ -336,6 +337,14 @@ impl Hints {
     pub fn all_of(&self, key: &str) -> Vec<String> {
         let tags = self.tags.iter().filter(|tag| tag.target.key == key);
         tags.map(|tag| tag.name.clone()).collect()
+    }
+
+    /// What can be pressed, each by its key.
+    pub fn keys(&self) -> Vec<&str> {
+        self.tags
+            .iter()
+            .map(|tag| tag.target.key.as_str())
+            .collect()
     }
 
     /// The letters of the first of them.

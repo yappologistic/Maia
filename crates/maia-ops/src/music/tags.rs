@@ -57,7 +57,20 @@ impl Tag {
         self.keys().first().copied().unwrap_or_default()
     }
 
-    fn of(key: &str) -> Option<Self> {
+    /// The name that is usual for it in an Ogg, in the capitals that are usual there.
+    pub(super) fn key_in_ogg(self) -> &'static str {
+        match self {
+            Self::Title => "TITLE",
+            Self::Artist => "ARTIST",
+            Self::Album => "ALBUM",
+            Self::AlbumArtist => "ALBUMARTIST",
+            Self::Track => "TRACKNUMBER",
+            Self::Year => "DATE",
+            Self::Genre => "GENRE",
+        }
+    }
+
+    pub(super) fn of(key: &str) -> Option<Self> {
         let same = |known: &&str| known.eq_ignore_ascii_case(key);
         Self::ALL
             .into_iter()

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use maia_config::Command;
 use maia_ops::undo::{Keeper, Record, Stack, Undoing};
-use maia_ops::{Job, Outcome, Phase, Task, administrator};
+use maia_ops::{Job, NoTrash, Outcome, Phase, Task, administrator};
 use rune::{Tx, WakeKey};
 
 use crate::app::App;
@@ -119,6 +119,17 @@ impl App {
     /// Starts `task`, which was asked for at `began`.
     pub fn start_from(&mut self, began: Began, task: Task, done: Option<String>, name_it: bool) {
         let job = self.engines.ops.start(task, self.settings.check_copies);
+        self.watch(job, began, done, name_it);
+    }
+
+    /// Starts `task` for a person who was `told` where what it replaces is gone for good.
+    pub fn start_told(&mut self, task: Task, done: Option<String>, told: NoTrash) {
+        let check = self.settings.check_copies;
+        let job = self.engines.ops.start_told(task, check, told);
+        self.watch(job, self.begins(), done, false);
+    }
+
+    fn watch(&mut self, job: Job, began: Began, done: Option<String>, name_it: bool) {
         self.jobs.running.push(Running {
             job,
             tab: Some(began.tab),
@@ -218,6 +229,10 @@ impl App {
             // It is started again with the password, so that it failed is no news.
             let after = After::job(running);
             return self.ask_password(locked.archive, locked.wrong, after);
+        }
+        if !outcome.unkept.is_empty() && self.over.dialog.is_none() {
+            // It is started again once the person knows, so that nothing was done is no news.
+            return self.ask_unkept(running, outcome.unkept);
         }
         let administrator = administrator::available(&self.engines.around.tools);
         let transfers = &mut self.files.transfers;
