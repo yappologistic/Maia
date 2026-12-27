@@ -119,6 +119,35 @@ fn a_band_chooses_what_it_touches_and_what_was_chosen_while_files_go() {
 }
 
 #[test]
+fn a_band_begins_on_the_empty_rest_of_a_row_that_was_not_chosen() {
+    for view in [
+        Command::ViewDetails,
+        Command::ViewTree,
+        Command::ViewList,
+        Command::ViewColumns,
+    ] {
+        let mut stage = stage_of((1000.0, 700.0), &many(12));
+        stage.run(view);
+        let end = |stage: &Stage, name: &str| {
+            let [x, y, wide, high] = stage.rect(&stage.item(name));
+            (x + wide - 20.0, y + high / 2.0)
+        };
+        let (from, to) = (end(&stage, "003.txt"), end(&stage, "006.txt"));
+        stage.carry(from, (to.0 - 30.0, to.1));
+        let touched = ["003.txt", "004.txt", "005.txt", "006.txt"];
+        assert_eq!(stage.chosen(), touched, "{view:?}");
+        // A tap that is over before anything is drawn leaves nothing behind.
+        stage.window.pointer_move(from.0, from.1);
+        stage.window.pointer_down(from.0, from.1);
+        stage.window.pointer_up(from.0, from.1);
+        stage.rest();
+        let panel = stage.app().panels.active();
+        assert_eq!(stage.chosen(), ["003.txt"]);
+        assert!(stage.app().underway.band.is_none() && !stage.app().has_band(panel));
+    }
+}
+
+#[test]
 fn a_drag_over_the_boxes_of_tiles_ticks_those_it_goes_over() {
     let (mut stage, at) = boxes();
     stage.run(Command::ViewMedium);

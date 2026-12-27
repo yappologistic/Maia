@@ -164,6 +164,6 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         panel.id,
         id,
         super::dressed(app, panel, id, &item, row),
-        chosen,
+        chosen && !app.has_band(panel.id),
     )
 }

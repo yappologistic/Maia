@@ -379,7 +379,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         body = body.opacity(0.5);
     }
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
-    let body = handled(panel.id, id, body, chosen);
+    let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
     rune::row().h(high).w_full().px(EDGE).child(body)
 }
 

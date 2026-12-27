@@ -206,6 +206,7 @@ fn an_item_is_chosen_when_the_button_goes_down_or_when_it_comes_up() {
     };
     assert_eq!(down(&mut stage), ["b.txt"]);
     stage.window.pointer_up(x, y);
+    stage.rest();
     stage.choose("a.txt");
     stage.app().settings.act_on_press = false;
     stage.app().keep_settings();

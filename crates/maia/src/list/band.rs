@@ -138,6 +138,7 @@ impl App {
     fn band_down(&mut self, panel: Id, pointer: [f32; 2], tx: &mut Tx) {
         // The keys that follow are meant for what the band chose.
         self.panels.focus(panel);
+        self.underway.band_in = Some(panel);
         let Some(tab) = self.tab_of(panel) else {
             return;
         };
@@ -146,6 +147,10 @@ impl App {
             let (Some([x, y, ..]), Some(tab)) = (rect, app.tab_of(panel)) else {
                 return;
             };
+            // After a quick tap the button is up by now.
+            if !app.has_band(panel) {
+                return;
+            }
             let scroll = scroll_of(tab, &app.look);
             let at = [pointer[0] - x, pointer[1] - y];
             let chosen = if mods.cmd || mods.shift {
@@ -213,6 +218,7 @@ impl App {
     }
 
     fn band_up(&mut self, cancelled: bool) {
+        self.underway.band_in = None;
         let Some(mut band) = self.underway.band.take() else {
             return;
         };
@@ -222,6 +228,12 @@ impl App {
         if cancelled && band.begun {
             tab.choice.marks = band.before.in_tab(tab);
         }
+    }
+
+    /// Whether the button is down in the list of `panel` where a band can begin. It chose the row
+    /// it is on, which does not take the drag over then.
+    pub fn has_band(&self, panel: Id) -> bool {
+        self.underway.band_in == Some(panel)
     }
 
     /// Whether a band is being drawn, not only begun.

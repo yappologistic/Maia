@@ -206,7 +206,7 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
         .child(named(app, panel.id, tab, (id, &item), high, inks))
         .children(after(app, tab, id, &item));
     let body = list::dressed(app, panel, id, &item, body);
-    let body = list::handled(panel.id, id, body, chosen);
+    let body = list::handled(panel.id, id, body, chosen && !app.has_band(panel.id));
     rune::row()
         .h(high)
         .w_full()
