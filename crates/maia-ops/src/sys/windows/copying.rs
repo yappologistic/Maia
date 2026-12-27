@@ -101,6 +101,8 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    use maia_base::meant::Meant;
+
     use crate::fixture::Fixture;
     use crate::job::Task;
     use crate::transfer::Transfer;
