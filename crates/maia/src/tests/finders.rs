@@ -108,6 +108,24 @@ fn a_letter_marks_a_place_and_goes_back_to_it() {
     assert!(stage.app().saved.marks.is_empty());
 }
 
+/// They are looked for while the list can be used.
+#[test]
+fn what_is_known_of_marks_is_theirs_after_one_was_forgotten() {
+    let mut stage = Stage::new(&["Here/", "Still/"]);
+    for (key, name) in [("a", "Here"), ("b", "Gone"), ("c", "Still")] {
+        let path = stage.path(name);
+        stage.app().saved.marks.insert(key.into(), path);
+    }
+    stage
+        .window
+        .update(|app, tx| app.run(Command::GoToMark, tx));
+    stage.press("delete");
+    let rows = stage.labels("option");
+    let is_gone = |row: &String| row.ends_with("Not there any more");
+    let gone: Vec<_> = rows.iter().filter(|row| is_gone(row)).collect();
+    assert_eq!(gone, ["B, Gone, Not there any more"]);
+}
+
 #[test]
 fn a_mark_that_is_gone_is_said() {
     let mut stage = Stage::new(&[]);

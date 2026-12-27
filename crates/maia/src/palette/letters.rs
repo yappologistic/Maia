@@ -45,18 +45,17 @@ impl App {
         let marks: Vec<_> = saved
             .map(|(key, path)| (key.clone(), path.clone(), true))
             .collect();
-        let paths: Vec<PathBuf> = marks.iter().map(|(_, path, _)| path.clone()).collect();
+        let mut gone: Vec<PathBuf> = marks.iter().map(|(_, path, _)| path.clone()).collect();
         self.later(
             move || {
-                paths
-                    .iter()
-                    .map(|path| path.exists())
-                    .collect::<Vec<bool>>()
+                gone.retain(|path| !path.exists());
+                gone
             },
-            |app, there, _| {
+            |app, gone, _| {
                 app.in_dialog(|finder: &mut Finder<Marks>, _| {
-                    for ((_, _, is), there) in finder.kind.marks.iter_mut().zip(there) {
-                        *is = there;
+                    // One may have been forgotten since they were asked for.
+                    for (_, path, there) in &mut finder.kind.marks {
+                        *there = !gone.contains(path);
                     }
                     News::Some
                 });
