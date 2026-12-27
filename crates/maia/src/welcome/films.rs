@@ -103,7 +103,7 @@ pub const PALETTE: Film = Film {
                 let [camera, holidays, wallpapers, scan] = PICTURES;
                 let packed = row("Camera.zip", "19 MB").chosen();
                 let after = [camera, holidays, wallpapers, packed, scan];
-                let says = it.says("Packed Camera.zip", true);
+                let says = it.says("Compressed Camera", true);
                 return it.plays(2, [it.panel("Pictures", &after)], Some(says), None);
             }
             _ => return it.plays(2, [camera_chosen(it)], None, None),
