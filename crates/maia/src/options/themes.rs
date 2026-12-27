@@ -268,7 +268,7 @@ impl Themes {
     /// The switch for the colours of code, which change with the theme one looks at.
     fn code(app: &App) -> [El; 2] {
         let look = &app.look;
-        let name = "Theme colors in code";
+        let name = "Theme colours in code";
         let switch = switch(
             look,
             "themes/code",

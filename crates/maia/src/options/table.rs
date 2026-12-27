@@ -312,15 +312,15 @@ const HIDDEN: &str = if can::DOTS_HIDE {
 /// All of them, in the order they stand.
 #[rustfmt::skip]
 pub static ALL: &[Opt] = &[
-    opt(Part::Look, "Theme", "Color theme", "The colors of the window.", "scheme dark light", Deed::Own(Own::Theme)),
+    opt(Part::Look, "Theme", "Colour theme", "The colours of the window.", "color scheme dark light", Deed::Own(Own::Theme)),
     opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", switch!(follow_system_theme)),
-    opt(Part::Look, "Theme", "Theme colors in code", "Previews of code take their colors from the theme.", "syntax highlight", switch!(syntax_theme)),
+    opt(Part::Look, "Theme", "Theme colours in code", "Previews of code take their colours from the theme.", "syntax highlight color", switch!(syntax_theme)),
     opt(Part::Look, "Text", "Font", "A font that is installed. Empty for the one Maia comes with.", "typeface family", text!(font_family, "Built in")),
     opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow together.", "font zoom scale", number!(font_size, [9.0, 24.0], 0.5, points, true)),
     opt(Part::Look, "Layout", "Spacing", "From compact to roomy.", "density", number!(spacing, [0.8, 1.6], 0.05, share)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),
-    opt(Part::Look, "Layout", "Buttons with a ground", "Buttons show their edges before they are pointed at.", "rectangular window", switch!(rect_buttons)),
-    opt(Part::Look, "Layout", "Striped rows", "Every other row on a ground of its own.", "alternating", switch!(alt_rows)),
+    opt(Part::Look, "Layout", "Button outlines", "Buttons show their edges before they are pointed at.", "rectangular window", switch!(rect_buttons)),
+    opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", switch!(alt_rows)),
     opt(Part::Look, "Layout", "Panels without the keyboard", "How strong they are drawn beside the one you are in.", "inactive opacity dim", number!(inactive_opacity, [0.4, 1.0], 0.05, share)),
     opt(Part::Look, "Layout", "Animations", "Things move to where they go.", "motion", switch!(animations)),
     opt(Part::Look, "Layout", "Tooltips", "Pointing at a button says what it does and its keys.", "help hints", switch!(tooltips)),
