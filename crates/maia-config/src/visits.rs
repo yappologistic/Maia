@@ -40,15 +40,14 @@ pub fn note(visits: &mut HashMap<PathBuf, Visit>, folder: &Path, now: u64) {
     };
     // Some room above, so that this is not done at every visit.
     if visits.len() > KEPT + KEPT / 4 {
-        let mut weights: Vec<f64> = visits.values().map(|visit| visit.weight(now)).collect();
-        weights.sort_by(|a, b| b.total_cmp(a));
-        let least = weights.get(KEPT).copied().unwrap_or(0.0);
-        let mut left = KEPT;
-        visits.retain(|path, visit| {
-            let stays = (visit.weight(now) > least || path == folder) && left > 0;
-            left -= usize::from(stays);
-            stays
+        let mut all: Vec<_> = visits.drain().collect();
+        // The one gone to now stays, however many weigh as much.
+        let use_of = |(path, visit): &(PathBuf, Visit)| (path == folder, visit.weight(now));
+        all.sort_by(|a, b| {
+            let ((is_a, a), (is_b, b)) = (use_of(a), use_of(b));
+            is_b.cmp(&is_a).then(b.total_cmp(&a))
         });
+        visits.extend(all.into_iter().take(KEPT));
     }
 }
 
@@ -71,6 +70,15 @@ mod tests {
         assert!(visits.contains_key(Path::new("/once1999")));
         note(&mut visits, Path::new("/often0"), 1_000_000);
         assert_eq!(visits[Path::new("/often0")].n, 1);
+    }
+
+    #[test]
+    fn only_as_many_go_as_there_are_too_many() {
+        let mut visits = HashMap::new();
+        for n in 0..=KEPT + KEPT / 4 {
+            note(&mut visits, Path::new(&format!("/{n}")), 0);
+        }
+        assert_eq!(visits.len(), KEPT, "all of them are used as little");
     }
 
     #[test]
