@@ -246,41 +246,44 @@ impl Fan {
                 }
             })
             .collect();
-        let ends = |axis: usize| {
-            let first = cards.iter().map(|card| card.reach()[axis][0]);
-            let last = cards.iter().map(|card| card.reach()[axis][1]);
-            [
-                first.fold(f32::MAX, f32::min),
-                last.fold(f32::MIN, f32::max),
-            ]
-        };
-        let [across, down] = [0, 1].map(|axis| into(ends(axis), room[axis]));
+        let (columns, rows): (Vec<_>, Vec<_>) = cards.iter().map(Card::reach).unzip();
+        let (across, down) = (into(&columns, room[0]), into(&rows, room[1]));
         for card in &mut cards {
             card.at = [card.at[0] + across, card.at[1] + down];
         }
         Self {
             cards,
-            is_before: down > 0.0,
+            // The same on all of their way.
+            is_before: if open < 1.0 {
+                Self::new(shapes, sign, size, room, 1.0).is_before
+            } else {
+                down > 0.0
+            },
         }
     }
 }
 
 impl Card {
-    /// From where to where it goes, across and down, as it leans.
-    fn reach(&self) -> [[f32; 2]; 2] {
+    /// From where to where it goes as it leans: across, and down.
+    fn reach(&self) -> ([f32; 2], [f32; 2]) {
         let (sin, cos) = self.leans.abs().sin_cos();
         let [wide, high] = self.size.map(|side| side + EDGE * 2.0);
-        let half = [wide * cos + high * sin, wide * sin + high * cos].map(|long| long / 2.0);
-        [0, 1].map(|axis| {
-            let middle = self.at[axis] + self.size[axis] / 2.0;
-            [middle - half[axis], middle + half[axis]]
-        })
+        let span = |at: f32, size: f32, long: f32| {
+            let middle = at + size / 2.0;
+            [middle - long / 2.0, middle + long / 2.0]
+        };
+        (
+            span(self.at[0], self.size[0], wide * cos + high * sin),
+            span(self.at[1], self.size[1], wide * sin + high * cos),
+        )
     }
 }
 
-/// How far what goes from `first` to `last` has to move to be in `room`. Its beginning is in when
-/// there is not enough for all of it.
-fn into([first, last]: [f32; 2], room: f32) -> f32 {
+/// How far everything that goes from one end to another in `spans` has to move to be in `room`.
+/// Its beginning is in when there is not enough for all of it.
+fn into(spans: &[[f32; 2]], room: f32) -> f32 {
+    let first = spans.iter().map(|span| span[0]).fold(f32::MAX, f32::min);
+    let last = spans.iter().map(|span| span[1]).fold(f32::MIN, f32::max);
     let over = (last - (room - AIR)).max(0.0);
     (AIR - first).max(-over)
 }
@@ -317,9 +320,9 @@ mod tests {
     fn fan(shapes: &[[u32; 2]], sign: [f32; 2], open: f32) -> Fan {
         let fan = Fan::new(shapes, sign, 96.0, ROOM, open);
         for card in &fan.cards {
-            for (axis, [first, last]) in card.reach().into_iter().enumerate() {
-                assert!(first >= 0.0 && last <= ROOM[axis], "{card:?}");
-            }
+            let (across, down) = card.reach();
+            assert!(across[0] >= 0.0 && across[1] <= ROOM[0], "{card:?}");
+            assert!(down[0] >= 0.0 && down[1] <= ROOM[1], "{card:?}");
         }
         fan
     }
@@ -349,7 +352,7 @@ mod tests {
     #[test]
     fn cards_begin_behind_their_folder() {
         let fan = fan(&[[300, 200], [200, 300]], [200.0, 8.0], 0.0);
-        assert!(!fan.is_before);
+        assert!(fan.is_before, "as they will be");
         for card in &fan.cards {
             assert!(card.at[1] > 8.0 && card.at[1] + card.size[1] < 104.0);
         }
