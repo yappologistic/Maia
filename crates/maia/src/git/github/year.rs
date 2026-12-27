@@ -25,21 +25,16 @@ fn heat(look: &Look, level: u8) -> Color {
 
 /// The months above the weeks: a name where the first day of one is in the week, unless the
 /// one before it is too near.
-fn months(weeks: &[&[Option<&Day>]], step: f32) -> Vec<(f32, String)> {
-    const NAMES: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut found: Vec<(f32, String)> = Vec::new();
+fn months(weeks: &[&[Option<&Day>]], step: f32) -> Vec<(f32, &'static str)> {
+    let mut found: Vec<(f32, &str)> = Vec::new();
     for (at, week) in weeks.iter().enumerate() {
-        let first = week.iter().flatten().find(|day| day.date.ends_with("-01"));
-        let month = first.and_then(|day| day.date.get(5..7)?.parse::<usize>().ok());
-        let name = month.and_then(|month| NAMES.get(month.wrapping_sub(1)));
+        let name = week.iter().flatten().find_map(|day| day.begins());
         let x = at as f32 * step;
         if let Some(name) = name
             && found.last().is_none_or(|(last, _)| x - last > 28.0)
             && at + 2 < weeks.len()
         {
-            found.push((x, (*name).to_owned()));
+            found.push((x, name));
         }
     }
     found
@@ -94,38 +89,35 @@ pub fn view(app: &App, profile: &Profile, width: f32) -> El {
         "contributions",
     );
     let title = format!("{all} in the last year");
+    let head = rune::row()
+        .w_full()
+        .h(28.0)
+        .gap(12.0)
+        .items_center()
+        .child(
+            line(title.clone(), style::SECTION, c.ink)
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .children((width > 360.0).then(|| scale(look)));
+    let names = rune::el()
+        .w_full()
+        .h(16.0)
+        .mt(4.0)
+        .a11y_hidden()
+        .children(names);
+    let days = rune::row()
+        .gap(GAP)
+        .role("img")
+        .label(title)
+        .children(columns);
     rune::col()
         .w(width)
         .pt(8.0)
         .pb(8.0)
-        .child(
-            rune::row()
-                .w_full()
-                .h(28.0)
-                .gap(12.0)
-                .items_center()
-                .child(
-                    line(title.clone(), style::SECTION, c.ink)
-                        .grow(1.0)
-                        .min_w(0.0),
-                )
-                .children((width > 360.0).then(|| scale(look))),
-        )
-        .child(
-            rune::el()
-                .w_full()
-                .h(16.0)
-                .mt(4.0)
-                .a11y_hidden()
-                .children(names),
-        )
-        .child(
-            rune::row()
-                .gap(GAP)
-                .role("img")
-                .label(title)
-                .children(columns),
-        )
+        .child(head)
+        .child(names)
+        .child(days)
 }
 
 #[cfg(test)]
@@ -151,6 +143,6 @@ mod tests {
         let weeks: Vec<&[Option<&Day>]> = cells.chunks(1).collect();
         let named = months(&weeks, 13.0);
         // February would lie over January, and May begins where there is room for it.
-        assert_eq!(named, [(0.0, "Jan".into()), (39.0, "May".into())]);
+        assert_eq!(named, [(0.0, "Jan"), (39.0, "May")]);
     }
 }

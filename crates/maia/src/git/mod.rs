@@ -13,6 +13,7 @@ mod github;
 mod graph;
 mod history;
 mod marks;
+mod menus;
 mod naming;
 mod page;
 mod parts;

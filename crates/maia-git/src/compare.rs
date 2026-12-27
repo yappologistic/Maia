@@ -72,6 +72,11 @@ pub struct Comparison {
 }
 
 impl Comparison {
+    /// The new side, or the old one.
+    pub fn side(&self, is_new: bool) -> &Side {
+        if is_new { &self.new } else { &self.old }
+    }
+
     /// The commit where the two split; `None` when they have no history in common.
     pub fn split(&self) -> Option<&str> {
         self.split.as_deref()

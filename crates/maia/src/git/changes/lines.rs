@@ -1,6 +1,6 @@
 //! Going through the lines of a change with the keyboard, to stage some of them.
 
-use maia_git::diff::LineKind;
+use maia_git::diff::Line;
 use rune::Tx;
 
 use super::Changes;
@@ -8,14 +8,14 @@ use crate::git::diff::Row;
 use crate::panels::Id;
 
 impl Changes {
-    fn is_changed(&self, line: usize) -> bool {
+    pub(super) fn is_changed(&self, line: usize) -> bool {
         let diff = self.work_diff().map(|shown| &shown.diff);
         let line = diff.and_then(|diff| diff.lines().get(line));
-        line.is_some_and(|line| line.kind != LineKind::Same)
+        line.is_some_and(Line::is_change)
     }
 
     /// The lines that were added or removed, in order.
-    fn changed_lines(&self) -> Vec<usize> {
+    pub(super) fn changed_lines(&self) -> Vec<usize> {
         let count = self.laid.as_ref().and_then(|_| self.work_diff());
         let count = count.map_or(0, |shown| shown.diff.lines().len());
         (0..count).filter(|&line| self.is_changed(line)).collect()

@@ -9,19 +9,15 @@ use maia_git::changed::{Change, ChangedFile};
 use maia_git::commit::{Between, Contents, Text, contents};
 use maia_git::job::{Job, take};
 use maia_ui::{IconButton, icons, line, spinner, style};
-use rune::{El, ScrollSpec, TextStyle, Tx, WheelEvent};
+use rune::{El, ScrollSpec, Tx, WheelEvent};
 
 use crate::app::App;
 use crate::git::code::{self, Tint};
-use crate::git::diff::{self, HIGH, Shot, shifted};
+use crate::git::diff::{self, DIGIT, HIGH, LETTER, Shot, digits, shifted};
 use crate::git::naming::short;
 use crate::git::page::{reader_mut, reader_of};
 use crate::git::parts::kind;
 use crate::panels::Id;
-
-/// The width of a letter in the font of code, and of a digit of the numbers beside it.
-const LETTER: f32 = 7.52;
-const DIGIT: f32 = 6.62;
 
 enum Held {
     Text(Text, Vec<Vec<Tint>>, usize),
@@ -159,7 +155,7 @@ impl AsOf {
                 (room[1] - 72.0).max(120.0),
             )),
             Some(Held::Text(text, _, widest)) => {
-                let digits = text.len().max(1).ilog10() as f32 + 1.0;
+                let digits = digits(text.len() as u32) as f32;
                 let beyond = *widest as f32 * LETTER + digits * DIGIT + 52.0 - room[0];
                 let rows = rune::col()
                     .key("rows")
@@ -204,19 +200,8 @@ impl AsOf {
         if at >= text.len() {
             return diff::note(look, "The rest is not shown: this file is very long");
         }
-        let digits = text.len().max(1).ilog10() as f32 + 1.0;
-        let number = TextStyle {
-            size: 11.0,
-            ..style::CODE.lh(HIGH)
-        };
-        let number = rune::text((at + 1).to_string())
-            .font(number)
-            .color(c.quiet)
-            .align(rune::Align::End)
-            .w((digits * DIGIT).ceil())
-            .mr(16.0)
-            .nowrap()
-            .a11y_hidden();
+        let digits = digits(text.len() as u32);
+        let number = diff::number(look, (at + 1).to_string(), digits).mr(16.0);
         let tints = tints.get(at).map_or(&[][..], Vec::as_slice);
         let words = rune::rich(
             text.line(at).to_owned(),

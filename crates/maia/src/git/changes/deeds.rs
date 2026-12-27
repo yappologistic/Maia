@@ -13,9 +13,9 @@ use rune::Tx;
 
 use super::Changes;
 use crate::app::App;
+use crate::git::menus::{act, danger, lead_to, tell_of};
 use crate::git::page::changes_mut;
 use crate::git::questions::Confirm;
-use crate::git::reader::{act, danger, lead_to, tell_of};
 use crate::panels::Id;
 use crate::popup::Lines;
 

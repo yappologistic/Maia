@@ -19,7 +19,6 @@ impl Changes {
     /// The fields and what makes the commit.
     pub(super) fn message(&self, app: &App, id: Id) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let is_amending = self.page.draft.is_amending();
         let summary = TextField::new(look, summary_key(id), &self.summary, "Summary").el(
             move |app: &mut App| page::field(app, id, Field::Summary),
@@ -36,26 +35,7 @@ impl Changes {
             move |app: &mut App, _: &mut Tx| app.message_typed(id),
         );
         let has_commit = self.page.work().is_some_and(|work| work.head.is_some());
-        let amend = has_commit.then(|| {
-            rune::row()
-                .gap(8.0)
-                .items_center()
-                .shrink()
-                .min_w(0.0)
-                .child(switch(
-                    look,
-                    format!("git/{id}/amend"),
-                    "Amend the last commit",
-                    is_amending,
-                    move |app: &mut App, on, _: &mut Tx| {
-                        if let Some(changes) = changes_mut(app, id) {
-                            changes.page.amend(on);
-                            changes.take_message();
-                        }
-                    },
-                ))
-                .child(line("Amend the last commit", style::TEXT, c.ink).a11y_hidden())
-        });
+        let amend = has_commit.then(|| amend_switch(look, id, is_amending));
         let help = self.can_commit().err().unwrap_or("Commit what is staged");
         let commit = Button::new(
             look,
@@ -151,6 +131,25 @@ impl Changes {
             .el();
         Some(card(look, c.warn, what, rune::row().child(show)))
     }
+}
+
+/// Has the commit take the place of the last one.
+fn amend_switch(look: &Look, id: Id, is_amending: bool) -> El {
+    let name = "Amend the last commit";
+    let key = format!("git/{id}/amend");
+    let turn = move |app: &mut App, on, _: &mut Tx| {
+        if let Some(changes) = changes_mut(app, id) {
+            changes.page.amend(on);
+            changes.take_message();
+        }
+    };
+    rune::row()
+        .gap(8.0)
+        .items_center()
+        .shrink()
+        .min_w(0.0)
+        .child(switch(look, key, name, is_amending, turn))
+        .child(line(name, style::TEXT, look.colors.ink).a11y_hidden())
 }
 
 /// `what` is to be known before anything else, and the `ways` on.

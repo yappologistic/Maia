@@ -51,14 +51,14 @@ impl App {
         super::page_of(self, self.panels.active()).is_some_and(|page| page.part == part)
     }
 
-    pub(super) fn turn_git_page(&mut self, id: Id, part: Part, _: &mut Tx) {
+    pub(super) fn turn_git_page(&mut self, id: Id, part: Part) {
         self.panels.focus(id);
         self.with_git_page(id, |page, app| page.turn_to(app, part));
     }
 
     /// Shows what is not committed.
-    pub(in crate::git) fn show_changes(&mut self, id: Id, tx: &mut Tx) {
-        self.turn_git_page(id, Part::Changes, tx);
+    pub(in crate::git) fn show_changes(&mut self, id: Id) {
+        self.turn_git_page(id, Part::Changes);
     }
 
     /// Opens the page at the changes, where conflicts are settled.
@@ -155,7 +155,7 @@ impl App {
     }
 
     /// Goes back by one step from what is beside the history.
-    pub(in crate::git) fn reader_back(&mut self, id: Id, _: &mut Tx) {
+    pub(in crate::git) fn reader_back(&mut self, id: Id) {
         if let Some(history) = history_mut(self, id) {
             history.leave_reader();
         }

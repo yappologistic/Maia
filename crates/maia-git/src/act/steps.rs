@@ -167,13 +167,7 @@ pub(super) fn go_on(git: &Git, change: &Change<'_>) -> Result<String, Refused> {
             still.label()
         )));
     }
-    let what = match doing {
-        Doing::Merge => "merge",
-        Doing::Rebase => "rebase",
-        Doing::CherryPick => "cherry-pick",
-        Doing::Revert => "revert",
-    };
-    Ok(format!("Finished the {what}"))
+    Ok(format!("Finished the {}", doing.command()))
 }
 
 /// Gives up: everything goes back to where it was before.

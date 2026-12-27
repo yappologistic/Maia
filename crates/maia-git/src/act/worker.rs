@@ -95,17 +95,17 @@ impl Changes {
         true
     }
 
-    fn is_running(&self, root: &Path) -> bool {
-        self.running
-            .iter()
-            .any(|(a, _)| a.repository.root() == root)
+    /// What runs in the work tree at `root`.
+    fn running_in(&self, root: &Path) -> Option<&(Asked, Job<Result<String, Refused>>)> {
+        let mut running = self.running.iter();
+        running.find(|(asked, _)| asked.repository.root() == root)
     }
 
     /// Starts the first of those that wait in every work tree where nothing runs.
     fn start(&mut self) {
         let mut waiting = std::mem::take(&mut self.waiting);
         while let Some((asked, agreed, held)) = waiting.pop_front() {
-            if self.is_running(asked.repository.root()) {
+            if self.running_in(asked.repository.root()).is_some() {
                 self.waiting.push_back((asked, agreed, held));
                 continue;
             }
@@ -145,7 +145,7 @@ impl Changes {
 
     /// Whether something is changing, or about to, in the work tree at `root`.
     pub fn is_busy(&self, root: &Path) -> bool {
-        self.is_running(root)
+        self.running_in(root).is_some()
             || self
                 .waiting
                 .iter()
@@ -155,21 +155,16 @@ impl Changes {
     /// What to say of the work tree at `root` meanwhile: "Pushing\u{2026}". Only for what takes
     /// its time.
     pub fn doing(&self, root: &Path) -> Option<&'static str> {
-        let here = self
-            .running
-            .iter()
-            .find(|(a, _)| a.repository.root() == root);
-        here.and_then(|(asked, _)| asked.op.doing())
+        let (asked, _) = self.running_in(root)?;
+        asked.op.doing()
     }
 
     /// Stops what runs in the work tree at `root`: a push over a line that hangs, or a hook
     /// without end.
     pub fn stop(&self, root: &Path) {
-        let here = self
-            .running
-            .iter()
-            .filter(|(a, _)| a.repository.root() == root);
-        here.for_each(|(_, job)| job.stop());
+        if let Some((_, job)) = self.running_in(root) {
+            job.stop();
+        }
     }
 
     /// Lets go of those that wait, and stops the ones that take their time. The others are done

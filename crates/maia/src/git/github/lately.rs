@@ -1,10 +1,9 @@
 //! What the person did lately, month by month.
 
 use maia_base::{say, time};
-use maia_git::changed::Lines;
-use maia_git::github::{Item, ItemKind, Profile};
+use maia_git::github::{Item, ItemFile, ItemKind, Profile};
 use maia_git::people;
-use maia_ui::{Button, Kind, icons, line, spinner, style};
+use maia_ui::{Button, Kind, Look, icons, line, spinner, style};
 use rune::{El, Tx};
 
 use super::GitHubPage;
@@ -92,6 +91,27 @@ fn open(app: &mut App, at: usize, on_web: bool) {
     });
 }
 
+/// The files of a commit, the first of them by name.
+fn changed(look: &Look, files: &[ItemFile]) -> El {
+    let c = &look.colors;
+    let named = files.iter().take(MOST_FILES).map(|file| {
+        let name = line(file.path.clone(), style::META, c.ink).truncate_middle();
+        rune::row()
+            .w_full()
+            .h(24.0)
+            .gap(8.0)
+            .items_center()
+            .child(name.grow(1.0).min_w(0.0))
+            .children(counts(look, file.lines))
+    });
+    let rest = files.len().saturating_sub(MOST_FILES);
+    let rest = (rest > 0).then(|| {
+        let words = format!("and {} more", say::number(rest as u64));
+        line(words, style::META, c.quiet).h(24.0)
+    });
+    rune::col().w_full().children(named).children(rest)
+}
+
 /// The files of a commit, where it is, and the ways to it.
 fn about(app: &App, page: &GitHubPage, profile: &Profile, item: &Item, at: usize) -> El {
     let look = &app.look;
@@ -103,32 +123,7 @@ fn about(app: &App, page: &GitHubPage, profile: &Profile, item: &Item, at: usize
     let place = (!place.is_empty()).then(|| place.join(" \u{b7} "));
     let files = item.hash.is_some().then(|| match &page.files {
         None => spinner(look, 14.0, c.quiet).h(24.0),
-        Some(files) => {
-            let rest = files.len().saturating_sub(MOST_FILES);
-            let named = files.iter().take(MOST_FILES).map(|file| {
-                let lines = Lines {
-                    added: file.added,
-                    removed: file.removed,
-                };
-                rune::row()
-                    .w_full()
-                    .h(24.0)
-                    .gap(8.0)
-                    .items_center()
-                    .child(
-                        line(file.path.clone(), style::META, c.ink)
-                            .truncate_middle()
-                            .grow(1.0)
-                            .min_w(0.0),
-                    )
-                    .children(counts(look, lines))
-            });
-            let rest = (rest > 0).then(|| {
-                let words = format!("and {} more", say::number(rest as u64));
-                line(words, style::META, c.quiet).h(24.0)
-            });
-            rune::col().w_full().children(named).children(rest)
-        }
+        Some(files) => changed(look, files),
     });
     let button = |on_web: bool, name: &str| {
         Button::new(look, format!("github/open/{at}/{on_web}"), name)

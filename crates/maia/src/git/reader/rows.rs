@@ -5,7 +5,7 @@ use maia_base::{say, time};
 use maia_git::changed::{ChangedFile, Lines};
 use maia_git::people;
 use maia_git::tree::TreeFolder;
-use maia_ui::{IconButton, chevron, icons, line, spinner, style};
+use maia_ui::{IconButton, Look, chevron, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
 
 use super::{About, Line, Reader};
@@ -174,12 +174,12 @@ impl Reader {
         let Some(known) = self.comparison() else {
             return rune::el().h(HIGH);
         };
-        let (side, name, folded) = if is_new {
-            (&known.new, &two.names[1], two.folded[1])
+        let (name, folded) = if is_new {
+            (&two.names[1], two.folded[1])
         } else {
-            (&known.old, &two.names[0], two.folded[0])
+            (&two.names[0], two.folded[0])
         };
-        let words = side.heading(name);
+        let words = known.side(is_new).heading(name);
         let row = fold_row(look, format!("git/{id}/side/{is_new}"), &words, folded)
             .on_press(with_reader(id, move |reader| reader.fold_side(is_new)));
         rune::row().w_full().px(8.0).child(row)
@@ -188,8 +188,7 @@ impl Reader {
     fn commit_of_side(&self, app: &App, id: Id, is_new: bool, at: usize) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let known = self.comparison();
-        let side = known.map(|it| if is_new { &it.new } else { &it.old });
+        let side = self.comparison().map(|known| known.side(is_new));
         let Some(commit) = side.and_then(|side| side.commits().nth(at)) else {
             return rune::el().h(HIGH);
         };
@@ -234,8 +233,7 @@ impl Reader {
     }
 
     fn more(&self, app: &App, is_new: bool) -> El {
-        let known = self.comparison();
-        let side = known.map(|it| if is_new { &it.new } else { &it.old });
+        let side = self.comparison().map(|known| known.side(is_new));
         let listed = side.map_or(0, |side| side.commits().count());
         let words = format!("These are the newest {}", say::number(listed as u64));
         rune::row()
@@ -305,20 +303,20 @@ impl Reader {
         rune::row().w_full().pl(8.0 + into).pr(8.0).child(row)
     }
 
-    fn file_row(&self, app: &App, place: Place, at: usize, file: &ChangedFile, depth: u16) -> El {
-        let look = &app.look;
-        let c = &look.colors;
-        let id = place.id;
-        let is_open = self.is_open(at);
-        let is_at = place.has_keys && self.at == at;
-        let in_tree = self.tree.is_some() && self.is_by_folder;
-        let is_coming = is_open && self.seen(at).is_none();
-        let numbers = file.lines.filter(|_| !is_coming);
+    /// Whether the change of a file was asked for and is not there yet.
+    fn is_coming(&self, file: usize) -> bool {
+        self.is_open(file) && self.seen(file).is_none()
+    }
+
+    /// How much of a file was added and removed. Under the pointer the button that gives its
+    /// change all the room comes in place of that, so that the name keeps its own.
+    fn end_of_file(&self, look: &Look, id: Id, at: usize, file: &ChangedFile) -> El {
+        let quiet = look.colors.quiet;
         let end = match file.lines {
-            _ if is_coming => Some(spinner(look, 14.0, c.quiet)),
+            _ if self.is_coming(at) => Some(spinner(look, 14.0, quiet)),
             Some(lines) => Some(blocks(look, lines)),
-            None if is_open => None,
-            None => Some(line("Not text", style::META, c.quiet)),
+            None if self.is_open(at) => None,
+            None => Some(line("Not text", style::META, quiet)),
         };
         let large = IconButton::new(
             look,
@@ -331,14 +329,23 @@ impl Reader {
         .el()
         .pin(None, Some(0.0), Some(0.0), None)
         .group_opacity(0.0, 1.0);
-        // The button comes in place of what stands at the end, so that the name keeps the room.
-        let end = rune::row()
+        rune::row()
             .min_w(24.0)
             .h(24.0)
             .items_center()
             .justify_end()
             .children(end.map(|end| end.group_opacity(1.0, 0.0)))
-            .child(large);
+            .child(large)
+    }
+
+    fn file_row(&self, app: &App, place: Place, at: usize, file: &ChangedFile, depth: u16) -> El {
+        let look = &app.look;
+        let c = &look.colors;
+        let id = place.id;
+        let is_open = self.is_open(at);
+        let is_at = place.has_keys && self.at == at;
+        let in_tree = self.tree.is_some() && self.is_by_folder;
+        let numbers = file.lines.filter(|_| !self.is_coming(at));
         let row = rune::row()
             .key(format!("git/{id}/file/{at}"))
             .w_full()
@@ -358,7 +365,7 @@ impl Reader {
             .child(file_name(look, file, !in_tree, place.room[0]))
             .child(rune::el().grow(1.0))
             .children(numbers.into_iter().flat_map(|lines| counts(look, lines)))
-            .child(end);
+            .child(self.end_of_file(look, id, at, file));
         let row = look
             .answers(row, is_at.then_some(c.selected))
             .on_press(with_reader(id, move |reader| reader.toggle(at)))

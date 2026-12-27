@@ -101,6 +101,10 @@ pub struct Language {
     pub share: f32,
 }
 
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
 /// A day of the year.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Day {
@@ -113,19 +117,25 @@ pub struct Day {
 }
 
 impl Day {
+    /// Its year, month and day.
+    fn numbers(&self) -> [usize; 3] {
+        let mut parts = self.date.split('-').map(str::parse);
+        std::array::from_fn(|_| parts.next().and_then(Result::ok).unwrap_or(0))
+    }
+
+    /// The month it begins: "Oct" for the first of October.
+    pub fn begins(&self) -> Option<&'static str> {
+        let [_, month, day] = self.numbers();
+        MONTHS
+            .get(month.wrapping_sub(1))
+            .copied()
+            .filter(|_| day == 1)
+    }
+
     /// "21 contributions on Oct 26, 2026"
     pub fn label(&self) -> String {
-        let mut parts = self
-            .date
-            .split('-')
-            .map(|part| part.parse::<usize>().unwrap_or(0));
-        let year = parts.next().unwrap_or(0);
-        let month = parts.next().unwrap_or(0);
-        let day = parts.next().unwrap_or(0);
-        let names = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        let month = names.get(month.wrapping_sub(1)).unwrap_or(&"");
+        let [year, month, day] = self.numbers();
+        let month = MONTHS.get(month.wrapping_sub(1)).unwrap_or(&"");
         let count = match self.count {
             0 => "No contributions".to_owned(),
             count => maia_base::say::count(count as usize, "contribution", "contributions"),
