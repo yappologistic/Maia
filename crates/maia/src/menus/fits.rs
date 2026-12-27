@@ -126,7 +126,6 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         | Command::Compress7z
         | Command::CompressLocked => kept && app.has_targets(),
         Command::CopyTo => (real || tab.archive.is_some()) && app.has_targets(),
-        Command::OpenInNewTab => app.has_targets(),
         Command::RestoreTrash => place == Where::Trash && app.has_targets(),
         Command::OpenWith => real && chosen().any(|one| !one.is_folder()),
         Command::ExtractHere => {

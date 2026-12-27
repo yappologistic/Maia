@@ -109,6 +109,15 @@ fn a_view_is_kept_for_a_folder_for_all_below_it_or_for_every_one() {
 }
 
 #[test]
+fn the_shown_folder_opens_in_a_tab_when_nothing_is_chosen() {
+    let mut stage = Stage::new(&["Work/a.txt"]);
+    stage.go("Work");
+    stage.run(Command::OpenInNewTab);
+    let tabs = tabs(&mut stage);
+    assert_eq!(tabs, [["Work", "Work"]]);
+}
+
+#[test]
 fn windows_are_opened_for_what_is_chosen() {
     let mut stage = two_tabs();
     let out = stage.folder.path().join("window.out");
