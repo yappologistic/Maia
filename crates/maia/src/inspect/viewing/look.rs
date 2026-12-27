@@ -13,6 +13,7 @@ use rune::{Color, Cursor, Drag, El, Pixels, PointerEvent, SurfaceFit, Tx, WheelE
 
 use super::{Deed, Pointer, Viewing};
 use crate::app::App;
+use crate::frame::Rect;
 use crate::inspect::canvas;
 use crate::inspect::textures::Textures;
 
@@ -86,6 +87,16 @@ impl App {
         )
     }
 
+    /// Where something can be said while the viewer is open: above the row of small pictures.
+    pub(crate) fn viewer_room(&self, (wide, high): (f32, f32)) -> Option<Rect> {
+        self.is_viewing().then_some(Rect {
+            x: 0.0,
+            y: 0.0,
+            w: wide,
+            h: high - HIGH,
+        })
+    }
+
     /// What lies over the picture as long as somebody is there.
     fn controls(&self, viewing: &Viewing, viewer: &Viewer, size: [f32; 2]) -> Vec<El> {
         let look = &viewing.look;
@@ -120,12 +131,14 @@ impl App {
         all
     }
 
-    /// The name of the picture, its tags, and which of how many it is.
+    /// The name of the picture, its tags, and which of how many it is. Two that are compared have
+    /// their names at their feet.
     fn name_of_picture(&self, viewing: &Viewing, viewer: &Viewer, wide: f32) -> El {
         let look = &viewing.look;
         let c = &look.colors;
         let shot = viewer.current();
-        let name = shot.map(|shot| self.name_of_path(&shot.path));
+        let name = shot.filter(|_| viewer.compare().is_none());
+        let name = name.map(|shot| self.name_of_path(&shot.path));
         let tags = shot.and_then(|shot| self.engines.tags.of(&shot.path));
         let dots = maia_fs::tags::ordered(&tags.unwrap_or_default())
             .iter()
@@ -149,12 +162,12 @@ impl App {
             .gap(8.0)
             .max_w((wide - taken).max(120.0))
             .role("status")
-            .child(
-                line(name.unwrap_or_default(), style::TEXT, c.ink)
+            .children(name.map(|name| {
+                line(name, style::TEXT, c.ink)
                     .truncate()
                     .min_w(0.0)
-                    .shrink(),
-            )
+                    .shrink()
+            }))
             .children(dots)
             .children(mark)
             .child(line(which, style::META, c.quiet))

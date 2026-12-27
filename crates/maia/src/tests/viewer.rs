@@ -373,3 +373,29 @@ fn what_lies_over_a_picture_goes_without_a_trace() {
     // The window draws only when it is told to, as it does on a screen.
     stage.comes_to("nothing over it", |stage| strength(stage) == 0.0);
 }
+
+#[test]
+fn each_of_two_compared_pictures_has_its_name_once() {
+    let mut stage = viewing();
+    stage.press("w");
+    stage.press("right");
+    for name in ["c.jpg", "d.png"] {
+        let all = stage.window.elements();
+        let over = all.iter().filter(|el| el.path.contains("viewer"));
+        let over = over.filter(|el| el.text.as_deref() == Some(name));
+        assert_eq!(over.count(), 1, "{name}");
+    }
+    assert!(stage.shows("3 / 3"));
+}
+
+#[test]
+fn what_is_said_stands_in_the_middle_above_the_small_pictures() {
+    let mut stage = viewing();
+    stage.window.update(|app, _| app.notices.say("Hello"));
+    stage.rest();
+    let id = stage.app().notices.all()[0].id;
+    let (x, y) = stage.at(&format!("notice/{id}"));
+    let (middle, row) = stage.at("viewer/strip");
+    assert!((x - middle).abs() < 1.0, "{x} is not {middle}");
+    assert!(y + 60.0 < row, "{y} is too close to {row}");
+}

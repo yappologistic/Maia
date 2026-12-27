@@ -72,7 +72,11 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(shelf)
         .children(app.loose_chip(&frame.panels))
         .children(app.viewer([size.0, size.1]))
-        .child(notice::view(app, frame.files, size))
+        .child(notice::view(
+            app,
+            app.viewer_room(size).unwrap_or(frame.files),
+            size,
+        ))
         // Nothing under a dialog hears of a press while it is open.
         .children(app.over.dialog.as_ref().map(|dialog| {
             let dialog = dialog.view(app, cx);
