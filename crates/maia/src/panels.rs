@@ -122,7 +122,7 @@ impl Tree {
         Some(match self {
             Self::Leaf(id) => Node::Leaf(ids.iter().position(|known| known == id)?),
             Self::Split(split) => Node::Split {
-                vertical: split.stacked,
+                vertical: !split.stacked,
                 ratio: split.ratio,
                 a: Box::new(split.first.saved(ids)?),
                 b: Box::new(split.second.saved(ids)?),
@@ -140,7 +140,7 @@ impl Tree {
                 a,
                 b,
             } => Self::Split(Box::new(Split {
-                stacked: *vertical,
+                stacked: !vertical,
                 ratio: ratio.clamp(LEAST, 1.0 - LEAST),
                 first: Self::read(a, ids)?,
                 second: Self::read(b, ids)?,
@@ -348,6 +348,8 @@ mod tests {
         let mut tree = three();
         tree.at(&[]).unwrap().set_ratio(0.7);
         let saved = tree.saved(&[1, 2, 3]).unwrap();
+        // As versions before this one read it: beside each other, with a line that stands.
+        assert!(matches!(saved, Node::Split { vertical: true, .. }));
         let read = Tree::read(&saved, &[7, 8, 9]).unwrap();
         assert_eq!(read.leaves(), [7, 9, 8]);
         assert_eq!(read.saved(&[7, 8, 9]), Some(saved.clone()));

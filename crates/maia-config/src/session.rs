@@ -16,7 +16,7 @@ pub enum Node {
     Leaf(usize),
     /// Two parts.
     Split {
-        /// One above the other instead of side by side.
+        /// Whether the line between them is vertical: they are side by side.
         vertical: bool,
         /// The share of the first.
         ratio: f32,
