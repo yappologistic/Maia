@@ -1,10 +1,18 @@
 //! What git says, said plainly.
 
+use crate::locks::OldLock;
+
 /// Lines of a complaint that are worth showing. A hook may go on for pages.
 const MOST_LINES: usize = 12;
 
 /// git's words without their "error:" and "fatal:" and without the hints for a terminal.
 pub(crate) fn plain(complaint: &str) -> String {
+    if complaint.contains(".lock': File exists") {
+        let old = OldLock::named_in(complaint).map(|lock| lock.words());
+        return old.unwrap_or_else(|| {
+            "Another git is at work in this repository. Try again when it is done.".into()
+        });
+    }
     let bare = |line: &str| {
         let line = line.strip_prefix("error: ").unwrap_or(line);
         let line = line.strip_prefix("fatal: ").unwrap_or(line);
@@ -57,8 +65,6 @@ pub(crate) fn explain(complaint: &str) -> String {
         "The remote isn't there, or you can't see it."
     } else if has(&["dubious ownership"]) {
         return somebody_elses(complaint);
-    } else if has(&["index.lock"]) {
-        "Another git is at work in this repository. Try again when it is done."
     } else if has(&[
         "lazy fetching disabled",
         "could not fetch",

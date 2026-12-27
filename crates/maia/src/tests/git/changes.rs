@@ -427,3 +427,18 @@ fn tab_goes_through_the_message_to_its_button() {
     stage.press("down");
     assert_eq!(focused(&stage), "");
 }
+
+#[test]
+fn a_lock_that_was_left_is_shown_and_can_be_looked_at() {
+    let mut stage = changes(demo::clean);
+    assert!(stage.shows("No changes"));
+    let path = stage.path("harbor/.git/index.lock");
+    let lock = std::fs::File::create(&path).unwrap();
+    let day = std::time::Duration::from_hours(24);
+    lock.set_modified(std::time::SystemTime::now() - day)
+        .unwrap();
+    until(&mut stage, |stage| stage.shows("is from 1 day ago"));
+    tap(&mut stage, "lock");
+    until(&mut stage, |stage| stage.chosen() == ["index.lock"]);
+    assert!(path.exists(), "it is the person who deletes it");
+}

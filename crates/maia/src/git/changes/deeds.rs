@@ -219,7 +219,7 @@ impl Changes {
                 },
             )
             .rule();
-        lead_to(&mut lines, id, &path, is_gone);
+        lead_to(&mut lines, &path, is_gone);
         tell_of(&mut lines, path);
         lines
     }
