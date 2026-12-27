@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push makes the checks of the one before it needless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
