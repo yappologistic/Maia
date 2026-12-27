@@ -30,7 +30,7 @@ body:
     id: system
     attributes:
       label: System
-      description: Distribution and desktop.
+      description: Distribution and desktop, or the version of Windows or macOS.
       placeholder: Fedora 43, GNOME
     validations:
       required: true
@@ -41,6 +41,7 @@ body:
       options:
         - Wayland
         - X11
+        - Windows or macOS
         - Not sure
     validations:
       required: true
