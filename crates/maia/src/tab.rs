@@ -51,6 +51,10 @@ use crate::views::stack::Ways;
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
 const AT_ONCE: u32 = 4_000;
+/// How long a folder one goes to is waited for before a frame is drawn without it. Most are read
+/// within it: they are there in the frame that follows the press, and none is drawn in between
+/// that has the files of the last place under the name of this one.
+const SOON: Duration = Duration::from_millis(4);
 /// While a search below a folder is under way, its list is worked out again this often at most,
 /// or as many times slower as working it out takes.
 const PACE: Duration = Duration::from_millis(120);
@@ -621,6 +625,9 @@ impl Tab {
     }
 
     fn take_read(&mut self, shop: &Workshop) {
+        let patience = self
+            .way
+            .map_or(Duration::ZERO, |since| SOON.saturating_sub(since.elapsed()));
         match &mut self.reading {
             Reading::Done | Reading::Drives => {}
             Reading::Archive(answer) => match answer.try_recv() {
@@ -642,7 +649,7 @@ impl Tab {
             Reading::Gather(gather) => {
                 let mut failed = None;
                 let mut whole = None;
-                while let Some(piece) = gather.take() {
+                while let Some(piece) = gather.take_within(patience) {
                     match piece {
                         Piece::Folder(_, Ok(batch)) => whole = Some(batch),
                         Piece::Folder(_, Err(error)) => failed = Some(error),

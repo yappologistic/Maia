@@ -133,6 +133,20 @@ fn the_last_list_goes_out_of_sight_on_a_long_way() {
 }
 
 #[test]
+fn a_folder_is_there_in_the_frame_after_the_press() {
+    let bench = Bench::new(&["a", "sub/c"]);
+    let mut tab = bench.tab();
+    let goes = |tab: &mut Tab, below: &str| {
+        let to = Moment::new(bench.path(below));
+        tab.go(to, None, &bench.rules, &bench.shop);
+        tab.poll(&bench.rules, &bench.shop);
+        tab.is_here()
+    };
+    // A computer that has a lot to do may take longer once, and hardly every time.
+    assert!((0..50).any(|_| goes(&mut tab, "sub") && goes(&mut tab, "")));
+}
+
+#[test]
 fn a_place_that_was_left_before_it_was_read_is_come_back_to_as_it_was() {
     let bench = Bench::new(&["a", "b", "sub/c"]);
     let mut tab = bench.tab();
