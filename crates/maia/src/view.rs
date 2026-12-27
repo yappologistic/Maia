@@ -154,6 +154,7 @@ fn divider(app: &App, divider: &Divider) -> El {
         } else {
             Cursor::ResizeColumn
         })
+        .preserve_focus_on_press(true)
         .on_double_press(move |app: &mut App, _: &mut Tx| {
             if let Some(split) = app.panels.tree.at(&even) {
                 split.set_ratio(0.5);
