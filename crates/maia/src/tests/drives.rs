@@ -129,6 +129,19 @@ fn the_page_shows_drives_with_their_room() {
 }
 
 #[test]
+fn going_to_a_drive_says_what_is_free_only_where_that_is_known() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.run(Command::GoTo);
+    let rows = stage.labels("option");
+    for row in ["Old Windows", "Trip to Norway, 1.0 GB free"] {
+        assert!(rows.iter().any(|label| label == row), "{rows:?}");
+    }
+}
+
+#[test]
 fn a_drive_that_comes_or_goes_shows_at_once() {
     if !can::MOUNT {
         return;

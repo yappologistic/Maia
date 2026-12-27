@@ -500,26 +500,20 @@ impl Finds for Places {
                 .a11y_hidden();
             parts.push(within);
         }
+        let mut label = spot.name.clone();
         if let Some(room) = spot.room
             && let Some(bar) = room_meter(look, room, c.faint)
         {
             let free = format!("{} free", say::size(room[1]));
+            label = format!("{label}, {free}");
             parts.extend([
                 rune::spacer(),
                 line(free, style::META, inks.more).a11y_hidden(),
                 rune::row().w(60.0).child(bar),
             ]);
         }
-        let mut label = spot.name.clone();
-        let free = spot
-            .room
-            .map(|[_, free]| format!("{} free", say::size(free)));
-        for more in free
-            .iter()
-            .chain([&spot.within])
-            .filter(|more| !more.is_empty())
-        {
-            label = format!("{label}, {more}");
+        if !spot.within.is_empty() {
+            label = format!("{label}, {}", spot.within);
         }
         Row::new(label, parts)
     }
