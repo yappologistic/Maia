@@ -1,6 +1,6 @@
 //! What is asked before a change that is not saved would be lost.
 
-use maia_text::edit::{Anyway, Doubt};
+use maia_text::edit::Doubt;
 use maia_ui::{Button, Dialog as Sheet, Kind, icons};
 use rune::{Cx, El, Tx};
 
@@ -15,8 +15,8 @@ use crate::quit::Quits;
 enum Asks {
     /// Ending an edit whose changes are not saved.
     Leave,
-    /// Saving in spite of a doubt.
-    Save(Doubt),
+    /// Saving in spite of a doubt, and what was agreed to before.
+    Save(Doubt, Vec<Doubt>),
 }
 
 /// A question about one edit, which is known by the number of its preview.
@@ -41,15 +41,15 @@ impl Question {
                 format!("Save the changes to “{name}”?"),
                 "They are lost if you don't.".to_owned(),
             ),
-            Asks::Save(Doubt::Changed) => (
+            Asks::Save(Doubt::Changed, _) => (
                 format!("“{name}” has changed on the disk"),
                 "Something else wrote it since you began. Save over the newer file, or load it again and lose your changes.".to_owned(),
             ),
-            Asks::Save(Doubt::Owner) => (
+            Asks::Save(Doubt::Owner, _) => (
                 format!("Save “{name}” as your own file?"),
                 "It belongs to someone else, and would belong to you afterwards.".to_owned(),
             ),
-            Asks::Save(Doubt::OtherNames) => (
+            Asks::Save(Doubt::OtherNames, _) => (
                 format!("Save “{name}” under this name only?"),
                 "The file has other names (hard links), which would keep the old text.".to_owned(),
             ),
@@ -63,8 +63,8 @@ impl Dialog for Question {
         let (title, about) = self.words();
         let (no, yes) = match self.asks {
             Asks::Leave => ("Don't Save", "Save"),
-            Asks::Save(Doubt::Changed) => ("Load Again", "Save Over It"),
-            Asks::Save(_) => ("Cancel", "Save Anyway"),
+            Asks::Save(Doubt::Changed, _) => ("Load Again", "Save Over It"),
+            Asks::Save(..) => ("Cancel", "Save Anyway"),
         };
         let is_plain = matches!(self.asks, Asks::Leave);
         let button = |key: &str, label: &str, kind, says_yes: bool| {
@@ -142,12 +142,18 @@ impl App {
     }
 
     /// Asks whether a file is saved in spite of `doubt`.
-    pub(super) fn ask_to_save(&mut self, serial: u64, name: &str, doubt: Doubt) {
+    pub(super) fn ask_to_save(
+        &mut self,
+        serial: u64,
+        name: &str,
+        doubt: Doubt,
+        agreed: Vec<Doubt>,
+    ) {
         self.show_over(Question {
             can_return: self.home_of_edit(serial).is_some(),
             serial,
             name: name.to_owned(),
-            asks: Asks::Save(doubt),
+            asks: Asks::Save(doubt, agreed),
         });
     }
 
@@ -185,13 +191,16 @@ impl App {
         };
         let serial = question.serial;
         let leaves = matches!(question.asks, Asks::Leave);
-        let loads = matches!(question.asks, Asks::Save(Doubt::Changed));
+        let loads = matches!(question.asks, Asks::Save(Doubt::Changed, _));
+        let agreed = match &question.asks {
+            Asks::Leave => Vec::new(),
+            Asks::Save(doubt, before) => before.iter().copied().chain([*doubt]).collect(),
+        };
         self.close_dialog();
         self.with_edit(serial, |editing, app| {
             if says_yes {
                 editing.ends |= leaves;
-                let anyway = if leaves { Anyway::No } else { Anyway::Yes };
-                editing.save(app, anyway);
+                editing.save(app, agreed);
             } else if leaves || loads {
                 editing.is_over = true;
             }
@@ -270,7 +279,7 @@ impl App {
         self.wait_to_quit(Quits::Soon);
         let all: Vec<_> = self.edits_that(Editing::is_unsaved).collect();
         for (serial, _) in all {
-            self.with_edit(serial, |editing, app| editing.save(app, Anyway::No));
+            self.with_edit(serial, |editing, app| editing.save(app, Vec::new()));
         }
     }
 

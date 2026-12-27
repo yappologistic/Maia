@@ -80,8 +80,8 @@ pub enum Before {
 /// Why a file was not saved. It is as it was in every case.
 #[derive(Debug)]
 pub enum Unsaved {
-    /// Saving would do something nobody may expect. Asked and agreed to, it can be saved with
-    /// [`Anyway::Yes`].
+    /// Saving would do something nobody may expect. It can be saved once the person has agreed to
+    /// that.
     Ask(Doubt),
     /// The encoding of the file does not have this character.
     Character(char, Encoding),
@@ -122,14 +122,15 @@ impl From<io::Error> for Unsaved {
     }
 }
 
-/// Whether to save in spite of a [`Doubt`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Anyway {
-    /// Not without asking.
-    #[default]
-    No,
-    /// The person agreed.
-    Yes,
+impl Doubt {
+    /// Asks, unless this is among what the person `agreed` to.
+    pub(crate) fn unless(self, agreed: &[Self]) -> Result<(), Unsaved> {
+        if agreed.contains(&self) {
+            Ok(())
+        } else {
+            Err(Unsaved::Ask(self))
+        }
+    }
 }
 
 impl Edit {
@@ -191,6 +192,7 @@ impl Edit {
 
     /// Puts `text` in place of what the file has. The new file is written beside it and takes its
     /// place in one step, so that whoever reads it finds the old text or the new one, whole.
+    /// `agreed` is what the person was asked about it and said yes to.
     ///
     /// What somebody else wrote is first given to `keep`, to put it in the trash: where it is now,
     /// and where it was. An error of the kind `Unsupported` means that there can be no trash, and
@@ -200,15 +202,15 @@ impl Edit {
     pub fn save(
         &mut self,
         text: &str,
-        anyway: Anyway,
+        agreed: &[Doubt],
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
         let bytes = self.bytes(text)?;
-        if anyway == Anyway::No && self.changed_since() {
-            return Err(Unsaved::Ask(Doubt::Changed));
+        if self.changed_since() {
+            Doubt::Changed.unless(agreed)?;
         }
-        let new = Replacement::write(&self.target, &bytes, anyway)?;
-        let before = self.put_in_place(new, anyway, keep)?;
+        let new = Replacement::write(&self.target, &bytes, agreed)?;
+        let before = self.put_in_place(new, agreed, keep)?;
         text.clone_into(&mut self.saved);
         Ok(before)
     }
@@ -216,16 +218,16 @@ impl Edit {
     fn put_in_place(
         &mut self,
         new: Replacement,
-        anyway: Anyway,
+        agreed: &[Doubt],
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
         let mut before = Before::Nothing;
         if let Some(old) = new.put_in_place()? {
             let is_known = self.is_known(&old.path());
             // Someone may have written it in the last moment. Then theirs goes back.
-            if anyway == Anyway::No && !is_known {
+            if !is_known && let Err(asks) = Doubt::Changed.unless(agreed) {
                 old.put_back()?;
-                return Err(Unsaved::Ask(Doubt::Changed));
+                return Err(asks);
             }
             if !self.is_ours || !is_known {
                 before = match keep(&old.path(), &self.target) {

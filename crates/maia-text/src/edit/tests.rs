@@ -10,7 +10,7 @@ fn no_trash(_: &Path, _: &Path) -> io::Result<()> {
 }
 
 fn save(edit: &mut Edit, text: &str) -> Result<Before, Unsaved> {
-    edit.save(text, Anyway::No, no_trash)
+    edit.save(text, &[], no_trash)
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn links_stay_links() {
     let asked = save(&mut edit, "edited\n").unwrap_err();
     assert!(matches!(asked, Unsaved::Ask(Doubt::Changed)));
     assert_eq!(fs::read_to_string(&real).unwrap(), text);
-    edit.save("edited\n", Anyway::Yes, no_trash).unwrap();
+    edit.save("edited\n", &[Doubt::Changed], no_trash).unwrap();
     assert_eq!(
         fs::read_to_string(&real).unwrap(),
         "edited\n",
@@ -139,7 +139,7 @@ fn a_file_changed_meanwhile_is_not_overwritten() {
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let is_asked = |edit: &mut Edit| {
-        let saved = edit.save("mine\n", Anyway::No, no_trash);
+        let saved = edit.save("mine\n", &[], no_trash);
         matches!(saved, Err(Unsaved::Ask(Doubt::Changed)))
     };
     folder.file("a.txt", "theirs\n");
@@ -156,7 +156,7 @@ fn a_file_changed_meanwhile_is_not_overwritten() {
     save(&mut edit, "mine\n").unwrap();
     fs::remove_file(&path).unwrap();
     assert!(is_asked(&mut edit) && !path.exists());
-    edit.save("mine\n", Anyway::Yes, no_trash).unwrap();
+    edit.save("mine\n", &[Doubt::Changed], no_trash).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
     assert_eq!(folder.names(), ["a.txt"]);
 }
@@ -167,10 +167,10 @@ fn a_change_in_the_last_moment_is_put_back() {
     let folder = Folder::new();
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
-    let new = Replacement::write(&edit.target, b"mine\n", Anyway::No).unwrap();
+    let new = Replacement::write(&edit.target, b"mine\n", &[]).unwrap();
     folder.file("a.txt", "theirs\n");
     let kept = |_: &Path, _: &Path| panic!("theirs is not for the trash");
-    let refused = edit.put_in_place(new, Anyway::No, kept);
+    let refused = edit.put_in_place(new, &[], kept);
     assert!(matches!(refused, Err(Unsaved::Ask(Doubt::Changed))));
     assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
     assert_eq!(folder.names(), ["a.txt"]);
@@ -182,19 +182,19 @@ fn what_others_wrote_is_kept_and_what_was_saved_here_is_not() {
     let path = folder.file("a.txt", "one\n");
     let (mut edit, _) = Edit::open(&path).unwrap();
     let mut kept = Vec::new();
-    let mut save = |text: &str, anyway| {
+    let mut save = |text: &str, agreed: &[Doubt]| {
         let keep = |at: &Path, was: &Path| {
             assert_eq!(was, path);
             kept.push(fs::read_to_string(at)?);
             fs::remove_file(at)
         };
-        edit.save(text, anyway, keep).unwrap()
+        edit.save(text, agreed, keep).unwrap()
     };
-    assert_eq!(save("two\n", Anyway::No), Before::Kept);
-    assert_eq!(save("three\n", Anyway::No), Before::Nothing);
+    assert_eq!(save("two\n", &[]), Before::Kept);
+    assert_eq!(save("three\n", &[]), Before::Nothing);
     fs::write(&path, "theirs\n").unwrap();
-    assert_eq!(save("four\n", Anyway::Yes), Before::Kept);
-    assert_eq!(save("five\n", Anyway::Yes), Before::Nothing);
+    assert_eq!(save("four\n", &[Doubt::Changed]), Before::Kept);
+    assert_eq!(save("five\n", &[Doubt::Changed]), Before::Nothing);
     assert_eq!(kept, ["one\n", "theirs\n"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), "five\n");
     assert_eq!(folder.names(), ["a.txt"]);
@@ -207,7 +207,7 @@ fn an_original_that_cannot_be_kept_goes_back_or_is_told_to_be_gone() {
     let (mut edit, _) = Edit::open(&path).unwrap();
     let full = |_: &Path, _: &Path| Err(io::Error::other("the trash is full"));
     for _ in 0..2 {
-        let refused = edit.save("two\n", Anyway::Yes, full).unwrap_err();
+        let refused = edit.save("two\n", &[], full).unwrap_err();
         assert_eq!(refused.to_string(), "the trash is full");
         assert_eq!(fs::read_to_string(&path).unwrap(), "one\n");
     }
@@ -229,8 +229,29 @@ fn other_names_are_asked_about() {
     let asked = save(&mut edit, "two\n").unwrap_err();
     assert!(matches!(asked, Unsaved::Ask(Doubt::OtherNames)));
     assert_eq!(folder.names(), ["a.txt", "b.txt"]);
-    edit.save("two\n", Anyway::Yes, no_trash).unwrap();
+    edit.save("two\n", &[Doubt::OtherNames], no_trash).unwrap();
     assert_eq!(fs::read_to_string(&other).unwrap(), "one\n");
+}
+
+/// Who was asked about one thing has not agreed to another.
+#[test]
+fn each_doubt_is_asked_about() {
+    let folder = Folder::new();
+    let path = folder.file("a.txt", "one\n");
+    fs::hard_link(&path, folder.at("b.txt")).unwrap();
+    let (mut edit, _) = Edit::open(&path).unwrap();
+    fs::write(&path, "theirs\n").unwrap();
+    let mut agreed = Vec::new();
+    for doubt in [Doubt::Changed, Doubt::OtherNames] {
+        let asked = edit.save("mine\n", &agreed, no_trash);
+        assert!(matches!(asked, Err(Unsaved::Ask(it)) if it == doubt));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs\n");
+        agreed.push(doubt);
+    }
+    let only = edit.save("mine\n", &[Doubt::OtherNames], no_trash);
+    assert!(matches!(only, Err(Unsaved::Ask(Doubt::Changed))));
+    edit.save("mine\n", &agreed, no_trash).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
 }
 
 #[test]

@@ -15,7 +15,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
-use crate::edit::{Anyway, Doubt, Unsaved};
+use crate::edit::{Doubt, Unsaved};
 
 /// A new file, written and on the disk, that is not yet in its place.
 pub(crate) struct Replacement {
@@ -39,7 +39,7 @@ pub(crate) struct Old {
 
 impl Replacement {
     /// Writes `bytes` beside `target`, with the owner, permissions and attributes that has.
-    pub(crate) fn write(target: &Path, bytes: &[u8], anyway: Anyway) -> Result<Self, Unsaved> {
+    pub(crate) fn write(target: &Path, bytes: &[u8], agreed: &[Doubt]) -> Result<Self, Unsaved> {
         let (at, name) = target
             .parent()
             .zip(target.file_name())
@@ -65,10 +65,10 @@ impl Replacement {
         };
         if let Some(old) = old {
             let about = fstat(&old).map_err(io::Error::from)?;
-            if anyway == Anyway::No && about.st_nlink > 1 {
-                return Err(Unsaved::Ask(Doubt::OtherNames));
+            if about.st_nlink > 1 {
+                Doubt::OtherNames.unless(agreed)?;
             }
-            new.take_after(&old, &about, anyway)?;
+            new.take_after(&old, &about, agreed)?;
         } else {
             // Gone meanwhile, and wanted all the same: a file as any other.
             fchmod(&new.file, Mode::from_raw_mode(0o644)).map_err(io::Error::from)?;
@@ -78,7 +78,7 @@ impl Replacement {
         Ok(new)
     }
 
-    fn take_after(&self, old: &File, about: &Stat, anyway: Anyway) -> Result<(), Unsaved> {
+    fn take_after(&self, old: &File, about: &Stat, agreed: &[Doubt]) -> Result<(), Unsaved> {
         let new = fstat(&self.file).map_err(io::Error::from)?;
         let mut mode = Mode::from_raw_mode(about.st_mode & 0o7777);
         let mut which = Attributes::All;
@@ -86,9 +86,7 @@ impl Replacement {
             let owner = (new.st_uid != about.st_uid).then_some(Uid::from_raw(about.st_uid));
             let group = Some(Gid::from_raw(about.st_gid));
             if fchown(&self.file, owner, group).is_err() {
-                if anyway == Anyway::No {
-                    return Err(Unsaved::Ask(Doubt::Owner));
-                }
+                Doubt::Owner.unless(agreed)?;
                 // What the old group was allowed is not given to another one, and nobody gets a
                 // program that runs with the rights of someone else.
                 mode &= Mode::from_raw_mode(0o707);
@@ -254,7 +252,7 @@ mod tests {
         let folder = Folder::new();
         for way in [Way::Swap, Way::Link, Way::Move] {
             let path = folder.file("a.txt", "one\n");
-            let new = || Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+            let new = || Replacement::write(&path, b"two\n", &[]).unwrap();
             let text = |path: &Path| fs::read_to_string(path).unwrap();
             let old = new().put_by(&[way]).unwrap().expect("the old one");
             assert_eq!(
@@ -281,7 +279,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o741)).unwrap();
         let has_tags = setxattr(&path, "user.xdg.tags", b"work", XattrFlags::empty()).is_ok();
         let before = fs::metadata(&path).unwrap();
-        let new = Replacement::write(&path, b"echo a\n", Anyway::No).unwrap();
+        let new = Replacement::write(&path, b"echo a\n", &[]).unwrap();
         drop(new.put_in_place().unwrap());
         let after = fs::metadata(&path).unwrap();
         assert_eq!(after.mode() & 0o7777, 0o741);
@@ -307,7 +305,7 @@ mod tests {
         let Some(size) = sizes.into_iter().find(fits) else {
             return;
         };
-        let new = Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+        let new = Replacement::write(&path, b"two\n", &[]).unwrap();
         drop(new.put_in_place().unwrap());
         let mut value = vec![0_u8; size + 1];
         assert_eq!(getxattr(&path, name, &mut value[..]), Ok(size));

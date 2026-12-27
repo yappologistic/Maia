@@ -9,7 +9,7 @@ use maia_base::files::{free_name, open_plain, rename_new, take_place};
 use maia_base::folder::About;
 use maia_base::{names, say};
 
-use crate::edit::{Anyway, Doubt, Unsaved};
+use crate::edit::{Doubt, Unsaved};
 
 /// A new file, written and on the disk, that is not yet in its place.
 pub(crate) struct Replacement {
@@ -28,13 +28,13 @@ pub(crate) struct Old {
 
 impl Replacement {
     /// Writes `bytes` beside `target`.
-    pub(crate) fn write(target: &Path, bytes: &[u8], anyway: Anyway) -> Result<Self, Unsaved> {
+    pub(crate) fn write(target: &Path, bytes: &[u8], agreed: &[Doubt]) -> Result<Self, Unsaved> {
         if let Some(old) = open_plain(target) {
             if old.metadata()?.permissions().readonly() {
                 return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
             }
-            if anyway == Anyway::No && About::of(&old)?.links > 1 {
-                return Err(Unsaved::Ask(Doubt::OtherNames));
+            if About::of(&old)?.links > 1 {
+                Doubt::OtherNames.unless(agreed)?;
             }
         }
         let folder = target.parent().ok_or(io::ErrorKind::InvalidInput);
@@ -139,7 +139,7 @@ mod tests {
         // Where the system notes that a file came from another computer.
         let mark = folder.path().join("a.txt:Zone.Identifier");
         let has_streams = fs::write(&mark, "[ZoneTransfer]").is_ok();
-        let new = Replacement::write(&path, b"two", Anyway::No).unwrap();
+        let new = Replacement::write(&path, b"two", &[]).unwrap();
         let old = new.put_in_place().unwrap().unwrap();
         assert_eq!(old.path(), folder.path().join("a (old).txt"));
         drop(old);
@@ -151,7 +151,7 @@ mod tests {
         let mut fixed = free.clone();
         fixed.set_readonly(true);
         fs::set_permissions(&path, fixed).unwrap();
-        let refused = Replacement::write(&path, b"three", Anyway::Yes);
+        let refused = Replacement::write(&path, b"three", &[]);
         assert!(matches!(refused, Err(Unsaved::Failed(_))));
         fs::set_permissions(&path, free).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
