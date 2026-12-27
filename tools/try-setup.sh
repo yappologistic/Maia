@@ -29,8 +29,22 @@ without_store() {
     | grep -vE '\\RegisteredApplications\\PackagedApps |\|    AppX[0-9a-z]{32}    ' || true
 }
 
+# Without the lists in which Windows writes for each kind of file which of the programs that are there
+# could open it. It fills them when it likes, on a new computer for minutes. Only names that were
+# registered before Maia came are left out: a new one is seen, and so is a choice of the person.
+without_lists() {
+  awk -v names="$work/kinds" '
+    BEGIN { while ((getline name < names) > 0) known[tolower(name)] = 1 }
+    /^[^|]*\\Explorer\\FileExts\\\.[^\\|]+(\\OpenWithProgids)?$/ { next }
+    /\\Explorer\\FileExts\\\.[^\\|]+\\OpenWithProgids \|/ {
+      name = $0; sub(/^[^|]*\|    /, "", name); sub(/    REG_[A-Z_]+.*$/, "", name)
+      if (tolower(name) in known) next
+    }
+    { print }'
+}
+
 # Everything through which a program can put itself into other people's business.
-sensitive() { everywhere | without_store; }
+sensitive() { everywhere | without_store | without_lists; }
 
 everywhere() {
   for hive in HKCU HKLM; do
@@ -69,6 +83,8 @@ installed() { keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' | 
 for place in "$folder" "$shortcut"; do
   [ ! -e "$place" ] || { echo "$place is there already: try this on another computer" >&2; exit 1; }
 done
+reg query HKCR | tr -d '\r' | sed 's/^HKEY_CLASSES_ROOT\\//' > "$work/kinds"
+[ "$(wc -l < "$work/kinds")" -gt 100 ]
 sensitive > "$work/before"; installed > "$work/apps-before"; traces > "$work/traces-before"
 
 # What belongs to another program of the same name is left alone, and nothing is installed.
