@@ -44,7 +44,6 @@ mod rest;
 mod servers;
 mod side;
 mod start;
-mod storm;
 mod terminal;
 mod text;
 mod viewer;
