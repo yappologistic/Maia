@@ -20,6 +20,9 @@ use crate::sys::replace::Replacement;
 /// The largest file that is edited here, in bytes. In a longer one, typing would lag.
 pub const LARGEST: u64 = 256 << 10;
 
+/// Said of a file that nobody may write to.
+const READ_ONLY: &str = "It is read-only";
+
 /// How the lines of a file end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Breaks {
@@ -50,6 +53,8 @@ pub struct Edit {
 pub enum Refused {
     /// It has more than [`LARGEST`] bytes.
     TooLarge,
+    /// It may not be written to by anybody.
+    ReadOnly,
     /// Some of it is not text, and would not come back as it is.
     NotText,
     /// It cannot be read, or is no file.
@@ -60,6 +65,7 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLarge => f.write_str("Too large to edit here"),
+            Self::ReadOnly => f.write_str(READ_ONLY),
             Self::NotText => f.write_str("Not everything in it is text"),
             Self::Unreadable(error) => f.write_str(&say::error(error)),
         }
@@ -85,6 +91,10 @@ pub enum Unsaved {
     Ask(Doubt),
     /// The encoding of the file does not have this character.
     Character(char, Encoding),
+    /// It may not be written to by anybody.
+    ReadOnly,
+    /// Its folder may not be written to, where the new file would have to be made.
+    Folder,
     /// It did not work.
     Failed(io::Error),
 }
@@ -111,6 +121,10 @@ impl fmt::Display for Unsaved {
             Self::Character(character, encoding) => {
                 write!(f, "The file is in {encoding}, which has no “{character}”")
             }
+            Self::ReadOnly => f.write_str(READ_ONLY),
+            Self::Folder => f.write_str(
+                "A text is saved as a new file that takes the place of the old one, and new files can't be made in this folder",
+            ),
             Self::Failed(error) => f.write_str(&say::error(error)),
         }
     }
@@ -133,12 +147,26 @@ impl Doubt {
     }
 }
 
+impl Unsaved {
+    /// Why no new file could be made beside the old one.
+    pub(crate) fn beside(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::PermissionDenied => Self::Folder,
+            _ => Self::Failed(error),
+        }
+    }
+}
+
 impl Edit {
     /// Opens a file, and gives its text with plain line breaks.
     pub fn open(path: &Path) -> Result<(Self, String), Refused> {
         let target = paths::real(path).map_err(Refused::Unreadable)?;
         let missing = || Refused::Unreadable(io::ErrorKind::InvalidInput.into());
         let file = open_plain(&target).ok_or_else(missing)?;
+        let about = file.metadata().map_err(Refused::Unreadable)?;
+        if about.permissions().readonly() {
+            return Err(Refused::ReadOnly);
+        }
         let mut bytes = Vec::new();
         // One that grows while it is read is not read without end.
         file.take(LARGEST + 1)

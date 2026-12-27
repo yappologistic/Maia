@@ -31,14 +31,15 @@ impl Replacement {
     pub(crate) fn write(target: &Path, bytes: &[u8], agreed: &[Doubt]) -> Result<Self, Unsaved> {
         if let Some(old) = open_plain(target) {
             if old.metadata()?.permissions().readonly() {
-                return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
+                return Err(Unsaved::ReadOnly);
             }
             if About::of(&old)?.links > 1 {
                 Doubt::OtherNames.unless(agreed)?;
             }
         }
         let folder = target.parent().ok_or(io::ErrorKind::InvalidInput);
-        let (part, mut file) = create_beside(folder.map_err(io::Error::from)?)?;
+        let made = create_beside(folder.map_err(io::Error::from)?);
+        let (part, mut file) = made.map_err(Unsaved::beside)?;
         let new = Self {
             part,
             target: target.to_owned(),
@@ -152,7 +153,7 @@ mod tests {
         fixed.set_readonly(true);
         fs::set_permissions(&path, fixed).unwrap();
         let refused = Replacement::write(&path, b"three", &[]);
-        assert!(matches!(refused, Err(Unsaved::Failed(_))));
+        assert!(matches!(refused, Err(Unsaved::ReadOnly)));
         fs::set_permissions(&path, free).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
     }

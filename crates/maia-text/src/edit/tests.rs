@@ -255,6 +255,22 @@ fn each_doubt_is_asked_about() {
 }
 
 #[test]
+fn a_file_that_is_read_only_stays_as_it_is() {
+    let folder = Folder::new();
+    let path = folder.file("a.txt", "one\n");
+    let (mut edit, _) = Edit::open(&path).unwrap();
+    let free = fs::metadata(&path).unwrap().permissions();
+    let mut fixed = free.clone();
+    fixed.set_readonly(true);
+    fs::set_permissions(&path, fixed).unwrap();
+    assert!(matches!(Edit::open(&path), Err(Refused::ReadOnly)));
+    assert!(matches!(save(&mut edit, "two\n"), Err(Unsaved::ReadOnly)));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "one\n");
+    assert_eq!(folder.names(), ["a.txt"]);
+    fs::set_permissions(&path, free).unwrap();
+}
+
+#[test]
 fn indentation_follows_the_text() {
     assert_eq!(indentation("a\n\tb\n"), "\t");
     assert_eq!(indentation("a\n  b\tc\n"), "    ");
