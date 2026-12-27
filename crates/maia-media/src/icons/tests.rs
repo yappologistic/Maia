@@ -253,3 +253,19 @@ fn small_icons_are_exact_and_large_ones_go_in_steps() {
     let sides = [3.0, 15.6, 33.0, 64.0, 65.0, 200.0, 5000.0].map(pixels_for);
     assert_eq!(sides, [8, 16, 33, 64, 80, 208, 512]);
 }
+
+#[test]
+fn a_drawing_of_which_nothing_is_seen_is_no_icon() {
+    let folder = Folder::new();
+    theme(&folder, "hicolor", "", &[("s", "Size=48 Type=Scalable")]);
+    let letters = r#"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">
+        <text x="4" y="40">X</text></svg>"#;
+    folder.file("system/icons/hicolor/s/letters.svg", letters);
+    icon(&folder, "system/icons/hicolor/s/square.svg");
+    let icons = Icons::new(folders(&folder), None, Wake::none());
+    let [letters, square] = ["letters", "square"].map(IconNames::one);
+    assert!(icons.get(&letters, 16).is_none() && icons.get(&square, 16).is_none());
+    // They are drawn one after the other.
+    wait(|| icons.get(&square, 16));
+    assert!(icons.get(&letters, 16).is_none());
+}

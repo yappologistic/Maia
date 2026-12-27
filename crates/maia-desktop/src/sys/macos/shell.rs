@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use maia_base::internet;
 use maia_base::tool::{Tool, Tools};
 
-use super::program::is_from_the_internet;
 use crate::mime::Application;
 use crate::place::Folders;
 
@@ -84,7 +84,7 @@ pub(crate) fn run(
     if program.extension() == Some(OsStr::new("app")) {
         return say(tools.tool("open")?.arg("-a").arg(program).args(arguments));
     }
-    if arguments.is_empty() && is_from_the_internet(program) {
+    if arguments.is_empty() && internet::is_from_there(program) {
         return open(tools, program);
     }
     start(program, arguments, folder)
@@ -92,7 +92,7 @@ pub(crate) fn run(
 
 /// Runs a command of the person's.
 pub(crate) fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
-    if !is_from_the_internet(program) {
+    if !internet::is_from_there(program) {
         return Tool::program(program)?
             .args(arguments)
             .within(folder)
