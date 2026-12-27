@@ -76,6 +76,7 @@ well on a system is not on screen there:
 | Undo of deleting | yes | yes | yes |
 | Owner and permissions of a file | no | yes | yes |
 | Trying again as the administrator | no | no | yes |
+| Drives that are not mounted, and locked ones | Windows mounts and unlocks them | macOS mounts and unlocks them | mounted and unlocked in Maia |
 | Shares, phones and cameras | those Windows shows as drives or paths | those macOS has mounted | opened by Maia |
 | Erasing a disk, previous versions from snapshots | no | no | yes |
 | Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |

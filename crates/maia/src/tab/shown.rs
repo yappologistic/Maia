@@ -15,7 +15,7 @@ use rune::TextEdit;
 
 use crate::list::Mode;
 
-use super::{AT_ONCE, Building, Glance, PACE, Reading, Rules, Tab, Workshop};
+use super::{AT_ONCE, Building, Glance, Moment, PACE, Reading, Rules, Tab, Workshop};
 
 impl Tab {
     /// Whether what is known of files, and not only their names, decides the order.
@@ -150,6 +150,20 @@ impl Tab {
             self.smart = None;
             self.read(rules, shop);
         }
+    }
+
+    /// Lists the files at any depth in place of the folder, or the folder again. That is a step on
+    /// the way back, or the one back when it was the last.
+    pub fn flip_flat(&mut self, rules: &Rules, shop: &Workshop) {
+        let (now, flat) = (self.moment(), !self.flat);
+        let returns =
+            |last: &Moment| last.path == self.path && last.flat == flat && last.smart.is_none();
+        if self.past.behind().next().is_some_and(returns) {
+            self.past.back(now, 1);
+        } else {
+            self.past.leave(now);
+        }
+        self.set_flat(flat, rules, shop);
     }
 
     /// Shows items in this size, from rows at 0 to the largest pictures at 1.

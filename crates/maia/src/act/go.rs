@@ -25,7 +25,7 @@ impl App {
     pub(super) fn run_go(&mut self, command: Command, tx: &mut Tx) -> bool {
         let id = self.panels.active();
         match command {
-            Command::Back => self.go_back(id),
+            Command::Back => self.travel(id, true, 1),
             Command::Forward => self.travel(id, false, 1),
             Command::Up => self.go_up(id),
             Command::Home => {
@@ -57,16 +57,15 @@ impl App {
         true
     }
 
-    /// The place that Back, Forward or Up leads to from what the panel `id` shows. The first way
-    /// out of the list of everything below a folder is the folder itself.
-    pub fn leads(&self, id: Id, way: Command) -> Option<PathBuf> {
+    /// What Back, Forward or Up leads to from what the panel `id` shows. Up from the list of
+    /// everything below a folder is the folder itself.
+    pub fn leads(&self, id: Id, way: Command) -> Option<Moment> {
         let tab = self.tab_of(id)?;
-        let flat = (tab.flat && tab.smart.is_none()).then(|| tab.path.clone());
-        let is = |moment: &Moment| moment.path.clone();
         match way {
-            Command::Forward => tab.past.ahead().next().map(is),
-            Command::Up => flat.or_else(|| self.above(id)),
-            _ => flat.or_else(|| tab.past.behind().next().map(is)),
+            Command::Back => tab.past.behind().next().cloned(),
+            Command::Forward => tab.past.ahead().next().cloned(),
+            _ if tab.flat => Some(Moment::new(tab.path.clone())),
+            _ => Some(Moment::at(self.above(id)?, tab.path.clone())),
         }
     }
 
@@ -91,35 +90,9 @@ impl App {
 
     /// Goes to the folder above, with the one that was left chosen in it.
     pub fn go_up(&mut self, id: Id) {
-        if self.unflatten(id) {
-            return;
+        if let Some(to) = self.leads(id, Command::Up) {
+            self.go(id, to);
         }
-        let Some(above) = self.above(id) else { return };
-        let Some(from) = self.tab_of(id).map(|tab| tab.path.clone()) else {
-            return;
-        };
-        self.go(id, Moment::at(above, from));
-    }
-
-    /// Goes back one step. What lies below a folder is no place of its own: from there the way
-    /// back begins with the folder. A smart folder was opened from somewhere, and goes back there.
-    fn go_back(&mut self, id: Id) {
-        let leads =
-            |tab: &crate::tab::Tab| tab.smart.is_some() && tab.past.behind().next().is_some();
-        if self.tab_of(id).is_some_and(leads) || !self.unflatten(id) {
-            self.travel(id, true, 1);
-        }
-    }
-
-    /// Lists the folder itself again in place of everything below it. False when it did already.
-    fn unflatten(&mut self, id: Id) -> bool {
-        let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
-        let Some(tab) = self.tab_of_mut(id).filter(|tab| tab.flat) else {
-            return false;
-        };
-        tab.set_flat(false, &rules, &shop);
-        self.rewatch();
-        true
     }
 
     fn refresh(&mut self, id: Id) {
@@ -383,7 +356,7 @@ impl App {
 
     /// Shows the file that the tab in front of the panel `id` took for a folder.
     fn put_right(&mut self, id: Id, to: Moment) {
-        let view = self.view_of(&to.path);
+        let view = self.view_of(&to, id);
         let Some(tab) = self.panels.get_mut(id).map(Panel::tab_mut) else {
             return;
         };

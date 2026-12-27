@@ -401,6 +401,8 @@ impl Tab {
         }
         Moment {
             path: self.path.clone(),
+            smart: self.smart.clone(),
+            flat: self.flat,
             cursor: self.cursor_path(),
             left: self.choice.from().and_then(|id| self.path_of(id)),
             chosen: self.paths(self.choice.marks.iter()),
@@ -431,6 +433,10 @@ impl Tab {
         shop: &Workshop,
     ) {
         self.wear(view);
+        self.settle_at(to, rules, shop);
+    }
+
+    fn settle_at(&mut self, to: Moment, rules: &Rules, shop: &Workshop) {
         self.set_out();
         self.path.clone_from(&to.path);
         // The keyboard goes with the list, which is what goes there.
@@ -443,8 +449,16 @@ impl Tab {
                 Stand::Over
             }
         };
-        self.smart = None;
-        self.flat = false;
+        self.smart.clone_from(&to.smart);
+        self.flat = to.flat;
+        let ranks = self.smart.as_ref().filter(|smart| smart.tag.is_empty());
+        self.rank = ranks.map(|smart| {
+            Arc::new(maia_fs::query::parse(
+                &smart.query_text(),
+                maia_base::time::now(),
+                &people::numbers,
+            ))
+        });
         self.filter = TextEdit::default();
         self.wanted = Arc::default();
         (self.contents, self.inside) = (None, None);
@@ -454,40 +468,17 @@ impl Tab {
         self.read(rules, shop);
     }
 
-    /// Shows what `smart` finds.
-    pub fn go_smart(
-        &mut self,
-        smart: SmartFolder,
-        view: Option<(ViewSettings, Option<SaveScope>)>,
-        rules: &Rules,
-        shop: &Workshop,
-    ) {
-        if !self.path.as_os_str().is_empty() {
-            self.past.leave(self.moment());
-        }
-        self.wear(view);
-        self.look_for(smart, rules, shop);
-    }
-
-    /// Shows what `smart` finds in place of what the tab shows, without a step to go back.
+    /// Looks for what `smart` finds now, in place of what it found before.
     pub fn look_for(&mut self, smart: SmartFolder, rules: &Rules, shop: &Workshop) {
-        self.set_out();
-        self.path.clone_from(&smart.root);
-        let now = maia_base::time::now();
-        self.rank = smart.tag.is_empty().then(|| {
-            Arc::new(maia_fs::query::parse(
-                &smart.query_text(),
-                now,
-                &people::numbers,
-            ))
-        });
-        self.smart = Some(smart);
-        self.flat = true;
-        self.filter = TextEdit::default();
-        self.wanted = Arc::default();
-        (self.contents, self.inside) = (None, None);
-        self.restore = Some(Moment::new(self.path.clone()));
-        self.read(rules, shop);
+        let now = self.moment();
+        let again = Moment {
+            cursor: now.cursor,
+            left: now.left,
+            chosen: now.chosen,
+            scroll: now.scroll,
+            ..Moment::found(smart)
+        };
+        self.settle_at(again, rules, shop);
     }
 
     /// Reads the place, again when it is listed already: that list stays until the new is there,

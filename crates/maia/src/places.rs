@@ -24,7 +24,7 @@ use rune::{Icon, Tx};
 
 use crate::app::App;
 use crate::place;
-use crate::tab::Tab;
+use crate::tab::{Moment, Tab};
 pub use connect::ask as ask_server;
 use drives::Done;
 
@@ -119,6 +119,15 @@ impl App {
         }
         let root = self.begins_at(path).filter(|(root, _)| root == path);
         root.map_or_else(|| place::name(path), |(_, name)| name)
+    }
+
+    /// What a step on the way back or forward is called.
+    pub fn name_of(&self, step: &Moment) -> String {
+        match &step.smart {
+            Some(smart) => smart.name.clone(),
+            None if step.flat => format!("{}, expanded", self.name_of_path(&step.path)),
+            None => self.name_of_path(&step.path),
+        }
     }
 
     /// What a tab is called.
