@@ -40,6 +40,11 @@ pub(crate) fn whole<T: Shared>(path: &Path) -> Loaded<T> {
     }
 }
 
+/// What a file with these `fields` says when it is read.
+pub(crate) fn said<T: Shared>(fields: &Map<String, Value>) -> T {
+    T::deserialize(fields).unwrap_or_else(|_| field_by_field(fields.clone(), &T::fresh))
+}
+
 fn fields(path: &Path) -> Option<Map<String, Value>> {
     serde_json::from_slice(&files::read_start(path, LARGEST)?).ok()
 }

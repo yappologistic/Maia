@@ -5,15 +5,15 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-/// `now` as it is written over a file that says `raw`, of which `was` is what is understood here.
-/// What is not understood stays, unless `now` has a value of its own in its place. `None` when
+use crate::read;
+use crate::shared::Shared;
+
+/// `chosen` as it is written over a file that says `raw`, of which `was` is what is understood here.
+/// What is not understood stays, unless `chosen` has a value of its own in its place. `None` when
 /// there is nothing of the kind.
-pub(crate) fn beside<T>(raw: &[u8], was: &T, now: &T) -> Option<Value>
-where
-    T: Serialize + DeserializeOwned,
-{
+pub(crate) fn beside<T: Shared>(raw: &[u8], was: &T, chosen: &T) -> Option<Value> {
     let raw: Map<String, Value> = serde_json::from_slice(raw).ok()?;
-    let (Value::Object(was), Value::Object(now)) = (said(was)?, said(now)?) else {
+    let (Value::Object(was), Value::Object(now)) = (said(was)?, said(chosen)?) else {
         return None;
     };
     let mut all = fields(raw, &was, now.clone());
@@ -25,6 +25,10 @@ where
         {
             value.clone_from(own);
         }
+    }
+    // What an earlier version left there can give a value another meaning.
+    if read::said::<T>(&all).sound() != *chosen {
+        all.extend(now.clone());
     }
     (all != now).then_some(Value::Object(all))
 }
@@ -110,7 +114,6 @@ mod tests {
     use super::*;
     use crate::saved::SavedView;
     use crate::settings::NewTabShows;
-    use crate::shared::Shared;
     use crate::{Known, Saved, Settings};
     use maia_base::files;
     use maia_fs::look::{SaveScope, ViewSettings};
@@ -154,13 +157,17 @@ mod tests {
 
     #[test]
     fn what_was_changed_here_is_read_again() {
-        // The one value that nobody understands would take its neighbours with it.
         let text = r#"{"version":2,"show_ext":"often","new_tab":{"Later":1}}"#;
         let (mine, all) = after::<Settings>("here", text, |mine| {
             mine.show_ext = !mine.show_ext;
             mine.new_tab = NewTabShows::Custom("/a".into());
         });
         assert_eq!(all["show_ext"], mine.show_ext);
+        // The one value that nobody understands would take its neighbours with it.
+        let text = r#"{"version":2,"show_ext":"often","source_views":{"markdown":"half"}}"#;
+        let (_, all) = after::<Settings>("neighbours", text, |mine| mine.source_views.data = true);
+        assert_eq!(all["source_views"]["data"], true);
+        assert_eq!(all["show_ext"], "often", "nobody chose another");
         let text = r#"{"views":{"/a":{"view":"Sphere"}},"bookmarks":["/a","/b"]}"#;
         let (_, all) = after::<Saved>("views", text, |mine| {
             let view = SavedView {
@@ -171,6 +178,22 @@ mod tests {
         });
         assert!(all["views"].get("/a").is_none(), "it is in the copy");
         assert!(all["views"].get("/b").is_some());
+    }
+
+    #[test]
+    fn a_pattern_chosen_in_a_file_of_an_early_version_is_kept() {
+        // There it stands for no choice at all.
+        let pattern = "%x %H:%M";
+        let text = r#"{"version":1,"date_format":"%x %H:%M","glow":1}"#;
+        let (_, all) = after::<Settings>("early", text, |mine| mine.show_hidden = true);
+        assert_eq!(all["date_format"], pattern, "nobody touched it");
+        let (_, all) = after::<Settings>("chosen", text, |mine| {
+            mine.date_format = pattern.into();
+        });
+        assert_eq!(
+            (&all["date_format"], &all["glow"]),
+            (&pattern.into(), &1.into())
+        );
     }
 
     #[test]
