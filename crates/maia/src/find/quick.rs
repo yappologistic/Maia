@@ -131,6 +131,10 @@ impl Finds for Quick {
         News::when(self.files.poll())
     }
 
+    fn waits(&self) -> bool {
+        self.files.is_waiting()
+    }
+
     fn nothing(&self, app: &App) -> El {
         finder::nothing(app, self.files.empty_note())
     }

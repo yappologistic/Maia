@@ -15,20 +15,32 @@ pub fn throw(paths: &[PathBuf]) -> Vec<io::Result<PathBuf>> {
     paths.iter().map(|path| one(path)).collect()
 }
 
-/// Whether the disk of `path` has no Trash.
+/// Whether the disk of `path` has no Trash and can have none.
+///
+/// The Trash of a disk is made when something is first thrown away there, and until then the system
+/// says that there is none. So a disk that seems to have none is asked to make it, as it would for
+/// the first file: an empty hidden folder may be left there.
 pub fn is_missing(path: &Path) -> bool {
+    let is_unsupported = |make: bool| {
+        folder_of(path, make).is_err_and(|error| error.kind() == io::ErrorKind::Unsupported)
+    };
+    is_unsupported(false) && is_unsupported(true)
+}
+
+/// Asks for the Trash of the disk of `path`, and has it made when there is none and `make` is set.
+fn folder_of(path: &Path, make: bool) -> io::Result<()> {
     autoreleasepool(|_| {
-        let Some(url) = NSURL::from_file_path(path) else {
-            return false;
-        };
-        let asked = NSFileManager::defaultManager()
+        let bad = || io::Error::from(io::ErrorKind::InvalidFilename);
+        let url = NSURL::from_file_path(path).ok_or_else(bad)?;
+        NSFileManager::defaultManager()
             .URLForDirectory_inDomain_appropriateForURL_create_error(
                 NSSearchPathDirectory::TrashDirectory,
                 NSSearchPathDomainMask::UserDomainMask,
                 Some(&url),
-                false,
-            );
-        asked.is_err_and(|error| told(&error).kind() == io::ErrorKind::Unsupported)
+                make,
+            )
+            .map(drop)
+            .map_err(|error| told(&error))
     })
 }
 
@@ -89,12 +101,12 @@ mod tests {
         let path = disk.join("precious.txt");
         fs::write(&path, "precious").unwrap();
         let gone = disk.join("not there");
-        let is_missing = super::is_missing(&path);
+        let is_missing = is_missing(&path);
         let mut done = throw(&[path.clone(), gone]);
         let missing = done.pop().unwrap().unwrap_err();
         let thrown = done.pop().unwrap();
-        // What is said before something is replaced has to hold.
-        assert!(!is_missing || thrown.is_err(), "{thrown:?}");
+        // What is said before something is replaced has to hold, one way and the other.
+        assert_eq!(is_missing, thrown.is_err(), "{thrown:?}");
         let at = match thrown {
             Ok(there) => there,
             Err(error) => {

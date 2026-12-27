@@ -1,7 +1,7 @@
 //! Folders that are looked at, watched for changes. A burst of changes counts as one.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -33,14 +33,16 @@ pub struct Changes {
 
 #[derive(Debug, Default)]
 struct State {
-    folders: HashMap<i32, PathBuf>,
+    /// By number. Two paths that lead to the same folder may have one.
+    folders: HashMap<i32, Vec<PathBuf>>,
     numbers: HashMap<PathBuf, i32>,
     /// Those that are to be watched.
     wanted: HashSet<PathBuf>,
     /// Those whose disks have not answered yet, and whether somebody went on without them.
     asking: HashMap<PathBuf, bool>,
-    /// Watches that something happened to before it was known of which folder they are.
-    early: HashSet<i32>,
+    /// Watches that something happened to before it was known of which folder they are, and
+    /// whether they are gone.
+    early: HashMap<i32, bool>,
     /// The folders that changed, and when that is to be told.
     changed: HashMap<PathBuf, Instant>,
     /// When a folder was told last, for as long as it matters.
@@ -85,35 +87,15 @@ impl Watch {
         let Some(watcher) = &self.watcher else { return };
         let mut state = lock(&self.state);
         state.wanted.clone_from(wanted);
-        let State {
-            numbers, folders, ..
-        } = &mut *state;
-        numbers.retain(|path, number| {
-            let stays = wanted.contains(path);
-            if !stays {
-                watcher.remove(*number);
-                folders.remove(number);
-            }
-            stays
-        });
-        let is_new = |path: &&PathBuf| {
-            !state.numbers.contains_key(*path) && !state.asking.contains_key(*path)
-        };
+        state.leave_unwanted(watcher);
+        let is_new = |path: &&PathBuf| state.is_unwatched(path);
         let new: Vec<PathBuf> = wanted.iter().filter(is_new).cloned().collect();
         if new.is_empty() {
             return;
         }
         for path in &new {
             state.asking.insert(path.clone(), false);
-            let (watcher, path, wake) = (Arc::clone(watcher), path.clone(), self.wake.clone());
-            let (state, answered) = (Arc::clone(&self.state), Arc::clone(&self.answered));
-            self.asks.run(move || {
-                let number = watcher.add(&path).ok();
-                if lock(&state).answer(&watcher, path, number) {
-                    wake.wake();
-                }
-                answered.notify_all();
-            });
+            self.ask(watcher, path.clone());
         }
         let is_open = |state: &mut State| new.iter().any(|path| state.asking.contains_key(path));
         let waited = self.answered.wait_timeout_while(state, ANSWERS, is_open);
@@ -125,6 +107,19 @@ impl Watch {
         }
     }
 
+    /// Has `path` watched, which is among those asked about.
+    fn ask(&self, watcher: &Arc<Watcher>, path: PathBuf) {
+        let (watcher, wake) = (Arc::clone(watcher), self.wake.clone());
+        let (state, answered) = (Arc::clone(&self.state), Arc::clone(&self.answered));
+        self.asks.run(move || {
+            let number = watcher.add(&path).ok();
+            if lock(&state).answer(&watcher, path, number) {
+                wake.wake();
+            }
+            answered.notify_all();
+        });
+    }
+
     /// What changed and has settled since the last call.
     pub fn poll(&self) -> Changes {
         let mut state = lock(&self.state);
@@ -133,6 +128,15 @@ impl Watch {
         let folders: Vec<PathBuf> = state.changed.extract_if(is_due).map(|it| it.0).collect();
         if folders.is_empty() {
             return Changes::default();
+        }
+        for path in &folders {
+            // It went. When another one is in its place, that is watched from now on, and it
+            // counts as changed once it is: whoever is told now may look before that.
+            let is_unwatched = state.is_unwatched(path);
+            if let Some(watcher) = self.watcher.as_ref().filter(|_| is_unwatched) {
+                state.asking.insert(path.clone(), true);
+                self.ask(watcher, path.clone());
+            }
         }
         state.told.retain(|_, told| now - *told < SETTLE);
         state
@@ -184,25 +188,55 @@ fn follow(watcher: &Watcher, state: &Mutex<State>, wake: &Wake) {
 }
 
 impl State {
+    /// Whether `path` is to be watched, and neither is nor is asked about.
+    fn is_unwatched(&self, path: &Path) -> bool {
+        self.wanted.contains(path)
+            && !self.numbers.contains_key(path)
+            && !self.asking.contains_key(path)
+    }
+
+    /// Lets go of what is not to be watched any more.
+    fn leave_unwanted(&mut self, watcher: &Watcher) {
+        let wanted = &self.wanted;
+        let is_left = |path: &PathBuf, _: &mut i32| !wanted.contains(path);
+        for (path, number) in self.numbers.extract_if(is_left) {
+            let Some(paths) = self.folders.get_mut(&number) else {
+                continue;
+            };
+            paths.retain(|other| *other != path);
+            if paths.is_empty() {
+                self.folders.remove(&number);
+                watcher.remove(number);
+            }
+        }
+    }
+
     /// The disk of `path` has answered with the number of its watch. True when it may have changed
     /// meanwhile.
     fn answer(&mut self, watcher: &Watcher, path: PathBuf, number: Option<i32>) -> bool {
         let is_late = self.asking.remove(&path).unwrap_or(false);
-        let is_early = number.is_some_and(|number| self.early.remove(&number));
+        let early = number.and_then(|number| self.early.remove(&number));
         if self.asking.is_empty() {
             self.early.clear();
         }
         let Some(number) = number else { return false };
+        let is_shared = self.folders.contains_key(&number);
         if self.ended || !self.wanted.contains(&path) {
-            watcher.remove(number);
+            if !is_shared {
+                watcher.remove(number);
+            }
             return false;
         }
-        self.numbers.insert(path.clone(), number);
-        self.folders.insert(number, path.clone());
-        if is_late || is_early {
+        // One that is gone already is asked about once more, when it is told.
+        if early != Some(true) {
+            self.numbers.insert(path.clone(), number);
+            self.folders.entry(number).or_default().push(path.clone());
+        }
+        let has_changed = is_late || early.is_some();
+        if has_changed {
             self.changed.entry(path).or_insert_with(Instant::now);
         }
-        is_late || is_early
+        has_changed
     }
 
     /// When something is to be told next, after `then`.
@@ -220,28 +254,40 @@ impl State {
         self.changed.entry(folder).or_insert(due);
     }
 
+    /// Something is told of a watch that is of no folder known yet.
+    fn note_early(&mut self, number: i32, is_gone: bool) {
+        if !self.asking.is_empty() {
+            *self.early.entry(number).or_default() |= is_gone;
+        }
+    }
+
     /// Takes in one thing told.
     fn note(&mut self, told: Told<'_>) {
-        let Told::In(number, name) = told else {
-            let all: Vec<PathBuf> = self.folders.values().cloned().collect();
-            for folder in all {
-                self.mark(folder);
+        let (folders, name) = match told {
+            Told::In(number, name) => match self.folders.get(&number) {
+                Some(folders) => (folders.clone(), name),
+                None => return self.note_early(number, false),
+            },
+            Told::Gone(number) => {
+                let Some(folders) = self.folders.remove(&number) else {
+                    return self.note_early(number, true);
+                };
+                for folder in &folders {
+                    self.numbers.remove(folder);
+                }
+                (folders, None)
             }
-            return;
+            Told::Lost => (self.folders.values().flatten().cloned().collect(), None),
         };
-        let Some(folder) = self.folders.get(&number).cloned() else {
-            if !self.asking.is_empty() {
-                self.early.insert(number);
+        for folder in folders {
+            if let Some(name) = name.filter(|_| self.files.len() < MOST_FILES) {
+                let file = folder.join(name);
+                if self.files.last() != Some(&file) {
+                    self.files.push(file);
+                }
             }
-            return;
-        };
-        if let Some(name) = name.filter(|_| self.files.len() < MOST_FILES) {
-            let file = folder.join(name);
-            if self.files.last() != Some(&file) {
-                self.files.push(file);
-            }
+            self.mark(folder);
         }
-        self.mark(folder);
     }
 }
 
@@ -333,6 +379,45 @@ mod tests {
         assert_eq!(later, ["b", "c"]);
     }
 
+    #[test]
+    fn a_folder_in_the_place_of_one_that_went_is_watched() {
+        let folder = TempFolder::new();
+        let path = folder.path().join("it");
+        fs::create_dir(&path).unwrap();
+        let watch = Watch::new(Wake::none());
+        watch.set(&HashSet::from([path.clone()]));
+        fs::remove_dir(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        // It is told that something happened, and what is there now is looked at.
+        while !wait(&watch).folders.is_empty() {}
+        fs::write(path.join("new"), "x").unwrap();
+        assert_eq!(wait(&watch).folders, [path]);
+    }
+
+    #[test]
+    fn a_folder_by_two_paths_is_watched_as_long_as_one_is_wanted() {
+        let folder = TempFolder::new();
+        let at = |name: &str| folder.path().join(name);
+        fs::create_dir(at("it")).unwrap();
+        if !maia_testkit::link(at("it"), &at("link")) {
+            return;
+        }
+        let watch = Watch::new(Wake::none());
+        watch.set(&HashSet::from([at("it")]));
+        watch.set(&HashSet::from([at("it"), at("link")]));
+        fs::write(at("it/a"), "x").unwrap();
+        let begun = Instant::now();
+        let mut told = HashSet::new();
+        while told.len() < 2 && begun.elapsed() < Duration::from_secs(5) {
+            told.extend(wait(&watch).folders);
+        }
+        assert_eq!(told, HashSet::from([at("it"), at("link")]));
+        while !wait(&watch).folders.is_empty() {}
+        watch.set(&HashSet::from([at("link")]));
+        fs::write(at("it/b"), "x").unwrap();
+        assert_eq!(wait(&watch).folders, [at("link")]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_disk_that_does_not_answer_keeps_nobody_waiting() {
@@ -371,12 +456,20 @@ mod tests {
         state.changed.clear();
         assert!(state.answer(&watcher, path.clone(), Some(1)), "late");
         state.asking.insert(path.clone(), false);
-        assert!(!state.answer(&watcher, path, Some(1)));
+        assert!(!state.answer(&watcher, path.clone(), Some(1)));
+        // One that went meanwhile is asked about again.
+        state.numbers.clear();
+        state.folders.clear();
+        state.asking.insert(path.clone(), false);
+        state.note(Told::Gone(1));
+        state.note(Told::In(1, None));
+        assert!(state.answer(&watcher, path.clone(), Some(1)));
+        assert!(state.is_unwatched(&path) && state.changed.contains_key(&path));
     }
 
     #[test]
     fn dropped_events_mean_every_folder() {
-        let folders = HashMap::from([(1, "/a".into()), (2, "/b".into())]);
+        let folders = HashMap::from([(1, vec!["/a".into()]), (2, vec!["/b".into()])]);
         let mut state = State {
             folders,
             ..State::default()

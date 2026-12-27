@@ -358,7 +358,7 @@ impl<'a> Item<'a> {
 
     /// Its name as text; bytes that are none become a sign for that.
     pub fn text(&self) -> Cow<'a, str> {
-        String::from_utf8_lossy(self.name())
+        names::text(self.name())
     }
 
     /// Its extension as written; empty for folders and names without one.
@@ -698,17 +698,13 @@ impl Listing {
             .batches
             .iter()
             .position(|old| matches!(&*old.parents, [only] if old.parent_path(only) == below));
-        let Some(slot) = known.and_then(|at| self.batches.get_mut(at)) else {
+        let Some(known) = known else {
             self.push(batch);
             return false;
         };
-        *slot = batch;
-        let batches = std::mem::take(&mut self.batches);
-        let mut fresh = Self::new(&self.root);
-        for batch in batches {
-            fresh.push(batch);
-        }
-        *self = fresh;
+        self.rebuild(Self::new(&self.root), |at, old| {
+            Some(Arc::clone(if at == known { &batch } else { old }))
+        });
         true
     }
 
@@ -718,16 +714,36 @@ impl Listing {
     pub fn begin_again(&mut self, root: impl Into<Arc<Batch>>, keep: impl Fn(&Path) -> bool) {
         let mut fresh = Self::new(&self.root);
         fresh.push(root);
+        // A walk may have read one in several pieces.
         let mut kept = HashSet::new();
-        for batch in &self.batches {
-            if let [only] = &*batch.parents {
-                let below = batch.parent_path(only);
-                // A walk may have read one in several pieces.
-                if below != Path::new("") && keep(below) && kept.insert(below) {
-                    fresh.push(Arc::clone(batch));
-                }
+        self.rebuild(fresh, |_, batch| {
+            let [only] = &*batch.parents else {
+                return None;
+            };
+            let below = batch.parent_path(only);
+            let stays = below != Path::new("") && keep(below) && kept.insert(below.to_owned());
+            stays.then(|| Arc::clone(batch))
+        });
+    }
+
+    /// Goes on from `fresh` with what `now` makes of each batch and its place. What is known to be
+    /// gone from one that stays the same is still gone.
+    fn rebuild(
+        &mut self,
+        mut fresh: Self,
+        mut now: impl FnMut(usize, &Arc<Batch>) -> Option<Arc<Batch>>,
+    ) {
+        let mut gone = Marks::new();
+        for (at, (old, &start)) in self.batches.iter().zip(&self.starts).enumerate() {
+            let Some(batch) = now(at, old) else { continue };
+            if !self.gone.is_empty() && Arc::ptr_eq(old, &batch) {
+                let items = 0..batch.len() as u32;
+                let items = items.filter(|item| self.gone.has(start + item));
+                gone.extend(items.map(|item| fresh.total + item));
             }
+            fresh.push(batch);
         }
+        fresh.gone = Arc::new(gone);
         *self = fresh;
     }
 
@@ -862,6 +878,32 @@ mod tests {
             .filter_map(|id| listing.path(id))
             .collect();
         assert_eq!(paths, [Path::new("/r/other"), Path::new("/r/a/b/x")]);
+    }
+
+    #[test]
+    fn what_is_gone_stays_gone_when_another_folder_is_read_again() {
+        let mut listing = sample();
+        listing.forget(&["/r/Photo.JPG".into(), "/r/a/b/x".into(), "/r/a/x".into()]);
+        let mut builder = Builder::default();
+        builder.folder(Path::new("a"), false);
+        builder.item(b"b", &About::made_up(true, 0, None));
+        builder.item(b"new", &About::default());
+        builder.item(b"x", &About::default());
+        assert!(listing.replace(Path::new("a"), builder.finish()));
+        let left = |listing: &Listing| {
+            let ids = 0..listing.end();
+            let there = ids.filter(|&id| listing.item(id).is_some());
+            there
+                .map(|id| listing.path(id).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let all = ["/r/a", "/r/a/b", "/r/a/new", "/r/a/x"].map(PathBuf::from);
+        assert_eq!(left(&listing), all);
+        let mut root = Builder::default();
+        root.folder(Path::new(""), false);
+        root.item(b"a", &About::made_up(true, 0, None));
+        listing.begin_again(root.finish(), |below| below == Path::new("a/b"));
+        assert_eq!(left(&listing), all[..1]);
     }
 
     #[test]

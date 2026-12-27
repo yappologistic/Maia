@@ -88,7 +88,7 @@ fn add_small(name: &[u8], out: &mut Vec<u8>) {
     if name.is_ascii() {
         out.extend(name.iter().map(u8::to_ascii_lowercase));
     } else {
-        let name = String::from_utf8_lossy(name).to_lowercase();
+        let name = maia_base::names::text(name).to_lowercase();
         out.extend_from_slice(name.as_bytes());
     }
 }

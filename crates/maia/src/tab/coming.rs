@@ -8,6 +8,8 @@ use std::sync::Arc;
 use maia_fs::listing::Listing;
 use maia_fs::view::View;
 
+use crate::find::Inside;
+
 use super::{AT_ONCE, Glance, Moment, Reading, Tab};
 
 /// A reading whose list is not there yet.
@@ -134,6 +136,7 @@ impl Tab {
         }
         self.view = Arc::new(view);
         self.version += 1;
+        self.sifts = self.inside.as_ref().is_some_and(Inside::waits);
         if self.restore.is_none() {
             self.choice.keep_listed(&self.view);
         }
