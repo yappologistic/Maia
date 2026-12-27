@@ -10,11 +10,12 @@ use std::os::unix::fs::{
 };
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
+use rustix::fs::{Access, CWD, RenameFlags, access, renameat, renameat_with, statat};
 use rustix::io::Errno;
 
 use super::super::system::attributes;
 pub(crate) use super::super::system::copying::from_the_disk;
+use super::super::system::folder::LOOK;
 use crate::names::Unfit;
 
 /// Has opening a named pipe not wait for somebody to write to it.
@@ -52,16 +53,31 @@ pub(crate) fn is_beyond(error: Errno) -> bool {
 }
 
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Ok(()) => Ok(()),
-        Err(error) if is_beyond(error) => {
-            if fs::symlink_metadata(to).is_ok() {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
-            fs::rename(from, to)
-        }
-        Err(error) => Err(error.into()),
+    rename_new_at(CWD, from, CWD, to)
+}
+
+/// Moves `from`, as seen from the folder `at`, to `to` as seen from `there`, if nothing is there.
+/// The kernel looks and moves in one step; a file system that cannot gets the look, then the move.
+pub(crate) fn rename_new_at(
+    at: impl AsFd,
+    from: &Path,
+    there: impl AsFd,
+    to: &Path,
+) -> io::Result<()> {
+    match renameat_with(&at, from, &there, to, RenameFlags::NOREPLACE) {
+        Err(error) if is_beyond(error) => look_and_rename(at, from, there, to),
+        other => Ok(other?),
     }
+}
+
+fn look_and_rename(at: impl AsFd, from: &Path, there: impl AsFd, to: &Path) -> io::Result<()> {
+    // What cannot be told counts as taken.
+    if !matches!(statat(&there, to, LOOK), Err(Errno::NOENT)) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    // Asked again without the condition, so that a real "invalid", such as a folder moved into
+    // itself, is still said.
+    Ok(renameat(at, from, there, to)?)
 }
 
 pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
@@ -84,9 +100,10 @@ pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()>
         });
     }
     rename_new(old, aside)?;
-    fs::rename(new, old).inspect_err(|_| {
+    // Somebody may have put a file there meanwhile, which is not ours to write over.
+    rename_new(new, old).inspect_err(|_| {
         // What went wrong first is said. When this does too, the old one keeps the other name.
-        let _ = fs::rename(aside, old);
+        let _ = rename_new(aside, old);
     })
 }
 
@@ -208,6 +225,23 @@ mod tests {
         fs::write(at.join("y"), "y").unwrap();
         assert!(rename_new(&at.join("y"), &at.join("x")).is_err());
         assert_eq!(fs::read_to_string(at.join("y")).unwrap(), "y");
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn without_a_step_for_it_only_a_name_that_is_surely_free_is_taken() {
+        let at = folder("look");
+        fs::write(at.join("a"), "a").unwrap();
+        fs::write(at.join("b"), "b").unwrap();
+        let moved = |to: &Path| look_and_rename(CWD, &at.join("a"), CWD, &at.join(to));
+        // Nothing can be found out about the second.
+        for to in ["b", "b/c"] {
+            let error = moved(Path::new(to)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{to}");
+        }
+        assert_eq!(fs::read_to_string(at.join("b")).unwrap(), "b");
+        moved(Path::new("c")).unwrap();
+        assert_eq!(fs::read_to_string(at.join("c")).unwrap(), "a");
         fs::remove_dir_all(at).unwrap();
     }
 
