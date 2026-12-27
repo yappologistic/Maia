@@ -52,6 +52,14 @@ struct One {
     modified: SystemTime,
 }
 
+/// The number of a file in half the room. Some disks use both halves, and the lower one alone is
+/// the same for many files there.
+pub(super) fn short(number: u128) -> u64 {
+    const APART: u64 = 0x9e37_79b9_7f4a_7c15;
+    let high = (number >> 64) as u64;
+    (number as u64).wrapping_add(high.wrapping_mul(APART))
+}
+
 #[derive(Default)]
 struct Part {
     folders: Vec<PathBuf>,
@@ -176,7 +184,7 @@ fn list(root: &Path, cancel: &Cancel, tell: &(impl Fn(News) + Sync)) -> Vec<Part
                 folder: part.folders.len() as u32,
                 name,
                 size: about.size,
-                number: about.id.number as u64,
+                number: short(about.id.number),
                 modified: about.modified,
             });
         }
@@ -252,7 +260,7 @@ impl Compare<'_> {
         let file = open_plain(&part.path(one))?;
         let as_met = || {
             About::of(&file).is_ok_and(|about| {
-                about.id.number as u64 == one.number
+                short(about.id.number) == one.number
                     && about.size == one.size
                     && about.modified == one.modified
             })
