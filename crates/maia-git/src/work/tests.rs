@@ -109,7 +109,7 @@ fn a_lock_that_a_git_left_behind_is_told_of_and_left_alone() {
     at.commit("a.txt", "a\n", "Start");
     at.write("a.txt", "b\n");
     let path = at.root().join(".git").join("index.lock");
-    let lock = std::fs::File::create(&path).unwrap();
+    let lock = fs::File::create(&path).unwrap();
     let stage = || {
         let op = Op::Stage(vec!["a.txt".into()]);
         run(&at.repository(), &op, &[], &|_| Ok(())).unwrap_err()
@@ -126,7 +126,7 @@ fn a_lock_that_a_git_left_behind_is_told_of_and_left_alone() {
     let said = stage().to_string();
     assert!(said.contains("index.lock is from 3 hours ago"), "{said}");
     assert!(path.exists());
-    std::fs::remove_file(&path).unwrap();
+    fs::remove_file(&path).unwrap();
     assert_eq!(read(&at).lock, None);
 }
 
