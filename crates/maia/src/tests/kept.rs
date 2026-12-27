@@ -360,7 +360,7 @@ fn damaged_settings_of_which_no_copy_can_be_kept_are_left_alone() {
     std::fs::write(&file, "{ mine, half written").unwrap();
     stage.app().settings.show_hidden = true;
     for _ in 0..3 {
-        let own = maia_config::settings::CustomAction::default();
+        let own = CustomAction::default();
         stage.app().settings.custom_actions.push(own);
         stage.app().keep_settings();
         wait(&mut stage, 2.0);
