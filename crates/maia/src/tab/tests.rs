@@ -186,6 +186,39 @@ fn a_long_list_is_not_empty_before_it_is_worked_out() {
 }
 
 #[test]
+fn a_long_list_that_takes_its_time_comes_back_where_it_was_left() {
+    let names: Vec<String> = (0..=AT_ONCE).map(|at| format!("many/{at}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let bench = Bench::new(&names);
+    let mut tab = bench.tab();
+    let left = Moment {
+        scroll: 500.0,
+        ..Moment::new(bench.path("many"))
+    };
+    tab.go(left, None, &bench.rules, &bench.shop);
+    while tab.coming.is_none() {
+        tab.way = Some(Instant::now());
+        tab.poll(&bench.rules, &bench.shop);
+    }
+    // It is read, and the list before it goes while the new one is still being worked out.
+    tab.way = Instant::now().checked_sub(Duration::from_secs(1));
+    assert!(tab.leave_behind());
+    bench.settle(&mut tab);
+    assert_eq!(tab.view.all.files, AT_ONCE as usize + 1);
+    assert_eq!(tab.glance, Some(Glance::To(500.0)));
+}
+
+#[test]
+fn a_place_is_left_as_what_it_is_though_nothing_of_it_was_read() {
+    let bench = Bench::new(&["a", "in/b"]);
+    let mut tab = bench.tab();
+    tab.flip_flat(&bench.rules, &bench.shop);
+    tab.choose_path(&bench.path("in/b"));
+    let left = tab.moment();
+    assert_eq!((left.flat, left.cursor), (true, Some(bench.path("in/b"))));
+}
+
+#[test]
 fn reading_again_keeps_what_is_chosen_and_drops_what_is_gone() {
     let bench = Bench::new(&["a", "b", "c"]);
     let mut tab = bench.tab();
