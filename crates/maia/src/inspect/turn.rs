@@ -2,7 +2,7 @@
 //! elsewhere, and shows what came of it.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -54,8 +54,8 @@ pub struct Inspect {
     pub(super) held: Option<super::edit::Held>,
     /// Edits whose panel was closed while something in them was not saved.
     pub(super) strays: Vec<(Id, Inspector)>,
-    /// Where this window has kept texts that were not saved when it had to end.
-    pub(super) drafts: Vec<PathBuf>,
+    /// Texts that this window has kept as they were not saved when it had to end.
+    pub(super) drafts: Vec<super::edit::Draft>,
     /// The README of what each panel lists.
     pub(super) readmes: HashMap<Id, super::readme::Readme>,
     /// The pictures that come out of the folder under the pointer.

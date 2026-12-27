@@ -1,6 +1,6 @@
 //! A key pressed before what it is for is there, such as Return right after the last letter typed:
-//! it waits for the answer and then does what it would have done. Any other key and any press of a button forgets it, so nothing
-//! happens that nobody waits for.
+//! it waits for the answer and then does what it would have done. Any other key and any press of a
+//! button forgets it, so nothing happens that nobody waits for.
 
 use rune::{KeyEvent, Tx};
 

@@ -169,7 +169,8 @@ impl Tab {
             } else {
                 now
             };
-            if self.listing.root() == coming.listing.root() {
+            // One that took long to come has an empty one in its place, which was never scrolled.
+            if self.listing.root() == coming.listing.root() && !self.listing.is_empty() {
                 restore.scroll = self.scroll;
             }
             self.replace(coming.listing, restore);
