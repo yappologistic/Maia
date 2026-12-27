@@ -395,10 +395,12 @@ fn a_long_list_is_worked_out_away_from_the_window() {
     let mut tab = bench.tab();
     assert_eq!(tab.view.items.len(), AT_ONCE as usize + 1);
     tab.set_filter("4000");
+    assert_eq!(tab.found(), None, "the list is of no filter yet");
     tab.poll(&bench.rules, &bench.shop);
     assert!(tab.building.is_some(), "the window does not wait for it");
     bench.settle(&mut tab);
     assert_eq!(listed(&tab), ["4000"]);
+    assert_eq!(tab.found(), tab.view.items.first().copied());
 }
 
 #[test]

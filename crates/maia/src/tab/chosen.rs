@@ -56,10 +56,12 @@ impl Tab {
         front.or_else(|| self.choice.first(&self.view))
     }
 
-    /// The first that the filter found, while nothing is chosen. Whoever typed a name there means
-    /// it.
+    /// The first that the filter found, while nothing is chosen and it is seen. Whoever typed a name
+    /// there means it, but not what the letters before it had found.
     pub fn found(&self) -> Option<u32> {
-        self.first().filter(|_| !self.filter.text.is_empty())
+        let is_seen = self.shows_choice() && !self.is_sifting();
+        self.first()
+            .filter(|_| is_seen && !self.filter.text.is_empty())
     }
 
     /// Where the keyboard is, with the item that is meant while it is nowhere.
@@ -109,6 +111,7 @@ impl Tab {
             self.restore = Some(Moment::at(self.path.clone(), path.to_owned()));
         }
     }
+
     /// Goes to the next name that begins with `typed`, in small letters. The same letter again goes
     /// on to the one after it.
     pub fn jump_to(&mut self, typed: &str) {
