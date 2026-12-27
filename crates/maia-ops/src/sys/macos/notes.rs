@@ -16,7 +16,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use maia_base::files::{private, private_folder, write_whole};
+use maia_base::files::{private, private_folder, turn, write_whole};
 use maia_base::folder::{About, Folder};
 use maia_base::names::from_bytes;
 use maia_base::paths;
@@ -138,15 +138,16 @@ impl Notes {
             deleted: item.deleted.unwrap_or(0),
             number: number_of(&item.file).ok_or(io::ErrorKind::NotFound)?,
         };
-        if let Some(folder) = self.path.parent() {
-            private_folder(folder)?;
-        }
+        let folder = self.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        private_folder(folder)?;
+        // Another window may be writing them all anew, without this one.
+        let turn = turn(folder);
         let mut options = OpenOptions::new();
         private(&mut options).create(true).append(true);
         let mut file = options.open(&self.path)?;
-        // In one go, as another window may be doing the same.
+        // In one go, as another window may be doing the same where no turns can be taken.
         file.write_all(&line(&note)?)?;
-        if file.metadata()?.len() > LONG {
+        if turn.is_some() && file.metadata()?.len() > LONG {
             self.shorten()?;
         }
         Ok(())
@@ -201,12 +202,21 @@ impl Notes {
         Arc::clone(&self.known)
     }
 
-    /// Writes only the notes on what is still there, the newest of them.
+    /// Writes only the notes on what is still there, the newest of them. This is for whoever has
+    /// the turn.
     fn shorten(&self) -> io::Result<()> {
+        // All are read again: another window may have written them anew since, and more after that.
+        *lock(&self.known) = Known::default();
         let known = self.fresh();
         let mut known = lock(&known);
+        if known.read == 0 {
+            // It could not be read, which does not mean that nothing is in it.
+            return Ok(());
+        }
         let mut notes: Vec<Note> = known.notes.values().cloned().collect();
-        notes.retain(|note| note.item().is_some());
+        // A disk that is not here now comes back with its trash.
+        let is_away = |note: &Note| note.file().parent().is_some_and(|bin| !bin.exists());
+        notes.retain(|note| is_away(note) || note.item().is_some());
         notes.sort_unstable_by_key(|note| std::cmp::Reverse(note.deleted));
         notes.truncate(MOST);
         let lines: io::Result<Vec<_>> = notes.iter().map(line).collect();
@@ -239,6 +249,29 @@ pub(in crate::sys) fn name_in_bin(name: &OsStr, number: u32) -> OsString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_waits_for_the_window_that_writes_them_anew() {
+        let folder = maia_testkit::TempFolder::new();
+        let bin = folder.path().join("Trash");
+        fs::create_dir(&bin).unwrap();
+        let notes = Notes::beside(&bin);
+        let item = Item {
+            file: bin.join("a"),
+            original: "/x/a".into(),
+            deleted: Some(1),
+        };
+        fs::write(&item.file, "x").unwrap();
+        let held = turn(folder.path()).unwrap();
+        std::thread::scope(|scope| {
+            let added = scope.spawn(|| notes.add(&item, false));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(!notes.path.exists(), "it does not wait");
+            drop(held);
+            added.join().unwrap().unwrap();
+        });
+        assert_eq!(notes.list_in(&bin), [item]);
+    }
 
     #[test]
     fn notes_come_back_and_those_of_what_is_gone_do_not() {
@@ -275,6 +308,12 @@ mod tests {
             assert_eq!(listed(&notes), items[2..]);
         }
         assert_eq!(fs::read_to_string(&notes.path).unwrap().lines().count(), 1);
+        // The disk is taken out while another window writes them anew.
+        let away = folder.join("away");
+        fs::rename(&bin, &away).unwrap();
+        notes.shorten().unwrap();
+        fs::rename(&away, &bin).unwrap();
+        assert_eq!(listed(&notes), items[2..]);
         fs::remove_dir_all(folder).unwrap();
     }
 }
