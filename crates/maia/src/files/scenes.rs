@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use maia_base::meant::Meant;
 use maia_config::Command;
 use maia_desktop::phone::{Item, Status};
 use maia_desktop::send::print::Printers;
@@ -248,7 +249,7 @@ pub fn question_name(app: &mut App) {
 pub fn administrator(app: &mut App) {
     go(app, "Documents");
     let paths = ["hosts", "fstab"].map(|name| Path::new("/etc").join(name));
-    app.ask_administrator(Errand::Delete(paths.to_vec()));
+    app.ask_administrator(Errand::Delete(Meant::all(paths)));
 }
 
 /// Two files over a folder of the sidebar, as the right button carries them.

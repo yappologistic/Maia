@@ -49,16 +49,18 @@ fn a_junction_goes_and_what_it_leads_to_stays() {
 #[cfg(target_os = "linux")]
 #[test]
 fn what_the_computer_needs_is_neither_moved_nor_deleted() {
+    use maia_base::meant::Meant;
+
     use crate::administrator::Errand;
     use crate::job::Task;
     let f = Fixture::new("needed");
     let needed = PathBuf::from("/proc");
     let tasks = [
-        Task::Delete(vec![needed.clone()]),
+        Task::Delete(vec![Meant::now(needed.clone())]),
         Task::Trash(vec![needed.clone()]),
         Task::Rename(vec![(needed.clone(), "other".into())]),
         Task::Move(crate::Transfer::new(vec![needed.clone()], f.root())),
-        Task::Administrator(Errand::Delete(vec![needed])),
+        Task::Administrator(Errand::Delete(vec![Meant::now(needed)])),
     ];
     for task in tasks {
         let outcome = f.run(task.clone());

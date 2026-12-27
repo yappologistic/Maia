@@ -12,20 +12,20 @@ mod windows;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use maia_base::tool::Tools;
+use maia_base::tool::{Running, Tools};
 
-use crate::needs::{JUNCTIONS, MARKS, PIPES, found, has};
+use crate::needs::{JUNCTIONS, MARKS, PIPES, SIGNALS, found, has};
 
 #[cfg(target_os = "linux")]
-pub use linux::SilentDisk;
+pub use linux::{Screen, SilentDisk};
 #[cfg(not(target_os = "linux"))]
-pub use others::SilentDisk;
+pub use others::{Screen, SilentDisk};
 #[cfg(unix)]
 pub(crate) use unix::real_path;
 #[cfg(unix)]
 use unix::{
-    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe, mark,
-    write_program, write_script,
+    IS_THERE, end_signal, hide_dotted, letter_alone, link_program, make_junction, make_link,
+    make_pipe, mark, write_program, write_script,
 };
 #[cfg(unix)]
 pub use unix::{command_lines, is_private, only_ours, shell};
@@ -33,8 +33,8 @@ pub use unix::{command_lines, is_private, only_ours, shell};
 pub(crate) use windows::real_path;
 #[cfg(windows)]
 use windows::{
-    IS_THERE, hide_dotted, letter_alone, link_program, make_junction, make_link, make_pipe, mark,
-    write_program, write_script,
+    IS_THERE, end_signal, hide_dotted, letter_alone, link_program, make_junction, make_link,
+    make_pipe, mark, write_program, write_script,
 };
 #[cfg(windows)]
 pub use windows::{command_lines, is_private, only_ours, shell};
@@ -98,6 +98,12 @@ pub fn from_the_internet(at: &Path) -> bool {
 /// none among its files.
 pub fn pipe(at: &Path) -> bool {
     has(PIPES, make_pipe(at))
+}
+
+/// Has a program end the way the system does at the end of a session. False on a system that has no
+/// signal for it.
+pub fn ask_to_end(running: &Running) -> bool {
+    has(SIGNALS, end_signal(running.child.id()))
 }
 
 /// A name with something that is no text between `before` and `after`. The disks of macOS take no

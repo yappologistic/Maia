@@ -47,6 +47,8 @@ enum Line {
     Head(&'static str, usize, bool),
     /// A place.
     Place(Spot),
+    /// Looks for what is typed among all files, which Go To does not know.
+    Search,
 }
 
 /// A place in the list.
@@ -186,7 +188,11 @@ impl Places {
         } else if maia_desktop::network::is_address(&self.text) {
             Vec::new()
         } else {
-            self.anywhere(app)
+            let mut lines = self.anywhere(app);
+            if self.pick.is_none() {
+                lines.push(Line::Search);
+            }
+            lines
         };
     }
 
@@ -384,13 +390,14 @@ impl Finds for Places {
     }
 
     fn is_row(&self, at: usize) -> bool {
-        self.spot(at).is_some()
+        !matches!(self.lines.get(at), None | Some(Line::Head(..)))
     }
 
     fn id(&self, at: usize) -> String {
         match self.lines.get(at) {
             Some(Line::Head(name, ..)) => format!("head/{name}"),
             Some(Line::Place(spot)) => format!("{}/{}", spot.group, spot.path.display()),
+            Some(Line::Search) => "search".into(),
             None => String::new(),
         }
     }
@@ -403,6 +410,12 @@ impl Finds for Places {
             Some(Line::Place(spot)) => spot,
             Some(Line::Head(name, count, open)) => {
                 return finder::folding(app, name, *count, *open);
+            }
+            Some(Line::Search) => {
+                let words = format!("Search your home folder for “{}”", typed.trim());
+                let sign = rune::icon(&icons::SEARCH, 16.0).color(inks.more);
+                let name = line(words.clone(), style::TEXT, inks.name).shrink();
+                return Row::new(words, vec![sign.a11y_hidden(), name]);
             }
             None => return finder::heading(app, "", 0),
         };
@@ -472,6 +485,10 @@ impl Finds for Places {
             }
             app.keep_saved();
             self.look(app);
+            return News::Some;
+        }
+        if self.lines.get(at) == Some(&Line::Search) {
+            app.search_everywhere(self.text.trim());
             return News::Some;
         }
         let Some(spot) = self.spot(at) else {

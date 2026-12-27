@@ -3,8 +3,8 @@
 use maia_base::names::shown;
 use maia_base::say;
 use maia_find::space::{Area, Key as Piece, percent};
-use maia_ui::{line, style};
-use rune::El;
+use maia_ui::{Look, line, style};
+use rune::{Color, El};
 
 use super::ring::shade;
 use super::{SpaceUsed, on};
@@ -60,7 +60,6 @@ impl SpaceUsed {
 
     fn block(&self, app: &App, id: Id, piece: Piece, area: Area, rest: (usize, u64)) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let (name, size) = match piece {
             Piece::Row(row) => {
                 let item = self.space.row(row);
@@ -79,19 +78,7 @@ impl SpaceUsed {
             Piece::Row(row) => Some(row),
             Piece::Others => None,
         };
-        // Softer than on the ring, where the same colour covers less: a large block must not
-        // shout. The one under the pointer comes up a step.
-        let shade = shade(look, self.space.ring(), row);
-        let (calm, lit) = if c.dark { (0.5, 0.64) } else { (0.42, 0.56) };
-        let ground = maia_theme::between(c.sheet, shade, calm);
-        let lit = maia_theme::between(c.sheet, shade, lit);
-        let ink = [c.on_accent, c.ink, c.sheet]
-            .into_iter()
-            .max_by(|one, other| {
-                let one = maia_theme::contrast(*one, ground);
-                one.total_cmp(&maia_theme::contrast(*other, ground))
-            })
-            .unwrap_or(c.ink);
+        let [ground, lit, ink] = colors(look, shade(look, self.space.ring(), row));
         let about = format!("{} · {share}", say::size(size));
         let (wide, high) = ((area.width - GAP).max(1.0), (area.height - GAP).max(1.0));
         // Words only where they can be read.
@@ -119,7 +106,7 @@ impl SpaceUsed {
             .help(format!("{name}\n{about}"))
             .children(words);
         let block = if here || checked {
-            block.border(2.0, if checked { c.danger } else { ink })
+            block.border(2.0, if checked { look.colors.danger } else { ink })
         } else {
             block
         };
@@ -131,4 +118,22 @@ impl SpaceUsed {
             None => block.role("img"),
         }
     }
+}
+
+/// The colours of a block that has `shade` on the ring: its own, that under the pointer, and that
+/// of its words.
+fn colors(look: &Look, shade: Color) -> [Color; 3] {
+    let c = &look.colors;
+    // Softer than on the ring, where the same colour covers less: a large block must not shout.
+    // The one under the pointer comes up a step.
+    let (calm, lit) = if c.dark { (0.5, 0.64) } else { (0.42, 0.56) };
+    let ground = maia_theme::between(c.sheet, shade, calm);
+    let ink = [c.on_accent, c.ink, c.sheet]
+        .into_iter()
+        .max_by(|one, other| {
+            let one = maia_theme::contrast(*one, ground);
+            one.total_cmp(&maia_theme::contrast(*other, ground))
+        })
+        .unwrap_or(c.ink);
+    [ground, maia_theme::between(c.sheet, shade, lit), ink]
 }

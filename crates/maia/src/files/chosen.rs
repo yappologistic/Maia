@@ -30,7 +30,7 @@ impl App {
     pub(super) fn files_on_disk(&mut self, why: &str) -> Option<Vec<PathBuf>> {
         self.chosen_on_disk(why)?;
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view).into_iter();
+        let ids = tab.meant().into_iter();
         let is_file = |id: &u32| tab.item(*id).is_some_and(|item| !item.is_folder());
         let files = tab.paths(ids.filter(is_file));
         if files.is_empty() {

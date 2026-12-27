@@ -70,7 +70,10 @@ enum Choice {
 
 pub(super) fn open(app: &mut App, todo: bool) {
     let kept = app.find.code.clone().filter(|_| !todo);
-    let (query, project) = kept.unwrap_or((Query::default(), true));
+    let (mut query, project) = kept.unwrap_or((Query::default(), true));
+    if let Some(text) = app.tab().not_found() {
+        text.clone_into(&mut query.text);
+    }
     open_with(app, Query { todo, ..query }, project);
 }
 
@@ -391,6 +394,6 @@ impl Dialog for Code {
 
     #[cfg(test)]
     fn is_busy(&self) -> bool {
-        self.search.is_some() && !self.done
+        Self::is_busy(self)
     }
 }

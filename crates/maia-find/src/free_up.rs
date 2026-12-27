@@ -11,6 +11,7 @@ mod find;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
+use maia_base::meant::Meant;
 use maia_base::the_bin;
 use maia_base::words::BIN;
 use maia_base::work::{Cancel, CancelOnDrop, start};
@@ -166,7 +167,7 @@ pub enum Row {
 pub struct Going {
     /// What to delete. Of a trash only the things that were in it when it was looked at, each with
     /// its note of where it came from: what was thrown away since was never shown.
-    pub paths: Vec<PathBuf>,
+    pub things: Vec<Meant>,
     /// Bytes in them.
     pub size: u64,
     /// How many were chosen but stay, because they are no longer what was found.
@@ -522,7 +523,7 @@ fn checked(chosen: &[Part]) -> Going {
             going.changed += 1;
         } else {
             going.size += part.size.unwrap_or(0);
-            going.paths.extend(paths);
+            going.things.extend(Meant::all(paths));
         }
     }
     going

@@ -206,6 +206,69 @@ fn an_edit_that_is_left_while_it_is_saved_waits_for_the_answer() {
     assert_eq!(on_disk(&stage), "newer");
 }
 
+/// The names and texts that were kept when the window had to go.
+fn drafts(stage: &Stage) -> Vec<(String, String)> {
+    let folder = stage.folder.path().join("state/unsaved");
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let one = |entry: std::fs::DirEntry| {
+        let name = entry.file_name().into_string().unwrap();
+        (name, std::fs::read_to_string(entry.path()).unwrap())
+    };
+    entries.map(one).collect()
+}
+
+/// Nobody can be asked when the computer is shut down.
+#[test]
+fn a_text_is_kept_when_the_session_ends() {
+    let mut stage = editing();
+    stage.press("ctrl home");
+    stage.write("x");
+    stage.app().finish();
+    let kept = ("notes.txt".to_owned(), "xone lamp\ntwo lamps\n".to_owned());
+    assert_eq!(drafts(&stage), [kept]);
+    assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
+    // The next window says so.
+    stage.window.update(|app, _| app.tell_of_drafts());
+    stage.rest();
+    assert!(stage.shows("“notes.txt” was not saved"));
+    stage.click("ask/no");
+    // Somebody else kept the computer from being shut down, and the text is saved after all.
+    stage.app().finish();
+    assert_eq!(drafts(&stage).len(), 1, "not twice");
+    stage.press("ctrl s");
+    stage.app().finish();
+    assert_eq!(drafts(&stage), []);
+    assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+}
+
+#[test]
+fn texts_that_were_kept_are_shown() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let folder = stage.folder.path().join("state/unsaved");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["one.txt", "two.txt"] {
+        std::fs::write(folder.join(name), "typed").unwrap();
+    }
+    stage.window.update(|app, _| app.tell_of_drafts());
+    stage.rest();
+    assert!(stage.shows("2 texts were not saved"));
+    stage.click("ask/0");
+    assert_eq!(stage.names(), ["one.txt", "two.txt"]);
+}
+
+#[test]
+fn a_text_that_was_given_up_is_not_kept() {
+    let mut stage = editing();
+    stage.press("ctrl home");
+    stage.write("x");
+    assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+    stage.rest();
+    stage.click("quit/no");
+    assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+    stage.app().finish();
+    assert_eq!(drafts(&stage), []);
+}
+
 #[test]
 fn a_change_is_given_up_for_one_way_out_only() {
     let mut stage = editing();

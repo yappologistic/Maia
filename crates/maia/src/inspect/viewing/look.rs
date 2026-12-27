@@ -11,7 +11,7 @@ use maia_theme::{around_pictures, over_pictures};
 use maia_ui::{IconButton, Look, dot, icons, line, spinner, style};
 use rune::{Color, Cursor, Drag, El, Pixels, PointerEvent, SurfaceFit, Tx, WheelEvent};
 
-use super::{Deed, Viewing};
+use super::{Deed, Pointer, Viewing};
 use crate::app::App;
 use crate::inspect::canvas;
 use crate::inspect::textures::Textures;
@@ -60,7 +60,7 @@ impl App {
             place,
             camera: viewer.camera,
         };
-        let is_seen = viewing.near.is_some() || viewer.is_stirred(now);
+        let is_seen = viewing.pointer.holds(&viewer, now);
         let whole = |key: &str| {
             rune::el()
                 .key(key)
@@ -107,17 +107,13 @@ impl App {
         let on = button(look, &icons::CHEVRON_RIGHT, "Next picture", "→", Deed::On);
         let top = Some((size[1] - 40.0) / 2.0);
         all.extend([
-            pill(look)
+            buttons_pill(look)
                 .key("viewer/side/Back")
                 .pin(Some(PAD), top, None, None)
-                .px(4.0)
-                .py(4.0)
                 .child(back.off(at == 0).el()),
-            pill(look)
+            buttons_pill(look)
                 .key("viewer/side/On")
                 .pin(None, top, Some(PAD), None)
-                .px(4.0)
-                .py(4.0)
                 .child(on.off(at + 1 == count).el()),
             self.strip(viewing, viewer, size),
         ]);
@@ -172,7 +168,8 @@ impl App {
         let most = ((room / (SMALL + APART)) as usize).max(1);
         let many = most.min(shots.len());
         let first = viewer.at().saturating_sub(many / 2).min(shots.len() - many);
-        let row = Spread::new(size[0], many, viewing.near);
+        let near = viewing.pointer.across_row();
+        let row = Spread::new(size[0], many, near);
         let side = side_for((SMALL + GROWS) * pictures.density());
         let wanted = shots.iter().skip(first).take(many).map(|shot| Wanted {
             path: shot.path.clone(),
@@ -201,14 +198,14 @@ impl App {
             .role("group")
             .label("All pictures")
             .on_pointer_move_local(|app: &mut App, at: PointerEvent, tx: &mut Tx| {
-                app.point_in_viewer(Some(at.x));
+                app.point_in_viewer(Pointer::Row(at.x));
                 tx.instant();
             })
             // What cannot be seen is not under the pointer either, so this stays.
             .child(
                 rune::el()
                     .size(size[0], HIGH)
-                    .opacity(if viewing.near.is_some() { 1.0 } else { 0.0 })
+                    .opacity(if near.is_some() { 1.0 } else { 0.0 })
                     .child(shade)
                     .children(tiles),
             )
@@ -309,7 +306,7 @@ impl Stage<'_> {
         let [_, top, _, high] = canvas::rect(&self.place, &self.camera, seen.of);
         let end = (top + high).min(self.size[1]);
         let x = self.size[0] * at;
-        Some(wipe_line(self.look, self.size[0], x, [top.max(0.0), end]))
+        Some(wipe_line(self.look, self.size, x, [top.max(0.0), end]))
     }
 }
 
@@ -426,11 +423,9 @@ fn buttons(look: &Look, viewer: &Viewer, is_roomy: bool) -> El {
         .ink(look.colors.ink)
         .on_press(|app: &mut App, tx: &mut Tx| app.viewer_menu(tx));
     all.extend([more, button(&icons::X, "Close", "Esc", Deed::Close)]);
-    pill(look)
+    buttons_pill(look)
         .key("viewer/buttons")
         .pin(None, Some(PAD), Some(PAD), None)
-        .px(4.0)
-        .py(4.0)
         .gap(2.0)
         .children(all.into_iter().map(IconButton::el))
 }
@@ -449,9 +444,7 @@ fn stage_answers(stage: El, size: [f32; 2]) -> El {
     };
     stage
         .on_pointer_move_local(move |app: &mut App, at: PointerEvent, _: &mut Tx| {
-            // The row is not under the pointer yet when nothing was over the picture.
-            let is_at_strip = at.y >= size[1] - HIGH;
-            app.point_in_viewer(is_at_strip.then_some(at.x));
+            app.point_in_viewer(pointer_at([at.x, at.y], size));
         })
         .on_wheel(move |app: &mut App, wheel: WheelEvent, tx: &mut Tx| {
             let wheel = app.wheel_way(wheel);
@@ -475,8 +468,19 @@ fn stage_answers(stage: El, size: [f32; 2]) -> El {
         })
 }
 
+/// What the pointer is on at this place of the window. The row of small pictures does not get it
+/// by itself as long as it is not seen.
+fn pointer_at([x, y]: [f32; 2], size: [f32; 2]) -> Pointer {
+    if y >= size[1] - HIGH {
+        Pointer::Row(x)
+    } else {
+        Pointer::Picture
+    }
+}
+
 /// The line between two pictures over each other, which can be moved.
-fn wipe_line(look: &Look, across: f32, x: f32, [top, end]: [f32; 2]) -> El {
+fn wipe_line(look: &Look, size: [f32; 2], x: f32, [top, end]: [f32; 2]) -> El {
+    let across = size[0];
     let high = (end - top).max(28.0);
     let handle = rune::row()
         .size(28.0, 28.0)
@@ -496,6 +500,9 @@ fn wipe_line(look: &Look, across: f32, x: f32, [top, end]: [f32; 2]) -> El {
         .focusable(true)
         .focus_ring(2.0, 0.0, look.colors.accent)
         .cursor(Cursor::ResizeColumn)
+        .on_pointer_move_local(move |app: &mut App, at: PointerEvent, _: &mut Tx| {
+            app.point_in_viewer(pointer_at([x - 14.0 + at.x, top + at.y], size));
+        })
         .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
             if let Some(viewing) = &mut app.inspect.viewing {
                 viewing
@@ -549,6 +556,21 @@ fn names(look: &Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) -> Vec<El
         tag("viewer/left", 0.0, name(pinned)),
         tag("viewer/right", size[0] - wide, current),
     ]
+}
+
+/// The ground of buttons. It has the pointer also where that rests on one of them.
+fn buttons_pill(look: &Look) -> El {
+    pill(look)
+        .px(4.0)
+        .py(4.0)
+        .on_hover_change(|app: &mut App, is_here: bool, _: &mut Tx| {
+            let on = |viewing: &Viewing| viewing.pointer == Pointer::Button;
+            if is_here {
+                app.point_in_viewer(Pointer::Button);
+            } else if app.inspect.viewing.as_ref().is_some_and(on) {
+                app.point_in_viewer(Pointer::Picture);
+            }
+        })
 }
 
 /// A small dark ground for what lies over a picture.

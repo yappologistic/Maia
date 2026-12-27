@@ -8,6 +8,7 @@ use rune::{Key, KeyEvent, Mods, Tx};
 
 use super::{Scene, go};
 use crate::app::App;
+use crate::inspect::Pointer;
 use crate::list::STOPS;
 use crate::tab::Moment;
 
@@ -152,7 +153,7 @@ pub(super) const ALL: &[Scene] = &[
     ("look-viewer", |app| view(app, "IMG_0004.jpg")),
     ("look-viewer-strip", |app| {
         view(app, "IMG_0006.jpg");
-        app.point_in_viewer(Some(560.0));
+        app.point_in_viewer(Pointer::Row(560.0));
     }),
     ("look-viewer-zoomed", |app| {
         view(app, "IMG_0004.jpg");
@@ -183,7 +184,7 @@ pub(super) const ALL: &[Scene] = &[
     ("look-hand", |app| {
         go(app, "");
         app.set_zoom(STOPS[3]);
-        app.show_hand("Pictures", [532.0, 104.0], 44.0);
+        app.show_hand("Pictures");
     }),
     ("look-readme", readme),
     ("look-readme-dark", |app| {

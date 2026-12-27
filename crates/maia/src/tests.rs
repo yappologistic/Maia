@@ -35,6 +35,7 @@ mod lists;
 mod marks;
 mod meant;
 mod menus;
+mod odd;
 mod options;
 mod palette;
 mod panels;
@@ -43,6 +44,7 @@ mod rest;
 mod servers;
 mod side;
 mod start;
+mod storm;
 mod terminal;
 mod text;
 mod viewer;
@@ -192,7 +194,9 @@ impl Stage {
             panic!("the state is given below")
         })))
         .with_state(app)
-        .headless_runtime(size, Env::new(false, 1.0));
+        .headless_runtime(size, Env::new(false, 1.0))
+        // Two things with one key would be drawn, but one of them would lose what it remembers.
+        .strict_keys(true);
         let board = rune::clipboard::memory();
         let mut stage = Self {
             window,
@@ -471,7 +475,7 @@ impl Stage {
         let tab = self.window.state.tab();
         let mut items = tab.view.items.iter();
         let id = items.find(|id| tab.item(**id).is_some_and(|item| item.text() == name));
-        crate::list::item_key(*id.expect("it is listed"))
+        crate::list::item_key(tab.id, *id.expect("it is listed"))
     }
 
     /// The left, the top, the width and the height of the element `key`.

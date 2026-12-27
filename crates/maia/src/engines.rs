@@ -319,7 +319,7 @@ impl Engines {
 
     /// How tabs read what is in archives.
     pub fn read_archive(&self) -> ReadArchive {
-        inside::reader(self.archives.clone())
+        inside::reader(self.archives.clone(), self.totals.known())
     }
 
     /// Reads which programs open what, and what changed of that since: when a window opens, so

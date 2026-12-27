@@ -100,6 +100,28 @@ fn holes_stay_holes() {
 }
 
 #[test]
+fn what_is_cut_off_a_file_with_holes_does_not_become_zeros() {
+    let f = Fixture::new("cut");
+    for (hashed, kernel) in [(false, true), (false, false), (true, true)] {
+        let mut file = File::create(f.path("disk.img")).unwrap();
+        file.seek(io::SeekFrom::Start(4 << 20)).unwrap();
+        file.write_all(&vec![7; 1 << 20]).unwrap();
+        let from = File::open(f.path("disk.img")).unwrap();
+        let about = About::of(&from).unwrap();
+        file.set_len(4 << 20 | 5).unwrap();
+        let to = File::create(f.path("to")).unwrap();
+        let ways = Ways::default();
+        if !kernel {
+            ways.never_in_kernel();
+        }
+        let mut hash = RandomState::new().build_hasher();
+        let hashing = hashed.then_some(&mut hash);
+        let failed = content::copy(&from, &to, &about, &ways, &state(), hashing).unwrap_err();
+        assert!(failed.to_string().contains("shorter"), "{failed}");
+    }
+}
+
+#[test]
 fn tags_dates_permissions_and_links_come_along() {
     let f = Fixture::new("attributes");
     let old = SystemTime::UNIX_EPOCH + Duration::new(1_600_000_000, 123_456_789);

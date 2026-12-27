@@ -110,7 +110,7 @@ fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> E
             tab.view.rows(),
             high,
             move |_: &App, row| match view.row(row) {
-                Some(Row::Item(item)) => item_key(item).into(),
+                Some(Row::Item(item)) => item_key(tab_id, item).into(),
                 Some(Row::Group(at)) => format!("g{at}").into(),
                 None => "".into(),
             },
@@ -347,7 +347,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         }
     });
     let body = rune::row()
-        .key(item_key(id))
+        .key(item_key(tab.id, id))
         .h(high)
         .w_full()
         .px(INSIDE)

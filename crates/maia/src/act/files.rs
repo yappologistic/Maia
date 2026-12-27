@@ -1,8 +1,9 @@
 //! Commands that change files, and the clipboard.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
+use maia_base::paths::above;
 use maia_base::words::THE_BIN;
 use maia_config::Command;
 use maia_ops::{Conflict, Task};
@@ -11,6 +12,7 @@ use rune::Tx;
 use crate::app::App;
 use crate::clipboard::{self, Files};
 use crate::files::{How, NEW_FILE, Order, choose_next_part, on_clipboard, what};
+use crate::tab::Glance;
 
 impl App {
     pub(super) fn run_files(&mut self, command: Command, tx: &mut Tx) -> bool {
@@ -30,27 +32,10 @@ impl App {
                 let paths = self.tab().targets();
                 self.ask_delete(paths);
             }
-            Command::Duplicate => {
-                let paths = self.tab().targets();
-                let into = self.tab().path.clone();
-                self.transfer(paths, into, false, Conflict::KeepBoth);
-            }
+            Command::Duplicate => self.duplicate(),
             Command::NewFolder => self.make(true),
             Command::NewFile => self.make(false),
-            Command::Rename if self.underway.rename.is_some() => {
-                self.underway
-                    .rename
-                    .iter_mut()
-                    .for_each(|it| choose_next_part(&mut it.edit));
-            }
-            Command::Rename => {
-                let mut paths = self.tab().targets();
-                match paths.len() {
-                    0 => self.notices.say("Choose what to rename first"),
-                    1 => self.rename_here(paths.remove(0), tx),
-                    _ => self.rename_together(tx),
-                }
-            }
+            Command::Rename => self.rename(tx),
             Command::Undo => self.take_back(true),
             Command::Redo => self.take_back(false),
             Command::SelectAll => self.tab_mut().choose_all(),
@@ -65,6 +50,33 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Begins a rename. While one goes on it is the next part of the name that is chosen.
+    fn rename(&mut self, tx: &mut Tx) {
+        if let Some(rename) = &mut self.underway.rename {
+            return choose_next_part(&mut rename.edit);
+        }
+        let mut paths = self.tab().targets();
+        match paths.len() {
+            0 => self.notices.say("Choose what to rename first"),
+            1 => self.rename_here(paths.remove(0), tx),
+            _ => self.rename_together(tx),
+        }
+    }
+
+    /// Copies what is chosen, each beside itself: a list can show what is in many folders.
+    fn duplicate(&mut self) {
+        let mut beside: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+        for path in self.tab().targets() {
+            beside
+                .entry(above(&path).to_owned())
+                .or_default()
+                .push(path);
+        }
+        for (into, paths) in beside {
+            self.transfer(paths, into, false, Conflict::KeepBoth);
+        }
     }
 
     fn put_on_clipboard(&mut self, cut: bool, tx: &mut Tx) {
@@ -166,7 +178,7 @@ impl App {
         let tab = self.tab_mut();
         let ids = tab.listing.find(gone.iter().map(PathBuf::as_path));
         if tab.choice.pass_over(&tab.view, &ids) {
-            tab.glance = Some(crate::tab::Glance::Cursor);
+            tab.glance = Some(Glance::Cursor);
         }
     }
 

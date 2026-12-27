@@ -149,6 +149,18 @@ fn what_is_copied_can_be_pasted_beside_itself() {
 }
 
 #[test]
+fn a_copy_stands_beside_its_file_wherever_that_is_listed() {
+    let mut stage = Stage::new(&["one/a.txt", "two/a.txt"]);
+    stage.run(Command::ToggleFlatten);
+    stage.run(Command::SelectAll);
+    stage.run(Command::Duplicate);
+    stage.comes_to("each has its copy", |stage| {
+        stage.is("one/a (1).txt") && stage.is("two/a (1).txt")
+    });
+    assert!(!stage.is("a.txt"), "nothing in the folder above them");
+}
+
+#[test]
 fn what_comes_after_is_chosen_when_something_is_taken_away() {
     let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt", "d.txt"]);
     stage.select(&["b.txt"]);

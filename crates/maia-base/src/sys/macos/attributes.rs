@@ -29,7 +29,7 @@ mod tests {
         let tool = Tools::system().tool(tool).unwrap();
         let answer = tool.args(words).args([file]).run().unwrap();
         assert!(answer.ok(), "{}", answer.complaint);
-        answer.text().into_owned()
+        answer.text()
     }
 
     #[test]

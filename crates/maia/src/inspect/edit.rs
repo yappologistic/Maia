@@ -1,7 +1,9 @@
 //! Changing a small text file in its preview.
 
+mod drafts;
 mod leave;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 
@@ -9,7 +11,7 @@ use maia_base::names::shown;
 use maia_base::words::THE_BIN;
 use maia_config::Command;
 use maia_ops::undo::{Change, Kind as Did, Record};
-use maia_text::edit::{Anyway, Before, Edit, Unsaved, indentation};
+use maia_text::edit::{Before, Doubt, Edit, Unsaved, indentation};
 use maia_text::language::language_for;
 use maia_ui::{Button, Kind, TextField, dot, hairline, line, style};
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
@@ -41,6 +43,8 @@ struct Saving {
     text: String,
     /// It was asked for once more, with what was typed since.
     again: bool,
+    /// What the person was asked about it and said yes to.
+    agreed: Vec<Doubt>,
     answer: Written<Saved>,
 }
 
@@ -93,6 +97,13 @@ impl Editing {
         !self.is_over && self.text.text != *saved
     }
 
+    /// The name of the file and what it is to have, unless it has it already.
+    fn draft(&self) -> Option<(&OsStr, Vec<u8>)> {
+        let is_kept = !self.is_over && self.text.text != self.known;
+        let name = self.path.file_name().filter(|_| is_kept)?;
+        Some((name, self.edit.draft(&self.text.text)))
+    }
+
     pub(super) fn is_saving(&self) -> bool {
         self.saving.is_some()
     }
@@ -102,19 +113,19 @@ impl Editing {
         shown(name)
     }
 
-    fn save(&mut self, app: &App, anyway: Anyway) {
+    fn save(&mut self, app: &App, agreed: Vec<Doubt>) {
         if let Some(saving) = &mut self.saving {
             saving.again = true;
             return;
         }
         let mut edit = self.edit.clone();
         let text = self.text.text.clone();
-        let written = text.clone();
+        let (written, known) = (text.clone(), agreed.clone());
         let trash = app.engines.around.bin.clone();
         let doing = format!("Saving “{}”", self.name());
         let answer = app.engines.write(doing, move || {
             let mut kept = None;
-            let ended = edit.save(&written, anyway, |at, was| {
+            let ended = edit.save(&written, &known, |at, was| {
                 trash.put_named(at, was)?;
                 kept = Some(was.to_owned());
                 Ok(())
@@ -124,6 +135,7 @@ impl Editing {
         self.saving = Some(Saving {
             text,
             again: false,
+            agreed,
             answer,
         });
     }
@@ -145,7 +157,7 @@ impl Editing {
                 match saved.ended {
                     Ok(before) => Ok((before, saved.kept)),
                     Err(Unsaved::Ask(doubt)) => {
-                        app.ask_to_save(serial, &name, doubt);
+                        app.ask_to_save(serial, &name, doubt, saving.agreed);
                         return self.goes_on(app);
                     }
                     Err(why) => Err(why.to_string()),
@@ -168,7 +180,7 @@ impl Editing {
                 }
                 // What was typed since is not in the file.
                 if saving.again && self.is_unsaved() {
-                    self.save(app, Anyway::No);
+                    self.save(app, Vec::new());
                 } else {
                     self.is_over |= self.ends && !self.is_unsaved();
                 }
@@ -566,7 +578,7 @@ impl App {
     pub(crate) fn save_edit(&mut self, id: Id) {
         self.with_editing(id, |editing, app| {
             if editing.is_unsaved() {
-                editing.save(app, Anyway::No);
+                editing.save(app, Vec::new());
             }
         });
     }

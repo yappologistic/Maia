@@ -5,7 +5,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
@@ -148,10 +148,9 @@ impl Terminal {
         }
         work::start("terminal end", move || {
             const NAP: Duration = Duration::from_millis(20);
-            let mut waited = Duration::ZERO;
-            while waited < patience && matches!(process.child.try_wait(), Ok(None)) {
+            let begun = Instant::now();
+            while begun.elapsed() < patience && matches!(process.child.try_wait(), Ok(None)) {
                 std::thread::sleep(NAP);
-                waited += NAP;
             }
             // Dropped, it is killed if it is still there.
             drop(process);

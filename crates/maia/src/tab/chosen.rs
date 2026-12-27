@@ -12,13 +12,19 @@ impl Tab {
         !self.page_has_keys() || self.page.as_ref().is_some_and(|page| page.shows_choice())
     }
 
+    /// The numbers of the items that are chosen, or of the one the keyboard is at, in the order
+    /// they are listed.
+    pub fn meant(&self) -> Vec<u32> {
+        self.choice.targets(&self.view)
+    }
+
     /// The items something is done to: the ones chosen, or the one the keyboard is at. None while
     /// a page hides them, for nothing may be done to a file that nobody sees.
     pub fn targets(&self) -> Vec<PathBuf> {
         if !self.shows_choice() {
             return Vec::new();
         }
-        self.paths(self.choice.targets(&self.view))
+        self.paths(self.meant())
     }
 
     /// The item that stands in front in a view which has one there, chosen or not.
@@ -86,4 +92,34 @@ impl Tab {
             self.restore = Some(Moment::at(self.path.clone(), path.to_owned()));
         }
     }
+    /// Goes to the next name that begins with `typed`, in small letters. The same letter again goes
+    /// on to the one after it.
+    pub fn jump_to(&mut self, typed: &str) {
+        if !self.is_here() {
+            return;
+        }
+        let first = typed.chars().next();
+        let is_one = typed.chars().all(|letter| Some(letter) == first);
+        let wanted = match first {
+            Some(letter) if is_one => typed.get(..letter.len_utf8()).unwrap_or(typed),
+            _ => typed,
+        };
+        let here = self.choice.cursor.and_then(|id| self.view.place(id));
+        let from = here.map_or(0, |here| here + usize::from(is_one));
+        let begins = |id: &&u32| {
+            let item = self.item(**id);
+            item.is_some_and(|item| begins_with(&item.text(), wanted))
+        };
+        let (before, after) = self.view.items.split_at(from.min(self.view.items.len()));
+        if let Some(id) = after.iter().chain(before).find(begins).copied() {
+            self.choice.only(id);
+            self.glance = Some(Glance::Cursor);
+        }
+    }
+}
+
+/// Whether `name` begins with `wanted`, which is in small letters.
+fn begins_with(name: &str, wanted: &str) -> bool {
+    let mut letters = name.chars().flat_map(char::to_lowercase);
+    wanted.chars().all(|letter| letters.next() == Some(letter))
 }

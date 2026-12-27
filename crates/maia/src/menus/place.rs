@@ -1,7 +1,8 @@
 //! The menus of the sidebar.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use maia_config::Command;
 use maia_ui::{Item, icons};
 use rune::Tx;
 
@@ -104,7 +105,7 @@ impl App {
     }
 
     /// Putting `path` among the bookmarks, moving it there, or taking it away.
-    fn bookmark_deeds(&self, path: &std::path::Path, lines: &mut Lines) {
+    fn bookmark_deeds(&self, path: &Path, lines: &mut Lines) {
         let marks = &self.saved.bookmarks;
         let own = path.to_path_buf();
         let Some(at) = marks.iter().position(|mark| mark == path) else {
@@ -128,11 +129,9 @@ impl App {
         lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
     }
 
-    fn whole_trash(&self, path: &std::path::Path, lines: &mut Lines) {
+    fn whole_trash(&self, path: &Path, lines: &mut Lines) {
         if path == self.engines.around.bin.front() {
-            lines
-                .rule()
-                .offer_all(self, &[maia_config::Command::EmptyTrash]);
+            lines.rule().offer_all(self, &[Command::EmptyTrash]);
         }
     }
 }

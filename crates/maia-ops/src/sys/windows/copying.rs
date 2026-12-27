@@ -101,6 +101,8 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    use maia_base::meant::Meant;
+
     use crate::fixture::Fixture;
     use crate::job::Task;
     use crate::transfer::Transfer;
@@ -119,7 +121,7 @@ mod tests {
             f.path("to"),
         )));
         assert_eq!(copied.problems.len(), 1, "{:?}", copied.made);
-        assert!(f.run(Task::Delete(vec![dotted])).is_ok());
+        assert!(f.run(Task::Delete(Meant::all([dotted]))).is_ok());
         assert!(fs::metadata(whole).is_err());
         assert_eq!(f.tree(), ["notes: the other", "to/"]);
     }

@@ -221,8 +221,8 @@ fn row_key(at: usize) -> String {
 }
 
 impl Dialog for BranchMenu {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
-        self.draw(app)
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
+        self.draw(app, cx)
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
