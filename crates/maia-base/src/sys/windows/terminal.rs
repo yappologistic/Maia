@@ -33,7 +33,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use super::wide;
+use super::{process, wide};
 use crate::InFront;
 use crate::tool::Tool;
 use crate::work::{self, lock};
