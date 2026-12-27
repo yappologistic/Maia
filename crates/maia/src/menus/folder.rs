@@ -60,7 +60,11 @@ impl App {
                         Command::ShelfCopyHere,
                     ],
                 );
-                lines.rule().offer_all(self, &[Command::OpenTerminal]);
+                let whole = match place {
+                    Where::Archive => Command::ExtractHere,
+                    _ => Command::OpenTerminal,
+                };
+                lines.rule().offer_all(self, &[whole]);
                 self.own_actions(&mut lines, true);
             }
         }
