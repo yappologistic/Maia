@@ -242,7 +242,7 @@ unsafe extern "system" fn take_ours(what: u32) -> BOOL {
     let one_less = |keys: u32| keys.checked_sub(1);
     let is_ours = what == CTRL_C_EVENT
         && KEYS
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
             .is_ok();
     is_ours.into()
 }
@@ -392,7 +392,11 @@ mod tests {
         let is_over = AtomicBool::new(false);
         std::thread::scope(|threads| {
             for _ in 0..32 {
-                threads.spawn(|| while !is_over.load(Ordering::Relaxed) {});
+                threads.spawn(|| {
+                    while !is_over.load(Ordering::Relaxed) {
+                        std::hint::spin_loop();
+                    }
+                });
             }
             for _ in 0..6 {
                 let ping = Tools::system().tool("ping").unwrap();

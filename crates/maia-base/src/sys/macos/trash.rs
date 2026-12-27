@@ -89,7 +89,7 @@ mod tests {
         let path = disk.join("precious.txt");
         fs::write(&path, "precious").unwrap();
         let gone = disk.join("not there");
-        let is_missing = super::is_missing(&path);
+        let is_missing = is_missing(&path);
         let mut done = throw(&[path.clone(), gone]);
         let missing = done.pop().unwrap().unwrap_err();
         let thrown = done.pop().unwrap();
