@@ -396,6 +396,22 @@ fn its_edge_is_dragged_and_kept() {
 }
 
 #[test]
+fn an_edge_that_is_dragged_leaves_the_keyboard_where_it_is() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.run(Command::SplitRight);
+    it.terminal_prints("ready\\n");
+    it.run(Command::NewTerminal);
+    let elements = it.window.elements();
+    let mut keys = elements.into_iter().filter_map(|el| el.key);
+    let divider = keys.find(|key| key.starts_with("divider/"));
+    for edge in ["terminal/edge", "side-grip", &divider.unwrap()] {
+        let (x, y) = it.at(edge);
+        it.drag((x, y), (x + 20.0, y - 20.0));
+        assert!(it.terminal_has_keys(), "{edge}");
+    }
+}
+
+#[test]
 fn a_larger_window_has_more_cells() {
     let mut it = Stage::new(&[]);
     it.app().settings.font_size = 18.0;
