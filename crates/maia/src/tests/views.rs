@@ -109,11 +109,18 @@ fn a_press_in_another_column_goes_there_and_a_second_opens() {
     stage.press("end");
     let work = stage.path("Work");
     let plans = cell(&stage, "Work", "Plans");
-    let before = stage.at(&plans);
+    let place = |stage: &Stage| {
+        let all = stage.window.elements();
+        let row = all.iter().find(|el| !el.exiting && el.path == plans);
+        row.map(|row| row.rect)
+    };
+    let before = place(&stage);
+    assert!(before.is_some());
     stage.click(&plans);
     assert_eq!(stage.window.state.tab().path, work);
     assert_eq!(stage.chosen(), ["Plans"]);
-    assert_eq!(stage.at(&plans), before, "it stays under the pointer");
+    // The very same row, and not another one in its place: the second press of two is for it.
+    assert_eq!(place(&stage), before, "it stays under the pointer");
     // Twice, as fast as people do, and long after the last press.
     stage.press("left");
     for _ in 0..60 {

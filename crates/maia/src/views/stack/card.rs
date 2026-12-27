@@ -69,7 +69,7 @@ impl Card<'_> {
             .offset(0.0, if app.lifts(tab, id) { row.lift() } else { 0.0 });
         let panel = panel.id;
         let card = rune::el()
-            .key(item_key(tab.id, id))
+            .key(item_key(tab, id))
             .pin(Some(0.0), Some(0.0), None, None)
             .size(side, side)
             .role("option")
