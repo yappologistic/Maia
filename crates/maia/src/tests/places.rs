@@ -117,6 +117,15 @@ fn a_whole_path_is_the_folder_that_it_names() {
     }
 }
 
+/// A folder comes before a file that fits as well, but not before the one that is typed.
+#[test]
+fn a_name_typed_as_it_is_comes_before_those_like_it() {
+    let mut stage = Stage::new(&["Work/plan", "Work/plan2/"]);
+    stage.press("ctrl p");
+    stage.write("~/Work/plan");
+    assert_eq!(rows(&stage), ["plan", "plan2"]);
+}
+
 #[test]
 fn the_path_of_the_folder_is_there_to_copy_to_go_on_with_and_to_type_over() {
     let mut stage = Stage::new(&["Work/plans/deep/", "Work/plans/a.txt", "Music/"]);
