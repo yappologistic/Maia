@@ -19,7 +19,20 @@ pub(crate) fn path(folders: &Folders, name: &str) -> PathBuf {
     folder.join(format!("{name}.service"))
 }
 
-/// Has the bus start `program` with `arguments` for `name`. True when the file changed.
+/// Where a file for the name that is not ours waits meanwhile. The bus does not read it there.
+fn aside(path: &Path) -> PathBuf {
+    path.with_extension("service.before-maia")
+}
+
+/// Whether a service file starts a Maia: nothing else is started with these words.
+fn is_ours(text: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(text);
+    let mut lines = text.lines().filter(|line| line.starts_with("Exec="));
+    lines.any(|line| line.ends_with(" --fm1") || line.ends_with(" --portal"))
+}
+
+/// Has the bus start `program` with `arguments` for `name`. True when the file changed. One that
+/// starts something else is put aside.
 pub(crate) fn put(
     folders: &Folders,
     name: &str,
@@ -30,23 +43,29 @@ pub(crate) fn put(
     text.extend(quoted(program)?);
     text.extend_from_slice(format!(" {arguments}\n").as_bytes());
     let path = path(folders, name);
-    if read_start(&path, LONGEST).as_deref() == Some(&text) {
+    let there = read_start(&path, LONGEST);
+    if there.as_deref() == Some(&text) {
         return Ok(false);
+    }
+    if fs::symlink_metadata(&path).is_ok() && !there.is_some_and(|there| is_ours(&there)) {
+        fs::rename(&path, aside(&path))?;
     }
     write_whole(&path, &text).map(|()| true)
 }
 
-/// Takes the file for `name` away when it starts a Maia. True when it did.
+/// Takes the file for `name` away when it starts a Maia, and puts back the one that was there
+/// before. True when it did.
 pub(crate) fn remove(folders: &Folders, name: &str) -> io::Result<bool> {
     let path = path(folders, name);
     let text = read_start(&path, LONGEST).unwrap_or_default();
-    let ours = String::from_utf8_lossy(&text)
-        .lines()
-        .any(|line| line.starts_with("Exec=") && line.contains("maia"));
-    if ours {
-        fs::remove_file(&path)?;
+    if !is_ours(&text) {
+        return Ok(false);
     }
-    Ok(ours)
+    match fs::rename(aside(&path), &path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::remove_file(&path)?,
+        put_back => put_back?,
+    }
+    Ok(true)
 }
 
 /// Has the bus of the session at `address` read its files again.
@@ -100,7 +119,23 @@ mod tests {
             assert!(put(&folders, "a.B", Path::new(bad), "").is_err());
         }
         assert!(remove(&folders, "a.B").unwrap() && !place.exists());
-        write(&place, "[D-BUS Service]\nName=a.B\nExec=/usr/bin/other\n");
-        assert!(!remove(&folders, "a.B").unwrap() && place.exists());
+    }
+
+    #[test]
+    fn what_somebody_else_wrote_comes_back() {
+        let folders = Folders::below(&folder("service-other"));
+        let place = path(&folders, "a.B");
+        // The name of a person can be in there.
+        let theirs = "[D-BUS Service]\nName=a.B\nExec=/home/maia/bin/other --service\n";
+        write(&place, theirs);
+        assert!(!remove(&folders, "a.B").unwrap());
+        assert_eq!(fs::read_to_string(&place).unwrap(), theirs);
+        for program in ["/opt/one/maia", "/opt/Maia-1.AppImage"] {
+            assert!(put(&folders, "a.B", Path::new(program), "--fm1").unwrap());
+        }
+        assert!(fs::read_to_string(&place).unwrap().contains("/opt/Maia-1"));
+        assert!(remove(&folders, "a.B").unwrap());
+        assert_eq!(fs::read_to_string(&place).unwrap(), theirs);
+        assert_eq!(fs::read_dir(place.parent().unwrap()).unwrap().count(), 1);
     }
 }

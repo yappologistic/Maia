@@ -54,16 +54,26 @@ install -Dm644 "$C/README.md" "$T/README.md"
 cat > "$T/install.sh" <<'SH'
 #!/bin/sh
 # Install Maia for this user (~/.local) or, as root, for everyone (/usr/local).
-set -e
+set -eu
+ID=io.github.yappologistic.Maia
 D=$(dirname "$(readlink -f "$0")")
 if [ "$(id -u)" = 0 ]; then P=${PREFIX:-/usr/local}; else P=${PREFIX:-$HOME/.local}; fi
-for f in bin/maia share/applications/io.github.yappologistic.Maia.desktop share/icons/hicolor/256x256/apps/io.github.yappologistic.Maia.png share/metainfo/io.github.yappologistic.Maia.metainfo.xml; do
+# Others have a program of this name too. Every Maia has its id in it.
+if [ -e "$P/bin/maia" ] && ! grep -q "$ID" "$P/bin/maia"; then
+  echo "$P/bin/maia is another program and was left as it is" >&2
+  exit 1
+fi
+for f in "share/applications/$ID.desktop" "share/icons/hicolor/256x256/apps/$ID.png" "share/metainfo/$ID.metainfo.xml" bin/maia; do
   mkdir -p "$P/$(dirname "$f")"
-  cp "$D/$f" "$P/$f.new" && mv -f "$P/$f.new" "$P/$f"
+  # Beside it, then over it: what is there stays whole when the disk is full.
+  new=$(mktemp "$P/$f.XXXXXX")
+  trap 'rm -f "$new"' EXIT
+  cp "$D/$f" "$new"
+  if [ "$f" = bin/maia ]; then chmod 755 "$new"; else chmod 644 "$new"; fi
+  mv -f "$new" "$P/$f"
 done
-chmod 755 "$P/bin/maia"
 # Earlier versions' SVG icon would win over the PNG at every size.
-rm -f "$P/share/icons/hicolor/scalable/apps/io.github.yappologistic.Maia.svg"
+rm -f "$P/share/icons/hicolor/scalable/apps/$ID.svg"
 touch "$P/share/icons/hicolor"
 command -v update-desktop-database >/dev/null && update-desktop-database "$P/share/applications" 2>/dev/null || true
 echo "Installed to $P/bin/maia"
