@@ -155,6 +155,23 @@ fn text_in_files_is_found_and_the_line_is_shown() {
     assert!(stage.names().contains(&"b.txt".to_owned()));
 }
 
+#[test]
+fn a_filter_that_finds_nothing_leads_further_with_what_was_typed() {
+    let mut stage = Stage::new(&["c/"]);
+    let texts = [("a.txt", "the lamp is lit\n"), ("c/d.txt", "a lantern\n")];
+    with_texts(&mut stage, &texts);
+    stage.app().tab_mut().set_filter("lamp");
+    stage.rest();
+    stage.click("look inside the files");
+    stage.comes_to("the file with it", |stage| stage.names() == ["a.txt"]);
+    stage.app().tab_mut().set_filter("lantern");
+    stage.comes_to("nothing", |stage| {
+        stage.shows("No file here has “lantern” in it")
+    });
+    stage.click("look in the folders too");
+    stage.comes_to("the line below", |stage| stage.shows("d.txt"));
+}
+
 const LAMP: &str = "fn lamp() {\n    // TODO: light it\n    light(\"Lamp\");\n}\n";
 
 #[test]
