@@ -104,7 +104,7 @@ pub(super) fn markdown(xhtml: &str) -> String {
 
 /// Text in which Markdown finds nothing to do: no emphasis, code, link or formula, and no list
 /// at its start.
-pub(super) fn escaped(text: &str) -> String {
+fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     let (number, rest) = text.split_at(digits);
