@@ -25,16 +25,15 @@ where
     }
 }
 
-/// The same for a file that somebody else has just written: nothing when it is not there or is no
-/// JSON at all, as while a person edits it.
-pub(crate) fn whole<T>(path: &Path) -> Option<T>
-where
-    T: Shared,
-{
+/// The same for a file that several write: [`Loaded::Damaged`] only for one that is no JSON at all,
+/// as while a person edits it.
+pub(crate) fn whole<T: Shared>(path: &Path) -> Loaded<T> {
     match files::load_json::<T>(path) {
-        Loaded::Read(value) => Some(value),
-        Loaded::Missing => None,
-        Loaded::Damaged(..) => Some(field_by_field(fields(path)?, &T::fresh)),
+        Loaded::Damaged(aside, why) => match fields(path) {
+            Some(fields) => Loaded::Read(field_by_field(fields, &T::fresh)),
+            None => Loaded::Damaged(aside, why),
+        },
+        loaded => loaded,
     }
 }
 
