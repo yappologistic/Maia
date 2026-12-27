@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::find::rows;
 use crate::panels::Id;
+use crate::popup::hung;
 use crate::tab::Moment;
 
 /// The height of a row and of a heading over some.
@@ -406,8 +407,8 @@ impl<T: Finds> Finder<T> {
         )
     }
 
-    /// The same as a small list under the element `hook`, with the window as bright as before.
-    fn hanging(app: &App, hook: &str, label: String, lead: El, list: El) -> El {
+    /// The same as a small list, for a window that stays as bright as before.
+    fn hanging(app: &App, label: String, lead: El, list: El) -> El {
         let look = &app.look;
         let lead = rune::row()
             .w_full()
@@ -426,16 +427,7 @@ impl<T: Finds> Finder<T> {
             .child(lead)
             .child(hairline(look))
             .child(list);
-        let panel = look.float(panel, style::SHEET).clip_soft(0.0).anchored_fit(
-            hook,
-            Side::Bottom,
-            Align::Start,
-            4.0,
-        );
-        rune::col()
-            .key(format!("{}/layer", T::KEY))
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .child(panel)
+        look.float(panel, style::SHEET).clip_soft(0.0)
     }
 
     fn key_of(id: &str) -> String {
@@ -559,7 +551,11 @@ impl<T: Finds> Dialog for Finder<T> {
             .children(self.kind.side(app, wide >= NARROW))
             .child(self.list(app));
         if let Some(hook) = hangs {
-            return Self::hanging(app, hook, self.kind.label(), lead, middle);
+            let panel = Self::hanging(app, self.kind.label(), lead, middle);
+            return rune::col()
+                .key(format!("{}/layer", T::KEY))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .child(hung(cx, panel, hook, Side::Bottom));
         }
         let (about, wrong) = self.kind.about(app, self.marked());
         let ink = if wrong {

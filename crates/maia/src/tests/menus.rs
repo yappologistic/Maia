@@ -2,6 +2,9 @@ use maia_base::{bin, can};
 
 use super::*;
 
+/// Opens something that hangs on a part of the window.
+type Opens = fn(&mut Stage);
+
 /// The lines of the menus that are open, from the first menu to the last.
 fn lines(stage: &Stage) -> Vec<String> {
     let mut lines = stage.labels("menuitem");
@@ -208,7 +211,7 @@ fn a_folder_has_a_menu_of_its_own() {
 
 #[test]
 fn menus_are_drawn_where_the_bar_has_no_room_for_their_button() {
-    let open: [fn(&mut Stage); 3] = [
+    let open: [Opens; 3] = [
         |stage| stage.run(Command::ContextMenu),
         |stage| stage.run(Command::QuickMenu),
         |stage| {
@@ -229,6 +232,56 @@ fn menus_are_drawn_where_the_bar_has_no_room_for_their_button() {
         };
         assert!(stage.window.find(&key).is_some(), "{size:?}: no {key}");
     }
+}
+
+#[test]
+fn a_menu_stays_on_screen_when_what_it_hangs_on_leaves() {
+    let open: [(&str, Opens); 2] = [
+        ("Use for Every Folder", |stage| {
+            stage.run(Command::SavedView);
+        }),
+        ("Compress", |stage| {
+            stage.select(&["a.txt"]);
+            stage.run(Command::ContextMenu);
+        }),
+    ];
+    for (line, open) in open {
+        let mut stage = Stage::sized((900.0, 600.0), &["a.txt", "b/c.txt"]);
+        open(&mut stage);
+        stage.sees(line);
+        // As a window that is put beside others becomes.
+        stage.window.set_viewport((230.0, 600.0), 1.0);
+        stage.rest();
+        stage.window.update(|app, _| {
+            let id = app.panels.active();
+            app.go(id, crate::tab::Moment::new(app.tab().path.join("b")));
+        });
+        stage.rest();
+        stage.sees(line);
+        let shown = stage.window.elements();
+        let shown = shown.iter().find(|el| el.label.as_deref() == Some(line));
+        let [x, y, wide, high] = shown.unwrap().rect;
+        assert!(x >= 0.0 && x + wide <= 230.0, "{line}: {x} {wide}");
+        // One that hangs on nothing has a place too, but it is not drawn there.
+        let there = stage.window.element_at(x + wide / 2.0, y + high / 2.0);
+        assert!(
+            there.is_some_and(|el| el.path.contains("/popup/")),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn what_is_in_a_folder_is_shown_though_the_name_it_hangs_on_has_left() {
+    let mut stage = Stage::new(&["a.txt", "b/c.txt"]);
+    let folder = stage.path("b");
+    stage.window.update(|app, _| {
+        let id = app.panels.active();
+        app.look_below(id, "gone".into(), &folder, None);
+    });
+    stage.sees("c.txt");
+    let [x, y, ..] = stage.rect("below");
+    assert!(x > 0.0 && y > 0.0);
 }
 
 #[test]
