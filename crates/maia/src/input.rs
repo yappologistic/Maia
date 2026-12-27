@@ -321,6 +321,9 @@ impl App {
     /// after it.
     fn jump_to(&mut self, typed: &str) {
         let tab = self.tab_mut();
+        if !tab.is_here() {
+            return;
+        }
         let mut letters = typed.chars();
         let first = letters.next();
         let again = typed.chars().count() > 1 && letters.all(|letter| Some(letter) == first);
