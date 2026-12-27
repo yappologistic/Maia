@@ -4,10 +4,11 @@
 use std::any::Any;
 use std::collections::VecDeque;
 
-use rune::{Cx, El, KeyEvent, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
 use crate::early::Early;
+use crate::keys::types;
 
 /// Something over the window.
 pub trait Dialog: Any {
@@ -29,6 +30,12 @@ pub trait Dialog: Any {
     /// Whether the key `event` can do its work only once something that is on its way is there. It
     /// waits for that then.
     fn waits(&self, _event: &KeyEvent, _tx: &Tx) -> bool {
+        false
+    }
+
+    /// `letter` was typed while no field has the keyboard, as after a press of a button. A dialog
+    /// that finds things takes it into the field for that. True when it did.
+    fn typed(&mut self, _app: &mut App, _letter: &str, _tx: &mut Tx) -> bool {
         false
     }
 
@@ -166,7 +173,20 @@ impl App {
             self.input.early = Some(Early::Dialog(event.clone()));
             return true;
         }
-        self.with_dialog(|dialog, app| dialog.key(app, event, tx))
+        self.with_dialog(|dialog, app| {
+            let news = dialog.key(app, event, tx);
+            match &event.key {
+                Key::Text(letter)
+                    if news == News::None
+                        && letter != " "
+                        && types(event.mods)
+                        && !tx.text_focused() =>
+                {
+                    News::when(dialog.typed(app, letter, tx))
+                }
+                _ => news,
+            }
+        })
     }
 
     /// Whether the dialog that is open can do what the key is for only later.

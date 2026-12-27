@@ -16,6 +16,19 @@ fn marks(stage: &Stage) -> Vec<String> {
 }
 
 #[test]
+fn the_number_of_changes_at_the_foot_leads_to_the_page_to_commit_them() {
+    let mut stage = Stage::harbor(demo::changed);
+    let chip = format!("changes/{}", stage.app().panels.active());
+    let many = stage.app().tab().status().unwrap().counts().paths;
+    let said = format!("{many} changes");
+    assert!(many > 1 && stage.labels("button").contains(&said));
+    stage.click(&chip);
+    assert!(stage.shows("Stage All"));
+    let is_there = stage.labels("button").contains(&said);
+    assert!(!is_there, "the page has the number");
+}
+
+#[test]
 fn lists_mark_what_changed_and_folders_that_lead_there() {
     let mut stage = Stage::harbor(demo::changed);
     assert_eq!(

@@ -184,6 +184,17 @@ fn the_buttons_of_the_mouse_run_commands() {
 }
 
 #[test]
+fn a_category_says_when_what_is_typed_is_in_others() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Palette);
+    stage.click("palette/shelf/Tabs");
+    stage.write("rename");
+    assert!(stage.shows("Only commands of other categories match"));
+    stage.write("xyz");
+    assert!(stage.shows("No command matches"));
+}
+
+#[test]
 fn the_start_of_several_keys_stands_at_the_foot_until_the_next() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.app().settings.hotkeys = [("properties".to_owned(), vec!["G, P".to_owned()])].into();

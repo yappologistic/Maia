@@ -163,7 +163,7 @@ impl Welcome {
         if self.uncalled && !self.is_last() {
             let name = self.pages.command().info().title;
             app.notices
-                .say(format!("It is in the command palette: {name}"));
+                .say(format!("“{name}” in the command palette shows it again"));
         }
         News::Close
     }

@@ -397,3 +397,24 @@ fn tab_goes_past_the_parts_and_the_arrows_through_them() {
         focused(&stage)
     );
 }
+
+#[test]
+fn letters_go_to_the_search_after_a_press_of_the_pointer_too() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Options);
+    stage.click("options/part/Keys");
+    stage.write("trash");
+    assert!(stage.shows("Move To Trash") && !stage.shows("Go To"));
+    stage.press("escape");
+    stage.run(Command::ChooseTheme);
+    let light = stage.called("radio", "Light");
+    stage.click(&light);
+    stage.write("alabas");
+    assert!(stage.shows("Alabaster") && !stage.shows("Zenbones"));
+    stage.press("escape");
+    stage.run(Command::CodeSearch);
+    let folder = stage.called("radio", "This Folder");
+    stage.click(&folder);
+    stage.write("lamp");
+    assert_eq!(focused(&stage), "code/field");
+}

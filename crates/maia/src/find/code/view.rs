@@ -193,7 +193,14 @@ fn found(code: &Code, app: &App, letters: usize) -> El {
         return rune::row().w_full().px(18.0).py(16.0).child(why);
     }
     if code.search.is_none() {
-        return nothing(look, "Type what to look for in the files of the project");
+        return nothing(
+            look,
+            if code.project {
+                "Type what to look for in the files of the project"
+            } else {
+                "Type what to look for in this folder and those below"
+            },
+        );
     }
     if code.is_busy() || code.old {
         return rune::el();

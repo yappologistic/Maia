@@ -342,6 +342,13 @@ impl Dialog for Options {
         News::Some
     }
 
+    fn typed(&mut self, _: &mut App, letter: &str, tx: &mut Tx) -> bool {
+        self.find.insert(letter);
+        self.look();
+        tx.focus(FIND, false);
+        true
+    }
+
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
         match self.due {
             Some((_, due)) if due <= tx.clock() => {

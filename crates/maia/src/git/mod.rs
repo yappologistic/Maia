@@ -44,7 +44,7 @@ use crate::panel::Panel;
 #[cfg(test)]
 pub use changes::Changes as ChangesPart;
 pub use faces::{Faces, pixels};
-pub use foot::branch as foot_branch;
+pub use foot::{branch as foot_branch, changes as foot_changes};
 pub use github::page_of_place;
 use page::{GitPage, Part};
 
