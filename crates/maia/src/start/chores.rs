@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_base::Wake;
+use maia_base::names::shown;
+use maia_base::text::{spelled, turns};
 pub use maia_desktop::join::Joined;
 use maia_desktop::mime::{Catalogue, Launcher};
 use maia_desktop::program::Program;
@@ -109,7 +111,7 @@ pub(super) fn which(around: &Surroundings, files: &[PathBuf]) -> String {
         let _ = writeln!(
             words,
             "{}\n  type: {} ({})\n  app:  {}\n  cmd:  {}",
-            file.display(),
+            shown(file),
             opens.label,
             opens.mime,
             opens.application,
@@ -121,15 +123,8 @@ pub(super) fn which(around: &Surroundings, files: &[PathBuf]) -> String {
 
 /// `words` without letters that would make a terminal do something: names of files may have any.
 pub(super) fn harmless(words: &str) -> String {
-    let mut out = String::with_capacity(words.len());
-    for letter in words.chars() {
-        if letter.is_control() && letter != '\n' {
-            out.extend(letter.escape_default());
-        } else {
-            out.push(letter);
-        }
-    }
-    out
+    let odd = |letter: char| turns(letter) || (letter.is_control() && letter != '\n');
+    spelled(words.into(), odd).into_owned()
 }
 
 #[cfg(test)]
@@ -141,7 +136,7 @@ mod tests {
         let words = "/a\u{1b}]0;x\u{7}\u{9b}2J\r é\n  type: Text\n";
         assert_eq!(
             harmless(words),
-            "/a\\u{1b}]0;x\\u{7}\\u{9b}2J\\r é\n  type: Text\n"
+            "/a<U+001B>]0;x<U+0007><U+009B>2J<U+000D> é\n  type: Text\n"
         );
     }
 }

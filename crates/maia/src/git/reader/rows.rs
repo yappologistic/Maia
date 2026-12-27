@@ -10,13 +10,12 @@ use rune::{El, ScrollSpec, Tx, WheelEvent};
 
 use super::{About, Line, Reader};
 use crate::app::App;
+use crate::files::name_of;
 use crate::git::diff::{self, Draw, Seen};
 use crate::git::faces::disc;
 use crate::git::naming::short;
 use crate::git::page::{reader_mut, reader_of, with_reader};
-use crate::git::parts::{
-    HIGH, blocks, counts, file_name, fold_row, in_words, kind, letter, name, ways,
-};
+use crate::git::parts::{HIGH, blocks, counts, file_name, fold_row, in_words, kind, letter, ways};
 use crate::panels::Id;
 
 /// How far a folder moves what is in it.
@@ -328,7 +327,7 @@ impl Reader {
             look,
             format!("git/{id}/large/{at}"),
             &icons::MAXIMIZE,
-            format!("Open the Change of {} Large", name(&file.path)),
+            format!("Open the Change of {} Large", name_of(&file.path)),
         )
         .size(24.0)
         .on_press(with_reader(id, move |reader| reader.show_large(Some(at))))

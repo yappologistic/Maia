@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use maia_base::folder::{About, Folder, Id, Kind, Names};
+use maia_base::names;
 use maia_base::work::lock;
 use maia_base::{can, say};
 
@@ -61,7 +62,7 @@ impl Failure {
 
     /// The error with the path in its words, where there is no other place for it.
     pub(crate) fn said(&self) -> io::Error {
-        let text = format!("{}: {}", self.path.display(), say::error(&self.error));
+        let text = format!("{}: {}", names::shown(&self.path), say::error(&self.error));
         worded(&self.error, text)
     }
 }

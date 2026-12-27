@@ -76,6 +76,6 @@ fn a_name_that_turns_text_round_is_not_read_as_another() {
         Command::ViewColumns,
     ] {
         stage.run(view);
-        assert!(stage.shows("invoice_\u{fffd}gpj"), "{view:?}");
+        assert!(stage.shows("invoice_<U+202E>gpj"), "{view:?}");
     }
 }

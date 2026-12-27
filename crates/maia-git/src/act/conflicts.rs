@@ -209,7 +209,7 @@ pub(super) fn settle(
     }
     let settled = resolve(&text, at, side).ok_or_else(|| odd("That conflict is gone"))?;
     write_whole(&git.file(path)?, &settled)?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = super::last_part(path);
     let left = places(&settled).len();
     if left > 0 {
         return Ok(format!("{left} left in {name}"));

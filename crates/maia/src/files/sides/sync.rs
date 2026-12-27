@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
+use maia_base::names::shown;
 use maia_base::words::THE_BIN;
 use maia_base::work::Cancel;
 use maia_base::{say, the_bin};
@@ -126,7 +127,7 @@ impl Sync {
         let short = path
             .strip_prefix(&self.to)
             .or_else(|_| path.strip_prefix(&self.from));
-        let short = short.unwrap_or(path).display().to_string();
+        let short = shown(short.unwrap_or(path));
         rune::row()
             .w_full()
             .h(ROW)

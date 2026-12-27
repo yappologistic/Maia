@@ -46,7 +46,7 @@ pub fn marked_name(
         .child(name.shrink().min_w(0.0))
         .children(link)
         .children(pin)
-        .children(recent.then(|| dot(c.accent_text, 5.0).key("recent")))
+        .children(recent.then(|| dot(inks.found, 5.0).key("recent")))
 }
 
 /// How the row of the item `id` begins, `high` points high: with its sign or the box in its place,

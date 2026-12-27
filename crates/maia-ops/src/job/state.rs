@@ -8,6 +8,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
+use maia_base::names;
 use maia_base::work::{Cancel, lock};
 
 use super::clash::{Answer, Clash};
@@ -377,7 +378,7 @@ impl State {
     /// The name at hand, for things that come by the thousand: only a few a second are kept.
     pub(crate) fn passing(&self, name: &OsStr) {
         if self.due(&self.named) {
-            lock(&self.inner).current = name.to_string_lossy().into_owned();
+            lock(&self.inner).current = names::shown(name);
         }
     }
 

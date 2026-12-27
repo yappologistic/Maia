@@ -271,7 +271,8 @@ impl Picker {
     }
 
     fn take_name(&mut self, item: &Item) {
-        self.name = words(&item.path);
+        let name = item.path.file_name().unwrap_or_default();
+        self.name = name.to_string_lossy().into_owned();
         self.named_from = Some(item.path.clone());
     }
 
@@ -383,7 +384,10 @@ impl Picker {
         }
         let folder = path.parent().unwrap_or(&path).to_owned();
         if !folder.is_dir() {
-            return Step::Say(format!("There is no folder {}", folder.display()));
+            return Step::Say(format!(
+                "There is no folder {}",
+                maia_base::names::shown(&folder)
+            ));
         }
         // "." and ".." at the end of what is there are folders, so this is a name to write to.
         if path.file_name().is_none() {
@@ -497,7 +501,7 @@ fn is_there(path: &Path) -> bool {
 
 fn words(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
+    maia_base::names::shown(name)
 }
 
 /// The folder in which the last dialog ended, as `memory` has it.

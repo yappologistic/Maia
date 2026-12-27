@@ -1,8 +1,9 @@
 //! What several dialogs here share.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use maia_base::names::extension_at;
+use maia_base::names::{extension_at, shown};
 use maia_base::no_bin;
 use maia_fs::kind::Kind;
 use maia_ui::{IconButton, Look, file_sign, folder_sign, icons, line, style, words};
@@ -23,8 +24,14 @@ pub fn sign(look: &Look, path: &Path, folder: bool, size: f32) -> El {
 
 /// The name of what is at `path`, as it is read.
 pub fn name(path: &Path) -> String {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
+    shown(path.file_name().unwrap_or(path.as_os_str()))
+}
+
+/// The same as it is, for what is typed, copied or compared.
+pub fn true_name(path: &Path) -> Cow<'_, str> {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
 }
 
 /// What happens to what is replaced on a disk without a trash.

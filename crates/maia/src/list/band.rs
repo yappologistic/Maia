@@ -25,8 +25,9 @@ pub struct Band {
     from: [f32; 2],
     /// Where the pointer is, from the top left of what is seen of it.
     at: [f32; 2],
-    /// What was chosen before and stays so.
+    /// What was chosen before and stays so, by the numbers of that reading of the folder.
     before: Marks,
+    reading: u64,
     /// Whether it has begun: a press that barely moves is a press.
     begun: bool,
     /// Where the list is in the window.
@@ -34,6 +35,15 @@ pub struct Band {
 }
 
 impl Band {
+    /// The folder of `tab` may have been read again, and its items have other numbers then. What
+    /// is chosen in it now was put over by name, and holds what was chosen before.
+    fn follow(&mut self, tab: &Tab) {
+        if self.reading != tab.reads() && !self.before.is_empty() {
+            self.before = tab.choice.marks.clone();
+        }
+        self.reading = tab.reads();
+    }
+
     /// The band over everything listed: left, top, right, bottom.
     fn reach(&self, scroll: [f32; 2]) -> [f32; 4] {
         let to = [self.at[0] + scroll[0], self.at[1] + scroll[1]];
@@ -120,6 +130,7 @@ impl App {
                 } else {
                     Marks::new()
                 },
+                reading: tab.reads(),
                 begun: false,
                 corner: [x, y],
             });
@@ -138,7 +149,7 @@ impl App {
 
     /// Chooses what the band touches.
     fn band_choose(&mut self) {
-        let Some(band) = self.underway.band.as_ref().filter(|band| band.begun) else {
+        let Some(band) = self.underway.band.as_mut().filter(|band| band.begun) else {
             return;
         };
         let Some(panel) = self.panels.get_mut(band.panel) else {
@@ -146,6 +157,7 @@ impl App {
         };
         let room = panel.room;
         let tab = panel.tab_mut();
+        band.follow(tab);
         let laid = lay(tab, &self.look, room);
         let [left, top, right, bottom] = band.reach(scroll_of(tab, &self.look));
         let [above, before] = laid.inset;
@@ -170,13 +182,14 @@ impl App {
     }
 
     fn band_up(&mut self, cancelled: bool) {
-        let Some(band) = self.underway.band.take() else {
+        let Some(mut band) = self.underway.band.take() else {
             return;
         };
         let Some(tab) = self.tab_of_mut(band.panel) else {
             return;
         };
         if cancelled && band.begun {
+            band.follow(tab);
             tab.choice.marks = band.before;
         }
     }

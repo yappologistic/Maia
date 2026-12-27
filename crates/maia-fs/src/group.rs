@@ -255,7 +255,7 @@ impl Grouping<'_> {
             GroupBy::Original => {
                 let trashed = self.facts.trashed(&path);
                 let folder = trashed.as_ref().and_then(|it| it.original.parent());
-                folder.map_or_else(unknown, |f| Label::Named(0, f.display().to_string()))
+                folder.map_or_else(unknown, |f| Label::Named(0, maia_base::names::shown(f)))
             }
             GroupBy::Tag => {
                 // An item shows once, under the tag it sorts by.

@@ -9,6 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
 use maia_base::files::free_name;
+use maia_base::names::shown;
 use maia_base::words::THE_BIN;
 use maia_base::{paths, say, time};
 use maia_fs::kind::Kind as About;
@@ -103,7 +104,7 @@ impl Taken {
             } else if free.is_empty() {
                 one("The one coming gets a number after its name")
             } else {
-                format!("The one coming becomes “{free}”")
+                format!("The one coming becomes “{}”", shown(free))
             },
             Conflict::KeepBoth,
         )];
@@ -454,7 +455,7 @@ impl Taken {
     /// The name to begin with when another is typed. Its extension is not chosen, so it stays.
     fn another_name(&self) -> TextEdit {
         let name = match self.seen.free.as_str() {
-            "" => self.clash.name(),
+            "" => super::common::true_name(&self.clash.there).into_owned(),
             free => free.to_owned(),
         };
         to_be_typed(name, self.clash.folders)
@@ -505,7 +506,7 @@ impl App {
             let folder = paths::above(&there);
             let name = there.file_name().unwrap_or_default();
             Seen {
-                free: super::common::name(&free_name(folder, name)),
+                free: super::common::true_name(&free_name(folder, name)).into_owned(),
                 sides: [look_at(&from), look_at(&there)],
             }
         });

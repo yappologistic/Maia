@@ -99,13 +99,16 @@ impl Tab {
 
     /// Puts `listing` in place of the one there was.
     pub(super) fn replace(&mut self, listing: Listing, restore: Moment) {
+        // Whoever asked for another order still waits for it, and is to find the file in it.
+        let is_awaited = self.listing.root() == listing.root()
+            && matches!(self.glance, Some(Glance::Ordered | Glance::Cursor));
         self.listing = listing;
         self.reads += 1;
         self.choose_again(&restore);
         if !matches!(self.reading, Reading::Done) && self.listing.is_empty() {
             // The items it speaks of are still to come.
             self.restore = Some(restore);
-        } else {
+        } else if !is_awaited {
             self.glance = Some(Glance::To(restore.scroll));
             if restore.scroll == 0.0 && restore.cursor.is_some() {
                 self.glance = Some(Glance::Cursor);

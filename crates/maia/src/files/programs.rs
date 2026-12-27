@@ -16,7 +16,7 @@ use maia_media::icons::IconNames;
 use maia_ui::{badge, found, icons, line, style, switch};
 use rune::{El, Icon, Pixels, Tx};
 
-use super::common::{name, what};
+use super::common::{name, true_name, what};
 use crate::app::App;
 use crate::ask::Ask;
 use crate::dialog::News;
@@ -81,7 +81,7 @@ impl Programs {
     fn look(&mut self, app: &App, text: &str) {
         let catalogue = &app.engines.catalogue;
         let all = catalogue.applications();
-        let named = self.files.first().map(|file| name(file));
+        let named = self.files.first().map(|file| true_name(file));
         let own = catalogue.programs_for(&named.unwrap_or_default());
         let usual = own.first().map(|it| it.id.clone());
         let typed = Typed::new(text);
@@ -282,7 +282,7 @@ impl App {
     fn programs_for(&mut self, files: Vec<PathBuf>, only_sets: bool) -> Option<Finder<Programs>> {
         let first = files.first()?;
         let types = self.engines.catalogue.types();
-        let named = name(first);
+        let named = true_name(first).into_owned();
         let programs = Programs {
             mime: types.of_name(&named, Shape::File).to_owned(),
             kind: types.label(&named, Shape::File).into_owned(),

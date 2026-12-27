@@ -184,11 +184,7 @@ impl SmartFolder {
     /// One that finds what `filter` does in `folder`, named after the words in it.
     pub fn from_filter(folder: &Path, filter: &str, now: i64) -> Self {
         let words = parse(filter, now, &people::numbers).words;
-        let folder_name = || {
-            folder
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        };
+        let folder_name = || folder.file_name().map(maia_base::names::shown);
         let name = Some(words.trim().to_owned()).filter(|words| !words.is_empty());
         Self {
             name: name.or_else(folder_name).unwrap_or_else(|| "Search".into()),

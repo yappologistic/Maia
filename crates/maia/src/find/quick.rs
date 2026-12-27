@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use maia_base::names;
 use maia_find::quick::{MAX_FILES, QuickOpen};
 use maia_ui::{icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Mods, Tx};
@@ -89,7 +90,7 @@ impl Finds for Quick {
         };
         let look = &app.look;
         let name = name_of(path);
-        let folder = path.parent().map(Path::to_string_lossy).unwrap_or_default();
+        let folder = path.parent().map(names::shown).unwrap_or_default();
         let label = if folder.is_empty() {
             name.clone()
         } else {
@@ -98,7 +99,7 @@ impl Finds for Quick {
         let parts = vec![
             sign(look, path, false, 16.0),
             rows::found(&name, typed, style::TEXT, inks).shrink(),
-            line(folder.into_owned(), style::META, inks.more)
+            line(folder, style::META, inks.more)
                 .truncate_middle()
                 .shrink_by(4.0),
         ];

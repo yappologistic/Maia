@@ -204,7 +204,7 @@ impl Tab {
         // is known already and costs nothing.
         let holds = |archive: &Path| archive == folder || archive.parent() == Some(folder);
         if self.archive.as_deref().is_some_and(holds) || folder == self.path && !self.flat {
-            self.read_again(rules, shop);
+            self.read(rules, shop);
         } else if self.flat {
             // What others do below a folder is not followed: a walk can take long, and something
             // below a home folder changes all the time. But the folder itself can be gone.

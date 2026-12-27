@@ -46,7 +46,7 @@ impl Hold {
         let what = if self.below.as_os_str().is_empty() {
             "it".into()
         } else {
-            self.below.display().to_string()
+            maia_base::names::shown(&self.below)
         };
         match self.how {
             How::Open => format!("has {what} open"),

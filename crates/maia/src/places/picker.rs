@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_desktop::mime::{Shape, Types};
 use maia_desktop::picker::{Item, Picker, Shown, Step, last_folder, remember_folder};
@@ -148,11 +149,7 @@ impl Picking {
             Mode::SaveFiles => {
                 const NAMED: usize = 12;
                 let files = &self.picker.pick().files;
-                let names: Vec<_> = files
-                    .iter()
-                    .take(NAMED)
-                    .map(|name| name.to_string_lossy())
-                    .collect();
+                let names: Vec<_> = files.iter().take(NAMED).map(shown).collect();
                 let more = files.len().saturating_sub(NAMED);
                 let more = (more > 0).then(|| format!(" and {more} more"));
                 (names.join(", ") + &more.unwrap_or_default(), true)
