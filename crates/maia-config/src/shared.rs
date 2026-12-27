@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::read;
+use crate::{foreign, read};
 
 /// What is written to a file of its own that every window reads and writes.
 pub trait Shared: Clone + PartialEq + Serialize + DeserializeOwned {
@@ -84,7 +84,11 @@ impl<T: Shared> Known<T> {
         if value == there.value && there.stamp.is_some() {
             return Ok(there.clone());
         }
-        files::save_json(&path, &value)?;
+        let raw = files::read_start(&path, read::LARGEST);
+        match raw.and_then(|raw| foreign::beside(&raw, &there.value, &value)) {
+            Some(all) => files::save_json(&path, &all)?,
+            None => files::save_json(&path, &value)?,
+        }
         let stamp = Stamp::of(&path);
         Ok(Self { value, stamp })
     }
