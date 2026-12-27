@@ -74,6 +74,9 @@ impl Changes {
         tx: &mut Tx,
     ) -> Result<Option<Deed>, ()> {
         if event.key == Key::Enter && event.mods.cmd {
+            if self.page.draft.summary.trim().is_empty() && !self.is_in_conflict() {
+                tx.focus_when_shown(message::summary_key(id), false);
+            }
             return Ok(Some(Deed::Commit));
         }
         if tx.text_focused() {
@@ -163,6 +166,19 @@ impl App {
                 let under = Hook::Item(format!("git/{id}/changed/{place}/{at}"));
                 self.open_menu(lines, Some(under), tx);
             }
+            return true;
+        }
+        // Letters are for the message, wherever the keyboard is.
+        if let Key::Text(letter) = &event.key
+            && !tx.text_focused()
+            && !changes.is_in_conflict()
+            && keys::types(event.mods)
+            && letter.chars().all(char::is_alphanumeric)
+        {
+            changes.summary.insert(letter);
+            self.git
+                .keep_draft(changes.repository.root().to_owned(), changes.typed());
+            tx.focus_when_shown(message::summary_key(id), false);
             return true;
         }
         match changes.key_pressed(id, event, tx) {

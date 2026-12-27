@@ -446,6 +446,17 @@ fn tab_goes_through_the_message_to_its_button() {
 }
 
 #[test]
+fn letters_and_a_commit_without_words_lead_to_the_summary() {
+    let mut stage = changes(demo::changed);
+    stage.press("ctrl enter");
+    assert!(stage.says("Write a summary first"));
+    stage.write("Say");
+    stage.press("escape");
+    stage.write(" more");
+    assert!(stage.shows("Saymore"), "the space was for the file");
+}
+
+#[test]
 fn a_lock_that_was_left_is_shown_and_can_be_looked_at() {
     let mut stage = changes(demo::clean);
     assert!(stage.shows("No changes"));
