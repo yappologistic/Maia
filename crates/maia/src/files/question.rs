@@ -93,6 +93,8 @@ struct Choice {
     label: &'static str,
     /// What will happen.
     what: String,
+    /// Whether what is there now cannot be brought back then.
+    is_final: bool,
     answer: Conflict,
 }
 
@@ -103,6 +105,7 @@ impl Taken {
             letter: "K",
             label: "Keep Both",
             what: self.what_becomes_of_both(),
+            is_final: false,
             answer: Conflict::KeepBoth,
         }];
         let is_kept = self.clash.no_trash.is_empty();
@@ -119,6 +122,7 @@ impl Taken {
                 } else {
                     format!("What is in the folder goes into the one there. {GONE_FOR_GOOD}")
                 },
+                is_final: !is_kept,
                 answer: Conflict::Merge,
             });
         }
@@ -131,6 +135,7 @@ impl Taken {
             } else {
                 GONE_FOR_GOOD.to_owned()
             },
+            is_final: !is_kept,
             answer: Conflict::Replace,
         });
         if !self.clash.folders {
@@ -148,6 +153,7 @@ impl Taken {
                         "Nothing happens unless the one coming was changed later. {GONE_FOR_GOOD}"
                     )
                 },
+                is_final: !is_kept,
                 answer: Conflict::ReplaceOlder,
             });
         }
@@ -156,6 +162,7 @@ impl Taken {
             letter: "S",
             label: "Skip",
             what: "The one there stays, and the one coming stays where it is".to_owned(),
+            is_final: false,
             answer: Conflict::Skip,
         });
         all
@@ -290,6 +297,7 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
         letter,
         label,
         what,
+        is_final,
         answer,
     } = choice;
     let c = &look.colors;
@@ -304,6 +312,8 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
             if first { c.on_accent } else { c.ink },
         ))
         .a11y_hidden();
+    // Who answers this often no longer reads it, so what cannot be taken back looks different.
+    let ink = if is_final { c.danger } else { c.quiet };
     // Return takes the first, which loses nothing.
     let row = if first {
         rune::row().autofocus()
@@ -327,7 +337,7 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
                 .shrink()
                 .min_w(0.0)
                 .child(line(label, style::LABEL, c.ink))
-                .child(words(what, style::META, c.quiet)),
+                .child(words(what, style::META, ink)),
         );
     look.answers(row, Some(c.field))
         .on_press(move |app: &mut App, tx: &mut Tx| {
