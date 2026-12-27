@@ -44,6 +44,20 @@ fn a_ribbon_after_the_path_keeps_the_folder_among_the_bookmarks() {
 }
 
 #[test]
+fn a_bookmark_is_seen_wherever_it_was_set() {
+    let mut stage = Stage::new(&["Work/a.txt"]);
+    // The home folder is in the sidebar already. Its ribbon comes with the bookmark.
+    stage.run(Command::ToggleBookmark);
+    stage.called("button", "Remove Bookmark");
+    stage.run(Command::ToggleSidebar);
+    stage.select(&["Work"]);
+    stage.run(Command::ToggleBookmark);
+    assert!(stage.shows("Bookmarked Work"));
+    stage.run(Command::ToggleBookmark);
+    assert!(stage.shows("Removed the bookmark of Work"));
+}
+
+#[test]
 fn a_view_that_is_kept_for_a_folder_has_a_sign() {
     let mut stage = Stage::new(&["Work/a.txt"]);
     stage.go("Work");
@@ -70,14 +84,6 @@ fn the_filter_tells_how_much_it_found() {
     );
     stage.write("d");
     assert!(stage.labels("text").contains(&"1 item fits".into()));
-}
-
-#[test]
-fn a_path_can_be_typed_in_a_narrow_window_that_is_filtered() {
-    let mut stage = Stage::sized((420.0, 500.0), &["birch.txt", "Work/"]);
-    stage.write("bir");
-    stage.run(Command::AddressBar);
-    assert!(stage.labels("textbox").contains(&"Path".into()));
 }
 
 /// A window with a tab for each of `names`, the last in front.

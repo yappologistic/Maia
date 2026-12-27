@@ -34,8 +34,8 @@ struct Level {
     last: Option<Later>,
 }
 
-/// Changes `top`, and with `deep` everything inside it but other disks. `failed` is told what could not be, and
-/// `changed` gets what was, one more than are kept at most.
+/// Changes `top`, and with `deep` everything inside it but other disks. `failed` is told what could
+/// not be, and `changed` gets what was, one more than are kept at most.
 pub(crate) fn apply(
     top: &Path,
     change: &Change,

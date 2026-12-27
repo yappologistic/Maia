@@ -19,6 +19,7 @@ use crate::keys::{self, Meaning, Pressed};
 pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
     app.input.pointed = Some([at.window_x, at.window_y]);
     app.input.early = None;
+    app.hold_no_keys();
 }
 
 /// Every key press comes here first. True when it was for Maia, not for a field.
@@ -70,6 +71,9 @@ impl App {
     /// A key for the part of the window that has the keyboard.
     fn key_in_part(&mut self, event: &KeyEvent, in_field: bool, tx: &mut Tx) -> Option<bool> {
         let is_free = self.over.dialog.is_none();
+        if is_free && self.holds_key(event) {
+            return Some(true);
+        }
         if is_free
             && (self.viewer_key(event, tx)
                 || self.terminal_key(event, tx)
@@ -141,15 +145,8 @@ impl App {
     fn field_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         let id = self.panels.active();
         let is_in = |tx: &Tx, key: &str| tx.focused().is_some_and(|at| at.ends_with(key));
-        if event.key == Key::Escape {
-            if is_in(tx, &chrome::path_key(id)) {
-                self.underway.typing_path = None;
-                tx.blur();
-                return true;
-            }
-            if is_in(tx, chrome::SIDE_FILTER) {
-                return self.close_side_filter(tx);
-            }
+        if event.key == Key::Escape && is_in(tx, chrome::SIDE_FILTER) {
+            return self.close_side_filter(tx);
         }
         if !is_in(tx, &chrome::filter_key(id)) {
             return false;

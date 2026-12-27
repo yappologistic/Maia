@@ -48,6 +48,46 @@ fn what_is_typed_is_saved_and_undone() {
     stage.wait_until(|stage| on_disk(stage) == "one lamp\ntwo lamps\n");
 }
 
+/// The disk takes its time, and whoever asked for the editor types on.
+#[test]
+fn what_is_typed_before_the_editor_is_there_is_for_it() {
+    let mut stage = Stage::new(&["notes.txt", "other.txt"]);
+    std::fs::write(stage.path("notes.txt"), "one lamp\ntwo lamps\n").unwrap();
+    stage.run(Command::Refresh);
+    stage.choose("notes.txt");
+    for keys in ["shift f4", "ctrl home", "delete", "delete"] {
+        stage.strike(keys);
+    }
+    stage.write("O");
+    assert_eq!(text(&mut stage), "Oe lamp\ntwo lamps\n");
+    assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
+    assert_eq!(stage.app().tab().filter.text, "");
+    assert_eq!(stage.names(), ["notes.txt", "other.txt"]);
+}
+
+#[test]
+fn escape_gives_up_an_editor_that_does_not_come() {
+    let mut stage = Stage::new(&["notes.txt", "other.txt"]);
+    stage.choose("notes.txt");
+    stage.strike("shift f4");
+    stage.strike("escape");
+    stage.press("down");
+    assert_eq!(text(&mut stage), "");
+    assert_eq!(stage.chosen(), ["other.txt"], "the list has the keys");
+}
+
+/// Whatever comes between, the keyboard is not lost to an editor that never gets it.
+#[test]
+fn a_question_ends_the_wait_for_an_editor() {
+    let mut stage = Stage::new(&["notes.txt", "other.txt"]);
+    stage.choose("notes.txt");
+    stage.strike("shift f4");
+    stage.run(Command::Options);
+    stage.press("escape");
+    let is_holding = stage.app().is_holding_keys();
+    assert!(!is_holding);
+}
+
 #[test]
 fn keys_of_the_window_do_not_reach_the_list_while_one_types() {
     let mut stage = editing();
@@ -233,12 +273,20 @@ fn a_text_is_kept_when_the_session_ends() {
     assert!(stage.shows("“notes.txt” was not saved"));
     stage.click("ask/no");
     // Somebody else kept the computer from being shut down, and the text is saved after all.
+    let folder = stage.folder.path().join("state/unsaved");
+    std::fs::write(folder.join("notes.txt"), "the same file").unwrap();
     stage.app().finish();
-    assert_eq!(drafts(&stage).len(), 1, "not twice");
+    let same = ("notes.txt".to_owned(), "the same file".to_owned());
+    assert_eq!(drafts(&stage), [same], "it is never gone in between");
+    stage.press("ctrl home");
+    stage.write("y");
+    stage.app().finish();
+    let [(_, text)] = drafts(&stage).try_into().unwrap();
+    assert_eq!(text, "yxone lamp\ntwo lamps\n", "only the newest");
     stage.press("ctrl s");
     stage.app().finish();
     assert_eq!(drafts(&stage), []);
-    assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+    assert_eq!(on_disk(&stage), "yxone lamp\ntwo lamps\n");
 }
 
 #[test]
