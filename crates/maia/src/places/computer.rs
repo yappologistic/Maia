@@ -6,7 +6,7 @@ use maia_base::work::lock;
 use maia_fs::facts::Room;
 use maia_fs::listing::{About, Batch, Builder};
 use maia_fs::look::Column;
-use maia_ui::{Look, drive_sign, icons, line, meter, spinner, style};
+use maia_ui::{Look, drive_sign, line, meter, spinner, style};
 use rune::{Color, El};
 
 use super::volumes::Volume;
@@ -126,7 +126,7 @@ impl App {
         let words = match volume.room {
             Some(_) => volume.about(),
             None if volume.is_mounted() => String::new(),
-            None if volume.icon().name == icons::LOCK.name => "Locked".into(),
+            None if volume.is_locked() => "Locked".into(),
             None => "Not mounted".into(),
         };
         Some(

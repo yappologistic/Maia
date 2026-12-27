@@ -5,6 +5,7 @@ use maia_desktop::secret::Secret;
 use maia_ui::{Button, Dialog as Sheet, Kind, TextField, check, icons, line, secret_field, style};
 use rune::{Cx, El, SecretInput, TextEdit, Tx};
 
+use super::drives::Way;
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::files::secret_in;
@@ -106,7 +107,7 @@ impl Connect {
             News::Some
         });
         if let Some((address, login)) = begin {
-            app.connect(address, login, false);
+            app.connect(address, login, Way::Here);
         }
     }
 

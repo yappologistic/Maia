@@ -113,7 +113,10 @@ impl Commands {
             self.lines = on.map(|command| Line::One(command, 0)).collect();
             return;
         }
-        let known = |ids: &[String]| ids.iter().filter_map(|id| Command::from_id(id)).collect();
+        let known = |ids: &[String]| {
+            let known = ids.iter().filter_map(|id| Command::from_id(id));
+            known.filter(|command| command.is_here()).collect()
+        };
         let mut groups: Vec<(&'static str, Vec<Command>)> = vec![
             ("Recent", known(&app.saved.recent_cmds)),
             ("Starred", known(&app.saved.quick)),

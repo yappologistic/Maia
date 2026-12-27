@@ -122,7 +122,8 @@ case "$1 $2" in
       if [ "$user/$password" != "anna/open sesame" ]; then printf 'Password: '; read password; exit 2; fi
     fi
     line "media on nas" "$last" ;;
-  *studio*) printf 'Identity Verification Failed\nThe server “studio” was never seen before. Its key is SHA256:4Tn2kPq0vW.\n[1] Log In Anyway\n[2] Cancel Login\nChoice: '
+  *studio*) echo asks >> "$T/asked"
+    printf 'Identity Verification Failed\nThe server “studio” was never seen before. Its key is SHA256:4Tn2kPq0vW.\n[1] Log In Anyway\n[2] Cancel Login\nChoice: '
     read choice; echo
     [ "$choice" = 1 ] || no "$last" "Login dialog cancelled"
     line "studio" "$last" ;;

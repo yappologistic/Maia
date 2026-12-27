@@ -19,7 +19,8 @@ case "$1" in
 mount) mkdir -p "$S"; echo hello > "$S/inside.txt"
   sed -i "/$(basename "$3")\"/s|MOUNTPOINTS=\"\"|MOUNTPOINTS=\"$(cd "$S"; pwd)\"|" "$D/rows"
   echo "Mounted $3 at somewhere" ;;
-unmount) if [ -e "$D/busy" ]; then echo "Error unmounting $3: target is busy" >&2; exit 1; fi
+unmount) while [ -e "$D/slow" ]; do sleep 0.02; done
+  if [ -e "$D/busy" ]; then echo "Error unmounting $3: target is busy" >&2; exit 1; fi
   sed -i "/$(basename "$3")\"/s|MOUNTPOINTS=\"[^\"]*\"|MOUNTPOINTS=\"\"|" "$D/rows" ;;
 unlock) if [ "$(cat)" != "open sesame" ]; then
     echo "Error unlocking $3: No key available with this passphrase" >&2; exit 1; fi
@@ -125,6 +126,19 @@ fn the_page_shows_drives_with_their_room() {
     stage.app().tab_mut().group_by(GroupBy::FileSystem);
     stage.rest();
     assert!(stage.shows("NFS") && stage.shows("Btrfs"));
+}
+
+#[test]
+fn going_to_a_drive_says_what_is_free_only_where_that_is_known() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    stage.run(Command::GoTo);
+    let rows = stage.labels("option");
+    for row in ["Old Windows", "Trip to Norway, 1.0 GB free"] {
+        assert!(rows.iter().any(|label| label == row), "{rows:?}");
+    }
 }
 
 #[test]
@@ -321,6 +335,58 @@ fn a_format_that_is_asked_for_is_off_when_the_drive_is_another() {
     stage.comes_to("it is gone", |stage| stage.app().over.dialog.is_none());
     assert!(stage.says("Trip to Norway is no longer connected. Nothing was erased."));
     assert_eq!(stage.asked(), "");
+}
+
+/// The disk may be empty by the time that something goes wrong.
+#[test]
+fn a_format_that_failed_never_says_that_nothing_was_erased() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    stage.menu("Trip to Norway", "Format…");
+    stage.press("enter");
+    stage.write("Trip to Norway");
+    stage.press("enter");
+    let why = "This needs udisks and the system's message bus";
+    stage.comes_to("it failed", |stage| stage.shows(why));
+    stage.plug(|rows| {
+        let rows = rows.lines().filter(|row| !row.contains("/dev/sdb1"));
+        rows.fold(String::new(), |all, row| all + row + "\n")
+    });
+    stage.comes_to("its partition is gone", |stage| {
+        stage.app().over.dialog.is_none()
+    });
+    assert!(stage.says(&format!("Couldn’t format Trip to Norway: {why}")));
+    assert!(!stage.says("Nothing was erased"));
+}
+
+#[test]
+fn a_question_about_a_drive_hears_only_its_own_answer() {
+    if !can::FORMAT {
+        return;
+    }
+    let mut stage = stage();
+    stage.menu("Trip to Norway", "Format…");
+    stage.press("enter");
+    stage.write("Trip to Norway");
+    let slow = stage.folder.path().join("tools/slow");
+    fs::write(&slow, "").unwrap();
+    let unmount = maia_desktop::drives::Act::Unmount;
+    stage.app().drive_act("/dev/sdb1", &unmount, None);
+    stage.strike("enter");
+    stage.soon("it is refused", |stage| {
+        stage.shows("Trip to Norway is busy")
+    });
+    fs::remove_file(slow).unwrap();
+    stage.comes_to("it is unmounted", |stage| {
+        stage.says("Unmounted Trip to Norway")
+    });
+    assert!(stage.shows("Format “Trip to Norway”"), "it is still asked");
+    stage.write("Trip to Norway");
+    let yes = stage.window.elements().into_iter();
+    let mut yes = yes.filter(|el| el.key.as_deref() == Some("format/yes"));
+    assert!(yes.any(|el| !el.disabled), "it can be tried again");
 }
 
 #[test]

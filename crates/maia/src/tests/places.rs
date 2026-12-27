@@ -1,7 +1,8 @@
 //! Go To: finding places, typing paths, and picking a folder.
 
-use std::path::{MAIN_SEPARATOR_STR, PathBuf, is_separator};
-use std::sync::Arc;
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf, is_separator};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 
 use maia_base::can;
 
@@ -198,6 +199,41 @@ fn a_folder_is_picked_unless_it_is_refused() {
     assert!(stage.shows("took To"));
     assert!(stage.app().over.dialog.is_none());
     assert_eq!(stage.app().saved.destinations, [into]);
+}
+
+fn pick(title: &str, refuses: impl Fn(&Path) -> Option<String> + Send + Sync + 'static) -> Pick {
+    Pick {
+        title: title.into(),
+        yes: "Here",
+        refuses: Arc::new(refuses),
+        then: Box::new(|app, _, _| app.notices.say("it was taken")),
+    }
+}
+
+/// It would go into a folder that was chosen for something else.
+#[test]
+fn an_answer_about_a_folder_is_not_for_the_next_question() {
+    let mut stage = Stage::new(&["To/", "Other/"]);
+    let (gate, opens) = channel::<()>();
+    let opens = Mutex::new(opens);
+    let slow = pick("Copy to", move |_| {
+        let _ = opens.lock().unwrap().recv();
+        None
+    });
+    stage.app().pick_folder(slow);
+    stage.rest();
+    stage.write("~/To/");
+    stage.strike("enter");
+    stage.strike("escape");
+    stage.window.frame(super::FRAME);
+    assert!(stage.app().over.dialog.is_none());
+    let quick = pick("Move to", |_| None);
+    stage.app().pick_folder(quick);
+    drop(gate);
+    stage.rest();
+    assert!(stage.shows("Move to"), "it is still asked");
+    assert!(!stage.shows("it was taken"));
+    assert_eq!(stage.app().saved.destinations, [""; 0].map(PathBuf::from));
 }
 
 #[test]

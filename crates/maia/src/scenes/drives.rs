@@ -9,6 +9,7 @@ use super::{Scene, made_up};
 use crate::app::App;
 use crate::list::STOPS;
 use crate::place;
+use crate::places::drives::Way;
 use crate::tab::Moment;
 
 pub(super) const ALL: &[Scene] = &[
@@ -91,7 +92,7 @@ fn side(app: &mut App) {
         .to_vec();
     app.saved.sidebar_collapsed = vec!["recents".into()];
     app.saved.tags = vec!["Red".into(), "Green".into(), "travel".into()];
-    app.connect("smb://nas/media".into(), guest(), false);
+    app.connect("smb://nas/media".into(), guest(), Way::Here);
     app.settle();
 }
 
@@ -129,10 +130,10 @@ fn connect_dark(app: &mut App) {
 /// A name and a password are asked for.
 fn connect_wrong(app: &mut App) {
     computer(app);
-    app.connect("smb://nas/films".into(), Login::default(), false);
+    app.connect("smb://nas/films".into(), Login::default(), Way::Here);
 }
 
 fn connect_asks(app: &mut App) {
     computer(app);
-    app.connect("sftp://studio".into(), Login::default(), false);
+    app.connect("sftp://studio".into(), Login::default(), Way::Here);
 }
