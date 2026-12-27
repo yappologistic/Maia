@@ -358,7 +358,7 @@ impl<'a> Item<'a> {
 
     /// Its name as text; bytes that are none become a sign for that.
     pub fn text(&self) -> Cow<'a, str> {
-        String::from_utf8_lossy(self.name())
+        names::text(self.name())
     }
 
     /// Its extension as written; empty for folders and names without one.

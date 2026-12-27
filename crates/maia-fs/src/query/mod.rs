@@ -17,6 +17,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use maia_base::names;
 use maia_base::work::lock;
 
 use crate::facts::{ByType, Facts};
@@ -296,7 +297,10 @@ impl One<'_> {
         }
         let in_path = || {
             let below = self.below();
-            below.is_some_and(|path| path.to_string_lossy().to_lowercase().contains(text))
+            below.is_some_and(|path| {
+                let path = names::text(path.as_os_str().as_encoded_bytes());
+                path.to_lowercase().contains(text)
+            })
         };
         (self.name().contains(text) || self.with.search != Search::Name && in_path()).into()
     }
