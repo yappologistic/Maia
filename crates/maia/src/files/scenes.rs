@@ -96,6 +96,25 @@ fn copy(app: &mut App, from: Vec<PathBuf>, into: &Path) {
     );
 }
 
+/// Copies `film` and stops halfway. On a busy computer it can be over first: then all is as it
+/// was, and it is false.
+fn stops_halfway(app: &mut App, film: &Path, into: &Path) -> bool {
+    copy(app, vec![film.to_path_buf()], into);
+    let Some(it) = app.jobs.running.pop() else {
+        return true;
+    };
+    until(|| it.job.progress().part() > 0.3);
+    it.job.pause();
+    until(|| matches!(it.job.progress().phase, Phase::Paused | Phase::Finished));
+    let is_over = it.job.progress().phase == Phase::Finished;
+    if is_over {
+        let _ = std::fs::remove_file(into.join(film.file_name().unwrap_or_default()));
+    } else {
+        app.jobs.running.push(it);
+    }
+    !is_over
+}
+
 /// One copy stopped halfway, and others that wait for it.
 fn some(app: &mut App) {
     go(app, "Documents");
@@ -106,11 +125,7 @@ fn some(app: &mut App) {
     let _ = std::fs::create_dir_all(&into);
     // Copied where the original is, it would be there before anybody sees it.
     app.engines.ops.never_share();
-    copy(app, vec![film], &into);
-    if let Some(first) = app.jobs.running.first() {
-        until(|| first.job.progress().part() > 0.3);
-        first.job.pause();
-    }
+    let _ = (0..20).any(|_| stops_halfway(app, &film, &into));
     for name in ["Invoices 2025", "Recordings of the choir, unedited"] {
         let path = folder.join(name);
         write(&path.join("one.wav"), &[1; 9_000]);
