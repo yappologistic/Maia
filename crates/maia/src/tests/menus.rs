@@ -436,3 +436,36 @@ fn a_menu_asked_for_by_key_begins_at_its_first_line() {
     stage.press("enter");
     stage.sees("deep.txt");
 }
+
+#[test]
+fn a_press_beside_a_menu_closes_it() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let (one, other) = (stage.item("a.txt"), stage.item("b.txt"));
+    let menu = |stage: &Stage| {
+        let elements = stage.window.elements();
+        let mut keys = elements.iter().filter_map(|el| el.key.clone());
+        keys.find(|key| key.starts_with("menu/") && key.ends_with("/0"))
+    };
+    let press = |stage: &mut Stage, x: f32, y: f32| {
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.pointer_up(x, y);
+        stage.rest();
+    };
+    for (x, y) in [(300.0, 620.0), (60.0, 620.0)] {
+        stage.right_click(&one);
+        // Between two of its lines, or at its edge, is still in it.
+        let [left, top, ..] = stage.rect(&menu(&stage).unwrap());
+        press(&mut stage, left + 2.0, top + 2.0);
+        assert!(stage.app().over.popup.is_some());
+        press(&mut stage, x, y);
+        assert!(stage.app().over.popup.is_none(), "{x} {y}");
+    }
+    // What is asked for elsewhere is there at once.
+    stage.right_click(&one);
+    let first = menu(&stage);
+    stage.right_click(&other);
+    let second = menu(&stage);
+    assert!(second.is_some() && first != second);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}

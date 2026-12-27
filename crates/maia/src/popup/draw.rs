@@ -28,13 +28,16 @@ pub(super) fn field_key(id: u64) -> String {
     format!("menu/{id}/search")
 }
 
-/// The menu that is open, over the whole window.
+/// The menu that is open, in a window of this size. What holds it is a point: a press on what is
+/// not in it is one beside the menu and closes it.
 pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
     let popup = app.over.popup.as_ref()?;
     let mut layer = rune::el()
         .key("popup")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .modal_tx(true, |app: &mut App, _: &mut Tx| app.over.popup = None);
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(0.0, 0.0)
+        .modal_tx(true, |app: &mut App, _: &mut Tx| app.over.popup = None)
+        .modal_secondary_repost(true);
     let corner = format!("menu/{}/at", popup.id);
     let point = rune::el().key(corner.clone()).size(1.0, 1.0);
     layer = layer.children(match &popup.hook {
