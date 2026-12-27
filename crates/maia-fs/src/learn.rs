@@ -343,9 +343,17 @@ mod tests {
         let is_read = |round: u64| {
             let begun = Instant::now();
             seen.store(round, Ordering::SeqCst);
-            lock(&learned.shared.asked).open.insert(number(path));
-            learned.forget(path);
-            learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
+            let (shared, path_read) = (Arc::clone(&learned.shared), path.to_path_buf());
+            let (done, is_done) = std::sync::mpsc::channel();
+            // It changes while the one thread that reads is at it.
+            learned.pool.run(move || {
+                lock(&shared.asked).open.insert(number(&path_read));
+                shared.change().old.insert(number(&path_read));
+                shared.tell();
+                shared.answered(vec![(path_read, Some(9))]);
+                done.send(()).unwrap();
+            });
+            is_done.recv().unwrap();
             while learned.peek(path) != Some(Some(Arc::new(4))) {
                 if begun.elapsed() > Duration::from_secs(3) {
                     return false;
