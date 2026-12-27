@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use maia_config::Command;
+use maia_desktop::mime::origins;
 use maia_fs::kind::Kind;
 use maia_ui::{Item, Sign, icons};
 
@@ -303,13 +304,17 @@ impl App {
         let ids = tab.choice.targets(&tab.view);
         let first = ids.iter().filter_map(|id| tab.item(*id));
         if let Some(file) = first.into_iter().find(|item| !item.is_folder()) {
-            let programs = self.engines.catalogue.programs_for(&file.text());
-            for (at, program) in programs.into_iter().take(PROGRAMS).enumerate() {
+            let mut programs = self.engines.catalogue.programs_for(&file.text());
+            programs.truncate(PROGRAMS);
+            let origins = origins(&programs.iter().collect::<Vec<_>>());
+            for (at, (program, origin)) in programs.into_iter().zip(origins).enumerate() {
                 let id = program.id;
                 let icon = Sign::Named(program.icon);
                 let mut item = Item::act(program.name).behind(Some(icon));
                 if at == 0 {
                     item = item.noted("Usual");
+                } else if let Some(origin) = origin {
+                    item = item.noted(origin);
                 }
                 lines.known(&format!("app:{id}"), item, move |app, _| app.open_by(&id));
             }
