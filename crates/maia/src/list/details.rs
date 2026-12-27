@@ -503,10 +503,6 @@ fn usage(app: &App, tab: &Tab, id: u32, ink: rune::Color) -> Option<El> {
     Some(maia_ui::meter(&app.look, share(bytes, all), c.accent))
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "it is drawn a hundred points wide"
-)]
 fn share(part: u64, whole: u64) -> f32 {
     if whole == 0 {
         0.0

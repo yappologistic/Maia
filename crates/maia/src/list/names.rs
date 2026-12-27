@@ -21,11 +21,6 @@ pub(super) fn lay(view: &View, look: &Look, room: [f32; 2]) -> Laid {
     let high = look.row();
     // Groups begin a column; their headings are all on one line above the names.
     let above = if view.groups.is_empty() { 0.0 } else { high };
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a screen has not that many rows"
-    )]
     let across = ((room[1] - EDGE * 2.0 - above) / high).floor().max(1.0) as usize;
     // Lines stand beside each other here: one is as "high" as a column of names is wide.
     let wide = (250.0 * look.room.max(0.8)).round();

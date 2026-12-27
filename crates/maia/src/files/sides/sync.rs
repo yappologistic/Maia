@@ -159,7 +159,6 @@ impl Sync {
                     dialog.map_or_else(|| rune::el().h(ROW), |it| it.row(&app.look, at))
                 },
             );
-        #[expect(clippy::cast_precision_loss, reason = "at most eight")]
         let high = self.count().min(SEEN) as f32 * ROW;
         rune::col()
             .key("sync/list")

@@ -38,16 +38,7 @@ fn detail(size: f32) -> f32 {
 pub(super) fn lay(view: &View, look: &Look, size: f32, room: [f32; 2]) -> Laid {
     let inner = (room[0] - EDGE * 2.0).max(1.0);
     let [least, high] = tile(size);
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a screen has not that many tiles"
-    )]
     let across = (inner / least).floor().max(1.0) as usize;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a screen has not that many tiles"
-    )]
     let wide = inner / across as f32;
     let gap = (6.0 * look.room).round();
     let sizes = Sizes {
@@ -125,10 +116,6 @@ pub fn sign_at(tab: &Tab, look: &Look, id: u32, room: [f32; 2]) -> Option<([f32;
     let laid = lay(&tab.view, look, size, room);
     let (down, across) = laid.flow.corner(tab.view.place(id)?)?;
     let left = EDGE + across + (laid.sizes.wide - size) / 2.0;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "what is on screen is near the scroll offset"
-    )]
     let top = (down - f64::from(tab.scroll)) as f32 + EDGE + INSIDE;
     Some(([left, top], size))
 }

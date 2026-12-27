@@ -32,12 +32,6 @@ struct Scale {
 }
 
 impl Scale {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss,
-        reason = "as many ticks as fit on a screen"
-    )]
     fn new(count: usize, wide: f32) -> Self {
         let pitch = (LONG / count.max(1) as f32).clamp(PITCH[0], PITCH[1]);
         let room = (wide - END * 2.0).clamp(PITCH[1], LONGEST);
@@ -45,14 +39,12 @@ impl Scale {
         Self { ticks, pitch }
     }
 
-    #[expect(clippy::cast_precision_loss, reason = "as many ticks as fit")]
     fn long(self) -> f32 {
         self.ticks.saturating_sub(1) as f32 * self.pitch
     }
 }
 
 /// The ticks of `tab` in `room`, with a word where each run of the order begins.
-#[expect(clippy::cast_precision_loss, reason = "a share of a line")]
 pub fn ticks(app: &App, panel: Id, tab: &Tab, at: usize, room: [f32; 2]) -> El {
     let c = &app.look.colors;
     let count = tab.view.items.len();
@@ -106,7 +98,6 @@ pub fn ticks(app: &App, panel: Id, tab: &Tab, at: usize, room: [f32; 2]) -> El {
 }
 
 /// The ticks themselves, with the pin `at` a share of the way and one that is pointed at.
-#[expect(clippy::cast_precision_loss, reason = "as many ticks as fit")]
 fn lines(scale: Scale, at: f32, pointed: Option<f32>, [ink, quiet]: [Color; 2]) -> El {
     let last = scale.ticks.saturating_sub(1).max(1) as f32;
     let pointed = pointed.map(|share| (share * last).round());

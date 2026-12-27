@@ -144,7 +144,6 @@ fn targets(elements: &[ElementInfo]) -> Vec<Target> {
         let (a, b) = (&one.rect, &other.rect);
         near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h)
     });
-    #[expect(clippy::cast_possible_truncation, reason = "points of a window")]
     all.sort_by_key(|it| ((it.rect.y / LINE).round() as i32, it.rect.x as i32));
     all
 }
@@ -154,7 +153,6 @@ fn tagged(targets: Vec<Target>, window: (f32, f32)) -> Vec<Tag> {
     let mut placed: Vec<Rect> = Vec::with_capacity(targets.len());
     let names = names(targets.len());
     let tags = targets.into_iter().zip(names).map(|(target, name)| {
-        #[expect(clippy::cast_precision_loss, reason = "a tag has two letters at most")]
         let wide = AROUND + LETTER * name.len() as f32;
         let Rect { x, y, h, .. } = target.rect;
         let mut tag = Rect {

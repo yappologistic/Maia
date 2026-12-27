@@ -189,10 +189,6 @@ impl Strip {
     /// there is room for both.
     fn target(&self) -> f32 {
         let (count, wide) = self.laid;
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a path has not that many folders"
-        )]
         let [own, all] = [self.way.len(), count].map(|at| at as f32 * wide);
         let until = if self.held { own + wide } else { all };
         let mut to = self.far;
@@ -437,10 +433,6 @@ impl App {
         }
         strip.due = false;
         let to = strip.target();
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a path has not that many folders"
-        )]
         let past = (to + strip.wide - count as f32 * wide).max(0.0);
         let beyond = if strip.held { past } else { 0.0 };
         strip.held = false;

@@ -77,13 +77,7 @@ pub fn choices(
 ) -> El {
     let choose = Rc::new(choose);
     let count = cards.len();
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a few cards, never fewer than one"
-    )]
     let fit = (((room + GAP) / (CARD + GAP)).max(1.0) as usize).min(count.max(1));
-    #[expect(clippy::cast_precision_loss, reason = "a few cards")]
     let wide = ((room + GAP) / fit as f32 - GAP).floor();
     let cards = cards.into_iter().enumerate().map(|(at, card)| {
         let choose = Rc::clone(&choose);

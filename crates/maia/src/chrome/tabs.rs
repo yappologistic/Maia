@@ -40,7 +40,6 @@ pub struct Widths {
 impl Widths {
     /// Those of `free` tabs that are not pinned beside `pins` that are, in `room` points.
     fn new(free: usize, pins: usize, room: f32) -> Self {
-        #[expect(clippy::cast_precision_loss, reason = "nobody has that many tabs")]
         let (free, pins) = (free.max(1) as f32, pins as f32);
         let room = room - BUTTON - pins * (PINNED + GAP) - free * GAP;
         let each = (room / free).min(WIDE);
