@@ -12,6 +12,7 @@ so that a crash or a full disk leaves the old one as it was.
 | `~/.local/share/maia/space-readings` | the sizes of folders when they were last added up, to say what grew since |
 | `~/.local/state/maia/session.json` | the last window: its panels and tabs, its size and place, the sidebar, the height of the terminal, and how much of a panel a page beside the list takes |
 | `~/.local/state/maia/undo.json` | what can be undone and redone, so that a restart does not take it away |
+| `~/.local/state/maia/unsaved/` | texts that were being edited when the session ended and nobody could be asked. The next start shows them, and they stay until a person deletes them |
 | `~/.local/state/maia/projects` | the projects found on this computer |
 | `~/.local/state/maia/meaning` | what search by meaning knows of the files, once it is turned on |
 | `~/.local/share/maia/picker-folder` | the folder that the Open and Save window was last in |

@@ -10,11 +10,20 @@ use maia_base::tool::Tools;
 use super::entry::Entry;
 use super::exec::{Target, commands};
 use super::*;
-use crate::mime::{FOLDER, Shape, Types, UNKNOWN, short_kind};
+use crate::mime::{FOLDER, Shape, Types, UNKNOWN};
 use crate::place::{Folders, Session};
 use crate::sys::linux::dbus::testing::PrivateBus;
 use crate::sys::linux::dbus::{Answer, Kind, Ownership, Value};
 use crate::testing::{calls, folder, put, stand_in, until};
+
+/// An application whose entry says no more than its command.
+fn entry_with(command: &str) -> Application {
+    Application {
+        name: command.to_owned(),
+        exec: command.to_owned(),
+        ..Application::default()
+    }
+}
 
 /// A small database and three applications below `root`.
 fn computer(root: &Path) -> Folders {
@@ -135,7 +144,7 @@ fn a_type_is_what_it_is_a_kind_of() {
 }
 
 #[test]
-fn descriptions_are_cut_to_their_point() {
+fn what_a_file_is_called_comes_from_the_database() {
     let folders = computer(&folder("mime-words"));
     let (types, _) = load(&folders, &Session::bare());
     let file = Shape::File;
@@ -144,17 +153,6 @@ fn descriptions_are_cut_to_their_point() {
     assert_eq!(types.label("x", file), "File");
     assert_eq!(types.short("Docs", Shape::Folder), "Folder");
     assert_eq!(types.short("a.txt", file), "Text");
-    for (mime, long, short) in [
-        ("text/plain", "Plain text document", "Text"),
-        ("text/markdown", "Markdown document", "Markdown"),
-        ("text/csv", "CSV document", "Spreadsheet"),
-        ("text/rust", "Rust source code", "Rust source"),
-        ("image/png", "PNG image", "PNG image"),
-        ("x/y", "Disk image (raw)", "Disk image"),
-        ("x/y", " document", " document"),
-    ] {
-        assert_eq!(short_kind(mime, long), short);
-    }
 }
 
 #[test]
@@ -441,7 +439,7 @@ fn the_token_goes_on_and_an_old_one_does_not() {
         "viewer",
         r#"echo "[$XDG_ACTIVATION_TOKEN]" >> "$D/calls""#,
     );
-    let viewer = Application::from_command("viewer");
+    let viewer = entry_with("viewer");
     launcher.launch(&viewer, &[], None, Some("tok")).unwrap();
     let mut lines = String::new();
     until("it ran", || {
@@ -517,7 +515,7 @@ fn relative_programs_never_run() {
     let (launcher, programs) = launcher(&at, None);
     stand_in(&programs, "x", "");
     for command in ["./x", "bin/x", "../x", "gone"] {
-        let application = Application::from_command(command);
+        let application = entry_with(command);
         assert!(
             launcher
                 .launch(&application, &[], Some(&programs), None)

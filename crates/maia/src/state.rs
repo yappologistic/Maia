@@ -59,8 +59,6 @@ pub struct Underway {
     pub ticking: Option<(PathBuf, bool)>,
     /// The panel whose filter has the keyboard though it is empty.
     pub filtering: Option<Id>,
-    /// The panel whose path is being typed, and what is typed.
-    pub typing_path: Option<(Id, TextEdit)>,
     /// The name being changed.
     pub rename: Option<Rename>,
     /// What was made just now and is given a name.

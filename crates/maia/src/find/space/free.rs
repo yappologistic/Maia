@@ -69,10 +69,6 @@ impl SpaceUsed {
         let after = used - chosen;
         let look = &app.look;
         let c = &look.colors;
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "it is drawn a few hundred points wide"
-        )]
         let share = |bytes: u64| bytes as f32 / total.max(1) as f32;
         let words = if chosen > 0 {
             format!(

@@ -216,7 +216,6 @@ pub(super) fn ribbon(app: &App, panel: &Panel, room: [f32; 2], above: f32) -> Op
     let mut low = f32::MIN;
     let years = marks.iter().filter_map(|(place, year)| {
         let [top, _] = laid.flow.span(*place)?;
-        #[expect(clippy::cast_possible_truncation, reason = "points on a screen")]
         let down = (top / f64::from(ribbon.long) * f64::from(high)) as f32;
         // One that has no room is left out. The next one stands where it begins.
         let top = down.clamp(4.0, (high - YEAR - 4.0).max(4.0));

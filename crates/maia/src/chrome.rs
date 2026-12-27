@@ -15,4 +15,4 @@ pub use kinds::Kinds;
 pub use side::{FILTER as SIDE_FILTER, side};
 pub use tabs::{Held, Revealed, strip_at};
 pub use title::{menus, title, titlebar};
-pub use tools::{TINY, filter_key, path_key, tools};
+pub use tools::{TINY, filter_key, tools};

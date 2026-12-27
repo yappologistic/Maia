@@ -71,5 +71,5 @@ pub fn named(
         .shrink()
         .min_w(0.0)
         .children(mark)
-        .child(handled(app, panel, tab, id, name, true))
+        .child(handled(panel, id, name, true))
 }

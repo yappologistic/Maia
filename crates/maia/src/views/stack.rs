@@ -113,10 +113,6 @@ impl App {
             self.views.stacks.turned -= far(wheel.dx, wheel.dy);
         }
         let turned = &mut self.views.stacks.turned;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a turn of the wheel is a few items"
-        )]
         let by = (*turned / FINGER).trunc().clamp(-100.0, 100.0) as isize;
         if by == 0 {
             tx.live_only();
@@ -214,12 +210,6 @@ impl App {
 }
 
 /// The place of `count` that is `share` of the way along.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss,
-    reason = "a share between 0 and 1 of a list, to the nearest point on the screen"
-)]
 fn place_at(share: f32, count: usize) -> Option<usize> {
     let last = count.checked_sub(1)?;
     Some(((f64::from(share.clamp(0.0, 1.0)) * last as f64).round() as usize).min(last))

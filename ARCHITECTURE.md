@@ -20,19 +20,20 @@ the window. This page says what is where, what may use what, and what has to sta
 | `maia-desktop` | the desktop around it: opening files, drives, shares, portals, updates |
 | `maia-config` | settings, bookmarks, sessions, commands and their keys |
 | `maia-base` | what all of them need: paths, workers, running programs, writing files safely |
-| `maia-testkit` | folders for tests |
+| `maia-testkit` | what tests need: folders, stand-ins for programs, and what a computer may lack |
 | `xtask` | the checks of this repository; it has no dependencies |
 
-`maia` uses all of them. The engines use `maia-base` and hardly ever each other. Nothing but `maia` and
-`maia-ui` may use Rune's window. `cargo xtask tidy` holds the order.
+`maia` uses all of them. The engines use `maia-base`, some of them `maia-fs`, and never another one.
+Nothing but `maia` and `maia-ui` may use Rune's window. `cargo xtask tidy` holds the order.
 
 ## A frame
 
 [Rune](https://github.com/anomalyco/rune) keeps the state, `App`, and calls `view::view` for a tree of
 elements when something has changed. It draws nothing while nothing changes.
 
-1. A key, a press or an engine changes `App`. Keys come through `input.rs`, nearly everything a person
-   can do is a `Command`, and `act.rs` runs commands and says whether they are possible now.
+1. A key, a press or an engine changes `App`. Keys come through `input.rs`, clicks on the items of a
+   list through `pointer.rs`. Nearly everything a person can do is a `Command`, and `act.rs` runs commands
+   and says whether they are possible now.
 2. An engine that has something new calls its `Wake`. Rune then asks `App::poll`, which takes what is
    there from each engine and says whether anything on the screen is different.
 3. The view builds only what can be seen. Lists are virtual: a folder with a million files builds
@@ -43,7 +44,7 @@ Views read state. They do not read files, start programs or wait for a lock that
 ## Where work happens
 
 - **Lists.** `maia_fs::gather` reads a folder on several threads and hands over batches. A `Listing`
-  keeps them in columns, some 60 bytes an item with its name. `view::build` turns a listing and an `Ask`,
+  keeps them, some 60 bytes an item with its name. `view::build` turns a listing and an `Ask`,
   which is everything the list depends on, into a `View`: the numbers of the items in the order they are
   shown. It is a pure function. Short lists are worked out at once, long ones on a worker, and the last
   one asked for wins.
@@ -54,10 +55,11 @@ Views read state. They do not read files, start programs or wait for a lock that
 
 ## Linux, Windows and macOS
 
-The program is the same on each, and only folders called `sys` know which one it runs on. In such a folder
-`linux/`, `windows/` and `macos/` have the same modules with the same functions, `unix/` has what two of
-them share, and `sys/mod.rs` takes one. The rest of the crate calls these functions and never asks. `cargo
-xtask tidy` refuses the name of a system, and the crates that call one, everywhere else.
+The program is the same on each, and only folders called `sys` know which one it runs on. In such a
+folder `linux/`, `windows/` and `macos/` have the same modules with the same functions, and `sys/mod.rs`
+takes one. What two of them share is in `unix/`, or in `native/` and `others/` for those that are not
+Linux. The rest of the crate calls these functions and never asks. `cargo xtask tidy` refuses the name of
+a system, and the crates that call one, everywhere else but in tests.
 
 - `maia-base/src/sys` is the foundation, and the only place with `unsafe`: an open folder, programs with
   all they start, the confinement, the terminal, watching, what a disk is.
@@ -98,15 +100,30 @@ version since 0.1 wrote them.
 
 ## The window's own parts
 
+All of it is in `crates/maia/src`. Where to begin:
+
+| To find | Look in |
+| --- | --- |
+| where the window is drawn | `view.rs`, then `beside.rs` for the body of a panel |
+| what a key does | `input.rs`; which command it is bound to, `keys.rs` |
+| what a click on an item does | `pointer.rs`; dragging, `files/carry.rs` |
+| what a command does | `act.rs`, which hands it to the module it belongs to |
+| where a change to files begins, and what follows when it is over | `jobs.rs` |
+| where a page beside or in place of a list comes from | `page.rs` |
+| what is asked of the disk or a program without waiting | `later.rs`, and the engines in `engines.rs` |
+
 - `app.rs` is the state. A feature keeps its state in a module of its own, and plugs in with a field in
   `App`, an arm in `act.rs` and a line in `poll`. What is open over the window, held in the hand or
   begun in the lists is in three groups of fields in `state.rs`.
 - `panels.rs` is the tree of splits, `panel.rs` a panel with tabs, `tab.rs` a place with what was read
   of it. `frame.rs` works out where everything lies; drawing, dragging and keys all read it there.
-- `list/` has one module for each way to show a list. All of them ask `flow.rs` where an item is.
+- `list/` has the ways to show a list: `details.rs`, which is also the tree, `names.rs` and `tiles.rs`. All of
+  them ask `flow.rs` where an item is. `views/` has the ways that are no list: the columns, the stack of cards,
+  the calendar.
 - `dialog.rs` is the trait of what opens over the window, `popup.rs` are menus.
-- `git/` has the pages of git and GitHub: `page/` is what a tab holds, with `history/`, `changes/` and `reader/`,
-  the commit or comparison beside them. `parts.rs` has what their lists and bars share.
+- `git/` has the pages of git and GitHub. `page/` is what a tab holds: `history/` or `changes/`, and
+  beside it `reader/`, the commit or comparison that is read. `github/` is the page of what a person did
+  there. `parts.rs` has what their lists and bars share.
 - `terminal/` draws the shells of `maia-term` and gives them the keys. What Maia keeps for itself is in `keys.rs`.
 - `scenes.rs` puts the window into the states that pictures and tests look at.
 

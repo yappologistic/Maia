@@ -283,7 +283,7 @@ fn kinds<'a>(names: impl Iterator<Item = &'a str>) -> Test {
 }
 
 /// The kinds of file a word after `type:` stands for.
-pub(crate) fn kinds_called(name: &str) -> Option<&'static [Kind]> {
+fn kinds_called(name: &str) -> Option<&'static [Kind]> {
     Some(match name {
         "pictures" | "picture" | "images" | "image" | "photos" => &[Kind::Picture],
         "documents" | "document" | "docs" => &[

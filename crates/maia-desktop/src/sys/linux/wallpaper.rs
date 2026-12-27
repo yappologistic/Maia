@@ -177,17 +177,7 @@ fn steps(way: Way, picture: &Path, around: &Around, properties: &str) -> Result<
         path.ok_or(words)
     };
     Ok(match way {
-        Way::Noctalia => {
-            // It takes the words after this for one path, unless the first is an output: a path
-            // with a blank goes to each output by name.
-            let blank = picture.to_string_lossy().contains(char::is_whitespace);
-            let to = |output| step(&[&"noctalia", &"msg", &"wallpaper-set", output, &picture]);
-            if blank && !around.outputs.is_empty() {
-                around.outputs.iter().map(|output| to(output)).collect()
-            } else {
-                vec![step(&[&"noctalia", &"msg", &"wallpaper-set", &picture])]
-            }
-        }
+        Way::Noctalia => with_noctalia(picture, &around.outputs),
         Way::NoctaliaShell => vec![step(&[
             &"qs",
             &"-c",
@@ -216,24 +206,7 @@ fn steps(way: Way, picture: &Path, around: &Around, properties: &str) -> Result<
             &picture,
         )],
         Way::Kde => vec![step(&[&"plasma-apply-wallpaperimage", &picture])],
-        Way::Xfce => {
-            let set = |property: &str, new: &[&dyn AsRef<OsStr>]| {
-                let mut words: Vec<&dyn AsRef<OsStr>> = vec![&"xfconf-query", &"-c"];
-                words.push(&"xfce4-desktop");
-                words.extend_from_slice(new);
-                words.extend([&"-p" as &dyn AsRef<OsStr>, &property, &"-s", &picture]);
-                step(&words)
-            };
-            let known: Vec<Step> = xfce_pictures(properties)
-                .map(|name| set(name, &[]))
-                .collect();
-            if known.is_empty() {
-                let first = "/backdrop/screen0/monitor0/workspace0/last-image";
-                vec![set(first, &[&"-n", &"-t", &"string"])]
-            } else {
-                known
-            }
-        }
+        Way::Xfce => with_xfce(picture, properties),
         Way::Lxqt => vec![step(&[&"pcmanfm-qt", &"--set-wallpaper", &picture])],
         Way::Lxde => vec![step(&[&"pcmanfm", &"--set-wallpaper", &picture])],
         Way::Sway => {
@@ -258,6 +231,37 @@ fn steps(way: Way, picture: &Path, around: &Around, properties: &str) -> Result<
         ])],
         Way::Xwallpaper => vec![step(&[&"xwallpaper", &"--zoom", &picture])],
     })
+}
+
+/// It takes the words after its command for one path, unless the first is an output: a path with a
+/// blank goes to each of `outputs` by name.
+fn with_noctalia(picture: &Path, outputs: &[String]) -> Vec<Step> {
+    let has_blank = picture.to_string_lossy().contains(char::is_whitespace);
+    if has_blank && !outputs.is_empty() {
+        let to = |output| step(&[&"noctalia", &"msg", &"wallpaper-set", output, &picture]);
+        outputs.iter().map(|output| to(output)).collect()
+    } else {
+        vec![step(&[&"noctalia", &"msg", &"wallpaper-set", &picture])]
+    }
+}
+
+/// Sets each of the `properties` that hold a picture, or makes the first where there is none yet.
+fn with_xfce(picture: &Path, properties: &str) -> Vec<Step> {
+    let set = |property: &str, new: &[&dyn AsRef<OsStr>]| {
+        let mut words: Vec<&dyn AsRef<OsStr>> = vec![&"xfconf-query", &"-c", &"xfce4-desktop"];
+        words.extend_from_slice(new);
+        words.extend([&"-p" as &dyn AsRef<OsStr>, &property, &"-s", &picture]);
+        step(&words)
+    };
+    let known: Vec<Step> = xfce_pictures(properties)
+        .map(|name| set(name, &[]))
+        .collect();
+    if known.is_empty() {
+        let first = "/backdrop/screen0/monitor0/workspace0/last-image";
+        vec![set(first, &[&"-n", &"-t", &"string"])]
+    } else {
+        known
+    }
 }
 
 /// The properties of Xfce that hold a picture, one for each output and workspace.

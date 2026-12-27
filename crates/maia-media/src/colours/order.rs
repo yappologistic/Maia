@@ -7,7 +7,7 @@ use maia_base::Wake;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
-use super::{palette, sort_number};
+use super::palette::{palette, sort_number};
 use crate::answers::{Answers, Kept, Reader, stamp};
 use crate::thumbnail::Maker;
 use crate::{photo_tools, picture};
@@ -45,7 +45,7 @@ impl ColourOrder {
             .is_some_and(|end| picture::is_picture(end) || photo_tools::can_read(&self.tools, end))
     }
 
-    /// The number a picture sorts by, see [`sort_number`]. None while it is being read, which
+    /// The number a picture sorts by, see `sort_number`. None while it is being read, which
     /// begins with this, and for what is no picture: both go last. Never blocks.
     pub fn number(&self, path: &Path) -> Option<u64> {
         if !self.can(path) {

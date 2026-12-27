@@ -28,6 +28,12 @@ fn a_tab_goes_to_the_nearest_folder_that_is_there() {
     assert!(!stage.app().can(Command::Back));
     stage.go("in/never/was");
     assert_eq!(stage.window.state.tab().path, stage.path("in"));
+    // It is where it was, and no step back leads there.
+    stage.run(Command::Home);
+    stage.go("in");
+    stage.go("in/never");
+    stage.run(Command::Back);
+    assert_ne!(stage.window.state.tab().path, stage.path("in"));
 }
 
 #[test]

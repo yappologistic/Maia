@@ -132,7 +132,6 @@ pub fn rows_alone(
 }
 
 /// The height that `rows` of these heights take, for a sheet that is as high as what is in it.
-#[expect(clippy::cast_precision_loss, reason = "a sheet shows a few dozen rows")]
 pub fn high(count: usize, one: f32) -> f32 {
     count as f32 * one + EDGE * 2.0
 }
