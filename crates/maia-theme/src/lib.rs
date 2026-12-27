@@ -15,6 +15,8 @@ const READABLE: f32 = 4.5;
 const VISIBLE: f32 = 3.0;
 /// The same for the ground of a selected row beside the others.
 const STANDS_OUT: f32 = 1.2;
+/// The same for the ground of selected letters in a field.
+const MARKED: f32 = 1.4;
 /// The same for a field on its sheet, which is only just seen.
 const FIELD: f32 = 1.09;
 /// Colours nearer to each other than this are taken for the same.
@@ -169,18 +171,20 @@ impl Theme {
         };
         let warn = Color::srgb(if dark { 0xe8b04a } else { 0x9a6200 });
         let good = Color::srgb(if dark { 0x6cc78a } else { 0x23783f });
+        let field = apart(
+            between(nearest, ink, share(0.03, 0.05)),
+            &[list, raised],
+            ink,
+            FIELD,
+        );
         Colors {
             dark,
             strong,
             desk,
             sheet: list,
             raised,
-            field: apart(
-                between(nearest, ink, share(0.03, 0.05)),
-                &[list, raised],
-                ink,
-                FIELD,
-            ),
+            field,
+            marked: marked(field, accent, ink),
             hover: if strong {
                 hover
             } else {
@@ -251,6 +255,8 @@ pub struct Colors {
     pub raised: Color,
     /// The ground of a field to type in, a key cap, a chip.
     pub field: Color,
+    /// Under the letters in it that are selected.
+    pub marked: Color,
     /// Laid over what the pointer is at.
     pub hover: Color,
     /// Laid over what is pressed.
@@ -426,6 +432,20 @@ fn apart(fill: Color, grounds: &[Color], ink: Color, least: f32) -> Color {
         .unwrap_or(fill)
 }
 
+/// `field` moved towards the accent until selected letters stand out in it, or as far as `ink`
+/// can still be read there.
+fn marked(field: Color, accent: Color, ink: Color) -> Color {
+    let steps = (0..=20_u8).map(|step| between(field, accent, f32::from(step) / 40.0));
+    let mut fill = field;
+    for step in steps.take_while(|step| contrast(ink, *step) >= READABLE) {
+        fill = step;
+        if contrast(fill, field) >= MARKED {
+            break;
+        }
+    }
+    fill
+}
+
 /// Black or white, whichever is read better on `fill`.
 fn darkest(fill: Color) -> Color {
     if contrast(fill, Color::BLACK) > contrast(fill, Color::WHITE) {
@@ -483,6 +503,8 @@ mod tests {
             ] {
                 read(what, ink, c.selected, READABLE);
             }
+            read("ink on what is marked", c.ink, c.marked, READABLE);
+            read("what is marked", c.marked, c.field, FIELD);
             read("on_accent", c.on_accent, c.accent, READABLE);
             read("faint", c.faint, c.sheet, VISIBLE);
             for code in [c.code, theme.plain_code()] {
