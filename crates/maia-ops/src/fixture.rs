@@ -27,6 +27,10 @@ use crate::place::Place;
 use crate::trash::Trash;
 use crate::undo::{Record, Stack};
 
+/// What a file has in it that the disk without case takes and then, when asked, did not keep, as
+/// a full server does.
+pub(crate) const REFUSED: &str = "refused";
+
 pub(crate) struct Fixture {
     root: PathBuf,
     /// A folder on another file system.

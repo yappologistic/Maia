@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use rustix::fs::{
     AtFlags, FileType, FsWord, OFlags, RawDir, Stat, Statx, StatxAttributes, StatxFlags, fstatfs,
-    statfs, statx, syncfs,
+    stat, statfs, statx, syncfs,
 };
 use rustix::io::Errno;
 
@@ -148,6 +148,14 @@ pub(crate) fn medium(path: &Path) -> io::Result<Medium> {
 
 pub(crate) fn medium_of(folder: BorrowedFd<'_>) -> io::Result<Medium> {
     Ok(named(fstatfs(folder)?.f_type))
+}
+
+/// Whether the disk is a program: sshfs, rclone, or a phone. The kernel does not tell it of a flush.
+/// One that has a device, as for NTFS on a stick, has written to that, which the kernel flushes.
+pub(crate) fn is_a_program(path: &Path) -> bool {
+    const FUSE: FsWord = 0x6573_5546;
+    statfs(path).is_ok_and(|disk| disk.f_type == FUSE)
+        && stat(path).is_ok_and(|about| rustix::fs::major(about.st_dev) == 0)
 }
 
 fn named(kind: FsWord) -> Medium {

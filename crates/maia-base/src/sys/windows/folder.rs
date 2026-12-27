@@ -722,6 +722,11 @@ pub(crate) fn name(bytes: &[u8]) -> &OsStr {
     unsafe { OsStr::from_encoded_bytes_unchecked(bytes) }
 }
 
+/// What is moved is flushed file by file on every disk.
+pub(crate) fn is_a_program(_: &Path) -> bool {
+    false
+}
+
 /// What the disk is that `path` is on.
 pub(crate) fn medium(path: &Path) -> io::Result<Medium> {
     /// What the system calls a disk of another computer.

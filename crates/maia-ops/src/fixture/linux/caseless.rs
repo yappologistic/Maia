@@ -14,6 +14,7 @@ use maia_base::work::start;
 use rustix::io::Errno;
 use rustix::mount::{MountFlags, mount};
 
+use crate::fixture::REFUSED;
 use crate::place::folded;
 
 const FOLDER: u32 = 0o040_000;
@@ -274,6 +275,7 @@ impl Nodes {
                 out.resize(80, 0);
                 out
             }
+            20 if self.node(id).bytes == REFUSED.as_bytes() => return Err(Errno::NOSPC),
             18 | 20 | 25 | 29 | 30 | 34 | 50 => Vec::new(),
             26 => {
                 let limits = [7_u32, 31, 1 << 17, 1 << 5, 0, 1 << 17, 1];
