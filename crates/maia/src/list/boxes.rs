@@ -39,11 +39,10 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
     let (chosen, count) = (tab.choice.marks.len(), tab.view.items.len());
     let choose = move |app: &mut App, _: &mut Tx| {
         if let Some(tab) = app.tab_of_mut(panel) {
-            let view = Arc::clone(&tab.view);
             if chosen == count {
                 tab.choice.marks.clear();
             } else {
-                tab.choice.add(&view, 0..count);
+                tab.choose_all();
             }
         }
     };
