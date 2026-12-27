@@ -144,7 +144,7 @@ fn folders(tab: &Tab) -> Option<Vec<PathBuf>> {
     let paths = folders.filter_map(|id| tab.path_of(*id));
     Some(
         paths
-            .filter(|path| path.parent() == Some(&tab.path))
+            .filter(|path| path.parent() == Some(tab.listing.root()))
             .collect(),
     )
 }

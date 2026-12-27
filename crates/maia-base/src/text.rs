@@ -36,7 +36,12 @@ pub fn turns(mark: char) -> bool {
     )
 }
 
-/// `text` with every letter that is `odd` written out by its number: `<U+202E>`.
+/// The number of a letter that is not to be shown as itself: `<U+202E>`.
+pub fn named(letter: char) -> String {
+    format!("<U+{:04X}>", u32::from(letter))
+}
+
+/// `text` with every letter that is `odd` written out by its number.
 pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
     if !text.contains(&odd) {
         return text;
@@ -49,11 +54,6 @@ pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
         }
     };
     text.chars().map(written).collect::<String>().into()
-}
-
-/// The number of `letter`, to be shown in its place.
-pub fn named(letter: char) -> String {
-    format!("<U+{:04X}>", u32::from(letter))
 }
 
 /// What is searched for. ASCII letters match in either case, unless it was asked to be exact.

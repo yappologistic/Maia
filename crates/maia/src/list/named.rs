@@ -25,7 +25,7 @@ pub fn marked_name(
 ) -> El {
     let c = &app.look.colors;
     let name = name_text(app, tab, item, style::TEXT, inks).truncate_middle();
-    let name = app.rename_field(tab, id).unwrap_or(name);
+    let name = app.rename_field(tab, id, false).unwrap_or(name);
     let link = item.is_link().then(|| {
         let ink = if item.is_broken() { c.danger } else { c.faint };
         rune::icon(&icons::ARROW_UP_RIGHT, 11.0).color(ink)

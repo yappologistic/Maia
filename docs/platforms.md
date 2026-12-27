@@ -91,5 +91,16 @@ On Windows Maia reads and writes zip, tar and tar.gz by itself, so names in any 
 A tar.xz, tar.bz2 or tar.zst also takes the program for its compression or 7z, and 7z does its own archives, rar, iso images
 and those with a password. Only what can be made is offered.
 
+On Windows a repository whose settings or borrowed objects lead to another computer, such as a clone that
+was made with `--shared` or `--reference` from a network share, has no marks, history or branches in
+Maia. Git would sign in there with your name and password at the first look, and a repository from a
+stranger could name any computer.
+
+When Maia crashes or is killed while git changes something, what goes on depends on the system. On
+Windows git and its hooks end too. On Linux git ends, and a hook that it had started goes on. On macOS
+both go on. What was stopped part way is said beside the branch at the foot of the panel, and *Changes*
+offers to go on with it or to stop it. Where git left a lock behind, *Changes* says how old it is and
+shows where; Maia never deletes one, since another git may be at work.
+
 Git, ffmpeg, ImageMagick and others are used when they are installed, on every system. Setup in Maia says which
 are there.

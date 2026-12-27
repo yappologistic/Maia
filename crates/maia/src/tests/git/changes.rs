@@ -169,7 +169,7 @@ fn a_commit_is_made_and_the_history_comes_back() {
     stage.press("enter");
     assert!(stage.shows("Stage All"));
     tap(&mut stage, "all/1");
-    until(&mut stage, |stage| staged(stage) == "README.md");
+    until_staged(&mut stage, |staged| staged == "README.md");
     // Up from the first file goes to the message.
     stage.press("up");
     stage.write("Say less");
@@ -374,7 +374,7 @@ fn a_hook_of_the_repository_is_asked_about_once() {
     let before = count(&stage);
     stage.write_file("README.md", "# Harbor\n");
     stage.git(&["add", "README.md"]);
-    until(&mut stage, |stage| stage.shows("README.md"));
+    until_staged(&mut stage, |staged| staged == "README.md");
     commit(&mut stage);
     until(&mut stage, |stage| count(stage) != before);
     // Unless it is another one by then.
@@ -387,7 +387,7 @@ fn a_hook_of_the_repository_is_asked_about_once() {
     );
     stage.write_file("README.md", "# The harbor\n");
     stage.git(&["add", "README.md"]);
-    until(&mut stage, |stage| stage.shows("Staged"));
+    until_staged(&mut stage, |staged| staged == "README.md");
     commit(&mut stage);
     until(&mut stage, |stage| {
         stage.shows("pre-commit, a hook of this repository. It changed since you agreed to it")
@@ -426,4 +426,19 @@ fn tab_goes_through_the_message_to_its_button() {
     // Space is for them from here on.
     stage.press("down");
     assert_eq!(focused(&stage), "");
+}
+
+#[test]
+fn a_lock_that_was_left_is_shown_and_can_be_looked_at() {
+    let mut stage = changes(demo::clean);
+    assert!(stage.shows("No changes"));
+    let path = stage.path("harbor/.git/index.lock");
+    let lock = std::fs::File::create(&path).unwrap();
+    let day = std::time::Duration::from_hours(24);
+    lock.set_modified(std::time::SystemTime::now() - day)
+        .unwrap();
+    until(&mut stage, |stage| stage.shows("is from 1 day ago"));
+    tap(&mut stage, "lock");
+    until(&mut stage, |stage| stage.chosen() == ["index.lock"]);
+    assert!(path.exists(), "it is the person who deletes it");
 }

@@ -57,6 +57,14 @@ fn marks_follow_the_files_and_the_index() {
 }
 
 #[test]
+fn what_was_stopped_part_way_is_said_beside_the_branch() {
+    let mut stage = Stage::harbor(demo::in_conflict);
+    assert!(stage.shows("Merging"));
+    stage.git(&["merge", "--abort"]);
+    until(&mut stage, |stage| !stage.shows("Merging"));
+}
+
+#[test]
 fn ignored_files_are_faint_or_gone_or_like_others_as_the_settings_say() {
     let mut stage = Stage::harbor(demo::changed);
     let faint = |stage: &Stage| {

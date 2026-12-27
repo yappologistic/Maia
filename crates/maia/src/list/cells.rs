@@ -37,7 +37,7 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
             }
         }
     };
-    if bin.around(&tab.path).is_some() {
+    if bin.around(tab.listing.root()).is_some() {
         also(&[Column::Original, Column::Deleted]);
     }
     if tab.shows_drives() {

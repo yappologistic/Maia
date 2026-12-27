@@ -1,9 +1,24 @@
 //! A field to type in.
 
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
 use rune::{El, Icon, SecretInput, Span, TextEdit, Tx};
 
+use crate::icons;
 use crate::look::Look;
+use crate::show::line;
 use crate::style;
+
+/// Whether `letter` is not seen in a field although it is there: it does something to the text
+/// around it, such as turning its direction, or it is no letter at all.
+fn unseen(letter: char) -> bool {
+    let turns = matches!(
+        letter,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    );
+    turns || letter.is_control()
+}
 
 /// `text` in a field with all of it chosen, so that typing replaces it.
 pub fn to_be_replaced(text: impl Into<String>) -> TextEdit {
@@ -28,6 +43,7 @@ pub struct TextField<'a> {
     spans: Vec<Span>,
     first: bool,
     large: bool,
+    narrow: bool,
 }
 
 impl<'a> TextField<'a> {
@@ -55,6 +71,7 @@ impl<'a> TextField<'a> {
             spans: Vec::new(),
             first: false,
             large: false,
+            narrow: false,
         }
     }
 
@@ -114,6 +131,13 @@ impl<'a> TextField<'a> {
         self
     }
 
+    /// Little room is left beside the text, so that what comes after it is only signs.
+    #[must_use]
+    pub fn narrow(mut self, narrow: bool) -> Self {
+        self.narrow = narrow;
+        self
+    }
+
     /// What it types for: the key of the row of a list below it that Return would choose, for
     /// screen readers to read out while the keyboard stays in the field.
     #[must_use]
@@ -144,6 +168,15 @@ impl<'a> TextField<'a> {
             (false, true) => style::TYPED,
             (false, false) => style::TEXT,
         };
+        let (edit, changed) = (Rc::new(edit), Rc::new(changed));
+        let unseen = {
+            let (edit, changed) = (Rc::clone(&edit), Rc::clone(&changed));
+            self.unseen_out(move |state: &mut S, tx: &mut Tx| {
+                let edit = edit(state);
+                *edit = TextEdit::new(edit.text.replace(unseen, ""));
+                changed(state, tx);
+            })
+        };
         let input = rune::text_input(self.edit, font.lh(20.0))
             .single_line()
             .key(self.key.clone())
@@ -159,8 +192,8 @@ impl<'a> TextField<'a> {
             .py((style::HIGH - 20.0) / 2.0)
             .min_w(0.0)
             .grow(1.0)
-            .on_edit(edit)
-            .on_input_change(changed)
+            .on_edit(move |state: &mut S| edit(state))
+            .on_input_change(move |state: &mut S, tx: &mut Tx| changed(state, tx))
             .on_submit(done);
         let input = if self.first { input.autofocus() } else { input };
         let input = if self.spans.is_empty() {
@@ -178,12 +211,44 @@ impl<'a> TextField<'a> {
             .items_center()
             .children(sign)
             .child(input)
+            .children(unseen)
             .children(self.end);
         if self.bare {
             field
         } else {
             framed(look, field, self.wrong)
         }
+    }
+
+    /// The button that takes out what is not seen in the text, while something is: nobody would
+    /// find it, and a name can read as another one by it.
+    fn unseen_out<S: 'static>(&self, out: impl Fn(&mut S, &mut Tx) + 'static) -> Option<El> {
+        let there: BTreeSet<char> = self.edit.text.chars().filter(|it| unseen(*it)).collect();
+        if there.is_empty() {
+            return None;
+        }
+        let named = there.iter().map(|it| format!("U+{:04X}", u32::from(*it)));
+        let named = named.collect::<Vec<_>>().join(", ");
+        let (look, warn) = (self.look, self.look.colors.warn);
+        let key = self.key.clone();
+        let label = format!("Take out {named}");
+        let help = format!("{label}: it is not seen, and can have the text read otherwise");
+        let button = rune::row()
+            .key(format!("{key}/unseen"))
+            .h(20.0)
+            .px(5.0)
+            .gap(4.0)
+            .items_center()
+            .radius(look.corner(style::TINY))
+            .role("button")
+            .child(rune::icon(&icons::ERASER, 12.0).color(warn))
+            .children((!self.narrow).then(|| line(named, style::SMALL, warn)));
+        let ground = look.colors.field.mix(warn, 0.16);
+        let button = look.answers(look.helped(button, help).label(label), Some(ground));
+        Some(button.on_press(move |state: &mut S, tx: &mut Tx| {
+            out(state, tx);
+            tx.focus(key.clone(), false);
+        }))
     }
 }
 

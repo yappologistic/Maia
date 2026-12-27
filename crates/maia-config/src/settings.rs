@@ -213,7 +213,7 @@ pub struct Settings {
     pub recents_store: RecentsStore,
     /// Photos sent and attached without where they were taken and with what camera.
     pub share_without_place: bool,
-    /// A folder's README above its files.
+    /// A folder's README below its files.
     pub show_readme: bool,
     /// The height it was dragged to; 0 for its own.
     pub readme_height: f32,

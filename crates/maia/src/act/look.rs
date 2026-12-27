@@ -312,11 +312,8 @@ impl App {
             self.input.early = Some(Early::Filter(id));
             return;
         }
-        let first = tab
-            .choice
-            .cursor
-            .or_else(|| tab.view.items.first().copied());
-        if let Some(first) = first {
+        let first = tab.view.items.first().filter(|_| tab.is_here());
+        if let Some(first) = tab.choice.cursor.or(first.copied()) {
             self.open_items(id, &[first], tx);
         }
     }
