@@ -10,6 +10,7 @@ use rustix::io::Errno;
 pub use super::super::unix::folder::Folder;
 use super::super::unix::folder::kind;
 pub(crate) use super::super::unix::folder::{about, about_at, id_of, name};
+use super::cloud;
 use crate::folder::{About, Id, Kind, Medium, Rights};
 use crate::time;
 
@@ -89,8 +90,6 @@ pub(crate) fn flush(folder: BorrowedFd<'_>) -> io::Result<()> {
 }
 
 pub(crate) fn from_stat(stat: &Stat) -> About {
-    /// `SF_DATALESS`: reading it brings its contents.
-    const AWAY: u32 = 0x4000_0000;
     /// `UF_HIDDEN`, as the library folder in a home has it.
     const HIDDEN: u32 = 0x8000;
     let at = |seconds, nanos| {
@@ -118,7 +117,7 @@ pub(crate) fn from_stat(stat: &Stat) -> About {
         created: Some(at(stat.st_birthtime, stat.st_birthtime_nsec)),
         is_hidden: stat.st_flags & HIDDEN != 0,
         is_system: false,
-        is_away: stat.st_flags & AWAY != 0,
+        is_away: cloud::is_away(stat.st_flags),
         rights: Some(Rights {
             mode: u32::from(stat.st_mode) & 0o7777,
             user: stat.st_uid,

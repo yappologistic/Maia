@@ -8,5 +8,10 @@ const DATALESS: u32 = 0x4000_0000;
 
 /// Whether reading the file has it fetched first.
 pub(crate) fn is_elsewhere(about: &Metadata) -> bool {
-    about.st_flags() & DATALESS != 0
+    is_away(about.st_flags())
+}
+
+/// The same by the flags of a file or folder.
+pub(super) fn is_away(flags: u32) -> bool {
+    flags & DATALESS != 0
 }
