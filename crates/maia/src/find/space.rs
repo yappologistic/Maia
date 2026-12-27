@@ -267,12 +267,12 @@ impl SpaceUsed {
                 "Left {left} alone: not the same as when they were found"
             ));
         }
-        if going.paths.is_empty() {
+        if going.things.is_empty() {
             free.is_freed();
             return true;
         }
         let done = format!("Freed {}", say::size(going.size));
-        app.start(Task::Delete(going.paths), Some(done));
+        app.start(Task::Delete(going.things), Some(done));
         self.freeing = app.jobs.running.last().map(|running| running.job.id);
         true
     }

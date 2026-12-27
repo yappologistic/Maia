@@ -248,6 +248,7 @@ fn write(path: &Path, mine: Lists, gone: &[u64]) -> io::Result<(Stamp, HashSet<u
         Loaded::Read(saved) => saved,
         // What cannot be read may be what another window wrote.
         Loaded::Missing if path.exists() => return Err(io::ErrorKind::PermissionDenied.into()),
+        Loaded::Damaged(Err(error), _) => return Err(error),
         Loaded::Missing | Loaded::Damaged(..) => Saved::default(),
     };
     let mut all_gone = there.gone;

@@ -148,7 +148,11 @@ impl<'a> Decider<'a> {
                     .file_name()
                     .is_some_and(|name| self.into.beside(name).taken())
         };
-        let others = rest.iter().filter(taken).count();
+        let others: Vec<Place> = rest
+            .iter()
+            .filter(taken)
+            .filter_map(|other| Some(self.into.beside(other.file_name()?)))
+            .collect();
         let clash = Clash::find(source, &there.path()).unwrap_or(Clash {
             from: source.to_path_buf(),
             there: there.path(),
@@ -161,11 +165,19 @@ impl<'a> Decider<'a> {
         let there = there.path();
         let inside = both.then(|| there.read_dir().ok()?.flatten().next());
         let inside = inside.flatten().map(|entry| entry.path());
-        let places = [Some(there), inside];
-        let places = places.iter().flatten().map(PathBuf::as_path);
-        let no_trash = NoTrash::of(self.work.trash, places);
+        // The answer may be for the others too.
+        let also = others.iter().map(Place::path);
+        let places: Vec<PathBuf> = [there.clone()]
+            .into_iter()
+            .chain(inside)
+            .chain(also)
+            .collect();
+        let mut no_trash = NoTrash::of(self.work.trash, places.iter().map(PathBuf::as_path));
+        if both {
+            no_trash.see(&there);
+        }
         let clash = Clash {
-            others,
+            others: others.len(),
             no_trash: no_trash.clone(),
             ..clash
         };

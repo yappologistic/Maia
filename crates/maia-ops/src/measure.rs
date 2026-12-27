@@ -1,7 +1,7 @@
 //! How much there is to do: the bytes and files of what a job was given.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -21,17 +21,17 @@ pub struct Size {
 
 /// Counts what is at each of `paths`, folders with all that is in them. Links count as
 /// themselves. What cannot be read is left out: this is for the progress, not for deciding.
-pub fn size_of(paths: &[PathBuf], cancel: &Cancel) -> Size {
+pub fn size_of(paths: &[impl AsRef<Path>], cancel: &Cancel) -> Size {
     let bytes = AtomicU64::new(0);
     let files = AtomicU64::new(0);
     // A folder still to be read: opened when its turn comes, so that few are open at a time.
     let mut first = Vec::new();
-    for path in paths {
+    for path in paths.iter().map(AsRef::as_ref) {
         if cancel.is_cancelled() {
             break;
         }
         match path.symlink_metadata() {
-            Ok(about) if about.is_dir() => first.push((None, path.clone().into_os_string())),
+            Ok(about) if about.is_dir() => first.push((None, path.as_os_str().to_owned())),
             Ok(about) => {
                 bytes.fetch_add(about.len(), Ordering::Relaxed);
                 files.fetch_add(1, Ordering::Relaxed);

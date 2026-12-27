@@ -2,7 +2,7 @@
 //! and how a row of it looks.
 
 use maia_fs::fuzzy::Needle;
-use maia_ui::{Inks, Look, hint, line, live_text, style, words};
+use maia_ui::{Inks, Look, line, live_text, style, words};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;

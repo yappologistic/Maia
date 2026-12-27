@@ -102,7 +102,7 @@ impl Run<'_> {
         if self.hash.is_none() && length > SMALL && self.ways.kernel.load(Ordering::Relaxed) {
             return self.in_kernel(at, u64::MAX, length);
         }
-        self.through_buffer(at, u64::MAX, length).map(drop)
+        self.through_buffer(at, u64::MAX, length)
     }
 
     /// Copies `at..end` inside the kernel, going on through a buffer where it will not.
@@ -114,7 +114,7 @@ impl Run<'_> {
             match system::range(self.from, self.to, at, ask) {
                 // Nothing at the very start: the file does not say its length, or the kernel
                 // does not know how. The buffer finds out.
-                Ok(0) if at == begin => return self.through_buffer(at, end, length).map(drop),
+                Ok(0) if at == begin => return self.through_buffer(at, end, length),
                 Ok(0) => return Ok(()),
                 Ok(n) => {
                     at += n as u64;
@@ -130,7 +130,7 @@ impl Run<'_> {
                     | Errno::BADF,
                 ) => {
                     self.ways.never_in_kernel();
-                    return self.through_buffer(at, end, length).map(drop);
+                    return self.through_buffer(at, end, length);
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -138,8 +138,8 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Copies `at..end`, or to the end of the file, and says where it got to.
-    fn through_buffer(&mut self, mut at: u64, end: u64, length: u64) -> io::Result<u64> {
+    /// Copies `at..end`, or to the end of the file.
+    fn through_buffer(&mut self, mut at: u64, end: u64, length: u64) -> io::Result<()> {
         // A small file is read whole at once, with a byte of room to see that it ends there.
         let size = usize::try_from(length.saturating_add(1))
             .unwrap_or(BUFFER)
@@ -170,7 +170,7 @@ impl Run<'_> {
                     break;
                 }
             }
-            Ok(at)
+            Ok(())
         })
     }
 
@@ -194,11 +194,16 @@ impl Run<'_> {
             };
             if self.hash.is_none() && self.ways.kernel.load(Ordering::Relaxed) {
                 self.in_kernel(start, end, end - start)?;
-            } else if self.through_buffer(start, end, end - start)? < end {
-                // It became shorter meanwhile. What there is of it is copied.
-                return Ok(());
+            } else {
+                self.through_buffer(start, end, end - start)?;
             }
             at = end;
+        }
+        // What was cut off meanwhile would read as zeros in the copy, which nobody ever wrote.
+        if self.from.metadata()?.len() < length {
+            return Err(io::Error::other(
+                "it became shorter while it was being copied",
+            ));
         }
         Ok(ftruncate(self.to, length)?)
     }

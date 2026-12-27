@@ -3,23 +3,26 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::files::{Attributes, copy_attributes};
+use maia_base::folder::Folder;
 use maia_base::say;
 use rustix::fs::{
-    AtFlags, Gid, Mode, OFlags, RenameFlags, Stat, Uid, fchmod, fchown, fstat, fsync, linkat, open,
+    AtFlags, Gid, Mode, OFlags, RenameFlags, Stat, Uid, fchmod, fchown, fstat, fsync, linkat,
     openat, renameat, renameat_with, unlinkat,
 };
 use rustix::io::Errno;
 
 use crate::edit::{Doubt, Unsaved};
 
+/// Names tried until one is free.
+const NUMBERS: u32 = 1000;
+
 /// A new file, written and on the disk, that is not yet in its place.
 pub(crate) struct Replacement {
-    folder: Arc<OwnedFd>,
+    folder: Arc<Folder>,
     at: PathBuf,
     part: OsString,
     target: OsString,
@@ -30,7 +33,7 @@ pub(crate) struct Replacement {
 
 /// The old file, moved aside. It is deleted with this, unless it was taken elsewhere.
 pub(crate) struct Old {
-    folder: Arc<OwnedFd>,
+    folder: Arc<Folder>,
     at: PathBuf,
     name: OsString,
     target: OsString,
@@ -45,8 +48,7 @@ impl Replacement {
             .zip(target.file_name())
             .ok_or(io::ErrorKind::InvalidInput)
             .map_err(io::Error::from)?;
-        let flags = OFlags::DIRECTORY | OFlags::CLOEXEC;
-        let folder = Arc::new(open(at, flags, Mode::empty()).map_err(io::Error::from)?);
+        let folder = Arc::new(Folder::open(at, true)?);
         // From a descriptor, so that all of it is of one file.
         let read = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let old = match openat(&folder, name, read, Mode::empty()) {
@@ -111,11 +113,15 @@ impl Replacement {
     fn put_by(mut self, ways: &[Way]) -> io::Result<Option<Old>> {
         let mut old = None;
         let mut failed = None;
+        let mut has_two_names = false;
         for way in ways {
             match self.set_aside(*way) {
-                Ok(name) => old = Some(name),
+                Ok(name) => {
+                    old = Some(name);
+                    has_two_names = matches!(way, Way::Link);
+                }
                 // There is none.
-                Err(Errno::NOENT) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => {
                     failed = Some(error);
                     continue;
@@ -128,16 +134,24 @@ impl Replacement {
             return Err(immovable(error));
         }
         let (folder, target) = (&self.folder, &self.target);
+        // What somebody put there meanwhile is not written over. Only the old one is, while it
+        // has another name.
+        let put = |name: &OsStr| {
+            if has_two_names {
+                return Ok(renameat(folder, name, folder, target)?);
+            }
+            folder.rename_new(name, folder, target)
+        };
         // After a swap, the part is in its place, and its name is that of the old one.
         if old.as_ref() != Some(&self.part)
-            && let Err(error) = renameat(folder, &self.part, folder, target)
+            && let Err(error) = put(&self.part)
         {
             if let Some(old) = &old {
                 // Back where it was. With two names, both are of it and stay; one goes then.
-                renameat(folder, old, folder, target).map_err(|error| stuck(old, error))?;
+                put(old).map_err(|error| stuck(old, &error))?;
                 let _ = unlinkat(folder, old, AtFlags::empty());
             }
-            return Err(error.into());
+            return Err(error);
         }
         self.is_waiting = false;
         // So that a power cut does not undo it. The files themselves are whole either way.
@@ -151,20 +165,28 @@ impl Replacement {
         }))
     }
 
-    /// Gives the old file another name, which it returns.
-    fn set_aside(&self, way: Way) -> rustix::io::Result<OsString> {
+    /// Gives the old file another name, which it returns. One that is there is left alone: it may
+    /// be an old file itself, of a program that had our number and did not get further.
+    fn set_aside(&self, way: Way) -> io::Result<OsString> {
         let (folder, part, target) = (&self.folder, &self.part, &self.target);
-        let mut aside = part.clone();
-        aside.push("-old");
-        match way {
-            Way::Swap => {
-                renameat_with(folder, part, folder, target, RenameFlags::EXCHANGE)?;
-                return Ok(part.clone());
+        for number in 0..NUMBERS {
+            let mut aside = part.clone();
+            aside.push(format!("-old{number}"));
+            let done = match way {
+                Way::Swap => {
+                    renameat_with(folder, part, folder, target, RenameFlags::EXCHANGE)?;
+                    return Ok(part.clone());
+                }
+                Way::Link => linkat(folder, target, folder, &aside, AtFlags::empty())
+                    .map_err(io::Error::from),
+                Way::Move => folder.rename_new(target, folder, &aside),
+            };
+            match done {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                done => return done.map(|()| aside),
             }
-            Way::Link => linkat(folder, target, folder, &aside, AtFlags::empty())?,
-            Way::Move => renameat(folder, target, folder, &aside)?,
         }
-        Ok(aside)
+        Err(io::ErrorKind::AlreadyExists.into())
     }
 }
 
@@ -204,23 +226,23 @@ impl Old {
             self.is_to_go = true;
             return Ok(());
         }
-        renameat(folder, name, folder, target).map_err(|error| stuck(name, error))
+        renameat(folder, name, folder, target).map_err(|error| stuck(name, &error.into()))
     }
 }
 
 /// Why the old file does not make room.
-fn immovable(error: Errno) -> io::Error {
-    if error == Errno::BUSY {
+fn immovable(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::ResourceBusy {
         // As with a file that is given to a container.
         let why = "Another file is mounted in its place, so no new one can take it";
         return io::Error::other(why);
     }
-    error.into()
+    error
 }
 
 /// The old file could not go back to its place: its name, which is a hidden one, is said.
-fn stuck(name: &OsStr, error: Errno) -> io::Error {
-    let (name, error) = (name.to_string_lossy(), say::error(&io::Error::from(error)));
+fn stuck(name: &OsStr, error: &io::Error) -> io::Error {
+    let (name, error) = (name.to_string_lossy(), say::error(error));
     io::Error::other(format!("{error}; the file that was there is now “{name}”"))
 }
 
@@ -234,10 +256,10 @@ impl Drop for Old {
 }
 
 /// A new, hidden file.
-fn create_beside(folder: &OwnedFd, mode: Mode) -> io::Result<(OsString, File)> {
+fn create_beside(folder: &Folder, mode: Mode) -> io::Result<(OsString, File)> {
     let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     // The name may be as long as names can be already, so it is not made part of the new one.
-    for number in 0..1000 {
+    for number in 0..NUMBERS {
         let part = OsString::from(format!(".maia-{}-{number}.part", std::process::id()));
         match openat(folder, &part, flags, mode) {
             Ok(file) => return Ok((part, file.into())),
@@ -274,7 +296,11 @@ mod tests {
         assert!(matches!(denied, Unsaved::Folder));
         let full = Unsaved::beside(Errno::NOSPC.into());
         assert!(matches!(full, Unsaved::Failed(_)));
-        assert!(immovable(Errno::BUSY).to_string().contains("mounted"));
+        assert!(
+            immovable(Errno::BUSY.into())
+                .to_string()
+                .contains("mounted")
+        );
     }
 
     /// File systems differ in what they know. By none of the ways may the old file be lost.
@@ -298,6 +324,31 @@ mod tests {
             fs::remove_file(&path).unwrap();
             assert!(new().put_by(&[way]).unwrap().is_none(), "there was none");
             assert_eq!(folder.names(), ["a.txt"], "{way:?}");
+        }
+    }
+
+    /// A crash leaves the old file under its hidden name, and process numbers come round again.
+    #[test]
+    fn an_old_file_that_was_left_is_not_written_over() {
+        for way in [Way::Link, Way::Move] {
+            let folder = Folder::new();
+            let path = folder.file("a.txt", "one\n");
+            let new = Replacement::write(&path, b"two\n", &[]).unwrap();
+            let left = new.set_aside(way).unwrap();
+            // After a second name both are still there.
+            let _ = fs::remove_file(&path);
+            fs::write(folder.path().join(&left), "the only one\n").unwrap();
+            let _ = folder.file("a.txt", "one\n");
+            let old = new.put_by(&[way]).unwrap().unwrap();
+            let text = |path: &Path| fs::read_to_string(path).unwrap();
+            assert_ne!(old.name, left);
+            assert_eq!(text(&old.path()), "one\n", "{way:?}");
+            assert_eq!(text(&path), "two\n", "{way:?}");
+            assert_eq!(
+                text(&path.with_file_name(&left)),
+                "the only one\n",
+                "{way:?}"
+            );
         }
     }
 
