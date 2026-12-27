@@ -90,15 +90,15 @@ impl Play {
     fn go_on(&mut self, page: &Page, still: bool, clock: f64) -> bool {
         let was = self.act;
         let ends = still || self.rounds >= ROUNDS;
-        let Some(length) = page.acts.get(self.act).filter(|_| !ends) else {
-            (self.act, self.due) = (page.tells, None);
+        let Some(length) = page.film.acts.get(self.act).filter(|_| !ends) else {
+            (self.act, self.due) = (page.film.tells, None);
             return self.act != was;
         };
         let due = *self.due.get_or_insert(clock + length);
         if clock >= due {
-            self.act = (self.act + 1) % page.acts.len();
+            self.act = (self.act + 1) % page.film.acts.len();
             self.rounds += usize::from(self.act == 0);
-            self.due = page.acts.get(self.act).map(|length| clock + length);
+            self.due = page.film.acts.get(self.act).map(|length| clock + length);
         }
         self.act != was
     }
@@ -283,7 +283,7 @@ impl Welcome {
             .padding(PAD)
             .center()
             .children(ink)
-            .child((page.shows)(&scene))
+            .child((page.film.draw)(&scene))
     }
 
     /// The words with the buttons under them, and the picture at their side.

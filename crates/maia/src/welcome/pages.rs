@@ -21,12 +21,8 @@ pub struct Page {
     pub words: &'static str,
     /// The commands it is about.
     pub commands: &'static [Command],
-    /// The seconds that each act of what it shows is on screen; none when nothing goes on.
-    pub acts: &'static [f64],
-    /// The act that tells the most, for a window in which nothing moves.
-    pub tells: usize,
-    /// What there is to see and to choose.
-    pub shows: fn(&Scene<'_>) -> El,
+    /// What there is to see and to choose. It has no acts when nothing goes on.
+    pub film: Film,
 }
 
 impl Page {
@@ -34,16 +30,14 @@ impl Page {
         title: &'static str,
         words: &'static str,
         commands: &'static [Command],
-        shows: fn(&Scene<'_>) -> El,
+        draw: fn(&Scene<'_>) -> El,
     ) -> Self {
-        Self {
-            title,
-            words,
-            commands,
+        let film = Film {
             acts: &[],
             tells: 0,
-            shows,
-        }
+            draw,
+        };
+        Self::film(title, words, commands, film)
     }
 
     const fn film(
@@ -53,9 +47,10 @@ impl Page {
         film: Film,
     ) -> Self {
         Self {
-            acts: film.acts,
-            tells: film.tells,
-            ..Self::new(title, words, commands, film.draw)
+            title,
+            words,
+            commands,
+            film,
         }
     }
 }
@@ -101,16 +96,16 @@ pub const TOUR: &[Page] = &[
         &[Command::FontBigger, Command::FontSmaller],
         sizes,
     ),
-    Page {
-        acts: films::CLICKS,
-        tells: 3,
-        ..Page::new(
-            "Opening things",
-            "Two clicks open a file, as on most desktops, or one does, as on the web. Enter always opens what the keyboard is at.",
-            &[Command::Activate],
-            clicks,
-        )
-    },
+    Page::film(
+        "Opening things",
+        "Two clicks open a file, as on most desktops, or one does, as on the web. Enter always opens what the keyboard is at.",
+        &[Command::Activate],
+        Film {
+            acts: films::CLICKS,
+            tells: 3,
+            draw: clicks,
+        },
+    ),
     Page::new("What you see", SEEN, &[Command::ToggleHidden], seen),
     Page::new(EXTRAS.0, EXTRAS.1, &[Command::Options], extras),
     Page::film(
