@@ -388,4 +388,9 @@ impl Dialog for Code {
         tx.instant();
         News::Some
     }
+
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        self.search.is_some() && !self.done
+    }
 }
