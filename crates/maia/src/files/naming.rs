@@ -13,11 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_base::work::Cancel;
 use maia_ops::Task;
 use maia_ops::music::{self, Tags};
-use maia_ops::rename::{Batch, Field, Fields, Problem, Rules};
+use maia_ops::rename::{Batch, Fields, Problem, Rules};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, Segments, icons, line, style, words};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
 
@@ -208,7 +209,7 @@ impl Naming {
         let Some(row) = self.batch.rows().get(at) else {
             return rune::el().h(ROW);
         };
-        let old = row.path.file_name().unwrap_or_default().to_string_lossy();
+        let old = shown(row.path.file_name().unwrap_or_default());
         let (new, problem) = match self.way {
             Way::Rules => (self.made(look, at), row.problem),
             Way::Together => {
@@ -237,11 +238,7 @@ impl Naming {
             .items_center()
             .role("listitem")
             .label(self.said(at, &old, problem))
-            .child(half(
-                line(old.into_owned(), style::TEXT, c.quiet)
-                    .truncate()
-                    .shrink(),
-            ))
+            .child(half(line(old, style::TEXT, c.quiet).truncate().shrink()))
             .child(rune::icon(&icons::ARROW_RIGHT, 14.0).color(c.faint))
             .child(half(new))
             .children(why)
@@ -252,9 +249,9 @@ impl Naming {
         let new = match self.way {
             Way::Rules => {
                 let row = self.batch.rows().get(at);
-                row.map(|row| row.name.to_string_lossy().into_owned())
+                row.map(|row| shown(&row.name))
             }
-            Way::Together => self.fields.all().get(at).map(Field::text),
+            Way::Together => self.fields.all().get(at).map(|field| shown(field.text())),
         };
         let new = new.unwrap_or_default();
         let why = problem.map(|it| format!(", {}", it.short()));

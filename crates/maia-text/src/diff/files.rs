@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use maia_base::files::open_plain;
+use maia_base::names;
 use maia_base::paths;
 use maia_base::pipes::{self, Ending, Listener};
 use maia_base::say;
@@ -172,7 +173,7 @@ pub fn title(old: &Path, new: &Path) -> String {
         Some(folder) if folder.file_name().is_some() => {
             format!("{}/{}", name(folder), name(path))
         }
-        _ => path.to_string_lossy().into_owned(),
+        _ => names::shown(path),
     };
     if name(old) == name(new) {
         format!("{} → {}", with_folder(old), with_folder(new))
@@ -183,5 +184,5 @@ pub fn title(old: &Path, new: &Path) -> String {
 
 fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
+    names::shown(name)
 }

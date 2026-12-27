@@ -91,7 +91,7 @@ impl Tree {
             let (at, row) = (self.folders.len(), self.rows.len());
             let name = path.strip_prefix(above).unwrap_or(&path);
             self.folders.push(TreeFolder {
-                name: name.to_string_lossy().into_owned(),
+                name: maia_base::names::shown(name),
                 files: inner.count(),
                 rows: 0,
                 path: path.clone(),

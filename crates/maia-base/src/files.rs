@@ -61,7 +61,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut file = disk::with_rights_of(&mut options, replaced.as_ref()).open(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&part, path)
+        disk::rename_over(&part, path)
     })();
     if written.is_err() {
         // The part is of no use to anyone; the error that matters is already in hand.
@@ -94,7 +94,7 @@ pub fn put_over(from: &Path, to: &Path) -> io::Result<()> {
     let file = disk::without_waiting(options.read(true).write(true)).open(from);
     let file = file.or_else(|_| disk::without_waiting(OpenOptions::new().read(true)).open(from));
     file?.sync_all()?;
-    fs::rename(from, to)
+    disk::rename_over(from, to)
 }
 
 /// Whether `words` are somewhere in the plain file at `path`, however long it is.
@@ -380,8 +380,7 @@ mod tests {
                 threads.spawn(move || {
                     for length in 0..50 {
                         let written = write_whole(path, &vec![letter; 20_000 + length]);
-                        // Windows has some moments in which a name cannot be taken.
-                        assert!(!written.is_err_and(|error| !is_in_use(&error)));
+                        assert!(written.is_ok(), "{written:?}");
                         let read = fs::read(path).unwrap();
                         let is_whole = read.iter().all(|one| Some(one) == read.first());
                         assert!(is_whole && read.len() >= 20_000, "{} bytes", read.len());

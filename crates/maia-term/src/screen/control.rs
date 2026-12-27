@@ -4,13 +4,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_base::names::from_bytes;
+use maia_base::text::turns;
 use vte::{Params, ParamsIter, Perform};
 
 use super::{CursorShape, Letters, Modes, Screen, Toward};
 use crate::cell::{Colour, Looks, Style};
 use crate::link::file_address;
 use crate::mouse::{Encoding, Tracking};
-use crate::screen::write::turns_text;
 
 /// Characters of a title that are kept.
 const TITLE: usize = 200;
@@ -315,7 +315,7 @@ impl Screen {
                 let title = title.join(&b';');
                 self.title = String::from_utf8_lossy(&title)
                     .chars()
-                    .filter(|&c| !c.is_control() && !turns_text(c))
+                    .filter(|&c| !c.is_control() && !turns(c))
                     .take(TITLE)
                     .collect();
             }
@@ -338,7 +338,7 @@ impl Screen {
                 self.link = std::str::from_utf8(&address)
                     .ok()
                     .filter(|address| {
-                        let odd = |c: char| c.is_control() || turns_text(c);
+                        let odd = |c: char| c.is_control() || turns(c);
                         whole && !address.is_empty() && !address.contains(odd)
                     })
                     .map(Arc::from);

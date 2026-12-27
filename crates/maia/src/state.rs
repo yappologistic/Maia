@@ -55,6 +55,8 @@ pub struct Underway {
     pub docking: Option<Docking>,
     /// The rubber band.
     pub band: Option<Band>,
+    /// The item from whose box the pointer goes over others, and whether that chooses them.
+    pub ticking: Option<(PathBuf, bool)>,
     /// The panel whose filter has the keyboard though it is empty.
     pub filtering: Option<Id>,
     /// The panel whose path is being typed, and what is typed.

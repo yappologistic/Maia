@@ -45,10 +45,16 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
     folder.try_lock().map(|()| folder)
 }
 
+/// Whether the file system does not know how to do what was asked. macOS has two numbers for that,
+/// which are one and the same on Linux.
+pub(crate) fn is_beyond(error: Errno) -> bool {
+    error == Errno::INVAL || io::Error::from(error).kind() == io::ErrorKind::Unsupported
+}
+
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
-        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
+        Err(error) if is_beyond(error) => {
             if fs::symlink_metadata(to).is_ok() {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
@@ -56,6 +62,10 @@ pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
         }
         Err(error) => Err(error.into()),
     }
+}
+
+pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
 }
 
 pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
@@ -178,6 +188,16 @@ mod tests {
         let path = CString::new(at.as_os_str().as_bytes()).unwrap();
         // SAFETY: the path ends in a nul and lives through the call.
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    }
+
+    #[test]
+    fn both_numbers_of_not_supported_are_known() {
+        for error in [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS, Errno::INVAL] {
+            assert!(is_beyond(error), "{error}");
+        }
+        for error in [Errno::EXIST, Errno::XDEV, Errno::ACCESS] {
+            assert!(!is_beyond(error), "{error}");
+        }
     }
 
     #[test]

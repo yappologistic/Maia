@@ -26,6 +26,7 @@ mod share;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+use maia_base::names::shown;
 use maia_config::Command;
 use maia_config::settings::IgnoredFiles;
 use maia_git::OwnProgram;
@@ -277,7 +278,7 @@ impl App {
             writes.begin_long(doing.trim_end_matches('\u{2026}').to_owned())
         } else {
             let folder = repository.root().file_name().unwrap_or_default();
-            writes.begin(format!("Changing “{}”", folder.display()))
+            writes.begin(format!("Changing “{}”", shown(folder)))
         };
         let changes = &mut self.git.changes;
         if !changes.ask(repository, op, title, agreed, held) {

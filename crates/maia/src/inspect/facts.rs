@@ -3,6 +3,7 @@
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
+use maia_base::names::shown;
 use maia_base::{say, time};
 use maia_fs::origin::{self, Origin};
 use maia_media::exif;
@@ -120,7 +121,7 @@ impl Facts {
         if subject.link
             && let Ok(to) = std::fs::read_link(&subject.path)
         {
-            add(Fact::new("Link to", to.display().to_string()));
+            add(Fact::new("Link to", shown(to)));
         }
         if let Some(file) = file {
             facts.photo(file, pattern);

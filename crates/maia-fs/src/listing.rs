@@ -5,7 +5,7 @@
 //! so a copy for a worker costs next to nothing, and an item is a number.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -654,7 +654,7 @@ impl Listing {
                     );
                 });
             } else {
-                let names: std::collections::HashSet<&[u8]> =
+                let names: HashSet<&[u8]> =
                     names.iter().map(|name| name.as_encoded_bytes()).collect();
                 self.each(items, |id, item| {
                     found.extend(names.contains(item.name()).then_some(id));
@@ -702,26 +702,38 @@ impl Listing {
             self.push(batch);
             return false;
         };
-        self.rebuild(|at, old| Some(Arc::clone(if at == known { &batch } else { old })));
+        let fresh = Self::new(&self.root);
+        self.rebuild(fresh, |at, old| {
+            Some(Arc::clone(if at == known { &batch } else { old }))
+        });
         true
     }
 
-    /// Drops the folders for which `keep` says no, by their path below the root. Item numbers
+    /// Puts what was read of the root in place of everything but the folders below it that `keep`
+    /// names by their path there: those stay until they are read again themselves. Item numbers
     /// change.
-    pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
-        self.rebuild(|_, batch| {
-            let stays = match &*batch.parents {
-                [only] => keep(batch.parent_path(only)),
-                _ => true,
+    pub fn begin_again(&mut self, root: impl Into<Arc<Batch>>, keep: impl Fn(&Path) -> bool) {
+        let mut fresh = Self::new(&self.root);
+        fresh.push(root);
+        let mut kept = HashSet::new();
+        self.rebuild(fresh, |_, batch| {
+            let [only] = &*batch.parents else {
+                return None;
             };
+            let below = batch.parent_path(only);
+            // A walk may have read one in several pieces.
+            let stays = below != Path::new("") && keep(below) && kept.insert(below.to_path_buf());
             stays.then(|| Arc::clone(batch))
         });
     }
 
-    /// Has each batch be what `now` makes of it and its place. What is known to be gone from one
-    /// that stays the same is still gone.
-    fn rebuild(&mut self, now: impl Fn(usize, &Arc<Batch>) -> Option<Arc<Batch>>) {
-        let mut fresh = Self::new(&self.root);
+    /// Adds to `fresh` what `now` makes of each batch and its place, and has that be the listing.
+    /// What is known to be gone from one that stays the same is still gone.
+    fn rebuild(
+        &mut self,
+        mut fresh: Self,
+        mut now: impl FnMut(usize, &Arc<Batch>) -> Option<Arc<Batch>>,
+    ) {
         let mut gone = Marks::new();
         for (at, (old, &start)) in self.batches.iter().zip(&self.starts).enumerate() {
             let Some(batch) = now(at, old) else { continue };
@@ -854,8 +866,19 @@ mod tests {
         assert_eq!(listing.end(), 4);
         assert_eq!(listing.path(2).unwrap(), Path::new("/r/a/new"));
         assert_eq!(listing.path(3).unwrap(), Path::new("/r/a/b/x"));
-        listing.retain(|below| below != Path::new("a/b"));
-        assert_eq!(listing.end(), 3);
+    }
+
+    #[test]
+    fn a_root_that_is_read_again_keeps_the_folders_that_are_named() {
+        let mut listing = sample();
+        let mut root = Builder::default();
+        root.folder(Path::new(""), false);
+        root.item(b"other", &About::default());
+        listing.begin_again(root.finish(), |below| below == Path::new("a/b"));
+        let paths: Vec<_> = (0..listing.end())
+            .filter_map(|id| listing.path(id))
+            .collect();
+        assert_eq!(paths, [Path::new("/r/other"), Path::new("/r/a/b/x")]);
     }
 
     #[test]
@@ -877,8 +900,11 @@ mod tests {
         };
         let all = ["/r/a", "/r/a/b", "/r/a/new", "/r/a/x"].map(PathBuf::from);
         assert_eq!(left(&listing), all);
-        listing.retain(|below| below != Path::new("a"));
-        assert_eq!(left(&listing), all[..1]);
+        let mut root = Builder::default();
+        root.folder(Path::new(""), false);
+        root.item(b"a", &About::made_up(true, 0, None));
+        listing.begin_again(root.finish(), |_| true);
+        assert_eq!(left(&listing), all);
     }
 
     #[test]

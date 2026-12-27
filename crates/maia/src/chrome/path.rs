@@ -2,6 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use maia_base::names;
 use maia_base::paths;
 use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{El, Icon, Tx};
@@ -257,7 +258,7 @@ fn plain(app: &App, panel: &Panel, room: f32) -> El {
     let words = if app.settings.compact_paths {
         app.short(path)
     } else {
-        path.display().to_string()
+        names::shown(path)
     };
     let text = line(words.clone(), style::TEXT, look.colors.ink).truncate_head();
     let row = rune::row()

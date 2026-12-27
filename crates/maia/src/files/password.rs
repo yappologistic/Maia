@@ -161,7 +161,7 @@ impl App {
                     .iter_mut()
                     .flat_map(crate::panel::Panel::tabs_mut);
                 if let Some(tab) = tabs.find(|it| it.id == tab) {
-                    tab.read_again(rules, shop);
+                    tab.read(rules, shop);
                 }
             }
             Some(After::Open(path)) => self.open_packed(path, tx),

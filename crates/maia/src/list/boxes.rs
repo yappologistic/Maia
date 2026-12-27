@@ -39,11 +39,10 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
     let (chosen, count) = (tab.choice.marks.len(), tab.view.items.len());
     let choose = move |app: &mut App, _: &mut Tx| {
         if let Some(tab) = app.tab_of_mut(panel) {
-            let view = Arc::clone(&tab.view);
             if chosen == count {
                 tab.choice.marks.clear();
             } else {
-                tab.choice.add(&view, 0..count);
+                tab.choose_all();
             }
         }
     };
@@ -97,12 +96,11 @@ fn of(
         .on_drag(move |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
             Phase::Down => {
                 let on = app.box_turned(panel, id);
-                drag.data = if on { 1.0 } else { 0.0 };
+                let path = app.tab_of(panel).and_then(|tab| tab.path_of(id));
+                app.underway.ticking = path.map(|path| (path, on));
             }
-            Phase::Move => {
-                app.boxes_painted(panel, id, [drag.x, drag.y], drag.data > 0.0);
-            }
-            Phase::Up => {}
+            Phase::Move => app.boxes_ticked(panel, id, [drag.x, drag.y]),
+            Phase::Up => app.underway.ticking = None,
         })
         .child(check(look, on, false))
 }
@@ -155,9 +153,11 @@ impl App {
         on
     }
 
-    /// Makes the boxes from that of `first` to the one `x` points right of its corner and `y` below
-    /// it all `on`, or among tiles, where a hand goes across lines, that one alone.
-    fn boxes_painted(&mut self, panel: Id, first: u32, [x, y]: [f32; 2], on: bool) {
+    /// Makes the boxes from the one that was pressed to the one `x` points right of the corner of
+    /// the item `under` and `y` below it all the same, or among tiles, where a hand goes across
+    /// lines, that one alone. The one that was pressed has another number than `under` once the
+    /// folder was read again.
+    fn boxes_ticked(&mut self, panel: Id, under: u32, [x, y]: [f32; 2]) {
         let look = std::rc::Rc::clone(&self.look);
         let Some(panel) = self.panels.get_mut(panel) else {
             return;
@@ -165,8 +165,16 @@ impl App {
         let (id, room) = (panel.id, panel.room);
         let tab = panel.tab_mut();
         let laid = lay(tab, &look, room);
-        let from = tab.view.place(first);
-        let corner = from.and_then(|from| laid.flow.corner(from));
+        let Some((pressed, on)) = &self.underway.ticking else {
+            return;
+        };
+        let first = if tab.path_of(under).as_ref() == Some(pressed) {
+            Some(under)
+        } else {
+            tab.listing.find([pressed.as_path()]).first().copied()
+        };
+        let from = first.and_then(|first| tab.view.place(first));
+        let corner = tab.view.place(under).and_then(|at| laid.flow.corner(at));
         let (Some(from), Some((top, left))) = (from, corner) else {
             return;
         };
@@ -182,7 +190,7 @@ impl App {
         } else {
             from
         };
-        tab.choice.set(&view, from.min(to)..from.max(to) + 1, on);
+        tab.choice.set(&view, from.min(to)..from.max(to) + 1, *on);
         tab.choice.cursor = view.items.get(to).copied();
         if tab.choice.marks.len() != before || tab.choice.cursor != cursor {
             self.choice_moved(id);
