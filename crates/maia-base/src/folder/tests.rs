@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 
@@ -179,10 +179,14 @@ fn two_changes_in_one_moment_are_told_apart_after_a_while() {
     let room = Room::new("moment");
     let folder = Folder::hold(&room.0).unwrap();
     for _ in 0..5 {
+        let begun = Instant::now();
         fs::write(room.0.join("a"), "one").unwrap();
         let new = folder.look(os("a")).unwrap();
-        assert!(!new.unsure_for().is_zero(), "it was written just now");
-        std::thread::sleep(new.unsure_for());
+        let unsure = new.unsure_for();
+        // On a busy computer it can be looked at late.
+        let is_late = begun.elapsed() > STEP / 2;
+        assert!(is_late || !unsure.is_zero(), "it was written just now");
+        std::thread::sleep(unsure);
         let settled = folder.look(os("a")).unwrap();
         assert!(settled.unsure_for().is_zero());
         fs::write(room.0.join("a"), "two").unwrap();
