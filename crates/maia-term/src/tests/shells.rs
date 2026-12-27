@@ -44,14 +44,15 @@ fn a_program_runs_and_ends() {
         "all it said is there by the time it ended"
     );
     // The terminal echoes what is typed, then cat writes it back.
-    let pty = start("/bin/sh", &["-c", "echo $$; exec cat"]);
-    wait_for("its number", || !text(&pty).is_empty());
-    let number = text(&pty);
+    let pty = start("/bin/sh", &["-c", "echo $$ set; exec cat"]);
+    wait_for("its number", || text(&pty).ends_with("set"));
+    let said = text(&pty);
+    let number = said.trim_end_matches(" set");
     pty.send(b"abc\r");
-    wait_for("both", || text(&pty) == format!("{number}\nabc\nabc"));
-    assert!(is_there(&number));
+    wait_for("both", || text(&pty) == format!("{said}\nabc\nabc"));
+    assert!(is_there(number));
     drop(pty);
-    wait_for("it to be hung up and reaped", || !is_there(&number));
+    wait_for("it to be hung up and reaped", || !is_there(number));
     let pty = start(
         "/bin/sh",
         &[
