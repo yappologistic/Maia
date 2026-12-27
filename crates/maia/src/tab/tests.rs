@@ -104,6 +104,87 @@ fn what_was_chosen_is_chosen_again_on_the_way_back() {
     );
 }
 
+/// The drives come from elsewhere, so a tab waits for them as for a disk that answers late.
+fn sets_out(bench: &Bench, tab: &mut Tab) {
+    let drives = Moment::new(place::COMPUTER.into());
+    tab.go(drives, None, &bench.rules, &bench.shop);
+    tab.poll(&bench.rules, &bench.shop);
+}
+
+#[test]
+fn the_last_list_goes_out_of_sight_on_a_long_way() {
+    let bench = Bench::new(&["a", "b"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("b"));
+    sets_out(&bench, &mut tab);
+    assert_eq!((listed(&tab).len(), tab.is_here()), (2, false));
+    let soon = tab.due_in().unwrap();
+    assert!(soon <= Duration::from_millis(250));
+    std::thread::sleep(soon);
+    assert!(tab.poll(&bench.rules, &bench.shop), "it is to be drawn");
+    assert!(tab.view.items.is_empty() && tab.is_here() && tab.is_busy());
+    assert_eq!(tab.due_in(), None);
+    let mut drives = Builder::top();
+    drives.item(b"Disk", &About::made_up(true, 0, None));
+    tab.put(drives.finish());
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["Disk"]);
+    assert_eq!(tab.first(), tab.view.items.first().copied());
+}
+
+#[test]
+fn a_folder_is_there_in_the_frame_after_the_press() {
+    let bench = Bench::new(&["a", "sub/c"]);
+    let mut tab = bench.tab();
+    let goes = |tab: &mut Tab, below: &str| {
+        let to = Moment::new(bench.path(below));
+        tab.go(to, None, &bench.rules, &bench.shop);
+        tab.poll(&bench.rules, &bench.shop);
+        tab.is_here()
+    };
+    // A computer that has a lot to do may take longer once, and hardly every time.
+    assert!((0..50).any(|_| goes(&mut tab, "sub") && goes(&mut tab, "")));
+}
+
+#[test]
+fn a_place_that_was_left_before_it_was_read_is_come_back_to_as_it_was() {
+    let bench = Bench::new(&["a", "b", "sub/c"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("b"));
+    tab.scroll = 40.0;
+    bench.go(&mut tab, "sub");
+    let (rules, shop) = (&bench.rules, &bench.shop);
+    let back = tab.past.back(tab.moment(), 1).unwrap();
+    // On to the drives before any of it is there, soon and after a while.
+    for wait in [0, 300] {
+        tab.arrive(back.clone(), None, rules, shop);
+        std::thread::sleep(Duration::from_millis(wait));
+        if wait > 0 {
+            tab.leave_behind();
+        }
+        let left = tab.moment();
+        assert_eq!((left.cursor, left.scroll), (Some(bench.path("b")), 40.0));
+    }
+}
+
+#[test]
+fn a_long_list_is_not_empty_before_it_is_worked_out() {
+    let names: Vec<String> = (0..=AT_ONCE).map(|at| format!("many/{at}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let bench = Bench::new(&names);
+    let mut tab = bench.tab();
+    sets_out(&bench, &mut tab);
+    std::thread::sleep(Duration::from_millis(250));
+    tab.poll(&bench.rules, &bench.shop);
+    let many = Moment::new(bench.path("many"));
+    tab.go(many, None, &bench.rules, &bench.shop);
+    while tab.view.items.is_empty() {
+        assert!(tab.is_busy());
+        tab.poll(&bench.rules, &bench.shop);
+    }
+    assert_eq!(tab.view.all.files, AT_ONCE as usize + 1);
+}
+
 #[test]
 fn reading_again_keeps_what_is_chosen_and_drops_what_is_gone() {
     let bench = Bench::new(&["a", "b", "c"]);

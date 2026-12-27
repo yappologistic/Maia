@@ -5,7 +5,7 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use maia_base::Wake;
@@ -141,14 +141,19 @@ impl Gather {
 
     /// The next piece, if there is one yet. After the end there is none.
     pub fn take(&mut self) -> Option<Piece> {
+        self.take_within(Duration::ZERO)
+    }
+
+    /// The next piece, if there is one before `patience` is at its end.
+    pub fn take_within(&mut self, patience: Duration) -> Option<Piece> {
         if self.ended {
             return None;
         }
-        let piece = match self.pieces.try_recv() {
+        let piece = match self.pieces.recv_timeout(patience) {
             Ok(piece) => piece,
-            Err(TryRecvError::Empty) => return None,
+            Err(RecvTimeoutError::Timeout) => return None,
             // It could not run to its end; what came is all there is.
-            Err(TryRecvError::Disconnected) => Piece::End { more: false },
+            Err(RecvTimeoutError::Disconnected) => Piece::End { more: false },
         };
         self.ended = matches!(piece, Piece::End { .. });
         Some(piece)

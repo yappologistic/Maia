@@ -8,7 +8,6 @@ use rune::{Mods, Tx};
 
 use crate::app::App;
 use crate::panels::{Edge, Id};
-use crate::place;
 use crate::tab::{Moment, Tab};
 
 /// Files that are being dragged in Maia.
@@ -149,9 +148,7 @@ impl App {
 
     /// What a drag that begins on the item `id` carries.
     fn carries(&self, panel: Id, id: u32) -> Option<Vec<PathBuf>> {
-        let tab = self
-            .tab_of(panel)
-            .filter(|tab| !place::is_drawn(&tab.path))?;
+        let tab = self.tab_of(panel).filter(|tab| !tab.shows_drives())?;
         let paths = if tab.choice.marks.has(id) {
             tab.targets()
         } else {

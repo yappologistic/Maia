@@ -169,7 +169,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
         .max_lines(if bar.is_some() { 1 } else { 2 })
         .align(Align::Center)
         .w_full();
-    let name = app.rename_field(tab, id).unwrap_or(name);
+    let name = app.rename_field(tab, id, true).unwrap_or(name);
     let words = (detail(size) > 0.0).then(|| {
         let column = match tab.settings.sort {
             SortKey::Modified => maia_fs::look::Column::Modified,

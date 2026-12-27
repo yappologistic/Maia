@@ -34,7 +34,8 @@ impl Tab {
     /// How long until [`Tab::poll`] has to be called again though nothing wakes it.
     pub fn due_in(&self) -> Option<Duration> {
         let waits = self.stale && self.building.is_none();
-        waits.then(|| PACE.max(self.took * 4).saturating_sub(self.built.elapsed()))
+        let list = waits.then(|| PACE.max(self.took * 4).saturating_sub(self.built.elapsed()));
+        list.into_iter().chain(self.stays_for()).min()
     }
 
     /// Everything the list depends on.
