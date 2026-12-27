@@ -41,6 +41,7 @@ use again::Again;
 pub use choice::{Choice, Reach, Step};
 use coming::Coming;
 use made::Awaited;
+pub use made::Held;
 use marks::InTree;
 pub use past::{Moment, Past};
 use tree::Deep;
