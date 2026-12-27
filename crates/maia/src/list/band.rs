@@ -1,5 +1,8 @@
 //! The rubber band: a drag over the list that chooses what it touches.
 
+use std::path::PathBuf;
+
+use maia_fs::listing::Listing;
 use maia_fs::marks::Marks;
 use maia_ui::Look;
 use rune::{Drag, El, Phase, Tx};
@@ -25,25 +28,46 @@ pub struct Band {
     from: [f32; 2],
     /// Where the pointer is, from the top left of what is seen of it.
     at: [f32; 2],
-    /// What was chosen before and stays so, by the numbers of that reading of the folder.
-    before: Marks,
-    reading: u64,
+    /// What was chosen before and stays so.
+    before: Before,
     /// Whether it has begun: a press that barely moves is a press.
     begun: bool,
     /// Where the list is in the window.
     corner: [f32; 2],
 }
 
-impl Band {
-    /// The folder of `tab` may have been read again, and its items have other numbers then. What
-    /// is chosen in it now was put over by name, and holds what was chosen before.
-    fn follow(&mut self, tab: &Tab) {
-        if self.reading != tab.reads() && !self.before.is_empty() {
-            self.before = tab.choice.marks.clone();
+/// What was chosen when a band began, in the folder as it was then.
+#[derive(Clone, Debug)]
+struct Before {
+    listing: Listing,
+    chosen: Marks,
+    /// The same items as they are numbered in a later reading of the folder, and in which.
+    now: Marks,
+    reading: u64,
+}
+
+impl Before {
+    fn new(tab: &Tab, chosen: Marks) -> Self {
+        Self {
+            listing: tab.listing.clone(),
+            now: chosen.clone(),
+            chosen,
+            reading: tab.reads(),
         }
-        self.reading = tab.reads();
     }
 
+    /// Those of them that `tab` lists now.
+    fn in_tab(&mut self, tab: &Tab) -> Marks {
+        if self.reading != tab.reads() {
+            let paths: Vec<_> = self.chosen.iter().filter_map(|id| self.listing.path(id)).collect();
+            let found = tab.listing.find(paths.iter().map(PathBuf::as_path));
+            (self.now, self.reading) = (found.into_iter().collect(), tab.reads());
+        }
+        self.now.clone()
+    }
+}
+
+impl Band {
     /// The band over everything listed: left, top, right, bottom.
     fn reach(&self, scroll: [f32; 2]) -> [f32; 4] {
         let to = [self.at[0] + scroll[0], self.at[1] + scroll[1]];
@@ -120,17 +144,16 @@ impl App {
             };
             let scroll = scroll_of(tab, &app.look);
             let at = [pointer[0] - x, pointer[1] - y];
-            let keep = mods.cmd || mods.shift;
+            let chosen = if mods.cmd || mods.shift {
+                tab.choice.marks.clone()
+            } else {
+                Marks::new()
+            };
             app.underway.band = Some(Band {
                 panel,
                 from: [at[0] + scroll[0], at[1] + scroll[1]],
                 at,
-                before: if keep {
-                    tab.choice.marks.clone()
-                } else {
-                    Marks::new()
-                },
-                reading: tab.reads(),
+                before: Before::new(tab, chosen),
                 begun: false,
                 corner: [x, y],
             });
@@ -157,7 +180,11 @@ impl App {
         };
         let room = panel.room;
         let tab = panel.tab_mut();
-        band.follow(tab);
+        if tab.listing.root() != band.before.listing.root() {
+            // It was drawn over other files.
+            self.underway.band = None;
+            return;
+        }
         let laid = lay(tab, &self.look, room);
         let [left, top, right, bottom] = band.reach(scroll_of(tab, &self.look));
         let [above, before] = laid.inset;
@@ -173,7 +200,7 @@ impl App {
             )
         };
         let touched = laid.flow.touched(across, down.map(f64::from));
-        tab.choice.marks = band.before.clone();
+        tab.choice.marks = band.before.in_tab(tab);
         let view = std::sync::Arc::clone(&tab.view);
         for places in touched {
             tab.choice.add(&view, places);
@@ -189,8 +216,7 @@ impl App {
             return;
         };
         if cancelled && band.begun {
-            band.follow(tab);
-            tab.choice.marks = band.before;
+            tab.choice.marks = band.before.in_tab(tab);
         }
     }
 
