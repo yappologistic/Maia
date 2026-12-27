@@ -499,7 +499,7 @@ fn usage(app: &App, tab: &Tab, id: u32, ink: rune::Color) -> Option<El> {
         .filter(|item| !item.is_folder())
         .map(|item| item.size());
     let bytes = own.or_else(|| Some(facts.total(&|| path.clone())?.size))?;
-    let all = facts.total(&|| tab.path.clone())?.size;
+    let all = facts.total(&|| tab.listing.root().to_path_buf())?.size;
     Some(maia_ui::meter(&app.look, share(bytes, all), c.accent))
 }
 

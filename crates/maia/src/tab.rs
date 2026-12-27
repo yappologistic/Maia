@@ -28,7 +28,7 @@ use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::query::Filter;
 use maia_fs::smart::{Skip, SmartFolder};
 use maia_fs::tags::Tags;
-use maia_fs::view::{Pick, View};
+use maia_fs::view::{Count, Pick, View};
 use maia_ops::archive::Lock;
 use rune::{Live, TextEdit};
 
@@ -218,6 +218,8 @@ pub struct Tab {
     building: Option<Building>,
     /// What was read and is not listed yet.
     coming: Option<Coming>,
+    /// Since when it is on the way to a place, with the list of the last one still in sight.
+    way: Option<Instant>,
     /// Something `view` depends on has changed.
     stale: bool,
     /// The filter has, and `view` is not of it yet.
@@ -293,6 +295,7 @@ impl Tab {
             deep: Deep::default(),
             building: None,
             coming: None,
+            way: None,
             stale: false,
             sifts: false,
             built: Instant::now(),
@@ -353,6 +356,7 @@ impl Tab {
             || self.branches.waiting() > 0
             || self.deep.is_going()
             || self.coming.is_some()
+            || self.building.is_some() && self.view.all == Count::default()
             || self.inside.as_ref().is_some_and(Inside::is_busy)
     }
 
@@ -385,6 +389,12 @@ impl Tab {
 
     /// The place as it is now, to come back to.
     pub fn moment(&self) -> Moment {
+        if let Some(restore) = &self.restore
+            && (!self.is_here() || self.listing.is_empty())
+        {
+            // Nothing of it was seen yet, so it is still to be as it was left before.
+            return restore.clone();
+        }
         Moment {
             path: self.path.clone(),
             cursor: self.cursor_path(),
@@ -417,11 +427,8 @@ impl Tab {
         shop: &Workshop,
     ) {
         self.wear(view);
-        self.trips += 1;
+        self.set_out();
         self.path.clone_from(&to.path);
-        if !self.is_here() {
-            self.choice = Choice::default();
-        }
         // The keyboard goes with the list, which is what goes there.
         self.stand = match (self.stand, &self.page) {
             (Stand::Aside | Stand::AsideWithKeys, Some(page)) if page.goes_along(&to.path) => {
@@ -439,7 +446,6 @@ impl Tab {
         (self.contents, self.inside) = (None, None);
         self.limited = None;
         self.carry_status();
-        self.choice.start_at_first(to.cursor.is_none());
         self.restore = Some(to);
         self.read(rules, shop);
     }
@@ -461,7 +467,7 @@ impl Tab {
 
     /// Shows what `smart` finds in place of what the tab shows, without a step to go back.
     pub fn look_for(&mut self, smart: SmartFolder, rules: &Rules, shop: &Workshop) {
-        self.trips += 1;
+        self.set_out();
         self.path.clone_from(&smart.root);
         let now = maia_base::time::now();
         self.rank = smart.tag.is_empty().then(|| {
@@ -476,7 +482,6 @@ impl Tab {
         self.filter = TextEdit::default();
         self.wanted = Arc::default();
         (self.contents, self.inside) = (None, None);
-        self.choice.start_at_first(true);
         self.restore = Some(Moment::new(self.path.clone()));
         self.read(rules, shop);
     }
@@ -493,11 +498,12 @@ impl Tab {
         self.again = Again::default();
         self.branches = Branches::new(shop.wake.clone());
         if place::is_drawn(&self.path) {
-            self.reading = if place::is_computer(&self.path) {
-                Reading::Drives
+            if place::is_computer(&self.path) {
+                self.reading = Reading::Drives;
             } else {
-                Reading::Done
-            };
+                self.reading = Reading::Done;
+                self.show(Listing::new(&self.path));
+            }
             return;
         }
         if self.flat {
@@ -599,7 +605,7 @@ impl Tab {
         self.take_read(shop);
         self.take_again(rules, shop);
         self.take_branches();
-        let mut changed = self.poll_inside(rules, shop);
+        let mut changed = self.poll_inside(rules, shop) | self.leave_behind();
         if let Some(building) = &self.building
             && let Ok((view, took)) = building.answer.try_recv()
         {
@@ -700,7 +706,7 @@ impl Tab {
     /// in sight, which can be long on a slow disk. Nothing in there is chosen any more, and only
     /// the mouse chooses anew: a key is meant for the files one goes to.
     pub fn is_here(&self) -> bool {
-        self.listing.root() == self.path
+        self.way.is_none()
     }
 
     /// Whether what is listed are the drives, also on the way elsewhere.
