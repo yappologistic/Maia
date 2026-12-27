@@ -58,10 +58,6 @@ enum Line {
     Weak(usize),
 }
 
-pub(super) fn open(app: &mut App) {
-    open_with(app, "");
-}
-
 /// Opens it with `text` typed already.
 pub(super) fn open_with(app: &mut App, text: &str) {
     let home = app.engines.around.folders.home.clone();

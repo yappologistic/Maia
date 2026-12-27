@@ -250,6 +250,12 @@ impl Known {
         known.map(|(total, _)| total)
     }
 
+    /// Takes in the total of a folder that is on no disk, such as one in an archive.
+    pub fn told(&self, path: PathBuf, total: Total) {
+        self.0.change().put(path, total, true);
+        self.0.tell();
+    }
+
     /// Changes whenever a total came or was forgotten.
     pub fn generation(&self) -> u64 {
         self.0.generation.load(Ordering::Relaxed)

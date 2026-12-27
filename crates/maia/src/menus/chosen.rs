@@ -33,7 +33,7 @@ pub struct Chosen {
 impl Chosen {
     /// What is chosen in `tab`, else what the keyboard is at.
     pub fn of(tab: &Tab) -> Self {
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         let first = ids.iter().take(LOOKED).filter_map(|id| {
             let item = tab.item(*id)?;
             Some(One {

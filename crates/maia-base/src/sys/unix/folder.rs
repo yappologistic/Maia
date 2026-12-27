@@ -17,6 +17,7 @@ use rustix::fs::{
 use super::super::system::attributes;
 use super::super::system::folder::{self as system, LOOK};
 use super::disk::{is_beyond, rename_new_at};
+use crate::files::Attributes;
 use crate::folder::{About, Id, Kind, Medium};
 
 /// An open folder.
@@ -204,10 +205,9 @@ impl Folder {
         Ok(())
     }
 
-    /// Gives it what the disk keeps of `from` besides names, dates and rights. `moved` when it
-    /// takes its place, and is no copy.
-    pub fn copy_attributes(&self, from: &Self, moved: bool) {
-        attributes::copy(from.as_fd(), self.as_fd(), moved);
+    /// Gives it what the disk keeps of `from` besides names, dates and rights.
+    pub fn copy_attributes(&self, from: &Self, which: Attributes) {
+        attributes::copy(from.as_fd(), self.as_fd(), which);
     }
 
     /// Gives it the dates of another.

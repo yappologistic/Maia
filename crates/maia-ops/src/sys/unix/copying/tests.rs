@@ -105,7 +105,7 @@ fn what_is_cut_off_a_file_with_holes_does_not_become_zeros() {
     for (hashed, kernel) in [(false, true), (false, false), (true, true)] {
         let mut file = File::create(f.path("disk.img")).unwrap();
         file.seek(io::SeekFrom::Start(4 << 20)).unwrap();
-        file.write_all(&[7; 1 << 20]).unwrap();
+        file.write_all(&vec![7; 1 << 20]).unwrap();
         let from = File::open(f.path("disk.img")).unwrap();
         let about = About::of(&from).unwrap();
         file.set_len(4 << 20 | 5).unwrap();

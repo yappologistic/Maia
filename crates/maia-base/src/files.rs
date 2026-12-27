@@ -311,10 +311,25 @@ pub fn new_private_folder(path: &Path) -> io::Result<()> {
     disk::new_private_folder(path)
 }
 
+/// Which of the things that a disk keeps of a file besides its bytes, name, dates and rights go to
+/// another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attributes {
+    /// All of them, for one that takes its place.
+    All,
+    /// Those that a copy has: not the system's policy and not the moment it was made. A copy out
+    /// of `~/.ssh` that kept its `SELinux` label could be refused to the program that reads it in
+    /// its new place, so it is labelled for the folder it lands in, as with `cp`.
+    OfACopy,
+    /// What people and programs wrote on it, for one whose owner or group is another: an access
+    /// list was meant for those.
+    Tags,
+}
+
 /// Gives `to` what the disk keeps of `from` besides its bytes, name, dates and rights: tags, and
-/// where it came from. `moved` when it takes its place, and is no copy.
-pub fn copy_attributes(from: &File, to: &File, moved: bool) {
-    disk::copy_attributes(from, to, moved);
+/// where it came from. What the disk of `to` cannot keep is left behind.
+pub fn copy_attributes(from: &File, to: &File, which: Attributes) {
+    disk::copy_attributes(from, to, which);
 }
 
 /// Opens the file at `path` so that reading it asks the disk: what is in memory would only say

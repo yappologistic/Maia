@@ -2,7 +2,7 @@
 //! and how a row of it looks.
 
 use maia_fs::fuzzy::Needle;
-use maia_ui::{Inks, Look, hint, line, live_text, style};
+use maia_ui::{Inks, Look, line, live_text, style, words};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
@@ -186,15 +186,6 @@ pub fn status(look: &Look, words: impl Into<String>) -> El {
         .min_w(0.0)
 }
 
-/// What keys do, for the right of the foot; nothing in a window that is too narrow.
-pub fn hints(look: &Look, wide: f32, hints: &[(&[&str], &str)]) -> Vec<El> {
-    if wide < NARROW {
-        return Vec::new();
-    }
-    let hints = hints.iter().map(|(keys, does)| hint(look, keys, does));
-    hints.collect()
-}
-
 /// Words in place of the rows.
 pub fn nothing(look: &Look, words: &str) -> El {
     rune::row()
@@ -203,6 +194,14 @@ pub fn nothing(look: &Look, words: &str) -> El {
         .px(18.0)
         .center()
         .child(line(words, style::TEXT, look.colors.quiet))
+}
+
+/// Words that may take a few lines, in place of the rows.
+pub fn nothing_long(look: &Look, why: &str) -> El {
+    let why = words(why, style::TEXT, look.colors.quiet)
+        .max_w(420.0)
+        .align(rune::Align::Center);
+    rune::row().w_full().px(24.0).py(36.0).center().child(why)
 }
 
 /// Words in place of the rows of [`rows_alone`]. They have the keyboard until rows come, so that

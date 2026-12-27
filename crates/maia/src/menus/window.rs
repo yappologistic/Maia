@@ -229,17 +229,11 @@ impl App {
             .command(self, Command::AddressBar, Some(sign(Command::AddressBar)))
             .line(
                 Item::act("Short Path").turned(self.settings.compact_paths),
-                |app, _| {
-                    app.settings.compact_paths = !app.settings.compact_paths;
-                    app.keep_settings();
-                },
+                |app, _| app.change(|settings| &mut settings.compact_paths),
             )
             .line(
                 Item::act("Folders as Buttons").turned(self.settings.breadcrumbs),
-                |app, _| {
-                    app.settings.breadcrumbs = !app.settings.breadcrumbs;
-                    app.keep_settings();
-                },
+                |app, _| app.change(|settings| &mut settings.breadcrumbs),
             );
         self.open_menu(lines, None, tx);
     }
@@ -248,31 +242,24 @@ impl App {
     pub fn way_menu(&mut self, id: Id, back: bool, tx: &mut Tx) {
         self.panels.focus(id);
         let Some(tab) = self.tab_of(id) else { return };
-        let way: Vec<PathBuf> = if back {
-            tab.past
-                .behind()
-                .take(WAY)
-                .map(|it| it.path.clone())
-                .collect()
+        let way: Vec<Moment> = if back {
+            tab.past.behind().take(WAY).cloned().collect()
         } else {
-            tab.past
-                .ahead()
-                .take(WAY)
-                .map(|it| it.path.clone())
-                .collect()
+            tab.past.ahead().take(WAY).cloned().collect()
         };
         let mut lines = Lines::new();
-        for (at, path) in way.iter().enumerate() {
-            lines.line(self.place_item(path), move |app, _| {
+        for (at, step) in way.iter().enumerate() {
+            lines.line(self.step_item(step), move |app, _| {
                 app.travel(id, back, at + 1);
             });
         }
-        let recent = self.saved.recents.iter().filter(|path| !way.contains(path));
+        let recent = self.saved.recents.iter();
+        let recent = recent.filter(|path| !way.iter().any(|step| step.path == **path));
         let recent: Vec<PathBuf> = recent.take(RECENT).cloned().collect();
         if !recent.is_empty() && self.settings.tracks_recents() {
             lines.rule().head("Recent");
             for path in recent {
-                lines.line(self.place_item(&path), move |app, _| {
+                lines.line(self.step_item(&Moment::new(path.clone())), move |app, _| {
                     app.go_or_show(id, path.clone());
                 });
             }
@@ -287,11 +274,12 @@ impl App {
     }
 
     /// A line that stands for a place: its name, and the folder it is in.
-    fn place_item(&self, path: &std::path::Path) -> Item {
-        let above = path.parent().filter(|_| !place::is_drawn(path));
+    fn step_item(&self, step: &Moment) -> Item {
+        let is_folder = step.smart.is_none() && !place::is_drawn(&step.path);
+        let above = step.path.parent().filter(|_| is_folder);
         let above = above.map(|above| self.name_of_path(above));
-        Item::act(self.name_of_path(path))
-            .signed(self.icon_of_path(path))
+        Item::act(self.name_of(step))
+            .signed(self.icon_of_place(&step.path, step.smart.as_ref()))
             .noted(above.unwrap_or_default())
     }
 

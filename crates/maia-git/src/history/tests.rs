@@ -378,7 +378,7 @@ fn lists_come_back_as_they_were_left() {
         before,
         "a branch has moved"
     );
-    browser.reload();
+    browser.reload(1);
     assert!(
         !browser.log().is_empty(),
         "the list went before the new one came"
@@ -388,4 +388,18 @@ fn lists_come_back_as_they_were_left() {
     browser.show_everything();
     settle(&mut browser, |b| !b.log().is_empty());
     assert_eq!(browser.log().get(0).unwrap().subject(), "Newest");
+}
+
+#[test]
+fn a_list_that_is_read_again_goes_as_far_as_the_one_before() {
+    let at = Fixture::new();
+    at.import(many(600));
+    let mut browser = Browser::open(&at.repository(), None, &Wake::none());
+    browser.reload(400);
+    settle(&mut browser, |b| !b.is_reloading());
+    assert!(browser.log().len() >= 400, "{}", browser.log().len());
+    // There are not that many.
+    browser.reload(4_000);
+    settle(&mut browser, |b| !b.is_reloading());
+    assert_eq!(browser.log().len(), 600);
 }

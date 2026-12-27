@@ -1,8 +1,8 @@
 //! The search in what the terminal printed: its field in the head, and what it does.
 
 use maia_term::Search;
-use maia_ui::{IconButton, TextField, icons, line, style};
-use rune::{El, TextEdit, Tx};
+use maia_ui::{IconButton, TextField, icons, line, style, to_be_replaced};
+use rune::{El, Tx};
 
 use super::{FIND, Terminal};
 use crate::app::App;
@@ -21,9 +21,7 @@ impl App {
         if let Some(chosen) = chosen {
             search.set_query(chosen);
         }
-        let mut edit = TextEdit::new(search.query());
-        (edit.anchor, edit.focus) = (0, edit.text.len());
-        self.terminal.find = Some(edit);
+        self.terminal.find = Some(to_be_replaced(search.query()));
         self.terminal.stale = true;
         tx.focus_when_shown(FIND, false);
     }
@@ -38,7 +36,7 @@ impl App {
     }
 
     /// What is searched for was changed.
-    pub(super) fn terminal_query(&mut self) {
+    fn terminal_query(&mut self) {
         let Terminal { shells, find, .. } = &mut self.terminal;
         if let (Some(shell), Some(edit)) = (shells.shown(), find) {
             shell
@@ -67,17 +65,13 @@ pub(super) fn field(app: &App, alone: bool, steps: bool) -> El {
     let shell = app.terminal.shells.front();
     let found = shell.and_then(|shell| shell.search.as_ref());
     let none = found.is_none_or(|search| search.matches().is_empty());
-    let count = found
-        .filter(|search| !search.query().is_empty())
-        .map(|search| {
-            line(
-                search.count(),
-                style::SMALL,
-                if none { c.danger } else { c.quiet },
-            )
+    let count = found.filter(|search| !search.query().is_empty());
+    let count = count.map(|search| {
+        let ink = if none { c.danger } else { c.quiet };
+        line(search.count(), style::SMALL, ink)
             .key("terminal/count")
             .role("status")
-        });
+    });
     let step = |key: &str, icon, label: &str, forward: bool| {
         IconButton::new(look, format!("terminal/{key}"), icon, label)
             .size(24.0)

@@ -173,6 +173,11 @@ pub fn switch(event: &KeyEvent) -> Option<String> {
     held.then(|| letter.to_lowercase())
 }
 
+/// Whether a key asks for the menu of what the keyboard is at.
+pub fn asks_for_menu(event: &KeyEvent) -> bool {
+    event.key == Heard::ContextMenu || event.key == Heard::Function(10) && event.mods.shift
+}
+
 /// Whether no key is held but Shift.
 pub fn plain(mods: Mods) -> bool {
     !(mods.cmd || mods.ctrl || mods.alt)

@@ -407,7 +407,7 @@ pub(super) fn seconds(told: &str) -> Option<i64> {
         return None;
     }
     let clock = |from| part(from, from + 2).unwrap_or(0);
-    let days = maia_base::time::day_of(year, month, day);
+    let days = time::day_of(year, month, day);
     Some(days * 86_400 + clock(11) * 3600 + clock(14) * 60 + clock(17))
 }
 

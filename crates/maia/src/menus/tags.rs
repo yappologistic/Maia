@@ -24,7 +24,7 @@ impl App {
         }
         let tags = &self.engines.tags;
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         let paths = tab.paths(ids.into_iter().take(LOOKED));
         let on = |tag: &str| paths.iter().all(|path| tags.has(path, tag));
         let mut offer = |tag: &str| {

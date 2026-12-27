@@ -8,12 +8,13 @@ use maia_ui::{Look, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
 use super::{
-    Flow, Laid, Line, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place, sign_of,
-    tells_what_is_seen,
+    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
+    sign_of, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::inspect::hand;
 use crate::panel::Panel;
+use crate::tab::Tab;
 
 const EDGE: f32 = 8.0;
 /// Around the picture in its tile, and between it and the name.
@@ -116,6 +117,22 @@ pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
     )
 }
 
+/// Where the sign of the item `id` of `tab` is in the list, which has `room`, and how large.
+pub fn sign_at(tab: &Tab, look: &Look, id: u32, room: [f32; 2]) -> Option<([f32; 2], f32)> {
+    let Mode::Tiles(size) = tab.mode() else {
+        return None;
+    };
+    let laid = lay(&tab.view, look, size, room);
+    let (down, across) = laid.flow.corner(tab.view.place(id)?)?;
+    let left = EDGE + across + (laid.sizes.wide - size) / 2.0;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "what is on screen is near the scroll offset"
+    )]
+    let top = (down - f64::from(tab.scroll)) as f32 + EDGE + INSIDE;
+    Some(([left, top], size))
+}
+
 fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let high = laid.flow.line_height(at);
@@ -192,7 +209,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     });
     let picture = sign_of(app, tab, id, &item, size);
     let body = rune::col()
-        .key(item_key(id))
+        .key(item_key(tab.id, id))
         .size(wide, high)
         .px(INSIDE)
         .pt(INSIDE)
@@ -209,14 +226,11 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
         )
         .children(boxes::at_corner(app, panel.id, tab, id, &item));
     let body = if item.is_folder() && tab.is_real() {
-        let (panel, sign) = (panel.id, [(wide - size) / 2.0, INSIDE]);
         hand::comes_out_of(
             body,
             hand::Folder {
-                panel,
+                panel: panel.id,
                 id,
-                sign,
-                size,
             },
         )
     } else {

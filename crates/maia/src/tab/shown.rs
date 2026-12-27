@@ -10,12 +10,10 @@ use maia_base::work::Cancel;
 use maia_fs::look::{Column, GroupBy, SortKey};
 use maia_fs::query::Filter;
 use maia_fs::view::{Ask, Shape, build};
-
 use rune::TextEdit;
 
+use super::{AT_ONCE, Building, Glance, Moment, PACE, Reading, Rules, Tab, Workshop};
 use crate::list::Mode;
-
-use super::{AT_ONCE, Building, Glance, PACE, Reading, Rules, Tab, Workshop};
 
 impl Tab {
     /// Whether what is known of files, and not only their names, decides the order.
@@ -44,19 +42,7 @@ impl Tab {
         let all = self.inside.is_some() && self.contents.is_none() && !self.wanted.words.is_empty();
         Ask {
             partial: !matches!(self.reading, Reading::Done),
-            shape: if self.is_tree() {
-                Shape::Tree(Arc::clone(&self.open))
-            } else if self
-                .smart
-                .as_ref()
-                .is_some_and(|smart| smart.id == maia_fs::smart::TIMELINE)
-            {
-                Shape::Timeline
-            } else if self.flat {
-                Shape::Flat
-            } else {
-                Shape::Folder
-            },
+            shape: self.shape(),
             settings: self.settings.clone(),
             rank: self.rank.clone().filter(|_| self.smart.is_some()),
             filter: if all {
@@ -76,6 +62,19 @@ impl Tab {
             closed: Arc::clone(&self.closed),
             facts: Arc::clone(&rules.facts),
             ..Ask::new(self.newest().clone())
+        }
+    }
+
+    fn shape(&self) -> Shape {
+        let smart = self.smart.as_ref().map(|smart| smart.id);
+        if self.is_tree() {
+            Shape::Tree(Arc::clone(&self.open))
+        } else if smart == Some(maia_fs::smart::TIMELINE) {
+            Shape::Timeline
+        } else if self.flat {
+            Shape::Flat
+        } else {
+            Shape::Folder
         }
     }
 
@@ -152,6 +151,20 @@ impl Tab {
         }
     }
 
+    /// Lists the files at any depth in place of the folder, or the folder again. That is a step on
+    /// the way back, or the one back when it was the last.
+    pub fn flip_flat(&mut self, rules: &Rules, shop: &Workshop) {
+        let (now, flat) = (self.moment(), !self.flat);
+        let returns =
+            |last: &Moment| last.path == self.path && last.flat == flat && last.smart.is_none();
+        if self.past.behind().next().is_some_and(returns) {
+            self.past.back(now, 1);
+        } else {
+            self.past.leave(now);
+        }
+        self.set_flat(flat, rules, shop);
+    }
+
     /// Shows items in this size, from rows at 0 to the largest pictures at 1.
     pub fn set_zoom(&mut self, zoom: f32) {
         let was = self.mode();
@@ -191,6 +204,17 @@ impl Tab {
         if !closed.remove(label) {
             closed.insert(label.to_owned());
         }
+        self.refresh();
+    }
+
+    /// Folds every group, or opens them all.
+    pub fn fold_groups(&mut self, close: bool) {
+        self.closed = if close {
+            let labels = self.view.groups.iter().map(|group| group.label.clone());
+            Arc::new(labels.collect())
+        } else {
+            Arc::default()
+        };
         self.refresh();
     }
 

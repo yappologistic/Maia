@@ -39,7 +39,10 @@ fn a_place_is_found_by_its_name_wherever_it_is_known_from() {
     stage.app().saved.bookmarks = vec![holiday.clone()];
     stage.press("ctrl p");
     stage.write("hol");
-    assert_eq!(rows(&stage), ["holiday"]);
+    assert_eq!(
+        rows(&stage),
+        ["holiday", "Search your home folder for “hol”"]
+    );
     stage.press("enter");
     assert_eq!(stage.app().tab().path, holiday);
     assert!(stage.app().over.dialog.is_none());
@@ -157,7 +160,7 @@ fn an_address_is_connected_to() {
     stage.write("smb://nas/media");
     if !can::NETWORK_PLACES {
         assert!(!stage.shows("Press Enter to connect"));
-        assert!(stage.shows("No place matches"));
+        assert!(stage.shows("Search your home folder"));
         return;
     }
     assert!(stage.shows("Press Enter to connect"));

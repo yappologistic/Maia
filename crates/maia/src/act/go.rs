@@ -1,6 +1,7 @@
 //! Commands that go somewhere.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_config::Command;
@@ -15,8 +16,8 @@ use crate::place;
 use crate::start::{gathered, shown};
 use crate::tab::Moment;
 
-/// Tabs opened at once. More are a slip of the hand.
-const TABS: usize = 30;
+/// What is opened at once. More is a slip of the hand.
+const MOST: usize = 30;
 /// How long a window that opens waits to hear whether its places are files. Every disk that is
 /// there says so long before.
 const ANSWERS: Duration = Duration::from_millis(150);
@@ -25,7 +26,7 @@ impl App {
     pub(super) fn run_go(&mut self, command: Command, tx: &mut Tx) -> bool {
         let id = self.panels.active();
         match command {
-            Command::Back => self.go_back(id),
+            Command::Back => self.travel(id, true, 1),
             Command::Forward => self.travel(id, false, 1),
             Command::Up => self.go_up(id),
             Command::Home => {
@@ -38,13 +39,13 @@ impl App {
             Command::AddressBar => self.edit_path(id, tx),
             Command::Activate if self.pick_enter(tx) => {}
             Command::Activate => {
-                let view = std::sync::Arc::clone(&self.tab().view);
-                let mut targets = self.tab().choice.targets(&view);
-                targets.extend(self.tab().first());
+                let tab = self.tab();
+                let mut targets = tab.meant();
+                targets.extend(tab.first());
                 self.open_items(id, &targets, tx);
             }
             Command::OpenInNewTab => {
-                for place in self.places_chosen(TABS) {
+                for place in self.places_chosen(MOST) {
                     self.new_tab(id, place, false);
                 }
             }
@@ -57,16 +58,15 @@ impl App {
         true
     }
 
-    /// The place that Back, Forward or Up leads to from what the panel `id` shows. The first way
-    /// out of the list of everything below a folder is the folder itself.
-    pub fn leads(&self, id: Id, way: Command) -> Option<PathBuf> {
+    /// What Back, Forward or Up leads to from what the panel `id` shows. Up from the list of
+    /// everything below a folder is the folder itself.
+    pub fn leads(&self, id: Id, way: Command) -> Option<Moment> {
         let tab = self.tab_of(id)?;
-        let flat = (tab.flat && tab.smart.is_none()).then(|| tab.path.clone());
-        let is = |moment: &Moment| moment.path.clone();
         match way {
-            Command::Forward => tab.past.ahead().next().map(is),
-            Command::Up => flat.or_else(|| self.above(id)),
-            _ => flat.or_else(|| tab.past.behind().next().map(is)),
+            Command::Back => tab.past.behind().next().cloned(),
+            Command::Forward => tab.past.ahead().next().cloned(),
+            _ if tab.flat => Some(Moment::new(tab.path.clone())),
+            _ => Some(Moment::at(self.above(id)?, tab.path.clone())),
         }
     }
 
@@ -91,35 +91,9 @@ impl App {
 
     /// Goes to the folder above, with the one that was left chosen in it.
     pub fn go_up(&mut self, id: Id) {
-        if self.unflatten(id) {
-            return;
+        if let Some(to) = self.leads(id, Command::Up) {
+            self.go(id, to);
         }
-        let Some(above) = self.above(id) else { return };
-        let Some(from) = self.tab_of(id).map(|tab| tab.path.clone()) else {
-            return;
-        };
-        self.go(id, Moment::at(above, from));
-    }
-
-    /// Goes back one step. What lies below a folder is no place of its own: from there the way
-    /// back begins with the folder. A smart folder was opened from somewhere, and goes back there.
-    fn go_back(&mut self, id: Id) {
-        let leads =
-            |tab: &crate::tab::Tab| tab.smart.is_some() && tab.past.behind().next().is_some();
-        if self.tab_of(id).is_some_and(leads) || !self.unflatten(id) {
-            self.travel(id, true, 1);
-        }
-    }
-
-    /// Lists the folder itself again in place of everything below it. False when it did already.
-    fn unflatten(&mut self, id: Id) -> bool {
-        let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
-        let Some(tab) = self.tab_of_mut(id).filter(|tab| tab.flat) else {
-            return false;
-        };
-        tab.set_flat(false, &rules, &shop);
-        self.rewatch();
-        true
     }
 
     fn refresh(&mut self, id: Id) {
@@ -136,7 +110,7 @@ impl App {
     pub fn places_chosen(&self, most: usize) -> Vec<Moment> {
         let tab = self.tab();
         let mut places: Vec<Moment> = Vec::new();
-        for id in tab.choice.targets(&tab.view) {
+        for id in tab.meant() {
             let (Some(item), Some(path)) = (tab.item(id), tab.path_of(id)) else {
                 continue;
             };
@@ -200,7 +174,7 @@ impl App {
     /// The folders that are chosen, or the one that is shown when nothing else is.
     pub(super) fn to_bookmark(&self) -> Vec<PathBuf> {
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
+        let ids = tab.meant();
         let folders = ids
             .iter()
             .filter(|id| tab.item(**id).is_some_and(|item| item.is_folder()));
@@ -218,49 +192,36 @@ impl App {
     }
 
     /// Opens items: folders here, or in tabs when there are several, and files with their
-    /// programs. Thirty at most: more are a slip of the hand.
+    /// programs.
     pub fn open_items(&mut self, panel: Id, ids: &[u32], tx: &mut Tx) {
-        const MOST: usize = 30;
         let Some(tab) = self.tab_of(panel) else {
             return;
         };
-        let (mut folders, mut files) = (Vec::new(), Vec::new());
-        let one = ids.first().filter(|_| ids.len() == 1);
-        let item = one.and_then(|id| tab.item(*id));
-        if tab.is_real() && item.is_some_and(|item| crate::files::runs(&item)) {
-            let program = tab.paths(one.copied()).remove(0);
+        if let [one] = ids
+            && tab.is_real()
+            && tab.item(*one).is_some_and(|item| crate::files::runs(&item))
+            && let Some(program) = tab.path_of(*one)
+        {
             return self.ask_run(&program);
         }
-        for id in ids.iter().take(MOST) {
-            let (Some(item), Some(path)) = (tab.item(*id), tab.path_of(*id)) else {
-                continue;
-            };
-            if item.is_folder() || tab.is_archive(&item) {
-                folders.push(path);
-            } else {
-                files.push(path);
-            }
-        }
         let is_packed = tab.archive.is_some();
+        let opens_here = |id: &u32| {
+            let item = tab.item(*id);
+            item.is_some_and(|item| item.is_folder() || tab.is_archive(&item))
+        };
+        let few = ids.iter().copied().take(MOST);
+        let (folders, files): (Vec<u32>, Vec<u32>) = few.partition(opens_here);
+        let (folders, files) = (tab.paths(folders), tab.paths(files));
         if ids.len() > MOST {
             self.notices.say(format!("Opened the first {MOST}"));
         }
-        let mods = tx.mods();
-        let apart = self.settings.open_folders_new_tab || folders.len() > 1 || mods.cmd;
-        for (at, folder) in folders.into_iter().enumerate() {
-            let to = Moment::new(folder);
-            if apart {
-                self.new_tab(panel, to, at == 0);
-            } else {
-                self.go(panel, to);
-            }
-        }
+        self.open_folders(panel, folders, tx.mods().cmd);
         if let ([_], [id]) = (files.as_slice(), ids)
             && self.settings.picture_viewer
             && !is_packed
             && self.is_picture(panel, *id)
         {
-            self.saved_recent(&files);
+            self.note_opened(&files);
             self.view_from(panel, Some(*id));
         } else if is_packed {
             for file in files {
@@ -271,13 +232,26 @@ impl App {
         }
     }
 
+    /// Opens `folders` in the panel `id`, or in tabs of it: `apart`, or when there are several.
+    fn open_folders(&mut self, id: Id, folders: Vec<PathBuf>, apart: bool) {
+        let apart = apart || self.settings.open_folders_new_tab || folders.len() > 1;
+        for (at, folder) in folders.into_iter().enumerate() {
+            let to = Moment::new(folder);
+            if apart {
+                self.new_tab(id, to, at == 0);
+            } else {
+                self.go(id, to);
+            }
+        }
+    }
+
     fn is_picture(&self, panel: Id, id: u32) -> bool {
         let item = self.tab_of(panel).and_then(|tab| tab.item(id));
         item.is_some_and(|item| crate::inspect::is_picture(&item))
     }
 
     /// Notes that these files were opened, when that is wanted.
-    fn saved_recent(&mut self, files: &[PathBuf]) {
+    fn note_opened(&mut self, files: &[PathBuf]) {
         if self.settings.tracks_recents() {
             for file in files {
                 self.saved.note_recent(file);
@@ -288,13 +262,13 @@ impl App {
 
     /// Opens files with the programs that are for them.
     pub fn open_files(&mut self, files: Vec<PathBuf>) {
-        self.saved_recent(&files);
+        self.note_opened(&files);
         self.launch(files);
     }
 
     /// Has the system open these. What starts a program that is not installed asks first.
     pub fn launch(&mut self, files: Vec<PathBuf>) {
-        let launcher = std::sync::Arc::clone(&self.engines.launcher);
+        let launcher = Arc::clone(&self.engines.launcher);
         let is_entry = |file: &PathBuf| file.extension().is_some_and(|it| it == "desktop");
         let (entries, files) = files.into_iter().partition(is_entry);
         self.open_entries(entries);
@@ -302,6 +276,29 @@ impl App {
             files
                 .iter()
                 .find_map(|file| launcher.open(file, None).err())
+        }));
+    }
+
+    /// Opens the files that are chosen with the application `id`.
+    pub fn open_by(&mut self, id: &str) {
+        let tab = self.tab();
+        let is_file = |id: &u32| tab.item(*id).is_some_and(|item| !item.is_folder());
+        let files = tab.paths(tab.meant().into_iter().filter(is_file));
+        self.open_files_by(id, files);
+    }
+
+    /// Opens `files` with the application `id`.
+    pub fn open_files_by(&mut self, id: &str, files: Vec<PathBuf>) {
+        let Some(program) = self.engines.catalogue.application(id) else {
+            return self.notices.complain("That application is gone");
+        };
+        self.note_opened(&files);
+        let within = self.tab().is_real().then(|| self.tab().path.clone());
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(self.engines.errand(move || {
+            launcher
+                .launch(&program, &files, within.as_deref(), None)
+                .err()
         }));
     }
 
@@ -386,7 +383,7 @@ impl App {
 
     /// Shows the file that the tab in front of the panel `id` took for a folder.
     fn put_right(&mut self, id: Id, to: Moment) {
-        let view = self.view_of(&to.path);
+        let view = self.view_of(&to, id);
         let Some(tab) = self.panels.get_mut(id).map(Panel::tab_mut) else {
             return;
         };

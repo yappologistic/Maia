@@ -5,7 +5,7 @@ use std::path::Path;
 use maia_base::say;
 use maia_find::code::{FileHits, Hit};
 use maia_ui::{
-    Finder, IconButton, Inks, Look, Segments, TextField, icons, line, spinner, style, words,
+    Finder, IconButton, Inks, Look, Segments, TextField, hint, icons, line, spinner, style, words,
 };
 use rune::{Color, Cx, El, Icon, Mods, Span, Tx};
 
@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::dialog::News;
 use crate::files::sign;
 use crate::find::name_of;
-use crate::find::rows::{self, hints, nothing, row, rows, status};
+use crate::find::rows::{self, nothing, row, rows, status};
 use crate::input::pointed;
 use crate::keys;
 
@@ -23,6 +23,10 @@ const CODE: f32 = 24.0;
 const BESIDE: f32 = 20.0;
 /// Before the lines around the next hit in a file.
 const GAP: f32 = 8.0;
+/// How wide the sheet is where there is room.
+const WIDE: f32 = 920.0;
+/// How wide a letter of code is, in all fonts about.
+const LETTER: f32 = 7.6;
 /// Room for the numbers of the lines.
 const NUMBERS: f32 = 48.0;
 
@@ -71,26 +75,50 @@ const MORE: [Way; 2] = [
     ),
 ];
 
+/// A window narrower than this has room for what two keys do beside what was found, or for none
+/// under [`rows::NARROW`].
+const CLOSE: f32 = 720.0;
+
 pub(super) fn view(code: &Code, app: &App, cx: &mut Cx<App>) -> El {
     let look = &app.look;
-    let keys: [(&[&str], &str); 3] = [
+    let keys: &[(&[&str], &str)] = &[
         (&["Enter"], "Edit"),
         (&["Ctrl", "Enter"], "Show"),
         (&["Ctrl", "Shift", "C"], "Copy place"),
     ];
+    let wide = rows::wide(cx);
+    let keys = keys.iter().take(match wide {
+        ..rows::NARROW => 0,
+        ..CLOSE => 2,
+        _ => keys.len(),
+    });
+    let ways = MORE.map(|it| choice(app, code, it));
+    let files = files(look, code);
+    let bar: Vec<El> = if wide < rows::NARROW {
+        // The files have a line of their own.
+        let first = [place(look, code), rune::spacer()].into_iter().chain(ways);
+        first.chain([files.w_full()]).collect()
+    } else {
+        let first = [place(look, code), files.grow(1.0).min_w(160.0)];
+        first.into_iter().chain(ways).collect()
+    };
     let busy = code
         .is_busy()
         .then(|| spinner(look, 14.0, look.colors.quiet));
     Finder::new(look, "code", "Search Code", searched(code, app))
-        .width(920.0)
+        .width(WIDE)
         .most(560.0)
-        .bar([place(look, code), files(look, code).grow(1.0).min_w(160.0)])
-        .bar(MORE.map(|it| choice(app, code, it)))
-        .body([found(code, app).on_any_press(pointed)])
+        .bar(bar)
+        .body([found(code, app, letters(wide)).on_any_press(pointed)])
         .foot(busy)
         .foot([status(look, code.told(app))])
-        .foot(hints(look, rows::wide(cx), &keys))
+        .foot(keys.map(|(keys, does)| hint(look, keys, does)))
         .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+}
+
+/// The letters of a line that are seen in a window so `wide`.
+fn letters(wide: f32) -> usize {
+    ((wide.min(WIDE) - 2.0 * NUMBERS) / LETTER) as usize
 }
 
 /// The field for what is looked for.
@@ -153,11 +181,11 @@ fn files(look: &Look, code: &Code) -> El {
 }
 
 /// What was found, or why there is nothing.
-fn found(code: &Code, app: &App) -> El {
+fn found(code: &Code, app: &App, letters: usize) -> El {
     let look = &app.look;
     let count = code.lines.len();
     if count > 0 {
-        return rows(app, LIST, count, high, one);
+        return rows(app, LIST, count, high, move |app, at| one(app, at, letters));
     }
     if let Some(why) = &code.wrong {
         let why = format!("Not a regular expression: {why}");
@@ -193,7 +221,7 @@ fn high(app: &App, at: usize) -> f32 {
     }
 }
 
-fn one(app: &App, at: usize) -> El {
+fn one(app: &App, at: usize, letters: usize) -> El {
     let Some(code) = app.dialog_ref::<Code>() else {
         return rune::el();
     };
@@ -215,7 +243,7 @@ fn one(app: &App, at: usize) -> El {
     let el = match line {
         Line::File(_) => return heading(app, code, file, found, here),
         Line::Hit(_, hit) => match found.hits.get(hit) {
-            Some(hit) => hit_row(app, code, found, hit, here),
+            Some(hit) => hit_row(app, (code, found), hit, letters, here),
             None => return rune::el(),
         },
         Line::Beside(_, hit, before) => {
@@ -302,7 +330,13 @@ fn number(at: u32, color: Color) -> El {
     )
 }
 
-fn hit_row(app: &App, code: &Code, found: &FileHits, hit: &Hit, here: bool) -> El {
+fn hit_row(
+    app: &App,
+    (code, found): (&Code, &FileHits),
+    hit: &Hit,
+    letters: usize,
+    here: bool,
+) -> El {
     let look = &app.look;
     let c = &look.colors;
     let Inks {
@@ -310,7 +344,15 @@ fn hit_row(app: &App, code: &Code, found: &FileHits, hit: &Hit, here: bool) -> E
         more: faint,
         ..
     } = look.colors.inks(here);
-    let lead = if hit.cut.0 { "…" } else { "" };
+    // Only so much of the line that what was found is seen.
+    let from = match hit.spans.first() {
+        Some((start, end)) if *end > letters => {
+            let before = start.saturating_sub(letters / 3);
+            hit.text.floor_char_boundary(before)
+        }
+        _ => 0,
+    };
+    let lead = if hit.cut.0 || from > 0 { "…" } else { "" };
     let tail = if hit.cut.1 { "…" } else { "" };
     let mut spans = if here {
         // The selection has its own ink, which these colours are not made for.
@@ -321,12 +363,14 @@ fn hit_row(app: &App, code: &Code, found: &FileHits, hit: &Hit, here: bool) -> E
     let ground = c.accent.alpha(if c.dark { 0.34 } else { 0.22 });
     let marks = hit.spans.iter();
     spans.extend(marks.map(|(from, to)| Span::new(*from, *to).bg(ground, 2.0).weight(650.0)));
-    let by = if hit.cut.0 { "…".len() as u32 } else { 0 };
+    let gone = from as u32;
+    spans.retain(|span| span.end > gone);
     for span in &mut spans {
-        span.start += by;
-        span.end += by;
+        span.start = span.start.max(gone) - gone + lead.len() as u32;
+        span.end = span.end - gone + lead.len() as u32;
     }
-    let text = format!("{lead}{}{tail}", hit.text);
+    let seen = hit.text.get(from..).unwrap_or_default();
+    let text = format!("{lead}{seen}{tail}");
     let shown = rune::rich(text, spans)
         .font(style::CODE)
         .color(ink)

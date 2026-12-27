@@ -11,7 +11,7 @@ use crate::dialog::News;
 use crate::find::ask::{self, Ask};
 use crate::git::naming::Named;
 use crate::git::questions::Confirm;
-use crate::popup::{Hook, Lines};
+use crate::popup::Lines;
 
 fn act(name: impl Into<String>, icon: &'static rune::Icon, danger: bool) -> Item {
     let item = Item::act(name).signed(icon);
@@ -20,7 +20,7 @@ fn act(name: impl Into<String>, icon: &'static rune::Icon, danger: bool) -> Item
 
 impl BranchMenu {
     /// The menu of the line `at`: everything that can be done with it.
-    pub(super) fn line_menu(&self, app: &mut App, at: usize, point: Option<[f32; 2]>, tx: &mut Tx) {
+    pub(super) fn line_menu(&self, app: &mut App, at: usize, tx: &mut Tx) {
         let mut lines = Lines::new();
         let Some(found) = self.found() else { return };
         match self.lines.get(at) {
@@ -41,7 +41,7 @@ impl BranchMenu {
             }
             _ => return,
         }
-        app.open_menu(lines, point.map(Hook::Point), tx);
+        app.open_menu(lines, None, tx);
     }
 
     /// Adds a line that makes a change.

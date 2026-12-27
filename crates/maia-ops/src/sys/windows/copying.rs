@@ -91,7 +91,7 @@ pub(crate) fn finish_folder(
     about: &About,
     purpose: Purpose,
 ) -> io::Result<()> {
-    to.copy_attributes(from, purpose == Purpose::Move);
+    to.copy_attributes(from, purpose.attributes());
     let _ = to.set_dates(about);
     Ok(())
 }
@@ -100,6 +100,8 @@ pub(crate) fn finish_folder(
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+
+    use maia_base::meant::Meant;
 
     use crate::fixture::Fixture;
     use crate::job::Task;

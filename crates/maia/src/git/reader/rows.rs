@@ -12,7 +12,6 @@ use super::{About, Line, Reader};
 use crate::app::App;
 use crate::files::name_of;
 use crate::git::diff::{self, Draw, Seen};
-use crate::git::faces::disc;
 use crate::git::naming::short;
 use crate::git::page::{reader_mut, reader_of, with_reader};
 use crate::git::parts::{HIGH, blocks, counts, file_name, fold_row, in_words, kind, letter, ways};
@@ -195,11 +194,9 @@ impl Reader {
             return rune::el().h(HIGH);
         };
         let hash = commit.hash().to_owned();
-        let picture = app
-            .git
-            .faces
-            .of_author(commit.email(), commit.hash(), &self.repository);
         let who = (commit.email(), commit.author());
+        let faces = &app.git.faces;
+        let face = faces.author(look, who, &hash, &self.repository, 18.0);
         let ago = people::short_ago(commit.time(), time::now());
         let told = format!(
             "{}, by {}, {ago}, {}",
@@ -218,7 +215,7 @@ impl Reader {
             .role("button")
             .label(told)
             .child(rune::el().w(16.0))
-            .child(disc(look, picture.as_ref(), who, 18.0))
+            .child(face)
             .child(
                 line(commit.subject().to_owned(), style::TEXT, c.ink)
                     .grow(1.0)

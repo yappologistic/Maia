@@ -29,9 +29,9 @@ impl App {
                 let tab = self.tab().id;
                 self.shut_tab(id, tab);
             }
-            Command::CloseOtherTabs => self.shut_tabs(|at| at != front),
-            Command::CloseRightTabs => self.shut_tabs(|at| at > front),
-            Command::CloseLeftTabs => self.shut_tabs(|at| at < front),
+            Command::CloseOtherTabs => self.shut_tabs(|at, tab| at != front && !tab.pinned),
+            Command::CloseRightTabs => self.shut_tabs(|at, tab| at > front && !tab.pinned),
+            Command::CloseLeftTabs => self.shut_tabs(|at, tab| at < front && !tab.pinned),
             Command::CloseAllTabs => self.close_all_tabs(),
             Command::ReopenTab => {
                 self.reopen(self.closed.len().saturating_sub(1));
@@ -41,14 +41,6 @@ impl App {
             Command::PrevTab => self.turn(-1),
             Command::MoveTabLeft => self.panels.now_mut().shift(front, front.saturating_sub(1)),
             Command::MoveTabRight => self.panels.now_mut().shift(front, front + 1),
-            Command::Tab1 => self.nth(0),
-            Command::Tab2 => self.nth(1),
-            Command::Tab3 => self.nth(2),
-            Command::Tab4 => self.nth(3),
-            Command::Tab5 => self.nth(4),
-            Command::Tab6 => self.nth(5),
-            Command::Tab7 => self.nth(6),
-            Command::Tab8 => self.nth(7),
             Command::LastTab => self.nth(self.panels.now().tabs().len() - 1),
             Command::SplitRight | Command::SplitBottom => {
                 let right = command == Command::SplitRight;
@@ -67,7 +59,10 @@ impl App {
             Command::ToggleInspector => self.toggle_inspector(),
             Command::WidenPage => self.pages.fills = !self.pages.fills,
             Command::Quit => tx.request_quit(),
-            _ => return false,
+            _ => match tab_of_command(command) {
+                Some(at) => self.nth(at),
+                None => return false,
+            },
         }
         true
     }
@@ -83,13 +78,19 @@ impl App {
 
     /// Pinned ones stay, unless they are all there is.
     fn close_all_tabs(&mut self) {
-        let id = self.panels.active();
         let all = self.panels.now().tabs().iter().all(|tab| tab.pinned);
-        for at in (0..self.panels.now().tabs().len()).rev() {
-            let tabs = self.panels.get(id).map(Panel::tabs).unwrap_or_default();
-            if all || tabs.get(at).is_some_and(|tab| !tab.pinned) {
-                self.close_tab(id, at);
-            }
+        self.shut_tabs(|_, tab| all || !tab.pinned);
+    }
+
+    /// Closes the tabs of the panel in use that `which` picks by their places.
+    fn shut_tabs(&mut self, which: impl Fn(usize, &Tab) -> bool) {
+        let id = self.panels.active();
+        let tabs = self.panels.now().tabs().iter().enumerate();
+        let picked = tabs.filter(|(at, tab)| which(*at, tab));
+        let picked: Vec<usize> = picked.map(|(at, _)| at).collect();
+        // From the last, so that the places of the others stay.
+        for at in picked.into_iter().rev() {
+            self.close_tab(id, at);
         }
     }
 
@@ -127,23 +128,6 @@ impl App {
             .and_then(|panel| place_of(panel, tab));
         if let Some(at) = at {
             self.close_tab(panel, at);
-        }
-    }
-
-    /// Closes the tabs of the panel in use whose places `which` picks. Pinned ones stay.
-    fn shut_tabs(&mut self, which: impl Fn(usize) -> bool) {
-        let id = self.panels.active();
-        for at in (0..self.panels.now().tabs().len()).rev() {
-            if which(at)
-                && !self
-                    .panels
-                    .now()
-                    .tabs()
-                    .get(at)
-                    .is_some_and(|tab| tab.pinned)
-            {
-                self.close_tab(id, at);
-            }
         }
     }
 
@@ -217,4 +201,19 @@ impl App {
 
 fn place_of(panel: &Panel, tab: u64) -> Option<usize> {
     panel.tabs().iter().position(|known| known.id == tab)
+}
+
+/// The place of the tab that `command` brings to the front.
+fn tab_of_command(command: Command) -> Option<usize> {
+    const PLACES: [Command; 8] = [
+        Command::Tab1,
+        Command::Tab2,
+        Command::Tab3,
+        Command::Tab4,
+        Command::Tab5,
+        Command::Tab6,
+        Command::Tab7,
+        Command::Tab8,
+    ];
+    PLACES.iter().position(|known| *known == command)
 }

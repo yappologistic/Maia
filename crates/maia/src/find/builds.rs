@@ -308,10 +308,7 @@ impl Dialog for Builds {
             .flush()
             .body(bar.into_iter().chain([maia_ui::hairline(look), list]))
             .foot(self.foot(app, rows::wide(cx) < rows::NARROW))
-            .el(rows::on(|it: &mut Self, _, _| match it.ask.take() {
-                Some(_) => News::Some,
-                None => News::Close,
-            }))
+            .el(rows::on(|it: &mut Self, _, _| ask::close(&mut it.ask)))
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
@@ -347,6 +344,17 @@ impl Dialog for Builds {
             };
         }
         News::None
+    }
+
+    /// The question before folders go says how much that is, which may still be added up.
+    fn waits(&self, event: &KeyEvent, tx: &Tx) -> bool {
+        let asks = rows::is_return(event, tx) || event.key == Key::Delete && rows::is_free(tx);
+        asks && self.size().is_none()
+    }
+
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        !self.done || self.sure.is_some()
     }
 
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
@@ -463,4 +471,43 @@ fn one(app: &App, at: usize) -> El {
         ))
         .child(size)
         .on_press(rows::on(move |it: &mut Builds, _, _| it.toggle(at)))
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_find::builds::Build;
+
+    use super::*;
+    use crate::tests::Stage;
+
+    #[test]
+    fn a_key_that_asks_waits_until_it_is_known_how_much_goes() {
+        for (key, asks) in [
+            ("enter", "Move 1 folder (9.0 KB)"),
+            ("delete", "Move 1 folder (9.0 KB)"),
+            ("shift delete", "Delete 1 folder (9.0 KB) for good?"),
+        ] {
+            let mut stage = Stage::new(&["empty/"]);
+            let (path, empty) = (stage.path("one/target"), stage.path("empty"));
+            open(stage.app(), empty);
+            stage.rest();
+            stage
+                .app()
+                .dialog_as::<Builds>()
+                .unwrap()
+                .found
+                .push(Found {
+                    path: path.clone(),
+                    build: Build::Rust,
+                    modified: None,
+                    size: None,
+                });
+            stage.press("space");
+            stage.press(key);
+            assert!(!stage.shows(asks), "{key}: too early");
+            let it = stage.app().dialog_as::<Builds>().unwrap();
+            it.take_in(vec![Heard::Size(path, 9_000)]);
+            stage.sees(asks);
+        }
+    }
 }

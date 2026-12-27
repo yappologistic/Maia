@@ -185,7 +185,7 @@ impl<'a> TextField<'a> {
             .placeholder(self.hint, c.quiet)
             .color(c.ink)
             .caret_color(c.accent)
-            .selection_color(c.selected)
+            .selection_color(c.marked)
             .active_descendant(self.follows)
             .no_focus_ring()
             // All of the field can be pressed, not only the line in it.
@@ -269,7 +269,7 @@ pub fn text_area<S: 'static>(
         .placeholder(label, c.quiet)
         .color(c.ink)
         .caret_color(c.accent)
-        .selection_color(c.selected)
+        .selection_color(c.marked)
         .no_focus_ring()
         .return_inserts_newline(true)
         .py((style::HIGH - 20.0) / 2.0)

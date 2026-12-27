@@ -2,6 +2,9 @@ use maia_base::{bin, can};
 
 use super::*;
 
+/// Opens something that hangs on a part of the window.
+type Opens = fn(&mut Stage);
+
 /// The lines of the menus that are open, from the first menu to the last.
 fn lines(stage: &Stage) -> Vec<String> {
     let mut lines = stage.labels("menuitem");
@@ -208,7 +211,7 @@ fn a_folder_has_a_menu_of_its_own() {
 
 #[test]
 fn menus_are_drawn_where_the_bar_has_no_room_for_their_button() {
-    let open: [fn(&mut Stage); 3] = [
+    let open: [Opens; 3] = [
         |stage| stage.run(Command::ContextMenu),
         |stage| stage.run(Command::QuickMenu),
         |stage| {
@@ -229,6 +232,56 @@ fn menus_are_drawn_where_the_bar_has_no_room_for_their_button() {
         };
         assert!(stage.window.find(&key).is_some(), "{size:?}: no {key}");
     }
+}
+
+#[test]
+fn a_menu_stays_on_screen_when_what_it_hangs_on_leaves() {
+    let open: [(&str, Opens); 2] = [
+        ("Use for Every Folder", |stage| {
+            stage.run(Command::SavedView);
+        }),
+        ("Compress", |stage| {
+            stage.select(&["a.txt"]);
+            stage.run(Command::ContextMenu);
+        }),
+    ];
+    for (line, open) in open {
+        let mut stage = Stage::sized((900.0, 600.0), &["a.txt", "b/c.txt"]);
+        open(&mut stage);
+        stage.sees(line);
+        // As a window that is put beside others becomes.
+        stage.window.set_viewport((230.0, 600.0), 1.0);
+        stage.rest();
+        stage.window.update(|app, _| {
+            let id = app.panels.active();
+            app.go(id, crate::tab::Moment::new(app.tab().path.join("b")));
+        });
+        stage.rest();
+        stage.sees(line);
+        let shown = stage.window.elements();
+        let shown = shown.iter().find(|el| el.label.as_deref() == Some(line));
+        let [x, y, wide, high] = shown.unwrap().rect;
+        assert!(x >= 0.0 && x + wide <= 230.0, "{line}: {x} {wide}");
+        // One that hangs on nothing has a place too, but it is not drawn there.
+        let there = stage.window.element_at(x + wide / 2.0, y + high / 2.0);
+        assert!(
+            there.is_some_and(|el| el.path.contains("/popup/")),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn what_is_in_a_folder_is_shown_though_the_name_it_hangs_on_has_left() {
+    let mut stage = Stage::new(&["a.txt", "b/c.txt"]);
+    let folder = stage.path("b");
+    stage.window.update(|app, _| {
+        let id = app.panels.active();
+        app.look_below(id, "gone".into(), &folder, None);
+    });
+    stage.sees("c.txt");
+    let [x, y, ..] = stage.rect("below");
+    assert!(x > 0.0 && y > 0.0);
 }
 
 #[test]
@@ -435,4 +488,69 @@ fn a_menu_asked_for_by_key_begins_at_its_first_line() {
     menu_of(&mut stage, "inner");
     stage.press("enter");
     stage.sees("deep.txt");
+}
+
+/// The key of the first menu that is open.
+fn menu(stage: &Stage) -> Option<String> {
+    let elements = stage.window.elements();
+    let mut keys = elements.iter().filter_map(|el| el.key.clone());
+    keys.find(|key| key.starts_with("menu/") && key.ends_with("/0"))
+}
+
+#[test]
+fn a_menu_hangs_from_what_it_is_for_in_either_panel() {
+    let mut stage = Stage::sized((1600.0, 1000.0), &["a.txt", "b.txt"]);
+    stage.run(Command::SplitRight);
+    let row = stage.item("a.txt");
+    stage.click(&row);
+    let [left, top, _, high] = stage.rect(&row);
+    assert!(left > 800.0, "it is the one on the right");
+    stage.press("menu");
+    let [x, y, ..] = stage.rect(&menu(&stage).unwrap());
+    let off = [x - left, y - top - high];
+    assert!(off.iter().all(|off| off.abs() < 20.0), "{off:?}");
+}
+
+#[test]
+fn a_press_that_closes_a_menu_opens_the_next_one_where_it_is() {
+    let mut stage = Stage::sized((1600.0, 1000.0), &["a.txt", "b.txt"]);
+    stage.right_click(&stage.item("b.txt"));
+    // After a key it is no longer known where the pointer was.
+    stage.press("down");
+    let (x, y) = (900.0, 300.0);
+    stage.window.pointer_move(x, y);
+    stage.window.secondary_down(x, y);
+    stage.window.secondary_up(x, y);
+    stage.rest();
+    let [left, top, ..] = stage.rect(&menu(&stage).unwrap());
+    let off = [left - x, top - y];
+    assert!(off.iter().all(|off| off.abs() < 20.0), "{off:?}");
+}
+
+#[test]
+fn a_press_beside_a_menu_closes_it() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let (one, other) = (stage.item("a.txt"), stage.item("b.txt"));
+    let press = |stage: &mut Stage, x: f32, y: f32| {
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.pointer_up(x, y);
+        stage.rest();
+    };
+    for (x, y) in [(300.0, 620.0), (60.0, 620.0)] {
+        stage.right_click(&one);
+        // Between two of its lines, or at its edge, is still in it.
+        let [left, top, ..] = stage.rect(&menu(&stage).unwrap());
+        press(&mut stage, left + 2.0, top + 2.0);
+        assert!(stage.app().over.popup.is_some());
+        press(&mut stage, x, y);
+        assert!(stage.app().over.popup.is_none(), "{x} {y}");
+    }
+    // What is asked for elsewhere is there at once.
+    stage.right_click(&one);
+    let first = menu(&stage);
+    stage.right_click(&other);
+    let second = menu(&stage);
+    assert!(second.is_some() && first != second);
+    assert_eq!(stage.chosen(), ["b.txt"]);
 }

@@ -2,7 +2,25 @@
 
 use std::path::Path;
 
+use maia_base::tool::Tool;
+
 use crate::needs::{MOUNTING, found};
+
+/// Where a window of the whole program opens: the screen of whoever runs the test.
+#[derive(Debug)]
+pub struct Screen;
+
+impl Screen {
+    /// It is there.
+    pub fn open() -> Option<Self> {
+        Some(Self)
+    }
+
+    /// Has the window of `tool` open on it.
+    pub fn show(&self, tool: Tool) -> Tool {
+        tool
+    }
+}
 
 /// A disk that does not answer. No system but Linux has one to give.
 #[derive(Debug)]

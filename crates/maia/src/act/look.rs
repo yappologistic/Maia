@@ -1,7 +1,9 @@
 //! Commands for how folders are shown: the view, the order, the groups, what is hidden.
 
-use maia_config::Command;
+use std::path::Path;
+
 use maia_config::saved::SavedView;
+use maia_config::{Command, Settings};
 use maia_fs::look::{GroupBy, SaveScope, SortKey};
 use maia_ui::Item;
 use rune::Tx;
@@ -12,6 +14,7 @@ use crate::early::Early;
 use crate::list::{Mode, STOPS};
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::tab::Glance;
 
 /// The size a command sets.
 fn zoom_of(command: Command) -> Option<f32> {
@@ -168,9 +171,8 @@ impl App {
     /// Shows what is below the folder too, or no longer: all of a tree unfolded, else in one list.
     fn toggle_flat(&mut self, id: Id) {
         if !self.tab().is_tree() {
-            let flat = !self.tab().flat;
             let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
-            self.tab_mut().set_flat(flat, &rules, &shop);
+            self.tab_mut().flip_flat(&rules, &shop);
             self.rewatch();
         } else if !self.tab_mut().deep.stop() {
             let path = self.tab().path.clone();
@@ -192,7 +194,8 @@ impl App {
         }
     }
 
-    fn change(&mut self, which: impl Fn(&mut maia_config::Settings) -> &mut bool) {
+    /// Turns a setting that is on or off, and keeps it.
+    pub fn change(&mut self, which: impl Fn(&mut Settings) -> &mut bool) {
         let setting = which(&mut self.settings);
         *setting = !*setting;
         self.keep_settings();
@@ -202,7 +205,7 @@ impl App {
     pub fn set_zoom(&mut self, zoom: f32) {
         let tab = self.tab_mut();
         tab.set_zoom(zoom);
-        tab.glance = Some(crate::tab::Glance::Cursor);
+        tab.glance = Some(Glance::Cursor);
     }
 
     fn set_font(&mut self, size: f32) {
@@ -212,15 +215,8 @@ impl App {
 
     fn fold_all(&mut self, close: bool) {
         let tab = self.tab_mut();
-        let labels: Vec<String> = tab
-            .view
-            .groups
-            .iter()
-            .filter(|group| group.closed != close)
-            .map(|group| group.label.clone())
-            .collect();
-        for label in labels {
-            tab.fold_group(&label);
+        if !tab.view.groups.is_empty() {
+            tab.fold_groups(close);
         }
         if tab.is_tree() && close {
             let root = tab.path.clone();
@@ -272,7 +268,7 @@ impl App {
     }
 
     /// Opens or closes a folder of the tree.
-    pub fn unfold(&mut self, panel: Id, path: &std::path::Path, open: bool) {
+    pub fn unfold(&mut self, panel: Id, path: &Path, open: bool) {
         if let Some(tab) = self.tab_of_mut(panel) {
             tab.unfold(path, open);
         }
@@ -280,7 +276,7 @@ impl App {
     }
 
     /// Opens a folder of the tree and everything below it, or folds all of it.
-    pub fn unfold_all(&mut self, panel: Id, path: &std::path::Path, open: bool) {
+    pub fn unfold_all(&mut self, panel: Id, path: &Path, open: bool) {
         let hidden = self.rules.show_hidden;
         let wake = self.engines.shop.wake.clone();
         if let Some(tab) = self.tab_of_mut(panel) {

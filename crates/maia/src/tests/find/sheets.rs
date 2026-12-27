@@ -31,6 +31,14 @@ fn items_are_chosen_by_a_pattern() {
     stage.sees("2 of 4 items match");
     stage.press("enter");
     assert_eq!(stage.chosen(), ["a1.txt", "a2.txt"]);
+    // What was chosen stays, and the keyboard with it.
+    stage.click(&stage.item("b1.txt"));
+    stage.run(Command::SelectMatching);
+    stage.write("*.md");
+    stage.press("enter");
+    assert_eq!(stage.chosen(), ["a3.md", "b1.txt"]);
+    stage.press("down");
+    assert_eq!(stage.chosen(), ["b1.txt"], "it is on the last one");
 }
 
 #[test]

@@ -3,23 +3,20 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::files::{Attributes, copy_attributes};
 use maia_base::folder::Folder;
 use maia_base::say;
 use rustix::fs::{
-    AtFlags, Gid, Mode, OFlags, RenameFlags, Stat, Uid, XattrFlags, fchmod, fchown, fgetxattr,
-    flistxattr, fsetxattr, fstat, fsync, linkat, openat, renameat, renameat_with, unlinkat,
+    AtFlags, Gid, Mode, OFlags, RenameFlags, Stat, Uid, fchmod, fchown, fstat, fsync, linkat,
+    openat, renameat, renameat_with, unlinkat,
 };
 use rustix::io::Errno;
 
-use crate::edit::{Anyway, Doubt, Unsaved};
+use crate::edit::{Doubt, Unsaved};
 
-/// Bytes read of a file's attributes: their names, and the value of each. The kernel allows 64 KB,
-/// which nothing that goes with a text comes near.
-const ATTRIBUTES: usize = 64 << 10;
 /// Names tried until one is free.
 const NUMBERS: u32 = 1000;
 
@@ -45,7 +42,7 @@ pub(crate) struct Old {
 
 impl Replacement {
     /// Writes `bytes` beside `target`, with the owner, permissions and attributes that has.
-    pub(crate) fn write(target: &Path, bytes: &[u8], anyway: Anyway) -> Result<Self, Unsaved> {
+    pub(crate) fn write(target: &Path, bytes: &[u8], agreed: &[Doubt]) -> Result<Self, Unsaved> {
         let (at, name) = target
             .parent()
             .zip(target.file_name())
@@ -55,11 +52,15 @@ impl Replacement {
         // From a descriptor, so that all of it is of one file.
         let read = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let old = match openat(&folder, name, read, Mode::empty()) {
-            Ok(old) => Some(old),
+            Ok(old) => Some(File::from(old)),
             Err(Errno::NOENT) => None,
             Err(error) => return Err(io::Error::from(error).into()),
         };
-        let (part, file) = create_beside(&folder)?;
+        // Without an old one it is a file as any other, which others may read when the person has
+        // it so. Else it is closed to them until it has the permissions of the old one.
+        let mode = if old.is_some() { 0o600 } else { 0o666 };
+        let made = create_beside(&folder, Mode::from_raw_mode(mode));
+        let (part, file) = made.map_err(Unsaved::beside)?;
         let new = Self {
             folder,
             at: at.to_owned(),
@@ -70,38 +71,36 @@ impl Replacement {
         };
         if let Some(old) = old {
             let about = fstat(&old).map_err(io::Error::from)?;
-            if anyway == Anyway::No && about.st_nlink > 1 {
-                return Err(Unsaved::Ask(Doubt::OtherNames));
+            if about.st_mode & 0o222 == 0 {
+                return Err(Unsaved::ReadOnly);
             }
-            new.take_after(&old, &about, anyway)?;
-        } else {
-            // Gone meanwhile, and wanted all the same: a file as any other.
-            fchmod(&new.file, Mode::from_raw_mode(0o644)).map_err(io::Error::from)?;
+            if about.st_nlink > 1 {
+                Doubt::OtherNames.unless(agreed)?;
+            }
+            new.take_after(&old, &about, agreed)?;
         }
         (&new.file).write_all(bytes)?;
         new.file.sync_all()?;
         Ok(new)
     }
 
-    fn take_after(&self, old: &OwnedFd, about: &Stat, anyway: Anyway) -> Result<(), Unsaved> {
+    fn take_after(&self, old: &File, about: &Stat, agreed: &[Doubt]) -> Result<(), Unsaved> {
         let new = fstat(&self.file).map_err(io::Error::from)?;
         let mut mode = Mode::from_raw_mode(about.st_mode & 0o7777);
-        let mut takes = Takes::All;
+        let mut which = Attributes::All;
         if (new.st_uid, new.st_gid) != (about.st_uid, about.st_gid) {
             let owner = (new.st_uid != about.st_uid).then_some(Uid::from_raw(about.st_uid));
             let group = Some(Gid::from_raw(about.st_gid));
             if fchown(&self.file, owner, group).is_err() {
-                if anyway == Anyway::No {
-                    return Err(Unsaved::Ask(Doubt::Owner));
-                }
+                Doubt::Owner.unless(agreed)?;
                 // What the old group was allowed is not given to another one, and nobody gets a
                 // program that runs with the rights of someone else.
                 mode &= Mode::from_raw_mode(0o707);
-                takes = Takes::Tags;
+                which = Attributes::Tags;
             }
         }
         fchmod(&self.file, mode).map_err(io::Error::from)?;
-        copy_attributes(old, &self.file, takes);
+        copy_attributes(old, &self.file, which);
         Ok(())
     }
 
@@ -132,7 +131,7 @@ impl Replacement {
             break;
         }
         if let Some(error) = failed {
-            return Err(error);
+            return Err(immovable(error));
         }
         let (folder, target) = (&self.folder, &self.target);
         // What somebody put there meanwhile is not written over. Only the old one is, while it
@@ -231,6 +230,16 @@ impl Old {
     }
 }
 
+/// Why the old file does not make room.
+fn immovable(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::ResourceBusy {
+        // As with a file that is given to a container.
+        let why = "Another file is mounted in its place, so no new one can take it";
+        return io::Error::other(why);
+    }
+    error
+}
+
 /// The old file could not go back to its place: its name, which is a hidden one, is said.
 fn stuck(name: &OsStr, error: &io::Error) -> io::Error {
     let (name, error) = (name.to_string_lossy(), say::error(error));
@@ -246,11 +255,9 @@ impl Drop for Old {
     }
 }
 
-/// A new, hidden file that only its owner can read until it has the permissions of
-/// the old one.
-fn create_beside(folder: &Folder) -> io::Result<(OsString, File)> {
+/// A new, hidden file.
+fn create_beside(folder: &Folder, mode: Mode) -> io::Result<(OsString, File)> {
     let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mode = Mode::from_raw_mode(0o600);
     // The name may be as long as names can be already, so it is not made part of the new one.
     for number in 0..NUMBERS {
         let part = OsString::from(format!(".maia-{}-{number}.part", std::process::id()));
@@ -263,48 +270,38 @@ fn create_beside(folder: &Folder) -> io::Result<(OsString, File)> {
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
-/// Which attributes the new file gets.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Takes {
-    /// Tags, access lists and labels.
-    All,
-    /// Only what programs and people wrote on it. An access list is about the owner and group,
-    /// which are others now.
-    Tags,
-}
-
-/// Takes over attributes. What the disk does not allow is left out: the text is what matters.
-fn copy_attributes(from: &OwnedFd, to: &File, takes: Takes) {
-    let mut names = vec![0_u8; ATTRIBUTES];
-    let mut value = vec![0_u8; ATTRIBUTES];
-    let Ok(length) = flistxattr(from, &mut names[..]) else {
-        return;
-    };
-    let names = names.get(..length).unwrap_or_default();
-    for name in names
-        .split(|&byte| byte == 0)
-        .filter(|name| !name.is_empty())
-    {
-        if takes == Takes::Tags && !name.starts_with(b"user.") {
-            continue;
-        }
-        if let Ok(length) = fgetxattr(from, name, &mut value[..])
-            && let Some(value) = value.get(..length)
-        {
-            let _ = fsetxattr(to, name, value, XattrFlags::empty());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 
-    use rustix::fs::{getxattr, setxattr};
+    use rustix::fs::{XattrFlags, getxattr, setxattr};
 
     use super::*;
     use crate::testing::Folder;
+
+    #[test]
+    fn a_file_that_is_gone_is_made_as_any_other() {
+        let folder = Folder::new();
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        let usual = mode(&folder.file("usual", ""));
+        let new = Replacement::write(&folder.at("gone"), b"two\n", &[]).unwrap();
+        assert!(new.put_in_place().unwrap().is_none());
+        assert_eq!(mode(&folder.at("gone")), usual);
+    }
+
+    #[test]
+    fn what_stands_in_the_way_is_said() {
+        let denied = Unsaved::beside(Errno::ACCESS.into());
+        assert!(matches!(denied, Unsaved::Folder));
+        let full = Unsaved::beside(Errno::NOSPC.into());
+        assert!(matches!(full, Unsaved::Failed(_)));
+        assert!(
+            immovable(Errno::BUSY.into())
+                .to_string()
+                .contains("mounted")
+        );
+    }
 
     /// File systems differ in what they know. By none of the ways may the old file be lost.
     #[test]
@@ -312,7 +309,7 @@ mod tests {
         let folder = Folder::new();
         for way in [Way::Swap, Way::Link, Way::Move] {
             let path = folder.file("a.txt", "one\n");
-            let new = || Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+            let new = || Replacement::write(&path, b"two\n", &[]).unwrap();
             let text = |path: &Path| fs::read_to_string(path).unwrap();
             let old = new().put_by(&[way]).unwrap().expect("the old one");
             assert_eq!(
@@ -336,7 +333,7 @@ mod tests {
         for way in [Way::Link, Way::Move] {
             let folder = Folder::new();
             let path = folder.file("a.txt", "one\n");
-            let new = Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+            let new = Replacement::write(&path, b"two\n", &[]).unwrap();
             let left = new.set_aside(way).unwrap();
             // After a second name both are still there.
             let _ = fs::remove_file(&path);
@@ -364,7 +361,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o741)).unwrap();
         let has_tags = setxattr(&path, "user.xdg.tags", b"work", XattrFlags::empty()).is_ok();
         let before = fs::metadata(&path).unwrap();
-        let new = Replacement::write(&path, b"echo a\n", Anyway::No).unwrap();
+        let new = Replacement::write(&path, b"echo a\n", &[]).unwrap();
         drop(new.put_in_place().unwrap());
         let after = fs::metadata(&path).unwrap();
         assert_eq!(after.mode() & 0o7777, 0o741);
@@ -374,5 +371,25 @@ mod tests {
             assert_eq!(getxattr(&path, "user.xdg.tags", &mut value[..]), Ok(4));
             assert!(value.starts_with(b"work"));
         }
+    }
+
+    #[test]
+    fn a_large_attribute_goes_along() {
+        let folder = Folder::new();
+        let path = folder.file("a.txt", "one\n");
+        // As large as this disk takes. That of a macOS disk has no limit to speak of.
+        let sizes = [200 << 10, 60 << 10, 3 << 10];
+        let name = "user.large";
+        let fits = |size: &usize| {
+            let value = vec![b'x'; *size];
+            setxattr(&path, name, &value, XattrFlags::empty()).is_ok()
+        };
+        let Some(size) = sizes.into_iter().find(fits) else {
+            return;
+        };
+        let new = Replacement::write(&path, b"two\n", &[]).unwrap();
+        drop(new.put_in_place().unwrap());
+        let mut value = vec![0_u8; size + 1];
+        assert_eq!(getxattr(&path, name, &mut value[..]), Ok(size));
     }
 }

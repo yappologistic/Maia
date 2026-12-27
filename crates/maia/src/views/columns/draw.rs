@@ -72,7 +72,7 @@ fn rows(
     draw: impl Fn(&App, &Tab, Row, f32) -> El + 'static,
 ) -> El {
     let high = app.look.row();
-    let view = Arc::clone(&tab.view);
+    let (view, number) = (Arc::clone(&tab.view), tab.id);
     rune::col()
         .key("rows")
         .w_full()
@@ -81,7 +81,7 @@ fn rows(
             tab.view.rows(),
             high,
             move |_: &App, row| match view.row(row) {
-                Some(Row::Item(item)) => item_key(item).into(),
+                Some(Row::Item(item)) => item_key(number, item).into(),
                 Some(Row::Group(at)) => format!("g{at}").into(),
                 None => "".into(),
             },
@@ -195,7 +195,7 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let chosen = tab.choice.marks.has(id);
     let inks = c.inks(chosen);
     let body = rune::row()
-        .key(item_key(id))
+        .key(item_key(tab.id, id))
         .h(high - 1.0)
         .w_full()
         .px(INSIDE)
@@ -276,7 +276,7 @@ fn side_row(app: &App, panel: Id, side: &Tab, id: u32, leads: bool, high: f32) -
     let name = marked_name(app, side, (id, &item), Some(sign), high, c.inks(false));
     let folder = item.is_folder();
     let body = rune::row()
-        .key(item_key(id))
+        .key(item_key(side.id, id))
         .h(high - 1.0)
         .w_full()
         .px(INSIDE)

@@ -61,6 +61,12 @@ impl Tab {
         self.inside.is_some()
     }
 
+    /// What is typed in the filter when nothing here fits it.
+    pub fn not_found(&self) -> Option<&str> {
+        let typed = self.filter.text.trim();
+        (self.view.items.is_empty() && !typed.is_empty()).then_some(typed)
+    }
+
     /// Looks for the filter's words in files from now on, or in names again.
     pub fn search_contents(&mut self, on: bool) {
         self.inside = on.then(Inside::default);

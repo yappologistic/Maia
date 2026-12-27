@@ -11,7 +11,7 @@ mod shown;
 mod tree;
 
 use std::collections::HashSet;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -32,21 +32,19 @@ use maia_fs::view::{Count, Pick, View};
 use maia_ops::archive::Lock;
 use rune::{Live, TextEdit};
 
-pub use choice::{Choice, Reach, Step};
-pub use past::{Moment, Past};
-
 use crate::find::Inside;
-use again::Again;
-use coming::Coming;
-use made::Awaited;
-use marks::InTree;
-use tree::Deep;
-pub use tree::MOST_OPEN;
-
 use crate::list::{Mode, Spot};
 use crate::page::{Page, Stand};
 use crate::place;
 use crate::views::stack::Ways;
+use again::Again;
+pub use choice::{Choice, Reach, Step};
+use coming::Coming;
+use made::Awaited;
+use marks::InTree;
+pub use past::{Moment, Past};
+use tree::Deep;
+pub use tree::MOST_OPEN;
 
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
@@ -401,6 +399,8 @@ impl Tab {
         }
         Moment {
             path: self.path.clone(),
+            smart: self.smart.clone(),
+            flat: self.flat,
             cursor: self.cursor_path(),
             left: self.choice.from().and_then(|id| self.path_of(id)),
             chosen: self.paths(self.choice.marks.iter()),
@@ -431,6 +431,10 @@ impl Tab {
         shop: &Workshop,
     ) {
         self.wear(view);
+        self.settle_at(to, rules, shop);
+    }
+
+    fn settle_at(&mut self, to: Moment, rules: &Rules, shop: &Workshop) {
         self.set_out();
         self.path.clone_from(&to.path);
         // The keyboard goes with the list, which is what goes there.
@@ -443,8 +447,16 @@ impl Tab {
                 Stand::Over
             }
         };
-        self.smart = None;
-        self.flat = false;
+        self.smart.clone_from(&to.smart);
+        self.flat = to.flat;
+        let ranks = self.smart.as_ref().filter(|smart| smart.tag.is_empty());
+        self.rank = ranks.map(|smart| {
+            Arc::new(maia_fs::query::parse(
+                &smart.query_text(),
+                maia_base::time::now(),
+                &people::numbers,
+            ))
+        });
         self.filter = TextEdit::default();
         self.wanted = Arc::default();
         (self.contents, self.inside) = (None, None);
@@ -454,40 +466,17 @@ impl Tab {
         self.read(rules, shop);
     }
 
-    /// Shows what `smart` finds.
-    pub fn go_smart(
-        &mut self,
-        smart: SmartFolder,
-        view: Option<(ViewSettings, Option<SaveScope>)>,
-        rules: &Rules,
-        shop: &Workshop,
-    ) {
-        if !self.path.as_os_str().is_empty() {
-            self.past.leave(self.moment());
-        }
-        self.wear(view);
-        self.look_for(smart, rules, shop);
-    }
-
-    /// Shows what `smart` finds in place of what the tab shows, without a step to go back.
+    /// Looks for what `smart` finds now, in place of what it found before.
     pub fn look_for(&mut self, smart: SmartFolder, rules: &Rules, shop: &Workshop) {
-        self.set_out();
-        self.path.clone_from(&smart.root);
-        let now = maia_base::time::now();
-        self.rank = smart.tag.is_empty().then(|| {
-            Arc::new(maia_fs::query::parse(
-                &smart.query_text(),
-                now,
-                &people::numbers,
-            ))
-        });
-        self.smart = Some(smart);
-        self.flat = true;
-        self.filter = TextEdit::default();
-        self.wanted = Arc::default();
-        (self.contents, self.inside) = (None, None);
-        self.restore = Some(Moment::new(self.path.clone()));
-        self.read(rules, shop);
+        let now = self.moment();
+        let again = Moment {
+            cursor: now.cursor,
+            left: now.left,
+            chosen: now.chosen,
+            scroll: now.scroll,
+            ..Moment::found(smart)
+        };
+        self.settle_at(again, rules, shop);
     }
 
     /// Reads the place, again when it is listed already: that list stays until the new is there,
@@ -625,9 +614,6 @@ impl Tab {
     }
 
     fn take_read(&mut self, shop: &Workshop) {
-        let patience = self
-            .way
-            .map_or(Duration::ZERO, |since| SOON.saturating_sub(since.elapsed()));
         match &mut self.reading {
             Reading::Done | Reading::Drives => {}
             Reading::Archive(answer) => match answer.try_recv() {
@@ -646,45 +632,48 @@ impl Tab {
                     self.fail(Trouble::Said("The archive could not be read.".into()));
                 }
             },
-            Reading::Gather(gather) => {
-                let mut failed = None;
-                let mut whole = None;
-                while let Some(piece) = gather.take_within(patience) {
-                    match piece {
-                        Piece::Folder(_, Ok(batch)) => whole = Some(batch),
-                        Piece::Folder(_, Err(error)) => failed = Some(error),
-                        Piece::Part(batch) => {
-                            if let Some(fresh) = &mut self.again.fresh {
-                                fresh.push(batch);
-                            } else {
-                                self.listing.push(batch);
-                                self.stale = true;
-                            }
-                        }
-                        Piece::End { more } => {
-                            self.more = more;
-                            self.walked = self.flat.then(|| gather.age());
-                        }
-                    }
-                }
-                let done = gather.is_done();
-                if done {
-                    self.reading = Reading::Done;
-                    self.stale = true;
-                }
-                if let Some(error) = failed {
-                    if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
-                        self.read_archive(shop);
+            Reading::Gather(_) => self.take_gathered(shop),
+        }
+    }
+
+    fn take_gathered(&mut self, shop: &Workshop) {
+        let patience = self
+            .way
+            .map_or(Duration::ZERO, |since| SOON.saturating_sub(since.elapsed()));
+        let Reading::Gather(gather) = &mut self.reading else {
+            return;
+        };
+        let (mut whole, mut failed) = (None, None);
+        while let Some(piece) = gather.take_within(patience) {
+            match piece {
+                Piece::Folder(_, Ok(batch)) => whole = Some(batch),
+                Piece::Folder(_, Err(error)) => failed = Some(error),
+                Piece::Part(batch) => {
+                    if let Some(fresh) = &mut self.again.fresh {
+                        fresh.push(batch);
                     } else {
-                        self.fail(Trouble::Said(maia_base::say::error(&error)));
+                        self.listing.push(batch);
+                        self.stale = true;
                     }
-                } else if let Some(batch) = whole {
-                    self.reading = Reading::Done;
-                    self.put(batch);
-                } else if done {
-                    self.walked();
+                }
+                Piece::End { more } => {
+                    self.more = more;
+                    self.walked = self.flat.then(|| gather.age());
                 }
             }
+        }
+        let done = gather.is_done();
+        if done {
+            self.reading = Reading::Done;
+            self.stale = true;
+        }
+        match (failed.as_ref().map(io::Error::kind), failed, whole) {
+            (Some(ErrorKind::NotFound | ErrorKind::NotADirectory), ..) => self.read_archive(shop),
+            (_, Some(error), _) => self.fail(Trouble::Said(maia_base::say::error(&error))),
+            // It says itself that all is read.
+            (_, None, Some(batch)) => self.put(batch),
+            (_, None, None) if done => self.walked(),
+            _ => {}
         }
     }
 

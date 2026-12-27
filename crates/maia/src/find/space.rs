@@ -15,7 +15,7 @@ use maia_base::words::THE_BIN;
 use maia_find::free_up::{FreeUp, Places};
 use maia_find::space::{Books, Key as Piece, Space};
 use maia_ops::Task;
-use maia_ui::{Button, Segments, hairline, icons, line, style};
+use maia_ui::{Button, IconButton, Kind, Look, Segments, hairline, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx, WakeKey};
 
 use super::ask::{self, Ask};
@@ -279,14 +279,38 @@ impl SpaceUsed {
 
     fn header(&self, app: &App, id: Id, wide: f32) -> El {
         let look = &app.look;
-        let c = &look.colors;
-        let up =
-            (self.shown != Shown::FreeUp && self.space.folder() != self.space.root()).then(|| {
-                maia_ui::IconButton::new(look, format!("{id}/space-up"), &icons::ARROW_UP, "Up")
-                    .keys(vec!["Backspace".into()])
-                    .on_press(on(id, |page, app, _| page.up(app)))
-                    .el()
-            });
+        let can_go_up = self.shown != Shown::FreeUp && self.space.folder() != self.space.root();
+        let up = can_go_up.then(|| {
+            IconButton::new(look, format!("{id}/space-up"), &icons::ARROW_UP, "Up")
+                .keys(vec!["Backspace".into()])
+                .on_press(on(id, |page, app, _| page.up(app)))
+                .el()
+        });
+        let close = IconButton::new(look, format!("{id}/space-close"), &icons::X, "Close")
+            .keys(vec!["Esc".into()])
+            .on_press(on(id, |_, _, _| News::Close))
+            .el();
+        rune::row()
+            .w_full()
+            .h(HEADER)
+            .pl(if can_go_up { 10.0 } else { 18.0 })
+            .pr(10.0)
+            .gap(8.0)
+            .items_center()
+            .children(up)
+            // Without room for it: the path above says where this is.
+            .child(if wide < 300.0 {
+                rune::spacer()
+            } else {
+                self.heading(app)
+            })
+            .child(self.tabs(look, id, wide))
+            .child(close)
+    }
+
+    /// What folder or disk this is about, and how full the disk is.
+    fn heading(&self, app: &App) -> El {
+        let c = &app.look.colors;
         let folder = match self.free.as_ref().filter(|_| self.shown == Shown::FreeUp) {
             Some(free) => format!("Disk at {}", app.short(free.root())),
             None => app.place_words(self.space.folder(), "Home"),
@@ -300,50 +324,30 @@ impl SpaceUsed {
         });
         let about: Vec<String> = disk.into_iter().chain(self.grown()).collect();
         let about = (!about.is_empty()).then(|| about.join(" · "));
-        let title = rune::col()
+        let folder = line(folder, style::LABEL, c.ink).truncate_middle();
+        rune::col()
             .grow(1.0)
             .shrink()
             .min_w(0.0)
-            .child(
-                line(folder, style::LABEL, c.ink)
-                    .truncate_middle()
-                    .role("heading"),
-            )
-            .children(about.map(|about| line(about, style::META, c.quiet).truncate()));
+            .child(folder.role("heading"))
+            .children(about.map(|about| line(about, style::META, c.quiet).truncate()))
+    }
+
+    fn tabs(&self, look: &Look, id: Id, wide: f32) -> El {
         let names = if wide < 420.0 {
             ["List", "Map", "Free"]
         } else {
             ["Contents", "Map", "Free Up"]
         };
         let at = ALL.iter().position(|shown| *shown == self.shown);
-        let tabs = Segments::new(
-            look,
-            format!("{id}/space-tabs"),
-            "What to show",
-            names,
-            at.unwrap_or(0),
+        let key = format!("{id}/space-tabs");
+        Segments::new(look, key, "What to show", names, at.unwrap_or(0)).el(
+            move |app: &mut App, at, tx: &mut Tx| {
+                on(id, move |page: &mut SpaceUsed, app, _| {
+                    page.show(app, ALL.get(at).copied().unwrap_or(Shown::Contents))
+                })(app, tx);
+            },
         )
-        .el(move |app: &mut App, at, tx: &mut Tx| {
-            on(id, move |page: &mut SpaceUsed, app, _| {
-                page.show(app, ALL.get(at).copied().unwrap_or(Shown::Contents))
-            })(app, tx);
-        });
-        let close = maia_ui::IconButton::new(look, format!("{id}/space-close"), &icons::X, "Close")
-            .keys(vec!["Esc".into()])
-            .on_press(on(id, |_, _, _| News::Close))
-            .el();
-        rune::row()
-            .w_full()
-            .h(HEADER)
-            .pl(if up.is_some() { 10.0 } else { 18.0 })
-            .pr(10.0)
-            .gap(8.0)
-            .items_center()
-            .children(up)
-            // Without room for it: the path above says where this is.
-            .child(if wide < 300.0 { rune::spacer() } else { title })
-            .child(tabs)
-            .child(close)
     }
 
     fn foot_high(&self, wide: f32) -> f32 {
@@ -387,7 +391,7 @@ impl SpaceUsed {
                     format!("{id}/space-trash"),
                     concat!("Move to ", bin!()),
                 )
-                .kind(maia_ui::Kind::Main)
+                .kind(Kind::Main)
                 .off(count == 0)
                 .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
                 .el(),

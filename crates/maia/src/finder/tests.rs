@@ -111,34 +111,35 @@ fn return_waits_for_the_answer_to_what_is_typed() {
     // What is done while the answer is on its way, and what is chosen when it comes.
     type Case = (&'static str, fn(&mut Stage), Option<How>);
     let cases: [Case; 6] = [
-        ("return", |stage| stage.press("enter"), Some(How::Here)),
+        ("return", |stage| stage.strike("enter"), Some(How::Here)),
         (
             "with ctrl",
-            |stage| stage.press("ctrl enter"),
+            |stage| stage.strike("ctrl enter"),
             Some(How::Aside),
         ),
         (
             "another letter",
             |stage| {
-                stage.press("enter");
-                stage.write("m");
+                stage.strike("enter");
+                stage.strike("m");
             },
             None,
         ),
         (
             "another key",
             |stage| {
-                stage.press("enter");
-                stage.press("down");
+                stage.strike("enter");
+                stage.strike("down");
             },
             None,
         ),
         (
             "a click",
             |stage| {
-                stage.press("enter");
+                stage.strike("enter");
                 let at = stage.at(&Finder::<Held>::field());
-                stage.carry(at, at);
+                stage.window.pointer_down(at.0, at.1);
+                stage.window.pointer_up(at.0, at.1);
             },
             None,
         ),
@@ -151,11 +152,15 @@ fn return_waits_for_the_answer_to_what_is_typed() {
             waits: false,
             chosen: Vec::new(),
         };
-        let finder = Finder::new(held, stage.app());
+        let mut finder = Finder::new(held, stage.app());
+        finder.kind.waits = false;
         stage.app().show(finder);
         stage.rest();
-        stage.write("la");
+        // None of it comes to rest before the answer is there.
+        stage.strike("l");
+        stage.strike("a");
         meanwhile(&mut stage);
+        stage.window.frame(0.02);
         let kind = |stage: &mut Stage, answers: bool| {
             let finder = stage.app().dialog_as::<Finder<Held>>().unwrap();
             if answers {
