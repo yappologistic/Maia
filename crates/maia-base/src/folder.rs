@@ -14,6 +14,9 @@ pub use crate::sys::folder::Folder;
 use crate::sys::folder::{self as system, Buffer};
 use crate::sys::places;
 
+/// How long a change is unsure on most disks. The longest step of a system's clock is a third of it.
+const STEP: Duration = Duration::from_millis(50);
+
 /// What a name in a folder stands for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -165,8 +168,6 @@ impl About {
     /// disks go in steps, so of two changes in one step the second leaves no trace; until then
     /// the same size and times do not prove the same bytes.
     pub fn unsure_for(&self) -> Duration {
-        /// The longest step of a system's clock is a third of this.
-        const STEP: Duration = Duration::from_millis(50);
         /// Some disks count in steps of two seconds.
         const COARSE: Duration = Duration::from_millis(2100);
         let now = SystemTime::now();
