@@ -18,6 +18,14 @@ pub fn composed(name: &[u8]) -> Cow<'_, [u8]> {
     crate::sys::letters::composed(name)
 }
 
+/// `name` as text to read and to search in: [`composed`], and with a sign for what is no text.
+pub fn text(name: &[u8]) -> Cow<'_, str> {
+    match composed(name) {
+        Cow::Borrowed(name) => String::from_utf8_lossy(name),
+        Cow::Owned(name) => String::from_utf8_lossy(&name).into_owned().into(),
+    }
+}
+
 /// The name that `bytes` already are. `None` when no name of this system has such bytes, which
 /// can only be when they come from elsewhere, such as an archive.
 pub fn borrowed(bytes: &[u8]) -> Option<&OsStr> {
@@ -334,6 +342,8 @@ mod tests {
             pieces
         };
         assert_eq!(*composed(pieces), *expected);
+        assert_eq!(text(pieces).as_bytes(), expected);
+        assert_eq!(text(b"caf\xe9"), "caf\u{fffd}");
         for name in [&b"plain"[..], "\u{fc}ber".as_bytes(), b"caf\xe9", b""] {
             assert_eq!(*composed(name), *name);
         }

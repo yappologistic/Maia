@@ -388,4 +388,9 @@ impl Dialog for Code {
     fn waits(&self) -> bool {
         self.old && self.search.is_some()
     }
+
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        self.search.is_some() && !self.done
+    }
 }

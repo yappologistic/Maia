@@ -13,17 +13,15 @@ const TAGS: &str = "user.xdg.tags";
 /// What is said when a file has no such attribute.
 pub(crate) const NONE: Errno = Errno::NODATA;
 
-fn text(path: &Path, name: &str) -> Option<String> {
+fn text(path: &Path, name: &str) -> io::Result<String> {
     let text = attribute::read(path, name)?;
     let text = String::from_utf8_lossy(&text);
-    let text = text.trim_end_matches('\0').trim();
-    (!text.is_empty()).then(|| text.to_owned())
+    Ok(text.trim_end_matches('\0').trim().to_owned())
 }
 
-/// The tags of a file.
-pub(crate) fn tags(path: &Path) -> Vec<String> {
-    let text = text(path, TAGS);
-    text.map(|text| parse(&text)).unwrap_or_default()
+/// The tags of a file. An error when it has some that cannot be read.
+pub(crate) fn tags(path: &Path) -> io::Result<Vec<String>> {
+    Ok(parse(&text(path, TAGS)?))
 }
 
 /// Gives the file exactly these.
@@ -34,5 +32,6 @@ pub(crate) fn set_tags(path: &Path, tags: &[String]) -> io::Result<()> {
 
 /// The address a file was fetched from, and the page that linked to it.
 pub(crate) fn origin(path: &Path) -> [Option<String>; 2] {
-    ["user.xdg.origin.url", "user.xdg.referrer.url"].map(|name| text(path, name))
+    let address = |name| text(path, name).ok().filter(|text| !text.is_empty());
+    ["user.xdg.origin.url", "user.xdg.referrer.url"].map(address)
 }
