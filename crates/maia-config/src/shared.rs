@@ -261,7 +261,10 @@ mod tests {
         // Something is there, and what it says cannot be told.
         fs::create_dir(&file).unwrap();
         let known = Known::<Settings>::load(folder);
-        assert!(!known.stamp.is_some(), "it counts as new once it can be read");
+        assert!(
+            !known.stamp.is_some(),
+            "it counts as new once it can be read"
+        );
         assert!(!known.value.show_hidden);
         fs::remove_dir(&file).unwrap();
         let mut theirs = Settings::default();
