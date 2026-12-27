@@ -76,19 +76,31 @@ impl Nothing {
         }
     }
 
+    /// Nothing here fits what is `typed` in the filter: it may be found where that does not look.
+    fn missed(tab: &Tab, typed: &str) -> Self {
+        let (inside, folders) = (Command::ContentSearch, Command::CodeSearch);
+        let (it, on) = if tab.contents.is_some() {
+            let title = format!("No file here has “{typed}” in it");
+            let on = Way::Run(folders, "look in the folders too");
+            (Self::new(&icons::TEXT_SEARCH, title), on)
+        } else {
+            let title = format!("Nothing matches “{typed}”");
+            let on = Way::Run(inside, "look inside the files");
+            (Self::new(&icons::SEARCH, title), on)
+        };
+        let it = it.way(Way::Clear);
+        let has_files = tab.is_real() && tab.smart.is_none();
+        let it = if has_files { it.way(on) } else { it };
+        it.way(Way::Run(
+            Command::SearchEverywhere,
+            "search the home folder",
+        ))
+    }
+
     /// Nothing is left of what is there, or nothing is there.
     fn left(tab: &Tab) -> Self {
-        let typed = tab.filter.text.trim();
-        if tab.contents.is_some() {
-            let title = format!("No file here has “{typed}” in it");
-            Self::new(&icons::TEXT_SEARCH, title).way(Way::Clear)
-        } else if let Some(typed) = tab.not_found() {
-            Self::new(&icons::SEARCH, format!("Nothing matches “{typed}”"))
-                .way(Way::Clear)
-                .way(Way::Run(
-                    Command::SearchEverywhere,
-                    "search the home folder",
-                ))
+        if let Some(typed) = tab.not_found() {
+            Self::missed(tab, typed)
         } else if place::is_computer(&tab.path) {
             Self::new(&icons::HARD_DRIVE, "No drives")
                 .why("Drives show up here when they are mounted or plugged in.")
@@ -132,7 +144,12 @@ pub fn nothing(app: &App, panel: &Panel) -> Option<El> {
     };
     let said = empty(look, it.icon, it.title, why, button(app, panel));
     let ways = it.ways.iter().map(|way| way.draw(app, panel.id));
-    let ways = rune::row().gap(4.0).mt(8.0).children(ways);
+    let ways = rune::row()
+        .flex_wrap()
+        .justify_center()
+        .gap(4.0)
+        .mt(8.0)
+        .children(ways);
     Some(if it.ways.is_empty() {
         said
     } else {

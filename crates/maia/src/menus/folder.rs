@@ -87,6 +87,10 @@ impl App {
                 lines.offer_all(self, &[Command::ConnectServer]);
             }
             Where::Folder => {
+                // In a project alone: elsewhere there is no code to search.
+                if self.tab().status().is_some() {
+                    lines.offer_all(self, &[Command::CodeSearch]);
+                }
                 lines
                     .offer_all(
                         self,
