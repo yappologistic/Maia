@@ -64,7 +64,7 @@ jobs:
           echo "needs $newest"
           [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" = GLIBC_2.35 ]
           # Nobody's folders in it.
-          ! grep -aq "$HOME" dist/maia
+          if grep -aq "$HOME" dist/maia; then exit 1; fi
 
       - name: Package
         env:
