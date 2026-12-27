@@ -34,6 +34,9 @@ pub(super) fn open_with(app: &mut App, text: &str) {
 /// The items listed that `pattern` fits, in order. What is only there to show where they are is
 /// not one of them.
 fn fitting(tab: &Tab, pattern: &Pattern) -> Vec<u32> {
+    if !tab.is_here() {
+        return Vec::new();
+    }
     let listed = tab.view.items.iter().copied();
     let fits = |id: &u32| {
         if tab.view.dimmed.has(*id) {
@@ -47,7 +50,7 @@ fn fitting(tab: &Tab, pattern: &Pattern) -> Vec<u32> {
         let path = tab.path_of(*id);
         let below = path
             .as_ref()
-            .and_then(|path| path.strip_prefix(&tab.path).ok());
+            .and_then(|path| path.strip_prefix(tab.listing.root()).ok());
         below.is_some_and(|below| pattern.matches(&below.to_string_lossy()))
     };
     listed.filter(fits).collect()
