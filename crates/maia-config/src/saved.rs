@@ -108,6 +108,7 @@ impl Shared for Saved {
         self.destinations.truncate(DESTINATIONS);
         self.recent_cmds.truncate(COMMANDS);
         self.servers.truncate(SERVERS);
+        self.readme_hidden.truncate(READMES);
         // Early versions counted, each window by itself.
         let mut most = self.smart.iter().map(|smart| smart.id).max().unwrap_or(0);
         let mut known = HashSet::new();
@@ -378,5 +379,20 @@ mod tests {
         saved.note_command(Command::Copy);
         saved.note_command(Command::Copy);
         assert_eq!(saved.recent_cmds, ["copy"]);
+    }
+
+    #[test]
+    fn lists_of_two_windows_together_are_no_longer_than_one() {
+        let many: Vec<PathBuf> = (0..=READMES).map(|n| format!("/{n}").into()).collect();
+        let saved = Saved {
+            recents: many.clone(),
+            destinations: many.clone(),
+            readme_hidden: many,
+            ..Saved::fresh()
+        };
+        let saved = saved.sound();
+        assert_eq!(saved.recents.len(), RECENTS);
+        assert_eq!(saved.destinations.len(), DESTINATIONS);
+        assert_eq!(saved.readme_hidden.len(), READMES);
     }
 }
