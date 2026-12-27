@@ -85,35 +85,33 @@ pub struct Taken {
     since: Option<f64>,
 }
 
-/// An answer that can be chosen: its key in the window, the letter that chooses it, its words,
-/// and what it does.
-type Choice = (&'static str, &'static str, &'static str, String, Conflict);
+/// An answer that can be chosen.
+struct Choice {
+    key: &'static str,
+    /// What chooses it as well.
+    letter: &'static str,
+    label: &'static str,
+    /// What will happen.
+    what: String,
+    answer: Conflict,
+}
 
 impl Taken {
     fn choices(&self) -> Vec<Choice> {
-        let folders = self.clash.folders;
-        let free = &self.seen.free;
-        let one = |words: &str| words.to_owned();
+        let mut all = vec![Choice {
+            key: "both",
+            letter: "K",
+            label: "Keep Both",
+            what: self.what_becomes_of_both(),
+            answer: Conflict::KeepBoth,
+        }];
         let is_kept = self.clash.no_trash.is_empty();
-        let mut all = vec![(
-            "both",
-            "K",
-            "Keep Both",
-            if self.all && self.clash.others > 0 {
-                one("Each one coming gets a number after its name")
-            } else if free.is_empty() {
-                one("The one coming gets a number after its name")
-            } else {
-                format!("The one coming becomes “{}”", shown(free))
-            },
-            Conflict::KeepBoth,
-        )];
-        if folders {
-            all.push((
-                "merge",
-                "M",
-                "Merge",
-                if is_kept {
+        if self.clash.folders {
+            all.push(Choice {
+                key: "merge",
+                letter: "M",
+                label: "Merge",
+                what: if is_kept {
                     format!(
                         "What is in the folder goes into the one there. Files there with the same \
                          name go to {THE_BIN}"
@@ -121,26 +119,26 @@ impl Taken {
                 } else {
                     format!("What is in the folder goes into the one there. {GONE_FOR_GOOD}")
                 },
-                Conflict::Merge,
-            ));
+                answer: Conflict::Merge,
+            });
         }
-        all.push((
-            "replace",
-            "R",
-            "Replace",
-            if is_kept {
+        all.push(Choice {
+            key: "replace",
+            letter: "R",
+            label: "Replace",
+            what: if is_kept {
                 format!("The one there goes to {THE_BIN}")
             } else {
                 GONE_FOR_GOOD.to_owned()
             },
-            Conflict::Replace,
-        ));
-        if !folders {
-            all.push((
-                "newer",
-                "N",
-                "Replace If Newer",
-                if is_kept {
+            answer: Conflict::Replace,
+        });
+        if !self.clash.folders {
+            all.push(Choice {
+                key: "newer",
+                letter: "N",
+                label: "Replace If Newer",
+                what: if is_kept {
                     format!(
                         "The one there goes to {THE_BIN} if the one coming was changed later, else \
                          nothing happens"
@@ -150,17 +148,28 @@ impl Taken {
                         "Nothing happens unless the one coming was changed later. {GONE_FOR_GOOD}"
                     )
                 },
-                Conflict::ReplaceOlder,
-            ));
+                answer: Conflict::ReplaceOlder,
+            });
         }
-        all.push((
-            "skip",
-            "S",
-            "Skip",
-            one("The one there stays, and the one coming stays where it is"),
-            Conflict::Skip,
-        ));
+        all.push(Choice {
+            key: "skip",
+            letter: "S",
+            label: "Skip",
+            what: "The one there stays, and the one coming stays where it is".to_owned(),
+            answer: Conflict::Skip,
+        });
         all
+    }
+
+    fn what_becomes_of_both(&self) -> String {
+        let free = &self.seen.free;
+        if self.all && self.clash.others > 0 {
+            "Each one coming gets a number after its name".to_owned()
+        } else if free.is_empty() {
+            "The one coming gets a number after its name".to_owned()
+        } else {
+            format!("The one coming becomes “{}”", shown(free))
+        }
     }
 
     /// Whether what is on the two tells them apart: photographs, films and printed pages.
@@ -275,7 +284,14 @@ fn facts(app: &App, side: Side) -> String {
 }
 
 /// One answer: its letter, its name and what will happen.
-fn choice(look: &Look, (key, letter, label, what, conflict): Choice, first: bool) -> El {
+fn choice(look: &Look, choice: Choice, first: bool) -> El {
+    let Choice {
+        key,
+        letter,
+        label,
+        what,
+        answer,
+    } = choice;
     let c = &look.colors;
     let letter = rune::row()
         .size(22.0, 22.0)
@@ -320,7 +336,7 @@ fn choice(look: &Look, (key, letter, label, what, conflict): Choice, first: bool
                 .dialog_as::<Taken>()
                 .is_some_and(|it| it.age(tx) >= ask::UNREAD);
             if is_read {
-                app.answer_clash(conflict.clone());
+                app.answer_clash(answer.clone());
             }
         })
 }
@@ -408,11 +424,11 @@ impl Dialog for Taken {
             self.all = !self.all;
             return News::Some;
         }
-        let chosen = self.choices().into_iter().find(|it| it.1 == letter);
-        let Some((.., conflict)) = chosen else {
+        let chosen = self.choices().into_iter().find(|it| it.letter == letter);
+        let Some(chosen) = chosen else {
             return News::None;
         };
-        self.answer(app, conflict);
+        self.answer(app, chosen.answer);
         News::Close
     }
 
