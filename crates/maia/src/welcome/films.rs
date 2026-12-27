@@ -1,6 +1,6 @@
 //! What the films of the tour show.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use maia_config::Command;
 use maia_ui::{dot, found, icons, key_caps, line, style};
@@ -18,7 +18,9 @@ pub const GO_TO: Film = Film {
     draw: |it| {
         let folder = |name, within| {
             let look = &it.app.look;
-            let end = line(within, style::META, look.colors.quiet);
+            // Between folders is what this system has there.
+            let within: PathBuf = Path::new(within).components().collect();
+            let end = line(within.to_string_lossy(), style::META, look.colors.quiet);
             (sign(look, Path::new(name), true, 16.0), name, end)
         };
         let (typed, found) = match it.act {

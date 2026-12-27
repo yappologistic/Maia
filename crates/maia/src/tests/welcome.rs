@@ -1,5 +1,7 @@
 //! The tour, what is new, and what Maia is.
 
+use std::path::Path;
+
 use maia_base::can;
 use maia_config::Command;
 
@@ -113,15 +115,14 @@ fn a_film_plays_a_few_times_and_then_rests_on_what_it_is_about() {
         was = is;
     }
     assert_eq!(arrived, 4);
-    assert!(stage.shows("~/Pictures"), "it rests with the folder found");
+    // As this system writes it.
+    let found = Path::new("~").join("Pictures").display().to_string();
+    assert!(stage.shows(&found), "it rests with the folder found");
     stage.app().settings.animations = false;
     stage.app().settings_changed();
     stage.press("left");
     stage.press("right");
-    assert!(
-        stage.shows("~/Pictures"),
-        "nothing moves, so it is there at once"
-    );
+    assert!(stage.shows(&found), "nothing moves, so it is there at once");
 }
 
 #[test]
