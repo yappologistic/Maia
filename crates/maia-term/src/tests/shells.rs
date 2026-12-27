@@ -84,7 +84,10 @@ fn what_runs_on_in_the_background_does_not_keep_it_open() {
 fn a_stubborn_program_is_killed() {
     let pty = start(
         "/bin/sh",
-        &["-c", "trap '' HUP; echo $$ set; while :; do sleep 0.1; done"],
+        &[
+            "-c",
+            "trap '' HUP; echo $$ set; while :; do sleep 0.1; done",
+        ],
     );
     wait_for("the trap", || text(&pty).ends_with("set"));
     let said = text(&pty);
