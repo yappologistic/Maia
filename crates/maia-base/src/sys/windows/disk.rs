@@ -122,7 +122,8 @@ pub(crate) fn swap(_: &Path, _: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
-    path.canonicalize().map(|path| wide::plain(&path))
+    let real = wide::whole(path)?.canonicalize()?;
+    Ok(wide::plain(&real))
 }
 
 /// The system has a call for exactly this. It moves over all that is not the content: rights,
@@ -401,6 +402,18 @@ mod tests {
         let path = real(&folder.join(".")).unwrap();
         assert!(path.is_absolute() && !path.to_str().unwrap().starts_with(r"\\?\"));
         assert!(real(&folder.join("nothing is called this")).is_err());
+    }
+
+    #[test]
+    fn a_real_path_is_that_of_the_very_name() {
+        let folder = std::env::temp_dir().join(format!("maia-real-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("a")).unwrap();
+        let dotted = folder.join("a.");
+        std::fs::create_dir(wide::whole(&dotted).unwrap()).unwrap();
+        let ends = |path: &Path| real(path).unwrap().file_name().map(OsStr::to_owned);
+        assert_eq!(ends(&dotted).unwrap(), "a.");
+        assert_eq!(ends(&folder.join("a")).unwrap(), "a");
+        std::fs::remove_dir_all(wide::whole(&folder).unwrap()).unwrap();
     }
 
     #[test]
