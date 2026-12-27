@@ -296,10 +296,7 @@ impl App {
     pub fn clear_filter(&mut self, id: Id, tx: &mut Tx) {
         self.underway.filtering = None;
         if let Some(tab) = self.tab_of_mut(id) {
-            if tab.searches_contents() {
-                tab.search_contents(false);
-            }
-            tab.set_filter("");
+            tab.drop_filter();
         }
         tx.blur();
     }

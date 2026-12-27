@@ -137,6 +137,14 @@ impl Tab {
         self.filter_changed();
     }
 
+    /// Empties the filter, and looks for names again if it was for what is in files.
+    pub fn drop_filter(&mut self) {
+        if self.searches_contents() {
+            self.search_contents(false);
+        }
+        self.set_filter("");
+    }
+
     /// What the filter means.
     pub fn wanted(&self) -> &Filter {
         &self.wanted

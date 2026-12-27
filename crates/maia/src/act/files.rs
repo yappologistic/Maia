@@ -44,6 +44,10 @@ impl App {
                     .for_each(|it| choose_next_part(&mut it.edit));
             }
             Command::Rename => {
+                let tab = self.tab_mut();
+                if let Some(found) = tab.found() {
+                    tab.choice.only(found);
+                }
                 let mut paths = self.tab().targets();
                 match paths.len() {
                     0 => self.notices.say("Choose what to rename first"),

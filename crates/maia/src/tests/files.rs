@@ -33,6 +33,39 @@ fn keys_on_the_way_into_a_folder_do_nothing_to_the_one_before() {
 }
 
 #[test]
+fn what_a_filter_found_first_is_renamed_and_does_not_get_out_of_sight() {
+    let mut stage = Stage::new(&["a.txt", "server.log"]);
+    stage.press("ctrl f");
+    stage.write("log");
+    assert_eq!(stage.names(), ["server.log"]);
+    stage.press("f2");
+    stage.write("badge");
+    stage.press("enter");
+    stage.comes_to("the new name", |stage| stage.names() == ["badge.log"]);
+    assert_eq!(stage.chosen(), ["badge.log"]);
+    // It takes the whole name, and the filter would hide it.
+    stage.press("f2");
+    stage.press("ctrl a");
+    stage.write("badge");
+    stage.press("enter");
+    stage.comes_to("all of them", |stage| stage.names() == ["a.txt", "badge"]);
+    assert_eq!(stage.chosen(), ["badge"]);
+}
+
+#[test]
+fn a_new_folder_is_seen_and_named_though_a_filter_would_hide_it() {
+    let mut stage = Stage::new(&["a.txt", "server.log"]);
+    stage.press("ctrl f");
+    stage.write("log");
+    stage.press("ctrl shift n");
+    stage.comes_to("the new folder", |stage| stage.names().len() == 3);
+    stage.write("Old");
+    stage.press("enter");
+    stage.comes_to("its name", |stage| stage.is("Old"));
+    assert_eq!(stage.names(), ["Old", "a.txt", "server.log"]);
+}
+
+#[test]
 fn a_new_folder_is_made_and_named() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::NewFolder);
