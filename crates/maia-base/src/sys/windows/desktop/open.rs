@@ -3,7 +3,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use windows::Win32::UI::Shell::{
     OAIF_EXEC, OAIF_HIDE_REGISTRATION, OPENASINFO, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
@@ -111,12 +111,15 @@ pub fn choose_program(path: &Path) -> io::Result<()> {
 }
 
 /// `path` whole, as every program can be given it. Windows takes a dot or a blank off the end of a
-/// name, so a file that has one there would be taken for another one.
+/// name, so a file that has one there, or is in a folder that has, would be taken for another one.
 pub(super) fn known(path: &Path) -> io::Result<PathBuf> {
     let whole = std::path::absolute(path)?;
+    let mut there = whole.components().rev();
     let is_same = path
-        .file_name()
-        .is_none_or(|name| whole.file_name() == Some(name));
+        .components()
+        .rev()
+        .take_while(|part| matches!(part, Component::Normal(_)))
+        .all(|name| there.next() == Some(name));
     is_same.then_some(whole).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -185,13 +188,13 @@ mod tests {
 
     #[test]
     fn names_that_windows_would_change_are_refused() {
-        for name in ["a.txt.", "a.txt ", "a. ."] {
+        for name in ["a.txt.", "a.txt ", "a. .", r"dir.\a.txt"] {
             assert!(known(&Path::new(r"C:\x").join(name)).is_err(), "{name}");
         }
-        assert_eq!(
-            known(Path::new(r"C:\x\a.txt")).unwrap(),
-            Path::new(r"C:\x\a.txt")
-        );
+        for path in [r"C:\x\a.txt", r"C:\y\..\x\a.txt"] {
+            let whole = known(Path::new(path)).unwrap();
+            assert_eq!(whole, Path::new(r"C:\x\a.txt"));
+        }
         assert!(known(Path::new(r"C:\")).is_ok());
     }
 
