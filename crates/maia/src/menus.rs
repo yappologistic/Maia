@@ -42,8 +42,8 @@ impl App {
         let Some(id) = on else {
             return self.under_bar();
         };
-        tx.scroll_into_view_in(list::key(tab), list::item_key(id));
-        Hook::Item(list::item_key(id))
+        tx.scroll_into_view_in(list::key(tab), list::item_key(tab.id, id));
+        Hook::Item(list::item_key(tab.id, id))
     }
 
     /// Under the button for ways to show things, or under that of the menu where a narrow bar or

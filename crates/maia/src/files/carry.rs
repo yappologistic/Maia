@@ -27,6 +27,7 @@ use super::common::{name, sign, what};
 use crate::app::App;
 use crate::ask::Ask;
 use crate::keys;
+use crate::list::item_with_key;
 use crate::panels::Id;
 use crate::place;
 use crate::pointer::Carried;
@@ -345,10 +346,7 @@ impl App {
             Phase::Down => {
                 self.files.held = None;
                 tx.elements_at(x, y, move |app: &mut Self, found, _| {
-                    let item = found.iter().find_map(|it| {
-                        let key = it.key()?.strip_prefix('i')?;
-                        key.parse().ok()
-                    });
+                    let item = found.iter().find_map(|it| item_with_key(it.key()?));
                     app.files.held = item.map(|item| Held {
                         panel,
                         item,

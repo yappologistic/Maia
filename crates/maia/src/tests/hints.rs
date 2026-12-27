@@ -25,11 +25,10 @@ impl Stage {
 #[test]
 fn letters_press_what_they_are_on() {
     let mut stage = Stage::new(&["Work/", "a.txt", "b.txt"]);
-    let rows = stage.app().tab().view.items.clone();
-    let row = |at: usize| crate::list::item_key(rows[at]);
+    let rows = ["Work", "a.txt", "b.txt"].map(|name| stage.item(name));
     stage.press("ctrl j");
     assert!(stage.app().input.hints.is_some());
-    stage.press_tag(&row(1), false);
+    stage.press_tag(&rows[1], false);
     assert!(stage.app().input.hints.is_none());
     assert_eq!(stage.chosen(), ["a.txt"]);
     stage.press("ctrl j");
@@ -45,13 +44,13 @@ fn letters_press_what_they_are_on() {
     assert_eq!(stage.chosen(), ["Work", "a.txt"]);
     // A capital last letter is the other button: the menu of the item.
     stage.press("ctrl j");
-    stage.press_tag(&row(2), true);
+    stage.press_tag(&rows[2], true);
     assert_eq!(stage.chosen(), ["b.txt"]);
     assert!(stage.app().over.popup.is_some());
     // Over a menu only its own lines have tags.
     stage.press("ctrl j");
     assert_eq!(
-        stage.app().input.hints.as_ref().unwrap().tag_of(&row(1)),
+        stage.app().input.hints.as_ref().unwrap().tag_of(&rows[1]),
         None
     );
     assert!(
@@ -70,7 +69,7 @@ fn a_tag_is_on_what_it_presses_whatever_the_size_of_the_font() {
         stage.app().settings.font_size = font;
         stage.app().settings_changed();
         stage.rest();
-        let row = crate::list::item_key(stage.app().tab().view.items[2]);
+        let row = stage.item("b.txt");
         stage.press("ctrl j");
         let tag = stage
             .app()
@@ -115,6 +114,7 @@ fn a_line_of_a_menu_is_pressed_by_its_letters() {
 #[test]
 fn letters_that_fit_nothing_give_up() {
     let mut stage = Stage::new(&["a.txt"]);
+    let row = stage.item("a.txt");
     stage.press("ctrl j");
     let first = stage
         .app()
@@ -122,7 +122,7 @@ fn letters_that_fit_nothing_give_up() {
         .hints
         .as_ref()
         .unwrap()
-        .tag_of("i0")
+        .tag_of(&row)
         .unwrap();
     let letter = first.chars().next().unwrap().to_string();
     if first.len() > 1 {
