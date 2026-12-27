@@ -41,7 +41,6 @@ impl App {
             | Command::InspectorBlame
             | Command::InspectorFollow
             | Command::InspectorMinimap
-            | Command::EditInPreview
             | Command::FindInPreview => panel.inspector,
             Command::LoadLayout | Command::DeleteLayout => !self.saved.layouts.is_empty(),
             Command::GoToMark => !self.saved.marks.is_empty(),
@@ -136,6 +135,10 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         Command::OpenWith => real && chosen().any(|one| !one.is_folder()),
         Command::ExtractHere => {
             tab.archive.is_some() || real && chosen().any(|one| one.kind() == Kind::Archive)
+        }
+        // It opens the preview when there is none.
+        Command::EditInPreview => {
+            app.panels.now().inspector || real && chosen().one().is_some_and(|one| !one.is_folder())
         }
         Command::OpenLinkTarget => real && chosen().one().is_some_and(Item::is_link),
         Command::Email => kept && chosen().is_files(),

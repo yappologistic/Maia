@@ -31,6 +31,16 @@ fn on_disk(stage: &Stage) -> String {
 }
 
 #[test]
+fn a_text_can_be_edited_while_the_preview_is_closed() {
+    let mut stage = Stage::new(&["notes.txt", "folder/"]);
+    assert!(!stage.app().panels.now().inspector);
+    stage.choose("folder");
+    assert!(!stage.app().can(Command::EditInPreview));
+    stage.choose("notes.txt");
+    assert!(stage.app().can(Command::EditInPreview));
+}
+
+#[test]
 fn what_is_typed_is_saved_and_undone() {
     let mut stage = editing();
     stage.press("ctrl home");
