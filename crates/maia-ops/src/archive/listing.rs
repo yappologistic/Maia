@@ -12,6 +12,10 @@ use memchr::memmem;
 
 use crate::sys::archives::printed;
 
+/// The letters of all the folders that are listed though they are there only as part of a longer
+/// path.
+const MOST_IMPLIED: usize = 64 << 20;
+
 /// Something in an archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -56,15 +60,19 @@ impl Listing {
     /// The items, with the folders that are there only as part of a longer path: many zips have
     /// no entry for them. Of two with one path the later counts, as when it is unpacked.
     pub(super) fn new(mut items: Vec<Item>) -> Self {
+        // A name of a few thousand folders costs the archive little and us every one of them.
+        let mut room = MOST_IMPLIED;
         let mut have: HashSet<PathBuf> = items.iter().map(|item| item.path.clone()).collect();
         let dot = items.iter().any(|item| item.dot);
         let mut implied = Vec::new();
         for item in &items {
             let mut above = item.path.parent();
             while let Some(folder) = above.filter(|above| !above.as_os_str().is_empty()) {
-                if !have.insert(folder.to_path_buf()) {
+                let length = folder.as_os_str().len();
+                if length > room || !have.insert(folder.to_path_buf()) {
                     break;
                 }
+                room -= length;
                 implied.push(folder.to_path_buf());
                 above = folder.parent();
             }
@@ -339,6 +347,23 @@ mod tests {
             parts.collect::<Vec<_>>().join("/")
         };
         items.iter().map(parts).collect()
+    }
+
+    #[test]
+    fn a_name_of_very_many_folders_does_not_fill_the_memory() {
+        let item = |at: usize| Item {
+            path: format!("{at}/{}x", "a/".repeat(30_000)).into(),
+            folder: false,
+            link: false,
+            size: None,
+            modified: None,
+            same_as: None,
+            dot: false,
+        };
+        let listing = Listing::new((0..2).map(item).collect());
+        let letters = |item: &Item| item.path.as_os_str().len();
+        let all: usize = listing.all().iter().map(letters).sum();
+        assert!(all <= MOST_IMPLIED + 2 * 61_000, "{all}");
     }
 
     #[test]
