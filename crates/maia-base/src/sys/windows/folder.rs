@@ -35,6 +35,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::SystemServices::{IO_REPARSE_TAG_AF_UNIX, IO_REPARSE_TAG_APPEXECLINK};
 
 use super::{attributes, cloud, copying, disk, links, wide};
+use crate::files::Attributes;
 use crate::folder::{About, Id, Kind, Medium};
 use crate::names::unfit;
 
@@ -346,10 +347,9 @@ impl Folder {
         Ok(())
     }
 
-    /// Gives it what the disk keeps of `from` besides names, dates and rights. `moved` when it
-    /// takes its place, and is no copy.
-    pub fn copy_attributes(&self, from: &Self, moved: bool) {
-        attributes::copy(&from.open, &self.open, moved);
+    /// Gives it what the disk keeps of `from` besides names, dates and rights.
+    pub fn copy_attributes(&self, from: &Self, which: Attributes) {
+        attributes::copy(&from.open, &self.open, which);
     }
 
     /// Gives it the dates of another.
