@@ -244,9 +244,17 @@ impl App {
         self.panels.get_mut(id).map(Panel::tab_mut)
     }
 
-    /// The view that belongs to `path`, when one was saved for it.
-    pub fn view_of(&self, path: &Path) -> Option<(ViewSettings, Option<SaveScope>)> {
-        self.saved.saved_view_for(path)
+    /// The view that belongs to `to` in the panel `id`, when it has one.
+    pub fn view_of(&self, to: &Moment, id: Id) -> Option<(ViewSettings, Option<SaveScope>)> {
+        match &to.smart {
+            Some(smart) if smart.id == maia_fs::smart::TIMELINE => {
+                let now = self.tab_of(id).map(|tab| tab.settings.clone());
+                let view = maia_fs::smart::timeline_view(now.unwrap_or_default());
+                Some((view, None))
+            }
+            Some(_) => None,
+            None => self.saved.saved_view_for(&to.path),
+        }
     }
 
     /// Shows `to` in the tab in front of the panel `id`.
@@ -254,7 +262,7 @@ impl App {
         if self.opens_otherwise(&to.path, id, Way::Here) {
             return;
         }
-        let view = self.view_of(&to.path);
+        let view = self.view_of(&to, id);
         let Some(panel) = self.panels.get_mut(id) else {
             return;
         };
@@ -266,35 +274,20 @@ impl App {
 
     /// Goes `steps` places back in the panel `id`, or forward.
     pub fn travel(&mut self, id: Id, back: bool, steps: usize) {
-        let Some(tab) = self.panels.get_mut(id).map(Panel::tab_mut) else {
-            return;
-        };
-        let now = tab.moment();
-        let to = if back {
-            tab.past.back(now, steps)
-        } else {
-            tab.past.forward(now, steps)
-        };
-        let Some(to) = to else { return };
-        let view = self.saved.saved_view_for(&to.path);
-        tab.arrive(to, view, &self.rules, &self.engines.shop);
-        self.arrived(id);
-    }
-
-    /// Shows what `smart` finds in the tab in front of the panel `id`.
-    pub fn go_smart(&mut self, id: Id, smart: SmartFolder) {
-        let Some(panel) = self.panels.get_mut(id) else {
-            return;
-        };
-        let view = (smart.id == maia_fs::smart::TIMELINE).then(|| {
-            (
-                maia_fs::smart::timeline_view(panel.tab().settings.clone()),
-                None,
-            )
+        let to = self.tab_of_mut(id).and_then(|tab| {
+            let now = tab.moment();
+            if back {
+                tab.past.back(now, steps)
+            } else {
+                tab.past.forward(now, steps)
+            }
         });
-        panel
-            .tab_mut()
-            .go_smart(smart, view, &self.rules, &self.engines.shop);
+        let Some(to) = to else { return };
+        let view = self.view_of(&to, id);
+        if let Some(panel) = self.panels.get_mut(id) {
+            let tab = panel.tab_mut();
+            tab.arrive(to, view, &self.rules, &self.engines.shop);
+        }
         self.arrived(id);
     }
 
@@ -320,7 +313,7 @@ impl App {
             return;
         }
         let number = self.number();
-        let view = self.view_of(&to.path);
+        let view = self.view_of(&to, id);
         let settings = match self.tab_of(id) {
             Some(tab) if view.is_none() && tab.scope.is_none() => tab.settings.clone(),
             _ => self.saved.view_for(&to.path).0,
@@ -368,7 +361,7 @@ impl App {
             return;
         }
         let (tab, panel) = (self.number(), self.number());
-        let view = self.view_of(&to.path);
+        let view = self.view_of(&to, id);
         let settings = self
             .tab_of(id)
             .map(|tab| tab.settings.clone())
@@ -406,14 +399,20 @@ impl App {
                 let smart = old
                     .smart
                     .and_then(|id| maia_fs::smart::by_id(&self.saved.smart, &self.saved.tags, id));
-                let (rules, shop) = (&self.rules, &self.engines.shop);
-                if let Some(smart) = smart {
-                    tab.go_smart(smart, None, rules, shop);
-                } else {
-                    let view = self.saved.saved_view_for(&old.path);
-                    tab.go(Moment::new(old.path.clone()), view, rules, shop);
-                    tab.set_flat(old.flatten, rules, shop);
-                }
+                let to = smart.map_or_else(
+                    || Moment {
+                        flat: old.flatten,
+                        ..Moment::new(old.path.clone())
+                    },
+                    Moment::found,
+                );
+                // The Timeline had its look when it was left.
+                let view = to
+                    .smart
+                    .is_none()
+                    .then(|| self.saved.saved_view_for(&to.path));
+                let view = view.flatten();
+                tab.go(to, view, &self.rules, &self.engines.shop);
                 tab.put_back();
                 tabs.push(tab);
             }
@@ -514,11 +513,16 @@ impl App {
         if let Some(page) = tab.page.as_ref().filter(|_| tab.hides_list()) {
             return page.icon();
         }
-        match &tab.smart {
+        self.icon_of_place(&tab.path, tab.smart.as_ref())
+    }
+
+    /// The sign of a place, or of the smart folder that looks in it.
+    pub fn icon_of_place(&self, path: &Path, smart: Option<&SmartFolder>) -> &'static Icon {
+        match smart {
             Some(smart) if !smart.tag.is_empty() => &icons::TAG,
             Some(smart) if smart.id == maia_fs::smart::TIMELINE => &icons::CLOCK,
             Some(_) => &icons::FOLDER_SEARCH,
-            None => self.icon_of_path(&tab.path),
+            None => self.icon_of_path(path),
         }
     }
 

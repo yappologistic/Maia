@@ -209,7 +209,7 @@ fn a_smart_folder_lists_what_it_looks_for() {
         query: "report".into(),
         ..SmartFolder::default()
     };
-    tab.go_smart(smart, None, &bench.rules, &bench.shop);
+    tab.go(Moment::found(smart), None, &bench.rules, &bench.shop);
     bench.settle(&mut tab);
     let mut found = listed(&tab);
     found.sort();

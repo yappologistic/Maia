@@ -18,6 +18,7 @@ use crate::dialog::{Dialog, News};
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::tab::Moment;
 
 /// What a smart folder is made or changed in.
 struct Edit {
@@ -357,7 +358,7 @@ impl App {
             move || root.is_dir(),
             move |app, id, is_there| {
                 if is_there {
-                    app.go_smart(id, smart);
+                    app.go(id, Moment::found(smart));
                 } else {
                     app.say_gone(&smart);
                 }
@@ -379,14 +380,7 @@ impl App {
                 if !is_there {
                     return app.say_gone(&smart);
                 }
-                let front = app.panels.get(id).map(Panel::front);
-                let to = crate::tab::Moment::new(smart.root.clone());
-                app.new_tab(id, to, true);
-                app.go_smart(id, smart);
-                if let (false, Some(front), Some(panel)) = (show, front, app.panels.get_mut(id)) {
-                    panel.show(front);
-                    app.rewatch();
-                }
+                app.new_tab(id, Moment::found(smart), show);
             },
         );
     }
