@@ -1,6 +1,5 @@
 //! Changes to files that are under way, and those that can be taken back.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -12,6 +11,7 @@ use rune::{Tx, WakeKey};
 use crate::app::App;
 use crate::engines::Engines;
 use crate::files::After;
+use crate::tab::Held;
 
 /// A question of a job, which waits until nobody types.
 const ASKS: WakeKey = WakeKey::new(5);
@@ -24,8 +24,8 @@ pub struct Running {
     pub job: Job,
     /// The tab in which what it made is chosen, when it still shows the folder.
     pub tab: Option<u64>,
-    /// What was chosen there when it began. What the person chose since stays chosen.
-    pub chosen: HashSet<PathBuf>,
+    /// What the person was at there when it began. What they chose since stays chosen.
+    pub held: Held,
     /// What is said when it went well; nothing when that can be seen.
     pub done: Option<String>,
     /// Whether what it makes is given a name next.
@@ -36,11 +36,11 @@ pub struct Running {
     pub asked: Asked,
 }
 
-/// The tab in front when something was asked for, and what was chosen in it.
+/// The tab in front when something was asked for, and what the person was at in it.
 #[derive(Clone)]
 pub struct Began {
     tab: u64,
-    chosen: HashSet<PathBuf>,
+    held: Held,
 }
 
 /// What became of the last question of a job. The one it was about is not asked about by itself
@@ -112,7 +112,7 @@ impl App {
     pub fn begins(&self) -> Began {
         Began {
             tab: self.tab().id,
-            chosen: self.tab().marked(),
+            held: self.tab().held(),
         }
     }
 
@@ -133,7 +133,7 @@ impl App {
         self.jobs.running.push(Running {
             job,
             tab: Some(began.tab),
-            chosen: began.chosen,
+            held: began.held,
             done,
             name_it,
             since: Instant::now(),
@@ -324,7 +324,7 @@ impl App {
             return;
         }
         // A copy may take an hour. The next Delete is for what is chosen now, not for its copies.
-        if !tab.still_chooses(&running.chosen) {
+        if !tab.still_holds(&running.held) {
             return;
         }
         tab.choose_when_read(made);

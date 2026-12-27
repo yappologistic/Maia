@@ -13,8 +13,16 @@ const AWAITED: Duration = Duration::from_secs(5);
 pub(super) struct Awaited {
     paths: Vec<PathBuf>,
     since: Instant,
-    /// What was chosen then. When something else is by now, that stays.
-    before: HashSet<PathBuf>,
+    /// What the person was at then. When it is something else by now, that stays.
+    before: Held,
+}
+
+/// What a person was at in a tab: what they chose, not only came to, and what they typed to find
+/// something.
+#[derive(Clone)]
+pub struct Held {
+    chosen: HashSet<PathBuf>,
+    filter: String,
 }
 
 impl Tab {
@@ -24,7 +32,7 @@ impl Tab {
         let Some(awaited) = &self.awaited else {
             return;
         };
-        if !self.still_chooses(&awaited.before) {
+        if !self.still_holds(&awaited.before) {
             self.awaited = None;
             return;
         }
@@ -42,9 +50,9 @@ impl Tab {
             self.awaited = None;
             return;
         }
-        let marked = self.marked();
+        let held = self.held();
         if let Some(awaited) = &mut self.awaited {
-            awaited.before = marked;
+            awaited.before = held;
         }
     }
 
@@ -63,7 +71,7 @@ impl Tab {
 
     /// Chooses the items at `paths`, which were just made, once they are read.
     pub fn choose_when_read(&mut self, paths: &[PathBuf]) {
-        let before = self.marked();
+        let before = self.held();
         self.awaited = (!paths.is_empty()).then(|| Awaited {
             paths: paths.to_vec(),
             since: Instant::now(),
@@ -77,15 +85,24 @@ impl Tab {
         since.is_some_and(|since| since.elapsed() <= AWAITED)
     }
 
-    /// Where the items are that the person chose, not only came to.
-    pub fn marked(&self) -> HashSet<PathBuf> {
-        self.paths(self.choice.marks.iter()).into_iter().collect()
+    /// What the person is at now.
+    pub fn held(&self) -> Held {
+        Held {
+            chosen: self.paths(self.choice.marks.iter()).into_iter().collect(),
+            filter: self.filter.text.clone(),
+        }
     }
 
-    /// Whether what is chosen is still what is in `before`. What is no longer there says nothing:
-    /// it was not the person who let go of it.
-    pub fn still_chooses(&self, before: &HashSet<PathBuf>) -> bool {
-        let listed = self.listing.find(before.iter().map(PathBuf::as_path));
+    /// Whether the person is still at what they were at `before`. What is no longer there says
+    /// nothing: it was not the person who let go of it. Nor does a filter that is empty by now,
+    /// which hides nothing.
+    pub fn still_holds(&self, before: &Held) -> bool {
+        if !self.filter.text.is_empty() && self.filter.text != before.filter {
+            return false;
+        }
+        let listed = self
+            .listing
+            .find(before.chosen.iter().map(PathBuf::as_path));
         let marks = self.choice.marks.iter();
         let now: Vec<u32> = marks.filter(|id| self.item(*id).is_some()).collect();
         now.len() == listed.len() && listed.iter().all(|id| self.choice.marks.has(*id))
