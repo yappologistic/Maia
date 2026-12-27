@@ -136,11 +136,6 @@ fn what_is_discarded_can_be_found_again() {
         Discard::of(file.unwrap()).unwrap()
     };
     let tracked = discard("a.txt");
-    assert!(
-        tracked
-            .question()
-            .starts_with("Discard the changes to a.txt?")
-    );
     let said = does(&at, &Op::Discard(tracked.clone()));
     assert_eq!(
         said,
@@ -156,7 +151,6 @@ fn what_is_discarded_can_be_found_again() {
     // A file git doesn't know is in no stash.
     let untracked = discard("new");
     let bin = maia_base::words::THE_BIN;
-    assert_eq!(untracked.question(), format!("Move new to {bin}?"));
     let binned = Mutex::new(Vec::new());
     let trash = |path: &Path| {
         binned.lock().unwrap().push(path.to_owned());

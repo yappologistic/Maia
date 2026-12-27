@@ -99,7 +99,7 @@ pub fn branches(repository: &Repository) -> io::Result<Branches> {
 
 /// The subject and the rest of the last commit's message, to start amending it from. Blocks:
 /// for a worker.
-pub fn last_message(repository: &Repository) -> io::Result<(String, String)> {
+pub(crate) fn last_message(repository: &Repository) -> io::Result<(String, String)> {
     let git = Git::open(repository)?;
     let args = ["log", "-1", "--encoding=UTF-8", "--format=%B", "HEAD", "--"];
     let message = git.ask(args)?;
