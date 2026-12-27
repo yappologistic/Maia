@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use maia_base::time::{day_of, from_day};
+
 /// The names of the months.
 const MONTHS: [&str; 12] = [
     "January",
@@ -48,20 +50,8 @@ impl Date {
     }
 
     /// Year, month from 1 to 12, and day from 1 to 31.
-    ///
-    /// The year is counted from March, which puts the leap day at its end: then the months
-    /// before it are of the same lengths every year. (After Howard Hinnant's days algorithms.)
     pub fn parts(self) -> (i64, u32, u32) {
-        let day = self.day + 719_468;
-        let era = day.div_euclid(146_097);
-        let of_era = day.rem_euclid(146_097);
-        let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-        let of_year = of_era - (365 * year + year / 4 - year / 100);
-        let month = (5 * of_year + 2) / 153;
-        let day = of_year - (153 * month + 2) / 5 + 1;
-        let month = if month < 10 { month + 3 } else { month - 9 };
-        let year = year + era * 400 + i64::from(month <= 2);
-        (year, month as u32, day as u32)
+        from_day(self.day)
     }
 
     /// The month it is in.
@@ -98,14 +88,9 @@ impl Month {
 
     /// Its first day.
     pub fn first(self) -> Date {
-        let (year, month) = match self.month {
-            1 | 2 => (self.year - 1, i64::from(self.month) + 9),
-            _ => (self.year, i64::from(self.month) - 3),
-        };
-        let (era, of_era) = (year.div_euclid(400), year.rem_euclid(400));
-        let of_year = (153 * month + 2) / 5;
-        let day = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
-        Date { day }
+        Date {
+            day: day_of(self.year, i64::from(self.month), 1),
+        }
     }
 
     /// How many days it has.
