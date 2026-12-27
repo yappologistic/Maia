@@ -96,8 +96,11 @@ fn sound_video_and_pdfs_go_to_their_own_programs() {
         assert!(asked.contains(wanted), "{command:?}: {asked}");
         stage.app().notices = crate::notice::Notices::default();
     }
-    let left = ["film.mkv", "one.pdf", "song.wav", "two.pdf"];
-    assert_eq!(stage.names(), left, "nothing else is left");
+    // The folder of thumbnails is listed as well where a dot hides nothing.
+    let mut left = stage.names();
+    left.retain(|name| name != ".cache");
+    let there = ["film.mkv", "one.pdf", "song.wav", "two.pdf"];
+    assert_eq!(left, there, "nothing else is left");
 }
 
 #[test]
