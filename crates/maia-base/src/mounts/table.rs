@@ -19,8 +19,10 @@ const SHOWN_NETWORK: [&str; 7] = [
     "nfs4",
     "davfs",
 ];
-/// Everything that goes over a network.
-const NETWORK: [&str; 18] = [
+/// Everything that goes over a network, or may: what the system mounts there once it is asked for
+/// is not known before.
+const NETWORK: [&str; 19] = [
+    "autofs",
     "nfs",
     "nfs4",
     "cifs",
@@ -163,6 +165,25 @@ broken
         let on = |path: &str| holding(&shown, Path::new(path)).unwrap();
         assert_eq!(on("/home/ann/far/x").kind, "fuse.sshfs");
         assert_eq!(on("/homes").path, Path::new("/"));
+    }
+
+    #[test]
+    fn what_is_mounted_over_another_hides_it() {
+        let shown = drives(read(
+            b"\
+28 1 8:2 / / rw - ext4 /dev/sda2 rw
+29 28 0:40 / /mnt/nas rw - autofs systemd-1 rw
+30 29 0:50 / /mnt/nas rw - cifs //nas/all rw
+31 28 0:41 / /mnt/far rw - autofs systemd-1 rw
+",
+        ));
+        assert_eq!(places(&shown), ["/", "/mnt/nas", "/mnt/far"]);
+        assert_eq!(shown[1].kind, "cifs");
+        let table = [0, 29, 30].map(|_| shown[0].clone());
+        let mut hidden = table.to_vec();
+        hidden[2].kind = "last".into();
+        assert_eq!(holding(&hidden, Path::new("/x")).unwrap().kind, "last");
+        assert!(shown[2].is_remote, "asking for it may ask a server");
     }
 
     #[test]
