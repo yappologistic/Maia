@@ -63,6 +63,22 @@ fn a_narrow_page_goes_from_change_to_change() {
     });
 }
 
+/// The page beside a list says which parts it has, though its branch loses its name.
+#[test]
+fn the_names_of_the_parts_are_whole_beside_a_list() {
+    let wide = |size: (f32, f32)| {
+        let mut stage = Stage::harbor_sized(size, demo::changed);
+        stage.run(Command::GitChanges);
+        let texts = stage.window.elements().into_iter().filter(|el| !el.exiting);
+        let is_part = |text: &str| text == "History" || text.starts_with("Changes ");
+        let parts = texts.filter(|el| el.text.as_deref().is_some_and(is_part));
+        parts.map(|el| el.rect[2]).collect::<Vec<_>>()
+    };
+    let whole = wide((1920.0, 900.0));
+    assert_eq!(whole.len(), 2);
+    assert_eq!(wide((1024.0, 768.0)), whole);
+}
+
 #[test]
 fn both_lists_and_the_change_are_shown() {
     let mut stage = changes(demo::changed);
