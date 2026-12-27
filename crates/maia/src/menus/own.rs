@@ -8,7 +8,7 @@ use maia_config::settings::CustomAction;
 use maia_desktop::action;
 use maia_ui::{Item, icons};
 
-use super::Chosen;
+use super::chosen::{Chosen, extension};
 use crate::app::App;
 use crate::ask::Ask;
 use crate::popup::Lines;
@@ -23,11 +23,11 @@ impl App {
             Some(chosen) => {
                 chosen.is_some()
                     && chosen.all(|one| {
-                        if one.is_folder {
+                        if one.is_folder() {
                             // A folder has no extension that would leave it out.
                             action.folders
                         } else {
-                            action.files && action::is_for(&action.extensions, &one.extension)
+                            action.files && action::is_for(&action.extensions, &extension(one))
                         }
                     })
             }

@@ -14,8 +14,8 @@ pub const HIGH: f32 = 20.0;
 /// The height of a hunk's heading.
 const HEADING: f32 = 30.0;
 /// The width of a letter in the font of code, and of one in its line numbers.
-const LETTER: f32 = 7.52;
-const DIGIT: f32 = 6.62;
+pub const LETTER: f32 = 7.52;
+pub const DIGIT: f32 = 6.62;
 /// The font of line numbers.
 const NUMBER: TextStyle = TextStyle {
     size: 11.0,
@@ -139,22 +139,13 @@ impl Draw<'_> {
     }
 
     fn numbers(&self, of: &Line, side: Option<bool>) -> Vec<El> {
-        let c = &self.look.colors;
-        let wide = (self.laid.digits as f32 * DIGIT).ceil();
-        let number = |number: u32| {
-            let words = if number == 0 {
+        let of_line = |at: u32| {
+            let words = if at == 0 {
                 String::new()
             } else {
-                number.to_string()
+                at.to_string()
             };
-            rune::text(words)
-                .font(NUMBER.lh(HIGH))
-                .color(c.quiet)
-                .align(rune::Align::End)
-                .w(wide)
-                .mr(8.0)
-                .nowrap()
-                .a11y_hidden()
+            number(self.look, words, self.laid.digits).mr(8.0)
         };
         let old = if of.kind == LineKind::Added {
             0
@@ -167,9 +158,9 @@ impl Draw<'_> {
             of.new
         };
         match side {
-            None => vec![number(old), number(new)],
-            Some(false) => vec![number(old)],
-            Some(true) => vec![number(new)],
+            None => vec![of_line(old), of_line(new)],
+            Some(false) => vec![of_line(old)],
+            Some(true) => vec![of_line(new)],
         }
     }
 
@@ -193,6 +184,17 @@ impl Draw<'_> {
     fn cut(&self) -> El {
         note(self.look, "The rest is not shown: this change is very long")
     }
+}
+
+/// The number of a line, as wide as one of so many `digits`.
+pub fn number(look: &Look, words: String, digits: usize) -> El {
+    rune::text(words)
+        .font(NUMBER.lh(HIGH))
+        .color(look.colors.quiet)
+        .align(rune::Align::End)
+        .w((digits as f32 * DIGIT).ceil())
+        .nowrap()
+        .a11y_hidden()
 }
 
 /// How far the wheel moves long lines sideways, if that is where it goes: Shift turns it too.

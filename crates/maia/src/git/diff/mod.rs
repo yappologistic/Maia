@@ -13,7 +13,7 @@ use maia_git::commit::{Between, Version, file_diff, is_picture, picture};
 use maia_git::diff::{Diff, LineKind, SideRow};
 use rune::Pixels;
 
-pub use draw::{Draw, HIGH, across, note, pictures, shifted};
+pub use draw::{DIGIT, Draw, HIGH, LETTER, across, note, number, pictures, shifted};
 
 use super::code::{self, Tint};
 
@@ -54,7 +54,7 @@ impl Laid {
             rows: Vec::new(),
             is_side,
             widest: widest.max().unwrap_or(0),
-            digits: highest.max().unwrap_or(0).max(1).ilog10() as usize + 1,
+            digits: digits(highest.max().unwrap_or(0)),
             tints: tints(diff, path),
         };
         laid.turn(diff, is_side);
@@ -81,6 +81,11 @@ impl Laid {
                 .collect()
         };
     }
+}
+
+/// How many digits `number` has.
+pub fn digits(number: u32) -> usize {
+    number.max(1).ilog10() as usize + 1
 }
 
 /// The lines before and after are different texts, so each is read on its own: a comment that

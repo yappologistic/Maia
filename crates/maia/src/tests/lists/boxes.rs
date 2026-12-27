@@ -192,3 +192,18 @@ fn a_box_pressed_twice_is_as_it_was_and_opens_nothing() {
         assert!(stage.chosen().is_empty(), "{view:?}");
     }
 }
+
+#[test]
+fn all_groups_are_folded_and_opened_at_once_where_there_are_any() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt"]);
+    let can = |stage: &mut Stage| {
+        [Command::GroupCollapseAll, Command::GroupExpandAll].map(|it| stage.app().can(it))
+    };
+    assert_eq!(can(&mut stage), [false, false], "there is no group");
+    stage.run(Command::GroupName);
+    assert_eq!(can(&mut stage), [true, false], "all are open");
+    stage.run(Command::GroupCollapseAll);
+    assert_eq!((stage.names(), can(&mut stage)), (vec![], [false, true]));
+    stage.run(Command::GroupExpandAll);
+    assert_eq!(stage.names(), ["a.txt", "b.txt", "c.txt"]);
+}

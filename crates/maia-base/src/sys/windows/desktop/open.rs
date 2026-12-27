@@ -27,7 +27,23 @@ pub fn open(path: &Path) -> io::Result<()> {
     }
     let path = known(path)?;
     let folder = path.parent().map(Path::to_owned);
-    execute(None, path.as_os_str(), None, folder.as_deref())
+    match meant(&path) {
+        Some(what) => execute(None, &what, None, folder.as_deref()),
+        None => choose_program(&path),
+    }
+}
+
+/// What the shell takes for `path` and nothing else. It would rather open "x.exe" than the "x"
+/// beside it, so a folder ends in a stroke. `None` for a file where only a person can say it.
+fn meant(path: &Path) -> Option<OsString> {
+    /// The endings that it tries.
+    const TRIED: [&str; 6] = ["pif", "com", "exe", "bat", "lnk", "cmd"];
+    if path.is_dir() {
+        return Some(path.join("").into_os_string());
+    }
+    let is_there = |ending: &&str| path.with_extension(ending).symlink_metadata().is_ok();
+    let is_unsure = path.extension().is_none() && TRIED.iter().any(is_there);
+    (!is_unsure).then(|| path.as_os_str().to_owned())
 }
 
 /// Opens a web page or a mail to write.
@@ -177,6 +193,24 @@ mod tests {
             Path::new(r"C:\x\a.txt")
         );
         assert!(known(Path::new(r"C:\")).is_ok());
+    }
+
+    #[test]
+    fn a_program_beside_what_is_opened_is_not_taken_for_it() {
+        let at = std::env::temp_dir().join(format!("maia-meant-{}", std::process::id()));
+        std::fs::create_dir_all(at.join("Photos")).unwrap();
+        for name in ["Photos.exe", "notes", "letter"] {
+            std::fs::write(at.join(name), "").unwrap();
+        }
+        let folder = meant(&at.join("Photos")).unwrap();
+        assert!(folder.to_str().unwrap().ends_with(r"\Photos\"));
+        for name in ["Photos.exe", "notes", "letter"] {
+            assert_eq!(meant(&at.join(name)).unwrap(), at.join(name));
+        }
+        std::fs::write(at.join("notes.bat"), "").unwrap();
+        assert_eq!(meant(&at.join("notes")), None);
+        assert_eq!(meant(Path::new(r"C:\")).unwrap(), r"C:\");
+        std::fs::remove_dir_all(at).unwrap();
     }
 
     #[test]

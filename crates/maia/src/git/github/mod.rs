@@ -243,6 +243,35 @@ impl GitHubPage {
             .child(again)
     }
 
+    /// The row at `at` of the page in the panel `id`.
+    fn row_at(app: &App, id: Id, at: usize) -> Option<(&Self, Row)> {
+        let page = app.page_ref::<Self>(id)?;
+        Some((page, *page.rows.get(at)?))
+    }
+
+    /// The rows beside the card, `width` wide.
+    fn lately(&self, id: Id, width: f32, has_keys: bool) -> El {
+        rune::col()
+            .key("rows")
+            .w_full()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                self.rows.len(),
+                lately::HIGH,
+                move |app: &App, at| {
+                    let row = Self::row_at(app, id, at);
+                    row.map(|(_, row)| row_key(row)).unwrap_or_default().into()
+                },
+                move |app: &App, at| match Self::row_at(app, id, at) {
+                    Some((page, row)) => rune::row()
+                        .w_full()
+                        .child(page.row(app, row, width, has_keys)),
+                    None => rune::el(),
+                },
+            )
+            .virtual_rows_version((id, self.version, self.is_wide.get()))
+    }
+
     fn row(&self, app: &App, row: Row, width: f32, has_keys: bool) -> El {
         let Some(profile) = &self.profile else {
             return rune::el();
@@ -309,29 +338,6 @@ impl Page for GitHubPage {
         } else {
             (room[0] - 32.0, 16.0)
         };
-        let rows = rune::col()
-            .key("rows")
-            .w_full()
-            .growth(rune::GrowthSpec::default())
-            .virtual_rows(
-                self.rows.len(),
-                lately::HIGH,
-                move |app: &App, at| {
-                    let page = app.page_ref::<Self>(id);
-                    let row = page.and_then(|page| page.rows.get(at));
-                    row.map(|row| row_key(*row)).unwrap_or_default().into()
-                },
-                move |app: &App, at| {
-                    let page = app.page_ref::<Self>(id);
-                    match page.and_then(|page| Some((page, page.rows.get(at)?))) {
-                        Some((page, row)) => rune::row()
-                            .w_full()
-                            .child(page.row(app, *row, width, has_keys)),
-                        None => rune::el(),
-                    }
-                },
-            )
-            .virtual_rows_version((id, self.version, is_wide));
         let list = rune::col()
             .key(list_key(id))
             .grow(1.0)
@@ -341,7 +347,7 @@ impl Page for GitHubPage {
             .pr(ends)
             .pl(if is_wide { GUTTER } else { 16.0 })
             .pb(24.0)
-            .child(rows);
+            .child(self.lately(id, width, has_keys));
         let card = is_wide.then(|| {
             rune::col()
                 .key(format!("github/{id}/card"))

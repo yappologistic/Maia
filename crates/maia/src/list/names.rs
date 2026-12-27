@@ -155,7 +155,7 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let chosen = tab.choice.marks.has(id);
     let inks = c.inks(chosen);
     let row = rune::row()
-        .key(item_key(tab.id, id))
+        .key(item_key(tab, id))
         .h(high)
         .w_full()
         .px(8.0)

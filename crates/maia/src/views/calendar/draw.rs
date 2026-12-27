@@ -48,15 +48,6 @@ impl Days {
     fn header(&self, app: &App, id: Id, wide: f32) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let turn = |key: &str, icon, words, by: i64, keys: &str| {
-            IconButton::new(look, format!("{id}/{key}"), icon, words)
-                .keys(vec![keys.into()])
-                .on_press(on(id, move |page, _, _| {
-                    page.calendar.turn(by);
-                    News::Some
-                }))
-                .el()
-        };
         let title = self.calendar.month().map(|month| month.to_string());
         let count = self.calendar.in_month();
         let mut said = say::count(count, "picture", "pictures");
@@ -80,20 +71,7 @@ impl Days {
             .px(10.0)
             .gap(4.0)
             .items_center()
-            .child(turn(
-                "month-back",
-                &icons::CHEVRON_LEFT,
-                "Previous Month",
-                -1,
-                "PageUp",
-            ))
-            .child(turn(
-                "month-on",
-                &icons::CHEVRON_RIGHT,
-                "Next Month",
-                1,
-                "PageDown",
-            ))
+            .children(turns(look, id))
             .child(
                 line(title.unwrap_or_default(), style::TITLE, c.ink)
                     .role("heading")
@@ -114,7 +92,6 @@ impl Days {
 
     /// The days of `month`, Monday first.
     fn month(&self, app: &App, id: Id, month: Month, room: [f32; 2]) -> El {
-        let c = &app.look.colors;
         let first = month.first();
         let lead = i64::from(first.weekday());
         let days = i64::from(month.days());
@@ -128,21 +105,6 @@ impl Days {
         let wide = ((room[0] - edge * 2.0 - apart * 6.0) / 7.0).max(1.0);
         let space = room[1] - NAMES - edge - 4.0 - apart * (weeks as f32 - 1.0);
         let high = (space / weeks as f32).max(LEAST);
-        let names = rune::row()
-            .h(NAMES)
-            .gap(apart)
-            .items_center()
-            .a11y_hidden()
-            .children(WEEK.map(|name| {
-                let name = if wide < 34.0 {
-                    name.get(..1).unwrap_or(name)
-                } else {
-                    name
-                };
-                line(name, style::SMALL, c.quiet)
-                    .align(Align::Center)
-                    .w(wide)
-            }));
         let week = |week: i64| {
             let cells = (0..7).map(|at| {
                 let day = week * 7 + at - lead;
@@ -160,7 +122,7 @@ impl Days {
             .px(edge)
             .pt(4.0)
             .pb(edge)
-            .child(names)
+            .child(names(&app.look, wide, apart))
             .child(
                 rune::col()
                     .gap(apart)
@@ -209,23 +171,15 @@ impl Days {
             );
         };
         let cover = app.cover(&shot.path, shot.modified, [wide, high], corner);
-        // On a picture, whatever its colours are, words stand on a dark plate.
-        let plate = |words: String| {
-            rune::row()
-                .h(18.0)
-                .px(if wide < 40.0 { 2.0 } else { 6.0 })
-                .items_center()
-                .radius(look.corner(style::TINY))
-                .fill(Color::BLACK.alpha(0.55))
-                .child(line(words, style::SMALL, Color::WHITE))
-        };
+        let plate = |words| plate(look, words, wide);
         let ground = if cover.is_some() { c.stripe } else { c.press };
         let many = (shots.len() > 1 && wide >= 60.0)
             .then(|| plate(say::number(shots.len() as u64)).pin(None, Some(5.0), Some(5.0), None));
         let mark = (picked || is_here).then(|| {
             // A line of the sheet's colour keeps the frame apart from the picture.
+            let apart = Some(-3.0);
             rune::el()
-                .pin(Some(-3.0), Some(-3.0), Some(-3.0), Some(-3.0))
+                .pin(apart, apart, apart, apart)
                 .radius(corner + 3.0)
                 .border(2.0, if picked { c.accent } else { c.cursor })
                 .inert()
@@ -320,4 +274,49 @@ impl Days {
             }));
         Some(rune::row().size(STRIP + APART, STRIP).child(picture))
     }
+}
+
+/// The month before and the one after.
+fn turns(look: &Look, id: Id) -> [El; 2] {
+    let turn = |key: &str, icon, words, by: i64, keys: &str| {
+        IconButton::new(look, format!("{id}/{key}"), icon, words)
+            .keys(vec![keys.into()])
+            .on_press(on(id, move |page, _, _| {
+                page.calendar.turn(by);
+                News::Some
+            }))
+            .el()
+    };
+    let (back, forward) = (&icons::CHEVRON_LEFT, &icons::CHEVRON_RIGHT);
+    [
+        turn("month-back", back, "Previous Month", -1, "PageUp"),
+        turn("month-on", forward, "Next Month", 1, "PageDown"),
+    ]
+}
+
+/// The names of the days, over days `wide` and `apart`.
+fn names(look: &Look, wide: f32, apart: f32) -> El {
+    rune::row()
+        .h(NAMES)
+        .gap(apart)
+        .items_center()
+        .a11y_hidden()
+        .children(WEEK.map(|name| {
+            let short = name.get(..1).filter(|_| wide < 34.0);
+            line(short.unwrap_or(name), style::SMALL, look.colors.quiet)
+                .align(Align::Center)
+                .w(wide)
+        }))
+}
+
+/// Words on the picture of a day that is so `wide`. Whatever its colours are, they stand on a
+/// dark ground.
+fn plate(look: &Look, words: String, wide: f32) -> El {
+    rune::row()
+        .h(18.0)
+        .px(if wide < 40.0 { 2.0 } else { 6.0 })
+        .items_center()
+        .radius(look.corner(style::TINY))
+        .fill(Color::BLACK.alpha(0.55))
+        .child(line(words, style::SMALL, Color::WHITE))
 }

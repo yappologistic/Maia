@@ -42,8 +42,8 @@ impl App {
         let Some(id) = on else {
             return self.under_bar();
         };
-        tx.scroll_into_view_in(list::key(tab), list::item_key(tab.id, id));
-        Hook::Item(list::item_key(tab.id, id))
+        tx.scroll_into_view_in(list::key(tab), list::item_key(tab, id));
+        Hook::Item(list::item_key(tab, id))
     }
 
     /// Under the button for ways to show things, or under that of the menu where a narrow bar or
@@ -59,14 +59,10 @@ impl App {
         match command {
             Command::ContextMenu => {
                 let tab = self.tab();
-                let chosen = if tab.shows_choice() {
-                    tab.choice.targets(&tab.view)
-                } else {
-                    Vec::new()
-                };
                 // All can be chosen with the cursor nowhere, or on something that is not.
-                let cursor = tab.choice.cursor.filter(|id| chosen.contains(id));
-                self.menu_at(cursor.or(chosen.first().copied()), tx);
+                let cursor = tab.choice.cursor.filter(|id| tab.is_meant(*id));
+                let on = cursor.or_else(|| tab.first_meant(1).0.first().copied());
+                self.menu_at(on.filter(|_| tab.shows_choice()), tx);
             }
             Command::MainMenu => {
                 let lines = self.main_lines();

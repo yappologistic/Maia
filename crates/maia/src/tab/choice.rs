@@ -200,12 +200,28 @@ impl Choice {
     /// The items something is done to, in the order they are listed: the ones chosen, or else
     /// the one the keyboard is at.
     pub fn targets(&self, view: &View) -> Vec<u32> {
-        if self.marks.is_empty() {
-            return self.cursor.filter(|id| view.has(*id)).into_iter().collect();
+        self.first_targets(view, usize::MAX).0
+    }
+
+    /// The first `most` of them, and how many there are.
+    pub fn first_targets(&self, view: &View, most: usize) -> (Vec<u32>, usize) {
+        /// Finding the place of one takes as long as going past so many.
+        const FEW: usize = 16;
+        let count = self.marks.len();
+        if count == 0 {
+            let at: Vec<u32> = self.cursor.filter(|id| view.has(*id)).into_iter().collect();
+            let count = at.len();
+            return (at.into_iter().take(most).collect(), count);
+        }
+        if count > view.items.len() / FEW {
+            let chosen = view.items.iter().filter(|id| self.marks.has(**id));
+            return (chosen.take(most).copied().collect(), count);
         }
         let mut chosen: Vec<u32> = self.marks.iter().filter(|id| view.has(*id)).collect();
         chosen.sort_by_key(|id| view.place(*id));
-        chosen
+        let count = chosen.len();
+        chosen.truncate(most);
+        (chosen, count)
     }
 
     /// The items at the places given, chosen again after a listing was read anew.
@@ -253,6 +269,23 @@ mod tests {
         assert!(choice.go(&view, Step::First, Reach::Run));
         assert_eq!((chosen(&choice), choice.cursor), (vec![0, 2], Some(2)));
         assert_eq!(choice.targets(&view), [2, 0]);
+    }
+
+    #[test]
+    fn the_first_that_are_meant_are_the_first_listed() {
+        let names: Vec<String> = (0..100).rev().map(|n| format!("{n:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let view = view(&names);
+        let mut choice = Choice::default();
+        assert_eq!(choice.first_targets(&view, 2), (vec![], 0));
+        choice.cursor = Some(7);
+        assert_eq!(choice.first_targets(&view, 2), (vec![7], 1));
+        // The names go down as the numbers go up, for a few and for many.
+        for count in [3, 50] {
+            (0..count).for_each(|id| _ = choice.marks.add(id));
+            let first = choice.first_targets(&view, 2);
+            assert_eq!(first, (vec![count - 1, count - 2], count as usize));
+        }
     }
 
     #[test]

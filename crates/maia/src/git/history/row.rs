@@ -9,7 +9,6 @@ use rune::{El, Span, Tx};
 
 use super::History;
 use crate::app::App;
-use crate::git::faces::disc;
 use crate::git::graph::{self, Node};
 use crate::git::naming::short;
 use crate::git::page::is_wide;
@@ -95,7 +94,7 @@ impl History {
             .gap(6.0)
             .items_center();
         option(look, frame, self.at == row, has_keys)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.commit_pressed(id, row, wide, tx))
+            .on_press(move |app: &mut App| app.commit_pressed(id, row, wide))
     }
 
     fn changes_row(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {
@@ -141,11 +140,9 @@ impl History {
         let look = &app.look;
         let c = &look.colors;
         let query = self.browser.query();
-        let picture = app
-            .git
-            .faces
-            .of_author(commit.email(), commit.hash(), &self.repository);
         let who = (commit.email(), commit.author());
+        let faces = &app.git.faces;
+        let face = faces.author(look, who, commit.hash(), &self.repository, 16.0);
         let marks = query.map(|query| query.marks_in_author(commit.author()));
         let hash = short(commit.hash());
         let typed = query.map_or(0, |query| query.marks_in_hash(commit));
@@ -154,7 +151,7 @@ impl History {
             .w_full()
             .gap(6.0)
             .items_center()
-            .child(disc(look, picture.as_ref(), who, 16.0))
+            .child(face)
             .child(
                 hits(look, commit.author(), marks.unwrap_or_default())
                     .font(style::META)

@@ -364,6 +364,15 @@ pub fn read_at(file: &File, into: &mut [u8], at: u64) -> io::Result<usize> {
 ///
 /// Whoever deletes a folder with a tool that does not look would empty that disk as well.
 pub fn mounted_within(path: &Path) -> Option<PathBuf> {
+    find_mounted(path, |_, _| true)
+}
+
+/// The same without `path` itself, for whoever means that disk with what is on it.
+pub fn mounted_below(path: &Path) -> Option<PathBuf> {
+    find_mounted(path, |point, real| point != real)
+}
+
+fn find_mounted(path: &Path, counts: impl Fn(&Path, &Path) -> bool) -> Option<PathBuf> {
     // The list has paths without links. The last name is the thing itself, link or not.
     let folder = path.parent().and_then(|folder| folder.canonicalize().ok());
     let real = match (folder, path.file_name()) {
@@ -371,7 +380,9 @@ pub fn mounted_within(path: &Path) -> Option<PathBuf> {
         _ => path.to_owned(),
     };
     let points = crate::mounts::all().into_iter().map(|mount| mount.path);
-    points.into_iter().find(|point| point.starts_with(&real))
+    points
+        .into_iter()
+        .find(|point| point.starts_with(&real) && counts(point, &real))
 }
 
 #[cfg(test)]

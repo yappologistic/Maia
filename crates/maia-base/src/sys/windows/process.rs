@@ -8,7 +8,7 @@ use std::mem::size_of;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -269,7 +269,16 @@ fn job_of(child: &Child) -> windows::core::Result<OwnedHandle> {
 }
 
 /// Prepares a program that ends when we do, and shows no console.
+///
+/// Windows also looks for the libraries of a program in the folder it runs in, which may be full of
+/// what a stranger sent. One that was not told where to run does so where it is itself.
 pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
+    let own = Path::new(command.get_program())
+        .parent()
+        .map(Path::to_owned);
+    if let Some(own) = own.filter(|_| command.get_current_dir().is_none()) {
+        command.current_dir(own);
+    }
     // Whoever started us may have had Ctrl+C ignored, which is handed on from program to program.
     // SAFETY: without a function, it only sets whether this process and those it starts listen.
     let _ = unsafe { SetConsoleCtrlHandler(None, false) };
@@ -339,7 +348,7 @@ mod tests {
     use windows::Win32::System::Console::CTRL_CLOSE_EVENT;
 
     use super::*;
-    use crate::tool::Tools;
+    use crate::tool::{Tool, Tools};
     use crate::work::Cancel;
 
     /// Runs the test `name` in a program without a console, as Maia's window is one, and says whether
@@ -363,6 +372,18 @@ mod tests {
         let said = String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned();
         assert!(ran.status.success() && said.contains("1 passed"), "{said}");
         false
+    }
+
+    #[test]
+    fn a_tool_runs_where_it_is_itself() {
+        let shell = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let said = |tool: Tool| tool.args(["/d", "/c", "cd"]).run().unwrap().text();
+        let own = said(Tool::program(&shell).unwrap());
+        let of = shell.parent().unwrap().to_str().unwrap();
+        assert!(own.trim().eq_ignore_ascii_case(of), "{own}");
+        let elsewhere = Path::new(r"C:\");
+        let told = said(Tool::program(&shell).unwrap().within(elsewhere));
+        assert_eq!(told.trim(), r"C:\");
     }
 
     #[test]

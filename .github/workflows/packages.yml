@@ -43,7 +43,7 @@ jobs:
         run: |
           ./dist/maia.exe --version
           # Nobody's folders in it, with either slash.
-          ! grep -aqiE 'Users.runneradmin' dist/maia.exe
+          if grep -aqiE 'Users.runneradmin' dist/maia.exe; then exit 1; fi
       - run: tools/try-window.sh ./dist/maia.exe pictures
       # Also to be read where only the log can be: `base64 -d` of what stands between the marks.
       - if: ${{ !cancelled() }}
@@ -131,7 +131,7 @@ jobs:
             MAIA_TOOLCHAIN="$NIGHTLY" MAIA_TARGET="$arch-apple-darwin" tools/build.sh
             mv dist/maia "dist/maia-$arch"
             # Nobody's folders in it.
-            ! grep -aq "$HOME" "dist/maia-$arch"
+            if grep -aq "$HOME" "dist/maia-$arch"; then exit 1; fi
           done
       - run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

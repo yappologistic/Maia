@@ -9,18 +9,14 @@ use super::{BranchMenu, Line};
 use crate::app::App;
 use crate::dialog::News;
 use crate::find::ask::{self, Ask};
+use crate::git::menus::{act, danger};
 use crate::git::naming::Named;
 use crate::git::questions::Confirm;
-use crate::popup::{Hook, Lines};
-
-fn act(name: impl Into<String>, icon: &'static rune::Icon, danger: bool) -> Item {
-    let item = Item::act(name).signed(icon);
-    if danger { item.dangerous() } else { item }
-}
+use crate::popup::Lines;
 
 impl BranchMenu {
     /// The menu of the line `at`: everything that can be done with it.
-    pub(super) fn line_menu(&self, app: &mut App, at: usize, point: Option<[f32; 2]>, tx: &mut Tx) {
+    pub(super) fn line_menu(&self, app: &mut App, at: usize, tx: &mut Tx) {
         let mut lines = Lines::new();
         let Some(found) = self.found() else { return };
         match self.lines.get(at) {
@@ -41,7 +37,7 @@ impl BranchMenu {
             }
             _ => return,
         }
-        app.open_menu(lines, point.map(Hook::Point), tx);
+        app.open_menu(lines, None, tx);
     }
 
     /// Adds a line that makes a change.
@@ -95,7 +91,7 @@ impl BranchMenu {
         );
         if !branch.is_current {
             lines.line(
-                act("Delete\u{2026}", &icons::TRASH_2, true),
+                danger("Delete\u{2026}", &icons::TRASH_2, false),
                 move |app: &mut App, tx: &mut Tx| {
                     if let Some(menu) = app.dialog_as::<Self>() {
                         menu.ask_delete(&name, tx.clock());
@@ -132,7 +128,7 @@ impl BranchMenu {
         );
         let (repository, stash) = (self.repository.clone(), stash.clone());
         lines.rule().line(
-            act("Drop\u{2026}", &icons::TRASH_2, true),
+            danger("Drop\u{2026}", &icons::TRASH_2, false),
             move |app: &mut App, _: &mut Tx| {
                 app.show(Confirm {
                     repository: repository.clone(),

@@ -221,7 +221,7 @@ impl Progress {
                     .filter(|&speed| speed > 0 && self.bytes.total > 0);
                 let left = speed.map(|speed| {
                     let left = self.bytes.total.saturating_sub(self.bytes.done);
-                    let left = Duration::from_secs_f64(left as f64 / speed as f64);
+                    let left = Duration::from_secs(left / speed);
                     format!("{} left · {}/s", time_left(left), say::size(speed))
                 });
                 let told: Vec<String> = part.into_iter().chain(left).collect();

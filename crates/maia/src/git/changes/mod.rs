@@ -255,11 +255,12 @@ impl Changes {
         self.page.work()?.list(list).get(at)
     }
 
-    /// The file the keyboard is at, with its list.
-    fn chosen(&self) -> Option<(List, &ChangedFile)> {
+    /// The file the keyboard is at, with its list and its place there.
+    fn chosen(&self) -> Option<(List, usize, &ChangedFile)> {
         let (list, path) = self.at.as_ref()?;
-        let files = self.page.work()?.list(*list);
-        Some((*list, files.iter().find(|it| it.path == *path)?))
+        let mut files = self.page.work()?.list(*list).iter().enumerate();
+        let (at, file) = files.find(|(_, it)| it.path == *path)?;
+        Some((*list, at, file))
     }
 
     /// The place of the keyboard among the rows.
@@ -336,13 +337,7 @@ impl Changes {
         let Some((list, path)) = self.at.clone() else {
             return;
         };
-        let lines = self.work_diff().map_or(&[][..], |shown| shown.diff.lines());
-        let is_changed = |line: &maia_git::diff::Line| line.kind != maia_git::diff::LineKind::Same;
-        let picks: Vec<usize> = (0..lines.len())
-            .filter(|&at| lines.get(at).is_some_and(is_changed))
-            .take(2)
-            .collect();
-        for at in picks {
+        for at in self.changed_lines().into_iter().take(2) {
             self.page.pick(list, &path, at, false);
         }
     }

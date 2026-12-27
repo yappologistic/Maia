@@ -73,6 +73,14 @@ pub(super) fn make_pipe(at: &Path) -> bool {
     tool.arg(at).run().expect("a pipe").ok()
 }
 
+pub(super) fn end_signal(number: u32) -> bool {
+    let shell = Tools::system().tool("sh").expect("a shell");
+    let kill = shell.args(["-c", "kill -TERM \"$0\"", &number.to_string()]);
+    let answer = kill.run().expect("the shell runs");
+    assert!(answer.ok(), "{}", answer.complaint);
+    true
+}
+
 /// A shell that everybody has, for a terminal.
 pub fn shell() -> PathBuf {
     "/bin/sh".into()

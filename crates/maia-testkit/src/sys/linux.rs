@@ -1,21 +1,60 @@
-//! A disk that does not answer, as a share whose computer is off.
+//! A disk that does not answer, as a share whose computer is off, and a screen without a computer.
 
 use std::ffi::CString;
 use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use maia_base::tool::{Running, Tool, Tools};
 use rustix::mount::{MountFlags, UnmountFlags, mount, unmount};
 
-use crate::needs::{MOUNTING, found};
+use crate::needs::{MOUNTING, found, needs};
 
 /// How long something may take that does not wait for the disk.
 const SOON: Duration = Duration::from_secs(1);
 /// After this the disk is gone, so that a test that waits for it comes to its end.
 const GIVES_UP: Duration = Duration::from_secs(5);
+
+/// Where a window of the whole program opens. Nobody sees it, and it is there on a computer
+/// without a screen too.
+#[derive(Debug)]
+pub struct Screen {
+    _server: Running,
+    name: String,
+}
+
+impl Screen {
+    /// A new one. `None` where the program for it is missing.
+    pub fn open() -> Option<Self> {
+        if !needs(&["Xvfb"]) {
+            return None;
+        }
+        let server = Tools::system().tool("Xvfb").expect("a screen");
+        // It takes a number that is free and says it once it listens.
+        let server = server.args(["-displayfd", "1", "-screen", "0", "1280x800x24"]);
+        let started = server.start(Stdio::null(), Stdio::piped(), Stdio::null());
+        let mut server = started.expect("a screen");
+        let mut number = String::new();
+        let said = server.child.stdout.take().expect("its words");
+        let read = BufReader::new(said).read_line(&mut number);
+        read.expect("the number of the screen");
+        Some(Self {
+            _server: server,
+            name: format!(":{}", number.trim()),
+        })
+    }
+
+    /// Has the window of `tool` open on it.
+    pub fn show(&self, tool: Tool) -> Tool {
+        tool.without_env("WAYLAND_DISPLAY")
+            .env("DISPLAY", &self.name)
+    }
+}
 
 /// Whoever asks anything of it waits until it is dropped.
 #[derive(Debug)]

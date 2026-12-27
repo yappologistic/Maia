@@ -90,8 +90,10 @@ impl App {
             Command::ClosePanel | Command::CopyToOther | Command::MoveToOther => {
                 self.panels.count() > 1
             }
-            Command::GroupExpandAll | Command::GroupCollapseAll => {
-                tab.is_tree() || !tab.view.groups.is_empty()
+            Command::GroupExpandAll => tab.view.groups.iter().any(|group| group.closed),
+            Command::GroupCollapseAll => {
+                tab.is_tree() && !tab.open.is_empty()
+                    || tab.view.groups.iter().any(|group| !group.closed)
             }
             // What they make would come out of sight.
             Command::NewFolder | Command::NewFile | Command::Paste if !tab.shows_choice() => false,

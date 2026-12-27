@@ -3,7 +3,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
 use super::*;
-use crate::fixture::Fixture;
+use crate::fixture::{Disk, Fixture};
 use crate::job::Task;
 use crate::undo::Stack;
 
@@ -64,6 +64,41 @@ fn all_that_is_inside_changes_and_nothing_outside() {
         deep: true,
     });
     assert_eq!(gone.problems.len(), 1);
+}
+
+#[test]
+fn another_disk_inside_is_left_as_it_is() {
+    let f = Fixture::new("permissions-disk");
+    f.write("top/a.txt", "x");
+    let at = f.folder("top/disk");
+    let Some(disk) = Disk::small(&at, 64) else {
+        return;
+    };
+    f.write("top/disk/theirs.txt", "x");
+    for name in ["top", "top/a.txt", "top/disk", "top/disk/theirs.txt"] {
+        set(&f, name, 0o755);
+    }
+    let run = |name: &str| {
+        f.run(Task::Permissions {
+            paths: vec![f.path(name)],
+            change: Change {
+                clear: 0o055,
+                ..Change::default()
+            },
+            deep: true,
+        })
+    };
+    let outcome = run("top");
+    let left = ["top", "top/a.txt", "top/disk", "top/disk/theirs.txt"].map(|name| mode(&f, name));
+    // Who asks for the disk itself means it.
+    let itself = run("top/disk").is_ok();
+    let theirs = mode(&f, "top/disk/theirs.txt");
+    drop(disk);
+    assert_eq!(left, [0o700, 0o700, 0o755, 0o755]);
+    assert_eq!(outcome.problems.len(), 1);
+    assert!(outcome.problems[0].text.contains("mounted here"));
+    assert!(itself);
+    assert_eq!(theirs, 0o700);
 }
 
 #[test]

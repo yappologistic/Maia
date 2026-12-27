@@ -15,6 +15,7 @@ mod astray;
 mod beside;
 mod chrome;
 mod clipboard;
+mod code;
 mod dialog;
 mod dress;
 mod early;

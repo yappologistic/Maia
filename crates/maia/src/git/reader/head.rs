@@ -9,7 +9,6 @@ use rune::{El, Tx};
 
 use super::{About, Reader, Told, Two};
 use crate::app::App;
-use crate::git::faces::disc;
 use crate::git::naming::short;
 use crate::git::page::reader_mut;
 use crate::git::pills::pills;
@@ -51,26 +50,20 @@ impl Reader {
             people::ago(told.time, now),
             time::format(told.time, "%-d %b %Y %H:%M")
         );
-        let picture = app
-            .git
-            .faces
-            .of_author(&told.email, &told.hash, &self.repository);
         let who = (told.email.as_str(), told.author.as_str());
-        let author = rune::row()
-            .gap(10.0)
-            .items_center()
-            .child(disc(look, picture.as_ref(), who, 32.0))
-            .child(
-                rune::col()
-                    .min_w(0.0)
-                    .shrink()
-                    .child(look.told(
-                        line(told.author.clone(), style::LABEL, c.ink),
-                        &format!("{} <{}>", told.author, told.email),
-                        &[],
-                    ))
-                    .child(line(when, style::META, c.quiet)),
-            );
+        let faces = &app.git.faces;
+        let face = faces.author(look, who, &told.hash, &self.repository, 32.0);
+        let author = rune::row().gap(10.0).items_center().child(face).child(
+            rune::col()
+                .min_w(0.0)
+                .shrink()
+                .child(look.told(
+                    line(told.author.clone(), style::LABEL, c.ink),
+                    &format!("{} <{}>", told.author, told.email),
+                    &[],
+                ))
+                .child(line(when, style::META, c.quiet)),
+        );
         let names = (!told.refs.is_empty()).then(|| {
             rune::row()
                 .gap(6.0)
@@ -154,7 +147,7 @@ fn cut(name: &str) -> String {
 }
 
 /// The short name of a commit, which leads to it.
-pub(super) fn commit_link(app: &App, id: Id, hash: &str) -> El {
+fn commit_link(app: &App, id: Id, hash: &str) -> El {
     let look = &app.look;
     let whole = hash.to_owned();
     let link = rune::row()

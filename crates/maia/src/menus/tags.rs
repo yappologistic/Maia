@@ -24,8 +24,7 @@ impl App {
         }
         let tags = &self.engines.tags;
         let tab = self.tab();
-        let ids = tab.choice.targets(&tab.view);
-        let paths = tab.paths(ids.into_iter().take(LOOKED));
+        let paths = tab.paths(tab.first_meant(LOOKED).0);
         let on = |tag: &str| paths.iter().all(|path| tags.has(path, tag));
         let mut offer = |tag: &str| {
             let (name, is_on) = (tag.to_owned(), on(tag));
@@ -40,7 +39,6 @@ impl App {
                 }
             });
         };
-        LABELS.into_iter().for_each(&mut offer);
         let mut known = tags.known();
         for tag in &self.saved.tags {
             if !known.iter().any(|one| one.eq_ignore_ascii_case(tag)) {
@@ -51,7 +49,10 @@ impl App {
             .iter()
             .filter(|tag| maia_fs::tags::label(tag).is_none())
             .take(OTHERS);
-        others.for_each(|tag| offer(tag));
+        LABELS
+            .into_iter()
+            .chain(others.map(String::as_str))
+            .for_each(&mut offer);
         let item = Item::act("New Tag…").signed(&icons::PLUS);
         lines.rule().known("new_tag", item, |app, tx| {
             let ask = Name::new("New tag", "", "Add", |app, typed, _| {

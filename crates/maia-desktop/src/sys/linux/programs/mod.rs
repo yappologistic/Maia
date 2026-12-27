@@ -17,4 +17,4 @@ pub use entry::Application;
 pub(crate) use entry::Entry;
 #[cfg(test)]
 pub(crate) use exec::commands;
-pub use launch::{Described, Launcher};
+pub use launch::{Described, Foreign, Launcher};

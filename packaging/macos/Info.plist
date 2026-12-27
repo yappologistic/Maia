@@ -28,22 +28,6 @@
   <true/>
   <key>NSHumanReadableCopyright</key>
   <string>GPL-3.0-or-later</string>
-  <!-- Offered for folders below "Open With"; Finder stays what opens them. -->
-  <key>CFBundleDocumentTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleTypeName</key>
-      <string>Folder</string>
-      <key>CFBundleTypeRole</key>
-      <string>Viewer</string>
-      <key>LSHandlerRank</key>
-      <string>Alternate</string>
-      <key>LSItemContentTypes</key>
-      <array>
-        <string>public.folder</string>
-      </array>
-    </dict>
-  </array>
   <!-- The words macOS shows when it asks whether Maia may look into these. -->
   <key>NSDesktopFolderUsageDescription</key>
   <string>Maia shows the files on your desktop when you open that folder.</string>

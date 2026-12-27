@@ -70,6 +70,11 @@ fn has_changed() -> io::Error {
     io::Error::other("it changed while it was being moved, so the original was kept too")
 }
 
+/// What is on a disk that is mounted in a folder is not part of that folder, and stays as it is.
+pub(crate) fn mounted_here() -> io::Error {
+    io::Error::new(io::ErrorKind::ResourceBusy, "another disk is mounted here")
+}
+
 /// A folder whose contents are going.
 struct Folder {
     /// Closed before it goes itself: some systems keep a folder that is open.
@@ -167,10 +172,7 @@ impl Removal<'_> {
         up: Option<(Arc<Folder>, usize)>,
     ) -> io::Result<Arc<Folder>> {
         if open.is_mounted() {
-            return Err(io::Error::new(
-                io::ErrorKind::ResourceBusy,
-                "another disk is mounted here",
-            ));
+            return Err(mounted_here());
         }
         if self.ours {
             let _ = open.unlock();
