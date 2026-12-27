@@ -107,7 +107,7 @@ pub fn shared_extension<'a>(mut items: impl Iterator<Item = (&'a Path, bool)>) -
 }
 
 /// Adds lines to the `.gitignore` at the top of a work tree, but for those it has. `paths` are
-/// what they are for. Blocks: for a worker.
+/// what they are for, wherever they are said from. Blocks: for a worker.
 pub fn ignore(
     repository: &Repository,
     lines: Vec<String>,
@@ -138,7 +138,7 @@ pub fn ignore(
             write_whole(&file, &text)?;
         }
     }
-    let tracked = tracked(&Git::open(repository)?, paths)?;
+    let tracked = tracked(repository, paths)?;
     Ok(Ignored {
         lines,
         added,
@@ -172,7 +172,11 @@ fn add(text: &mut Vec<u8>, lines: &[String]) -> usize {
 }
 
 /// Those that git tracks, or something in them.
-fn tracked(git: &Git, paths: &[PathBuf]) -> io::Result<Vec<String>> {
+fn tracked(repository: &Repository, paths: &[PathBuf]) -> io::Result<Vec<String>> {
+    let git = Git::open(repository)?;
+    // As git names them.
+    let from_top = |path: &PathBuf| repository.relative(path).unwrap_or(path).to_owned();
+    let paths: Vec<PathBuf> = paths.iter().map(from_top).collect();
     let mut found = Vec::new();
     for some in paths.chunks(AT_ONCE) {
         let tool = git.read()?.args(["ls-files", "-z", "--"]).args(some);

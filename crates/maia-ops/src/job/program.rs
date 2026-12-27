@@ -242,7 +242,7 @@ mod tests {
     use std::time::Instant;
 
     use maia_base::Wake;
-    use maia_base::tool::Tools;
+    use maia_base::tool::{Tools, pipe};
     use maia_base::work;
 
     use super::*;
@@ -285,7 +285,7 @@ mod tests {
         // It is still open while the program waits: how far one is in it is all that macOS knows.
         let tool = sh("exec 3< \"$0\"; cat <&3 > /dev/null; read more; true").arg(&path);
         // Its input ends only when ours does.
-        let (reader, writer) = io::pipe().unwrap();
+        let (reader, writer) = pipe().unwrap();
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 let begun = Instant::now();

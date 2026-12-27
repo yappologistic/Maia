@@ -10,7 +10,7 @@ use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::thread::Builder;
 
-use maia_base::tool::NOWHERE;
+use maia_base::tool::{NOWHERE, pipe};
 use maia_base::work::Cancel;
 use maia_base::{Sockets, Wake};
 use rune_deflate::Format;
@@ -106,7 +106,7 @@ fn with_tar<T>(
         Around::Other(pressed) => {
             let (tool, file) = single::program(packed.tools, packed.archive, pressed)?;
             let (done, size) = (state.bytes.get().done, file.metadata()?.len());
-            let (from, to) = io::pipe()?;
+            let (from, to) = pipe()?;
             let tool = tool.confined(NOWHERE, Sockets::None);
             let program = Program::new(state, tool).input(file).output(to);
             together(
@@ -370,7 +370,7 @@ pub(super) fn pack(work: &Work<'_>, archive: &Path, packing: &Packing<'_>) -> io
         Some(program) => {
             let level = packing.level.number(program == "zstd");
             let tool = presser(work.tools, program, level)?;
-            let (from, to) = io::pipe()?;
+            let (from, to) = pipe()?;
             let tool = tool.confined(NOWHERE, Sockets::None);
             let program = Program::new(state, tool).input(from).output(file);
             together(program, io::ErrorKind::BrokenPipe, || {

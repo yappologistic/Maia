@@ -155,6 +155,9 @@ fn the_keys_of_every_command_are_a_press_away() {
             .dialog_ref::<crate::options::keys::KeyEditor>()
             .is_some()
     );
+    // It has none, so it waits for them.
+    assert!(stage.shows("Press the new keys"));
+    stage.press("escape");
     stage.press("escape");
     assert!(stage.app().dialog_ref::<Options>().is_some());
 }

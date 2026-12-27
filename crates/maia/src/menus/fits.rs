@@ -114,6 +114,9 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
     let pictures = || kept && chosen().converts_as() == Some(convert::Kind::Picture);
     let converts = |kind| kept && chosen().converts_as() == Some(kind);
     Some(match command {
+        Command::Copy | Command::Trash | Command::DeletePermanent => app.has_targets(),
+        Command::Rename => app.has_targets() || tab.found().is_some(),
+        Command::Cut | Command::Duplicate => real && app.has_targets(),
         Command::SendToPhone | Command::MoveTo | Command::WhatsUsing | Command::CopyCodeBlocks => {
             real && app.has_targets()
         }

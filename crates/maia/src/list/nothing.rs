@@ -1,6 +1,7 @@
 //! What is said in place of a list that has nothing in it, and the ways on from there.
 
 use maia_base::say;
+use maia_base::words::BIN;
 use maia_config::Command;
 use maia_ops::archive::Lock;
 use maia_ui::{Button, empty, hint, icons, spinner, style};
@@ -51,12 +52,12 @@ impl Nothing {
     }
 
     /// Why the list of `tab` has nothing in it, when it has not.
-    pub fn of(tab: &Tab) -> Option<Self> {
+    pub fn of(app: &App, tab: &Tab) -> Option<Self> {
         if let Some(trouble) = &tab.trouble {
             return Some(Self::with(trouble, tab.waits()));
         }
         let is_empty = tab.view.items.is_empty() && tab.view.groups.is_empty();
-        (is_empty && !tab.is_busy()).then(|| Self::left(tab))
+        (is_empty && !tab.is_busy()).then(|| Self::left(app, tab))
     }
 
     /// The place cannot be listed.
@@ -98,7 +99,7 @@ impl Nothing {
     }
 
     /// Nothing is left of what is there, or nothing is there.
-    fn left(tab: &Tab) -> Self {
+    fn left(app: &App, tab: &Tab) -> Self {
         if let Some(typed) = tab.not_found() {
             Self::missed(tab, typed)
         } else if place::is_computer(&tab.path) {
@@ -117,7 +118,12 @@ impl Nothing {
             Self::new(&icons::EYE_OFF, count).way(Way::Run(Command::ToggleHidden, "show"))
         } else {
             let empty = Self::new(&icons::FOLDER_OPEN, "This folder is empty");
-            if tab.is_real() || tab.archive.is_some() {
+            let bin = app.engines.around.bin.around(&tab.path);
+            if bin == Some(&*tab.path) {
+                Self::new(&icons::TRASH_2, format!("{BIN} is empty"))
+            } else if bin.is_some() {
+                empty
+            } else if tab.is_real() || tab.archive.is_some() {
                 let paste = Way::Run(Command::Paste, "paste here");
                 empty
                     .way(paste)
@@ -132,7 +138,7 @@ impl Nothing {
 /// What is said in place of the list of `panel` when that has nothing in it.
 pub fn nothing(app: &App, panel: &Panel) -> Option<El> {
     let (look, tab) = (&app.look, panel.tab());
-    let Some(it) = Nothing::of(tab) else {
+    let Some(it) = Nothing::of(app, tab) else {
         let waits = tab.view.items.is_empty() && tab.view.groups.is_empty();
         // A folder that comes at once does not flash a sign that it is coming.
         let ring = || spinner(look, 20.0, look.colors.faint);

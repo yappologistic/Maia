@@ -201,9 +201,11 @@ fn the_trash_is_one_step_with_its_own_name() {
     go(&mut stage, trash.join("old/deep"));
     assert_eq!(crumbs(&stage), ["Trash", "old", "deep"]);
     assert_eq!(title(&mut stage), "deep");
+    assert!(stage.shows("This folder is empty") && !stage.shows("new folder"));
     let stick = stage.path("stick/.Trash-1000/files");
     std::fs::create_dir_all(&stick).unwrap();
     go(&mut stage, stick);
+    assert!(stage.shows("Trash is empty") && !stage.shows("paste here"));
     assert_eq!(title(&mut stage), "Trash");
     assert_eq!(crumbs(&stage), ["Trash"]);
     stage.run(Command::Up);

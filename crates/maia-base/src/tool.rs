@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, PipeReader, PipeWriter, Read};
 use std::path::{Path, PathBuf, is_separator};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,6 +28,12 @@ static RUNS: AtomicUsize = AtomicUsize::new(0);
 static LEAVES: AtomicBool = AtomicBool::new(false);
 /// How long Maia waits for them then: more than one that changes things is given to tidy up.
 const LAST_WAIT: Duration = Duration::from_secs(6);
+
+/// A pipe to hand to a program: what reads from it sees its end when all that write to it have
+/// closed it, and no other program holds it open.
+pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    process::pipe()
+}
 
 /// Ends the programs that still run, each in its way, and waits for that. No other runs from then
 /// on: this is the last thing before Maia ends. By itself the system ends at most the programs, and
@@ -456,7 +462,7 @@ impl Tool {
         for given in &self.given {
             given.keep_open(&mut self.command);
         }
-        let child = self.command.spawn()?;
+        let child = process::spawn(&mut self.command)?;
         Ok(Running {
             group: Group::of(&child),
             child,
@@ -480,7 +486,7 @@ impl Tool {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         process::on_its_own(&mut self.command);
-        let mut child = self.command.spawn()?;
+        let mut child = process::spawn(&mut self.command)?;
         crate::work::start("launched", move || drop(child.wait()));
         Ok(())
     }

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io::{self, PipeReader, PipeWriter, Write};
 use std::mem::size_of;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -288,6 +288,20 @@ pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
 /// Has the child outlive us, without our console.
 pub(crate) fn on_its_own(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW.0 | CREATE_NEW_PROCESS_GROUP.0);
+}
+
+/// A pipe that no program gets unless it is handed one of the ends.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "this is the place the rule sends everyone to"
+)]
+pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    io::pipe()
+}
+
+/// Starts `command`.
+pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    command.spawn()
 }
 
 /// Has the calling thread, what it reads from disks too, wait for all others.

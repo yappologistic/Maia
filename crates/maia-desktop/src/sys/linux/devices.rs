@@ -66,7 +66,7 @@ pub(crate) struct News {
 impl News {
     /// Begins to listen; `None` when that cannot be. `session` is the address of the session bus.
     pub(crate) fn listen(kernel: &Kernel, session: Option<String>) -> Option<(Self, Nudge)> {
-        let (nudges, writer) = std::io::pipe().ok()?;
+        let (nudges, writer) = maia_base::tool::pipe().ok()?;
         let gvfs = Arc::new(Gvfs::default());
         if let (Some(session), Ok(writer)) = (session, writer.try_clone()) {
             let gvfs = Arc::clone(&gvfs);

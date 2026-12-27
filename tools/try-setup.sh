@@ -19,8 +19,20 @@ keys() {
     | awk '/^HKEY_/ { key = $0; print key; next } NF { print key " |" $0 }'
 }
 
+# Without what Windows writes for the apps of its store, which it brings up to date when it likes:
+# their packages, the numbers it gives them, and names of links that no command stands under. What
+# is said of a kind of file stands on lines of its own, so those with only its name say nothing.
+without_store() {
+  grep -vE '\\Classes\\(Extensions\\ContractId|PackagedCom|AppX[0-9a-z]{32})($|[\\ ])' \
+    | grep -vE '\\Classes\\\.[^\\ ]+(\\OpenWithProgids)?$' \
+    | grep -vE '\\Classes\\(windowsdefender|ms-[a-z-]+)($| \|)' \
+    | grep -vE '\\RegisteredApplications\\PackagedApps |\|    AppX[0-9a-z]{32}    ' || true
+}
+
 # Everything through which a program can put itself into other people's business.
-sensitive() {
+sensitive() { everywhere | without_store; }
+
+everywhere() {
   for hive in HKCU HKLM; do
     keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /s
     keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce" /s

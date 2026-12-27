@@ -7,5 +7,6 @@ allow-indexing-slicing-in-tests = true
 doc-valid-idents = ["GitHub", "GitLab", "LibreOffice", "ImageMagick", "PipeWire", "FFmpeg", "AppImage", "macOS", ".."]
 disallowed-methods = [
   { path = "std::process::Command::new", reason = "programs run through maia_base::tool: found on PATH, ended with their owner, never through a shell" },
+  { path = "std::io::pipe", reason = "maia_base::tool::pipe keeps it from programs that start meanwhile, on every system" },
   { path = "std::thread::spawn", reason = "threads get a name and a small stack from maia_base::work" },
 ]

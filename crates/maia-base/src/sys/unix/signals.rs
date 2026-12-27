@@ -80,7 +80,7 @@ pub fn install(quit: impl Fn() + Send + 'static) {
     if let Ok(path) = CString::new(log::path().into_os_string().into_vec()) {
         let _ = LOG.set(path);
     }
-    if let Ok((mut read, write)) = std::io::pipe() {
+    if let Ok((mut read, write)) = crate::tool::pipe() {
         // The handler needs it for as long as the process lives, so it is never closed.
         WAKE.store(write.as_raw_fd(), Ordering::Relaxed);
         let _ = write.into_raw_fd();

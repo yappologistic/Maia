@@ -55,7 +55,9 @@ impl App {
                     .say("Copies and links are not made inside an archive");
             }
             Command::Trash | Command::DeletePermanent => {
-                let targets = self.tab().targets();
+                let Some(targets) = self.targets_to("delete") else {
+                    return true;
+                };
                 let paths = Self::inside(&archive, targets.clone());
                 if !paths.is_empty() && self.can_change(&archive) {
                     self.pass_over(&targets);
