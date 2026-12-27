@@ -11,7 +11,6 @@ use super::named::APART;
 use super::{Mode, ROW, lay};
 use crate::app::App;
 use crate::panels::Id;
-use crate::place;
 use crate::tab::Tab;
 
 /// How far a box can be hit around the place of a sign in a row.

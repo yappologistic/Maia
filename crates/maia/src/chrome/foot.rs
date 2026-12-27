@@ -12,7 +12,6 @@ use super::kinds;
 use crate::app::App;
 use crate::files;
 use crate::panel::Panel;
-use crate::place;
 use crate::tab::Tab;
 
 /// A panel less wide than this has no room for more than words.

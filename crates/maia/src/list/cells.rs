@@ -7,7 +7,6 @@ use maia_fs::look::{Column, GroupBy, SortKey};
 use maia_ui::Look;
 
 use crate::app::App;
-use crate::place;
 use crate::tab::Tab;
 
 /// The least width of the names, also where folders open among them, and of any other column.
