@@ -37,7 +37,8 @@ impl App {
     }
 
     fn go_nearest(&mut self, id: Id, at: usize, nearest: &Path) {
-        let view = self.view_of(nearest);
+        let to = Moment::new(nearest.to_path_buf());
+        let view = self.view_of(&to, id);
         let Some(panel) = self.panels.get_mut(id) else {
             return;
         };
@@ -46,7 +47,6 @@ impl App {
             return;
         };
         let name = place::name(&tab.path);
-        let to = Moment::new(nearest.to_path_buf());
         // No step back leads to what is gone. The person went nowhere, and what they asked for
         // still counts.
         let trips = tab.trips;

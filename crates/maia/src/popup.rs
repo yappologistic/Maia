@@ -17,7 +17,7 @@ use crate::app::App;
 use crate::keys;
 use lines::Act;
 
-pub use draw::popup;
+pub use draw::{hung, popup};
 pub use lines::Lines;
 
 /// Seconds that a menu beside a line stays open while the pointer goes sideways over others: it is
@@ -338,11 +338,8 @@ impl App {
             return;
         };
         let begins = |at: &usize| {
-            let item = level.lines.items.get(*at);
-            item.is_some_and(|item| {
-                item.is_live()
-                    && matches!(item, Item::Act { label, .. } if label.to_lowercase().starts_with(typed))
-            })
+            let entry = level.lines.items.get(*at).and_then(Item::entry);
+            entry.is_some_and(|it| !it.off && it.label.to_lowercase().starts_with(typed))
         };
         let count = level.lines.items.len();
         let from = level.marked.map_or(0, |at| at + 1);
@@ -488,7 +485,7 @@ impl App {
     pub fn show_inner(&mut self, name: &str, tx: &mut Tx) {
         if let Some(popup) = &mut self.over.popup {
             let level = popup.levels.len().saturating_sub(1);
-            let named = |item: &Item| matches!(item, Item::Act { label, .. } if label == name);
+            let named = |item: &Item| item.entry().is_some_and(|entry| entry.label == name);
             let items = popup.levels.get(level).map(|level| &level.lines.items);
             let line = items.and_then(|items| items.iter().position(named));
             if let Some(line) = line {

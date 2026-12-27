@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::meant::Meant;
 use maia_base::names::shown;
 use maia_base::the_bin;
 use maia_base::work::lock;
@@ -45,14 +46,14 @@ pub enum Task {
     Rename(Vec<(PathBuf, OsString)>),
     /// Puts things in the trash.
     Trash(Vec<PathBuf>),
-    /// Deletes things for good.
-    Delete(Vec<PathBuf>),
+    /// Deletes things for good, each only while it is what the person was asked about.
+    Delete(Vec<Meant>),
     /// Puts things from the trash back where they were.
     Restore(Vec<Item>),
     /// The same, and what has their places by now goes to the trash.
     RestoreOver(Vec<Item>),
-    /// Deletes things in the trash for good.
-    Purge(Vec<Item>),
+    /// Deletes things in the trash for good, each with what its file was as the person was asked.
+    Purge(Vec<(Item, Meant)>),
     /// Moves each file into the folder beside it in the pair, which is made when it is missing.
     Sort {
         /// The files and their folders.
@@ -163,7 +164,8 @@ impl Task {
                 named(items.iter().map(|item| &item.original)),
             ),
             Self::Purge(items) => {
-                Label::new(Verb::Delete, named(items.iter().map(|item| &item.original)))
+                let items = items.iter().map(|(item, _)| &item.original);
+                Label::new(Verb::Delete, named(items))
             }
             Self::Sort { what, .. } => Label::new(Verb::Tidy, what),
             Self::Sync { copies, remove } => {
@@ -207,8 +209,8 @@ impl Task {
             Self::Copy(transfer) | Self::Move(transfer) => transfer.sources.len(),
             Self::Link { targets: paths, .. }
             | Self::Trash(paths)
-            | Self::Delete(paths)
             | Self::Permissions { paths, .. } => paths.len(),
+            Self::Delete(things) => things.len(),
             Self::NewFolder(..)
             | Self::NewFile(..)
             | Self::Paste { .. }
@@ -218,7 +220,8 @@ impl Task {
             Self::Compress { sources, .. } => sources.len(),
             Self::ChangeArchive { change, .. } => change.count(),
             Self::Rename(plan) => plan.len(),
-            Self::Restore(items) | Self::RestoreOver(items) | Self::Purge(items) => items.len(),
+            Self::Restore(items) | Self::RestoreOver(items) => items.len(),
+            Self::Purge(items) => items.len(),
             Self::Sort { moves, .. } => moves.len(),
             Self::Sync { copies, remove } => copies.len() + remove.len(),
             Self::Picture(edit) => edit.pictures().len(),

@@ -168,9 +168,8 @@ impl App {
     /// Shows what is below the folder too, or no longer: all of a tree unfolded, else in one list.
     fn toggle_flat(&mut self, id: Id) {
         if !self.tab().is_tree() {
-            let flat = !self.tab().flat;
             let (rules, shop) = (self.rules.clone(), self.engines.shop.clone());
-            self.tab_mut().set_flat(flat, &rules, &shop);
+            self.tab_mut().flip_flat(&rules, &shop);
             self.rewatch();
         } else if !self.tab_mut().deep.stop() {
             let path = self.tab().path.clone();

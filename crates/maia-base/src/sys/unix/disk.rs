@@ -16,6 +16,7 @@ use rustix::io::Errno;
 use super::super::system::attributes;
 pub(crate) use super::super::system::copying::from_the_disk;
 use super::super::system::folder::LOOK;
+use crate::files::Attributes;
 use crate::names::Unfit;
 
 /// Has opening a named pipe not wait for somebody to write to it.
@@ -162,8 +163,8 @@ pub(crate) fn is_in_use(error: &io::Error) -> bool {
     )
 }
 
-pub(crate) fn copy_attributes(from: &File, to: &File, moved: bool) {
-    attributes::copy(from.as_fd(), to.as_fd(), moved);
+pub(crate) fn copy_attributes(from: &File, to: &File, which: Attributes) {
+    attributes::copy(from.as_fd(), to.as_fd(), which);
 }
 
 /// Whether the file at `path` is a program.

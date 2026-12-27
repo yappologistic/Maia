@@ -53,6 +53,7 @@ impl App {
             return QuitResponse::Defer;
         }
         if self.is_all_done() || before == Quits::Now {
+            self.give_up_edits();
             return QuitResponse::Quit;
         }
         self.wait_to_quit(Quits::Soon);

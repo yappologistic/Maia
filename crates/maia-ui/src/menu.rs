@@ -28,49 +28,57 @@ pub enum Item {
     /// The name of what follows.
     Head(String),
     /// Something to do.
-    Act {
-        /// What it says.
-        label: String,
-        /// What it says in fewer words beside that: a count, a program.
-        note: String,
-        /// What stands before it.
-        sign: Option<Sign>,
-        /// The letters of what it says that were looked for, counted in `char`s and in order.
-        found: Vec<usize>,
-        /// Its keys.
-        keys: Vec<String>,
-        /// Whether it is on, for what is on or off.
-        on: Option<bool>,
-        /// Whether it opens more.
-        more: bool,
-        /// Whether it cannot be used now.
-        off: bool,
-        /// Whether something is lost by it.
-        danger: bool,
-        /// Whether it was put at the top of the menu, for what can be.
-        pinned: Option<bool>,
-    },
+    Act(Entry),
+}
+
+/// A line of a menu that does something.
+#[derive(Clone, Debug, Default)]
+pub struct Entry {
+    /// What it says.
+    pub label: String,
+    /// What it says in fewer words beside that: a count, a program.
+    pub note: String,
+    /// What stands before it.
+    pub sign: Option<Sign>,
+    /// The letters of what it says that were looked for, counted in `char`s and in order.
+    pub found: Vec<usize>,
+    /// Its keys.
+    pub keys: Vec<String>,
+    /// Whether it is on, for what is on or off.
+    pub on: Option<bool>,
+    /// Whether it opens more.
+    pub more: bool,
+    /// Whether it cannot be used now.
+    pub off: bool,
+    /// Whether something is lost by it.
+    pub danger: bool,
+    /// Whether it was put at the top of the menu, for what can be.
+    pub pinned: Option<bool>,
 }
 
 impl Item {
     /// Something to do that says `label`.
     pub fn act(label: impl Into<String>) -> Self {
-        Self::Act {
+        Self::Act(Entry {
             label: label.into(),
-            note: String::new(),
-            sign: None,
-            found: Vec::new(),
-            keys: Vec::new(),
-            on: None,
-            more: false,
-            off: false,
-            danger: false,
-            pinned: None,
+            ..Entry::default()
+        })
+    }
+
+    /// What it is when it does something.
+    pub fn entry(&self) -> Option<&Entry> {
+        match self {
+            Self::Act(entry) => Some(entry),
+            Self::Rule | Self::Head(_) => None,
         }
     }
 
-    fn with(mut self, set: impl FnOnce(&mut Self)) -> Self {
-        set(&mut self);
+    /// The same line after `set`, when it does something.
+    #[must_use]
+    pub fn with(mut self, set: impl FnOnce(&mut Entry)) -> Self {
+        if let Self::Act(entry) = &mut self {
+            set(entry);
+        }
         self
     }
 
@@ -82,77 +90,55 @@ impl Item {
 
     /// With anything before it.
     #[must_use]
-    pub fn behind(self, new: Option<Sign>) -> Self {
-        self.with(|item| {
-            if let Self::Act { sign, .. } = item {
-                *sign = new;
-            }
-        })
+    pub fn behind(self, sign: Option<Sign>) -> Self {
+        self.with(|entry| entry.sign = sign)
     }
 
     /// With the letters at these places in the accent.
     #[must_use]
     pub fn lit(self, places: Vec<usize>) -> Self {
-        self.with(|item| {
-            if let Self::Act { found, .. } = item {
-                *found = places;
-            }
-        })
+        self.with(|entry| entry.found = places)
     }
 
     /// With a few more words, at its end.
     #[must_use]
     pub fn noted(self, words: impl Into<String>) -> Self {
-        self.with(|item| {
-            if let Self::Act { note, .. } = item {
-                *note = words.into();
-            }
-        })
+        self.with(|entry| entry.note = words.into())
     }
 
     /// With the keys that do it.
     #[must_use]
     pub fn keyed(self, caps: Vec<String>) -> Self {
-        self.with(|item| {
-            if let Self::Act { keys, .. } = item {
-                *keys = caps;
-            }
-        })
+        self.with(|entry| entry.keys = caps)
     }
 
     /// Of something that is on or off.
     #[must_use]
     pub fn turned(self, is_on: bool) -> Self {
-        self.with(|item| {
-            if let Self::Act { on, .. } = item {
-                *on = Some(is_on);
-            }
-        })
+        self.with(|entry| entry.on = Some(is_on))
     }
 
     /// Faint, and not to be chosen, when `is_off`.
     #[must_use]
     pub fn off_when(self, is_off: bool) -> Self {
-        self.with(|item| {
-            if let Self::Act { off, .. } = item {
-                *off = is_off;
-            }
-        })
+        self.with(|entry| entry.off = is_off)
+    }
+
+    /// That says whether it was put at the top, or that it cannot be.
+    #[must_use]
+    pub fn pinned(self, is: Option<bool>) -> Self {
+        self.with(|entry| entry.pinned = is)
     }
 
     /// Something is lost by it.
     #[must_use]
     pub fn dangerous(self) -> Self {
-        self.with(|item| {
-            if let Self::Act { danger, .. } = item {
-                *danger = true;
-            }
-        })
+        self.with(|entry| entry.danger = true)
     }
 
     /// Whether it can be chosen.
     pub fn is_live(&self) -> bool {
-        matches!(self, Self::Act { off: false, .. })
+        self.entry().is_some_and(|entry| !entry.off)
     }
 
     /// The next line after `at` that can be chosen, or the one before it, round the end.
@@ -214,7 +200,7 @@ impl<'a> Menu<'a> {
         let high = |item: &Item| match item {
             Item::Rule => RULE,
             Item::Head(_) => HEAD,
-            Item::Act { .. } => LINE,
+            Item::Act(_) => LINE,
         };
         items.iter().map(high).sum::<f32>() + Self::RISE * 2.0
     }
@@ -290,55 +276,37 @@ impl<'a> Menu<'a> {
         pin: impl Fn(&mut S, usize, &mut Tx) + 'static,
     ) -> El {
         let look = self.look;
-        let c = &look.colors;
         let (point, choose, pin): (Told<S>, Told<S>, Told<S>) =
             (Rc::new(point), Rc::new(choose), Rc::new(pin));
-        let signs = self.items.iter().any(|item| {
-            matches!(
-                item,
-                Item::Act { sign: Some(_), .. } | Item::Act { on: Some(_), .. }
-            )
-        });
-        let mut list = rune::col().w_full().role("menu").label(self.label.clone());
-        for (place, item) in self.items.iter().enumerate() {
-            let el = match item {
-                Item::Rule => rune::el()
-                    .w_full()
-                    .h(RULE)
-                    .px(8.0)
-                    .py((RULE - 1.0) / 2.0)
-                    .child(rune::el().w_full().h(1.0).fill(c.line)),
-                Item::Head(name) => rune::row()
-                    .w_full()
-                    .h(HEAD)
-                    .px(8.0)
-                    .items_center()
-                    .child(line(name.clone(), style::SMALL, c.quiet)),
-                Item::Act { off, .. } => {
-                    let row = self.line(item, place, signs, &pin);
-                    if *off {
-                        row.opacity(0.42)
-                    } else {
-                        let (point, choose) = (Rc::clone(&point), Rc::clone(&choose));
-                        row.press_fill(c.press)
-                            .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
-                                if over {
-                                    point(state, place, tx);
-                                }
-                            })
-                            .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
-                    }
-                }
+        let mut entries = self.items.iter().filter_map(Item::entry);
+        let signs = entries.any(|entry| entry.sign.is_some() || entry.on.is_some());
+        let lines = self.items.iter().enumerate().map(|(place, item)| {
+            let entry = match item {
+                Item::Rule => return self.rule(),
+                Item::Head(name) => return self.head(name),
+                Item::Act(entry) => entry,
             };
-            list = list.child(el);
-        }
+            let row = self.line(entry, place, signs, &pin);
+            if entry.off {
+                return row.opacity(0.42);
+            }
+            let (point, choose) = (Rc::clone(&point), Rc::clone(&choose));
+            row.press_fill(look.colors.press)
+                .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
+                    if over {
+                        point(state, place, tx);
+                    }
+                })
+                .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
+        });
+        let list = rune::col().w_full().role("menu").label(self.label.clone());
         let list = rune::col()
             .key(format!("{}/lines", self.key))
             .w_full()
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .child(list);
+            .child(list.children(lines));
         let menu = rune::col()
             .key(self.key)
             .w(self.width)
@@ -349,84 +317,80 @@ impl<'a> Menu<'a> {
         look.float(menu, style::MENU)
     }
 
-    /// The line `item`, without what it does.
-    fn line<S: 'static>(&self, item: &Item, place: usize, signs: bool, pin: &Told<S>) -> El {
-        let look = self.look;
-        let c = &look.colors;
-        let Item::Act {
-            label,
-            note,
-            sign,
-            found: places,
-            keys,
-            on,
-            more,
-            off,
-            danger,
-            pinned,
-        } = item
-        else {
-            return rune::el();
-        };
+    fn rule(&self) -> El {
+        let line = rune::el().w_full().h(1.0).fill(self.look.colors.line);
+        let around = (RULE - 1.0) / 2.0;
+        rune::el().w_full().h(RULE).px(8.0).py(around).child(line)
+    }
+
+    fn head(&self, name: &str) -> El {
+        let name = line(name.to_owned(), style::SMALL, self.look.colors.quiet);
+        let row = rune::row().w_full().h(HEAD).px(8.0);
+        row.items_center().child(name)
+    }
+
+    /// The line of `entry`, without what it does.
+    fn line<S: 'static>(&self, entry: &Entry, place: usize, signs: bool, pin: &Told<S>) -> El {
+        let c = &self.look.colors;
         let mut inks = c.inks(false);
-        if *danger {
+        if entry.danger {
             inks.name = c.danger;
         }
-        let here = self.marked == Some(place);
-        let sign = self.sign(sign.as_ref(), *on, *danger);
+        let is_marked = self.marked == Some(place);
+        let is_open = self.open == Some(place);
         let mut row = rune::row()
             .key(Self::line_key(&self.key, place))
             .w_full()
             .h(LINE)
             .pl(8.0)
-            .pr(if *more { 5.0 } else { 8.0 })
+            .pr(if entry.more { 5.0 } else { 8.0 })
             .gap(9.0)
             .items_center()
-            .radius(look.corner(style::CONTROL))
-            .role(if on.is_some() {
-                "menuitemcheckbox"
+            .radius(self.look.corner(style::CONTROL))
+            .role("menuitem")
+            .label(if entry.note.is_empty() {
+                entry.label.clone()
             } else {
-                "menuitem"
+                format!("{}, {}", entry.label, entry.note)
             })
-            .label(if note.is_empty() {
-                label.clone()
-            } else {
-                format!("{label}, {note}")
-            })
-            .disabled(*off)
+            .disabled(entry.off)
             .focusable(true)
             .no_focus_ring()
-            .children(signs.then_some(sign))
-            .child(found(label, places, style::TEXT, inks).grow(1.0));
-        if let Some(on) = on {
-            row = row.checked(*on);
+            .children(signs.then(|| self.sign(entry)))
+            .child(found(&entry.label, &entry.found, style::TEXT, inks).grow(1.0));
+        if let Some(on) = entry.on {
+            row = row.role("menuitemcheckbox").checked(on);
         }
         // Before what is at the edge, which stays where it is as the pointer passes.
-        if let (Some(pinned), true) = (*pinned, here || *pinned == Some(true)) {
-            row = row.child(self.pin(place, pinned, Rc::clone(pin)));
+        let pinned = entry.pinned.filter(|is| *is || is_marked);
+        row = row.children(pinned.map(|is| self.pin(place, is, Rc::clone(pin))));
+        row = row.children(self.ends(entry));
+        if entry.more {
+            row = row.expanded(is_open);
         }
-        if !note.is_empty() {
-            let note = line(note.clone(), style::META, c.quiet);
-            row = row.child(note.max_w(self.width * 0.5));
-        }
-        if !keys.is_empty() {
-            row = row.child(key_caps(look, keys));
-        }
-        if *more {
-            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
-            let sign = rune::row().size(18.0, 18.0).center().child(sign);
-            row = row.child(sign).expanded(self.open == Some(place));
-        }
-        if here || self.open == Some(place) {
+        if is_marked || is_open {
             row = row.fill(c.hover);
         }
         row
     }
 
-    /// What stands before a line. A choice that is on has a check there instead.
-    fn sign(&self, sign: Option<&Sign>, on: Option<bool>, danger: bool) -> El {
+    /// What stands at the end of the line of `entry`: its note, its keys, and that it opens more.
+    fn ends(&self, entry: &Entry) -> impl Iterator<Item = El> {
         let c = &self.look.colors;
-        match (sign, on) {
+        let note = (!entry.note.is_empty())
+            .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
+        let keys = (!entry.keys.is_empty()).then(|| key_caps(self.look, &entry.keys));
+        let more = entry.more.then(|| {
+            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
+            rune::row().size(18.0, 18.0).center().child(sign)
+        });
+        [note, keys, more].into_iter().flatten()
+    }
+
+    /// What stands before a line. A choice that is on has a check there instead.
+    fn sign(&self, entry: &Entry) -> El {
+        let c = &self.look.colors;
+        match (&entry.sign, entry.on) {
             (Some(Sign::Dot(own)), Some(true)) => rune::icon(&icons::CHECK, SIGN).color(*own),
             (_, Some(true)) => rune::icon(&icons::CHECK, SIGN).color(c.accent_text),
             (Some(Sign::Dot(color)), _) => rune::row()
@@ -434,7 +398,7 @@ impl<'a> Menu<'a> {
                 .center()
                 .child(crate::show::dot(*color, 9.0)),
             (Some(Sign::Icon(icon)), _) => {
-                rune::icon(*icon, SIGN).color(if danger { c.danger } else { c.quiet })
+                rune::icon(*icon, SIGN).color(if entry.danger { c.danger } else { c.quiet })
             }
             (Some(Sign::Named(name)), _) => match self.icons.and_then(|icons| icons(name)) {
                 Some(pixels) => rune::el().size(SIGN, SIGN).pixels(&pixels),
@@ -474,10 +438,7 @@ mod tests {
 
     #[test]
     fn stepping_passes_over_what_cannot_be_chosen() {
-        let mut off = Item::act("off");
-        if let Item::Act { off, .. } = &mut off {
-            *off = true;
-        }
+        let off = Item::act("off").off_when(true);
         let items = [
             Item::Head("h".into()),
             Item::act("a"),

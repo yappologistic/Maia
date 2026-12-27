@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::files::free_name;
+use maia_base::meant::Meant;
 use maia_base::say;
 use maia_base::words::THE_BIN;
 use maia_base::{bin, can, the_bin};
@@ -107,7 +108,7 @@ impl App {
         );
     }
 
-    /// Asks whether `paths` are deleted for good.
+    /// Asks whether what is at `paths` now is deleted for good.
     pub fn ask_delete(&mut self, paths: Vec<PathBuf>) {
         let title = match paths.as_slice() {
             [] => return,
@@ -119,11 +120,18 @@ impl App {
         };
         let about = concat!("This cannot be undone. Nothing goes to ", the_bin!(), ".");
         let ask = Ask::new(&icons::TRASH_2, title, about).about(paths.clone());
-        self.show(ask.danger().answer("Delete", move |app, _| {
-            let done = format!("Deleted {}", what(&paths));
-            app.pass_over(&paths);
-            app.start(Task::Delete(paths.clone()), Some(done));
-        }));
+        let ask = ask.danger();
+        let things = paths.clone();
+        self.later(
+            move || Meant::all(things),
+            |app, things, _| {
+                app.show_next(ask.answer("Delete", move |app, _| {
+                    let done = format!("Deleted {}", what(&paths));
+                    app.pass_over(&paths);
+                    app.start(Task::Delete(things.clone()), Some(done));
+                }));
+            },
+        );
     }
 
     /// Asks whether the task of `job` is done although what it replaces is gone for good, as is
@@ -210,7 +218,13 @@ impl App {
     pub(super) fn ask_empty_trash(&mut self) {
         let trash = self.engines.around.bin.clone();
         self.later(
-            move || trash.list(),
+            move || {
+                let seen = |item: Item| {
+                    let file = Meant::now(item.file.clone());
+                    (item, file)
+                };
+                trash.list().into_iter().map(seen).collect::<Vec<_>>()
+            },
             |app, items, _| {
                 if items.is_empty() {
                     return app.notices.say(concat!("Nothing is in ", the_bin!()));

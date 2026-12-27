@@ -11,7 +11,7 @@ pub mod named;
 mod names;
 mod nothing;
 mod ribbon;
-mod tiles;
+pub mod tiles;
 mod zoom;
 
 use std::path::Path;
@@ -201,6 +201,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             }
         })
         .child(content)
+        .children(app.hand(id, room))
         .children(ribbon::ribbon(app, panel, room, zoom::titles(tab, look)))
         .children(bands)
 }
@@ -399,7 +400,9 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
                     tab.across.snap([-at.offset[0], 0.0]);
                 }
             }
-            // Nothing drawn depends on it: the list moves by itself.
+            // Nothing drawn depends on it but the cards of a folder, which go back: the list moves
+            // by itself.
+            app.inspect.hands.leave();
             app.ribbon_moved(on, &at);
             tx.live_only();
         });

@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
 use maia_fs::tags;
 
@@ -95,7 +96,7 @@ fn what_is_in_the_way_stays_and_the_rest_is_taken_back() {
     assert_eq!(f.tree(), ["a: a", "b: b", "to/"]);
     assert!(stack.next_undo().is_none());
     // One that can't be done at all is tried twice, and then no longer in the way.
-    f.run(Task::Delete(vec![f.path("a")]));
+    f.run(Task::Delete(Meant::all([f.path("a")])));
     for is_left in [true, false] {
         assert_eq!(f.redo(&mut stack).problems.len(), 1);
         assert_eq!(stack.next_redo().unwrap().kind == left, is_left);

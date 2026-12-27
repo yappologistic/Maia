@@ -47,12 +47,15 @@ fn said(app: &App, errand: &Errand) -> (String, String, &'static str, Vec<PathBu
             "Move",
             paths.clone(),
         ),
-        Errand::Delete(paths) => (
-            format!("Delete {} for good as administrator?", what(paths)),
-            concat!("This cannot be undone. Nothing goes to ", the_bin!(), ".").into(),
-            "Delete",
-            paths.clone(),
-        ),
+        Errand::Delete(things) => {
+            let paths: Vec<PathBuf> = things.iter().map(|it| it.path().to_owned()).collect();
+            (
+                format!("Delete {} for good as administrator?", what(&paths)),
+                concat!("This cannot be undone. Nothing goes to ", the_bin!(), ".").into(),
+                "Delete",
+                paths,
+            )
+        }
         Errand::NewFolder(path) => (
             format!("Make the folder “{}” as administrator?", name(path)),
             "It will belong to the administrator.".into(),
@@ -122,6 +125,9 @@ impl Dialog for Ask {
 impl App {
     /// Asks whether `errand` is done as administrator. The system asks for the password then.
     pub fn ask_administrator(&mut self, errand: Errand) {
-        self.show(Ask { errand });
+        self.later(
+            move || errand.as_seen_now(),
+            |app, errand, _| app.show_next(Ask { errand }),
+        );
     }
 }

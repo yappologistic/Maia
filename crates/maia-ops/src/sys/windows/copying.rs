@@ -91,7 +91,7 @@ pub(crate) fn finish_folder(
     about: &About,
     purpose: Purpose,
 ) -> io::Result<()> {
-    to.copy_attributes(from, purpose == Purpose::Move);
+    to.copy_attributes(from, purpose.attributes());
     let _ = to.set_dates(about);
     Ok(())
 }
@@ -119,7 +119,7 @@ mod tests {
             f.path("to"),
         )));
         assert_eq!(copied.problems.len(), 1, "{:?}", copied.made);
-        assert!(f.run(Task::Delete(vec![dotted])).is_ok());
+        assert!(f.run(Task::Delete(Meant::all([dotted]))).is_ok());
         assert!(fs::metadata(whole).is_err());
         assert_eq!(f.tree(), ["notes: the other", "to/"]);
     }

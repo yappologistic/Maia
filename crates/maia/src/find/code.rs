@@ -385,12 +385,12 @@ impl Dialog for Code {
         News::Some
     }
 
-    fn waits(&self) -> bool {
-        self.old && self.search.is_some()
+    fn waits(&self, event: &KeyEvent, tx: &Tx) -> bool {
+        self.old && self.search.is_some() && rows::is_return(event, tx)
     }
 
     #[cfg(test)]
     fn is_busy(&self) -> bool {
-        self.search.is_some() && !self.done
+        Self::is_busy(self)
     }
 }

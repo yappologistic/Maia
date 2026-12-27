@@ -1,7 +1,7 @@
 //! The menus that are open, drawn over the window.
 
 use maia_ui::{IconButton, Look, Menu, Slider, TextField, hairline, icons, line, style};
-use rune::{Align, El, Side, Tx};
+use rune::{Align, Cx, El, Side, Tx};
 
 use super::lines::Sign;
 use super::{Hook, Popup};
@@ -30,8 +30,14 @@ pub(super) fn field_key(id: u64) -> String {
 
 /// The menu that is open, in a window of this size. What holds it is a point: a press on what is
 /// not in it is one beside the menu and closes it.
-pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
+pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
     let popup = app.over.popup.as_ref()?;
+    // What it hangs on can go while it is open: a narrower bar has no such button, a file is no
+    // longer listed. It has the keys all the same, so it must be seen.
+    let hook = match &popup.hook {
+        Hook::Under(key) | Hook::Item(key) if !is_drawn(cx, key) => &Hook::Point([EDGE, EDGE]),
+        hook => hook,
+    };
     let mut layer = rune::el()
         .key("popup")
         .pin(Some(0.0), Some(0.0), None, None)
@@ -41,7 +47,7 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
         .on_any_press(crate::input::pointed);
     let corner = format!("menu/{}/at", popup.id);
     let point = rune::el().key(corner.clone()).size(1.0, 1.0);
-    layer = layer.children(match &popup.hook {
+    layer = layer.children(match hook {
         Hook::Under(_) => None,
         Hook::Item(key) => Some(point.anchored(key.clone(), Side::Bottom, Align::Start, 1.0)),
         Hook::Point([x, y]) => {
@@ -79,7 +85,7 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
                 .h(height(popup))
                 .max_h(high - EDGE * 2.0)
                 .child(menu.shrink().min_h(0.0));
-            match &popup.hook {
+            match hook {
                 Hook::Under(key) => {
                     whole.anchored_fit(key.clone(), Side::Bottom, Align::Start, 2.0)
                 }
@@ -98,6 +104,19 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
         });
     }
     Some(layer)
+}
+
+fn is_drawn(cx: &Cx<App>, key: &str) -> bool {
+    cx.window_layout_with(key, |_| ()).is_some()
+}
+
+/// `el` under or over the element `key`, or in the corner of the window once that is not drawn.
+pub fn hung(cx: &Cx<App>, el: El, key: &str, side: Side) -> El {
+    if is_drawn(cx, key) {
+        el.anchored_fit(key, side, Align::Start, 4.0)
+    } else {
+        el.pin(Some(EDGE), Some(EDGE), None, None)
+    }
 }
 
 /// The height of the first menu before anything is typed.

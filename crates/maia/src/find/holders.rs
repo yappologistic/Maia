@@ -2,9 +2,9 @@
 
 use maia_find::holders::{Holders, Process, Row, What};
 use maia_ui::{
-    Button, Dialog as Sheet, Inks, TextField, hairline, icons, line, spinner, style, words,
+    Button, Dialog as Sheet, Inks, Look, TextField, hairline, icons, line, spinner, style,
 };
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Color, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::ask::{self, Ask};
 use super::rows::{self, TWO, row, rows, rows_alone, status, step, two};
@@ -104,6 +104,26 @@ impl Users {
         News::Some
     }
 
+    /// The field that narrows down which ports are listed.
+    fn field(&self, look: &Look, count: usize) -> El {
+        let field = TextField::new(look, FIELD, &self.typed, "Filter by port")
+            .hint("A port or a program…")
+            .icon(&icons::SEARCH)
+            .first()
+            .follows(rows::lead(LIST, count, self.at))
+            .el(
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
+                rows::on(|it: &mut Self, _, _| {
+                    it.holders.ask(&it.typed.text);
+                    it.at = 0;
+                    News::Some
+                }),
+                |_: &mut App, _: &mut Tx| {},
+            );
+        let row = rune::row().w_full().px(18.0).pb(12.0);
+        row.child(field.grow(1.0))
+    }
+
     fn foot(&self, app: &App, narrow: bool) -> Vec<El> {
         let look = &app.look;
         if let Some((_, _, ask)) = &self.ask {
@@ -139,41 +159,16 @@ impl Dialog for Users {
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let count = self.holders.count();
-        let field = self.ports.then(|| {
-            let field = TextField::new(look, FIELD, &self.typed, "Filter by port")
-                .hint("A port or a program…")
-                .icon(&icons::SEARCH)
-                .first()
-                .follows(rows::lead(LIST, count, self.at))
-                .el(
-                    |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
-                    rows::on(|it: &mut Self, _, _| {
-                        it.holders.ask(&it.typed.text);
-                        it.at = 0;
-                        News::Some
-                    }),
-                    |_: &mut App, _: &mut Tx| {},
-                );
-            rune::row()
-                .w_full()
-                .px(18.0)
-                .pb(12.0)
-                .child(field.grow(1.0))
-        });
-        let list = if count == 0 {
-            let note = words(self.holders.empty_note(), style::TEXT, look.colors.quiet)
-                .max_w(420.0)
-                .align(rune::Align::Center);
-            let note = rune::row().w_full().px(24.0).py(36.0).center().child(note);
-            if self.ports {
-                note
-            } else {
-                rows::nothing_alone(LIST, note)
+        let field = self.ports.then(|| self.field(look, count));
+        // Where there is a field, that has the keyboard.
+        let list = match (count, self.ports) {
+            (0, true) => rows::nothing_long(look, self.holders.empty_note()),
+            (0, false) => {
+                let why = rows::nothing_long(look, self.holders.empty_note());
+                rows::nothing_alone(LIST, why)
             }
-        } else if self.ports {
-            rows(app, LIST, count, |_, _| TWO, one)
-        } else {
-            rows_alone(app, LIST, count, self.at, |_, _| TWO, one)
+            (_, true) => rows(app, LIST, count, |_, _| TWO, one),
+            (_, false) => rows_alone(app, LIST, count, self.at, |_, _| TWO, one),
         };
         Sheet::new(look, "holders", self.holders.title())
             .about(self.about.clone())
@@ -182,10 +177,7 @@ impl Dialog for Users {
             .flush()
             .body(field.into_iter().chain([hairline(look), list]))
             .foot(self.foot(app, rows::wide(cx) < rows::NARROW))
-            .el(rows::on(|it: &mut Self, _, _| match it.ask.take() {
-                Some(_) => News::Some,
-                None => News::Close,
-            }))
+            .el(rows::on(|it: &mut Self, _, _| ask::close(&mut it.ask)))
     }
 
     fn key(&mut self, _: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
@@ -252,14 +244,12 @@ fn one(app: &App, at: usize) -> El {
         || "Another user's program".to_owned(),
         |process| process.name.clone(),
     );
-    let mut about = Vec::new();
-    about.extend(
-        process
-            .as_ref()
-            .map(|process| format!("PID {}", process.pid)),
-    );
-    about.extend(hold.as_ref().map(maia_find::holders::Hold::text));
-    about.extend(port.as_ref().map(maia_find::holders::Port::text));
+    let about = [
+        process.as_ref().map(|it| format!("PID {}", it.pid)),
+        hold.as_ref().map(maia_find::holders::Hold::text),
+        port.as_ref().map(maia_find::holders::Port::text),
+    ];
+    let about: Vec<String> = about.into_iter().flatten().collect();
     let mine = process.as_ref().is_some_and(|process| process.is_mine);
     let owner = match (process, port) {
         (Some(process), _) => process.owner.as_ref(),
@@ -272,28 +262,13 @@ fn one(app: &App, at: usize) -> El {
             .w(56.0)
             .child(line(port.number.to_string(), style::LABEL, ink))
     });
-    let deed = process.as_ref().filter(|_| mine).map(|process| {
-        if it.holders.is_stopping(process) {
-            return spinner(look, 14.0, faint);
-        }
-        let label = if it.holders.is_stubborn(process) {
-            "Force Stop"
-        } else {
-            "Stop"
-        };
-        Button::new(look, format!("holders/stop/{at}"), label)
-            .on_press(rows::on(move |it: &mut Users, _, tx| {
-                it.ask(at, tx.clock())
-            }))
-            .el()
-            .label(format!("{label} {}", process.name))
-    });
-    let about = about.join(" · ");
+    let deed = process.as_ref().filter(|_| mine);
+    let deed = deed.map(|process| stop(look, it, process, at, faint));
     row(look, TWO, here)
         .children(number)
         .child(two(
             line(name, style::TEXT, ink).truncate(),
-            line(about, style::META, faint).truncate_middle(),
+            line(about.join(" · "), style::META, faint).truncate_middle(),
         ))
         .children(owner)
         .children(deed)
@@ -305,4 +280,22 @@ fn one(app: &App, at: usize) -> El {
         .on_double_press(rows::on(move |it: &mut Users, _, tx| {
             it.ask(at, tx.clock())
         }))
+}
+
+/// The button that stops `process`, or that it is being stopped.
+fn stop(look: &Look, it: &Users, process: &Process, at: usize, ink: Color) -> El {
+    if it.holders.is_stopping(process) {
+        return spinner(look, 14.0, ink);
+    }
+    let label = if it.holders.is_stubborn(process) {
+        "Force Stop"
+    } else {
+        "Stop"
+    };
+    Button::new(look, format!("holders/stop/{at}"), label)
+        .on_press(rows::on(move |it: &mut Users, _, tx| {
+            it.ask(at, tx.clock())
+        }))
+        .el()
+        .label(format!("{label} {}", process.name))
 }
