@@ -10,6 +10,7 @@ use maia_ui::{
 };
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
 
+use super::NAMED;
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::keys;
@@ -51,6 +52,12 @@ impl Shades {
     }
 }
 
+/// Whether a theme is called as `typed`, not only described so.
+pub fn is_named(typed: &Typed) -> bool {
+    let mut ranks = THEMES.iter().filter_map(|theme| typed.rank(theme.name));
+    ranks.any(|rank| rank >= NAMED)
+}
+
 /// The themes, open.
 pub struct Themes {
     find: TextEdit,
@@ -74,6 +81,16 @@ impl Themes {
             wide: Cell::new(1),
         };
         it.look(app);
+        it
+    }
+
+    /// The themes that are called as `text`, or all when none is.
+    pub fn finding(app: &App, text: &str) -> Self {
+        let mut it = Self::open(app);
+        if is_named(&Typed::new(text)) {
+            it.find = TextEdit::new(text);
+            it.look(app);
+        }
         it
     }
 
@@ -268,7 +285,7 @@ impl Themes {
     /// The switch for the colours of code, which change with the theme one looks at.
     fn code(app: &App) -> [El; 2] {
         let look = &app.look;
-        let name = "Theme colors in code";
+        let name = "Theme colours in code";
         let switch = switch(
             look,
             "themes/code",

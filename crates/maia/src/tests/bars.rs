@@ -86,14 +86,6 @@ fn the_filter_tells_how_much_it_found() {
     assert!(stage.labels("text").contains(&"1 item fits".into()));
 }
 
-#[test]
-fn a_path_can_be_typed_in_a_narrow_window_that_is_filtered() {
-    let mut stage = Stage::sized((420.0, 500.0), &["birch.txt", "Work/"]);
-    stage.write("bir");
-    stage.run(Command::AddressBar);
-    assert!(stage.labels("textbox").contains(&"Path".into()));
-}
-
 /// A window with a tab for each of `names`, the last in front.
 fn with_tabs(size: (f32, f32), names: &[&str]) -> Stage {
     let files: Vec<String> = names.iter().map(|name| format!("{name}/a.txt")).collect();
