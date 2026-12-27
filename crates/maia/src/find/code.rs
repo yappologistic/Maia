@@ -349,6 +349,13 @@ impl Dialog for Code {
         view::view(self, app, cx)
     }
 
+    fn typed(&mut self, app: &mut App, letter: &str, tx: &mut Tx) -> bool {
+        self.typed.insert(letter);
+        self.start(app);
+        tx.focus(FIELD, false);
+        true
+    }
+
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
         if let Some(letter) = keys::switch(event) {
             let choice = match letter.as_str() {

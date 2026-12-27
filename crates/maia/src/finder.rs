@@ -535,6 +535,15 @@ impl<T: Finds> Finder<T> {
 }
 
 impl<T: Finds> Dialog for Finder<T> {
+    fn typed(&mut self, app: &mut App, letter: &str, tx: &mut Tx) -> bool {
+        if T::TYPES {
+            self.edit.insert(letter);
+            self.look(app);
+            tx.focus(Self::field(), false);
+        }
+        T::TYPES
+    }
+
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let wide = cx.window_size().0;
