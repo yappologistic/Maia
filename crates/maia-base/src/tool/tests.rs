@@ -18,6 +18,26 @@ fn it_says_what_the_program_said() {
 }
 
 #[test]
+fn what_starts_beside_a_program_does_not_hold_its_input_open() {
+    let is_over = AtomicBool::new(false);
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            let mut others = Vec::new();
+            while !is_over.load(Ordering::SeqCst) && others.len() < 200 {
+                let other = sh("exec sleep 60");
+                others.push(other.start(Stdio::null(), Stdio::null(), Stdio::null()));
+            }
+        });
+        let ended = (0..100).all(|_| {
+            let cat = sh("exec cat").input("yes").timeout(Duration::from_secs(20));
+            cat.run().is_ok_and(|answer| answer.text() == "yes")
+        });
+        is_over.store(true, Ordering::SeqCst);
+        assert!(ended, "it waited for the end of what it reads");
+    });
+}
+
+#[test]
 fn a_confined_program_changes_only_what_it_may() {
     let folder = std::env::temp_dir().join(format!("maia-confined-{}", std::process::id()));
     let (mine, other) = (folder.join("mine"), folder.join("other"));

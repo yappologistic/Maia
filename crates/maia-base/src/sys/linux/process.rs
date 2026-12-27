@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io;
+use std::io::{self, PipeReader, PipeWriter};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
@@ -26,6 +26,20 @@ pub(crate) fn ends_with_us(command: &mut Command, gently: bool) {
         });
     }
     own_session(command);
+}
+
+/// A pipe that no program gets unless it is handed one of the ends.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "this is the place the rule sends everyone to"
+)]
+pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    io::pipe()
+}
+
+/// Starts `command`.
+pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    command.spawn()
 }
 
 /// Gives the calling thread the lowest priority there is.

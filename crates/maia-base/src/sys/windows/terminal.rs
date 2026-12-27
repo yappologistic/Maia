@@ -81,8 +81,8 @@ impl Terminal {
     /// Starts `tool` on a new terminal of `columns` and `rows`.
     pub fn start(tool: Tool, columns: u16, rows: u16) -> io::Result<Self> {
         let Tool { command, .. } = tool;
-        let (for_them, typed) = io::pipe()?;
-        let (printed, from_them) = io::pipe()?;
+        let (for_them, typed) = process::pipe()?;
+        let (printed, from_them) = process::pipe()?;
         let handle = |end: &dyn AsRawHandle| HANDLE(end.as_raw_handle());
         // SAFETY: both ends are open. The console has copies of them for itself.
         let console = unsafe {

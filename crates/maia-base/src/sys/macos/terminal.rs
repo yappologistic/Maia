@@ -12,12 +12,16 @@ use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::Pid;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
+use super::process::{pipe, turn};
+
 pub use super::super::unix::terminal::Terminal;
 
 /// Both ends of a new terminal: ours, and the one for programs.
 pub(crate) fn open() -> io::Result<(OwnedFd, OwnedFd)> {
+    let turn = turn();
     let ours = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)?;
     fcntl_setfd(&ours, FdFlags::CLOEXEC)?;
+    drop(turn);
     grantpt(&ours)?;
     unlockpt(&ours)?;
     let name = ptsname(&ours, Vec::new())?;
@@ -62,7 +66,7 @@ pub(crate) struct Bell {
 
 impl Bell {
     pub(crate) fn new() -> io::Result<Self> {
-        let (wakes, rings) = io::pipe()?;
+        let (wakes, rings) = pipe()?;
         for end in [wakes.as_fd(), rings.as_fd()] {
             fcntl_setfl(end, fcntl_getfl(end)? | OFlags::NONBLOCK)?;
         }

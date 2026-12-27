@@ -1,10 +1,11 @@
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, PipeReader, PipeWriter};
 use std::mem::{MaybeUninit, size_of};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rustix::event::kqueue::{Event, EventFilter, EventFlags, ProcessEvents, kevent, kqueue};
@@ -16,6 +17,32 @@ pub(crate) use super::super::unix::process::{Given, Group, on_its_own};
 /// Prepares a program that is ended with us. The system has no way to do that when we crash.
 pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
     own_session(command);
+}
+
+/// Held while a pipe or a terminal is made and while a program starts. The system can only make one
+/// that every program gets, and keeps it from them in a second step. A program that started in between
+/// would hold it open, and who reads from it would never see its end.
+static TURN: Mutex<()> = Mutex::new(());
+
+/// Waits until no program is being started, and has the others wait for what is made now.
+pub(crate) fn turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A pipe that no program gets unless it is handed one of the ends.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "this is the place the rule sends everyone to"
+)]
+pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    let _turn = turn();
+    io::pipe()
+}
+
+/// Starts `command`, whose pipes are made with it.
+pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    let _turn = turn();
+    command.spawn()
 }
 
 /// Has the calling thread, what it reads from disks too, wait for all others.
