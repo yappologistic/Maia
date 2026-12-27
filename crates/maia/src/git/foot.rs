@@ -17,7 +17,7 @@ use crate::panels::Id;
 const LEAST: f32 = 300.0;
 
 /// Points it needs for the number of changes to be there as well.
-const ROOMY: f32 = 380.0;
+const ROOMY: f32 = 460.0;
 
 /// How far a branch and its remote are apart: "↑2 ↓1", or nothing.
 pub fn apart(ahead: u32, behind: u32) -> String {
