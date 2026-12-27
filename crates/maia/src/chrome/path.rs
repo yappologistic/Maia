@@ -1,4 +1,4 @@
-//! The path of a panel: folders to press, or a field to type one.
+//! The path of a panel: folders to press.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -220,7 +220,7 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         .grow(1.0)
         .min_w(REST)
         .label("Type a path")
-        .on_press(move |app: &mut App, tx: &mut Tx| app.edit_path(id, tx));
+        .on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id));
     row.children(ribbon).children((!is_tight).then_some(rest))
 }
 
@@ -274,7 +274,7 @@ fn plain(app: &App, panel: &Panel, room: f32) -> El {
         .child(text.shrink());
     let own = path.clone();
     look.answers(row, None)
-        .on_press(move |app: &mut App, tx: &mut Tx| app.edit_path(id, tx))
+        .on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id))
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
             app.crumb_menu(id, own.clone(), tx);
         })

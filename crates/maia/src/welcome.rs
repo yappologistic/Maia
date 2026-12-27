@@ -37,7 +37,7 @@ const PAD: f32 = 24.0;
 const FOOT: f32 = 56.0;
 
 /// The version that What's New is about. One that only mends things leaves it as it is.
-const TOLD: &str = "0.8.0";
+pub(crate) const TOLD: &str = "0.8.0";
 
 /// Which pages are shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -435,8 +435,13 @@ fn due(first: bool, seen: &str) -> Option<Pages> {
     if first {
         Some(Pages::Tour)
     } else {
-        (version(seen) < version(TOLD)).then_some(Pages::News)
+        (!is_told(seen)).then_some(Pages::News)
     }
+}
+
+/// Whether somebody who has `seen` this version knows what [`TOLD`] brought.
+pub(crate) fn is_told(seen: &str) -> bool {
+    version(seen) >= version(TOLD)
 }
 
 impl App {

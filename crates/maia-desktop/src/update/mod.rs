@@ -25,7 +25,7 @@ use release::{Found, is_newer};
 pub use release::Release;
 
 /// Where the releases are.
-pub const REPOSITORY: &str = "yappologistic/Maia";
+pub(crate) const REPOSITORY: &str = "yappologistic/Maia";
 
 /// How far an update is.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -34,7 +34,7 @@ pub struct Book {
 
 /// Reads a book for its preview, or says why it cannot be shown. The cover fits a square of
 /// `cover` pixels.
-pub fn read_book(read: ReadMember<'_>, cover: u32, cancel: &Cancel) -> Result<Book, String> {
+pub(crate) fn read_book(read: ReadMember<'_>, cover: u32, cancel: &Cancel) -> Result<Book, String> {
     let text = |path: &Path| {
         let bytes = read(path, LARGEST_CHAPTER)?;
         Ok::<_, String>(String::from_utf8_lossy(&bytes).into_owned())

@@ -235,7 +235,7 @@ impl Options {
             Deed::Number(_) => {}
             Deed::Text(..) | Deed::Own(Own::Editor) => tx.focus(view::control_of(at), false),
             Deed::Own(Own::Startup | Own::NewTab) => self.open = Some(at),
-            Deed::Own(own) => own::act(app, *own, tx),
+            Deed::Own(own) => own::act(app, *own, &self.find.text, tx),
         }
     }
 
@@ -297,6 +297,10 @@ fn found(typed: &Typed) -> Vec<Line> {
             Some((typed.rank_with(opt.title, &also)?, at))
         })
         .collect();
+    if all.iter().all(|(rank, _)| *rank < NAMED) && themes::is_named(typed) {
+        let is_theme = |(_, opt): &(usize, &Opt)| matches!(opt.deed, Deed::Own(Own::Theme));
+        all.extend(listed().find(is_theme).map(|(at, _)| (NAMED, at)));
+    }
     all.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
     if all.first().is_some_and(|(rank, _)| *rank >= NAMED) {
         all.retain(|(rank, _)| *rank >= NAMED);

@@ -134,10 +134,6 @@ pub fn fitting(
     long: f32,
     wide: impl Fn(&str) -> f32,
 ) -> Vec<(f32, &str)> {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a share of a rail to the nearest point"
-    )]
     let at = |place: usize| place as f32 / count.saturating_sub(1).max(1) as f32 * long;
     let length = |n: usize| {
         let start = runs.get(n).map_or(0, |run| run.0);

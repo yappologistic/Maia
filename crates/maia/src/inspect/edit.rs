@@ -293,15 +293,21 @@ impl Editing {
                 app.with_editing(id, |editing, app| editing.replace(app, id, false));
             },
         );
-        rune::row()
-            .size(at.size[0], ROW)
-            .px(8.0)
-            .pb(8.0)
-            .gap(6.0)
+        let line = || rune::row().w(at.size[0]).h(ROW).px(8.0).pb(8.0).gap(6.0);
+        let buttons = [
+            button("replace", "Replace", false),
+            button("replace-all", "All", true),
+        ];
+        if search::is_narrow(at) {
+            let below = line().items_center().justify_end().children(buttons);
+            return rune::col()
+                .child(line().items_center().child(field.grow(1.0).shrink()))
+                .child(below);
+        }
+        line()
             .items_center()
             .child(field.grow(1.0).shrink())
-            .child(button("replace", "Replace", false))
-            .child(button("replace-all", "All", true))
+            .children(buttons)
     }
 
     fn editor(&self, app: &App, at: Place) -> El {
@@ -389,6 +395,7 @@ impl Show for Editing {
                 .child(hairline(&app.look))
         });
         let above = match (bar.is_some(), replaces) {
+            (true, true) if search::is_narrow(at) => search::BAR + 2.0 * ROW,
             (true, true) => search::BAR + ROW,
             (true, false) => search::BAR,
             _ => 0.0,

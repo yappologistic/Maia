@@ -240,7 +240,7 @@ impl Types {
     }
 
     /// What is at `path`. What is not there is a file like any other.
-    pub fn shape_of(path: &Path) -> Shape {
+    pub(crate) fn shape_of(path: &Path) -> Shape {
         match path.metadata() {
             Ok(about) if about.is_dir() => Shape::Folder,
             Ok(about) if is_executable(&about) => Shape::Executable,
@@ -335,7 +335,7 @@ impl Types {
 
     /// `mime` itself and everything it is a kind of, nearest first: a C source is a text. Its
     /// other names are among them.
-    pub fn lineage(&self, mime: &str) -> Vec<String> {
+    pub(crate) fn lineage(&self, mime: &str) -> Vec<String> {
         /// The longest real one has six.
         const MOST: usize = 32;
         let mut found = vec![mime.to_ascii_lowercase()];
@@ -361,7 +361,7 @@ impl Types {
     }
 
     /// Whether a file of type `mime` is what `wanted` asks for: `image/*`, `text/plain`, `*`.
-    pub fn is_a(&self, mime: &str, wanted: &str) -> bool {
+    pub(crate) fn is_a(&self, mime: &str, wanted: &str) -> bool {
         let family = wanted.strip_suffix("/*");
         if matches!(wanted, "*" | "*/*") || mime == wanted {
             return true;
@@ -396,7 +396,7 @@ fn looks_like_text(start: &[u8]) -> bool {
 /// A description shortened for a row. Office formats go by what they hold, whoever's format it
 /// is; the rest lose the words most descriptions end with ("Markdown document", "Rust source
 /// code") and any aside in brackets.
-pub fn short_kind(mime: &str, long: &str) -> String {
+pub(crate) fn short_kind(mime: &str, long: &str) -> String {
     const SHEET: &str = "Spreadsheet";
     const DOCUMENT: &str = "Document";
     const SLIDES: &str = "Presentation";
@@ -439,6 +439,21 @@ pub fn short_kind(mime: &str, long: &str) -> String {
 mod tests {
     use super::*;
     use crate::testing::{folder, put};
+
+    #[test]
+    fn descriptions_are_cut_to_their_point() {
+        for (mime, long, short) in [
+            ("text/plain", "Plain text document", "Text"),
+            ("text/markdown", "Markdown document", "Markdown"),
+            ("text/csv", "CSV document", "Spreadsheet"),
+            ("text/rust", "Rust source code", "Rust source"),
+            ("image/png", "PNG image", "PNG image"),
+            ("x/y", "Disk image (raw)", "Disk image"),
+            ("x/y", " document", " document"),
+        ] {
+            assert_eq!(short_kind(mime, long), short);
+        }
+    }
 
     #[test]
     fn without_a_database_common_files_are_known() {

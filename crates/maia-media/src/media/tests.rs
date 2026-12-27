@@ -7,6 +7,7 @@ use maia_base::Wake;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
+use super::probe::parse_probe;
 use super::*;
 use crate::testing::{Folder, is_running, shell, wait};
 

@@ -15,7 +15,8 @@ use std::path::{Component, Path, PathBuf};
 
 use maia_base::names::natural;
 
-pub use epub::{Book, read_book};
+pub use epub::Book;
+pub(crate) use epub::read_book;
 
 use crate::picture::{self, Picture};
 

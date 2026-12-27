@@ -1,6 +1,7 @@
 use maia_base::the_bin;
 
 use super::*;
+use crate::files::Way;
 use crate::tab::{Reach, Step};
 
 /// On a slow disk the list of the folder one leaves stays in sight for a while.
@@ -63,6 +64,21 @@ fn a_new_folder_is_seen_and_named_though_a_filter_would_hide_it() {
     stage.press("enter");
     stage.comes_to("its name", |stage| stage.is("Old"));
     assert_eq!(stage.names(), ["Old", "a.txt", "server.log"]);
+}
+
+/// A copy may take an hour, and Return would open it in place of what was looked for since.
+#[test]
+fn a_filter_typed_while_something_is_made_stays() {
+    let mut stage = Stage::new(&["lamp.txt", "in/other.txt"]);
+    let (from, into) = (stage.path("in/other.txt"), stage.path(""));
+    stage.window.update(|app, _| {
+        app.bring(vec![from], into, Way::Copy);
+        app.tab_mut().set_filter("lamp");
+    });
+    stage.comes_to("the copy", |stage| stage.is("other.txt"));
+    assert_eq!(stage.names(), ["lamp.txt"]);
+    let tab = stage.app().tab();
+    assert_eq!((tab.filter.text.as_str(), tab.targets().len()), ("lamp", 0));
 }
 
 #[test]

@@ -50,6 +50,7 @@ impl App {
         // No step back leads to what is gone. The person went nowhere, and what they asked for
         // still counts.
         let trips = tab.trips;
+        tab.past.is_back_at(nearest);
         tab.arrive(to, view, &self.rules, &self.engines.shop);
         tab.trips = trips;
         if is_seen {

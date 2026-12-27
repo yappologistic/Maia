@@ -15,6 +15,7 @@ struct Which {
     id: Id,
     size: u64,
     modified: SystemTime,
+    /// Only where that tells it from another with its number.
     created: Option<SystemTime>,
 }
 
@@ -23,15 +24,17 @@ impl Which {
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
-        let about: About = Folder::hold(folder)?.look(name)?;
+        let folder = Folder::hold(folder)?;
+        let about: About = folder.look(name)?;
         // Told by another call on some systems.
         let created = || path.symlink_metadata().ok()?.created().ok();
+        let created = about.created.or_else(created);
         Ok(Self {
             kind: about.kind,
             id: about.id,
             size: about.size,
             modified: about.modified,
-            created: about.created.or_else(created),
+            created: created.filter(|_| folder.tells_apart(name)),
         })
     }
 

@@ -252,7 +252,6 @@ fn the_folder_one_is_in_is_said_whole_before_those_above_it() {
     };
     let whole = wide_of(1600.0);
     for window in (700..1200).step_by(20) {
-        #[expect(clippy::cast_precision_loss, reason = "a small number")]
         let wide = wide_of(window as f32);
         assert!(wide > whole - 0.5, "{wide} of {whole} at {window}");
     }

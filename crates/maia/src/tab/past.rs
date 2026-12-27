@@ -1,6 +1,6 @@
 //! Where a tab has been, and what was chosen there.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_fs::smart::SmartFolder;
 
@@ -71,6 +71,13 @@ impl Past {
         if self.back.len() > KEPT {
             self.back.remove(0);
         }
+    }
+
+    /// The tab is at `path` because where it was going is not there. A step back to `path` would
+    /// lead nowhere.
+    pub fn is_back_at(&mut self, path: &Path) {
+        let is_here = |last: &mut Moment| last.path == path && last.smart.is_none() && !last.flat;
+        self.back.pop_if(is_here);
     }
 
     /// Goes back from `now`, `steps` places.

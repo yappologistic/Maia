@@ -259,7 +259,6 @@ fn button(look: &Look, key: &str, label: &str, kind: Kind, press: fn(&mut App)) 
 
 /// How much of the model is here.
 fn fetching(look: &Look, text: String, done: u64, total: u64) -> El {
-    #[expect(clippy::cast_precision_loss, reason = "a bar is a few hundred points")]
     let share = if total == 0 {
         0.0
     } else {

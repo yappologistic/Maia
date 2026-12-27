@@ -20,7 +20,7 @@ pub enum Tree {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Split {
     /// One above the other instead of beside each other.
-    pub vertical: bool,
+    pub stacked: bool,
     /// The share of the first.
     pub ratio: f32,
     /// The left or upper one.
@@ -67,9 +67,9 @@ impl Tree {
                     Edge::Left | Edge::Top => (new, old),
                     Edge::Right | Edge::Bottom => (old, new),
                 };
-                let vertical = matches!(edge, Edge::Top | Edge::Bottom);
+                let stacked = matches!(edge, Edge::Top | Edge::Bottom);
                 *self = Self::Split(Box::new(Split {
-                    vertical,
+                    stacked,
                     ratio: 0.5,
                     first,
                     second,
@@ -122,7 +122,7 @@ impl Tree {
         Some(match self {
             Self::Leaf(id) => Node::Leaf(ids.iter().position(|known| known == id)?),
             Self::Split(split) => Node::Split {
-                vertical: split.vertical,
+                vertical: !split.stacked,
                 ratio: split.ratio,
                 a: Box::new(split.first.saved(ids)?),
                 b: Box::new(split.second.saved(ids)?),
@@ -140,7 +140,7 @@ impl Tree {
                 a,
                 b,
             } => Self::Split(Box::new(Split {
-                vertical: *vertical,
+                stacked: !vertical,
                 ratio: ratio.clamp(LEAST, 1.0 - LEAST),
                 first: Self::read(a, ids)?,
                 second: Self::read(b, ids)?,
@@ -326,8 +326,8 @@ mod tests {
         assert_eq!(three().leaves(), [1, 3, 2]);
         let mut tree = three();
         assert!(!tree.split(9, 4, Edge::Left));
-        assert!(tree.at(&[]).is_some_and(|split| !split.vertical));
-        assert!(tree.at(&[true]).is_some_and(|split| split.vertical));
+        assert!(tree.at(&[]).is_some_and(|split| !split.stacked));
+        assert!(tree.at(&[true]).is_some_and(|split| split.stacked));
         assert!(tree.at(&[false]).is_none());
         assert!(tree.at(&[true, true]).is_none());
     }
@@ -348,6 +348,8 @@ mod tests {
         let mut tree = three();
         tree.at(&[]).unwrap().set_ratio(0.7);
         let saved = tree.saved(&[1, 2, 3]).unwrap();
+        // As versions before this one read it: beside each other, with a line that stands.
+        assert!(matches!(saved, Node::Split { vertical: true, .. }));
         let read = Tree::read(&saved, &[7, 8, 9]).unwrap();
         assert_eq!(read.leaves(), [7, 9, 8]);
         assert_eq!(read.saved(&[7, 8, 9]), Some(saved.clone()));

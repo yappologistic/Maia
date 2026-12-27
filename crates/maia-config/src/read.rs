@@ -9,6 +9,9 @@ use serde_json::{Map, Value};
 
 use crate::shared::Shared;
 
+/// The longest file that is read.
+pub(crate) const LARGEST: u64 = 64 << 20;
+
 /// What is in the JSON file at `path`, `start` where there is none. A value that cannot be
 /// understood, such as one a later version wrote, is left at its usual one; the others count.
 pub(crate) fn load<T>(path: &Path, start: impl Fn() -> T) -> T
@@ -38,7 +41,7 @@ pub(crate) fn whole<T: Shared>(path: &Path) -> Loaded<T> {
 }
 
 fn fields(path: &Path) -> Option<Map<String, Value>> {
-    serde_json::from_slice(&files::read_start(path, 64 << 20)?).ok()
+    serde_json::from_slice(&files::read_start(path, LARGEST)?).ok()
 }
 
 fn field_by_field<T>(fields: Map<String, Value>, start: &impl Fn() -> T) -> T

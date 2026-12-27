@@ -135,7 +135,7 @@ impl Filter {
     }
 
     /// Whether better fits come first.
-    pub fn is_ranked(&self, search: Search) -> bool {
+    pub(crate) fn is_ranked(&self, search: Search) -> bool {
         self.has_words && search == Search::NameAndPath
     }
 

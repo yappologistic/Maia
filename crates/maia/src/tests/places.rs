@@ -77,13 +77,13 @@ fn a_path_is_typed_folder_by_folder() {
     assert_eq!(field(&mut stage), work);
     assert_eq!(
         rows(&stage),
-        ["plans", "plans2"],
+        ["Work", "plans", "plans2"],
         "folders that are hidden stay so"
     );
     stage.press("down");
     stage.press("up");
     stage.press("tab");
-    assert_eq!(rows(&stage), ["a.txt"]);
+    assert_eq!(rows(&stage), ["plans", "a.txt"]);
     stage.press("backspace");
     assert_eq!(field(&mut stage), work);
     stage.press("alt up");
@@ -102,6 +102,53 @@ fn a_path_is_typed_folder_by_folder() {
     stage.press("enter");
     let hidden = stage.path("Work/.hidden");
     assert_eq!(stage.app().tab().path, hidden);
+}
+
+/// A path that is pasted leads to its folder, not to the first one in it.
+#[test]
+fn a_whole_path_is_the_folder_that_it_names() {
+    let mut stage = Stage::new(&["Work/plans/", "x.txt"]);
+    let (home, work) = (stage.path("."), stage.path("Work"));
+    for (typed, to) in [("~/Work/", &work), ("~", &home), ("~/Work", &work)] {
+        stage.press("ctrl p");
+        stage.write(typed);
+        stage.press("enter");
+        assert_eq!(&stage.app().tab().path, to, "{typed}");
+    }
+}
+
+/// A folder comes before a file that fits as well, but not before the one that is typed.
+#[test]
+fn a_name_typed_as_it_is_comes_before_those_like_it() {
+    let mut stage = Stage::new(&["Work/plan", "Work/plan2/"]);
+    stage.press("ctrl p");
+    stage.write("~/Work/plan");
+    assert_eq!(rows(&stage), ["plan", "plan2"]);
+}
+
+#[test]
+fn the_path_of_the_folder_is_there_to_copy_to_go_on_with_and_to_type_over() {
+    let mut stage = Stage::new(&["Work/plans/deep/", "Work/plans/a.txt", "Music/"]);
+    stage.go("Work");
+    stage.press("ctrl l");
+    assert_eq!(rows(&stage), ["Work", "plans"]);
+    stage.press("ctrl c");
+    let whole = stage
+        .short("Work")
+        .trim_end_matches(is_separator)
+        .to_owned();
+    assert_eq!(stage.copied(), whole + MAIN_SEPARATOR_STR);
+    stage.press("tab");
+    stage.write("de");
+    assert_eq!(rows(&stage), ["deep"]);
+    stage.press("enter");
+    let deep = stage.path("Work/plans/deep");
+    assert_eq!(stage.app().tab().path, deep);
+    stage.press("ctrl l");
+    stage.write("mus");
+    stage.press("enter");
+    let music = stage.path("Music");
+    assert_eq!(stage.app().tab().path, music);
 }
 
 #[test]

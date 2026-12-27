@@ -166,6 +166,11 @@ pub(in crate::inspect) fn take_keyboard(app: &mut App, id: Id) {
         .then(move |tx| tx.focus_when_shown(field_key(id), false));
 }
 
+/// Whether signs and buttons beside a field would leave it no room for a word.
+pub(in crate::inspect) fn is_narrow(at: Place) -> bool {
+    at.size[0] < 280.0
+}
+
 /// The bar for looking for something, in a text or while it is edited.
 pub(in crate::inspect) fn bar(
     app: &App,
@@ -187,21 +192,28 @@ pub(in crate::inspect) fn bar(
     let on_enter = next.clone();
     let (back, on) = (next.clone(), next);
     let is_missing = !has_any && !app.inspect.typed(id).find.text.is_empty();
-    let said = line(
-        count,
-        style::META,
-        if is_missing { c.danger } else { c.quiet },
-    )
-    .role("status")
-    .mr(4.0);
-    let field = TextField::new(look, field_key(id), &app.inspect.typed(id).find, "Find")
-        .icon(&icons::SEARCH)
-        .end([said])
-        .el(
-            move |app: &mut App| &mut app.inspect.typed_mut(id).find,
-            move |app: &mut App, tx: &mut Tx| app.hunt_for(id, tx),
-            move |app: &mut App, tx: &mut Tx| on_enter(app, !tx.mods().shift, tx),
-        );
+    // Words for nothing would leave nothing of the field.
+    let shown = if is_missing && is_narrow(at) {
+        "0".to_owned()
+    } else {
+        count.clone()
+    };
+    let color = if is_missing { c.danger } else { c.quiet };
+    let said = line(shown, style::META, color)
+        .role("status")
+        .label(count)
+        .mr(4.0);
+    let field = TextField::new(look, field_key(id), &app.inspect.typed(id).find, "Find");
+    let field = if is_narrow(at) {
+        field
+    } else {
+        field.icon(&icons::SEARCH)
+    };
+    let field = field.end([said]).el(
+        move |app: &mut App| &mut app.inspect.typed_mut(id).find,
+        move |app: &mut App, tx: &mut Tx| app.hunt_for(id, tx),
+        move |app: &mut App, tx: &mut Tx| on_enter(app, !tx.mods().shift, tx),
+    );
     let row = rune::row()
         .size(at.size[0], BAR - 1.0)
         .px(8.0)

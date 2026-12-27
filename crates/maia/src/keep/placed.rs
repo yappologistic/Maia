@@ -114,8 +114,6 @@ impl Placed {
     }
 
     /// What the window takes: where it begins and how long it is on both axes, in pixels.
-    #[expect(clippy::cast_possible_truncation, reason = "no screen is that large")]
-    #[expect(clippy::cast_sign_loss, reason = "a size is not below zero")]
     fn placement(&self, [x, y]: [(f64, f64); 2], scale: f64) -> WindowPlacement {
         WindowPlacement {
             position: (x.0.round() as i32, y.0.round() as i32),
@@ -219,7 +217,6 @@ impl Side {
 
 impl App {
     /// The window was moved or made another size.
-    #[expect(clippy::cast_possible_truncation, reason = "no screen is that large")]
     pub fn placed_at(&mut self, at: &WindowPlacement) {
         self.placed.maximized = at.maximized;
         self.placed.scale = Some(at.scale as f32);

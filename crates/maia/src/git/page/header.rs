@@ -12,7 +12,9 @@ use crate::panels::Id;
 
 /// Below this width the remote is asked from the menu of branches only.
 const ROOMY: f32 = 560.0;
-/// Below this one the parts are signs without their names.
+/// Below this one the branch is a sign without its name, which the foot of the list has too.
+const TIGHT: f32 = 440.0;
+/// Below this one so are the parts.
 const NARROW: f32 = 340.0;
 
 const PARTS: [Part; 2] = [Part::History, Part::Changes];
@@ -60,7 +62,7 @@ impl GitPage {
             .w(width)
             .h(style::TOOLS)
             .px(12.0)
-            .gap(if width < NARROW { 4.0 } else { 8.0 })
+            .gap(if width < TIGHT { 4.0 } else { 8.0 })
             .items_center()
             .children(self.branch(app, id, width))
             .child(parts)
@@ -102,7 +104,7 @@ impl GitPage {
             .radius(look.corner(style::CONTROL))
             .role("button")
             .child(rune::icon(&icons::GIT_BRANCH, 15.0).color(c.quiet))
-            .children((width >= NARROW).then(|| {
+            .children((width >= TIGHT).then(|| {
                 line(name.to_owned(), style::LABEL, c.ink)
                     .truncate_middle()
                     .shrink()

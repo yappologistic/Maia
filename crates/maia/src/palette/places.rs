@@ -16,9 +16,12 @@ use crate::dialog::News;
 use crate::files::sign;
 use crate::find::rows;
 use crate::finder::{self, Finder, Finds, How, Row, Shown};
+use crate::panels::Id;
 use crate::place;
 use crate::places::computer::room_meter;
 
+/// The group of the folder that is typed.
+const ITSELF: &str = "itself";
 /// Names read of a folder that is typed.
 const NAMES: usize = 50_000;
 
@@ -111,6 +114,11 @@ impl Places {
             Some(Line::Place(spot)) => Some(spot),
             _ => None,
         }
+    }
+
+    /// Whether the one at `at` is the folder that is typed, not one in it.
+    fn is_itself(&self, at: usize) -> bool {
+        self.spot(at).is_some_and(|spot| spot.group == ITSELF)
     }
 
     /// Whether what is typed is a path, not a name to look for.
@@ -327,6 +335,22 @@ impl App {
         self.show_places(Places::new(None));
     }
 
+    /// Opens Go To in the folder that the panel `id` shows. All of its path is chosen: it can be copied, typed
+    /// over, or gone on with.
+    pub fn go_on_from_here(&mut self, id: Id) {
+        self.panels.focus(id);
+        let here = &self.tab().path;
+        let typed = if place::is_drawn(here) {
+            String::new()
+        } else {
+            Places::as_typed(self, here)
+        };
+        let places = Places::new(None);
+        Places::check(self);
+        let finder = Finder::with(places, &typed, self);
+        self.show(finder.all_chosen());
+    }
+
     /// Asks for a folder.
     pub fn pick_folder(&mut self, pick: Pick) {
         self.show_places(Places::new(Some(pick)));
@@ -502,6 +526,8 @@ impl Finds for Places {
         let mods = event.mods;
         match &event.key {
             Key::Tab if !mods.shift => {
+                // The folder that is typed is looked into already.
+                let at = at.map(|at| at + usize::from(self.is_itself(at)));
                 if let Some(spot) = at.and_then(|at| self.spot(at)).filter(|spot| spot.folder)
                     && !place::is_drawn(&spot.path)
                 {
