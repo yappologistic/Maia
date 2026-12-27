@@ -170,6 +170,7 @@ impl App {
         let mut is_new = !Arc::ptr_eq(&now, &self.places.seen);
         if is_new {
             self.places.seen = now;
+            self.engines.drives.look_again();
             self.look_for_lost();
             self.sidebar.look(&self.engines);
         }
