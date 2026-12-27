@@ -17,6 +17,8 @@ use maia_ui::{Button, Kind, TextField, dot, hairline, line, style};
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{CodeEditor, IndentStyle};
 
+pub(super) use drafts::Draft;
+
 use super::bar;
 use super::code::Colours;
 use super::kit;
