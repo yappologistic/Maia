@@ -123,6 +123,7 @@ impl Stage {
             ("a dialog", open.is_some_and(Dialog::is_busy)),
             ("a change by git", app.git.is_changing()),
             ("a preview", app.inspect_reads()),
+            ("keys for an editor", app.is_holding_keys()),
             ("the places", app.sidebar.is_looking()),
             ("an answer", !app.later.is_empty()),
             ("a program that is started", !app.launching.is_empty()),
