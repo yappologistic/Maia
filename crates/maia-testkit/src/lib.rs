@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub use needs::{
-    ADMINISTRATOR, JUNCTIONS, MARKS, MOUNTING, NO_TEXT, PIPES, TAGS, found, has, needs, needs_one,
+    ADMINISTRATOR, JUNCTIONS, MARKS, MOUNTING, NO_TEXT, PIPES, SIGNALS, TAGS, found, has, needs,
+    needs_one,
 };
 pub use sys::*;
 
