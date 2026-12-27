@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use maia_base::paths::above;
 use maia_base::words::THE_BIN;
 use maia_config::Command;
+use maia_ops::undo::Kind;
 use maia_ops::{Conflict, Task};
 use rune::Tx;
 
@@ -21,7 +22,9 @@ impl App {
             Command::Cut => self.put_on_clipboard(true, tx),
             Command::Paste => self.paste(tx),
             Command::Trash => {
-                let paths = self.tab().targets();
+                let Some(paths) = self.targets_to("delete") else {
+                    return true;
+                };
                 if paths.iter().any(|path| self.engines.around.bin.holds(path)) {
                     self.ask_delete(paths);
                 } else {
@@ -29,8 +32,9 @@ impl App {
                 }
             }
             Command::DeletePermanent => {
-                let paths = self.tab().targets();
-                self.ask_delete(paths);
+                if let Some(paths) = self.targets_to("delete") {
+                    self.ask_delete(paths);
+                }
             }
             Command::Duplicate => self.duplicate(),
             Command::NewFolder => self.make(true),
@@ -52,6 +56,17 @@ impl App {
         true
     }
 
+    /// What is chosen. Says that something has to be when nothing is, `what` being what was to
+    /// be done.
+    pub fn targets_to(&mut self, what: &str) -> Option<Vec<PathBuf>> {
+        let paths = self.tab().targets();
+        if paths.is_empty() {
+            self.notices.say(format!("Choose what to {what} first"));
+            return None;
+        }
+        Some(paths)
+    }
+
     /// Begins a rename. While one goes on it is the next part of the name that is chosen.
     fn rename(&mut self, tx: &mut Tx) {
         if let Some(rename) = &mut self.underway.rename {
@@ -61,18 +76,22 @@ impl App {
         if let Some(found) = tab.found() {
             tab.choice.only(found);
         }
-        let mut paths = self.tab().targets();
-        match paths.len() {
-            0 => self.notices.say("Choose what to rename first"),
-            1 => self.rename_here(paths.remove(0), tx),
-            _ => self.rename_together(tx),
+        let Some(paths) = self.targets_to("rename") else {
+            return;
+        };
+        match <[PathBuf; 1]>::try_from(paths) {
+            Ok([one]) => self.rename_here(one, tx),
+            Err(_) => self.rename_together(tx),
         }
     }
 
     /// Copies what is chosen, each beside itself: a list can show what is in many folders.
     fn duplicate(&mut self) {
+        let Some(targets) = self.targets_to("duplicate") else {
+            return;
+        };
         let mut beside: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-        for path in self.tab().targets() {
+        for path in targets {
             beside
                 .entry(above(&path).to_owned())
                 .or_default()
@@ -84,10 +103,9 @@ impl App {
     }
 
     fn put_on_clipboard(&mut self, cut: bool, tx: &mut Tx) {
-        let paths = self.tab().targets();
-        if paths.is_empty() {
+        let Some(paths) = self.targets_to(if cut { "cut" } else { "copy" }) else {
             return;
-        }
+        };
         self.notices.say(on_clipboard(&paths, cut));
         self.note_copied(&paths, cut);
         self.files.copies += 1;
@@ -199,10 +217,13 @@ impl App {
     fn take_back(&mut self, undo: bool) {
         match self.next_change(!undo) {
             Some(undoing) => {
-                self.start(
-                    Task::Undo(undoing),
-                    Some(if undo { "Undone" } else { "Done again" }.into()),
-                );
+                let change = &undoing.change;
+                let done = if undo { "Undid" } else { "Redid" };
+                let done = format!("{done} “{}”", change.label);
+                if let (Kind::Trashed(paths), false) = (&change.kind, undo) {
+                    self.pass_over(paths);
+                }
+                self.start(Task::Undo(undoing), Some(done));
             }
             None if self.jobs.stack.is_under_way() => {}
             None => self.notices.say(if undo {

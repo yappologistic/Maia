@@ -96,17 +96,15 @@ impl App {
                 tab.archive.is_some() || tab.is_real() && tab.smart.is_none()
             }
             Command::Paste => tab.is_real() || tab.archive.is_some(),
-            Command::Copy | Command::Trash | Command::DeletePermanent | Command::Rename
-                if tab.archive.is_some() =>
-            {
-                self.has_targets()
-            }
             Command::Copy
             | Command::Cut
             | Command::Trash
             | Command::DeletePermanent
-            | Command::Duplicate => tab.is_real() && self.has_targets(),
-            Command::Rename => tab.is_real() && (self.has_targets() || tab.found().is_some()),
+            | Command::Duplicate
+            | Command::Rename => {
+                let is_place = tab.is_real() || tab.archive.is_some();
+                return (!is_place || !tab.shows_choice()).then_some(false);
+            }
             Command::Activate => self.has_targets() || tab.first().is_some(),
             Command::ToggleBookmark => !self.to_bookmark().is_empty(),
             _ => return self.can_inspect(command),

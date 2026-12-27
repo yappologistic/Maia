@@ -14,14 +14,9 @@ impl App {
         let Some(into) = other.map(|tab| tab.path.clone()) else {
             return self.notices.say("There is no other panel");
         };
-        let sources = self.tab().targets();
-        if sources.is_empty() {
-            return self.notices.say(if moving {
-                "Choose what to move first"
-            } else {
-                "Choose what to copy first"
-            });
-        }
+        let Some(sources) = self.targets_to(if moving { "move" } else { "copy" }) else {
+            return;
+        };
         if crate::place::is_drawn(&into) {
             return self.notices.say("The other panel shows no folder");
         }
