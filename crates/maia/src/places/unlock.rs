@@ -6,7 +6,7 @@ use maia_desktop::secret::Secret;
 use maia_ui::{Button, Dialog as Sheet, Kind, icons, line, secret_field, style};
 use rune::{Cx, El, SecretInput, Tx};
 
-use super::drives::{AboutDrive, Landing};
+use super::drives::{AsksFirst, Landing};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::files::secret_in;
@@ -58,9 +58,9 @@ impl Unlock {
     }
 }
 
-impl AboutDrive for Unlock {
-    fn device(&self) -> &str {
-        &self.drive.device
+impl AsksFirst for Unlock {
+    fn asked_for(&self, act: &Act, device: &str) -> bool {
+        matches!(act, Act::Unlock(_)) && self.drive.device == device
     }
 }
 

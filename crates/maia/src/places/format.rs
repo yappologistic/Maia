@@ -10,12 +10,11 @@ use maia_ui::{
 };
 use rune::{Cx, El, TextEdit, Tx};
 
-use super::drives::AboutDrive;
+use super::drives::AsksFirst;
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
 const LABEL: &str = "format/label";
-const NAME: &str = "format/name";
 /// How wide the words before the fields are.
 const SIDE: f32 = 64.0;
 /// Volumes that are named as lost; the others are counted.
@@ -48,6 +47,9 @@ pub(super) fn disk_name(drive: &Drive) -> &str {
 }
 
 impl Format {
+    /// The field for the name of the drive.
+    pub(super) const NAME: &str = "format/name";
+
     pub(super) fn refused(&mut self, why: String) {
         self.busy = false;
         self.typed = TextEdit::default();
@@ -165,13 +167,18 @@ impl Format {
     /// The field in which one types what the drive is called before it is erased.
     fn sure(&self, look: &Look) -> El {
         let title = self.drive.title();
-        let confirm = TextField::new(look, NAME, &self.typed, format!("Type {title} to confirm"))
-            .hint("Name of the drive")
-            .el(
-                |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
-                |_: &mut App, _: &mut Tx| {},
-                |app: &mut App, _: &mut Tx| Self::go(app),
-            );
+        let confirm = TextField::new(
+            look,
+            Self::NAME,
+            &self.typed,
+            format!("Type {title} to confirm"),
+        )
+        .hint("Name of the drive")
+        .el(
+            |app: &mut App| app.field_in(|it: &mut Self| &mut it.typed),
+            |_: &mut App, _: &mut Tx| {},
+            |app: &mut App, _: &mut Tx| Self::go(app),
+        );
         rune::col()
             .w_full()
             .gap(6.0)
@@ -204,9 +211,9 @@ fn below(what: El) -> El {
         .child(what.shrink().min_w(0.0))
 }
 
-impl AboutDrive for Format {
-    fn device(&self) -> &str {
-        &self.drive.device
+impl AsksFirst for Format {
+    fn asked_for(&self, act: &Act, device: &str) -> bool {
+        matches!(act, Act::Format(..)) && self.drive.device == device
     }
 }
 
@@ -228,7 +235,7 @@ impl Dialog for Format {
             .el(
                 |app: &mut App| app.field_in(|it: &mut Self| &mut it.label),
                 |_: &mut App, _: &mut Tx| {},
-                |_: &mut App, tx: &mut Tx| tx.focus(NAME, true),
+                |_: &mut App, tx: &mut Tx| tx.focus(Self::NAME, true),
             );
         let wrong = label
             .err()
@@ -282,10 +289,12 @@ impl Dialog for Format {
         if self.look(app) {
             return News::Some;
         }
-        app.notices.complain(format!(
-            "{} is no longer connected. Nothing was erased.",
-            self.drive.title()
-        ));
+        let title = self.drive.title();
+        app.notices.complain(match &self.refused {
+            // It may have been erased before it failed.
+            Some(why) => format!("Couldn’t format {title}: {why}"),
+            None => format!("{title} is no longer connected. Nothing was erased."),
+        });
         News::Close
     }
 }
