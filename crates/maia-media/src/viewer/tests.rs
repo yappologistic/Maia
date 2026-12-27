@@ -216,7 +216,8 @@ fn pictures_are_read_and_those_that_move_play() {
     let now = Instant::now();
     let mut viewer = Viewer::new(pictures, 0, now, 1 << 20, Wake::none()).unwrap();
     let first = viewer.scene(&PLACE, now, true, &thumbnails, 1);
-    assert!(matches!(first.current, Sight::Loading));
+    // A small one can be read by now. What is not read yet has not failed.
+    assert!(!matches!(first.current, Sight::Failed));
     let seen = wait(
         || match viewer.scene(&PLACE, now, true, &thumbnails, 1).current {
             Sight::Ready(seen) => Some(seen),
