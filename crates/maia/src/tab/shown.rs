@@ -208,6 +208,17 @@ impl Tab {
         self.refresh();
     }
 
+    /// Folds every group, or opens them all.
+    pub fn fold_groups(&mut self, close: bool) {
+        self.closed = if close {
+            let labels = self.view.groups.iter().map(|group| group.label.clone());
+            Arc::new(labels.collect())
+        } else {
+            Arc::default()
+        };
+        self.refresh();
+    }
+
     /// Makes `column` this wide.
     pub fn set_column(&mut self, column: Column, width: f32) {
         match self
