@@ -22,6 +22,8 @@ const KEPT: &[Command] = &[
     Command::OpenTerminal,
     Command::NextTab,
     Command::PrevTab,
+    Command::Palette,
+    Command::RunTask,
 ];
 
 /// The keys held for what Maia keeps.

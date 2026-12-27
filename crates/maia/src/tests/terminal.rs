@@ -82,6 +82,22 @@ fn a_terminal_opens_takes_what_is_typed_and_closes() {
 }
 
 #[test]
+fn every_command_is_at_hand_in_the_terminal() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.terminal_prints("ready\\n");
+    it.run(Command::TerminalPanel);
+    it.terminal_shows("ready");
+    it.press("ctrl shift p");
+    assert!(it.app().over.dialog.is_some());
+    it.write("zoom");
+    it.press("escape");
+    assert!(it.app().over.dialog.is_none() && it.terminal_has_keys());
+    it.write("typed on");
+    it.terminal_shows("typed on");
+    assert!(!it.app().terminal_text().contains("zoom"));
+}
+
+#[test]
 fn a_terminal_that_ends_closes() {
     let mut it = Stage::new(&[]);
     it.run(Command::TerminalPanel);
