@@ -134,6 +134,11 @@ pub(crate) fn medium_of(folder: BorrowedFd<'_>) -> io::Result<Medium> {
     Ok(named(&fstatfs(folder)?))
 }
 
+/// The system tells those of a flush too.
+pub(crate) fn is_a_program(_: &Path) -> bool {
+    false
+}
+
 fn named(disk: &StatFs) -> Medium {
     // SAFETY: the system ends the name with a nul within its field.
     let kind = unsafe { CStr::from_ptr(disk.f_fstypename.as_ptr()) };

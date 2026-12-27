@@ -13,7 +13,7 @@ use super::*;
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
 use crate::copy::tests::{SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
-use crate::fixture::{Fixture, read, tree, until, write};
+use crate::fixture::{Fixture, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
@@ -1036,4 +1036,23 @@ fn a_move_to_another_disk_that_is_not_whole_tells_what_it_did() {
     assert_eq!(read(&far.join("box/a.txt")), "new a");
     assert_eq!(outcome.changed.arrived, [far.join("box")]);
     assert!(outcome.changed.left.is_empty() && outcome.record.is_none());
+}
+
+#[test]
+fn what_a_disk_that_is_a_program_did_not_keep_stays_where_it_was() {
+    let Some((f, disk)) = Fixture::caseless("not-kept") else {
+        return;
+    };
+    let full = f.write("full.txt", REFUSED);
+    let good = f.write("good.txt", "good");
+    for (task, stays) in [(Task::Copy as Way, true), (Task::Move, false)] {
+        let transfer = Transfer::new(vec![full.clone(), good.clone()], &disk);
+        let outcome = f.run(task(all(transfer, Conflict::Replace)));
+        assert_eq!(outcome.problems.len(), 1, "{}", texts(&outcome));
+        assert_eq!(outcome.problems[0].path, full);
+        assert_eq!(read(&full), REFUSED);
+        assert_eq!(good.exists(), stays);
+        assert!(!disk.join("full.txt").exists());
+        assert_eq!(read(&disk.join("good.txt")), "good");
+    }
 }

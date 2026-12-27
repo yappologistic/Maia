@@ -16,7 +16,7 @@ use rustix::fs::{
 
 use super::super::system::attributes;
 use super::super::system::folder::{self as system, LOOK};
-use super::disk::is_beyond;
+use super::disk::{is_beyond, rename_new_at};
 use crate::folder::{About, Id, Kind, Medium};
 
 /// An open folder.
@@ -179,28 +179,9 @@ impl Folder {
         Ok(fchmod(self, Mode::from_raw_mode(0o700))?)
     }
 
-    /// Moves `name` to `to_name` in `to`, if nothing is there. The kernel looks and moves in one
-    /// step; a file system that cannot gets the look, then the move.
+    /// Moves `name` to `to_name` in `to`, if nothing is there.
     pub fn rename_new(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
-        match renameat_with(self, name, to, to_name, RenameFlags::NOREPLACE) {
-            Err(error) if is_beyond(error) => {
-                // What cannot be told counts as taken.
-                match to.look(to_name) {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    _ => return Err(io::ErrorKind::AlreadyExists.into()),
-                }
-                // Asked again without the condition, so that a real "invalid", such as a folder
-                // moved into itself, is still said.
-                Ok(renameat_with(
-                    self,
-                    name,
-                    to,
-                    to_name,
-                    RenameFlags::empty(),
-                )?)
-            }
-            other => Ok(other?),
-        }
+        rename_new_at(self, Path::new(name), to, Path::new(to_name))
     }
 
     /// Makes `name` a link to `target`.

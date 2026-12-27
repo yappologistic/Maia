@@ -283,7 +283,7 @@ impl Launcher {
             let found = self.tools.find(name);
             found.ok_or_else(|| format!("{name} is not installed"))?
         };
-        words(shell::start(&path, arguments, folder))
+        words(shell::start(&self.tools, &path, arguments, folder))
     }
 
     /// Runs a program with files as its arguments, in the folder it is in.

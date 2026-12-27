@@ -220,7 +220,7 @@ impl<'a> Copier<'a> {
         self.ways.never_share();
     }
 
-    /// For a destination on a network.
+    /// For a destination that says of each file by itself whether it took it.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
         self.settle_each |= on;
         self

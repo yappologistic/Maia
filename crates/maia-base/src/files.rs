@@ -56,8 +56,11 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let number = WRITTEN.fetch_add(1, Ordering::Relaxed);
     let part = folder.join(format!(".{}-{number}{PART}", std::process::id()));
     let written = (|| {
+        // Whatever has that name was left by a program that had our number, or put there for us to
+        // write into something else.
+        let _ = fs::remove_file(&part);
         let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
+        options.write(true).create_new(true);
         let mut file = disk::with_rights_of(&mut options, replaced.as_ref()).open(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
@@ -391,6 +394,22 @@ mod tests {
             1,
             "nothing is left over"
         );
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn what_waits_under_the_name_of_a_part_is_not_written_into() {
+        let at = folder("planted");
+        let theirs = at.join("theirs");
+        fs::write(&theirs, "theirs").unwrap();
+        // Other tests write as well, so which number is next cannot be told.
+        for number in 0..1_000 {
+            let part = at.join(format!(".{}-{number}{PART}", std::process::id()));
+            fs::hard_link(&theirs, part).unwrap();
+        }
+        write_whole(&at.join("ours"), b"ours").unwrap();
+        assert_eq!(fs::read_to_string(at.join("ours")).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
         fs::remove_dir_all(at).unwrap();
     }
 
