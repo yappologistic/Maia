@@ -437,15 +437,47 @@ fn a_menu_asked_for_by_key_begins_at_its_first_line() {
     stage.sees("deep.txt");
 }
 
+/// The key of the first menu that is open.
+fn menu(stage: &Stage) -> Option<String> {
+    let elements = stage.window.elements();
+    let mut keys = elements.iter().filter_map(|el| el.key.clone());
+    keys.find(|key| key.starts_with("menu/") && key.ends_with("/0"))
+}
+
+#[test]
+fn a_menu_hangs_from_what_it_is_for_in_either_panel() {
+    let mut stage = Stage::sized((1600.0, 1000.0), &["a.txt", "b.txt"]);
+    stage.run(Command::SplitRight);
+    let row = stage.item("a.txt");
+    stage.click(&row);
+    let [left, top, _, high] = stage.rect(&row);
+    assert!(left > 800.0, "it is the one on the right");
+    stage.press("menu");
+    let [x, y, ..] = stage.rect(&menu(&stage).unwrap());
+    let off = [x - left, y - top - high];
+    assert!(off.iter().all(|off| off.abs() < 20.0), "{off:?}");
+}
+
+#[test]
+fn a_press_that_closes_a_menu_opens_the_next_one_where_it_is() {
+    let mut stage = Stage::sized((1600.0, 1000.0), &["a.txt", "b.txt"]);
+    stage.right_click(&stage.item("b.txt"));
+    // After a key it is no longer known where the pointer was.
+    stage.press("down");
+    let (x, y) = (900.0, 300.0);
+    stage.window.pointer_move(x, y);
+    stage.window.secondary_down(x, y);
+    stage.window.secondary_up(x, y);
+    stage.rest();
+    let [left, top, ..] = stage.rect(&menu(&stage).unwrap());
+    let off = [left - x, top - y];
+    assert!(off.iter().all(|off| off.abs() < 20.0), "{off:?}");
+}
+
 #[test]
 fn a_press_beside_a_menu_closes_it() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     let (one, other) = (stage.item("a.txt"), stage.item("b.txt"));
-    let menu = |stage: &Stage| {
-        let elements = stage.window.elements();
-        let mut keys = elements.iter().filter_map(|el| el.key.clone());
-        keys.find(|key| key.starts_with("menu/") && key.ends_with("/0"))
-    };
     let press = |stage: &mut Stage, x: f32, y: f32| {
         stage.window.pointer_move(x, y);
         stage.window.pointer_down(x, y);

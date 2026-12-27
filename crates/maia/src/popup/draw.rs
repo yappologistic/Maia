@@ -37,7 +37,8 @@ pub fn popup(app: &App, (wide, high): (f32, f32)) -> Option<El> {
         .pin(Some(0.0), Some(0.0), None, None)
         .size(0.0, 0.0)
         .modal_tx(true, |app: &mut App, _: &mut Tx| app.over.popup = None)
-        .modal_secondary_repost(true);
+        .modal_secondary_repost(true)
+        .on_any_press(crate::input::pointed);
     let corner = format!("menu/{}/at", popup.id);
     let point = rune::el().key(corner.clone()).size(1.0, 1.0);
     layer = layer.children(match &popup.hook {
