@@ -36,6 +36,25 @@ impl Files {
         }
     }
 
+    /// What to tell a person of those that were damaged when the window opened.
+    pub fn damage(&self) -> impl Iterator<Item = String> + use<> {
+        let both = [
+            (
+                &self.settings.aside,
+                "Your settings are damaged, so these are the usual ones. Yours are kept in",
+            ),
+            (
+                &self.saved.aside,
+                "What Maia remembered is damaged, so it begins anew. The old file is kept in",
+            ),
+        ];
+        let told = both.map(|(aside, what)| {
+            let aside = maia_base::names::shown(aside.as_deref()?.as_os_str());
+            Some(format!("{what} {aside}"))
+        });
+        told.into_iter().flatten()
+    }
+
     /// Writes what is given over them, and looks at the others. Nothing for a file that says
     /// what it said.
     fn write(
@@ -46,7 +65,10 @@ impl Files {
         always: bool,
     ) -> News {
         if !welcome::is_told(&self.saved.value.seen_version) {
-            keep_the_old(around);
+            // The version before the big one takes settings with a new theme for damaged, and a person
+            // can go back to it. Where there is no room for a copy, there is none for them either.
+            let ending = format!(".before-{}", welcome::TOLD);
+            let _ = files::keep_once(&around.config.join(Settings::FILE), &ending);
         }
         News {
             settings: match settings {
@@ -64,20 +86,6 @@ impl Files {
                 None => Ok(self.saved.newer(&around.data)),
             },
         }
-    }
-}
-
-/// Leaves both files as the version before the big one wrote them beside the new ones: it may not
-/// read those, and a person can go back to it.
-fn keep_the_old(around: &Surroundings) {
-    let ending = format!(".before-{}", welcome::TOLD);
-    let both = [
-        around.config.join(Settings::FILE),
-        around.data.join(Saved::FILE),
-    ];
-    for file in both {
-        // Where there is no room for a copy, there is none for the new file either.
-        let _ = files::keep_once(&file, &ending);
     }
 }
 

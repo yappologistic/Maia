@@ -134,6 +134,7 @@ impl App {
     pub fn open(around: Surroundings, places: &[PathBuf]) -> Self {
         let files = keep::Files::load(&around);
         let (settings, saved) = (files.settings.value.clone(), files.saved.value.clone());
+        let damage = files.damage();
         let session = Session::load(&around.state);
         let engines = Engines::new(around);
         let rules = rules(&settings, &saved, &engines);
@@ -182,6 +183,9 @@ impl App {
             saved,
             engines,
         };
+        for words in damage {
+            app.notices.complain(words);
+        }
         app.settings_known();
         app.engines.learn_programs();
         app.open_window(&session, places);

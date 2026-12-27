@@ -1,7 +1,7 @@
 //! What is written down, when, and what several windows make of the same files.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_base::the_bin;
 use maia_config::settings::CustomAction;
@@ -390,6 +390,18 @@ fn damaged_settings_of_which_no_copy_can_be_kept_are_left_alone() {
 }
 
 #[test]
+fn who_loses_damaged_settings_is_told_where_they_are() {
+    let mut stage = plain(&["a.txt"]);
+    let [config, _] = stage.app().kept_in();
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join(Settings::FILE), "{ mine, half").unwrap();
+    let app = another(&mut stage, &[]);
+    let said = app.notices.all().iter().map(|it| it.words.as_str());
+    let kept = format!("{}.bak", Settings::FILE);
+    assert!(said.into_iter().any(|words| words.ends_with(&kept)));
+}
+
+#[test]
 fn what_another_window_no_longer_writes_down_is_still_known_here() {
     let mut stage = Stage::new(&["in/"]);
     stage.go("in");
@@ -409,7 +421,7 @@ fn what_another_window_no_longer_writes_down_is_still_known_here() {
 }
 
 #[test]
-fn the_files_of_the_version_before_are_kept_once() {
+fn the_settings_of_the_version_before_are_kept_once() {
     let mut stage = plain(&["a.txt"]);
     let [config, data] = stage.app().kept_in();
     let old = [
@@ -433,9 +445,10 @@ fn the_files_of_the_version_before_are_kept_once() {
     next.settings.theme = "Night".into();
     next.keep_settings();
     next.finish();
-    for (file, text) in old {
-        let aside = format!("{}.before-0.8.0", file.display());
-        assert_eq!(fs::read_to_string(aside).unwrap(), text);
-        assert_ne!(fs::read_to_string(file).unwrap(), text);
-    }
+    let aside = |file: &Path| PathBuf::from(format!("{}.before-0.8.0", file.display()));
+    let [(settings, text), (remembered, _)] = old;
+    assert_eq!(fs::read_to_string(aside(&settings)).unwrap(), text);
+    assert_ne!(fs::read_to_string(settings).unwrap(), text);
+    // That version reads this one, and a copy would keep what a person has cleared since.
+    assert!(!aside(&remembered).exists());
 }

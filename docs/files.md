@@ -34,10 +34,10 @@ What changes how a file is written:
   as a later version may have written it, stays in the file.
 - A value that makes no sense costs that value and not the file. It stays until another is chosen.
 - A file with something in it that Maia cannot read is copied to `config.json.bak` before a new one is
-  written. Where no copy can be made the file stays as it is: Maia says so and goes on without writing.
-- The first start of 0.8 leaves `config.json` and `userdata.json` as they were beside the new ones, as
-  `config.json.before-0.8.0` and `userdata.json.before-0.8.0`. They are never written again,
-  hold what was recent then, and may be deleted.
+  written, and Maia says so when it starts. Where no copy can be made the file
+  stays as it is: Maia says so and goes on without writing.
+- The first start of 0.8 leaves `config.json` as it was beside the new one, as
+  `config.json.before-0.8.0`. It is never written again and may be deleted.
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.
 
 Nothing else is written outside the folders a person works in. Copies in progress are named
@@ -49,12 +49,11 @@ into it first: where a disk cannot swap two names, it can be the old version of 
 
 All that 0.7 keeps is read by 0.8, and 0.7 reads what 0.8 writes, with one exception: it does not know the
 themes Day and Night, nor a `config.json` in which none was chosen yet. It then begins with its
-usual settings. Before going back, choose a theme that 0.7 has, or put the copies in the
-place of the files while no Maia is open:
+usual settings. Before going back, choose a theme that 0.7 has, or put the copy in the
+place of the file while no Maia is open:
 
 ```sh
 cp ~/.config/maia/config.json.before-0.8.0 ~/.config/maia/config.json
-cp ~/.local/share/maia/userdata.json.before-0.8.0 ~/.local/share/maia/userdata.json
 ```
 
 What 0.8 alone knows is gone once 0.7 has written the files. What search by meaning knew of the

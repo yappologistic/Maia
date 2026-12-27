@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use maia_base::files::{self, Loaded, Stamp, turn};
 use serde::Serialize;
@@ -37,6 +37,8 @@ pub struct Known<T> {
     /// What it said.
     pub value: T,
     stamp: Stamp,
+    /// The copy of what was in it, when that made no sense.
+    pub aside: Option<PathBuf>,
 }
 
 impl<T: Shared> Known<T> {
@@ -45,6 +47,7 @@ impl<T: Shared> Known<T> {
         let fresh = Self {
             value: T::fresh().sound(),
             stamp: Stamp::default(),
+            aside: None,
         };
         fresh.newer(folder).unwrap_or(fresh)
     }
@@ -58,14 +61,22 @@ impl<T: Shared> Known<T> {
             return None;
         }
         // One that is gone or makes no sense says nothing of what anybody wanted.
+        let mut aside = None;
         let (value, stamp) = match read::whole(&path) {
             Loaded::Read(value) => (T::sound(value), stamp),
-            Loaded::Damaged(..) => (self.value.clone(), stamp),
+            Loaded::Damaged(copy, _) => {
+                aside = copy.ok();
+                (self.value.clone(), stamp)
+            }
             // One that cannot be read now may be later, and is new then: it is not written over
             // with what somebody made who has not seen it.
             Loaded::Missing => (self.value.clone(), Stamp::default()),
         };
-        Some(Self { value, stamp })
+        Some(Self {
+            value,
+            stamp,
+            aside,
+        })
     }
 
     /// Writes what `mine` has that this has not, on top of what others wrote meanwhile. `last`
@@ -90,7 +101,11 @@ impl<T: Shared> Known<T> {
             None => files::save_json(&path, &value)?,
         }
         let stamp = Stamp::of(&path);
-        Ok(Self { value, stamp })
+        Ok(Self {
+            value,
+            stamp,
+            aside: None,
+        })
     }
 }
 
