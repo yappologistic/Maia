@@ -1,7 +1,9 @@
 //! Changing a small text file in its preview.
 
+mod drafts;
 mod leave;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 
@@ -91,6 +93,13 @@ impl Editing {
     fn is_unsaved(&self) -> bool {
         let saved = self.saving.as_ref().map_or(&self.known, |it| &it.text);
         !self.is_over && self.text.text != *saved
+    }
+
+    /// The name of the file and what it is to have, unless it has it already.
+    fn draft(&self) -> Option<(&OsStr, Vec<u8>)> {
+        let is_kept = !self.is_over && self.text.text != self.known;
+        let name = self.path.file_name().filter(|_| is_kept)?;
+        Some((name, self.edit.draft(&self.text.text)))
     }
 
     pub(super) fn is_saving(&self) -> bool {

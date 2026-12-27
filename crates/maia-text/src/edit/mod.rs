@@ -184,6 +184,11 @@ impl Edit {
         &self.saved
     }
 
+    /// What the file is to have for `text`. In UTF-8 when its encoding does not have all of it.
+    pub fn draft(&self, text: &str) -> Vec<u8> {
+        self.bytes(text).unwrap_or_else(|_| text.into())
+    }
+
     /// Puts `text` in place of what the file has. The new file is written beside it and takes its
     /// place in one step, so that whoever reads it finds the old text or the new one, whole.
     ///

@@ -252,7 +252,7 @@ impl App {
     }
 
     /// All edits, whether their panel is open or not, by the numbers of their previews.
-    fn edits(&self) -> impl Iterator<Item = (u64, &Editing)> {
+    pub(super) fn edits(&self) -> impl Iterator<Item = (u64, &Editing)> {
         let strays = self.inspect.strays.iter().map(|(_, it)| it);
         let all = self.inspect.open.values().chain(strays);
         all.filter_map(|it| {
@@ -282,6 +282,14 @@ impl App {
             self.show_over(Quit { names });
         }
         unsaved.is_empty()
+    }
+
+    /// The person does not want the changes.
+    pub(crate) fn give_up_edits(&mut self) {
+        let all: Vec<_> = self.edits_that(Editing::is_unsaved).collect();
+        for (serial, _) in all {
+            self.with_edit(serial, |editing, _| editing.is_over = true);
+        }
     }
 
     /// Takes in the saves that are done. True when what was typed meanwhile is saved now.
