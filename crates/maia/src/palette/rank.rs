@@ -69,8 +69,14 @@ impl Typed {
             let also = lower(also);
             let fits =
                 |word: &Vec<char>| begins(&name, word).is_some() || begins(&also, word).is_some();
-            // Their own names say nothing of how well these fit, so they keep their order.
-            return self.words.iter().all(fits).then_some(BESIDE);
+            // Their own names say nothing of how well these fit, so they keep their order: first
+            // those with the whole word.
+            let is_whole = |word: &Vec<char>| {
+                let after = begins(&also, word).and_then(|at| also.get(at + word.len()));
+                after.is_none_or(|next| !next.is_alphanumeric())
+            };
+            let is_named = self.words.iter().all(is_whole);
+            return (self.words.iter().all(fits)).then_some(BESIDE + Rank::from(is_named));
         };
         Some(rank - length)
     }
@@ -223,8 +229,11 @@ mod tests {
         assert_eq!(typed.rank("Compress"), None);
         assert_eq!(
             Typed::new("compress zip").rank_with("Zip", "Compress"),
-            Some(BESIDE)
+            Some(BESIDE + 1)
         );
+        let typed = Typed::new("commit");
+        let [one, many] = ["Stage and commit them", "The commits of a branch"];
+        assert!(typed.rank_with("Changes", one) > typed.rank_with("History", many));
     }
 
     #[test]
