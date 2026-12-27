@@ -73,8 +73,12 @@ impl Matching {
                 tab.choice.toggle(*id);
             }
         }
-        if let Some(first) = found.first() {
-            // The keyboard goes to what was chosen, wherever it was.
+        let is_there = tab
+            .choice
+            .cursor
+            .is_some_and(|id| tab.choice.marks.has(id) && tab.view.has(id));
+        if let Some(first) = found.first().filter(|_| !is_there) {
+            // The keyboard goes to what was chosen, unless it is on something chosen already.
             tab.choice.cursor = Some(*first);
             tab.glance = Some(Glance::Cursor);
         }
