@@ -7,7 +7,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileTypeExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::os::windows::io::AsRawHandle;
-use std::path::Path;
+use std::path::{Component, Path, Prefix};
 
 use windows::Win32::Foundation::{ERROR_PRIVILEGE_NOT_HELD, HANDLE};
 use windows::Win32::Storage::FileSystem::{
@@ -30,6 +30,7 @@ pub(super) fn new(target: &Path, at: &Path) -> io::Result<()> {
     match symlink_dir(target, at) {
         Err(error) if is_forbidden(&error) => {
             let made = junction_to(&wide::plain(&real.canonicalize()?));
+            let made = made.ok_or_else(|| told(error))?;
             fs::create_dir(at)?;
             write(at, &made).inspect_err(|_| {
                 let _ = fs::remove_dir(at);
@@ -47,8 +48,8 @@ fn is_forbidden(error: &io::Error) -> bool {
 fn told(error: io::Error) -> io::Error {
     if is_forbidden(&error) {
         io::Error::other(
-            "Windows makes links to files only when Developer Mode is on, in its settings for \
-             developers",
+            "Windows makes links to files and to other computers only when Developer Mode is on, in \
+             its settings for developers",
         )
     } else {
         error
@@ -125,8 +126,15 @@ fn itself(path: &Path, rights: u32) -> io::Result<File> {
         .open(path)
 }
 
-/// What the disk holds for a junction to the folder `to`.
-fn junction_to(to: &Path) -> Vec<u8> {
+/// What the disk holds for a junction to the folder `to`. `None` for one on another computer, where
+/// it would lead nowhere.
+fn junction_to(to: &Path) -> Option<Vec<u8>> {
+    let Some(Component::Prefix(start)) = to.components().next() else {
+        return None;
+    };
+    if !matches!(start.kind(), Prefix::Disk(_)) {
+        return None;
+    }
     let shown: Vec<u16> = to.as_os_str().encode_wide().collect();
     let start = r"\??\".encode_utf16();
     let real: Vec<u16> = start.chain(shown.iter().copied()).collect();
@@ -138,12 +146,23 @@ fn junction_to(to: &Path) -> Vec<u8> {
     let mut data = IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes().to_vec();
     data.extend((body.len() as u32).to_le_bytes());
     data.extend(body);
-    data
+    Some(data)
 }
 
 /// Makes `at` a junction to the folder `to`, for tests.
 #[cfg(test)]
 pub(crate) fn lead(at: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir(at)?;
-    write(at, &junction_to(&wide::plain(to)))
+    write(at, &junction_to(&wide::plain(to)).unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_junction_leads_to_a_folder_of_this_computer_only() {
+        assert!(junction_to(Path::new(r"C:\x")).is_some());
+        assert!(junction_to(Path::new(r"\\server\share\x")).is_none());
+    }
 }
