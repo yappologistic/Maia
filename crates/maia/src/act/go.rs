@@ -106,7 +106,7 @@ impl App {
     }
 
     /// The folders that are chosen, `most` at most. For files it is the folder they are in, once,
-    /// with them chosen in it.
+    /// with them chosen in it, and the folder that is shown when nothing is chosen.
     pub fn places_chosen(&self, most: usize) -> Vec<Moment> {
         let tab = self.tab();
         let mut places: Vec<Moment> = Vec::new();
@@ -129,13 +129,16 @@ impl App {
                 break;
             }
         }
+        if places.is_empty() {
+            places.push(Moment::new(tab.path.clone()));
+        }
         places
     }
 
     fn aside(&mut self, id: Id, edge: Edge) {
-        let first = self.places_chosen(1).pop();
-        let to = first.unwrap_or_else(|| Moment::new(self.tab().path.clone()));
-        self.split(id, to, edge);
+        for to in self.places_chosen(1) {
+            self.split(id, to, edge);
+        }
     }
 
     fn follow_link(&mut self, id: Id) {
@@ -159,6 +162,15 @@ impl App {
     /// Adds `folders` to the bookmarks, or takes them away when all of them are there.
     pub fn flip_bookmarks(&mut self, folders: Vec<PathBuf>) {
         let is_on = self.is_bookmarked(&folders);
+        // They are seen to come and go in the sidebar.
+        if !self.sidebar.open {
+            let what = crate::files::what(&folders);
+            self.notices.say(if is_on {
+                format!("Removed the bookmark of {what}")
+            } else {
+                format!("Bookmarked {what}")
+            });
+        }
         let marks = &mut self.saved.bookmarks;
         for folder in folders {
             let known = marks.iter().position(|known| *known == folder);

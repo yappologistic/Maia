@@ -44,6 +44,20 @@ fn a_ribbon_after_the_path_keeps_the_folder_among_the_bookmarks() {
 }
 
 #[test]
+fn a_bookmark_is_seen_wherever_it_was_set() {
+    let mut stage = Stage::new(&["Work/a.txt"]);
+    // The home folder is in the sidebar already. Its ribbon comes with the bookmark.
+    stage.run(Command::ToggleBookmark);
+    stage.called("button", "Remove Bookmark");
+    stage.run(Command::ToggleSidebar);
+    stage.select(&["Work"]);
+    stage.run(Command::ToggleBookmark);
+    assert!(stage.shows("Bookmarked Work"));
+    stage.run(Command::ToggleBookmark);
+    assert!(stage.shows("Removed the bookmark of Work"));
+}
+
+#[test]
 fn a_view_that_is_kept_for_a_folder_has_a_sign() {
     let mut stage = Stage::new(&["Work/a.txt"]);
     stage.go("Work");
