@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, PipeReader, PipeWriter};
 use std::mem::{MaybeUninit, size_of};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -41,6 +41,10 @@ pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
 
 /// Starts `command`, whose pipes are made with it.
 pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    // On a disk that does not answer, the program or its folder is waited for before the turn, so
+    // that no other has to wait as well.
+    let _ = fs::metadata(command.get_program());
+    let _ = command.get_current_dir().map(fs::metadata);
     let _turn = turn();
     command.spawn()
 }
