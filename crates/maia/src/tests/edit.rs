@@ -348,6 +348,27 @@ fn words_are_found_and_replaced() {
 }
 
 #[test]
+fn there_is_room_for_words_in_a_narrow_panel() {
+    for width in [700.0, 1400.0] {
+        let mut stage = Stage::sized((width, 500.0), &["notes.txt"]);
+        stage.choose("notes.txt");
+        stage.press("shift f4");
+        stage.press("ctrl h");
+        stage.write("lamps");
+        let [_, _, wide, _] = stage.rect("inspector/2/find");
+        assert!(
+            wide >= 36.0,
+            "{wide} beside the count in a window of {width}"
+        );
+        let [_, _, wide, _] = stage.rect("inspector/2/replace");
+        assert!(wide >= 120.0, "{wide} in a window of {width}");
+        // The text begins below the buttons.
+        let [_, top, _, high] = stage.rect("replace-all");
+        assert!(stage.rect("edit")[1] >= top + high);
+    }
+}
+
+#[test]
 fn what_cannot_be_edited_says_why() {
     let mut stage = Stage::new(&["folder/", "big.txt"]);
     std::fs::write(stage.path("big.txt"), "a\n".repeat(200_000)).unwrap();
