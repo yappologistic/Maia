@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use maia_base::paths::above;
 use maia_base::words::THE_BIN;
 use maia_config::Command;
+use maia_ops::undo::Kind;
 use maia_ops::{Conflict, Task};
 use rune::Tx;
 
@@ -199,10 +200,13 @@ impl App {
     fn take_back(&mut self, undo: bool) {
         match self.next_change(!undo) {
             Some(undoing) => {
-                self.start(
-                    Task::Undo(undoing),
-                    Some(if undo { "Undone" } else { "Done again" }.into()),
-                );
+                let change = &undoing.change;
+                let done = if undo { "Undid" } else { "Redid" };
+                let done = format!("{done} “{}”", change.label);
+                if let (Kind::Trashed(paths), false) = (&change.kind, undo) {
+                    self.pass_over(paths);
+                }
+                self.start(Task::Undo(undoing), Some(done));
             }
             None if self.jobs.stack.is_under_way() => {}
             None => self.notices.say(if undo {

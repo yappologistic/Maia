@@ -180,6 +180,19 @@ fn the_trash_takes_files_and_gives_them_back() {
 }
 
 #[test]
+fn the_keyboard_goes_on_when_the_trash_takes_a_file_again() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt"]);
+    stage.select(&["b.txt"]);
+    stage.press("delete");
+    assert!(!stage.is("b.txt"));
+    stage.run(Command::Undo);
+    assert!(stage.is("b.txt"));
+    stage.run(Command::Redo);
+    assert!(!stage.is("b.txt"));
+    assert_eq!(stage.app().tab().targets(), [stage.path("c.txt")]);
+}
+
+#[test]
 fn deleting_for_good_asks_first() {
     let mut stage = Stage::new(&["a.txt", "b.txt"]);
     stage.press("down");
@@ -281,10 +294,11 @@ fn undo_is_offered_for_the_last_change_only() {
         assert_eq!(offers(&stage), [(moved(name), Some(Command::Undo))]);
     }
     stage.run(Command::Undo);
-    let undone = [("Undone".to_owned(), Some(Command::Redo))];
+    let it = format!("Move b.txt to {}", maia_base::words::THE_BIN);
+    let undone = [(format!("Undid “{it}”"), Some(Command::Redo))];
     assert_eq!(offers(&stage), undone);
     stage.run(Command::Redo);
-    let redone = [("Done again".to_owned(), Some(Command::Undo))];
+    let redone = [(format!("Redid “{it}”"), Some(Command::Undo))];
     assert_eq!(offers(&stage), redone);
     // Making something says nothing, and yet it is what Undo is about now.
     stage.run(Command::NewFolder);
