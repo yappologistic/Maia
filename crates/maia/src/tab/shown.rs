@@ -108,6 +108,7 @@ impl Tab {
 
     /// The filter's text has changed.
     pub fn filter_changed(&mut self) {
+        self.sifts = true;
         self.wanted = Arc::new(maia_fs::query::parse(
             self.filter.text.trim(),
             maia_base::time::now(),
@@ -146,7 +147,7 @@ impl Tab {
         if self.flat != flat {
             self.flat = flat;
             self.smart = None;
-            self.read_again(rules, shop);
+            self.read(rules, shop);
         }
     }
 

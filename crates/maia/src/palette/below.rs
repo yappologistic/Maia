@@ -204,6 +204,10 @@ impl Finds for Below {
         (0..self.shown.len()).find(is_it)
     }
 
+    fn waits(&self) -> bool {
+        self.names.is_none()
+    }
+
     fn nothing(&self, app: &App) -> El {
         let words = match &self.names {
             None => "",

@@ -178,15 +178,29 @@ impl Projects {
         }
     }
 
+    /// Whether more may come to be shown.
+    pub fn is_looking(&self) -> bool {
+        !self.done || self.checking() > 0
+    }
+
     /// What is said where the rows would be, when there are none.
     pub fn empty_note(&self) -> &'static str {
+        let answered = |project: &Project| matches!(self.said(project), Some(Asked::Said(_)));
         match (self.items.is_empty(), self.done) {
             (true, false) => "Looking for git repositories in your home folder…",
             (true, true) => "No git repositories in your home folder",
-            _ if !self.only_unsaved || !self.query.is_empty() => "No project by that name",
-            _ if self.checking() > 0 => "Nothing unsaved so far",
+            (_, false) if self.is_sifted_by_name() => "No project by that name so far",
+            _ if self.is_sifted_by_name() => "No project by that name",
+            _ if self.is_looking() => "Nothing unsaved so far",
+            _ if !self.items.iter().all(answered) => {
+                "Nothing unsaved is known of, but git could not say of every project"
+            }
             _ => "Nothing unsaved: every project is committed, pushed and without stashes",
         }
+    }
+
+    fn is_sifted_by_name(&self) -> bool {
+        !self.only_unsaved || !self.query.is_empty()
     }
 
     fn sift(&mut self) {

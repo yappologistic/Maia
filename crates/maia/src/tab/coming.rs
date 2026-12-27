@@ -8,6 +8,8 @@ use std::sync::Arc;
 use maia_fs::listing::Listing;
 use maia_fs::view::View;
 
+use crate::find::Inside;
+
 use super::{AT_ONCE, Glance, Moment, Reading, Tab};
 
 /// A reading whose list is not there yet.
@@ -97,13 +99,16 @@ impl Tab {
 
     /// Puts `listing` in place of the one there was.
     pub(super) fn replace(&mut self, listing: Listing, restore: Moment) {
+        // Whoever asked for another order still waits for it, and is to find the file in it.
+        let is_awaited = self.listing.root() == listing.root()
+            && matches!(self.glance, Some(Glance::Ordered | Glance::Cursor));
         self.listing = listing;
         self.reads += 1;
         self.choose_again(&restore);
         if !matches!(self.reading, Reading::Done) && self.listing.is_empty() {
             // The items it speaks of are still to come.
             self.restore = Some(restore);
-        } else {
+        } else if !is_awaited {
             self.glance = Some(Glance::To(restore.scroll));
             if restore.scroll == 0.0 && restore.cursor.is_some() {
                 self.glance = Some(Glance::Cursor);
@@ -131,6 +136,7 @@ impl Tab {
         }
         self.view = Arc::new(view);
         self.version += 1;
+        self.sifts = self.inside.as_ref().is_some_and(Inside::waits);
         if self.restore.is_none() {
             self.choice.keep_listed(&self.view);
         }

@@ -51,6 +51,7 @@ pub fn side(app: &App, rect: Rect) -> El {
         .pin(None, Some(0.0), Some(0.0), None)
         .size(6.0, rect.h)
         .cursor(Cursor::ResizeColumn)
+        .preserve_focus_on_press(true)
         .on_drag(|app: &mut App, drag: &mut Drag, _: &mut Tx| {
             if drag.phase == Phase::Down {
                 drag.data = app.sidebar.width;

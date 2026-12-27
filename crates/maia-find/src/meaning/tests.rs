@@ -408,3 +408,19 @@ fn folders_are_read_from_a_list() {
     let list = format!(" ~/Documents , {},, here ", notes.display());
     assert_eq!(folders(&list, &home), [home.join("Documents"), notes]);
 }
+
+#[test]
+fn a_question_that_is_lost_does_not_hold_up_the_next() {
+    let bench = Bench::new(Fake::start(true, ""));
+    let mut meaning = bench.ready(true);
+    // Its thread is gone without a word.
+    meaning.asked = Some(Asked {
+        question: "lost".into(),
+        answer: channel().1,
+        _stop: CancelOnDrop::default(),
+    });
+    meaning.ask("food", 10);
+    let lost = until(|| meaning.answer());
+    assert!(lost.question == "lost" && lost.hits.is_err());
+    assert!(until(|| meaning.answer()).hits.is_ok());
+}

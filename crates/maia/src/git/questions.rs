@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_git::act::{Finished, Op, Pull, Refused};
 use maia_git::{OwnProgram, Repository, Runs};
@@ -112,7 +113,7 @@ fn program(app: &App, root: &Path, program: &OwnProgram) -> El {
     let c = &look.colors;
     let mut about = format!("{}, {}", program.setting, when(program.runs));
     if let Some(submodule) = &program.submodule {
-        about = format!("{about}, in {}", submodule.display());
+        about = format!("{about}, in {}", shown(submodule));
     }
     if app.git.agreed_before(root, program) {
         about.push_str(". It changed since you agreed to it");

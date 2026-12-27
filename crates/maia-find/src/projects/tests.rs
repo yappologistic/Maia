@@ -159,6 +159,19 @@ fn the_list_is_there_at_once_the_next_time() {
     let mut list = Projects::start(place, None, Wake::none());
     until(|| list.poll().then_some(()));
     assert_eq!(shown(&list), ["maia", "tool", "spike"]);
+    // As long as it looks, the one that is missing may turn up.
+    list.done = false;
+    list.ask("zzz");
+    assert_eq!(list.empty_note(), "No project by that name so far");
+    list.ask("");
+    list.only_unsaved(true);
+    assert_eq!(list.empty_note(), "Nothing unsaved so far");
+    list.done = true;
+    let note = list.empty_note();
+    assert!(
+        note.contains("git could not say"),
+        "no git was there: {note}"
+    );
     let whole = Path::new(&top()).join("a");
     tree.file("odd", format!("relative\n\n{}\n", whole.display()));
     assert_eq!(find::kept(&tree.path("odd")), [whole]);

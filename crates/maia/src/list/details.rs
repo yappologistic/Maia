@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_config::Command;
 use maia_fs::listing::Item;
 use maia_fs::look::Column;
@@ -17,7 +18,6 @@ use super::{
 use crate::app::App;
 use crate::panel::Panel;
 use crate::panels::Id;
-use crate::place;
 use crate::tab::Tab;
 
 /// Between the edge of the sheet and the rows, and inside a row at its ends.
@@ -63,9 +63,6 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
     let is_wider = wide > room[0] + 0.5;
     let wide = if is_wider { wide } else { room[0] };
     let head = cells::head(look);
-    let high = look.row();
-    let count = tab.view.rows();
-    let (view, tab_id) = (Arc::clone(&tab.view), tab.id);
     let columns: Arc<[(Column, f32)]> = columns.into();
     let titles = titles(app, tab, id, &columns, [wide, head], is_wider);
     let below = [room[0], (room[1] - head).max(0.0)];
@@ -81,12 +78,36 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
     } else {
         8.0
     };
-    let rows = rune::col()
+    let laid = Arc::new(lay(&tab.view, look));
+    let rows = tells_what_is_seen(rows(app, panel, columns, wide), id, tab.id, &laid);
+    let list = rune::col()
+        .size(below[0], below[1])
+        .scroll(ScrollSpec::default())
+        .pt(2.0)
+        .pb(beyond)
+        .child(rows);
+    let (list, ways) = if is_wider {
+        (list.scroll_xy(), Ways::Both)
+    } else {
+        (list, Ways::Down)
+    };
+    let list =
+        super::band::starts(list, id).on_background_press(move |app: &mut App, tx: &mut Tx| {
+            app.blank_pressed(id, tx);
+        });
+    page(keeps_place(look, list, id, tab, ways))
+}
+
+/// Every row of the list, `wide` points wide; only those that are seen are made.
+fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> El {
+    let (tab, id, high) = (panel.tab(), panel.id, app.look.row());
+    let (view, tab_id) = (Arc::clone(&tab.view), tab.id);
+    rune::col()
         .key("rows")
         .w(wide)
         .growth(rune::GrowthSpec::default())
         .virtual_rows(
-            count,
+            tab.view.rows(),
             high,
             move |_: &App, row| match view.row(row) {
                 Some(Row::Item(item)) => item_key(item).into(),
@@ -112,25 +133,7 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
             },
         )
         .virtual_rows_version((tab_id, tab.version, app.learned, app.input.presses.asked))
-        .virtual_row_heights(move |_: &App, _| high);
-    let laid = Arc::new(lay(&tab.view, look));
-    let rows = tells_what_is_seen(rows, id, tab_id, &laid);
-    let list = rune::col()
-        .size(below[0], below[1])
-        .scroll(ScrollSpec::default())
-        .pt(2.0)
-        .pb(beyond)
-        .child(rows);
-    let (list, ways) = if is_wider {
-        (list.scroll_xy(), Ways::Both)
-    } else {
-        (list, Ways::Down)
-    };
-    let list =
-        super::band::starts(list, id).on_background_press(move |app: &mut App, tx: &mut Tx| {
-            app.blank_pressed(id, tx);
-        });
-    page(keeps_place(look, list, id, tab, ways))
+        .virtual_row_heights(move |_: &App, _| high)
 }
 
 /// The line of titles: a press orders by one, a drag at its end makes it wider. When they are
@@ -185,7 +188,7 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
         };
         rune::icon(sign, 11.0).color(c.quiet)
     });
-    let is_computer = place::is_computer(&tab.path);
+    let is_computer = tab.shows_drives();
     let name = if column == Column::Usage && is_computer {
         "Space"
     } else {
@@ -410,7 +413,7 @@ fn names(
     };
     let within = (!tab.is_tree() && item.depth() > 0).then(|| {
         // The sign keeps it apart from a name that has spaces in it.
-        let folder = format!("› {}", item.folder().display());
+        let folder = format!("› {}", shown(item.folder()));
         line(folder, style::META, c.faint)
             .truncate_head()
             .shrink()
@@ -486,7 +489,7 @@ fn tags(app: &App, tab: &Tab, id: u32, words: bool, ink: rune::Color) -> Vec<El>
 fn usage(app: &App, tab: &Tab, id: u32, ink: rune::Color) -> Option<El> {
     use maia_fs::facts::Facts;
     let c = &app.look.colors;
-    if place::is_computer(&tab.path) {
+    if tab.shows_drives() {
         return app.room_of_drive(tab, id, ink);
     }
     let path = tab.path_of(id)?;

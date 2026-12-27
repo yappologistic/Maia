@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 
 use crate::sys::places;
+use crate::text::{spelled, turns};
 
 /// The name that `bytes` are, as [`std::ffi::OsStr::as_encoded_bytes`] gives them: any at all on
 /// Linux and macOS, UTF-8 and a little more on Windows. Every name comes back from its bytes.
@@ -83,6 +84,15 @@ impl std::error::Error for Unfit {}
 /// have such a name all the same: another system wrote it.
 pub fn unfit(name: &OsStr) -> Option<Unfit> {
     crate::sys::disk::unfit(name)
+}
+
+/// The name or the path of a file as it is shown to be read. What is not seen in it is written
+/// out: what turns text round, ends a line or is no letter at all. Only for the eyes: what is
+/// typed over, compared or copied is the name as it is.
+pub fn shown(name: impl AsRef<OsStr>) -> String {
+    let ends_line = |letter| matches!(letter, '\u{2028}' | '\u{2029}');
+    let odd = |letter: char| letter.is_control() || turns(letter) || ends_line(letter);
+    spelled(name.as_ref().to_string_lossy(), odd).into_owned()
 }
 
 /// `text` in quotes, as one word of a shell. Every shell takes it for what it is: fish gives a
@@ -232,6 +242,27 @@ fn number(s: &[u8]) -> (&[u8], &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_not_seen_in_a_name_is_written_out() {
+        for (name, read) in [
+            ("photo\u{202e}gpj.exe", "photo<U+202E>gpj.exe"),
+            ("a\nb\u{7}\u{2028}", "a<U+000A>b<U+0007><U+2028>"),
+            (
+                "\u{61c}\u{200e}\u{200f}\u{2069}",
+                "<U+061C><U+200E><U+200F><U+2069>",
+            ),
+            ("حساب.txt", "حساب.txt"),
+            // Joins the letters of one picture, and of some scripts.
+            (
+                "👩\u{200d}💻 می\u{200c}خواهم",
+                "👩\u{200d}💻 می\u{200c}خواهم",
+            ),
+            ("Café 2.txt", "Café 2.txt"),
+        ] {
+            assert_eq!(shown(name), read);
+        }
+    }
 
     #[test]
     fn a_number_goes_before_all_that_says_what_it_is() {

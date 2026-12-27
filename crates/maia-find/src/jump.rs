@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 use maia_base::paths::short;
@@ -85,6 +85,32 @@ enum News {
     Zoxide(Vec<(PathBuf, f64)>),
 }
 
+/// Tells the window what is known. That the last of them goes is news as well: all is said then.
+#[derive(Clone)]
+struct Tell {
+    news: Option<Sender<News>>,
+    wake: Wake,
+}
+
+impl Tell {
+    /// False when nobody listens any more.
+    fn say(&self, news: News) -> bool {
+        let said = self.news.as_ref().is_some_and(|to| to.send(news).is_ok());
+        if said {
+            self.wake.wake();
+        }
+        said
+    }
+}
+
+impl Drop for Tell {
+    fn drop(&mut self) {
+        // Before the wake, so that the end is seen on it.
+        self.news = None;
+        self.wake.wake();
+    }
+}
+
 struct Known {
     path: PathBuf,
     /// As shown: "~/Projects/maia".
@@ -110,6 +136,8 @@ pub struct Jump {
     known: Vec<Known>,
     places: HashMap<PathBuf, usize>,
     news: Receiver<News>,
+    /// It is known of all of them whether they are there.
+    done: bool,
     needle: Needle,
     query: String,
     rows: Vec<Row>,
@@ -131,6 +159,7 @@ impl Jump {
             known: Vec::with_capacity(visits.len()),
             places: HashMap::with_capacity(visits.len()),
             news,
+            done: false,
             needle: Needle::new(""),
             query: String::new(),
             rows: Vec::new(),
@@ -143,15 +172,19 @@ impl Jump {
         }
         let paths: Vec<PathBuf> = paths.into_iter().cloned().collect();
         let tools = tools.clone();
+        let tell = Tell {
+            news: Some(tell),
+            wake,
+        };
         start("jump", move || {
-            look(paths, &tell, &wake);
+            look(paths, &tell);
             let folders = zoxide(&tools);
             if folders.is_empty() {
                 return;
             }
             let paths = folders.iter().map(|(path, _)| path.clone()).collect();
-            if tell.send(News::Zoxide(folders)).is_ok() {
-                look(paths, &tell, &wake);
+            if tell.say(News::Zoxide(folders)) {
+                look(paths, &tell);
             }
         });
         jump
@@ -176,10 +209,18 @@ impl Jump {
         });
     }
 
-    /// Takes in what is new. True when the rows changed.
+    /// Takes in what is new. True when there is something to draw.
     pub fn poll(&mut self) -> bool {
         let mut news = false;
-        while let Ok(piece) = self.news.try_recv() {
+        loop {
+            let piece = match self.news.try_recv() {
+                Ok(piece) => piece,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    news |= !std::mem::replace(&mut self.done, true);
+                    break;
+                }
+            };
             news = true;
             match piece {
                 News::There(paths) => {
@@ -218,6 +259,20 @@ impl Jump {
     /// The folders, best first.
     pub fn rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    /// Whether it is known of all of them if they are there.
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    /// What is said where the rows would be, when there are none.
+    pub fn empty_note(&self) -> &'static str {
+        if self.done {
+            "No folder like that yet: those you go to are remembered"
+        } else {
+            "No folder like that so far"
+        }
     }
 
     /// The letters of a row's text that were typed, as places of characters.
@@ -289,7 +344,7 @@ fn zoxide(tools: &Tools) -> Vec<(PathBuf, f64)> {
 }
 
 /// Tells which of `paths` are folders. Each mount has a thread, for one may never answer.
-fn look(paths: Vec<PathBuf>, tell: &Sender<News>, wake: &Wake) {
+fn look(paths: Vec<PathBuf>, tell: &Tell) {
     let table = mounts::all();
     let mut by_mount: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     // Two names of one mount are one: the thread belongs to the folder it appears in.
@@ -298,14 +353,13 @@ fn look(paths: Vec<PathBuf>, tell: &Sender<News>, wake: &Wake) {
         by_mount.entry(mount).or_default().push(path);
     }
     for paths in by_mount.into_values() {
-        let (tell, wake) = (tell.clone(), wake.clone());
+        let tell = tell.clone();
         start("jump check", move || {
             for some in paths.chunks(64) {
                 let there = some.iter().filter(|path| path.is_dir()).cloned().collect();
-                if tell.send(News::There(there)).is_err() {
+                if !tell.say(News::There(there)) {
                     return;
                 }
-                wake.wake();
             }
         });
     }

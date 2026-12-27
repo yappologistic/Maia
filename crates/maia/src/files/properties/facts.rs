@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
+use maia_base::names::shown;
 use maia_base::{mounts, time};
 use maia_desktop::mime::Shape;
 use maia_fs::tags;
@@ -70,7 +71,7 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
         facts.kind = format!("{} · {mime}", types.label(&name, shape));
         let usual = catalogue.programs_for(&name).into_iter().next();
         facts.opens = usual.map(|it| it.name);
-        facts.link = fs::read_link(path).ok().map(|to| to.display().to_string());
+        facts.link = fs::read_link(path).ok().map(shown);
         facts.tags = tags::read(path);
         if let Ok(about) = fs::symlink_metadata(path) {
             let seconds = |at: std::io::Result<_>| at.ok().map(time::seconds);

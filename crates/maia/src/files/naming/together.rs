@@ -1,5 +1,6 @@
 //! All names typed into at once: each has its own caret, and every key goes to all of them.
 
+use maia_base::names::shown;
 use maia_ops::rename::{Case, Edit, Field, Insert};
 use maia_ui::{Button, Item, Look, icons, style, words};
 use rune::{ClipboardContent, El, Key, KeyEvent, Tx};
@@ -95,7 +96,12 @@ pub fn typed(look: &Look, field: &Field) -> El {
         text.get(range).unwrap_or_default().iter().collect()
     };
     let plain = |words: String| {
-        (!words.is_empty()).then(|| rune::text(words).font(style::TEXT).color(c.ink).nowrap())
+        (!words.is_empty()).then(|| {
+            rune::text(shown(words))
+                .font(style::TEXT)
+                .color(c.ink)
+                .nowrap()
+        })
     };
     let mark = || rune::el().w(1.5).h(16.0).fill(c.accent);
     let chosen = part(selection.clone());

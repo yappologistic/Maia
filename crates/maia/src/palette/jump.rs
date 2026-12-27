@@ -93,18 +93,15 @@ impl Finds for Jumps {
     }
 
     fn poll(&mut self, _: &mut App, _: &mut Tx) -> News {
-        if self.jump.poll() {
-            News::Some
-        } else {
-            News::None
-        }
+        News::when(self.jump.poll())
+    }
+
+    fn waits(&self) -> bool {
+        self.jump.rows().is_empty() && !self.jump.is_done()
     }
 
     fn nothing(&self, app: &App) -> El {
-        finder::nothing(
-            app,
-            "No folder like that yet: those you go to are remembered",
-        )
+        finder::nothing(app, self.jump.empty_note())
     }
 
     fn keys(&self) -> Vec<(&'static str, &'static str)> {

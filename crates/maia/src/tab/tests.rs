@@ -128,6 +128,48 @@ fn reading_again_keeps_what_is_chosen_and_drops_what_is_gone() {
 }
 
 #[test]
+fn what_is_chosen_while_a_folder_is_read_again_stays_chosen() {
+    let bench = Bench::new(&["a", "b", "c"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("a"));
+    tab.read(&bench.rules, &bench.shop);
+    // The person goes on meanwhile.
+    tab.choose_path(&bench.path("b"));
+    (tab.glance, tab.scroll) = (None, 40.0);
+    bench.settle(&mut tab);
+    assert_eq!(chosen(&tab), ["b"]);
+    assert_eq!(tab.glance, Some(Glance::To(40.0)));
+}
+
+#[test]
+fn a_new_order_is_followed_though_the_folder_is_read_again() {
+    let bench = Bench::new(&["a", "b", "c"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("a"));
+    tab.sort_by(SortKey::Size, None);
+    tab.read(&bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(tab.glance, Some(Glance::Ordered));
+}
+
+#[test]
+fn what_is_chosen_in_a_tree_that_is_read_again_stays_chosen() {
+    let bench = Bench::new(&["a/x/deep", "b"]);
+    let mut tab = bench.tab();
+    tab.settings.zoom = 0.1;
+    for folder in ["a", "a/x"] {
+        tab.unfold(&bench.path(folder), true);
+        bench.settle(&mut tab);
+    }
+    tab.choose_path(&bench.path("a/x/deep"));
+    assert_eq!(chosen(&tab), ["deep"]);
+    tab.changed(&bench.path(""), &bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "x", "deep", "b"]);
+    assert_eq!(chosen(&tab), ["deep"]);
+}
+
+#[test]
 fn what_was_removed_leaves_at_once() {
     let bench = Bench::new(&["a", "b/in", "c"]);
     let mut tab = bench.tab();
@@ -332,7 +374,7 @@ fn a_long_list_stands_for_the_files_it_shows_until_the_next_is_there() {
         fs::remove_file(tab.path_of(id).unwrap()).unwrap();
     }
     let version = tab.version;
-    tab.read_again(&bench.rules, &bench.shop);
+    tab.read(&bench.rules, &bench.shop);
     let start = Instant::now();
     while tab.version == version {
         tab.poll(&bench.rules, &bench.shop);
@@ -359,7 +401,7 @@ fn what_is_chosen_while_a_long_list_comes_stays_chosen() {
     let mut tab = bench.tab();
     tab.choose_path(&bench.path("00100"));
     fs::remove_file(tab.path_of(0).unwrap()).unwrap();
-    tab.read_again(&bench.rules, &bench.shop);
+    tab.read(&bench.rules, &bench.shop);
     let start = Instant::now();
     while tab.coming.is_none() {
         tab.poll(&bench.rules, &bench.shop);
@@ -370,7 +412,7 @@ fn what_is_chosen_while_a_long_list_comes_stays_chosen() {
     // One more reading comes before the first is listed, and something is removed meanwhile.
     fs::remove_file(bench.path("00200")).unwrap();
     tab.forget(&[bench.path("00200")]);
-    tab.read_again(&bench.rules, &bench.shop);
+    tab.read(&bench.rules, &bench.shop);
     bench.settle(&mut tab);
     assert_eq!(chosen(&tab), last);
     assert_eq!(tab.view.items.len(), AT_ONCE as usize + 48);
@@ -401,4 +443,32 @@ fn all_that_was_read_of_a_long_tree_is_listed() {
     bench.settle(&mut tab);
     assert_eq!(listed(&tab)[..6], ["one", "a", "a2", "two", "a", "b"]);
     assert_eq!(tab.targets(), [bench.path("two/b")]);
+}
+
+#[test]
+fn the_end_of_a_search_in_files_is_something_new() {
+    let bench = Bench::new(&["a.txt", "b.txt"]);
+    fs::write(bench.path("a.txt"), "the lamp is lit\n").unwrap();
+    let mut tab = bench.tab();
+    tab.search_contents(true);
+    // Again and again, for what is found and the end may come together.
+    for words in ["lamp", "lit", "the"].into_iter().cycle().take(30) {
+        tab.set_filter(words);
+        assert!(tab.is_sifting(), "what is listed is of the words before");
+        let start = Instant::now();
+        loop {
+            let was_busy = tab.inside.as_ref().unwrap().is_busy();
+            let is_new = tab.poll(&bench.rules, &bench.shop);
+            if !tab.inside.as_ref().unwrap().is_busy() {
+                assert!(is_new || !was_busy, "nobody would hear that it is over");
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
+        bench.settle(&mut tab);
+        assert!(!tab.is_sifting());
+    }
+    tab.set_filter("");
+    bench.settle(&mut tab);
+    assert!(!tab.is_sifting(), "there is nothing to look for");
 }

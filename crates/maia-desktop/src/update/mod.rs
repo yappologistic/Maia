@@ -185,7 +185,7 @@ impl Updater {
             State::Available(_) => Ok(format!("Maia {number} is out, on the page that opened")),
             State::NoWrite(folder) => Err(format!(
                 "Can't write to {}: update Maia the way it was installed",
-                folder.display()
+                maia_base::names::shown(folder)
             )),
             _ => Ok(format!(
                 "Updated Maia {} to {number}; start it again to use it",

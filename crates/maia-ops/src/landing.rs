@@ -10,6 +10,7 @@ use std::path::Path;
 
 use maia_base::files::free_name;
 use maia_base::folder::About;
+use maia_base::names;
 use maia_base::{say, the_bin};
 
 use crate::job::Work;
@@ -156,8 +157,7 @@ fn shown(hidden: &Place, target: &Place, error: &io::Error) -> io::Error {
         remove::spare(hidden);
         hidden.path().into_os_string()
     };
-    let old = target.name().to_string_lossy();
-    let now = now.to_string_lossy();
+    let (old, now) = (names::shown(target.name()), names::shown(now));
     io::Error::other(format!("{error}; the old “{old}” is now “{now}”"))
 }
 
@@ -174,7 +174,7 @@ fn without_swap(part: &Place, target: &Place, trash: &Trash, told: &NoTrash) -> 
     };
     if let Err(error) = part.move_to(target) {
         if trash.restore(&item).is_err() {
-            let (error, old) = (say::error(&error), target.name().to_string_lossy());
+            let (error, old) = (say::error(&error), names::shown(target.name()));
             let error = format!(concat!("{}; the old “{}” is in ", the_bin!()), error, old);
             return Err(io::Error::other(error));
         }

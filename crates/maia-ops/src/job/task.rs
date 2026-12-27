@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_base::the_bin;
 use maia_base::work::lock;
 
@@ -146,11 +147,11 @@ impl Task {
             Self::Move(transfer) => Label::new(Verb::Move, named(&transfer.sources)),
             Self::Link { targets, .. } => Label::new(Verb::Link, named(targets)),
             Self::NewFolder(_, name) | Self::NewFile(_, name) => {
-                Label::new(Verb::Create, name.to_string_lossy())
+                Label::new(Verb::Create, shown(name))
             }
             Self::Rename(plan) => match plan.as_slice() {
                 [(from, to)] => {
-                    let what = format!("{} to {}", name_of(from), to.to_string_lossy());
+                    let what = format!("{} to {}", name_of(from), shown(to));
                     Label::new(Verb::Rename, what)
                 }
                 _ => Label::new(Verb::Rename, named(plan.iter().map(|(from, _)| from))),
@@ -171,7 +172,7 @@ impl Task {
                 Label::new(Verb::Sync, format!("into {}", folder.unwrap_or_default()))
             }
             Self::PutBack { to, .. } => Label::new(Verb::Restore, name_of(to)),
-            Self::Paste { name, .. } => Label::new(Verb::Paste, name.to_string_lossy()),
+            Self::Paste { name, .. } => Label::new(Verb::Paste, shown(name)),
             Self::Permissions { paths, .. } => {
                 Label::new(Verb::Change, format!("permissions of {}", named(paths)))
             }

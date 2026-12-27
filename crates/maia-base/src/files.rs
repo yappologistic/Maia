@@ -379,13 +379,13 @@ mod tests {
                 let path = &path;
                 threads.spawn(move || {
                     for _ in 0..20 {
-                        write_whole(path, &[letter; 9_000]).unwrap();
+                        write_whole(path, &vec![letter; 20_000]).unwrap();
                     }
                 });
             }
         });
         let read = fs::read(&path).unwrap();
-        assert!(read.len() == 9_000 && read.iter().all(|one| Some(one) == read.first()));
+        assert!(read.len() == 20_000 && read.iter().all(|one| Some(one) == read.first()));
         assert_eq!(
             fs::read_dir(&at).unwrap().count(),
             1,

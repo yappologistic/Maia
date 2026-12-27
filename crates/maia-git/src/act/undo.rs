@@ -1,5 +1,6 @@
 //! Giving up changes, in a way that they can be found again: discarding, resetting, the stash.
 
+use maia_base::names;
 use maia_base::words::THE_BIN;
 use std::collections::HashSet;
 use std::fs;
@@ -176,7 +177,7 @@ fn in_the_way(git: &Git, from: &str, to: &str) -> io::Result<Vec<String>> {
                 continue;
             }
         }
-        let shown = place.to_string_lossy().into_owned();
+        let shown = names::shown(&place);
         if !lost.contains(&shown) {
             lost.push(shown);
         }

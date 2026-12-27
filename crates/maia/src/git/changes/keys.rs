@@ -84,6 +84,8 @@ impl Changes {
                 _ => Err(()),
             };
         }
+        // Space is for the file from here on, not for a button of the message.
+        tx.blur();
         if self.is_inside {
             self.key_inside(id, event, tx)
         } else {

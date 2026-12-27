@@ -103,7 +103,7 @@ impl Screen {
     /// A combining mark goes with the character written before it. What only turns the
     /// direction of text is left out: it would show a line in another order than it has.
     fn mark(&mut self, mark: char) {
-        if turns_text(mark) {
+        if turns(mark) {
             return;
         }
         let column = if self.wrap_next {
@@ -164,9 +164,4 @@ fn printable(text: &[u8]) -> usize {
             .iter()
             .position(|byte| !is_printable(byte))
             .unwrap_or(rest.len())
-}
-
-/// Whether `mark` only turns the direction of text, which can have it read as something else.
-pub(super) fn turns_text(mark: char) -> bool {
-    turns(mark) || matches!(mark, '\u{200e}' | '\u{200f}')
 }

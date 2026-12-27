@@ -82,6 +82,22 @@ fn a_terminal_opens_takes_what_is_typed_and_closes() {
 }
 
 #[test]
+fn every_command_is_at_hand_in_the_terminal() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.terminal_prints("ready\\n");
+    it.run(Command::TerminalPanel);
+    it.terminal_shows("ready");
+    it.press("ctrl shift p");
+    assert!(it.app().over.dialog.is_some());
+    it.write("zoom");
+    it.press("escape");
+    assert!(it.app().over.dialog.is_none() && it.terminal_has_keys());
+    it.write("typed on");
+    it.terminal_shows("typed on");
+    assert!(!it.app().terminal_text().contains("zoom"));
+}
+
+#[test]
 fn a_terminal_that_ends_closes() {
     let mut it = Stage::new(&[]);
     it.run(Command::TerminalPanel);
@@ -377,6 +393,22 @@ fn its_edge_is_dragged_and_kept() {
     let state = it.folder.path().join("state");
     let kept = maia_config::Session::load(&state).terminal_height;
     assert_eq!(kept, crate::terminal::LEAST);
+}
+
+#[test]
+fn an_edge_that_is_dragged_leaves_the_keyboard_where_it_is() {
+    let mut it = Stage::new(&["a.txt"]);
+    it.run(Command::SplitRight);
+    it.terminal_prints("ready\\n");
+    it.run(Command::NewTerminal);
+    let elements = it.window.elements();
+    let mut keys = elements.into_iter().filter_map(|el| el.key);
+    let divider = keys.find(|key| key.starts_with("divider/"));
+    for edge in ["terminal/edge", "side-grip", &divider.unwrap()] {
+        let (x, y) = it.at(edge);
+        it.drag((x, y), (x + 20.0, y - 20.0));
+        assert!(it.terminal_has_keys(), "{edge}");
+    }
 }
 
 #[test]

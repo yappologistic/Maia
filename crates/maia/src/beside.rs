@@ -130,6 +130,7 @@ impl Line {
             .group_opacity(0.0, 1.0);
         hold.key(key)
             .hover_group()
+            .preserve_focus_on_press(true)
             .on_double_press(move |app: &mut App, _: &mut Tx| give(app, None))
             .on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| {
                 if drag.phase == Phase::Down {

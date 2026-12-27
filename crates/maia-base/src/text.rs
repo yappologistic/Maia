@@ -1,6 +1,8 @@
 //! Text in a fixed-width font: how many columns a character takes, and finding a few words in
 //! a lot of it.
 
+use std::borrow::Cow;
+
 use memchr::memmem;
 use unicode_width::UnicodeWidthChar;
 
@@ -24,10 +26,34 @@ pub fn columns_of(text: &str) -> usize {
     }
 }
 
-/// Whether `mark` is not seen and has what follows it run the other way. Letters that are written
-/// from right to left do so by themselves.
+/// Whether `mark` is not seen itself and only turns the direction of the text around it. It can
+/// have a name end in "gpj" that ends in "exe". Letters of a script that goes from right to left
+/// need none of them.
 pub fn turns(mark: char) -> bool {
-    matches!(mark, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    matches!(
+        mark,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// `text` with every letter that is `odd` written out by its number: `<U+202E>`.
+pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
+    if !text.contains(&odd) {
+        return text;
+    }
+    let written = |letter| {
+        if odd(letter) {
+            named(letter)
+        } else {
+            letter.to_string()
+        }
+    };
+    text.chars().map(written).collect::<String>().into()
+}
+
+/// The number of `letter`, to be shown in its place.
+pub fn named(letter: char) -> String {
+    format!("<U+{:04X}>", u32::from(letter))
 }
 
 /// What is searched for. ASCII letters match in either case, unless it was asked to be exact.

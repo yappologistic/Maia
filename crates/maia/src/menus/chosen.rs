@@ -122,7 +122,7 @@ impl App {
         let tab = self.tab();
         if tab.archive.is_some() {
             Where::Archive
-        } else if place::is_computer(&tab.path) {
+        } else if tab.shows_drives() {
             Where::Computer
         } else if place::is_drawn(&tab.path) {
             Where::Page

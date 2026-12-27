@@ -49,6 +49,76 @@ fn a_drag_over_boxes_ticks_them_and_another_takes_the_ticks_away() {
 }
 
 #[test]
+fn a_drag_ends_where_the_button_comes_up() {
+    let (mut stage, at) = boxes();
+    let (from, to) = (at(&stage, 2), at(&stage, 6));
+    let quick = |stage: &mut Stage, from: (f32, f32), to: (f32, f32)| {
+        stage.window.pointer_move(from.0, from.1);
+        stage.window.pointer_down(from.0, from.1);
+        stage.rest();
+        // No move was told of on the way.
+        stage.window.pointer_up(to.0, to.1);
+        stage.rest();
+    };
+    quick(&mut stage, from, to);
+    assert_eq!(stage.chosen().len(), 5);
+}
+
+/// Takes the first file away. Everything has another number then, and is in another row.
+fn first_goes(stage: &mut Stage) {
+    std::fs::remove_file(stage.path("000.txt")).unwrap();
+    stage.run(Command::Refresh);
+    stage.comes_to("one less", |stage| stage.names().len() == 11);
+}
+
+#[test]
+fn a_drag_over_boxes_goes_on_while_files_go() {
+    let (mut stage, at) = boxes();
+    let (from, to) = (at(&stage, 2), at(&stage, 6));
+    stage.window.pointer_move(from.0, from.1);
+    stage.window.pointer_down(from.0, from.1);
+    stage.rest();
+    first_goes(&mut stage);
+    stage.window.pointer_move(to.0, to.1);
+    stage.rest();
+    stage.window.pointer_up(to.0, to.1);
+    stage.rest();
+    let ticked: Vec<String> = (2..8).map(|at| format!("{at:03}.txt")).collect();
+    assert_eq!(stage.chosen(), ticked);
+}
+
+#[test]
+fn a_band_chooses_what_it_touches_and_what_was_chosen_while_files_go() {
+    let (mut stage, at) = boxes();
+    stage.select(&["003.txt"]);
+    let end = stage.rect(&stage.item("011.txt"));
+    let (x, y) = (end[0] + end[2] - 40.0, end[1] + end[3] + 40.0);
+    let to = at(&stage, 10).1;
+    stage.hold("ctrl");
+    stage.window.pointer_move(x, y);
+    stage.window.pointer_down(x, y);
+    stage.rest();
+    stage.window.pointer_move(x - 30.0, to);
+    stage.rest();
+    assert_eq!(stage.chosen(), ["003.txt", "010.txt", "011.txt"]);
+    first_goes(&mut stage);
+    stage.window.pointer_move(x - 31.0, to);
+    stage.rest();
+    // The last but one is above it now.
+    assert_eq!(stage.chosen(), ["003.txt", "011.txt"]);
+    // In another place there is nothing left for it to choose from.
+    std::fs::create_dir(stage.path("next")).unwrap();
+    std::fs::write(stage.path("next/other.txt"), "").unwrap();
+    stage.go("next");
+    stage.window.pointer_move(x - 32.0, 0.0);
+    stage.rest();
+    stage.window.pointer_up(x - 32.0, 0.0);
+    stage.hold("");
+    stage.rest();
+    assert_eq!(stage.chosen(), [] as [&str; 0]);
+}
+
+#[test]
 fn a_drag_over_the_boxes_of_tiles_ticks_those_it_goes_over() {
     let (mut stage, at) = boxes();
     stage.run(Command::ViewMedium);

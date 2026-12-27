@@ -1,5 +1,8 @@
 //! The rubber band: a drag over the list that chooses what it touches.
 
+use std::path::PathBuf;
+
+use maia_fs::listing::Listing;
 use maia_fs::marks::Marks;
 use maia_ui::Look;
 use rune::{Drag, El, Phase, Tx};
@@ -26,11 +29,46 @@ pub struct Band {
     /// Where the pointer is, from the top left of what is seen of it.
     at: [f32; 2],
     /// What was chosen before and stays so.
-    before: Marks,
+    before: Before,
     /// Whether it has begun: a press that barely moves is a press.
     begun: bool,
     /// Where the list is in the window.
     corner: [f32; 2],
+}
+
+/// What was chosen when a band began, in the folder as it was then.
+#[derive(Clone, Debug)]
+struct Before {
+    listing: Listing,
+    chosen: Marks,
+    /// The same items as they are numbered in a later reading of the folder, and in which.
+    now: Marks,
+    reading: u64,
+}
+
+impl Before {
+    fn new(tab: &Tab, chosen: Marks) -> Self {
+        Self {
+            listing: tab.listing.clone(),
+            now: chosen.clone(),
+            chosen,
+            reading: tab.reads(),
+        }
+    }
+
+    /// Those of them that `tab` lists now.
+    fn in_tab(&mut self, tab: &Tab) -> Marks {
+        if self.reading != tab.reads() {
+            let paths: Vec<_> = self
+                .chosen
+                .iter()
+                .filter_map(|id| self.listing.path(id))
+                .collect();
+            let found = tab.listing.find(paths.iter().map(PathBuf::as_path));
+            (self.now, self.reading) = (found.into_iter().collect(), tab.reads());
+        }
+        self.now.clone()
+    }
 }
 
 impl Band {
@@ -110,16 +148,16 @@ impl App {
             };
             let scroll = scroll_of(tab, &app.look);
             let at = [pointer[0] - x, pointer[1] - y];
-            let keep = mods.cmd || mods.shift;
+            let chosen = if mods.cmd || mods.shift {
+                tab.choice.marks.clone()
+            } else {
+                Marks::new()
+            };
             app.underway.band = Some(Band {
                 panel,
                 from: [at[0] + scroll[0], at[1] + scroll[1]],
                 at,
-                before: if keep {
-                    tab.choice.marks.clone()
-                } else {
-                    Marks::new()
-                },
+                before: Before::new(tab, chosen),
                 begun: false,
                 corner: [x, y],
             });
@@ -138,7 +176,7 @@ impl App {
 
     /// Chooses what the band touches.
     fn band_choose(&mut self) {
-        let Some(band) = self.underway.band.as_ref().filter(|band| band.begun) else {
+        let Some(band) = self.underway.band.as_mut().filter(|band| band.begun) else {
             return;
         };
         let Some(panel) = self.panels.get_mut(band.panel) else {
@@ -146,6 +184,11 @@ impl App {
         };
         let room = panel.room;
         let tab = panel.tab_mut();
+        if tab.listing.root() != band.before.listing.root() {
+            // It was drawn over other files.
+            self.underway.band = None;
+            return;
+        }
         let laid = lay(tab, &self.look, room);
         let [left, top, right, bottom] = band.reach(scroll_of(tab, &self.look));
         let [above, before] = laid.inset;
@@ -161,7 +204,7 @@ impl App {
             )
         };
         let touched = laid.flow.touched(across, down.map(f64::from));
-        tab.choice.marks = band.before.clone();
+        tab.choice.marks = band.before.in_tab(tab);
         let view = std::sync::Arc::clone(&tab.view);
         for places in touched {
             tab.choice.add(&view, places);
@@ -170,14 +213,14 @@ impl App {
     }
 
     fn band_up(&mut self, cancelled: bool) {
-        let Some(band) = self.underway.band.take() else {
+        let Some(mut band) = self.underway.band.take() else {
             return;
         };
         let Some(tab) = self.tab_of_mut(band.panel) else {
             return;
         };
         if cancelled && band.begun {
-            tab.choice.marks = band.before;
+            tab.choice.marks = band.before.in_tab(tab);
         }
     }
 
