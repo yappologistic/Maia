@@ -239,7 +239,7 @@ impl App {
     }
 
     /// Opens the terminal, goes into it, or closes it when the keyboard is there already.
-    pub(crate) fn toggle_terminal(&mut self, tx: &mut Tx) {
+    fn toggle_terminal(&mut self, tx: &mut Tx) {
         if !self.terminal.is_open() {
             self.new_terminal(tx);
         } else if self.terminal.has_keys || self.terminal.find.is_some() {
@@ -270,7 +270,7 @@ impl App {
     }
 
     /// Shows the shell after the one on screen, or the one before.
-    pub(crate) fn turn_terminal(&mut self, forward: bool, tx: &mut Tx) {
+    fn turn_terminal(&mut self, forward: bool, tx: &mut Tx) {
         let shown = shown_folder(self);
         self.terminal.shells.switch(forward, panel(&shown));
         self.shell_changed(tx);
@@ -349,7 +349,7 @@ impl App {
     }
 
     /// The person's own terminal, in the folder shown.
-    pub(crate) fn open_own_terminal(&mut self) {
+    fn open_own_terminal(&mut self) {
         let (path, real) = shown_folder(self);
         let home = &self.engines.around.folders.home;
         let folder = if real { path } else { home.clone() };
@@ -418,31 +418,14 @@ impl App {
         let Some(shell) = terminal.shells.shown() else {
             return changed;
         };
-        let new = shell.pty().is_fresh() | std::mem::take(&mut terminal.stale);
-        if new {
-            let view = shell.view();
-            if let Some(rest) = shell.look_again() {
-                terminal.stale = true;
-                tx.wake_after_key(AGAIN, rest.max(Duration::from_millis(16)));
-            }
-            terminal.sees(view);
-            terminal.names = terminal
-                .shells
-                .list_mut()
-                .iter_mut()
-                .map(|it| it.name().clone())
-                .collect();
+        if shell.pty().is_fresh() | std::mem::take(&mut terminal.stale) {
+            terminal.look(tx);
             changed = true;
         }
         if terminal.seeks {
             changed |= terminal.seek(cell);
         }
-        let lit = !terminal.blinks(clock, still) || terminal.is_beat(clock);
-        changed |= lit != std::mem::replace(&mut terminal.lit, lit);
-        if terminal.blinks(clock, still) {
-            let beats = ((clock - terminal.since) / BEAT).floor() + 1.0;
-            tx.wake_at_key(BLINK, terminal.since + beats * BEAT);
-        }
+        changed |= terminal.blink(clock, still, tx);
         changed
     }
 }
@@ -452,6 +435,32 @@ impl Terminal {
     fn sees(&mut self, view: View) {
         self.numbered.take(&view.lines);
         self.view = Some(view);
+    }
+
+    /// Takes in what is in view of the shell on screen.
+    fn look(&mut self, tx: &mut Tx) {
+        let Some(shell) = self.shells.shown() else {
+            return;
+        };
+        let view = shell.view();
+        if let Some(rest) = shell.look_again() {
+            self.stale = true;
+            tx.wake_after_key(AGAIN, rest.max(Duration::from_millis(16)));
+        }
+        self.sees(view);
+        let shells = self.shells.list_mut().iter_mut();
+        self.names = shells.map(|shell| shell.name().clone()).collect();
+    }
+
+    /// Shows the cursor or not, as the beat has it. True when that is another than before.
+    fn blink(&mut self, clock: f64, still: bool, tx: &mut Tx) -> bool {
+        let blinks = self.blinks(clock, still);
+        if blinks {
+            let beats = ((clock - self.since) / BEAT).floor() + 1.0;
+            tx.wake_at_key(BLINK, self.since + beats * BEAT);
+        }
+        let lit = !blinks || self.is_beat(clock);
+        lit != std::mem::replace(&mut self.lit, lit)
     }
 
     fn blinks(&self, clock: f64, still: bool) -> bool {
@@ -517,7 +526,6 @@ impl App {
 
     /// A shell that has printed something, for pictures: `keys` says whether it has the keyboard
     /// and `find` what is searched for in it.
-    #[cfg(any(test, feature = "pictures"))]
     pub fn terminal_shows(&mut self, keys: bool, find: Option<&str>) {
         if !self.open_shell() {
             return;
