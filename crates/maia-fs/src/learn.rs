@@ -256,6 +256,14 @@ mod tests {
         }
     }
 
+    /// Waits until `path` was read once more and gave `what`.
+    fn read_again(learned: &Learned<usize>, path: &str, what: Option<usize>) {
+        let begun = Instant::now();
+        while wait(learned, path) != what {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
+        }
+    }
+
     #[test]
     fn it_answers_once_read_and_again_after_a_change() {
         let learned = Learned::new("test", length, Wake::none());
@@ -269,11 +277,7 @@ mod tests {
         assert_eq!(wait(&learned, "/ab"), Some(9));
         assert!(learned.generation() > before);
         learned.forget(Path::new("/ab"));
-        let begun = Instant::now();
-        while learned.ask(Path::new("/ab")) != Some(None) {
-            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        read_again(&learned, "/ab", None);
     }
 
     #[test]
@@ -301,10 +305,7 @@ mod tests {
         // What was read before the change.
         learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
         assert_eq!(learned.ask(path), Some(Some(Arc::new(9))));
-        let begun = Instant::now();
-        while wait(&learned, "/abc") != Some(4) {
-            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
-        }
+        read_again(&learned, "/abc", Some(4));
     }
 
     #[test]
@@ -315,10 +316,7 @@ mod tests {
         learned.learn(path, Some(6));
         // What was read before that was written.
         learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
-        let begun = Instant::now();
-        while wait(&learned, "/abc") != Some(4) {
-            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
-        }
+        read_again(&learned, "/abc", Some(4));
     }
 
     #[test]
@@ -334,10 +332,7 @@ mod tests {
             "nothing was forgotten"
         );
         learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
-        let begun = Instant::now();
-        while wait(&learned, "/abc") != Some(4) {
-            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
-        }
+        read_again(&learned, "/abc", Some(4));
     }
 
     #[test]

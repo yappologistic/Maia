@@ -6,4 +6,4 @@ mod palette;
 mod tests;
 
 pub use order::ColourOrder;
-pub use palette::{Colours, Rgb, Share, glow, glow_strength, hex, hue, palette, sort_number, tone};
+pub use palette::{Colours, Rgb, Share, glow, glow_strength, hex, hue, palette, tone};

@@ -245,7 +245,6 @@ impl App {
         if pull == 0.0 {
             return false;
         }
-        #[expect(clippy::cast_possible_truncation, reason = "no list is that long")]
         let most = (laid.flow.height() as f32 + laid.inset[0] * 2.0 - room).max(0.0);
         let to = (tab.scroll + pull * seconds).clamp(0.0, most);
         if to.total_cmp(&tab.scroll).is_eq() {

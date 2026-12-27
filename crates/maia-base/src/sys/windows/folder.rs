@@ -167,6 +167,16 @@ impl Folder {
         about(&itself(&self.at(name)?, FILE_READ_ATTRIBUTES.0)?)
     }
 
+    /// Whether a new file under `name` is told from the one before it by its number and the day it
+    /// was made. For some seconds the system gives it the day of the one before, and on a disk
+    /// without the newer numbers, such as a stick with FAT, it can have the number too.
+    pub fn tells_apart(&self, name: &OsStr) -> bool {
+        let file = self
+            .at(name)
+            .and_then(|at| itself(&at, FILE_READ_ATTRIBUTES.0));
+        file.is_ok_and(|file| ask::<FILE_ID_INFO>(&file, FileIdInfo).is_ok())
+    }
+
     /// What `name` in it leads to, when that is a link.
     pub fn target(&self, name: &OsStr) -> io::Result<About> {
         let open = OpenOptions::new()

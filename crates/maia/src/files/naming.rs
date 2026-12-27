@@ -180,7 +180,6 @@ impl Naming {
                     dialog.map_or_else(|| rune::el().h(ROW), |it| it.row(&app.look, at))
                 },
             );
-        #[expect(clippy::cast_precision_loss, reason = "at most nine")]
         let high = self.count().min(SEEN) as f32 * ROW;
         let list = rune::col()
             .key(format!("{KEY}/list"))

@@ -74,7 +74,6 @@ impl Shelf {
         if self.items.is_empty() {
             return HEAD;
         }
-        #[expect(clippy::cast_precision_loss, reason = "there are six at most")]
         let rows = self.items.len().min(ROWS) as f32;
         HEAD + rows * ROW + FOOT
     }

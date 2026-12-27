@@ -63,12 +63,6 @@ pub fn glow(app: &App, tab: &Tab, at: usize, row: &Row) -> Option<El> {
 }
 
 /// White, covering most in the middle and nothing at the rim.
-#[expect(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "places in a picture, and shares of a byte"
-)]
 fn disc() -> Pixels {
     const GRAIN: f32 = 8.0 / 255.0;
     let half = ACROSS as f32 / 2.0;

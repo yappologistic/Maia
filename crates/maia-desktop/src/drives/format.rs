@@ -36,7 +36,7 @@ impl Filesystem {
     }
 
     /// The most letters in a label.
-    pub fn longest_label(self) -> usize {
+    fn longest_label(self) -> usize {
         match self {
             Self::Fat32 => 11,
             Self::Exfat => 15,

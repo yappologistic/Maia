@@ -569,7 +569,6 @@ impl App {
 
     /// Asks every engine for what is new. True when something on screen has changed.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        #[expect(clippy::cast_possible_truncation, reason = "a moment")]
         let seconds = (clock - self.polled).clamp(0.0, 0.1) as f32;
         self.polled = clock;
         let mut changed = self.poll_watch();

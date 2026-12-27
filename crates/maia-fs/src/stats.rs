@@ -169,14 +169,19 @@ impl Book {
         let Some(Count { root, changed }) = self.counts.remove(&number) else {
             return;
         };
-        if self.totals.len() + children.len() > MOST {
-            self.totals.clear();
-        }
+        self.make_room(children.len());
         for (path, total) in children {
             let holds = !changed.contains(&path);
             self.put(path, total, holds);
         }
         self.put(root, total, changed.is_empty());
+    }
+
+    /// Forgets all of them when it would keep too many with `more`.
+    fn make_room(&mut self, more: usize) {
+        if self.totals.len() + more > MOST {
+            self.totals.clear();
+        }
     }
 
     fn put(&mut self, path: PathBuf, total: Total, holds: bool) {
@@ -250,9 +255,17 @@ impl Known {
         known.map(|(total, _)| total)
     }
 
-    /// Takes in the total of a folder that is on no disk, such as one in an archive.
-    pub fn told(&self, path: PathBuf, total: Total) {
-        self.0.change().put(path, total, true);
+    /// Takes in the totals of folders that are on no disk, such as those in an archive.
+    pub fn told(&self, totals: Vec<(PathBuf, Total)>) {
+        if totals.is_empty() {
+            return;
+        }
+        let mut book = self.0.change();
+        book.make_room(totals.len());
+        for (path, total) in totals {
+            book.put(path, total, true);
+        }
+        drop(book);
         self.0.tell();
     }
 
@@ -452,6 +465,22 @@ mod tests {
             assert!(begun.elapsed() < Duration::from_secs(5), "never again");
             totals.poll();
         }
+    }
+
+    #[test]
+    fn what_others_worked_out_comes_at_once_and_is_not_kept_without_end() {
+        let totals = Totals::new(Wake::none());
+        let known = totals.known();
+        let of = |archive: usize| {
+            let folder = move |at: usize| PathBuf::from(format!("/{archive}.zip/{at}"));
+            (0..MOST / 2).map(folder)
+        };
+        for archive in 1..=3 {
+            known.told(of(archive).map(|path| (path, total(1))).collect());
+            assert_eq!(known.generation(), archive as u64, "told of once");
+            assert!(of(archive).all(|path| known.holding(&path) == Some(total(1))));
+        }
+        assert!(known.0.change().totals.len() <= MOST);
     }
 
     #[test]

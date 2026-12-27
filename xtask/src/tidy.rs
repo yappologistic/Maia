@@ -16,12 +16,7 @@ const LARGEST: usize = 1_000_000;
 
 /// Files that are not text, and where. Anything else that is none does not belong here: nobody
 /// can review it.
-const BINARIES: [&str; 4] = [
-    "assets/",
-    "docs/images/",
-    "packaging/icons/",
-    "crates/maia-media/samples/",
-];
+const BINARIES: [&str; 3] = ["assets/", "docs/images/", "crates/maia-media/samples/"];
 /// What such a file may be.
 const BINARY_KINDS: [&str; 7] = ["ttf", "png", "ico", "webp", "jpg", "gif", "mp4"];
 

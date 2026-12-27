@@ -16,6 +16,7 @@ impl App {
     pub fn fits(&self, command: Command) -> bool {
         let place = self.place();
         self.fits_tabs(command)
+            .or_else(|| self.fits_git(command))
             .or_else(|| self.fits_place(command, place))
             .or_else(|| fits_chosen(self, command, place))
             .unwrap_or(true)
@@ -29,9 +30,11 @@ impl App {
             // Pinned tabs stand together: one does not leave them.
             Command::MoveTabLeft => front > 0 && pinned(front - 1) == pinned(front),
             Command::MoveTabRight => pinned(front + 1) == pinned(front),
-            Command::ComparePanels | Command::SelectDifferences | Command::SyncPanels => {
-                self.panels.count() > 1
-            }
+            Command::CopyToOther
+            | Command::MoveToOther
+            | Command::ComparePanels
+            | Command::SelectDifferences
+            | Command::SyncPanels => self.panels.count() > 1,
             Command::InspectorLineNumbers
             | Command::InspectorWrap
             | Command::InspectorSource
@@ -126,7 +129,6 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         | Command::Compress7z
         | Command::CompressLocked => kept && app.has_targets(),
         Command::CopyTo => (real || tab.archive.is_some()) && app.has_targets(),
-        Command::OpenInNewTab => app.has_targets(),
         Command::RestoreTrash => place == Where::Trash && app.has_targets(),
         Command::OpenWith => real && chosen().any(|one| !one.is_folder()),
         Command::ExtractHere => {

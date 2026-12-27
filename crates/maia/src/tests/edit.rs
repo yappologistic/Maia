@@ -273,12 +273,20 @@ fn a_text_is_kept_when_the_session_ends() {
     assert!(stage.shows("“notes.txt” was not saved"));
     stage.click("ask/no");
     // Somebody else kept the computer from being shut down, and the text is saved after all.
+    let folder = stage.folder.path().join("state/unsaved");
+    std::fs::write(folder.join("notes.txt"), "the same file").unwrap();
     stage.app().finish();
-    assert_eq!(drafts(&stage).len(), 1, "not twice");
+    let same = ("notes.txt".to_owned(), "the same file".to_owned());
+    assert_eq!(drafts(&stage), [same], "it is never gone in between");
+    stage.press("ctrl home");
+    stage.write("y");
+    stage.app().finish();
+    let [(_, text)] = drafts(&stage).try_into().unwrap();
+    assert_eq!(text, "yxone lamp\ntwo lamps\n", "only the newest");
     stage.press("ctrl s");
     stage.app().finish();
     assert_eq!(drafts(&stage), []);
-    assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+    assert_eq!(on_disk(&stage), "yxone lamp\ntwo lamps\n");
 }
 
 #[test]

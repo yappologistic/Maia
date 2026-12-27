@@ -348,19 +348,6 @@ impl Launcher {
 
 static TRUE: std::sync::LazyLock<OsString> = std::sync::LazyLock::new(|| "true".into());
 
-impl Application {
-    /// One made of a command the person typed, with the codes a desktop entry has. Without any
-    /// the files go at the end.
-    pub fn from_command(command: &str) -> Self {
-        let name = command.split_whitespace().next().unwrap_or_default();
-        Self {
-            name: name.to_owned(),
-            exec: command.to_owned(),
-            ..Self::default()
-        }
-    }
-}
-
 /// Lets it go, with an environment that is its own business and not that of Maia's launch.
 fn run(tool: Tool, within: &Path, token: Option<&str>) -> Result<(), String> {
     // What an AppImage leaves behind for the program in it: a shell takes ARGV0 for its own.

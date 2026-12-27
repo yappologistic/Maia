@@ -244,6 +244,12 @@ impl<T: Finds> Finder<T> {
         finder
     }
 
+    /// The same with all that is typed chosen, so that typing takes its place.
+    pub fn all_chosen(mut self) -> Self {
+        (self.edit.anchor, self.edit.focus) = (0, self.edit.text.len());
+        self
+    }
+
     /// The key of its field.
     pub fn field() -> String {
         format!("{}/field", T::KEY)

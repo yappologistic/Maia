@@ -98,8 +98,7 @@ impl Fit {
 pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
-    let types_path = matches!(&app.underway.typing_path, Some((typed, _)) if *typed == id);
-    let filters = !types_path && (is_filtered(tab) || app.underway.filtering == Some(id));
+    let filters = is_filtered(tab) || app.underway.filtering == Some(id);
     let fit = Fit::new(rect.w, least(app, panel), is_list, filters);
     let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
@@ -132,7 +131,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .children(fit.up.then(up))
         .children(
             fit.path
-                .map(|room| rune::row().mx(4.0).child(path(app, panel, room))),
+                .map(|room| rune::row().mx(4.0).child(crumbs(app, panel, room))),
         )
         .child(rune::el().grow(1.0))
         .children(filter.map(|filter| filter.mr(6.0)))
@@ -164,30 +163,6 @@ fn view_button(app: &App, panel: &Panel) -> El {
             app.panels.focus(id);
             app.run(Command::QuickMenu, tx);
         })
-}
-
-/// The path of `panel`, or the field one types another in.
-fn path(app: &App, panel: &Panel, room: f32) -> El {
-    let id = panel.id;
-    let Some((_, edit)) = app
-        .underway
-        .typing_path
-        .as_ref()
-        .filter(|(typed, _)| *typed == id)
-    else {
-        return crumbs(app, panel, room);
-    };
-    TextField::new(&app.look, path_key(id), edit, "Path")
-        .bare()
-        .el(
-            |app: &mut App| match &mut app.underway.typing_path {
-                Some((_, edit)) => edit,
-                None => &mut app.input.nowhere,
-            },
-            |_: &mut App, _: &mut Tx| {},
-            move |app: &mut App, tx: &mut Tx| app.path_done(id, tx),
-        )
-        .w(room)
 }
 
 /// The field that filters the list of `panel`, with its buttons while it is `used`.
@@ -263,11 +238,6 @@ fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
 /// The key of the filter of a panel.
 pub fn filter_key(panel: u64) -> String {
     format!("filter/{panel}")
-}
-
-/// The key of the field a path is typed in.
-pub fn path_key(panel: u64) -> String {
-    format!("path/{panel}")
 }
 
 fn mode_icon(mode: Mode) -> &'static Icon {

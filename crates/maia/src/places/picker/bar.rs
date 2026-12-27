@@ -25,7 +25,6 @@ const MORE: f32 = 30.0;
 
 /// About how wide `text` is in the type of buttons. What is laid out by it is cut off in the
 /// worst case, not placed wrong.
-#[expect(clippy::cast_precision_loss, reason = "a label of some letters")]
 fn width(text: &str) -> f32 {
     text.chars().count() as f32 * 7.2
 }

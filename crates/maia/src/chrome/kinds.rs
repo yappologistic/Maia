@@ -128,11 +128,6 @@ pub(super) fn share(look: &Look, share: f32) -> El {
 fn slice(from: f32, to: f32) -> Vec<[f32; 2]> {
     /// Corners of a whole circle.
     const STEPS: f32 = 48.0;
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "forty-eight at most"
-    )]
     let steps = (((to - from) * STEPS).ceil() as u16).max(1);
     let point = |step: u16, radius: f32| {
         let turn = (from + (to - from) * f32::from(step) / f32::from(steps)) * TAU;

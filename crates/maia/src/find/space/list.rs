@@ -122,10 +122,6 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
         Some(size) => line(say::size(size), style::META, ink),
         None => spinner(look, 12.0, faint),
     };
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "it is written as whole percents"
-    )]
     let share = item.size.unwrap_or(0) as f32 / page.space.total().max(1) as f32;
     let number = |el: El, wide: f32| rune::row().w(wide).justify_end().child(el);
     let goes = if item.folder {
@@ -220,7 +216,6 @@ fn grew(look: &Look, page: &SpaceUsed, item: &Item, here: bool) -> Option<El> {
     let (then, now) = (page.space.earlier(item)?, item.size?);
     let c = &look.colors;
     let Inks { more: faint, .. } = look.colors.inks(here);
-    #[expect(clippy::cast_precision_loss, reason = "a bar is a few points long")]
     let long = |size: u64| size as f32 / page.space.peak().max(1) as f32 * BAR;
     let kept = long(then.min(now));
     let part = rune::el().h(4.0).radius(look.corner(2.0));

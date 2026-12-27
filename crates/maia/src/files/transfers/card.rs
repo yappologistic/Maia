@@ -223,7 +223,6 @@ pub fn waiting(look: &Look, job: &Job, place: Place) -> El {
         .children(size)
         .child(rune::row().gap(2.0).child(now).child(cancel(look, id)));
     match place.moving {
-        #[expect(clippy::cast_precision_loss, reason = "a line is not that long")]
         Some(by) => look
             .float(row, style::CONTROL)
             .offset(0.0, by as f32 * ROW)
@@ -236,7 +235,6 @@ pub fn waiting(look: &Look, job: &Job, place: Place) -> El {
 fn carried(app: &mut App, id: u64, place: Place, drag: &mut Drag) {
     let up = -place.at.cast_signed();
     let down = (place.of - 1 - place.at.min(place.of - 1)).cast_signed();
-    #[expect(clippy::cast_possible_truncation, reason = "it is held to the line")]
     let by = ((drag.dy / ROW).round() as isize).clamp(up, down);
     let (over, cancelled) = (drag.phase == Press::Up, drag.cancelled());
     if let Some(panel) = app.dialog_as::<Panel>() {
