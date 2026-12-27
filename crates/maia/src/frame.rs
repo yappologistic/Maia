@@ -27,7 +27,7 @@ pub struct Divider {
     /// What there is of it to take hold of.
     pub rect: Rect,
     /// Whether it lies between an upper and a lower part.
-    pub vertical: bool,
+    pub stacked: bool,
     /// Where the split begins, and how long it is, along the way the line moves.
     pub span: [f32; 2],
 }
@@ -122,12 +122,12 @@ impl Frame {
             }
             Tree::Split(split) => split,
         };
-        let long = if split.vertical { area.h } else { area.w };
-        let start = if split.vertical { area.y } else { area.x };
+        let long = if split.stacked { area.h } else { area.w };
+        let start = if split.stacked { area.y } else { area.x };
         let one = ((long - style::GAP).max(0.0) * split.ratio).round();
         let two = (long - style::GAP - one).max(0.0);
         let part = |from: f32, long: f32| {
-            if split.vertical {
+            if split.stacked {
                 Rect {
                     y: from,
                     h: long,
@@ -144,7 +144,7 @@ impl Frame {
         self.dividers.push(Divider {
             way: way.clone(),
             rect: part(start + one, style::GAP),
-            vertical: split.vertical,
+            stacked: split.stacked,
             span: [start, long],
         });
         for (second, from, long) in [(false, start, one), (true, start + one + style::GAP, two)] {
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(tops, [0.0, 0.0, three.y - STRIP], "tabs above their panels");
         assert_eq!(frame.dividers.len(), 2);
         assert_eq!(frame.dividers[1].way, [true]);
-        assert!(frame.dividers[1].vertical);
+        assert!(frame.dividers[1].stacked);
     }
 
     #[test]

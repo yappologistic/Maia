@@ -138,10 +138,10 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
 fn divider(app: &App, divider: &Divider) -> El {
     let c = &app.look.colors;
     let Rect { x, y, w, h } = divider.rect;
-    let (way, vertical, [start, long]) = (divider.way.clone(), divider.vertical, divider.span);
+    let (way, stacked, [start, long]) = (divider.way.clone(), divider.stacked, divider.span);
     let even = way.clone();
-    let half = if vertical { h } else { w } * 0.5;
-    let line = if vertical {
+    let half = if stacked { h } else { w } * 0.5;
+    let line = if stacked {
         rune::el().size(36.0, 3.0)
     } else {
         rune::el().size(3.0, 36.0)
@@ -152,7 +152,7 @@ fn divider(app: &App, divider: &Divider) -> El {
         .size(w, h)
         .center()
         .hover_group()
-        .cursor(if vertical {
+        .cursor(if stacked {
             Cursor::ResizeRow
         } else {
             Cursor::ResizeColumn
@@ -175,7 +175,7 @@ fn divider(app: &App, divider: &Divider) -> El {
                 return;
             }
             if drag.phase == Phase::Move {
-                let at = if vertical {
+                let at = if stacked {
                     drag.window_point()[1]
                 } else {
                     drag.window_point()[0]
