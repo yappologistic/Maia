@@ -51,7 +51,7 @@ fn tidy(root: &Path) -> ExitCode {
 
 /// Format, lints, tests and tidy, one after the other; stops at the first that fails.
 fn check(root: &Path) -> ExitCode {
-    const STEPS: [&[&str]; 6] = [
+    const STEPS: [&[&str]; 5] = [
         &["fmt", "--all", "--check"],
         &[
             "clippy",
@@ -65,7 +65,6 @@ fn check(root: &Path) -> ExitCode {
         // As it is released, without what only tests and pictures use.
         &["clippy", "--workspace", "--", "-D", "warnings"],
         &["test", "--workspace"],
-        &["test", "--workspace", "--doc"],
         &["xtask", "tidy"],
     ];
     for step in STEPS {
