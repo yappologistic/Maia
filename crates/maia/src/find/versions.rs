@@ -8,9 +8,9 @@ use std::sync::mpsc::Receiver;
 
 use maia_base::files::free_name;
 use maia_base::{mounts, paths, say, the_bin, time};
-use maia_find::versions::{Version, Versions, copy_name};
+use maia_find::versions::{Found, Version, Versions, copy_name};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Inks, Kind, hairline, icons, line, style, words};
+use maia_ui::{Button, Dialog as Sheet, Inks, Kind, Look, hairline, icons, line, style};
 use rune::{Cx, El, KeyEvent, Tx};
 
 use super::name_of;
@@ -94,6 +94,54 @@ impl Earlier {
         app.start(Task::PutBack { version, to }, Some(done));
         News::Close
     }
+
+    /// The versions with what is in the chosen one: beside them, or below in a narrow window.
+    fn list_and_preview(&self, app: &App, narrow: bool) -> El {
+        let look = &app.look;
+        let count = self.versions().len();
+        let list = rows_alone(app, LIST, count, self.at, |_, _| TWO, one);
+        let filling = |el: El| el.grow(1.0).shrink().min_w(0.0).min_h(0.0);
+        let shown = filling(rune::col())
+            .key("versions/preview")
+            .role("region")
+            .label("The version that is chosen")
+            .children(self.preview.as_ref().map(|preview| preview.view(app)));
+        if narrow {
+            let high = rows::high(count.min(3), TWO);
+            filling(rune::col())
+                .w_full()
+                .child(rune::col().w_full().h(high).child(list))
+                .child(hairline(look))
+                .child(shown.w_full())
+        } else {
+            filling(rune::row())
+                .w_full()
+                .items_stretch()
+                .child(rune::col().w(300.0).min_h(0.0).child(list))
+                .child(rune::el().w(1.0).fill(look.colors.line))
+                .child(shown)
+        }
+    }
+
+    fn foot(&self, look: &Look) -> [El; 3] {
+        let locked = self.search.found().and_then(Found::locked_note);
+        let into_place = concat!(
+            "Puts this version in place of the file, which goes to ",
+            the_bin!()
+        );
+        [
+            status(look, locked.unwrap_or_default()),
+            Button::new(look, "versions/copy", "Restore as Copy")
+                .help("Puts this version beside the file", Vec::new())
+                .on_press(rows::on(|it: &mut Self, app, _| it.restore(app, true)))
+                .el(),
+            Button::new(look, "versions/restore", "Restore")
+                .kind(Kind::Main)
+                .help(into_place, Vec::new())
+                .on_press(rows::on(|it: &mut Self, app, _| it.restore(app, false)))
+                .el(),
+        ]
+    }
 }
 
 /// When a version is from, as the person writes dates.
@@ -108,57 +156,12 @@ fn moment(version: &Version) -> i64 {
 impl Dialog for Earlier {
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
-        let c = &look.colors;
-        let count = self.versions().len();
-        let narrow = rows::wide(cx) < NARROW;
-        let found = self.search.found();
-        let body = match found {
+        let has_some = !self.versions().is_empty();
+        let body = match self.search.found() {
             None => rows::nothing_alone(LIST, nothing(look, "Looking in the snapshots…")),
-            Some(found) if count == 0 => {
-                let note = words(found.empty_note(), style::TEXT, c.quiet)
-                    .max_w(440.0)
-                    .align(rune::Align::Center);
-                let note = rune::row().w_full().py(40.0).px(24.0).center().child(note);
-                rows::nothing_alone(LIST, note)
-            }
-            Some(_) => {
-                let list = rows_alone(app, LIST, count, self.at, |_, _| TWO, one);
-                let shown = self.preview.as_ref().map(|preview| preview.view(app));
-                let shown = rune::col()
-                    .key("versions/preview")
-                    .role("region")
-                    .label("The version that is chosen")
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .min_h(0.0)
-                    .children(shown);
-                if narrow {
-                    let high = rows::high(count.min(3), TWO);
-                    rune::col()
-                        .w_full()
-                        .grow(1.0)
-                        .shrink()
-                        .min_h(0.0)
-                        .child(rune::col().w_full().h(high).child(list))
-                        .child(hairline(look))
-                        .child(shown.w_full())
-                } else {
-                    rune::row()
-                        .w_full()
-                        .grow(1.0)
-                        .shrink()
-                        .min_h(0.0)
-                        .items_stretch()
-                        .child(rune::col().w(300.0).min_h(0.0).child(list))
-                        .child(rune::el().w(1.0).fill(c.line))
-                        .child(shown)
-                }
-            }
+            Some(_) if has_some => self.list_and_preview(app, rows::wide(cx) < NARROW),
+            Some(found) => rows::nothing_alone(LIST, rows::nothing_long(look, &found.empty_note())),
         };
-        let locked = found
-            .filter(|_| count > 0)
-            .and_then(maia_find::versions::Found::locked_note);
         let mut sheet = Sheet::new(
             look,
             "versions",
@@ -168,25 +171,8 @@ impl Dialog for Earlier {
         .width(900.0)
         .flush()
         .body([hairline(look), body]);
-        if count > 0 {
-            sheet = sheet.height(620.0).foot([
-                status(look, locked.unwrap_or_default()),
-                Button::new(look, "versions/copy", "Restore as Copy")
-                    .help("Puts this version beside the file", Vec::new())
-                    .on_press(rows::on(|it: &mut Self, app, _| it.restore(app, true)))
-                    .el(),
-                Button::new(look, "versions/restore", "Restore")
-                    .kind(Kind::Main)
-                    .help(
-                        concat!(
-                            "Puts this version in place of the file, which goes to ",
-                            the_bin!()
-                        ),
-                        Vec::new(),
-                    )
-                    .on_press(rows::on(|it: &mut Self, app, _| it.restore(app, false)))
-                    .el(),
-            ]);
+        if has_some {
+            sheet = sheet.height(620.0).foot(self.foot(look));
         }
         sheet.el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }

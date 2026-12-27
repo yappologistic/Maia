@@ -307,10 +307,7 @@ impl Dialog for Builds {
             .flush()
             .body(bar.into_iter().chain([maia_ui::hairline(look), list]))
             .foot(self.foot(app, rows::wide(cx) < rows::NARROW))
-            .el(rows::on(|it: &mut Self, _, _| match it.ask.take() {
-                Some(_) => News::Some,
-                None => News::Close,
-            }))
+            .el(rows::on(|it: &mut Self, _, _| ask::close(&mut it.ask)))
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {

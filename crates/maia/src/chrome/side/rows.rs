@@ -3,6 +3,7 @@
 use maia_base::say;
 use maia_desktop::drives::Drive;
 use maia_desktop::network;
+use maia_theme::Inks;
 use maia_ui::{IconButton, Look, dot, found, icons, line, spinner, style};
 use rune::{Color, Current, Drag, El, Icon, Phase, Tx};
 
@@ -98,34 +99,12 @@ pub(super) fn row(app: &App, spot: &Spot<'_>, here: bool, wide: f32) -> El {
 fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let font = if here { style::LABEL } else { style::TEXT };
+    let high = if dress.second.is_some() { TALL } else { ROW };
     let mut inks = c.inks(false);
     if dress.faint {
         inks.name = c.quiet;
     }
-    let name = found(&spot.name, &spot.lit, font, inks)
-        .truncate()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0);
-    let high = if dress.second.is_some() { TALL } else { ROW };
-    let end = dress
-        .end
-        .map(|end| rune::row().my(-6.0).mr(-6.0).child(end));
-    let words = rune::col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(3.0)
-        .child(
-            rune::row()
-                .w_full()
-                .gap(4.0)
-                .items_center()
-                .child(name)
-                .children(end),
-        )
-        .children(dress.second);
+    let words = named(spot, inks, here, dress.end).children(dress.second);
     let mut row = rune::row()
         .key(spot.key.clone())
         .h((high * look.room).round())
@@ -156,24 +135,43 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     } else {
         asked.then_some(c.hover)
     };
-    let (go, aside, ask, key) = (
-        spot.goal.clone(),
-        spot.goal.clone(),
-        spot.goal.clone(),
-        spot.key.clone(),
-    );
-    look.answers(row, ground)
-        .on_press(move |app: &mut App, tx: &mut Tx| {
-            let apart = tx.mods().cmd;
-            app.go_to_goal(&go, if apart { Open::Apart } else { Open::Here });
-        })
-        .on_middle_press(move |app: &mut App, _: &mut Tx| app.go_to_goal(&aside, Open::Aside))
-        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
-            app.side_menu(&ask, tx);
-            if let Some(popup) = &mut app.over.popup {
-                popup.row = Some(key.clone());
-            }
-        })
+    led(look.answers(row, ground), spot)
+}
+
+/// The name of `spot`, with `end` at the end of its line, in a column for what is below it.
+fn named(spot: &Spot<'_>, inks: Inks, here: bool, end: Option<El>) -> El {
+    let font = if here { style::LABEL } else { style::TEXT };
+    let name = found(&spot.name, &spot.lit, font, inks)
+        .truncate()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    let end = end.map(|end| rune::row().my(-6.0).mr(-6.0).child(end));
+    let head = rune::row().w_full().gap(4.0).items_center();
+    rune::col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(3.0)
+        .child(head.child(name).children(end))
+}
+
+/// `row`, which leads where `spot` does: here, in another window or in another tab, and asks for
+/// its menu.
+fn led(row: El, spot: &Spot<'_>) -> El {
+    let (go, aside, ask) = (spot.goal.clone(), spot.goal.clone(), spot.goal.clone());
+    let key = spot.key.clone();
+    row.on_press(move |app: &mut App, tx: &mut Tx| {
+        let apart = tx.mods().cmd;
+        app.go_to_goal(&go, if apart { Open::Apart } else { Open::Here });
+    })
+    .on_middle_press(move |app: &mut App, _: &mut Tx| app.go_to_goal(&aside, Open::Aside))
+    .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
+        app.side_menu(&ask, tx);
+        if let Some(popup) = &mut app.over.popup {
+            popup.row = Some(key.clone());
+        }
+    })
 }
 
 fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {

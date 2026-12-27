@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use maia_ui::{line, style};
+use maia_ui::{Look, line, style};
 use rune::{El, Tx};
 
 use crate::app::App;
@@ -32,6 +32,38 @@ pub struct Card {
     pub is_chosen: bool,
 }
 
+impl Card {
+    /// The card, `wide` points wide, without what a press does.
+    fn el(self, look: &Look, key: String, wide: f32) -> El {
+        let c = &look.colors;
+        let (edge, line_color) = if self.is_chosen {
+            (2.0, c.accent)
+        } else {
+            (1.0, c.line)
+        };
+        let has_more = !self.about.is_empty();
+        let card = rune::col()
+            .key(key)
+            .w(wide)
+            .role("radio")
+            .label(if has_more {
+                format!("{}. {}", self.name, self.about)
+            } else {
+                self.name.to_owned()
+            })
+            .checked(self.is_chosen)
+            .focus_selected(self.is_chosen)
+            .radius(look.corner(style::MENU))
+            .border(edge, line_color);
+        let about = has_more.then(|| line(self.about, style::META, c.quiet));
+        let words = rune::col().w_full().px(12.0).py(8.0);
+        let words = words.child(line(self.name, style::LABEL, c.ink));
+        look.answers(card, None)
+            .child(self.picture.w_full().a11y_hidden())
+            .child(words.children(about))
+    }
+}
+
 /// Cards side by side, of which one is chosen. `point` gets the one that the hand is at, and
 /// nothing once it has left.
 pub fn choices(
@@ -43,8 +75,6 @@ pub fn choices(
     choose: impl Fn(&mut App, usize) + 'static,
     point: Option<fn(&mut App, Option<usize>)>,
 ) -> El {
-    let look = &app.look;
-    let c = &look.colors;
     let choose = Rc::new(choose);
     let count = cards.len();
     #[expect(
@@ -57,46 +87,15 @@ pub fn choices(
     let wide = ((room + GAP) / fit as f32 - GAP).floor();
     let cards = cards.into_iter().enumerate().map(|(at, card)| {
         let choose = Rc::clone(&choose);
-        let Card {
-            picture,
-            name,
-            about,
-            is_chosen: on,
-        } = card;
-        let card = rune::col()
-            .key(format!("{key}/{at}"))
-            .w(wide)
-            .role("radio")
-            .label(if about.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{name}. {about}")
-            })
-            .checked(on)
-            .focus_selected(on)
-            .radius(look.corner(style::MENU))
-            .border(
-                if on { 2.0 } else { 1.0 },
-                if on { c.accent } else { c.line },
-            );
-        let about = (!about.is_empty()).then(|| line(about, style::META, c.quiet));
-        let card = match point {
+        let card = card
+            .el(&app.look, format!("{key}/{at}"), wide)
+            .on_press(move |app: &mut App, _: &mut Tx| choose(app, at));
+        match point {
             Some(point) => card.on_hover_change(move |app: &mut App, over, _: &mut Tx| {
                 point(app, over.then_some(at));
             }),
             None => card,
-        };
-        look.answers(card, None)
-            .child(picture.w_full().a11y_hidden())
-            .child(
-                rune::col()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .child(line(name, style::LABEL, c.ink))
-                    .children(about),
-            )
-            .on_press(move |app: &mut App, _: &mut Tx| choose(app, at))
+        }
     });
     rune::row()
         .w_full()

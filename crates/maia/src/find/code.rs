@@ -391,6 +391,6 @@ impl Dialog for Code {
 
     #[cfg(test)]
     fn is_busy(&self) -> bool {
-        self.search.is_some() && !self.done
+        Self::is_busy(self)
     }
 }
