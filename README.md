@@ -101,6 +101,7 @@ with:
 | Recent git projects | Ctrl+Alt+P |
 | Rename, several at once | F2 |
 | Copy a path, quoted (right-click for it plain) | Ctrl+Shift+C |
+| The menu of what is chosen | Menu, Shift+F10 |
 | Undo, and its history | Ctrl+Z, Ctrl+Alt+Z |
 | Click anything by its letters | Ctrl+J |
 | Options | Ctrl+, |
@@ -109,7 +110,7 @@ The first start shows a short tour, and the first start after an update shows wh
 new; both are in the palette too. Opening a folder from another app while Maia runs
 adds a tab to that window.
 
-Options > System > Updates fetches a newer release, checks it
+On Linux, Options > System > Updates fetches a newer release, checks it
 against its checksum and runs it once before swapping it in; `maia --update` does the
 same. Maia never checks on its own. An install from the .deb, .rpm or pacman package gets the new
 package through your package manager, after your password; an AppImage replaces itself. Settings live in `~/.config/maia/config.json`.
@@ -120,7 +121,7 @@ Maia writes a line to `~/.local/state/maia/crash.log` when it crashes or cannot
 start, and shows a notification if it fails before the window opens. Run it from a
 terminal to see the same messages. Include that log when you report a problem.
 
-Phones, cameras and network shares open through GVFS. A phone that shows in the
+On Linux phones, cameras and network shares open through GVFS. A phone that shows in the
 sidebar but says it needs gvfs-mtp wants GVFS's MTP part (KDE Plasma doesn't install
 it): `gvfs-mtp` on Arch and Fedora, `gvfs-backends` on Debian, Ubuntu and openSUSE.
 Unlock the phone and choose File transfer when it asks what the USB connection is for.
