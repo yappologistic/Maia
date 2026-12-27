@@ -66,8 +66,9 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
     })
 }
 
-/// How many milliseconds are waited for a folder that cannot be moved. Whoever looks at new files,
-/// as programs against viruses do, keeps the folder they are in where it is for a moment.
+/// How many milliseconds are waited for a folder that cannot be moved or a file that cannot be
+/// replaced. Whoever looks at new files, as programs against viruses do, keeps them and the folder
+/// they are in where they are for a moment.
 const WAITS: [u64; 5] = [5, 15, 40, 80, 160];
 
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
@@ -77,17 +78,26 @@ pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
         done => return done,
     }
     let _aside = watch::aside(from);
-    let mut waits = WAITS.into_iter();
-    loop {
-        let error = match move_new(from, to) {
-            Err(error) if is_kept(&error) => error,
+    until_free(is_kept, || move_new(from, to))
+}
+
+/// Gives the file at `from` the name `to`, over what has it.
+pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    until_free(is_held, || std::fs::rename(from, to))
+}
+
+/// Does it again for as long as it fails because somebody has the file or folder.
+fn until_free(
+    is_kept: impl Fn(&io::Error) -> bool,
+    act: impl Fn() -> io::Result<()>,
+) -> io::Result<()> {
+    for wait in WAITS {
+        match act() {
+            Err(error) if is_kept(&error) => std::thread::sleep(Duration::from_millis(wait)),
             done => return done,
-        };
-        let Some(wait) = waits.next() else {
-            return Err(error);
-        };
-        std::thread::sleep(Duration::from_millis(wait));
+        }
     }
+    act()
 }
 
 /// Whether somebody has it open, or something in it.
@@ -390,6 +400,27 @@ mod tests {
         let path = real(&folder.join(".")).unwrap();
         assert!(path.is_absolute() && !path.to_str().unwrap().starts_with(r"\\?\"));
         assert!(real(&folder.join("nothing is called this")).is_err());
+    }
+
+    #[test]
+    fn a_file_that_somebody_looks_at_is_replaced_a_moment_later() {
+        let folder = std::env::temp_dir().join(format!("maia-over-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (new, old) = (folder.join("new"), folder.join("old"));
+        std::fs::write(&new, "new").unwrap();
+        std::fs::write(&old, "old").unwrap();
+        // As one that looks for viruses does: others may read it, and not take it away.
+        let looks = OpenOptions::new().read(true).share_mode(1).open(&old);
+        let looks = looks.unwrap();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                drop(looks);
+            });
+            rename_over(&new, &old).unwrap();
+        });
+        assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

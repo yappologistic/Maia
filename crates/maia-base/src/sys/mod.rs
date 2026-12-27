@@ -80,6 +80,7 @@ pub(crate) use system::watch;
 /// - `digest`: checksums, which elsewhere are what programs are for
 /// - `door`: a named pipe for one person, where sockets do not say who is there
 /// - `peer`: who is at the other end of a socket
+/// - `streams`: small notes that a disk keeps beside the content of a file
 pub mod own {
     #[cfg(not(target_os = "linux"))]
     pub use super::system::desktop;

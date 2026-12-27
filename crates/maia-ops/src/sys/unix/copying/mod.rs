@@ -115,7 +115,14 @@ fn permissions(to: BorrowedFd<'_>, rights: Rights, owned: bool) -> io::Result<()
     match fchmod(to, Mode::from_raw_mode(mode as _)) {
         // FAT and some network disks have no permissions of their own; every file there is as
         // the mount says, the new one too.
-        Err(Errno::PERM | Errno::OPNOTSUPP | Errno::NOSYS | Errno::INVAL) => Ok(()),
+        Err(error) if has_none(error) => Ok(()),
         done => Ok(done?),
     }
+}
+
+/// Whether the refusal to set permissions is that of a disk without them.
+fn has_none(error: Errno) -> bool {
+    // By its kind, as macOS has two numbers for what is not supported.
+    matches!(error, Errno::PERM | Errno::INVAL)
+        || io::Error::from(error).kind() == io::ErrorKind::Unsupported
 }

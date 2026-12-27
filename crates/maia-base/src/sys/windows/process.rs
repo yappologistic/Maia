@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_TEMPORARY;
@@ -55,22 +55,27 @@ impl Group {
         }
     }
 
-    /// Asks it to end, as Ctrl+C in its console would.
+    /// Asks it to end, as Ctrl+C in its console would. This process is on the same console for a
+    /// moment and gets the key too, which would end it.
     pub(crate) fn ask_to_end(&self) {
         /// A process has one console at a time.
         static CONSOLE: LazyLock<Mutex<()>> = LazyLock::new(Mutex::default);
         let _turn = lock(&CONSOLE);
         // SAFETY: the handler has the signature that is asked for and lives as long as the
-        // process. It takes the key for this process, which is on the same console for a moment.
+        // process.
         unsafe {
             if AttachConsole(self.process).is_err() {
                 return;
             }
-            if SetConsoleCtrlHandler(Some(ignore), true).is_ok() {
-                let _ = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
-                // It is delivered on a thread of its own, which has to find the handler.
-                std::thread::sleep(Duration::from_millis(20));
-                let _ = SetConsoleCtrlHandler(Some(ignore), false);
+            if SetConsoleCtrlHandler(Some(take_ours), true).is_ok() {
+                KEYS.fetch_add(1, Ordering::SeqCst);
+                if GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0).is_err() {
+                    KEYS.fetch_sub(1, Ordering::SeqCst);
+                }
+                // While one is still on its way there has to be somebody to take it.
+                if have_come(LATEST_KEY) {
+                    let _ = SetConsoleCtrlHandler(Some(take_ours), false);
+                }
             }
             let _ = FreeConsole();
         }
@@ -214,8 +219,32 @@ fn each_thread(members: &[Member], act: impl Fn(HANDLE) -> u32) {
     }
 }
 
-unsafe extern "system" fn ignore(_what: u32) -> BOOL {
-    true.into()
+/// How many times Ctrl+C is on its way to this process because we sent it.
+static KEYS: AtomicU32 = AtomicU32::new(0);
+/// How long one is waited for. It comes on a thread that the system starts for it, which takes a
+/// moment, and longer on a computer that has much to do.
+const LATEST_KEY: Duration = Duration::from_secs(2);
+
+/// Whether all of those keys have come, waiting `patience` for them.
+fn have_come(patience: Duration) -> bool {
+    let begun = Instant::now();
+    while KEYS.load(Ordering::SeqCst) > 0 {
+        if begun.elapsed() > patience {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
+/// Takes a Ctrl+C that we sent. Everything else is for whoever listens besides.
+unsafe extern "system" fn take_ours(what: u32) -> BOOL {
+    let one_less = |keys: u32| keys.checked_sub(1);
+    let is_ours = what == CTRL_C_EVENT
+        && KEYS
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
+            .is_ok();
+    is_ours.into()
 }
 
 /// A job that `child` is in, and that ends all in it when the last handle to it is closed: also
@@ -305,7 +334,9 @@ impl Drop for Given {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::time::{Duration, Instant};
+    use std::sync::atomic::AtomicBool;
+
+    use windows::Win32::System::Console::CTRL_CLOSE_EVENT;
 
     use super::*;
     use crate::tool::Tools;
@@ -332,6 +363,53 @@ mod tests {
         let said = String::from_utf8_lossy(&[ran.stdout, ran.stderr].concat()).into_owned();
         assert!(ran.status.success() && said.contains("1 passed"), "{said}");
         false
+    }
+
+    #[test]
+    fn a_key_of_ours_is_taken_however_late_and_no_other() {
+        if !is_without_console(
+            "sys::system::process::tests::a_key_of_ours_is_taken_however_late_and_no_other",
+        ) {
+            return;
+        }
+        // SAFETY: the function takes a number, and does nothing but count.
+        let is_taken = |what| unsafe { take_ours(what) }.as_bool();
+        assert!(!is_taken(CTRL_C_EVENT), "a person pressed it");
+        KEYS.store(1, Ordering::SeqCst);
+        assert!(!have_come(Duration::from_millis(40)));
+        assert!(!is_taken(CTRL_CLOSE_EVENT), "the console is closed");
+        assert!(is_taken(CTRL_C_EVENT));
+        assert!(have_come(Duration::ZERO) && !is_taken(CTRL_C_EVENT));
+    }
+
+    #[test]
+    fn we_stay_when_others_are_asked_to_end_on_a_busy_computer() {
+        if !is_without_console(
+            "sys::system::process::tests::we_stay_when_others_are_asked_to_end_on_a_busy_computer",
+        ) {
+            return;
+        }
+        let is_over = AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            for _ in 0..32 {
+                threads.spawn(|| {
+                    while !is_over.load(Ordering::Relaxed) {
+                        std::hint::spin_loop();
+                    }
+                });
+            }
+            for _ in 0..6 {
+                let ping = Tools::system().tool("ping").unwrap();
+                let ping = ping.args(["-n", "60", "127.0.0.1"]);
+                let ran = ping
+                    .gently(Duration::from_secs(5))
+                    .timeout(Duration::from_millis(400))
+                    .run();
+                assert_eq!(ran.unwrap_err().kind(), io::ErrorKind::TimedOut);
+            }
+            is_over.store(true, Ordering::Relaxed);
+        });
+        assert!(have_come(LATEST_KEY));
     }
 
     #[test]
