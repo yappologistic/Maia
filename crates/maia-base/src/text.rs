@@ -56,11 +56,6 @@ pub fn spelled(text: Cow<'_, str>, odd: impl Fn(char) -> bool) -> Cow<'_, str> {
     text.chars().map(written).collect::<String>().into()
 }
 
-/// The number of `letter`, to be shown in its place.
-pub fn named(letter: char) -> String {
-    format!("<U+{:04X}>", u32::from(letter))
-}
-
 /// What is searched for. ASCII letters match in either case, unless it was asked to be exact.
 #[derive(Clone, Debug)]
 pub struct Needle {
