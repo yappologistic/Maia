@@ -1,4 +1,5 @@
-//! The list of a panel: how its items are drawn, and what the pointer does to them.
+//! The list of a panel: how its items are drawn. What a click on one does is in [`crate::pointer`],
+//! and what a key does in [`crate::input`].
 
 pub mod band;
 mod bars;
