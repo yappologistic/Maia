@@ -45,6 +45,33 @@ pub fn from_seconds(seconds: i64) -> SystemTime {
     moment.unwrap_or(UNIX_EPOCH)
 }
 
+/// The number of a day of the calendar, counted from the first of January 1970. A month or a day
+/// that is out of range counts on from the start of the year or the month.
+///
+/// The year is counted from March, which puts the leap day at its end: then the months before it
+/// are of the same lengths every year. (After Howard Hinnant's days algorithms.)
+pub fn day_of(year: i64, month: i64, day: i64) -> i64 {
+    let since_march = month - 3;
+    let year = year + since_march.div_euclid(12);
+    let month = since_march.rem_euclid(12);
+    let (era, of_era) = (year.div_euclid(400), year.rem_euclid(400));
+    let of_year = (153 * month + 2) / 5 + day - 1;
+    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+}
+
+/// Year, month from 1 to 12 and day from 1 to 31 of the day with this number.
+pub fn from_day(day: i64) -> (i64, u32, u32) {
+    let day = day.saturating_add(719_468);
+    let (era, of_era) = (day.div_euclid(146_097), day.rem_euclid(146_097));
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = year + era * 400 + i64::from(month <= 2);
+    (year, month as u32, day as u32)
+}
+
 /// Seconds since 1970, now.
 pub fn now() -> i64 {
     seconds(SystemTime::now())
@@ -127,6 +154,21 @@ pub fn length(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_have_a_number_and_go_there_and_back() {
+        assert_eq!((day_of(1970, 1, 1), day_of(2026, 10, 12)), (0, 20_738));
+        assert_eq!(day_of(2024, 2, 30), day_of(2024, 3, 1));
+        assert_eq!(day_of(2025, 14, 1), day_of(2026, 2, 1));
+        assert_eq!(day_of(2025, 0, 31), day_of(2024, 12, 31));
+        for day in (-900_000..900_000).step_by(37) {
+            let (year, month, of_month) = from_day(day);
+            assert_eq!(day_of(year, month.into(), of_month.into()), day);
+            assert!((1..=12).contains(&month) && (1..=31).contains(&of_month));
+        }
+        assert_eq!(from_day(day_of(1900, 2, 28) + 1), (1900, 3, 1));
+        assert_eq!(from_day(day_of(2000, 2, 28) + 1), (2000, 2, 29));
+    }
 
     #[test]
     fn local_times_go_there_and_back() {

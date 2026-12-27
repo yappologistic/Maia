@@ -11,53 +11,17 @@ use windows::Win32::System::Time::{
 };
 use windows::core::PCWSTR;
 
-use crate::time::Local;
-
-/// Days from 1970 to a date of the calendar, after Howard Hinnant's `days_from_civil`. The day
-/// may be any number, and counts on from the start of the month.
-fn days(year: i64, month: i64, day: i64) -> i64 {
-    let (year, month) = (
-        year + (month - 1).div_euclid(12),
-        (month - 1).rem_euclid(12),
-    );
-    // Years that begin in March have the odd day at their end.
-    let (year, month) = if month < 2 {
-        (year - 1, month + 10)
-    } else {
-        (year, month - 2)
-    };
-    let era = year.div_euclid(400);
-    let of_era = year.rem_euclid(400);
-    let of_year = (153 * month + 2) / 5;
-    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year + day - 1 - 719_468
-}
-
-/// The date that is `days` after 1970, after `civil_from_days` of the same.
-fn date(days: i64) -> (i64, u16, u16) {
-    let days = days + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_era = days.rem_euclid(146_097);
-    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year + year / 4 - year / 100);
-    let month = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * month + 2) / 5 + 1;
-    let (month, later) = if month < 10 {
-        (month + 3, 0)
-    } else {
-        (month - 9, 1)
-    };
-    (year + era * 400 + later, month as u16, day as u16)
-}
+use crate::time::{Local, day_of, from_day};
 
 /// A moment in the parts of the system, which knows the years 1601 to 30827.
 fn parts(seconds: i64) -> Option<SYSTEMTIME> {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    let (year, month, day) = date(days);
+    let (year, month, day) = from_day(days);
     (1601..=30_827).contains(&year).then(|| SYSTEMTIME {
         wYear: year as u16,
-        wMonth: month,
+        wMonth: month as u16,
         wDayOfWeek: (days + 4).rem_euclid(7) as u16,
-        wDay: day,
+        wDay: day as u16,
         wHour: (rest / 3600) as u16,
         wMinute: (rest / 60 % 60) as u16,
         wSecond: (rest % 60) as u16,
@@ -66,7 +30,7 @@ fn parts(seconds: i64) -> Option<SYSTEMTIME> {
 }
 
 fn seconds(parts: &SYSTEMTIME) -> i64 {
-    let day = days(parts.wYear.into(), parts.wMonth.into(), parts.wDay.into());
+    let day = day_of(parts.wYear.into(), parts.wMonth.into(), parts.wDay.into());
     let hours = i64::from(parts.wHour) * 3600 + i64::from(parts.wMinute) * 60;
     day * 86_400 + hours + i64::from(parts.wSecond)
 }
@@ -113,7 +77,7 @@ pub(crate) fn local(at: i64) -> Local {
 
 pub(crate) fn from_local(given: [i32; 6]) -> Option<i64> {
     let [year, month, day, hour, minute, second] = given.map(i64::from);
-    let wall = days(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
+    let wall = day_of(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
     // As far from Greenwich as at that moment, which the first guess is a few hours from.
     let offset = |at: i64| Some(seconds(&on_the_wall(at)?) - at);
     let guess = wall - offset(wall)?;
@@ -205,8 +169,8 @@ fn field(at: &SYSTEMTIME, now: i64, which: char, bare: bool) -> Option<String> {
         'H' => two(at.wHour),
         'I' => two(of_twelve),
         'j' => {
-            let first = days(at.wYear.into(), 1, 1);
-            let day = days(at.wYear.into(), at.wMonth.into(), at.wDay.into()) - first + 1;
+            let first = day_of(at.wYear.into(), 1, 1);
+            let day = day_of(at.wYear.into(), at.wMonth.into(), at.wDay.into()) - first + 1;
             if bare {
                 day.to_string()
             } else {
@@ -244,19 +208,6 @@ fn field(at: &SYSTEMTIME, now: i64, which: char, bare: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn days_and_dates_are_each_others_opposite() {
-        assert_eq!(days(1970, 1, 1), 0);
-        assert_eq!(days(2000, 3, 1), 11_017);
-        for day in (-200_000..200_000).step_by(17) {
-            let (year, month, of_month) = date(day);
-            assert_eq!(days(year, month.into(), of_month.into()), day);
-        }
-        // What is out of range carries over.
-        assert_eq!(days(2026, 13, 1), days(2027, 1, 1));
-        assert_eq!(days(2026, 1, 0), days(2025, 12, 31));
-    }
 
     #[test]
     fn patterns_are_written_as_everywhere() {
