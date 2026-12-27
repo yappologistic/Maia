@@ -145,9 +145,11 @@ fn a_drag_over_boxes_goes_past_the_heads_of_groups() {
 
 /// How much of the box of `name` is seen.
 fn seen(stage: &Stage, name: &str) -> f32 {
-    let of_it = format!("/{}/", stage.item(name));
+    let item = stage.item(name);
     let all = stage.window.elements();
-    let mut boxes = all.iter().filter(|el| el.path.contains(&of_it));
+    let row = all.iter().find(|el| el.key.as_ref() == Some(&item));
+    let row = &row.expect("it is drawn").path;
+    let mut boxes = all.iter().filter(|el| el.path.starts_with(row));
     let mark = boxes.find(|el| el.key.as_deref() == Some("box"));
     mark.expect("it has a box").opacity
 }

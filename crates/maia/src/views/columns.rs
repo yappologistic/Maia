@@ -425,10 +425,9 @@ impl App {
                 continue;
             };
             side.due = false;
-            tx.scroll_into_view_in(
-                column_key(number, &side.tab.path),
-                list::item_key(side.tab.id, leads),
-            );
+            let column = column_key(number, &side.tab.path);
+            let row = list::item_key(&column, leads);
+            tx.scroll_into_view_in(column, row);
         }
         strip.laid.0 = strip.way.len() + 1 + usize::from(strip.ahead.is_some());
         let (count, wide) = strip.laid;

@@ -9,7 +9,7 @@ use rune::{Align, El, ScrollSpec, Tx};
 
 use super::{
     Flow, Laid, Line, Mode, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
-    sign_of, tells_what_is_seen,
+    key, sign_of, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::inspect::hand;
@@ -209,7 +209,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     });
     let picture = sign_of(app, tab, id, &item, size);
     let body = rune::col()
-        .key(item_key(tab.id, id))
+        .key(item_key(&key(tab), id))
         .size(wide, high)
         .px(INSIDE)
         .pt(INSIDE)

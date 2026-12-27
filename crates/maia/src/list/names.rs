@@ -8,7 +8,7 @@ use rune::{Cursor, El, Tx, WheelEvent};
 
 use super::named::named;
 use super::{
-    Flow, Laid, Line, Sizes, Ways, handled, heading, item_key, keeps_place, tells_what_is_seen,
+    Flow, Laid, Line, Sizes, Ways, handled, heading, item_key, keeps_place, key, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::panel::Panel;
@@ -89,7 +89,7 @@ pub(super) fn names(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             let Some(tab) = app.tab_of(id).filter(|_| way) else {
                 return false;
             };
-            tx.scroll_to_instant(super::key(tab), (tab.scroll - wheel.dy).max(0.0), 0.0);
+            tx.scroll_to_instant(key(tab), (tab.scroll - wheel.dy).max(0.0), 0.0);
             tx.live_only();
             true
         });
@@ -155,7 +155,7 @@ fn name(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let chosen = tab.choice.marks.has(id);
     let inks = c.inks(chosen);
     let row = rune::row()
-        .key(item_key(tab.id, id))
+        .key(item_key(&key(tab), id))
         .h(high)
         .w_full()
         .px(8.0)
