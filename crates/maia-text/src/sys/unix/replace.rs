@@ -15,7 +15,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
-use crate::edit::{Anyway, Doubt, Unsaved};
+use crate::edit::{Doubt, Unsaved};
 
 /// A new file, written and on the disk, that is not yet in its place.
 pub(crate) struct Replacement {
@@ -39,7 +39,7 @@ pub(crate) struct Old {
 
 impl Replacement {
     /// Writes `bytes` beside `target`, with the owner, permissions and attributes that has.
-    pub(crate) fn write(target: &Path, bytes: &[u8], anyway: Anyway) -> Result<Self, Unsaved> {
+    pub(crate) fn write(target: &Path, bytes: &[u8], agreed: &[Doubt]) -> Result<Self, Unsaved> {
         let (at, name) = target
             .parent()
             .zip(target.file_name())
@@ -54,7 +54,11 @@ impl Replacement {
             Err(Errno::NOENT) => None,
             Err(error) => return Err(io::Error::from(error).into()),
         };
-        let (part, file) = create_beside(&folder)?;
+        // Without an old one it is a file as any other, which others may read when the person has
+        // it so. Else it is closed to them until it has the permissions of the old one.
+        let mode = if old.is_some() { 0o600 } else { 0o666 };
+        let made = create_beside(&folder, Mode::from_raw_mode(mode));
+        let (part, file) = made.map_err(Unsaved::beside)?;
         let new = Self {
             folder,
             at: at.to_owned(),
@@ -65,20 +69,20 @@ impl Replacement {
         };
         if let Some(old) = old {
             let about = fstat(&old).map_err(io::Error::from)?;
-            if anyway == Anyway::No && about.st_nlink > 1 {
-                return Err(Unsaved::Ask(Doubt::OtherNames));
+            if about.st_mode & 0o222 == 0 {
+                return Err(Unsaved::ReadOnly);
             }
-            new.take_after(&old, &about, anyway)?;
-        } else {
-            // Gone meanwhile, and wanted all the same: a file as any other.
-            fchmod(&new.file, Mode::from_raw_mode(0o644)).map_err(io::Error::from)?;
+            if about.st_nlink > 1 {
+                Doubt::OtherNames.unless(agreed)?;
+            }
+            new.take_after(&old, &about, agreed)?;
         }
         (&new.file).write_all(bytes)?;
         new.file.sync_all()?;
         Ok(new)
     }
 
-    fn take_after(&self, old: &File, about: &Stat, anyway: Anyway) -> Result<(), Unsaved> {
+    fn take_after(&self, old: &File, about: &Stat, agreed: &[Doubt]) -> Result<(), Unsaved> {
         let new = fstat(&self.file).map_err(io::Error::from)?;
         let mut mode = Mode::from_raw_mode(about.st_mode & 0o7777);
         let mut which = Attributes::All;
@@ -86,9 +90,7 @@ impl Replacement {
             let owner = (new.st_uid != about.st_uid).then_some(Uid::from_raw(about.st_uid));
             let group = Some(Gid::from_raw(about.st_gid));
             if fchown(&self.file, owner, group).is_err() {
-                if anyway == Anyway::No {
-                    return Err(Unsaved::Ask(Doubt::Owner));
-                }
+                Doubt::Owner.unless(agreed)?;
                 // What the old group was allowed is not given to another one, and nobody gets a
                 // program that runs with the rights of someone else.
                 mode &= Mode::from_raw_mode(0o707);
@@ -123,7 +125,7 @@ impl Replacement {
             break;
         }
         if let Some(error) = failed {
-            return Err(error.into());
+            return Err(immovable(error));
         }
         let (folder, target) = (&self.folder, &self.target);
         // After a swap, the part is in its place, and its name is that of the old one.
@@ -206,6 +208,16 @@ impl Old {
     }
 }
 
+/// Why the old file does not make room.
+fn immovable(error: Errno) -> io::Error {
+    if error == Errno::BUSY {
+        // As with a file that is given to a container.
+        let why = "Another file is mounted in its place, so no new one can take it";
+        return io::Error::other(why);
+    }
+    error.into()
+}
+
 /// The old file could not go back to its place: its name, which is a hidden one, is said.
 fn stuck(name: &OsStr, error: Errno) -> io::Error {
     let (name, error) = (name.to_string_lossy(), say::error(&io::Error::from(error)));
@@ -221,11 +233,9 @@ impl Drop for Old {
     }
 }
 
-/// A new, hidden file that only its owner can read until it has the permissions of
-/// the old one.
-fn create_beside(folder: &OwnedFd) -> io::Result<(OsString, File)> {
+/// A new, hidden file.
+fn create_beside(folder: &OwnedFd, mode: Mode) -> io::Result<(OsString, File)> {
     let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mode = Mode::from_raw_mode(0o600);
     // The name may be as long as names can be already, so it is not made part of the new one.
     for number in 0..1000 {
         let part = OsString::from(format!(".maia-{}-{number}.part", std::process::id()));
@@ -248,13 +258,32 @@ mod tests {
     use super::*;
     use crate::testing::Folder;
 
+    #[test]
+    fn a_file_that_is_gone_is_made_as_any_other() {
+        let folder = Folder::new();
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        let usual = mode(&folder.file("usual", ""));
+        let new = Replacement::write(&folder.at("gone"), b"two\n", &[]).unwrap();
+        assert!(new.put_in_place().unwrap().is_none());
+        assert_eq!(mode(&folder.at("gone")), usual);
+    }
+
+    #[test]
+    fn what_stands_in_the_way_is_said() {
+        let denied = Unsaved::beside(Errno::ACCESS.into());
+        assert!(matches!(denied, Unsaved::Folder));
+        let full = Unsaved::beside(Errno::NOSPC.into());
+        assert!(matches!(full, Unsaved::Failed(_)));
+        assert!(immovable(Errno::BUSY).to_string().contains("mounted"));
+    }
+
     /// File systems differ in what they know. By none of the ways may the old file be lost.
     #[test]
     fn the_old_file_is_there_until_it_is_let_go() {
         let folder = Folder::new();
         for way in [Way::Swap, Way::Link, Way::Move] {
             let path = folder.file("a.txt", "one\n");
-            let new = || Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+            let new = || Replacement::write(&path, b"two\n", &[]).unwrap();
             let text = |path: &Path| fs::read_to_string(path).unwrap();
             let old = new().put_by(&[way]).unwrap().expect("the old one");
             assert_eq!(
@@ -281,7 +310,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o741)).unwrap();
         let has_tags = setxattr(&path, "user.xdg.tags", b"work", XattrFlags::empty()).is_ok();
         let before = fs::metadata(&path).unwrap();
-        let new = Replacement::write(&path, b"echo a\n", Anyway::No).unwrap();
+        let new = Replacement::write(&path, b"echo a\n", &[]).unwrap();
         drop(new.put_in_place().unwrap());
         let after = fs::metadata(&path).unwrap();
         assert_eq!(after.mode() & 0o7777, 0o741);
@@ -307,7 +336,7 @@ mod tests {
         let Some(size) = sizes.into_iter().find(fits) else {
             return;
         };
-        let new = Replacement::write(&path, b"two\n", Anyway::No).unwrap();
+        let new = Replacement::write(&path, b"two\n", &[]).unwrap();
         drop(new.put_in_place().unwrap());
         let mut value = vec![0_u8; size + 1];
         assert_eq!(getxattr(&path, name, &mut value[..]), Ok(size));

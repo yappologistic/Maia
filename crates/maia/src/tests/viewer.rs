@@ -43,8 +43,7 @@ fn the_pictures_of_a_list_are_gone_through() {
     assert!(stage.shows("3 / 3"));
     // Also when nothing was over the picture any more, and with one movement.
     stage.window.pointer_move(x, y / 2.0);
-    std::thread::sleep(std::time::Duration::from_millis(2100));
-    stage.rest();
+    leave_alone(&mut stage);
     stage.window.pointer_move(x, y);
     stage.rest();
     stage.click("viewer/small/1");
@@ -57,6 +56,48 @@ fn the_pictures_of_a_list_are_gone_through() {
     stage.press("escape");
     assert!(!is_open(&mut stage));
     assert_eq!(stage.chosen(), ["a.jpg"], "the list is at the last one");
+}
+
+/// Nobody does anything until what lies over the picture is gone.
+fn leave_alone(stage: &mut Stage) {
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    stage.rest();
+}
+
+#[test]
+fn a_button_stays_under_the_pointer() {
+    let mut stage = viewing();
+    stage.press("home");
+    let on = stage.called("button", "Next picture");
+    stage.click(&on);
+    assert!(stage.shows("2 / 3"));
+    leave_alone(&mut stage);
+    // Pressed again without a movement.
+    let (x, y) = stage.at(&on);
+    stage.window.pointer_down(x, y);
+    stage.window.pointer_up(x, y);
+    stage.rest();
+    assert!(stage.shows("3 / 3"));
+}
+
+#[test]
+fn the_row_comes_also_where_the_line_between_two_pictures_is() {
+    let mut stage = viewing();
+    stage.press("w");
+    stage.press("right");
+    for _ in 0..12 {
+        stage.press("plus");
+    }
+    assert!(stage.shows("3 / 3"));
+    leave_alone(&mut stage);
+    let (x, _) = stage.at("viewer/line");
+    let (_, y) = stage.at("viewer/strip");
+    stage.window.pointer_move(x, y);
+    stage.rest();
+    stage.window.pointer_down(x, y);
+    stage.window.pointer_up(x, y);
+    stage.rest();
+    assert!(stage.shows("2 / 3"), "the one in the middle is there");
 }
 
 #[test]

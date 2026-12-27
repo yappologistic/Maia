@@ -20,6 +20,9 @@ use crate::sys::replace::Replacement;
 /// The largest file that is edited here, in bytes. In a longer one, typing would lag.
 pub const LARGEST: u64 = 256 << 10;
 
+/// Said of a file that nobody may write to.
+const READ_ONLY: &str = "It is read-only";
+
 /// How the lines of a file end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Breaks {
@@ -50,6 +53,8 @@ pub struct Edit {
 pub enum Refused {
     /// It has more than [`LARGEST`] bytes.
     TooLarge,
+    /// It may not be written to by anybody.
+    ReadOnly,
     /// Some of it is not text, and would not come back as it is.
     NotText,
     /// It cannot be read, or is no file.
@@ -60,6 +65,7 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLarge => f.write_str("Too large to edit here"),
+            Self::ReadOnly => f.write_str(READ_ONLY),
             Self::NotText => f.write_str("Not everything in it is text"),
             Self::Unreadable(error) => f.write_str(&say::error(error)),
         }
@@ -80,11 +86,15 @@ pub enum Before {
 /// Why a file was not saved. It is as it was in every case.
 #[derive(Debug)]
 pub enum Unsaved {
-    /// Saving would do something nobody may expect. Asked and agreed to, it can be saved with
-    /// [`Anyway::Yes`].
+    /// Saving would do something nobody may expect. It can be saved once the person has agreed to
+    /// that.
     Ask(Doubt),
     /// The encoding of the file does not have this character.
     Character(char, Encoding),
+    /// It may not be written to by anybody.
+    ReadOnly,
+    /// Its folder may not be written to, where the new file would have to be made.
+    Folder,
     /// It did not work.
     Failed(io::Error),
 }
@@ -111,6 +121,10 @@ impl fmt::Display for Unsaved {
             Self::Character(character, encoding) => {
                 write!(f, "The file is in {encoding}, which has no “{character}”")
             }
+            Self::ReadOnly => f.write_str(READ_ONLY),
+            Self::Folder => f.write_str(
+                "A text is saved as a new file that takes the place of the old one, and new files can't be made in this folder",
+            ),
             Self::Failed(error) => f.write_str(&say::error(error)),
         }
     }
@@ -122,14 +136,25 @@ impl From<io::Error> for Unsaved {
     }
 }
 
-/// Whether to save in spite of a [`Doubt`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Anyway {
-    /// Not without asking.
-    #[default]
-    No,
-    /// The person agreed.
-    Yes,
+impl Doubt {
+    /// Asks, unless this is among what the person `agreed` to.
+    pub(crate) fn unless(self, agreed: &[Self]) -> Result<(), Unsaved> {
+        if agreed.contains(&self) {
+            Ok(())
+        } else {
+            Err(Unsaved::Ask(self))
+        }
+    }
+}
+
+impl Unsaved {
+    /// Why no new file could be made beside the old one.
+    pub(crate) fn beside(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::PermissionDenied => Self::Folder,
+            _ => Self::Failed(error),
+        }
+    }
 }
 
 impl Edit {
@@ -138,6 +163,10 @@ impl Edit {
         let target = paths::real(path).map_err(Refused::Unreadable)?;
         let missing = || Refused::Unreadable(io::ErrorKind::InvalidInput.into());
         let file = open_plain(&target).ok_or_else(missing)?;
+        let about = file.metadata().map_err(Refused::Unreadable)?;
+        if about.permissions().readonly() {
+            return Err(Refused::ReadOnly);
+        }
         let mut bytes = Vec::new();
         // One that grows while it is read is not read without end.
         file.take(LARGEST + 1)
@@ -184,8 +213,14 @@ impl Edit {
         &self.saved
     }
 
+    /// What the file is to have for `text`. In UTF-8 when its encoding does not have all of it.
+    pub fn draft(&self, text: &str) -> Vec<u8> {
+        self.bytes(text).unwrap_or_else(|_| text.into())
+    }
+
     /// Puts `text` in place of what the file has. The new file is written beside it and takes its
     /// place in one step, so that whoever reads it finds the old text or the new one, whole.
+    /// `agreed` is what the person was asked about it and said yes to.
     ///
     /// What somebody else wrote is first given to `keep`, to put it in the trash: where it is now,
     /// and where it was. An error of the kind `Unsupported` means that there can be no trash, and
@@ -195,15 +230,15 @@ impl Edit {
     pub fn save(
         &mut self,
         text: &str,
-        anyway: Anyway,
+        agreed: &[Doubt],
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
         let bytes = self.bytes(text)?;
-        if anyway == Anyway::No && self.changed_since() {
-            return Err(Unsaved::Ask(Doubt::Changed));
+        if self.changed_since() {
+            Doubt::Changed.unless(agreed)?;
         }
-        let new = Replacement::write(&self.target, &bytes, anyway)?;
-        let before = self.put_in_place(new, anyway, keep)?;
+        let new = Replacement::write(&self.target, &bytes, agreed)?;
+        let before = self.put_in_place(new, agreed, keep)?;
         text.clone_into(&mut self.saved);
         Ok(before)
     }
@@ -211,16 +246,16 @@ impl Edit {
     fn put_in_place(
         &mut self,
         new: Replacement,
-        anyway: Anyway,
+        agreed: &[Doubt],
         keep: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<Before, Unsaved> {
         let mut before = Before::Nothing;
         if let Some(old) = new.put_in_place()? {
             let is_known = self.is_known(&old.path());
             // Someone may have written it in the last moment. Then theirs goes back.
-            if anyway == Anyway::No && !is_known {
+            if !is_known && let Err(asks) = Doubt::Changed.unless(agreed) {
                 old.put_back()?;
-                return Err(Unsaved::Ask(Doubt::Changed));
+                return Err(asks);
             }
             if !self.is_ours || !is_known {
                 before = match keep(&old.path(), &self.target) {
