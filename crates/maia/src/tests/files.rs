@@ -62,6 +62,27 @@ fn rename_pressed_again_chooses_the_next_part_of_the_name() {
     assert_eq!([chosen(), chosen(), chosen()], ["b", "b.txt", "txt"]);
 }
 
+/// Going elsewhere takes the name. What was gone to stays chosen, in this list and in the other.
+#[test]
+fn a_press_elsewhere_takes_the_name_and_keeps_what_was_pressed() {
+    let mut stage = Stage::sized((1600.0, 1000.0), &["a.txt", "b.txt"]);
+    stage.click(&stage.item("a.txt"));
+    stage.run(Command::Rename);
+    stage.write("c");
+    stage.click(&stage.item("b.txt"));
+    stage.comes_to("the new name", |stage| stage.names() == ["b.txt", "c.txt"]);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+    stage.run(Command::SplitRight);
+    let left = stage.item("b.txt");
+    stage.run(Command::FocusNextPanel);
+    stage.click(&stage.item("c.txt"));
+    stage.run(Command::Rename);
+    stage.write("d");
+    stage.click(&left);
+    stage.comes_to("the new name", |stage| stage.names() == ["b.txt", "d.txt"]);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}
+
 /// It is of a kind that opens, and typing leaves that to it.
 #[test]
 fn a_new_file_keeps_its_extension_when_it_is_named() {
