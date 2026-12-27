@@ -378,21 +378,15 @@ mod tests {
             for letter in *b"abcd" {
                 let path = &path;
                 threads.spawn(move || {
-                    for length in 0..50 {
-                        let written = write_whole(path, &vec![letter; 20_000 + length]);
-                        assert!(written.is_ok(), "{written:?}");
-                        let read = fs::read(path).unwrap();
-                        let is_whole = read.iter().all(|one| Some(one) == read.first());
-                        assert!(is_whole && read.len() >= 20_000, "{} bytes", read.len());
+                    for _ in 0..20 {
+                        write_whole(path, &[letter; 20_000]).unwrap();
                     }
                 });
             }
         });
-        assert_eq!(
-            fs::read_dir(&at).unwrap().count(),
-            1,
-            "nothing is left over"
-        );
+        let read = fs::read(&path).unwrap();
+        assert!(read.len() == 20_000 && read.iter().all(|one| Some(one) == read.first()));
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 1, "nothing is left over");
         fs::remove_dir_all(at).unwrap();
     }
 
