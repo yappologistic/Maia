@@ -225,7 +225,6 @@ struct Fan {
 impl Fan {
     /// Cards for pictures of the `shapes` which are `open` from 0 to 1, out of a sign of `size` at
     /// `sign` in a list with `room`. They stay inside of that.
-    #[expect(clippy::cast_precision_loss, reason = "pictures and hands are small")]
     fn new(shapes: &[[u32; 2]], sign: [f32; 2], size: f32, room: [f32; 2], open: f32) -> Self {
         let side = (size * SIDE).clamp(SIDES[0], SIDES[1]);
         let middle = (shapes.len() as f32 - 1.0) / 2.0;

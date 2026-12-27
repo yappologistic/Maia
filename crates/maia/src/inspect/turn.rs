@@ -2,7 +2,7 @@
 //! elsewhere, and shows what came of it.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -50,10 +50,12 @@ pub struct Inspect {
     pub(super) leads: Vec<(Id, Receiver<Option<Destination>>)>,
     /// A file that is opened to be edited, with its panel and its name.
     pub(super) opening: Option<Opening>,
+    /// What is typed before that is there.
+    pub(super) held: Option<super::edit::Held>,
     /// Edits whose panel was closed while something in them was not saved.
     pub(super) strays: Vec<(Id, Inspector)>,
-    /// Where this window has kept texts that were not saved when it had to end.
-    pub(super) drafts: Vec<PathBuf>,
+    /// Texts that this window has kept as they were not saved when it had to end.
+    pub(super) drafts: Vec<super::edit::Draft>,
     /// The README of what each panel lists.
     pub(super) readmes: HashMap<Id, super::readme::Readme>,
     /// The pictures that come out of the folder under the pointer.
@@ -102,7 +104,7 @@ pub struct Inspector {
     /// What is typed into its fields.
     typed: Typed,
     /// What it is to do.
-    wish: Option<Wish>,
+    pub(super) wish: Option<Wish>,
     /// What is shown now.
     pub now: Option<Now>,
     /// What will be shown.
@@ -164,6 +166,7 @@ impl Inspect {
             nothing: Typed::default(),
             leads: Vec::new(),
             opening: None,
+            held: None,
             strays: Vec::new(),
             drafts: Vec::new(),
             readmes: HashMap::new(),

@@ -227,14 +227,32 @@ pub fn load_json<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
     }
 }
 
-/// Copies the file at `path` beside itself, whole or not at all, and says where to.
 fn keep_aside(path: &Path) -> io::Result<PathBuf> {
-    let mut damaged = open_plain(path).ok_or(io::ErrorKind::NotFound)?;
-    let mut aside = path.as_os_str().to_owned();
-    aside.push(".bak");
-    let aside = PathBuf::from(aside);
-    make_whole(&aside, |copy| io::copy(&mut damaged, copy).map(drop))?;
+    let aside = ending_in(path, ".bak");
+    copy_whole(path, &aside)?;
     Ok(aside)
+}
+
+/// Copies the file at `path` beside itself, with `ending` after its name, unless such a copy is
+/// there. A file that is not there needs none.
+pub fn keep_once(path: &Path, ending: &str) -> io::Result<()> {
+    let aside = ending_in(path, ending);
+    if aside.exists() || !path.exists() {
+        return Ok(());
+    }
+    copy_whole(path, &aside)
+}
+
+fn ending_in(path: &Path, ending: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ending);
+    name.into()
+}
+
+/// Copies a file of ours, whole or not at all.
+fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
+    let mut from = open_plain(from).ok_or(io::ErrorKind::NotFound)?;
+    make_whole(to, |copy| io::copy(&mut from, copy).map(drop))
 }
 
 /// A name for `name` in `folder` that nothing there has: "name (1).ext", "name (2).ext".
@@ -503,6 +521,20 @@ mod tests {
         save_json(&path, &vec![1_u8]).unwrap();
         assert_eq!(fs::read_to_string(&aside).unwrap(), "{oops");
         assert!(matches!(load_json::<Vec<u8>>(&path), Loaded::Read(v) if v == [1]));
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_is_kept_once_stays_the_first() {
+        let at = folder("once");
+        let path = at.join("x.json");
+        keep_once(&path, ".first").unwrap();
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 0);
+        for text in ["one", "two"] {
+            fs::write(&path, text).unwrap();
+            keep_once(&path, ".first").unwrap();
+        }
+        assert_eq!(fs::read_to_string(at.join("x.json.first")).unwrap(), "one");
         fs::remove_dir_all(at).unwrap();
     }
 

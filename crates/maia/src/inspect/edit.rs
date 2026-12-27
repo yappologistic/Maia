@@ -1,6 +1,7 @@
 //! Changing a small text file in its preview.
 
 mod drafts;
+mod held;
 mod leave;
 
 use std::ffi::OsStr;
@@ -17,6 +18,8 @@ use maia_ui::{Button, Kind, TextField, dot, hairline, line, style};
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{CodeEditor, IndentStyle};
 
+pub(super) use drafts::Draft;
+
 use super::bar;
 use super::code::Colours;
 use super::kit;
@@ -27,6 +30,8 @@ use crate::app::App;
 use crate::panels::Id;
 use crate::popup::Lines;
 use crate::writes::Written;
+
+pub(super) use held::Held;
 
 /// The height of the row with what comes in place of what is found.
 const ROW: f32 = 40.0;
@@ -288,15 +293,21 @@ impl Editing {
                 app.with_editing(id, |editing, app| editing.replace(app, id, false));
             },
         );
-        rune::row()
-            .size(at.size[0], ROW)
-            .px(8.0)
-            .pb(8.0)
-            .gap(6.0)
+        let line = || rune::row().w(at.size[0]).h(ROW).px(8.0).pb(8.0).gap(6.0);
+        let buttons = [
+            button("replace", "Replace", false),
+            button("replace-all", "All", true),
+        ];
+        if search::is_narrow(at) {
+            let below = line().items_center().justify_end().children(buttons);
+            return rune::col()
+                .child(line().items_center().child(field.grow(1.0).shrink()))
+                .child(below);
+        }
+        line()
             .items_center()
             .child(field.grow(1.0).shrink())
-            .child(button("replace", "Replace", false))
-            .child(button("replace-all", "All", true))
+            .children(buttons)
     }
 
     fn editor(&self, app: &App, at: Place) -> El {
@@ -384,6 +395,7 @@ impl Show for Editing {
                 .child(hairline(&app.look))
         });
         let above = match (bar.is_some(), replaces) {
+            (true, true) if search::is_narrow(at) => search::BAR + 2.0 * ROW,
             (true, true) => search::BAR + ROW,
             (true, false) => search::BAR,
             _ => 0.0,
@@ -497,6 +509,10 @@ impl App {
     /// Opens the text of the file at the keyboard for changing it.
     pub(crate) fn edit_in_preview(&mut self) {
         self.wish_of_preview(super::turn::Wish::Edit);
+        let id = self.panels.active();
+        if self.subject_of(id).is_some() {
+            self.hold_keys(id);
+        }
     }
 
     /// Begins to edit the file in the panel `id`, or says why that cannot be done.

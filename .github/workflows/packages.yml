@@ -111,6 +111,15 @@ jobs:
         with:
           name: maia-windows
           path: out
+      # Windows would bring its own apps up to date in the meantime, which writes to the registry too.
+      - shell: powershell
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\WindowsStore /v AutoDownload /t REG_DWORD /d 2 /f
+          foreach ($service in 'InstallService', 'wuauserv') {
+            Set-Service $service -StartupType Disabled -ErrorAction SilentlyContinue
+            Stop-Service $service -Force -ErrorAction SilentlyContinue
+          }
+          exit 0
       - run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           tools/try-setup.sh "./out/Maia-$version-windows-$ARCH-setup.exe" "$version"

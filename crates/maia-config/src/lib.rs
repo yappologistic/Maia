@@ -5,6 +5,7 @@
 //! there. See `docs/files.md`.
 
 pub mod commands;
+mod foreign;
 pub mod keys;
 mod read;
 pub mod saved;

@@ -19,6 +19,7 @@ use crate::keys::{self, Meaning, Pressed};
 pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
     app.input.pointed = Some([at.window_x, at.window_y]);
     app.input.early = None;
+    app.hold_no_keys();
 }
 
 /// Every key press comes here first. True when it was for Maia, not for a field.
@@ -70,6 +71,9 @@ impl App {
     /// A key for the part of the window that has the keyboard.
     fn key_in_part(&mut self, event: &KeyEvent, in_field: bool, tx: &mut Tx) -> Option<bool> {
         let is_free = self.over.dialog.is_none();
+        if is_free && self.holds_key(event) {
+            return Some(true);
+        }
         if is_free
             && (self.viewer_key(event, tx)
                 || self.terminal_key(event, tx)

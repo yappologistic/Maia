@@ -130,8 +130,6 @@ impl App {
         let now: Vec<Drawn> = seen(self)
             .map(|it| {
                 let now = it.job.progress();
-                #[expect(clippy::cast_possible_truncation, reason = "it is 400 at most")]
-                #[expect(clippy::cast_sign_loss, reason = "a part is never below 0")]
                 let part = (now.part() * WIDE) as u32;
                 Drawn {
                     id: it.job.id,

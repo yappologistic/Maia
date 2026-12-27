@@ -72,10 +72,6 @@ struct Cursor {
 
 /// The switches programs flip.
 #[derive(Clone, Copy, Debug)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent switch of the terminal"
-)]
 struct Modes {
     /// Text goes on in the next row at the edge.
     wrap: bool,

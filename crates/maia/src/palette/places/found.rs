@@ -131,11 +131,13 @@ impl Places {
                 Some((score + if begins { BEGINS } else { 0 }, name, *folder))
             })
             .collect();
-        ranked.sort_by(|(one, name, folder), (other, second, of)| {
-            other
-                .cmp(one)
+        // The one that is typed to its end, then those that fit best.
+        let is_typed = |it: &String| *it == name;
+        ranked.sort_by(|(one, first, folder), (other, second, of)| {
+            (is_typed(second).cmp(&is_typed(first)))
+                .then_with(|| other.cmp(one))
                 .then_with(|| of.cmp(folder))
-                .then_with(|| names::natural(name.as_bytes(), second.as_bytes()))
+                .then_with(|| names::natural(first.as_bytes(), second.as_bytes()))
         });
         // A folder typed to its end is itself what is meant. Where nothing is in it, it may not
         // be there.

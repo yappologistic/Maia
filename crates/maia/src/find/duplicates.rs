@@ -213,7 +213,6 @@ impl Dialog for Sheets {
         };
         let progress = self.found.progress();
         let bar = (!self.found.done() && progress.to_compare > 0).then(|| {
-            #[expect(clippy::cast_precision_loss, reason = "a bar is a few hundred points")]
             let share = progress.compared as f32 / progress.to_compare as f32;
             rune::row()
                 .w_full()

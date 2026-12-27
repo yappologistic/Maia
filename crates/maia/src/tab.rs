@@ -41,6 +41,7 @@ use again::Again;
 pub use choice::{Choice, Reach, Step};
 use coming::Coming;
 use made::Awaited;
+pub use made::Held;
 use marks::InTree;
 pub use past::{Moment, Past};
 use tree::Deep;
@@ -398,7 +399,12 @@ impl Tab {
             && (!self.is_here() || self.listing.is_empty())
         {
             // Nothing of it was seen yet, so it is still to be as it was left before.
-            return restore.clone();
+            return Moment {
+                path: self.path.clone(),
+                smart: self.smart.clone(),
+                flat: self.flat,
+                ..restore.clone()
+            };
         }
         Moment {
             path: self.path.clone(),

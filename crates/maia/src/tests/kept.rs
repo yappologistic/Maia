@@ -1,5 +1,6 @@
 //! What is written down, when, and what several windows make of the same files.
 
+use std::fs;
 use std::path::PathBuf;
 
 use maia_base::the_bin;
@@ -134,7 +135,7 @@ fn the_window_is_written_while_it_is_open() {
     });
     // One that stays as it is writes nothing, and does not wake for it.
     let file = stage.folder.path().join("state").join(Session::FILE);
-    std::fs::remove_file(&file).unwrap();
+    fs::remove_file(&file).unwrap();
     wait(&mut stage, 8.0);
     assert!(!file.exists());
     assert_eq!(stage.app().poll_keep(1e6), (false, None));
@@ -325,8 +326,8 @@ fn one_file_is_known_to_be_written_when_the_other_could_not_be() {
     let mut stage = Stage::new(&["a/"]);
     let data = stage.folder.path().join("data");
     // A file where the folder belongs.
-    std::fs::remove_dir_all(&data).unwrap();
-    std::fs::write(&data, "").unwrap();
+    fs::remove_dir_all(&data).unwrap();
+    fs::write(&data, "").unwrap();
     let config = stage.folder.path().join("config");
     let is_shown = move || Settings::load(&config).show_hidden;
     let bookmark = stage.path("a");
@@ -341,8 +342,8 @@ fn one_file_is_known_to_be_written_when_the_other_could_not_be() {
     });
     assert!(is_shown());
     // Put back to what it was before.
-    std::fs::remove_file(&data).unwrap();
-    std::fs::create_dir(&data).unwrap();
+    fs::remove_file(&data).unwrap();
+    fs::create_dir(&data).unwrap();
     stage.app().settings.show_hidden = false;
     stage.app().keep_settings();
     stage.comes_to("it is written", |_| !is_shown());
@@ -356,8 +357,8 @@ fn one_file_is_known_to_be_written_when_the_other_could_not_be() {
 fn damaged_settings_of_which_no_copy_can_be_kept_are_left_alone() {
     let mut stage = Stage::new(&["a/"]);
     let file = stage.folder.path().join("config").join(Settings::FILE);
-    std::fs::create_dir_all(file.with_extension("json.bak")).unwrap();
-    std::fs::write(&file, "{ mine, half written").unwrap();
+    fs::create_dir_all(file.with_extension("json.bak")).unwrap();
+    fs::write(&file, "{ mine, half written").unwrap();
     stage.app().settings.show_hidden = true;
     for _ in 0..3 {
         let own = CustomAction::default();
@@ -368,7 +369,7 @@ fn damaged_settings_of_which_no_copy_can_be_kept_are_left_alone() {
         stage.rest();
     }
     assert!(stage.app().settings.show_hidden, "it goes on without");
-    let text = std::fs::read_to_string(&file).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
     assert_eq!(text, "{ mine, half written");
     let app = stage.app();
     assert!(
@@ -380,11 +381,11 @@ fn damaged_settings_of_which_no_copy_can_be_kept_are_left_alone() {
     let said: Vec<_> = app.notices.all().iter().map(|it| &it.words).collect();
     assert_eq!(app.notices.complaints(), 1, "{said:?}");
     // A copy can be kept again.
-    std::fs::remove_dir(file.with_extension("json.bak")).unwrap();
+    fs::remove_dir(file.with_extension("json.bak")).unwrap();
     app.keep_settings();
     let config = stage.folder.path().join("config");
     stage.comes_to("it is written", |_| Settings::load(&config).show_hidden);
-    let kept = std::fs::read_to_string(file.with_extension("json.bak")).unwrap();
+    let kept = fs::read_to_string(file.with_extension("json.bak")).unwrap();
     assert_eq!(kept, "{ mine, half written");
 }
 
@@ -405,4 +406,36 @@ fn what_another_window_no_longer_writes_down_is_still_known_here() {
     wait(&mut stage, 2.0);
     let seen = stage.path("in");
     assert!(stage.app().saved.visits.contains_key(&seen));
+}
+
+#[test]
+fn the_files_of_the_version_before_are_kept_once() {
+    let mut stage = plain(&["a.txt"]);
+    let [config, data] = stage.app().kept_in();
+    let old = [
+        (
+            config.join("config.json"),
+            r#"{"version":2,"theme":"Nord"}"#,
+        ),
+        (data.join("userdata.json"), r#"{"seen_version":"0.7.0"}"#),
+    ];
+    for (file, text) in &old {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let mut app = another(&mut stage, &[]);
+    app.greet();
+    app.settings.theme = "Day".into();
+    app.keep_settings();
+    app.finish();
+    let mut next = another(&mut stage, &[]);
+    next.greet();
+    next.settings.theme = "Night".into();
+    next.keep_settings();
+    next.finish();
+    for (file, text) in old {
+        let aside = format!("{}.before-0.8.0", file.display());
+        assert_eq!(fs::read_to_string(aside).unwrap(), text);
+        assert_ne!(fs::read_to_string(file).unwrap(), text);
+    }
 }

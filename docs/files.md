@@ -8,12 +8,14 @@ so that a crash or a full disk leaves the old one as it was.
 | --- | --- |
 | `~/.config/maia/config.json` | the settings, custom actions and changed keys |
 | `~/.local/share/maia/userdata.json` | what Maia remembers: bookmarks, recent files and the folders gone to most, views of folders, layouts, marks, tags, smart folders, addresses of servers without a password, and what was starred, pinned or folded |
+| `~/.local/share/maia/space-history` | how full each disk was, a line a day, for the chart of its month |
+| `~/.local/share/maia/space-readings` | the sizes of folders when they were last added up, to say what grew since |
 | `~/.local/state/maia/session.json` | the last window: its panels and tabs, its size and place, the sidebar, the height of the terminal, and how much of a panel a page beside the list takes |
 | `~/.local/state/maia/undo.json` | what can be undone and redone, so that a restart does not take it away |
-| `~/.local/state/maia/disks` | how full each disk was, a line a day, for the chart of its month |
-| `~/.local/state/maia/growth` | the sizes of folders when they were last added up, to say what grew since |
+| `~/.local/state/maia/unsaved/` | texts that were being edited when the session ended and nobody could be asked. The next start shows them, and they stay until a person deletes them |
 | `~/.local/state/maia/projects` | the projects found on this computer |
 | `~/.local/state/maia/meaning` | what search by meaning knows of the files, once it is turned on |
+| `~/.local/state/maia/unsaved/` | what was typed in a preview and not saved when the computer was shut down; for its owner alone. Maia says so at the next start, and it stays until it is deleted there |
 | `~/.local/share/maia/picker-folder` | the folder that the Open and Save window was last in |
 | `~/.local/share/maia/previous-file-chooser.json`, `previous-file-manager` | what the desktop used before Maia, to give it back. Linux only |
 | `~/.local/share/maia/trash.jsonl` | what Maia put in the Trash, which macOS does not tell. macOS only |
@@ -29,14 +31,32 @@ What changes how a file is written:
 - They share `undo.json` in the same way: each change has an `id`, and `gone` lists those that were taken
   back, so that no window offers them again.
 - `session.json` is written every few seconds while something changed, so that a crash costs little.
-- A setting that is not in the file has its default. One that Maia does not know is left out the next
-  time, with everything it does know kept.
-- A value that makes no sense costs that value and not the file.
+- A setting that is not in `config.json` or `userdata.json` has its default. One that Maia does not know,
+  as a later version may have written it, stays in the file.
+- A value that makes no sense costs that value and not the file. It stays until another is chosen.
 - A file with something in it that Maia cannot read is copied to `config.json.bak` before a new one is
   written. Where no copy can be made the file stays as it is: Maia says so and goes on without writing.
+- The first start of 0.8 leaves `config.json` and `userdata.json` as they were beside the new ones, as
+  `config.json.before-0.8.0` and `userdata.json.before-0.8.0`. They are never written again,
+  hold what was recent then, and may be deleted.
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.
 
 Nothing else is written outside the folders a person works in. Copies in progress are named
 `.NAME….maia-part` in the folder they are for, and are cleaned up when the job ends. One that a
 crash or a power cut left there may be deleted by hand once no Maia is at work in that folder. Look
 into it first: where a disk cannot swap two names, it can be the old version of the file.
+
+## Coming from 0.7, and going back
+
+All that 0.7 keeps is read by 0.8, and 0.7 reads what 0.8 writes, with one exception: it does not know the
+themes Day and Night, nor a `config.json` in which none was chosen yet. It then begins with its
+usual settings. Before going back, choose a theme that 0.7 has, or put the copies in the
+place of the files while no Maia is open:
+
+```sh
+cp ~/.config/maia/config.json.before-0.8.0 ~/.config/maia/config.json
+cp ~/.local/share/maia/userdata.json.before-0.8.0 ~/.local/share/maia/userdata.json
+```
+
+What 0.8 alone knows is gone once 0.7 has written the files. What search by meaning knew of the
+files is not taken over from 0.7: once it is used, it reads them again.

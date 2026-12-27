@@ -323,7 +323,7 @@ enum Home<'a> {
 
 /// An item that is asked about before it is added to a batch, if it ever is.
 #[derive(Clone, Copy, Debug)]
-pub struct Lone<'a> {
+pub(crate) struct Lone<'a> {
     name: &'a [u8],
     record: Record,
     folder: &'a Path,
@@ -331,7 +331,7 @@ pub struct Lone<'a> {
 
 impl<'a> Lone<'a> {
     /// `name` in `folder` below the root.
-    pub fn new(name: &'a [u8], about: &About, folder: &'a Path) -> Self {
+    pub(crate) fn new(name: &'a [u8], about: &About, folder: &'a Path) -> Self {
         let name = name.get(..LONGEST).unwrap_or(name);
         Self {
             name,
@@ -341,7 +341,7 @@ impl<'a> Lone<'a> {
     }
 
     /// The item.
-    pub fn item(&self) -> Item<'_> {
+    pub(crate) fn item(&self) -> Item<'_> {
         Item {
             name: self.name,
             record: &self.record,
@@ -393,7 +393,7 @@ impl<'a> Item<'a> {
     }
 
     /// Whether a folder between the root and it is hidden.
-    pub fn is_inside_hidden(&self) -> bool {
+    pub(crate) fn is_inside_hidden(&self) -> bool {
         self.flag(flag::INSIDE_HIDDEN)
     }
 

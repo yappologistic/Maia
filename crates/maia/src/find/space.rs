@@ -64,11 +64,12 @@ pub(super) struct SpaceUsed {
     freeing: Option<u64>,
 }
 
-fn books(app: &App) -> Books {
-    let state = &app.engines.around.state;
+/// The two records that are kept of sizes, where a person who goes back to 0.7 has them too.
+pub(super) fn books(app: &App) -> Books {
+    let data = &app.engines.around.data;
     Books {
-        growth: state.join("growth"),
-        disks: state.join("disks"),
+        growth: data.join("space-readings"),
+        disks: data.join("space-history"),
     }
 }
 

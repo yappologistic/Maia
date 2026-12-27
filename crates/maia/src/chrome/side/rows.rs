@@ -364,14 +364,7 @@ fn moves(app: &App, el: El, at: usize) -> El {
 
 /// Before which bookmark the pointer is, `rows` below the top of the one `at`.
 fn nth(at: usize, rows: f32, count: usize) -> usize {
-    #[expect(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "it is held between nothing and the count"
-    )]
-    let to = (at as f32 + rows).round().clamp(0.0, count as f32) as usize;
-    to
+    (at as f32 + rows).round().clamp(0.0, count as f32) as usize
 }
 
 impl App {

@@ -44,14 +44,14 @@ fn program(tools: &Tools) -> Option<&'static str> {
 }
 
 /// Whether documents can be converted here.
-pub fn can_convert(tools: &Tools) -> bool {
+pub(crate) fn can_convert(tools: &Tools) -> bool {
     program(tools).is_some()
 }
 
 /// The PDF of the document at `path`: from `cache`, a folder for these alone, or made now.
 /// Blocks, for as long as LibreOffice takes; `cancel` ends that too. An error is a sentence for
 /// the person, and means nothing once it was cancelled.
-pub fn to_pdf(
+pub(crate) fn to_pdf(
     path: &Path,
     cache: &Path,
     tools: &Tools,

@@ -49,7 +49,6 @@ impl Spot {
         let down = f64::from(tab.scroll) + f64::from(along - laid.inset[0]);
         let place = laid.flow.nearest(down, across - laid.inset[1])?;
         let [from, to] = laid.flow.span(place)?;
-        #[expect(clippy::cast_possible_truncation, reason = "a share")]
         let part = ((down - from) / (to - from).max(1.0)).clamp(0.0, 1.0) as f32;
         Some(Self {
             tab: tab.id,
@@ -67,7 +66,6 @@ impl Spot {
         let [along, _] = turned(&laid, self.at, above);
         let [from, to] = laid.flow.span(tab.view.place(self.id)?)?;
         let down = from + (to - from) * f64::from(self.part);
-        #[expect(clippy::cast_possible_truncation, reason = "points on a screen")]
         let far = (down + f64::from(laid.inset[0] - along)) as f32;
         Some(far.max(0.0))
     }

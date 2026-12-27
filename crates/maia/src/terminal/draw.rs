@@ -29,11 +29,6 @@ pub fn cell(size: f32) -> [f32; 2] {
 
 /// The cells that fit into `room`.
 pub fn fits(room: [f32; 2], cell: [f32; 2]) -> Size {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "held to what fits"
-    )]
     let count = |far: f32, one: f32, least: f32| (far / one).floor().clamp(least, 1000.0) as u16;
     Size {
         columns: count(room[0] - PAD[0] * 2.0, cell[0], 2.0),
@@ -156,7 +151,6 @@ impl Brush {
 
     /// Something at a column.
     fn at(&self, column: usize, columns: usize) -> El {
-        #[expect(clippy::cast_precision_loss, reason = "columns of a screen")]
         let (left, wide) = (column as f32 * self.cell[0], columns as f32 * self.cell[0]);
         rune::el()
             .pin(Some(left), Some(0.0), None, None)
@@ -307,7 +301,6 @@ pub fn rows(app: &App) -> Vec<El> {
     );
     let mut rows = Vec::with_capacity(view.lines.len() + 1);
     let numbered = &terminal.numbered.lines;
-    #[expect(clippy::cast_precision_loss, reason = "rows of a screen")]
     let top = |row: usize| row as f32 * brush.cell[1];
     for (at, (line, number)) in numbered.iter().enumerate() {
         let lasting = view.first + at as u64;
@@ -406,7 +399,6 @@ fn composing(terminal: &Terminal, brush: &Brush, top: f32, column: usize) -> El 
     let c = &brush.colors;
     let text = terminal.composing.clone();
     let all = 0..text.len();
-    #[expect(clippy::cast_precision_loss, reason = "a column of a screen")]
     let left = column as f32 * brush.cell[0];
     rune::row()
         .key("terminal/composing")

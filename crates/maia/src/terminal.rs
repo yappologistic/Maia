@@ -126,11 +126,6 @@ impl Terminal {
             },
             |view| view.size,
         );
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "held below"
-        )]
         let at = |far: f32, of: f32, most: u16| {
             ((far / of).floor().max(0.0) as usize).min(usize::from(most).saturating_sub(1))
         };

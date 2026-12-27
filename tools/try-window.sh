@@ -68,7 +68,7 @@ opens() {
   rm -rf "$work/ready"
   mkdir "$work/ready"
   RUNE_READY_DIR=$(native "$work/ready") HOME=$own USERPROFILE=$own APPDATA=$own LOCALAPPDATA=$own \
-    "$program" "$(native "$1")" > "$work/said" 2>&1 &
+    "$program" ${1:+"$(native "$1")"} > "$work/said" 2>&1 &
   running=$!
   for _ in $(seq 120); do
     [ -z "$(ls "$work/ready")" ] || break
@@ -94,6 +94,10 @@ closes() {
     # Without /F it only closes the window.
     MSYS2_ARG_CONV_EXCL='*' taskkill /PID "$(cat "/proc/$running/winpid")"
   fi
+  goes
+}
+
+goes() {
   for _ in $(seq 40); do kill -0 "$running" 2> /dev/null || break; sleep 0.5; done
   kill -0 "$running" 2> /dev/null && fail "it did not go when asked"
   [ -z "$(find "$work/own" -name crash.log)" ] || fail "it crashed"
@@ -133,5 +137,20 @@ press '{DOWN}' 'key code 125'
 press ' ' 'key code 49'
 shot picture
 closes
+
+# Without a folder it is the window that the next one takes after. It is ended here as a person ends
+# it, and writes what it leaves on its way out.
+if [ $system = macos ]; then state="$work/own/Library/Application Support/Maia/State"
+else state=$work/own/Maia/State; fi
+opens ''
+sleep 3
+rm -f "$state/session.json"
+if [ $system = macos ]; then
+  with_ctrl q
+  goes
+else
+  closes
+fi
+[ -s "$state/session.json" ] || fail "it kept no session in $state"
 rm -rf "$work"
-echo "the window opened, listened and closed"
+echo "the window opened, listened, closed and was remembered"
