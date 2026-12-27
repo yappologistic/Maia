@@ -412,6 +412,7 @@ fn the_end_of_a_search_in_files_is_something_new() {
     // Again and again, for what is found and the end may come together.
     for words in ["lamp", "lit", "the"].into_iter().cycle().take(30) {
         tab.set_filter(words);
+        assert!(tab.is_sifting(), "what is listed is of the words before");
         let start = Instant::now();
         loop {
             let was_busy = tab.inside.as_ref().unwrap().is_busy();
@@ -422,5 +423,10 @@ fn the_end_of_a_search_in_files_is_something_new() {
             }
             assert!(start.elapsed() < Duration::from_secs(10));
         }
+        bench.settle(&mut tab);
+        assert!(!tab.is_sifting());
     }
+    tab.set_filter("");
+    bench.settle(&mut tab);
+    assert!(!tab.is_sifting(), "there is nothing to look for");
 }

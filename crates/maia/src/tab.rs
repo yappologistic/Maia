@@ -219,6 +219,8 @@ pub struct Tab {
     coming: Option<Coming>,
     /// Something `view` depends on has changed.
     stale: bool,
+    /// The filter has, and `view` is not of it yet.
+    sifts: bool,
     built: Instant,
     took: Duration,
     /// What is chosen again once the place is read.
@@ -291,6 +293,7 @@ impl Tab {
             building: None,
             coming: None,
             stale: false,
+            sifts: false,
             built: Instant::now(),
             took: Duration::ZERO,
             restore: None,
@@ -336,6 +339,11 @@ impl Tab {
     /// Whether the page is what the place itself shows, not something opened over it.
     pub fn page_is_place(&self) -> bool {
         place::is_github(&self.path)
+    }
+
+    /// Whether what is listed is still of the filter before.
+    pub fn is_sifting(&self) -> bool {
+        self.sifts
     }
 
     /// Whether more is still being read or worked out.

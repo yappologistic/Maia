@@ -522,6 +522,10 @@ impl Finds for Places {
         Some(at)
     }
 
+    fn waits(&self) -> bool {
+        self.is_path() && self.reading.is_some()
+    }
+
     fn nothing(&self, app: &App) -> El {
         if !self.refused.is_empty() {
             return finder::nothing(app, "");

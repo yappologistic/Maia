@@ -13,6 +13,7 @@ use rune::{Align, Cx, El, GrowthSpec, Icon, Key, KeyEvent, Mods, ScrollSpec, Sid
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::find::rows;
+use crate::input::pointed;
 use crate::panels::Id;
 use crate::tab::Moment;
 
@@ -156,6 +157,11 @@ pub trait Finds: Sized + 'static {
     /// Takes in what came in the background.
     fn poll(&mut self, _: &mut App, _: &mut Tx) -> News {
         News::None
+    }
+
+    /// Whether what is listed answers something typed before, or is only on its way.
+    fn waits(&self) -> bool {
+        false
     }
 
     /// What is typed is to become this.
@@ -556,6 +562,8 @@ impl<T: Finds> Dialog for Finder<T> {
             .flex_basis(if count > 0 { rows + EDGE * 2.0 } else { NONE })
             .shrink()
             .min_h(0.0)
+            // Heard only within what is modal.
+            .on_any_press(pointed)
             .children(self.kind.side(app, wide >= NARROW))
             .child(self.list(app));
         if let Some(hook) = hangs {
@@ -618,6 +626,10 @@ impl<T: Finds> Dialog for Finder<T> {
 
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
         self.work(app, |kind, app| kind.poll(app, tx))
+    }
+
+    fn waits(&self) -> bool {
+        self.kind.waits()
     }
 }
 

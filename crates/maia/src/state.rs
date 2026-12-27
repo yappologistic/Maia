@@ -7,6 +7,7 @@ use rune::TextEdit;
 
 use crate::chrome::Docking;
 use crate::dialog::{Beneath, Dialog};
+use crate::early::Early;
 use crate::hints::{Hints, Presses};
 use crate::input::Typing;
 use crate::keys::Pressed;
@@ -37,6 +38,8 @@ pub struct Input {
     pub presses: Presses,
     /// Where the pointer was pressed, until a key is.
     pub pointed: Option<[f32; 2]>,
+    /// Return that waits for an answer.
+    pub early: Option<Early>,
     /// Letters typed over the list.
     pub typing: Typing,
     /// Takes what is typed in a field whose panel is gone.

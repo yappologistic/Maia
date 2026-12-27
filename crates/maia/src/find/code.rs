@@ -372,10 +372,6 @@ impl Dialog for Code {
             return self.copy(app, tx);
         }
         if rows::is_return(event, tx) {
-            // What is listed is not what was asked for: nothing of it was chosen.
-            if self.old {
-                return News::Some;
-            }
             return self.choose(app, self.at, event.mods.cmd);
         }
         News::None
@@ -387,5 +383,9 @@ impl Dialog for Code {
         }
         tx.instant();
         News::Some
+    }
+
+    fn waits(&self) -> bool {
+        self.old && self.search.is_some()
     }
 }

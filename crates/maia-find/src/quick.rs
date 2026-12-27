@@ -169,6 +169,12 @@ impl QuickOpen {
             .map(move |row| paths.map_or(Path::new(""), |paths| paths.get(*row)))
     }
 
+    /// Whether the rows are not yet those of the question asked last.
+    pub fn is_waiting(&self) -> bool {
+        let answered = self.hits.as_ref().map_or("", |(query, _)| query);
+        !self.seen || answered != self.query
+    }
+
     /// What is said where the rows would be, when there are none.
     pub fn empty_note(&self) -> &'static str {
         match self.count() {

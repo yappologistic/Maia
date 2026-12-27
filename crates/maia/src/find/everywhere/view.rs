@@ -103,6 +103,19 @@ impl Finds for Everywhere {
         News::when(self.take(app))
     }
 
+    fn waits(&self) -> bool {
+        if self.text.is_empty() {
+            return self.looking.is_some();
+        }
+        // Names are found at once among those there are. By meaning the model is asked.
+        let by_meaning = if self.asks {
+            !self.hits.is_empty()
+        } else {
+            self.read > 0 && self.answered != self.text
+        };
+        self.named.is_empty() && (self.walking || by_meaning)
+    }
+
     fn nothing(&self, app: &App) -> El {
         let words = if self.text.is_empty() {
             "Files that were opened lately are listed here"

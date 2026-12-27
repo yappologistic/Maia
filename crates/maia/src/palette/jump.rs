@@ -96,6 +96,10 @@ impl Finds for Jumps {
         News::when(self.jump.poll())
     }
 
+    fn waits(&self) -> bool {
+        self.jump.rows().is_empty() && !self.jump.is_done()
+    }
+
     fn nothing(&self, app: &App) -> El {
         finder::nothing(app, self.jump.empty_note())
     }

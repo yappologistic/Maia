@@ -261,6 +261,11 @@ impl Jump {
         &self.rows
     }
 
+    /// Whether it is known of all of them if they are there.
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
     /// What is said where the rows would be, when there are none.
     pub fn empty_note(&self) -> &'static str {
         if self.done {

@@ -1,9 +1,11 @@
 //! What is found by typing besides commands and places: tabs, used folders, marks, layouts and
 //! what is in a folder of the path.
 
+use std::path::PathBuf;
+
 use maia_config::Command;
 
-use super::Stage;
+use super::{FRAME, Stage};
 
 #[test]
 fn a_tab_is_found_by_its_name_or_its_folder() {
@@ -157,7 +159,7 @@ fn folders_below_are_reached_from_the_path() {
     assert_eq!(stage.app().tab().path, work.join("zeta"));
     // The sign after a step of the path opens the same, for that step.
     let home = stage.path("");
-    let home = home.components().collect::<std::path::PathBuf>();
+    let home = home.components().collect::<PathBuf>();
     let id = stage.app().panels.active();
     stage.click(&format!("below/{id}/{}", home.display()));
     assert_eq!(stage.labels("option"), ["Work"]);
@@ -246,4 +248,58 @@ fn a_sheet_is_as_high_as_what_it_found_and_its_top_stands_still() {
         tops.len() == 1 && (60.0..80.0).contains(&tops[0]),
         "{tops:?}"
     );
+}
+
+#[test]
+fn what_is_typed_and_confirmed_in_one_go_is_opened() {
+    let shown: fn(&Stage) -> Option<PathBuf> = |stage| stage.window.state.tab().cursor_path();
+    let opened: fn(&Stage) -> Option<PathBuf> = |stage| Some(stage.window.state.tab().path.clone());
+    for (command, words, key, to, is_there) in [
+        (
+            Command::QuickOpen,
+            "wick",
+            "enter",
+            "lantern/src/wick.rs",
+            shown,
+        ),
+        (
+            Command::SearchEverywhere,
+            "wick",
+            "enter",
+            "lantern/src/wick.rs",
+            shown,
+        ),
+        (
+            Command::CodeSearch,
+            "flame",
+            "ctrl enter",
+            "lantern/src/wick.rs",
+            shown,
+        ),
+        (
+            Command::FocusFilter,
+            "bra",
+            "enter",
+            "lantern/brass",
+            opened,
+        ),
+    ] {
+        let mut stage = Stage::new(&[
+            "lantern/src/wick.rs",
+            "lantern/src/oil.rs",
+            "lantern/brass/",
+            "lantern/a/",
+        ]);
+        std::fs::write(stage.path("lantern/src/wick.rs"), "fn flame() {}\n").unwrap();
+        stage.go("lantern");
+        stage.window.update(|app, tx| app.run(command, tx));
+        stage.window.frame(FRAME);
+        // Nothing is waited for from here on.
+        for letter in words.chars() {
+            stage.strike(&letter.to_string());
+        }
+        stage.strike(key);
+        let to = stage.path(to);
+        stage.comes_to(words, |stage| is_there(stage).as_ref() == Some(&to));
+    }
 }
