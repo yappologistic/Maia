@@ -1,5 +1,6 @@
 //! The inspector around its preview: where it is in the panel, its name, its line of buttons.
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_config::Command;
 use maia_config::settings::InspectorLayout;
@@ -207,7 +208,7 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
         .grow(1.0)
         .min_w(0.0)
         .shrink()
-        .child(line(subject.name.clone(), style::LABEL, c.ink).truncate())
+        .child(line(shown(&subject.name), style::LABEL, c.ink).truncate())
         .child(line(about, style::META, c.quiet).truncate());
     let button = |command: Command, icon, label: &str| {
         let is_on = app.is_on(command);

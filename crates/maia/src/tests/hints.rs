@@ -134,3 +134,29 @@ fn letters_that_fit_nothing_give_up() {
     assert!(stage.app().input.hints.is_none());
     assert_eq!(stage.chosen(), [""; 0]);
 }
+
+#[test]
+fn what_is_only_shown_has_no_letters() {
+    let mut stage = Stage::new(&["Work/"]);
+    let lettered = |stage: &mut Stage| {
+        stage.press("ctrl j");
+        let hints = stage.app().input.hints.take().unwrap();
+        hints
+            .keys()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    stage.put("README.md", b"Only words\n");
+    stage.sees("Only words");
+    let around = lettered(&mut stage);
+    let page = b"| Command | Does |\n| --- | --- |\n| `ls` | lists |\n\n- [ ] later\n";
+    stage.put("README.md", page);
+    stage.sees("later");
+    assert_eq!(lettered(&mut stage), around, "a table and a box to tick");
+    stage.put("table.csv", b"one,two\n1,2\n");
+    stage.select(&["table.csv"]);
+    stage.press("space");
+    stage.sees("two");
+    assert!(!lettered(&mut stage).contains(&"cells".to_owned()));
+}

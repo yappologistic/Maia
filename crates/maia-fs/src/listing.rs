@@ -5,7 +5,7 @@
 //! so a copy for a worker costs next to nothing, and an item is a number.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -358,7 +358,7 @@ impl<'a> Item<'a> {
 
     /// Its name as text; bytes that are none become a sign for that.
     pub fn text(&self) -> Cow<'a, str> {
-        String::from_utf8_lossy(self.name())
+        names::text(self.name())
     }
 
     /// Its extension as written; empty for folders and names without one.
@@ -654,7 +654,7 @@ impl Listing {
                     );
                 });
             } else {
-                let names: std::collections::HashSet<&[u8]> =
+                let names: HashSet<&[u8]> =
                     names.iter().map(|name| name.as_encoded_bytes()).collect();
                 self.each(items, |id, item| {
                     found.extend(names.contains(item.name()).then_some(id));
@@ -698,33 +698,53 @@ impl Listing {
             .batches
             .iter()
             .position(|old| matches!(&*old.parents, [only] if old.parent_path(only) == below));
-        let Some(slot) = known.and_then(|at| self.batches.get_mut(at)) else {
+        let Some(known) = known else {
             self.push(batch);
             return false;
         };
-        *slot = batch;
-        let batches = std::mem::take(&mut self.batches);
-        let mut fresh = Self::new(&self.root);
-        for batch in batches {
-            fresh.push(batch);
-        }
-        *self = fresh;
+        let fresh = Self::new(&self.root);
+        self.rebuild(fresh, |at, old| {
+            Some(Arc::clone(if at == known { &batch } else { old }))
+        });
         true
     }
 
-    /// Drops the folders for which `keep` says no, by their path below the root. Item numbers
+    /// Puts what was read of the root in place of everything but the folders below it that `keep`
+    /// names by their path there: those stay until they are read again themselves. Item numbers
     /// change.
-    pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
+    pub fn begin_again(&mut self, root: impl Into<Arc<Batch>>, keep: impl Fn(&Path) -> bool) {
         let mut fresh = Self::new(&self.root);
-        for batch in std::mem::take(&mut self.batches) {
-            let stays = match &*batch.parents {
-                [only] => keep(batch.parent_path(only)),
-                _ => true,
+        fresh.push(root);
+        let mut kept = HashSet::new();
+        self.rebuild(fresh, |_, batch| {
+            let [only] = &*batch.parents else {
+                return None;
             };
-            if stays {
-                fresh.push(batch);
+            let below = batch.parent_path(only);
+            // A walk may have read one in several pieces.
+            let stays = below != Path::new("") && keep(below) && kept.insert(below.to_path_buf());
+            stays.then(|| Arc::clone(batch))
+        });
+    }
+
+    /// Adds to `fresh` what `now` makes of each batch and its place, and has that be the listing.
+    /// What is known to be gone from one that stays the same is still gone.
+    fn rebuild(
+        &mut self,
+        mut fresh: Self,
+        mut now: impl FnMut(usize, &Arc<Batch>) -> Option<Arc<Batch>>,
+    ) {
+        let mut gone = Marks::new();
+        for (at, (old, &start)) in self.batches.iter().zip(&self.starts).enumerate() {
+            let Some(batch) = now(at, old) else { continue };
+            if !self.gone.is_empty() && Arc::ptr_eq(old, &batch) {
+                let items = 0..batch.len() as u32;
+                let items = items.filter(|item| self.gone.has(start + item));
+                gone.extend(items.map(|item| fresh.total + item));
             }
+            fresh.push(batch);
         }
+        fresh.gone = Arc::new(gone);
         *self = fresh;
     }
 
@@ -846,8 +866,45 @@ mod tests {
         assert_eq!(listing.end(), 4);
         assert_eq!(listing.path(2).unwrap(), Path::new("/r/a/new"));
         assert_eq!(listing.path(3).unwrap(), Path::new("/r/a/b/x"));
-        listing.retain(|below| below != Path::new("a/b"));
-        assert_eq!(listing.end(), 3);
+    }
+
+    #[test]
+    fn a_root_that_is_read_again_keeps_the_folders_that_are_named() {
+        let mut listing = sample();
+        let mut root = Builder::default();
+        root.folder(Path::new(""), false);
+        root.item(b"other", &About::default());
+        listing.begin_again(root.finish(), |below| below == Path::new("a/b"));
+        let paths: Vec<_> = (0..listing.end())
+            .filter_map(|id| listing.path(id))
+            .collect();
+        assert_eq!(paths, [Path::new("/r/other"), Path::new("/r/a/b/x")]);
+    }
+
+    #[test]
+    fn what_is_gone_stays_gone_when_another_folder_is_read_again() {
+        let mut listing = sample();
+        listing.forget(&["/r/Photo.JPG".into(), "/r/a/b/x".into(), "/r/a/x".into()]);
+        let mut builder = Builder::default();
+        builder.folder(Path::new("a"), false);
+        builder.item(b"b", &About::made_up(true, 0, None));
+        builder.item(b"new", &About::default());
+        builder.item(b"x", &About::default());
+        assert!(listing.replace(Path::new("a"), builder.finish()));
+        let left = |listing: &Listing| {
+            let ids = 0..listing.end();
+            let there = ids.filter(|&id| listing.item(id).is_some());
+            there
+                .map(|id| listing.path(id).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let all = ["/r/a", "/r/a/b", "/r/a/new", "/r/a/x"].map(PathBuf::from);
+        assert_eq!(left(&listing), all);
+        let mut root = Builder::default();
+        root.folder(Path::new(""), false);
+        root.item(b"a", &About::made_up(true, 0, None));
+        listing.begin_again(root.finish(), |_| true);
+        assert_eq!(left(&listing), all);
     }
 
     #[test]

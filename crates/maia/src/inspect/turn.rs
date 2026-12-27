@@ -493,7 +493,6 @@ impl App {
         self.poll_strays();
         self.poll_readmes();
         !self.inspect_reads()
-            && self.engines.writes.is_empty()
             && self.inspect.open.values_mut().all(|inspector| {
                 let show = inspector.now.as_mut().and_then(|now| now.show.as_mut());
                 show.is_none_or(|show| !show.is_busy())

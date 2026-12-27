@@ -18,6 +18,7 @@ use crate::act::{Conflict, Doing, conflicts, doing, read_conflicted};
 use crate::changed::{Change, ChangedFile, Lines, files};
 use crate::diff::{self, Diff, Nothing, is_text};
 use crate::git::{Git, beginning, settled};
+use crate::locks::OldLock;
 use crate::paths::{from_git, to_git};
 use crate::repository::Repository;
 
@@ -49,6 +50,8 @@ pub struct Work {
     pub head: Option<String>,
     /// What stopped part way.
     pub doing: Option<Doing>,
+    /// What keeps every git from staging and committing, and may have been left there.
+    pub lock: Option<OldLock>,
 }
 
 impl Work {
@@ -210,6 +213,7 @@ pub fn work(repository: &Repository) -> io::Result<Work> {
     let mut work = Work::parse(&settled(status.run()?)?);
     work.count(&git)?;
     work.doing = doing(repository);
+    work.lock = OldLock::of(repository);
     Ok(work)
 }
 

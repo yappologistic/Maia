@@ -103,6 +103,19 @@ impl Finds for Everywhere {
         News::when(self.take(app))
     }
 
+    fn waits(&self) -> bool {
+        if self.text.is_empty() {
+            return self.looking.is_some();
+        }
+        // Names are found at once among those there are. By meaning the model is asked.
+        let by_meaning = if self.asks {
+            !self.hits.is_empty()
+        } else {
+            self.read > 0 && self.answered != self.text
+        };
+        self.named.is_empty() && (self.walking || by_meaning)
+    }
+
     fn nothing(&self, app: &App) -> El {
         let words = if self.text.is_empty() {
             "Files that were opened lately are listed here"
@@ -132,7 +145,7 @@ fn key(path: Option<&PathBuf>) -> String {
 }
 
 fn empty_words(it: &Everywhere, app: &App) -> &'static str {
-    if it.names.walking() {
+    if it.walking {
         "Nothing by that name so far"
     } else if it.answered == it.text && app.meaning().is_some() {
         "Nothing by that name, and nothing that stands out by meaning"
@@ -143,8 +156,8 @@ fn empty_words(it: &Everywhere, app: &App) -> &'static str {
 
 /// The line at the foot: how much was looked through.
 fn told(it: &Everywhere, app: &App) -> String {
-    let names = say::number(it.names.len() as u64);
-    let names = if it.names.walking() {
+    let names = say::number(it.seen as u64);
+    let names = if it.walking {
         format!("{names} names so far")
     } else {
         format!("{names} names")
@@ -309,7 +322,15 @@ fn meant(app: &App, asked: &str, hit: &Hit, inks: Inks) -> Row {
         .child(head)
         .child(passage);
     let sign = sign(&app.look, &hit.path, false, 16.0);
-    Row::new(label, vec![sign.mt(1.0).self_start(), words])
+    // The sign stays beside the name, however many lines are under that.
+    let whole = rune::row()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(10.0)
+        .items_start()
+        .child(sign.mt(1.0))
+        .child(words);
+    Row::new(label, vec![whole])
 }
 
 /// The passage from a little before the first word asked for, with those words marked.

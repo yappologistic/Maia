@@ -5,6 +5,7 @@ mod leave;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 
+use maia_base::names::shown;
 use maia_base::words::THE_BIN;
 use maia_config::Command;
 use maia_ops::undo::{Change, Kind as Did, Record};
@@ -98,7 +99,7 @@ impl Editing {
 
     fn name(&self) -> String {
         let name = self.path.file_name().unwrap_or(self.path.as_os_str());
-        name.to_string_lossy().into_owned()
+        shown(name)
     }
 
     fn save(&mut self, app: &App, anyway: Anyway) {

@@ -260,7 +260,7 @@ impl Holders {
             What::Paths(paths) => match paths.as_slice() {
                 [one] => {
                     let name = one.file_name().unwrap_or(one.as_os_str());
-                    format!("What's using “{}”", name.to_string_lossy())
+                    format!("What's using “{}”", maia_base::names::shown(name))
                 }
                 many => format!("What's using {}", say::count(many.len(), "item", "items")),
             },

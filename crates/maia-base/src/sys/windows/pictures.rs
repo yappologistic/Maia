@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{PROPERTYKEY, RPC_E_CHANGED_MODE, SIZE};
+use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
     DeleteObject, GetDIBits, GetObjectW, HBITMAP,
@@ -20,15 +20,13 @@ use windows::Win32::Storage::EnhancedStorage::{
     PKEY_Image_HorizontalSize, PKEY_Image_VerticalSize, PKEY_Media_Duration,
     PKEY_Video_FrameHeight, PKEY_Video_FrameWidth,
 };
-use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
-};
 use windows::Win32::UI::Shell::{
     IShellItem2, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_INCACHEONLY,
     SIIGBF_THUMBNAILONLY,
 };
 use windows::core::Interface;
 
+use super::apartment::Apartment;
 use super::wide;
 use crate::files;
 use crate::work::{self, Cancel};
@@ -152,30 +150,6 @@ fn item(path: &Path) -> io::Result<IShellItem2> {
     // SAFETY: the text ends in a nul and lives through the call.
     unsafe { SHCreateItemFromParsingName(wide::pointer(&name), None) }
         .map_err(|error| wide::error(&error))
-}
-
-/// The part of the system that loads other code is set up for this thread until this is dropped.
-struct Apartment {
-    is_ours: bool,
-}
-
-impl Apartment {
-    fn enter() -> Option<Self> {
-        // SAFETY: the thread is ours, and what is made on it is gone before this is dropped.
-        let entered =
-            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let is_ours = entered.is_ok();
-        (is_ours || entered == RPC_E_CHANGED_MODE).then_some(Self { is_ours })
-    }
-}
-
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.is_ours {
-            // SAFETY: once for each time it was entered, on the same thread.
-            unsafe { CoUninitialize() }
-        }
-    }
 }
 
 struct Bitmap(HBITMAP);

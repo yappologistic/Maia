@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs Maia with its Windows installer, starts it, takes it away again, and fails when that
 # changed anything it should not have: what starts with Windows, file types, PATH, services, tasks,
-# Explorer's extensions, or a trace of Maia that is left. For a computer that may be thrown away, in
-# Git Bash.
+# Explorer's extensions, or a trace of Maia that is left. It fails as well when something of somebody
+# else's was overwritten or deleted on the way. For a computer that may be thrown away, in Git Bash.
 # Usage: tools/try-setup.sh SETUP.EXE VERSION
 set -eu
 export MSYS2_ARG_CONV_EXCL='*'
@@ -10,6 +10,7 @@ setup=$1; version=$2
 work=$(mktemp -d)
 folder=$(cygpath "$LOCALAPPDATA")/Programs/Maia
 shortcut=$(cygpath "$APPDATA")/Microsoft/Windows/"Start Menu"/Programs/Maia.lnk
+other=$work/other
 entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia'
 
 # All below a key, a value to a line with its key before it.
@@ -53,9 +54,28 @@ traces() {
 # The programs of this person. The key itself is made by Windows when a first one comes.
 installed() { keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' | grep -F 'Uninstall\' || true; }
 
+for place in "$folder" "$shortcut"; do
+  [ ! -e "$place" ] || { echo "$place is there already: try this on another computer" >&2; exit 1; }
+done
 sensitive > "$work/before"; installed > "$work/apps-before"; traces > "$work/traces-before"
 
-"$setup" /S
+# What belongs to another program of the same name is left alone, and nothing is installed.
+mkdir -p "$folder" "$other"
+for place in "$folder/maia.exe" "$shortcut"; do
+  echo theirs > "$place"
+  if "$setup" /S; then echo "installed over $place" >&2; exit 1; fi
+  [ "$(cat "$place")" = theirs ]
+  rm "$place"
+  [ -z "$(ls "$folder")" ]
+done
+installed > "$work/apps-refused"
+diff "$work/apps-before" "$work/apps-refused"
+
+# Another folder is not written to, also when the command line names one.
+echo mine > "$other/LICENSE.txt"
+"$setup" /S "/D=$(cygpath -w "$other")"
+[ "$(ls "$other")" = LICENSE.txt ]
+[ "$(cat "$other/LICENSE.txt")" = mine ]
 for file in maia.exe LICENSE.txt THIRD-PARTY-NOTICES.txt uninstall.exe; do
   [ -f "$folder/$file" ] || { echo "not installed: $file" >&2; exit 1; }
 done
@@ -70,12 +90,26 @@ diff "$work/before" "$work/during"
 "$setup" /S
 "$folder/maia.exe" --version | tr -d '\r' | grep -qx "maia $version"
 
+# When something else holds the new program open, as a virus scanner does, the old one stays and works.
+powershell -NoProfile -Command "\$file = [IO.File]::Open('$(cygpath -w "$folder")\\maia.new',
+  'OpenOrCreate', 'Read', 'ReadWrite'); Start-Sleep 30" &
+holder=$!
+for _ in $(seq 60); do [ ! -f "$folder/maia.new" ] || break; sleep 1; done
+if "$setup" /S; then echo "a program that is held was replaced" >&2; exit 1; fi
+"$folder/maia.exe" --version | tr -d '\r' | grep -qx "maia $version"
+wait "$holder"
+"$setup" /S
+[ "$(ls "$folder" | wc -l)" -eq 4 ]
+
 # A file of somebody else is not taken away with it.
 echo mine > "$folder/mine.txt"
-"$folder/uninstall.exe" /S
+# Nor is one from the folder that the uninstaller was copied to.
+cp "$folder/uninstall.exe" "$other/"
+"$other/uninstall.exe" /S
 # The uninstaller goes on from a copy of itself.
 for _ in $(seq 60); do [ -f "$folder/uninstall.exe" ] || break; sleep 1; done
 [ "$(ls "$folder")" = mine.txt ]
+[ "$(cat "$other/LICENSE.txt")" = mine ]
 rm "$folder/mine.txt"
 rmdir "$folder"
 [ ! -e "$shortcut" ]

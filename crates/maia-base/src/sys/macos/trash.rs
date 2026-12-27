@@ -4,9 +4,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use objc2::rc::autoreleasepool;
-use objc2_foundation::{
-    NSError, NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask, NSURL,
-};
+use objc2_foundation::{NSError, NSFileManager, NSURL};
+
+use crate::folder::Medium;
 
 /// Puts each of `paths` in the Trash, and says where in it that is. A link goes itself. What
 /// cannot go there stays where it is. The error is of kind `Unsupported` when its disk has no
@@ -15,21 +15,12 @@ pub fn throw(paths: &[PathBuf]) -> Vec<io::Result<PathBuf>> {
     paths.iter().map(|path| one(path)).collect()
 }
 
-/// Whether the disk of `path` has no Trash.
+/// Whether the disk of `path` is taken to have no Trash: it is on another computer.
+///
+/// The system cannot be asked. It says that a disk has none, also when it may make one, and makes
+/// it all the same with the first file that is thrown away there.
 pub fn is_missing(path: &Path) -> bool {
-    autoreleasepool(|_| {
-        let Some(url) = NSURL::from_file_path(path) else {
-            return false;
-        };
-        let asked = NSFileManager::defaultManager()
-            .URLForDirectory_inDomain_appropriateForURL_create_error(
-                NSSearchPathDirectory::TrashDirectory,
-                NSSearchPathDomainMask::UserDomainMask,
-                Some(&url),
-                false,
-            );
-        asked.is_err_and(|error| told(&error).kind() == io::ErrorKind::Unsupported)
-    })
+    Medium::of(path).is_ok_and(|medium| medium != Medium::Local)
 }
 
 fn one(path: &Path) -> io::Result<PathBuf> {
@@ -89,11 +80,11 @@ mod tests {
         let path = disk.join("precious.txt");
         fs::write(&path, "precious").unwrap();
         let gone = disk.join("not there");
-        let is_missing = super::is_missing(&path);
+        let is_missing = is_missing(&path);
         let mut done = throw(&[path.clone(), gone]);
         let missing = done.pop().unwrap().unwrap_err();
         let thrown = done.pop().unwrap();
-        // What is said before something is replaced has to hold.
+        // Nobody is told that something will be gone which then is not.
         assert!(!is_missing || thrown.is_err(), "{thrown:?}");
         let at = match thrown {
             Ok(there) => there,

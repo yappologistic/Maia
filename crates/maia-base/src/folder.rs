@@ -48,7 +48,7 @@ impl Id {
 
     /// Whether it is a folder that the system or the person cannot do without: the system's own,
     /// those that hold everybody's programs and files, and the person's home with all it is in.
-    pub fn is_needed(&self) -> bool {
+    fn is_needed(&self) -> bool {
         static NEEDED: LazyLock<Vec<Id>> = LazyLock::new(needed);
         NEEDED.contains(self)
     }
@@ -85,6 +85,13 @@ impl Medium {
     pub fn of(path: &Path) -> io::Result<Self> {
         system::medium(path)
     }
+}
+
+/// Whether the disk that `path` is on says only of one file after the other that it has taken it:
+/// one on a network, or one that a program is. [`Folder::flush`] is no answer of theirs. This asks
+/// the disk, which can take long.
+pub fn answers_by_file(path: &Path) -> bool {
+    Medium::of(path).is_ok_and(|medium| medium == Medium::Network) || system::is_a_program(path)
 }
 
 /// Whose a file is, and what they may do with it.

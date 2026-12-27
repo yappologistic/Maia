@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use maia_base::names::shown;
 use maia_base::{bin, say};
 use maia_media::camera::{Camera, Place as Frame, wheel_factor};
 use maia_media::thumbnail::{Wanted, side_for};
@@ -521,7 +522,7 @@ fn names(look: &Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) -> Vec<El
     let below = HIGH + 6.0;
     let name = |shot: &maia_media::calendar::Shot| {
         let name = shot.path.file_name().unwrap_or_default();
-        name.to_string_lossy().into_owned()
+        shown(name)
     };
     let wide = if viewer.is_beside() {
         half[0]

@@ -11,6 +11,7 @@ use memchr::memchr;
 
 pub use service::Statuses;
 
+use crate::act::{Doing, doing};
 use crate::git::{Git, settled};
 use crate::guard::submodules;
 use crate::paths::{bytes_to_git, from_git, to_git};
@@ -82,6 +83,7 @@ pub struct Status {
     branch: String,
     ahead: u32,
     behind: u32,
+    stopped: Option<Doing>,
 }
 
 /// Reads the status of a work tree. Blocks for as long as git takes: for a worker.
@@ -102,6 +104,7 @@ pub fn read(repository: &Repository, ignored: Ignored) -> io::Result<Status> {
         listed,
     ]);
     let mut status = Status::parse(repository.clone(), settled(tool.run()?)?);
+    status.stopped = doing(repository);
     if repository.root().join(".gitmodules").exists() {
         status.look_into_submodules()?;
     }
@@ -120,6 +123,7 @@ impl Status {
             branch: String::new(),
             ahead: 0,
             behind: 0,
+            stopped: None,
         };
         let text = std::mem::take(&mut status.text);
         let mut at = 0;
@@ -244,6 +248,11 @@ impl Status {
     /// Commits to pull from the branch's upstream; 0 without one.
     pub fn behind(&self) -> u32 {
         self.behind
+    }
+
+    /// What was begun here and stopped part way.
+    pub fn stopped(&self) -> Option<Doing> {
+        self.stopped
     }
 
     /// How much changed that can be committed here. What changed inside a submodule can't.

@@ -407,10 +407,7 @@ pub(super) fn seconds(told: &str) -> Option<i64> {
         return None;
     }
     let clock = |from| part(from, from + 2).unwrap_or(0);
-    // Days since 1970, with the year begun in March so that the leap day is its last.
-    let year = if month <= 2 { year - 1 } else { year };
-    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let days = year * 365 + year / 4 - year / 100 + year / 400 + of_year - 719_468;
+    let days = time::day_of(year, month, day);
     Some(days * 86_400 + clock(11) * 3600 + clock(14) * 60 + clock(17))
 }
 

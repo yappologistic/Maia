@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 
+use maia_base::names;
 use maia_base::time;
 
 pub use self::field::Field;
@@ -277,7 +278,7 @@ impl Fields {
             .enumerate()
             .find_map(|(at, problem)| Some((at, (*problem)?)))?;
         let name = self.all.get(at)?.name();
-        Some(problem.sentence(&name.to_string_lossy()))
+        Some(problem.sentence(&names::shown(name)))
     }
 }
 

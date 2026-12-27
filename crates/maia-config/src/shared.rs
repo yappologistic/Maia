@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use maia_base::files::{self, Stamp, turn};
+use maia_base::files::{self, Loaded, Stamp, turn};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -42,22 +42,29 @@ pub struct Known<T> {
 impl<T: Shared> Known<T> {
     /// Reads the file in `folder` when a window opens.
     pub fn load(folder: &Path) -> Self {
-        let path = folder.join(T::FILE);
-        // Taken first: what is written while it is read counts as new later.
-        let stamp = Stamp::of(&path);
-        let value = read::load(&path, T::fresh).sound();
-        Self { value, stamp }
+        let fresh = Self {
+            value: T::fresh().sound(),
+            stamp: Stamp::default(),
+        };
+        fresh.newer(folder).unwrap_or(fresh)
     }
 
     /// What it says now; `None` when nobody has written it since.
     pub fn newer(&self, folder: &Path) -> Option<Self> {
         let path = folder.join(T::FILE);
+        // Taken first: what is written while it is read counts as new later.
         let stamp = Stamp::of(&path);
         if stamp == self.stamp {
             return None;
         }
         // One that is gone or makes no sense says nothing of what anybody wanted.
-        let value = read::whole(&path).map_or_else(|| self.value.clone(), T::sound);
+        let (value, stamp) = match read::whole(&path) {
+            Loaded::Read(value) => (T::sound(value), stamp),
+            Loaded::Damaged(..) => (self.value.clone(), stamp),
+            // One that cannot be read now may be later, and is new then: it is not written over
+            // with what somebody made who has not seen it.
+            Loaded::Missing => (self.value.clone(), Stamp::default()),
+        };
         Some(Self { value, stamp })
     }
 
@@ -244,6 +251,30 @@ mod tests {
         let again = second.write(folder, &second.value.clone(), keep).unwrap();
         assert_eq!(again, second);
         assert_eq!(Known::<Saved>::load(folder), second);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_nobody_could_read_yet_stays_new() {
+        let folder = &empty("unread");
+        let file = folder.join(Settings::FILE);
+        // Something is there, and what it says cannot be told.
+        fs::create_dir(&file).unwrap();
+        let known = Known::<Settings>::load(folder);
+        assert!(
+            !known.stamp.is_some(),
+            "it counts as new once it can be read"
+        );
+        assert!(!known.value.show_hidden);
+        fs::remove_dir(&file).unwrap();
+        let mut theirs = Settings::default();
+        theirs.show_hidden = true;
+        files::save_json(&file, &theirs.writable()).unwrap();
+        let mut mine = known.value.clone();
+        mine.show_ext = !mine.show_ext;
+        let written = known.write(folder, &mine, |all| all).unwrap().value;
+        assert!(written.show_hidden, "what was there is still said");
+        assert_eq!(written.show_ext, mine.show_ext);
         fs::remove_dir_all(folder).unwrap();
     }
 

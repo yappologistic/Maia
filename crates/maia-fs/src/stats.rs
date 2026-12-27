@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockWriteGuard};
 
 use maia_base::Wake;
 use maia_base::folder::{Id, Kind};
@@ -124,8 +124,8 @@ pub struct Totals {
 
 #[derive(Debug)]
 struct Shared {
-    /// With whether it still holds: one that changed is shown until the new one is there.
-    known: RwLock<HashMap<PathBuf, (Total, bool)>>,
+    book: RwLock<Book>,
+    /// Folders that were added up, for [`Totals::poll`] to take off its list.
     done: Mutex<Vec<PathBuf>>,
     /// Asked for by those who only read, and not begun yet.
     asked: Mutex<HashSet<PathBuf>>,
@@ -136,13 +136,86 @@ struct Shared {
     wake: Wake,
 }
 
+/// What is known, and what is being found out.
+#[derive(Debug, Default)]
+struct Book {
+    /// With whether it still holds: one that changed is shown until the new one is there.
+    totals: HashMap<PathBuf, (Total, bool)>,
+    /// The counts under way, by number.
+    counts: HashMap<u64, Count>,
+    begun: u64,
+}
+
+/// A count under way.
+#[derive(Debug)]
+struct Count {
+    root: PathBuf,
+    /// What changed in the root meanwhile: the root itself, or folders directly in it that
+    /// something changed in. The count may have been there before.
+    changed: HashSet<PathBuf>,
+}
+
+impl Book {
+    /// Begins to count `root`, under the number this gives.
+    fn begin(&mut self, root: PathBuf) -> u64 {
+        self.begun += 1;
+        let changed = HashSet::new();
+        self.counts.insert(self.begun, Count { root, changed });
+        self.begun
+    }
+
+    /// Takes in what the count of this number came to.
+    fn land(&mut self, number: u64, total: Total, children: Vec<(PathBuf, Total)>) {
+        let Some(Count { root, changed }) = self.counts.remove(&number) else {
+            return;
+        };
+        if self.totals.len() + children.len() > MOST {
+            self.totals.clear();
+        }
+        for (path, total) in children {
+            let holds = !changed.contains(&path);
+            self.put(path, total, holds);
+        }
+        self.put(root, total, changed.is_empty());
+    }
+
+    fn put(&mut self, path: PathBuf, total: Total, holds: bool) {
+        // One that was counted after the change is better than one from before it.
+        if holds || !self.totals.get(&path).is_some_and(|(_, holds)| *holds) {
+            self.totals.insert(path, (total, holds));
+        }
+    }
+
+    /// Something in the folder at `path` changed.
+    fn forget(&mut self, path: &Path) {
+        for path in path.ancestors() {
+            if let Some((_, holds)) = self.totals.get_mut(path) {
+                *holds = false;
+            }
+        }
+        for Count { root, changed } in self.counts.values_mut() {
+            if let Ok(below) = path.strip_prefix(&*root) {
+                let child = below.components().next();
+                changed.insert(child.map_or_else(|| root.clone(), |child| root.join(child)));
+            }
+        }
+    }
+}
+
 impl Shared {
     fn get(&self, path: &Path) -> Option<(Total, bool)> {
-        self.known
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(path)
-            .copied()
+        let book = self.book.read().unwrap_or_else(PoisonError::into_inner);
+        book.totals.get(path).copied()
+    }
+
+    fn change(&self) -> RwLockWriteGuard<'_, Book> {
+        self.book.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Has the views that lean on the totals look again.
+    fn tell(&self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.wake.wake();
     }
 }
 
@@ -190,15 +263,33 @@ struct Work {
     cancel: Cancel,
 }
 
+impl Work {
+    fn run(&self) {
+        if self.cancel.is_cancelled() {
+            return;
+        }
+        // Before the first look: whatever changes from here on may be missed.
+        let number = self.shared.change().begin(self.path.clone());
+        let (total, children) = count(&self.path, 3, &self.cancel);
+        let mut book = self.shared.change();
+        if self.cancel.is_cancelled() {
+            book.counts.remove(&number);
+        } else {
+            book.land(number, total, children);
+        }
+    }
+}
+
 impl Drop for Work {
     fn drop(&mut self) {
+        let mut done = lock(&self.shared.done);
         // Nobody waits for what was called off, or for newer work.
         if self.cancel.is_cancelled() {
             return;
         }
-        lock(&self.shared.done).push(std::mem::take(&mut self.path));
-        self.shared.generation.fetch_add(1, Ordering::Relaxed);
-        self.shared.wake.wake();
+        done.push(std::mem::take(&mut self.path));
+        drop(done);
+        self.shared.tell();
     }
 }
 
@@ -206,7 +297,7 @@ impl Totals {
     /// None yet.
     pub fn new(wake: Wake) -> Self {
         let shared = Shared {
-            known: RwLock::default(),
+            book: RwLock::default(),
             done: Mutex::default(),
             asked: Mutex::default(),
             generation: AtomicU64::new(0),
@@ -231,6 +322,11 @@ impl Totals {
         self.shared.get(path).map(|(total, _)| total)
     }
 
+    /// Whether the total of `path` is being worked out, or about to be.
+    pub fn is_counting(&self, path: &Path) -> bool {
+        self.waiting.contains(path)
+    }
+
     /// Has the total of `path` worked out, unless it is known or under way.
     pub fn want(&mut self, path: &Path) {
         let known = self.shared.get(path).is_some_and(|(_, holds)| holds);
@@ -242,41 +338,19 @@ impl Totals {
             path: path.to_path_buf(),
             cancel: lock(&self.shared.cancel).clone(),
         };
-        self.pool.run(move || {
-            let Work {
-                shared,
-                path,
-                cancel,
-            } = &work;
-            if cancel.is_cancelled() {
-                return;
-            }
-            let (total, children) = count(path, 3, cancel);
-            if cancel.is_cancelled() {
-                return;
-            }
-            let mut known = shared.known.write().unwrap_or_else(PoisonError::into_inner);
-            if known.len() + children.len() > MOST {
-                known.clear();
-            }
-            known.extend(
-                children
-                    .into_iter()
-                    .map(|(path, total)| (path, (total, true))),
-            );
-            known.insert(path.clone(), (total, true));
-        });
+        self.pool.run(move || work.run());
     }
 
     /// Begins what was asked for. Whether totals came since the last call.
     pub fn poll(&mut self) -> bool {
-        let asked = std::mem::take(&mut *lock(&self.shared.asked));
-        for path in &asked {
-            self.want(path);
-        }
+        // What is done first: one of these may be asked for again already.
         let done = std::mem::take(&mut *lock(&self.shared.done));
         for path in &done {
             self.waiting.remove(path);
+        }
+        let asked = std::mem::take(&mut *lock(&self.shared.asked));
+        for path in &asked {
+            self.want(path);
         }
         !done.is_empty()
     }
@@ -294,21 +368,15 @@ impl Totals {
         drop(cancel);
         self.pool.clear();
         self.waiting.clear();
+        lock(&self.shared.done).clear();
+        // Others may have waited for a folder too, and ask again.
+        self.shared.tell();
     }
 
     /// Something in `path` changed: its total and those of the folders above it
     /// are worked out again when they are next asked for.
     pub fn forget(&mut self, path: &Path) {
-        let mut known = self
-            .shared
-            .known
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        for path in path.ancestors() {
-            if let Some((_, holds)) = known.get_mut(path) {
-                *holds = false;
-            }
-        }
+        self.shared.change().forget(path);
         self.shared.generation.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -317,6 +385,76 @@ impl Totals {
 mod tests {
     use super::*;
     use std::fs;
+    use std::time::{Duration, Instant};
+
+    fn total(size: u64) -> Total {
+        Total {
+            size,
+            ..Total::default()
+        }
+    }
+
+    #[test]
+    fn what_changed_while_it_was_counted_does_not_hold() {
+        let at = |path: &str| Path::new("/top").join(path);
+        let mut book = Book::default();
+        let both = || vec![(at("a"), total(1)), (at("b"), total(2))];
+        let number = book.begin(at(""));
+        book.forget(&at("a/below"));
+        // The one that changed was counted by itself since.
+        let own = book.begin(at("a"));
+        book.land(own, total(5), Vec::new());
+        book.land(number, total(3), both());
+        assert_eq!(book.totals[&at("a")], (total(5), true));
+        assert_eq!(book.totals[&at("b")], (total(2), true));
+        assert_eq!(book.totals[&at("")], (total(3), false));
+        // Without that it is known, and known to be old.
+        book.totals.clear();
+        let number = book.begin(at(""));
+        book.forget(&at("a"));
+        book.land(number, total(3), both());
+        assert_eq!(book.totals[&at("a")], (total(1), false));
+        // A change in the folder itself is none of what the folders in it hold.
+        let number = book.begin(at(""));
+        book.forget(&at(""));
+        book.land(number, total(3), both());
+        assert_eq!(book.totals[&at("a")], (total(1), true));
+        assert_eq!(book.totals[&at("")], (total(3), false));
+        assert!(book.counts.is_empty());
+    }
+
+    #[test]
+    fn one_asked_for_again_before_anybody_took_it_in_is_counted_again() {
+        let folder = maia_testkit::TempFolder::new();
+        let root = folder.path();
+        let mut totals = Totals::new(Wake::none());
+        let known = totals.known();
+        totals.want(root);
+        let begun = Instant::now();
+        while known.generation() == 0 {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never counted");
+        }
+        fs::write(root.join("more"), vec![0; 7]).unwrap();
+        totals.forget(root);
+        known.ask(root);
+        while known.holding(root)
+            != Some(Total {
+                files: 1,
+                ..total(7)
+            })
+        {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never again");
+            totals.poll();
+        }
+    }
+
+    #[test]
+    fn who_waited_for_a_folder_that_was_dropped_hears_of_it() {
+        let mut totals = Totals::new(Wake::none());
+        let before = totals.known().generation();
+        totals.stop();
+        assert!(totals.known().generation() > before);
+    }
 
     #[test]
     fn everything_counts_once() {
@@ -347,7 +485,7 @@ mod tests {
         let mut totals = Totals::new(Wake::none());
         totals.want(&root);
         while !totals.poll() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(totals.is_idle());
         assert_eq!(
@@ -361,7 +499,7 @@ mod tests {
         assert_ne!(totals.known().generation(), before);
         assert_eq!(totals.known().ask(&root), Some(total));
         while !totals.poll() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(totals.get(&root).unwrap().size, total.size + 7);
     }

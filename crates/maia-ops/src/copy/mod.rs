@@ -18,7 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use maia_base::files::Attributes;
 use maia_base::folder::{About, Folder, Id, Kind, Names};
+use maia_base::names;
 use maia_base::work::lock;
 use maia_base::{can, say};
 
@@ -44,6 +46,16 @@ pub(crate) enum Purpose {
     Move,
 }
 
+impl Purpose {
+    /// What goes along with a file besides its bytes, dates and rights.
+    pub(crate) fn attributes(self) -> Attributes {
+        match self {
+            Self::Copy => Attributes::OfACopy,
+            Self::Move => Attributes::All,
+        }
+    }
+}
+
 /// What went wrong, and where.
 #[derive(Debug)]
 pub(crate) struct Failure {
@@ -61,7 +73,7 @@ impl Failure {
 
     /// The error with the path in its words, where there is no other place for it.
     pub(crate) fn said(&self) -> io::Error {
-        let text = format!("{}: {}", self.path.display(), say::error(&self.error));
+        let text = format!("{}: {}", names::shown(&self.path), say::error(&self.error));
         worded(&self.error, text)
     }
 }
@@ -219,7 +231,7 @@ impl<'a> Copier<'a> {
         self.ways.never_share();
     }
 
-    /// For a destination on a network.
+    /// For a destination that says of each file by itself whether it took it.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
         self.settle_each |= on;
         self

@@ -10,6 +10,9 @@ pub enum Told<'a> {
     /// Something was done in the folder of this number: to the item of that name, if it says
     /// which, or to the folder itself.
     In(i32, Option<&'a OsStr>),
+    /// The folder of this number went from where it was, and nothing more is told of it. Not
+    /// where the system watches paths and not folders: there one that takes its place is told of.
+    Gone(i32),
     /// It could not keep up, and nobody knows what was done in any of them.
     Lost,
 }
@@ -172,7 +175,7 @@ mod tests {
                 Told::In(number, name) if number == above => {
                     above_is_told |= name == Some(OsStr::new("old"));
                 }
-                Told::In(number, _) => is_told |= number == itself,
+                Told::In(number, _) | Told::Gone(number) => is_told |= number == itself,
                 Told::Lost => {}
             };
             watcher

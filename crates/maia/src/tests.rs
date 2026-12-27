@@ -32,6 +32,7 @@ mod inspect;
 mod instant;
 mod kept;
 mod lists;
+mod marks;
 mod meant;
 mod menus;
 mod odd;
@@ -175,9 +176,9 @@ impl Stage {
             tools: Tools::stand_ins(&at("tools")),
             shell: maia_term::Program::new(maia_testkit::shell()),
             bin: maia_ops::Trash::at(&at("trash"), &[]),
-            cache: home.join(".cache"),
-            ours: home.join(".cache/maia"),
-            thumbnails: home.join(".cache/thumbnails"),
+            cache: at("cache"),
+            ours: at("cache/maia"),
+            thumbnails: at("cache/thumbnails"),
             config: at("config"),
             data: at("data"),
             state: at("state"),

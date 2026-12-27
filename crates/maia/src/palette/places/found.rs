@@ -156,8 +156,12 @@ impl Places {
 
     /// Reads `folder`, away from the window.
     pub(super) fn read(&mut self, folder: &Path, app: &mut App) {
-        let known = self.folder.as_ref().is_some_and(|(of, _)| of == folder);
-        if known || self.reading.as_deref() == Some(folder) {
+        if self.folder.as_ref().is_some_and(|(of, _)| of == folder) {
+            // Another one is not asked for any more.
+            self.reading = None;
+            return;
+        }
+        if self.reading.as_deref() == Some(folder) {
             return;
         }
         self.reading = Some(folder.to_path_buf());

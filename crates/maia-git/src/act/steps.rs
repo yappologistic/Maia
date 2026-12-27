@@ -62,7 +62,8 @@ impl Doing {
 pub fn doing(repository: &Repository) -> Option<Doing> {
     let notes = repository.git_folder()?;
     let has = |name: &str| notes.join(name).exists();
-    if has("rebase-merge") || has("rebase-apply") {
+    // The second is also where "git am" has its patches, which is no rebase.
+    if has("rebase-merge") || has("rebase-apply") && !has("rebase-apply/applying") {
         Some(Doing::Rebase)
     } else if has("MERGE_HEAD") {
         Some(Doing::Merge)

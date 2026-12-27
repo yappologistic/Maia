@@ -1,5 +1,6 @@
 //! What the columns of the details view say, and how wide they are.
 
+use maia_base::names::shown;
 use maia_base::{say, time};
 use maia_fs::facts::Facts;
 use maia_fs::listing::Item;
@@ -7,7 +8,6 @@ use maia_fs::look::{Column, GroupBy, SortKey};
 use maia_ui::Look;
 
 use crate::app::App;
-use crate::place;
 use crate::tab::Tab;
 
 /// The least width of the names, also where folders open among them, and of any other column.
@@ -37,10 +37,10 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
             }
         }
     };
-    if bin.around(&tab.path).is_some() {
+    if bin.around(tab.listing.root()).is_some() {
         also(&[Column::Original, Column::Deleted]);
     }
-    if place::is_computer(&tab.path) {
+    if tab.shows_drives() {
         also(&[Column::Type, Column::Size, Column::Usage]);
         // Nothing else is known of a drive.
         columns.retain(|(column, _)| DRIVES.contains(column));
@@ -126,7 +126,7 @@ pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column
             .map(|was| maia_base::paths::short(was.original.parent().unwrap_or(&was.original))),
         Column::Permissions => Some(say::mode(item.mode(), item.is_folder())),
         Column::Extension => {
-            (!item.is_folder()).then(|| String::from_utf8_lossy(item.extension()).into_owned())
+            (!item.is_folder()).then(|| shown(&*String::from_utf8_lossy(item.extension())))
         }
         // They are drawn, not written.
         Column::Name | Column::Tags | Column::Usage => None,

@@ -373,7 +373,7 @@ commands! {
     ToggleRecents, "toggle_recents", View, "Toggle Recents",
         "Mark recently used items with a dot.", [];
     ToggleReadme, "toggle_readme", View, "Toggle Folder README",
-        "Show a folder's README above its files.", [];
+        "Show a folder's README below its files.", [];
     ToggleRecentsOnTop, "toggle_recents_on_top", View, "Toggle Recents On Top",
         "Sort recently used items above the rest.", [];
     ToggleSidebar, "toggle_sidebar", View, "Toggle Sidebar",

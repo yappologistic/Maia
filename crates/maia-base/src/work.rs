@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -129,6 +130,8 @@ type Job = Box<dyn FnOnce() + Send>;
 struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
+    /// How long a thread waits for more work before it ends.
+    rest: Duration,
 }
 
 #[derive(Default)]
@@ -148,14 +151,16 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// How long a thread waits for more work before it ends.
-    const REST: Duration = Duration::from_secs(5);
-
     /// A pool of at most `most` threads. None of them runs yet.
     pub fn new(name: &'static str, most: usize) -> Self {
+        Self::resting(name, most, Duration::from_secs(5))
+    }
+
+    fn resting(name: &'static str, most: usize, rest: Duration) -> Self {
         let shared = Shared {
             queue: Mutex::default(),
             ready: Condvar::new(),
+            rest,
         };
         Self {
             name,
@@ -227,40 +232,36 @@ impl std::fmt::Debug for Pool {
     }
 }
 
-/// Leaves the pool's count right even when a job panics.
-struct Present<'a>(&'a Shared);
-
-impl Drop for Present<'_> {
-    fn drop(&mut self) {
-        lock(&self.0.queue).threads -= 1;
+fn serve(shared: &Shared) {
+    while let Some(job) = next(shared) {
+        // One that panics is lost. The others still have their thread.
+        let _ = catch_unwind(AssertUnwindSafe(job));
     }
 }
 
-fn serve(shared: &Shared) {
-    let _present = Present(shared);
-    loop {
-        let mut queue = lock(&shared.queue);
-        let job = loop {
-            if queue.closed {
-                return;
-            }
-            if let Some(job) = queue.jobs.pop_front() {
-                break job;
-            }
-            queue.idle += 1;
-            let (back, rested) = shared
-                .ready
-                .wait_timeout(queue, Pool::REST)
-                .unwrap_or_else(PoisonError::into_inner);
-            queue = back;
-            queue.idle -= 1;
-            if rested.timed_out() && queue.jobs.is_empty() {
-                return;
-            }
-        };
-        drop(queue);
-        job();
+/// The next job, or none when the thread has rested long enough. It no longer counts then: whoever
+/// adds a job after this starts a new one.
+fn next(shared: &Shared) -> Option<Job> {
+    let mut queue = lock(&shared.queue);
+    let mut has_rested = false;
+    while !queue.closed {
+        if let Some(job) = queue.jobs.pop_front() {
+            return Some(job);
+        }
+        if has_rested {
+            break;
+        }
+        queue.idle += 1;
+        let (back, rested) = shared
+            .ready
+            .wait_timeout(queue, shared.rest)
+            .unwrap_or_else(PoisonError::into_inner);
+        queue = back;
+        queue.idle -= 1;
+        has_rested = rested.timed_out();
     }
+    queue.threads -= 1;
+    None
 }
 
 #[cfg(test)]
@@ -333,6 +334,35 @@ mod tests {
         assert_eq!(pool.waiting(), 2);
         go.send(()).unwrap();
         assert_eq!((rx.recv().unwrap(), rx.recv().unwrap()), (3, 2));
+    }
+
+    #[test]
+    fn a_job_that_comes_as_the_thread_goes_is_done() {
+        let pool = Pool::resting("test", 1, Duration::from_micros(20));
+        let (tx, rx) = mpsc::channel();
+        for n in 0..30_000 {
+            let tx = tx.clone();
+            pool.run(move || tx.send(n).unwrap());
+            assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(n));
+            let begun = std::time::Instant::now();
+            while begun.elapsed() < Duration::from_micros(60 + n % 40) {
+                std::hint::spin_loop();
+            }
+        }
+    }
+
+    #[test]
+    fn a_job_that_panics_leaves_the_others_their_thread() {
+        let pool = Pool::new("test", 1);
+        let (go, gate) = mpsc::channel::<()>();
+        let (tx, rx) = mpsc::channel();
+        pool.run(move || {
+            let _ = gate.recv();
+            panic!("on purpose");
+        });
+        pool.run(move || tx.send(1).unwrap());
+        drop(go);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(1));
     }
 
     #[test]

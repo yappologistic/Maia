@@ -5,6 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::names;
 use maia_base::work::lock;
 
 use crate::job::Work;
@@ -135,7 +136,7 @@ fn is_one_file(a: &Place, b: &Place) -> bool {
 
 fn said(error: &io::Error, name: &OsStr) -> io::Error {
     if error.kind() == io::ErrorKind::AlreadyExists {
-        let text = format!("“{}” is already there", name.to_string_lossy());
+        let text = format!("“{}” is already there", names::shown(name));
         return io::Error::new(io::ErrorKind::AlreadyExists, text);
     }
     crate::job::outcome::worded(error, maia_base::say::error(error))

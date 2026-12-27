@@ -1,5 +1,6 @@
 //! The same as blocks: each as large as its share.
 
+use maia_base::names::shown;
 use maia_base::say;
 use maia_find::space::{Area, Key as Piece, percent};
 use maia_ui::{Look, line, style};
@@ -62,7 +63,7 @@ impl SpaceUsed {
         let (name, size) = match piece {
             Piece::Row(row) => {
                 let item = self.space.row(row);
-                let name = item.map(|item| item.name.to_string_lossy().into_owned());
+                let name = item.map(|item| shown(&item.name));
                 let size = item.and_then(|item| item.size).unwrap_or(0);
                 (name.unwrap_or_default(), size)
             }

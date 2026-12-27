@@ -1,6 +1,36 @@
 use maia_base::the_bin;
 
 use super::*;
+use crate::tab::{Reach, Step};
+
+/// On a slow disk the list of the folder one leaves stays in sight for a while.
+#[test]
+fn keys_on_the_way_into_a_folder_do_nothing_to_the_one_before() {
+    let mut stage = Stage::new(&["Box/", "a.txt", "b.txt"]);
+    stage.select(&["Box"]);
+    let all = [
+        &[Command::Trash][..],
+        &[Command::SelectAll, Command::Trash],
+        &[Command::InvertSelection, Command::Cut],
+        &[Command::Activate, Command::Duplicate],
+    ];
+    for then in all {
+        stage.window.update(|app, tx| {
+            app.run(Command::Activate, tx);
+            assert!(!app.tab().is_here(), "it was read at once");
+            app.tab_mut().step(Step::By(1), Reach::One);
+            for command in then {
+                app.run(*command, tx);
+            }
+        });
+        stage.rest();
+        assert_eq!(stage.names(), [] as [&str; 0]);
+        assert_eq!((stage.trashed(), stage.copied()), (0, String::new()));
+        stage.run(Command::Back);
+        assert_eq!(stage.names(), ["Box", "a.txt", "b.txt"]);
+        assert_eq!(stage.chosen(), ["Box"]);
+    }
+}
 
 #[test]
 fn a_new_folder_is_made_and_named() {

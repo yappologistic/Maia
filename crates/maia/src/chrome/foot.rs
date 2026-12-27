@@ -12,7 +12,6 @@ use super::kinds;
 use crate::app::App;
 use crate::files;
 use crate::panel::Panel;
-use crate::place;
 use crate::tab::Tab;
 
 /// A panel less wide than this has no room for more than words.
@@ -145,7 +144,7 @@ fn folders(tab: &Tab) -> Option<Vec<PathBuf>> {
     let paths = folders.filter_map(|id| tab.path_of(*id));
     Some(
         paths
-            .filter(|path| path.parent() == Some(&tab.path))
+            .filter(|path| path.parent() == Some(tab.listing.root()))
             .collect(),
     )
 }
@@ -153,7 +152,7 @@ fn folders(tab: &Tab) -> Option<Vec<PathBuf>> {
 /// "12 folders, 34 files · 5.6 GB · 3 hidden".
 fn listed(app: &App, tab: &Tab) -> String {
     let (shown, all) = (tab.view.shown, tab.view.all);
-    if place::is_computer(&tab.path) {
+    if tab.shows_drives() {
         return if tab.is_busy() {
             String::new()
         } else {

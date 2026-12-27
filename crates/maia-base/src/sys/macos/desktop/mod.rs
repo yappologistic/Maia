@@ -8,9 +8,11 @@ mod drives;
 mod look;
 mod programs;
 
-pub use drives::{Volume, letters, volumes};
-pub use look::{Look, look, set_wallpaper};
-pub use programs::{Program, programs_for};
+pub use drives::{letters, volumes};
+pub use look::{look, set_wallpaper};
+pub use programs::programs_for;
+
+pub use crate::sys::desktop::{Look, Program, Volume};
 
 use std::path::{Path, PathBuf};
 

@@ -82,8 +82,9 @@ struct Folders {
     next: i32,
     /// Those that have stepped aside, by their own numbers.
     aside: HashMap<i32, PathBuf>,
-    /// Those that came back, or could not: what happened to them meanwhile nobody knows.
-    back: Vec<i32>,
+    /// Those that came back, and whether they are watched again: what happened to them meanwhile
+    /// nobody knows.
+    back: Vec<(i32, bool)>,
 }
 
 /// Every watcher there is.
@@ -149,8 +150,9 @@ impl Watcher {
         Ok(Self(shared))
     }
 
-    /// Watches the folder at `path` too, and gives its number. Something may be told of it before
-    /// this answers. A disk that does not answer keeps whoever asks.
+    /// Watches the folder at `path` too, and gives its number, which may be the one that it has
+    /// by another path. Something may be told of it before this answers. A disk that does not
+    /// answer keeps whoever asks.
     pub fn add(&self, path: &Path) -> io::Result<i32> {
         let open = open(path)?;
         let mut folders = lock(&self.0.folders);
@@ -180,14 +182,18 @@ impl Watcher {
     ) -> io::Result<()> {
         let answer = self.0.answer(longest)?;
         let back = std::mem::take(&mut lock(&self.0.folders).back);
-        for number in back {
-            tell(Told::In(number, None));
+        for (number, is_watched) in back {
+            tell(if is_watched {
+                Told::In(number, None)
+            } else {
+                Told::Gone(number)
+            });
         }
         let Some((request, length)) = answer else {
             return Ok(());
         };
         let (mut names, mut others) = (Vec::new(), Vec::new());
-        let number;
+        let (number, is_gone);
         {
             let mut folders = lock(&self.0.folders);
             let Some(folder) = take(&mut folders, request) else {
@@ -199,15 +205,17 @@ impl Watcher {
                 others = folders.moved(&folder.path, &names);
             }
             // One that failed is not asked again, or a share that went away would fail for ever.
-            if length.is_some() && folder.ask().is_ok() {
-                folders.open.insert(request, folder);
-            } else {
-                // It is gone, or its disk is.
-                names.clear();
+            is_gone = length.is_none() || folder.ask().is_err();
+            if is_gone {
                 folder.close();
+            } else {
+                folders.open.insert(request, folder);
             }
         }
-        if names.is_empty() {
+        if is_gone {
+            tell(Told::Gone(number));
+            names.clear();
+        } else if names.is_empty() {
             tell(Told::In(number, None));
         }
         for (_, name) in &names {
@@ -315,11 +323,10 @@ impl Shared {
             let Some(path) = folders.aside.remove(&number) else {
                 continue;
             };
-            if let Some(Ok(open)) = open {
-                // One that cannot be watched any more is looked at again, as one that is gone.
-                let _ = self.watch(&mut folders, number, &path, open);
-            }
-            folders.back.push(number);
+            let open = open.and_then(Result::ok);
+            let is_watched =
+                open.is_some_and(|open| self.watch(&mut folders, number, &path, open).is_ok());
+            folders.back.push((number, is_watched));
         }
         self.call();
     }

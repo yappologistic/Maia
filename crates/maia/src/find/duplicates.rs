@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use maia_base::bin;
+use maia_base::names::shown;
 use maia_base::words::{BIN, THE_BIN};
 use maia_base::work::{Cancel, CancelOnDrop};
 use maia_base::{say, time};
@@ -361,7 +362,7 @@ fn one(app: &App, at: usize) -> El {
     } = look.colors.inks(here);
     let on = it.found.checked.contains(&copy.path);
     let below = match copy.path.strip_prefix(&it.root) {
-        Ok(below) => below.display().to_string(),
+        Ok(below) => shown(below),
         Err(_) => app.short(&copy.path),
     };
     let kept =

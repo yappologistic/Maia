@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use maia_base::names::{path_word, quote_path};
+use maia_base::names::{path_word, quote_path, shown};
 use maia_config::Command;
 use maia_find::project;
 use rune::Tx;
 
-use super::common::name;
+use super::common::{name, true_name};
 use crate::app::App;
 
 impl App {
@@ -55,14 +55,14 @@ impl App {
 
     fn copy_lines(&mut self, how: Command, paths: &[PathBuf], root: &Path, tx: &mut Tx) {
         let written = |path: &PathBuf| match how {
-            Command::CopyName => name(path),
+            Command::CopyName => true_name(path).into_owned(),
             Command::CopyPathRaw => path.to_string_lossy().into_owned(),
             Command::CopyPathRelative => project::relative(path, root),
             _ => path_word(&path.to_string_lossy()),
         };
         let lines: Vec<String> = paths.iter().map(written).collect();
         let said = match (how, paths, lines.as_slice()) {
-            (Command::CopyName | Command::CopyPathRelative, _, [one]) => one.clone(),
+            (Command::CopyName | Command::CopyPathRelative, _, [one]) => shown(one),
             (_, [one], _) => maia_base::paths::short(one),
             (Command::CopyName, ..) => format!("{} names", lines.len()),
             _ => format!("{} paths", lines.len()),

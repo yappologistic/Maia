@@ -2,6 +2,7 @@
 
 mod again;
 mod choice;
+mod chosen;
 mod coming;
 mod made;
 mod marks;
@@ -27,7 +28,7 @@ use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::query::Filter;
 use maia_fs::smart::{Skip, SmartFolder};
 use maia_fs::tags::Tags;
-use maia_fs::view::{Pick, View};
+use maia_fs::view::{Count, Pick, View};
 use maia_ops::archive::Lock;
 use rune::{Live, TextEdit};
 
@@ -48,6 +49,10 @@ pub use tree::MOST_OPEN;
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
 const AT_ONCE: u32 = 4_000;
+/// How long a folder one goes to is waited for before a frame is drawn without it. Most are read
+/// within it: they are there in the frame that follows the press, and none is drawn in between
+/// that has the files of the last place under the name of this one.
+const SOON: Duration = Duration::from_millis(4);
 /// While a search below a folder is under way, its list is worked out again this often at most,
 /// or as many times slower as working it out takes.
 const PACE: Duration = Duration::from_millis(120);
@@ -215,8 +220,12 @@ pub struct Tab {
     building: Option<Building>,
     /// What was read and is not listed yet.
     coming: Option<Coming>,
+    /// Since when it is on the way to a place, with the list of the last one still in sight.
+    way: Option<Instant>,
     /// Something `view` depends on has changed.
     stale: bool,
+    /// The filter has, and `view` is not of it yet.
+    sifts: bool,
     built: Instant,
     took: Duration,
     /// What is chosen again once the place is read.
@@ -288,7 +297,9 @@ impl Tab {
             deep: Deep::default(),
             building: None,
             coming: None,
+            way: None,
             stale: false,
+            sifts: false,
             built: Instant::now(),
             took: Duration::ZERO,
             restore: None,
@@ -336,12 +347,18 @@ impl Tab {
         place::is_github(&self.path)
     }
 
+    /// Whether what is listed is still of the filter before.
+    pub fn is_sifting(&self) -> bool {
+        self.sifts
+    }
+
     /// Whether more is still being read or worked out.
     pub fn is_busy(&self) -> bool {
         !matches!(self.reading, Reading::Done)
             || self.branches.waiting() > 0
             || self.deep.is_going()
             || self.coming.is_some()
+            || self.building.is_some() && self.view.all == Count::default()
             || self.inside.as_ref().is_some_and(Inside::is_busy)
     }
 
@@ -374,6 +391,12 @@ impl Tab {
 
     /// The place as it is now, to come back to.
     pub fn moment(&self) -> Moment {
+        if let Some(restore) = &self.restore
+            && (!self.is_here() || self.listing.is_empty())
+        {
+            // Nothing of it was seen yet, so it is still to be as it was left before.
+            return restore.clone();
+        }
         Moment {
             path: self.path.clone(),
             smart: self.smart.clone(),
@@ -412,7 +435,7 @@ impl Tab {
     }
 
     fn settle_at(&mut self, to: Moment, rules: &Rules, shop: &Workshop) {
-        self.trips += 1;
+        self.set_out();
         self.path.clone_from(&to.path);
         // The keyboard goes with the list, which is what goes there.
         self.stand = match (self.stand, &self.page) {
@@ -439,7 +462,6 @@ impl Tab {
         (self.contents, self.inside) = (None, None);
         self.limited = None;
         self.carry_status();
-        self.choice.start_at_first(to.cursor.is_none());
         self.restore = Some(to);
         self.read(rules, shop);
     }
@@ -457,15 +479,9 @@ impl Tab {
         self.settle_at(again, rules, shop);
     }
 
-    /// Reads the place again. What is chosen stays, and what is listed until the new is there.
-    pub fn read_again(&mut self, rules: &Rules, shop: &Workshop) {
-        if self.restore.is_none() {
-            self.restore = Some(self.moment());
-        }
-        self.read(rules, shop);
-    }
-
-    fn read(&mut self, rules: &Rules, shop: &Workshop) {
+    /// Reads the place, again when it is listed already: that list stays until the new is there,
+    /// and what is chosen by then stays chosen.
+    pub fn read(&mut self, rules: &Rules, shop: &Workshop) {
         if self.newest().root() != self.path {
             self.forget_coming();
         }
@@ -475,11 +491,12 @@ impl Tab {
         self.again = Again::default();
         self.branches = Branches::new(shop.wake.clone());
         if place::is_drawn(&self.path) {
-            self.reading = if place::is_computer(&self.path) {
-                Reading::Drives
+            if place::is_computer(&self.path) {
+                self.reading = Reading::Drives;
             } else {
-                Reading::Done
-            };
+                self.reading = Reading::Done;
+                self.show(Listing::new(&self.path));
+            }
             return;
         }
         if self.flat {
@@ -529,7 +546,11 @@ impl Tab {
         self.unseen = None;
         self.reading = Reading::Done;
         let mut listing = Listing::new(&self.path);
-        listing.push(batch);
+        if self.is_tree() && self.newest().root() == self.path {
+            listing = self.newest().clone();
+        }
+        // The folders that are open in the list are on their way too.
+        listing.begin_again(batch, |below| self.open.contains(&self.path.join(below)));
         self.show(listing);
     }
 
@@ -577,7 +598,7 @@ impl Tab {
         self.take_read(shop);
         self.take_again(rules, shop);
         self.take_branches();
-        let mut changed = self.poll_inside(rules, shop);
+        let mut changed = self.poll_inside(rules, shop) | self.leave_behind();
         if let Some(building) = &self.building
             && let Ok((view, took)) = building.answer.try_recv()
         {
@@ -616,11 +637,14 @@ impl Tab {
     }
 
     fn take_gathered(&mut self, shop: &Workshop) {
+        let patience = self
+            .way
+            .map_or(Duration::ZERO, |since| SOON.saturating_sub(since.elapsed()));
         let Reading::Gather(gather) = &mut self.reading else {
             return;
         };
         let (mut whole, mut failed) = (None, None);
-        while let Some(piece) = gather.take() {
+        while let Some(piece) = gather.take_within(patience) {
             match piece {
                 Piece::Folder(_, Ok(batch)) => whole = Some(batch),
                 Piece::Folder(_, Err(error)) => failed = Some(error),
@@ -674,6 +698,18 @@ impl Tab {
         self.listing.item(id)
     }
 
+    /// Whether what is listed is of this place. On the way to a new one the list of the last stays
+    /// in sight, which can be long on a slow disk. Nothing in there is chosen any more, and only
+    /// the mouse chooses anew: a key is meant for the files one goes to.
+    pub fn is_here(&self) -> bool {
+        self.way.is_none()
+    }
+
+    /// Whether what is listed are the drives, also on the way elsewhere.
+    pub fn shows_drives(&self) -> bool {
+        place::is_computer(self.listing.root())
+    }
+
     /// Where the item with this number is.
     pub fn path_of(&self, id: u32) -> Option<PathBuf> {
         self.listing.path(id)
@@ -689,67 +725,6 @@ impl Tab {
     /// Where the item is that the keyboard is at.
     pub fn cursor_path(&self) -> Option<PathBuf> {
         self.choice.cursor.and_then(|id| self.path_of(id))
-    }
-
-    /// Whether keys and commands are for what is chosen: a page may hide it, or have the
-    /// keyboard beside it.
-    pub fn shows_choice(&self) -> bool {
-        !self.page_has_keys() || self.page.as_ref().is_some_and(|page| page.shows_choice())
-    }
-
-    /// The items something is done to: the ones chosen, or the one the keyboard is at. None while
-    /// a page hides them, for nothing may be done to a file that nobody sees.
-    pub fn targets(&self) -> Vec<PathBuf> {
-        if !self.shows_choice() {
-            return Vec::new();
-        }
-        self.paths(self.choice.targets(&self.view))
-    }
-
-    /// The item that stands in front in a view which has one there, chosen or not.
-    pub fn in_front(&self) -> Option<u32> {
-        let from = || self.choice.from().filter(|id| self.view.has(*id));
-        (self.mode() == Mode::Stack)
-            .then(|| from().or_else(|| self.view.items.first().copied()))
-            .flatten()
-    }
-
-    /// The item that is meant while nothing is chosen, by what opens it.
-    pub fn first(&self) -> Option<u32> {
-        let is_free = self.choice.cursor.is_none() && self.choice.marks.is_empty();
-        let front = self.in_front().filter(|_| is_free);
-        front.or_else(|| self.choice.first(&self.view))
-    }
-
-    /// Where the keyboard is, with the item that is meant while it is nowhere.
-    pub fn at(&self) -> Option<u32> {
-        self.choice.cursor.or_else(|| self.first())
-    }
-
-    /// Moves the keyboard and shows where it came to.
-    pub fn step(&mut self, step: Step, reach: Reach) {
-        if let Some(front) = self.in_front() {
-            self.choice.go_on_from(Some(front));
-        }
-        if self.choice.go(&self.view, step, reach) {
-            self.glance = Some(Glance::Cursor);
-        }
-    }
-
-    /// Chooses the item at `path` alone and shows it, now or once it is read.
-    pub fn choose_path(&mut self, path: &Path) {
-        let found = self
-            .listing
-            .find([path])
-            .first()
-            .copied()
-            .filter(|id| self.view.has(*id));
-        if let Some(id) = found {
-            self.choice.only(id);
-            self.glance = Some(Glance::Cursor);
-        } else {
-            self.restore = Some(Moment::at(self.path.clone(), path.to_owned()));
-        }
     }
 }
 

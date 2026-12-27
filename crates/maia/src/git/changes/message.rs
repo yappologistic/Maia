@@ -1,8 +1,8 @@
 //! The message of the commit, and what was stopped part way.
 
 use maia_base::say;
-use maia_ui::{Button, Kind, TextField, icons, line, style, switch, text_area};
-use rune::{El, Tx};
+use maia_ui::{Button, Kind, Look, TextField, icons, line, style, switch, text_area, words};
+use rune::{Color, El, Tx};
 
 use super::Changes;
 use super::deeds::Deed;
@@ -111,35 +111,59 @@ impl Changes {
         } else {
             rune::icon(&icons::CIRCLE_CHECK, 16.0).color(c.good)
         };
-        let what = rune::col()
-            .w_full()
-            .padding(12.0)
-            .gap(10.0)
-            .radius(look.corner(style::CONTROL))
-            .fill(if left > 0 { c.warn } else { c.good }.alpha(0.1))
+        let what = rune::row()
+            .gap(8.0)
+            .items_center()
+            .child(icon)
+            .child(line(doing.label(), style::LABEL, c.ink))
+            .child(line(what, style::TEXT, c.quiet));
+        let ways = rune::row()
+            .gap(8.0)
             .child(
-                rune::row()
-                    .gap(8.0)
-                    .items_center()
-                    .child(icon)
-                    .child(line(doing.label(), style::LABEL, c.ink))
-                    .child(line(what, style::TEXT, c.quiet)),
+                button(Deed::Continue, "Continue", Kind::Main)
+                    .off(left > 0)
+                    .el(),
             )
-            .child(
-                rune::row()
-                    .gap(8.0)
-                    .child(
-                        button(Deed::Continue, "Continue", Kind::Main)
-                            .off(left > 0)
-                            .el(),
-                    )
-                    .children(skip)
-                    .child(button(Deed::Abort, "Stop\u{2026}", Kind::Quiet).el()),
-            );
+            .children(skip)
+            .child(button(Deed::Abort, "Stop\u{2026}", Kind::Quiet).el());
         // The files are next to it until there is a message to write.
         let below = if left > 0 { 6.0 } else { 0.0 };
-        Some(rune::row().w_full().px(12.0).pt(12.0).pb(below).child(what))
+        let ground = if left > 0 { c.warn } else { c.good };
+        Some(card(look, ground, what, ways).pb(below))
     }
+
+    /// What keeps every change from being made, and where it is. Not what Maia's own git has.
+    pub(super) fn locked(&self, app: &App, id: Id) -> Option<El> {
+        let lock = self.page.work()?.lock.as_ref()?;
+        if app.git.changes.is_busy(self.repository.root()) {
+            return None;
+        }
+        let look = &app.look;
+        let c = &look.colors;
+        let sign = rune::icon(&icons::TRIANGLE_ALERT, 16.0).color(c.warn);
+        let what = rune::row()
+            .gap(8.0)
+            .child(sign)
+            .child(words(lock.words(), style::TEXT, c.ink).min_w(0.0).grow(1.0));
+        let path = lock.path().to_owned();
+        let show = Button::new(look, format!("git/{id}/lock"), "Show in Folder")
+            .on_press(move |app: &mut App, _: &mut Tx| app.show_file(&path))
+            .el();
+        Some(card(look, c.warn, what, rune::row().child(show)))
+    }
+}
+
+/// `what` is to be known before anything else, and the `ways` on.
+fn card(look: &Look, ground: Color, what: El, ways: El) -> El {
+    let card = rune::col()
+        .w_full()
+        .padding(12.0)
+        .gap(10.0)
+        .radius(look.corner(style::CONTROL))
+        .fill(ground.alpha(0.1))
+        .child(what)
+        .child(ways);
+    rune::row().w_full().px(12.0).pt(12.0).child(card)
 }
 
 impl App {

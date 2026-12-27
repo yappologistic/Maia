@@ -30,6 +30,16 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 
 ARM computers with Windows take the `aarch64` files. The `.zip` writes nothing to the registry.
 
+The Windows installer writes to that one folder only, whatever its command line says, and leaves another
+program called Maia alone. With `/S` it asks nothing and says how it went with its exit code:
+
+| Code | What it means |
+| --- | --- |
+| 0 | Maia is installed. |
+| 2 | Maia is open, or a file could not be written. A Maia that was there still works: close it and try again. |
+| 3 | This Windows is too old, or has 32 bits. |
+| 4 | Something that is not from this installer has the place. Nothing was changed. |
+
 Neither program is signed with a paid certificate, so both systems ask at the first start:
 
 - **Windows** says that it protected your PC. Choose *More info*, then *Run anyway*. The checksums of the
@@ -77,6 +87,21 @@ On Windows a folder that another program renames while Maia shows it goes on bei
 do something in it or refresh, unless the folder above it is on screen too, as in the tree and the columns: Windows
 says nothing of it. And while Maia shows a folder, other programs cannot rename or move one that it is in. Maia itself
 can.
+
+On Windows Maia reads and writes zip, tar and tar.gz by itself, so names in any script come out as they went in.
+A tar.xz, tar.bz2 or tar.zst also takes the program for its compression or 7z, and 7z does its own archives, rar, iso images
+and those with a password. Only what can be made is offered.
+
+On Windows a repository whose settings or borrowed objects lead to another computer, such as a clone that
+was made with `--shared` or `--reference` from a network share, has no marks, history or branches in
+Maia. Git would sign in there with your name and password at the first look, and a repository from a
+stranger could name any computer.
+
+When Maia crashes or is killed while git changes something, what goes on depends on the system. On
+Windows git and its hooks end too. On Linux git ends, and a hook that it had started goes on. On macOS
+both go on. What was stopped part way is said beside the branch at the foot of the panel, and *Changes*
+offers to go on with it or to stop it. Where git left a lock behind, *Changes* says how old it is and
+shows where; Maia never deletes one, since another git may be at work.
 
 Git, ffmpeg, ImageMagick and others are used when they are installed, on every system. Setup in Maia says which
 are there.

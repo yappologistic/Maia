@@ -47,6 +47,25 @@ fn files_open_with_the_program_that_is_picked() {
 }
 
 #[test]
+fn programs_of_the_same_name_are_told_apart() {
+    let Some((mut stage, ..)) = programs() else {
+        return;
+    };
+    stage.application("org.example.pen", "Pen", "text/plain");
+    stage.application("another", "Brush", "text/plain");
+    stage.select(&["a.txt"]);
+    stage.run(Command::OpenWith);
+    let mut rows = stage.labels("option");
+    rows.sort();
+    rows.retain(|row| row.starts_with("Brush") || row.starts_with("Pen"));
+    let known = |row: &&String| row.ends_with(", another, usual") || row.ends_with(", brush");
+    assert_eq!(rows.iter().filter(known).count(), 2, "{rows:?}");
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(rows.contains(&"Pen, org.example.pen".into()), "{rows:?}");
+    assert!(stage.shows("org.example.pen"));
+}
+
+#[test]
 fn a_program_can_be_made_the_usual_one() {
     let Some((mut stage, _, other)) = programs() else {
         return;

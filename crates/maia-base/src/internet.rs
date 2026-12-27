@@ -12,6 +12,15 @@ use crate::sys::internet;
 #[derive(Debug)]
 pub struct Mark(internet::Mark);
 
+/// Whether the system asks the person before it starts the file at `path`, which came from the
+/// internet. One whose mark cannot be read is taken for marked.
+pub fn is_from_there(path: &Path) -> bool {
+    match Mark::of(path) {
+        Ok(mark) => mark.is_some(),
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
+}
+
 impl Mark {
     /// The one that the file at `path` has.
     pub fn of(path: &Path) -> io::Result<Option<Self>> {
@@ -73,7 +82,7 @@ mod tests {
         fs::set_permissions(&fixed, rights).unwrap();
         let before = fs::metadata(&fixed).unwrap();
         let has_link = maia_testkit::link(at("outside.exe"), &at("all/link"));
-        assert!(Mark::of(&at("from.zip")).unwrap().is_none());
+        assert!(!is_from_there(&at("from.zip")) && !is_from_there(&at("nothing")));
         if !maia_testkit::from_the_internet(&at("from.zip")) {
             return;
         }
@@ -81,7 +90,8 @@ mod tests {
             panic!("it has none");
         };
         mark.give(&at("all"), &|| Ok(())).unwrap();
-        let is_marked = |name: &str| Mark::of(&at(name)).unwrap().is_some();
+        let is_marked =
+            |name: &str| Mark::of(&at(name)).unwrap().is_some() && is_from_there(&at(name));
         assert!(is_marked("all/a.exe") && is_marked("all/below/fixed.exe"));
         assert!(!has_link || !is_marked("outside.exe"));
         let after = fs::metadata(&fixed).unwrap();

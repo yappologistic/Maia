@@ -184,6 +184,10 @@ impl Tab {
 
     /// Takes in the folders of the tree that were read.
     pub(super) fn take_branches(&mut self) {
+        if matches!(self.reading, super::Reading::Gather(_)) {
+            // What they are in comes first.
+            return;
+        }
         let mut read = Vec::new();
         while let Some((below, found)) = self.branches.take() {
             read.push((below.clone(), Arc::new(whole_or_empty(&below, found))));

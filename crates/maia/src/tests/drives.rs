@@ -181,6 +181,19 @@ fn who_went_elsewhere_stays_there_when_a_drive_is_mounted() {
     assert_eq!(stage.app().tab().path, home);
 }
 
+/// The drives stay in sight until the folder is read that one goes to.
+#[test]
+fn drives_are_not_added_up_on_the_way_out() {
+    let mut stage = stage();
+    let home = stage.path("");
+    let app = stage.app();
+    app.tab_mut().path = home;
+    assert!(app.tab().shows_drives());
+    stage.window.frame(0.02);
+    let totals = &stage.app().engines.totals;
+    assert!(totals.is_idle(), "{totals:?}");
+}
+
 #[test]
 fn a_locked_drive_asks_for_its_passphrase() {
     if !can::MOUNT {

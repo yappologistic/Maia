@@ -20,14 +20,18 @@ pub struct Typing {
     at: f64,
 }
 
-/// Notes where the pointer is pressed, for a menu to open there.
+/// Hears of every press of a button: notes where the pointer is, for a menu to open there.
 pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
     app.input.pointed = Some([at.window_x, at.window_y]);
+    app.input.early = None;
 }
 
 /// Every key press comes here first. True when it was for Maia, not for a field.
 pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     app.input.pointed = None;
+    if !tx.key_repeat() {
+        app.input.early = None;
+    }
     if app.input.hints.is_some() {
         if !tx.key_repeat() {
             app.hint_key(event, tx);
@@ -73,6 +77,18 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if app.over.dialog.is_some() {
         return app.dialog_key(event, tx);
+    }
+    if !field && tx.focused().is_some() && tx.focus_visible() {
+        // At a button that Tab led to.
+        match event.key {
+            // On to the next one, not into the next panel.
+            Key::Tab => return false,
+            Key::Escape => {
+                tx.blur();
+                return true;
+            }
+            _ => {}
+        }
     }
     if app.page_key(event, tx) {
         return true;
@@ -305,6 +321,9 @@ impl App {
     /// after it.
     fn jump_to(&mut self, typed: &str) {
         let tab = self.tab_mut();
+        if !tab.is_here() {
+            return;
+        }
         let mut letters = typed.chars();
         let first = letters.next();
         let again = typed.chars().count() > 1 && letters.all(|letter| Some(letter) == first);

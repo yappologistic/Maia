@@ -53,22 +53,21 @@ pub fn all() -> Vec<Mount> {
 pub fn drives(mounts: Vec<Mount>) -> Vec<Mount> {
     let mut shown: Vec<Mount> = Vec::new();
     for mount in mounts.into_iter().filter(|mount| mount.is_drive) {
-        let is_same = |known: &Mount| {
-            known.path == mount.path || known.number == mount.number && known.root == mount.root
-        };
-        if !shown.iter().any(is_same) {
+        let is_same = |known: &Mount| known.number == mount.number && known.root == mount.root;
+        if let Some(hidden) = shown.iter_mut().find(|known| known.path == mount.path) {
+            *hidden = mount;
+        } else if !shown.iter().any(is_same) {
             shown.push(mount);
         }
     }
     shown
 }
 
-/// The mount `path` is on: the one with the longest folder.
+/// The mount `path` is on: the one with the longest folder. The last of several on one folder
+/// hides the others.
 pub fn holding<'a>(mounts: &'a [Mount], path: &Path) -> Option<&'a Mount> {
     mounts
         .iter()
-        // The last of several on one folder hides the others.
-        .rev()
         .filter(|mount| path.starts_with(&mount.path))
         .max_by_key(|mount| mount.path.as_os_str().len())
 }

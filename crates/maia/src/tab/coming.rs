@@ -4,11 +4,19 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use maia_fs::listing::Listing;
 use maia_fs::view::View;
 
-use super::{AT_ONCE, Glance, Moment, Reading, Tab};
+use crate::find::Inside;
+
+use super::{AT_ONCE, Choice, Glance, Moment, Reading, Tab};
+
+/// How long the list of the place before stays in sight at most. Most folders are read long before,
+/// and nothing flashes on the way; after it the files of one place would stand under the name of
+/// another.
+const STAYS: Duration = Duration::from_millis(250);
 
 /// A reading whose list is not there yet.
 pub(super) struct Coming {
@@ -79,6 +87,31 @@ impl Tab {
         });
     }
 
+    /// Goes to another place. Nothing in the list that is there still is chosen any more.
+    pub(super) fn set_out(&mut self) {
+        self.trips += 1;
+        self.way.get_or_insert_with(Instant::now);
+        self.choice.clear();
+    }
+
+    /// How long the list of the place before may still stay in sight.
+    pub(super) fn stays_for(&self) -> Option<Duration> {
+        Some(STAYS.saturating_sub(self.way?.elapsed()))
+    }
+
+    /// Takes the list of the place before out of sight when this one takes long. True when it did.
+    pub(super) fn leave_behind(&mut self) -> bool {
+        if self.stays_for() != Some(Duration::ZERO) {
+            return false;
+        }
+        self.view = Arc::default();
+        self.version += 1;
+        self.scroll = 0.0;
+        let begins = self.restore.as_ref().is_none_or(|to| to.cursor.is_none());
+        self.put_in_place(Listing::new(&self.path), begins);
+        true
+    }
+
     /// Goes elsewhere: nothing comes any more of what was read before.
     pub(super) fn forget_coming(&mut self) {
         if self.coming.take().is_some() {
@@ -95,15 +128,28 @@ impl Tab {
         next.is_some_and(|then| then.forget(gone)) | coming.listing.forget(gone)
     }
 
-    /// Puts `listing` in place of the one there was.
-    pub(super) fn replace(&mut self, listing: Listing, restore: Moment) {
+    /// Has `listing` be what is there. After a trip the keys begin at its first item when it
+    /// `begins` anew.
+    fn put_in_place(&mut self, listing: Listing, begins: bool) {
         self.listing = listing;
         self.reads += 1;
+        if self.way.take().is_some() {
+            self.choice = Choice::default();
+            self.choice.start_at_first(begins);
+        }
+    }
+
+    /// Puts `listing` in place of the one there was, with what is chosen in it.
+    pub(super) fn replace(&mut self, listing: Listing, restore: Moment) {
+        // Whoever asked for another order still waits for it, and is to find the file in it.
+        let is_awaited = self.listing.root() == listing.root()
+            && matches!(self.glance, Some(Glance::Ordered | Glance::Cursor));
+        self.put_in_place(listing, restore.cursor.is_none());
         self.choose_again(&restore);
         if !matches!(self.reading, Reading::Done) && self.listing.is_empty() {
             // The items it speaks of are still to come.
             self.restore = Some(restore);
-        } else {
+        } else if !is_awaited {
             self.glance = Some(Glance::To(restore.scroll));
             if restore.scroll == 0.0 && restore.cursor.is_some() {
                 self.glance = Some(Glance::Cursor);
@@ -131,6 +177,7 @@ impl Tab {
         }
         self.view = Arc::new(view);
         self.version += 1;
+        self.sifts = self.inside.as_ref().is_some_and(Inside::waits);
         if self.restore.is_none() {
             self.choice.keep_listed(&self.view);
         }
