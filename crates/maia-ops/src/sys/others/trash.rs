@@ -251,7 +251,13 @@ impl Throwing<'_> {
     /// The same with several, [`AT_ONCE`] at most, and an answer for each.
     pub(crate) fn put_all(&mut self, paths: &[impl AsRef<Path>]) -> Vec<io::Result<Item>> {
         let ready = |path: &Path| {
-            let path = std::path::absolute(path)?;
+            let path = if path.is_absolute() {
+                // As it is: Windows would take a dot off the end of a name, and so give the path of
+                // another file.
+                path.to_owned()
+            } else {
+                std::path::absolute(path)?
+            };
             Place::new(&path)?.look()?.may_go()?;
             Ok((real_of(&path), None))
         };

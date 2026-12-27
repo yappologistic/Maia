@@ -121,6 +121,12 @@ mod tests {
             f.path("to"),
         )));
         assert_eq!(copied.problems.len(), 1, "{:?}", copied.made);
+        let thrown = f.run(Task::Trash(vec![dotted.clone()]));
+        assert_eq!(thrown.problems.len(), 1);
+        assert_eq!(
+            (f.read("notes"), whole.exists()),
+            ("the other".into(), true)
+        );
         assert!(f.run(Task::Delete(Meant::all([dotted]))).is_ok());
         assert!(fs::metadata(whole).is_err());
         assert_eq!(f.tree(), ["notes: the other", "to/"]);
