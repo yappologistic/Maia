@@ -200,8 +200,7 @@ impl Diff {
     }
 }
 
-/// Bytes of a line as they are shown. What only turns the direction of text is named, as it can
-/// have code read as other code than it is.
+/// Bytes of a line as they are shown. What only turns the direction of text is named.
 pub(crate) fn shown(raw: &[u8]) -> Cow<'_, str> {
     let text = spelled(String::from_utf8_lossy(raw), turns);
     if text.len() > LONGEST_SHOWN {

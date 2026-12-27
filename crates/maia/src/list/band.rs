@@ -59,7 +59,11 @@ impl Before {
     /// Those of them that `tab` lists now.
     fn in_tab(&mut self, tab: &Tab) -> Marks {
         if self.reading != tab.reads() {
-            let paths: Vec<_> = self.chosen.iter().filter_map(|id| self.listing.path(id)).collect();
+            let paths: Vec<_> = self
+                .chosen
+                .iter()
+                .filter_map(|id| self.listing.path(id))
+                .collect();
             let found = tab.listing.find(paths.iter().map(PathBuf::as_path));
             (self.now, self.reading) = (found.into_iter().collect(), tab.reads());
         }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use maia_base::{can, paths, say};
 use maia_desktop::action;
-use maia_desktop::mime::{Application, Shape};
+use maia_desktop::mime::{Application, Shape, origins};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::IconNames;
@@ -56,6 +56,8 @@ enum Line {
         id: String,
         name: String,
         icon: String,
+        /// Where it comes from, when others have its name.
+        origin: Option<String>,
         usual: bool,
     },
     /// What is typed, as a command.
@@ -85,12 +87,17 @@ impl Programs {
         let own = catalogue.programs_for(&named.unwrap_or_default());
         let usual = own.first().map(|it| it.id.clone());
         let typed = Typed::new(text);
-        let row = |it: &Application| {
+        let others = all.all().iter().filter(|it| it.listed);
+        let others = others.filter(|it| own.iter().all(|known| known.id != it.id));
+        let programs: Vec<&Application> = own.iter().chain(others).collect();
+        let origins = origins(&programs);
+        let row = |(it, origin): (&&Application, &Option<String>)| {
             let rank = typed.rank(&it.name)?;
             let line = Line::Program {
                 id: it.id.clone(),
                 name: it.name.clone(),
                 icon: it.icon.clone(),
+                origin: origin.clone(),
                 usual: usual.as_ref() == Some(&it.id),
             };
             Some((rank, line))
@@ -103,14 +110,13 @@ impl Programs {
                 .chain(rows.into_iter().map(|(_, line)| line))
                 .collect::<Vec<_>>()
         };
-        let others = all.all().iter().filter(|it| it.listed);
-        let others = others.filter(|it| own.iter().all(|known| known.id != it.id));
-        let mut others: Vec<_> = others.filter_map(row).collect();
+        let mut all = programs.iter().zip(&origins);
+        let own = all.by_ref().take(own.len()).filter_map(row).collect();
+        let mut others: Vec<_> = all.filter_map(row).collect();
         others.sort_by_cached_key(|(_, line)| match line {
             Line::Program { name, .. } => name.to_lowercase(),
             _ => String::new(),
         });
-        let own = own.iter().filter_map(row).collect();
         self.lines = group("For this type", own);
         self.lines.extend(group("Others", others));
         let command = text.trim();
@@ -169,7 +175,11 @@ impl Finds for Programs {
         let sign = |icon| rune::icon(icon, 16.0).color(inks.more).a11y_hidden();
         match self.lines.get(at) {
             Some(Line::Program {
-                name, icon, usual, ..
+                name,
+                icon,
+                origin,
+                usual,
+                ..
             }) => {
                 let mark = usual.then(|| badge(look, "Usual", inks.more));
                 let words = found(name, &Typed::new(typed).places(name), style::TEXT, inks);
@@ -177,13 +187,20 @@ impl Finds for Programs {
                     Some(pixels) => rune::el().size(16.0, 16.0).pixels(&pixels).a11y_hidden(),
                     None => sign(&icons::APP_WINDOW),
                 };
+                let from = origin
+                    .as_ref()
+                    .map(|from| line(from, style::META, inks.more));
                 let parts = [icon, words.grow(1.0).min_w(0.0)];
-                let label = if *usual {
-                    format!("{name}, usual")
-                } else {
-                    name.clone()
-                };
-                Row::new(label, parts.into_iter().chain(mark).collect())
+                let mut label = name.clone();
+                for more in origin
+                    .iter()
+                    .map(String::as_str)
+                    .chain(usual.then_some("usual"))
+                {
+                    label.push_str(", ");
+                    label.push_str(more);
+                }
+                Row::new(label, parts.into_iter().chain(from).chain(mark).collect())
             }
             Some(Line::Run(command)) => {
                 let label = format!("Run “{command}”");
