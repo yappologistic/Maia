@@ -172,77 +172,52 @@ fn told(it: &Everywhere, app: &App) -> String {
 fn note(it: &Everywhere, app: &App) -> Option<El> {
     let look = &app.look;
     let c = &look.colors;
-    let button = |key: &str, label: &str, kind: Kind, press: fn(&mut App)| {
-        Button::new(look, format!("everywhere/{key}"), label)
-            .kind(kind)
-            .on_press(move |app: &mut App, _: &mut Tx| press(app))
-            .el()
+    let info = |icon, text: String| (rune::icon(icon, 16.0).color(c.quiet), plain(look, text));
+    let alert = |text: String| {
+        let sign = rune::icon(&icons::TRIANGLE_ALERT, 16.0).color(c.danger);
+        (sign, plain(look, text))
     };
     let again = || {
-        button("again", "Try Again", Kind::Quiet, |app| {
+        button(look, "again", "Try Again", Kind::Quiet, |app| {
             if let Some(engine) = app.meaning() {
                 engine.look();
             }
         })
     };
-    let plain = |text: String| words(text, style::TEXT, c.quiet).grow(1.0);
-    let (sign, text, deed) = match app.meaning().map(maia_find::meaning::Meaning::phase) {
+    let ((sign, text), deed) = match app.meaning().map(maia_find::meaning::Meaning::phase) {
         // Said once, before anything is typed: names are what most people want.
-        None if it.text.is_empty() => (
-            rune::icon(&icons::SPARKLES, 16.0).color(c.quiet),
-            plain(
-                "Files can be found by what they are about too, with a model that runs on this \
-                 computer."
-                    .into(),
-            ),
-            Some(button("on", "Turn On", Kind::Quiet, |app| {
+        None if it.text.is_empty() => {
+            let turn_on = button(look, "on", "Turn On", Kind::Quiet, |app| {
                 app.settings.semantic_search = true;
                 app.keep_settings();
-            })),
-        ),
-        None => return None,
-        Some(Phase::Checking) => (
-            spinner(look, 16.0, c.quiet),
-            plain(Phase::Checking.text()),
-            None,
-        ),
-        Some(phase @ Phase::NotRunning) => (
-            rune::icon(&icons::INFO, 16.0).color(c.quiet),
-            plain(phase.text()),
-            Some(again()),
-        ),
-        Some(phase @ Phase::NoModel) => (
-            rune::icon(&icons::DOWNLOAD, 16.0).color(c.quiet),
-            plain(phase.text()).help(MODEL),
-            Some(button(
-                "fetch",
-                "Download, About 860 MB",
-                Kind::Main,
-                |app| {
-                    if let Some(engine) = app.meaning() {
-                        engine.fetch();
-                    }
-                },
-            )),
-        ),
-        Some(phase @ Phase::Fetching { done, total }) => (
-            rune::icon(&icons::DOWNLOAD, 16.0).color(c.quiet),
-            fetching(look, phase.text(), done, total),
-            None,
-        ),
-        Some(Phase::Failed(why)) => (
-            rune::icon(&icons::TRIANGLE_ALERT, 16.0).color(c.danger),
-            plain(why),
-            Some(again()),
-        ),
-        Some(Phase::Reading { .. } | Phase::Ready) => {
-            let why = it.wrong.clone()?;
-            (
-                rune::icon(&icons::TRIANGLE_ALERT, 16.0).color(c.danger),
-                plain(why),
-                None,
-            )
+            });
+            let offer = "Files can be found by what they are about too, with a model that runs \
+                         on this computer.";
+            (info(&icons::SPARKLES, offer.into()), Some(turn_on))
         }
+        None => return None,
+        Some(phase @ Phase::Checking) => {
+            let sign = spinner(look, 16.0, c.quiet);
+            ((sign, plain(look, phase.text())), None)
+        }
+        Some(phase @ Phase::NotRunning) => (info(&icons::INFO, phase.text()), Some(again())),
+        Some(phase @ Phase::NoModel) => {
+            let label = "Download, About 860 MB";
+            let fetch = button(look, "fetch", label, Kind::Main, |app| {
+                if let Some(engine) = app.meaning() {
+                    engine.fetch();
+                }
+            });
+            let (sign, text) = info(&icons::DOWNLOAD, phase.text());
+            ((sign, text.help(MODEL)), Some(fetch))
+        }
+        Some(phase @ Phase::Fetching { done, total }) => {
+            let (sign, _) = info(&icons::DOWNLOAD, String::new());
+            let bar = fetching(look, phase.text(), done, total);
+            ((sign, bar), None)
+        }
+        Some(Phase::Failed(why)) => (alert(why), Some(again())),
+        Some(Phase::Reading { .. } | Phase::Ready) => (alert(it.wrong.clone()?), None),
     };
     let strip = rune::row()
         .w_full()
@@ -256,6 +231,17 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
         .child(text)
         .children(deed);
     Some(strip)
+}
+
+fn plain(look: &Look, text: String) -> El {
+    words(text, style::TEXT, look.colors.quiet).grow(1.0)
+}
+
+fn button(look: &Look, key: &str, label: &str, kind: Kind, press: fn(&mut App)) -> El {
+    Button::new(look, format!("everywhere/{key}"), label)
+        .kind(kind)
+        .on_press(move |app: &mut App, _: &mut Tx| press(app))
+        .el()
 }
 
 /// How much of the model is here.

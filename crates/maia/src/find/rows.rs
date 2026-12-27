@@ -2,7 +2,7 @@
 //! and how a row of it looks.
 
 use maia_fs::fuzzy::Needle;
-use maia_ui::{Inks, Look, hint, line, live_text, style};
+use maia_ui::{Inks, Look, hint, line, live_text, style, words};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use crate::app::App;
@@ -203,6 +203,14 @@ pub fn nothing(look: &Look, words: &str) -> El {
         .px(18.0)
         .center()
         .child(line(words, style::TEXT, look.colors.quiet))
+}
+
+/// Words that may take a few lines, in place of the rows.
+pub fn nothing_long(look: &Look, why: &str) -> El {
+    let why = words(why, style::TEXT, look.colors.quiet)
+        .max_w(420.0)
+        .align(rune::Align::Center);
+    rune::row().w_full().px(24.0).py(36.0).center().child(why)
 }
 
 /// Words in place of the rows of [`rows_alone`]. They have the keyboard until rows come, so that

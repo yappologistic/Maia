@@ -3,7 +3,7 @@
 use maia_base::say;
 use maia_find::growth;
 use maia_find::space::{Item, Key as Piece, percent};
-use maia_ui::{Inks, Look, check, dot, icons, line, spinner, style};
+use maia_ui::{Button, Inks, Kind, Look, check, dot, icons, line, spinner, style};
 use rune::{Color, El, Tx};
 
 use super::ring::shade;
@@ -57,34 +57,8 @@ impl SpaceUsed {
                 move |app, at| one(app, id, at, list_wide),
             )
         };
-        let head = self.space.before().filter(|_| count > 0).map(|before| {
-            let by_change = self.space.is_by_change();
-            let order = |key: &str, label: String, on: bool, by_change: bool| {
-                maia_ui::Button::new(look, format!("{id}/space-by-{key}"), label)
-                    .kind(if on {
-                        maia_ui::Kind::Quiet
-                    } else {
-                        maia_ui::Kind::Plain
-                    })
-                    .help("Changes the order", vec!["S".into()])
-                    .on_press(on_sort(id, by_change))
-                    .el()
-            };
-            rune::row()
-                .w_full()
-                .px(18.0)
-                .pt(10.0)
-                .gap(4.0)
-                .items_center()
-                .justify_end()
-                .child(order("size", "By Size".into(), !by_change, false))
-                .child(order(
-                    "change",
-                    format!("By Change since {}", before.label()),
-                    by_change,
-                    true,
-                ))
-        });
+        let before = self.space.before().filter(|_| count > 0);
+        let head = before.map(|before| self.orders(look, id, &before.label()));
         let both = rune::row().w(wide).items_stretch().children(ring).child(
             rune::col()
                 .grow(1.0)
@@ -96,10 +70,30 @@ impl SpaceUsed {
         );
         rune::row().items_stretch().justify_center().child(both)
     }
-}
 
-fn on_sort(id: Id, by_change: bool) -> impl Fn(&mut App, &mut Tx) + 'static {
-    on(id, move |page, _, _| page.sort(by_change))
+    /// By what the list is in order, once there is a count from `before` to compare with.
+    fn orders(&self, look: &Look, id: Id, before: &str) -> El {
+        let order = |key: &str, label: String, by_change: bool| {
+            Button::new(look, format!("{id}/space-by-{key}"), label)
+                .kind(if by_change == self.space.is_by_change() {
+                    Kind::Quiet
+                } else {
+                    Kind::Plain
+                })
+                .help("Changes the order", vec!["S".into()])
+                .on_press(on(id, move |page, _, _| page.sort(by_change)))
+                .el()
+        };
+        rune::row()
+            .w_full()
+            .px(18.0)
+            .pt(10.0)
+            .gap(4.0)
+            .items_center()
+            .justify_end()
+            .child(order("size", "By Size".into(), false))
+            .child(order("change", format!("By Change since {before}"), true))
+    }
 }
 
 fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
@@ -118,24 +112,11 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
         ..
     } = look.colors.inks(here);
     let name = item.name.to_string_lossy().into_owned();
-    let on_it = page.space.is_checked(item);
     // What takes nothing has no slice.
     let color = item.size.filter(|size| *size > 0);
     let color = color.map_or(Color::TRANSPARENT, |_| {
         shade(look, page.space.ring(), Some(at))
     });
-    let boxed = rune::row()
-        .key("box")
-        .size(24.0, HIGH)
-        .items_center()
-        .role("checkbox")
-        .label(format!("Check {name}"))
-        .checked(on_it)
-        .focusable(true)
-        .tab_index(-1)
-        .no_focus_ring()
-        .on_press(on(id, move |page, _, _| page.toggle(at)))
-        .child(check(look, on_it, false));
     let size = match item.size {
         Some(size) => line(say::size(size), style::META, ink),
         None => spinner(look, 12.0, faint),
@@ -159,7 +140,7 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
     } else {
         row
     };
-    row.child(boxed)
+    row.child(boxed(look, id, at, &name, page.space.is_checked(item)))
         .children((!slim).then(|| dot(color, 9.0)))
         .child(sign(look, &path, item.folder, 16.0))
         .child(
@@ -189,6 +170,22 @@ fn one(app: &App, id: Id, at: usize, wide: f32) -> El {
                 }
             });
         })
+}
+
+/// The box that checks the row `at`, which stands for `name`.
+fn boxed(look: &Look, id: Id, at: usize, name: &str, is_checked: bool) -> El {
+    rune::row()
+        .key("box")
+        .size(24.0, HIGH)
+        .items_center()
+        .role("checkbox")
+        .label(format!("Check {name}"))
+        .checked(is_checked)
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
+        .on_press(on(id, move |page, _, _| page.toggle(at)))
+        .child(check(look, is_checked, false))
 }
 
 /// How much an item changed since the earlier count.

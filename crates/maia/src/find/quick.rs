@@ -25,7 +25,7 @@ pub(super) fn open(app: &mut App) {
 pub(super) fn open_with(app: &mut App, text: &str) {
     let home = app.engines.around.folders.home.clone();
     let tab = app.tab();
-    let folder = if tab.is_real() && tab.archive.is_none() {
+    let folder = if tab.is_real() {
         tab.path.clone()
     } else {
         home.clone()
