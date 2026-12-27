@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use maia_base::meant::Meant;
 use maia_base::work::lock;
 
 use super::Work;
@@ -78,9 +79,12 @@ pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
 }
 
 /// Deletes `items` from the trash for good.
-pub(super) fn purge(work: &Work<'_>, items: &[Item]) {
-    let one = |item: &Item| work.trash.purge(item);
-    let done = each_of(work, items, |item| &item.file, one);
+pub(super) fn purge(work: &Work<'_>, items: &[(Item, Meant)]) {
+    let one = |(item, meant): &(Item, Meant)| {
+        meant.check()?;
+        work.trash.purge(item)
+    };
+    let done = each_of(work, items, |(item, _)| &item.file, one);
     lock(&work.state.ledger).gone = done;
 }
 
@@ -102,20 +106,23 @@ fn restore_one(work: &Work<'_>, item: &Item, over: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn delete(work: &Work<'_>, paths: &[PathBuf]) {
+pub(super) fn delete(work: &Work<'_>, things: &[Meant]) {
     work.state
         .files
-        .set_total(crate::measure::size_of(paths, work.state.cancel_signal()).files);
-    for path in paths {
+        .set_total(crate::measure::size_of(things, work.state.cancel_signal()).files);
+    for thing in things {
         if work.state.stop() {
             break;
         }
+        let path = thing.path();
         work.state.current_path(path);
-        let gone = Place::new(path)
+        let gone = thing
+            .check()
+            .and_then(|()| Place::new(path))
             .map_err(|error| crate::copy::Failure::at(path, error))
             .and_then(|place| remove::everything(&place, work.state));
         match gone {
-            Ok(()) => lock(&work.state.ledger).gone.push(path.clone()),
+            Ok(()) => lock(&work.state.ledger).gone.push(path.to_path_buf()),
             Err(failure) => work.fail(path, &failure),
         }
         work.state.item_done();
@@ -221,10 +228,10 @@ pub(super) fn administrator(work: &Work<'_>, errand: &Errand) {
                 .gone
                 .extend(paths.iter().filter(|path| gone(path)).cloned());
         }
-        Errand::Delete(paths) => {
-            ledger
-                .gone
-                .extend(paths.iter().filter(|path| gone(path)).cloned());
+        Errand::Delete(things) => {
+            let paths = things.iter().map(Meant::path);
+            let gone = paths.filter(|path| gone(path));
+            ledger.gone.extend(gone.map(Path::to_path_buf));
         }
         Errand::NewFolder(path) | Errand::NewFile(path) => ledger.touched.push(path.clone()),
         Errand::Rename(from, to) if failed.is_none() => {

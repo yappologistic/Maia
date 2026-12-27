@@ -65,8 +65,12 @@ fn started(tree: &Tree, places: Places) -> FreeUp {
 fn gone(free: &mut FreeUp) -> Going {
     free.go();
     let mut going = until(|| free.going());
-    going.paths.sort();
+    going.things.sort_by(|a, b| a.path().cmp(b.path()));
     going
+}
+
+fn paths(going: &Going) -> Vec<&Path> {
+    going.things.iter().map(Meant::path).collect()
 }
 
 fn only(free: &mut FreeUp, group: Group) {
@@ -214,14 +218,14 @@ fn what_was_chosen_goes_and_the_rest_stays() {
     free.toggle(Row::Section(4));
     assert!(free.question().contains(the_bin!()));
     let going = gone(&mut free);
-    let paths = [
+    let expected = [
         ".cache/pip",
         ".cache/thumbnails",
         ".local/share/Trash/files/old",
         ".local/share/Trash/info/old.trashinfo",
         "proj/target",
     ];
-    assert_eq!(going.paths, paths.map(|path| home.join(path)));
+    assert_eq!(paths(&going), expected.map(|path| home.join(path)));
     assert_eq!((going.size, going.changed), (63_052, 0));
     let left: Vec<Group> = free
         .sections()
@@ -249,7 +253,7 @@ fn what_changed_since_it_was_found_stays() {
     tree.file("home/.npm/_cacache/mine", "new");
     tree.file("home/proj/target/.git", "gitdir: elsewhere");
     let going = gone(&mut free);
-    assert_eq!(going.paths, [home.join(".cache/thumbnails")]);
+    assert_eq!(paths(&going), [home.join(".cache/thumbnails")]);
     assert_eq!((going.size, going.changed), (8_000, 3));
 }
 
@@ -263,7 +267,7 @@ fn what_was_thrown_away_later_stays_in_the_trash() {
     only(&mut free, Group::Trash);
     let going = gone(&mut free);
     assert_eq!(
-        going.paths,
+        paths(&going),
         [trash.join("files/old"), trash.join("info/old.trashinfo")]
     );
     assert_eq!(going.size, 3_052);
@@ -281,7 +285,7 @@ fn another_thing_of_the_same_name_in_the_trash_stays() {
     tree.file("home/.local/share/Trash/files/old", "another");
     only(&mut free, Group::Trash);
     let going = gone(&mut free);
-    assert_eq!((going.paths.len(), going.changed), (0, 1));
+    assert_eq!((going.things.len(), going.changed), (0, 1));
 }
 
 #[test]

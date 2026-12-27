@@ -103,10 +103,10 @@ fn commands(errand: &Errand, held: &[PathBuf]) -> Vec<Command> {
     match errand {
         Errand::Copy(sources, folder) => vec![("cp", into(&["-a"], sources, folder))],
         Errand::Move(sources, folder) => vec![("mv", into(&[], sources, folder))],
-        Errand::Delete(paths) => {
+        Errand::Delete(things) => {
             // A disk mounted inside is not theirs to lose, and `run` looks for one first.
             let mut args = flags(&["-rf", "--one-file-system"], &[]);
-            args.extend(all(paths));
+            args.extend(things.iter().map(|it| it.path().as_os_str().to_owned()));
             vec![("rm", args)]
         }
         Errand::NewFolder(path) => vec![("mkdir", flags(&[], &[path]))],
@@ -149,8 +149,8 @@ pub(crate) fn carry_out(errand: &Errand, tools: &Tools, cancel: &Cancel) -> io::
     if let Errand::Rename(_, to) | Errand::NewFile(to) = errand {
         taken(to)?;
     }
-    if let Errand::Delete(paths) = errand
-        && let Some(disk) = paths.iter().find_map(|path| mounted_within(path))
+    if let Errand::Delete(things) = errand
+        && let Some(disk) = things.iter().find_map(|it| mounted_within(it.path()))
     {
         let text = format!("“{}” is a disk that is mounted there", disk.display());
         return Err(io::Error::new(io::ErrorKind::ResourceBusy, text));
@@ -197,6 +197,8 @@ fn run(program: &str, args: &[OsString], tools: &Tools, cancel: &Cancel) -> io::
 
 #[cfg(test)]
 mod tests {
+    use maia_base::meant::Meant;
+
     use super::*;
     use crate::fixture::{Disk, Fixture};
 
@@ -220,7 +222,7 @@ mod tests {
         let moved = Errand::Move(sources, "/etc".into());
         assert_eq!(said(&moved), [format!("mv {end}")]);
         assert_eq!(
-            said(&Errand::Delete(vec!["/srv/x".into()])),
+            said(&Errand::Delete(vec![Meant::unseen("/srv/x".into())])),
             ["rm -rf|--one-file-system|--|/srv/x"]
         );
         let rename = Errand::Rename("/etc/a".into(), "/etc/b".into());
@@ -293,7 +295,7 @@ mod tests {
         let Some(disk) = Disk::again(from, &at) else {
             return;
         };
-        let run = |path: PathBuf| Errand::Delete(vec![path]).run(&tools, &Cancel::new());
+        let run = |path| Errand::Delete(vec![Meant::now(path)]).run(&tools, &Cancel::new());
         let refused = [run(f.path("box")), run(at)];
         let ran = f.path("bin/pkexec.log").exists();
         drop(disk);

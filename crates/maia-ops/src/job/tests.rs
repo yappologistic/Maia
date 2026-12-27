@@ -4,13 +4,14 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use maia_base::meant::Meant;
 use maia_base::the_bin;
 
 use super::*;
 use crate::copy::tests::STUCK;
 use crate::fixture::{Fixture, over, until};
 use crate::transfer::Transfer;
-use crate::trash::NoTrash;
+use crate::trash::{Item, NoTrash};
 
 fn copy(f: &Fixture, name: &str, into: &str) -> Job {
     let into = f.folder(into);
@@ -364,9 +365,38 @@ fn trashed_deleted_and_restored() {
     let restored = f.run(Task::Restore(a));
     assert!(restored.is_ok());
     assert_eq!(f.read("a"), "a");
-    assert!(f.run(Task::Purge(b)).is_ok());
+    assert!(f.run(Task::Purge(seen(&b))).is_ok());
     assert_eq!(f.trash.list().len(), 0);
-    let gone = f.run(Task::Delete(vec![f.path("c")]));
+    let gone = f.run(Task::Delete(Meant::all([f.path("c")])));
     assert!(gone.is_ok() && gone.record.is_none());
     assert_eq!(f.tree(), ["a: a"]);
+}
+
+/// The things in the trash as they are when the person is asked about them.
+fn seen(items: &[Item]) -> Vec<(Item, Meant)> {
+    let seen = |item: &Item| (item.clone(), Meant::now(item.file.clone()));
+    items.iter().map(seen).collect()
+}
+
+#[test]
+fn what_took_the_place_of_what_was_asked_about_is_not_deleted() {
+    let f = Fixture::new("another");
+    for name in ["a", "b", "thrown"] {
+        f.write(name, name);
+    }
+    let asked = Task::Delete(Meant::all([f.path("a"), f.path("b")]));
+    f.trash.put(&f.path("thrown")).unwrap();
+    let items = f.trash.list();
+    let purge = Task::Purge(seen(&items));
+    for path in [&f.path("a"), &items[0].file] {
+        fs::rename(f.write("new", "another"), path).unwrap();
+    }
+    for task in [asked, purge] {
+        let outcome = f.run(task);
+        assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+        let said = outcome.problems[0].to_string();
+        assert!(said.contains("something else has this name now"), "{said}");
+    }
+    assert_eq!(f.tree(), ["a: another"]);
+    assert_eq!(fs::read_to_string(&items[0].file).unwrap(), "another");
 }

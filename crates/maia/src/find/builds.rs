@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use maia_base::meant::Meant;
 use maia_base::names::shown;
 use maia_base::words::{BIN, THE_BIN};
 use maia_base::{bin, the_bin};
@@ -24,7 +25,7 @@ const LIST: &str = "builds/list";
 const OLD: i64 = 30 * 86_400;
 
 /// The folders that are what they were, and how many are not.
-type Sure = (Vec<PathBuf>, usize);
+type Sure = (Vec<Meant>, usize);
 
 pub(super) struct Builds {
     root: PathBuf,
@@ -142,7 +143,7 @@ impl Builds {
             let still = chosen
                 .into_iter()
                 .filter(|(path, build)| is_still(path, *build));
-            let still: Vec<PathBuf> = still.map(|(path, _)| path).collect();
+            let still = Meant::all(still.map(|(path, _)| path));
             let other = all - still.len();
             (still, other)
         });
@@ -402,7 +403,7 @@ impl Builds {
 }
 
 impl App {
-    fn clear_builds(&mut self, still: Vec<PathBuf>, other: usize, for_good: bool) {
+    fn clear_builds(&mut self, still: Vec<Meant>, other: usize, for_good: bool) {
         if other > 0 {
             let folders = folders(other);
             self.notices.complain(format!(
@@ -417,6 +418,7 @@ impl App {
             self.start(Task::Delete(still), Some(format!("Deleted {what}")));
         } else {
             let done = format!("Moved {what} to {THE_BIN}");
+            let still = still.iter().map(|it| it.path().to_owned()).collect();
             self.start(Task::Trash(still), Some(done));
         }
     }
