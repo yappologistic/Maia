@@ -89,6 +89,9 @@ pub struct Places {
     /// What the field is to say, and the place that is marked then.
     retype: Option<String>,
     marks: Option<PathBuf>,
+    /// What was chosen last and is looked at. The answer counts only for this very one: it may
+    /// come when others are asked for.
+    chosen: Option<Arc<Path>>,
     /// Why the folder chosen last won't do.
     refused: String,
 }
@@ -106,6 +109,7 @@ impl Places {
             ahead: Vec::new(),
             retype: None,
             marks: None,
+            chosen: None,
             refused: String::new(),
         }
     }
@@ -253,25 +257,22 @@ impl Places {
     fn take(&mut self, app: &mut App, path: PathBuf, folder: Option<bool>, how: How) -> News {
         if let Some(pick) = &self.pick {
             let refuses = Arc::clone(&pick.refuses);
-            let to = path.clone();
-            app.later(
-                move || refuses(&to),
-                move |app, why, tx| Self::picked(app, path, why, tx),
-            );
+            self.look_at(app, path, move |path| refuses(path), Self::picked);
             return News::Some;
         }
         let Some(folder) = folder else {
             // Typed by hand: it is looked at first.
-            app.later(
-                move || std::fs::metadata(&path).map(|about| (path, about.is_dir())),
-                move |app, about, _| {
-                    app.in_dialog(|finder: &mut Finder<Self>, app| match about {
-                        Ok((path, folder)) => finder.kind.take(app, path, Some(folder), how),
-                        Err(error) => {
-                            finder.kind.refused = say::error(&error);
-                            News::Some
-                        }
-                    });
+            let about = |path: &Path| std::fs::metadata(path).map(|about| about.is_dir());
+            self.look_at(
+                app,
+                path,
+                about,
+                move |it, app, path, folder, _| match folder {
+                    Ok(folder) => it.take(app, path, Some(folder), how),
+                    Err(error) => {
+                        it.refused = say::error(&error);
+                        News::Some
+                    }
                 },
             );
             return News::Some;
@@ -283,20 +284,44 @@ impl Places {
         app.show_found(path, folder, how)
     }
 
-    fn picked(app: &mut App, path: PathBuf, why: Option<String>, tx: &mut Tx) {
-        app.in_dialog(|finder: &mut Finder<Self>, app| {
-            if let Some(why) = why {
-                finder.kind.refused = why;
-                return News::Some;
-            }
-            let Some(pick) = finder.kind.pick.take() else {
-                return News::Close;
-            };
+    /// Lets `ask` look at `path` away from the window, and gives the answer to `then` when that is
+    /// what is waited for still.
+    fn look_at<T: Send + 'static>(
+        &mut self,
+        app: &mut App,
+        path: PathBuf,
+        ask: impl FnOnce(&Path) -> T + Send + 'static,
+        then: impl FnOnce(&mut Self, &mut App, PathBuf, T, &mut Tx) -> News + 'static,
+    ) {
+        let chosen: Arc<Path> = path.into();
+        self.chosen = Some(Arc::clone(&chosen));
+        let asked = Arc::clone(&chosen);
+        app.later(
+            move || ask(&asked),
+            move |app, answer, tx| {
+                app.in_dialog(|finder: &mut Finder<Self>, app| {
+                    let it = &mut finder.kind;
+                    let is_it = |now: &mut Arc<Path>| Arc::ptr_eq(now, &chosen);
+                    match it.chosen.take_if(is_it) {
+                        Some(path) => then(it, app, path.to_path_buf(), answer, tx),
+                        None => News::None,
+                    }
+                });
+            },
+        );
+    }
+
+    fn picked(&mut self, app: &mut App, path: PathBuf, why: Option<String>, tx: &mut Tx) -> News {
+        if let Some(why) = why {
+            self.refused = why;
+            return News::Some;
+        }
+        if let Some(pick) = self.pick.take() {
             app.saved.note_destination(&path);
             app.keep_saved();
             (pick.then)(app, path, tx);
-            News::Close
-        });
+        }
+        News::Close
     }
 
     /// Goes to the share at the address that is typed.
