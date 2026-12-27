@@ -1,5 +1,6 @@
 //! The tour, what is new, and what Maia is.
 
+use maia_base::can;
 use maia_config::Command;
 
 use super::Stage;
@@ -64,6 +65,18 @@ fn the_first_start_shows_the_tour_and_an_update_what_is_new() {
     stage.window.update(|app, _| app.greet());
     stage.rest();
     assert!(is_open(&mut stage) && stage.shows("Maia, made anew"));
+}
+
+#[test]
+fn the_page_of_extras_speaks_of_as_many_as_there_are() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.run(Command::Welcome);
+    for _ in 0..5 {
+        stage.press("right");
+    }
+    assert!(stage.shows("Search by what files are about"));
+    assert_eq!(stage.shows("Open folders in Maia"), can::JOIN);
+    assert_eq!(stage.shows("Two extras"), can::JOIN);
 }
 
 #[test]

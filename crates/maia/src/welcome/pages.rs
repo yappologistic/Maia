@@ -67,6 +67,20 @@ const SEEN: &str = if can::DOTS_HIDE {
     "Hidden files are mostly settings that programs keep. Pictures can show what is on them right in the list."
 };
 
+/// The heading of the page of extras and what it says. Maia opens the folders of other programs on
+/// some systems only, so there may be one extra less.
+const EXTRAS: (&str, &str) = if can::JOIN {
+    (
+        "Two extras",
+        "Both can wait. They are in Options when you want them later.",
+    )
+} else {
+    (
+        "One extra",
+        "It can wait. It is in Options when you want it later.",
+    )
+};
+
 /// The tour.
 pub const TOUR: &[Page] = &[
     Page::new(
@@ -98,12 +112,7 @@ pub const TOUR: &[Page] = &[
         )
     },
     Page::new("What you see", SEEN, &[Command::ToggleHidden], seen),
-    Page::new(
-        "Two extras",
-        "Both can wait. They are in Options when you want them later.",
-        &[Command::Options],
-        extras,
-    ),
+    Page::new(EXTRAS.0, EXTRAS.1, &[Command::Options], extras),
     Page::film(
         "Go anywhere by typing",
         "Go To finds a folder by a few letters of its name, or takes a path and completes it.",
