@@ -8,53 +8,10 @@ use maia_ui::Look;
 use rune::{Color, Span};
 use rune_highlights::{Highlighter, Lang};
 
+use crate::code::Part;
+
 /// More text than this stays in one colour, so that it is there at once.
 const MOST: usize = 512 << 10;
-
-/// What a part of a line is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    Keyword,
-    Kind,
-    Text,
-    Comment,
-    Number,
-    Function,
-    Property,
-    Meta,
-}
-
-impl Part {
-    /// By the name of a token, such as "keyword.control".
-    fn named(name: &str) -> Option<Self> {
-        let first = name.split('.').next().unwrap_or(name);
-        Some(match first {
-            "keyword" => Self::Keyword,
-            "type" | "constructor" | "namespace" | "tag" => Self::Kind,
-            "string" | "character" => Self::Text,
-            "comment" => Self::Comment,
-            "number" | "boolean" | "constant" => Self::Number,
-            "function" | "method" | "title" => Self::Function,
-            "property" | "attribute" | "label" => Self::Property,
-            "preproc" | "meta" | "macro" | "embedded" => Self::Meta,
-            _ => return None,
-        })
-    }
-
-    fn color(self, look: &Look) -> Color {
-        let code = &look.colors.code;
-        match self {
-            Self::Keyword => code.keyword,
-            Self::Kind => code.kind,
-            Self::Text => code.string,
-            Self::Comment => code.comment,
-            Self::Number => code.number,
-            Self::Function => code.function,
-            Self::Property => code.property,
-            Self::Meta => code.meta,
-        }
-    }
-}
 
 /// A stretch of a line that is one thing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,7 +40,7 @@ pub fn tints<'a>(path: &Path, lines: impl Iterator<Item = impl AsRef<str>> + 'a)
     };
     let mut tints = vec![Vec::new(); starts.len()];
     for (range, token) in Highlighter::new().highlight(language, &all) {
-        let Some(part) = Part::named(token.name()) else {
+        let Some(part) = Part::of(token) else {
             continue;
         };
         // A comment may go on for many lines.
@@ -135,7 +92,7 @@ pub fn spans(look: &Look, tints: &[Tint], marked: &[Range<usize>], mark: Color) 
         }
         let mut span = Span::new(from, to);
         if let Some(tint) = tint {
-            span = span.color(tint.part.color(look));
+            span = span.color(tint.part.color(&look.colors.code));
         }
         if is_marked {
             span = span.bg(mark, 0.0);
