@@ -13,6 +13,7 @@ mod github;
 mod graph;
 mod history;
 mod marks;
+mod menus;
 mod naming;
 mod page;
 mod parts;
@@ -43,7 +44,7 @@ use crate::panel::Panel;
 #[cfg(test)]
 pub use changes::Changes as ChangesPart;
 pub use faces::{Faces, pixels};
-pub use foot::branch as foot_branch;
+pub use foot::{branch as foot_branch, changes as foot_changes};
 pub use github::page_of_place;
 use page::{GitPage, Part};
 
@@ -231,7 +232,7 @@ impl App {
             | Command::CopyWebLink
             | Command::OpenWebLink => Some(tab.status().is_some()),
             Command::GitIgnore | Command::GitIgnoreExt => {
-                Some(tab.status().is_some() && !tab.targets().is_empty())
+                Some(tab.status().is_some() && self.has_targets())
             }
             Command::CopyCodeBlocks => Some(tab.is_real()),
             _ => None,

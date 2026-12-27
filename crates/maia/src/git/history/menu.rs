@@ -10,9 +10,10 @@ use rune::{Cx, El, Tx};
 use super::History;
 use crate::app::App;
 use crate::dialog::Dialog;
+use crate::git::menus::{act, danger};
 use crate::git::naming::{At, Named, short};
 use crate::git::page::{history_mut, history_of};
-use crate::git::reader::{Told, act, danger};
+use crate::git::reader::Told;
 use crate::panels::Id;
 use crate::popup::{Hook, Lines};
 

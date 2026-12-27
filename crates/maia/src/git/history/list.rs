@@ -2,7 +2,7 @@
 
 use maia_base::names::shown;
 use maia_ui::{IconButton, Look, empty, icons, line, spinner, style};
-use rune::{El, ScrollSpec, Tx};
+use rune::{El, ScrollSpec};
 
 use super::History;
 use super::row::HIGH;
@@ -176,13 +176,13 @@ impl History {
 }
 
 impl App {
-    pub(super) fn commit_pressed(&mut self, id: Id, row: usize, is_wide: bool, tx: &mut Tx) {
+    pub(super) fn commit_pressed(&mut self, id: Id, row: usize, is_wide: bool) {
         let Some(history) = history_mut(self, id) else {
             return;
         };
         if history.is_changes(row) {
             history.choose(row);
-            return self.show_changes(id, tx);
+            return self.show_changes(id);
         }
         history.pressed(row);
         // In a narrow panel the commit comes in place of the list.

@@ -132,7 +132,7 @@ impl App {
         lines
     }
 
-    fn file_lines(&self, lines: &mut Lines, chosen: &Chosen) {
+    fn file_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
         self.signs_of(lines);
         self.open_lines(lines, chosen);
         self.own_actions(lines, false);
@@ -151,9 +151,9 @@ impl App {
     }
 
     /// What opens it, and where.
-    fn open_lines(&self, lines: &mut Lines, chosen: &Chosen) {
+    fn open_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
         lines.offer_all(self, &[Command::Activate]);
-        if chosen.any(|one| !one.is_folder) {
+        if chosen.any(|one| !one.is_folder()) {
             lines.more("Open With", Some(&icons::EXTERNAL_LINK), self.programs());
         }
         let inner = self.named_lines(&OPEN_IN, true);
@@ -178,9 +178,9 @@ impl App {
     }
 
     /// What brings files into it, and it to other folders.
-    fn bring_lines(&self, lines: &mut Lines, chosen: &Chosen) {
+    fn bring_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
         let paste = Command::Paste;
-        if chosen.one().is_some_and(|one| one.is_folder) && self.can(paste) {
+        if chosen.one().is_some_and(maia_fs::listing::Item::is_folder) && self.can(paste) {
             lines.named(self, paste, Some(sign(paste)), "Paste Into Folder");
         }
         lines.offer_all(
@@ -196,7 +196,7 @@ impl App {
     }
 
     /// What keeps it at hand, and what else there is to know about it.
-    fn keep_lines(&self, lines: &mut Lines, chosen: &Chosen) {
+    fn keep_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
         if chosen.is_folders() {
             self.bookmark_line(lines);
         }
@@ -222,7 +222,7 @@ impl App {
     }
 
     /// What makes something else of files.
-    fn change_lines(&self, lines: &mut Lines, chosen: &Chosen) {
+    fn change_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
         if chosen.count > 1 {
             lines.offer_all(self, &[Command::BatchRename]);
         }
@@ -246,7 +246,7 @@ impl App {
             ],
         );
         // Pictures can be looked at when nothing here can change them, too.
-        if chosen.all(|one| one.kind == Kind::Picture) {
+        if chosen.all(|one| one.kind() == Kind::Picture) {
             lines.more("Picture", Some(&icons::IMAGE), picture);
         }
         lines.more(
@@ -260,12 +260,12 @@ impl App {
     /// The folder that is chosen, or the one a chosen item is in.
     fn folder_of_chosen(&self) -> PathBuf {
         let tab = self.tab();
-        let ids = tab.meant();
+        let (ids, count) = tab.first_meant(1);
         let first = ids
             .first()
             .and_then(|id| Some((tab.item(*id)?, tab.path_of(*id)?)));
         match first {
-            Some((item, path)) if item.is_folder() && ids.len() == 1 => path,
+            Some((item, path)) if item.is_folder() && count == 1 => path,
             Some((_, path)) => path.parent().unwrap_or(&tab.path).to_path_buf(),
             None => tab.path.clone(),
         }
@@ -328,10 +328,10 @@ impl App {
     /// Whether all that is chosen stays at the top of its folder.
     fn is_pinned_to_top(&self) -> bool {
         let tab = self.tab();
-        let ids = tab.meant();
         // Few are pinned: when more are chosen than that, some are not.
+        let (ids, count) = tab.first_meant(self.saved.pinned.len());
         !ids.is_empty()
-            && ids.len() <= self.saved.pinned.len()
+            && ids.len() == count
             && ids.iter().all(|id| {
                 tab.path_of(*id)
                     .is_some_and(|path| self.saved.pinned.contains(&path))

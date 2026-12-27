@@ -57,6 +57,10 @@ impl App {
         if let Some(rename) = &mut self.underway.rename {
             return choose_next_part(&mut rename.edit);
         }
+        let tab = self.tab_mut();
+        if let Some(found) = tab.found() {
+            tab.choice.only(found);
+        }
         let mut paths = self.tab().targets();
         match paths.len() {
             0 => self.notices.say("Choose what to rename first"),

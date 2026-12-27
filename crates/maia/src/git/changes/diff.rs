@@ -1,7 +1,6 @@
 //! The change of the file that is chosen, with what can be staged of it.
 
 use maia_git::act::Discard;
-use maia_git::diff::LineKind;
 use maia_git::work::List;
 use maia_ui::{Button, IconButton, Look, empty, icons, line, spinner, style};
 use rune::{El, ScrollSpec, Tx, WheelEvent};
@@ -55,31 +54,10 @@ impl Changes {
                 .el()
         });
         let bar = bar.children(back);
-        let Some((list, file)) = self.chosen() else {
-            return bar;
-        };
-        let Some(at) = self
-            .page
-            .work()
-            .and_then(|work| work.list(list).iter().position(|it| it == file))
-        else {
+        let Some((list, at, file)) = self.chosen() else {
             return bar;
         };
         let has_room = width >= 480.0;
-        let move_file = Button::new(
-            look,
-            format!("git/{id}/move"),
-            match (list, has_room) {
-                (List::Staged, true) => "Unstage File",
-                (List::Unstaged, true) => "Stage File",
-                (List::Staged, false) => "Unstage",
-                (List::Unstaged, false) => "Stage",
-            },
-        )
-        // What git would take for settled still has both sides in it.
-        .off(self.work_diff().is_some_and(|it| !it.conflicts.is_empty()))
-        .on_press(move |app: &mut App, _: &mut Tx| app.do_with_changes(id, Deed::Move(list, at)))
-        .el();
         let can_discard = list == List::Unstaged && Discard::of(file).is_some();
         let discard = can_discard.then(|| {
             let key = format!("git/{id}/give-up");
@@ -108,7 +86,24 @@ impl Changes {
             .children(has_back.then(|| self.steps(look, id)).into_iter().flatten())
             .children(ways)
             .children(discard)
-            .child(move_file.ml(4.0))
+            .child(self.move_button(look, id, (list, at), has_room).ml(4.0))
+    }
+
+    /// Moves the file that is chosen, at `at` of its `list`, to the other one.
+    fn move_button(&self, look: &Look, id: Id, (list, at): (List, usize), has_room: bool) -> El {
+        let name = match (list, has_room) {
+            (List::Staged, true) => "Unstage File",
+            (List::Unstaged, true) => "Stage File",
+            (List::Staged, false) => "Unstage",
+            (List::Unstaged, false) => "Stage",
+        };
+        Button::new(look, format!("git/{id}/move"), name)
+            // What git would take for settled still has both sides in it.
+            .off(self.work_diff().is_some_and(|it| !it.conflicts.is_empty()))
+            .on_press(move |app: &mut App, _: &mut Tx| {
+                app.do_with_changes(id, Deed::Move(list, at));
+            })
+            .el()
     }
 
     /// The ways to the other files while their list is not in sight.
@@ -211,8 +206,7 @@ impl Changes {
         }
         let picked = self.shown().and_then(|open| open.picked());
         let dress = |at: usize, cell: El| {
-            let kind = shown.diff.lines().get(at).map(|line| line.kind);
-            if kind.is_none_or(|kind| kind == LineKind::Same) {
+            if !self.is_changed(at) {
                 return cell;
             }
             let is_picked = picked.is_some_and(|picked| picked.lines.contains(&at));

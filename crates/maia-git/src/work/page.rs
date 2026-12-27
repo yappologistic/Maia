@@ -11,7 +11,7 @@ use super::{Draft, List, Work, WorkDiff, work, work_diff};
 use crate::act::{Conflict, Op, Refused, Side};
 use crate::branches::last_message;
 use crate::changed::ChangedFile;
-use crate::diff::{Diff, Direction, LineKind};
+use crate::diff::{Diff, Direction, Line};
 use crate::job::{Job, take};
 use crate::repository::Repository;
 
@@ -58,10 +58,7 @@ impl OpenFile {
 
     fn pick(&mut self, line: usize, is_range: bool) -> Option<()> {
         let diff = &self.shown.as_ref()?.diff;
-        let is_change = |line: usize| {
-            let line = diff.lines().get(line);
-            line.is_some_and(|line| line.kind != LineKind::Same)
-        };
+        let is_change = |line: usize| diff.lines().get(line).is_some_and(Line::is_change);
         let hunks = diff.hunks();
         let at = hunks.iter().position(|hunk| hunk.lines.contains(&line))?;
         if !is_change(line) || !diff.splits(at) {

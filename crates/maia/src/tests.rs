@@ -44,7 +44,6 @@ mod rest;
 mod servers;
 mod side;
 mod start;
-mod storm;
 mod terminal;
 mod text;
 mod viewer;
@@ -475,7 +474,7 @@ impl Stage {
         let tab = self.window.state.tab();
         let mut items = tab.view.items.iter();
         let id = items.find(|id| tab.item(**id).is_some_and(|item| item.text() == name));
-        crate::list::item_key(tab.id, *id.expect("it is listed"))
+        crate::list::item_key(tab, *id.expect("it is listed"))
     }
 
     /// The left, the top, the width and the height of the element `key`.

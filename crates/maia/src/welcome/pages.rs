@@ -135,10 +135,10 @@ pub const TOUR: &[Page] = &[
     ),
     Page::film(
         "Git where your files are",
-        "Each file shows whether it is new or changed, and each folder what changed below it. The branch at the foot opens the history.",
+        "Each file shows whether it is new or changed, and each folder what changed below it. At the foot are the branch, to switch it, and how much changed, to commit it.",
         &[
+            Command::GitChanges,
             Command::GitHistory,
-            Command::OnlyChanged,
             Command::RecentProjects,
         ],
         films::GIT,

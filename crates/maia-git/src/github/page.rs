@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use maia_base::Wake;
 use maia_base::files::{read_start, write_whole};
-use maia_base::paths::home;
+use maia_base::paths::{home, top};
 use maia_base::tool::{self, Tools};
 use maia_base::work::Cancel;
 use serde_json::Value;
@@ -19,7 +19,7 @@ use super::badges::{self, Badge};
 use super::pictures::origin;
 use super::profile::{Item, LATELY, Profile, WHO};
 use super::web::{Reply, get};
-use crate::changed::files;
+use crate::changed::{ChangedFile, Lines, files};
 use crate::git::Git;
 use crate::job::{Answer, Job, take};
 use crate::paths;
@@ -71,10 +71,8 @@ impl Trouble {
 pub struct ItemFile {
     /// Its path in the repository.
     pub path: String,
-    /// Lines added.
-    pub added: u32,
-    /// Lines removed.
-    pub removed: u32,
+    /// How many of its lines changed.
+    pub lines: Lines,
 }
 
 /// The state of the page.
@@ -231,7 +229,7 @@ fn gh(tools: &Tools, args: &[&str], cancel: &Cancel) -> Option<tool::Answer> {
         .ok()?
         .args(args)
         // Not in a work tree, whose settings it would read.
-        .within(home().ancestors().last().unwrap_or(&home()))
+        .within(top(&home()))
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1")
@@ -377,10 +375,9 @@ fn files_here(repository: &Repository, hash: &str) -> Option<Vec<ItemFile>> {
     ];
     let args: Vec<&str> = args.into_iter().chain([&*commit]).collect();
     let files = files(&git, &args).ok()?.into_iter().take(MOST_OF_ONE);
-    let file = |file: crate::changed::ChangedFile| ItemFile {
-        added: file.lines.map_or(0, |lines| lines.added),
-        removed: file.lines.map_or(0, |lines| lines.removed),
+    let file = |file: ChangedFile| ItemFile {
         path: paths::text(&file.path),
+        lines: file.lines.unwrap_or_default(),
     };
     Some(files.map(file).collect())
 }
@@ -401,14 +398,16 @@ fn files_there(
     let answer = json(&answer)?;
     let files = answer.get("files")?.as_array()?;
     let file = |file: &Value| {
-        let lines = |of: &str| {
-            let lines = file.get(of).and_then(Value::as_u64).unwrap_or(0);
-            lines.try_into().unwrap_or(u32::MAX)
+        let count = |of: &str| {
+            let count = file.get(of).and_then(Value::as_u64).unwrap_or(0);
+            count.try_into().unwrap_or(u32::MAX)
         };
         Some(ItemFile {
             path: file.get("filename")?.as_str()?.to_owned(),
-            added: lines("additions"),
-            removed: lines("deletions"),
+            lines: Lines {
+                added: count("additions"),
+                removed: count("deletions"),
+            },
         })
     };
     Some(files.iter().take(MOST_OF_ONE).filter_map(file).collect())
@@ -550,8 +549,10 @@ mod tests {
         // Not in the clone yet, so GitHub is asked.
         let there = ItemFile {
             path: "a/b.rs".into(),
-            added: 3,
-            removed: 1,
+            lines: Lines {
+                added: 3,
+                removed: 1,
+            },
         };
         assert_eq!(files(&profile.items[0]), [there]);
         let own = Item {
@@ -560,8 +561,10 @@ mod tests {
         };
         let here = ItemFile {
             path: "here.txt".into(),
-            added: 2,
-            removed: 0,
+            lines: Lines {
+                added: 2,
+                removed: 0,
+            },
         };
         assert_eq!(files(&own), [here], "the first commit of all");
         let elsewhere = Item {

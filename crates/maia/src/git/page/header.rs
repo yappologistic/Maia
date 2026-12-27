@@ -40,9 +40,9 @@ impl GitPage {
         } else {
             let at = usize::from(self.part == Part::Changes);
             let key = format!("git/{id}/part");
-            Segments::new(look, key, "Part", names, at).el(move |app: &mut App, at, tx: &mut Tx| {
+            Segments::new(look, key, "Part", names, at).el(move |app: &mut App, at, _: &mut Tx| {
                 let part = PARTS.get(at).copied().unwrap_or(Part::History);
-                app.turn_git_page(id, part, tx);
+                app.turn_git_page(id, part);
             })
         };
         let search = (self.part == Part::History).then(|| {
@@ -76,7 +76,7 @@ impl GitPage {
         rune::row().children(each.map(|(at, ((part, name), sign))| {
             IconButton::new(&app.look, format!("git/{id}/part/{at}"), sign, name)
                 .on(self.part == part)
-                .on_press(move |app: &mut App, tx: &mut Tx| app.turn_git_page(id, part, tx))
+                .on_press(move |app: &mut App, _: &mut Tx| app.turn_git_page(id, part))
                 .el()
         }))
     }

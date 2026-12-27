@@ -68,9 +68,10 @@ pub fn compare(old: &Path, new: &Path, tools: &Tools, cancel: &Cancel) -> Result
         }
     }
     let tool = tools.tool("git").map_err(|_| Refused::NoGit)?;
-    // No repository: its settings could name programs to run.
+    // No repository: its settings could name programs to run. And not on the disk of the files,
+    // which may bring libraries for Windows to load into it.
     let tool = tool
-        .within(old.ancestors().last().unwrap_or(&old))
+        .within(paths::top(&paths::home()))
         .without_env("GIT_DIR")
         .without_env("GIT_WORK_TREE")
         .args([

@@ -73,62 +73,50 @@ fn head(app: &App, wide: f32) -> El {
     let narrow = searching && wide < find::WIDE + BESIDE;
     // Where not even the search has room, the keys go from match to match.
     let least = searching && wide < find::WIDE;
-    let mut bar = rune::row()
+    let ink = if app.terminal.has_keys {
+        c.accent_text
+    } else {
+        c.quiet
+    };
+    let sign = rune::icon(&icons::TERMINAL, 15.0).color(ink);
+    let shells = (!narrow).then(|| [sign, tabs(app, count)]);
+    let button = |key: &str, icon, label: &str, command| {
+        IconButton::new(look, format!("terminal/{key}"), icon, label)
+            .keys(keys::caps(&app.keymap, command))
+            .size(26.0)
+    };
+    let runs = |key, icon, label, command| {
+        button(key, icon, label, command)
+            .on_press(move |app: &mut App, tx: &mut Tx| app.run(command, tx))
+            .el()
+    };
+    let search = if searching {
+        find::field(app, narrow, !least)
+    } else {
+        let command = Command::FindInTerminal;
+        runs("search", &icons::SEARCH, "Find in terminal", command)
+    };
+    let new = (!least).then(|| runs("new", &icons::PLUS, "New terminal", Command::NewTerminal));
+    let all = if count > 1 {
+        "Close all terminals"
+    } else {
+        "Close terminal"
+    };
+    let close = button("close", &icons::WINDOW_CLOSE, all, Command::TerminalPanel)
+        .on_press(|app: &mut App, tx: &mut Tx| app.close_terminals(tx))
+        .el();
+    rune::row()
         .key("terminal/head")
         .w_full()
         .h(HEAD)
         .pl(12.0)
         .pr(5.0)
         .gap(4.0)
-        .items_center();
-    if !narrow {
-        bar = bar
-            .child(
-                rune::icon(&icons::TERMINAL, 15.0).color(if app.terminal.has_keys {
-                    c.accent_text
-                } else {
-                    c.quiet
-                }),
-            )
-            .child(tabs(app, count));
-    }
-    if searching {
-        bar = bar.child(find::field(app, narrow, !least));
-    }
-    let button = |key: &str, icon, label: &str, command| {
-        IconButton::new(look, format!("terminal/{key}"), icon, label)
-            .keys(keys::caps(&app.keymap, command))
-            .size(26.0)
-    };
-    if !searching {
-        bar = bar.child(
-            button(
-                "search",
-                &icons::SEARCH,
-                "Find in terminal",
-                Command::FindInTerminal,
-            )
-            .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::FindInTerminal, tx))
-            .el(),
-        );
-    }
-    let new = button("new", &icons::PLUS, "New terminal", Command::NewTerminal)
-        .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::NewTerminal, tx))
-        .el();
-    bar.children((!least).then_some(new)).child(
-        button(
-            "close",
-            &icons::WINDOW_CLOSE,
-            if count > 1 {
-                "Close all terminals"
-            } else {
-                "Close terminal"
-            },
-            Command::TerminalPanel,
-        )
-        .on_press(|app: &mut App, tx: &mut Tx| app.close_terminals(tx))
-        .el(),
-    )
+        .items_center()
+        .children(shells.into_iter().flatten())
+        .child(search)
+        .children(new)
+        .child(close)
 }
 
 fn tabs(app: &App, count: usize) -> El {

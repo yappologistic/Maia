@@ -14,6 +14,7 @@ mod ribbon;
 pub mod tiles;
 mod zoom;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -142,10 +143,49 @@ pub fn key(tab: &Tab) -> String {
     }
 }
 
-/// The key of the item `id` of the tab numbered `tab`. No other panel or column has the same: a
-/// menu hangs from it.
-pub fn item_key(tab: u64, id: u32) -> String {
-    format!("i{tab}-{id}")
+/// What the keys of the items of one list begin with. No other panel or column has the same: a menu
+/// hangs from an item.
+#[derive(Clone, Copy)]
+pub struct Keys {
+    /// The number of the tab.
+    tab: u64,
+    /// Its folder, where there are columns. A column stays what it is when the tab goes there, and
+    /// so does the row under the pointer.
+    folder: u64,
+}
+
+impl Keys {
+    /// Those of the list of `tab`.
+    pub fn of(tab: &Tab) -> Self {
+        if tab.mode() == Mode::Columns {
+            Self::beside(tab.id, tab)
+        } else {
+            Self {
+                tab: tab.id,
+                folder: 0,
+            }
+        }
+    }
+
+    /// Those of the column `side` of the tab numbered `tab`.
+    pub fn beside(tab: u64, side: &Tab) -> Self {
+        let mut folder = DefaultHasher::new();
+        side.listing.root().hash(&mut folder);
+        Self {
+            tab,
+            folder: folder.finish(),
+        }
+    }
+
+    /// The key of the item `id`.
+    pub fn key(self, id: u32) -> String {
+        format!("i{}.{:x}-{id}", self.tab, self.folder)
+    }
+}
+
+/// The key of the item `id` in the list of `tab`.
+pub fn item_key(tab: &Tab, id: u32) -> String {
+    Keys::of(tab).key(id)
 }
 
 /// The item whose key this is.

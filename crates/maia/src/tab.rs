@@ -236,6 +236,8 @@ pub struct Tab {
     pub stand: Stand,
     /// What was just made and is chosen when it is there, and since when.
     awaited: Option<Awaited>,
+    /// It was chosen just now, and the view that is to have it is not there yet.
+    has_made: bool,
     again: Again,
     read_archive: ReadArchive,
 }
@@ -306,6 +308,7 @@ impl Tab {
             page: None,
             stand: Stand::default(),
             awaited: None,
+            has_made: false,
             again: Again::default(),
             read_archive,
         }

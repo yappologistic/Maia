@@ -427,7 +427,7 @@ impl App {
             side.due = false;
             tx.scroll_into_view_in(
                 column_key(number, &side.tab.path),
-                list::item_key(side.tab.id, leads),
+                list::Keys::beside(number, &side.tab).key(leads),
             );
         }
         strip.laid.0 = strip.way.len() + 1 + usize::from(strip.ahead.is_some());

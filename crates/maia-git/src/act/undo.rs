@@ -5,7 +5,7 @@ use maia_base::words::THE_BIN;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf, is_separator};
+use std::path::{Path, PathBuf};
 
 use super::index::{FROM_INPUT, list};
 use super::{Refused, Trash, last_part, named, short};
@@ -32,17 +32,6 @@ impl Discard {
     /// Whether git doesn't know the file, so that it goes to the trash as a whole.
     pub fn is_untracked(&self) -> bool {
         self.file.change == What::Untracked
-    }
-
-    /// The question to ask first: what goes, and where to.
-    pub fn question(&self) -> String {
-        let name = self.file.shown();
-        let name = name.trim_end_matches(is_separator);
-        if self.is_untracked() {
-            format!("Move {name} to {THE_BIN}?")
-        } else {
-            format!("Discard the changes to {name}? They are kept in the stash.")
-        }
     }
 }
 

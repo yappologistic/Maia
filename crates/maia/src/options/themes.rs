@@ -421,6 +421,13 @@ impl Dialog for Themes {
             .el(Self::leave)
     }
 
+    fn typed(&mut self, app: &mut App, letter: &str, tx: &mut Tx) -> bool {
+        self.find.insert(letter);
+        self.look(app);
+        tx.focus(FIND, false);
+        true
+    }
+
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
         if tx.focused().is_some_and(|key| key != FIND) || !keys::plain(event.mods) {
             return News::None;

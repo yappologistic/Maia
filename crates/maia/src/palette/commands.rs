@@ -345,6 +345,8 @@ impl Finds for Commands {
                 command_key!(),
                 "D on it, to keep it here."
             )
+        } else if self.counts.iter().any(|(_, count)| *count > 0) {
+            "Only commands of other categories match"
         } else {
             "No command matches"
         };
