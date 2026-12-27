@@ -141,15 +141,8 @@ impl App {
     fn field_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         let id = self.panels.active();
         let is_in = |tx: &Tx, key: &str| tx.focused().is_some_and(|at| at.ends_with(key));
-        if event.key == Key::Escape {
-            if is_in(tx, &chrome::path_key(id)) {
-                self.underway.typing_path = None;
-                tx.blur();
-                return true;
-            }
-            if is_in(tx, chrome::SIDE_FILTER) {
-                return self.close_side_filter(tx);
-            }
+        if event.key == Key::Escape && is_in(tx, chrome::SIDE_FILTER) {
+            return self.close_side_filter(tx);
         }
         if !is_in(tx, &chrome::filter_key(id)) {
             return false;

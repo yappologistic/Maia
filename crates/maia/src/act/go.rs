@@ -5,11 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_config::Command;
-use maia_ui::to_be_replaced;
 use rune::Tx;
 
 use crate::app::App;
-use crate::chrome;
 use crate::panel::Panel;
 use crate::panels::{Edge, Id};
 use crate::place;
@@ -36,7 +34,7 @@ impl App {
             Command::Computer => self.go(id, Moment::new(place::COMPUTER.into())),
             Command::Timeline => self.go_timeline(),
             Command::Refresh => self.refresh(id),
-            Command::AddressBar => self.edit_path(id, tx),
+            Command::AddressBar => self.go_on_from_here(id),
             Command::Activate if self.pick_enter(tx) => {}
             Command::Activate => {
                 let tab = self.tab();
@@ -300,41 +298,6 @@ impl App {
                 .launch(&program, &files, within.as_deref(), None)
                 .err()
         }));
-    }
-
-    // The path as text.
-
-    /// Lets the person type where the panel `id` goes.
-    pub fn edit_path(&mut self, id: Id, tx: &mut Tx) {
-        self.panels.focus(id);
-        let Some(tab) = self.tab_of(id) else { return };
-        let text = if place::is_drawn(&tab.path) {
-            String::new()
-        } else {
-            tab.path.display().to_string()
-        };
-        self.underway.typing_path = Some((id, to_be_replaced(text)));
-        tx.focus_when_shown(chrome::path_key(id), false);
-    }
-
-    /// Return in the field of the path.
-    pub fn path_done(&mut self, id: Id, tx: &mut Tx) {
-        let Some((_, edit)) = self.underway.typing_path.take() else {
-            return;
-        };
-        tx.blur();
-        let typed = edit.text.trim();
-        if typed.is_empty() {
-            return;
-        }
-        let Some(tab) = self.tab_of(id) else { return };
-        let path = self.expand(typed);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            tab.path.join(path)
-        };
-        self.go_or_show(id, path);
     }
 
     /// Shows `places` in tabs of the panel `id`, the first in the one that is there. A disk that

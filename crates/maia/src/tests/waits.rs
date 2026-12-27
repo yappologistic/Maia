@@ -181,8 +181,7 @@ fn a_share_that_does_not_answer_is_gone_to_without_a_wait() {
         return;
     };
     disk.is_not_waited_for("going there", || {
-        stage.app().underway.typing_path = Some((id, rune::TextEdit::new("dead/in")));
-        stage.window.update(|app, tx| app.path_done(id, tx));
+        stage.app().go_or_show(id, dead.join("in"));
         go_on(&mut stage);
         stage.app().go(id, crate::tab::Moment::new(dead));
         go_on(&mut stage);
@@ -214,19 +213,15 @@ fn a_file_that_was_taken_for_a_folder_is_shown_in_its_own() {
 }
 
 #[test]
-fn a_path_leads_the_tab_it_was_typed_in_and_only_until_it_goes_elsewhere() {
+fn a_path_leads_the_tab_it_was_for_and_only_until_it_goes_elsewhere() {
     let mut stage = Stage::new(&["docs/a.txt", "other/", "third/"]);
     let id = stage.app().panels.active();
     let home = stage.folder.path().join("home");
     let to = |stage: &Stage, name: &str| crate::tab::Moment::new(stage.path(name));
-    let type_path = |stage: &mut Stage, typed: &str| {
-        let field = rune::TextEdit::new(typed);
-        stage.app().underway.typing_path = Some((id, field));
-        stage.window.update(|app, tx| app.path_done(id, tx));
-    };
-    // Another tab comes to the front meanwhile: the path is for the one it was typed in.
+    let (file, docs) = (stage.path("docs/a.txt"), stage.path("docs"));
+    // Another tab comes to the front meanwhile: the path is for the one before.
     let stuck = Stuck::on(&stage.app().engines.errands);
-    type_path(&mut stage, "docs/a.txt");
+    stage.app().go_or_show(id, file);
     assert_eq!(stage.app().tab().path, home);
     let other = to(&stage, "other");
     stage.app().new_tab(id, other, true);
@@ -238,18 +233,18 @@ fn a_path_leads_the_tab_it_was_typed_in_and_only_until_it_goes_elsewhere() {
 
     // It went elsewhere: nobody is taken from there.
     let stuck = Stuck::on(&stage.app().engines.errands);
-    type_path(&mut stage, "../docs");
+    stage.app().go_or_show(id, docs.clone());
     let third = to(&stage, "third");
     stage.app().go(id, third);
     drop(stuck);
     stage.rest();
     assert_eq!(stage.window.state.tab().path, stage.path("third"));
 
-    // Of two that were typed the last counts.
+    // Of two the last counts.
     let stuck = Stuck::on(&stage.app().engines.errands);
     let last = stage.path("other");
-    type_path(&mut stage, "../docs");
-    type_path(&mut stage, &last.to_string_lossy());
+    stage.app().go_or_show(id, docs.clone());
+    stage.app().go_or_show(id, last.clone());
     drop(stuck);
     stage.rest();
     assert_eq!(stage.window.state.tab().path, last);
