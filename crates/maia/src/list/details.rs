@@ -17,7 +17,6 @@ use super::{
 use crate::app::App;
 use crate::panel::Panel;
 use crate::panels::Id;
-use crate::place;
 use crate::tab::Tab;
 
 /// Between the edge of the sheet and the rows, and inside a row at its ends.
@@ -185,7 +184,7 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
         };
         rune::icon(sign, 11.0).color(c.quiet)
     });
-    let is_computer = place::is_computer(&tab.path);
+    let is_computer = tab.shows_drives();
     let name = if column == Column::Usage && is_computer {
         "Space"
     } else {
@@ -486,7 +485,7 @@ fn tags(app: &App, tab: &Tab, id: u32, words: bool, ink: rune::Color) -> Vec<El>
 fn usage(app: &App, tab: &Tab, id: u32, ink: rune::Color) -> Option<El> {
     use maia_fs::facts::Facts;
     let c = &app.look.colors;
-    if place::is_computer(&tab.path) {
+    if tab.shows_drives() {
         return app.room_of_drive(tab, id, ink);
     }
     let path = tab.path_of(id)?;

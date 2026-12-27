@@ -40,7 +40,7 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
     if bin.around(&tab.path).is_some() {
         also(&[Column::Original, Column::Deleted]);
     }
-    if place::is_computer(&tab.path) {
+    if tab.shows_drives() {
         also(&[Column::Type, Column::Size, Column::Usage]);
         // Nothing else is known of a drive.
         columns.retain(|(column, _)| DRIVES.contains(column));

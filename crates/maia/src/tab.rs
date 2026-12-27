@@ -686,6 +686,12 @@ impl Tab {
         self.listing.item(id)
     }
 
+    /// Whether what is listed are the drives. The list of the place before stays until that of the
+    /// new one is there, so [`path`](Self::path) does not tell.
+    pub fn shows_drives(&self) -> bool {
+        place::is_computer(self.listing.root())
+    }
+
     /// Where the item with this number is.
     pub fn path_of(&self, id: u32) -> Option<PathBuf> {
         self.listing.path(id)

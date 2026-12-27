@@ -87,7 +87,7 @@ impl App {
 
     /// The drive that is the item `id` of `tab`.
     fn volume_of(&self, tab: &Tab, id: u32) -> Option<&Volume> {
-        if !place::is_computer(&tab.path) {
+        if !tab.shows_drives() {
             return None;
         }
         self.volume_at(&tab.path_of(id)?)
@@ -110,7 +110,7 @@ impl App {
 
     /// What `column` says of the item `id` when that is a drive.
     pub fn say_of_drive(&self, tab: &Tab, id: u32, column: Column) -> Option<String> {
-        if !place::is_computer(&tab.path) {
+        if !tab.shows_drives() {
             return None;
         }
         let volume = self.volume_of(tab, id);

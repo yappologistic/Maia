@@ -153,7 +153,7 @@ fn folders(tab: &Tab) -> Option<Vec<PathBuf>> {
 /// "12 folders, 34 files · 5.6 GB · 3 hidden".
 fn listed(app: &App, tab: &Tab) -> String {
     let (shown, all) = (tab.view.shown, tab.view.all);
-    if place::is_computer(&tab.path) {
+    if tab.shows_drives() {
         return if tab.is_busy() {
             String::new()
         } else {
