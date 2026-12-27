@@ -67,7 +67,7 @@ impl Reader {
                         &icons::X,
                         "Close the Comparison",
                     )
-                    .on_press(move |app: &mut App, tx: &mut Tx| app.reader_back(id, tx))
+                    .on_press(move |app: &mut App, _: &mut Tx| app.reader_back(id))
                     .el(),
                 )
             }
@@ -120,7 +120,7 @@ impl Reader {
 pub(super) fn back(look: &Look, id: Id) -> El {
     IconButton::new(look, format!("git/{id}/back"), &icons::ARROW_LEFT, "Back")
         .keys(vec!["Esc".into()])
-        .on_press(move |app: &mut App, tx: &mut Tx| app.reader_back(id, tx))
+        .on_press(move |app: &mut App, _: &mut Tx| app.reader_back(id))
         .el()
 }
 

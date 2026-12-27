@@ -11,7 +11,8 @@ use std::ops::Range;
 
 use maia_base::text::{spelled, turns};
 
-pub use patch::{Direction, Patch};
+pub(crate) use patch::Direction;
+pub use patch::Patch;
 
 /// The most that is read of a file's change.
 pub(crate) const MOST: usize = 1 << 20;

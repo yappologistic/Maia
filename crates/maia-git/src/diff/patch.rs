@@ -6,7 +6,7 @@ use super::{Diff, Line, LineKind};
 
 /// Which way a patch goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Direction {
+pub(crate) enum Direction {
     /// From the files into the index.
     Stage,
     /// Out of the index again. The change stays in the files.
@@ -33,7 +33,7 @@ struct Piece<'a> {
 impl Diff {
     /// The patch for a whole hunk. `None` when it can't be applied alone: the diff was cut in
     /// it, or the file is new to git, renamed or in conflict and only goes as a whole.
-    pub fn patch(&self, hunk: usize, direction: Direction) -> Option<Patch> {
+    pub(crate) fn patch(&self, hunk: usize, direction: Direction) -> Option<Patch> {
         let lines = self.hunks.get(hunk)?.lines.clone();
         self.make(hunk, direction, |_| true)
             .map(|bytes| Patch {
@@ -46,7 +46,7 @@ impl Diff {
 
     /// Whether some lines of a hunk can go alone. Those of a file that is added or deleted
     /// can't: it goes as a whole.
-    pub fn splits(&self, hunk: usize) -> bool {
+    pub(crate) fn splits(&self, hunk: usize) -> bool {
         self.header_of(hunk).is_some_and(|header| {
             !header
                 .split(|&b| b == b'\n')
@@ -58,7 +58,7 @@ impl Diff {
     /// that did not change are passed over. What is left out stays as the index has it: a line
     /// the index holds becomes one of those around the change, one it doesn't is dropped.
     /// `None` when nothing that can go is picked.
-    pub fn patch_of_lines(
+    pub(crate) fn patch_of_lines(
         &self,
         hunk: usize,
         picked: &[usize],
@@ -128,7 +128,8 @@ impl Diff {
 }
 
 impl Line {
-    fn is_change(&self) -> bool {
+    /// Whether it was added or removed.
+    pub fn is_change(&self) -> bool {
         self.kind != LineKind::Same
     }
 }

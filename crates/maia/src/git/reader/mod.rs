@@ -20,7 +20,6 @@ use maia_git::tree::{Tree, TreeRow};
 pub use as_of::AsOf;
 pub use bar::{Around, BAR};
 pub use keys::scroll_lines;
-pub use menu::{act, danger, lead_to, tell_of};
 pub use rows::{Place, view};
 
 use super::diff::Seen;
@@ -30,9 +29,6 @@ const MOST_OPEN: usize = 24;
 
 /// The pictures of a commit that are open from the start.
 const MOST_PICTURES: usize = 4;
-
-/// The commits of one side of a comparison that are listed.
-const MOST_COMMITS: usize = 200;
 
 /// More commits than this are folded at first.
 const FEW_COMMITS: usize = 10;
@@ -332,7 +328,7 @@ impl Reader {
             && let Some(Ok(known)) = &two.known
         {
             for (is_new, folded) in [(true, two.folded[1]), (false, two.folded[0])] {
-                let side = if is_new { &known.new } else { &known.old };
+                let side = known.side(is_new);
                 if side.count == 0 {
                     continue;
                 }
@@ -340,7 +336,7 @@ impl Reader {
                 if folded {
                     continue;
                 }
-                let listed = side.commits().take(MOST_COMMITS).count();
+                let listed = side.commits().count();
                 lines.extend((0..listed).map(|at| Line::Of(is_new, at)));
                 if listed < side.count {
                     lines.push(Line::More(is_new));

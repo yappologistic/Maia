@@ -94,7 +94,7 @@ impl History {
             .gap(6.0)
             .items_center();
         option(look, frame, self.at == row, has_keys)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.commit_pressed(id, row, wide, tx))
+            .on_press(move |app: &mut App| app.commit_pressed(id, row, wide))
     }
 
     fn changes_row(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {
