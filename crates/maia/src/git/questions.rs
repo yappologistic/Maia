@@ -13,6 +13,7 @@ use rune::{Cx, El, Icon, Tx};
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::git::branches::BranchMenu;
+use crate::git::naming::short;
 
 /// The longest trouble that is said in passing. What is longer is shown until it was read.
 const PASSING: usize = 90;
@@ -185,7 +186,7 @@ impl Refusal {
                 format!("Delete {} all the same?", branch.name()),
                 format!(
                     "It has commits no other branch has. Its last one is {}.",
-                    branch.at().get(..7).unwrap_or(branch.at())
+                    short(branch.at())
                 ),
                 vec![(
                     "delete",
