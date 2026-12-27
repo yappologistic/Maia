@@ -19,9 +19,10 @@ use super::super::system::folder::LOOK;
 use crate::files::Attributes;
 use crate::names::Unfit;
 
-/// Has opening a named pipe not wait for somebody to write to it.
-pub(crate) fn without_waiting(options: &mut OpenOptions) -> &mut OpenOptions {
-    options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+/// Opens the file at `path`, and does not wait for somebody to write to it when it is a named pipe.
+pub(crate) fn open(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    let flags = libc::O_NONBLOCK | libc::O_CLOEXEC;
+    options.custom_flags(flags).open(path)
 }
 
 /// Has a new file take the permissions of the one it replaces; without one it is for its owner only.
@@ -87,6 +88,10 @@ pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
 
 pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
+}
+
+pub(crate) fn whole(path: &Path) -> io::Result<PathBuf> {
+    std::path::absolute(path)
 }
 
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {

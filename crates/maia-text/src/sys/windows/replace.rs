@@ -131,7 +131,24 @@ fn create_beside(folder: &Path) -> io::Result<(PathBuf, File)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edit::{Edit, Refused};
     use crate::testing::Folder;
+
+    #[test]
+    fn a_name_that_windows_would_change_is_not_taken_for_its_neighbour() {
+        let folder = Folder::new();
+        folder.file("notes", "the other");
+        let dotted = folder.path().join("notes.");
+        assert!(matches!(Edit::open(&dotted), Err(Refused::Unreadable(_))));
+        // The system itself would open the neighbour here.
+        assert!(open_plain(&dotted).is_none());
+        let whole = PathBuf::from(format!(r"\\?\{}", dotted.display()));
+        fs::write(&whole, "mine").unwrap();
+        assert!(matches!(Edit::open(&dotted), Err(Refused::Unreadable(_))));
+        let read = maia_base::files::read_start(&dotted, 9);
+        assert_eq!(read.as_deref(), Some(&b"mine"[..]));
+        fs::remove_file(whole).unwrap();
+    }
 
     #[test]
     fn streams_go_along_and_a_file_not_to_be_written_is_left_alone() {

@@ -3,7 +3,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use windows::Win32::UI::Shell::{
     OAIF_EXEC, OAIF_HIDE_REGISTRATION, OPENASINFO, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
@@ -13,6 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
 
 use crate::sys::system::apartment::Apartment;
+use crate::sys::system::disk::whole;
 use crate::sys::system::trash;
 use crate::sys::system::wide::{error, pointer, text};
 
@@ -25,7 +26,7 @@ pub fn open(path: &Path) -> io::Result<()> {
     if path == Path::new(trash::FRONT) {
         return execute(None, path.as_os_str(), None, None);
     }
-    let path = known(path)?;
+    let path = whole(path)?;
     let folder = path.parent().map(Path::to_owned);
     match meant(&path) {
         Some(what) => execute(None, &what, None, folder.as_deref()),
@@ -64,14 +65,14 @@ pub fn open_address(address: &str) -> io::Result<()> {
 
 /// Has the program that is set for the file print it.
 pub fn print(path: &Path) -> io::Result<()> {
-    let path = known(path)?;
+    let path = whole(path)?;
     let folder = path.parent().map(Path::to_owned);
     execute(Some("print"), path.as_os_str(), None, folder.as_deref())
 }
 
 /// Runs the program at `program` in `folder`, as if it had been opened there.
 pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
-    let program = known(program)?;
+    let program = whole(program)?;
     let ending = program.extension().unwrap_or_default().to_ascii_lowercase();
     if !arguments.is_empty() && ending != "exe" && ending != "com" {
         // A script reads its line again and again, and would take a name for a command.
@@ -88,13 +89,13 @@ pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<
         None,
         program.as_os_str(),
         Some(&line),
-        Some(&known(folder)?),
+        Some(&whole(folder)?),
     )
 }
 
 /// Shows the list of Windows with the programs that can open the file, to open it once.
 pub fn choose_program(path: &Path) -> io::Result<()> {
-    let path = text(known(path)?.as_os_str())?;
+    let path = text(whole(path)?.as_os_str())?;
     let about = OPENASINFO {
         pcszFile: pointer(&path),
         pcszClass: PCWSTR::null(),
@@ -108,24 +109,6 @@ pub fn choose_program(path: &Path) -> io::Result<()> {
         Err(closed) if closed.code().0 as u32 == 0x8007_04c7 => Ok(()),
         answer => answer.map_err(|why| error(&why)),
     }
-}
-
-/// `path` whole, as every program can be given it. Windows takes a dot or a blank off the end of a
-/// name, so a file that has one there, or is in a folder that has, would be taken for another one.
-pub(super) fn known(path: &Path) -> io::Result<PathBuf> {
-    let whole = std::path::absolute(path)?;
-    let mut there = whole.components().rev();
-    let is_same = path
-        .components()
-        .rev()
-        .take_while(|part| matches!(part, Component::Normal(_)))
-        .all(|name| there.next() == Some(name));
-    is_same.then_some(whole).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Programs of Windows cannot open this name",
-        )
-    })
 }
 
 /// Adds `argument` to a line of arguments so that a program reads it back as it is.
@@ -185,18 +168,6 @@ fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_that_windows_would_change_are_refused() {
-        for name in ["a.txt.", "a.txt ", "a. .", r"dir.\a.txt"] {
-            assert!(known(&Path::new(r"C:\x").join(name)).is_err(), "{name}");
-        }
-        for path in [r"C:\x\a.txt", r"C:\y\..\x\a.txt"] {
-            let whole = known(Path::new(path)).unwrap();
-            assert_eq!(whole, Path::new(r"C:\x\a.txt"));
-        }
-        assert!(known(Path::new(r"C:\")).is_ok());
-    }
 
     #[test]
     fn a_program_beside_what_is_opened_is_not_taken_for_it() {

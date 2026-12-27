@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime};
 use maia_base::Sockets;
 use maia_base::files::{is_ours, new_private_folder, open_plain, private};
 use maia_base::names::extension_at;
+use maia_base::paths;
 use maia_base::say;
 use maia_base::tool::{NOWHERE, Tools};
 use maia_base::work::Cancel;
@@ -122,7 +123,7 @@ fn with_exiftool(path: &Path, tools: &Tools, cancel: &Cancel) -> io::Result<Vec<
         "-OwnerName=",
     ];
     let tool = tool.args(["-q", "-q", "-o", "-"]).args(gone);
-    let tool = tool.arg(std::path::absolute(path)?).cancel(cancel);
+    let tool = tool.arg(paths::whole(path)?).cancel(cancel);
     let tool = tool.confined(NOWHERE, Sockets::None);
     let answer = tool.timeout(PATIENCE).most_output(MOST as usize).run()?;
     if !answer.ok() || answer.out.is_empty() {

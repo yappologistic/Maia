@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use maia_base::Sockets;
+use maia_base::paths;
 use maia_base::tool::Tools;
 use maia_base::work::lock;
 
@@ -171,7 +172,7 @@ fn decode(work: &Work<'_>, source: &Path, to: &Place) -> io::Result<bool> {
         return Ok(false);
     };
     let tool = tool.confined([to.folder_path()], Sockets::None);
-    let tool = tool.arg(std::path::absolute(source)?).arg(to.path());
+    let tool = tool.arg(paths::whole(source)?).arg(to.path());
     let ended = Program::new(work.state, tool).run(|_| false)?;
     Ok(ended.ok && to.taken())
 }
@@ -228,7 +229,7 @@ fn one_of_all(
 fn merge(work: &Work<'_>, sources: &[PathBuf], part: &Place) -> io::Result<()> {
     let sources: Vec<PathBuf> = sources
         .iter()
-        .map(std::path::absolute)
+        .map(|source| paths::whole(source))
         .collect::<Result<_, _>>()?;
     let tool = work.tools.tool("pdfunite")?;
     let tool = tool.confined([part.folder_path()], Sockets::None);
@@ -254,7 +255,7 @@ fn split(work: &Work<'_>, source: &Path, from: &Place) -> io::Result<Place> {
     let tool = tool
         .within(&folder.path())
         .confined([folder.path()], Sockets::None)
-        .arg(std::path::absolute(source)?);
+        .arg(paths::whole(source)?);
     let ended = Program::new(work.state, tool.arg("%d")).run(|_| false)?;
     if !ended.ok {
         return Err(poppler(&ended.complaint, "it could not be split"));

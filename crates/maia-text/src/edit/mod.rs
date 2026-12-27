@@ -160,7 +160,11 @@ impl Unsaved {
 impl Edit {
     /// Opens a file, and gives its text with plain line breaks.
     pub fn open(path: &Path) -> Result<(Self, String), Refused> {
-        let target = paths::real(path).map_err(Refused::Unreadable)?;
+        // Neither may be a name that stands for another file: that one would be written over.
+        let target = paths::whole(path)
+            .and_then(|path| paths::real(&path))
+            .and_then(|real| paths::whole(&real))
+            .map_err(Refused::Unreadable)?;
         let missing = || Refused::Unreadable(io::ErrorKind::InvalidInput.into());
         let file = open_plain(&target).ok_or_else(missing)?;
         let about = file.metadata().map_err(Refused::Unreadable)?;

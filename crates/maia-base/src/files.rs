@@ -32,7 +32,7 @@ pub fn open_here(path: &Path) -> Option<File> {
 
 fn open_if(path: &Path, fits: impl FnOnce(&Metadata) -> bool) -> Option<File> {
     let mut options = OpenOptions::new();
-    let file = disk::without_waiting(options.read(true)).open(path).ok()?;
+    let file = disk::open(options.read(true), path).ok()?;
     fits(&file.metadata().ok()?).then_some(file)
 }
 
@@ -108,8 +108,8 @@ pub fn is_elsewhere(about: &Metadata) -> bool {
 pub fn put_over(from: &Path, to: &Path) -> io::Result<()> {
     let mut options = OpenOptions::new();
     // Some systems have only somebody who may write see to it that a file is on the disk.
-    let file = disk::without_waiting(options.read(true).write(true)).open(from);
-    let file = file.or_else(|_| disk::without_waiting(OpenOptions::new().read(true)).open(from));
+    let file = disk::open(options.read(true).write(true), from);
+    let file = file.or_else(|_| disk::open(OpenOptions::new().read(true), from));
     file?.sync_all()?;
     disk::rename_over(from, to)
 }

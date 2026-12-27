@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use maia_base::names::extension_at;
+use maia_base::paths;
 use maia_base::tool::Tools;
 use maia_base::work::{Cancel, lock, threads};
 
@@ -77,7 +78,7 @@ pub fn editable<'a>(
 pub fn read(path: &Path, tools: &Tools, cancel: &Cancel) -> io::Result<Tags> {
     let entries = "format_tags:stream_tags:stream_disposition=attached_pic";
     let what = ["-show_entries", entries, "-of", "flat"];
-    let path = std::path::absolute(path)?;
+    let path = paths::whole(path)?;
     ffmpeg::probe(tools, &path, what, cancel).map(|said| Tags::of(&said))
 }
 

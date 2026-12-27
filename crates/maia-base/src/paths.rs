@@ -152,6 +152,12 @@ pub fn real(path: &Path) -> std::io::Result<PathBuf> {
     crate::sys::disk::real(path)
 }
 
+/// `path` from the top, for a program that is given it. An error when the program would take it for
+/// another file, as some of Windows do with a name that ends in a dot.
+pub fn whole(path: &Path) -> std::io::Result<PathBuf> {
+    crate::sys::disk::whole(path)
+}
+
 /// A path as a person writes it: `~`, `~/…` and the names of variables, written as the system has
 /// them, stand for what they mean.
 pub fn expand(typed: &str) -> PathBuf {

@@ -4,6 +4,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use maia_base::paths;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
 
@@ -134,7 +135,7 @@ pub(super) fn convert(
     part: &Path,
     alone: bool,
 ) -> io::Result<()> {
-    let source = std::path::absolute(source)?;
+    let source = paths::whole(source)?;
     let length = if alone {
         ffmpeg::length(work.tools, &source, work.state.cancel_signal())
     } else {

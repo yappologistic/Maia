@@ -14,10 +14,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use super::open::known;
 use super::taken;
 use crate::sys::desktop::{MOST_PROGRAMS, Program};
 use crate::sys::system::apartment::Apartment;
+use crate::sys::system::disk::whole;
 use crate::sys::system::wide::{error, pointer, text};
 
 /// The programs for files with the ending `ending`, given without its dot, the usual one first.
@@ -132,7 +132,7 @@ fn bundle(files: &[PathBuf]) -> io::Result<IDataObject> {
 
     let mut items = Items(Vec::new());
     for file in files {
-        let path = text(known(file)?.as_os_str())?;
+        let path = text(whole(file)?.as_os_str())?;
         let mut item: *mut ITEMIDLIST = null_mut();
         // SAFETY: the text lives until the call is back, which sets `item` when it worked.
         unsafe { SHParseDisplayName(pointer(&path), None, &raw mut item, 0, None) }

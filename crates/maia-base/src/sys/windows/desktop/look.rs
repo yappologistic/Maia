@@ -13,6 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::sys::desktop::Look;
+use crate::sys::system::disk::whole;
 use crate::sys::system::wide::{error, text};
 
 /// How Windows is set to look now. Takes some microseconds.
@@ -70,7 +71,7 @@ fn high_contrast() -> bool {
 
 /// Makes `picture` the wallpaper. Windows remembers it, as from its own settings.
 pub fn set_wallpaper(picture: &Path) -> io::Result<()> {
-    let picture: HSTRING = text(super::open::known(picture)?.as_os_str())?;
+    let picture: HSTRING = text(whole(picture)?.as_os_str())?;
     // SAFETY: the text is only read, and lives until the call is back.
     let answer = unsafe {
         SystemParametersInfoW(

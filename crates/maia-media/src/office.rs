@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use maia_base::Sockets;
 use maia_base::tool::Tools;
 use maia_base::work::Cancel;
-use maia_base::{files, uri};
+use maia_base::{files, paths, uri};
 
 use crate::thumbnail::md5_hex;
 
@@ -68,7 +68,7 @@ fn convert(
     patience: Duration,
 ) -> Result<PathBuf, String> {
     let said = |error: io::Error| error.to_string();
-    let path = std::path::absolute(path).map_err(said)?;
+    let path = paths::whole(path).map_err(said)?;
     let key = key(&path).map_err(said)?;
     let done = cache.join(format!("{key}.pdf"));
     if done.is_file() {

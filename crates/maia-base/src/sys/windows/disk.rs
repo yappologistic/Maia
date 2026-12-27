@@ -23,9 +23,9 @@ use super::{attributes, watch, wide};
 use crate::files::Attributes;
 use crate::names::Unfit;
 
-/// Nothing among the files of a folder makes opening wait here.
-pub(crate) fn without_waiting(options: &mut OpenOptions) -> &mut OpenOptions {
-    options
+/// Opens the file that has this very name. Nothing among the files of a folder makes that wait here.
+pub(crate) fn open(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    options.open(wide::whole(path)?)
 }
 
 /// A new file has the permissions of its folder, which is how the system gives them.
@@ -119,6 +119,24 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
 /// The system has no step that swaps two files.
 pub(crate) fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// `path` whole, as every program can be given it. Windows takes a dot or a blank off the end of a
+/// name, so a file that has one there, or is in a folder that has, would be taken for another one.
+pub(crate) fn whole(path: &Path) -> io::Result<PathBuf> {
+    let whole = std::path::absolute(path)?;
+    let mut there = whole.components().rev();
+    let is_same = path
+        .components()
+        .rev()
+        .take_while(|part| matches!(part, Component::Normal(_)))
+        .all(|name| there.next() == Some(name));
+    is_same.then_some(whole).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Programs of Windows cannot open this name",
+        )
+    })
 }
 
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
@@ -402,6 +420,18 @@ mod tests {
         let path = real(&folder.join(".")).unwrap();
         assert!(path.is_absolute() && !path.to_str().unwrap().starts_with(r"\\?\"));
         assert!(real(&folder.join("nothing is called this")).is_err());
+    }
+
+    #[test]
+    fn names_that_windows_would_change_are_refused() {
+        for name in ["a.txt.", "a.txt ", "a. .", r"dir.\a.txt"] {
+            assert!(whole(&Path::new(r"C:\x").join(name)).is_err(), "{name}");
+        }
+        for path in [r"C:\x\a.txt", r"C:\y\..\x\a.txt"] {
+            let whole = whole(Path::new(path)).unwrap();
+            assert_eq!(whole, Path::new(r"C:\x\a.txt"));
+        }
+        assert!(whole(Path::new(r"C:\")).is_ok());
     }
 
     #[test]

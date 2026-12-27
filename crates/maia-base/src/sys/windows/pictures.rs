@@ -115,7 +115,7 @@ fn ask<T: Send + 'static>(
     // Pipes and devices would be waited for.
     let about = fs::metadata(path).ok().filter(Metadata::is_file)?;
     let is_elsewhere = files::is_elsewhere(&about);
-    let path = std::path::absolute(path).ok()?;
+    let path = super::disk::whole(path).ok()?;
     let asking = ASKING.fetch_add(1, Ordering::AcqRel);
     let one = Asking;
     if asking >= MOST_ASKING {

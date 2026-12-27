@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use maia_base::Sockets;
 use maia_base::tool::{Answer, NOWHERE, Tools};
-use maia_base::uri;
 use maia_base::work::Cancel;
+use maia_base::{paths, uri};
 
 use super::{Entry, Kind, MOST_ENTRIES, ROWS, Unreadable};
 use crate::sys::NOTHING;
@@ -130,7 +130,7 @@ fn has_safe_mode(answer: &str) -> bool {
 /// The database as an address that says to change nothing: not even a lock is put on it, and no
 /// journal made beside it.
 fn address(path: &Path) -> Option<String> {
-    let path: PathBuf = std::path::absolute(path).ok()?;
+    let path: PathBuf = paths::whole(path).ok()?;
     Some(format!("{}?mode=ro&immutable=1", uri::from_path(&path)))
 }
 
