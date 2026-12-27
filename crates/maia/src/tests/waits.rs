@@ -243,7 +243,7 @@ fn a_path_leads_the_tab_it_was_for_and_only_until_it_goes_elsewhere() {
     // Of two the last counts.
     let stuck = Stuck::on(&stage.app().engines.errands);
     let last = stage.path("other");
-    stage.app().go_or_show(id, docs.clone());
+    stage.app().go_or_show(id, docs);
     stage.app().go_or_show(id, last.clone());
     drop(stuck);
     stage.rest();
