@@ -6,7 +6,7 @@ use maia_ui::{Button, Dialog as Sheet, Kind, TextField, icons, style, to_be_repl
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
-use crate::dialog::{self, Dialog, News};
+use crate::dialog::{Dialog, News};
 
 /// The key of the field of the name.
 const NAME: &str = "naming/name";
@@ -136,10 +136,7 @@ impl Dialog for Naming {
         let field = TextField::new(look, NAME, &self.name, "Name")
             .wrong(trouble.is_some())
             .el(
-                |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
-                    Some(it) => &mut it.name,
-                    None => &mut app.input.nowhere,
-                },
+                |app: &mut App| app.field_in(|it: &mut Self| &mut it.name),
                 |_: &mut App, _: &mut Tx| {},
                 |app: &mut App, _: &mut Tx| done(app, false),
             );
@@ -147,10 +144,7 @@ impl Dialog for Naming {
             TextField::new(look, "naming/message", &self.message, "Message")
                 .hint("Message, if it needs one")
                 .el(
-                    |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
-                        Some(it) => &mut it.message,
-                        None => &mut app.input.nowhere,
-                    },
+                    |app: &mut App| app.field_in(|it: &mut Self| &mut it.message),
                     |_: &mut App, _: &mut Tx| {},
                     |app: &mut App, _: &mut Tx| done(app, false),
                 )

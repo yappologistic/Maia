@@ -17,7 +17,7 @@ use super::naming::Named;
 use super::page::page_of;
 use super::{foot, page};
 use crate::app::App;
-use crate::dialog::{self, Dialog, News};
+use crate::dialog::{Dialog, News};
 use crate::keys;
 use crate::tab::Moment;
 
@@ -226,8 +226,6 @@ impl Dialog for BranchMenu {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
-        let is_menu =
-            event.key == Key::ContextMenu || event.key == Key::Function(10) && event.mods.shift;
         if let Some(deletes) = &self.deletes {
             match event.key {
                 Key::Escape => self.deletes = None,
@@ -266,7 +264,7 @@ impl Dialog for BranchMenu {
                 };
                 self.ask_delete(&name, tx.clock());
             }
-            _ if is_menu => self.line_menu(app, self.at, None, tx),
+            _ if keys::asks_for_menu(event) => self.line_menu(app, self.at, tx),
             _ => return News::None,
         }
         News::Some
@@ -352,16 +350,10 @@ impl App {
 
     /// What the menu of branches shows may be old by now.
     pub(super) fn reread_branches(&mut self) {
-        let Some(menu) = self.dialog_as::<BranchMenu>() else {
-            return;
-        };
-        let repository = menu.repository.clone();
-        let reading = self
-            .engines
-            .errand(move || branches(&repository).map_err(|why| say::error(&why)));
-        if let Some(menu) = self.dialog_as::<BranchMenu>() {
-            menu.reading = Some(reading);
-        }
+        self.in_dialog(|menu: &mut BranchMenu, app| {
+            menu.read(app);
+            News::None
+        });
     }
 
     /// Has a change made in the repository that the menu of branches is about.
@@ -410,16 +402,10 @@ impl App {
     }
 
     fn branch_line_menu(&mut self, at: usize, tx: &mut Tx) {
-        // The menu is lent to itself, since opening a menu changes the window.
-        let Some(dialog) = self.over.dialog.take() else {
-            return;
-        };
-        if let Some(menu) = dialog::seen::<BranchMenu>(dialog.as_ref()) {
-            menu.line_menu(self, at, None, tx);
-        }
-        self.over.dialog = Some(dialog);
-        if let Some(menu) = self.dialog_as::<BranchMenu>() {
+        self.in_dialog(|menu: &mut BranchMenu, app| {
+            menu.line_menu(app, at, tx);
             menu.at = at;
-        }
+            News::None
+        });
     }
 }

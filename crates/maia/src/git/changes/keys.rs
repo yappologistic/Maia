@@ -7,6 +7,7 @@ use super::deeds::Deed;
 use super::{Changes, Line, list, message};
 use crate::app::App;
 use crate::git::reader::scroll_lines;
+use crate::keys;
 use crate::panels::Id;
 use crate::popup::Hook;
 
@@ -155,9 +156,7 @@ impl App {
         event: &KeyEvent,
         tx: &mut Tx,
     ) -> bool {
-        let is_menu =
-            event.key == Key::ContextMenu || event.key == Key::Function(10) && event.mods.shift;
-        if is_menu && !tx.text_focused() {
+        if keys::asks_for_menu(event) && !tx.text_focused() {
             if let Some((list, at)) = changes.place() {
                 let lines = changes.file_lines(id, list, at);
                 let place = usize::from(list == List::Unstaged);

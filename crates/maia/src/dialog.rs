@@ -202,19 +202,6 @@ impl Beneath {
     }
 }
 
-/// `dialog`, when it is a `T`. Apart from the rest of the window, so that a field can fall back
-/// on something else there.
-pub fn within<T: Dialog>(dialog: &mut Option<Box<dyn Dialog>>) -> Option<&mut T> {
-    let dialog: &mut dyn Any = dialog.as_deref_mut()?;
-    dialog.downcast_mut()
-}
-
-/// `dialog`, to be looked at, when it is a `T`.
-pub fn seen<T: Dialog>(dialog: &dyn Dialog) -> Option<&T> {
-    let dialog: &dyn Any = dialog;
-    dialog.downcast_ref()
-}
-
 #[cfg(test)]
 mod tests {
     use maia_config::Command;

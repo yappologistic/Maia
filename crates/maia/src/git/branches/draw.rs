@@ -11,7 +11,6 @@ use rune::{Align, El, ScrollSpec, Side, Tx};
 
 use super::{BranchMenu, FILTER, LIST, Line, row_key};
 use crate::app::App;
-use crate::dialog;
 use crate::git::foot::{apart, apart_in_words};
 use crate::git::parts::option;
 
@@ -238,10 +237,7 @@ impl BranchMenu {
             .bare()
             .follows(marked)
             .el(
-                |app: &mut App| match dialog::within::<Self>(&mut app.over.dialog) {
-                    Some(menu) => &mut menu.filter,
-                    None => &mut app.input.nowhere,
-                },
+                |app: &mut App| app.field_in(|menu: &mut Self| &mut menu.filter),
                 |app: &mut App, _: &mut Tx| {
                     if let Some(menu) = app.dialog_as::<Self>() {
                         menu.typed();

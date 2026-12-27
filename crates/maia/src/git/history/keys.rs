@@ -3,6 +3,7 @@
 use rune::{Key, KeyEvent, Tx};
 
 use super::History;
+use crate::keys;
 use crate::panels::Id;
 
 /// What a key asks of the page that the history is on.
@@ -23,11 +24,10 @@ pub enum Asked {
 impl History {
     /// A key while the panel has the keyboard. `is_wide` says that the reader is beside the list.
     pub fn key_pressed(&mut self, id: Id, event: &KeyEvent, is_wide: bool, tx: &mut Tx) -> Asked {
-        let is_menu =
-            event.key == Key::ContextMenu || event.key == Key::Function(10) && event.mods.shift;
         if self.typed.is_some() && tx.text_focused() {
             return self.key_in_search(event, is_wide, tx);
         }
+        let is_menu = keys::asks_for_menu(event);
         if self.is_inside {
             if event.key == Key::Left && is_wide && !self.is_comparing() {
                 self.is_inside = false;
