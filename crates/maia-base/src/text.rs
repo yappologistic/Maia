@@ -30,6 +30,12 @@ pub fn turns(mark: char) -> bool {
     matches!(mark, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// The name of such a mark, to be shown in its place: it can have code read as other code than it
+/// is.
+pub fn named(mark: char) -> String {
+    format!("<U+{:X}>", u32::from(mark))
+}
+
 /// What is searched for. ASCII letters match in either case, unless it was asked to be exact.
 #[derive(Clone, Debug)]
 pub struct Needle {

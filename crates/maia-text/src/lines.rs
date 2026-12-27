@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use maia_base::text::columns;
+use maia_base::text::{columns, named, turns};
 
 use crate::select::Selection;
 
@@ -135,19 +135,25 @@ fn starts(text: &str, offset: usize) -> Vec<u32> {
         .collect()
 }
 
-/// A line as it is shown: tabs as spaces up to their next stop, and cut where it gets endless.
+/// Whether a character is not shown as itself.
+fn is_replaced(character: char) -> bool {
+    character == '\t' || turns(character)
+}
+
+/// A line as it is shown: tabs as spaces up to their next stop, what turns the direction of text by
+/// its name, and cut where it gets endless.
 pub fn shown(line: &str) -> Cow<'_, str> {
     let cut = line.floor_char_boundary(SHOWN);
     let kept = line.get(..cut).unwrap_or(line);
-    if kept.len() == line.len() && !kept.contains('\t') {
+    if kept.len() == line.len() && !kept.contains(is_replaced) {
         return Cow::Borrowed(line);
     }
     let mut out = String::with_capacity(kept.len() + 16);
     walk(kept, |_, column, character| {
-        if character == '\t' {
-            out.extend(std::iter::repeat_n(' ', TAB - column % TAB));
-        } else {
-            out.push(character);
+        match character {
+            '\t' => out.extend(std::iter::repeat_n(' ', TAB - column % TAB)),
+            _ if turns(character) => out.push_str(&named(character)),
+            _ => out.push(character),
         }
         true
     });
@@ -180,13 +186,9 @@ impl<'a> ShownBytes<'a> {
         while self.letters.offset() < at
             && let Some((_, character)) = self.letters.next()
         {
-            let wide = width(self.column, character);
-            self.out += wide;
-            self.column += if character == '\t' {
-                wide
-            } else {
-                columns(character)
-            };
+            let (bytes, wide) = room(self.column, character);
+            self.out += bytes;
+            self.column += wide;
         }
         self.out
     }
@@ -196,7 +198,7 @@ impl<'a> ShownBytes<'a> {
 pub fn real_byte(line: &str, at: usize) -> usize {
     let (mut passed, mut out) = (0, 0);
     walk(line, |byte, column, character| {
-        let next = passed + width(column, character);
+        let next = passed + room(column, character).0;
         if next > at {
             return false;
         }
@@ -207,11 +209,13 @@ pub fn real_byte(line: &str, at: usize) -> usize {
     out
 }
 
-/// Bytes a character takes when it is shown at a column.
-fn width(column: usize, character: char) -> usize {
+/// The bytes and the columns that a character takes when it is shown at a column.
+fn room(column: usize, character: char) -> (usize, usize) {
+    let plain = |long: usize| (long, long);
     match character {
-        '\t' => TAB - column % TAB,
-        _ => character.len_utf8(),
+        '\t' => plain(TAB - column % TAB),
+        _ if turns(character) => plain(named(character).len()),
+        _ => (character.len_utf8(), columns(character)),
     }
 }
 
@@ -222,10 +226,7 @@ fn walk(line: &str, mut each: impl FnMut(usize, usize, char) -> bool) {
         if !each(byte, column, character) {
             return;
         }
-        column += match character {
-            '\t' => TAB - column % TAB,
-            _ => columns(character),
-        };
+        column += room(column, character).1;
     }
 }
 
@@ -295,6 +296,17 @@ mod tests {
         assert_eq!(real_byte(line, 2), 1, "inside a tab is before it");
         assert_eq!(real_byte(line, 999), line.len());
         assert_eq!(ShownBytes::new(line).at(999), shown.len());
+    }
+
+    #[test]
+    fn what_turns_the_text_around_is_named() {
+        let line = "if a {\u{202e}\t}";
+        assert_eq!(shown(line), "if a {<U+202E>  }");
+        let end = ShownBytes::new(line).at(line.len() - 1);
+        assert_eq!(shown(line).get(end..), Some("}"));
+        assert_eq!(real_byte(line, end), line.len() - 1);
+        let hebrew = "\u{5d0}\u{5d1}";
+        assert_eq!(shown(hebrew), hebrew, "its letters do so by themselves");
     }
 
     #[test]
