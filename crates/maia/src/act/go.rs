@@ -159,6 +159,15 @@ impl App {
     /// Adds `folders` to the bookmarks, or takes them away when all of them are there.
     pub fn flip_bookmarks(&mut self, folders: Vec<PathBuf>) {
         let is_on = self.is_bookmarked(&folders);
+        // They are seen to come and go in the sidebar.
+        if !self.sidebar.open {
+            let what = crate::files::what(&folders);
+            self.notices.say(if is_on {
+                format!("Removed the bookmark of {what}")
+            } else {
+                format!("Bookmarked {what}")
+            });
+        }
         let marks = &mut self.saved.bookmarks;
         for folder in folders {
             let known = marks.iter().position(|known| *known == folder);

@@ -225,14 +225,15 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
 }
 
 /// The ribbon that adds the folder of `panel` to the bookmarks and takes it away again. Where the
-/// folder is none yet it is seen while the pointer is on the path.
+/// folder is none yet it is seen while the pointer is on the path; one that is in the sidebar
+/// already is not offered.
 fn ribbon(app: &App, panel: &Panel) -> Option<El> {
     let tab = panel.tab();
     let has_place = app.sidebar.places.iter().any(|it| it.path == tab.path);
-    if !tab.is_real() || has_place {
+    let is_on = app.saved.bookmarks.contains(&tab.path);
+    if !tab.is_real() || has_place && !is_on {
         return None;
     }
-    let is_on = app.saved.bookmarks.contains(&tab.path);
     let (icon, label) = if is_on {
         (&icons::BOOKMARK_FILLED, "Remove Bookmark")
     } else {
