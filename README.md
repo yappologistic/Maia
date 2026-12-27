@@ -13,6 +13,46 @@ stands still, drawing nothing, while nothing changes.
   </a>
 </p>
 
+## What it does
+
+- **Look at a folder your way**: a table, a tree, a compact list, columns, icons of any size, or a stack of
+  cards to go through pictures with. Group, sort, or see every file below a folder at once.
+- **Keep your hands on the keys**: go anywhere by a few letters, filter as you type, run every command from the
+  palette, click anything by its letters. Every hotkey can be changed.
+- **See inside without opening**: pictures, films, music, PDFs, code, Markdown, tables, databases, fonts, archives
+  and logs beside the list. Text can be edited there.
+- **Work in projects**: what git says beside each file, history, branches, changes to stage and commit, blame,
+  search in the code, the project's tasks, and a terminal under the files that follows you.
+- **Change files, and take it back**: copy and move in the background, rename many at once, archives with or without a
+  password, converting, cropping and turning pictures, merging PDFs, music tags. Undo has a history.
+- **Make room**: what fills the disk as a ring or a map, files you have twice, builds that can be made again, and a
+  folder sorted into others.
+- **Make it yours**: over a hundred themes, light or dark as the desktop is, layouts, bookmarks, marks, tags, smart
+  folders and actions of your own.
+
+Some of it differs from system to system: films and music do not play beside the list on Windows, for example, and
+drives are formatted on Linux only. [docs/platforms.md](docs/platforms.md#what-differs) has the whole table.
+
+![Six windows in the light theme: a project's tree, a picture, the palette, a menu, git changes and the space used](docs/images/windows.webp)
+
+## New in 0.8
+
+Maia is written anew. Every command of 0.7 is there, with its name and key, and your settings, bookmarks, tags and
+layouts are read as they are.
+
+- **Windows and macOS** besides Linux, each with an installer of its own.
+- **Faster**: on one computer without a graphics card, the first picture came after 101 ms and not 283, the palette after
+  57 ms and not 837, and a filtered list 15 ms after the key and not 556. It uses less memory, too. The program itself
+  has grown, from 7 MB to 27.
+- **A new look**, with the themes Day and Night, a deeper stack, and menus you can type in.
+- **Safer**: a move to another disk is checked before the original goes, what is replaced goes to the trash, the system's own
+  folders are refused, and programs that open a file for a preview are locked in where the system can do that.
+- **Pages beside the list**: space used, git history and changes, and the README leave your files in sight.
+
+[docs/files.md](docs/files.md#coming-from-07-and-going-back) says how to go back to 0.7.
+
+![The stack: the pictures of a folder as cards, one in front](docs/images/stack.webp)
+
 ## Install
 
 The [latest release](https://github.com/yappologistic/Maia/releases/latest) has these, each for x86_64
@@ -106,6 +146,8 @@ with:
 | Click anything by its letters | Ctrl+J |
 | Options | Ctrl+, |
 
+On a Mac, Command stands where Ctrl does here.
+
 The first start shows a short tour, and the first start after an update shows what is
 new; both are in the palette too. Opening a folder from another app while Maia runs
 adds a tab to that window.
@@ -113,11 +155,16 @@ adds a tab to that window.
 On Linux, Options > System > Updates fetches a newer release, checks it
 against its checksum and runs it once before swapping it in; `maia --update` does the
 same. Maia never checks on its own. An install from the .deb, .rpm or pacman package gets the new
-package through your package manager, after your password; an AppImage replaces itself. Settings live in `~/.config/maia/config.json`.
+package through your package manager, after your password; an AppImage replaces itself. On
+Windows and macOS it shows where the new version is.
+
+Settings live in `~/.config/maia/config.json` on Linux; [docs/platforms.md](docs/platforms.md#where-its-files-are)
+has the folders of Windows and macOS.
 
 ## When something goes wrong
 
-Maia writes a line to `~/.local/state/maia/crash.log` when it crashes or cannot
+Maia writes a line to `crash.log`, in `~/.local/state/maia` on Linux and in the folder that
+[docs/platforms.md](docs/platforms.md#where-its-files-are) names on Windows and macOS, when it crashes or cannot
 start, and shows a notification if it fails before the window opens. Run it from a
 terminal to see the same messages. Include that log when you report a problem.
 
@@ -131,8 +178,11 @@ Unlock the phone and choose File transfer when it asks what the USB connection i
 - What Maia writes goes to a new file first and takes the old one's place when it is complete. Moving to
   another disk deletes the original only after the copy was checked. Undo takes back what Maia did, also
   after a restart.
+- Deleting puts a file into the trash of the system. Where that cannot take it, Maia says so and leaves it.
+  Deleting for good is a command of its own that asks.
 - Programs that open a file for a preview or a conversion run without the network, and can change nothing
-  but their own result, where the kernel supports that (Linux 5.19 and later).
+  but their own result, on Linux (5.19 and later) and macOS. Windows cannot do that for them, so Maia does not
+  start them there for a preview.
 - Maia uses the network when you ask for it: checking for updates, GitHub, servers you connect to. It
   sends nothing about you.
 
