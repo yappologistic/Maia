@@ -34,6 +34,7 @@ mod kept;
 mod lists;
 mod meant;
 mod menus;
+mod odd;
 mod options;
 mod palette;
 mod panels;
@@ -42,6 +43,7 @@ mod rest;
 mod servers;
 mod side;
 mod start;
+mod storm;
 mod terminal;
 mod text;
 mod viewer;
@@ -191,7 +193,9 @@ impl Stage {
             panic!("the state is given below")
         })))
         .with_state(app)
-        .headless_runtime(size, Env::new(false, 1.0));
+        .headless_runtime(size, Env::new(false, 1.0))
+        // Two things with one key would be drawn, but one of them would lose what it remembers.
+        .strict_keys(true);
         let board = rune::clipboard::memory();
         let mut stage = Self {
             window,
