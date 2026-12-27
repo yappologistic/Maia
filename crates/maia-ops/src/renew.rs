@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use maia_base::files::{copy_attributes, may_write, open_plain};
+use maia_base::files::{Attributes, copy_attributes, may_write, open_plain};
 use maia_base::folder::About;
 use serde::{Deserialize, Serialize};
 
@@ -129,7 +129,7 @@ impl Renewal {
         let mut options = fs::OpenOptions::new();
         let new = options.read(true).write(true).open(part.path())?;
         // One that is read only would take none of them.
-        copy_attributes(&self.old, &new, true);
+        copy_attributes(&self.old, &new, Attributes::All);
         new.set_permissions(self.old.metadata()?.permissions())?;
         state.settling();
         new.sync_data()?;

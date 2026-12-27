@@ -16,6 +16,7 @@ use windows::Win32::Storage::FileSystem::{
 
 use super::folder::{ask, itself, real, tell};
 use super::wide;
+use crate::files::Attributes;
 
 /// Those that say something of the file and not of how the disk stores it.
 const KEPT: u32 = FILE_ATTRIBUTE_ARCHIVE.0
@@ -25,7 +26,7 @@ const KEPT: u32 = FILE_ATTRIBUTE_ARCHIVE.0
     | FILE_ATTRIBUTE_SYSTEM.0;
 
 /// Copies them. Those the other disk cannot keep are left behind.
-pub(crate) fn copy(from: &File, to: &File, moved: bool) {
+pub(crate) fn copy(from: &File, to: &File, which: Attributes) {
     let (Ok(source), Ok(target)) = (real(from), real(to)) else {
         return;
     };
@@ -33,7 +34,7 @@ pub(crate) fn copy(from: &File, to: &File, moved: bool) {
         let _ = copy_stream(&source, &target, &stream);
     }
     // Last, as one that is read only takes no streams.
-    let _ = mark(from, &target, moved);
+    let _ = mark(from, &target, which == Attributes::All);
 }
 
 /// Gives what is at `to` the marks of `from` and, `moved`, the moment it was made: a copy is made
