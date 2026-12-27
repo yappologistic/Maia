@@ -44,6 +44,11 @@ impl Inside {
         self.asked = None;
     }
 
+    /// Whether nothing is known yet of what is typed.
+    pub fn waits(&self) -> bool {
+        self.asked.is_none() || self.old && self.search.is_some()
+    }
+
     /// Whether files are still looked through, or will be.
     pub fn is_busy(&self) -> bool {
         self.search.is_some() || self.asked.is_none()

@@ -604,6 +604,7 @@ impl App {
         changed |= self.poll_menu(clock);
         changed |= self.poll_pages(tx);
         changed |= self.poll_dialog(tx);
+        changed |= self.poll_early(tx);
         changed |= self.notices.poll(tx);
         changed |= self.poll_hints(tx);
         if let Some(command) = self.input.pressed.alone(clock) {
