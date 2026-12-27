@@ -13,6 +13,12 @@ codesign --verify --deep --strict "$work/Maia.app"
 program=$work/Maia.app/Contents/MacOS/maia
 [ "$(lipo -archs "$program" | tr ' ' '\n' | sort | tr '\n' ' ')" = "arm64 x86_64 " ]
 "$program" --version | grep -qx "maia $version"
+# The half for Macs with Intel, where this one can run it.
+if arch -x86_64 /usr/bin/true 2> /dev/null; then
+  arch -x86_64 "$program" --version | grep -qx "maia $version"
+else
+  echo "the half for Intel was not started: there is no Rosetta here"
+fi
 [ "$(plutil -extract CFBundleShortVersionString raw "$work/Maia.app/Contents/Info.plist")" = "$version" ]
 # Only what every Mac has.
 if otool -L "$program" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/)|architecture'; then
