@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use maia_base::paths;
 use maia_base::tool::{Running, Tool};
 use maia_config::session::{Layout, Session};
 use maia_testkit::{Screen, TempFolder, ask_to_end};
@@ -63,15 +64,23 @@ impl Maia {
             .unwrap()
     }
 
-    /// Waits until something is in the folder `name`, and says what.
-    fn comes_to(&self, name: &str, maia: &mut Running) -> PathBuf {
+    /// Where it leaves its session. The folder of ours has another name on each system.
+    fn state(&self) -> PathBuf {
+        let ours = paths::state_dir();
+        let ours = ours.strip_prefix(paths::state_home()).unwrap();
+        self.at("state").join(ours)
+    }
+
+    /// Whether its first picture is on the screen. It writes a file then.
+    fn is_drawn(&self) -> bool {
+        std::fs::read_dir(self.at("ready")).unwrap().count() > 0
+    }
+
+    fn comes_to_be_drawn(&self, maia: &mut Running) {
         let begun = Instant::now();
-        loop {
-            if let Some(found) = std::fs::read_dir(self.at(name)).unwrap().next() {
-                return found.unwrap().path();
-            }
+        while !self.is_drawn() {
             assert!(maia.child.try_wait().unwrap().is_none(), "it runs");
-            assert!(begun.elapsed() < PATIENCE, "something is in {name}");
+            assert!(begun.elapsed() < PATIENCE, "it draws");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -88,7 +97,7 @@ fn status_of(maia: &mut Running) -> ExitStatus {
     }
 }
 
-fn paths(layout: &Layout) -> Vec<PathBuf> {
+fn tabs(layout: &Layout) -> Vec<PathBuf> {
     let tabs = layout.panels.iter().flat_map(|panel| &panel.tabs);
     tabs.map(|tab| tab.path.clone()).collect()
 }
@@ -101,9 +110,8 @@ fn a_signal_closes_the_window_and_the_session_is_kept() {
         return;
     };
     let mut maia = place.start();
-    // It writes there once the first picture is on the screen.
-    place.comes_to("ready", &mut maia);
-    let ours = place.comes_to("state", &mut maia);
+    place.comes_to_be_drawn(&mut maia);
+    let ours = place.state();
     if !ask_to_end(&maia) {
         return;
     }
@@ -111,7 +119,7 @@ fn a_signal_closes_the_window_and_the_session_is_kept() {
     assert!(status.success(), "it closes the normal way: {status}");
     // One that was given no folder shows the home folder, and is how the person leaves things.
     let layout = Session::load(&ours).layout.expect("the window as it was");
-    assert_eq!(paths(&layout), [place.at("home")]);
+    assert_eq!(tabs(&layout), [place.at("home")]);
 
     // Whenever the next ones are ended, before there is a window too, what the last one left is
     // still there.
@@ -128,13 +136,13 @@ fn a_signal_closes_the_window_and_the_session_is_kept() {
         std::fs::create_dir(place.at("ready")).unwrap();
         let mut maia = place.start();
         std::thread::sleep(step * STEP);
-        let is_drawn = std::fs::read_dir(place.at("ready")).unwrap().count() > 0;
+        let is_drawn = place.is_drawn();
         assert!(ask_to_end(&maia));
         let status = status_of(&mut maia);
         let layout = Session::load(&ours).layout.expect("the window as it was");
         let home = place.at("home");
         assert_eq!(
-            paths(&layout),
+            tabs(&layout),
             [home.clone(), home],
             "{status} in step {step}"
         );
