@@ -13,10 +13,10 @@ use rustix::fs::{
     futimens, mkdirat, openat, readlinkat, renameat_with, stat, statat, symlinkat, unlinkat,
     utimensat,
 };
-use rustix::io::Errno;
 
 use super::super::system::attributes;
 use super::super::system::folder::{self as system, LOOK};
+use super::disk::is_beyond;
 use crate::folder::{About, Id, Kind, Medium};
 
 /// An open folder.
@@ -183,7 +183,7 @@ impl Folder {
     /// step; a file system that cannot gets the look, then the move.
     pub fn rename_new(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
         match renameat_with(self, name, to, to_name, RenameFlags::NOREPLACE) {
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
+            Err(error) if is_beyond(error) => {
                 // What cannot be told counts as taken.
                 match to.look(to_name) {
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -238,9 +238,7 @@ impl Folder {
     /// cannot.
     pub fn swap(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
         match renameat_with(self, name, to, to_name, RenameFlags::EXCHANGE) {
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-                Err(io::ErrorKind::Unsupported.into())
-            }
+            Err(error) if is_beyond(error) => Err(io::ErrorKind::Unsupported.into()),
             other => Ok(other?),
         }
     }
