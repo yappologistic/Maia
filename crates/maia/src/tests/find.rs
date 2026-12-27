@@ -193,6 +193,27 @@ fn folding_a_file_leaves_the_keyboard_at_its_line() {
 }
 
 #[test]
+fn what_is_found_far_along_a_line_is_in_sight() {
+    let line = format!("let words = [{}\"needle\"];\n", "\"straw\", ".repeat(18));
+    for (wide, most) in [(420.0, 20), (1180.0, 60)] {
+        let mut stage = Stage::sized((wide, 700.0), &["src/"]);
+        with_texts(&mut stage, &[("src/a.rs", &line)]);
+        stage.run(Command::CodeSearch);
+        stage.write("needle");
+        stage.sees("1 line in 1 file");
+        let elements = stage.window.elements();
+        let mut texts = elements.iter().filter_map(|el| el.text.as_deref());
+        let shown = texts.find(|text| text.contains("\"needle\"")).unwrap();
+        assert!(shown.starts_with('…'), "{shown}");
+        assert!(shown.find("needle").unwrap() < most, "{shown}");
+        // One at the start is shown from there.
+        stage.press("ctrl a");
+        stage.write("let words");
+        stage.comes_to("the whole line", |stage| stage.shows("let words = ["));
+    }
+}
+
+#[test]
 fn an_expression_that_is_none_is_said_to_be_none() {
     let mut stage = Stage::new(&["a.rs"]);
     stage.run(Command::CodeSearch);

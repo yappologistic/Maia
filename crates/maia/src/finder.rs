@@ -624,7 +624,12 @@ impl<T: Finds> Dialog for Finder<T> {
         self.work(app, |kind, app| kind.poll(app, tx))
     }
 
-    fn waits(&self) -> bool {
+    fn waits(&self, event: &KeyEvent, tx: &Tx) -> bool {
+        self.kind.waits() && rows::is_return(event, tx)
+    }
+
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
         self.kind.waits()
     }
 }

@@ -271,6 +271,11 @@ impl Dialog for Sheets {
         News::None
     }
 
+    #[cfg(test)]
+    fn is_busy(&self) -> bool {
+        !self.found.done() || self.sure.is_some()
+    }
+
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
         if let Some((sure, _)) = &self.sure {
             let Ok(checked) = sure.try_recv() else {

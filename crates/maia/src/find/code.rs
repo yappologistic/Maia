@@ -385,8 +385,8 @@ impl Dialog for Code {
         News::Some
     }
 
-    fn waits(&self) -> bool {
-        self.old && self.search.is_some()
+    fn waits(&self, event: &KeyEvent, tx: &Tx) -> bool {
+        self.old && self.search.is_some() && rows::is_return(event, tx)
     }
 
     #[cfg(test)]

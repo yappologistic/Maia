@@ -186,15 +186,6 @@ pub fn status(look: &Look, words: impl Into<String>) -> El {
         .min_w(0.0)
 }
 
-/// What keys do, for the right of the foot; nothing in a window that is too narrow.
-pub fn hints(look: &Look, wide: f32, hints: &[(&[&str], &str)]) -> Vec<El> {
-    if wide < NARROW {
-        return Vec::new();
-    }
-    let hints = hints.iter().map(|(keys, does)| hint(look, keys, does));
-    hints.collect()
-}
-
 /// Words in place of the rows.
 pub fn nothing(look: &Look, words: &str) -> El {
     rune::row()
