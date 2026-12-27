@@ -96,6 +96,28 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   ${Loop}
 !macroend
 
+; Gives `FROM`, if it is there, the name `TO`, which nothing may have. Tries for ten seconds: a virus scanner holds what
+; was just written for a moment.
+!macro Move FROM TO
+  StrCpy $0 0
+  ${Do}
+    Rename "${FROM}" "${TO}"
+    ${IfNot} ${FileExists} "${FROM}"
+    ${OrIf} $0 >= 40
+      ${ExitDo}
+    ${EndIf}
+    Sleep 250
+    IntOp $0 $0 + 1
+  ${Loop}
+!macroend
+
+; Ends it with the program that was there before in its place.
+!macro NotReplaced
+  Delete "$INSTDIR\maia.new"
+  SetErrorLevel 2
+  Abort "maia.exe is in use and could not be replaced. Close Maia and try again."
+!macroend
+
 Function .onInit
   ${IfNot} ${AtLeastWin10}
   ${OrIf} ${AtMostWin10}
@@ -118,6 +140,8 @@ Function .onInit
       !insertmacro LeaveAlone "$1 ($0)"
     ${EndIf}
     !insertmacro LeaveFileAlone "$INSTDIR\maia.exe"
+    !insertmacro LeaveFileAlone "$INSTDIR\maia.new"
+    !insertmacro LeaveFileAlone "$INSTDIR\maia.old"
     !insertmacro LeaveFileAlone "$INSTDIR\uninstall.exe"
     !insertmacro LeaveFileAlone "$INSTDIR\LICENSE.txt"
     !insertmacro LeaveFileAlone "$INSTDIR\THIRD-PARTY-NOTICES.txt"
@@ -136,7 +160,6 @@ Section "Maia"
   ; First, as it says that what is here is ours: the next one goes on where this was interrupted.
   WriteRegStr HKCU "${ENTRY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "Maia"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "$INSTDIR\maia.exe"
   WriteRegStr HKCU "${ENTRY}" "URLInfoAbout" "${PAGE}"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "$INSTDIR"
@@ -148,18 +171,27 @@ Section "Maia"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   File "${SOURCE}\LICENSE.txt"
   File "${SOURCE}\THIRD-PARTY-NOTICES.txt"
-  ; Beside the one that is there: that one goes on working when the disk is full.
-  File "/oname=maia.new" "${SOURCE}\maia.exe"
-  ClearErrors
-  Delete "$INSTDIR\maia.exe"
-  Rename "$INSTDIR\maia.new" "$INSTDIR\maia.exe"
-  ${If} ${Errors}
-    Delete "$INSTDIR\maia.new"
-    SetErrorLevel 2
-    Abort "maia.exe could not be replaced. Close Maia and try again."
+  ; An earlier try may have ended while the program was aside.
+  ${IfNot} ${FileExists} "$INSTDIR\maia.exe"
+    Rename "$INSTDIR\maia.old" "$INSTDIR\maia.exe"
   ${EndIf}
+  Delete "$INSTDIR\maia.old"
+  ; Written beside the one that is there, which goes on working when the disk is full. That one then
+  ; goes aside, and comes back when the new one cannot have its place.
+  File "/oname=maia.new" "${SOURCE}\maia.exe"
+  !insertmacro Move "$INSTDIR\maia.exe" "$INSTDIR\maia.old"
+  ${If} ${FileExists} "$INSTDIR\maia.exe"
+    !insertmacro NotReplaced
+  ${EndIf}
+  !insertmacro Move "$INSTDIR\maia.new" "$INSTDIR\maia.exe"
+  ${IfNot} ${FileExists} "$INSTDIR\maia.exe"
+    !insertmacro Move "$INSTDIR\maia.old" "$INSTDIR\maia.exe"
+    !insertmacro NotReplaced
+  ${EndIf}
+  Delete "$INSTDIR\maia.old"
   CreateShortcut "$SMPROGRAMS\Maia.lnk" "$INSTDIR\maia.exe"
 
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "${VERSION}"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${ENTRY}" "EstimatedSize" $0
 SectionEnd
@@ -168,6 +200,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Maia.lnk"
   Delete "$INSTDIR\maia.exe"
   Delete "$INSTDIR\maia.new"
+  Delete "$INSTDIR\maia.old"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
