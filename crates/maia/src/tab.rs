@@ -10,7 +10,7 @@ mod shown;
 mod tree;
 
 use std::collections::HashSet;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -31,21 +31,19 @@ use maia_fs::view::{Pick, View};
 use maia_ops::archive::Lock;
 use rune::{Live, TextEdit};
 
-pub use choice::{Choice, Reach, Step};
-pub use past::{Moment, Past};
-
 use crate::find::Inside;
-use again::Again;
-use coming::Coming;
-use made::Awaited;
-use marks::InTree;
-use tree::Deep;
-pub use tree::MOST_OPEN;
-
 use crate::list::{Mode, Spot};
 use crate::page::{Page, Stand};
 use crate::place;
 use crate::views::stack::Ways;
+use again::Again;
+pub use choice::{Choice, Reach, Step};
+use coming::Coming;
+use made::Awaited;
+use marks::InTree;
+pub use past::{Moment, Past};
+use tree::Deep;
+pub use tree::MOST_OPEN;
 
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
@@ -613,45 +611,45 @@ impl Tab {
                     self.fail(Trouble::Said("The archive could not be read.".into()));
                 }
             },
-            Reading::Gather(gather) => {
-                let mut failed = None;
-                let mut whole = None;
-                while let Some(piece) = gather.take() {
-                    match piece {
-                        Piece::Folder(_, Ok(batch)) => whole = Some(batch),
-                        Piece::Folder(_, Err(error)) => failed = Some(error),
-                        Piece::Part(batch) => {
-                            if let Some(fresh) = &mut self.again.fresh {
-                                fresh.push(batch);
-                            } else {
-                                self.listing.push(batch);
-                                self.stale = true;
-                            }
-                        }
-                        Piece::End { more } => {
-                            self.more = more;
-                            self.walked = self.flat.then(|| gather.age());
-                        }
-                    }
-                }
-                let done = gather.is_done();
-                if done {
-                    self.reading = Reading::Done;
-                    self.stale = true;
-                }
-                if let Some(error) = failed {
-                    if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
-                        self.read_archive(shop);
+            Reading::Gather(_) => self.take_gathered(shop),
+        }
+    }
+
+    fn take_gathered(&mut self, shop: &Workshop) {
+        let Reading::Gather(gather) = &mut self.reading else {
+            return;
+        };
+        let (mut whole, mut failed) = (None, None);
+        while let Some(piece) = gather.take() {
+            match piece {
+                Piece::Folder(_, Ok(batch)) => whole = Some(batch),
+                Piece::Folder(_, Err(error)) => failed = Some(error),
+                Piece::Part(batch) => {
+                    if let Some(fresh) = &mut self.again.fresh {
+                        fresh.push(batch);
                     } else {
-                        self.fail(Trouble::Said(maia_base::say::error(&error)));
+                        self.listing.push(batch);
+                        self.stale = true;
                     }
-                } else if let Some(batch) = whole {
-                    self.reading = Reading::Done;
-                    self.put(batch);
-                } else if done {
-                    self.walked();
+                }
+                Piece::End { more } => {
+                    self.more = more;
+                    self.walked = self.flat.then(|| gather.age());
                 }
             }
+        }
+        let done = gather.is_done();
+        if done {
+            self.reading = Reading::Done;
+            self.stale = true;
+        }
+        match (failed.as_ref().map(io::Error::kind), failed, whole) {
+            (Some(ErrorKind::NotFound | ErrorKind::NotADirectory), ..) => self.read_archive(shop),
+            (_, Some(error), _) => self.fail(Trouble::Said(maia_base::say::error(&error))),
+            // It says itself that all is read.
+            (_, None, Some(batch)) => self.put(batch),
+            (_, None, None) if done => self.walked(),
+            _ => {}
         }
     }
 

@@ -10,12 +10,10 @@ use maia_base::work::Cancel;
 use maia_fs::look::{Column, GroupBy, SortKey};
 use maia_fs::query::Filter;
 use maia_fs::view::{Ask, Shape, build};
-
 use rune::TextEdit;
 
-use crate::list::Mode;
-
 use super::{AT_ONCE, Building, Glance, Moment, PACE, Reading, Rules, Tab, Workshop};
+use crate::list::Mode;
 
 impl Tab {
     /// Whether what is known of files, and not only their names, decides the order.
@@ -43,19 +41,7 @@ impl Tab {
         let all = self.inside.is_some() && self.contents.is_none() && !self.wanted.words.is_empty();
         Ask {
             partial: !matches!(self.reading, Reading::Done),
-            shape: if self.is_tree() {
-                Shape::Tree(Arc::clone(&self.open))
-            } else if self
-                .smart
-                .as_ref()
-                .is_some_and(|smart| smart.id == maia_fs::smart::TIMELINE)
-            {
-                Shape::Timeline
-            } else if self.flat {
-                Shape::Flat
-            } else {
-                Shape::Folder
-            },
+            shape: self.shape(),
             settings: self.settings.clone(),
             rank: self.rank.clone().filter(|_| self.smart.is_some()),
             filter: if all {
@@ -75,6 +61,19 @@ impl Tab {
             closed: Arc::clone(&self.closed),
             facts: Arc::clone(&rules.facts),
             ..Ask::new(self.newest().clone())
+        }
+    }
+
+    fn shape(&self) -> Shape {
+        let smart = self.smart.as_ref().map(|smart| smart.id);
+        if self.is_tree() {
+            Shape::Tree(Arc::clone(&self.open))
+        } else if smart == Some(maia_fs::smart::TIMELINE) {
+            Shape::Timeline
+        } else if self.flat {
+            Shape::Flat
+        } else {
+            Shape::Folder
         }
     }
 
