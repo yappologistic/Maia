@@ -212,7 +212,9 @@ impl Space {
     }
 
     fn add_up(&mut self, totals: &mut Totals) -> bool {
-        self.asked = true;
+        // One from before that something changed in since is not taken. One that was asked for
+        // here is, or a folder that changes all the time would never have a size.
+        let is_first = !std::mem::replace(&mut self.asked, true);
         let before = self.waiting.len();
         let (items, folder) = (&mut self.items, &self.folder);
         self.waiting.retain(|&at| {
@@ -220,7 +222,12 @@ impl Space {
                 return false;
             };
             let path = folder.join(&item.name);
-            item.size = totals.get(&path).map(|total| total.size);
+            let total = if is_first {
+                totals.known().holding(&path)
+            } else {
+                totals.get(&path).filter(|_| !totals.is_counting(&path))
+            };
+            item.size = total.map(|total| total.size);
             if item.size.is_none() {
                 // Again when it was forgotten since, because something in it changed.
                 totals.want(&path);
