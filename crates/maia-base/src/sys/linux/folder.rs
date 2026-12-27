@@ -108,6 +108,11 @@ pub(crate) fn flush(folder: BorrowedFd<'_>) -> io::Result<()> {
     Ok(syncfs(folder)?)
 }
 
+/// Linux counts links in 64 bits on Intel and AMD, and in 32 on ARM.
+fn wide(count: impl Into<u64>) -> u64 {
+    count.into()
+}
+
 pub(crate) fn from_stat(stat: &Stat) -> About {
     let at = |seconds, nanos: u64| {
         let whole = time::from_seconds(seconds);
@@ -126,7 +131,7 @@ pub(crate) fn from_stat(stat: &Stat) -> About {
         used: u64::try_from(stat.st_blocks)
             .unwrap_or(0)
             .saturating_mul(512),
-        links: stat.st_nlink,
+        links: wide(stat.st_nlink),
         accessed: at(stat.st_atime, stat.st_atime_nsec),
         modified: at(stat.st_mtime, stat.st_mtime_nsec),
         changed: at(stat.st_ctime, stat.st_ctime_nsec),
