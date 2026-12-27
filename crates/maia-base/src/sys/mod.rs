@@ -95,6 +95,8 @@ pub mod own {
     pub use super::system::pictures;
     #[cfg(not(target_os = "linux"))]
     pub use super::system::programs;
+    #[cfg(windows)]
+    pub use super::system::streams;
     #[cfg(not(target_os = "linux"))]
     pub use super::system::trash;
 }
