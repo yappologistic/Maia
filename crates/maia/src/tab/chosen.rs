@@ -12,13 +12,19 @@ impl Tab {
         !self.page_has_keys() || self.page.as_ref().is_some_and(|page| page.shows_choice())
     }
 
+    /// The numbers of the items that are chosen, or of the one the keyboard is at, in the order
+    /// they are listed.
+    pub fn meant(&self) -> Vec<u32> {
+        self.choice.targets(&self.view)
+    }
+
     /// The items something is done to: the ones chosen, or the one the keyboard is at. None while
     /// a page hides them, for nothing may be done to a file that nobody sees.
     pub fn targets(&self) -> Vec<PathBuf> {
         if !self.shows_choice() {
             return Vec::new();
         }
-        self.paths(self.choice.targets(&self.view))
+        self.paths(self.meant())
     }
 
     /// The item that stands in front in a view which has one there, chosen or not.
