@@ -55,9 +55,18 @@ jobs:
       - name: The licence notices are up to date
         run: tools/notices.py --check
 
+  # On ARM64 too: numbers of the kernel are not as wide there, which only its own build sees.
   build:
-    name: Release build
-    runs-on: ubuntu-24.04
+    name: Release build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
