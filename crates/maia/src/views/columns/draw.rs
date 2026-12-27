@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::files::{self, Target};
 use crate::inspect::{ROW, sign_of};
 use crate::list::named::{marked_name, named};
-use crate::list::{self, Nothing, band, item_key, row_key};
+use crate::list::{self, Nothing, band, item_key};
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::pointer::Carried;
@@ -64,14 +64,15 @@ pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         .child(strip)
 }
 
-/// The rows of `tab`, listed in `panel` and drawn by `draw` as far as they are seen.
+/// The rows of `tab`, drawn by `draw` as far as they are seen.
 fn rows(
     app: &App,
-    (panel, tab): (Id, &Tab),
+    tab: &Tab,
     find: impl for<'a> Fn(&'a App) -> Option<&'a Tab> + 'static,
     draw: impl Fn(&App, &Tab, Row, f32) -> El + 'static,
 ) -> El {
     let high = app.look.row();
+    let (view, number) = (Arc::clone(&tab.view), tab.id);
     rune::col()
         .key("rows")
         .w_full()
@@ -79,7 +80,11 @@ fn rows(
         .virtual_rows(
             tab.view.rows(),
             high,
-            row_key(panel, tab),
+            move |_: &App, row| match view.row(row) {
+                Some(Row::Item(item)) => item_key(number, item).into(),
+                Some(Row::Group(at)) => format!("g{at}").into(),
+                None => "".into(),
+            },
             move |app: &App, row| {
                 let drawn =
                     find(app).and_then(|tab| Some(draw(app, tab, tab.view.row(row)?, high)));
@@ -108,7 +113,7 @@ fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
     }
     let rows = rows(
         app,
-        (id, tab),
+        tab,
         move |app| app.tab_of(id).filter(|tab| tab.id == number),
         move |app, tab, row, high| match (row, app.panels.get(id)) {
             (Row::Item(item), Some(panel)) => own_row(app, panel, item, high),
@@ -190,7 +195,7 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let chosen = tab.choice.marks.has(id);
     let inks = c.inks(chosen);
     let body = rune::row()
-        .key(item_key(panel.id, tab, id))
+        .key(item_key(tab.id, id))
         .h(high - 1.0)
         .w_full()
         .px(INSIDE)
@@ -226,7 +231,7 @@ fn side_column(
         let found = path.clone();
         let rows = rows(
             app,
-            (panel, side),
+            side,
             move |app| Some(app.strip_of(number)?.side(&found)?.0),
             move |app, side, row, high| match row {
                 Row::Item(id) => side_row(app, panel, side, id, leads == Some(id), high),
@@ -271,7 +276,7 @@ fn side_row(app: &App, panel: Id, side: &Tab, id: u32, leads: bool, high: f32) -
     let name = marked_name(app, side, (id, &item), Some(sign), high, c.inks(false));
     let folder = item.is_folder();
     let body = rune::row()
-        .key(item_key(panel, side, id))
+        .key(item_key(side.id, id))
         .h(high - 1.0)
         .w_full()
         .px(INSIDE)

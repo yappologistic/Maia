@@ -389,7 +389,7 @@ impl App {
         for (id, number) in panels {
             changed |= self.turn_strip(id);
             changed |= self.choose_first(id, number);
-            changed |= self.place_strip(id, number, tx);
+            changed |= self.place_strip(number, tx);
         }
         changed
     }
@@ -414,9 +414,9 @@ impl App {
         true
     }
 
-    /// Moves the strip of the tab `number` in the panel `id` so that what matters is seen. True when something else
+    /// Moves the strip of the tab `number` so that what matters is seen. True when something else
     /// than its place has changed.
-    fn place_strip(&mut self, id: Id, number: u64, tx: &mut Tx) -> bool {
+    fn place_strip(&mut self, number: u64, tx: &mut Tx) -> bool {
         let Some(strip) = self.views.strips.get_mut(&number) else {
             return false;
         };
@@ -427,7 +427,7 @@ impl App {
             side.due = false;
             tx.scroll_into_view_in(
                 column_key(number, &side.tab.path),
-                list::item_key(id, &side.tab, leads),
+                list::item_key(side.tab.id, leads),
             );
         }
         strip.laid.0 = strip.way.len() + 1 + usize::from(strip.ahead.is_some());
