@@ -436,3 +436,24 @@ fn a_menu_asked_for_by_key_begins_at_its_first_line() {
     stage.press("enter");
     stage.sees("deep.txt");
 }
+
+#[test]
+fn a_menu_for_very_many_files_comes_like_one_for_three() {
+    let names: Vec<String> = (0..20_000).map(|n| format!("{n:05}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut stage = Stage::new(&names);
+    stage.comes_to("all of them", |stage| {
+        stage.app().tab().view.items.len() == names.len()
+    });
+    stage.run(Command::SelectAll);
+    let took = (0..3).map(|_| {
+        let begun = std::time::Instant::now();
+        stage
+            .window
+            .update(|app, tx| app.run(Command::ContextMenu, tx));
+        begun.elapsed()
+    });
+    // Every line asks what is chosen. When each of them went through all of it, that was a second.
+    let took = took.min().unwrap();
+    assert!(took < std::time::Duration::from_millis(150), "{took:?}");
+}

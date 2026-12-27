@@ -1,6 +1,8 @@
 //! What is chosen, in short: enough to say which commands have something to do with it.
 
-use maia_fs::kind::Kind;
+use std::path::Path;
+
+use maia_fs::listing::Item;
 use maia_ops::convert;
 
 use crate::app::App;
@@ -11,42 +13,21 @@ use crate::tab::Tab;
 /// those past these are taken to be like them, and the command itself looks at all.
 const LOOKED: usize = 1000;
 
-/// One of the first items that are chosen.
-pub struct One {
-    pub name: String,
-    /// Its extension in small letters, without the dot.
-    pub extension: String,
-    pub is_folder: bool,
-    pub is_link: bool,
-    pub kind: Kind,
-}
-
 /// The items a command would be about.
-#[derive(Default)]
-pub struct Chosen {
+pub struct Chosen<'a> {
     /// How many there are.
     pub count: usize,
     /// The first of them.
-    pub first: Vec<One>,
+    pub first: Vec<Item<'a>>,
 }
 
-impl Chosen {
+impl<'a> Chosen<'a> {
     /// What is chosen in `tab`, else what the keyboard is at.
-    pub fn of(tab: &Tab) -> Self {
-        let ids = tab.meant();
-        let first = ids.iter().take(LOOKED).filter_map(|id| {
-            let item = tab.item(*id)?;
-            Some(One {
-                name: item.text().into_owned(),
-                extension: String::from_utf8_lossy(item.extension()).to_lowercase(),
-                is_folder: item.is_folder(),
-                is_link: item.is_link(),
-                kind: item.kind(),
-            })
-        });
+    pub fn of(tab: &'a Tab) -> Self {
+        let (first, count) = tab.first_meant(LOOKED);
         Self {
-            first: first.collect(),
-            count: ids.len(),
+            first: first.into_iter().filter_map(|id| tab.item(id)).collect(),
+            count,
         }
     }
 
@@ -56,49 +37,56 @@ impl Chosen {
     }
 
     /// The only one.
-    pub fn one(&self) -> Option<&One> {
+    pub fn one(&self) -> Option<&Item<'a>> {
         self.first.first().filter(|_| self.count == 1)
     }
 
     /// The only one, when it is a file.
-    pub fn one_file(&self) -> Option<&One> {
-        self.one().filter(|one| !one.is_folder)
+    pub fn one_file(&self) -> Option<&Item<'a>> {
+        self.one().filter(|one| !one.is_folder())
     }
 
     /// Whether there is something and all of it is so.
-    pub fn all(&self, is: impl Fn(&One) -> bool) -> bool {
+    pub fn all(&self, is: impl Fn(&Item<'a>) -> bool) -> bool {
         self.is_some() && self.first.iter().all(is)
     }
 
     /// Whether some of it is so.
-    pub fn any(&self, is: impl Fn(&One) -> bool) -> bool {
+    pub fn any(&self, is: impl Fn(&Item<'a>) -> bool) -> bool {
         self.first.iter().any(is)
     }
 
     /// Whether all are files.
     pub fn is_files(&self) -> bool {
-        self.all(|one| !one.is_folder)
+        self.all(|one| !one.is_folder())
     }
 
     /// Whether all are folders.
     pub fn is_folders(&self) -> bool {
-        self.all(|one| one.is_folder)
+        self.all(Item::is_folder)
     }
 
-    /// The extension that all files among them share.
-    pub fn extension(&self) -> Option<&str> {
-        let mut files = self.first.iter().filter(|one| !one.is_folder);
-        let first = files.next()?.extension.as_str();
-        let same = !first.is_empty() && files.all(|one| one.extension == first);
-        same.then_some(first)
+    /// Whether all files among them have the same extension.
+    pub fn is_one_extension(&self) -> bool {
+        let mut files = self.first.iter().filter(|one| !one.is_folder());
+        let first = files.next().map(extension).unwrap_or_default();
+        !first.is_empty() && files.all(|one| extension(one) == first)
     }
 
     /// What all of them are, as far as converting goes.
     pub fn converts_as(&self) -> Option<convert::Kind> {
-        let files = self.is_files();
-        let names = self.first.iter().map(|one| one.name.as_ref());
-        files.then(|| convert::Kind::of_all(names)).flatten()
+        let mut kinds = self.first.iter().map(|one| {
+            let is_file = !one.is_folder();
+            is_file.then(|| convert::Kind::of(Path::new(&*one.text())))?
+        });
+        let first = kinds.next()??;
+        kinds.all(|kind| kind == Some(first)).then_some(first)
     }
+}
+
+/// The extension of `item` in small letters, without the dot.
+pub fn extension(item: &Item<'_>) -> String {
+    String::from_utf8_lossy(item.extension()).to_lowercase()
 }
 
 /// Where a tab is, as far as commands care.

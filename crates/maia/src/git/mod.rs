@@ -229,7 +229,7 @@ impl App {
             | Command::CopyWebLink
             | Command::OpenWebLink => Some(tab.status().is_some()),
             Command::GitIgnore | Command::GitIgnoreExt => {
-                Some(tab.status().is_some() && !tab.targets().is_empty())
+                Some(tab.status().is_some() && self.has_targets())
             }
             Command::CopyCodeBlocks => Some(tab.is_real()),
             _ => None,

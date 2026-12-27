@@ -4,9 +4,10 @@ use maia_config::Command;
 use maia_desktop::send::print;
 use maia_desktop::wallpaper;
 use maia_fs::kind::Kind;
+use maia_fs::listing::Item;
 use maia_ops::convert;
 
-use super::chosen::{Chosen, Where};
+use super::chosen::{Chosen, Where, extension};
 use crate::app::App;
 
 impl App {
@@ -127,15 +128,15 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         Command::CopyTo => (real || tab.archive.is_some()) && app.has_targets(),
         Command::OpenInNewTab => app.has_targets(),
         Command::RestoreTrash => place == Where::Trash && app.has_targets(),
-        Command::OpenWith => real && chosen().any(|one| !one.is_folder),
+        Command::OpenWith => real && chosen().any(|one| !one.is_folder()),
         Command::ExtractHere => {
-            tab.archive.is_some() || real && chosen().any(|one| one.kind == Kind::Archive)
+            tab.archive.is_some() || real && chosen().any(|one| one.kind() == Kind::Archive)
         }
-        Command::OpenLinkTarget => real && chosen().one().is_some_and(|one| one.is_link),
+        Command::OpenLinkTarget => real && chosen().one().is_some_and(Item::is_link),
         Command::Email => kept && chosen().is_files(),
         Command::Print => {
             let types = app.engines.catalogue.types();
-            kept && chosen().all(|one| !one.is_folder && print::is_printable(&types, &one.name))
+            kept && chosen().all(|one| !one.is_folder() && print::is_printable(&types, &one.text()))
         }
         Command::RotateLeft
         | Command::RotateRight
@@ -156,14 +157,15 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         }
         Command::MergePdfs => converts(convert::Kind::Pdf) && chosen().count > 1,
         Command::SplitPdf => converts(convert::Kind::Pdf) && chosen().count == 1,
-        Command::EditTags => kept && chosen().all(|one| one.kind == Kind::Audio),
+        Command::EditTags => kept && chosen().all(|one| one.kind() == Kind::Audio),
         Command::SetWallpaper => {
-            let fits = |one: &super::chosen::One| wallpaper::is_wallpaper(&one.extension);
-            kept && chosen().one_file().is_some_and(fits)
+            let chosen = chosen();
+            let file = chosen.one_file().filter(|_| kept);
+            file.is_some_and(|one| wallpaper::is_wallpaper(&extension(one)))
         }
         Command::CompareFiles => real && chosen().count == 2 && chosen().is_files(),
         Command::PreviousVersions => kept && chosen().one_file().is_some(),
-        Command::GitIgnoreExt => kept && chosen().extension().is_some(),
+        Command::GitIgnoreExt => kept && chosen().is_one_extension(),
         Command::CopyWebLink | Command::OpenWebLink | Command::GitIgnore => kept,
         _ => return None,
     })

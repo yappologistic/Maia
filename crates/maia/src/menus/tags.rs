@@ -24,8 +24,7 @@ impl App {
         }
         let tags = &self.engines.tags;
         let tab = self.tab();
-        let ids = tab.meant();
-        let paths = tab.paths(ids.into_iter().take(LOOKED));
+        let paths = tab.paths(tab.first_meant(LOOKED).0);
         let on = |tag: &str| paths.iter().all(|path| tags.has(path, tag));
         let mut offer = |tag: &str| {
             let (name, is_on) = (tag.to_owned(), on(tag));

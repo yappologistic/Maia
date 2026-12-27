@@ -18,6 +18,17 @@ impl Tab {
         self.choice.targets(&self.view)
     }
 
+    /// The first `most` of them, and how many there are, at once however many that is.
+    pub fn first_meant(&self, most: usize) -> (Vec<u32>, usize) {
+        self.choice.first_targets(&self.view, most)
+    }
+
+    /// Whether the item `id` is one of them.
+    pub fn is_meant(&self, id: u32) -> bool {
+        let (choice, is_at) = (&self.choice, self.choice.cursor == Some(id));
+        self.view.has(id) && (choice.marks.has(id) || choice.marks.is_empty() && is_at)
+    }
+
     /// The items something is done to: the ones chosen, or the one the keyboard is at. None while
     /// a page hides them, for nothing may be done to a file that nobody sees.
     pub fn targets(&self) -> Vec<PathBuf> {
