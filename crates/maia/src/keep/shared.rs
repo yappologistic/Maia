@@ -6,12 +6,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+use maia_base::files;
 use maia_config::settings::RecentsStore;
 use maia_config::shared::{Shared, merged};
 use maia_config::{Known, Saved, Settings};
 
 use crate::app::App;
 use crate::engines::Surroundings;
+use crate::welcome;
 
 /// Seconds that changes are gathered for before they are written.
 const GATHER: f64 = 1.0;
@@ -43,6 +45,9 @@ impl Files {
         saved: Option<&Saved>,
         always: bool,
     ) -> News {
+        if !welcome::is_told(&self.saved.value.seen_version) {
+            keep_the_old(around);
+        }
         News {
             settings: match settings {
                 Some(mine) => {
@@ -59,6 +64,20 @@ impl Files {
                 None => Ok(self.saved.newer(&around.data)),
             },
         }
+    }
+}
+
+/// Leaves both files as the version before the big one wrote them beside the new ones: it may not
+/// read those, and a person can go back to it.
+fn keep_the_old(around: &Surroundings) {
+    let ending = format!(".before-{}", welcome::TOLD);
+    let both = [
+        around.config.join(Settings::FILE),
+        around.data.join(Saved::FILE),
+    ];
+    for file in both {
+        // Where there is no room for a copy, there is none for the new file either.
+        let _ = files::keep_once(&file, &ending);
     }
 }
 
