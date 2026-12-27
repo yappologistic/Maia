@@ -328,3 +328,21 @@ fn copies_are_looked_for_from_free_up_space() {
     stage.press("enter");
     stage.sees("2 sets of duplicates");
 }
+
+#[test]
+fn what_was_counted_before_is_still_known() {
+    let mut stage = Stage::new(&[]);
+    with_texts(&mut stage, &[("large.bin", &"1".repeat(100_000))]);
+    let at = maia_base::time::now() - 3 * 86_400;
+    let before = maia_find::growth::Reading {
+        day: maia_base::time::local_day(at),
+        at,
+        folder: stage.app().tab().path.clone(),
+        sizes: [("large.bin".into(), 1000)].into(),
+    };
+    // The name that 0.7 gave the file.
+    let book = stage.app().engines.around.data.join("space-readings");
+    maia_find::growth::note(&book, &before).unwrap();
+    stage.run(Command::SpaceUsed);
+    stage.sees(&format!("By Change since {}", before.label()));
+}

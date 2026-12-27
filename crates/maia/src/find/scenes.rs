@@ -190,7 +190,7 @@ pub const ALL: &[Scene] = &[
             folder: home.clone(),
             sizes: sizes.map(|(name, size)| (name.into(), size)).into(),
         };
-        let kept = maia_find::growth::note(&app.engines.around.state.join("growth"), &before);
+        let kept = maia_find::growth::note(&space::books(app).growth, &before);
         if kept.is_ok() {
             space::open(app, home);
             SpaceUsed::ready(app, space::Shown::Contents);
@@ -328,7 +328,7 @@ fn at_home(app: &mut App, below: &str) -> PathBuf {
 /// A month of a disk that fills up, and what could go of it.
 fn free(app: &mut App) {
     let home = at_home(app, "");
-    let book = app.engines.around.state.join("disks");
+    let book = space::books(app).disks;
     let today = time::local_day(time::now());
     let top = disks::top(&home);
     let (total, room) = mounts::space(&top).unwrap_or((500 * GB, 120 * GB));
