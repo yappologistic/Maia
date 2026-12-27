@@ -386,6 +386,15 @@ impl Shared for Settings {
     fn sound(self) -> Self {
         self.brought_up_to_date()
     }
+
+    /// Without a folder that is no text, which JSON cannot hold. It would keep every other setting
+    /// from being written.
+    fn writable(mut self) -> Self {
+        if matches!(&self.new_tab, NewTabShows::Custom(path) if path.to_str().is_none()) {
+            self.new_tab = NewTabShows::default();
+        }
+        self
+    }
 }
 
 impl Settings {
