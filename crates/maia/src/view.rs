@@ -71,7 +71,6 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(app.picking.as_ref().map(|it| picker::bar(app, it, size)))
         .children(shelf)
         .children(app.loose_chip(&frame.panels))
-        .children(app.hand())
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(app, frame.files, size))
         // Nothing under a dialog hears of a press while it is open.

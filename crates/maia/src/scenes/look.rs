@@ -183,7 +183,7 @@ pub(super) const ALL: &[Scene] = &[
     ("look-hand", |app| {
         go(app, "");
         app.set_zoom(STOPS[3]);
-        app.show_hand("Pictures", [532.0, 104.0], 44.0);
+        app.show_hand("Pictures");
     }),
     ("look-readme", readme),
     ("look-readme-dark", |app| {

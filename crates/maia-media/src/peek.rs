@@ -17,8 +17,8 @@ use crate::picture;
 /// How long the pointer rests before the cards come out.
 const REST: Duration = Duration::from_millis(450);
 /// How long they take to come out, and to go back.
-const OPENS: Duration = Duration::from_millis(220);
-const CLOSES: Duration = Duration::from_millis(154);
+const OPENS: Duration = Duration::from_millis(120);
+const CLOSES: Duration = Duration::from_millis(80);
 /// Cards in a hand.
 const CARDS: usize = 3;
 /// What is looked at in a folder: a huge one is not read through for this.
@@ -107,9 +107,11 @@ impl Peek {
             out.then_some(Hand { folder, pictures })
         });
         let wanted = rested.is_some();
+        // The wait before they begin is not a part of their way, and after a pause of the
+        // interface they do not jump.
+        let last = self.last.replace(now).filter(|_| self.hand.is_some());
         self.hand = rested.or(self.hand.take());
-        // After a pause of the interface they do not jump.
-        let passed = self.last.replace(now).map_or(0.0, |last| {
+        let passed = last.map_or(0.0, |last| {
             let passed = now.saturating_duration_since(last);
             passed.min(Duration::from_millis(50)).as_secs_f32()
         });
