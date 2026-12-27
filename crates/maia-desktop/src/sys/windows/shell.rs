@@ -43,20 +43,33 @@ pub(crate) fn choose_program(tools: &Tools, path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn run(
-    _: &Tools,
+    tools: &Tools,
     program: &Path,
     arguments: &[OsString],
     folder: &Path,
 ) -> io::Result<()> {
-    desktop::run(program, arguments, folder)
+    match tools.reach_the_system() {
+        Ok(()) => desktop::run(program, arguments, folder),
+        // The shell could ask something of whoever runs a test.
+        Err(_) => launch(program, arguments, folder),
+    }
 }
 
 /// Runs a command of the person's, without a console. A program from the internet is run by the
 /// shell all the same, for that asks.
-pub(crate) fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
+pub(crate) fn start(
+    tools: &Tools,
+    program: &Path,
+    arguments: &[OsString],
+    folder: &Path,
+) -> io::Result<()> {
     if internet::is_from_there(program) {
-        return desktop::run(program, arguments, folder);
+        return run(tools, program, arguments, folder);
     }
+    launch(program, arguments, folder)
+}
+
+fn launch(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
     Tool::program(program)?
         .args(arguments)
         .within(folder)
@@ -134,6 +147,14 @@ fn encoded(script: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn among_stand_ins_the_shell_is_not_asked() {
+        let tools = Tools::stand_ins(Path::new("none"));
+        let program = Path::new(r"C:\nobody\has\this.exe");
+        let why = run(&tools, program, &[], Path::new(r"C:\")).unwrap_err();
+        assert!(why.to_string().ends_with("is no program"), "{why}");
+    }
 
     #[test]
     fn no_name_ends_the_quotes_around_it() {

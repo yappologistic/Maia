@@ -96,11 +96,16 @@ pub(crate) fn run(
     if arguments.is_empty() && internet::is_from_there(program) {
         return open(tools, program);
     }
-    start(program, arguments, folder)
+    start(tools, program, arguments, folder)
 }
 
 /// Runs a command of the person's.
-pub(crate) fn start(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<()> {
+pub(crate) fn start(
+    _: &Tools,
+    program: &Path,
+    arguments: &[OsString],
+    folder: &Path,
+) -> io::Result<()> {
     if !internet::is_from_there(program) {
         return Tool::program(program)?
             .args(arguments)
