@@ -161,6 +161,16 @@ impl Picking {
         }
     }
 
+    /// Lets `work` have the question with the name as it is typed, and types what becomes of that.
+    fn with_name<T>(&mut self, work: impl FnOnce(&mut Picker) -> T) -> T {
+        self.picker.name.clone_from(&self.name.text);
+        let done = work(&mut self.picker);
+        if self.picker.name != self.name.text {
+            self.write_name();
+        }
+        done
+    }
+
     /// The name in the field with the part before its ending chosen, so that typing keeps that.
     fn write_name(&mut self) {
         let mut edit = TextEdit::new(&self.picker.name);
@@ -264,11 +274,7 @@ impl App {
         let Some(picking) = &mut self.picking else {
             return false;
         };
-        picking.picker.name.clone_from(&picking.name.text);
-        let step = step(&mut picking.picker, &chosen.shown());
-        if picking.picker.name != picking.name.text {
-            picking.write_name();
-        }
+        let step = picking.with_name(|picker| step(picker, &chosen.shown()));
         let Some(step) = step else { return false };
         self.pick_step(step, tx);
         true
@@ -333,11 +339,7 @@ impl App {
         let alone = (tab.choice.marks.len() == 1).then(|| tab.choice.marks.iter().next());
         let alone = alone.flatten().and_then(|id| item(tab, id));
         if let Some(picking) = &mut self.picking {
-            picking.picker.name.clone_from(&picking.name.text);
-            picking.picker.select(alone.as_ref());
-            if picking.picker.name != picking.name.text {
-                picking.write_name();
-            }
+            picking.with_name(|picker| picker.select(alone.as_ref()));
         }
     }
 

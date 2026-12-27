@@ -18,7 +18,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use maia_base::words::BIN;
 use maia_desktop::devices::Snapshot;
-use maia_desktop::network::Kind;
+use maia_desktop::network::{Kind, Place};
 use maia_ui::icons;
 use rune::{Icon, Tx};
 
@@ -64,8 +64,14 @@ impl Default for Places {
 
 impl Places {
     /// The phones and shares that are known.
-    pub fn shares(&self) -> impl Iterator<Item = &maia_desktop::network::Place> {
+    pub fn shares(&self) -> impl Iterator<Item = &Place> {
         self.seen.places.iter()
+    }
+
+    /// The one that `path` is in.
+    fn share_around(&self, path: &Path) -> Option<&Place> {
+        let mut all = self.shares();
+        all.find(|it| it.folder.as_ref().is_some_and(|at| path.starts_with(at)))
     }
 }
 
@@ -85,21 +91,14 @@ impl App {
         if let Some(bin) = self.engines.around.bin.around(path) {
             return Some((bin.to_owned(), BIN.into()));
         }
-        self.places.shares().find_map(|share| {
-            let folder = share.folder.as_ref()?;
-            path.starts_with(folder)
-                .then(|| (folder.clone(), share.name.clone()))
-        })
+        let share = self.places.share_around(path)?;
+        Some((share.folder.clone()?, share.name.clone()))
     }
 
     /// The room on the drive that `path` is on, and how much of it is free.
     pub fn room_at(&self, path: &Path) -> Option<[u64; 2]> {
         // A phone and most servers do not say, and the drive below their folders is another.
-        if self
-            .places
-            .shares()
-            .any(|it| it.folder.as_deref().is_some_and(|at| path.starts_with(at)))
-        {
+        if self.places.share_around(path).is_some() {
             return None;
         }
         let on = self
