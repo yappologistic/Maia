@@ -1,4 +1,5 @@
 use super::*;
+use crate::places::volumes::{On, Volume};
 
 /// The words at the foot of the panel in front.
 fn foot(stage: &Stage) -> String {
@@ -52,6 +53,31 @@ fn the_foot_says_when_folders_or_files_are_not_listed() {
         turn(&mut stage, true, true),
         "2 folders, 3 files · 13 B in files"
     );
+}
+
+#[test]
+fn the_room_left_is_never_cut_off() {
+    let mut stage = files();
+    let wide = |stage: &Stage| {
+        let all = stage.window.elements();
+        let mut texts = all.iter().filter(|el| !el.exiting);
+        let free = texts.rfind(|el| el.text.as_deref() == Some("123 GB free"));
+        free.expect("the room is told").rect[2]
+    };
+    stage.app().sidebar.volumes = vec![Volume {
+        name: "Disk".into(),
+        path: stage.path(""),
+        room: Some([500_000_000_000, 123_000_000_000]),
+        system: "ext4".into(),
+        on: On::Disk,
+        drive: None,
+    }];
+    stage.rest();
+    let whole = wide(&stage);
+    for _ in 0..3 {
+        stage.run(Command::SplitRight);
+        assert_eq!(wide(&stage), whole);
+    }
 }
 
 /// Folders count with all that is in them, once that is known.

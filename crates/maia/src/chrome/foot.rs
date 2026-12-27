@@ -35,7 +35,11 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let room = app
         .room_at(&tab.path)
         .filter(|_| tab.is_real())
-        .map(|[_, free]| line(format!("{} free", say::size(free)), style::META, c.quiet));
+        .map(|[_, free]| {
+            let free = line(format!("{} free", say::size(free)), style::META, c.quiet);
+            // In a row of its own it keeps its width: the words on the left give way.
+            rune::row().child(free)
+        });
     // All jobs are told at the corner of the window.
     let corner = app.panels.tree.leaves().last() == Some(&panel.id);
     let jobs = corner.then(|| files::chip(app, wide < NARROW)).flatten();
