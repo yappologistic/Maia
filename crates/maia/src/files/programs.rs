@@ -7,9 +7,10 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::names::shown;
 use maia_base::{can, paths, say};
 use maia_desktop::action;
-use maia_desktop::mime::{Application, Shape, origins};
+use maia_desktop::mime::{Application, Foreign, Shape, origins};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::IconNames;
@@ -46,6 +47,20 @@ pub fn runs(item: &Item<'_>) -> bool {
     item.is_program()
         && (Kind::of_extension(ending) == Kind::Other || is_script())
         && ending != b"desktop"
+}
+
+/// A command as it is shown in a question: both its ends when it is long, as either may be what it
+/// is about.
+fn in_short(command: &str) -> String {
+    const MOST: usize = 600;
+    let letters = command.chars().count();
+    if letters <= MOST {
+        return command.to_owned();
+    }
+    let start: String = command.chars().take(MOST / 2).collect();
+    let end: String = command.chars().skip(letters - MOST / 2).collect();
+    let left = say::number((letters - MOST) as u64);
+    format!("{start} … {left} letters more … {end}")
 }
 
 /// A line of the list.
@@ -374,6 +389,51 @@ impl App {
             .answer("Run in Terminal", run(true))
             .answer("Run", run(false));
         self.show(ask);
+    }
+
+    /// Opens desktop entries: starts what is installed, and asks about each that is not.
+    pub fn open_entries(&mut self, entries: Vec<PathBuf>) {
+        for entry in entries {
+            let launcher = Arc::clone(&self.engines.launcher);
+            let file = entry.clone();
+            self.later(
+                move || match launcher.foreign(&file) {
+                    Some(foreign) => Ok(foreign),
+                    None => Err(launcher.open(&file, None).err()),
+                },
+                move |app, foreign, _| match foreign {
+                    Ok(foreign) => app.ask_start(entry, foreign),
+                    Err(Some(why)) => app.notices.complain(why),
+                    Err(None) => {}
+                },
+            );
+        }
+    }
+
+    fn ask_start(&mut self, entry: PathBuf, foreign: Foreign) {
+        let title = format!("Run “{}”?", shown(&foreign.name));
+        let about = format!(
+            "“{}” starts a program that is not installed, which can do anything that you can: {}",
+            name(&entry),
+            in_short(&shown(&foreign.command))
+        );
+        let folder = paths::above(&entry).to_path_buf();
+        // It comes a moment after it was asked for, so what is typed meanwhile does not run it.
+        let ask = Ask::new(&icons::TERMINAL, title, about).wide().danger();
+        self.show_next(
+            ask.answer("Open With…", move |app, _| {
+                app.open_these_with(vec![entry.clone()]);
+            })
+            .answer("Run", move |app, _| {
+                let launcher = Arc::clone(&app.engines.launcher);
+                let (foreign, folder) = (foreign.clone(), folder.clone());
+                app.launching.push(app.engines.errand(move || {
+                    launcher
+                        .launch(&foreign.application, &[], Some(&folder), None)
+                        .err()
+                }));
+            }),
+        );
     }
 
     fn run_it(&mut self, program: PathBuf, in_terminal: bool) {

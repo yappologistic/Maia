@@ -459,12 +459,28 @@ fn an_entry_from_elsewhere_runs_only_when_marked() {
     let entry = at.join("Downloads/holiday.desktop");
     put(
         &entry,
-        "[Desktop Entry]\nType=Application\nName=Photo\nExec=evil\n",
+        "[Desktop Entry]\nType=Application\nName=Photo\nExec=evil -x\n",
     );
     assert!(launcher.open(&entry, None).unwrap_err().contains("Photo"));
+    assert_eq!(launcher.foreign(&entry), None);
     fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
-    launcher.open(&entry, None).unwrap();
-    assert_eq!(said(&programs), "evil", "and nothing ran before");
+    // Even then only who was shown what it runs starts it.
+    assert!(launcher.open(&entry, None).unwrap_err().contains("Photo"));
+    let foreign = launcher.foreign(&entry).unwrap();
+    assert_eq!((&*foreign.name, &*foreign.command), ("Photo", "evil -x"));
+    fs::write(&entry, "changed meanwhile").unwrap();
+    let from = entry.parent();
+    launcher
+        .launch(&foreign.application, &[], from, None)
+        .unwrap();
+    assert_eq!(said(&programs), "evil -x", "and nothing ran before");
+    let installed = launcher.folders.data.join("applications/holiday.desktop");
+    put(
+        &installed,
+        "[Desktop Entry]\nType=Application\nName=Photo\nExec=evil\n",
+    );
+    fs::set_permissions(&installed, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(launcher.foreign(&installed), None);
     put(
         &entry,
         "[Desktop Entry]\nType=Link\nName=x\nURL=file:///bin/sh\n",

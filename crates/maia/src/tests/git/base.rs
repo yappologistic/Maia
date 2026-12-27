@@ -34,6 +34,17 @@ fn lists_mark_what_changed_and_folders_that_lead_there() {
     assert_eq!(marks(&stage), ["pier Changes inside", "watch.md Staged"]);
     stage.go("harbor/data");
     assert_eq!(marks(&stage), ["arrivals.csv Renamed"]);
+    // The menu of the folder leads to a search of the project.
+    let search = |stage: &mut Stage| {
+        stage.run(Command::ContextMenu);
+        let has = stage.labels("menuitem").contains(&"Search Code".to_owned());
+        stage.press("escape");
+        has
+    };
+    assert!(search(&mut stage));
+    stage.go("");
+    assert!(!search(&mut stage));
+    stage.go("harbor/data");
     // Every view has them.
     for stop in crate::list::STOPS {
         stage.app().set_zoom(stop);

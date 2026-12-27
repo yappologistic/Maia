@@ -145,3 +145,48 @@ fn a_program_is_run_only_after_a_yes() {
     // The shell makes the file before it writes to it.
     stage.written(&out);
 }
+
+/// Its icon and name say one thing, and what it runs is another.
+#[test]
+fn an_entry_that_is_not_installed_is_run_only_when_it_is_said_so() {
+    let Some((mut stage, ..)) = programs() else {
+        return;
+    };
+    let (script, out) = stage.noting("evil");
+    let entry = stage.path("Holiday.desktop");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Photo\nExec={} --all\n",
+        script.display()
+    );
+    std::fs::write(&entry, text).unwrap();
+    let program = std::fs::metadata(&script).unwrap().permissions();
+    std::fs::set_permissions(&entry, program).unwrap();
+    stage.run(Command::Refresh);
+    stage.select(&["Holiday.desktop"]);
+    stage.press("enter");
+    stage.comes_to("it is asked", |stage| stage.shows("Run “Photo”?"));
+    let about = format!("{} --all", script.display());
+    assert!(stage.shows(&about));
+    stage.press("enter");
+    stage.rest();
+    assert!(!out.exists() && stage.app().over.dialog.is_none());
+    stage.press("enter");
+    stage.comes_to("it is asked", |stage| stage.shows("Run “Photo”?"));
+    stage.click("ask/1");
+    assert_eq!(stage.written(&out).trim(), "--all");
+}
+
+#[test]
+fn both_ends_of_a_long_command_are_shown() {
+    assert_eq!(in_short("a b"), "a b");
+    let long = format!("true {} rm", "x".repeat(2000));
+    let short = in_short(&long);
+    assert!(
+        short.starts_with("true xx") && short.ends_with("xx rm"),
+        "{short}"
+    );
+    assert!(
+        short.contains("1,408 letters more") && short.len() < 700,
+        "{short}"
+    );
+}

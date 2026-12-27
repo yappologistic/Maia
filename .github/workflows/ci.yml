@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg imagemagick exiv2 \
             poppler-utils 7zip zip libarchive-tools sqlite3 dbus fontconfig git perl \
-            xdg-desktop-portal libreoffice-writer-nogui
+            xdg-desktop-portal libreoffice-writer-nogui xvfb libxkbcommon0 libxkbcommon-x11-0
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # As it is released, without what only tests and pictures use.
       - run: cargo clippy --locked --workspace -- -D warnings

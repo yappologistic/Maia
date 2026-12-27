@@ -6,7 +6,9 @@ mod types;
 
 use std::collections::HashMap;
 
-pub use crate::sys::programs::{Application, Applications, Catalogue, Described, Launcher};
+pub use crate::sys::programs::{
+    Application, Applications, Catalogue, Described, Foreign, Launcher,
+};
 pub use types::{Shape, Types, short_kind};
 
 /// Where each of `programs` comes from when another has the same name, which tells them apart.
