@@ -32,9 +32,21 @@ without_store() {
     | grep -vE '\\RegisteredApplications\\PackagedApps |\|    AppX[0-9a-z]{32}    ' || true
 }
 
+# The names under which programs are registered for kinds of files, and those that a kind of file
+# names itself: Windows has some there that nothing is registered under.
+kinds() {
+  reg query HKCR | tr -d '\r' | sed 's/^HKEY_CLASSES_ROOT\\//'
+  powershell -NoProfile -Command '
+    Get-ChildItem Registry::HKEY_CLASSES_ROOT | Where-Object PSChildName -like ".*" | ForEach-Object {
+      $_.GetValue("")
+      $list = $_.OpenSubKey("OpenWithProgids")
+      if ($list) { $list.GetValueNames() }
+    }' | tr -d '\r'
+}
+
 # Without the lists in which Windows writes for each kind of file which of the programs that are there
 # could open it. It fills them when it likes, on a new computer for minutes. Only names that were
-# registered before Maia came are left out: a new one is seen, and so is a choice of the person.
+# there before Maia came are left out: a new one is seen, and so is a choice of the person.
 without_lists() {
   awk -v names="$work/kinds" '
     BEGIN { while ((getline name < names) > 0) known[tolower(name)] = 1 }
@@ -93,8 +105,8 @@ uninstall() {
 for place in "$folder" "$shortcut"; do
   [ ! -e "$place" ] || { echo "$place is there already: try this on another computer" >&2; exit 1; }
 done
-reg query HKCR | tr -d '\r' | sed 's/^HKEY_CLASSES_ROOT\\//' > "$work/kinds"
-[ "$(wc -l < "$work/kinds")" -gt 100 ]
+kinds > "$work/kinds"
+grep -qx txtfile "$work/kinds"
 sensitive > "$work/before"; installed > "$work/apps-before"; traces > "$work/traces-before"
 
 # What belongs to another program of the same name is left alone, and nothing is installed.
