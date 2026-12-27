@@ -47,7 +47,8 @@ layouts are read as they are.
 - **A new look**, with the themes Day and Night, a deeper stack, and menus you can type in.
 - **Safer**: a move to another disk is checked before the original goes, what is replaced goes to the trash, the system's own
   folders are refused, and programs that open a file for a preview are locked in where the system can do that.
-- **Pages beside the list**: space used, git history and changes, and the README leave your files in sight.
+- **Nothing in the way**: git history, changes and the README of a folder stand beside your files and not over them,
+  and the space used is a page in a tab.
 
 [docs/files.md](docs/files.md#coming-from-07-and-going-back) says how to go back to 0.7.
 
