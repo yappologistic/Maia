@@ -317,6 +317,7 @@ fn handle(app: &App, id: Id, room: [f32; 2], high: f32) -> El {
         .pin(Some(0.0), Some(0.0), None, None)
         .size(room[0], 7.0)
         .cursor(Cursor::ResizeRow)
+        .preserve_focus_on_press(true)
         .hover_group()
         .on_double_press(|app: &mut App, _: &mut Tx| app.size_readme(0.0))
         .on_drag(

@@ -283,6 +283,7 @@ pub fn edge(app: &App, rect: Rect, high: f32) -> El {
         .center()
         .hover_group()
         .cursor(Cursor::ResizeRow)
+        .preserve_focus_on_press(true)
         .on_drag(
             move |app: &mut App, drag: &mut Drag, tx: &mut Tx| match drag.phase {
                 Phase::Down => drag.data = high,

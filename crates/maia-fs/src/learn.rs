@@ -105,7 +105,14 @@ impl<T: Send + Sync + 'static> Learned<T> {
 
     /// `path` was read elsewhere, or written.
     pub fn learn(&self, path: &Path, what: Option<T>) {
+        let number = number(path);
+        let is_read = lock(&self.shared.asked).open.contains(&number);
         self.shared.land(vec![(path.to_path_buf(), what)]);
+        if is_read {
+            // What is read of it now may be from before this, and takes its place.
+            self.shared.change().old.insert(number);
+        }
+        self.shared.tell();
     }
 
     /// `path` changed on the disk: it is read again when next asked for.
@@ -115,7 +122,8 @@ impl<T: Send + Sync + 'static> Learned<T> {
         let mut known = self.shared.change();
         if is_read || known.with.contains_key(&number) || known.without.contains(&number) {
             known.old.insert(number);
-            self.shared.generation.fetch_add(1, Ordering::Relaxed);
+            drop(known);
+            self.shared.tell();
         }
     }
 
@@ -178,24 +186,44 @@ impl<T> Shared<T> {
                 known.old.remove(&number(path));
             }
             drop(known);
-            self.land(
-                paths
-                    .into_iter()
-                    .map(|path| ((self.read)(&path), path))
-                    .map(swap)
-                    .collect(),
-            );
+            let read = |path: PathBuf| {
+                let what = (self.read)(&path);
+                (path, what)
+            };
+            self.answered(paths.into_iter().map(read).collect());
             self.wake.wake();
         }
     }
 
-    fn land(&self, learned: Vec<(PathBuf, Option<T>)>) {
+    /// Takes in what was read of files that were asked for.
+    fn answered(&self, learned: Vec<(PathBuf, Option<T>)>) {
         let numbers: Vec<u64> = learned.iter().map(|(path, _)| number(path)).collect();
+        self.land(learned);
+        let mut asked = lock(&self.asked);
+        for number in &numbers {
+            asked.open.remove(number);
+        }
+        drop(asked);
+        // Last: who looks again on this and is told of an old one has to be able to ask for it.
+        self.tell();
+    }
+
+    /// Has the views that lean on what is known look again.
+    fn tell(&self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn land(&self, learned: Vec<(PathBuf, Option<T>)>) {
         let mut known = self.change();
         if known.with.len() >= MOST || known.without.len() >= MOST_BARE {
-            *known = Known::nothing();
+            known.with.clear();
+            known.without.clear();
+            // Of those being read it still counts that they changed.
+            let asked = lock(&self.asked);
+            known.old.retain(|number| asked.open.contains(number));
         }
-        for (&number, (path, what)) in numbers.iter().zip(learned) {
+        for (path, what) in learned {
+            let number = number(&path);
             if let Some(what) = what {
                 known.without.remove(&number);
                 known.with.insert(number, (path, Arc::new(what)));
@@ -204,22 +232,13 @@ impl<T> Shared<T> {
                 known.without.insert(number);
             }
         }
-        drop(known);
-        self.generation.fetch_add(1, Ordering::Relaxed);
-        let mut asked = lock(&self.asked);
-        for number in &numbers {
-            asked.open.remove(number);
-        }
     }
-}
-
-fn swap<A, B>((a, b): (A, B)) -> (B, A) {
-    (b, a)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
     fn length(path: &Path) -> Option<usize> {
@@ -280,12 +299,80 @@ mod tests {
         lock(&learned.shared.asked).open.insert(number(path));
         learned.forget(path);
         // What was read before the change.
-        learned.shared.land(vec![(path.to_path_buf(), Some(9))]);
+        learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
         assert_eq!(learned.ask(path), Some(Some(Arc::new(9))));
         let begun = Instant::now();
         while wait(&learned, "/abc") != Some(4) {
             assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
         }
+    }
+
+    #[test]
+    fn what_was_written_while_a_file_is_read_is_not_lost() {
+        let learned = Learned::new("test", length, Wake::none());
+        let path = Path::new("/abc");
+        lock(&learned.shared.asked).open.insert(number(path));
+        learned.learn(path, Some(6));
+        // What was read before that was written.
+        learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
+        let begun = Instant::now();
+        while wait(&learned, "/abc") != Some(4) {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
+        }
+    }
+
+    #[test]
+    fn what_changed_while_it_is_read_is_known_to_have_when_all_is_forgotten() {
+        let learned = Learned::new("test", length, Wake::none());
+        let path = Path::new("/abc");
+        lock(&learned.shared.asked).open.insert(number(path));
+        learned.forget(path);
+        learned.shared.change().without.extend(0..MOST_BARE as u64);
+        learned.learn(Path::new("/other"), None);
+        assert!(
+            learned.shared.known().without.len() < 3,
+            "nothing was forgotten"
+        );
+        learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
+        let begun = Instant::now();
+        while wait(&learned, "/abc") != Some(4) {
+            assert!(begun.elapsed() < Duration::from_secs(5), "never read again");
+        }
+    }
+
+    #[test]
+    fn who_sees_that_more_is_known_can_ask_for_what_changed() {
+        let learned = Learned::new("test", length, Wake::none());
+        let path = Path::new("/abc");
+        let (is_over, seen) = (AtomicBool::new(false), AtomicU64::new(0));
+        let is_read = |round: u64| {
+            let begun = Instant::now();
+            seen.store(round, Ordering::SeqCst);
+            lock(&learned.shared.asked).open.insert(number(path));
+            learned.forget(path);
+            learned.shared.answered(vec![(path.to_path_buf(), Some(9))]);
+            while learned.peek(path) != Some(Some(Arc::new(4))) {
+                if begun.elapsed() > Duration::from_secs(3) {
+                    return false;
+                }
+            }
+            true
+        };
+        std::thread::scope(|threads| {
+            // As a view does: it asks when more is known, once.
+            threads.spawn(|| {
+                let mut seen = 0;
+                while !is_over.load(Ordering::SeqCst) {
+                    let now = learned.generation();
+                    if std::mem::replace(&mut seen, now) != now {
+                        learned.ask(path);
+                    }
+                }
+            });
+            (0..5_000).all(is_read);
+            is_over.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(seen.into_inner(), 4_999, "one was asked for in vain");
     }
 
     #[test]

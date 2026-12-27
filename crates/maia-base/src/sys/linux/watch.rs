@@ -36,8 +36,9 @@ impl Watcher {
         Ok(Self(inotify::init(flags)?))
     }
 
-    /// Watches the folder at `path` too, and gives its number. Something may be told of it before
-    /// this answers. A disk that does not answer keeps whoever asks.
+    /// Watches the folder at `path` too, and gives its number, which may be the one that it has
+    /// by another path. Something may be told of it before this answers. A disk that does not
+    /// answer keeps whoever asks.
     pub fn add(&self, path: &Path) -> io::Result<i32> {
         Ok(inotify::add_watch(&self.0, path, asked())?)
     }
@@ -72,7 +73,12 @@ impl Watcher {
             let events = event.events();
             if events.contains(ReadFlags::QUEUE_OVERFLOW) {
                 tell(Told::Lost);
-            } else if !events.contains(ReadFlags::IGNORED) {
+            } else if events.contains(ReadFlags::IGNORED) {
+                tell(Told::Gone(event.wd()));
+            } else if events.contains(ReadFlags::MOVE_SELF) {
+                // It would be told of wherever it went, and is told to be gone after this.
+                self.remove(event.wd());
+            } else {
                 let name = event.file_name();
                 let name = name.map(|name| OsStr::from_bytes(name.to_bytes()));
                 tell(Told::In(event.wd(), name));

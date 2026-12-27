@@ -303,6 +303,11 @@ fn what_a_program_started_ends_with_us() {
             threads.spawn(run);
             comes(&folder.join("begun"));
             leave();
+            // A job that goes on meanwhile starts nothing more.
+            let more = sh("echo > \"$MORE\"")
+                .env("MORE", folder.join("more"))
+                .run();
+            assert_eq!(more.unwrap_err().kind(), io::ErrorKind::Interrupted);
             std::process::exit(0);
         });
     }
@@ -319,5 +324,6 @@ fn what_a_program_started_ends_with_us() {
         .unwrap();
     eprintln!("{ended:?}");
     comes(&folder.join("told"));
+    assert!(ended.ok() && !folder.join("more").exists());
     fs::remove_dir_all(folder).unwrap();
 }

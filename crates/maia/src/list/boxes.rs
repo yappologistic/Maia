@@ -11,7 +11,6 @@ use super::named::APART;
 use super::{Mode, ROW, lay};
 use crate::app::App;
 use crate::panels::Id;
-use crate::place;
 use crate::tab::Tab;
 
 /// How far a box can be hit around the place of a sign in a row.
@@ -21,7 +20,7 @@ const CORNER: f32 = 28.0;
 
 /// Whether the items of `tab` have boxes. Nothing is done to several drives at once.
 pub(super) fn has(app: &App, tab: &Tab) -> bool {
-    app.settings.selection_boxes && !place::is_computer(&tab.path)
+    app.settings.selection_boxes && !tab.shows_drives()
 }
 
 /// `el` seen while the pointer is on the item it belongs to, and always when it `stays`.

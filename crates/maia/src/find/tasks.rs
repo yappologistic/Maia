@@ -196,6 +196,10 @@ impl Finds for Tasks {
         News::Some
     }
 
+    fn waits(&self) -> bool {
+        self.groups.is_none()
+    }
+
     fn nothing(&self, app: &App) -> El {
         let words = match &self.groups {
             None => "Reading the project…",

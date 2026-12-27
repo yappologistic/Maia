@@ -44,9 +44,14 @@ pub fn leave() {
 struct Run;
 
 impl Run {
-    fn begin() -> Self {
+    /// Refused once Maia ends: whoever waits for the programs then does not see this one.
+    fn begin() -> io::Result<Self> {
         RUNS.fetch_add(1, Ordering::SeqCst);
-        Self
+        let run = Self;
+        if LEAVES.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(run)
     }
 }
 
@@ -385,7 +390,7 @@ impl Tool {
         let told = self.input.take().unwrap_or_default();
         let (cancel, timeout) = (self.cancel.clone(), self.timeout);
         let (patience, most_output) = (self.patience, self.most_output);
-        let _run = Run::begin();
+        let _run = Run::begin()?;
         let mut running = self.spawn()?;
         let mut talk = Talk::with(&mut running.child, told)?;
         let begun = Instant::now();

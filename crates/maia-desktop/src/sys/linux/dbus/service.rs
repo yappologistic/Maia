@@ -125,8 +125,8 @@ mod tests {
     fn what_somebody_else_wrote_comes_back() {
         let folders = Folders::below(&folder("service-other"));
         let place = path(&folders, "a.B");
-        // The name can stand in the path of another program.
-        let theirs = "[D-BUS Service]\nName=a.B\nExec=/srv/maia/bin/other --service\n";
+        // A folder in there can have the name.
+        let theirs = "[D-BUS Service]\nName=a.B\nExec=/home/ada/maia/bin/other --service\n";
         write(&place, theirs);
         assert!(!remove(&folders, "a.B").unwrap());
         assert_eq!(fs::read_to_string(&place).unwrap(), theirs);
