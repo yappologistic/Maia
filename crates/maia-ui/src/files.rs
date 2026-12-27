@@ -83,6 +83,13 @@ const LARGE: f32 = 30.0;
 /// What is written on a sheet of paper besides its sign.
 pub type Paper = Option<String>;
 
+/// One of the drawings that lie over each other in a large sign.
+fn layer(icon: &'static Icon, size: f32, color: Color) -> El {
+    rune::icon(icon, size)
+        .color(color)
+        .pin(Some(0.0), Some(0.0), None, None)
+}
+
 /// The sign of a file, `size` points high. A large one is a sheet of paper that says `word`, such
 /// as the end of its name, at its foot.
 pub fn file_sign(look: &Look, sign: &FileSign, size: f32, word: Paper) -> El {
@@ -91,11 +98,7 @@ pub fn file_sign(look: &Look, sign: &FileSign, size: f32, word: Paper) -> El {
         return rune::icon(sign.icon, size).color(hue);
     }
     let c = &look.colors;
-    let layer = |icon: &'static Icon, color: Color| {
-        rune::icon(icon, size)
-            .color(color)
-            .pin(Some(0.0), Some(0.0), None, None)
-    };
+    let layer = |icon, color| layer(icon, size, color);
     // The paper has a little of the colour, so that kinds can be told apart from afar.
     let (ground, edge) = if c.dark {
         (c.sheet.mix(hue, 0.24), hue.alpha(0.4))
@@ -127,11 +130,7 @@ pub fn folder_sign(look: &Look, size: f32, tint: Option<Color>, sign: Option<&'s
     let tint = tint.unwrap_or(c.accent);
     let front = between(tint, Color::WHITE, if c.dark { 0.25 } else { 0.5 });
     let back = tint.mix(Color::BLACK, if c.dark { 0.22 } else { 0.04 });
-    let layer = |icon: &'static Icon, color: Color| {
-        rune::icon(icon, size)
-            .color(color)
-            .pin(Some(0.0), Some(0.0), None, None)
-    };
+    let layer = |icon, color| layer(icon, size, color);
     let sign = sign.filter(|_| size >= 20.0).map(|sign| {
         rune::row()
             .pin(Some(0.0), Some(size * 0.36), Some(0.0), Some(size * 0.16))
@@ -151,11 +150,7 @@ pub fn drive_sign(look: &Look, size: f32, sign: &'static Icon) -> El {
     if size < LARGE {
         return rune::icon(sign, size).color(c.quiet);
     }
-    let layer = |icon: &'static Icon, color: Color| {
-        rune::icon(icon, size)
-            .color(color)
-            .pin(Some(0.0), Some(0.0), None, None)
-    };
+    let layer = |icon, color| layer(icon, size, color);
     let [top, front] = if c.dark {
         [c.sheet.mix(c.ink, 0.3), c.sheet.mix(c.ink, 0.42)]
     } else {

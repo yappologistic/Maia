@@ -192,6 +192,7 @@ fn lists(base: &[Value], mine: &[Value], theirs: &[Value]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::NewTabShows;
     use crate::{Saved, Settings};
     use std::path::PathBuf;
 
@@ -294,6 +295,19 @@ mod tests {
         let written = known.write(folder, &mine, |all| all).unwrap().value;
         assert!(written.show_hidden, "what was there is still said");
         assert_eq!(written.show_ext, mine.show_ext);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_is_no_text_does_not_keep_the_settings_from_being_written() {
+        let folder = &empty("strange");
+        let strange = maia_base::names::from_bytes(b"/\xed\xa0\x80".to_vec());
+        let mut mine = Settings::default();
+        mine.new_tab = NewTabShows::Custom(strange.into());
+        mine.show_hidden = true;
+        let known = Known::<Settings>::load(folder);
+        known.write(folder, &mine, |all| all).unwrap();
+        assert!(Settings::load(folder).show_hidden);
         fs::remove_dir_all(folder).unwrap();
     }
 

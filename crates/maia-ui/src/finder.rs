@@ -159,7 +159,6 @@ impl<'a> Finder<'a> {
             .children(bar)
             .children(body)
             .children(foot);
-        let panel = look.float(panel, style::SHEET).clip_soft(0.0);
         stand(look, &self.key, panel)
     }
 }

@@ -40,6 +40,11 @@ pub(crate) fn whole<T: Shared>(path: &Path) -> Loaded<T> {
     }
 }
 
+/// What a file with these `fields` says when it is read.
+pub(crate) fn said<T: Shared>(fields: &Map<String, Value>) -> T {
+    T::deserialize(fields).unwrap_or_else(|_| field_by_field(fields.clone(), &T::fresh))
+}
+
 fn fields(path: &Path) -> Option<Map<String, Value>> {
     serde_json::from_slice(&files::read_start(path, LARGEST)?).ok()
 }
@@ -75,6 +80,22 @@ where
         .into_iter()
         .filter_map(|one| serde_json::from_value(one).ok())
         .collect())
+}
+
+/// The same for what goes by a name.
+pub(crate) fn each_named<'de, D, K, V, M>(from: D) -> Result<M, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    K: DeserializeOwned,
+    V: DeserializeOwned,
+    M: FromIterator<(K, V)>,
+{
+    let understood = |(name, one)| {
+        let name = serde_json::from_value(Value::String(name)).ok()?;
+        Some((name, serde_json::from_value(one).ok()?))
+    };
+    let all = Map::<String, Value>::deserialize(from)?;
+    Ok(all.into_iter().filter_map(understood).collect())
 }
 
 #[cfg(test)]

@@ -24,10 +24,11 @@ const ABOVE_MOST: f32 = 104.0;
 /// The most a dialog takes for a list, however long that is.
 const LONG: f32 = 600.0;
 
-/// `panel` over the whole window, shaded. The top edge of everything that opens is at the same
-/// place and stays there: a panel grows and shrinks at its foot, and one that takes the place of
-/// another starts where that one did.
+/// `panel` as a sheet over the whole window, shaded. The top edge of everything that opens is at
+/// the same place and stays there: a panel grows and shrinks at its foot, and one that takes the
+/// place of another starts where that one did.
 pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
+    let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
     scrim(look, format!("{key}/scrim"))
         .px(16.0)
@@ -148,7 +149,6 @@ impl<'a> Dialog<'a> {
         let look = self.look;
         let c = &look.colors;
         let (dismiss, at_corner) = (close.clone(), close);
-        let about_is_none = self.about.is_empty();
         let about =
             (!self.about.is_empty()).then(|| words(self.about, style::TEXT, c.quiet).max_lines(3));
         // A question is read to its end. What fills its sheet has counted on one line.
@@ -156,6 +156,11 @@ impl<'a> Dialog<'a> {
             line(self.title.clone(), style::TITLE, c.ink)
         } else {
             words(self.title.clone(), style::TITLE, c.ink).max_lines(3)
+        };
+        let head = if about.is_some() {
+            rune::row().items_start()
+        } else {
+            rune::row().items_center()
         };
         let title = rune::col()
             .grow(1.0)
@@ -167,11 +172,6 @@ impl<'a> Dialog<'a> {
             .keys(vec!["Esc".into()])
             .on_press(move |state: &mut S, tx: &mut Tx| at_corner(state, tx))
             .el();
-        let head = if about_is_none {
-            rune::row().items_center()
-        } else {
-            rune::row().items_start()
-        };
         let head = head
             .w_full()
             .pl(20.0)
@@ -199,7 +199,6 @@ impl<'a> Dialog<'a> {
             None if self.flush => panel.max_h(LONG),
             None => panel,
         };
-        let panel = look.float(panel, style::SHEET).clip_soft(0.0);
         stand(look, &self.key, panel)
     }
 }

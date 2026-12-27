@@ -42,25 +42,7 @@ pub static BOOKMARK_FILLED: Icon = Icon {
     body: r#"<path fill="currentColor" d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>"#,
 };
 
-/// The window's buttons, thinner than the other signs, as desktops draw them.
-pub static WINDOW_MINIMIZE: Icon = Icon {
-    name: "WINDOW_MINIMIZE",
-    view: 16.0,
-    body: r#"<path d="M3.5 8.5h9" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>"#,
-};
-/// Fills the screen.
-pub static WINDOW_MAXIMIZE: Icon = Icon {
-    name: "WINDOW_MAXIMIZE",
-    view: 16.0,
-    body: r#"<rect x="3.6" y="3.6" width="8.8" height="8.8" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.1"/>"#,
-};
-/// Goes back to its own size.
-pub static WINDOW_RESTORE: Icon = Icon {
-    name: "WINDOW_RESTORE",
-    view: 16.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.1"><rect x="3" y="5.2" width="7.8" height="7.8" rx="1.5"/><path d="M5.6 5.2V4.4A1.4 1.4 0 0 1 7 3h4.6A1.4 1.4 0 0 1 13 4.4V9a1.4 1.4 0 0 1-1.4 1.4h-.8"/></g>"#,
-};
-/// Closes.
+/// Closes something small, thinner than the other signs.
 pub static WINDOW_CLOSE: Icon = Icon {
     name: "WINDOW_CLOSE",
     view: 16.0,
