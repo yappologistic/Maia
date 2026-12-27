@@ -515,7 +515,6 @@ impl App {
         };
         self.reads_readme()
             || self.inspect.opening.is_some()
-            || self.inspect.held.is_some()
             || self.inspect.open.values().any(reads)
     }
 }

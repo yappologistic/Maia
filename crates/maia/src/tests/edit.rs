@@ -76,6 +76,18 @@ fn escape_gives_up_an_editor_that_does_not_come() {
     assert_eq!(stage.chosen(), ["other.txt"], "the list has the keys");
 }
 
+/// Whatever comes between, the keyboard is not lost to an editor that never gets it.
+#[test]
+fn a_question_ends_the_wait_for_an_editor() {
+    let mut stage = Stage::new(&["notes.txt", "other.txt"]);
+    stage.choose("notes.txt");
+    stage.strike("shift f4");
+    stage.run(Command::Options);
+    stage.press("escape");
+    let is_holding = stage.app().is_holding_keys();
+    assert!(!is_holding);
+}
+
 #[test]
 fn keys_of_the_window_do_not_reach_the_list_while_one_types() {
     let mut stage = editing();

@@ -1,7 +1,9 @@
 //! Keys pressed after an editor was asked for and before it is there: they are for its text. The
 //! list would take a letter for its filter, and Delete for the file.
 
-use rune::{Key, KeyEvent, Tx};
+use std::time::{Duration, Instant};
+
+use rune::{Key, KeyEvent, Tx, WakeKey};
 
 use super::Editing;
 use crate::app::App;
@@ -10,11 +12,17 @@ use crate::panels::Id;
 
 /// More than anybody types meanwhile.
 const MOST: usize = 256;
+/// Wakes the window to look whether it has.
+const LOOKS: WakeKey = WakeKey::new(43);
+/// The editor has the keyboard with the next picture. When it does not get it, somebody else has.
+const SOON: Duration = Duration::from_millis(500);
 
 /// The keys, for the editor in this panel.
 pub struct Held {
     panel: Id,
     keys: Vec<KeyEvent>,
+    /// When the editor was there.
+    since: Option<Instant>,
 }
 
 impl App {
@@ -23,6 +31,7 @@ impl App {
         self.inspect.held = Some(Held {
             panel: id,
             keys: Vec::new(),
+            since: None,
         });
     }
 
@@ -46,6 +55,11 @@ impl App {
         true
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_holding_keys(&self) -> bool {
+        self.inspect.held.is_some()
+    }
+
     /// The editor that is on its way is not wanted any more.
     fn no_editor(&mut self) {
         self.inspect.opening = None;
@@ -56,7 +70,8 @@ impl App {
         }
     }
 
-    /// Gives the keys to the editor once it has the keyboard, or forgets them when none opened.
+    /// Gives the keys to the editor once it has the keyboard. Forgets them when none opened, and
+    /// when the person was asked something or went elsewhere meanwhile.
     pub(crate) fn poll_held(&mut self, tx: &mut Tx) -> bool {
         let Some(id) = self.inspect.held.as_ref().map(|held| held.panel) else {
             return false;
@@ -64,24 +79,25 @@ impl App {
         let inspector = self.inspect.open.get(&id);
         let is_wished = inspector.is_some_and(|it| matches!(it.wish, Some(Wish::Edit)));
         let opens = is_wished || self.inspect.opening.is_some();
-        if opens && self.panels.active() == id {
+        let is_here = self.panels.active() == id && self.over.dialog.is_none();
+        if is_here && opens {
             return false;
         }
-        if self.panels.active() != id || self.inspect.show_as::<Editing>(id).is_none() {
-            self.inspect.held = None;
-            return true;
-        }
-        if tx.focused() != Some("input") {
-            return false;
-        }
-        for key in self
-            .inspect
-            .held
-            .take()
-            .into_iter()
-            .flat_map(|held| held.keys)
+        let is_there = self.inspect.show_as::<Editing>(id).is_some();
+        if is_here
+            && is_there
+            && tx.focused() != Some("input")
+            && let Some(held) = &mut self.inspect.held
+            && held.since.get_or_insert_with(Instant::now).elapsed() < SOON
         {
-            tx.send_key(key);
+            tx.wake_after_key(LOOKS, SOON);
+            return false;
+        }
+        let held = self.inspect.held.take();
+        if is_here && is_there && tx.focused() == Some("input") {
+            for key in held.into_iter().flat_map(|held| held.keys) {
+                tx.send_key(key);
+            }
         }
         true
     }
