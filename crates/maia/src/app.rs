@@ -282,7 +282,13 @@ impl App {
                 tab.past.forward(now, steps)
             }
         });
-        let Some(to) = to else { return };
+        let Some(mut to) = to else { return };
+        // A smart folder that was changed since looks for what it does now.
+        let now = to.smart.as_ref().map(|smart| smart.id);
+        if let Some(smart) = now.and_then(|id| self.smart_of(id)) {
+            to.path.clone_from(&smart.root);
+            to.smart = Some(smart);
+        }
         let view = self.view_of(&to, id);
         if let Some(panel) = self.panels.get_mut(id) {
             let tab = panel.tab_mut();
