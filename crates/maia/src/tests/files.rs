@@ -180,6 +180,27 @@ fn the_trash_takes_files_and_gives_them_back() {
 }
 
 #[test]
+fn what_needs_a_choice_says_so() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    let all = [
+        (Command::Copy, "copy"),
+        (Command::Cut, "cut"),
+        (Command::Duplicate, "duplicate"),
+        (Command::Trash, "delete"),
+        (Command::DeletePermanent, "delete"),
+        (Command::Rename, "rename"),
+    ];
+    for (command, what) in all {
+        assert!(!stage.app().can(command), "{command:?}");
+        stage.run(command);
+        let words = format!("Choose what to {what} first");
+        assert!(stage.shows(&words), "{words}");
+    }
+    stage.run(Command::Computer);
+    assert!(!stage.app().can(Command::Copy));
+}
+
+#[test]
 fn the_keyboard_goes_on_when_the_trash_takes_a_file_again() {
     let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt"]);
     stage.select(&["b.txt"]);
