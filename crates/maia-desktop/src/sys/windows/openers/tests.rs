@@ -517,6 +517,20 @@ fn a_double_click_never_runs_a_program_that_is_gone() {
 }
 
 #[test]
+fn a_verb_with_a_space_in_its_name_is_given_back() {
+    let hand = Hand::default();
+    let shell = key(r"Directory\shell");
+    hand.put(&shell, "", text("Open in Files"));
+    let command = key(r"Directory\shell\Open in Files\command");
+    hand.put(&command, "", text("theirs.exe"));
+    let before = hand.all.borrow().clone();
+    let openers = Openers::new(&hand, MAIA);
+    openers.take().unwrap();
+    openers.give_back().unwrap();
+    assert_eq!(*hand.all.borrow(), before);
+}
+
+#[test]
 fn any_maia_can_say_that_it_is_on_and_give_everything_back() {
     let other = r"D:\Downloads\maia.exe";
     for hand in befores() {
