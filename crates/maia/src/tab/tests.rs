@@ -1,3 +1,4 @@
+use super::made::Since;
 use super::*;
 use maia_fs::facts::Nothing;
 use maia_fs::listing::{About, Builder};
@@ -264,7 +265,7 @@ fn what_is_written_anew_stays_chosen_though_a_list_did_not_have_it() {
         let mut tab = bench.tab();
         tab.choose_path(&a);
         let held = tab.held();
-        tab.stay_chosen(std::slice::from_ref(&a), &held);
+        tab.stay_chosen(1, std::slice::from_ref(&a), &held);
         fs::rename(&a, &aside).unwrap();
         tab.read(&bench.rules, &bench.shop);
         bench.settle(&mut tab);
@@ -277,6 +278,25 @@ fn what_is_written_anew_stays_chosen_though_a_list_did_not_have_it() {
         bench.settle(&mut tab);
         assert_eq!(chosen(&tab), [if goes_on { "b" } else { "a" }]);
     }
+}
+
+#[test]
+fn one_job_does_not_end_the_wait_for_another() {
+    let bench = Bench::new(&["a", "b"]);
+    let mut tab = bench.tab();
+    for (job, name) in [(1, "a"), (2, "b")] {
+        let path = bench.path(name);
+        tab.choose_path(&path);
+        tab.stay_chosen(job, &[path], &tab.held());
+    }
+    let waits_for = |tab: &Tab| match tab.awaited.as_ref().unwrap().since {
+        Since::Job(job) => Some(job),
+        Since::Then(_) => None,
+    };
+    tab.written_anew(1);
+    assert_eq!(waits_for(&tab), Some(2));
+    tab.written_anew(2);
+    assert_eq!(waits_for(&tab), None);
 }
 
 /// Or else the next Delete would be about it.
@@ -292,6 +312,7 @@ fn what_the_person_let_go_of_is_not_chosen_again_when_it_is_written_anew() {
     for (chosen_first, does, left) in [
         (1, "lets go of all", vec![]),
         (2, "keeps one", vec!["b".to_owned()]),
+        (1, "chooses another and lets go of it", vec![]),
         (1, "goes elsewhere and back", vec![]),
     ] {
         let mut tab = bench.tab();
@@ -299,7 +320,7 @@ fn what_the_person_let_go_of_is_not_chosen_again_when_it_is_written_anew() {
         let first = tab.listing.find(first);
         tab.choice.put_back(first, None);
         let held = tab.held();
-        tab.stay_chosen(&written, &held);
+        tab.stay_chosen(1, &written, &held);
         match does {
             "lets go of all" => tab.choice.clear(),
             "keeps one" => tab.choose_path(&written[1]),
@@ -307,13 +328,17 @@ fn what_the_person_let_go_of_is_not_chosen_again_when_it_is_written_anew() {
         }
         fs::rename(&a, &aside).unwrap();
         read(&mut tab);
+        if does == "chooses another and lets go of it" {
+            tab.choose_path(&bench.path("c"));
+            tab.choice.clear();
+        }
         if does == "goes elsewhere and back" {
             bench.go(&mut tab, "sub");
             let back = tab.past.back(tab.moment(), 1).unwrap();
             tab.arrive(back, None, &bench.rules, &bench.shop);
             bench.settle(&mut tab);
         }
-        tab.written_anew();
+        tab.written_anew(1);
         fs::rename(&aside, &a).unwrap();
         read(&mut tab);
         assert_eq!(chosen(&tab), left, "{does}");

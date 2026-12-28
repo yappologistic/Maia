@@ -134,7 +134,7 @@ impl App {
         if !written.is_empty()
             && let Some(tab) = self.tab_known(began.tab)
         {
-            tab.stay_chosen(written, &began.held);
+            tab.stay_chosen(job.id, written, &began.held);
         }
         self.jobs.running.push(Running {
             job,
@@ -174,7 +174,7 @@ impl App {
                 if !running.job.task.renews().is_empty()
                     && let Some(tab) = running.tab.and_then(|tab| self.tab_known(tab))
                 {
-                    tab.written_anew();
+                    tab.written_anew(running.job.id);
                 }
                 if let Some(outcome) = running.job.outcome() {
                     self.job_over(&running, outcome);

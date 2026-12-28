@@ -19,6 +19,8 @@ pub struct Choice {
     left: Option<u32>,
     /// Whether the keys begin at the first item, as in a folder that was just opened.
     at_first: bool,
+    /// How often the person chose or let go of something, whatever is chosen by now.
+    acts: u64,
 }
 
 /// How far a key moves.
@@ -96,12 +98,20 @@ impl Choice {
     pub fn clear(&mut self) {
         *self = Self {
             left: self.from(),
+            acts: self.acts + 1,
             ..Self::default()
         };
     }
 
+    /// Another number each time after the person chose or let go of something, also when the same
+    /// is chosen in the end.
+    pub fn acts(&self) -> u64 {
+        self.acts
+    }
+
     /// Chooses `id` alone.
     pub fn only(&mut self, id: u32) {
+        self.acts += 1;
         self.marks.clear();
         self.marks.add(id);
         self.cursor = Some(id);
@@ -110,6 +120,7 @@ impl Choice {
 
     /// Chooses `id` too, or no longer.
     pub fn toggle(&mut self, id: u32) {
+        self.acts += 1;
         let on = !self.marks.has(id);
         self.marks.set(id, on);
         self.cursor = Some(id);
@@ -133,6 +144,7 @@ impl Choice {
 
     /// Chooses the items at `places` too.
     pub fn add(&mut self, view: &View, places: Range<usize>) {
+        self.acts += 1;
         for id in view.items.get(places).unwrap_or_default() {
             self.marks.add(*id);
         }
@@ -140,6 +152,7 @@ impl Choice {
 
     /// Chooses the items at `places` too, or no longer.
     pub fn set(&mut self, view: &View, places: Range<usize>, on: bool) {
+        self.acts += 1;
         for id in view.items.get(places).unwrap_or_default() {
             self.marks.set(*id, on);
         }
@@ -174,6 +187,7 @@ impl Choice {
 
     /// Turns the choice round among what is listed.
     pub fn invert(&mut self, view: &View) {
+        self.acts += 1;
         let mut marks = Marks::new();
         for id in &view.items {
             if !self.marks.has(*id) {
