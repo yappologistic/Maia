@@ -480,12 +480,12 @@ is_as_before "the command by hand"
 "$setup" /S
 "$folder/maia.exe" --set-default
 reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f
-reg add "$classes\\Drive\\shell" /ve /d later /f
+reg add "$classes\\Drive\\shell" /ve /d 'later open' /f
 reg add "$classes\\Drive\\shell\\later\\command" /ve /d 'later.exe "%1"' /f
 keys "$classes\\Directory" /s > "$work/theirs"
 powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/by-hand.ps1")"
 keys "$classes\\Directory" /s | diff "$work/theirs" -
-same "a double click on a drive" "$(holds "$classes\\Drive\\shell")" later
+same "a double click on a drive" "$(holds "$classes\\Drive\\shell")" 'later open'
 same "the command of another program" "$(holds "$classes\\Drive\\shell\\later\\command")" 'later.exe "%1"'
 no_command_left
 uninstall "$folder/uninstall.exe"
