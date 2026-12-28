@@ -14,12 +14,14 @@ use maia_base::names::{PART, Unfit, from_bytes, unfit};
 /// what tells parts apart.
 const PART_KEEPS: usize = 200;
 
-/// A folder, open, and a name in it. Clones share the folder.
+/// A folder, open, and a name in it. Clones share the folder, and so do all places made from one.
 #[derive(Clone, Debug)]
 pub(crate) struct Place {
     folder: Arc<Folder>,
     folder_path: Arc<Path>,
     name: OsString,
+    /// See [`settled`](Self::settled).
+    settles: bool,
 }
 
 impl Place {
@@ -33,6 +35,7 @@ impl Place {
             folder: Arc::new(Folder::hold(folder)?),
             folder_path: folder.into(),
             name: name.to_owned(),
+            settles: false,
         })
     }
 
@@ -50,6 +53,7 @@ impl Place {
             folder: Arc::new(folder),
             folder_path: path.into(),
             name: OsString::new(),
+            settles: false,
         }
     }
 
@@ -63,13 +67,26 @@ impl Place {
     pub(crate) fn near(&self, path: &Path) -> io::Result<Self> {
         match path.file_name() {
             Some(name) if path.parent() == Some(&*self.folder_path) => Ok(self.beside(name)),
-            _ => Self::new(path),
+            _ => Ok(Self {
+                settles: self.settles,
+                ..Self::new(path)?
+            }),
         }
     }
 
     /// The place for what will be called `name` here once it is whole.
     pub(crate) fn part_for(&self, name: &OsStr) -> Self {
         self.beside(part_name(name))
+    }
+
+    /// The same place, where what moves away from it is on the disk under its new name before
+    /// [`move_to`](Self::move_to) returns. That is for a copy whose original is deleted next; it
+    /// takes long, which anything else that gets a name has no need of.
+    pub(crate) fn settled(self) -> Self {
+        Self {
+            settles: true,
+            ..self
+        }
     }
 
     pub(crate) fn name(&self) -> &OsStr {
@@ -103,7 +120,13 @@ impl Place {
     /// looks and moves in one step; a file system that cannot gets the look, then the move.
     pub(crate) fn move_to(&self, to: &Self) -> io::Result<()> {
         self.look()?.may_go()?;
-        self.folder.rename_new(&self.name, &to.folder, &to.name)
+        #[cfg(test)]
+        maia_base::work::lock(&tests::MOVED).push((to.path(), self.settles));
+        if self.settles {
+            self.folder.rename_settled(&self.name, &to.folder, &to.name)
+        } else {
+            self.folder.rename_new(&self.name, &to.folder, &to.name)
+        }
     }
 
     /// Swaps what is here with what is at `with`, in one step. `Unsupported` when the file
@@ -177,10 +200,15 @@ fn start_of(name: &[u8], most: usize) -> &[u8] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::sync::Mutex;
+
     use maia_base::names::is_part;
 
     use super::*;
+
+    /// Every place that something moved to, and whether that was to be on the disk.
+    pub(crate) static MOVED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
 
     #[test]
     fn a_part_has_a_short_hidden_name_of_its_own() {

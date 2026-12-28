@@ -179,7 +179,9 @@ impl<'a> Mover<'a> {
             self.work.copier(Purpose::Move, paths.into_iter())
         });
         let seen = Seen::of(from, self.work.state);
-        let (piece, target) = piece_for(from.clone(), target.clone());
+        let (mut piece, target) = piece_for(from.clone(), target.clone());
+        // The copy has to be found under its name when the original is gone, whatever happens.
+        piece.to = piece.to.settled();
         let landed = match copier.copy(&piece) {
             Ok(copied) => settle(self.work, &piece, &target, copied),
             Err(failure) => return self.work.fail(&source, &failure),

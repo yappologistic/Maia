@@ -388,6 +388,41 @@ fn copies_are_read_back_when_asked() {
     assert_eq!(read(&far.join("box/deep/b.txt")), "b");
 }
 
+/// A computer that goes off must not leave the copy under its hidden name and no original. Whoever
+/// has the original still does not wait for the disk with each file, which would take most of the
+/// time.
+#[test]
+fn only_what_loses_its_original_waits_for_the_disk_to_have_its_name() {
+    let f = Fixture::new("settled");
+    let settled = |to: &Path| {
+        let moved = lock(&crate::place::tests::MOVED);
+        let mut found = moved.iter().filter(|(path, _)| path == to);
+        let last = found.next_back().map(|(_, settled)| *settled);
+        last.unwrap_or_else(|| panic!("nothing came to {}", to.display()))
+    };
+    f.write("a.txt", "a");
+    f.write("box/sub/b.txt", "new");
+    let _ = (f.folder("to"), f.folder("there"));
+    assert!(f.run(Task::Copy(copying(&f, &["a.txt"], "to"))).is_ok());
+    assert!(!settled(&f.path("to/a.txt")));
+    assert!(f.run(Task::Move(copying(&f, &["a.txt"], "there"))).is_ok());
+    assert!(!settled(&f.path("there/a.txt")));
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    fs::create_dir_all(far.join("box/sub")).unwrap();
+    fs::write(far.join("box/sub/b.txt"), "old").unwrap();
+    let away = Transfer::new(vec![f.path("there/a.txt"), f.path("box")], &far);
+    let outcome = f.run(Task::Move(all(away, Conflict::Merge)));
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert_eq!(read(&far.join("box/sub/b.txt")), "new");
+    assert!(settled(&far.join("a.txt")));
+    // Elsewhere the two swap their names.
+    if cfg!(windows) {
+        assert!(settled(&far.join("box/sub/b.txt")));
+    }
+}
+
 #[test]
 fn a_move_to_another_disk_keeps_what_it_could_not_copy_whole() {
     let f = Fixture::new("far");

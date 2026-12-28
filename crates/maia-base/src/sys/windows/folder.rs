@@ -300,6 +300,12 @@ impl Folder {
         disk::rename_new(&self.at(name)?, &to.fresh(to_name)?)
     }
 
+    /// The same, for whoever deletes something else next because this is there now: the disk has
+    /// the new name before this returns.
+    pub fn rename_settled(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
+        disk::rename_settled(&self.at(name)?, &to.fresh(to_name)?)
+    }
+
     /// Makes `name` a link to `target`.
     pub fn new_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
         links::new(target, &self.fresh(name)?)
