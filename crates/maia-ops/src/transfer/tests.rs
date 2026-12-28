@@ -15,6 +15,7 @@ use crate::copy::tests::{ELSEWHERE, FOLLOWING};
 use crate::copy::tests::{SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
+use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
 use crate::trash::tests::FULL;
@@ -394,19 +395,13 @@ fn copies_are_read_back_when_asked() {
 #[test]
 fn only_what_loses_its_original_waits_for_the_disk_to_have_its_name() {
     let f = Fixture::new("settled");
-    let settled = |to: &Path| {
-        let moved = lock(&crate::place::tests::MOVED);
-        let mut found = moved.iter().filter(|(path, _)| path == to);
-        let last = found.next_back().map(|(_, settled)| *settled);
-        last.unwrap_or_else(|| panic!("nothing came to {}", to.display()))
-    };
     f.write("a.txt", "a");
     f.write("box/sub/b.txt", "new");
     let _ = (f.folder("to"), f.folder("there"));
     assert!(f.run(Task::Copy(copying(&f, &["a.txt"], "to"))).is_ok());
-    assert!(!settled(&f.path("to/a.txt")));
+    assert!(!was_settled(&f.path("to/a.txt")));
     assert!(f.run(Task::Move(copying(&f, &["a.txt"], "there"))).is_ok());
-    assert!(!settled(&f.path("there/a.txt")));
+    assert!(!was_settled(&f.path("there/a.txt")));
     let Some(far) = f.other_disk().cloned() else {
         return;
     };
@@ -416,10 +411,10 @@ fn only_what_loses_its_original_waits_for_the_disk_to_have_its_name() {
     let outcome = f.run(Task::Move(all(away, Conflict::Merge)));
     assert!(outcome.is_ok(), "{}", texts(&outcome));
     assert_eq!(read(&far.join("box/sub/b.txt")), "new");
-    assert!(settled(&far.join("a.txt")));
+    assert!(was_settled(&far.join("a.txt")));
     // Elsewhere the two swap their names.
     if cfg!(windows) {
-        assert!(settled(&far.join("box/sub/b.txt")));
+        assert!(was_settled(&far.join("box/sub/b.txt")));
     }
 }
 

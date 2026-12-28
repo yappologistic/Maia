@@ -206,6 +206,13 @@ fn change_places(part: &Place, target: &Place) -> io::Result<Place> {
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
         Err(error) => return Err(error),
     }
+    one_after_the_other(part, target)
+}
+
+/// The same in two steps. The old one may be deleted next, so the disk has the new one by its name
+/// first.
+fn one_after_the_other(part: &Place, target: &Place) -> io::Result<Place> {
+    let (part, target) = (&part.clone().settled(), &target.clone().settled());
     let aside = target.part_for(target.name());
     target.move_to(&aside)?;
     match part.move_to(target) {
@@ -220,6 +227,7 @@ mod tests {
 
     use super::*;
     use crate::fixture::Fixture;
+    use crate::place::tests::was_settled;
     use crate::stage::Stage;
 
     #[test]
@@ -316,6 +324,18 @@ mod tests {
                 assert_eq!(fs::read_to_string(item.file).unwrap(), "old");
             }
         }
+    }
+
+    /// Where there is no trash, or the old one was ours, nothing else has what is in it.
+    #[test]
+    fn the_new_one_is_on_the_disk_by_its_name_before_the_old_one_goes() {
+        let f = Fixture::new("over-settled");
+        f.write("a.txt", "old");
+        f.write(".part", "new");
+        let old = one_after_the_other(&f.place(".part"), &f.place("a.txt")).unwrap();
+        assert_eq!(fs::read_to_string(old.path()).unwrap(), "old");
+        assert_eq!(f.read("a.txt"), "new");
+        assert!(was_settled(&f.path("a.txt")) && was_settled(&old.path()));
     }
 
     #[test]

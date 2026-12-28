@@ -208,7 +208,15 @@ pub(crate) mod tests {
     use super::*;
 
     /// Every place that something moved to, and whether that was to be on the disk.
-    pub(crate) static MOVED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
+    pub(super) static MOVED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
+
+    /// Whether what moved to `path` last was to be on the disk by that name.
+    pub(crate) fn was_settled(path: &Path) -> bool {
+        let moved = maia_base::work::lock(&MOVED);
+        let last = moved.iter().rfind(|(to, _)| to == path);
+        last.unwrap_or_else(|| panic!("nothing came to {}", path.display()))
+            .1
+    }
 
     #[test]
     fn a_part_has_a_short_hidden_name_of_its_own() {
