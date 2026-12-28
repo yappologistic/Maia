@@ -643,6 +643,13 @@ fn a_running_portal_is_started_again() {
     // nothing to tell it, also one of another copy: every restart ends what the portal does.
     fs::remove_file(routing.portal_file()).unwrap();
     fs::remove_file(service::path(&folders, NAME)).unwrap();
+    let services = service::path(&folders, NAME);
+    let services = services.parent().unwrap();
+    fs::remove_dir(services).unwrap();
+    put(services, "in the way");
+    routing.refresh(Path::new("/m"));
+    assert_eq!(calls(&at), [""; 0], "it cannot be started yet");
+    fs::remove_file(services).unwrap();
     routing.refresh(Path::new("/m"));
     assert_eq!(calls(&at).last().unwrap(), restart);
     routing.refresh(Path::new("/m"));

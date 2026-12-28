@@ -173,8 +173,10 @@ impl Routing {
     /// the portal would go on asking a Maia that is no longer there. True when something changed.
     fn put_service(&self, maia: &Path) -> io::Result<bool> {
         let file = self.portal_file();
+        let changed = service::put(&self.folders, NAME, maia, "--portal", Some(&file))?;
+        // Last, as `refresh` takes it for a sign that the portal was told all of this.
         put(&file, PORTAL_FILE)?;
-        service::put(&self.folders, NAME, maia, "--portal", Some(&file))
+        Ok(changed)
     }
 
     /// Puts the routing back as it was and takes Maia's files away.
