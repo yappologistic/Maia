@@ -725,6 +725,32 @@ mod tests {
     }
 
     #[test]
+    fn what_is_added_to_the_spare_list_stays() {
+        let at = folder("install-spare");
+        let installer = installer(&at);
+        manager(&installer, "files.desktop", "Files");
+        let list = installer.folders.config.join("mimeapps.list");
+        let spare = installer.folders.data.join("applications/mimeapps.list");
+        let says = |programs: &str| format!("[Default Applications]\ninode/directory={programs}\n");
+        for is_started in [true, false] {
+            put(&list, says("files.desktop;"));
+            installer.set_default().unwrap();
+            assert_eq!(fs::read_to_string(&spare).unwrap(), says("files.desktop;"));
+            let changed = says("files.desktop;other.desktop;");
+            put(&spare, &changed);
+            if is_started {
+                installer.refresh();
+                installer.set_default().unwrap();
+                assert_eq!(fs::read_to_string(&spare).unwrap(), changed);
+            }
+            installer.unset_default().unwrap();
+            assert_eq!(fs::read_to_string(&spare).unwrap(), changed);
+            assert_eq!(fs::read_to_string(&list).unwrap(), says("files.desktop;"));
+            fs::remove_file(&spare).unwrap();
+        }
+    }
+
+    #[test]
     fn no_list_names_a_maia_that_is_gone() {
         let at = folder("install-alone");
         let installer = installer(&at);

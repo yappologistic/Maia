@@ -32,9 +32,12 @@ pub(crate) struct Said {
 }
 
 impl Said {
-    /// Whether the list still has first what was put there. If not, somebody chose since.
+    /// Whether the list still has first what was put there. If not, somebody chose since. In the
+    /// spare one that is all there is, so what is behind it is somebody's too.
     fn holds(&self, folders: &Folders, mime: &str) -> bool {
-        first(folders, &self.list, mime).as_ref() == Some(&self.first)
+        let now = value(&place(folders, &self.list), mime).unwrap_or_default();
+        let now = keyfile::list(&now);
+        now.first() == Some(&self.first) && (self.list != SPARE || now.len() == 1)
     }
 
     /// Takes over what the person made of the programs behind `id` since. A list that names only
