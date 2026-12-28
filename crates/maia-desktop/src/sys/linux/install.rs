@@ -638,6 +638,29 @@ mod tests {
     }
 
     #[test]
+    fn what_the_person_changes_behind_maia_stays() {
+        let at = folder("install-order");
+        let installer = installer(&at);
+        manager(&installer, "aaa.desktop", "First");
+        manager(&installer, "files.desktop", "Files");
+        let list = installer.folders.config.join("mimeapps.list");
+        let says = |programs: &str| format!("[Default Applications]\ninode/directory={programs}\n");
+        let read = || fs::read_to_string(&list).unwrap();
+        for is_started in [true, false] {
+            put(&list, says("files.desktop;"));
+            installer.set_default().unwrap();
+            let changed = says(&format!("{ENTRY};aaa.desktop;files.desktop;"));
+            put(&list, &changed);
+            if is_started {
+                installer.refresh();
+                assert_eq!(read(), changed);
+            }
+            installer.unset_default().unwrap();
+            assert_eq!(read(), says("aaa.desktop;files.desktop;"));
+        }
+    }
+
+    #[test]
     fn no_list_names_a_maia_that_is_gone() {
         let at = folder("install-alone");
         let installer = installer(&at);

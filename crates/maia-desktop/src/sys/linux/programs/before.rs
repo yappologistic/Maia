@@ -36,9 +36,20 @@ impl Said {
     fn holds(&self, folders: &Folders, mime: &str) -> bool {
         first(folders, &self.list, mime).as_ref() == Some(&self.first)
     }
+
+    /// Takes over what the person made of the programs behind `id` since. A list that names only
+    /// `id` says nothing about them.
+    fn follow(&mut self, folders: &Folders, (id, mime): (&str, &str)) {
+        let now = value(&place(folders, &self.list), mime);
+        if self.first == id
+            && let Some(rest) = now.and_then(|now| without(&now, id))
+        {
+            self.value = Some(rest);
+        }
+    }
 }
 
-/// Which lists change when the program `id` comes first for `mime`, and what they say now.
+/// Which lists have the program `id` first for `mime` from now on, and what each says besides.
 /// `opened` is the program that opened such files before, and `earlier` what this said when it was
 /// put first the last time.
 pub(crate) fn plan(
@@ -46,10 +57,13 @@ pub(crate) fn plan(
     session: &Session,
     (id, mime): (&str, &str),
     opened: Option<&str>,
-    mut earlier: Vec<Said>,
+    earlier: Vec<Said>,
 ) -> Vec<Said> {
-    earlier.retain(|said| said.holds(folders, mime));
     let mut plan = earlier;
+    plan.retain(|said| said.holds(folders, mime));
+    for said in &mut plan {
+        said.follow(folders, (id, mime));
+    }
     let mut add = |list: String, value: Option<String>, first: &str| {
         if !plan.iter().any(|said| said.list == list) {
             plan.push(Said {
@@ -94,8 +108,9 @@ pub(crate) fn put_first(
 }
 
 /// Takes the program `id` from where it was put first for `mime`. Each list says again what it did
-/// `before`, or names `other` where that is not known or `is_there` knows none of it. One that
-/// names something else by now was changed since, and is left alone.
+/// `before`, with what the person changed behind `id` since, or names `other` where that is not known
+/// or `is_there` knows none of it. One that names something else by now was changed since, and is
+/// left alone.
 pub(crate) fn give_back(
     folders: &Folders,
     session: &Session,
@@ -114,10 +129,11 @@ pub(crate) fn give_back(
             });
         }
     }
-    for said in before {
+    for mut said in before {
         if !said.holds(folders, mime) {
             continue;
         }
+        said.follow(folders, (id, mime));
         let back = said.value.and_then(|value| {
             let known = keyfile::list(&value).iter().any(|id| is_there(id));
             let other = || other.map(|other| format!("{other};"));
