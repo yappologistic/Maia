@@ -28,6 +28,9 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 | It writes besides | a shortcut in the start menu, and one entry for “Installed apps”: `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia` | nothing | see the README |
 | Remove it | Settings > Apps, or `uninstall.exe` in its folder | drag it to the Trash | your package manager, or `maia --uninstall` |
 
+On Linux a package manager leaves the files in a home folder alone. So where Maia was the default file
+manager, they are written such that the one before it opens folders again as soon as Maia is gone.
+
 ARM computers with Windows take the `aarch64` files. The `.zip` writes nothing to the registry.
 
 The Windows installer writes to that one folder only, whatever its command line says, and leaves another
