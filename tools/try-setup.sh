@@ -108,7 +108,9 @@ for place in "$folder" "$shortcut"; do
   [ ! -e "$place" ] || { echo "$place is there already: try this on another computer" >&2; exit 1; }
 done
 kinds > "$work/kinds"
-grep -qx txtfile "$work/kinds"
+# Every Windows has this one, where Windows 11 has no "txtfile" any more.
+grep -qx exefile "$work/kinds"
+[ "$(wc -l < "$work/kinds")" -gt 100 ]
 sensitive > "$work/before"; installed > "$work/apps-before"; traces > "$work/traces-before"
 
 # What belongs to another program of the same name is left alone, and nothing is installed.
