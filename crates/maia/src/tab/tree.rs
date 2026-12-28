@@ -229,6 +229,7 @@ impl Tab {
         if self.is_coming() || moved && self.comes_later(&listing) {
             return self.bring(listing, now);
         }
+        self.heed_letting_go();
         self.listing = listing;
         if moved {
             self.choose_again(&now);

@@ -92,6 +92,7 @@ impl Tab {
         self.trips += 1;
         self.way.get_or_insert_with(Instant::now);
         self.choice.clear();
+        self.let_go();
     }
 
     /// How long the list of the place before may still stay in sight.
@@ -131,6 +132,7 @@ impl Tab {
     /// Has `listing` be what is there. After a trip the keys begin at its first item when it
     /// `begins` anew.
     fn put_in_place(&mut self, listing: Listing, begins: bool) {
+        self.heed_letting_go();
         self.listing = listing;
         self.reads += 1;
         if self.way.take().is_some() {

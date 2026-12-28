@@ -279,6 +279,47 @@ fn what_is_written_anew_stays_chosen_though_a_list_did_not_have_it() {
     }
 }
 
+/// Or else the next Delete would be about it.
+#[test]
+fn what_the_person_let_go_of_is_not_chosen_again_when_it_is_written_anew() {
+    let bench = Bench::new(&["a", "b", "c", "sub/d"]);
+    let (a, aside) = (bench.path("a"), bench.path(".aside"));
+    let read = |tab: &mut Tab| {
+        tab.read(&bench.rules, &bench.shop);
+        bench.settle(tab);
+    };
+    let written = [a.clone(), bench.path("b")];
+    for (chosen_first, does, left) in [
+        (1, "lets go of all", vec![]),
+        (2, "keeps one", vec!["b".to_owned()]),
+        (1, "goes elsewhere and back", vec![]),
+    ] {
+        let mut tab = bench.tab();
+        let first = written[..chosen_first].iter().map(PathBuf::as_path);
+        let first = tab.listing.find(first);
+        tab.choice.put_back(first, None);
+        let held = tab.held();
+        tab.stay_chosen(&written, &held);
+        match does {
+            "lets go of all" => tab.choice.clear(),
+            "keeps one" => tab.choose_path(&written[1]),
+            _ => {}
+        }
+        fs::rename(&a, &aside).unwrap();
+        read(&mut tab);
+        if does == "goes elsewhere and back" {
+            bench.go(&mut tab, "sub");
+            let back = tab.past.back(tab.moment(), 1).unwrap();
+            tab.arrive(back, None, &bench.rules, &bench.shop);
+            bench.settle(&mut tab);
+        }
+        tab.written_anew();
+        fs::rename(&aside, &a).unwrap();
+        read(&mut tab);
+        assert_eq!(chosen(&tab), left, "{does}");
+    }
+}
+
 #[test]
 fn a_new_order_is_followed_though_the_folder_is_read_again() {
     let bench = Bench::new(&["a", "b", "c"]);

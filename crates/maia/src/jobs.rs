@@ -130,7 +130,12 @@ impl App {
     }
 
     fn watch(&mut self, job: Job, began: Began, done: Option<String>, name_it: bool) {
-        self.keep_chosen(began.tab, &job.task, &began.held);
+        let written = job.task.renews();
+        if !written.is_empty()
+            && let Some(tab) = self.tab_known(began.tab)
+        {
+            tab.stay_chosen(written, &began.held);
+        }
         self.jobs.running.push(Running {
             job,
             tab: Some(began.tab),
@@ -166,6 +171,11 @@ impl App {
         while let Some(running) = self.jobs.running.get(at) {
             if running.job.is_finished() {
                 let running = self.jobs.running.remove(at);
+                if !running.job.task.renews().is_empty()
+                    && let Some(tab) = running.tab.and_then(|tab| self.tab_known(tab))
+                {
+                    tab.written_anew();
+                }
                 if let Some(outcome) = running.job.outcome() {
                     self.job_over(&running, outcome);
                 }
@@ -265,9 +275,6 @@ impl App {
         if let Some(tab) = running.tab.filter(|_| !made.is_empty()) {
             self.choose_made(tab, &made, running);
         }
-        if let Some(tab) = running.tab {
-            self.keep_chosen(tab, &running.job.task, &running.held);
-        }
         let failed = problems.len() + more_problems;
         if let Some(first) = problems.first() {
             let more = failed - 1;
@@ -311,18 +318,11 @@ impl App {
         }
     }
 
-    /// Has the files that `task` writes anew stay chosen in the tab, as they were in `held`.
-    fn keep_chosen(&mut self, tab: u64, task: &Task, held: &Held) {
-        let written = task.renews();
-        let tabs = self
-            .panels
-            .iter_mut()
-            .flat_map(crate::panel::Panel::tabs_mut);
-        if !written.is_empty()
-            && let Some(tab) = tabs.into_iter().find(|known| known.id == tab)
-        {
-            tab.stay_chosen(written, held);
-        }
+    /// The tab of this number, when it is still open.
+    fn tab_known(&mut self, tab: u64) -> Option<&mut crate::tab::Tab> {
+        let panels = self.panels.iter_mut();
+        let mut tabs = panels.flat_map(crate::panel::Panel::tabs_mut);
+        tabs.find(|known| known.id == tab)
     }
 
     /// Chooses what was made, in the tab it was asked for in when that still shows its folder.
