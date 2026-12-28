@@ -70,6 +70,19 @@ fn turning_twice_is_undone_at_once() {
     assert_eq!(fs::read(stage.path("photo.png")).unwrap(), picture());
 }
 
+/// Windows takes two steps to put the new one in its place, and a list read between them has none.
+#[test]
+fn a_picture_that_was_turned_stays_chosen() {
+    let Some(mut stage) = stage() else { return };
+    stage.run(Command::RotateRight);
+    let (photo, aside) = (stage.path("photo.png"), stage.path(".aside"));
+    for (from, to) in [(&photo, &aside), (&aside, &photo)] {
+        fs::rename(from, to).unwrap();
+        stage.run(Command::Refresh);
+    }
+    assert_eq!(stage.chosen(), ["photo.png"]);
+}
+
 #[test]
 fn copies_are_made_in_other_sizes() {
     let Some(mut stage) = stage() else { return };

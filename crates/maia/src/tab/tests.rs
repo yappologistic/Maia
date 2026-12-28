@@ -255,6 +255,30 @@ fn what_is_chosen_while_a_folder_is_read_again_stays_chosen() {
     assert_eq!(tab.glance, Some(Glance::To(40.0)));
 }
 
+/// Windows takes two steps to put a new version in the place of a file.
+#[test]
+fn what_is_written_anew_stays_chosen_though_a_list_did_not_have_it() {
+    let bench = Bench::new(&["a", "b", "c"]);
+    let (a, aside) = (bench.path("a"), bench.path(".aside"));
+    for goes_on in [false, true] {
+        let mut tab = bench.tab();
+        tab.choose_path(&a);
+        let held = tab.held();
+        tab.stay_chosen(std::slice::from_ref(&a), &held);
+        fs::rename(&a, &aside).unwrap();
+        tab.read(&bench.rules, &bench.shop);
+        bench.settle(&mut tab);
+        assert_eq!(chosen(&tab), [""; 0]);
+        if goes_on {
+            tab.choose_path(&bench.path("b"));
+        }
+        fs::rename(&aside, &a).unwrap();
+        tab.read(&bench.rules, &bench.shop);
+        bench.settle(&mut tab);
+        assert_eq!(chosen(&tab), [if goes_on { "b" } else { "a" }]);
+    }
+}
+
 #[test]
 fn a_new_order_is_followed_though_the_folder_is_read_again() {
     let bench = Bench::new(&["a", "b", "c"]);

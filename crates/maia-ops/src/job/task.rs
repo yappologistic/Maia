@@ -278,6 +278,16 @@ impl Task {
         }
     }
 
+    /// The files that it writes anew where they are. Each is another file afterwards, and on Windows
+    /// there is a moment in which its folder has none of that name.
+    pub fn renews(&self) -> &[PathBuf] {
+        match self {
+            Self::Picture(picture::Edit::Turn { pictures, .. }) => pictures,
+            Self::MusicTags { files, .. } => files,
+            _ => &[],
+        }
+    }
+
     /// The places of what it replaces, as far as the person is not asked about them on the way.
     pub(super) fn replaces(&self) -> Vec<PathBuf> {
         let changed = |paths: &[PathBuf]| -> Vec<PathBuf> {

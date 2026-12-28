@@ -92,13 +92,29 @@ impl Tab {
     pub fn stays_chosen(&mut self, path: &Path) {
         let before = self.held();
         if self.awaited.is_none() && before.chosen.iter().all(|chosen| chosen == path) {
-            self.awaited = Some(Awaited {
-                paths: vec![path.to_owned()],
-                is_new: false,
-                since: Instant::now(),
-                before,
-            });
+            self.stay(vec![path.to_owned()], before);
         }
+    }
+
+    /// The same for all of `written`, of which some were chosen when the person was at `before`.
+    /// When they went on since, that is their last word.
+    pub fn stay_chosen(&mut self, written: &[PathBuf], before: &Held) {
+        let chosen = &before.chosen;
+        let is_all = !chosen.is_empty() && chosen.iter().all(|chosen| written.contains(chosen));
+        // Once more when it is over, for it may have taken long.
+        let is_free = self.awaited.as_ref().is_none_or(|it| !it.is_new);
+        if is_free && is_all && self.still_holds(before) {
+            self.stay(chosen.iter().cloned().collect(), before.clone());
+        }
+    }
+
+    fn stay(&mut self, paths: Vec<PathBuf>, before: Held) {
+        self.awaited = Some(Awaited {
+            paths,
+            is_new: false,
+            since: Instant::now(),
+            before,
+        });
     }
 
     /// Whether something that was just made is still to be chosen.

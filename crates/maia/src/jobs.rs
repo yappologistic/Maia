@@ -130,6 +130,7 @@ impl App {
     }
 
     fn watch(&mut self, job: Job, began: Began, done: Option<String>, name_it: bool) {
+        self.keep_chosen(began.tab, &job.task, &began.held);
         self.jobs.running.push(Running {
             job,
             tab: Some(began.tab),
@@ -264,6 +265,9 @@ impl App {
         if let Some(tab) = running.tab.filter(|_| !made.is_empty()) {
             self.choose_made(tab, &made, running);
         }
+        if let Some(tab) = running.tab {
+            self.keep_chosen(tab, &running.job.task, &running.held);
+        }
         let failed = problems.len() + more_problems;
         if let Some(first) = problems.first() {
             let more = failed - 1;
@@ -304,6 +308,20 @@ impl App {
         }
         for folder in folders() {
             self.engines.totals.forget(folder);
+        }
+    }
+
+    /// Has the files that `task` writes anew stay chosen in the tab, as they were in `held`.
+    fn keep_chosen(&mut self, tab: u64, task: &Task, held: &Held) {
+        let written = task.renews();
+        let tabs = self
+            .panels
+            .iter_mut()
+            .flat_map(crate::panel::Panel::tabs_mut);
+        if !written.is_empty()
+            && let Some(tab) = tabs.into_iter().find(|known| known.id == tab)
+        {
+            tab.stay_chosen(written, held);
         }
     }
 
