@@ -102,6 +102,7 @@ pub(crate) fn plan(
     if let Some(opened) = opened
         && is_new
         && value(&place(folders, SPARE), mime).is_none()
+        && !is_spare_read_earlier(folders)
     {
         add(SPARE.to_owned(), None, opened);
     }
@@ -167,6 +168,19 @@ pub(crate) fn give_back(
         }
     }
     Ok(())
+}
+
+/// Whether another list of the person, of whichever desktop, is a link to the spare one: what is
+/// written there would then come before `id`. A link that leads nowhere may lead to it, once it is
+/// there.
+fn is_spare_read_earlier(folders: &Folders) -> bool {
+    let spare = fs::canonicalize(place(folders, SPARE)).ok();
+    let lists = fs::read_dir(&folders.config).into_iter().flatten();
+    let mut lists = lists.flatten().filter(|list| {
+        let name = list.file_name();
+        name.as_encoded_bytes().ends_with(b"mimeapps.list")
+    });
+    lists.any(|list| fs::canonicalize(list.path()).map_or(true, |list| Some(list) == spare))
 }
 
 fn place(folders: &Folders, list: &str) -> PathBuf {
