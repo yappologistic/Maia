@@ -298,7 +298,11 @@ mod tests {
         assert_eq!(read(b"/a \"b\"", true), b"/a \"b\"", "a name like others");
         let top = env::temp_dir();
         let top = top.ancestors().last().unwrap();
-        let given = top.to_str().unwrap().replace('\\', "\"");
+        let given = top.to_str().unwrap();
+        let given = match given.strip_suffix('\\') {
+            Some(start) => format!("{start}\""),
+            None => given.to_owned(),
+        };
         assert_eq!(from_argument(given.as_bytes()), top);
     }
 
