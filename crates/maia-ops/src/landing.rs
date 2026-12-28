@@ -209,8 +209,8 @@ fn change_places(part: &Place, target: &Place) -> io::Result<Place> {
     one_after_the_other(part, target)
 }
 
-/// The same in two steps. The old one may be deleted next, so the disk has the new one by its name
-/// first.
+/// The same in two steps. The old one may be deleted next, so where a disk can be asked to have the
+/// new one by its name before a rename ends, as on Windows, it is.
 fn one_after_the_other(part: &Place, target: &Place) -> io::Result<Place> {
     let (part, target) = (&part.clone().settled(), &target.clone().settled());
     let aside = target.part_for(target.name());
