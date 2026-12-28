@@ -211,8 +211,15 @@ impl Installer {
         if !known {
             self.install()?;
         }
-        self.put_first(When::Chosen)
-            .map_err(|error| say::error(&error))?;
+        let was_default = self.is_default();
+        if let Err(error) = self.put_first(When::Chosen) {
+            if !was_default {
+                // Some lists may name Maia by now. The first error says why it went wrong.
+                let other = self.other().map(|(id, _)| id);
+                let _ = self.give_back(other.as_deref());
+            }
+            return Err(say::error(&error));
+        }
         self.catalogue.refresh();
         let bus = self.session.bus.as_deref();
         // Folders open in Maia all the same when this fails.
@@ -684,6 +691,34 @@ mod tests {
         installer.unset_default().unwrap();
         assert_eq!(fs::read_to_string(&own).unwrap(), text);
         assert_eq!(other.current().as_deref(), Some("files.desktop"));
+    }
+
+    #[test]
+    fn what_fails_half_way_is_undone() {
+        let at = fs::canonicalize(folder("install-half")).unwrap();
+        let mut installer = installer(&at);
+        installer.session.desktops = vec!["KDE".into()];
+        manager(&installer, "files.desktop", "Files");
+        let config = installer.folders.config.clone();
+        let text = "[Default Applications]\ninode/directory=files.desktop;\n";
+        // A list that nobody can write, not even an administrator: the name of a new file beside it
+        // would be too long for the system.
+        let mut deep = at.join("deep");
+        while deep.as_os_str().len() < 4080 {
+            let left = 4085 - deep.as_os_str().len();
+            deep.push("d".repeat(left.min(200)));
+        }
+        put(&deep.join("k"), text);
+        fs::create_dir_all(&config).unwrap();
+        std::os::unix::fs::symlink(deep.join("k"), config.join("kde-mimeapps.list")).unwrap();
+
+        assert!(installer.set_default().is_err());
+        assert!(!installer.is_default());
+        assert!(!config.join("mimeapps.list").exists());
+        let spare = installer.folders.data.join("applications/mimeapps.list");
+        assert!(!spare.exists());
+        assert!(!installer.lists.exists() && !installer.memory.exists());
+        assert_eq!(fs::read_to_string(deep.join("k")).unwrap(), text);
     }
 
     #[test]
