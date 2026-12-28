@@ -277,9 +277,8 @@ fn links_open_where_they_lead() {
     let at = it.cell(3.0, 0.0);
     it.window.pointer_move(at.0, at.1);
     it.held(ctrl);
-    // The path is looked for in the background.
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    it.rest();
+    // What it leads to is looked for in the background.
+    it.comes_to("a link", |it| it.app().terminal.is_on_link());
     it.window.pointer_down(at.0, at.1);
     it.window.pointer_up(at.0, at.1);
     it.held(Mods::default());
@@ -287,8 +286,7 @@ fn links_open_where_they_lead() {
     let at = it.cell(3.0, 1.0);
     it.window.pointer_move(at.0, at.1);
     it.held(ctrl);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    it.rest();
+    it.comes_to("a link", |it| it.app().terminal.is_on_link());
     it.window.pointer_down(at.0, at.1);
     it.window.pointer_up(at.0, at.1);
     it.held(Mods::default());
