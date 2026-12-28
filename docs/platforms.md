@@ -83,12 +83,14 @@ before is copied to `HKCU\Software\io.github.yappologistic.Maia` first and goes 
 each value and with what was not there gone again. Two things do not go back: what another program has put
 there since, which is that program's, and whatever would start a program that is no longer on the disk.
 
-Only the Maia of the installer offers it, since its uninstaller gives folders back also when `maia.exe` does not
-start or is gone. Windows has nothing to fall back to: should a virus scanner or somebody take `maia.exe` away,
-folders do not open by a double click until one of these is done.
+Only the Maia of the installer can turn it on, since its uninstaller gives folders back also when `maia.exe`
+does not start or is gone. Any Maia can turn it off, also the one from the `.zip`. Windows has
+nothing to fall back to: should a virus scanner or somebody take `maia.exe` away, folders do not open by a
+double click until one of these is done.
 
 - Remove Maia in Settings > Apps, or run `%LOCALAPPDATA%\Programs\Maia\uninstall.exe`.
 - Or install it again.
+- Or unpack the `.zip` anywhere and run `maia --unset-default` there.
 - Or, when the whole folder is gone, open PowerShell from the start menu and run this one line, after which
   Windows opens folders the way it came:
 

@@ -1,5 +1,6 @@
 //! Having the folders of other programs open in Maia. Only the Maia that its installer put there
-//! can do it: the uninstaller beside it gives them back, also when Maia itself does not start.
+//! can turn it on: the uninstaller beside it gives them back, also when Maia itself does not start.
+//! Any Maia can turn it off.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use maia_base::say;
 use maia_base::tool::Tools;
 
 use crate::program::Program;
-use crate::sys::openers::{Keys, Openers};
+use crate::sys::openers::{Keys, NAME, Openers};
 
 /// What the option for it changes, for the person.
 pub(crate) const ABOUT: &str =
@@ -36,37 +37,32 @@ impl Opening {
         Some(Self { program, tools })
     }
 
-    /// What changes it, or why this Maia cannot.
-    fn openers(&self) -> Result<Openers<Registry>, String> {
+    /// The keys of the person, or why they are not to be had.
+    fn keys(&self) -> Result<Registry, String> {
         let real = self.tools.reach_the_system();
         real.map_err(|why| say::error(&why))?;
-        let installed = installed(&Registry::own(), &self.program.file);
-        let installed = installed.map_err(|why| say::error(&why))?;
-        let program = installed.ok_or(NOT_INSTALLED)?;
-        Ok(Openers::new(Registry::own(), &program))
+        Ok(Registry::own())
     }
 
-    /// Whether folders open in Maia.
+    /// Whether folders open in Maia, also in another one than this.
     pub(crate) fn is_on(&self) -> bool {
-        let openers = self.openers();
-        openers.is_ok_and(|openers| openers.is_on().unwrap_or_default())
+        self.keys()
+            .is_ok_and(|keys| is_on(keys, &self.program.file))
     }
 
-    /// Why this Maia cannot have it, when that is so.
+    /// Why this Maia cannot change it, when that is so.
     pub(crate) fn why_not(&self) -> Option<&'static str> {
-        self.openers().is_err().then_some(NOT_INSTALLED)
+        match self.keys() {
+            Ok(keys) => lacks(keys, &self.program.file),
+            Err(_) => Some(NOT_INSTALLED),
+        }
     }
 
     /// Has folders open in Maia, or in what opened them before.
     pub(crate) fn set(&self, on: bool) -> Result<String, String> {
-        let openers = self.openers()?;
-        let done = if on {
-            openers.take()
-        } else {
-            openers.give_back()
-        };
+        let done = turn(self.keys()?, &self.program.file, on);
         programs_changed();
-        done.map_err(|why| say::error(&why))?;
+        done?;
         Ok(if on {
             "Folders open in Maia now"
         } else {
@@ -74,6 +70,38 @@ impl Opening {
         }
         .into())
     }
+}
+
+/// Whether folders open in a Maia, asked by the one at `running`.
+fn is_on(keys: Registry, running: &Path) -> bool {
+    openers(keys, running).is_on().unwrap_or_default()
+}
+
+/// What the Maia at `running` lacks to change it. What is on can be turned off by any, so nothing is
+/// missing then.
+fn lacks(keys: Registry, running: &Path) -> Option<&'static str> {
+    let is_installed = matches!(installed(&keys, running), Ok(Some(_)));
+    (!is_installed && !is_on(keys, running)).then_some(NOT_INSTALLED)
+}
+
+/// Turns it on, which only the installed Maia can, or off, which every Maia can: the installed one
+/// may have lost its uninstaller, or be another one by now.
+fn turn(keys: Registry, running: &Path, on: bool) -> Result<(), String> {
+    let done = if on {
+        let program = installed(&keys, running).map_err(|why| say::error(&why))?;
+        Openers::new(keys, &program.ok_or(NOT_INSTALLED)?).take()
+    } else {
+        openers(keys, running).give_back()
+    };
+    done.map_err(|why| say::error(&why))
+}
+
+/// What gives folders back from the Maia that the installer put there, or from the one at `running`
+/// where nobody knows of one.
+fn openers(keys: Registry, running: &Path) -> Openers<Registry> {
+    let known = keys.text(ENTRY, "InstallLocation").ok().flatten();
+    let program = known.map_or_else(|| running.into(), |it| Path::new(&it).join(NAME));
+    Openers::new(keys, &program.to_string_lossy())
 }
 
 /// The path of the installed Maia as the uninstaller knows it, when it is the one at `running` and
@@ -88,7 +116,7 @@ fn installed(keys: &Registry, running: &Path) -> io::Result<Option<String>> {
     let Some(folder) = text("InstallLocation")?.map(PathBuf::from) else {
         return Ok(None);
     };
-    let program = folder.join("maia.exe");
+    let program = folder.join(NAME);
     let is_it = folder.join("uninstall.exe").is_file()
         && matches!((program.canonicalize(), running.canonicalize()), (Ok(one), Ok(other)) if one == other);
     Ok(program.to_str().filter(|_| is_it).map(Into::into))
@@ -224,6 +252,55 @@ mod tests {
         assert_eq!(found("other.exe"), None);
         keys.set_text(ENTRY, "DisplayVersion", "0.0.1").unwrap();
         assert_eq!(found("maia.exe"), None, "that one knows nothing of this");
+    }
+
+    #[test]
+    fn it_can_be_turned_off_whatever_became_of_the_installed_maia() {
+        // The uninstaller is taken away, a newer Maia from the archive stands in its place, all of it
+        // is gone and one from the archive runs somewhere else, or everything is as it was.
+        for state in ["no uninstaller", "newer", "gone", "whole"] {
+            let at = folder("folders-off");
+            let keys = || Registry::in_file(&at.join("keys")).unwrap();
+            let (program, uninstaller) = (at.join("maia.exe"), at.join("uninstall.exe"));
+            for file in [&program, &uninstaller] {
+                std::fs::write(file, "").unwrap();
+            }
+            keys().set_text(ENTRY, "Publisher", PUBLISHER).unwrap();
+            keys().set_text(ENTRY, "DisplayVersion", VERSION).unwrap();
+            let place = at.to_str().unwrap();
+            keys().set_text(ENTRY, "InstallLocation", place).unwrap();
+            assert!(!is_on(keys(), &program), "{state}");
+            assert_eq!(lacks(keys(), &program), None, "{state}");
+            turn(keys(), &program, true).unwrap();
+
+            let mut running = program.clone();
+            match state {
+                "no uninstaller" => std::fs::remove_file(&uninstaller).unwrap(),
+                "newer" => keys().set_text(ENTRY, "DisplayVersion", "0.0.1").unwrap(),
+                "gone" => {
+                    keys().remove(ENTRY).unwrap();
+                    std::fs::remove_file(&program).unwrap();
+                    running = at.join("unpacked").join("maia.exe");
+                }
+                _ => {}
+            }
+            assert!(is_on(keys(), &running), "{state}");
+            assert_eq!(
+                lacks(keys(), &running),
+                None,
+                "{state}: it can be turned off"
+            );
+            turn(keys(), &running, false).unwrap();
+            assert!(!is_on(keys(), &running), "{state}");
+            assert!(
+                !keys().has(r"Software\Classes\Directory").unwrap(),
+                "{state}"
+            );
+            // On again only where the uninstaller could give it back.
+            let lacking = (state != "whole").then_some(NOT_INSTALLED);
+            assert_eq!(lacks(keys(), &running), lacking, "{state}");
+            assert_eq!(turn(keys(), &running, true).is_err(), state != "whole");
+        }
     }
 
     #[test]

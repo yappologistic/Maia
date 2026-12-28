@@ -517,6 +517,29 @@ fn a_double_click_never_runs_a_program_that_is_gone() {
 }
 
 #[test]
+fn any_maia_can_say_that_it_is_on_and_give_everything_back() {
+    let other = r"D:\Downloads\maia.exe";
+    for hand in befores() {
+        let before = hand.all.borrow().clone();
+        Openers::new(&hand, MAIA).take().unwrap();
+        let openers = Openers::new(&hand, other);
+        assert!(openers.is_on().unwrap());
+        openers.give_back().unwrap();
+        assert!(!openers.is_on().unwrap());
+        assert_eq!(*hand.all.borrow(), before);
+    }
+    // Where nothing was kept, no Maia did it, and another program may have the same name.
+    let hand = Hand::default();
+    let command = PLACES[0].command();
+    hand.put(&command, "", text(&format!("\"{MAIA}\" \"%1\"")));
+    let before = hand.all.borrow().clone();
+    let openers = Openers::new(&hand, other);
+    assert!(!openers.is_on().unwrap());
+    openers.give_back().unwrap();
+    assert_eq!(*hand.all.borrow(), before);
+}
+
+#[test]
 fn what_is_maias_is_given_back_when_what_was_kept_is_lost() {
     let hand = Hand::default();
     let openers = Openers::new(&hand, MAIA);

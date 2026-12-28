@@ -265,6 +265,12 @@ is_on
 is_on
 "$folder/maia.exe" --unset-default
 is_as_before "turning it off"
+# Any Maia turns it off, also when the installed one has lost its uninstaller.
+"$folder/maia.exe" --set-default
+rm "$folder/uninstall.exe"
+"$other/maia.exe" --unset-default
+is_as_before "turning it off with a copy"
+"$setup" /S
 
 # The top of a drive arrives whole: Windows gives it as "C:\", which programs read as C:".
 printf '@"%s" --which "C:\\"\r\n' "$program" > "$work/top.cmd"

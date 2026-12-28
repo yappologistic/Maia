@@ -33,6 +33,8 @@ const WHOLE: &str = "Whole";
 const MADE: &str = "Made";
 /// In it is what the key with the verbs had, as far as it was changed.
 const BEFORE: &str = "Before";
+/// What the program of Maia is called where it is installed.
+pub(crate) const NAME: &str = "maia.exe";
 /// What the new verb is called until it is whole, and the old one until it is gone.
 const NEW: &str = "Maia.new";
 const OLD: &str = "Maia.old";
@@ -125,7 +127,8 @@ pub(crate) struct Openers<K> {
 }
 
 impl<K: Keys> Openers<K> {
-    /// For the program at the path `program`, which has to be the one that the uninstaller knows.
+    /// For the program at the path `program`. To take anything, it has to be the one that the
+    /// uninstaller knows.
     pub(crate) fn new(keys: K, program: &str) -> Self {
         Self {
             keys,
@@ -134,18 +137,26 @@ impl<K: Keys> Openers<K> {
     }
 
     fn command(&self, place: &Place) -> String {
-        format!("\"{}\"{}", self.program, place.arguments)
+        place.runs(&self.program)
     }
 
-    /// Whether what stands at `place` is Maia's. Another program may have come after it.
+    /// Whether what stands at `place` is Maia's. Another program may have come after it. Where
+    /// something was kept a Maia did that, so any program of its name is one, wherever it is.
     fn is_ours(&self, place: &Place) -> io::Result<bool> {
         let key = place.command();
-        let command = self.keys.text(&key, "")?;
         let delegate = self.keys.text(&key, DELEGATE)?;
-        Ok(
-            command.is_some_and(|it| it.eq_ignore_ascii_case(&self.command(place)))
-                && delegate.is_none_or(|it| it.is_empty()),
-        )
+        let command = self.keys.text(&key, "")?;
+        let Some(command) = command.filter(|_| delegate.is_none_or(|it| it.is_empty())) else {
+            return Ok(false);
+        };
+        if command.eq_ignore_ascii_case(&self.command(place)) {
+            return Ok(true);
+        }
+        let is_a_maia = program_of(&command).is_some_and(|program| {
+            let name = program.rsplit('\\').next().unwrap_or_default();
+            name.eq_ignore_ascii_case(NAME) && command == place.runs(program)
+        });
+        Ok(is_a_maia && self.is_kept(place)?)
     }
 
     /// Whether anything opens in Maia.
@@ -341,6 +352,11 @@ impl Place {
 
     fn command(&self) -> String {
         format!(r"{}\command", self.verb())
+    }
+
+    /// The command that has `program` open it.
+    fn runs(&self, program: &str) -> String {
+        format!("\"{program}\"{}", self.arguments)
     }
 
     fn kept(&self) -> String {
