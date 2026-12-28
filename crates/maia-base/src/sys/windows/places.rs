@@ -151,6 +151,9 @@ pub(crate) fn program_in(folder: &Path, name: &str) -> Option<PathBuf> {
     Some(path).filter(|path| super::disk::is_program(path))
 }
 
+/// Whether a name can have a double quote in it.
+pub(crate) const QUOTES_IN_NAMES: bool = false;
+
 /// What the name of a variable begins with.
 pub(crate) const VARIABLE: char = '%';
 

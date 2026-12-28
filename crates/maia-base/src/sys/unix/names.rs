@@ -5,6 +5,9 @@ use std::path::PathBuf;
 /// What the name of a variable begins with.
 pub(crate) const VARIABLE: char = '$';
 
+/// Whether a name can have a double quote in it.
+pub(crate) const QUOTES_IN_NAMES: bool = true;
+
 /// What a word of a shell is in quotes for.
 pub(crate) const SPEAKS: &str = "'\"$`\\!*?&;|<>()[]{}#~";
 

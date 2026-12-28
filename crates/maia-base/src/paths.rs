@@ -189,6 +189,24 @@ pub fn from_slashes(bytes: &[u8]) -> PathBuf {
     names::from_bytes(separated(bytes.to_vec())).into()
 }
 
+/// The path that another program gave as `argument`.
+pub fn from_argument(argument: &[u8]) -> PathBuf {
+    from_slashes(&unquoted(argument.to_vec(), places::QUOTES_IN_NAMES))
+}
+
+/// `argument` with the backslash that Windows takes off its end. The top of a drive is given as
+/// `"C:\"`, of which the last two are read as a quote that belongs to the word. No name has one
+/// there.
+fn unquoted(mut argument: Vec<u8>, in_names: bool) -> Vec<u8> {
+    if let Some(last) = argument
+        .last_mut()
+        .filter(|last| **last == b'"' && !in_names)
+    {
+        *last = b'\\';
+    }
+    argument
+}
+
 /// The bytes of a path, or of many, with what the system has between names in place of `/`.
 pub fn separated(mut bytes: Vec<u8>) -> Vec<u8> {
     if MAIN_SEPARATOR != '/' {
@@ -269,6 +287,20 @@ pub fn top(path: &Path) -> &Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_top_of_a_drive_is_no_name_with_a_quote() {
+        let read = |argument: &[u8], in_names| unquoted(argument.to_vec(), in_names);
+        assert_eq!(read(b"C:\"", false), br"C:\");
+        assert_eq!(read(b"\\\\nas\\share\"", false), br"\\nas\share\");
+        assert_eq!(read(br"C:\a b", false), br"C:\a b");
+        assert_eq!(read(b"", false), b"");
+        assert_eq!(read(b"/a \"b\"", true), b"/a \"b\"", "a name like others");
+        let top = env::temp_dir();
+        let top = top.ancestors().last().unwrap();
+        let given = top.to_str().unwrap().replace('\\', "\"");
+        assert_eq!(from_argument(given.as_bytes()), top);
+    }
 
     #[test]
     fn typed_paths_mean_what_a_shell_would_make_of_them() {
