@@ -312,6 +312,13 @@ for way in maia uninstaller; do
 done
 reg delete "$classes\\Directory" /f
 
+# What stands beside the verb for Win+E is not Maia's to take away.
+for verb in none opennewwindow; do
+  reg add "$explorer\\shell" /ve /d "$verb" /f
+  comes_back "the verb of Explorer"
+done
+reg delete "$explorer" /f
+
 # What was there before comes back with the kind that it had, and what came after Maia stays.
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
 reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f

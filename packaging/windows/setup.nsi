@@ -157,16 +157,18 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !macroend
 
 ; Gives back which program opens `NAME`, as far as it is Maia's still: that is so where the verb
-; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`.
-!macro GiveBack NAME ABOVE VERB ARGUMENTS
+; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`. `LEADS` is 1 where Maia made it the one for a
+; double click.
+!macro GiveBack NAME ABOVE VERB LEADS ARGUMENTS
   StrCpy $R0 "${KEPT}\${NAME}"
   StrCpy $R1 "${KINDS}\${ABOVE}"
   StrCpy $R2 "${VERB}"
   StrCpy $R3 '"$INSTDIR\maia.exe"${ARGUMENTS}'
+  StrCpy $R7 ${LEADS}
   Call un.GiveBack
 !macroend
 
-; Takes $R0, $R1, $R2 and $R3 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
+; Takes $R0, $R1, $R2, $R3 and $R7 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
 ; Maia is still there.
 Function un.GiveBack
   ReadRegDWORD $R4 HKCU "$R0" "Whole"
@@ -194,7 +196,9 @@ Function un.GiveBack
   ; Whether it was Maia that said what a double click does. "none" is what Windows itself has there.
   StrCpy $R6 0
   ReadRegStr $0 HKCU "$R1" ""
-  ${If} $0 == "none"
+  ${If} $R7 = 0
+    ; Whatever it says, it is not from Maia.
+  ${ElseIf} $0 == "none"
     StrCpy $R6 1
   ${ElseIf} $0 == $R2
   ${AndIf} $R5 != "theirs"
@@ -333,9 +337,9 @@ FunctionEnd
   StrCpy $R8 0
   StrCpy $R9 0
   SetRegView 64
-  !insertmacro GiveBack "Directory" "Directory\shell" "open" ' "%1"'
-  !insertmacro GiveBack "Drive" "Drive\shell" "open" ' "%1"'
-  !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" ""
+  !insertmacro GiveBack "Directory" "Directory\shell" "open" 1 ' "%1"'
+  !insertmacro GiveBack "Drive" "Drive\shell" "open" 1 ' "%1"'
+  !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" 0 ""
   DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${KEPT}"
   SetRegView lastused
   ${If} $R9 = 1

@@ -215,6 +215,8 @@ fn befores() -> Vec<Hand> {
     let keys = PLACES[2].command();
     same.put(&keys, "", text("theirs.exe"));
     same.put(&keys, DELEGATE, text(""));
+    // Maia does not say which verb leads there, so what somebody else said stays.
+    same.put(&PLACES[2].shell(), "", text("opennewwindow"));
     let listed = Hand::default();
     listed.put(&key(r"Directory\shell"), "", text("theirs,open"));
     listed.put(&key(r"Drive\shell"), "", text("missing theirs"));
@@ -222,6 +224,7 @@ fn befores() -> Vec<Hand> {
         let command = key(&format!(r"{verb}\command"));
         listed.put(&command, "", text("theirs.exe"));
     }
+    listed.put(&PLACES[2].shell(), "", text(NOTHING));
     vec![bare, beside, named, same, listed]
 }
 
