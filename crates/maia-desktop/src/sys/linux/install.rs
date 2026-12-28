@@ -17,7 +17,8 @@ use crate::program::{ICON, Program};
 use crate::sys::linux::manager;
 use crate::sys::portal::Routing;
 use crate::sys::program::{is_same, is_writable};
-use crate::sys::programs::{before, current_default, set_default};
+use crate::sys::programs::before::{self, When};
+use crate::sys::programs::{current_default, set_default};
 
 /// The id of Maia's desktop entry.
 pub(crate) const ENTRY: &str = "io.github.yappologistic.Maia.desktop";
@@ -113,7 +114,7 @@ impl Installer {
             let _ = self.renew_entry();
         }
         if self.is_default() {
-            let _ = self.put_first();
+            let _ = self.put_first(When::Since);
         }
         let program = self.starts();
         let program = self.is_default().then_some(program.as_path());
@@ -210,7 +211,8 @@ impl Installer {
         if !known {
             self.install()?;
         }
-        self.put_first().map_err(|error| say::error(&error))?;
+        self.put_first(When::Chosen)
+            .map_err(|error| say::error(&error))?;
         self.catalogue.refresh();
         let bus = self.session.bus.as_deref();
         // Folders open in Maia all the same when this fails.
@@ -237,9 +239,9 @@ impl Installer {
         (!before.is_empty()).then_some(before)
     }
 
-    /// Makes Maia the first in the lists of defaults, before what is there, which is kept. Brings
-    /// them in step where it is that already.
-    fn put_first(&self) -> io::Result<()> {
+    /// Makes Maia the first in the lists of defaults, before what is there, which is kept. Later it
+    /// brings those in step where it is that still.
+    fn put_first(&self, when: When) -> io::Result<()> {
         let opened = if self.is_default() {
             self.opened()
         } else {
@@ -255,6 +257,7 @@ impl Installer {
             what,
             opened.as_deref(),
             self.before(),
+            when,
         );
         if plan != self.before() {
             save_json(&self.lists, &plan)?;
@@ -658,6 +661,29 @@ mod tests {
             installer.unset_default().unwrap();
             assert_eq!(read(), says("aaa.desktop;files.desktop;"));
         }
+    }
+
+    #[test]
+    fn what_was_chosen_on_another_desktop_stays() {
+        let at = folder("install-desktops");
+        let mut installer = installer(&at);
+        installer.session.desktops = vec!["KDE".into()];
+        manager(&installer, "aaa.desktop", "First");
+        manager(&installer, "files.desktop", "Files");
+        let own = installer.folders.config.join("kde-mimeapps.list");
+        let text = "[Default Applications]\ninode/directory=aaa.desktop;\n";
+        put(&own, text);
+        installer.set_default().unwrap();
+        let mut other = installer.clone();
+        other.session.desktops = vec!["GNOME".into()];
+        assert!(other.is_default());
+        other.set("files.desktop").unwrap();
+        installer.refresh();
+        assert!(installer.is_default());
+        assert_eq!(other.current().as_deref(), Some("files.desktop"));
+        installer.unset_default().unwrap();
+        assert_eq!(fs::read_to_string(&own).unwrap(), text);
+        assert_eq!(other.current().as_deref(), Some("files.desktop"));
     }
 
     #[test]

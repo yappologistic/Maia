@@ -49,6 +49,15 @@ impl Said {
     }
 }
 
+/// When a program is put first in the lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum When {
+    /// The person wants it now.
+    Chosen,
+    /// It was chosen earlier. A list where another one is first by now is the person's.
+    Since,
+}
+
 /// Which lists have the program `id` first for `mime` from now on, and what each says besides.
 /// `opened` is the program that opened such files before, and `earlier` what this said when it was
 /// put first the last time.
@@ -58,7 +67,9 @@ pub(crate) fn plan(
     (id, mime): (&str, &str),
     opened: Option<&str>,
     earlier: Vec<Said>,
+    when: When,
 ) -> Vec<Said> {
+    let is_new = when == When::Chosen || earlier.is_empty();
     let mut plan = earlier;
     plan.retain(|said| said.holds(folders, mime));
     for said in &mut plan {
@@ -75,6 +86,9 @@ pub(crate) fn plan(
         }
     };
     for (list, now) in changing(folders, session, mime) {
+        if when == When::Since && first(folders, &list, mime).as_deref() != Some(id) {
+            continue;
+        }
         // Maia 0.8.0 and older left no other program in it.
         let now = now.and_then(|now| {
             let old = || opened.map(|opened| format!("{opened};"));
@@ -83,6 +97,7 @@ pub(crate) fn plan(
         add(list, now, id);
     }
     if let Some(opened) = opened
+        && is_new
         && value(&place(folders, SPARE), mime).is_none()
     {
         add(SPARE.to_owned(), None, opened);
