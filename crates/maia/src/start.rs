@@ -31,17 +31,17 @@ Options:
   --window PATH    Open a new window on PATH
 ";
 
-/// The rest of it where Maia joins the desktop by itself.
-const HELP_JOIN: &str = "\
-  --install        Install to ~/.local/bin and add Maia to the applications
+/// The rest of it where Maia joins the desktop by itself. It begins right after the quote, as a
+/// line that is broken there would lose the spaces at its start.
+const HELP_JOIN: &str =
+    "  --install        Install to ~/.local/bin and add Maia to the applications
   --uninstall      Take both away again; settings stay
   --set-default    Open folders in Maia
   --set-picker     Have Maia ask which file to open or save, for other programs
   --unset-picker   Give that back to the desktop
 ";
 
-const HELP_END: &str = "\
-  --update         Get the latest version, if there is a newer one
+const HELP_END: &str = "  --update         Get the latest version, if there is a newer one
   --which FILE...  Say which program opens each file
   -h, --help       Show this
   -V, --version    Show the version
@@ -224,6 +224,16 @@ mod tests {
     fn window(places: &[&str], apart: bool) -> Start {
         let places = places.iter().map(PathBuf::from).collect();
         Start::Window { places, apart }
+    }
+
+    #[test]
+    fn every_option_in_the_help_stands_in_line_with_the_others() {
+        let help = help();
+        let (_, options) = help.split_once("Options:\n").unwrap();
+        for line in options.lines() {
+            assert!(line.starts_with("  ") && line.len() > 19, "{line:?}");
+            assert_eq!(line.get(17..19), Some("  "), "{line:?}");
+        }
     }
 
     #[test]
