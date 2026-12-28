@@ -23,6 +23,8 @@ type All = BTreeMap<String, BTreeMap<String, Held>>;
 #[derive(Debug, Default)]
 struct Hand {
     all: RefCell<All>,
+    /// Verbs that are there for everybody, each with its command.
+    everybodys: Vec<(String, String)>,
     /// Programs that are no longer there.
     gone: Vec<&'static str>,
     left: Cell<Option<usize>>,
@@ -61,8 +63,15 @@ impl Keys for &Hand {
         Ok(self.all.borrow().contains_key(key))
     }
 
-    fn has_everybody(&self, _: &str) -> io::Result<bool> {
-        Ok(false)
+    fn has_everybody(&self, key: &str) -> io::Result<bool> {
+        Ok(self.everybodys.iter().any(|(verb, _)| verb == key))
+    }
+
+    fn text_everybody(&self, key: &str, name: &str) -> io::Result<Option<String>> {
+        assert!(name.is_empty());
+        let verb = key.strip_suffix(r"\command").unwrap();
+        let mut verbs = self.everybodys.iter();
+        Ok(verbs.find(|it| it.0 == verb).map(|it| it.1.clone()))
     }
 
     fn is_file(&self, path: &str) -> bool {
@@ -393,6 +402,40 @@ fn a_program_that_was_removed_meanwhile_does_not_come_back() {
         "\"",
     ] {
         assert_eq!(program_of(unsure), None, "{unsure}");
+    }
+}
+
+#[test]
+fn a_double_click_never_runs_a_program_that_is_gone() {
+    const GONE: &str = r"C:\Files\files.exe";
+    let theirs = format!("\"{GONE}\" \"%1\"");
+    let (shell, verb) = (key(r"Directory\shell"), key(r"Directory\shell\theirs"));
+    // The name of the verb, whether everybody has it, and whether its program is gone.
+    for led in ["theirs", "theirs,other", "missing theirs other"] {
+        for is_everybodys in [false, true] {
+            for is_gone in [false, true] {
+                let mut hand = Hand::default();
+                hand.put(&shell, "", text(led));
+                hand.put(
+                    &key(r"Directory\shell\other\command"),
+                    "",
+                    text("other.exe"),
+                );
+                if is_everybodys {
+                    hand.everybodys = vec![(verb.clone(), theirs.clone())];
+                } else {
+                    hand.put(&format!(r"{verb}\command"), "", text(&theirs));
+                }
+                hand.gone = if is_gone { vec![GONE] } else { vec![] };
+                let openers = Openers::new(&hand, MAIA);
+                openers.take().unwrap();
+                openers.give_back().unwrap();
+                // Its verb is not Maia's to take away, so it must not be named any more.
+                let leads = (!is_gone).then(|| text(led));
+                let label = format!("{led}, everybody: {is_everybodys}, gone: {is_gone}");
+                assert_eq!(hand.held(&shell, ""), leads, "{label}");
+            }
+        }
     }
 }
 

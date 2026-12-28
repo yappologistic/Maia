@@ -81,7 +81,7 @@ It is written for you alone, without an administrator, in `HKCU\Software\Classes
 The kind `Folder` would take in what has no path as well, so Maia leaves it alone. What stood in these places
 before is copied to `HKCU\Software\io.github.yappologistic.Maia` first and goes back from there, with the kind of
 each value and with what was not there gone again. Two things do not go back: what another program has put
-there since, which is that program's, and the command of a program that is no longer on the disk.
+there since, which is that program's, and whatever would start a program that is no longer on the disk.
 
 Only the Maia of the installer offers it, since its uninstaller gives folders back also when `maia.exe` does not
 start or is gone. Windows has nothing to fall back to: should a virus scanner or somebody take `maia.exe` away,

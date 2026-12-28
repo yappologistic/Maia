@@ -293,6 +293,25 @@ comes_back "a list of verbs"
 reg delete "$classes\\Directory" /f
 reg delete "$classes\\Drive" /f
 
+# What a double click did before is not named any more when its program was removed meanwhile, also
+# when that left its verb there.
+printf 'x' > "$work/gone.exe"
+reg add "$classes\\Directory\\shell" /ve /d 'theirs,open' /f
+reg add "$classes\\Directory\\shell\\theirs\\command" /ve /d "\"$(cygpath -w "$work/gone.exe")\" \"%1\"" /f
+comes_back "a program that is there"
+rm "$work/gone.exe"
+for way in maia uninstaller; do
+  reg add "$classes\\Directory\\shell" /ve /d 'theirs,open' /f
+  "$setup" /S
+  "$folder/maia.exe" --set-default
+  if [ "$way" = maia ]; then "$folder/maia.exe" --unset-default; fi
+  uninstall "$folder/uninstall.exe"
+  if holds "$classes\\Directory\\shell" | grep theirs; then
+    echo "a double click runs a program that is gone, after $way" >&2; exit 1
+  fi
+done
+reg delete "$classes\\Directory" /f
+
 # What was there before comes back with the kind that it had, and what came after Maia stays.
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
 reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f

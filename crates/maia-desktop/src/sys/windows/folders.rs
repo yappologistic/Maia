@@ -103,6 +103,10 @@ impl Keys for Registry {
         Self::everybodys().has(key)
     }
 
+    fn text_everybody(&self, key: &str, name: &str) -> io::Result<Option<String>> {
+        Self::everybodys().text(key, name)
+    }
+
     fn is_file(&self, path: &str) -> bool {
         Path::new(path).is_file()
     }

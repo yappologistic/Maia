@@ -288,7 +288,8 @@ Function un.StillRuns
   ${EndIf}
 FunctionEnd
 
-; Sets $1 to 1 when one of the verbs in $0, which is one or a list, is there still in the key $R1.
+; Sets $1 to 1 when what $0 names for a double click is there in the key $R1 and runs still, else to
+; 0. It is a verb or a list of them, of which Windows takes the first that it finds.
 Function un.StillLeads
   StrCpy $1 0
   StrCpy $4 $0
@@ -302,7 +303,14 @@ Function un.StillLeads
       ${EndIf}
     ${EndIf}
     ${If} $1 = 1
-    ${OrIf} $4 == ""
+      ReadRegStr $0 HKCU "$R1\$5\command" ""
+      ${If} $0 == ""
+        ReadRegStr $0 HKLM "$R1\$5\command" ""
+      ${EndIf}
+      Call un.StillRuns
+      Return
+    ${EndIf}
+    ${If} $4 == ""
       Return
     ${EndIf}
     ; The next one, off what is left of the list.

@@ -85,6 +85,8 @@ pub(crate) trait Keys {
     fn has(&self, key: &str) -> io::Result<bool>;
     /// Whether it is there for everybody on the computer.
     fn has_everybody(&self, key: &str) -> io::Result<bool>;
+    /// The text in a value that is there for everybody.
+    fn text_everybody(&self, key: &str, name: &str) -> io::Result<Option<String>>;
     /// Whether there is a file at `path`.
     fn is_file(&self, path: &str) -> bool;
     /// The text in a value. `None` when it is not there or is no text.
@@ -203,7 +205,8 @@ impl<K: Keys> Openers<K> {
                 self.keys.set_text(&shell, "", NOTHING)?;
             }
             let before = format!(r"{}\{}", place.before(), place.verb);
-            if self.keys.has(&before)? && self.still_runs(&before)? {
+            let command = self.keys.text(&format!(r"{before}\command"), "")?;
+            if self.keys.has(&before)? && self.still_runs(command.as_deref()) {
                 self.keys.copy(&before, &format!(r"{shell}\{NEW}"))?;
             }
             self.swap(place)?;
@@ -226,16 +229,15 @@ impl<K: Keys> Openers<K> {
         self.keys.remove(&place.kept())
     }
 
-    /// Whether the program of a verb that was kept is there still. One that was removed since
-    /// would open nothing, where Explorer does.
-    fn still_runs(&self, verb: &str) -> io::Result<bool> {
-        let command = self.keys.text(&format!(r"{verb}\command"), "")?;
-        let program = command.as_deref().and_then(program_of);
-        Ok(program.is_none_or(|program| self.keys.is_file(program)))
+    /// Whether the program of a command is there still. One that was removed since would open
+    /// nothing, where Explorer does.
+    fn still_runs(&self, command: Option<&str>) -> bool {
+        let program = command.and_then(program_of);
+        program.is_none_or(|program| self.keys.is_file(program))
     }
 
-    /// Whether what was named for a double click is there still. That may be a list of verbs, and
-    /// Windows takes the first of them that it finds.
+    /// Whether what was named for a double click is there and runs still. That may be a list of
+    /// verbs, and Windows takes the first of them that it finds.
     fn still_leads(&self, place: &Place) -> io::Result<bool> {
         let led = self.keys.text(&place.before(), "")?;
         let Some(led) = led.filter(|led| !led.is_empty() && led != NOTHING) else {
@@ -246,7 +248,12 @@ impl<K: Keys> Openers<K> {
         for verb in verbs.filter(|verb| !verb.is_empty()) {
             let verb = format!(r"{}\{verb}", place.shell());
             if self.keys.has(&verb)? || self.keys.has_everybody(&verb)? {
-                return Ok(true);
+                let command = format!(r"{verb}\command");
+                let command = match self.keys.text(&command, "")? {
+                    None => self.keys.text_everybody(&command, "")?,
+                    own => own,
+                };
+                return Ok(self.still_runs(command.as_deref()));
             }
         }
         Ok(false)
