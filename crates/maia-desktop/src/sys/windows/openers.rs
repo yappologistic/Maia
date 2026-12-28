@@ -234,14 +234,22 @@ impl<K: Keys> Openers<K> {
         Ok(program.is_none_or(|program| self.keys.is_file(program)))
     }
 
-    /// Whether the verb that was the one for a double click is there still.
+    /// Whether what was named for a double click is there still. That may be a list of verbs, and
+    /// Windows takes the first of them that it finds.
     fn still_leads(&self, place: &Place) -> io::Result<bool> {
         let led = self.keys.text(&place.before(), "")?;
         let Some(led) = led.filter(|led| !led.is_empty() && led != NOTHING) else {
             return Ok(true);
         };
-        let verb = format!(r"{}\{led}", place.shell());
-        Ok(self.keys.has(&verb)? || self.keys.has_everybody(&verb)?)
+        // All of it first, for a name may have a space in it.
+        let verbs = [led.as_str()].into_iter().chain(led.split([',', ' ']));
+        for verb in verbs.filter(|verb| !verb.is_empty()) {
+            let verb = format!(r"{}\{verb}", place.shell());
+            if self.keys.has(&verb)? || self.keys.has_everybody(&verb)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether it was Maia that said what a double click does. When somebody else's verb is there

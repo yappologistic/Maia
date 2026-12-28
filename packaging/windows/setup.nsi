@@ -236,10 +236,7 @@ Function un.GiveBack
     StrCpy $1 1
     ${If} $0 != ""
     ${AndIf} $0 != "none"
-      !insertmacro HasKey ${OWN} "$R1\$0" $1
-      ${If} $1 = 0
-        !insertmacro HasKey ${EVERYBODYS} "$R1\$0" $1
-      ${EndIf}
+      Call un.StillLeads
     ${EndIf}
     ${If} $1 = 1
       ; The verb is back already, so that only the value is left to be copied.
@@ -289,6 +286,38 @@ Function un.StillRuns
   ${IfNot} ${FileExists} $3
     StrCpy $1 0
   ${EndIf}
+FunctionEnd
+
+; Sets $1 to 1 when one of the verbs in $0, which is one or a list, is there still in the key $R1.
+Function un.StillLeads
+  StrCpy $1 0
+  StrCpy $4 $0
+  ; All of it first, for a name may have a space in it.
+  StrCpy $5 $0
+  ${Do}
+    ${If} $5 != ""
+      !insertmacro HasKey ${OWN} "$R1\$5" $1
+      ${If} $1 = 0
+        !insertmacro HasKey ${EVERYBODYS} "$R1\$5" $1
+      ${EndIf}
+    ${EndIf}
+    ${If} $1 = 1
+    ${OrIf} $4 == ""
+      Return
+    ${EndIf}
+    ; The next one, off what is left of the list.
+    StrCpy $5 ""
+    ${Do}
+      StrCpy $3 $4 1
+      StrCpy $4 $4 "" 1
+      ${If} $3 == ","
+      ${OrIf} $3 == " "
+      ${OrIf} $3 == ""
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $5 "$5$3"
+    ${Loop}
+  ${Loop}
 FunctionEnd
 
 ; Has folders open in what opened them before Maia. Where that cannot be, Maia stays.

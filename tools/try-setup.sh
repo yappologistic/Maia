@@ -170,7 +170,8 @@ echo "installed, updated and removed without a trace"
 
 # Folders, drives and Win+E in Maia: what is written for it, and that all of it goes away again.
 classes='HKCU\Software\Classes'
-new_window="$classes\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\\shell\\opennewwindow"
+explorer="$classes\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}"
+new_window="$explorer\\shell\\opennewwindow"
 program=$(cygpath -w "$folder")\\maia.exe
 
 # What the value without a name of the key $1 holds.
@@ -213,6 +214,28 @@ is_as_before() {
   if reg query 'HKCU\Software\io.github.yappologistic.Maia' > "$work/kept" 2>&1; then
     echo "$1 left what was kept" >&2; exit 1
   fi
+}
+
+# What decides now what opens folders.
+openers() {
+  for key in "$classes\\Directory" "$classes\\Drive" "$explorer"; do keys "$key" /s; done
+}
+
+# Turns it on and gives everything back, by Maia and by the uninstaller. What is there now, which is
+# $1, has to be there again.
+comes_back() {
+  openers > "$work/theirs"
+  for way in maia uninstaller; do
+    "$setup" /S
+    "$folder/maia.exe" --set-default
+    is_on
+    if [ "$way" = maia ]; then
+      "$folder/maia.exe" --unset-default
+      openers | diff "$work/theirs" - || { echo "$way lost $1" >&2; exit 1; }
+    fi
+    uninstall "$folder/uninstall.exe"
+    openers | diff "$work/theirs" - || { echo "$way lost $1" >&2; exit 1; }
+  done
 }
 
 # A program that is not the installed one cannot do it.
@@ -261,20 +284,20 @@ echo broken > "$folder/maia.exe"
 uninstall "$folder/uninstall.exe"
 is_as_before "the uninstaller"
 
+# A list of verbs, of which Windows takes the first that is there, comes back.
+reg add "$classes\\Directory\\shell" /ve /d 'theirs,open' /f
+reg add "$classes\\Directory\\shell\\theirs\\command" /ve /d 'theirs.exe "%1"' /f
+reg add "$classes\\Drive\\shell" /ve /d 'missing theirs' /f
+reg add "$classes\\Drive\\shell\\theirs\\command" /ve /d 'theirs.exe "%1"' /f
+comes_back "a list of verbs"
+reg delete "$classes\\Directory" /f
+reg delete "$classes\\Drive" /f
+
 # What was there before comes back with the kind that it had, and what came after Maia stays.
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
 reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f
 reg add "$classes\\Directory\\shell\\Other\\command" /ve /d 'other.exe "%1"' /f
-keys "$classes\\Directory" /s > "$work/theirs"
-for way in maia uninstaller; do
-  "$setup" /S
-  "$folder/maia.exe" --set-default
-  is_on
-  [ "$way" = uninstaller ] || "$folder/maia.exe" --unset-default
-  uninstall "$folder/uninstall.exe"
-  keys "$classes\\Directory" /s > "$work/theirs-now"
-  diff "$work/theirs" "$work/theirs-now"
-done
+comes_back "a verb of the same name"
 "$setup" /S
 "$folder/maia.exe" --set-default
 reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f

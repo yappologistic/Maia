@@ -168,7 +168,8 @@ fn key(rest: &str) -> String {
 }
 
 /// What a computer may have there before: nothing, a verb of another program beside, a file
-/// manager with a verb of its own name, and one that has the same verb as Maia.
+/// manager with a verb of its own name, one that has the same verb as Maia, and one that names a
+/// list of verbs of which not all are there.
 fn befores() -> Vec<Hand> {
     let bare = Hand::default();
     bare.put(r"Software\Classes\.txt", "", text("txtfile"));
@@ -205,29 +206,34 @@ fn befores() -> Vec<Hand> {
     let keys = PLACES[2].command();
     same.put(&keys, "", text("theirs.exe"));
     same.put(&keys, DELEGATE, text(""));
-    vec![bare, beside, named, same]
+    let listed = Hand::default();
+    listed.put(&key(r"Directory\shell"), "", text("theirs,open"));
+    listed.put(&key(r"Drive\shell"), "", text("missing theirs"));
+    for verb in [r"Directory\shell\theirs", r"Drive\shell\theirs"] {
+        let command = key(&format!(r"{verb}\command"));
+        listed.put(&command, "", text("theirs.exe"));
+    }
+    vec![bare, beside, named, same, listed]
 }
 
 /// What a double click on `place` runs, or what the verb runs when a program asks for it by name.
 /// "Explorer" is what Windows takes when nothing is there.
 fn runs(hand: &Hand, place: &Place, by_name: bool) -> String {
     let shell = place.shell();
-    let leads = match hand.held(&shell, "") {
-        Some(Held::Text(leads)) if !leads.is_empty() => leads,
-        Some(Held::Other(leads)) => leads.split(',').next().unwrap().to_owned(),
-        _ => NOTHING.to_owned(),
+    let verbs = match hand.held(&shell, "") {
+        _ if by_name || !place.leads => place.verb.to_owned(),
+        Some(Held::Text(leads)) => leads,
+        Some(Held::Other(leads)) => leads.to_owned(),
+        _ => String::new(),
     };
-    let verb = if by_name || !place.leads {
-        place.verb.to_owned()
-    } else {
-        leads
-    };
-    let verb = format!(r"{shell}\{verb}");
-    if !hand.all.borrow().contains_key(&verb) {
-        let is_known = by_name || !place.leads || verb.ends_with(NOTHING);
-        assert!(is_known, "Windows takes any verb when {verb} is missing");
+    // Windows takes the first of them that is there.
+    let mut found = verbs.split([',', ' ']).map(|it| format!(r"{shell}\{it}"));
+    let found = found.find(|verb| !verb.ends_with('\\') && hand.all.borrow().contains_key(verb));
+    let Some(verb) = found else {
+        let is_known = by_name || !place.leads || ["", NOTHING].contains(&verbs.as_str());
+        assert!(is_known, "Windows takes any verb when {verbs} is missing");
         return "Explorer".into();
-    }
+    };
     let command = format!(r"{verb}\command");
     match hand.held(&command, DELEGATE) {
         Some(Held::Text(delegate)) if !delegate.is_empty() => return delegate,
