@@ -7,23 +7,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use maia_base::files::{holds, put_over, read_start, write_whole};
+use maia_base::files::{holds, put_over, read_start, save_json, write_whole};
 use maia_base::say;
 use maia_base::tool::Tools;
 
 use crate::mime::{Catalogue, FOLDER};
 use crate::place::{Folders, Session};
 use crate::program::{ICON, Program};
-use crate::sys::linux::manager;
+use crate::sys::linux::{keyfile, manager};
 use crate::sys::portal::Routing;
 use crate::sys::program::{is_same, is_writable};
-use crate::sys::programs::{current_default, set_default};
+use crate::sys::programs::{Said, current_default, give_back, said, set_default};
 
 /// The id of Maia's desktop entry.
 pub(crate) const ENTRY: &str = "io.github.yappologistic.Maia.desktop";
 
 /// What Maia calls itself, in its entry and to the desktop.
 const NAME: &str = "io.github.yappologistic.Maia";
+
+/// What is kept of the lists of defaults is some lines.
+const LONGEST: u64 = 1 << 20;
 
 /// Installs and uninstalls. Its methods write files and may ask the bus, so they are for a
 /// worker; what they give back is words for the person.
@@ -37,6 +40,8 @@ pub(crate) struct Installer {
     routing: Routing,
     /// Keeps the application that opened folders before Maia did.
     memory: PathBuf,
+    /// Keeps what the lists of defaults said before. Maia 0.8.0 and older know only `memory`.
+    lists: PathBuf,
 }
 
 impl Installer {
@@ -57,6 +62,7 @@ impl Installer {
             catalogue,
             routing,
             memory: data.join("previous-file-manager"),
+            lists: data.join("previous-file-manager.json"),
         }
     }
 
@@ -189,9 +195,9 @@ impl Installer {
         if !known {
             self.install()?;
         }
-        if let Some(before) = self.current().filter(|id| id != ENTRY) {
-            let kept = write_whole(&self.memory, before.as_bytes());
-            kept.map_err(|error| say::error(&error))?;
+        let before = self.current();
+        if before.as_deref() != Some(ENTRY) {
+            self.remember(before).map_err(|error| say::error(&error))?;
         }
         self.set(ENTRY)?;
         let bus = self.session.bus.as_deref();
@@ -213,21 +219,61 @@ impl Installer {
         Some((other.id.clone(), other.name.clone()))
     }
 
+    /// Keeps what opens folders now: the application, if the person chose one, and the words of
+    /// the lists.
+    fn remember(&self, application: Option<String>) -> io::Result<()> {
+        // None is empty, so that one of an earlier time does not come back.
+        write_whole(&self.memory, application.unwrap_or_default().as_bytes())?;
+        save_json(&self.lists, &said(&self.folders, &self.session, FOLDER))
+    }
+
+    /// Has the lists of defaults say again what they said before Maia, and `other` where that is
+    /// not known or names nothing that is installed.
+    fn give_back(&self, other: Option<&str>) -> Result<(), String> {
+        let before = read_start(&self.lists, LONGEST).unwrap_or_default();
+        let mut before: Vec<Said> = serde_json::from_slice(&before).unwrap_or_default();
+        let applications = self.catalogue.applications();
+        before.retain(|said| {
+            said.value.as_deref().is_none_or(|value| {
+                let ids = keyfile::list(value);
+                ids.first().is_none_or(|id| id != ENTRY)
+                    && ids.iter().any(|id| applications.get(id).is_some())
+            })
+        });
+        let what = (ENTRY, FOLDER);
+        let given = give_back(&self.folders, &self.session, what, &before, other);
+        given.map_err(|error| say::error(&error))?;
+        for memory in [&self.memory, &self.lists] {
+            let _ = fs::remove_file(memory);
+        }
+        self.catalogue.refresh();
+        Ok(())
+    }
+
     /// Has folders open in what opened them before Maia, or in another file manager.
     pub(crate) fn unset_default(&self) -> Result<String, String> {
-        let (id, name) = self.other().ok_or("No other file manager is installed")?;
-        self.set(&id)?;
+        let (other, name) = self.other().ok_or("No other file manager is installed")?;
+        self.give_back(Some(&other))?;
+        let opens = || {
+            let (types, applications) = (self.catalogue.types(), self.catalogue.applications());
+            let opens = applications.default_for(FOLDER, &types)?;
+            (opens.id != ENTRY).then(|| opens.name.clone())
+        };
+        let name = if let Some(name) = opens() {
+            name
+        } else {
+            // Nobody had chosen, and the desktop would take Maia from those there are.
+            self.set(&other)?;
+            name
+        };
         let _ = manager::set_service(&self.folders, self.session.bus.as_deref(), None);
         Ok(format!("{name} opens folders again"))
     }
 
     /// Takes away what [`Installer::install`] and the others put there. Settings stay.
     pub(crate) fn uninstall(&self) -> Result<String, String> {
-        if self.is_default()
-            && let Some((id, _)) = self.other()
-        {
-            self.set(&id)?;
-        }
+        let other = self.other().map(|(id, _)| id);
+        self.give_back(other.as_deref())?;
         let _ = manager::set_service(&self.folders, self.session.bus.as_deref(), None);
         if self.routing.has_traces() {
             let restored = self.routing.set(None);
@@ -244,7 +290,6 @@ impl Installer {
                 _ => {}
             }
         }
-        let _ = fs::remove_file(&self.memory);
         self.menus_changed();
         let said = "Maia uninstalled (settings were kept)";
         Ok(if program.is_some() {
@@ -343,7 +388,6 @@ fn place_icon(icons: &Path) -> io::Result<bool> {
 mod tests {
     use super::*;
     use crate::sys::linux::dbus::service;
-    use crate::sys::linux::keyfile;
     use crate::testing::{calls, folder, put, stand_in};
 
     /// An installer whose program is a copy of its own, with stand-in tools in `tools`.
@@ -414,7 +458,7 @@ mod tests {
         installer.set_default().unwrap();
         installer.routing.turn_on(&installed, true).unwrap();
         installer.uninstall().unwrap();
-        assert_eq!(installer.current().as_deref(), Some("files.desktop"));
+        assert_eq!(installer.current(), None, "nobody had chosen one");
         assert!(!installer.routing.has_traces());
         for gone in [installed, installer.entry(), icon(&installer.icons())] {
             assert!(!gone.exists(), "{}", gone.display());
@@ -482,6 +526,82 @@ mod tests {
         put(&system, entry(Path::new("/usr/bin/maia")).unwrap());
         installer.set_default().unwrap();
         assert!(!installer.entry().exists());
+    }
+
+    #[test]
+    fn the_lists_say_again_what_they_said_before() {
+        let at = folder("install-lists");
+        let mut installer = installer(&at);
+        installer.session.desktops = vec!["KDE".into()];
+        manager(&installer, "aaa.desktop", "First");
+        manager(&installer, "files.desktop", "Files");
+        let system = installer.folders.data_dirs[0].join("applications/mimeapps.list");
+        put(
+            &system,
+            "[Default Applications]\ninode/directory=files.desktop\n",
+        );
+        let common = installer.folders.config.join("mimeapps.list");
+        let own = installer.folders.config.join("kde-mimeapps.list");
+        let read = |path: &Path| fs::read_to_string(path).ok();
+
+        // Nobody had chosen: the desktop's own choice counts again, and no list is left.
+        installer.set_default().unwrap();
+        installer.set_default().unwrap();
+        assert!(installer.is_default());
+        let said = installer.unset_default().unwrap();
+        assert_eq!(said, "Files opens folders again");
+        assert_eq!((read(&common), read(&own)), (None, None));
+
+        // Each list had something else, and more than one application.
+        let texts = [
+            "[Default Applications]\ntext/plain=x.desktop\ninode/directory=files.desktop;aaa.desktop;\n",
+            "[Default Applications]\ninode/directory=aaa.desktop;\n",
+        ];
+        for uninstall in [false, true] {
+            put(&common, texts[0]);
+            put(&own, texts[1]);
+            installer.set_default().unwrap();
+            assert!(read(&common).unwrap().contains(ENTRY) && read(&own).unwrap().contains(ENTRY));
+            if uninstall {
+                installer.uninstall().unwrap();
+            } else {
+                installer.unset_default().unwrap();
+            }
+            assert_eq!(read(&common).as_deref(), Some(texts[0]));
+            assert_eq!(read(&own).as_deref(), Some(texts[1]));
+        }
+        assert!(!installer.memory.exists() && !installer.lists.exists());
+    }
+
+    #[test]
+    fn what_another_program_chose_since_stays() {
+        let at = folder("install-since");
+        let installer = installer(&at);
+        manager(&installer, "aaa.desktop", "First");
+        manager(&installer, "files.desktop", "Files");
+        installer.set("aaa.desktop").unwrap();
+        installer.set_default().unwrap();
+        installer.set("files.desktop").unwrap();
+        let said = installer.unset_default().unwrap();
+        assert_eq!(said, "Files opens folders again");
+        assert_eq!(installer.current().as_deref(), Some("files.desktop"));
+    }
+
+    #[test]
+    fn no_list_names_a_maia_that_is_gone() {
+        let at = folder("install-alone");
+        let installer = installer(&at);
+        let list = installer.folders.config.join("mimeapps.list");
+        let text = "[Default Applications]\ntext/plain=x.desktop;\n";
+        put(&list, text);
+        installer.set_default().unwrap();
+        installer.uninstall().unwrap();
+        assert_eq!(fs::read_to_string(&list).unwrap(), text);
+        // As Maia 0.8.0 left it, which kept no more than the application.
+        installer.set_default().unwrap();
+        fs::remove_file(&installer.lists).unwrap();
+        installer.uninstall().unwrap();
+        assert_eq!(fs::read_to_string(&list).unwrap(), text);
     }
 
     #[test]

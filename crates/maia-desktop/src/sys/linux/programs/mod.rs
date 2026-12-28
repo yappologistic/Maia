@@ -11,7 +11,7 @@ mod terminal;
 mod tests;
 
 pub use applications::{Applications, Catalogue};
-pub(crate) use defaults::{current_default, set_default};
+pub(crate) use defaults::{Said, current_default, give_back, said, set_default};
 pub use entry::Application;
 #[cfg(test)]
 pub(crate) use entry::Entry;
