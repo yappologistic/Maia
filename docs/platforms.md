@@ -92,7 +92,7 @@ double click until one of these is done.
 
 - Remove Maia in Settings > Apps, or run `%LOCALAPPDATA%\Programs\Maia\uninstall.exe`.
 - Or install it again.
-- Or unpack the `.zip` anywhere and run `maia --unset-default` there.
+- Or unpack the `.zip` anywhere, open a terminal in that folder and run `.\maia.exe --unset-default`.
 - Or, when the whole folder is gone, open PowerShell from the start menu and run this one line. It takes away
   only what still starts Maia, and Windows then opens folders the way it came:
 
