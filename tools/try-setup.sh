@@ -324,6 +324,14 @@ for way in maia uninstaller; do
 done
 reg delete "$classes\\Directory" /f
 
+# A program of 64 bits in System32 is there, though the uninstaller has 32 and would see another one.
+[ -f "$SYSTEMROOT/System32/smss.exe" ]
+[ ! -f "$SYSTEMROOT/SysWOW64/smss.exe" ]
+reg add "$classes\\Directory\\shell" /ve /d open /f
+reg add "$classes\\Directory\\shell\\open\\command" /ve /d "\"$SYSTEMROOT\\System32\\smss.exe\" \"%1\"" /f
+comes_back "a program in System32"
+reg delete "$classes\\Directory" /f
+
 # What stands beside the verb for Win+E is not Maia's to take away.
 for verb in none opennewwindow; do
   reg add "$explorer\\shell" /ve /d "$verb" /f

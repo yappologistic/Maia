@@ -343,9 +343,12 @@ Function un.StillRuns
   ${LoopUntil} $3 == '"'
   IntOp $2 $2 - 1
   StrCpy $3 $0 $2 1
+  ; This program has 32 bits, and Windows shows those another System32, in which most of them are not.
+  ${DisableX64FSRedirection}
   ${IfNot} ${FileExists} $3
     StrCpy $1 0
   ${EndIf}
+  ${EnableX64FSRedirection}
 FunctionEnd
 
 ; Sets $1 to 1 when what $0 names for a double click is there in the key $R1 and runs still, else to
