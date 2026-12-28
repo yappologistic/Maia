@@ -2,9 +2,12 @@
 # Installs Maia with its Windows installer, starts it, takes it away again, and fails when that
 # changed anything it should not have: what starts with Windows, file types, PATH, services, tasks,
 # Explorer's extensions, or a trace of Maia that is left. It fails as well when something of somebody
-# else's was overwritten or deleted on the way. For a computer that may be thrown away, in Git Bash.
+# else's was overwritten or deleted on the way. Then has folders open in Maia and gives them back, by
+# Maia, by the uninstaller and by hand as docs/platforms.md says it.
+# For a computer that may be thrown away, in Git Bash.
 # Usage: tools/try-setup.sh SETUP.EXE VERSION
 set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
 export MSYS2_ARG_CONV_EXCL='*'
 setup=$1; version=$2
 work=$(mktemp -d)
@@ -80,6 +83,13 @@ traces() {
 # The programs of this person. The key itself is made by Windows when a first one comes.
 installed() { keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall' | grep -F 'Uninstall\' || true; }
 
+# Takes Maia away with the uninstaller at $1, which goes on from a copy of itself.
+uninstall() {
+  "$1" /S
+  for _ in $(seq 60); do [ -f "$folder/uninstall.exe" ] || break; sleep 1; done
+  [ ! -f "$folder/uninstall.exe" ]
+}
+
 for place in "$folder" "$shortcut"; do
   [ ! -e "$place" ] || { echo "$place is there already: try this on another computer" >&2; exit 1; }
 done
@@ -133,9 +143,7 @@ wait "$holder"
 echo mine > "$folder/mine.txt"
 # Nor is one from the folder that the uninstaller was copied to.
 cp "$folder/uninstall.exe" "$other/"
-"$other/uninstall.exe" /S
-# The uninstaller goes on from a copy of itself.
-for _ in $(seq 60); do [ -f "$folder/uninstall.exe" ] || break; sleep 1; done
+uninstall "$other/uninstall.exe"
 [ "$(ls "$folder")" = mine.txt ]
 [ "$(cat "$other/LICENSE.txt")" = mine ]
 rm "$folder/mine.txt"
@@ -146,5 +154,137 @@ sensitive > "$work/after"; installed > "$work/apps-after"; traces > "$work/trace
 diff "$work/before" "$work/after"
 diff "$work/apps-before" "$work/apps-after"
 diff "$work/traces-before" "$work/traces-after"
-rm -rf "$work"
 echo "installed, updated and removed without a trace"
+
+# Folders, drives and Win+E in Maia: what is written for it, and that all of it goes away again.
+classes='HKCU\Software\Classes'
+new_window="$classes\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\\shell\\opennewwindow"
+program=$(cygpath -w "$folder")\\maia.exe
+
+# What the value without a name of the key $1 holds.
+holds() { reg query "$1" /ve | tr -d '\r' | sed -n 's/^.*    REG_[A-Z_]*    //p'; }
+
+# Puts a program in the place of Maia that only writes down how it was started.
+stand_in() {
+  rm "$folder/maia.exe"
+  OUT=$program NOTE=$(cygpath -w "$work/asked") powershell -NoProfile -Command '
+    $code = "class P { static void Main() { System.IO.File.WriteAllText(@`"" + $env:NOTE + "`", System.Environment.CommandLine); } }"
+    Add-Type -TypeDefinition $code -OutputAssembly $env:OUT -OutputType WindowsApplication'
+  [ -f "$folder/maia.exe" ]
+}
+
+# Has Windows open $1 as another program would, by the verb $2 or that of a double click, and says
+# what the stand-in was started with; nothing when it was not. Waits $3 seconds at most.
+asked() {
+  rm -f "$work/asked"
+  WHAT=$1 VERB=$2 powershell -NoProfile -Command '
+    if ($env:VERB) { Start-Process $env:WHAT -Verb $env:VERB } else { Start-Process $env:WHAT }'
+  for _ in $(seq "$3"); do [ ! -s "$work/asked" ] || break; sleep 1; done
+  if [ -f "$work/asked" ]; then cat "$work/asked"; fi
+}
+
+# Fails unless $2, which is $1, is $3.
+same() { [ "$2" = "$3" ] || { printf '%s is "%s" and not "%s"\n' "$1" "$2" "$3" >&2; exit 1; }; }
+
+is_on() {
+  for kind in Directory Drive; do
+    same "the command of $kind" "$(holds "$classes\\$kind\\shell\\open\\command")" "\"$program\" \"%1\""
+    same "the verb of $kind" "$(holds "$classes\\$kind\\shell")" open
+  done
+  same "the command of Win+E" "$(holds "$new_window\\command")" "\"$program\""
+}
+
+# Compares with before; $1 says what was done.
+is_as_before() {
+  sensitive > "$work/now"
+  diff "$work/before" "$work/now" || { echo "$1 left something" >&2; exit 1; }
+  if reg query 'HKCU\Software\io.github.yappologistic.Maia' > "$work/kept" 2>&1; then
+    echo "$1 left what was kept" >&2; exit 1
+  fi
+}
+
+# A program that is not the installed one cannot do it.
+"$setup" /S
+cp "$folder/maia.exe" "$other/maia.exe"
+if "$other/maia.exe" --set-default; then echo "a copy took the folders" >&2; exit 1; fi
+is_as_before "a copy"
+
+"$folder/maia.exe" --set-default
+is_on
+"$folder/maia.exe" --set-default
+is_on
+# Over itself, as an update does, the choice stays.
+"$setup" /S
+is_on
+"$folder/maia.exe" --unset-default
+is_as_before "turning it off"
+
+# The top of a drive arrives whole: Windows gives it as "C:\", which programs read as C:".
+printf '@"%s" --which "C:\\"\r\n' "$program" > "$work/top.cmd"
+cmd /c "$(cygpath -w "$work/top.cmd")" | tr -d '\r' > "$work/top"
+head -n 1 "$work/top" | grep -qxF 'C:\' || { cat "$work/top" >&2; exit 1; }
+
+# What Windows does with it: folders and drives open in Maia, and the Recycle Bin does not.
+"$folder/maia.exe" --set-default
+stand_in
+mkdir "$work/a b"
+# With its long name, as the shell gives it on.
+place=$(cygpath -lw "$work/a b")
+for verb in '' open; do
+  same "what a folder starts" "$(asked "$place" "$verb" 30)" "\"$program\" \"$place\""
+  same "what a drive starts" "$(asked 'C:\' "$verb" 30)" "\"$program\" \"C:\\\""
+done
+same "what the Recycle Bin starts" "$(asked 'shell:RecycleBinFolder' '' 8)" ""
+same "what the Control Panel starts" "$(asked 'shell:ControlPanelFolder' '' 8)" ""
+# Not every computer without a person at it has a desktop that takes keys, so this only tells.
+rm -f "$work/asked"
+powershell -NoProfile -Command '
+  Add-Type -Namespace Try -Name Keys -MemberDefinition "[DllImport(`"user32.dll`")] public static extern void keybd_event(byte key, byte scan, int flags, System.IntPtr more);"
+  foreach ($key in @(0x5B, 0), @(0x45, 0), @(0x45, 2), @(0x5B, 2)) { [Try.Keys]::keybd_event($key[0], 0, $key[1], [IntPtr]::Zero) }'
+for _ in $(seq 10); do [ ! -s "$work/asked" ] || break; sleep 1; done
+if [ -s "$work/asked" ]; then echo "Win+E started: $(cat "$work/asked")"; else echo "Win+E started nothing of Maia"; fi
+
+# Uninstalled while it is on, by an uninstaller that has no Maia which starts.
+echo broken > "$folder/maia.exe"
+uninstall "$folder/uninstall.exe"
+is_as_before "the uninstaller"
+
+# What was there before comes back with the kind that it had, and what came after Maia stays.
+reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
+reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f
+reg add "$classes\\Directory\\shell\\Other\\command" /ve /d 'other.exe "%1"' /f
+keys "$classes\\Directory" /s > "$work/theirs"
+for way in maia uninstaller; do
+  "$setup" /S
+  "$folder/maia.exe" --set-default
+  is_on
+  [ "$way" = uninstaller ] || "$folder/maia.exe" --unset-default
+  uninstall "$folder/uninstall.exe"
+  keys "$classes\\Directory" /s > "$work/theirs-now"
+  diff "$work/theirs" "$work/theirs-now"
+done
+"$setup" /S
+"$folder/maia.exe" --set-default
+reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f
+keys "$classes\\Directory" /s > "$work/theirs"
+uninstall "$folder/uninstall.exe"
+keys "$classes\\Directory" /s > "$work/theirs-now"
+diff "$work/theirs" "$work/theirs-now"
+if keys "$classes" /s | grep -iF "$program"; then echo "a command of Maia is left" >&2; exit 1; fi
+reg delete "$classes\\Directory" /f
+is_as_before "the uninstaller, beside another program,"
+
+# By hand, as docs/platforms.md says it, when Maia and its uninstaller are gone.
+"$setup" /S
+"$folder/maia.exe" --set-default
+awk '/^```powershell$/ { on = 1; next } /^```$/ { on = 0 } on' "$root/docs/platforms.md" > "$work/by-hand.ps1"
+[ -s "$work/by-hand.ps1" ]
+powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/by-hand.ps1")"
+if keys "$classes" /s | grep -iF "$program"; then echo "a command of Maia is left" >&2; exit 1; fi
+if reg query "$classes\\Directory\\shell" /ve 2> /dev/null | grep -q open; then exit 1; fi
+uninstall "$folder/uninstall.exe"
+is_as_before "the command by hand"
+traces > "$work/traces-after"
+diff "$work/traces-before" "$work/traces-after"
+rm -rf "$work"
+echo "folders opened in Maia and were given back"

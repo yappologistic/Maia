@@ -9,6 +9,10 @@
 ; somebody else put into the folder stays, and so do Maia's settings. Where another program of the
 ; same name has one of those places, nothing is installed.
 ;
+; Folders of other programs open in Maia only once the person turns that on in Maia, which writes it
+; to HKCU\Software\Classes. Installing over a Maia that has them leaves that as it is. The uninstaller
+; gives them back before it deletes anything, and does that by itself: Maia may not start any more.
+;
 ; tools/package-windows.sh gives VERSION, NUMBERS, SOURCE and OUTFILE.
 
 Unicode true
@@ -47,7 +51,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define MUI_WELCOMEPAGE_TEXT "Maia ${VERSION} is installed for you alone, into$\r$\n$INSTDIR$\r$\n$\r$\nNothing else on this computer is changed: no file types, nothing that starts with Windows, no administrator."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\maia.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Maia"
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Maia is removed from this computer. Your settings stay in case you come back, in$\r$\n$APPDATA\Maia and $LOCALAPPDATA\Maia. Delete those two yourself if you do not want them."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Maia is removed from this computer, and folders open as they did before it. Your settings stay in case you come back, in$\r$\n$APPDATA\Maia and $LOCALAPPDATA\Maia. Delete those two yourself if you do not want them."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -116,6 +120,195 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   Delete "$INSTDIR\maia.new"
   SetErrorLevel 2
   Abort "maia.exe is in use and could not be replaced. Close Maia and try again."
+!macroend
+
+; What opens folders for this person. crates/maia-desktop/src/sys/windows/openers.rs says what Maia
+; writes there and how it keeps what was there before; the two have to be changed together.
+!define KINDS "Software\Classes"
+!define KEPT "Software\io.github.yappologistic.Maia"
+; For the calls below: HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, and the rights to read and to write what
+; programs of 64 bits see. This one has 32, and Windows shows those another CLSID.
+!define OWN -2147483647
+!define EVERYBODYS -2147483646
+!define MAY_READ 0x20119
+!define MAY_WRITE 0x2011F
+
+; Sets `RESULT` to 1 when the key is there, else to 0.
+!macro HasKey ROOT KEY RESULT
+  System::Call 'advapi32::RegOpenKeyExW(p ${ROOT}, w "${KEY}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  StrCpy ${RESULT} 0
+  ${If} $9 = 0
+    System::Call 'advapi32::RegCloseKey(p r8)'
+    StrCpy ${RESULT} 1
+  ${EndIf}
+!macroend
+
+; Copies all that is in the key `FROM`, if it is there, to `TO`, with each value of the kind that it is.
+!macro CopyKey FROM TO
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FROM}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegCreateKeyExW(p ${OWN}, w "${TO}", i 0, p 0, i 0, i ${MAY_WRITE}, p 0, *p 0 r7, p 0) i .r9'
+    ${If} $9 = 0
+      System::Call 'advapi32::RegCopyTreeW(p r8, p 0, p r7)'
+      System::Call 'advapi32::RegCloseKey(p r7)'
+    ${EndIf}
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
+!macroend
+
+; Gives back which program opens `NAME`, as far as it is Maia's still: that is so where the verb
+; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`.
+!macro GiveBack NAME ABOVE VERB ARGUMENTS
+  StrCpy $R0 "${KEPT}\${NAME}"
+  StrCpy $R1 "${KINDS}\${ABOVE}"
+  StrCpy $R2 "${VERB}"
+  StrCpy $R3 '"$INSTDIR\maia.exe"${ARGUMENTS}'
+  Call un.GiveBack
+!macroend
+
+; Takes $R0, $R1, $R2 and $R3 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
+; Maia is still there.
+Function un.GiveBack
+  ReadRegDWORD $R4 HKCU "$R0" "Whole"
+  ; Whose verb is there: Maia's, somebody else's, or nobody's.
+  StrCpy $R5 "theirs"
+  ReadRegStr $0 HKCU "$R1\$R2\command" ""
+  ReadRegStr $1 HKCU "$R1\$R2\command" "DelegateExecute"
+  ${If} $0 == $R3
+  ${AndIf} $1 == ""
+    StrCpy $R5 "ours"
+  ${ElseIf} $R4 != 1
+    ; Nothing was changed there.
+    DeleteRegKey HKCU "$R0"
+    Return
+  ${Else}
+    !insertmacro HasKey ${OWN} "$R1\$R2" $1
+    ${If} $1 = 0
+      StrCpy $R5 "nobody's"
+    ${EndIf}
+  ${EndIf}
+  StrCpy $R9 1
+  DeleteRegKey HKCU "$R1\Maia.new"
+  DeleteRegKey HKCU "$R1\Maia.old"
+
+  ; Whether it was Maia that said what a double click does. "none" is what Windows itself has there.
+  StrCpy $R6 0
+  ReadRegStr $0 HKCU "$R1" ""
+  ${If} $0 == "none"
+    StrCpy $R6 1
+  ${ElseIf} $0 == $R2
+  ${AndIf} $R5 != "theirs"
+    StrCpy $R6 1
+  ${EndIf}
+
+  ${If} $R5 != "theirs"
+    ; First, while there is a verb: with the name of one that is missing Windows takes any other.
+    ${If} $R6 = 1
+      WriteRegStr HKCU "$R1" "" "none"
+    ${EndIf}
+    ${If} $R5 == "ours"
+      ; In one step, so that there is never a verb that runs nothing.
+      System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "$R1", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
+      ${If} $9 = 0
+        System::Call 'advapi32::RegRenameKey(p r8, w "$R2", w "Maia.old")'
+        System::Call 'advapi32::RegCloseKey(p r8)'
+      ${EndIf}
+      DeleteRegKey HKCU "$R1\Maia.old"
+      ; Where that could not be, it goes all the same.
+      DeleteRegKey HKCU "$R1\$R2"
+      ReadRegStr $0 HKCU "$R1\$R2\command" ""
+      ${If} $0 == $R3
+        StrCpy $R8 1
+        Return
+      ${EndIf}
+    ${EndIf}
+    ; One whose program was removed since would open nothing, where Explorer does.
+    ReadRegStr $0 HKCU "$R0\Before\$R2\command" ""
+    Call un.StillRuns
+    ${If} $1 = 1
+      !insertmacro CopyKey "$R0\Before\$R2" "$R1\$R2"
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $R6 = 1
+    DeleteRegValue HKCU "$R1" ""
+    ReadRegStr $0 HKCU "$R0\Before" ""
+    StrCpy $1 1
+    ${If} $0 != ""
+    ${AndIf} $0 != "none"
+      !insertmacro HasKey ${OWN} "$R1\$0" $1
+      ${If} $1 = 0
+        !insertmacro HasKey ${EVERYBODYS} "$R1\$0" $1
+      ${EndIf}
+    ${EndIf}
+    ${If} $1 = 1
+      ; The verb is back already, so that only the value is left to be copied.
+      DeleteRegKey HKCU "$R0\Before\$R2"
+      !insertmacro CopyKey "$R0\Before" "$R1"
+    ${EndIf}
+  ${EndIf}
+
+  ; The keys that were made for it, when nothing is in them. Where nobody knows, any that is empty.
+  ClearErrors
+  ReadRegDWORD $R4 HKCU "$R0" "Made"
+  ${If} ${Errors}
+    StrCpy $R4 9
+  ${EndIf}
+  ${DoWhile} $R4 > 0
+    ${If} $R1 == "${KINDS}"
+      ${ExitDo}
+    ${EndIf}
+    DeleteRegKey /ifnosubkeys /ifnovalues HKCU "$R1"
+    ${un.GetParent} "$R1" $R1
+    IntOp $R4 $R4 - 1
+  ${Loop}
+  DeleteRegKey HKCU "$R0"
+FunctionEnd
+
+; Sets $1 to 0 when the program of the command $0 is gone. That can be said only of a whole path in
+; quotes; for any other command it is 1.
+Function un.StillRuns
+  StrCpy $1 1
+  StrCpy $2 $0 1
+  StrCpy $3 $0 2 2
+  ${If} $2 != '"'
+  ${OrIf} $3 != ":\"
+    Return
+  ${EndIf}
+  StrCpy $2 1
+  ${Do}
+    IntOp $2 $2 + 1
+    StrCpy $3 $0 1 $2
+    ${If} $3 == "%"
+    ${OrIf} $3 == ""
+      Return
+    ${EndIf}
+  ${LoopUntil} $3 == '"'
+  IntOp $2 $2 - 1
+  StrCpy $3 $0 $2 1
+  ${IfNot} ${FileExists} $3
+    StrCpy $1 0
+  ${EndIf}
+FunctionEnd
+
+; Has folders open in what opened them before Maia. Where that cannot be, Maia stays.
+!macro GiveFoldersBack
+  StrCpy $R8 0
+  StrCpy $R9 0
+  SetRegView 64
+  !insertmacro GiveBack "Directory" "Directory\shell" "open" ' "%1"'
+  !insertmacro GiveBack "Drive" "Drive\shell" "open" ' "%1"'
+  !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" ""
+  DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${KEPT}"
+  SetRegView lastused
+  ${If} $R9 = 1
+    ; SHCNE_ASSOCCHANGED: Explorer asks anew what opens things.
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ${EndIf}
+  ${If} $R8 = 1
+    SetErrorLevel 2
+    Abort "Folders still open in Maia, as Windows did not let that be changed. Nothing was removed."
+  ${EndIf}
 !macroend
 
 Function .onInit
@@ -197,6 +390,8 @@ Section "Maia"
 SectionEnd
 
 Section "Uninstall"
+  ; First: a folder must never open in a program that is gone.
+  !insertmacro GiveFoldersBack
   Delete "$SMPROGRAMS\Maia.lnk"
   Delete "$INSTDIR\maia.exe"
   Delete "$INSTDIR\maia.new"

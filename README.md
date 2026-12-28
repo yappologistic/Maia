@@ -73,7 +73,8 @@ and ARM64:
 
 Maia is not signed with a paid certificate, so Windows and macOS ask before they start it the first time.
 [docs/platforms.md](docs/platforms.md) says how to answer, what Maia writes to a computer, how it is
-removed, and what differs between the systems.
+removed, and what differs between the systems. On Windows, folders of other programs open in Maia once you
+turn that on, and in Explorer again when you turn it off or remove Maia.
 
 Linux needs a Wayland or X11 desktop and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and
 later). Maia draws with Vulkan there, and by itself where there is none, such as in a virtual machine or
