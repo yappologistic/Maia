@@ -122,6 +122,11 @@ impl Replacement {
                 }
                 // There is none.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                // An access list of macOS keeps it in its place. It could get a second name, which
+                // nobody could take away again.
+                Err(error) if Errno::from_io_error(&error) == Some(Errno::ACCESS) => {
+                    return Err(error);
+                }
                 Err(error) => {
                     failed = Some(error);
                     continue;
@@ -371,6 +376,40 @@ mod tests {
             assert_eq!(getxattr(&path, "user.xdg.tags", &mut value[..]), Ok(4));
             assert!(value.starts_with(b"work"));
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_ban_on_deleting_is_kept_and_leaves_nothing_behind() {
+        let folder = Folder::new();
+        let path = folder.file("a.txt", "one\n");
+        let ask = |tool: &str, words: &[&str]| {
+            let tool = maia_base::tool::Tools::system().tool(tool).unwrap();
+            let answer = tool.args(words).args([&path]).run().unwrap();
+            assert!(answer.ok(), "{}", answer.complaint);
+            answer.text()
+        };
+        let text = || fs::read_to_string(&path).unwrap();
+        let new = |bytes| Replacement::write(&path, bytes, &[]).unwrap();
+
+        ask("chmod", &["+a", "nobody deny delete"]);
+        drop(new(b"two\n").put_in_place().unwrap());
+        assert_eq!(
+            (text(), folder.names()),
+            ("two\n".into(), vec!["a.txt".into()])
+        );
+        let list = ask("ls", &["-le"]);
+        assert!(list.contains("nobody deny delete"), "{list}");
+
+        ask("chmod", &["+a", "everyone deny delete"]);
+        assert!(new(b"three\n").put_in_place().is_err());
+        assert_eq!(
+            (text(), folder.names()),
+            ("two\n".into(), vec!["a.txt".into()])
+        );
+        let list = ask("ls", &["-le"]);
+        assert!(list.contains("everyone deny delete"), "{list}");
+        ask("chmod", &["-N"]);
     }
 
     #[test]
