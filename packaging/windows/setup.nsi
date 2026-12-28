@@ -132,8 +132,11 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define EVERYBODYS -2147483646
 !define MAY_READ 0x20119
 !define MAY_WRITE 0x2011F
-; ERROR_FILE_NOT_FOUND
+; ERROR_FILE_NOT_FOUND and ERROR_NO_MORE_ITEMS
 !define NOT_THERE 2
+!define NO_MORE 259
+; Room for the longest name that a value can have, with the nul at its end, in letters of two bytes.
+!define LONGEST_NAME 16384
 
 ; Sets `RESULT` to 0 when the key is not there, else to 1, also when that cannot be said.
 !macro HasKey ROOT KEY RESULT
@@ -148,13 +151,15 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 
 ; The next three set $9 to 0 when all of it was done.
 
-; Copies all that is in the key `FROM` to `TO`, with each value of the kind that it is.
+; Copies all that is in the key `FROM` to `TO`, with each value of the kind that it is. Who may do
+; what with the keys is not copied: RegCopyTree does that too, and is refused where a program may
+; write a key and not say that.
 !macro CopyKey FROM TO
   System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FROM}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
   ${If} $9 = 0
     System::Call 'advapi32::RegCreateKeyExW(p ${OWN}, w "${TO}", i 0, p 0, i 0, i ${MAY_WRITE}, p 0, *p 0 r7, p 0) i .r9'
     ${If} $9 = 0
-      System::Call 'advapi32::RegCopyTreeW(p r8, p 0, p r7) i .r9'
+      Call un.CopyAll
       System::Call 'advapi32::RegCloseKey(p r7)'
     ${EndIf}
     System::Call 'advapi32::RegCloseKey(p r8)'
@@ -206,6 +211,59 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
     Return
   ${EndIf}
 !macroend
+
+; Copies the values in the open key $8 and the keys below it to the open key $7, and sets $9 to 0 when
+; all of it was done. Names and values stay in memory, as NSIS cuts long texts.
+Function un.CopyAll
+  System::Call 'advapi32::RegQueryInfoKeyW(p r8, p 0, p 0, p 0, p 0, p 0, p 0, p 0, p 0, *i 0 r6, p 0, p 0) i .r9'
+  ${If} $9 <> 0
+    Return
+  ${EndIf}
+  IntOp $6 $6 + 1
+  System::Alloc $6
+  Pop $5
+  IntOp $4 ${LONGEST_NAME} * 2
+  System::Alloc $4
+  Pop $4
+  StrCpy $3 0
+  ${Do}
+    System::Call 'advapi32::RegEnumValueW(p r8, i r3, p r4, *i ${LONGEST_NAME}, p 0, *i 0 r2, p r5, *i r6 r1) i .r9'
+    ${If} $9 = 0
+      System::Call 'advapi32::RegSetValueExW(p r7, p r4, i 0, i r2, p r5, i r1) i .r9'
+    ${EndIf}
+    IntOp $3 $3 + 1
+  ${LoopUntil} $9 <> 0
+  ${If} $9 = ${NO_MORE}
+    StrCpy $3 0
+    ${Do}
+      System::Call 'advapi32::RegEnumKeyExW(p r8, i r3, p r4, *i ${LONGEST_NAME}, p 0, p 0, p 0, p 0) i .r9'
+      ${If} $9 = 0
+        System::Call 'advapi32::RegOpenKeyExW(p r8, p r4, i 0, i ${MAY_READ}, *p 0 r2) i .r9'
+        ${If} $9 = 0
+          System::Call 'advapi32::RegCreateKeyExW(p r7, p r4, i 0, p 0, i 0, i ${MAY_WRITE}, p 0, *p 0 r1, p 0) i .r9'
+          ${If} $9 = 0
+            ; The one for these two uses all of the same variables.
+            System::Store "S"
+            StrCpy $8 $2
+            StrCpy $7 $1
+            Call un.CopyAll
+            Push $9
+            System::Store "L"
+            Pop $9
+            System::Call 'advapi32::RegCloseKey(p r1)'
+          ${EndIf}
+          System::Call 'advapi32::RegCloseKey(p r2)'
+        ${EndIf}
+      ${EndIf}
+      IntOp $3 $3 + 1
+    ${LoopUntil} $9 <> 0
+  ${EndIf}
+  System::Free $4
+  System::Free $5
+  ${If} $9 = ${NO_MORE}
+    StrCpy $9 0
+  ${EndIf}
+FunctionEnd
 
 ; Gives back which program opens `NAME`, as far as it is Maia's still: that is so where the verb
 ; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`. `LEADS` is 1 where Maia made it the one for a

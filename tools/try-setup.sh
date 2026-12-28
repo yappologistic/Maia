@@ -349,7 +349,10 @@ reg delete "$explorer" /f
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
 reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f
 reg add "$classes\\Directory\\shell\\open\\ddeexec" /ve /d '[theirs]' /f
+reg add "$classes\\Directory\\shell\\open\\ddeexec\\topic" /v 'a name' /t REG_MULTI_SZ /d 'one\0two' /f
 reg add "$classes\\Directory\\shell\\Other\\command" /ve /d 'other.exe "%1"' /f
+reg add "$new_window" /v Icon /t REG_DWORD /d 5 /f
+reg add "$new_window\\command" /ve /d theirs.exe /f
 comes_back "a verb of the same name"
 
 # When what was kept cannot be copied back, Maia stays, and so does what was kept.
@@ -385,6 +388,7 @@ keys "$classes\\Directory" /s > "$work/theirs-now"
 diff "$work/theirs" "$work/theirs-now"
 if keys "$classes" /s | grep -iF "$program"; then echo "a command of Maia is left" >&2; exit 1; fi
 reg delete "$classes\\Directory" /f
+reg delete "$explorer" /f
 is_as_before "the uninstaller, beside another program,"
 
 # By hand, as docs/platforms.md says it, when Maia and its uninstaller are gone.

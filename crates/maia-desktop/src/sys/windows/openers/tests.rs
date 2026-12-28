@@ -91,7 +91,7 @@ impl Keys for &Hand {
     }
 
     fn text_everybody(&self, key: &str, name: &str) -> io::Result<Option<String>> {
-        assert!(name.is_empty());
+        assert_eq!(name, "");
         let verb = key.strip_suffix(r"\command").unwrap();
         let mut verbs = self.everybodys.iter();
         Ok(verbs.find(|it| it.0 == verb).map(|it| it.1.clone()))
