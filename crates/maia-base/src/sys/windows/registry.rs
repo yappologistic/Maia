@@ -12,8 +12,9 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERRO
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, KEY_READ, KEY_WRITE, REG_DWORD,
     REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
-    RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyW, RegDeleteTreeW, RegDeleteValueW, RegLoadAppKeyW,
-    RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegRenameKey, RegSetValueExW,
+    RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyW, RegDeleteTreeW, RegDeleteValueW, RegFlushKey,
+    RegLoadAppKeyW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegRenameKey,
+    RegSetValueExW,
 };
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use windows::core::{HSTRING, PCWSTR};
@@ -264,6 +265,16 @@ impl Registry {
         there(unsafe { RegDeleteKeyW(self.0.0, &HSTRING::from(key)) })?;
         Ok(true)
     }
+
+    /// Has all that was written to the file with `key` be on the disk, which the system does only
+    /// some seconds later otherwise. What belongs to a person is in more than one file.
+    pub fn flush(&self, key: &str) -> io::Result<()> {
+        if let Some(key) = self.open(key, KEY_READ)? {
+            // SAFETY: the key is open.
+            went(unsafe { RegFlushKey(key.0) })?;
+        }
+        Ok(())
+    }
 }
 
 /// Tells the desktop that other programs open things now, so that it asks anew.
@@ -343,7 +354,9 @@ mod tests {
         assert!(!it.remove_empty("A\\one").unwrap() && !it.remove_empty("A").unwrap());
         it.unset("A\\one", "").unwrap();
         assert!(it.remove_empty("A\\one").unwrap() && !it.has("A\\one").unwrap());
+        it.flush("A").unwrap();
         it.remove("A").unwrap();
+        it.flush("A").unwrap();
         it.remove("A").unwrap();
         it.remove("").unwrap();
         assert!(!it.has("A").unwrap());

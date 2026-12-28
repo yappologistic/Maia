@@ -23,6 +23,8 @@ type All = BTreeMap<String, BTreeMap<String, Held>>;
 #[derive(Debug, Default)]
 struct Hand {
     all: RefCell<All>,
+    /// What of them is on the disk.
+    on_disk: RefCell<All>,
     /// Verbs that are there for everybody, each with its command.
     everybodys: Vec<(String, String)>,
     /// Programs that are no longer there.
@@ -51,6 +53,27 @@ impl Hand {
             all.entry(key.get(..end).unwrap().to_owned()).or_default();
         }
         all.get_mut(key).unwrap().insert(name.to_owned(), held);
+    }
+
+    /// These keys, all of them on the disk.
+    fn of(all: &All) -> Self {
+        Self {
+            all: RefCell::new(all.clone()),
+            on_disk: RefCell::new(all.clone()),
+            ..Self::default()
+        }
+    }
+
+    /// What is left when the power goes while the file with `key` is as it is on the disk, and the
+    /// other one was written since. Windows has the kinds of things in a file of their own.
+    fn without_power(&self, key: &str) -> All {
+        let is_lost = |path: &str| below(path, KINDS).is_some() == below(key, KINDS).is_some();
+        let (all, on_disk) = (self.all.borrow(), self.on_disk.borrow());
+        let kept = all.iter().filter(|(path, _)| !is_lost(path));
+        let lost = on_disk.iter().filter(|(path, _)| is_lost(path));
+        let both = kept.chain(lost);
+        both.map(|(path, values)| (path.clone(), values.clone()))
+            .collect()
     }
 
     fn held(&self, key: &str, name: &str) -> Option<Held> {
@@ -155,6 +178,20 @@ impl Keys for &Hand {
             self.change(|all| all.remove(path))?;
         }
         Ok(())
+    }
+
+    fn flush(&self, key: &str) {
+        // Killed, a program does nothing any more.
+        if self.left.get() != Some(0) {
+            let other = if below(key, KINDS).is_some() {
+                KEPT
+            } else {
+                KINDS
+            };
+            // The other file stays as it was there.
+            let now = self.without_power(other);
+            *self.on_disk.borrow_mut() = now;
+        }
     }
 
     fn remove_empty(&self, key: &str) -> io::Result<bool> {
@@ -298,6 +335,50 @@ fn everything_is_as_it_was_after_it_was_given_back() {
     }
 }
 
+/// Fails when a folder, a drive or the keys run nothing or what nobody put there.
+fn all_open(hand: &Hand, label: &str) {
+    for place in &PLACES {
+        for by_name in [false, true] {
+            let runs = runs(hand, place, by_name);
+            let known = ["Explorer", "theirs.exe", "{their own}"];
+            let known = known.contains(&runs.as_str()) || runs.contains(MAIA);
+            assert!(known, "{label}: {runs}");
+        }
+    }
+}
+
+#[test]
+fn wherever_the_power_goes_folders_open_and_all_can_be_given_back() {
+    for (at, before) in befores().iter().enumerate() {
+        let before = before.all.borrow().clone();
+        let taken = Hand::of(&before);
+        Openers::new(&taken, MAIA).take().unwrap();
+        let taken = taken.all.borrow().clone();
+        for (takes, start) in [(true, &before), (false, &taken)] {
+            for steps in 0.. {
+                let hand = Hand::of(start);
+                hand.left.set(Some(steps));
+                let openers = Openers::new(&hand, MAIA);
+                let done = if takes {
+                    openers.take()
+                } else {
+                    openers.give_back()
+                };
+                for lost in [KINDS, KEPT] {
+                    let label = format!("computer {at}, takes: {takes}, {steps} steps, {lost}");
+                    let left = Hand::of(&hand.without_power(lost));
+                    all_open(&left, &label);
+                    Openers::new(&left, MAIA).give_back().unwrap();
+                    assert_eq!(*left.all.borrow(), before, "{label}");
+                }
+                if done.is_ok() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn wherever_it_is_cut_off_folders_open_and_all_can_be_given_back() {
     for (at, whole) in befores().into_iter().enumerate() {
@@ -318,14 +399,7 @@ fn wherever_it_is_cut_off_folders_open_and_all_can_be_given_back() {
                 };
                 hand.left.set(None);
                 let label = format!("computer {at}, takes: {takes}, {steps} steps");
-                for place in &PLACES {
-                    for by_name in [false, true] {
-                        let runs = runs(&hand, place, by_name);
-                        let known = ["Explorer", "theirs.exe", "{their own}"];
-                        let known = known.contains(&runs.as_str()) || runs.contains(MAIA);
-                        assert!(known, "{label}: {runs}");
-                    }
-                }
+                all_open(&hand, &label);
                 // Whoever goes on from there comes to the same end.
                 let copy = Hand::default();
                 copy.all.borrow_mut().clone_from(&hand.all.borrow());

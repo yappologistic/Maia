@@ -17,6 +17,9 @@
 //! Every write leaves folders that open. Maia's verb is made whole under another name and gets its
 //! own in one step, and only then is it the one for a double click; the way back is the other way
 //! round. What is kept is complete before anything is changed.
+//!
+//! Windows has what is kept in one file and the kinds in another, and writes each when it likes. So
+//! what the next step relies on is sent to the disk first, for the power may go at any time.
 
 use std::io;
 
@@ -109,6 +112,9 @@ pub(crate) trait Keys {
     fn remove(&self, key: &str) -> io::Result<()>;
     /// Takes a key away when nothing is in it; whether it is gone.
     fn remove_empty(&self, key: &str) -> io::Result<bool>;
+    /// Has what was written be on the disk, as far as the system can say: this key and all others
+    /// that it has in the same file. What is in another file may be older then.
+    fn flush(&self, key: &str);
 }
 
 /// Has Maia at `program` open folders, and undoes that.
@@ -226,6 +232,7 @@ impl<K: Keys> Openers<K> {
                 break;
             }
         }
+        self.keys.flush(KINDS);
         self.keys.remove(&place.kept())
     }
 
@@ -309,7 +316,9 @@ impl<K: Keys> Openers<K> {
         if place.leads {
             self.keys.copy_value(&place.shell(), &before)?;
         }
-        self.keys.set_number(&kept, WHOLE, 1)
+        self.keys.set_number(&kept, WHOLE, 1)?;
+        self.keys.flush(&kept);
+        Ok(())
     }
 }
 

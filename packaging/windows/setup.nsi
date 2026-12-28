@@ -319,6 +319,13 @@ Function un.GiveBack
     ${un.GetParent} "$R1" $R1
     IntOp $R4 $R4 - 1
   ${Loop}
+  ; Windows has the kinds in another file than what was kept and writes each when it likes. They have
+  ; to be on the disk before that and Maia are deleted, for the power may go at any time.
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${KINDS}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegFlushKey(p r8)'
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
   DeleteRegKey HKCU "$R0"
 FunctionEnd
 
