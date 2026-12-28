@@ -23,6 +23,10 @@ type All = BTreeMap<String, BTreeMap<String, Held>>;
 #[derive(Debug, Default)]
 struct Hand {
     all: RefCell<All>,
+    /// What of them is on the disk.
+    on_disk: RefCell<All>,
+    /// Verbs that are there for everybody, each with its command.
+    everybodys: Vec<(String, String)>,
     /// Programs that are no longer there.
     gone: Vec<&'static str>,
     left: Cell<Option<usize>>,
@@ -51,6 +55,27 @@ impl Hand {
         all.get_mut(key).unwrap().insert(name.to_owned(), held);
     }
 
+    /// These keys, all of them on the disk.
+    fn of(all: &All) -> Self {
+        Self {
+            all: RefCell::new(all.clone()),
+            on_disk: RefCell::new(all.clone()),
+            ..Self::default()
+        }
+    }
+
+    /// What is left when the power goes while the file with `key` is as it is on the disk, and the
+    /// other one was written since. Windows has the kinds of things in a file of their own.
+    fn without_power(&self, key: &str) -> All {
+        let is_lost = |path: &str| below(path, KINDS).is_some() == below(key, KINDS).is_some();
+        let (all, on_disk) = (self.all.borrow(), self.on_disk.borrow());
+        let kept = all.iter().filter(|(path, _)| !is_lost(path));
+        let lost = on_disk.iter().filter(|(path, _)| is_lost(path));
+        let both = kept.chain(lost);
+        both.map(|(path, values)| (path.clone(), values.clone()))
+            .collect()
+    }
+
     fn held(&self, key: &str, name: &str) -> Option<Held> {
         self.all.borrow().get(key)?.get(name).cloned()
     }
@@ -61,8 +86,15 @@ impl Keys for &Hand {
         Ok(self.all.borrow().contains_key(key))
     }
 
-    fn has_everybody(&self, _: &str) -> io::Result<bool> {
-        Ok(false)
+    fn has_everybody(&self, key: &str) -> io::Result<bool> {
+        Ok(self.everybodys.iter().any(|(verb, _)| verb == key))
+    }
+
+    fn text_everybody(&self, key: &str, name: &str) -> io::Result<Option<String>> {
+        assert_eq!(name, "");
+        let verb = key.strip_suffix(r"\command").unwrap();
+        let mut verbs = self.everybodys.iter();
+        Ok(verbs.find(|it| it.0 == verb).map(|it| it.1.clone()))
     }
 
     fn is_file(&self, path: &str) -> bool {
@@ -148,6 +180,20 @@ impl Keys for &Hand {
         Ok(())
     }
 
+    fn flush(&self, key: &str) {
+        // Killed, a program does nothing any more.
+        if self.left.get() != Some(0) {
+            let other = if below(key, KINDS).is_some() {
+                KEPT
+            } else {
+                KINDS
+            };
+            // The other file stays as it was there.
+            let now = self.without_power(other);
+            *self.on_disk.borrow_mut() = now;
+        }
+    }
+
     fn remove_empty(&self, key: &str) -> io::Result<bool> {
         let all = self.all.borrow().clone();
         let is_empty = all.get(key).is_none_or(BTreeMap::is_empty)
@@ -168,7 +214,8 @@ fn key(rest: &str) -> String {
 }
 
 /// What a computer may have there before: nothing, a verb of another program beside, a file
-/// manager with a verb of its own name, and one that has the same verb as Maia.
+/// manager with a verb of its own name, one that has the same verb as Maia, and one that names a
+/// list of verbs of which not all are there.
 fn befores() -> Vec<Hand> {
     let bare = Hand::default();
     bare.put(r"Software\Classes\.txt", "", text("txtfile"));
@@ -205,29 +252,37 @@ fn befores() -> Vec<Hand> {
     let keys = PLACES[2].command();
     same.put(&keys, "", text("theirs.exe"));
     same.put(&keys, DELEGATE, text(""));
-    vec![bare, beside, named, same]
+    // Maia does not say which verb leads there, so what somebody else said stays.
+    same.put(&PLACES[2].shell(), "", text("opennewwindow"));
+    let listed = Hand::default();
+    listed.put(&key(r"Directory\shell"), "", text("theirs,open"));
+    listed.put(&key(r"Drive\shell"), "", text("missing theirs"));
+    for verb in [r"Directory\shell\theirs", r"Drive\shell\theirs"] {
+        let command = key(&format!(r"{verb}\command"));
+        listed.put(&command, "", text("theirs.exe"));
+    }
+    listed.put(&PLACES[2].shell(), "", text(NOTHING));
+    vec![bare, beside, named, same, listed]
 }
 
 /// What a double click on `place` runs, or what the verb runs when a program asks for it by name.
 /// "Explorer" is what Windows takes when nothing is there.
 fn runs(hand: &Hand, place: &Place, by_name: bool) -> String {
     let shell = place.shell();
-    let leads = match hand.held(&shell, "") {
-        Some(Held::Text(leads)) if !leads.is_empty() => leads,
-        Some(Held::Other(leads)) => leads.split(',').next().unwrap().to_owned(),
-        _ => NOTHING.to_owned(),
+    let verbs = match hand.held(&shell, "") {
+        _ if by_name || !place.leads => place.verb.to_owned(),
+        Some(Held::Text(leads)) => leads,
+        Some(Held::Other(leads)) => leads.to_owned(),
+        _ => String::new(),
     };
-    let verb = if by_name || !place.leads {
-        place.verb.to_owned()
-    } else {
-        leads
-    };
-    let verb = format!(r"{shell}\{verb}");
-    if !hand.all.borrow().contains_key(&verb) {
-        let is_known = by_name || !place.leads || verb.ends_with(NOTHING);
-        assert!(is_known, "Windows takes any verb when {verb} is missing");
+    // Windows takes the first of them that is there.
+    let mut found = verbs.split([',', ' ']).map(|it| format!(r"{shell}\{it}"));
+    let found = found.find(|verb| !verb.ends_with('\\') && hand.all.borrow().contains_key(verb));
+    let Some(verb) = found else {
+        let is_known = by_name || !place.leads || ["", NOTHING].contains(&verbs.as_str());
+        assert!(is_known, "Windows takes any verb when {verbs} is missing");
         return "Explorer".into();
-    }
+    };
     let command = format!(r"{verb}\command");
     match hand.held(&command, DELEGATE) {
         Some(Held::Text(delegate)) if !delegate.is_empty() => return delegate,
@@ -280,6 +335,50 @@ fn everything_is_as_it_was_after_it_was_given_back() {
     }
 }
 
+/// Fails when a folder, a drive or the keys run nothing or what nobody put there.
+fn all_open(hand: &Hand, label: &str) {
+    for place in &PLACES {
+        for by_name in [false, true] {
+            let runs = runs(hand, place, by_name);
+            let known = ["Explorer", "theirs.exe", "{their own}"];
+            let known = known.contains(&runs.as_str()) || runs.contains(MAIA);
+            assert!(known, "{label}: {runs}");
+        }
+    }
+}
+
+#[test]
+fn wherever_the_power_goes_folders_open_and_all_can_be_given_back() {
+    for (at, before) in befores().iter().enumerate() {
+        let before = before.all.borrow().clone();
+        let taken = Hand::of(&before);
+        Openers::new(&taken, MAIA).take().unwrap();
+        let taken = taken.all.borrow().clone();
+        for (takes, start) in [(true, &before), (false, &taken)] {
+            for steps in 0.. {
+                let hand = Hand::of(start);
+                hand.left.set(Some(steps));
+                let openers = Openers::new(&hand, MAIA);
+                let done = if takes {
+                    openers.take()
+                } else {
+                    openers.give_back()
+                };
+                for lost in [KINDS, KEPT] {
+                    let label = format!("computer {at}, takes: {takes}, {steps} steps, {lost}");
+                    let left = Hand::of(&hand.without_power(lost));
+                    all_open(&left, &label);
+                    Openers::new(&left, MAIA).give_back().unwrap();
+                    assert_eq!(*left.all.borrow(), before, "{label}");
+                }
+                if done.is_ok() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn wherever_it_is_cut_off_folders_open_and_all_can_be_given_back() {
     for (at, whole) in befores().into_iter().enumerate() {
@@ -300,14 +399,7 @@ fn wherever_it_is_cut_off_folders_open_and_all_can_be_given_back() {
                 };
                 hand.left.set(None);
                 let label = format!("computer {at}, takes: {takes}, {steps} steps");
-                for place in &PLACES {
-                    for by_name in [false, true] {
-                        let runs = runs(&hand, place, by_name);
-                        let known = ["Explorer", "theirs.exe", "{their own}"];
-                        let known = known.contains(&runs.as_str()) || runs.contains(MAIA);
-                        assert!(known, "{label}: {runs}");
-                    }
-                }
+                all_open(&hand, &label);
                 // Whoever goes on from there comes to the same end.
                 let copy = Hand::default();
                 copy.all.borrow_mut().clone_from(&hand.all.borrow());
@@ -388,6 +480,63 @@ fn a_program_that_was_removed_meanwhile_does_not_come_back() {
     ] {
         assert_eq!(program_of(unsure), None, "{unsure}");
     }
+}
+
+#[test]
+fn a_double_click_never_runs_a_program_that_is_gone() {
+    const GONE: &str = r"C:\Files\files.exe";
+    let theirs = format!("\"{GONE}\" \"%1\"");
+    let (shell, verb) = (key(r"Directory\shell"), key(r"Directory\shell\theirs"));
+    // The name of the verb, whether everybody has it, and whether its program is gone.
+    for led in ["theirs", "theirs,other", "missing theirs other"] {
+        for is_everybodys in [false, true] {
+            for is_gone in [false, true] {
+                let mut hand = Hand::default();
+                hand.put(&shell, "", text(led));
+                hand.put(
+                    &key(r"Directory\shell\other\command"),
+                    "",
+                    text("other.exe"),
+                );
+                if is_everybodys {
+                    hand.everybodys = vec![(verb.clone(), theirs.clone())];
+                } else {
+                    hand.put(&format!(r"{verb}\command"), "", text(&theirs));
+                }
+                hand.gone = if is_gone { vec![GONE] } else { vec![] };
+                let openers = Openers::new(&hand, MAIA);
+                openers.take().unwrap();
+                openers.give_back().unwrap();
+                // Its verb is not Maia's to take away, so it must not be named any more.
+                let leads = (!is_gone).then(|| text(led));
+                let label = format!("{led}, everybody: {is_everybodys}, gone: {is_gone}");
+                assert_eq!(hand.held(&shell, ""), leads, "{label}");
+            }
+        }
+    }
+}
+
+#[test]
+fn any_maia_can_say_that_it_is_on_and_give_everything_back() {
+    let other = r"D:\Downloads\maia.exe";
+    for hand in befores() {
+        let before = hand.all.borrow().clone();
+        Openers::new(&hand, MAIA).take().unwrap();
+        let openers = Openers::new(&hand, other);
+        assert!(openers.is_on().unwrap());
+        openers.give_back().unwrap();
+        assert!(!openers.is_on().unwrap());
+        assert_eq!(*hand.all.borrow(), before);
+    }
+    // Where nothing was kept, no Maia did it, and another program may have the same name.
+    let hand = Hand::default();
+    let command = PLACES[0].command();
+    hand.put(&command, "", text(&format!("\"{MAIA}\" \"%1\"")));
+    let before = hand.all.borrow().clone();
+    let openers = Openers::new(&hand, other);
+    assert!(!openers.is_on().unwrap());
+    openers.give_back().unwrap();
+    assert_eq!(*hand.all.borrow(), before);
 }
 
 #[test]

@@ -132,42 +132,153 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define EVERYBODYS -2147483646
 !define MAY_READ 0x20119
 !define MAY_WRITE 0x2011F
+; ERROR_FILE_NOT_FOUND and ERROR_NO_MORE_ITEMS
+!define NOT_THERE 2
+!define NO_MORE 259
+; Room for the longest name that a value can have, with the nul at its end, in letters of two bytes.
+!define LONGEST_NAME 16384
 
-; Sets `RESULT` to 1 when the key is there, else to 0.
+; Sets `RESULT` to 0 when the key is not there, else to 1, also when that cannot be said.
 !macro HasKey ROOT KEY RESULT
   System::Call 'advapi32::RegOpenKeyExW(p ${ROOT}, w "${KEY}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
-  StrCpy ${RESULT} 0
+  StrCpy ${RESULT} 1
   ${If} $9 = 0
     System::Call 'advapi32::RegCloseKey(p r8)'
-    StrCpy ${RESULT} 1
+  ${ElseIf} $9 = ${NOT_THERE}
+    StrCpy ${RESULT} 0
   ${EndIf}
 !macroend
 
-; Copies all that is in the key `FROM`, if it is there, to `TO`, with each value of the kind that it is.
+; The next three set $9 to 0 when all of it was done.
+
+; Copies all that is in the key `FROM` to `TO`, with each value of the kind that it is. Who may do
+; what with the keys is not copied: RegCopyTree does that too, and is refused where a program may
+; write a key and not say that.
 !macro CopyKey FROM TO
   System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FROM}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
   ${If} $9 = 0
     System::Call 'advapi32::RegCreateKeyExW(p ${OWN}, w "${TO}", i 0, p 0, i 0, i ${MAY_WRITE}, p 0, *p 0 r7, p 0) i .r9'
     ${If} $9 = 0
-      System::Call 'advapi32::RegCopyTreeW(p r8, p 0, p r7)'
+      Call un.CopyAll
       System::Call 'advapi32::RegCloseKey(p r7)'
     ${EndIf}
     System::Call 'advapi32::RegCloseKey(p r8)'
   ${EndIf}
 !macroend
 
+; Has the value without a name of the key `TO` be as the one of `FROM`, of any kind, or not there. It
+; is written over the one that was there, so that it is one of the two at any time.
+!macro CopyValue FROM TO
+  StrCpy $6 0
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FROM}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegQueryValueExW(p r8, p 0, p 0, p 0, p 0, *i 0 r6) i .r9'
+    ${If} $9 = 0
+      ; Two more, for one that is empty gets no room at all.
+      IntOp $5 $6 + 2
+      System::Alloc $5
+      Pop $5
+      System::Call 'advapi32::RegQueryValueExW(p r8, p 0, p 0, *i 0 r4, p r5, *i r6 r6) i .r9'
+    ${EndIf}
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
+  ${If} $9 = 0
+    System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${TO}", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
+    ${If} $9 = 0
+      System::Call 'advapi32::RegSetValueExW(p r8, p 0, i 0, i r4, p r5, i r6) i .r9'
+      System::Call 'advapi32::RegCloseKey(p r8)'
+    ${EndIf}
+    System::Free $5
+  ${ElseIf} $9 = ${NOT_THERE}
+    DeleteRegValue HKCU "${TO}" ""
+    StrCpy $9 0
+  ${EndIf}
+!macroend
+
+; Gives the key `FROM`, which is in `FOLDER`, the name `TO` there, in one step.
+!macro RenameKey FOLDER FROM TO
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FOLDER}", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegRenameKey(p r8, w "${FROM}", w "${TO}") i .r9'
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
+!macroend
+
+; Goes back with Maia still there and with what was kept, when the last of these was not done.
+!macro OrStay
+  ${If} $9 <> 0
+    StrCpy $R8 1
+    Return
+  ${EndIf}
+!macroend
+
+; Copies the values in the open key $8 and the keys below it to the open key $7, and sets $9 to 0 when
+; all of it was done. Names and values stay in memory, as NSIS cuts long texts.
+Function un.CopyAll
+  System::Call 'advapi32::RegQueryInfoKeyW(p r8, p 0, p 0, p 0, p 0, p 0, p 0, p 0, p 0, *i 0 r6, p 0, p 0) i .r9'
+  ${If} $9 <> 0
+    Return
+  ${EndIf}
+  IntOp $6 $6 + 1
+  System::Alloc $6
+  Pop $5
+  IntOp $4 ${LONGEST_NAME} * 2
+  System::Alloc $4
+  Pop $4
+  StrCpy $3 0
+  ${Do}
+    System::Call 'advapi32::RegEnumValueW(p r8, i r3, p r4, *i ${LONGEST_NAME}, p 0, *i 0 r2, p r5, *i r6 r1) i .r9'
+    ${If} $9 = 0
+      System::Call 'advapi32::RegSetValueExW(p r7, p r4, i 0, i r2, p r5, i r1) i .r9'
+    ${EndIf}
+    IntOp $3 $3 + 1
+  ${LoopUntil} $9 <> 0
+  ${If} $9 = ${NO_MORE}
+    StrCpy $3 0
+    ${Do}
+      System::Call 'advapi32::RegEnumKeyExW(p r8, i r3, p r4, *i ${LONGEST_NAME}, p 0, p 0, p 0, p 0) i .r9'
+      ${If} $9 = 0
+        System::Call 'advapi32::RegOpenKeyExW(p r8, p r4, i 0, i ${MAY_READ}, *p 0 r2) i .r9'
+        ${If} $9 = 0
+          System::Call 'advapi32::RegCreateKeyExW(p r7, p r4, i 0, p 0, i 0, i ${MAY_WRITE}, p 0, *p 0 r1, p 0) i .r9'
+          ${If} $9 = 0
+            ; The one for these two uses all of the same variables.
+            System::Store "S"
+            StrCpy $8 $2
+            StrCpy $7 $1
+            Call un.CopyAll
+            Push $9
+            System::Store "L"
+            Pop $9
+            System::Call 'advapi32::RegCloseKey(p r1)'
+          ${EndIf}
+          System::Call 'advapi32::RegCloseKey(p r2)'
+        ${EndIf}
+      ${EndIf}
+      IntOp $3 $3 + 1
+    ${LoopUntil} $9 <> 0
+  ${EndIf}
+  System::Free $4
+  System::Free $5
+  ${If} $9 = ${NO_MORE}
+    StrCpy $9 0
+  ${EndIf}
+FunctionEnd
+
 ; Gives back which program opens `NAME`, as far as it is Maia's still: that is so where the verb
-; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`.
-!macro GiveBack NAME ABOVE VERB ARGUMENTS
+; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`. `LEADS` is 1 where Maia made it the one for a
+; double click.
+!macro GiveBack NAME ABOVE VERB LEADS ARGUMENTS
   StrCpy $R0 "${KEPT}\${NAME}"
   StrCpy $R1 "${KINDS}\${ABOVE}"
   StrCpy $R2 "${VERB}"
   StrCpy $R3 '"$INSTDIR\maia.exe"${ARGUMENTS}'
+  StrCpy $R7 ${LEADS}
   Call un.GiveBack
 !macroend
 
-; Takes $R0, $R1, $R2 and $R3 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
-; Maia is still there.
+; Takes $R0, $R1, $R2, $R3 and $R7 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
+; Maia is still there or not all was given back. What was kept is there then as well.
 Function un.GiveBack
   ReadRegDWORD $R4 HKCU "$R0" "Whole"
   ; Whose verb is there: Maia's, somebody else's, or nobody's.
@@ -194,7 +305,9 @@ Function un.GiveBack
   ; Whether it was Maia that said what a double click does. "none" is what Windows itself has there.
   StrCpy $R6 0
   ReadRegStr $0 HKCU "$R1" ""
-  ${If} $0 == "none"
+  ${If} $R7 = 0
+    ; Whatever it says, it is not from Maia.
+  ${ElseIf} $0 == "none"
     StrCpy $R6 1
   ${ElseIf} $0 == $R2
   ${AndIf} $R5 != "theirs"
@@ -204,47 +317,49 @@ Function un.GiveBack
   ${If} $R5 != "theirs"
     ; First, while there is a verb: with the name of one that is missing Windows takes any other.
     ${If} $R6 = 1
+      ClearErrors
       WriteRegStr HKCU "$R1" "" "none"
-    ${EndIf}
-    ${If} $R5 == "ours"
-      ; In one step, so that there is never a verb that runs nothing.
-      System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "$R1", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
-      ${If} $9 = 0
-        System::Call 'advapi32::RegRenameKey(p r8, w "$R2", w "Maia.old")'
-        System::Call 'advapi32::RegCloseKey(p r8)'
-      ${EndIf}
-      DeleteRegKey HKCU "$R1\Maia.old"
-      ; Where that could not be, it goes all the same.
-      DeleteRegKey HKCU "$R1\$R2"
-      ReadRegStr $0 HKCU "$R1\$R2\command" ""
-      ${If} $0 == $R3
+      ${If} ${Errors}
         StrCpy $R8 1
         Return
       ${EndIf}
     ${EndIf}
+    ; What was there is made whole under another name. Cut off in it, the next run starts again: half
+    ; a verb with the right name would look like somebody else's.
     ; One whose program was removed since would open nothing, where Explorer does.
     ReadRegStr $0 HKCU "$R0\Before\$R2\command" ""
     Call un.StillRuns
-    ${If} $1 = 1
-      !insertmacro CopyKey "$R0\Before\$R2" "$R1\$R2"
+    !insertmacro HasKey ${OWN} "$R0\Before\$R2" $0
+    ${If} $0 = 1
+    ${AndIf} $1 = 1
+      !insertmacro CopyKey "$R0\Before\$R2" "$R1\Maia.new"
+      !insertmacro OrStay
     ${EndIf}
+    ; Each in one step, so that there is never a verb that runs nothing.
+    ${If} $R5 == "ours"
+      !insertmacro RenameKey "$R1" "$R2" "Maia.old"
+      !insertmacro OrStay
+    ${EndIf}
+    !insertmacro HasKey ${OWN} "$R1\Maia.new" $0
+    ${If} $0 = 1
+      !insertmacro RenameKey "$R1" "Maia.new" "$R2"
+      !insertmacro OrStay
+    ${EndIf}
+    DeleteRegKey HKCU "$R1\Maia.old"
   ${EndIf}
 
   ${If} $R6 = 1
-    DeleteRegValue HKCU "$R1" ""
     ReadRegStr $0 HKCU "$R0\Before" ""
     StrCpy $1 1
     ${If} $0 != ""
     ${AndIf} $0 != "none"
-      !insertmacro HasKey ${OWN} "$R1\$0" $1
-      ${If} $1 = 0
-        !insertmacro HasKey ${EVERYBODYS} "$R1\$0" $1
-      ${EndIf}
+      Call un.StillLeads
     ${EndIf}
     ${If} $1 = 1
-      ; The verb is back already, so that only the value is left to be copied.
-      DeleteRegKey HKCU "$R0\Before\$R2"
-      !insertmacro CopyKey "$R0\Before" "$R1"
+      !insertmacro CopyValue "$R0\Before" "$R1"
+      !insertmacro OrStay
+    ${Else}
+      DeleteRegValue HKCU "$R1" ""
     ${EndIf}
   ${EndIf}
 
@@ -262,6 +377,13 @@ Function un.GiveBack
     ${un.GetParent} "$R1" $R1
     IntOp $R4 $R4 - 1
   ${Loop}
+  ; Windows has the kinds in another file than what was kept and writes each when it likes. They have
+  ; to be on the disk before that and Maia are deleted, for the power may go at any time.
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${KINDS}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegFlushKey(p r8)'
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
   DeleteRegKey HKCU "$R0"
 FunctionEnd
 
@@ -286,9 +408,52 @@ Function un.StillRuns
   ${LoopUntil} $3 == '"'
   IntOp $2 $2 - 1
   StrCpy $3 $0 $2 1
+  ; This program has 32 bits, and Windows shows those another System32, in which most of them are not.
+  ${DisableX64FSRedirection}
   ${IfNot} ${FileExists} $3
     StrCpy $1 0
   ${EndIf}
+  ${EnableX64FSRedirection}
+FunctionEnd
+
+; Sets $1 to 1 when what $0 names for a double click is there in the key $R1 and runs still, else to
+; 0. It is a verb or a list of them, of which Windows takes the first that it finds.
+Function un.StillLeads
+  StrCpy $1 0
+  StrCpy $4 $0
+  ; All of it first, for a name may have a space in it.
+  StrCpy $5 $0
+  ${Do}
+    ${If} $5 != ""
+      !insertmacro HasKey ${OWN} "$R1\$5" $1
+      ${If} $1 = 0
+        !insertmacro HasKey ${EVERYBODYS} "$R1\$5" $1
+      ${EndIf}
+    ${EndIf}
+    ${If} $1 = 1
+      ReadRegStr $0 HKCU "$R1\$5\command" ""
+      ${If} $0 == ""
+        ReadRegStr $0 HKLM "$R1\$5\command" ""
+      ${EndIf}
+      Call un.StillRuns
+      Return
+    ${EndIf}
+    ${If} $4 == ""
+      Return
+    ${EndIf}
+    ; The next one, off what is left of the list.
+    StrCpy $5 ""
+    ${Do}
+      StrCpy $3 $4 1
+      StrCpy $4 $4 "" 1
+      ${If} $3 == ","
+      ${OrIf} $3 == " "
+      ${OrIf} $3 == ""
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $5 "$5$3"
+    ${Loop}
+  ${Loop}
 FunctionEnd
 
 ; Has folders open in what opened them before Maia. Where that cannot be, Maia stays.
@@ -296,9 +461,9 @@ FunctionEnd
   StrCpy $R8 0
   StrCpy $R9 0
   SetRegView 64
-  !insertmacro GiveBack "Directory" "Directory\shell" "open" ' "%1"'
-  !insertmacro GiveBack "Drive" "Drive\shell" "open" ' "%1"'
-  !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" ""
+  !insertmacro GiveBack "Directory" "Directory\shell" "open" 1 ' "%1"'
+  !insertmacro GiveBack "Drive" "Drive\shell" "open" 1 ' "%1"'
+  !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" 0 ""
   DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${KEPT}"
   SetRegView lastused
   ${If} $R9 = 1
@@ -307,7 +472,7 @@ FunctionEnd
   ${EndIf}
   ${If} $R8 = 1
     SetErrorLevel 2
-    Abort "Folders still open in Maia, as Windows did not let that be changed. Nothing was removed."
+    Abort "Windows did not let folders be given back to what opened them before Maia. Nothing was removed. Try again."
   ${EndIf}
 !macroend
 

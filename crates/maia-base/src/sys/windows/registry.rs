@@ -8,20 +8,27 @@
 use std::io;
 use std::path::Path;
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, WIN32_ERROR,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, KEY_READ, KEY_WRITE, REG_DWORD,
     REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
-    RegCopyTreeW, RegCreateKeyExW, RegDeleteKeyW, RegDeleteTreeW, RegDeleteValueW, RegLoadAppKeyW,
-    RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegRenameKey, RegSetValueExW,
+    RegCreateKeyExW, RegDeleteKeyW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW,
+    RegFlushKey, RegLoadAppKeyW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegRenameKey,
+    RegSetValueExW,
 };
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 use crate::sys::system::wide;
 
 /// Longer values are not read: none that Maia looks at is.
 const LONGEST: u32 = 1 << 16;
+
+/// Room for the longest name that a value can have, with the nul at its end. Those of keys are
+/// shorter.
+const LONGEST_NAME: usize = 16_384;
 
 /// The keys below one that is open, which is closed with this.
 #[derive(Debug)]
@@ -43,6 +50,114 @@ impl Drop for Key {
         // as often as one likes.
         let _ = unsafe { RegCloseKey(self.0) };
     }
+}
+
+impl Key {
+    fn open(&self, key: &HSTRING, rights: REG_SAM_FLAGS) -> io::Result<Option<Self>> {
+        let mut open = HKEY::default();
+        // SAFETY: the text lives through the call, which sets `open` when it goes well.
+        let answer = unsafe { RegOpenKeyExW(self.0, key, None, rights, &raw mut open) };
+        Ok(there(answer)?.map(|()| Self(open)))
+    }
+
+    fn make(&self, key: &HSTRING) -> io::Result<Self> {
+        let mut open = HKEY::default();
+        // SAFETY: the text lives through the call, which sets `open` when it goes well.
+        went(unsafe {
+            RegCreateKeyExW(
+                self.0,
+                key,
+                None,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_READ | KEY_WRITE,
+                None,
+                &raw mut open,
+                None,
+            )
+        })?;
+        Ok(Self(open))
+    }
+
+    /// How long the longest value is, in bytes.
+    fn longest(&self) -> io::Result<u32> {
+        let mut longest = 0;
+        // SAFETY: the key is open, and the number lives through the call.
+        went(unsafe {
+            RegQueryInfoKeyW(
+                self.0,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(&raw mut longest),
+                None,
+                None,
+            )
+        })?;
+        Ok(longest)
+    }
+}
+
+/// Copies the values in `from` and the keys below it into `to`.
+fn copy_all(from: &Key, to: &Key) -> io::Result<()> {
+    // One that grows meanwhile is an error, and no value is ever cut short. There is room for one
+    // byte also when all are empty, as the system looks at where it is.
+    let mut bytes = vec![0; from.longest()? as usize + 1];
+    let mut name = vec![0; LONGEST_NAME];
+    for at in 0.. {
+        let (mut kind, mut units) = (0, LONGEST_NAME as u32);
+        let mut length = bytes.len() as u32;
+        // SAFETY: both lengths say how much room there is, and all of it lives through the call.
+        let answer = unsafe {
+            RegEnumValueW(
+                from.0,
+                at,
+                Some(PWSTR(name.as_mut_ptr())),
+                &raw mut units,
+                None,
+                Some(&raw mut kind),
+                Some(bytes.as_mut_ptr()),
+                Some(&raw mut length),
+            )
+        };
+        if answer == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        went(answer)?;
+        let name = HSTRING::from_wide(name.get(..units as usize).unwrap_or_default());
+        let value = bytes.get(..length as usize);
+        // SAFETY: the text and the bytes live through the call.
+        went(unsafe { RegSetValueExW(to.0, &name, None, REG_VALUE_TYPE(kind), value) })?;
+    }
+    for at in 0.. {
+        let mut units = LONGEST_NAME as u32;
+        // SAFETY: the length says how much room there is, and all of it lives through the call.
+        let answer = unsafe {
+            RegEnumKeyExW(
+                from.0,
+                at,
+                Some(PWSTR(name.as_mut_ptr())),
+                &raw mut units,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if answer == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        went(answer)?;
+        let name = HSTRING::from_wide(name.get(..units as usize).unwrap_or_default());
+        let below = from.open(&name, KEY_READ)?;
+        copy_all(&below.ok_or(io::ErrorKind::NotFound)?, &to.make(&name)?)?;
+    }
+    Ok(())
 }
 
 /// The answer of a call.
@@ -93,31 +208,12 @@ impl Registry {
     }
 
     fn open(&self, key: &str, rights: REG_SAM_FLAGS) -> io::Result<Option<Key>> {
-        let mut open = HKEY::default();
-        // SAFETY: the text lives through the call, which sets `open` when it goes well.
-        let answer =
-            unsafe { RegOpenKeyExW(self.0.0, &HSTRING::from(key), None, rights, &raw mut open) };
-        Ok(there(answer)?.map(|()| Key(open)))
+        self.0.open(&HSTRING::from(key), rights)
     }
 
     /// The key at `key`, made with those above it where they are missing.
     fn make(&self, key: &str) -> io::Result<Key> {
-        let mut open = HKEY::default();
-        // SAFETY: the text lives through the call, which sets `open` when it goes well.
-        went(unsafe {
-            RegCreateKeyExW(
-                self.0.0,
-                &HSTRING::from(key),
-                None,
-                PCWSTR::null(),
-                REG_OPTION_NON_VOLATILE,
-                KEY_READ | KEY_WRITE,
-                None,
-                &raw mut open,
-                None,
-            )
-        })?;
-        Ok(Key(open))
+        self.0.make(&HSTRING::from(key))
     }
 
     /// Whether there is a key at `key`.
@@ -172,8 +268,9 @@ impl Registry {
 
     fn set(&self, key: &str, name: &str, kind: REG_VALUE_TYPE, bytes: &[u8]) -> io::Result<()> {
         let key = self.make(key)?;
+        let bytes = (!bytes.is_empty()).then_some(bytes);
         // SAFETY: the text and the bytes live through the call.
-        went(unsafe { RegSetValueExW(key.0, &HSTRING::from(name), None, kind, Some(bytes)) })
+        went(unsafe { RegSetValueExW(key.0, &HSTRING::from(name), None, kind, bytes) })
     }
 
     /// Has the value `name` of `key` hold `text`. Keys that are missing are made.
@@ -206,12 +303,12 @@ impl Registry {
         Ok(())
     }
 
-    /// Copies all that is in `from` and below it into `to`, each value of the kind that it is.
+    /// Copies all that is in `from` and below it into `to`, each value of the kind that it is. Who
+    /// may do what with the keys is not copied: the system's own call does that too, and is refused
+    /// where the program may write a key and not say that.
     pub fn copy(&self, from: &str, to: &str) -> io::Result<()> {
         let from = self.open(from, KEY_READ)?.ok_or(io::ErrorKind::NotFound)?;
-        let to = self.make(to)?;
-        // SAFETY: both keys are open.
-        went(unsafe { RegCopyTreeW(from.0, PCWSTR::null(), to.0) })
+        copy_all(&from, &self.make(to)?)
     }
 
     /// Gives the key `from`, which is in `folder`, the name `to` there, with all that is below it
@@ -264,6 +361,16 @@ impl Registry {
         there(unsafe { RegDeleteKeyW(self.0.0, &HSTRING::from(key)) })?;
         Ok(true)
     }
+
+    /// Has all that was written to the file with `key` be on the disk, which the system does only
+    /// some seconds later otherwise. What belongs to a person is in more than one file.
+    pub fn flush(&self, key: &str) -> io::Result<()> {
+        if let Some(key) = self.open(key, KEY_READ)? {
+            // SAFETY: the key is open.
+            went(unsafe { RegFlushKey(key.0) })?;
+        }
+        Ok(())
+    }
 }
 
 /// Tells the desktop that other programs open things now, so that it asks anew.
@@ -312,7 +419,25 @@ mod tests {
         it.set("A\\open\\command", "", REG_EXPAND_SZ, &[37, 0, 0, 0])
             .unwrap();
         it.set("A", "", REG_VALUE_TYPE(3), &[1, 2, 3]).unwrap();
+        // More than one of each, one with nothing in it, and a long one.
+        it.set("A\\open", "Icon", REG_VALUE_TYPE(3), &[]).unwrap();
+        it.set("A\\open", "Long", REG_VALUE_TYPE(0), &[7; 5000])
+            .unwrap();
+        it.set_number("A\\open\\ddeexec\\topic", "\u{e9} b", 7)
+            .unwrap();
         it.copy("A\\open", "B\\open").unwrap();
+        for (key, name, whole) in [
+            ("B\\open", "Icon", (REG_VALUE_TYPE(3), vec![])),
+            ("B\\open", "Long", (REG_VALUE_TYPE(0), vec![7; 5000])),
+            (
+                "B\\open\\ddeexec\\topic",
+                "\u{e9} b",
+                (REG_DWORD, vec![7, 0, 0, 0]),
+            ),
+        ] {
+            assert_eq!(it.value(key, name).unwrap(), Some(whole), "{key} {name}");
+        }
+        assert_eq!(it.value("B\\open", "").unwrap(), None);
         it.copy_value("A", "B").unwrap();
         for (key, whole) in [
             ("B\\open\\command", (REG_EXPAND_SZ, vec![37, 0, 0, 0])),
@@ -343,7 +468,9 @@ mod tests {
         assert!(!it.remove_empty("A\\one").unwrap() && !it.remove_empty("A").unwrap());
         it.unset("A\\one", "").unwrap();
         assert!(it.remove_empty("A\\one").unwrap() && !it.has("A\\one").unwrap());
+        it.flush("A").unwrap();
         it.remove("A").unwrap();
+        it.flush("A").unwrap();
         it.remove("A").unwrap();
         it.remove("").unwrap();
         assert!(!it.has("A").unwrap());

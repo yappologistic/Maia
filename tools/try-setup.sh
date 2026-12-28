@@ -170,7 +170,8 @@ echo "installed, updated and removed without a trace"
 
 # Folders, drives and Win+E in Maia: what is written for it, and that all of it goes away again.
 classes='HKCU\Software\Classes'
-new_window="$classes\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\\shell\\opennewwindow"
+explorer="$classes\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}"
+new_window="$explorer\\shell\\opennewwindow"
 program=$(cygpath -w "$folder")\\maia.exe
 
 # What the value without a name of the key $1 holds.
@@ -215,6 +216,40 @@ is_as_before() {
   fi
 }
 
+# What decides now what opens folders.
+openers() {
+  for key in "$classes\\Directory" "$classes\\Drive" "$explorer"; do keys "$key" /s; done
+}
+
+# Turns it on and gives everything back, by Maia and by the uninstaller. What is there now, which is
+# $1, has to be there again.
+comes_back() {
+  openers > "$work/theirs"
+  for way in maia uninstaller; do
+    "$setup" /S
+    "$folder/maia.exe" --set-default
+    is_on
+    if [ "$way" = maia ]; then
+      "$folder/maia.exe" --unset-default
+      openers | diff "$work/theirs" - || { echo "$way lost $1" >&2; exit 1; }
+    fi
+    uninstall "$folder/uninstall.exe"
+    openers | diff "$work/theirs" - || { echo "$way lost $1" >&2; exit 1; }
+  done
+}
+
+# Has Windows refuse to read the key $1 of this person, when $2 is "deny", or allows it again.
+refuse() {
+  WHICH=$1 HOW=$2 powershell -NoProfile -Command '
+    $ErrorActionPreference = "Stop"
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($env:WHICH, "ReadWriteSubTree", "ReadPermissions, ChangePermissions")
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $rule = New-Object Security.AccessControl.RegistryAccessRule($me, "QueryValues", "Deny")
+    $access = $key.GetAccessControl("Access")
+    if ($env:HOW -eq "deny") { $access.AddAccessRule($rule) } else { [void] $access.RemoveAccessRule($rule) }
+    $key.SetAccessControl($access)'
+}
+
 # A program that is not the installed one cannot do it.
 "$setup" /S
 cp "$folder/maia.exe" "$other/maia.exe"
@@ -230,6 +265,12 @@ is_on
 is_on
 "$folder/maia.exe" --unset-default
 is_as_before "turning it off"
+# Any Maia turns it off, also when the installed one has lost its uninstaller.
+"$folder/maia.exe" --set-default
+rm "$folder/uninstall.exe"
+"$other/maia.exe" --unset-default
+is_as_before "turning it off with a copy"
+"$setup" /S
 
 # The top of a drive arrives whole: Windows gives it as "C:\", which programs read as C:".
 printf '@"%s" --which "C:\\"\r\n' "$program" > "$work/top.cmd"
@@ -261,20 +302,83 @@ echo broken > "$folder/maia.exe"
 uninstall "$folder/uninstall.exe"
 is_as_before "the uninstaller"
 
+# A list of verbs, of which Windows takes the first that is there, comes back.
+reg add "$classes\\Directory\\shell" /ve /d 'theirs,open' /f
+reg add "$classes\\Directory\\shell\\theirs\\command" /ve /d 'theirs.exe "%1"' /f
+reg add "$classes\\Drive\\shell" /ve /d 'missing theirs' /f
+reg add "$classes\\Drive\\shell\\theirs\\command" /ve /d 'theirs.exe "%1"' /f
+comes_back "a list of verbs"
+reg delete "$classes\\Directory" /f
+reg delete "$classes\\Drive" /f
+
+# What a double click did before is not named any more when its program was removed meanwhile, also
+# when that left its verb there.
+printf 'x' > "$work/gone.exe"
+reg add "$classes\\Directory\\shell" /ve /d 'theirs,open' /f
+reg add "$classes\\Directory\\shell\\theirs\\command" /ve /d "\"$(cygpath -w "$work/gone.exe")\" \"%1\"" /f
+comes_back "a program that is there"
+rm "$work/gone.exe"
+for way in maia uninstaller; do
+  reg add "$classes\\Directory\\shell" /ve /d 'theirs,open' /f
+  "$setup" /S
+  "$folder/maia.exe" --set-default
+  if [ "$way" = maia ]; then "$folder/maia.exe" --unset-default; fi
+  uninstall "$folder/uninstall.exe"
+  if holds "$classes\\Directory\\shell" | grep theirs; then
+    echo "a double click runs a program that is gone, after $way" >&2; exit 1
+  fi
+done
+reg delete "$classes\\Directory" /f
+
+# A program of 64 bits in System32 is there, though the uninstaller has 32 and would see another one.
+[ -f "$SYSTEMROOT/System32/smss.exe" ]
+[ ! -f "$SYSTEMROOT/SysWOW64/smss.exe" ]
+reg add "$classes\\Directory\\shell" /ve /d open /f
+reg add "$classes\\Directory\\shell\\open\\command" /ve /d "\"$SYSTEMROOT\\System32\\smss.exe\" \"%1\"" /f
+comes_back "a program in System32"
+reg delete "$classes\\Directory" /f
+
+# What stands beside the verb for Win+E is not Maia's to take away.
+for verb in none opennewwindow; do
+  reg add "$explorer\\shell" /ve /d "$verb" /f
+  comes_back "the verb of Explorer"
+done
+reg delete "$explorer" /f
+
 # What was there before comes back with the kind that it had, and what came after Maia stays.
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
 reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f
+reg add "$classes\\Directory\\shell\\open\\ddeexec" /ve /d '[theirs]' /f
+reg add "$classes\\Directory\\shell\\open\\ddeexec\\topic" /v 'a name' /t REG_MULTI_SZ /d 'one\0two' /f
 reg add "$classes\\Directory\\shell\\Other\\command" /ve /d 'other.exe "%1"' /f
-keys "$classes\\Directory" /s > "$work/theirs"
-for way in maia uninstaller; do
-  "$setup" /S
-  "$folder/maia.exe" --set-default
-  is_on
-  [ "$way" = uninstaller ] || "$folder/maia.exe" --unset-default
-  uninstall "$folder/uninstall.exe"
-  keys "$classes\\Directory" /s > "$work/theirs-now"
-  diff "$work/theirs" "$work/theirs-now"
-done
+reg add "$new_window" /v Icon /t REG_DWORD /d 5 /f
+reg add "$new_window\\command" /ve /d theirs.exe /f
+comes_back "a verb of the same name"
+
+# When what was kept cannot be copied back, Maia stays, and so does what was kept.
+"$setup" /S
+"$folder/maia.exe" --set-default
+kept='Software\io.github.yappologistic.Maia\Directory\Before\open\ddeexec'
+refuse "$kept" deny
+# In its place, not from a copy, so that its answer can be seen.
+answer=0
+"$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
+refuse "$kept" allow
+same "the answer of an uninstaller that cannot give back" "$answer" 2
+[ -f "$folder/maia.exe" ]
+same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
+uninstall "$folder/uninstall.exe"
+openers | diff "$work/theirs" -
+
+# Cut off while it copied that back, the next run starts it again.
+"$setup" /S
+"$folder/maia.exe" --set-default
+reg delete "$classes\\Directory\\shell\\open" /f
+reg add "$classes\\Directory\\shell" /ve /d none /f
+reg add "$classes\\Directory\\shell\\Maia.new" /v Icon /d half /f
+uninstall "$folder/uninstall.exe"
+openers | diff "$work/theirs" -
+
 "$setup" /S
 "$folder/maia.exe" --set-default
 reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f
@@ -284,6 +388,7 @@ keys "$classes\\Directory" /s > "$work/theirs-now"
 diff "$work/theirs" "$work/theirs-now"
 if keys "$classes" /s | grep -iF "$program"; then echo "a command of Maia is left" >&2; exit 1; fi
 reg delete "$classes\\Directory" /f
+reg delete "$explorer" /f
 is_as_before "the uninstaller, beside another program,"
 
 # By hand, as docs/platforms.md says it, when Maia and its uninstaller are gone.
