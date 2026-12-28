@@ -8,7 +8,7 @@ use maia_base::tool::{Tool, Tools};
 use maia_base::work;
 
 use super::backend::{Stop, program, serve, window};
-use super::routing::{missing, version_in};
+use super::routing::{Version, missing, version_in};
 use super::*;
 use crate::place::{Folders, Session};
 use crate::portal::{Answer, Choice, Ending, Filter, Mode, Pick, Rule};
@@ -53,6 +53,10 @@ fn from_hex(text: &str) -> Vec<u8> {
 fn pair(a: &str, b: &str) -> (String, String) {
     (a.into(), b.into())
 }
+
+/// Portals that differ in how they read `portals.conf`.
+const OLD: Option<Version> = Some((1, 18, 4));
+const NEW: Option<Version> = Some((1, 21, 1));
 
 #[test]
 fn a_real_request_is_read() {
@@ -285,7 +289,7 @@ fn routing_is_put_in_and_taken_out_again() {
 
     // Nothing of the person's: a file for this desktop, copied from the desktop's.
     assert!(!routing.is_on() && !routing.has_traces());
-    routing.turn_on(maia, false).unwrap();
+    routing.turn_on(maia, OLD).unwrap();
     let copied = "[preferred]\ndefault=hyprland;gtk\n";
     assert_eq!(read("hyprland-portals.conf"), format!("{copied}{line}"));
     assert!(routing.portal_file().is_file() && routing.is_on());
@@ -295,15 +299,15 @@ fn routing_is_put_in_and_taken_out_again() {
         routing.portal_file().display()
     );
     assert!(started.ends_with(&words), "{started}");
-    routing.turn_on(maia, false).unwrap();
+    routing.turn_on(maia, OLD).unwrap();
     routing.turn_off().unwrap();
     assert!(!own.join("hyprland-portals.conf").exists() && !routing.has_traces());
 
     // A file of the person's, with another dialog chosen: that one again after.
     let theirs = "[preferred]\n# mine\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=kde\n";
     put(&own.join("portals.conf"), theirs);
-    routing.turn_on(maia, false).unwrap();
-    routing.turn_on(maia, false).unwrap();
+    routing.turn_on(maia, OLD).unwrap();
+    routing.turn_on(maia, OLD).unwrap();
     assert!(
         !own.join("hyprland-portals.conf").exists(),
         "the one that is read now"
@@ -316,7 +320,7 @@ fn routing_is_put_in_and_taken_out_again() {
 
     // One that Maia made and the person changed since is theirs: only the line goes.
     fs::remove_file(own.join("portals.conf")).unwrap();
-    routing.turn_on(maia, false).unwrap();
+    routing.turn_on(maia, OLD).unwrap();
     let changed = read("hyprland-portals.conf") + "x=1\n";
     put(&own.join("hyprland-portals.conf"), &changed);
     routing.turn_off().unwrap();
@@ -324,7 +328,7 @@ fn routing_is_put_in_and_taken_out_again() {
 
     // A portal that reads one file after another gets the line alone.
     fs::remove_file(own.join("hyprland-portals.conf")).unwrap();
-    routing.turn_on(maia, true).unwrap();
+    routing.turn_on(maia, NEW).unwrap();
     assert_eq!(
         read("hyprland-portals.conf"),
         format!("[preferred]\n{line}")
@@ -347,13 +351,78 @@ fn routing_is_put_in_and_taken_out_again() {
 }
 
 #[test]
+fn the_dialog_before_is_named_behind_maia() {
+    let at = folder("portal-behind");
+    let folders = Folders::below(&at);
+    let routing = on(&folders, "sway", &Tools::stand_ins(&at));
+    let conf = folders.config.join("xdg-desktop-portal/portals.conf");
+    let says = |value: &str| {
+        format!("[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser={value}\n")
+    };
+    let read = || fs::read_to_string(&conf).unwrap();
+    let maia = Path::new("/m");
+    for (theirs, version, ours) in [
+        ("kde", NEW, "maia;kde"),
+        ("kde;lxqt;", NEW, "maia;kde;lxqt;"),
+        // This one would ask either of the two.
+        ("kde", OLD, "maia"),
+        ("kde", None, "maia"),
+        // This would turn Maia off with the rest.
+        ("none", NEW, "maia"),
+    ] {
+        put(&conf, says(theirs));
+        for _ in 0..2 {
+            routing.turn_on(maia, version).unwrap();
+            assert_eq!(read(), says(ours));
+        }
+        routing.turn_off().unwrap();
+        assert_eq!(read(), says(theirs));
+    }
+
+    // What an older portal needed, or Maia 0.8.0 wrote, is brought in step by a start.
+    routing.turn_on(maia, NEW).unwrap();
+    put(&conf, says("maia"));
+    put(&folders.state.join("maia/previous-file-chooser.json"), {
+        let file = conf.display();
+        format!("{{\"file\":\"{file}\",\"made\":null,\"value\":\"kde\"}}")
+    });
+    let portal = |version: &str| {
+        let answer = format!("echo xdg-desktop-portal {version}");
+        stand_in(&folders.home.join("libexec"), "xdg-desktop-portal", &answer);
+    };
+    portal("1.18.4");
+    routing.refresh(maia);
+    assert_eq!(read(), says("maia"));
+    portal("1.19.0");
+    routing.refresh(maia);
+    assert_eq!(read(), says("maia;kde"));
+    // What the person makes of it stays.
+    put(&conf, says("maia;lxqt"));
+    routing.refresh(maia);
+    routing.turn_on(maia, NEW).unwrap();
+    assert_eq!(read(), says("maia;lxqt"));
+    routing.turn_off().unwrap();
+    assert_eq!(read(), says("lxqt"));
+
+    // A file that Maia made as a copy goes, also with a line that was in what it copied.
+    fs::remove_file(&conf).unwrap();
+    let system = folders.data_dirs[0].join("xdg-desktop-portal/portals.conf");
+    put(&system, says("kde"));
+    let own = conf.with_file_name("sway-portals.conf");
+    routing.turn_on(maia, Some((1, 20, 3))).unwrap();
+    assert_eq!(fs::read_to_string(&own).unwrap(), says("maia;kde"));
+    routing.turn_off().unwrap();
+    assert!(!own.exists() && !routing.has_traces());
+}
+
+#[test]
 fn what_cannot_be_read_is_not_written_over() {
     let at = folder("portal-unreadable");
     let folders = Folders::below(&at);
     let routing = on(&folders, "sway", &Tools::stand_ins(&at));
     let conf = folders.config.join("xdg-desktop-portal/portals.conf");
     put(&conf, b"[preferred]\ndefault=\xff\n");
-    assert!(routing.turn_on(Path::new("/m"), false).is_err());
+    assert!(routing.turn_on(Path::new("/m"), OLD).is_err());
     assert_eq!(fs::read(&conf).unwrap(), b"[preferred]\ndefault=\xff\n");
 }
 
@@ -491,7 +560,7 @@ fn the_real_portal_is_answered() {
     work::start("backend", move || serve(backend, stand_in_picker(told)));
     let portals = at.join("portals");
     let routing = on(&Folders::below(&at), "test", &Tools::stand_ins(&at));
-    routing.turn_on(Path::new("/m"), true).unwrap();
+    routing.turn_on(Path::new("/m"), NEW).unwrap();
     fs::create_dir_all(&portals).unwrap();
     fs::copy(routing.portal_file(), portals.join("maia.portal")).unwrap();
     let conf = format!("[preferred]\ndefault=none\n{INTERFACE}=maia\n");

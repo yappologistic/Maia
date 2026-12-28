@@ -508,7 +508,10 @@ mod tests {
             "over itself"
         );
         installer.set_default().unwrap();
-        installer.routing.turn_on(&installed, true).unwrap();
+        installer
+            .routing
+            .turn_on(&installed, Some((1, 21, 1)))
+            .unwrap();
         installer.uninstall().unwrap();
         assert_eq!(installer.current(), None, "nobody had chosen one");
         assert!(!installer.routing.has_traces());
