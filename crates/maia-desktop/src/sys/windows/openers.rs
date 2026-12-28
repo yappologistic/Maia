@@ -114,9 +114,9 @@ pub(crate) trait Keys {
     fn remove(&self, key: &str) -> io::Result<()>;
     /// Takes a key away when nothing is in it; whether it is gone.
     fn remove_empty(&self, key: &str) -> io::Result<bool>;
-    /// Has what was written be on the disk, as far as the system can say: this key and all others
-    /// that it has in the same file. What is in another file may be older then.
-    fn flush(&self, key: &str);
+    /// Has what was written be on the disk: this key and all others that the system has in the same
+    /// file. What is in another file may be older then.
+    fn flush(&self, key: &str) -> io::Result<()>;
 }
 
 /// Has Maia at `program` open folders, and undoes that.
@@ -243,7 +243,7 @@ impl<K: Keys> Openers<K> {
                 break;
             }
         }
-        self.keys.flush(KINDS);
+        self.keys.flush(KINDS)?;
         self.keys.remove(&place.kept())
     }
 
@@ -328,8 +328,7 @@ impl<K: Keys> Openers<K> {
             self.keys.copy_value(&place.shell(), &before)?;
         }
         self.keys.set_number(&kept, WHOLE, 1)?;
-        self.keys.flush(&kept);
-        Ok(())
+        self.keys.flush(&kept)
     }
 }
 

@@ -179,9 +179,8 @@ impl Keys for Registry {
         self.remove_empty(key)
     }
 
-    fn flush(&self, key: &str) {
-        // Where the disk does not take it, Windows tries again by itself a little later.
-        let _ = self.flush(key);
+    fn flush(&self, key: &str) -> io::Result<()> {
+        self.flush(key)
     }
 }
 
