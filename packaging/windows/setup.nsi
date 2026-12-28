@@ -115,17 +115,19 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   ${Loop}
 !macroend
 
-; Ends it with the program that was there before in its place.
-!macro NotReplaced
-  Delete "$INSTDIR\maia.new"
+; Ends it with the file `FILE` that was there before in its place, and without the new one.
+!macro NotReplaced FILE NEW
+  Delete "$INSTDIR\${NEW}"
   SetErrorLevel 2
-  Abort "maia.exe is in use and could not be replaced. Close Maia and try again."
+  Abort "${FILE} is in use and could not be replaced. Close Maia and try again."
 !macroend
 
 ; What opens folders for this person. crates/maia-desktop/src/sys/windows/openers.rs says what Maia
 ; writes there and how it keeps what was there before; the two have to be changed together.
 !define KINDS "Software\Classes"
 !define KEPT "Software\io.github.yappologistic.Maia"
+; What only one program at a time does.
+!define CHANGING "Local\io.github.yappologistic.Maia.folders"
 ; For the calls below: HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, and the rights to read and to write what
 ; programs of 64 bits see. This one has 32, and Windows shows those another CLSID.
 !define OWN -2147483647
@@ -212,6 +214,17 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   ${EndIf}
 !macroend
 
+; The same when the key `KEY` is there and cannot be read.
+!macro OrStayUnread KEY
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${KEY}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${ElseIf} $9 <> ${NOT_THERE}
+    StrCpy $R8 1
+    Return
+  ${EndIf}
+!macroend
+
 ; Copies the values in the open key $8 and the keys below it to the open key $7, and sets $9 to 0 when
 ; all of it was done. Names and values stay in memory, as NSIS cuts long texts.
 Function un.CopyAll
@@ -280,6 +293,18 @@ FunctionEnd
 ; Takes $R0, $R1, $R2, $R3 and $R7 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
 ; Maia is still there or not all was given back. What was kept is there then as well.
 Function un.GiveBack
+  ; What cannot be read comes as an empty text below, by which Maia's verb would be somebody else's.
+  ; Where nothing was kept Maia changed nothing, so that nobody else's keys keep Maia here.
+  !insertmacro HasKey ${OWN} "$R0" $0
+  ${If} $0 = 1
+    !insertmacro OrStayUnread "$R0"
+    !insertmacro OrStayUnread "$R0\Before"
+    !insertmacro OrStayUnread "$R0\Before\$R2"
+    !insertmacro OrStayUnread "$R0\Before\$R2\command"
+    !insertmacro OrStayUnread "$R1"
+    !insertmacro OrStayUnread "$R1\$R2"
+    !insertmacro OrStayUnread "$R1\$R2\command"
+  ${EndIf}
   ReadRegDWORD $R4 HKCU "$R0" "Whole"
   ; Whose verb is there: Maia's, somebody else's, or nobody's.
   StrCpy $R5 "theirs"
@@ -382,9 +407,10 @@ Function un.GiveBack
   ; to be on the disk before that and Maia are deleted, for the power may go at any time.
   System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${KINDS}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
   ${If} $9 = 0
-    System::Call 'advapi32::RegFlushKey(p r8)'
+    System::Call 'advapi32::RegFlushKey(p r8) i .r9'
     System::Call 'advapi32::RegCloseKey(p r8)'
   ${EndIf}
+  !insertmacro OrStay
   DeleteRegKey HKCU "$R0"
 FunctionEnd
 
@@ -499,6 +525,16 @@ FunctionEnd
   StrCpy $R8 0
   StrCpy $R9 0
   SetRegView 64
+  ; One at a time, as Maia does it. It is never given back, so that no Maia turns it on once more
+  ; before everything is removed; it goes when this ends. SYNCHRONIZE and MUTEX_MODIFY_STATE.
+  System::Call 'kernel32::CreateMutexExW(p 0, w "${CHANGING}", i 0, i 0x100001) p .r0'
+  System::Call 'kernel32::WaitForSingleObject(p r0, i 10000) i .r1'
+  ; WAIT_OBJECT_0, and WAIT_ABANDONED from one that ended without giving it back.
+  ${If} $1 <> 0
+  ${AndIf} $1 <> 128
+    SetErrorLevel 2
+    Abort "A Maia is changing what opens folders. Nothing was removed. Try again."
+  ${EndIf}
   !insertmacro GiveBack "Directory" "Directory\shell" "open" 1 ' "%1"'
   !insertmacro GiveBack "Drive" "Drive\shell" "open" 1 ' "%1"'
   !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" 0 ""
@@ -539,6 +575,7 @@ Function .onInit
     !insertmacro LeaveFileAlone "$INSTDIR\maia.new"
     !insertmacro LeaveFileAlone "$INSTDIR\maia.old"
     !insertmacro LeaveFileAlone "$INSTDIR\uninstall.exe"
+    !insertmacro LeaveFileAlone "$INSTDIR\uninstall.new"
     !insertmacro LeaveFileAlone "$INSTDIR\LICENSE.txt"
     !insertmacro LeaveFileAlone "$INSTDIR\THIRD-PARTY-NOTICES.txt"
     !insertmacro LeaveFileAlone "$SMPROGRAMS\Maia.lnk"
@@ -564,7 +601,26 @@ Section "Maia"
   WriteRegDWORD HKCU "${ENTRY}" "NoModify" 1
   WriteRegDWORD HKCU "${ENTRY}" "NoRepair" 1
 
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; Before anything else is replaced: the one of an older Maia, or half of one, gives no folders back
+  ; to what opened them. The new one takes its place in one step, and is tried for ten seconds as above.
+  ClearErrors
+  WriteUninstaller "$INSTDIR\uninstall.new"
+  ${If} ${Errors}
+    !insertmacro NotReplaced "uninstall.exe" "uninstall.new"
+  ${EndIf}
+  StrCpy $0 0
+  ${Do}
+    ; MOVEFILE_REPLACE_EXISTING
+    System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.new", w "$INSTDIR\uninstall.exe", i 1) i .r1'
+    ${If} $1 <> 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $0 >= 40
+      !insertmacro NotReplaced "uninstall.exe" "uninstall.new"
+    ${EndIf}
+    Sleep 250
+    IntOp $0 $0 + 1
+  ${Loop}
   File "${SOURCE}\LICENSE.txt"
   File "${SOURCE}\THIRD-PARTY-NOTICES.txt"
   ; An earlier try may have ended while the program was aside.
@@ -577,12 +633,12 @@ Section "Maia"
   File "/oname=maia.new" "${SOURCE}\maia.exe"
   !insertmacro Move "$INSTDIR\maia.exe" "$INSTDIR\maia.old"
   ${If} ${FileExists} "$INSTDIR\maia.exe"
-    !insertmacro NotReplaced
+    !insertmacro NotReplaced "maia.exe" "maia.new"
   ${EndIf}
   !insertmacro Move "$INSTDIR\maia.new" "$INSTDIR\maia.exe"
   ${IfNot} ${FileExists} "$INSTDIR\maia.exe"
     !insertmacro Move "$INSTDIR\maia.old" "$INSTDIR\maia.exe"
-    !insertmacro NotReplaced
+    !insertmacro NotReplaced "maia.exe" "maia.new"
   ${EndIf}
   Delete "$INSTDIR\maia.old"
   CreateShortcut "$SMPROGRAMS\Maia.lnk" "$INSTDIR\maia.exe"
@@ -602,6 +658,7 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\uninstall.new"
   ; Only when nothing is left in it.
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${ENTRY}"

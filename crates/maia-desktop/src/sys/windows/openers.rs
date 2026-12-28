@@ -20,6 +20,9 @@
 //!
 //! Windows has what is kept in one file and the kinds in another, and writes each when it likes. So
 //! what the next step relies on is sent to the disk first, for the power may go at any time.
+//!
+//! Only one program at a time may do this. Whoever calls [`Openers::take`] or
+//! [`Openers::give_back`] sees to that, and the uninstaller does.
 
 use std::io;
 
@@ -114,9 +117,9 @@ pub(crate) trait Keys {
     fn remove(&self, key: &str) -> io::Result<()>;
     /// Takes a key away when nothing is in it; whether it is gone.
     fn remove_empty(&self, key: &str) -> io::Result<bool>;
-    /// Has what was written be on the disk, as far as the system can say: this key and all others
-    /// that it has in the same file. What is in another file may be older then.
-    fn flush(&self, key: &str);
+    /// Has what was written be on the disk: this key and all others that the system has in the same
+    /// file. What is in another file may be older then.
+    fn flush(&self, key: &str) -> io::Result<()>;
 }
 
 /// Has Maia at `program` open folders, and undoes that.
@@ -243,7 +246,7 @@ impl<K: Keys> Openers<K> {
                 break;
             }
         }
-        self.keys.flush(KINDS);
+        self.keys.flush(KINDS)?;
         self.keys.remove(&place.kept())
     }
 
@@ -320,6 +323,10 @@ impl<K: Keys> Openers<K> {
             made += u32::from(!self.keys.has(&key)?);
         }
         self.keys.set_number(&kept, MADE, made)?;
+        // It was not Maia's a moment ago. Kept as what was there before, it could never be undone.
+        if self.is_ours(place)? {
+            return Err(io::Error::other("another Maia turned it on meanwhile"));
+        }
         if self.keys.has(&place.verb())? {
             let to = format!(r"{before}\{}", place.verb);
             self.keys.copy(&place.verb(), &to)?;
@@ -328,8 +335,7 @@ impl<K: Keys> Openers<K> {
             self.keys.copy_value(&place.shell(), &before)?;
         }
         self.keys.set_number(&kept, WHOLE, 1)?;
-        self.keys.flush(&kept);
-        Ok(())
+        self.keys.flush(&kept)
     }
 }
 

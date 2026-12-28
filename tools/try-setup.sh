@@ -152,6 +152,19 @@ for _ in $(seq 60); do [ ! -f "$folder/maia.new" ] || break; sleep 1; done
 if "$setup" /S; then echo "a program that is held was replaced" >&2; exit 1; fi
 "$folder/maia.exe" --version | tr -d '\r' | grep -qx "maia $version"
 wait "$holder"
+
+# The same with the uninstaller: a Maia beside an older one would open folders that nobody gives back.
+echo older > "$folder/uninstall.exe"
+reg add "$entry" /v DisplayVersion /d 0.0.1 /f
+powershell -NoProfile -Command "\$file = [IO.File]::Open('$(cygpath -w "$folder")\\uninstall.exe',
+  'Open', 'Read', 'Read'); New-Item '$(cygpath -w "$work")\\held'; Start-Sleep 30" &
+holder=$!
+for _ in $(seq 60); do [ ! -f "$work/held" ] || break; sleep 1; done
+if "$setup" /S; then echo "it was installed beside an older uninstaller" >&2; exit 1; fi
+[ "$(cat "$folder/uninstall.exe")" = older ]
+reg query "$entry" /v DisplayVersion | grep -qF 0.0.1
+[ ! -e "$folder/uninstall.new" ]
+wait "$holder"
 "$setup" /S
 [ "$(ls "$folder" | wc -l)" -eq 4 ]
 
@@ -376,18 +389,44 @@ reg add "$new_window" /v Icon /t REG_DWORD /d 5 /f
 reg add "$new_window\\command" /ve /d theirs.exe /f
 comes_back "a verb of the same name"
 
-# When what was kept cannot be copied back, Maia stays, and so does what was kept.
-"$setup" /S
-"$folder/maia.exe" --set-default
+# When what was kept cannot be copied back, or nobody can see whose command is there, Maia stays, and
+# so does what was kept.
 kept='Software\io.github.yappologistic.Maia\Directory\Before\open\ddeexec'
-refuse "$kept" deny
-# In its place, not from a copy, so that its answer can be seen.
+for unread in "$kept" 'Software\Classes\Directory\shell\open\command'; do
+  "$setup" /S
+  "$folder/maia.exe" --set-default
+  refuse "$unread" deny
+  # In its place, not from a copy, so that its answer can be seen.
+  answer=0
+  "$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
+  refuse "$unread" allow
+  same "the answer of an uninstaller that cannot read $unread" "$answer" 2
+  [ -f "$folder/maia.exe" ]
+  same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
+  uninstall "$folder/uninstall.exe"
+  openers | diff "$work/theirs" -
+done
+
+# While one program changes it, no other does, and waiting for it ends.
+"$setup" /S
+rm -f "$work/alone"
+WHERE=$(cygpath -w "$work/alone") powershell -NoProfile -Command '
+  $one = New-Object Threading.Mutex($false, "Local\io.github.yappologistic.Maia.folders")
+  [void] $one.WaitOne(); [void] (New-Item $env:WHERE); while (Test-Path $env:WHERE) { Start-Sleep 1 }' &
+holder=$!
+for _ in $(seq 60); do [ ! -f "$work/alone" ] || break; sleep 1; done
+answer=0
+"$folder/maia.exe" --set-default || answer=$?
+[ "$answer" -ne 0 ]
+openers | diff "$work/theirs" -
 answer=0
 "$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
-refuse "$kept" allow
-same "the answer of an uninstaller that cannot give back" "$answer" 2
+same "the answer of an uninstaller that has to wait" "$answer" 2
 [ -f "$folder/maia.exe" ]
-same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
+rm "$work/alone"
+wait "$holder"
+"$folder/maia.exe" --set-default
+is_on
 uninstall "$folder/uninstall.exe"
 openers | diff "$work/theirs" -
 
@@ -437,6 +476,22 @@ for kind in Directory Drive; do
 done
 uninstall "$folder/uninstall.exe"
 is_as_before "the command by hand"
+# What another program has put there since stays, and what is Maia's beside it goes.
+"$setup" /S
+"$folder/maia.exe" --set-default
+reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f
+reg add "$classes\\Drive\\shell" /ve /d later /f
+reg add "$classes\\Drive\\shell\\later\\command" /ve /d 'later.exe "%1"' /f
+keys "$classes\\Directory" /s > "$work/theirs"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/by-hand.ps1")"
+keys "$classes\\Directory" /s | diff "$work/theirs" -
+same "a double click on a drive" "$(holds "$classes\\Drive\\shell")" later
+same "the command of another program" "$(holds "$classes\\Drive\\shell\\later\\command")" 'later.exe "%1"'
+no_command_left
+uninstall "$folder/uninstall.exe"
+reg delete "$classes\\Directory" /f
+reg delete "$classes\\Drive" /f
+is_as_before "the command by hand, beside another program,"
 traces > "$work/traces-after"
 diff "$work/traces-before" "$work/traces-after"
 rm -rf "$work"

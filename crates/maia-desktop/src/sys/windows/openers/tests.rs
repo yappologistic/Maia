@@ -29,6 +29,10 @@ struct Hand {
     everybodys: Vec<(String, String)>,
     /// Programs that are no longer there.
     gone: Vec<&'static str>,
+    /// After so many changes another Maia turns it on, all at once.
+    other: Cell<Option<usize>>,
+    /// Whether nothing gets to the disk.
+    is_full: Cell<bool>,
     left: Cell<Option<usize>>,
 }
 
@@ -42,6 +46,10 @@ impl Hand {
         if let Some(left) = self.left.get() {
             let left = left.checked_sub(1).ok_or(io::ErrorKind::Interrupted)?;
             self.left.set(Some(left));
+        }
+        match self.other.take() {
+            Some(0) => Openers::new(self, MAIA).take()?,
+            other => self.other.set(other.map(|other| other - 1)),
         }
         Ok(change(&mut self.all.borrow_mut()))
     }
@@ -159,7 +167,9 @@ impl Keys for &Hand {
 
     fn rename(&self, folder: &str, from: &str, to: &str) -> io::Result<()> {
         let (from, to) = (format!(r"{folder}\{from}"), format!(r"{folder}\{to}"));
-        assert!(!self.has(&to)?, "{to} is there already");
+        if self.has(&to)? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
         self.change(|all| {
             *all = std::mem::take(all)
                 .into_iter()
@@ -180,7 +190,10 @@ impl Keys for &Hand {
         Ok(())
     }
 
-    fn flush(&self, key: &str) {
+    fn flush(&self, key: &str) -> io::Result<()> {
+        if self.is_full.get() {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
         // Killed, a program does nothing any more.
         if self.left.get() != Some(0) {
             let other = if below(key, KINDS).is_some() {
@@ -192,6 +205,7 @@ impl Keys for &Hand {
             let now = self.without_power(other);
             *self.on_disk.borrow_mut() = now;
         }
+        Ok(())
     }
 
     fn remove_empty(&self, key: &str) -> io::Result<bool> {
@@ -380,6 +394,34 @@ fn wherever_the_power_goes_folders_open_and_all_can_be_given_back() {
 }
 
 #[test]
+fn what_does_not_get_to_the_disk_is_not_relied_on() {
+    for hand in befores() {
+        let before = hand.all.borrow().clone();
+        let openers = Openers::new(&hand, MAIA);
+        hand.is_full.set(true);
+        assert!(openers.take().is_err());
+        assert!(!openers.is_on().unwrap(), "what was there is not safe yet");
+        let kinds = |all: &All| -> All {
+            let kinds = all.iter().filter(|it| below(it.0, KINDS).is_some());
+            kinds
+                .map(|(key, held)| (key.clone(), held.clone()))
+                .collect()
+        };
+        assert_eq!(kinds(&hand.all.borrow()), kinds(&before));
+
+        hand.is_full.set(false);
+        openers.take().unwrap();
+        hand.is_full.set(true);
+        assert!(openers.give_back().is_err());
+        // Windows may still have Maia there after the power went, so what was kept has to be too.
+        assert!(PLACES.iter().all(|place| openers.is_kept(place).unwrap()));
+        hand.is_full.set(false);
+        openers.give_back().unwrap();
+        assert_eq!(*hand.all.borrow(), before);
+    }
+}
+
+#[test]
 fn wherever_it_is_cut_off_folders_open_and_all_can_be_given_back() {
     for (at, whole) in befores().into_iter().enumerate() {
         let before = whole.all.borrow().clone();
@@ -551,6 +593,27 @@ fn any_maia_can_say_that_it_is_on_and_give_everything_back() {
     assert!(!openers.is_on().unwrap());
     openers.give_back().unwrap();
     assert_eq!(*hand.all.borrow(), before);
+}
+
+#[test]
+fn two_at_once_never_keep_maia_as_what_was_there_before() {
+    for start in befores() {
+        for steps in 0.. {
+            let hand = Hand::of(&start.all.borrow());
+            hand.other.set(Some(steps));
+            let openers = Openers::new(&hand, MAIA);
+            // One of them may fail, and the other then has to turn it on again.
+            let _ = openers.take();
+            for place in &PLACES {
+                let kept = format!(r"{}\{}\command", place.before(), place.verb);
+                let kept = hand.held(&kept, "");
+                assert_ne!(kept, Some(text(&openers.command(place))), "{steps}");
+            }
+            if hand.other.get().is_some() {
+                break;
+            }
+        }
+    }
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Windows, from version 10 on.
 
+pub mod alone;
 mod apartment;
 mod attributes;
 pub mod can;
