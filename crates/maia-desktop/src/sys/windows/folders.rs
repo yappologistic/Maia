@@ -4,7 +4,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use maia_base::own::alone::Alone;
 use maia_base::own::registry::{Registry, programs_changed};
 use maia_base::say;
 use maia_base::tool::Tools;
@@ -22,6 +24,12 @@ const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia";
 const PUBLISHER: &str = "yappologistic";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NOT_INSTALLED: &str = "Only for a Maia from the installer: its uninstaller gives folders back to Explorer, whatever becomes of Maia.";
+
+/// What only one of them does at a time. The uninstaller knows it by this name too.
+const CHANGING: &str = "io.github.yappologistic.Maia.folders";
+/// How long one waits for another: it is done in less than a second.
+const PATIENCE: Duration = Duration::from_secs(10);
+const BUSY: &str = "Another Maia is changing what opens folders. Try again in a moment.";
 
 /// What decides which program opens folders.
 #[derive(Clone, Debug)]
@@ -60,7 +68,11 @@ impl Opening {
 
     /// Has folders open in Maia, or in what opened them before.
     pub(crate) fn set(&self, on: bool) -> Result<String, String> {
-        let done = turn(self.keys()?, &self.program.file, on);
+        let keys = self.keys()?;
+        // Also while it asks whether it is installed: the uninstaller may be at work.
+        let alone = Alone::within(CHANGING, PATIENCE).map_err(|why| say::error(&why))?;
+        let _alone = alone.ok_or(BUSY)?;
+        let done = turn(keys, &self.program.file, on);
         programs_changed();
         done?;
         Ok(if on {

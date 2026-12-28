@@ -407,6 +407,29 @@ for unread in "$kept" 'Software\Classes\Directory\shell\open\command'; do
   openers | diff "$work/theirs" -
 done
 
+# While one program changes it, no other does, and waiting for it ends.
+"$setup" /S
+rm -f "$work/alone"
+WHERE=$(cygpath -w "$work/alone") powershell -NoProfile -Command '
+  $one = New-Object Threading.Mutex($false, "Local\io.github.yappologistic.Maia.folders")
+  [void] $one.WaitOne(); [void] (New-Item $env:WHERE); while (Test-Path $env:WHERE) { Start-Sleep 1 }' &
+holder=$!
+for _ in $(seq 60); do [ ! -f "$work/alone" ] || break; sleep 1; done
+answer=0
+"$folder/maia.exe" --set-default || answer=$?
+[ "$answer" -ne 0 ]
+openers | diff "$work/theirs" -
+answer=0
+"$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
+same "the answer of an uninstaller that has to wait" "$answer" 2
+[ -f "$folder/maia.exe" ]
+rm "$work/alone"
+wait "$holder"
+"$folder/maia.exe" --set-default
+is_on
+uninstall "$folder/uninstall.exe"
+openers | diff "$work/theirs" -
+
 # It is Maia's as well where the folder of the programs has moved since it was turned on.
 "$setup" /S
 "$folder/maia.exe" --set-default

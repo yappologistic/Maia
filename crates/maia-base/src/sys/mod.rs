@@ -77,6 +77,7 @@ pub(crate) use system::watch;
 
 /// What only this system has, for the `sys` folders of other crates.
 ///
+/// - `alone`: a turn that the programs of one person take, where files are not what they change
 /// - `desktop`: what a system that is its own desktop does for programs, where elsewhere one is
 ///   asked over D-Bus
 /// - `digest`: checksums, which elsewhere are what programs are for
@@ -85,6 +86,8 @@ pub(crate) use system::watch;
 /// - `registry`: the few settings of the system that Maia writes when the person asks for it
 /// - `streams`: small notes that a disk keeps beside the content of a file
 pub mod own {
+    #[cfg(windows)]
+    pub use super::system::alone;
     #[cfg(not(target_os = "linux"))]
     pub use super::system::desktop;
     #[cfg(windows)]

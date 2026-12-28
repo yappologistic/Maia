@@ -126,6 +126,8 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 ; writes there and how it keeps what was there before; the two have to be changed together.
 !define KINDS "Software\Classes"
 !define KEPT "Software\io.github.yappologistic.Maia"
+; What only one program at a time does.
+!define CHANGING "Local\io.github.yappologistic.Maia.folders"
 ; For the calls below: HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, and the rights to read and to write what
 ; programs of 64 bits see. This one has 32, and Windows shows those another CLSID.
 !define OWN -2147483647
@@ -523,6 +525,16 @@ FunctionEnd
   StrCpy $R8 0
   StrCpy $R9 0
   SetRegView 64
+  ; One at a time, as Maia does it. It is never given back, so that no Maia turns it on once more
+  ; before everything is removed; it goes when this ends. SYNCHRONIZE and MUTEX_MODIFY_STATE.
+  System::Call 'kernel32::CreateMutexExW(p 0, w "${CHANGING}", i 0, i 0x100001) p .r0'
+  System::Call 'kernel32::WaitForSingleObject(p r0, i 10000) i .r1'
+  ; WAIT_OBJECT_0, and WAIT_ABANDONED from one that ended without giving it back.
+  ${If} $1 <> 0
+  ${AndIf} $1 <> 128
+    SetErrorLevel 2
+    Abort "A Maia is changing what opens folders. Nothing was removed. Try again."
+  ${EndIf}
   !insertmacro GiveBack "Directory" "Directory\shell" "open" 1 ' "%1"'
   !insertmacro GiveBack "Drive" "Drive\shell" "open" 1 ' "%1"'
   !insertmacro GiveBack "Keys" "CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell" "opennewwindow" 0 ""

@@ -20,6 +20,9 @@
 //!
 //! Windows has what is kept in one file and the kinds in another, and writes each when it likes. So
 //! what the next step relies on is sent to the disk first, for the power may go at any time.
+//!
+//! Only one program at a time may do this. Whoever calls [`Openers::take`] or
+//! [`Openers::give_back`] sees to that, and the uninstaller does.
 
 use std::io;
 
@@ -320,6 +323,10 @@ impl<K: Keys> Openers<K> {
             made += u32::from(!self.keys.has(&key)?);
         }
         self.keys.set_number(&kept, MADE, made)?;
+        // It was not Maia's a moment ago. Kept as what was there before, it could never be undone.
+        if self.is_ours(place)? {
+            return Err(io::Error::other("another Maia turned it on meanwhile"));
+        }
         if self.keys.has(&place.verb())? {
             let to = format!(r"{before}\{}", place.verb);
             self.keys.copy(&place.verb(), &to)?;

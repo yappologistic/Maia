@@ -29,6 +29,8 @@ struct Hand {
     everybodys: Vec<(String, String)>,
     /// Programs that are no longer there.
     gone: Vec<&'static str>,
+    /// After so many changes another Maia turns it on, all at once.
+    other: Cell<Option<usize>>,
     /// Whether nothing gets to the disk.
     is_full: Cell<bool>,
     left: Cell<Option<usize>>,
@@ -44,6 +46,10 @@ impl Hand {
         if let Some(left) = self.left.get() {
             let left = left.checked_sub(1).ok_or(io::ErrorKind::Interrupted)?;
             self.left.set(Some(left));
+        }
+        match self.other.take() {
+            Some(0) => Openers::new(self, MAIA).take()?,
+            other => self.other.set(other.map(|other| other - 1)),
         }
         Ok(change(&mut self.all.borrow_mut()))
     }
@@ -161,7 +167,9 @@ impl Keys for &Hand {
 
     fn rename(&self, folder: &str, from: &str, to: &str) -> io::Result<()> {
         let (from, to) = (format!(r"{folder}\{from}"), format!(r"{folder}\{to}"));
-        assert!(!self.has(&to)?, "{to} is there already");
+        if self.has(&to)? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
         self.change(|all| {
             *all = std::mem::take(all)
                 .into_iter()
@@ -585,6 +593,27 @@ fn any_maia_can_say_that_it_is_on_and_give_everything_back() {
     assert!(!openers.is_on().unwrap());
     openers.give_back().unwrap();
     assert_eq!(*hand.all.borrow(), before);
+}
+
+#[test]
+fn two_at_once_never_keep_maia_as_what_was_there_before() {
+    for start in befores() {
+        for steps in 0.. {
+            let hand = Hand::of(&start.all.borrow());
+            hand.other.set(Some(steps));
+            let openers = Openers::new(&hand, MAIA);
+            // One of them may fail, and the other then has to turn it on again.
+            let _ = openers.take();
+            for place in &PLACES {
+                let kept = format!(r"{}\{}\command", place.before(), place.verb);
+                let kept = hand.held(&kept, "");
+                assert_ne!(kept, Some(text(&openers.command(place))), "{steps}");
+            }
+            if hand.other.get().is_some() {
+                break;
+            }
+        }
+    }
 }
 
 #[test]
