@@ -564,6 +564,10 @@ impl<'a> Copier<'a> {
         if about.kind != Kind::File {
             return Err(io::Error::other("it changed into something else"));
         }
+        // What is replaced where there is no trash is deleted, and this is all there is then.
+        let settle = self.settle_each || !self.state.told().is_empty();
+        #[cfg(test)]
+        lock(&tests::COPIED).push((from.full(), settle));
         let written = copying::file(&Order {
             to,
             source: &source,
@@ -572,7 +576,7 @@ impl<'a> Copier<'a> {
             ways: &self.ways,
             state: self.state,
             keys: self.keys.as_ref(),
-            settle: self.settle_each,
+            settle,
         })?;
         #[cfg(test)]
         tests::meddle(self.state, to, from).inspect_err(|_| {

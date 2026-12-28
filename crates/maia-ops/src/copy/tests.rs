@@ -2,6 +2,7 @@
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
@@ -27,6 +28,9 @@ pub(crate) const ELSEWHERE: &str = "elsewhere";
 
 /// What goes into a folder named so is copied, but never known to be on its disk.
 pub(crate) const UNFLUSHED: &str = "unflushed";
+
+/// Every file that was copied, and whether its copy was to be on the disk before it counts.
+pub(crate) static COPIED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
 
 /// Comes between a copy at `to` and whoever made it.
 pub(super) fn meddle(state: &State, to: Side<'_>, from: Side<'_>) -> io::Result<()> {

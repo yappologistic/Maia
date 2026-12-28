@@ -10,9 +10,9 @@ use maia_base::work::Cancel;
 use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
 use super::*;
+use crate::copy::tests::{COPIED, SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
-use crate::copy::tests::{SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::place::tests::was_settled;
@@ -763,6 +763,12 @@ fn a_question_tells_where_there_is_no_trash_and_the_answer_holds() {
         let said = task.said(&outcome).unwrap();
         let gone = "The old “a.txt” was not kept";
         assert_eq!(said.contains(gone), is_told, "{said}");
+        // Where the old one is deleted, the new one has to be more than in memory before.
+        let copied = lock(&COPIED);
+        let last = copied
+            .iter()
+            .rfind(|(from, _)| *from == f.path("disk/src/a.txt"));
+        assert_eq!(last.unwrap().1, is_told, "{into}");
     }
 }
 
