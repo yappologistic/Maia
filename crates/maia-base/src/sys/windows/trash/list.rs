@@ -1,6 +1,7 @@
 //! The second names that are there at this moment, written down before they are made. When the
-//! program ends too early, or somebody has a file open so that no name of it can go, the next time
-//! something is thrown away the list tells which are left.
+//! program ends too early, or somebody has a second name itself open so that it cannot go, as a
+//! virus scanner may for a moment, the next time something is thrown away the list tells which are
+//! left.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -132,7 +133,8 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
-    /// Whoever has a file open can keep every name of it from being taken away.
+    /// Whoever has a file open can keep the name that he opened it by from being taken away. The
+    /// other names of it can go.
     #[test]
     fn a_second_name_that_cannot_go_yet_is_not_forgotten() {
         let folder = std::env::temp_dir().join(format!("maia-stuck-{}", std::process::id()));
@@ -144,8 +146,10 @@ mod tests {
         let count = || fs::read_dir(&lists).unwrap().count();
 
         let list = List::within(&lists, [path.as_path()].into_iter()).unwrap();
-        let used = OpenOptions::new().read(true).share_mode(3).open(&path);
         let net = Net::below(&path).unwrap();
+        // For others to read and write, and not to delete.
+        let used = OpenOptions::new().read(true).share_mode(3).open(&second);
+        let used = used.unwrap();
         net.settle(None).unwrap();
         assert!(second.exists());
         drop(list);
