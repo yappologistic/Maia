@@ -10,6 +10,21 @@ use maia_base::files::{read_start, write_whole};
 use super::Bus;
 use crate::place::Folders;
 
+/// Starts the program `$2` with `$4`, as the file `$1` for the bus says. A package or a file that is
+/// deleted takes the program away and leaves that file, which hides the one of the system. So where
+/// the program is gone, the file goes too, with `$3`, the one for the portal, if there is one; what
+/// was there before comes back, and the call goes to the next program that has a file for the name.
+///
+/// It has no braces after a dollar and no single quotes, as systemd would read the ones itself where
+/// the bus has it start programs, and the others end the word that this is.
+const START: &str = r#"[ -x "$2" ] && exec "$2" "$4"; \
+exec 2>/dev/null; mv "$1.before-maia" "$1" || rm -f "$1"; \
+busctl --user call org.freedesktop.DBus / org.freedesktop.DBus ReloadConfig; \
+if [ "$3" ]; then rm -f "$3"; systemctl --user try-restart xdg-desktop-portal; exit 1; fi; \
+n=$(basename "$1" .service); d=$XDG_DATA_DIRS; [ "$d" ] || d=/usr/local/share:/usr/share; \
+set -- "$1"; IFS=:; for d in $d; do set -- "$@" "$d"/dbus-1/services/*.service; done; unset IFS; \
+f=$(grep -lsx -- "Name=$n" "$@" | head -n 1); [ "$f" ] && eval "exec $(sed -n s/^Exec=//p "$f")""#;
+
 /// Service files are a few lines.
 const LONGEST: u64 = 64 << 10;
 
@@ -31,18 +46,29 @@ fn is_ours(text: &[u8]) -> bool {
     lines.any(|line| line.ends_with(" --fm1") || line.ends_with(" --portal"))
 }
 
-/// Has the bus start `program` with `arguments` for `name`. True when the file changed. One that
-/// starts something else is put aside.
+/// Has the bus start `program` with `option` for `name`. True when the file changed. One that
+/// starts something else is put aside. `along` is a file that goes with this one, once the
+/// program is no longer there.
 pub(crate) fn put(
     folders: &Folders,
     name: &str,
     program: &Path,
-    arguments: &str,
+    option: &str,
+    along: Option<&Path>,
 ) -> io::Result<bool> {
-    let mut text = format!("[D-BUS Service]\nName={name}\nExec=").into_bytes();
-    text.extend(quoted(program)?);
-    text.extend_from_slice(format!(" {arguments}\n").as_bytes());
     let path = path(folders, name);
+    if !program.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut text = format!("[D-BUS Service]\nName={name}\nExec=/bin/sh -c ").into_bytes();
+    let start = START.replace("\\\n", "");
+    let along = along.map_or(&b""[..], |along| along.as_os_str().as_bytes());
+    let (file, program) = (path.as_os_str().as_bytes(), program.as_os_str().as_bytes());
+    for word in [start.as_bytes(), b"maia", file, program, along] {
+        text.extend(quoted(word)?);
+        text.push(b' ');
+    }
+    text.extend_from_slice(format!("{option}\n").as_bytes());
     let there = read_start(&path, LONGEST);
     if there.as_deref() == Some(&text) {
         return Ok(false);
@@ -76,14 +102,13 @@ pub(crate) fn reload(address: Option<&str>) {
     }
 }
 
-/// `program` as one word for the bus, which reads the line as a shell does.
-fn quoted(program: &Path) -> io::Result<Vec<u8>> {
-    let bytes = program.as_os_str().as_bytes();
-    if !program.is_absolute() || bytes.iter().any(u8::is_ascii_control) {
+/// `bytes` as one word for the bus, which reads the line as a shell does.
+fn quoted(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    if bytes.iter().any(u8::is_ascii_control) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"/._-+".contains(byte);
-    if bytes.iter().all(plain) {
+    if !bytes.is_empty() && bytes.iter().all(plain) {
         return Ok(bytes.to_vec());
     }
     let mut out = vec![b'\''];
@@ -100,25 +125,101 @@ fn quoted(program: &Path) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{folder, put as write};
+    use crate::sys::linux::dbus::Message;
+    use crate::sys::linux::dbus::testing::PrivateBus;
+    use crate::testing::{calls, folder, put as write, stand_in};
+    use std::time::Duration;
 
     #[test]
     fn the_file_names_the_program_as_one_word() {
         let folders = Folders::below(&folder("service"));
         let place = path(&folders, "a.B");
-        assert!(put(&folders, "a.B", Path::new("/opt/x/maia"), "--fm1").unwrap());
+        assert!(put(&folders, "a.B", Path::new("/opt/x/maia"), "--fm1", None).unwrap());
         assert_eq!(
             fs::read_to_string(&place).unwrap(),
-            "[D-BUS Service]\nName=a.B\nExec=/opt/x/maia --fm1\n"
+            format!(
+                "[D-BUS Service]\nName=a.B\nExec=/bin/sh -c '{}' maia {} /opt/x/maia '' --fm1\n",
+                START.replace("\\\n", ""),
+                place.display()
+            )
         );
-        assert!(!put(&folders, "a.B", Path::new("/opt/x/maia"), "--fm1").unwrap());
-        put(&folders, "a.B", Path::new("/it's my/maia"), "--fm1").unwrap();
+        assert!(!put(&folders, "a.B", Path::new("/opt/x/maia"), "--fm1", None).unwrap());
+        put(&folders, "a.B", Path::new("/it's my/maia"), "--fm1", None).unwrap();
         let text = fs::read_to_string(&place).unwrap();
-        assert!(text.contains("Exec='/it'\\''s my/maia' --fm1\n"), "{text}");
+        assert!(text.contains(" '/it'\\''s my/maia' '' --fm1\n"), "{text}");
         for bad in ["maia", "/a\nExec=/bin/sh"] {
-            assert!(put(&folders, "a.B", Path::new(bad), "").is_err());
+            assert!(put(&folders, "a.B", Path::new(bad), "", None).is_err());
         }
         assert!(remove(&folders, "a.B").unwrap() && !place.exists());
+    }
+
+    /// Calls `name` on a bus whose files are in `folders`, and says what the bus started.
+    fn started(at: &Path, name: &str) -> Option<Vec<String>> {
+        let private = PrivateBus::start(at)?;
+        let call = Message::call(name, "/x", name, "Show");
+        // Nothing here takes the name, so there is no answer.
+        let answer = private.connect().call(&call, Duration::from_secs(5));
+        assert!(answer.is_err());
+        Some(calls(&at.join("tools")))
+    }
+
+    #[test]
+    fn the_next_program_answers_when_maia_was_deleted() {
+        let at = folder("service-gone");
+        let folders = Folders::below(&at);
+        let (tools, name) = (at.join("tools"), "org.maia.Test");
+        for tool in ["maia", "files", "busctl"] {
+            // One that ended well would be waited for.
+            stand_in(&tools, tool, "exit 1");
+        }
+        let files = tools.join("files");
+        let theirs = folders.data_dirs[0].join("dbus-1/services/files.service");
+        let system = format!(
+            "[D-BUS Service]\nName={name}\nExec={} 'a b' --service\n",
+            files.display()
+        );
+        write(&theirs, system);
+        let maia = tools.join("maia");
+        put(&folders, name, &maia, "--fm1", None).unwrap();
+        let Some(calls) = started(&at, name) else {
+            return;
+        };
+        assert_eq!(calls, ["maia --fm1"]);
+        // Its package is removed, and nobody tells the person's own files.
+        fs::remove_file(&maia).unwrap();
+        let calls = started(&at, name).unwrap();
+        assert_eq!(calls.last().unwrap(), "files a b --service");
+        assert!(!path(&folders, name).exists());
+    }
+
+    #[test]
+    fn the_portals_file_goes_with_a_maia_that_was_deleted() {
+        let at = folder("service-portal-gone");
+        let folders = Folders::below(&at);
+        for tool in ["busctl", "systemctl"] {
+            stand_in(&at.join("tools"), tool, "");
+        }
+        let (name, along) = ("org.maia.Test", at.join("maia.portal"));
+        let theirs = "[D-BUS Service]\nName=org.maia.Test\nExec=/bin/false\n";
+        write(&path(&folders, name), theirs);
+        write(&along, "x");
+        put(
+            &folders,
+            name,
+            &at.join("gone/maia"),
+            "--portal",
+            Some(&along),
+        )
+        .unwrap();
+        let Some(calls) = started(&at, name) else {
+            return;
+        };
+        assert_eq!(
+            calls.last().unwrap(),
+            "systemctl --user try-restart xdg-desktop-portal"
+        );
+        assert!(!along.exists());
+        assert_eq!(fs::read_to_string(path(&folders, name)).unwrap(), theirs);
     }
 
     #[test]
@@ -131,7 +232,7 @@ mod tests {
         assert!(!remove(&folders, "a.B").unwrap());
         assert_eq!(fs::read_to_string(&place).unwrap(), theirs);
         for program in ["/opt/one/maia", "/opt/Maia-1.AppImage"] {
-            assert!(put(&folders, "a.B", Path::new(program), "--fm1").unwrap());
+            assert!(put(&folders, "a.B", Path::new(program), "--fm1", None).unwrap());
         }
         assert!(fs::read_to_string(&place).unwrap().contains("/opt/Maia-1"));
         assert!(remove(&folders, "a.B").unwrap());

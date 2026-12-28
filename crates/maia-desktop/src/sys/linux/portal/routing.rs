@@ -124,8 +124,7 @@ impl Routing {
     /// says that the portal reads every `portals.conf` it finds (1.21.1 on), and not just the
     /// first.
     pub(crate) fn turn_on(&self, maia: &Path, merges: bool) -> io::Result<()> {
-        put(&self.portal_file(), PORTAL_FILE)?;
-        service::put(&self.folders, NAME, maia, "--portal")?;
+        self.put_service(maia)?;
         let before = self.before();
         let known = before.as_ref().map(|before| before.file.clone());
         let file = known.filter(|file| file.is_file());
@@ -161,10 +160,20 @@ impl Routing {
         put(&file, &keyfile::set(&old, GROUP, INTERFACE, Some("maia")))
     }
 
+    /// Has the bus start `maia` for the portal. The portal's file goes with that for the bus, or
+    /// the portal would go on asking a Maia that is no longer there. True when something changed.
+    fn put_service(&self, maia: &Path) -> io::Result<bool> {
+        let file = self.portal_file();
+        put(&file, PORTAL_FILE)?;
+        service::put(&self.folders, NAME, maia, "--portal", Some(&file))
+    }
+
     /// Puts the routing back as it was and takes Maia's files away.
     pub(super) fn turn_off(&self) -> io::Result<()> {
         if let Some(before) = self.before() {
-            if let Some(now) = text(&before.file)? {
+            let now = text(&before.file)?;
+            // Where it names another by now, somebody chose that since.
+            if let Some(now) = now.filter(|now| names_maia(now)) {
                 let made = before
                     .made
                     .map(|made| keyfile::set(&made, GROUP, INTERFACE, Some("maia")));
@@ -190,8 +199,7 @@ impl Routing {
         let file = self.before().map(|before| before.file);
         let file = file.unwrap_or_else(|| self.own_conf());
         let text = text(&file).ok().flatten().unwrap_or_default();
-        let value = keyfile::get(&text, GROUP, INTERFACE).unwrap_or_default();
-        value.split(';').next().map(str::trim) == Some("maia")
+        names_maia(&text)
     }
 
     /// Whether there is anything of the backend's to take away.
@@ -271,11 +279,20 @@ impl Routing {
     /// At start: a service file that names another copy of Maia (one that was moved, or
     /// installed since) names `maia` again.
     pub(crate) fn refresh(&self, maia: &Path) {
-        let ours = service::path(&self.folders, NAME).is_file() && self.is_on();
-        if ours && let Ok(true) = service::put(&self.folders, NAME, maia, "--portal") {
+        let ours = self.before().is_some() || service::path(&self.folders, NAME).is_file();
+        if ours
+            && self.is_on()
+            && let Ok(true) = self.put_service(maia)
+        {
             service::reload(self.bus.as_deref());
         }
     }
+}
+
+/// Whether a `portals.conf` with this text has the portal ask Maia first.
+fn names_maia(text: &str) -> bool {
+    let value = keyfile::get(text, GROUP, INTERFACE).unwrap_or_default();
+    value.split(';').next().map(str::trim) == Some("maia")
 }
 
 /// The text of a file; `None` when there is none. One that cannot be read whole is an error, so

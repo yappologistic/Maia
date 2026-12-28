@@ -14,10 +14,10 @@ use maia_base::tool::Tools;
 use crate::mime::{Catalogue, FOLDER};
 use crate::place::{Folders, Session};
 use crate::program::{ICON, Program};
-use crate::sys::linux::{keyfile, manager};
+use crate::sys::linux::manager;
 use crate::sys::portal::Routing;
 use crate::sys::program::{is_same, is_writable};
-use crate::sys::programs::{Said, current_default, give_back, said, set_default};
+use crate::sys::programs::{before, current_default, set_default};
 
 /// The id of Maia's desktop entry.
 pub(crate) const ENTRY: &str = "io.github.yappologistic.Maia.desktop";
@@ -110,6 +110,10 @@ impl Installer {
         if self.is_installed() {
             // An old icon is no reason to say anything.
             let _ = place_icon(&self.icons());
+            let _ = self.renew_entry();
+        }
+        if self.is_default() {
+            let _ = self.put_first();
         }
         let program = self.starts();
         let program = self.is_default().then_some(program.as_path());
@@ -159,6 +163,17 @@ impl Installer {
         Ok(())
     }
 
+    /// Writes the entry as this version has it, where it is still as Maia 0.8.0 wrote it.
+    fn renew_entry(&self) -> io::Result<()> {
+        let new = entry(&self.installed())?;
+        let lines = new.split_inclusive('\n');
+        let old: String = lines.filter(|line| !line.starts_with("TryExec=")).collect();
+        if read_start(&self.entry(), LONGEST).as_deref() == Some(old.as_bytes()) {
+            write_whole(&self.entry(), new.as_bytes())?;
+        }
+        Ok(())
+    }
+
     /// Some desktops read a cache of the entries. Where the tool for it is missing there is
     /// none to bring up to date.
     fn menus_changed(&self) {
@@ -195,11 +210,8 @@ impl Installer {
         if !known {
             self.install()?;
         }
-        let before = self.current();
-        if before.as_deref() != Some(ENTRY) {
-            self.remember(before).map_err(|error| say::error(&error))?;
-        }
-        self.set(ENTRY)?;
+        self.put_first().map_err(|error| say::error(&error))?;
+        self.catalogue.refresh();
         let bus = self.session.bus.as_deref();
         // Folders open in Maia all the same when this fails.
         let _ = manager::set_service(&self.folders, bus, Some(&self.starts()));
@@ -209,39 +221,65 @@ impl Installer {
     /// The application that opened folders before, if it is still there, else another one that
     /// can: its id and its name.
     fn other(&self) -> Option<(String, String)> {
-        let before = read_start(&self.memory, 4096).unwrap_or_default();
-        let before = String::from_utf8_lossy(&before).trim().to_owned();
         let (types, applications) = (self.catalogue.types(), self.catalogue.applications());
-        let before = applications.get(&before);
+        let before = self.opened();
+        let before = before.and_then(|id| applications.get(&id));
         let others = applications.that_open(FOLDER, &types);
         let mut candidates = before.into_iter().chain(others);
         let other = candidates.find(|application| application.id != ENTRY)?;
         Some((other.id.clone(), other.name.clone()))
     }
 
-    /// Keeps what opens folders now: the application, if the person chose one, and the words of
-    /// the lists.
-    fn remember(&self, application: Option<String>) -> io::Result<()> {
-        // None is empty, so that one of an earlier time does not come back.
-        write_whole(&self.memory, application.unwrap_or_default().as_bytes())?;
-        save_json(&self.lists, &said(&self.folders, &self.session, FOLDER))
+    /// The application that the person had opening folders before Maia, if any.
+    fn opened(&self) -> Option<String> {
+        let before = read_start(&self.memory, 4096)?;
+        let before = String::from_utf8_lossy(&before).trim().to_owned();
+        (!before.is_empty()).then_some(before)
+    }
+
+    /// Makes Maia the first in the lists of defaults, before what is there, which is kept. Brings
+    /// them in step where it is that already.
+    fn put_first(&self) -> io::Result<()> {
+        let opened = if self.is_default() {
+            self.opened()
+        } else {
+            let now = self.current();
+            // None is empty, so that one of an earlier time does not come back.
+            write_whole(&self.memory, now.as_deref().unwrap_or_default().as_bytes())?;
+            now
+        };
+        let (folders, what) = (&self.folders, (ENTRY, FOLDER));
+        let plan = before::plan(
+            folders,
+            &self.session,
+            what,
+            opened.as_deref(),
+            self.before(),
+        );
+        if plan != self.before() {
+            save_json(&self.lists, &plan)?;
+        }
+        before::put_first(folders, what, &plan)
+    }
+
+    /// What the lists of defaults said before Maia.
+    fn before(&self) -> Vec<before::Said> {
+        let before = read_start(&self.lists, LONGEST).unwrap_or_default();
+        serde_json::from_slice(&before).unwrap_or_default()
     }
 
     /// Has the lists of defaults say again what they said before Maia, and `other` where that is
     /// not known or names nothing that is installed.
     fn give_back(&self, other: Option<&str>) -> Result<(), String> {
-        let before = read_start(&self.lists, LONGEST).unwrap_or_default();
-        let mut before: Vec<Said> = serde_json::from_slice(&before).unwrap_or_default();
         let applications = self.catalogue.applications();
-        before.retain(|said| {
-            said.value.as_deref().is_none_or(|value| {
-                let ids = keyfile::list(value);
-                ids.first().is_none_or(|id| id != ENTRY)
-                    && ids.iter().any(|id| applications.get(id).is_some())
-            })
-        });
-        let what = (ENTRY, FOLDER);
-        let given = give_back(&self.folders, &self.session, what, &before, other);
+        let given = before::give_back(
+            &self.folders,
+            &self.session,
+            (ENTRY, FOLDER),
+            self.before(),
+            other,
+            |id| applications.get(id).is_some(),
+        );
         given.map_err(|error| say::error(&error))?;
         for memory in [&self.memory, &self.lists] {
             let _ = fs::remove_file(memory);
@@ -303,6 +341,8 @@ impl Installer {
 
 /// The desktop entry that starts `program`.
 fn entry(program: &Path) -> io::Result<String> {
+    // One whose program was deleted is no application for the desktop, thanks to `TryExec`.
+    let there = program.to_string_lossy().replace('\\', "\\\\");
     let program = quoted(program)?;
     Ok(format!(
         "[Desktop Entry]
@@ -310,6 +350,7 @@ Type=Application
 Name=Maia
 GenericName=File Manager
 Comment=Fast, keyboard-first file manager
+TryExec={there}
 Exec={program} %U
 Icon=io.github.yappologistic.Maia
 Terminal=false
@@ -388,6 +429,7 @@ fn place_icon(icons: &Path) -> io::Result<bool> {
 mod tests {
     use super::*;
     use crate::sys::linux::dbus::service;
+    use crate::sys::linux::keyfile;
     use crate::testing::{calls, folder, put, stand_in};
 
     /// An installer whose program is a copy of its own, with stand-in tools in `tools`.
@@ -552,7 +594,9 @@ mod tests {
         assert_eq!(said, "Files opens folders again");
         assert_eq!((read(&common), read(&own)), (None, None));
 
-        // Each list had something else, and more than one application.
+        // Each list had something else, and more than one application. What is there stays the
+        // second, for when Maia is gone and nobody was told.
+        let spare = installer.folders.data.join("applications/mimeapps.list");
         let texts = [
             "[Default Applications]\ntext/plain=x.desktop\ninode/directory=files.desktop;aaa.desktop;\n",
             "[Default Applications]\ninode/directory=aaa.desktop;\n",
@@ -561,7 +605,12 @@ mod tests {
             put(&common, texts[0]);
             put(&own, texts[1]);
             installer.set_default().unwrap();
-            assert!(read(&common).unwrap().contains(ENTRY) && read(&own).unwrap().contains(ENTRY));
+            let first = |text: &str| text.replace("directory=", &format!("directory={ENTRY};"));
+            assert_eq!(read(&common), Some(first(texts[0])));
+            assert_eq!(read(&own), Some(first(texts[1])));
+            assert_eq!(read(&spare).as_deref(), Some(texts[1]));
+            installer.refresh();
+            assert_eq!(read(&common), Some(first(texts[0])));
             if uninstall {
                 installer.uninstall().unwrap();
             } else {
@@ -569,6 +618,7 @@ mod tests {
             }
             assert_eq!(read(&common).as_deref(), Some(texts[0]));
             assert_eq!(read(&own).as_deref(), Some(texts[1]));
+            assert_eq!(read(&spare), None);
         }
         assert!(!installer.memory.exists() && !installer.lists.exists());
     }
@@ -597,11 +647,37 @@ mod tests {
         installer.set_default().unwrap();
         installer.uninstall().unwrap();
         assert_eq!(fs::read_to_string(&list).unwrap(), text);
-        // As Maia 0.8.0 left it, which kept no more than the application.
-        installer.set_default().unwrap();
-        fs::remove_file(&installer.lists).unwrap();
-        installer.uninstall().unwrap();
-        assert_eq!(fs::read_to_string(&list).unwrap(), text);
+    }
+
+    #[test]
+    fn what_an_older_maia_wrote_is_brought_in_step() {
+        let at = folder("install-older");
+        let installer = installer(&at);
+        manager(&installer, "aaa.desktop", "First");
+        manager(&installer, "files.desktop", "Files");
+        installer.install().unwrap();
+        let list = installer.folders.config.join("mimeapps.list");
+        let older = format!("[Default Applications]\ninode/directory={ENTRY};\n");
+        let read = || fs::read_to_string(&list).unwrap();
+        let known = "[Default Applications]\ninode/directory=files.desktop;\n";
+        for (kept, second, back) in [("files.desktop", "files.desktop;", known), ("", "", "")] {
+            put(&list, &older);
+            put(&installer.memory, kept);
+            installer.refresh();
+            assert_eq!(
+                read(),
+                older
+                    .replace(ENTRY, &format!("{ENTRY};{second}"))
+                    .replace(";;", ";")
+            );
+            installer.refresh();
+            installer.uninstall().unwrap();
+            if back.is_empty() {
+                assert_eq!(installer.current(), None);
+            } else {
+                assert_eq!(read(), back);
+            }
+        }
     }
 
     #[test]
@@ -629,8 +705,17 @@ mod tests {
         put(&icon(&installer.icons()), "old");
         let mut installed = installer.clone();
         installed.program.file = installer.installed();
+        let now = fs::read_to_string(installer.entry()).unwrap();
+        let tries = format!("TryExec={}\n", installed.program.file.display());
+        put(&installer.entry(), now.replace(&tries, ""));
         installed.refresh();
         assert_eq!(fs::read(icon(&installer.icons())).unwrap(), ICON);
+        assert!(now.contains(&tries));
+        assert_eq!(fs::read_to_string(installer.entry()).unwrap(), now);
+        let own = now + "X-Mine=1\n";
+        put(&installer.entry(), &own);
+        installed.refresh();
+        assert_eq!(fs::read_to_string(installer.entry()).unwrap(), own);
     }
 
     #[test]
@@ -645,12 +730,16 @@ mod tests {
         assert!(quoted(Path::new("/a\nExec=x")).is_err());
         // And read back the way every launcher reads it.
         let at = folder("install-quoted");
-        let path = Path::new("/opt/my \"50%\" $files\\maia");
+        let path = &at.join("my \"50%\" $files\\maia");
         let file = at.join("x.desktop");
         put(&file, entry(path).unwrap());
-        let tools = Tools::stand_ins(&at);
-        let read = crate::sys::programs::Entry::read(&file, ENTRY, &Session::bare(), &tools);
-        let Some(crate::sys::programs::Entry::Application(application)) = read else {
+        let read = |file: &Path| {
+            let tools = Tools::stand_ins(&at);
+            crate::sys::programs::Entry::read(file, ENTRY, &Session::bare(), &tools)
+        };
+        assert_eq!(read(&file), None, "there is no such program");
+        stand_in(&at, "my \"50%\" $files\\maia", "");
+        let Some(crate::sys::programs::Entry::Application(application)) = read(&file) else {
             panic!("no application");
         };
         let commands = crate::sys::programs::commands(&application, &[]);

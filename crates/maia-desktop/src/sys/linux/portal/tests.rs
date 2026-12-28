@@ -14,7 +14,6 @@ use crate::place::{Folders, Session};
 use crate::portal::{Answer, Choice, Ending, Filter, Mode, Pick, Rule};
 use crate::sys::linux::dbus::testing::{PrivateBus, message};
 use crate::sys::linux::dbus::{Bus, Kind, Message, Ownership, Value, service};
-use crate::sys::linux::keyfile;
 use crate::testing::{calls, folder, put, stand_in, until};
 
 /// An `OpenFile` call as a real portal sent it, in hexadecimal.
@@ -291,7 +290,11 @@ fn routing_is_put_in_and_taken_out_again() {
     assert_eq!(read("hyprland-portals.conf"), format!("{copied}{line}"));
     assert!(routing.portal_file().is_file() && routing.is_on());
     let started = fs::read_to_string(service::path(&folders, NAME)).unwrap();
-    assert!(started.contains("Exec=/opt/maia/bin/maia --portal\n"));
+    let words = format!(
+        " /opt/maia/bin/maia {} --portal\n",
+        routing.portal_file().display()
+    );
+    assert!(started.ends_with(&words), "{started}");
     routing.turn_on(maia, false).unwrap();
     routing.turn_off().unwrap();
     assert!(!own.join("hyprland-portals.conf").exists() && !routing.has_traces());
@@ -326,13 +329,21 @@ fn routing_is_put_in_and_taken_out_again() {
         read("hyprland-portals.conf"),
         format!("[preferred]\n{line}")
     );
-    // Another copy of Maia started later puts its own place in.
+    // Another copy of Maia started later puts its own place in, also where the files went with one
+    // that was not there for a while.
+    fs::remove_file(routing.portal_file()).unwrap();
+    fs::remove_file(service::path(&folders, NAME)).unwrap();
     routing.refresh(Path::new("/new/maia"));
+    assert!(routing.portal_file().is_file());
     let started = fs::read_to_string(service::path(&folders, NAME)).unwrap();
-    assert_eq!(
-        keyfile::get(&started, "D-BUS Service", "Exec"),
-        Some("/new/maia --portal")
-    );
+    assert!(started.contains(" /new/maia "), "{started}");
+
+    // Another dialog was chosen since: that one stays.
+    let theirs = "[preferred]\norg.freedesktop.impl.portal.FileChooser=kde\n";
+    put(&own.join("hyprland-portals.conf"), theirs);
+    routing.turn_off().unwrap();
+    assert_eq!(read("hyprland-portals.conf"), theirs);
+    assert!(!routing.has_traces());
 }
 
 #[test]

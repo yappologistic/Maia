@@ -1,0 +1,156 @@
+//! Taking the first place in a person's lists of default programs, and giving it back.
+//!
+//! Nobody tells Maia that its package was removed. So what was there before stays in the lists, in
+//! the second place: programs take the first one that is installed.
+
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+
+use maia_base::files::write_whole;
+use serde::{Deserialize, Serialize};
+
+use super::defaults::{DEFAULTS, change, changing, read, value};
+use crate::place::{Folders, Session};
+use crate::sys::linux::keyfile;
+
+/// The list that is read after all others of the person. `xdg-mime` before 1.2 looks at no more
+/// than the first program of a list, and goes on to the next list when that is not installed.
+const SPARE: &str = "applications/mimeapps.list";
+
+/// What a list said of a type before a program was put first in it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Said {
+    /// The name of the list.
+    list: String,
+    /// It was not there at all.
+    missing: bool,
+    /// The programs, as they were written; `None` when it did not name the type.
+    value: Option<String>,
+    /// The program that was put first in it.
+    first: String,
+}
+
+impl Said {
+    /// Whether the list still has first what was put there. If not, somebody chose since.
+    fn holds(&self, folders: &Folders, mime: &str) -> bool {
+        first(folders, &self.list, mime).as_ref() == Some(&self.first)
+    }
+}
+
+/// Which lists change when the program `id` comes first for `mime`, and what they say now.
+/// `opened` is the program that opened such files before, and `earlier` what this said when it was
+/// put first the last time.
+pub(crate) fn plan(
+    folders: &Folders,
+    session: &Session,
+    (id, mime): (&str, &str),
+    opened: Option<&str>,
+    mut earlier: Vec<Said>,
+) -> Vec<Said> {
+    earlier.retain(|said| said.holds(folders, mime));
+    let mut plan = earlier;
+    let mut add = |list: String, value: Option<String>, first: &str| {
+        if !plan.iter().any(|said| said.list == list) {
+            plan.push(Said {
+                missing: fs::symlink_metadata(place(folders, &list)).is_err(),
+                list,
+                value,
+                first: first.to_owned(),
+            });
+        }
+    };
+    for (list, now) in changing(folders, session, mime) {
+        // Maia 0.8.0 and older left no other program in it.
+        let now = now.and_then(|now| {
+            let old = || opened.map(|opened| format!("{opened};"));
+            without(&now, id).or_else(old)
+        });
+        add(list, now, id);
+    }
+    if let Some(opened) = opened
+        && value(&place(folders, SPARE), mime).is_none()
+    {
+        add(SPARE.to_owned(), None, opened);
+    }
+    plan
+}
+
+/// Puts the program `id` first for `mime`, as `plan` has it.
+pub(crate) fn put_first(
+    folders: &Folders,
+    (id, mime): (&str, &str),
+    plan: &[Said],
+) -> io::Result<()> {
+    // The spare one first: from there on something is said wherever this ends.
+    for said in plan.iter().rev() {
+        let mut new = format!("{};", said.first);
+        if said.first == id {
+            new.extend(said.value.as_deref());
+        }
+        change(&place(folders, &said.list), &said.first, &new, mime)?;
+    }
+    Ok(())
+}
+
+/// Takes the program `id` from where it was put first for `mime`. Each list says again what it did
+/// `before`, or names `other` where that is not known or `is_there` knows none of it. One that
+/// names something else by now was changed since, and is left alone.
+pub(crate) fn give_back(
+    folders: &Folders,
+    session: &Session,
+    (id, mime): (&str, &str),
+    mut before: Vec<Said>,
+    other: Option<&str>,
+    is_there: impl Fn(&str) -> bool,
+) -> io::Result<()> {
+    for (list, now) in changing(folders, session, mime) {
+        if !before.iter().any(|said| said.list == list) {
+            before.push(Said {
+                list,
+                missing: false,
+                value: Some(now.and_then(|now| without(&now, id)).unwrap_or_default()),
+                first: id.to_owned(),
+            });
+        }
+    }
+    for said in before {
+        if !said.holds(folders, mime) {
+            continue;
+        }
+        let back = said.value.and_then(|value| {
+            let known = keyfile::list(&value).iter().any(|id| is_there(id));
+            let other = || other.map(|other| format!("{other};"));
+            known.then_some(value).or_else(other)
+        });
+        let path = fs::canonicalize(place(folders, &said.list))?;
+        let now = read(&path).ok_or(io::ErrorKind::InvalidData)?;
+        let new = keyfile::set(&now, DEFAULTS, mime, back.as_deref());
+        if said.missing && new.trim() == format!("[{DEFAULTS}]") {
+            fs::remove_file(&path)?;
+        } else {
+            write_whole(&path, new.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+fn place(folders: &Folders, list: &str) -> PathBuf {
+    if list == SPARE {
+        folders.data.join(list)
+    } else {
+        folders.config.join(list)
+    }
+}
+
+fn first(folders: &Folders, list: &str, mime: &str) -> Option<String> {
+    let value = value(&place(folders, list), mime)?;
+    keyfile::list(&value).into_iter().next()
+}
+
+/// `value` without the program `id` when that comes first. `None` when nothing is left.
+fn without(value: &str, id: &str) -> Option<String> {
+    let (first, rest) = value.split_once(';').unwrap_or((value, ""));
+    let rest = if first.trim() == id { rest } else { value };
+    (!keyfile::list(rest).is_empty()).then(|| rest.to_owned())
+}
