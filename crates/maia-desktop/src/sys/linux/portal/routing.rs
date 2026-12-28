@@ -277,14 +277,19 @@ impl Routing {
     }
 
     /// At start: a service file that names another copy of Maia (one that was moved, or
-    /// installed since) names `maia` again.
+    /// installed since) names `maia` again. Files that went while Maia was not there come back.
     pub(crate) fn refresh(&self, maia: &Path) {
         let ours = self.before().is_some() || service::path(&self.folders, NAME).is_file();
-        if ours
-            && self.is_on()
-            && let Ok(true) = self.put_service(maia)
-        {
-            service::reload(self.bus.as_deref());
+        if !ours || !self.is_on() {
+            return;
+        }
+        let was_known = self.portal_file().is_file();
+        match self.put_service(maia) {
+            // The portal has started without Maia since. One that cannot be restarted here learns
+            // of it at the next login.
+            Ok(_) if !was_known => _ = self.restart(),
+            Ok(true) => service::reload(self.bus.as_deref()),
+            _ => {}
         }
     }
 }

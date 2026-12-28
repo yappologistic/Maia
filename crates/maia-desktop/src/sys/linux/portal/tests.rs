@@ -567,8 +567,16 @@ fn a_running_portal_is_started_again() {
             .unwrap()
             .starts_with("Apps that use the portal now")
     );
-    assert_eq!(
-        calls(&at).last().unwrap(),
-        "systemctl --user restart xdg-desktop-portal.service"
-    );
+    let restart = "systemctl --user restart xdg-desktop-portal.service";
+    assert_eq!(calls(&at).last().unwrap(), restart);
+
+    // Its files went while Maia was away, and the portal has forgotten it. After that a start has
+    // nothing to tell it, also one of another copy: every restart ends what the portal does.
+    fs::remove_file(routing.portal_file()).unwrap();
+    fs::remove_file(service::path(&folders, NAME)).unwrap();
+    routing.refresh(Path::new("/m"));
+    assert_eq!(calls(&at).last().unwrap(), restart);
+    routing.refresh(Path::new("/m"));
+    routing.refresh(Path::new("/new/m"));
+    assert_eq!(calls(&at), [""; 0]);
 }
