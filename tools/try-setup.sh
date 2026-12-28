@@ -476,6 +476,22 @@ for kind in Directory Drive; do
 done
 uninstall "$folder/uninstall.exe"
 is_as_before "the command by hand"
+# What another program has put there since stays, and what is Maia's beside it goes.
+"$setup" /S
+"$folder/maia.exe" --set-default
+reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f
+reg add "$classes\\Drive\\shell" /ve /d later /f
+reg add "$classes\\Drive\\shell\\later\\command" /ve /d 'later.exe "%1"' /f
+keys "$classes\\Directory" /s > "$work/theirs"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/by-hand.ps1")"
+keys "$classes\\Directory" /s | diff "$work/theirs" -
+same "a double click on a drive" "$(holds "$classes\\Drive\\shell")" later
+same "the command of another program" "$(holds "$classes\\Drive\\shell\\later\\command")" 'later.exe "%1"'
+no_command_left
+uninstall "$folder/uninstall.exe"
+reg delete "$classes\\Directory" /f
+reg delete "$classes\\Drive" /f
+is_as_before "the command by hand, beside another program,"
 traces > "$work/traces-after"
 diff "$work/traces-before" "$work/traces-after"
 rm -rf "$work"

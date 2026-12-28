@@ -93,11 +93,11 @@ double click until one of these is done.
 - Remove Maia in Settings > Apps, or run `%LOCALAPPDATA%\Programs\Maia\uninstall.exe`.
 - Or install it again.
 - Or unpack the `.zip` anywhere and run `maia --unset-default` there.
-- Or, when the whole folder is gone, open PowerShell from the start menu and run this one line, after which
-  Windows opens folders the way it came:
+- Or, when the whole folder is gone, open PowerShell from the start menu and run this one line. It takes away
+  only what still starts Maia, and Windows then opens folders the way it came:
 
 ```powershell
-'Directory', 'Drive' | ForEach-Object { reg delete "HKCU\Software\Classes\$_\shell" /ve /f; reg delete "HKCU\Software\Classes\$_\shell\open" /f }; reg delete 'HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow' /f
+'Directory\shell\open', 'Drive\shell\open', 'CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow' | ForEach-Object { $verb = "HKCU\Software\Classes\$_"; $shell = $verb -replace '\\[^\\]*$'; if ((reg query "$verb\command" /ve) -match '\\maia\.exe"') { if ((reg query $shell /ve) -match ' open$') { reg delete $shell /ve /f }; reg delete $verb /f } }
 ```
 
 Turn it off before you install a Maia older than 0.8.1 over this one: the uninstaller of those knows nothing of it.
