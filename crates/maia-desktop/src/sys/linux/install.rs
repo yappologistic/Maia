@@ -725,6 +725,67 @@ mod tests {
     }
 
     #[test]
+    fn what_is_added_to_the_spare_list_stays() {
+        let at = folder("install-spare");
+        let installer = installer(&at);
+        manager(&installer, "files.desktop", "Files");
+        let list = installer.folders.config.join("mimeapps.list");
+        let spare = installer.folders.data.join("applications/mimeapps.list");
+        let says = |programs: &str| format!("[Default Applications]\ninode/directory={programs}\n");
+        for is_started in [true, false] {
+            put(&list, says("files.desktop;"));
+            installer.set_default().unwrap();
+            assert_eq!(fs::read_to_string(&spare).unwrap(), says("files.desktop;"));
+            let changed = says("files.desktop;other.desktop;");
+            put(&spare, &changed);
+            if is_started {
+                installer.refresh();
+                installer.set_default().unwrap();
+                assert_eq!(fs::read_to_string(&spare).unwrap(), changed);
+            }
+            installer.unset_default().unwrap();
+            assert_eq!(fs::read_to_string(&spare).unwrap(), changed);
+            assert_eq!(fs::read_to_string(&list).unwrap(), says("files.desktop;"));
+            fs::remove_file(&spare).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_link_to_the_spare_list_does_not_come_before_maia() {
+        let at = folder("install-link");
+        let mut installer = installer(&at);
+        installer.session.desktops = vec!["KDE".into()];
+        manager(&installer, "files.desktop", "Files");
+        let config = installer.folders.config.clone();
+        let spare = installer.folders.data.join("applications/mimeapps.list");
+        let text = "[Default Applications]\ninode/directory=files.desktop;\n";
+        let other = "[Added Associations]\ntext/plain=files.desktop;\n";
+        for (name, there) in [
+            ("kde-mimeapps.list", Some(other)),
+            ("kde-mimeapps.list", None),
+            // That of a desktop the person uses at other times.
+            ("gnome-mimeapps.list", Some(other)),
+        ] {
+            put(&config.join("mimeapps.list"), text);
+            if let Some(there) = there {
+                put(&spare, there);
+            }
+            let link = config.join(name);
+            std::os::unix::fs::symlink(&spare, &link).unwrap();
+            installer.set_default().unwrap();
+            assert!(installer.is_default(), "{name} {there:?}");
+            assert_eq!(fs::read_to_string(&spare).ok().as_deref(), there);
+            installer.unset_default().unwrap();
+            assert_eq!(
+                fs::read_to_string(config.join("mimeapps.list")).unwrap(),
+                text
+            );
+            fs::remove_file(&link).unwrap();
+            let _ = fs::remove_file(&spare);
+        }
+    }
+
+    #[test]
     fn no_list_names_a_maia_that_is_gone() {
         let at = folder("install-alone");
         let installer = installer(&at);

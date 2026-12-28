@@ -32,9 +32,12 @@ pub(crate) struct Said {
 }
 
 impl Said {
-    /// Whether the list still has first what was put there. If not, somebody chose since.
+    /// Whether the list still has first what was put there. If not, somebody chose since. In the
+    /// spare one that is all there is, so what is behind it is somebody's too.
     fn holds(&self, folders: &Folders, mime: &str) -> bool {
-        first(folders, &self.list, mime).as_ref() == Some(&self.first)
+        let now = value(&place(folders, &self.list), mime).unwrap_or_default();
+        let now = keyfile::list(&now);
+        now.first() == Some(&self.first) && (self.list != SPARE || now.len() == 1)
     }
 
     /// Takes over what the person made of the programs behind `id` since. A list that names only
@@ -99,6 +102,7 @@ pub(crate) fn plan(
     if let Some(opened) = opened
         && is_new
         && value(&place(folders, SPARE), mime).is_none()
+        && !is_spare_read_earlier(folders)
     {
         add(SPARE.to_owned(), None, opened);
     }
@@ -164,6 +168,19 @@ pub(crate) fn give_back(
         }
     }
     Ok(())
+}
+
+/// Whether another list of the person, of whichever desktop, is a link to the spare one: what is
+/// written there would then come before `id`. A link that leads nowhere may lead to it, once it is
+/// there.
+fn is_spare_read_earlier(folders: &Folders) -> bool {
+    let spare = fs::canonicalize(place(folders, SPARE)).ok();
+    let lists = fs::read_dir(&folders.config).into_iter().flatten();
+    let mut lists = lists.flatten().filter(|list| {
+        let name = list.file_name();
+        name.as_encoded_bytes().ends_with(b"mimeapps.list")
+    });
+    lists.any(|list| fs::canonicalize(list.path()).map_or(true, |list| Some(list) == spare))
 }
 
 fn place(folders: &Folders, list: &str) -> PathBuf {

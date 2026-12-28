@@ -5,6 +5,9 @@ use std::ffi::{c_int, c_void};
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::ptr::null_mut;
 
+use rustix::fs::{Access, access, getpath};
+use rustix::io::Errno;
+
 use crate::files::Attributes;
 
 /// Copies them. The system labels nothing for the folder it is in, so a copy gets them all.
@@ -26,6 +29,8 @@ const FIRST: c_int = 0;
 const NEXT: c_int = -1;
 const DENY: c_int = 2;
 const DELETE: u64 = 1 << 4;
+/// What `sys/unistd.h` has, for [`access`].
+const DELETE_OK: c_int = 1 << 12;
 
 unsafe extern "C" {
     fn acl_get_fd_np(file: c_int, kind: c_int) -> *mut c_void;
@@ -37,11 +42,11 @@ unsafe extern "C" {
     fn acl_free(list: *mut c_void) -> c_int;
 }
 
-/// Takes the ban on deleting it from the access list of a copy.
+/// Takes the ban on deleting it from the access list of a copy, where that keeps us from it.
 ///
 /// The system has "everyone deny delete" on Documents, Pictures and the like, which keeps them in
 /// their place. Their copy is only a folder: with the ban it could not get its name, nor be taken
-/// away again, by us or by the person.
+/// away again, by us or by the person. A ban that is only for others stays, as somebody put it on.
 fn let_go(copy: BorrowedFd<'_>) {
     let file = copy.as_raw_fd();
     // SAFETY: the descriptor is open through the call, which takes nothing else but a number.
@@ -71,11 +76,17 @@ fn let_go(copy: BorrowedFd<'_>) {
     }
     // SAFETY: as above, and the list is not used after it was freed.
     unsafe {
-        if changed {
+        if changed && is_stuck(copy) {
             acl_set_fd_np(file, list, EXTENDED);
         }
         acl_free(list);
     }
+}
+
+/// Whether we may neither delete nor rename it.
+fn is_stuck(file: BorrowedFd<'_>) -> bool {
+    let may_go = getpath(file).and_then(|path| access(path, Access::from_bits_retain(DELETE_OK)));
+    may_go == Err(Errno::ACCESS)
 }
 
 #[cfg(test)]
@@ -112,6 +123,26 @@ mod tests {
             let list = ask("ls", &["-le"], &to);
             assert_eq!(list.contains("everyone allow read"), wanted, "{list}");
             fs::remove_file(&to).unwrap();
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_ban_on_deleting_stays_when_it_is_for_others() {
+        let folder = std::env::temp_dir().join(format!("maia-others-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (from, to) = (folder.join("from"), folder.join("to"));
+        let source = File::create(&from).unwrap();
+        for (who, stays) in [("nobody", true), ("everyone", false)] {
+            ask("chmod", &["+a", &format!("{who} deny delete")], &from);
+            for which in [Attributes::All, Attributes::OfACopy] {
+                let target = File::create(&to).unwrap();
+                copy(source.as_fd(), target.as_fd(), which);
+                let list = ask("ls", &["-le"], &to);
+                assert_eq!(list.contains("deny delete"), stays, "{which:?} {list}");
+                fs::remove_file(&to).unwrap();
+            }
+            ask("chmod", &["-N"], &from);
         }
         fs::remove_dir_all(folder).unwrap();
     }
