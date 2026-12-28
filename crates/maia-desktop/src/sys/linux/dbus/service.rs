@@ -103,8 +103,14 @@ pub(crate) fn reload(address: Option<&str>) {
 }
 
 /// `bytes` as one word for the bus, which reads the line as a shell does.
+///
+/// There is no backslash in it: dbus-daemon takes two in the file for one, and dbus-broker takes
+/// them as they are, so no word with one is right for both.
 fn quoted(bytes: &[u8]) -> io::Result<Vec<u8>> {
-    if bytes.iter().any(u8::is_ascii_control) {
+    if bytes
+        .iter()
+        .any(|byte| byte.is_ascii_control() || *byte == b'\\')
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"/._-+".contains(byte);
@@ -114,7 +120,7 @@ fn quoted(bytes: &[u8]) -> io::Result<Vec<u8>> {
     let mut out = vec![b'\''];
     for &byte in bytes {
         match byte {
-            b'\'' => out.extend_from_slice(b"'\\''"),
+            b'\'' => out.extend_from_slice(b"'\"'\"'"),
             _ => out.push(byte),
         }
     }
@@ -146,8 +152,8 @@ mod tests {
         assert!(!put(&folders, "a.B", Path::new("/opt/x/maia"), "--fm1", None).unwrap());
         put(&folders, "a.B", Path::new("/it's my/maia"), "--fm1", None).unwrap();
         let text = fs::read_to_string(&place).unwrap();
-        assert!(text.contains(" '/it'\\''s my/maia' '' --fm1\n"), "{text}");
-        for bad in ["maia", "/a\nExec=/bin/sh"] {
+        assert!(text.contains(" '/it'\"'\"'s my/maia' '' --fm1\n"), "{text}");
+        for bad in ["maia", "/a\nExec=/bin/sh", "/a\\b/maia"] {
             assert!(put(&folders, "a.B", Path::new(bad), "", None).is_err());
         }
         assert!(remove(&folders, "a.B").unwrap() && !place.exists());
@@ -190,6 +196,22 @@ mod tests {
         let calls = started(&at, name).unwrap();
         assert_eq!(calls.last().unwrap(), "files a b --service");
         assert!(!path(&folders, name).exists());
+    }
+
+    #[test]
+    fn the_bus_starts_a_maia_in_any_folder() {
+        let at = folder("service-odd");
+        let folders = Folders::below(&at);
+        stand_in(&at.join("tools"), "busctl", "");
+        for name in ["it's my", "a $HOME ${x} %u", "\"caf\u{e9}\" `x`;#"] {
+            let own = at.join(name);
+            stand_in(&own, "maia", "exit 1");
+            put(&folders, "org.maia.Test", &own.join("maia"), "--fm1", None).unwrap();
+            if started(&at, "org.maia.Test").is_none() {
+                return;
+            }
+            assert_eq!(calls(&own), ["maia --fm1"], "{name}");
+        }
     }
 
     #[test]
