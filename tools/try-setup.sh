@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Installs Maia with its Windows installer, starts it, takes it away again, and fails when that
 # changed anything it should not have: what starts with Windows, file types, PATH, services, tasks,
 # Explorer's extensions, or a trace of Maia that is left. It fails as well when something of somebody
@@ -6,7 +6,9 @@
 # Maia, by the uninstaller and by hand as docs/platforms.md says it.
 # For a computer that may be thrown away, in Git Bash.
 # Usage: tools/try-setup.sh SETUP.EXE VERSION
-set -eu
+set -Eeu
+# Most checks here say nothing when they fail.
+trap 'echo "stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 root=$(cd "$(dirname "$0")/.." && pwd)
 export MSYS2_ARG_CONV_EXCL='*'
 setup=$1; version=$2
@@ -221,6 +223,14 @@ openers() {
   for key in "$classes\\Directory" "$classes\\Drive" "$explorer"; do keys "$key" /s; done
 }
 
+# Fails when anything of this person still starts Maia. Windows itself notes the names of programs that
+# it has shown, below "Local Settings", and starts nothing by them.
+no_command_left() {
+  if keys "$classes" /s | grep -vF 'Software\Classes\Local Settings' | grep -iF "$program"; then
+    echo "a command of Maia is left" >&2; exit 1
+  fi
+}
+
 # Turns it on and gives everything back, by Maia and by the uninstaller. What is there now, which is
 # $1, has to be there again.
 comes_back() {
@@ -397,7 +407,7 @@ keys "$classes\\Directory" /s > "$work/theirs"
 uninstall "$folder/uninstall.exe"
 keys "$classes\\Directory" /s > "$work/theirs-now"
 diff "$work/theirs" "$work/theirs-now"
-if keys "$classes" /s | grep -iF "$program"; then echo "a command of Maia is left" >&2; exit 1; fi
+no_command_left
 reg delete "$classes\\Directory" /f
 reg delete "$explorer" /f
 is_as_before "the uninstaller, beside another program,"
@@ -408,7 +418,7 @@ is_as_before "the uninstaller, beside another program,"
 awk '/^```powershell$/ { on = 1; next } /^```$/ { on = 0 } on' "$root/docs/platforms.md" > "$work/by-hand.ps1"
 [ -s "$work/by-hand.ps1" ]
 powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/by-hand.ps1")"
-if keys "$classes" /s | grep -iF "$program"; then echo "a command of Maia is left" >&2; exit 1; fi
+no_command_left
 if reg query "$classes\\Directory\\shell" /ve 2> /dev/null | grep -q open; then exit 1; fi
 uninstall "$folder/uninstall.exe"
 is_as_before "the command by hand"
