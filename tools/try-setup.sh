@@ -71,11 +71,11 @@ everywhere() {
     keys "$hive\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects" /s
     keys "$hive\\Software\\RegisteredApplications" /s
   done
-  # Without what Windows itself remembers there, of texts it has shown for one, and of icons that
-  # programs of the computer put beside the clock meanwhile. No kind of file and no extension is
+  # Without what Windows itself remembers there, of texts it has shown for one, of notifications, and
+  # of icons that programs of the computer put beside the clock meanwhile. No kind of file and no extension is
   # registered in those parts.
   keys 'HKCU\Software\Classes' /s | grep -vF 'Software\Classes\Local Settings' \
-    | grep -vE 'Software\\Classes\\AppUserModelId($|\\NotifyIconGeneratedAumid_)' || true
+    | grep -vE 'Software\\Classes\\(NotificationData($| \|)|AppUserModelId($|\\NotifyIconGeneratedAumid_))' || true
   keys 'HKCU\Environment' /s
   keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts' /s
   keys 'HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths' /s
@@ -430,7 +430,11 @@ awk '/^```powershell$/ { on = 1; next } /^```$/ { on = 0 } on' "$root/docs/platf
 [ -s "$work/by-hand.ps1" ]
 powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/by-hand.ps1")"
 no_command_left
-if reg query "$classes\\Directory\\shell" /ve 2> /dev/null | grep -q open; then exit 1; fi
+for kind in Directory Drive; do
+  if reg query "$classes\\$kind\\shell" /ve 2> /dev/null | grep -q open; then
+    echo "a double click on a $kind names a verb that is gone" >&2; exit 1
+  fi
+done
 uninstall "$folder/uninstall.exe"
 is_as_before "the command by hand"
 traces > "$work/traces-after"

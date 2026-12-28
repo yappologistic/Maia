@@ -97,7 +97,7 @@ double click until one of these is done.
   Windows opens folders the way it came:
 
 ```powershell
-'Directory', 'Drive' | ForEach-Object { $shell = "HKCU:\Software\Classes\$_\shell"; Remove-ItemProperty $shell '(default)'; Remove-Item -Recurse "$shell\open" }; Remove-Item -Recurse 'HKCU:\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow'
+'Directory', 'Drive' | ForEach-Object { reg delete "HKCU\Software\Classes\$_\shell" /ve /f; reg delete "HKCU\Software\Classes\$_\shell\open" /f }; reg delete 'HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow' /f
 ```
 
 Turn it off before you install a Maia older than 0.8.1 over this one: the uninstaller of those knows nothing of it.
