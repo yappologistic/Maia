@@ -389,20 +389,23 @@ reg add "$new_window" /v Icon /t REG_DWORD /d 5 /f
 reg add "$new_window\\command" /ve /d theirs.exe /f
 comes_back "a verb of the same name"
 
-# When what was kept cannot be copied back, Maia stays, and so does what was kept.
-"$setup" /S
-"$folder/maia.exe" --set-default
+# When what was kept cannot be copied back, or nobody can see whose command is there, Maia stays, and
+# so does what was kept.
 kept='Software\io.github.yappologistic.Maia\Directory\Before\open\ddeexec'
-refuse "$kept" deny
-# In its place, not from a copy, so that its answer can be seen.
-answer=0
-"$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
-refuse "$kept" allow
-same "the answer of an uninstaller that cannot give back" "$answer" 2
-[ -f "$folder/maia.exe" ]
-same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
-uninstall "$folder/uninstall.exe"
-openers | diff "$work/theirs" -
+for unread in "$kept" 'Software\Classes\Directory\shell\open\command'; do
+  "$setup" /S
+  "$folder/maia.exe" --set-default
+  refuse "$unread" deny
+  # In its place, not from a copy, so that its answer can be seen.
+  answer=0
+  "$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
+  refuse "$unread" allow
+  same "the answer of an uninstaller that cannot read $unread" "$answer" 2
+  [ -f "$folder/maia.exe" ]
+  same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
+  uninstall "$folder/uninstall.exe"
+  openers | diff "$work/theirs" -
+done
 
 # It is Maia's as well where the folder of the programs has moved since it was turned on.
 "$setup" /S

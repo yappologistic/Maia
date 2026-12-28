@@ -212,6 +212,17 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   ${EndIf}
 !macroend
 
+; The same when the key `KEY` is there and cannot be read.
+!macro OrStayUnread KEY
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${KEY}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${ElseIf} $9 <> ${NOT_THERE}
+    StrCpy $R8 1
+    Return
+  ${EndIf}
+!macroend
+
 ; Copies the values in the open key $8 and the keys below it to the open key $7, and sets $9 to 0 when
 ; all of it was done. Names and values stay in memory, as NSIS cuts long texts.
 Function un.CopyAll
@@ -280,6 +291,18 @@ FunctionEnd
 ; Takes $R0, $R1, $R2, $R3 and $R7 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
 ; Maia is still there or not all was given back. What was kept is there then as well.
 Function un.GiveBack
+  ; What cannot be read comes as an empty text below, by which Maia's verb would be somebody else's.
+  ; Where nothing was kept Maia changed nothing, so that nobody else's keys keep Maia here.
+  !insertmacro HasKey ${OWN} "$R0" $0
+  ${If} $0 = 1
+    !insertmacro OrStayUnread "$R0"
+    !insertmacro OrStayUnread "$R0\Before"
+    !insertmacro OrStayUnread "$R0\Before\$R2"
+    !insertmacro OrStayUnread "$R0\Before\$R2\command"
+    !insertmacro OrStayUnread "$R1"
+    !insertmacro OrStayUnread "$R1\$R2"
+    !insertmacro OrStayUnread "$R1\$R2\command"
+  ${EndIf}
   ReadRegDWORD $R4 HKCU "$R0" "Whole"
   ; Whose verb is there: Maia's, somebody else's, or nobody's.
   StrCpy $R5 "theirs"
