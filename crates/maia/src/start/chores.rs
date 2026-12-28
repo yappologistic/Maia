@@ -24,6 +24,8 @@ pub enum Chore {
     Uninstall,
     /// Has folders open in Maia.
     SetDefault,
+    /// Has them open in what opened them before.
+    UnsetDefault,
     /// Has Maia ask which file to open or save for other programs.
     SetPicker,
     /// Has the desktop ask again.
@@ -58,6 +60,7 @@ impl Chore {
             Self::Install => joined.install(),
             Self::Uninstall => joined.uninstall(),
             Self::SetDefault => joined.open_folders(true),
+            Self::UnsetDefault => joined.open_folders(false),
             Self::SetPicker => joined.ask_for_files(true),
             Self::UnsetPicker | Self::Update => joined.ask_for_files(false),
         }

@@ -316,6 +316,11 @@ impl Launcher {
         self.in_terminal(folder, command, None)
     }
 
+    /// Never asked for: `can::SHOW_IN_SYSTEM`.
+    pub fn show_in_system(&self, _: &Path) -> Result<(), String> {
+        Err("There is no telling which file manager that is".into())
+    }
+
     /// Never asked for: [`Catalogue::applications`] are all there are.
     pub fn choose_program(&self, _: &Path) -> Result<(), String> {
         Err("There is no other list of programs".into())

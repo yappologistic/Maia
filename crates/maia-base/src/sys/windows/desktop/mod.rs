@@ -2,8 +2,8 @@
 //! look. A desktop of freedesktop.org is spoken to over D-Bus and by its files, so Linux has none
 //! of this.
 //!
-//! Nothing here changes which program opens what, and everything that is run is run by the shell
-//! of Windows, which asks the person where it should.
+//! Nothing here changes which program opens what, for which there is `registry`. Everything that is
+//! run is run by the shell of Windows, which asks the person where it should.
 
 mod drives;
 mod look;
@@ -13,7 +13,7 @@ mod programs;
 
 pub use drives::{eject, letters, volumes};
 pub use look::{look, set_wallpaper};
-pub use open::{choose_program, open, open_address, print, run};
+pub use open::{choose_program, open, open_address, print, run, show};
 pub use printer::printer;
 pub use programs::{open_with, programs_for};
 

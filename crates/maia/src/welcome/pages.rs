@@ -65,7 +65,7 @@ const SEEN: &str = if can::DOTS_HIDE {
 
 /// The heading of the page of extras and what it says. Maia opens the folders of other programs on
 /// some systems only, so there may be one extra less.
-const EXTRAS: (&str, &str) = if can::JOIN {
+const EXTRAS: (&str, &str) = if can::OPEN_FOLDERS {
     (
         "Two extras",
         "Both can wait. They are in Options when you want them later.",
@@ -385,13 +385,14 @@ fn seen(it: &Scene<'_>) -> El {
 fn extras(it: &Scene<'_>) -> El {
     let app = it.app;
     let known = app.setup.known.as_ref();
-    let folders = can::JOIN.then(|| {
+    let folders = can::OPEN_FOLDERS.then(|| {
+        let lacks = known.and_then(|known| known.desktop.no_folders);
         row(
             app,
             "Open folders in Maia",
-            "Also when another program or the desktop opens one",
+            lacks.unwrap_or("Also when another program or the desktop opens one"),
             known.is_some_and(|known| known.desktop.default),
-            known.is_none() || !app.setup.is_ready(),
+            known.is_none() || lacks.is_some() || !app.setup.is_ready(),
             App::open_folders_here,
         )
     });

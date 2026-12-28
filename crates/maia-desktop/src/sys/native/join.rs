@@ -1,55 +1,70 @@
-//! There is nothing to join: an installer puts Maia among the programs, and what opens folders is
-//! not for a program to take. Neither of the types here can be made, so nobody calls what they
-//! have.
+//! What of the desktop is Maia's here. An installer puts it among the programs, so all that is left
+//! is which program opens folders, where a person may choose that.
 
 use std::path::Path;
 use std::sync::Arc;
 
+use super::system::folders;
 use crate::join::Standing;
 use crate::mime::Catalogue;
 use crate::place::{Folders, Session};
 use crate::program::Program;
 use crate::single::Door;
 
-/// What would put Maia in its place. There is never one.
+/// What the option for opening folders changes, for the person.
+pub const FOLDERS: &str = folders::ABOUT;
+
+/// What is said to who asks for the rest.
+const INSTALLER: &str = "The installer of Maia does this on this system";
+
+/// Maia as the program that opens folders.
 #[derive(Clone, Debug)]
-pub enum Joined {}
+pub struct Joined(folders::Opening);
 
 impl Joined {
-    /// `None`: Maia does not do this here.
-    pub fn new(_: Program, _: &Folders, _: &Session, _: Arc<Catalogue>, _: &Path) -> Option<Self> {
-        None
+    /// `None` where Maia does not do this.
+    #[expect(clippy::needless_pass_by_value, reason = "it is kept on Linux")]
+    pub fn new(
+        program: Program,
+        _: &Folders,
+        _: &Session,
+        catalogue: Arc<Catalogue>,
+        _: &Path,
+    ) -> Option<Self> {
+        folders::Opening::new(program, catalogue.tools().clone()).map(Self)
     }
 
     /// How Maia stands now.
     pub fn standing(&self) -> Standing {
-        match *self {}
+        Standing {
+            default: self.0.is_on(),
+            no_folders: self.0.why_not(),
+            ..Standing::default()
+        }
     }
 
-    /// Copies the program to the person's own programs.
+    /// Never asked for.
     pub fn install(&self) -> Result<String, String> {
-        match *self {}
+        Err(INSTALLER.into())
     }
 
-    /// Takes away what was put there.
+    /// Never asked for.
     pub fn uninstall(&self) -> Result<String, String> {
-        match *self {}
+        Err(INSTALLER.into())
     }
 
-    /// Has folders open in Maia.
-    pub fn open_folders(&self, _: bool) -> Result<String, String> {
-        match *self {}
+    /// Has folders open in Maia, or in what opened them before.
+    pub fn open_folders(&self, on: bool) -> Result<String, String> {
+        self.0.set(on)
     }
 
-    /// Has Maia ask which file to open or save for other programs.
+    /// Never asked for: which file to open or save is asked by the system.
     pub fn ask_for_files(&self, _: bool) -> Result<String, String> {
-        match *self {}
+        Err("The system asks for files itself".into())
     }
 
-    /// Brings what an earlier version put there in step with this one.
-    pub fn refresh(&self) {
-        match *self {}
-    }
+    /// The installer sees to it, and what opens folders names no version.
+    pub fn refresh(&self) {}
 }
 
 /// Nobody asks: a later launch is the only way to the window.

@@ -54,6 +54,11 @@ fn application(bundle: &Path) -> Option<Application> {
     })
 }
 
+/// Never asked for: `can::SHOW_IN_SYSTEM`.
+pub(crate) fn show(_: &Tools, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
     say(tools.tool("open")?.arg(path))
 }

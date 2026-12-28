@@ -29,6 +29,7 @@ pub(crate) mod places;
 pub(crate) mod process;
 pub mod programs;
 pub mod random;
+pub mod registry;
 pub mod signals;
 pub mod streams;
 pub mod terminal;

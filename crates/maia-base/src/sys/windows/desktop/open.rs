@@ -4,10 +4,13 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::Path;
+use std::ptr::null_mut;
 
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     OAIF_EXEC, OAIF_HIDE_REGISTRATION, OPENASINFO, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
-    SHOpenWithDialog, ShellExecuteExW,
+    SHOpenFolderAndSelectItems, SHOpenWithDialog, SHParseDisplayName, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
@@ -15,7 +18,7 @@ use windows::core::{HSTRING, PCWSTR};
 use crate::sys::system::apartment::Apartment;
 use crate::sys::system::disk::whole;
 use crate::sys::system::trash;
-use crate::sys::system::wide::{error, pointer, text};
+use crate::sys::system::wide::{error, plain, pointer, text};
 
 /// Addresses that a link may lead to. Others start programs that were never made for what a
 /// stranger writes.
@@ -45,6 +48,23 @@ fn meant(path: &Path) -> Option<OsString> {
     let is_there = |ending: &&str| path.with_extension(ending).symlink_metadata().is_ok();
     let is_unsure = path.extension().is_none() && TRIED.iter().any(is_there);
     (!is_unsure).then(|| path.as_os_str().to_owned())
+}
+
+/// Shows `path` in Explorer: chosen in its folder, or in the list of the drives when it is the top
+/// of one. This goes to Explorer whichever program folders open in.
+pub fn show(path: &Path) -> io::Result<()> {
+    // Not every Windows knows a path here that begins with `\\?\`.
+    let path = text(plain(&whole(path)?).as_os_str())?;
+    let _shell = Apartment::enter();
+    let mut item: *mut ITEMIDLIST = null_mut();
+    // SAFETY: the text lives until the call is back, which sets `item` when it worked.
+    unsafe { SHParseDisplayName(pointer(&path), None, &raw mut item, 0, None) }
+        .map_err(|why| error(&why))?;
+    // SAFETY: the item was made above. With nothing named in it, it is itself what is chosen.
+    let shown = unsafe { SHOpenFolderAndSelectItems(item, None, 0) };
+    // SAFETY: it is ours, and nobody uses it after this.
+    unsafe { CoTaskMemFree(Some(item.cast())) };
+    shown.map_err(|why| error(&why))
 }
 
 /// Opens a web page or a mail to write.

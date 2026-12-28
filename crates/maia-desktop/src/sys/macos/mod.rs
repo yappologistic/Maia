@@ -1,6 +1,7 @@
 //! What only macOS does its own way.
 
 pub(crate) mod drives;
+pub(crate) mod folders;
 pub(crate) mod program;
 pub(crate) mod shell;
 

@@ -120,6 +120,7 @@ impl App {
             Command::Email => self.email(),
             Command::ToggleSharePlace => self.toggle_share_place(),
             Command::OpenInEditor => self.edit_chosen(),
+            Command::ShowInSystem => self.show_in_system(),
             Command::SetWallpaper => self.set_wallpaper(),
             Command::Print => self.print(),
             Command::SendToPhone => self.send_to_phone(),

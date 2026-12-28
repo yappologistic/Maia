@@ -89,6 +89,25 @@ impl App {
         }
     }
 
+    /// Shows the first that is chosen, or this folder, in the file manager of the system.
+    pub(super) fn show_in_system(&mut self) {
+        let tab = self.tab();
+        if !tab.is_real() {
+            return self
+                .notices
+                .say("Only what is on a disk can be shown there");
+        }
+        let first = tab.targets().into_iter().next();
+        let path = first.unwrap_or_else(|| tab.path.clone());
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(self.engines.errand(move || {
+            let shown = launcher.show_in_system(&path);
+            shown
+                .err()
+                .map(|why| format!("Cannot show {}: {why}", name(&path)))
+        }));
+    }
+
     /// Opens `path` in the editor, at `line` when that is known, or with the program that opens
     /// such files when there is no editor.
     pub fn edit_at(&mut self, path: PathBuf, line: Option<u32>) {
