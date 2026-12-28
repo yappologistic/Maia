@@ -115,11 +115,11 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
   ${Loop}
 !macroend
 
-; Ends it with the program that was there before in its place.
-!macro NotReplaced
-  Delete "$INSTDIR\maia.new"
+; Ends it with the file `FILE` that was there before in its place, and without the new one.
+!macro NotReplaced FILE NEW
+  Delete "$INSTDIR\${NEW}"
   SetErrorLevel 2
-  Abort "maia.exe is in use and could not be replaced. Close Maia and try again."
+  Abort "${FILE} is in use and could not be replaced. Close Maia and try again."
 !macroend
 
 ; What opens folders for this person. crates/maia-desktop/src/sys/windows/openers.rs says what Maia
@@ -539,6 +539,7 @@ Function .onInit
     !insertmacro LeaveFileAlone "$INSTDIR\maia.new"
     !insertmacro LeaveFileAlone "$INSTDIR\maia.old"
     !insertmacro LeaveFileAlone "$INSTDIR\uninstall.exe"
+    !insertmacro LeaveFileAlone "$INSTDIR\uninstall.new"
     !insertmacro LeaveFileAlone "$INSTDIR\LICENSE.txt"
     !insertmacro LeaveFileAlone "$INSTDIR\THIRD-PARTY-NOTICES.txt"
     !insertmacro LeaveFileAlone "$SMPROGRAMS\Maia.lnk"
@@ -564,7 +565,26 @@ Section "Maia"
   WriteRegDWORD HKCU "${ENTRY}" "NoModify" 1
   WriteRegDWORD HKCU "${ENTRY}" "NoRepair" 1
 
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; Before anything else is replaced: the one of an older Maia, or half of one, gives no folders back
+  ; to what opened them. The new one takes its place in one step, and is tried for ten seconds as above.
+  ClearErrors
+  WriteUninstaller "$INSTDIR\uninstall.new"
+  ${If} ${Errors}
+    !insertmacro NotReplaced "uninstall.exe" "uninstall.new"
+  ${EndIf}
+  StrCpy $0 0
+  ${Do}
+    ; MOVEFILE_REPLACE_EXISTING
+    System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.new", w "$INSTDIR\uninstall.exe", i 1) i .r1'
+    ${If} $1 <> 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $0 >= 40
+      !insertmacro NotReplaced "uninstall.exe" "uninstall.new"
+    ${EndIf}
+    Sleep 250
+    IntOp $0 $0 + 1
+  ${Loop}
   File "${SOURCE}\LICENSE.txt"
   File "${SOURCE}\THIRD-PARTY-NOTICES.txt"
   ; An earlier try may have ended while the program was aside.
@@ -577,12 +597,12 @@ Section "Maia"
   File "/oname=maia.new" "${SOURCE}\maia.exe"
   !insertmacro Move "$INSTDIR\maia.exe" "$INSTDIR\maia.old"
   ${If} ${FileExists} "$INSTDIR\maia.exe"
-    !insertmacro NotReplaced
+    !insertmacro NotReplaced "maia.exe" "maia.new"
   ${EndIf}
   !insertmacro Move "$INSTDIR\maia.new" "$INSTDIR\maia.exe"
   ${IfNot} ${FileExists} "$INSTDIR\maia.exe"
     !insertmacro Move "$INSTDIR\maia.old" "$INSTDIR\maia.exe"
-    !insertmacro NotReplaced
+    !insertmacro NotReplaced "maia.exe" "maia.new"
   ${EndIf}
   Delete "$INSTDIR\maia.old"
   CreateShortcut "$SMPROGRAMS\Maia.lnk" "$INSTDIR\maia.exe"
@@ -602,6 +622,7 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\uninstall.new"
   ; Only when nothing is left in it.
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${ENTRY}"

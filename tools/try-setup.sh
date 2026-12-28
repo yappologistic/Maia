@@ -152,6 +152,19 @@ for _ in $(seq 60); do [ ! -f "$folder/maia.new" ] || break; sleep 1; done
 if "$setup" /S; then echo "a program that is held was replaced" >&2; exit 1; fi
 "$folder/maia.exe" --version | tr -d '\r' | grep -qx "maia $version"
 wait "$holder"
+
+# The same with the uninstaller: a Maia beside an older one would open folders that nobody gives back.
+echo older > "$folder/uninstall.exe"
+reg add "$entry" /v DisplayVersion /d 0.0.1 /f
+powershell -NoProfile -Command "\$file = [IO.File]::Open('$(cygpath -w "$folder")\\uninstall.exe',
+  'Open', 'Read', 'Read'); New-Item '$(cygpath -w "$work")\\held'; Start-Sleep 30" &
+holder=$!
+for _ in $(seq 60); do [ ! -f "$work/held" ] || break; sleep 1; done
+if "$setup" /S; then echo "it was installed beside an older uninstaller" >&2; exit 1; fi
+[ "$(cat "$folder/uninstall.exe")" = older ]
+reg query "$entry" /v DisplayVersion | grep -qF 0.0.1
+[ ! -e "$folder/uninstall.new" ]
+wait "$holder"
 "$setup" /S
 [ "$(ls "$folder" | wc -l)" -eq 4 ]
 
