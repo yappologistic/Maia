@@ -238,6 +238,18 @@ comes_back() {
   done
 }
 
+# Has Windows refuse to read the key $1 of this person, when $2 is "deny", or allows it again.
+refuse() {
+  WHICH=$1 HOW=$2 powershell -NoProfile -Command '
+    $ErrorActionPreference = "Stop"
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($env:WHICH, "ReadWriteSubTree", "ReadPermissions, ChangePermissions")
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $rule = New-Object Security.AccessControl.RegistryAccessRule($me, "QueryValues", "Deny")
+    $access = $key.GetAccessControl("Access")
+    if ($env:HOW -eq "deny") { $access.AddAccessRule($rule) } else { [void] $access.RemoveAccessRule($rule) }
+    $key.SetAccessControl($access)'
+}
+
 # A program that is not the installed one cannot do it.
 "$setup" /S
 cp "$folder/maia.exe" "$other/maia.exe"
@@ -322,8 +334,34 @@ reg delete "$explorer" /f
 # What was there before comes back with the kind that it had, and what came after Maia stays.
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
 reg add "$classes\\Directory\\shell\\open" /v Icon /t REG_BINARY /d 0102 /f
+reg add "$classes\\Directory\\shell\\open\\ddeexec" /ve /d '[theirs]' /f
 reg add "$classes\\Directory\\shell\\Other\\command" /ve /d 'other.exe "%1"' /f
 comes_back "a verb of the same name"
+
+# When what was kept cannot be copied back, Maia stays, and so does what was kept.
+"$setup" /S
+"$folder/maia.exe" --set-default
+kept='Software\io.github.yappologistic.Maia\Directory\Before\open\ddeexec'
+refuse "$kept" deny
+# In its place, not from a copy, so that its answer can be seen.
+answer=0
+"$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")" || answer=$?
+refuse "$kept" allow
+same "the answer of an uninstaller that cannot give back" "$answer" 2
+[ -f "$folder/maia.exe" ]
+same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
+uninstall "$folder/uninstall.exe"
+openers | diff "$work/theirs" -
+
+# Cut off while it copied that back, the next run starts it again.
+"$setup" /S
+"$folder/maia.exe" --set-default
+reg delete "$classes\\Directory\\shell\\open" /f
+reg add "$classes\\Directory\\shell" /ve /d none /f
+reg add "$classes\\Directory\\shell\\Maia.new" /v Icon /d half /f
+uninstall "$folder/uninstall.exe"
+openers | diff "$work/theirs" -
+
 "$setup" /S
 "$folder/maia.exe" --set-default
 reg add "$classes\\Directory\\shell\\open\\command" /ve /d 'later.exe "%1"' /f

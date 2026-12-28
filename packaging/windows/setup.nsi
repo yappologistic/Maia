@@ -132,27 +132,78 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define EVERYBODYS -2147483646
 !define MAY_READ 0x20119
 !define MAY_WRITE 0x2011F
+; ERROR_FILE_NOT_FOUND
+!define NOT_THERE 2
 
-; Sets `RESULT` to 1 when the key is there, else to 0.
+; Sets `RESULT` to 0 when the key is not there, else to 1, also when that cannot be said.
 !macro HasKey ROOT KEY RESULT
   System::Call 'advapi32::RegOpenKeyExW(p ${ROOT}, w "${KEY}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
-  StrCpy ${RESULT} 0
+  StrCpy ${RESULT} 1
   ${If} $9 = 0
     System::Call 'advapi32::RegCloseKey(p r8)'
-    StrCpy ${RESULT} 1
+  ${ElseIf} $9 = ${NOT_THERE}
+    StrCpy ${RESULT} 0
   ${EndIf}
 !macroend
 
-; Copies all that is in the key `FROM`, if it is there, to `TO`, with each value of the kind that it is.
+; The next three set $9 to 0 when all of it was done.
+
+; Copies all that is in the key `FROM` to `TO`, with each value of the kind that it is.
 !macro CopyKey FROM TO
   System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FROM}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
   ${If} $9 = 0
     System::Call 'advapi32::RegCreateKeyExW(p ${OWN}, w "${TO}", i 0, p 0, i 0, i ${MAY_WRITE}, p 0, *p 0 r7, p 0) i .r9'
     ${If} $9 = 0
-      System::Call 'advapi32::RegCopyTreeW(p r8, p 0, p r7)'
+      System::Call 'advapi32::RegCopyTreeW(p r8, p 0, p r7) i .r9'
       System::Call 'advapi32::RegCloseKey(p r7)'
     ${EndIf}
     System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
+!macroend
+
+; Has the value without a name of the key `TO` be as the one of `FROM`, of any kind, or not there. It
+; is written over the one that was there, so that it is one of the two at any time.
+!macro CopyValue FROM TO
+  StrCpy $6 0
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FROM}", i 0, i ${MAY_READ}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegQueryValueExW(p r8, p 0, p 0, p 0, p 0, *i 0 r6) i .r9'
+    ${If} $9 = 0
+      ; Two more, for one that is empty gets no room at all.
+      IntOp $5 $6 + 2
+      System::Alloc $5
+      Pop $5
+      System::Call 'advapi32::RegQueryValueExW(p r8, p 0, p 0, *i 0 r4, p r5, *i r6 r6) i .r9'
+    ${EndIf}
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
+  ${If} $9 = 0
+    System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${TO}", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
+    ${If} $9 = 0
+      System::Call 'advapi32::RegSetValueExW(p r8, p 0, i 0, i r4, p r5, i r6) i .r9'
+      System::Call 'advapi32::RegCloseKey(p r8)'
+    ${EndIf}
+    System::Free $5
+  ${ElseIf} $9 = ${NOT_THERE}
+    DeleteRegValue HKCU "${TO}" ""
+    StrCpy $9 0
+  ${EndIf}
+!macroend
+
+; Gives the key `FROM`, which is in `FOLDER`, the name `TO` there, in one step.
+!macro RenameKey FOLDER FROM TO
+  System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "${FOLDER}", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
+  ${If} $9 = 0
+    System::Call 'advapi32::RegRenameKey(p r8, w "${FROM}", w "${TO}") i .r9'
+    System::Call 'advapi32::RegCloseKey(p r8)'
+  ${EndIf}
+!macroend
+
+; Goes back with Maia still there and with what was kept, when the last of these was not done.
+!macro OrStay
+  ${If} $9 <> 0
+    StrCpy $R8 1
+    Return
   ${EndIf}
 !macroend
 
@@ -169,7 +220,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !macroend
 
 ; Takes $R0, $R1, $R2, $R3 and $R7 as above. Sets $R9 to 1 when it changed something, and $R8 to 1 when
-; Maia is still there.
+; Maia is still there or not all was given back. What was kept is there then as well.
 Function un.GiveBack
   ReadRegDWORD $R4 HKCU "$R0" "Whole"
   ; Whose verb is there: Maia's, somebody else's, or nobody's.
@@ -208,34 +259,38 @@ Function un.GiveBack
   ${If} $R5 != "theirs"
     ; First, while there is a verb: with the name of one that is missing Windows takes any other.
     ${If} $R6 = 1
+      ClearErrors
       WriteRegStr HKCU "$R1" "" "none"
-    ${EndIf}
-    ${If} $R5 == "ours"
-      ; In one step, so that there is never a verb that runs nothing.
-      System::Call 'advapi32::RegOpenKeyExW(p ${OWN}, w "$R1", i 0, i ${MAY_WRITE}, *p 0 r8) i .r9'
-      ${If} $9 = 0
-        System::Call 'advapi32::RegRenameKey(p r8, w "$R2", w "Maia.old")'
-        System::Call 'advapi32::RegCloseKey(p r8)'
-      ${EndIf}
-      DeleteRegKey HKCU "$R1\Maia.old"
-      ; Where that could not be, it goes all the same.
-      DeleteRegKey HKCU "$R1\$R2"
-      ReadRegStr $0 HKCU "$R1\$R2\command" ""
-      ${If} $0 == $R3
+      ${If} ${Errors}
         StrCpy $R8 1
         Return
       ${EndIf}
     ${EndIf}
+    ; What was there is made whole under another name. Cut off in it, the next run starts again: half
+    ; a verb with the right name would look like somebody else's.
     ; One whose program was removed since would open nothing, where Explorer does.
     ReadRegStr $0 HKCU "$R0\Before\$R2\command" ""
     Call un.StillRuns
-    ${If} $1 = 1
-      !insertmacro CopyKey "$R0\Before\$R2" "$R1\$R2"
+    !insertmacro HasKey ${OWN} "$R0\Before\$R2" $0
+    ${If} $0 = 1
+    ${AndIf} $1 = 1
+      !insertmacro CopyKey "$R0\Before\$R2" "$R1\Maia.new"
+      !insertmacro OrStay
     ${EndIf}
+    ; Each in one step, so that there is never a verb that runs nothing.
+    ${If} $R5 == "ours"
+      !insertmacro RenameKey "$R1" "$R2" "Maia.old"
+      !insertmacro OrStay
+    ${EndIf}
+    !insertmacro HasKey ${OWN} "$R1\Maia.new" $0
+    ${If} $0 = 1
+      !insertmacro RenameKey "$R1" "Maia.new" "$R2"
+      !insertmacro OrStay
+    ${EndIf}
+    DeleteRegKey HKCU "$R1\Maia.old"
   ${EndIf}
 
   ${If} $R6 = 1
-    DeleteRegValue HKCU "$R1" ""
     ReadRegStr $0 HKCU "$R0\Before" ""
     StrCpy $1 1
     ${If} $0 != ""
@@ -243,9 +298,10 @@ Function un.GiveBack
       Call un.StillLeads
     ${EndIf}
     ${If} $1 = 1
-      ; The verb is back already, so that only the value is left to be copied.
-      DeleteRegKey HKCU "$R0\Before\$R2"
-      !insertmacro CopyKey "$R0\Before" "$R1"
+      !insertmacro CopyValue "$R0\Before" "$R1"
+      !insertmacro OrStay
+    ${Else}
+      DeleteRegValue HKCU "$R1" ""
     ${EndIf}
   ${EndIf}
 
@@ -348,7 +404,7 @@ FunctionEnd
   ${EndIf}
   ${If} $R8 = 1
     SetErrorLevel 2
-    Abort "Folders still open in Maia, as Windows did not let that be changed. Nothing was removed."
+    Abort "Windows did not let folders be given back to what opened them before Maia. Nothing was removed. Try again."
   ${EndIf}
 !macroend
 
