@@ -30,7 +30,9 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 | Remove it | Settings > Apps, or `uninstall.exe` in its folder | drag it to the Trash | your package manager, or `maia --uninstall` |
 
 On Linux a package manager leaves the files in a home folder alone. So where Maia was the default file
-manager, they are written such that the one before it opens folders again as soon as Maia is gone.
+manager, they are written such that the one before it opens folders again as soon as Maia is gone; files
+of Maia 0.8.0 are, once a newer one was started. Where Maia opened and saved files for other programs,
+the first such dialog after that fails, and the next ones come from the program before it.
 
 ARM computers with Windows take the `aarch64` files. The `.zip` writes nothing to the registry, and cannot have
 [folders open in Maia](#folders-in-maia-on-windows).
