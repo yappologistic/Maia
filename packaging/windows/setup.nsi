@@ -266,7 +266,7 @@ Function un.CopyAll
 FunctionEnd
 
 ; Gives back which program opens `NAME`, as far as it is Maia's still: that is so where the verb
-; `VERB` in the key `ABOVE` runs Maia with `ARGUMENTS`. `LEADS` is 1 where Maia made it the one for a
+; `VERB` in the key `ABOVE` runs a Maia with `ARGUMENTS`. `LEADS` is 1 where Maia made it the one for a
 ; double click.
 !macro GiveBack NAME ABOVE VERB LEADS ARGUMENTS
   StrCpy $R0 "${KEPT}\${NAME}"
@@ -284,9 +284,10 @@ Function un.GiveBack
   ; Whose verb is there: Maia's, somebody else's, or nobody's.
   StrCpy $R5 "theirs"
   ReadRegStr $0 HKCU "$R1\$R2\command" ""
-  ReadRegStr $1 HKCU "$R1\$R2\command" "DelegateExecute"
-  ${If} $0 == $R3
-  ${AndIf} $1 == ""
+  Call un.IsMaia
+  ReadRegStr $2 HKCU "$R1\$R2\command" "DelegateExecute"
+  ${If} $1 = 1
+  ${AndIf} $2 == ""
     StrCpy $R5 "ours"
   ${ElseIf} $R4 != 1
     ; Nothing was changed there.
@@ -385,6 +386,43 @@ Function un.GiveBack
     System::Call 'advapi32::RegCloseKey(p r8)'
   ${EndIf}
   DeleteRegKey HKCU "$R0"
+FunctionEnd
+
+; Sets $1 to 1 when the command $0 runs Maia as $R3 does, else to 0. Where something was kept, which
+; $R4 says, a Maia did that, so any maia.exe is one, wherever it is: the folder may have moved since.
+Function un.IsMaia
+  StrCpy $1 1
+  ${If} $0 == $R3
+    Return
+  ${EndIf}
+  StrCpy $1 0
+  StrCpy $2 $0 1
+  StrCpy $3 $0 2 2
+  ${If} $R4 != 1
+  ${OrIf} $2 != '"'
+  ${OrIf} $3 != ":\"
+    Return
+  ${EndIf}
+  ; What follows the folder has to be the same in both.
+  StrLen $2 '"$INSTDIR'
+  StrCpy $3 $R3 "" $2
+  StrLen $2 $3
+  StrCpy $4 $0 "" -$2
+  ${If} $4 != $3
+    Return
+  ${EndIf}
+  ; And what is before that has to be one folder: not another program that is given a maia.exe.
+  StrCpy $4 $0 -$2
+  StrCpy $2 0
+  ${Do}
+    IntOp $2 $2 + 1
+    StrCpy $3 $4 1 $2
+    ${If} $3 == '"'
+    ${OrIf} $3 == "%"
+      Return
+    ${EndIf}
+  ${LoopUntil} $3 == ""
+  StrCpy $1 1
 FunctionEnd
 
 ; Sets $1 to 0 when the program of the command $0 is gone. That can be said only of a whole path in

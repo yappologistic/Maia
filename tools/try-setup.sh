@@ -370,6 +370,17 @@ same "what was kept" "$(holds "HKCU\\$kept")" "[theirs]"
 uninstall "$folder/uninstall.exe"
 openers | diff "$work/theirs" -
 
+# It is Maia's as well where the folder of the programs has moved since it was turned on.
+"$setup" /S
+"$folder/maia.exe" --set-default
+moved='C:\Moved\Maia\maia.exe'
+for kind in Directory Drive; do
+  reg add "$classes\\$kind\\shell\\open\\command" /ve /d "\"$moved\" \"%1\"" /f
+done
+reg add "$new_window\\command" /ve /d "\"$moved\"" /f
+uninstall "$folder/uninstall.exe"
+openers | diff "$work/theirs" -
+
 # Cut off while it copied that back, the next run starts it again.
 "$setup" /S
 "$folder/maia.exe" --set-default
