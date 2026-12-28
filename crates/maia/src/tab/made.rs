@@ -100,10 +100,14 @@ impl Tab {
     }
 
     /// The file at `path`, which was chosen, has been written anew and stays chosen. Where a system
-    /// needs two steps for that, a list that was read between them does not have it.
-    pub fn stays_chosen(&mut self, path: &Path) {
+    /// needs two steps for that, a list that was read between them does not have it. When nothing is
+    /// chosen by now, only [`Self::acts`] tells whether that was the list or the person: `since` is
+    /// what it said when the file was chosen.
+    pub fn stays_chosen(&mut self, path: &Path, since: (u64, u64)) {
         let before = self.held();
-        if self.awaited.is_none() && before.chosen.iter().all(|chosen| chosen == path) {
+        let is_it = before.chosen.iter().all(|chosen| chosen == path);
+        let is_let_go = before.chosen.is_empty() && self.acts() != since;
+        if self.awaited.is_none() && is_it && !is_let_go {
             self.stay(vec![path.to_owned()], before, Since::Then(Instant::now()));
         }
     }
@@ -132,6 +136,11 @@ impl Tab {
         {
             awaited.since = Since::Then(Instant::now());
         }
+    }
+
+    /// Which tab this is, and how often the person chose or let go of something in it.
+    pub fn acts(&self) -> (u64, u64) {
+        (self.id, self.choice.acts())
     }
 
     fn stay(&mut self, paths: Vec<PathBuf>, before: Held, since: Since) {
