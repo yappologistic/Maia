@@ -65,7 +65,7 @@ and ARM64:
 | | `Maia-VERSION-windows-x86_64.zip` | unpack it anywhere and run `maia.exe` |
 | **macOS** 13 and later | `Maia-VERSION-macos.dmg` | open it and drag Maia to Applications |
 | **Debian**, Ubuntu, Mint, Pop!_OS | `maia_VERSION_amd64.deb` | `sudo apt install ./maia_*.deb` |
-| **Fedora**, RHEL, openSUSE | `maia-VERSION-1.x86_64.rpm` | `sudo dnf install ./maia-*.rpm` |
+| **Fedora**, RHEL 10, openSUSE | `maia-VERSION-1.x86_64.rpm` | `sudo dnf install ./maia-*.rpm` |
 | **Arch**, Manjaro, EndeavourOS | `maia-VERSION-1-x86_64.pkg.tar.zst` | `sudo pacman -U maia-*.pkg.tar.zst` |
 | **Any Linux** | `Maia-VERSION-x86_64.AppImage` | make it executable and run it |
 | | `maia-VERSION-linux-x86_64.tar.gz` | unpack and run `install.sh` (to `~/.local`, or `/usr/local` as root) |
