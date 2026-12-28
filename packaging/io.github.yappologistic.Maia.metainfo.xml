@@ -26,6 +26,12 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.1" date="2026-12-28">
+      <description>
+        <p>Your earlier file manager is there again when Maia is turned off or removed, and the
+        packages name everything Maia needs to show its window.</p>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-12-26">
       <description>
         <p>Written anew: a new window that opens faster, uses less memory and also works without

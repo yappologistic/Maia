@@ -37,3 +37,36 @@ fn is_locked(file: &File) -> bool {
 pub(crate) fn range(_: &File, _: &File, _: u64, _: usize) -> rustix::io::Result<usize> {
     Err(Errno::NOSYS)
 }
+
+#[cfg(test)]
+mod tests {
+    use maia_base::tool::Tools;
+
+    use crate::fixture::Fixture;
+    use crate::job::Task;
+    use crate::transfer::Transfer;
+
+    /// As Documents, Pictures and others are in every home folder.
+    #[test]
+    fn a_folder_that_nobody_may_delete_is_copied_and_the_copy_taken_back() {
+        let f = Fixture::new("ban");
+        f.write("Documents/letter.txt", "dear");
+        f.folder("to");
+        let chmod = |word: &[&str]| {
+            let tool = Tools::system().tool("chmod").unwrap();
+            let answer = tool.args(word).arg(f.path("Documents")).run().unwrap();
+            assert!(answer.ok(), "{}", answer.complaint);
+        };
+        chmod(&["+a", "group:everyone deny delete"]);
+        let mut stack = crate::undo::Stack::default();
+        let transfer = Transfer::new(vec![f.path("Documents")], f.path("to"));
+        let outcome = f.run(Task::Copy(transfer));
+        chmod(&["-N"]);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.read("to/Documents/letter.txt"), "dear");
+        stack.record(outcome.record.unwrap());
+        assert!(f.undo(&mut stack).is_ok());
+        let left = ["Documents/", "Documents/letter.txt: dear", "to/"];
+        assert_eq!(f.tree(), left);
+    }
+}

@@ -1,5 +1,6 @@
 //! Windows, from version 10 on.
 
+pub mod alone;
 mod apartment;
 mod attributes;
 pub mod can;
@@ -29,6 +30,7 @@ pub(crate) mod places;
 pub(crate) mod process;
 pub mod programs;
 pub mod random;
+pub mod registry;
 pub mod signals;
 pub mod streams;
 pub mod terminal;

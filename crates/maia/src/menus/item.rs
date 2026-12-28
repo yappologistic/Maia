@@ -165,6 +165,7 @@ impl App {
                     Command::OpenInEditor,
                     Command::OpenLinkTarget,
                     Command::OpenWebLink,
+                    Command::ShowInSystem,
                     Command::CompareFiles,
                 ],
             );
@@ -279,7 +280,7 @@ impl App {
                 Some(&icons::APP_WINDOW),
                 self.named_lines(&OPEN_IN, true),
             )
-            .offer_all(self, &[Command::OpenTerminal])
+            .offer_all(self, &[Command::OpenTerminal, Command::ShowInSystem])
             .rule();
         self.deeds_of_chosen(lines);
         lines.rule();

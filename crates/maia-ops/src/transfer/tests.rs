@@ -10,11 +10,12 @@ use maia_base::work::Cancel;
 use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
 use super::*;
+use crate::copy::tests::{COPIED, SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
-use crate::copy::tests::{SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
 use crate::fixture::{Fixture, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
+use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
 use crate::trash::tests::FULL;
@@ -388,6 +389,35 @@ fn copies_are_read_back_when_asked() {
     assert_eq!(read(&far.join("box/deep/b.txt")), "b");
 }
 
+/// A computer that goes off must not leave the copy under its hidden name and no original. Whoever
+/// has the original still does not wait for the disk with each file, which would take most of the
+/// time.
+#[test]
+fn only_what_loses_its_original_waits_for_the_disk_to_have_its_name() {
+    let f = Fixture::new("settled");
+    f.write("a.txt", "a");
+    f.write("box/sub/b.txt", "new");
+    let _ = (f.folder("to"), f.folder("there"));
+    assert!(f.run(Task::Copy(copying(&f, &["a.txt"], "to"))).is_ok());
+    assert!(!was_settled(&f.path("to/a.txt")));
+    assert!(f.run(Task::Move(copying(&f, &["a.txt"], "there"))).is_ok());
+    assert!(!was_settled(&f.path("there/a.txt")));
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    fs::create_dir_all(far.join("box/sub")).unwrap();
+    fs::write(far.join("box/sub/b.txt"), "old").unwrap();
+    let away = Transfer::new(vec![f.path("there/a.txt"), f.path("box")], &far);
+    let outcome = f.run(Task::Move(all(away, Conflict::Merge)));
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert_eq!(read(&far.join("box/sub/b.txt")), "new");
+    assert!(was_settled(&far.join("a.txt")));
+    // Elsewhere the two swap their names.
+    if cfg!(windows) {
+        assert!(was_settled(&far.join("box/sub/b.txt")));
+    }
+}
+
 #[test]
 fn a_move_to_another_disk_keeps_what_it_could_not_copy_whole() {
     let f = Fixture::new("far");
@@ -733,6 +763,12 @@ fn a_question_tells_where_there_is_no_trash_and_the_answer_holds() {
         let said = task.said(&outcome).unwrap();
         let gone = "The old “a.txt” was not kept";
         assert_eq!(said.contains(gone), is_told, "{said}");
+        // Where the old one is deleted, the new one has to be more than in memory before.
+        let copied = lock(&COPIED);
+        let last = copied
+            .iter()
+            .rfind(|(from, _)| *from == f.path("disk/src/a.txt"));
+        assert_eq!(last.unwrap().1, is_told, "{into}");
     }
 }
 

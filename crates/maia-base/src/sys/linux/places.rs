@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use super::super::unix::names::{SPEAKS, VARIABLE, begins_drive, expand, quote, whole};
+pub(crate) use super::super::unix::names::{
+    QUOTES_IN_NAMES, SPEAKS, VARIABLE, begins_drive, expand, quote, whole,
+};
 
 /// The folder of ours in each base directory.
 pub(crate) const OUR_CONFIG: &str = "maia";

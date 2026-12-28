@@ -10,6 +10,10 @@ pub const ADMINISTRATOR: bool = false;
 pub const FLUSH: bool = true;
 /// Maia installs itself among the programs of the desktop and answers for files there.
 pub const JOIN: bool = false;
+/// Folders that other programs open can open in Maia, once the person wants that.
+pub const OPEN_FOLDERS: bool = false;
+/// Maia can have the file manager that came with the system show a file.
+pub const SHOW_IN_SYSTEM: bool = false;
 /// A drive is mounted and unlocked when Maia asks for it. Elsewhere the system does that itself.
 pub const MOUNT: bool = false;
 /// A disk can be erased and made ready for files.

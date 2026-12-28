@@ -11,6 +11,10 @@ mod linux;
 mod macos;
 #[cfg(not(target_os = "linux"))]
 mod native;
+// What is only text and order is tested on every system.
+#[cfg(any(windows, test))]
+#[path = "windows/openers.rs"]
+mod openers;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

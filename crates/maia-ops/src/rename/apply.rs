@@ -112,12 +112,9 @@ fn one(from: &Path, name: &OsString) -> io::Result<()> {
     }
     let to = from.beside(name);
     match from.move_to(&to) {
-        // On a disk where "A" and "a" are one name, the name is taken by the file itself.
-        Err(error)
-            if error.kind() == io::ErrorKind::AlreadyExists
-                && from.name().eq_ignore_ascii_case(name)
-                && is_one_file(&from, &to) =>
-        {
+        // On a disk where "A" and "a" are one name, the name is taken by the file itself. Which
+        // letters it takes for one only the disk knows. Nothing is written over either way.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && is_one_file(&from, &to) => {
             let hidden = from.part_for(name);
             from.move_to(&hidden)?;
             from_aside(&hidden, &from, name)

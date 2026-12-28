@@ -82,6 +82,7 @@ chmod 755 "$T/install.sh"
 tar -C "$W/tar" --owner=0 --group=0 --numeric-owner -czf "$OUT/maia-$V-linux-$A.tar.gz" "maia-$V-linux-$A"
 echo "tarball: maia-$V-linux-$A.tar.gz"
 
+# Every package requires what a window on X11 cannot open without: some desktops do not bring it.
 # ---------------------------------------------------------------- .deb
 if command -v dpkg-deb >/dev/null; then
   R=$W/deb
@@ -100,8 +101,8 @@ Version: $V
 Architecture: $DEB
 Maintainer: yappologistic <yappologistic@users.noreply.github.com>
 Installed-Size: $KB
-Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0
-Recommends: libvulkan1, mesa-vulkan-drivers | vulkan-icd, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, xdg-utils, libarchive-tools, git, gvfs-backends, gvfs-fuse
+Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0, libxcb1, libxkbcommon-x11-0
+Recommends: libvulkan1, mesa-vulkan-drivers | vulkan-icd, libwayland-client0, libx11-6, xdg-utils, libarchive-tools, git, gvfs-backends, gvfs-fuse
 Suggests: ffmpeg, poppler-utils, imagemagick, 7zip | p7zip-full, udisks2, libreoffice-core
 Section: utils
 Priority: optional
@@ -123,8 +124,10 @@ if command -v rpmbuild >/dev/null; then
   tree "$R/SOURCES/usr"
   portal_files "$R/SOURCES/usr"
   # Libraries by the file they provide, so the names Fedora and openSUSE give their
-  # packages don't matter; the rest Maia uses when it finds it.
-  if [ "$A" = x86_64 ] || [ "$A" = aarch64 ]; then L="()(64bit)"; else L=""; fi
+  # packages don't matter; the rest Maia uses when it finds it. The version of the C library is
+  # named, or a system that is too old takes the package and cannot start what is in it. By libm:
+  # RHEL 9 says of its libc that it has 2.35, which is true of a part of it.
+  L="()(64bit)"
   cat > "$R/SPECS/maia.spec" <<EOF
 %global debug_package %{nil}
 %global __os_install_post %{nil}
@@ -136,8 +139,8 @@ Summary: Fast, keyboard-first file manager
 License: GPL-3.0-or-later
 URL: https://github.com/yappologistic/Maia
 AutoReqProv: no
-Requires: libc.so.6$L, libgcc_s.so.1$L, libxkbcommon.so.0$L
-Recommends: libvulkan.so.1$L, libwayland-client.so.0$L, libxkbcommon-x11.so.0$L, /usr/bin/xdg-open, /usr/bin/bsdtar, /usr/bin/git, (gvfs-mtp or gvfs-backends), (gvfs-gphoto2 or gvfs-backends), gvfs-fuse
+Requires: libc.so.6$L, libm.so.6(GLIBC_2.35)(64bit), libgcc_s.so.1$L, libxkbcommon.so.0$L, libxcb.so.1$L, libxkbcommon-x11.so.0$L
+Recommends: libvulkan.so.1$L, libwayland-client.so.0$L, /usr/bin/xdg-open, /usr/bin/bsdtar, /usr/bin/git, (gvfs-mtp or gvfs-backends), (gvfs-gphoto2 or gvfs-backends), gvfs-fuse
 Suggests: /usr/bin/ffmpeg, /usr/bin/pdftoppm, /usr/bin/udisksctl
 
 %description
@@ -184,14 +187,15 @@ packager = Unknown Packager
 size = $SZ
 arch = $A
 license = GPL-3.0-or-later
-depend = glibc
+depend = glibc>=2.35
 depend = gcc-libs
 depend = libxkbcommon
+depend = libxkbcommon-x11
+depend = libxcb
 optdepend = vulkan-icd-loader: draw on the GPU
 optdepend = vulkan-driver: draw on the GPU
 optdepend = wayland: Wayland
-optdepend = libx11: X11
-optdepend = libxkbcommon-x11: X11
+optdepend = libx11: typing in scripts that need an input method, on X11
 optdepend = xdg-utils: open files with other programs
 optdepend = libarchive: more archive formats
 optdepend = git: git history and staging

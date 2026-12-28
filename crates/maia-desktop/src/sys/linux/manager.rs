@@ -193,7 +193,7 @@ pub(crate) fn set_service(
     program: Option<&Path>,
 ) -> io::Result<()> {
     let changed = match program {
-        Some(program) => service::put(folders, NAME, program, "--fm1")?,
+        Some(program) => service::put(folders, NAME, program, "--fm1", None)?,
         None => service::remove(folders, NAME)?,
     };
     if changed {

@@ -19,6 +19,11 @@ const LONGEST: u64 = 1 << 20;
 
 /// A version of xdg-desktop-portal.
 pub(crate) type Version = (u32, u32, u32);
+/// From here on it asks the first backend of a list that is there. Older ones take the names in a
+/// list as equals, so there the desktop's own could come before Maia.
+const IN_ORDER: Version = (1, 19, 0);
+/// From here on it reads every `portals.conf` it finds, and not just the first.
+const MERGES: Version = (1, 21, 1);
 
 /// What turning it on found, to put back when it is turned off.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
@@ -120,12 +125,10 @@ impl Routing {
         serde_json::from_slice(&read_start(&self.memory, LONGEST)?).ok()
     }
 
-    /// Writes the portal's file, the one for the bus and the line in `portals.conf`. `merges`
-    /// says that the portal reads every `portals.conf` it finds (1.21.1 on), and not just the
-    /// first.
-    pub(crate) fn turn_on(&self, maia: &Path, merges: bool) -> io::Result<()> {
-        put(&self.portal_file(), PORTAL_FILE)?;
-        service::put(&self.folders, NAME, maia, "--portal")?;
+    /// Writes the portal's file, the one for the bus and the line in `portals.conf`, for a portal
+    /// of this `version`.
+    pub(crate) fn turn_on(&self, maia: &Path, version: Option<Version>) -> io::Result<()> {
+        self.put_service(maia)?;
         let before = self.before();
         let known = before.as_ref().map(|before| before.file.clone());
         let file = known.filter(|file| file.is_file());
@@ -136,7 +139,7 @@ impl Routing {
         // itself would drop the desktop's choices for screen sharing and screenshots.
         let made = match &there {
             Some(_) => None,
-            None if merges => Some(String::new()),
+            None if version >= Some(MERGES) => Some(String::new()),
             None => {
                 let mut system = self.system.iter();
                 let now = system.find_map(|folder| self.conf_in(folder));
@@ -149,31 +152,52 @@ impl Routing {
             }
         };
         let old = there.or_else(|| made.clone()).unwrap_or_default();
-        if before.is_none_or(|before| before.file != file) {
-            let value = keyfile::get(&old, GROUP, INTERFACE).filter(|value| *value != "maia");
+        let now = keyfile::get(&old, GROUP, INTERFACE).and_then(besides_maia);
+        let before = before.filter(|before| before.file == file && names_maia(&old));
+        let value = if let Some(before) = before {
+            now.or(before.value)
+        } else {
             let before = Before {
                 file: file.clone(),
                 made,
-                value: value.map(str::to_owned),
+                value: now,
             };
             files::save_json(&self.memory, &before)?;
-        }
-        put(&file, &keyfile::set(&old, GROUP, INTERFACE, Some("maia")))
+            before.value
+        };
+        let is_ordered = version >= Some(IN_ORDER);
+        put(&file, &with_maia(&old, value.as_deref(), is_ordered))
+    }
+
+    /// Has the bus start `maia` for the portal. The portal's file goes with that for the bus, or
+    /// the portal would go on asking a Maia that is no longer there. True when something changed.
+    fn put_service(&self, maia: &Path) -> io::Result<bool> {
+        let file = self.portal_file();
+        let changed = service::put(&self.folders, NAME, maia, "--portal", Some(&file))?;
+        // Last, as `refresh` takes it for a sign that the portal was told all of this.
+        put(&file, PORTAL_FILE)?;
+        Ok(changed)
     }
 
     /// Puts the routing back as it was and takes Maia's files away.
     pub(super) fn turn_off(&self) -> io::Result<()> {
         if let Some(before) = self.before() {
-            if let Some(now) = text(&before.file)? {
-                let made = before
-                    .made
-                    .map(|made| keyfile::set(&made, GROUP, INTERFACE, Some("maia")));
-                if made.as_deref() == Some(&now) {
+            let now = text(&before.file)?;
+            // Where it names another by now, somebody chose that since.
+            if let Some(now) = now.filter(|now| names_maia(now)) {
+                let value = before.value.as_deref();
+                let is_made = before.made.is_some_and(|made| {
+                    [false, true]
+                        .map(|is_ordered| with_maia(&made, value, is_ordered))
+                        .contains(&now)
+                });
+                if is_made {
                     // Nobody changed it since: it goes as it came.
                     fs::remove_file(&before.file)?;
                 } else {
-                    let back = keyfile::set(&now, GROUP, INTERFACE, before.value.as_deref());
-                    put(&before.file, &back)?;
+                    let behind = keyfile::get(&now, GROUP, INTERFACE).and_then(besides_maia);
+                    let value = behind.as_deref().or(value);
+                    put(&before.file, &keyfile::set(&now, GROUP, INTERFACE, value))?;
                 }
             }
             fs::remove_file(&self.memory)?;
@@ -190,8 +214,7 @@ impl Routing {
         let file = self.before().map(|before| before.file);
         let file = file.unwrap_or_else(|| self.own_conf());
         let text = text(&file).ok().flatten().unwrap_or_default();
-        let value = keyfile::get(&text, GROUP, INTERFACE).unwrap_or_default();
-        value.split(';').next().map(str::trim) == Some("maia")
+        names_maia(&text)
     }
 
     /// Whether there is anything of the backend's to take away.
@@ -226,8 +249,7 @@ impl Routing {
     pub(crate) fn set(&self, on: Option<&Path>) -> io::Result<&'static str> {
         match on {
             Some(maia) => {
-                let merges = self.version().is_some_and(|version| version >= (1, 21, 1));
-                self.turn_on(maia, merges)?;
+                self.turn_on(maia, self.version())?;
             }
             None => self.turn_off()?,
         }
@@ -268,14 +290,65 @@ impl Routing {
         systemctl(&["--quiet", "is-active", UNIT]) && systemctl(&["restart", UNIT])
     }
 
+    /// Names the backend that was asked before behind Maia, where Maia 0.8.0 or an older portal
+    /// left the line without it.
+    fn name_the_one_before(&self) -> io::Result<()> {
+        let Some(before) = self.before() else {
+            return Ok(());
+        };
+        let now = text(&before.file)?.unwrap_or_default();
+        let is_alone = keyfile::get(&now, GROUP, INTERFACE) == Some("maia");
+        let new = with_maia(&now, before.value.as_deref(), true);
+        // The portal is a program to start, so it is asked only where that matters.
+        if is_alone && new != now && self.version() >= Some(IN_ORDER) {
+            put(&before.file, &new)?;
+        }
+        Ok(())
+    }
+
     /// At start: a service file that names another copy of Maia (one that was moved, or
-    /// installed since) names `maia` again.
+    /// installed since) names `maia` again. Files that went while Maia was not there come back.
     pub(crate) fn refresh(&self, maia: &Path) {
-        let ours = service::path(&self.folders, NAME).is_file() && self.is_on();
-        if ours && let Ok(true) = service::put(&self.folders, NAME, maia, "--portal") {
-            service::reload(self.bus.as_deref());
+        let ours = self.before().is_some() || service::path(&self.folders, NAME).is_file();
+        if !ours || !self.is_on() {
+            return;
+        }
+        // It works without this as long as Maia is there.
+        let _ = self.name_the_one_before();
+        let was_known = self.portal_file().is_file();
+        match self.put_service(maia) {
+            // The portal has started without Maia since. One that cannot be restarted here learns
+            // of it at the next login.
+            Ok(_) if !was_known => _ = self.restart(),
+            Ok(true) => service::reload(self.bus.as_deref()),
+            _ => {}
         }
     }
+}
+
+/// Whether a `portals.conf` with this text has the portal ask Maia first.
+fn names_maia(text: &str) -> bool {
+    let value = keyfile::get(text, GROUP, INTERFACE).unwrap_or_default();
+    value.split(';').next().map(str::trim) == Some("maia")
+}
+
+/// What a line names besides Maia in the first place. `None` when that is nothing.
+fn besides_maia(value: &str) -> Option<String> {
+    let (first, rest) = value.split_once(';').unwrap_or((value, ""));
+    let rest = if first.trim() == "maia" { rest } else { value };
+    (!keyfile::list(rest).is_empty()).then(|| rest.to_owned())
+}
+
+/// A `portals.conf` with this text that has the portal ask Maia first, and what the line named
+/// before, `value`, when Maia is gone and the portal takes a list in order.
+fn with_maia(text: &str, value: Option<&str>, is_ordered: bool) -> String {
+    // "none" anywhere in the list turns all of it off.
+    let is_none = |value: &str| keyfile::list(value).iter().any(|name| name == "none");
+    let line = match value {
+        Some(value) if is_ordered && !is_none(value) => format!("maia;{value}"),
+        _ => "maia".into(),
+    };
+    keyfile::set(text, GROUP, INTERFACE, Some(&line))
 }
 
 /// The text of a file; `None` when there is none. One that cannot be read whole is an error, so

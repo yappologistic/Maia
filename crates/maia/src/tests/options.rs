@@ -288,7 +288,15 @@ fn maia_is_installed_made_the_default_and_taken_away() {
     if !can::JOIN {
         stage.run(Command::Options);
         finding(&mut stage, "open folders in maia");
-        assert!(!stage.shows("Open folders in Maia"));
+        assert_eq!(stage.shows("Open folders in Maia"), can::OPEN_FOLDERS);
+        if can::OPEN_FOLDERS {
+            // A test is no installed Maia, and changes nothing on the computer it runs on.
+            let standing = stage.app().setup.known.as_ref().unwrap().desktop;
+            assert!(stage.shows(standing.no_folders.unwrap()));
+            stage.press("escape");
+            stage.run(Command::SetDefault);
+            assert!(!stage.app().setup.known.as_ref().unwrap().desktop.default);
+        }
         return;
     }
     let maia = stage.app().engines.around.program.clone().unwrap().file;

@@ -14,6 +14,9 @@ use crate::place::{Folders, Session};
 use crate::program::Program;
 use crate::single::{Door, socket_path};
 
+/// What the option for opening folders changes, for the person.
+pub const FOLDERS: &str = "Also those that other programs want shown.";
+
 /// Puts Maia in its place on the desktop and takes it away again. All of it reads and writes
 /// files and may ask the bus, so it is for a worker; what comes back is words for the person.
 #[derive(Clone, Debug)]
@@ -45,6 +48,7 @@ impl Joined {
             default: self.installer.is_default(),
             picker: self.routing.is_on(),
             missing: self.routing.missing(),
+            no_folders: None,
         }
     }
 

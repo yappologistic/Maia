@@ -84,6 +84,29 @@ impl Stage {
 }
 
 #[test]
+fn a_drive_can_be_shown_in_the_file_manager_of_the_system() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    let shown = |stage: &mut Stage| {
+        let is_offered = stage.app().fits(Command::ShowInSystem);
+        let path = stage.app().for_the_system();
+        assert_eq!(is_offered, path.is_some());
+        path
+    };
+    assert_eq!(shown(&mut stage), None, "nothing is chosen");
+    let key = stage.item("System");
+    stage.click(&key);
+    let path = shown(&mut stage).unwrap();
+    assert!(path.is_absolute(), "{path:?}");
+    let key = stage.item("Old Windows");
+    stage.click(&key);
+    assert_eq!(stage.app().tab().targets(), [place::of_drive("/dev/sda2")]);
+    assert_eq!(shown(&mut stage), None, "it is not mounted");
+}
+
+#[test]
 fn the_page_shows_drives_with_their_room() {
     if !can::MOUNT {
         return;

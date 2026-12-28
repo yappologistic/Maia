@@ -77,8 +77,8 @@ fn the_page_of_extras_speaks_of_as_many_as_there_are() {
         stage.press("right");
     }
     assert!(stage.shows("Search by what files are about"));
-    assert_eq!(stage.shows("Open folders in Maia"), can::JOIN);
-    assert_eq!(stage.shows("Two extras"), can::JOIN);
+    assert_eq!(stage.shows("Open folders in Maia"), can::OPEN_FOLDERS);
+    assert_eq!(stage.shows("Two extras"), can::OPEN_FOLDERS);
 }
 
 #[test]

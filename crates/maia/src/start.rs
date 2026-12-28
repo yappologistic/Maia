@@ -31,17 +31,25 @@ Options:
   --window PATH    Open a new window on PATH
 ";
 
-/// The rest of it where Maia joins the desktop by itself.
-const HELP_JOIN: &str = "\
-  --install        Install to ~/.local/bin and add Maia to the applications
+/// The rest of it where Maia installs itself. It begins right after the quote, as a line that is
+/// broken there would lose the spaces at its start.
+const HELP_INSTALL: &str =
+    "  --install        Install to ~/.local/bin and add Maia to the applications
   --uninstall      Take both away again; settings stay
-  --set-default    Open folders in Maia
-  --set-picker     Have Maia ask which file to open or save, for other programs
+";
+
+/// Where folders that other programs open can open in Maia.
+const HELP_FOLDERS: &str = "  --set-default    Open folders of other programs in Maia
+  --unset-default  Give that back to what opened them before
+";
+
+/// Where Maia joins the desktop by itself.
+const HELP_JOIN: &str =
+    "  --set-picker     Have Maia ask which file to open or save, for other programs
   --unset-picker   Give that back to the desktop
 ";
 
-const HELP_END: &str = "\
-  --update         Get the latest version, if there is a newer one
+const HELP_END: &str = "  --update         Get the latest version, if there is a newer one
   --which FILE...  Say which program opens each file
   -h, --help       Show this
   -V, --version    Show the version
@@ -50,8 +58,15 @@ const HELP_END: &str = "\
 
 /// All of it.
 fn help() -> String {
-    let join = if can::JOIN { HELP_JOIN } else { "" };
-    [HELP, join, HELP_END].concat()
+    let here = |is_here, words| if is_here { words } else { "" };
+    [
+        HELP,
+        here(can::JOIN, HELP_INSTALL),
+        here(can::OPEN_FOLDERS, HELP_FOLDERS),
+        here(can::JOIN, HELP_JOIN),
+        HELP_END,
+    ]
+    .concat()
 }
 
 /// The version of this Maia.
@@ -114,7 +129,8 @@ impl Start {
                 Some("--pick") if can::JOIN => return Ok(Self::Pick),
                 Some("--install") if can::JOIN => Chore::Install,
                 Some("--uninstall") if can::JOIN => Chore::Uninstall,
-                Some("--set-default") if can::JOIN => Chore::SetDefault,
+                Some("--set-default") if can::OPEN_FOLDERS => Chore::SetDefault,
+                Some("--unset-default") if can::OPEN_FOLDERS => Chore::UnsetDefault,
                 Some("--set-picker") if can::JOIN => Chore::SetPicker,
                 Some("--unset-picker") if can::JOIN => Chore::UnsetPicker,
                 Some("--update") => Chore::Update,
@@ -168,7 +184,7 @@ impl Start {
 /// An argument that is a path, or the address of a file as a desktop gives them.
 fn place(argument: &OsStr, here: &Path) -> PathBuf {
     let path = argument.to_str().and_then(maia_base::uri::to_path);
-    let written = || maia_base::paths::from_slashes(argument.as_encoded_bytes());
+    let written = || maia_base::paths::from_argument(argument.as_encoded_bytes());
     here.join(path.unwrap_or_else(written))
 }
 
@@ -227,6 +243,16 @@ mod tests {
     }
 
     #[test]
+    fn every_option_in_the_help_stands_in_line_with_the_others() {
+        let help = help();
+        let (_, options) = help.split_once("Options:\n").unwrap();
+        for line in options.lines() {
+            assert!(line.starts_with("  ") && line.len() > 19, "{line:?}");
+            assert_eq!(line.get(17..19), Some("  "), "{line:?}");
+        }
+    }
+
+    #[test]
     fn paths_of_every_form_open_in_a_window() {
         let read = |arguments: &[&str]| read(arguments).unwrap();
         assert_eq!(read(&[]), window(&[], false));
@@ -277,21 +303,34 @@ mod tests {
             ("--install", Start::Chore(Chore::Install)),
             ("--uninstall", Start::Chore(Chore::Uninstall)),
             ("--set-default", Start::Chore(Chore::SetDefault)),
+            ("--unset-default", Start::Chore(Chore::UnsetDefault)),
             ("--set-picker", Start::Chore(Chore::SetPicker)),
             ("--unset-picker", Start::Chore(Chore::UnsetPicker)),
             ("--update", Start::Chore(Chore::Update)),
         ] {
             let everywhere = ["-h", "--help", "-V", "--version", "--update"];
-            let is_here = can::JOIN || everywhere.contains(&option);
+            let folders = ["--set-default", "--unset-default"].contains(&option);
+            let is_here = everywhere.contains(&option)
+                || if folders {
+                    can::OPEN_FOLDERS
+                } else {
+                    can::JOIN
+                };
             assert_eq!(read(&[option]).ok(), is_here.then_some(start));
             assert_eq!(help().contains(option), is_here, "{option}");
+        }
+        // They stand below each other.
+        let help = help();
+        let (_, options) = help.split_once("Options:\n").unwrap();
+        for line in options.lines() {
+            assert!(line.starts_with("  -"), "{line}");
         }
         // What the desktop starts, and nobody types.
         for option in ["--portal", "--fm1", "--pick"] {
             let start = read(&[option]).ok();
             let is_known = matches!(start, Some(Start::Pick | Start::Service(_)));
             assert_eq!(is_known, can::JOIN, "{option}");
-            assert!(!help().contains(option), "{option}");
+            assert!(!help.contains(option), "{option}");
         }
         assert_eq!(
             read(&["--which", "a", "/b"]),

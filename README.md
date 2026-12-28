@@ -65,7 +65,7 @@ and ARM64:
 | | `Maia-VERSION-windows-x86_64.zip` | unpack it anywhere and run `maia.exe` |
 | **macOS** 13 and later | `Maia-VERSION-macos.dmg` | open it and drag Maia to Applications |
 | **Debian**, Ubuntu, Mint, Pop!_OS | `maia_VERSION_amd64.deb` | `sudo apt install ./maia_*.deb` |
-| **Fedora**, RHEL, openSUSE | `maia-VERSION-1.x86_64.rpm` | `sudo dnf install ./maia-*.rpm` |
+| **Fedora**, RHEL 10, openSUSE | `maia-VERSION-1.x86_64.rpm` | `sudo dnf install ./maia-*.rpm` |
 | **Arch**, Manjaro, EndeavourOS | `maia-VERSION-1-x86_64.pkg.tar.zst` | `sudo pacman -U maia-*.pkg.tar.zst` |
 | **Any Linux** | `Maia-VERSION-x86_64.AppImage` | make it executable and run it |
 | | `maia-VERSION-linux-x86_64.tar.gz` | unpack and run `install.sh` (to `~/.local`, or `/usr/local` as root) |
@@ -73,7 +73,8 @@ and ARM64:
 
 Maia is not signed with a paid certificate, so Windows and macOS ask before they start it the first time.
 [docs/platforms.md](docs/platforms.md) says how to answer, what Maia writes to a computer, how it is
-removed, and what differs between the systems.
+removed, and what differs between the systems. On Windows, folders of other programs open in Maia once you
+turn that on, and as they did before when you turn it off or remove Maia.
 
 Linux needs a Wayland or X11 desktop and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and
 later). Maia draws with Vulkan there, and by itself where there is none, such as in a virtual machine or

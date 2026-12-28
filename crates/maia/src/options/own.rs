@@ -32,6 +32,10 @@ pub fn about<'a>(app: &'a App, opt: &'a Opt) -> (Cow<'a, str>, bool) {
             Some(words) => (words.into(), true),
             None => (opt.about.into(), false),
         },
+        Deed::Own(Own::Default) => match known.and_then(|known| known.desktop.no_folders) {
+            Some(words) => (words.into(), true),
+            None => (opt.about.into(), false),
+        },
         Deed::Own(Own::Editor) => match known.and_then(|known| known.editor.as_deref()) {
             Some(name) => (format!("Empty for {name}. {}", opt.about).into(), false),
             None => (opt.about.into(), false),
@@ -172,7 +176,8 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
         }
         Own::Default => {
             let on = desktop.is_some_and(|it| it.default);
-            turns(app, at, own, "Open folders in Maia", on, !ready)
+            let lacks = desktop.is_some_and(|it| it.no_folders.is_some());
+            turns(app, at, own, "Open folders in Maia", on, !ready || lacks)
         }
         Own::Picker => {
             let on = desktop.is_some_and(|it| it.picker);

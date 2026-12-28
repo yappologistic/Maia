@@ -10,8 +10,9 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 - **It runs as you.** No service, no driver, nothing that starts with the computer. Maia never asks for an
   administrator, but for the retry on Linux that you choose yourself.
 - **It puts itself nowhere but its folder.** It registers no file types, adds nothing to Explorer or Finder,
-  and leaves `PATH` and the default programs alone. On Linux it opens folders for other programs once you
-  turn that on, and gives back what was there before.
+  and leaves `PATH` and the default programs alone. On Linux and Windows it opens folders for other programs
+  once you turn that on, and gives back what was there before. [What that means on Windows](#folders-in-maia-on-windows)
+  is below.
 - **Deleting is the system's Recycle Bin or Trash.** Where a file cannot go there, on a network share for
   example, Maia says so and leaves it where it is. Deleting for good is a command of its own that asks.
 - **The system's own folders are not touched**: Maia refuses to delete, move or rename them, the top of a
@@ -28,7 +29,13 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 | It writes besides | a shortcut in the start menu, and one entry for “Installed apps”: `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia` | nothing | see the README |
 | Remove it | Settings > Apps, or `uninstall.exe` in its folder | drag it to the Trash | your package manager, or `maia --uninstall` |
 
-ARM computers with Windows take the `aarch64` files. The `.zip` writes nothing to the registry.
+On Linux a package manager leaves the files in a home folder alone. So where Maia was the default file
+manager, they are written such that the one before it opens folders again as soon as Maia is gone; files
+of Maia 0.8.0 are, once a newer one was started. Where Maia opened and saved files for other programs,
+the first such dialog after that fails, and the next ones come from the program before it.
+
+ARM computers with Windows take the `aarch64` files. The `.zip` writes nothing to the registry, and cannot have
+[folders open in Maia](#folders-in-maia-on-windows).
 
 The Windows installer writes to that one folder only, whatever its command line says, and leaves another
 program called Maia alone. With `/S` it asks nothing and says how it went with its exit code:
@@ -48,8 +55,52 @@ Neither program is signed with a paid certificate, so both systems ask at the fi
   Anyway*. macOS also asks before Maia may read the desktop, documents, downloads or a drive.
 
 Before every release the installer is run on a real Windows: it is installed, updated and removed there, and
-the registry, services, tasks and environment have to be the same afterwards as they were before
-(`tools/try-setup.sh`). The disk image is opened and started on a real Mac (`tools/try-dmg.sh`).
+the registry, services, tasks and environment have to be the same afterwards as they were before, also when
+folders opened in Maia meanwhile (`tools/try-setup.sh`). The disk image is opened and started on a real Mac (`tools/try-dmg.sh`).
+
+## Folders in Maia on Windows
+
+Off until you turn it on, in Options > System > *Open folders in Maia* or with `maia --set-default`. Then
+folders and drives that other programs open, a double click on one in Explorer or on the desktop, and the keys
+Win+E open in Maia. `maia --unset-default` or the same switch gives them back, and so does removing Maia.
+
+Explorer is still there, and nothing of it is replaced or stopped:
+
+- *Show in Explorer* in Maia's menus shows a file or folder there. So does Win+R with `explorer`.
+- What has no path stays in Explorer: This PC, the Control Panel, the Recycle Bin, phones, libraries. So do the
+  tree and the address bar of its windows, *Open in new window*, and programs that ask it to show a file in
+  its folder.
+- The File Explorer button of the taskbar may open Maia too: some versions of Windows have it do what Win+E does.
+
+It is written for you alone, without an administrator, in `HKCU\Software\Classes`:
+
+| Key | What Maia sets |
+| --- | --- |
+| `Directory\shell` and `Drive\shell` | the verb for a double click, `open` |
+| `Directory\shell\open\command` and `Drive\shell\open\command` | `"…\Maia\maia.exe" "%1"`, and an empty `DelegateExecute` |
+| `CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command` | `"…\Maia\maia.exe"` for Win+E, and the same |
+
+The kind `Folder` would take in what has no path as well, so Maia leaves it alone. What stood in these places
+before is copied to `HKCU\Software\io.github.yappologistic.Maia` first and goes back from there, with the kind of
+each value and with what was not there gone again. Two things do not go back: what another program has put
+there since, which is that program's, and whatever would start a program that is no longer on the disk.
+
+Only the Maia of the installer can turn it on, since its uninstaller gives folders back also when `maia.exe`
+does not start or is gone. Any Maia can turn it off, also the one from the `.zip`. Windows has
+nothing to fall back to: should a virus scanner or somebody take `maia.exe` away, folders do not open by a
+double click until one of these is done.
+
+- Remove Maia in Settings > Apps, or run `%LOCALAPPDATA%\Programs\Maia\uninstall.exe`.
+- Or install it again.
+- Or unpack the `.zip` anywhere, open a terminal in that folder and run `.\maia.exe --unset-default`.
+- Or, when the whole folder is gone, open PowerShell from the start menu and run this one line. It takes away
+  only what still starts Maia, and Windows then opens folders the way it came:
+
+```powershell
+'Directory\shell\open', 'Drive\shell\open', 'CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow' | ForEach-Object { $verb = "HKCU\Software\Classes\$_"; $shell = $verb -replace '\\[^\\]*$'; if ((reg query "$verb\command" /ve) -match '\\maia\.exe"') { if ((reg query $shell /ve) -match '_SZ\s+open$') { reg delete $shell /ve /f }; reg delete $verb /f } }
+```
+
+Turn it off before you install a Maia older than 0.8.1 over this one: the uninstaller of those knows nothing of it.
 
 ## Where its files are
 
@@ -80,7 +131,7 @@ well on a system is not on screen there:
 | Shares, phones and cameras | those Windows shows as drives or paths | those macOS has mounted | opened by Maia |
 | Erasing a disk, previous versions from snapshots | no | no | yes |
 | Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |
-| Opening folders for other programs | no | no | when you turn it on |
+| Opening folders for other programs | when you turn it on | no | when you turn it on |
 | Updating itself | it shows where the new version is | it shows where the new version is | yes |
 
 On Windows a folder that another program renames while Maia shows it goes on being shown under its old name until you

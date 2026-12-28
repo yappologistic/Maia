@@ -14,8 +14,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_ADD_FILE, FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
-    FILE_WRITE_DATA, MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_IGNORE_MERGE_ERRORS,
-    ReplaceFileW,
+    FILE_WRITE_DATA, MOVE_FILE_FLAGS, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
 };
 
 pub(crate) use super::copying::from_the_disk;
@@ -73,13 +73,23 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
 const WAITS: [u64; 5] = [5, 15, 40, 80, 160];
 
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    rename(from, to, MOVE_FILE_FLAGS(0))
+}
+
+/// The same, and the disk has the new name before this returns, which takes a few milliseconds.
+pub(super) fn rename_settled(from: &Path, to: &Path) -> io::Result<()> {
+    rename(from, to, MOVEFILE_WRITE_THROUGH)
+}
+
+/// `flags` never say that something may be written over, or copied to another disk.
+fn rename(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
     let is_kept = |error: &io::Error| is_held(error) && from.is_dir();
-    match move_new(from, to) {
+    match move_new(from, to, flags) {
         Err(error) if is_kept(&error) => {}
         done => return done,
     }
     let _aside = watch::aside(from);
-    until_free(is_kept, || move_new(from, to))
+    until_free(is_kept, || move_new(from, to, flags))
 }
 
 /// Gives the file at `from` the name `to`, over what has it.
@@ -109,11 +119,10 @@ fn is_held(error: &io::Error) -> bool {
         .is_some_and(|code| codes.contains(&code))
 }
 
-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+fn move_new(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
     let (from, to) = (wide::path(from)?, wide::path(to)?);
-    // SAFETY: both texts end in a nul and live through the call. Without the flag that says so
-    // nothing is written over, and nothing is copied to another disk.
-    unsafe { MoveFileExW(&from, &to, MOVEFILE_WRITE_THROUGH) }.map_err(|error| wide::error(&error))
+    // SAFETY: both texts end in a nul and live through the call.
+    unsafe { MoveFileExW(&from, &to, flags) }.map_err(|error| wide::error(&error))
 }
 
 /// The system has no step that swaps two files.

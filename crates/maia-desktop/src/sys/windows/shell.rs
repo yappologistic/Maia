@@ -27,6 +27,12 @@ pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
     desktop::open(path)
 }
 
+/// Shows `path` in Explorer.
+pub(crate) fn show(tools: &Tools, path: &Path) -> io::Result<()> {
+    tools.reach_the_system()?;
+    desktop::show(path)
+}
+
 pub(crate) fn open_address(tools: &Tools, address: &str) -> io::Result<()> {
     tools.reach_the_system()?;
     desktop::open_address(address)

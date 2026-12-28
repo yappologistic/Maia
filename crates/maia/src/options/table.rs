@@ -4,6 +4,7 @@ use maia_base::{can, the_bin};
 use maia_config::settings::{
     CharKeyAction, IgnoredFiles, InspectorLayout, MiddleClick, RecentsStore, Settings, ThumbMode,
 };
+use maia_desktop::join;
 use maia_ui::icons;
 use rune::Icon;
 
@@ -413,7 +414,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::System, "Starting", "A first window shows", "", "startup session layout", Deed::Own(Own::Startup)),
     opt(Part::System, "Starting", "A new tab shows", "", "home computer folder", Deed::Own(Own::NewTab)),
     opt(Part::System, "Starting", "Use the open window", "Starting Maia again opens a tab in it.", "single instance reuse", switch!(single_instance)),
-    only(can::JOIN, opt(Part::System, "The desktop", "Open folders in Maia", "Also those that other programs want shown.", "default file manager", Deed::Own(Own::Default))),
+    only(can::OPEN_FOLDERS, opt(Part::System, "The desktop", "Open folders in Maia", join::FOLDERS, "default file manager explorer", Deed::Own(Own::Default))),
     only(can::JOIN, opt(Part::System, "The desktop", "Open and Save for other programs", "They ask with Maia which file it is to be.", "dialog picker portal", Deed::Own(Own::Picker))),
     opt(Part::System, "The desktop", "Code editor", "Or a command with {file} and {line} in it.", "developer", Deed::Own(Own::Editor)),
     opt(Part::System, "Maia", "Updates", "Asks GitHub for the latest version, only when you press it.", "check version", Deed::Own(Own::Update)),

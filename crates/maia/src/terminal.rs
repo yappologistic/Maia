@@ -161,6 +161,12 @@ impl Terminal {
         new
     }
 
+    /// Whether a click now would open a link.
+    #[cfg(test)]
+    pub(crate) fn is_on_link(&self) -> bool {
+        self.link.is_some()
+    }
+
     /// Where the link under the pointer leads, when its words say something else, and whether it is
     /// in the upper half of the screen.
     fn leads(&self) -> Option<(&str, bool)> {

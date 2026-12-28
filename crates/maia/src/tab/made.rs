@@ -15,9 +15,20 @@ pub(super) struct Awaited {
     paths: Vec<PathBuf>,
     /// It is to be seen as well. What was there before is only to be chosen as it was.
     is_new: bool,
-    since: Instant,
+    pub(super) since: Since,
     /// What the person was at then. When it is something else by now, that stays.
     before: Held,
+    /// What [`Choice::acts`](super::choice::Choice::acts) said then.
+    acts: u64,
+}
+
+/// From when on it could be there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Since {
+    /// When the job of this number is over.
+    Job(u64),
+    /// Since then.
+    Then(Instant),
 }
 
 /// What a person was at in a tab: what they chose, not only came to, and what they typed to find
@@ -82,29 +93,89 @@ impl Tab {
         self.awaited = (!paths.is_empty()).then(|| Awaited {
             paths: paths.to_vec(),
             is_new: true,
-            since: Instant::now(),
+            since: Since::Then(Instant::now()),
             before,
+            acts: self.choice.acts(),
         });
     }
 
     /// The file at `path`, which was chosen, has been written anew and stays chosen. Where a system
-    /// needs two steps for that, a list that was read between them does not have it.
-    pub fn stays_chosen(&mut self, path: &Path) {
+    /// needs two steps for that, a list that was read between them does not have it. When nothing is
+    /// chosen by now, only [`Self::acts`] tells whether that was the list or the person: `since` is
+    /// what it said when the file was chosen.
+    pub fn stays_chosen(&mut self, path: &Path, since: (u64, u64)) {
         let before = self.held();
-        if self.awaited.is_none() && before.chosen.iter().all(|chosen| chosen == path) {
-            self.awaited = Some(Awaited {
-                paths: vec![path.to_owned()],
-                is_new: false,
-                since: Instant::now(),
-                before,
-            });
+        let is_it = before.chosen.iter().all(|chosen| chosen == path);
+        let is_let_go = before.chosen.is_empty() && self.acts() != since;
+        if self.awaited.is_none() && is_it && !is_let_go {
+            self.stay(vec![path.to_owned()], before, Since::Then(Instant::now()));
         }
+    }
+
+    /// The same for all of `written`, which the job of the number `job` is about to write anew and of which some were
+    /// chosen when the person was at `before`. It holds until [`Self::written_anew`] and a moment
+    /// longer, unless the person lets go of one: that is their last word, and nothing they let go
+    /// of may come back for the next command to be about.
+    pub fn stay_chosen(&mut self, job: u64, written: &[PathBuf], before: &Held) {
+        let chosen = &before.chosen;
+        let is_all = !chosen.is_empty() && chosen.iter().all(|chosen| written.contains(chosen));
+        let is_free = self.awaited.as_ref().is_none_or(|it| !it.is_new);
+        if is_free && is_all && self.still_holds(before) {
+            self.stay(
+                chosen.iter().cloned().collect(),
+                before.clone(),
+                Since::Job(job),
+            );
+        }
+    }
+
+    /// The job of [`Self::stay_chosen`] is over.
+    pub fn written_anew(&mut self, job: u64) {
+        if let Some(awaited) = &mut self.awaited
+            && awaited.since == Since::Job(job)
+        {
+            awaited.since = Since::Then(Instant::now());
+        }
+    }
+
+    /// Which tab this is, and how often the person chose or let go of something in it.
+    pub fn acts(&self) -> (u64, u64) {
+        (self.id, self.choice.acts())
+    }
+
+    fn stay(&mut self, paths: Vec<PathBuf>, before: Held, since: Since) {
+        self.awaited = Some(Awaited {
+            paths,
+            is_new: false,
+            since,
+            before,
+            acts: self.choice.acts(),
+        });
+    }
+
+    /// Has nothing stay chosen that the person let go of. To be asked before the list changes: the
+    /// next one may not have the file, and then says nothing about it. Nor does an empty choice tell
+    /// whether something else was chosen in between.
+    pub(super) fn heed_letting_go(&mut self) {
+        if let Some(awaited) = self.awaited.take()
+            && (awaited.is_new
+                || awaited.acts == self.choice.acts() && self.still_holds(&awaited.before))
+        {
+            self.awaited = Some(awaited);
+        }
+    }
+
+    /// The person goes elsewhere, and what was chosen here is no longer.
+    pub(super) fn let_go(&mut self) {
+        self.awaited.take_if(|awaited| !awaited.is_new);
     }
 
     /// Whether something that was just made is still to be chosen.
     pub fn awaits(&self) -> bool {
-        let since = self.awaited.as_ref().map(|it| it.since);
-        since.is_some_and(|since| since.elapsed() <= AWAITED)
+        self.awaited.as_ref().is_some_and(|it| match it.since {
+            Since::Job(_) => true,
+            Since::Then(since) => since.elapsed() <= AWAITED,
+        })
     }
 
     /// What the person is at now.

@@ -196,6 +196,12 @@ impl Folder {
         rename_new_at(self, Path::new(name), to, Path::new(to_name))
     }
 
+    /// The same: whoever deletes something else next because this is there now has the whole disk
+    /// take what it was given first, with [`flush`](Self::flush).
+    pub fn rename_settled(&self, name: &OsStr, to: &Self, to_name: &OsStr) -> io::Result<()> {
+        self.rename_new(name, to, to_name)
+    }
+
     /// Makes `name` a link to `target`.
     pub fn new_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
         Ok(symlinkat(target, self, name)?)

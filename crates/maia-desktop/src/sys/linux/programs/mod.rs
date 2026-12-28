@@ -2,6 +2,7 @@
 //! specifications have it: desktop entries and MIME application lists.
 
 mod applications;
+pub(crate) mod before;
 mod defaults;
 mod entry;
 mod exec;

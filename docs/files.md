@@ -16,7 +16,7 @@ so that a crash or a full disk leaves the old one as it was.
 | `~/.local/state/maia/projects` | the projects found on this computer |
 | `~/.local/state/maia/meaning` | what search by meaning knows of the files, once it is turned on |
 | `~/.local/share/maia/picker-folder` | the folder that the Open and Save window was last in |
-| `~/.local/share/maia/previous-file-chooser.json`, `previous-file-manager` | what the desktop used before Maia, to give it back. Linux only |
+| `~/.local/share/maia/previous-file-chooser.json`, `previous-file-manager`, `previous-file-manager.json` | what the desktop used before Maia, to give it back. Linux only |
 | `~/.local/share/maia/trash.jsonl` | what Maia put in the Trash, which macOS does not tell. macOS only |
 | `~/.local/state/maia/kept/` | the second names that files have for a moment while they go to the Recycle Bin. Windows only |
 | `~/.local/state/maia/crash.log` | where Maia was when it crashed; it stays on this computer |

@@ -9,7 +9,8 @@ use super::Bus;
 use super::message::{Message, Parsed};
 use crate::testing::{put, until};
 
-/// A private bus. It ends with the test.
+/// A private bus, which starts the programs of [`Folders::below`] its folder, with the programs in
+/// `tools` before those of the system. It ends with the test.
 pub(crate) struct PrivateBus {
     pub(crate) address: String,
     _daemon: Running,
@@ -24,7 +25,10 @@ impl PrivateBus {
         let text = format!(
             "<busconfig><type>session</type><listen>{address}</listen><auth>EXTERNAL</auth>\
              <policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\
-             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>"
+             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy>\
+             <servicedir>{0}/home/.local/share/dbus-1/services</servicedir>\
+             <servicedir>{0}/usr/share/dbus-1/services</servicedir></busconfig>",
+            folder.display()
         );
         put(&config, text);
         let mut option = std::ffi::OsString::from("--config-file=");
@@ -32,6 +36,8 @@ impl PrivateBus {
         let daemon = daemon
             .arg(option)
             .arg("--nofork")
+            .env("XDG_DATA_DIRS", folder.join("usr/share"))
+            .env("PATH", format!("{}/tools:/usr/bin:/bin", folder.display()))
             .start(Stdio::null(), Stdio::null(), Stdio::null())
             .unwrap();
         until("the bus answers", || Bus::connect(&address).is_ok());

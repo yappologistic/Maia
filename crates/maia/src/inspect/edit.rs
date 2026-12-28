@@ -29,6 +29,7 @@ use super::text::search::{self, Hunt};
 use crate::app::App;
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::tab::Tab;
 use crate::writes::Written;
 
 pub(super) use held::Held;
@@ -70,11 +71,14 @@ pub struct Editing {
     is_over: bool,
     /// The preview that takes its place has been asked for.
     has_left: bool,
+    /// What [`Tab::acts`] said when it was opened.
+    since: Option<(u64, u64)>,
 }
 
 impl Editing {
-    /// Of a file that was opened with this text.
-    pub fn new(edit: Edit, text: String) -> Self {
+    /// Of a file that was opened with this text, when [`Tab::acts`] said
+    /// `since`.
+    pub fn new(edit: Edit, text: String, since: Option<(u64, u64)>) -> Self {
         let path = edit.path().to_owned();
         let indent = match indentation(&text) {
             "\t" => IndentStyle::Tabs,
@@ -93,6 +97,7 @@ impl Editing {
             ends: false,
             is_over: false,
             has_left: false,
+            since,
         }
     }
 
@@ -482,8 +487,9 @@ impl Show for Editing {
         if was_saving
             && !self.is_saving()
             && let Some(tab) = app.tab_of_mut(at)
+            && let Some(since) = self.since
         {
-            tab.stays_chosen(&self.path);
+            tab.stays_chosen(&self.path, since);
         }
         // Once: each time lets go of what is being read, and it would never come.
         if self.is_over && !self.is_saving() && !std::mem::replace(&mut self.has_left, true) {
@@ -566,7 +572,8 @@ impl App {
                 // Another file may have come in its place meanwhile.
                 let shown = self.inspect.now(id).map(|now| &now.subject.path);
                 if shown.is_some_and(|path| path == edit.path()) {
-                    self.show_instead(id, Box::new(Editing::new(edit, text)));
+                    let since = self.tab_of(id).map(Tab::acts);
+                    self.show_instead(id, Box::new(Editing::new(edit, text, since)));
                     self.stay_with_show(id);
                     self.inspect.focus = Some(id);
                     let key = self.key_in_show(id, "edit");

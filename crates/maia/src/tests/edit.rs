@@ -77,6 +77,19 @@ fn a_file_that_was_away_while_it_was_saved_is_still_chosen() {
     assert!(stage.shows("No one lamp"), "the preview has the new text");
 }
 
+/// Or else the next Delete would be about it.
+#[test]
+fn a_text_that_was_let_go_of_is_not_chosen_again_when_it_is_saved() {
+    let mut stage = editing();
+    stage.press("ctrl home");
+    stage.write("No ");
+    stage.app().tab_mut().choice.clear();
+    stage.press("ctrl s");
+    assert_eq!(on_disk(&stage), "No one lamp\ntwo lamps\n");
+    stage.run(Command::Refresh);
+    assert_eq!(stage.chosen(), Vec::<String>::new());
+}
+
 /// The disk takes its time, and whoever asked for the editor types on.
 #[test]
 fn what_is_typed_before_the_editor_is_there_is_for_it() {

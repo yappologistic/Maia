@@ -90,6 +90,11 @@ impl Catalogue {
         }
     }
 
+    /// The programs it asks.
+    pub(crate) fn tools(&self) -> &Tools {
+        &self.tools
+    }
+
     /// The types.
     pub fn types(&self) -> Arc<Types> {
         let load = || Arc::new(Types::load(&self.folders));
@@ -242,6 +247,11 @@ impl Launcher {
     /// Shows the system's own list of programs to open the file with.
     pub fn choose_program(&self, path: &Path) -> Result<(), String> {
         words(shell::choose_program(&self.tools, path))
+    }
+
+    /// Shows `path` in the file manager of the system, whichever program folders open in.
+    pub fn show_in_system(&self, path: &Path) -> Result<(), String> {
+        words(shell::show(&self.tools, path))
     }
 
     /// What [`Launcher::open`] would do with `path`.

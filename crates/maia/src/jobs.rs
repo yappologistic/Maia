@@ -130,6 +130,12 @@ impl App {
     }
 
     fn watch(&mut self, job: Job, began: Began, done: Option<String>, name_it: bool) {
+        let written = job.task.renews();
+        if !written.is_empty()
+            && let Some(tab) = self.tab_known(began.tab)
+        {
+            tab.stay_chosen(job.id, written, &began.held);
+        }
         self.jobs.running.push(Running {
             job,
             tab: Some(began.tab),
@@ -165,6 +171,11 @@ impl App {
         while let Some(running) = self.jobs.running.get(at) {
             if running.job.is_finished() {
                 let running = self.jobs.running.remove(at);
+                if !running.job.task.renews().is_empty()
+                    && let Some(tab) = running.tab.and_then(|tab| self.tab_known(tab))
+                {
+                    tab.written_anew(running.job.id);
+                }
                 if let Some(outcome) = running.job.outcome() {
                     self.job_over(&running, outcome);
                 }
@@ -305,6 +316,13 @@ impl App {
         for folder in folders() {
             self.engines.totals.forget(folder);
         }
+    }
+
+    /// The tab of this number, when it is still open.
+    fn tab_known(&mut self, tab: u64) -> Option<&mut crate::tab::Tab> {
+        let panels = self.panels.iter_mut();
+        let mut tabs = panels.flat_map(crate::panel::Panel::tabs_mut);
+        tabs.find(|known| known.id == tab)
     }
 
     /// Chooses what was made, in the tab it was asked for in when that still shows its folder.

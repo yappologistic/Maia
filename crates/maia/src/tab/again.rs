@@ -193,6 +193,7 @@ impl Tab {
     /// The items at `gone` were removed or moved away: they leave the list at once, before the
     /// folder is read again.
     pub fn forget(&mut self, gone: &[PathBuf]) {
+        self.heed_letting_go();
         if self.listing.forget(gone) | self.forget_in_coming(gone) {
             self.stale = true;
         }
