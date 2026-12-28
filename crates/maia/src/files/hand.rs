@@ -15,6 +15,7 @@ use maia_ops::scrub;
 
 use super::common::name;
 use crate::app::App;
+use crate::place;
 
 /// Files opened in the editor at once. More are a slip of the hand.
 const MOST_EDITED: usize = 20;
@@ -89,16 +90,25 @@ impl App {
         }
     }
 
-    /// Shows the first that is chosen, or this folder, in the file manager of the system.
-    pub(super) fn show_in_system(&mut self) {
+    /// What the file manager of the system would show: the first that is chosen, or this folder.
+    /// `None` where neither is on a disk, as with a drive that is not connected.
+    pub(crate) fn for_the_system(&self) -> Option<PathBuf> {
         let tab = self.tab();
-        if !tab.is_real() {
+        let first = || tab.targets().into_iter().next();
+        if tab.shows_drives() {
+            return first().filter(|drive| place::unmounted(drive).is_none());
+        }
+        tab.is_real()
+            .then(|| first().unwrap_or_else(|| tab.path.clone()))
+    }
+
+    /// Shows that in the file manager of the system.
+    pub(super) fn show_in_system(&mut self) {
+        let Some(path) = self.for_the_system() else {
             return self
                 .notices
                 .say("Only what is on a disk can be shown there");
-        }
-        let first = tab.targets().into_iter().next();
-        let path = first.unwrap_or_else(|| tab.path.clone());
+        };
         let launcher = Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
             let shown = launcher.show_in_system(&path);
