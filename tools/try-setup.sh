@@ -250,6 +250,15 @@ comes_back() {
   done
 }
 
+# Takes away what was tried with the verb for Win+E, and the key above it when that came with it.
+no_explorer() {
+  reg delete "$explorer" /f
+  if ! grep -qx 'HKEY_CURRENT_USER\\Software\\Classes\\CLSID' "$work/before" \
+    && [ -z "$(reg query "$classes\\CLSID" | tr -d '\r\n')" ]; then
+    reg delete "$classes\\CLSID" /f
+  fi
+}
+
 # Has Windows refuse to read the key $1 of this person, when $2 is "deny", or allows it again.
 refuse() {
   WHICH=$1 HOW=$2 powershell -NoProfile -Command '
@@ -355,7 +364,7 @@ for verb in none opennewwindow; do
   reg add "$explorer\\shell" /ve /d "$verb" /f
   comes_back "the verb of Explorer"
 done
-reg delete "$explorer" /f
+no_explorer
 
 # What was there before comes back with the kind that it had, and what came after Maia stays.
 reg add "$classes\\Directory\\shell\\open\\command" /ve /t REG_EXPAND_SZ /d 'theirs.exe "%1"' /f
@@ -411,7 +420,7 @@ keys "$classes\\Directory" /s > "$work/theirs-now"
 diff "$work/theirs" "$work/theirs-now"
 no_command_left
 reg delete "$classes\\Directory" /f
-reg delete "$explorer" /f
+no_explorer
 is_as_before "the uninstaller, beside another program,"
 
 # By hand, as docs/platforms.md says it, when Maia and its uninstaller are gone.
