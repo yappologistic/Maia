@@ -117,3 +117,36 @@ fn a_name_can_change_only_its_large_and_small_letters() {
     assert_eq!(f.tree(), ["a.txt: a", "box/", "box/x: x"]);
     assert_eq!(f.trash.list().len(), 0);
 }
+
+#[test]
+fn letters_that_a_disk_takes_for_one_can_change_into_each_other() {
+    // The disk itself takes them for one on a Mac: also those that are written with an accent of
+    // their own.
+    let f = Fixture::new("rename-accent");
+    let mut names = vec![("\u{c9}lan.txt", "\u{e9}lan.txt")];
+    let is_one = |f: &Fixture| {
+        let there = f.write("e\u{301}", "x");
+        let is_one = f.path("\u{e9}").exists();
+        std::fs::remove_file(there).unwrap();
+        is_one
+    };
+    if is_one(&f) {
+        names.push(("cafe\u{301}", "caf\u{e9}"));
+    }
+    let other = Fixture::caseless("rename-accent");
+    let disks = [
+        Some((&f, f.root())),
+        other.as_ref().map(|(f, at)| (f, &**at)),
+    ];
+    for (f, at) in disks.into_iter().flatten() {
+        for (from, to) in &names {
+            std::fs::write(at.join(from), "x").unwrap();
+            let outcome = f.run(Task::Rename(vec![(at.join(from), (*to).into())]));
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            let inside = std::fs::read_dir(at).unwrap().flatten();
+            let inside: Vec<OsString> = inside.map(|entry| entry.file_name()).collect();
+            assert_eq!(inside, [OsString::from(to)]);
+            std::fs::remove_file(at.join(to)).unwrap();
+        }
+    }
+}
