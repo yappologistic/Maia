@@ -56,6 +56,11 @@ impl Disk {
         found(MOUNTING, None)
     }
 
+    /// Theirs all have one that goes in steps.
+    pub(super) fn slow_clock(_at: &Path) -> Option<Self> {
+        found(MOUNTING, None)
+    }
+
     pub(crate) fn free(&self) -> u64 {
         match *self {}
     }

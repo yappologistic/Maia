@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
@@ -454,4 +454,34 @@ fn done_again_only_what_was_replaced_the_first_time_is_replaced() {
         f.tree(),
         ["b: new b", "to/", "to/a: new a", "to/b: someone else's"]
     );
+}
+
+/// By our clock. That of a disk goes in steps, and all of this fits in one or two.
+#[test]
+fn the_versions_of_a_file_are_told_apart_however_fast_undo_goes() {
+    let f = Fixture::new("fast");
+    versions_are_told_apart(&f, &f.path("pic"));
+    if let Some((f, disk)) = Fixture::slow_clock("fast-steps") {
+        versions_are_told_apart(&f, &disk.join("pic"));
+    }
+}
+
+fn versions_are_told_apart(f: &Fixture, pic: &Path) {
+    let mut stack = Stack::default();
+    write(pic, "0");
+    for turn in 1..5 {
+        f.trash.put(pic).unwrap();
+        write(pic, &turn.to_string());
+        stack.record(new("Rotate", Kind::Replaced(vec![pic.to_owned()])));
+    }
+    for _ in 0..10 {
+        for turn in (0..4).rev() {
+            assert!(f.undo(&mut stack).is_ok());
+            assert_eq!(read(pic), turn.to_string(), "undone");
+        }
+        for turn in 1..5 {
+            assert!(f.redo(&mut stack).is_ok());
+            assert_eq!(read(pic), turn.to_string(), "done again");
+        }
+    }
 }

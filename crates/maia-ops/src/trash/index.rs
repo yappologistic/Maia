@@ -8,31 +8,48 @@ use std::time::SystemTime;
 use maia_base::{paths, time};
 
 use super::Item;
+use super::went::Went;
 use crate::place::Place;
 
 /// What the trash has, by where it was, links followed.
 #[derive(Debug, Default)]
-pub(crate) struct Index(HashMap<PathBuf, Vec<Item>>);
+pub(crate) struct Index {
+    items: HashMap<PathBuf, Vec<Item>>,
+    went: Went,
+}
 
 impl Index {
-    pub(crate) fn add(&mut self, item: Item) {
-        let versions = self.0.entry(real(&item.original)).or_default();
-        versions.push(item);
+    pub(super) fn new(items: Vec<Item>, went: &Went) -> Self {
+        let mut index = Self {
+            items: HashMap::new(),
+            went: went.clone(),
+        };
+        for item in items {
+            let versions = index.items.entry(real(&item.original)).or_default();
+            versions.push(item);
+        }
+        index
     }
 
     /// The version of `path` thrown away last, and by `by` when that is given: one that went
     /// later belongs to a later change. It is taken out of the index, as it is about to go.
     pub(crate) fn take_newest(&mut self, path: &Path, by: Option<SystemTime>) -> Option<Item> {
-        let versions = self.0.get_mut(&real(path))?;
-        // Dates count seconds. Two versions thrown away in one second are told apart by when
-        // each was moved, which its file's change time says.
-        let when = |item: &Item| moved(&item.file);
-        let in_time =
-            |item: &Item, by: SystemTime| match item.deleted.map(|at| at.cmp(&time::seconds(by))) {
+        let versions = self.items.get_mut(&real(path))?;
+        let went = &self.went;
+        // Dates count seconds. Two versions thrown away in one second are told apart by when we
+        // did that or, when it was not in this run, by when each was moved, which its file's change
+        // time says.
+        let when = |item: &Item| went.when(item).or_else(|| moved(&item.file));
+        let in_time = |item: &Item, by: SystemTime| {
+            if let Some(went) = went.when(item) {
+                return went <= by;
+            }
+            match item.deleted.map(|at| at.cmp(&time::seconds(by))) {
                 Some(Ordering::Less) => true,
                 Some(Ordering::Greater) => false,
                 Some(Ordering::Equal) | None => when(item).is_none_or(|moved| moved <= by),
-            };
+            }
+        };
         let (at, _) = versions
             .iter()
             .enumerate()
@@ -44,7 +61,7 @@ impl Index {
     }
 
     pub(crate) fn has(&self, path: &Path) -> bool {
-        self.0
+        self.items
             .get(&real(path))
             .is_some_and(|versions| !versions.is_empty())
     }

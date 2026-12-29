@@ -31,6 +31,14 @@ impl Disk {
         Some(Self(at.to_owned()))
     }
 
+    /// One whose clock goes in steps of some milliseconds, as that of most disks does. `None` where
+    /// this may not be mounted.
+    pub(super) fn slow_clock(at: &Path) -> Option<Self> {
+        let made = mount("ramfs", at, "ramfs", MountFlags::empty(), None);
+        found(MOUNTING, made.ok())?;
+        Some(Self(at.to_owned()))
+    }
+
     /// What is in `from` shown a second time.
     pub(crate) fn again(from: &Path, at: &Path) -> Option<Self> {
         found(MOUNTING, mount(from, at, "", MountFlags::BIND, None).ok())?;

@@ -35,7 +35,9 @@ impl NoTrash {
                 continue;
             };
             if last.0 != folder {
-                let is_missing = trash.0.is_missing(&paths::real(folder).unwrap_or_default());
+                let is_missing = trash
+                    .bins
+                    .is_missing(&paths::real(folder).unwrap_or_default());
                 let disk = is_missing.then(|| About::at(folder).ok()).flatten();
                 last = (folder, disk.map(|folder| folder.id.disk));
             }

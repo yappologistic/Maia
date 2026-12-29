@@ -79,11 +79,20 @@ impl Fixture {
     /// One whose `far` is a disk that takes "a" and "A" for one name. `None`, said, where that
     /// cannot be mounted.
     pub(crate) fn caseless(name: &str) -> Option<(Self, PathBuf)> {
+        Self::with_disk(name, Disk::caseless)
+    }
+
+    /// The same with a disk whose clock goes in steps.
+    pub(crate) fn slow_clock(name: &str) -> Option<(Self, PathBuf)> {
+        Self::with_disk(name, Disk::slow_clock)
+    }
+
+    fn with_disk(name: &str, disk: impl Fn(&Path) -> Option<Disk>) -> Option<(Self, PathBuf)> {
         let mut f = Self::new(name);
         let top = f.root.parent().unwrap().to_owned();
-        let at = top.join("caseless");
+        let at = top.join("disk");
         fs::create_dir(&at).unwrap();
-        f.disk = Some(Disk::caseless(&at)?);
+        f.disk = Some(disk(&at)?);
         f.trash = Trash::at(&top.join("Trash"), std::slice::from_ref(&at));
         f.engine = Engine::new(f.trash.clone(), Tools::system(), Wake::none());
         Some((f, at))
