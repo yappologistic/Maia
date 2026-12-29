@@ -25,6 +25,10 @@ pub enum SystemIcon {
     Own(PathBuf, Option<SystemTime>),
     /// A drive.
     Drive(DriveIcon),
+    /// The computer itself, where its drives are.
+    Computer,
+    /// The trash.
+    Bin,
 }
 
 /// What a drive is, as far as an icon says it.

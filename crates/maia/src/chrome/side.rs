@@ -2,12 +2,14 @@
 
 mod rows;
 
+use maia_config::Command;
 use maia_ui::{IconButton, TextField, chevron, icons, line, style, words};
 use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use crate::app::App;
 use crate::files::{self, Target};
 use crate::frame::Rect;
+use crate::keys;
 use crate::sidebar::parts::{Open, Part, is_open, parts};
 
 /// The field that narrows it down.
@@ -15,8 +17,15 @@ pub const FILTER: &str = "side-filter";
 /// The room it takes.
 const FIELD: f32 = 42.0;
 
+/// The room that the way to Options takes at the foot, and the least height of a sidebar that has
+/// it.
+const FOOT: f32 = 42.0;
+const LEAST: f32 = 220.0;
+
 /// The sidebar in `rect`.
 pub fn side(app: &App, rect: Rect) -> El {
+    let options = (app.look.is_windows() && rect.h >= LEAST).then(|| options(app));
+    let foot = if options.is_some() { FOOT } else { 0.0 };
     let field = filter(app);
     let taken = if field.is_some() { FIELD } else { 0.0 };
     let mut list = rune::col().w_full().gap(1.0).pt(4.0).pb(12.0);
@@ -42,7 +51,7 @@ pub fn side(app: &App, rect: Rect) -> El {
     }
     let scroll = rune::col()
         .key("side-list")
-        .size(rect.w, (rect.h - app.shelf_high() - taken).max(0.0))
+        .size(rect.w, (rect.h - app.shelf_high() - taken - foot).max(0.0))
         .px(8.0)
         .scroll(ScrollSpec::default())
         .child(list);
@@ -60,7 +69,7 @@ pub fn side(app: &App, rect: Rect) -> El {
             app.sidebar.set_width(drag.data + by);
         });
     let shelf = files::shelf(app, rect.w - 16.0)
-        .map(|shelf| shelf.pin(Some(8.0), None, None, Some(style::GAP)));
+        .map(|shelf| shelf.pin(Some(8.0), None, None, Some(style::GAP + foot)));
     rune::col()
         .key("side")
         .role("navigation")
@@ -71,7 +80,35 @@ pub fn side(app: &App, rect: Rect) -> El {
         .children(field)
         .child(scroll)
         .children(shelf)
+        .children(options)
         .child(grip)
+}
+
+/// The way to Options in the manner of Windows: a quiet last row, apart from what scrolls.
+fn options(app: &App) -> El {
+    let (look, command) = (&app.look, Command::Options);
+    let c = &look.colors;
+    let row = rune::row()
+        .key("side-options")
+        .w_full()
+        .h(style::HIGH)
+        .px(10.0)
+        .gap(10.0)
+        .items_center()
+        .radius(look.corner(style::CONTROL))
+        .role("button")
+        .child(rune::icon(&icons::SETTINGS, 16.0).color(c.quiet))
+        .child(line("Options", style::TEXT, c.ink).truncate().min_w(0.0));
+    let row = look.told(row, command.info().title, &keys::caps(&app.keymap, command));
+    let row = look
+        .answers(row, None)
+        .on_press(move |app: &mut App, tx: &mut Tx| app.run(command, tx));
+    rune::col()
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(FOOT)
+        .px(8.0)
+        .pt(4.0)
+        .child(row)
 }
 
 /// The field over the list, while there is one.
@@ -134,7 +171,11 @@ fn section(app: &App, part: &Part<'_>) -> El {
         .role("button")
         .expanded(open)
         .label(part.name)
-        .child(line(part.name, style::HEAD, c.quiet))
+        .child(if look.is_windows() {
+            line(part.name, style::SECTION, c.ink)
+        } else {
+            line(part.name, style::HEAD, c.quiet)
+        })
         .child(
             rune::icon(chevron(open), 12.0)
                 .color(c.faint)

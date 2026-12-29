@@ -15,6 +15,7 @@ use rune::{El, Pixels, SurfaceFit};
 use super::pictures::time_of;
 use crate::app::App;
 use crate::list::label_color;
+use crate::place;
 use crate::signs;
 use crate::tab::Tab;
 
@@ -177,11 +178,46 @@ fn is_cut_out(thumbnail: &Thumbnail) -> bool {
 impl App {
     /// What the system shows for a drive, where that is wanted and there.
     pub fn system_drive(&self, drive: DriveIcon, size: f32) -> Option<El> {
+        self.system_sign(&SystemIcon::Drive(drive), size)
+    }
+
+    /// What stands for the place at `path` in a row of places, whose sign is `icon`, in the manner
+    /// of Windows: the icon that the system has for it where that is wanted and there, else the
+    /// sign in a colour of its own. `None` in Maia's own style, and for what is no folder.
+    pub fn place_sign(&self, path: &Path, icon: &'static rune::Icon, size: f32) -> Option<El> {
+        let look = &self.look;
+        if !look.is_windows() {
+            return None;
+        }
+        let is_folder = icon.name == icons::FOLDER.name;
+        let hue = signs::of_place(icon);
+        let own = if place::is_computer(path) {
+            Some(SystemIcon::Computer)
+        } else if self.bin_at(path).is_some() {
+            Some(SystemIcon::Bin)
+        } else if path == self.engines.around.folders.home {
+            // The one for the folder of a person says nothing of a home.
+            None
+        } else if is_folder {
+            Some(SystemIcon::Folder)
+        } else {
+            hue.map(|_| SystemIcon::Place(path.to_owned()))
+        };
+        if let Some(own) = own.and_then(|own| self.system_sign(&own, size)) {
+            return Some(own);
+        }
+        if is_folder {
+            return Some(folder_sign(look, size, None, None).a11y_hidden());
+        }
+        hue.map(|hue| rune::icon(icon, size).color(look.colors.either(hue)))
+    }
+
+    /// The icon that the system has for `asked`, where those are wanted and it is there.
+    fn system_sign(&self, asked: &SystemIcon, size: f32) -> Option<El> {
         let pictures = &self.engines.pictures;
         let on = can::OWN_LOOK && self.settings.system_icons;
         let room = icon_room(&self.look, size);
-        let icon = on.then(|| pictures.system_icon(&SystemIcon::Drive(drive), room));
-        let icon = icon.flatten()?;
+        let icon = on.then(|| pictures.system_icon(asked, room)).flatten()?;
         Some(icon_in(&icon, size, room, pictures.density()).a11y_hidden())
     }
 

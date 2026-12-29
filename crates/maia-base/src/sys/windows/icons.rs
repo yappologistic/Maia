@@ -25,8 +25,8 @@ use windows::Win32::UI::Shell::{
     IShellLinkW, SHDefExtractIconW, SHFILEINFOW, SHGFI_FLAGS, SHGFI_SYSICONINDEX,
     SHGFI_USEFILEATTRIBUTES, SHGSI_SYSICONINDEX, SHGetFileInfoW, SHGetImageList,
     SHGetStockIconInfo, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL, SHSTOCKICONID,
-    SHSTOCKICONINFO, SIID_DRIVEFIXED, SIID_DRIVENET, SIID_DRIVEREMOVE, SIID_FOLDER, SLGP_RAWPATH,
-    ShellLink,
+    SHSTOCKICONINFO, SIID_DESKTOPPC, SIID_DRIVEFIXED, SIID_DRIVENET, SIID_DRIVEREMOVE, SIID_FOLDER,
+    SIID_RECYCLER, SLGP_RAWPATH, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 use windows::core::{HSTRING, Interface};
@@ -60,6 +60,10 @@ pub enum Of {
     Own(PathBuf),
     /// A drive.
     Drive(Drive),
+    /// The computer itself, where its drives are.
+    Computer,
+    /// The Recycle Bin.
+    Bin,
 }
 
 /// What a drive is.
@@ -93,6 +97,8 @@ fn icon_within(patience: Duration, of: &Of, side: u32) -> Option<Picture> {
             match of {
                 Of::Folder => listed(stock(SIID_FOLDER)?, side),
                 Of::Drive(drive) => listed(stock(sign(drive))?, side),
+                Of::Computer => listed(stock(SIID_DESKTOPPC)?, side),
+                Of::Bin => listed(stock(SIID_RECYCLER)?, side),
                 Of::Kind(end) => listed(of_kind(&end)?, side),
                 Of::Place(path) => {
                     let own = is_here(&path).then(|| asked(&path, SHGFI_FLAGS(0)));
@@ -449,7 +455,7 @@ mod tests {
             "no-such-kind",
             "{645ff040-5081-101b-9f08-00aa002f954e}",
         ];
-        let all = [Of::Folder]
+        let all = [Of::Folder, Of::Computer, Of::Bin]
             .into_iter()
             .chain(drives.map(Of::Drive))
             .chain(kinds.map(|kind| Of::Kind(kind.into())));
