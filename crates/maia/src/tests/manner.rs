@@ -193,7 +193,8 @@ fn another_accent_and_more_contrast_are_followed_at_once() {
     );
     // The strongest contrast has a way of its own, which the thin lines of the style are not.
     desktop(&mut stage, now(BLUE, true));
-    assert_eq!(look(&mut stage).style, Style::Own);
+    let strong = look(&mut stage);
+    assert_eq!((strong.style, strong.colors.strong), (Style::Own, true));
     assert_eq!(works(&stage, Command::Copy), None);
     desktop(&mut stage, now(BLUE, false));
     assert_eq!(look(&mut stage), blue);

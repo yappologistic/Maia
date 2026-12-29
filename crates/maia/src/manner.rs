@@ -10,6 +10,9 @@ use maia_desktop::appearance::Appearance;
 use maia_theme::{Colors, OF_WINDOWS, Theme};
 use maia_ui::Style;
 
+/// Maia's own themes of the strongest contrast, the light one and the dark one.
+const STRONGEST: (&str, &str) = ("HighContrastLight", "HighContrastDark");
+
 /// What of the desktop's own choices the look follows besides light and dark.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Told {
@@ -27,8 +30,17 @@ impl Told {
         }
     }
 
-    /// `theme` in the accent of the desktop, when it is one that takes it.
+    /// `theme` in the accent of the desktop, when it is one that takes it. Who has the strongest
+    /// contrast of the desktop on gets Maia's own theme for that in its place.
     pub fn dress(self, theme: &Theme) -> Theme {
+        if self.strong && theme.takes_accent() {
+            let strongest = if theme.is_dark() {
+                STRONGEST.1
+            } else {
+                STRONGEST.0
+            };
+            return maia_theme::by_id(strongest).clone();
+        }
         theme.with_accent(self.accent)
     }
 
