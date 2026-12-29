@@ -141,6 +141,10 @@ fn nothing_said_of_an_option_is_cut_in_the_smallest_window() {
         let high = here().filter_map(|(_, opt)| Some(large.get(opt.about)?[1]));
         let line = high.fold(f32::INFINITY, f32::min);
         for (_, opt) in here() {
+            // What is there in a large window is there in a small one.
+            for text in [opt.title, opt.about] {
+                assert_eq!(small.contains_key(text), large.contains_key(text), "{text}");
+            }
             if let (Some(it), Some(whole)) = (small.get(opt.title), large.get(opt.title)) {
                 assert!(it[0] >= whole[0] - 1.0, "{}: {it:?} {whole:?}", opt.title);
                 seen += 1;
