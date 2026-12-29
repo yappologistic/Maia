@@ -37,6 +37,12 @@ impl Stage {
         panic!("what is waited for never comes");
     }
 
+    /// How many items the list has. Where names with a dot are not hidden, what the test and Maia
+    /// itself put into the home folder is among them.
+    fn rows(&mut self) -> usize {
+        self.app().tab().view.items.len()
+    }
+
     pub(super) fn zoom_to(&mut self, stop: usize) {
         self.window.update(|app, _| app.set_zoom(STOPS[stop]));
         self.rest();
@@ -109,9 +115,11 @@ fn icons_come_from_the_theme_of_the_desktop_when_that_is_wanted() {
         app.settings.system_icons = true;
         app.settings_changed();
     });
-    // The theme has none for a folder. A system with icons of its own has one for both.
-    let all = if can::OWN_LOOK { 2 } else { 1 };
-    stage.wait_until(|stage| stage.count("icon/") == all);
+    // The theme has none for a folder. A system with icons of its own has one for everything.
+    stage.wait_until(|stage| {
+        let all = if can::OWN_LOOK { stage.rows() } else { 1 };
+        stage.count("icon/") == all
+    });
 }
 
 #[test]
@@ -129,7 +137,10 @@ fn the_look_of_the_system_is_worn_where_it_has_one_and_taken_off_again() {
     };
     wear(&mut stage, true);
     if can::OWN_LOOK {
-        stage.wait_until(|stage| stage.count("icon/") == 3 && maia_ui::segoe::is_read());
+        stage.wait_until(|stage| {
+            let all = stage.rows();
+            all >= 3 && stage.count("icon/") == all && maia_ui::segoe::is_read()
+        });
     }
     stage.rest();
     wear(&mut stage, false);
