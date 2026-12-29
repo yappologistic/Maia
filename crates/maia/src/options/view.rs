@@ -276,7 +276,12 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
         IconButton::new(
             look,
             format!("options/usual/{at}"),
-            &icons::ROTATE_CCW,
+            // That of the manner of Windows is among the signs of Windows, as those beside it.
+            if look.is_windows() {
+                &icons::UNDO_2
+            } else {
+                &icons::ROTATE_CCW
+            },
             format!("Put back: {}", opt.title),
         )
         .size(24.0)
