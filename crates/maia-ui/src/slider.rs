@@ -11,6 +11,8 @@ use crate::show::dot;
 const KNOB: f32 = 16.0;
 /// The dot in the middle of the knob of Windows.
 const DOT: f32 = 10.0;
+/// The same while the pointer is at the slider.
+const HELD: f32 = 13.0;
 /// How high it answers, so that a hand need not hit the knob.
 const HIGH: f32 = 28.0;
 
@@ -98,18 +100,25 @@ impl<'a> Slider<'a> {
                 } else {
                     c.raised
                 };
-                let inset = (knob_wide - DOT) / 2.0;
-                let dot = dot(c.accent, DOT).pin(Some(inset), Some(inset), None, None);
-                knob.fill(ground).child(dot)
+                let dot = |wide: f32| {
+                    let inset = (knob_wide - wide) / 2.0;
+                    dot(c.accent, wide).pin(Some(inset), Some(inset), None, None)
+                };
+                let held = dot(HELD).group_opacity(0.0, 1.0);
+                knob.fill(ground).child(dot(DOT)).child(held)
             }
             (false, true) => knob.fill(c.ink),
             (false, false) => knob.fill(c.sheet),
         };
         let set = Rc::new(set);
         let (pulled, stepped, jumped) = (Rc::clone(&set), Rc::clone(&set), set);
-        rune::el()
-            .key(self.key)
-            .size(width, HIGH)
+        let whole = rune::el().key(self.key).size(width, HIGH);
+        let whole = if look.is_windows() {
+            whole.hover_group()
+        } else {
+            whole
+        };
+        whole
             .role("slider")
             .label(self.label)
             .a11y_value(self.says)

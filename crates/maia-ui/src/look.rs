@@ -74,9 +74,12 @@ impl Look {
         let [hover, press] = ground
             .and_then(|ground| self.touched(ground))
             .unwrap_or_else(|| [on(c.hover), on(c.press)]);
-        el.hover_fill(hover)
-            .press_fill(press)
-            .focus_ring(2.0, 1.0, self.ring())
+        self.takes_keys(el.hover_fill(hover).press_fill(press))
+    }
+
+    /// `el` as something that the keyboard can be at and press.
+    pub(crate) fn takes_keys(&self, el: El) -> El {
+        el.focus_ring(2.0, 1.0, self.ring())
             .focusable(true)
             .press_on_return()
     }

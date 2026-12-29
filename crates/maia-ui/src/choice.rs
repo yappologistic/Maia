@@ -71,10 +71,13 @@ pub fn switch<S: 'static>(
         .size(width, height)
         .radius(look.corner(height * 0.5))
         .fill(ground);
-    let track = if is_windows && !on {
-        track.border(1.0, c.quiet)
-    } else {
-        track
+    let track = match (is_windows, on) {
+        (false, _) => track,
+        (true, true) => {
+            let [hover, _] = look.touched(ground).unwrap_or([ground; 2]);
+            track.group_fill(hover)
+        }
+        (true, false) => track.border(1.0, c.quiet).group_fill(c.ink.alpha(0.08)),
     };
     let whole = rune::el()
         .key(key.into())
@@ -83,7 +86,13 @@ pub fn switch<S: 'static>(
         .role("switch")
         .label(label)
         .checked(on);
-    look.answers(whole, None)
+    let whole = if is_windows {
+        // The track answers in place of what is around it.
+        look.takes_keys(whole).hover_group()
+    } else {
+        look.answers(whole, None)
+    };
+    whole
         .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
         .child(track)
         .child(knob)
