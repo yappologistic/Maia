@@ -12,7 +12,7 @@ use rune::{El, Tx};
 
 use super::table::{Deed, Opt, Own};
 use super::themes::Themes;
-use super::view::{control_of, field, shows};
+use super::view::{control_of, field, shows, worded};
 use super::{Options, actions};
 use crate::app::App;
 use crate::dialog::News;
@@ -247,6 +247,7 @@ fn turns(app: &App, at: usize, own: Own, label: &str, on: bool, off: bool) -> El
         move |app: &mut App, _, tx| does(app, tx),
     );
     let busy = (!app.setup.is_ready()).then(|| spinner(look, 14.0, look.colors.quiet));
+    let control = worded(look, control, on);
     let control = if off {
         control.opacity(0.45).disabled(true).inert()
     } else {

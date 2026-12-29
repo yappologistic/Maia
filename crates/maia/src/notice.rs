@@ -1,7 +1,7 @@
 //! What is said at the foot of the window and goes away by itself.
 
 use maia_config::Command;
-use maia_ui::{Button, Look, dot, style, words};
+use maia_ui::{Button, IconButton, Look, dot, icons, style, words};
 use rune::{Easing, El, LoopSpec, Tx, WakeKey};
 
 use crate::app::App;
@@ -16,6 +16,8 @@ const LONG: f64 = 9.0;
 const MOST: usize = 3;
 /// Files narrower than this leave it the whole window.
 const ROOM: f32 = 400.0;
+/// The width of each in the manner of Windows, where there is room.
+const WIDE: f32 = 440.0;
 
 /// How much it matters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -193,7 +195,15 @@ pub fn view(app: &App, files: Rect, (wide, high): (f32, f32)) -> El {
         .px(style::GAP)
         .items_center()
         .gap(8.0)
-        .children(app.notices.all().iter().map(|notice| card(app, notice)))
+        .children(app.notices.all().iter().map(|notice| {
+            let card = card(app, notice);
+            // Several are one stack in the manner of Windows, as wide as each other.
+            if app.look.is_windows() {
+                card.w(WIDE)
+            } else {
+                card
+            }
+        }))
 }
 
 fn card(app: &App, notice: &Notice) -> El {
@@ -230,7 +240,7 @@ fn card(app: &App, notice: &Notice) -> El {
         .max_w(520.0)
         .role("status")
         .on_hover_change(move |app: &mut App, is_on, _: &mut Tx| app.notices.hold(id, is_on))
-        .children((notice.tone == Tone::Wrong).then(|| dot(c.danger, 8.0)))
+        .children(sign(look, notice.tone))
         .child(
             words(notice.words.clone(), style::TEXT, c.ink)
                 .max_lines(4)
@@ -239,7 +249,32 @@ fn card(app: &App, notice: &Notice) -> El {
     // One that offers something says how long there is to take it.
     let is_held = app.notices.held == Some(id);
     let left = (button.is_some() && !look.still).then(|| time_left(look, notice, is_held));
-    look.float(row.children(button).children(left), style::MENU)
+    if !look.is_windows() {
+        return look.float(row.children(button).children(left), style::MENU);
+    }
+    let close = IconButton::new(look, format!("notice/{id}/close"), &icons::X, "Close")
+        .on_press(move |app: &mut App, _: &mut Tx| app.notices.close(id))
+        .el();
+    let end = rune::el().grow(1.0);
+    let row = row.pr(5.0).max_w_full().child(end);
+    let row = row.children(button).child(close).children(left);
+    let row = look.float(row, style::MENU);
+    match notice.tone {
+        Tone::Plain => row,
+        Tone::Wrong => row.fill(maia_theme::between(c.raised, c.danger, 0.1)),
+    }
+}
+
+/// What is before the words: nothing or a dot, or in the manner of Windows a sign.
+fn sign(look: &Look, tone: Tone) -> Option<El> {
+    let c = &look.colors;
+    let sign = |icon, color| Some(rune::icon(icon, 16.0).color(color));
+    match (look.is_windows(), tone) {
+        (true, Tone::Plain) => sign(&icons::INFO, c.accent_text),
+        (true, Tone::Wrong) => sign(&icons::CIRCLE_X, c.danger),
+        (false, Tone::Plain) => None,
+        (false, Tone::Wrong) => Some(dot(c.danger, 8.0)),
+    }
 }
 
 /// The line at the foot of `notice` that runs out with its time, and is whole while it is held.

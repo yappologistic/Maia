@@ -24,6 +24,7 @@ use crate::inspect::Inspect;
 use crate::jobs::Jobs;
 use crate::keep::{self, Keep, Placed};
 use crate::later::Later;
+use crate::manner::Told;
 use crate::notice::Notices;
 use crate::options::Part;
 use crate::page::Pages;
@@ -121,6 +122,8 @@ pub struct App {
     pub signs: Signs,
     /// What the window lies on.
     pub ground: Ground,
+    /// What else of the desktop's choices the look follows.
+    pub(crate) told: Told,
     /// Whether the desktop is dark.
     pub dark: bool,
     /// What was known of files at the last frame.
@@ -162,6 +165,7 @@ impl App {
             font: Default::default(),
             signs: Signs::default(),
             ground: Ground::default(),
+            told: Told::default(),
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
             terminal: Terminal::new(

@@ -10,13 +10,14 @@ mod tags;
 mod window;
 
 use maia_config::Command;
+use maia_ui::icons;
 use rune::Tx;
 
 use crate::app::App;
 use crate::chrome::TINY;
 use crate::list;
 use crate::panels::Id;
-use crate::popup::Hook;
+use crate::popup::{Hook, Lines};
 
 pub use chosen::{Chosen, Where};
 
@@ -76,6 +77,25 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// The menu of what can be made in the folder of the panel `id`, under its button in the
+    /// command bar.
+    pub fn new_menu(&mut self, id: Id, tx: &mut Tx) {
+        self.panels.focus(id);
+        let mut lines = Lines::new();
+        lines.offer_all(self, &[Command::NewFolder, Command::NewFile]);
+        self.open_menu(lines, Some(Hook::Under(format!("{id}/new"))), tx);
+    }
+
+    /// The menu of the order of its list, under the button beside that.
+    pub fn sort_menu(&mut self, id: Id, tx: &mut Tx) {
+        self.panels.focus(id);
+        let mut lines = self.orders();
+        lines
+            .rule()
+            .more("Group By", Some(&icons::GROUP), self.groups());
+        self.open_menu(lines, Some(Hook::Under(format!("{id}/sort"))), tx);
     }
 
     /// The menu of ways to show the folder of the panel `id`, under its button.

@@ -5,6 +5,7 @@ mod drives;
 mod lists;
 mod look;
 pub mod made_up;
+pub mod manner;
 mod views;
 
 use std::path::PathBuf;
@@ -34,6 +35,7 @@ const EACH: &[&[Scene]] = &[
     find::ALL,
     git::ALL,
     lists::ALL,
+    manner::ALL,
     look::ALL,
     views::ALL,
 ];

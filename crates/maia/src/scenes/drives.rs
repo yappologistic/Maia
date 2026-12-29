@@ -44,6 +44,7 @@ fn computer(app: &mut App) {
     };
     let dark = app.dark;
     *app = App::open(around, &[place::COMPUTER.into()]);
+    super::manner::as_asked(app);
     app.desktop_is(dark);
     made_up::rooms(&app.engines.rooms);
     let id = app.panels.active();

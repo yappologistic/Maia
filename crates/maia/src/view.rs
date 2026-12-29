@@ -1,13 +1,13 @@
 //! The window, drawn from what it knows.
 
-use maia_ui::{LISTS, style};
+use maia_ui::{LISTS, Look, style};
 use rune::{Anim, Cursor, Cx, Drag, El, Phase, Spring, Tx};
 
 use crate::app::App;
 use crate::beside::body;
 use crate::chrome;
 use crate::files;
-use crate::frame::{Divider, Rect};
+use crate::frame::{Divider, Frame, Rect};
 use crate::notice;
 use crate::panel::Panel;
 use crate::places::picker;
@@ -17,13 +17,12 @@ use crate::terminal;
 /// The whole window.
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let look = &app.look;
-    let c = &look.colors;
     app.engines.pictures.textures.begin();
     cx.zoom(app.zoom());
     // Scrolling to something and all that changes its place is there at once. What moves so that
     // it is not missed does so by a value of its own.
     cx.reduced_motion(true);
-    cx.focus_ring(2.0, 1.0, c.accent);
+    cx.focus_ring(2.0, 1.0, look.ring());
     let size = cx.window_size();
     let frame = app.frame(size);
     let ground = app.ground(cx.window_backdrop(), &app.engines.bell.wake());
@@ -39,6 +38,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
         .on_any_press(crate::input::pointed)
+        .children(edges(look, &frame))
         .child(chrome::title(app, cx, &frame));
     if let Some(rect) = frame.side {
         window = window.child(chrome::side(app, rect));
@@ -92,6 +92,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     app.seek(window)
 }
 
+/// The lines around the panels and the terminal, where the style has them. They lie under the
+/// tabs, since the one in front goes over the line into its panel.
+fn edges<'a>(look: &'a Look, frame: &'a Frame) -> impl Iterator<Item = El> + 'a {
+    let panels = frame.panels.iter().map(|(_, rect)| *rect);
+    let sheets = panels.chain(frame.terminal);
+    sheets.filter_map(|Rect { x, y, w, h }| look.layer_edge([x, y, w, h]))
+}
+
 /// Nothing to see: last in the window and drawn first. What lies over what, and so who gets a
 /// click, is known to Rune by the order of drawing. It drops that order when it is the one of the
 /// elements, and goes by where they are in memory instead, where a sheet that came back can be
@@ -110,7 +118,7 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
     let look = &app.look;
     let c = &look.colors;
     let id = panel.id;
-    let top = style::TOOLS + 1.0;
+    let top = chrome::head_high(app, panel, rect);
     let faint = many && app.panels.active() != id;
     rune::col()
         .key(format!("panel/{id}"))
@@ -132,6 +140,7 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
             1.0
         })
         .child(chrome::tools(app, panel, rect))
+        .children(chrome::commands(app, panel, rect))
         .child(rune::el().w_full().h(1.0).fill(c.line))
         .child(body(app, panel, rect, top))
 }

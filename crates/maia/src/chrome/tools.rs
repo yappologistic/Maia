@@ -2,9 +2,10 @@
 
 use maia_config::Command;
 use maia_fs::look::SaveScope;
-use maia_ui::{IconButton, TextField, icons, style};
+use maia_ui::{IconButton, TextField, icons};
 use rune::{El, Icon, Tx};
 
+use super::commands::{has_commands, tools_high};
 use super::path::{crumbs, least};
 use crate::app::App;
 use crate::find::{filter_buttons, filter_note, filter_spans};
@@ -99,7 +100,9 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
-    let fit = Fit::new(rect.w, least(app, panel), is_list, filters);
+    let mut fit = Fit::new(rect.w, least(app, panel), is_list, filters);
+    // The command bar has that button.
+    fit.view &= !has_commands(app, panel, rect);
     let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
     let up = || way(Command::Up, &icons::ARROW_UP);
@@ -122,7 +125,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .el();
     rune::row()
         .key(format!("tools/{id}"))
-        .size(rect.w, style::TOOLS)
+        .size(rect.w, tools_high(app, panel, rect))
         .px(8.0)
         .gap(2.0)
         .items_center()
@@ -240,7 +243,8 @@ pub fn filter_key(panel: u64) -> String {
     format!("filter/{panel}")
 }
 
-fn mode_icon(mode: Mode) -> &'static Icon {
+/// The sign of a way to show a list.
+pub(super) fn mode_icon(mode: Mode) -> &'static Icon {
     match mode {
         Mode::Details => &icons::LIST,
         Mode::Tree => &icons::LIST_TREE,

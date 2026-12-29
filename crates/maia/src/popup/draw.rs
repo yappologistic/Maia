@@ -1,6 +1,6 @@
 //! The menus that are open, drawn over the window.
 
-use maia_ui::{IconButton, Look, Menu, Slider, TextField, hairline, icons, line, style};
+use maia_ui::{IconButton, Look, Menu, Slider, TextField, icons, line, style};
 use rune::{Align, Cx, El, Side, Tx};
 
 use super::lines::Sign;
@@ -160,7 +160,7 @@ fn size(app: &App, popup: &Popup) -> El {
     rune::col()
         .w_full()
         .child(row)
-        .child(hairline(look))
+        .child(Menu::top_rule(look))
         .child(rune::el().h(4.0))
 }
 
@@ -210,8 +210,13 @@ fn top(app: &App, popup: &Popup) -> El {
     rune::col()
         .w_full()
         .child(field)
-        .child(hairline(look))
-        .children(signs.map(|signs| rune::col().w_full().child(signs).child(hairline(look))))
+        .child(Menu::top_rule(look))
+        .children(signs.map(|signs| {
+            rune::col()
+                .w_full()
+                .child(signs)
+                .child(Menu::top_rule(look))
+        }))
         .child(rune::el().h(4.0))
         .children(nothing)
 }

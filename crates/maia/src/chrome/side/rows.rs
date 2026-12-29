@@ -104,7 +104,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     if dress.faint {
         inks.name = c.quiet;
     }
-    let words = named(spot, inks, here, dress.end).children(dress.second);
+    let words = named(look, spot, inks, here, dress.end).children(dress.second);
     let mut row = rune::row()
         .key(spot.key.clone())
         .h((high * look.room).round())
@@ -116,6 +116,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         .hover_group()
         .role("link")
         .label(spot.name.clone())
+        .children(look.accent_bar().filter(|_| here))
         .child(dress.sign)
         .child(words);
     if here {
@@ -131,7 +132,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     let popup = app.over.popup.as_ref();
     let asked = popup.is_some_and(|popup| popup.row.as_ref() == Some(&spot.key));
     let ground = if here {
-        Some(c.press)
+        Some(look.chosen())
     } else {
         asked.then_some(c.hover)
     };
@@ -139,8 +140,8 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
 }
 
 /// The name of `spot`, with `end` at the end of its line, in a column for what is below it.
-fn named(spot: &Spot<'_>, inks: Inks, here: bool, end: Option<El>) -> El {
-    let font = if here { style::LABEL } else { style::TEXT };
+fn named(look: &Look, spot: &Spot<'_>, inks: Inks, here: bool, end: Option<El>) -> El {
+    let font = if here { look.label() } else { style::TEXT };
     let name = found(&spot.name, &spot.lit, font, inks)
         .truncate()
         .grow(1.0)

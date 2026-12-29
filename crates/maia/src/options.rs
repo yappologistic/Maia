@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod keys;
 mod own;
+mod signs;
 mod table;
 #[cfg(test)]
 mod tests;

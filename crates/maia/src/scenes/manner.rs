@@ -1,0 +1,118 @@
+//! The window in the manner of Windows 11, as on a computer that has it: the accent colour is made
+//! up, and Maia's own letters stand in for those of the system.
+
+use maia_desktop::appearance::{Appearance, Scheme, Watch};
+
+use super::Scene;
+use crate::app::App;
+use crate::manner;
+use crate::tab::Moment;
+
+/// The usual accent of Windows, and one that is hard to write on.
+const BLUE: [f32; 3] = [0.0, 0.47, 0.83];
+const YELLOW: [f32; 3] = [1.0, 0.95, 0.0];
+
+/// Other scenes in that manner, light and dark.
+pub(super) const ALL: &[Scene] = &[
+    ("windows-list", |app| light(app, "details")),
+    ("windows-list-dark", |app| dark(app, "details")),
+    ("windows-home", |app| light(app, "home")),
+    ("windows-home-dark", |app| dark(app, "home")),
+    ("windows-tabs", |app| {
+        put_on(app, Scheme::Light, BLUE);
+        tabs(app);
+    }),
+    ("windows-tabs-dark", |app| {
+        put_on(app, Scheme::Dark, BLUE);
+        tabs(app);
+    }),
+    ("windows-split", |app| light(app, "split")),
+    ("windows-split-dark", |app| dark(app, "split")),
+    ("windows-menu", |app| light(app, "cmd-menu")),
+    ("windows-menu-dark", |app| dark(app, "cmd-menu-dark")),
+    ("windows-options", |app| light(app, "cmd-options")),
+    ("windows-options-dark", |app| dark(app, "cmd-options")),
+    ("windows-themes", |app| light(app, "cmd-themes")),
+    ("windows-names", |app| light(app, "names")),
+    ("windows-tiles", |app| light(app, "tiles")),
+    ("windows-tiles-dark", |app| dark(app, "tiles")),
+    ("windows-columns", |app| light(app, "view-columns")),
+    ("windows-filter-dark", |app| dark(app, "filter")),
+    ("windows-yellow", |app| {
+        put_on(app, Scheme::Light, YELLOW);
+        play(app, "details");
+    }),
+    ("windows-yellow-dark", |app| {
+        put_on(app, Scheme::Dark, YELLOW);
+        play(app, "details");
+    }),
+];
+
+fn light(app: &mut App, scene: &str) {
+    put_on(app, Scheme::Light, BLUE);
+    play(app, scene);
+}
+
+fn dark(app: &mut App, scene: &str) {
+    put_on(app, Scheme::Dark, BLUE);
+    play(app, scene);
+}
+
+/// Puts the style on for every scene, as the environment variable `MAIA_MANNER` asks: `light` or
+/// `dark`, and after that `strong` for the strongest contrast or an accent like `ffb900`.
+pub fn as_asked(app: &mut App) {
+    let Ok(asked) = std::env::var("MAIA_MANNER") else {
+        return;
+    };
+    let mut desktop = desktop(Scheme::Light, BLUE);
+    for word in asked.split_whitespace() {
+        match word {
+            "light" => {}
+            "dark" => desktop.scheme = Some(Scheme::Dark),
+            "strong" => desktop.high_contrast = true,
+            _ => {
+                let color = u32::from_str_radix(word, 16).unwrap_or_default();
+                let [_, parts @ ..] = color.to_be_bytes();
+                desktop.accent = Some(parts.map(|part| f32::from(part) / 255.0));
+            }
+        }
+    }
+    put_on_like(app, desktop);
+}
+
+/// Turns the style on as the switch does, on a desktop with this `accent`.
+pub fn put_on(app: &mut App, scheme: Scheme, accent: [f32; 3]) {
+    put_on_like(app, desktop(scheme, accent));
+}
+
+fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {
+    Appearance {
+        scheme: Some(scheme),
+        accent: Some(accent),
+        ..Appearance::default()
+    }
+}
+
+fn put_on_like(app: &mut App, desktop: Appearance) {
+    manner::play(true);
+    app.engines.appearance = Some(Watch::stand_in(desktop));
+    manner::turn(&mut app.settings, true);
+    app.settings_changed();
+    app.poll_appearance();
+}
+
+/// Four tabs, the third in front.
+fn tabs(app: &mut App) {
+    super::go(app, "Documents");
+    let (id, home) = (app.panels.active(), app.engines.around.folders.home.clone());
+    for name in ["Pictures", "Music", "Downloads"] {
+        app.new_tab(id, Moment::new(home.join(name)), name == "Music");
+    }
+    app.settle();
+}
+
+fn play(app: &mut App, name: &str) {
+    if let Some((_, scene)) = super::ALL.iter().find(|(known, _)| *known == name) {
+        scene(app);
+    }
+}

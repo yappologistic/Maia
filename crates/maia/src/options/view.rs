@@ -4,13 +4,13 @@ use std::borrow::Cow;
 
 use maia_config::Command;
 use maia_ui::{
-    Dialog as Sheet, IconButton, Look, Segments, Select, Slider, TextField, empty, found, icons,
-    key_caps, line, rail, style, switch, words,
+    Dialog as Sheet, IconButton, Look, OnCard, Segments, Select, Slider, TextField, empty, found,
+    icons, key_caps, line, rail, style, switch, words,
 };
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx};
 
 use super::table::{ALL, Deed, Number, Opt, Own, Part};
-use super::{FIND, LIST, Line, Options, PAUSE, own};
+use super::{FIND, LIST, Line, Options, PAUSE, own, signs};
 use crate::app::App;
 use crate::dialog::News;
 use crate::keys::caps;
@@ -26,6 +26,9 @@ const STACKED: f32 = 460.0;
 const KEYS: f32 = 36.0;
 /// The height of a heading, with the room over it.
 const HEAD: f32 = 40.0;
+/// The height of the title of a part, and the room beside a page of cards.
+const TITLE: f32 = 36.0;
+const BESIDE: f32 = 20.0;
 /// Letters of all the names of a choice up to which they stand side by side.
 const ROOM: usize = 32;
 
@@ -98,30 +101,41 @@ pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
         .min_h(0.0)
         .child(side)
         .child(list(it, app, room));
+    let line = (!look.is_windows()).then(|| maia_ui::hairline(look));
     Sheet::new(look, "options", "Options")
         .width(SIZE[0])
         .height(SIZE[1])
         .flush()
+        .paged()
         .head([find])
-        .body([maia_ui::hairline(look), middle])
+        .body(line.into_iter().chain([middle]))
         .el(Options::leave)
 }
 
 fn list(it: &Options, app: &App, room: f32) -> El {
+    let look = &app.look;
+    let is_paged = look.is_windows();
+    // On a page of its own each part says what it is.
+    let title = (is_paged && !it.searches()).then(|| {
+        rune::row()
+            .h(TITLE)
+            .items_center()
+            .child(line(it.part.name(), look.title(), look.colors.ink).role("heading"))
+    });
     let list = rune::col()
         .key(LIST)
         .h_full()
         .grow(1.0)
         .min_w(0.0)
         .shrink()
-        .px(8.0)
+        .px(if is_paged { BESIDE } else { 8.0 })
         .pt(4.0)
-        .pb(12.0)
+        .pb(if is_paged { BESIDE } else { 12.0 })
         .scroll(ScrollSpec::default())
         .scroll_margin(12.0);
     if it.lines.is_empty() {
         let none = empty(
-            &app.look,
+            look,
             &icons::SEARCH,
             "No option matches",
             "Options are found by their names and by what they are about.",
@@ -146,7 +160,7 @@ fn list(it: &Options, app: &App, room: f32) -> El {
                 |app: &App, at| {
                     let it = app.dialog_ref::<Options>();
                     let line = it.and_then(|it| Some((it, *it.lines.get(at)?)));
-                    line.map_or_else(rune::el, |(it, line)| app.seek(one(it, app, line, 0.0)))
+                    line.map_or_else(rune::el, |(it, _)| app.seek(one(it, app, at, 0.0)))
                 },
             )
             .virtual_row_heights(|app: &App, at| {
@@ -156,13 +170,25 @@ fn list(it: &Options, app: &App, room: f32) -> El {
                     _ => KEYS,
                 })
             });
-        return list.child(rows);
+        return list.children(title).child(rows);
     }
-    let lines = it.lines.iter().map(|line| one(it, app, *line, room));
-    list.children(lines)
+    let lines = (0..it.lines.len()).map(|at| one(it, app, at, room));
+    list.children(title).children(lines)
 }
 
-fn one(it: &Options, app: &App, line_: Line, room: f32) -> El {
+/// The line at `nth`.
+fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
+    let Some(&line_) = it.lines.get(nth) else {
+        return rune::el();
+    };
+    let is_edge = |beside: Option<usize>| {
+        let beside = beside.and_then(|nth| it.lines.get(nth));
+        beside.is_none_or(|line| matches!(line, Line::Head(_)))
+    };
+    let place = OnCard {
+        first: is_edge(nth.checked_sub(1)),
+        last: is_edge(nth.checked_add(1)),
+    };
     let look = &app.look;
     let c = &look.colors;
     let on = it.marked() == Some(line_);
@@ -172,7 +198,7 @@ fn one(it: &Options, app: &App, line_: Line, room: f32) -> El {
                 .key(key_of(line_))
                 .w_full()
                 .h(HEAD)
-                .px(12.0)
+                .px(if look.is_windows() { 1.0 } else { 12.0 })
                 .pb(6.0)
                 .items_end()
                 .child(line(name, style::SECTION, c.ink).role("heading"));
@@ -190,6 +216,7 @@ fn one(it: &Options, app: &App, line_: Line, room: f32) -> El {
         .w_full()
         .px(12.0)
         .radius(look.corner(style::CONTROL));
+    let row = look.on_card(row, place);
     if on { row.fill(c.selected) } else { row }
 }
 
@@ -256,7 +283,7 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
         .el()
     });
     let places = typed.places(opt.title);
-    let name = found(opt.title, &places, style::LABEL, look.colors.inks(false));
+    let name = found(opt.title, &places, look.label(), look.colors.inks(false));
     rune::row()
         .gap(4.0)
         .min_h(20.0)
@@ -286,7 +313,7 @@ fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
 }
 
 fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
-    let settings = &app.settings;
+    let (look, settings) = (&app.look, &app.settings);
     let live = opt.is_live(settings);
     let is_changed = live && !opt.is_usual(settings);
     let typed = Typed::new(&it.find.text);
@@ -302,11 +329,17 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
             Deed::Switch(..) | Deed::Own(Own::Default | Own::Picker)
         );
     let control = control(it, app, at, opt);
-    let below = if opt.under.is_some() && !it.searches() {
+    let is_card = look.is_windows();
+    let below = if opt.under.is_some() && !it.searches() && !is_card {
         18.0
     } else {
         0.0
     };
+    // One without a sign of its own stands in line with the one above, which it depends on.
+    let sign = (is_card && !stacks).then(|| {
+        let sign = signs::of(opt).map(|sign| rune::icon(sign, 16.0).color(look.colors.ink));
+        rune::row().size(16.0, 16.0).mx(4.0).children(sign)
+    });
     let row = if stacks {
         rune::col()
             .gap(6.0)
@@ -317,13 +350,14 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
         rune::row()
             .gap(16.0)
             .items_center()
+            .children(sign)
             .child(text.grow(1.0))
             .child(control)
     };
     let row = rune::col()
         .w_full()
         .pl(below)
-        .py(7.0)
+        .py(if is_card { 10.0 } else { 7.0 })
         .min_h(if settings.compact_lists { 38.0 } else { 44.0 })
         .justify_center()
         .child(row.w_full());
@@ -341,17 +375,12 @@ fn control(it: &Options, app: &App, at: usize, opt: &'static Opt) -> El {
     let key = control_of(at);
     match &opt.deed {
         Deed::Switch(get, set) => {
-            let set = *set;
-            switch(
-                look,
-                key,
-                opt.title,
-                get(settings),
-                move |app: &mut App, on, _| {
-                    set(&mut app.settings, on);
-                    app.keep_settings();
-                },
-            )
+            let (set, on) = (*set, get(settings));
+            let switch = switch(look, key, opt.title, on, move |app: &mut App, on, _| {
+                set(&mut app.settings, on);
+                app.keep_settings();
+            });
+            worded(look, switch, on)
         }
         Deed::Choice(names, get, set) => {
             let (set, now) = (*set, get(settings));
@@ -373,6 +402,16 @@ fn control(it: &Options, app: &App, at: usize, opt: &'static Opt) -> El {
         Deed::Text(hint, ..) => field(it, app, at, opt.title, hint),
         Deed::Own(own) => own::control(it, app, at, *own),
     }
+}
+
+/// `switch` with a word before it that says whether it is `on`, where the style has that.
+pub fn worded(look: &Look, switch: El, on: bool) -> El {
+    if !look.is_windows() {
+        return switch;
+    }
+    let word = line(if on { "On" } else { "Off" }, style::TEXT, look.colors.ink);
+    let row = rune::row().gap(10.0).items_center();
+    row.child(word.a11y_hidden()).child(switch)
 }
 
 /// Opens and closes the choices of the option at `at`.

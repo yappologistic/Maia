@@ -110,6 +110,11 @@ fn stays(tab: &Tab, id: u32) -> bool {
     tab.choice.marks.len() > 1 && tab.choice.marks.has(id)
 }
 
+/// Whether the item `id` has a ticked box beside its name, also without the pointer.
+pub(super) fn is_ticked(app: &App, tab: &Tab, id: u32) -> bool {
+    has(app, tab) && stays(tab, id)
+}
+
 /// The box of the item `id` over its `sign`, for the beginning of a row that is `high` points high
 /// and the group that hovers: in the same place, so that nothing moves.
 pub(super) fn over(

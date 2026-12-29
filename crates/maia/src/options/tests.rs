@@ -31,6 +31,17 @@ fn written(settings: &Settings) -> BTreeMap<String, String> {
     named
 }
 
+/// What the one switch sets that is for several options, and where it keeps what they were.
+const OF_THE_STYLE: [&str; 7] = [
+    "before_windows",
+    "system_fonts",
+    "system_icons",
+    "system_signs",
+    "theme",
+    "window_ground",
+    "windows_style",
+];
+
 #[test]
 fn every_setting_has_an_option() {
     let usual = written(&Settings::default());
@@ -62,7 +73,11 @@ fn every_setting_has_an_option() {
             .iter()
             .filter(|(name, was)| changed.get(*name) != Some(was));
         let of: Vec<&str> = of.map(|(name, _)| name.as_str()).collect();
-        assert_eq!(of.len(), 1, "{} changes {of:?}", opt.title);
+        if opt.title == "Windows style" {
+            assert_eq!(of, OF_THE_STYLE);
+        } else {
+            assert_eq!(of.len(), 1, "{} changes {of:?}", opt.title);
+        }
         reached.extend(of);
         if !matches!(opt.deed, Deed::Own(Own::Actions)) {
             assert!(!opt.is_usual(&now), "{}", opt.title);

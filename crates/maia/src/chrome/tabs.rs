@@ -16,6 +16,10 @@ const WIDE: f32 = 190.0;
 const LEAST: f32 = 72.0;
 const PINNED: f32 = 38.0;
 const HIGH: f32 = 30.0;
+/// The most a tab in front is high in the manner of Windows, where it reaches down to its panel,
+/// and what the others and the buttons beside them stay above that.
+const JOINED: f32 = 35.0;
+const ABOVE: f32 = 3.0;
 /// Between two tabs, and a button after them with the room before it.
 const GAP: f32 = 2.0;
 const BUTTON: f32 = 32.0;
@@ -85,11 +89,19 @@ pub struct Revealed(u64, usize, f32);
 
 /// The tabs of `panel` at `rect`.
 pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
+    // One that stands on its panel leaves the round corner of that free.
+    let look = &app.look;
+    let before = if look.is_windows() {
+        look.corner(style::SHEET)
+    } else {
+        0.0
+    };
     rune::row()
         .key(format!("strip/{}", panel.id))
         .pin(Some(rect.x), Some(rect.y), None, None)
         .h(rect.h)
         .max_w(rect.w)
+        .pl(before)
         .items_center()
         .on_secondary_press({
             let id = panel.id;
@@ -103,7 +115,7 @@ pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
                 }
             }
         })
-        .child(strip(app, panel, rect.w))
+        .child(strip(app, panel, rect.w - before))
 }
 
 /// The tabs of `panel` in `room` points, the button for another, and one for the list of all
@@ -140,6 +152,14 @@ fn strip(app: &App, panel: &Panel, room: f32) -> El {
             app.run(Command::NewTab, tx);
         })
         .el();
+    let is_windows = look.is_windows();
+    let beside = |button: El| {
+        if is_windows {
+            button.mb(ABOVE + 1.0)
+        } else {
+            button
+        }
+    };
     let list = rune::row()
         .key(format!("tabs/{id}"))
         .role("tablist")
@@ -149,13 +169,16 @@ fn strip(app: &App, panel: &Panel, room: f32) -> El {
         .items_center()
         .scroll_x()
         .children(tabs);
-    rune::row()
-        .w_full()
-        .gap(4.0)
-        .items_center()
+    let whole = rune::row().w_full().gap(4.0);
+    let (list, whole) = if is_windows {
+        (list.h_full().items_end(), whole.h_full().items_end())
+    } else {
+        (list, whole.items_center())
+    };
+    whole
         .child(list)
-        .child(more)
-        .children(all)
+        .child(beside(more))
+        .children(all.map(beside))
 }
 
 /// The folder that `tab` is in, when another tab of `panel` with another folder has its title.
@@ -173,6 +196,8 @@ struct Shown<'a> {
     panel: &'a Panel,
     tab: &'a Tab,
     is_front: bool,
+    /// Whether the one after it is.
+    before_front: bool,
     width: f32,
 }
 
@@ -211,7 +236,7 @@ impl Shown<'_> {
             .min_w(0.0)
             .gap(6.0)
             .items_center()
-            .child(line(title, style::LABEL, ink).shrink().min_w(0.0))
+            .child(line(title, self.app.look.label(), ink).shrink().min_w(0.0))
             .children(within)
     }
 
@@ -232,13 +257,13 @@ impl Shown<'_> {
             })
             .gap(7.0)
             .items_center()
-            .radius(look.corner(style::CONTROL + 1.0))
+            .radius(look.corner(style::TAB))
             .hover_group()
             .role("tab")
             .label(title)
             .a11y_selected(self.is_front)
             .focusable(true)
-            .focus_ring(2.0, -2.0, c.accent)
+            .focus_ring(2.0, -2.0, look.ring())
             .child(self.sign())
             .children(name)
             .children(close);
@@ -248,7 +273,9 @@ impl Shown<'_> {
         if tab.is_real() {
             body = look.helped(body, app.short(&tab.path));
         }
-        body = if self.is_front {
+        body = if look.is_windows() {
+            self.standing(body)
+        } else if self.is_front {
             body.fill(c.sheet)
                 .shadow(1.0, 3.0, c.shadow.alpha(c.shadow.a * 0.35))
         } else {
@@ -259,6 +286,31 @@ impl Shown<'_> {
             body = files::lands(app, body, target);
         }
         body
+    }
+}
+
+impl Shown<'_> {
+    /// `body` in the manner of Windows: the one in front is a sheet with the panel below it, and
+    /// thin lines part the others.
+    fn standing(&self, body: El) -> El {
+        let look = &self.app.look;
+        let c = &look.colors;
+        if self.is_front {
+            let corner = look.corner(style::TAB);
+            return body
+                .h(JOINED)
+                .corners([corner, corner, 0.0, 0.0])
+                .fill(c.sheet)
+                .border_sides([1.0, 1.0, 0.0, 1.0], c.line);
+        }
+        let part = (!self.before_front).then(|| {
+            rune::el()
+                .pin(None, Some((HIGH - 14.0) / 2.0), Some(-1.5), None)
+                .size(1.0, 14.0)
+                .fill(c.line)
+                .inert()
+        });
+        body.mb(ABOVE).hover_fill(c.hover).children(part)
     }
 }
 
@@ -273,6 +325,7 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
         panel,
         tab,
         is_front: panel.front() == at,
+        before_front: panel.front() == at + 1,
         width: widths.of(panel, at),
     };
     let held = Held {
