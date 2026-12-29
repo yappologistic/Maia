@@ -244,7 +244,7 @@ impl Updater {
             _ if can::UPDATE_ON_LEAVING => {
                 self.start_again()?;
                 Ok(format!(
-                    "Maia {number} is put in place once every window of Maia is closed, within a minute, and opens then"
+                    "Close every window of Maia within a minute: Maia {number} is put in place then, and opens"
                 ))
             }
             _ => Ok(format!(

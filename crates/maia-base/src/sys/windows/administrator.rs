@@ -511,10 +511,11 @@ impl IFileOperationProgressSink_Impl for Watcher_Impl {
         now: Ref<'_, IShellItem>,
     ) -> Answer<()> {
         // Everything is tried without the rights before the question, and this one comes again after.
+        // So does the folder that it is in.
         if how == COPYENGINE_E_REQUIRES_ELEVATION
             && let Some(called) = item.as_ref().and_then(place)
         {
-            lock(&self.looked_at).remove(&called);
+            lock(&self.looked_at).retain(|above| !called.starts_with(above));
         }
         self.note(&item, how, &now);
         Ok(())
@@ -695,18 +696,20 @@ mod tests {
     fn what_changed_during_the_question_is_seen_for_each_thing() {
         on_own_thread(|| {
             let at = folder("asked");
-            let all = ["a.txt", "b.txt"].map(|name| at.join(name));
-            let items = all.each_ref().map(|path| {
-                fs::write(path, "seen").unwrap();
-                item(&wide::plain(path)).unwrap().0
-            });
+            let all = ["a.txt", "b"].map(|name| at.join(name));
+            let within = all[1].join("in.txt");
+            fs::write(&all[0], "seen").unwrap();
+            fs::create_dir(&all[1]).unwrap();
+            fs::write(&within, "seen").unwrap();
+            let item = |path: &PathBuf| item(&wide::plain(path)).unwrap().0;
+            let items = all.each_ref().map(item);
+            let refused = [item(&all[0]), item(&within)];
             let called = items.each_ref().map(|item| place(item).unwrap());
-            let second = all[1].clone();
             let check: Check = Arc::new(move |path| {
-                let is_other = path == Some(&second) && fs::read(&second)? != b"seen";
+                let is_other = path.is_some_and(Path::is_dir) && fs::read(&within)? != b"seen";
                 (!is_other)
                     .then_some(())
-                    .ok_or_else(|| io::Error::other("it is another file now"))
+                    .ok_or_else(|| io::Error::other("it is another folder now"))
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let watcher: IFileOperationProgressSink = Watcher {
@@ -722,16 +725,17 @@ mod tests {
             let before = |item: &IShellItem| unsafe { watcher.PreDeleteItem(0, item) };
             let after =
                 |item: &IShellItem, how| unsafe { watcher.PostDeleteItem(0, item, how, none) };
-            for item in &items {
+            // Of a folder it may be what is in it that Windows refuses.
+            for (item, refused) in items.iter().zip(&refused) {
                 before(item).unwrap();
-                after(item, COPYENGINE_E_REQUIRES_ELEVATION).unwrap();
+                after(refused, COPYENGINE_E_REQUIRES_ELEVATION).unwrap();
             }
-            fs::write(&all[1], "another").unwrap();
+            fs::write(all[1].join("in.txt"), "another").unwrap();
             before(&items[0]).unwrap();
             after(&items[0], HRESULT(0)).unwrap();
             before(&items[1]).unwrap_err();
             let changed = lock(&seen).changed.take().unwrap();
-            assert_eq!(changed.to_string(), "it is another file now");
+            assert_eq!(changed.to_string(), "it is another folder now");
             fs::remove_dir_all(at).unwrap();
         })
         .unwrap();
