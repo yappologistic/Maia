@@ -27,7 +27,7 @@ fn part(stage: &Stage, name: &str, end: &str) -> Option<[f32; 4]> {
 fn is_marked(stage: &mut Stage) -> bool {
     let app = stage.app();
     let tab = app.tab();
-    let at = tab.choice.cursor;
+    let at = tab.at();
     at.is_some_and(|id| app.marks_cursor(tab, id))
 }
 
@@ -80,6 +80,54 @@ fn a_file_is_carried_and_chosen_by_its_sign_beside_a_box() {
         stage.click(&format!("{}/box", stage.item("two.txt")));
         assert_eq!(stage.chosen(), ["three.txt", "two.txt"], "{view:?}");
     }
+}
+
+#[test]
+fn a_key_opens_nothing_that_is_not_shown_in_the_manner_of_windows() {
+    let mut stage = styled(WIDE, &["in/a/x.txt", "in/b/"]);
+    let inside = stage.path("in");
+    let go = |stage: &mut Stage| {
+        let id = stage.app().panels.active();
+        stage.app().go(id, crate::tab::Moment::new(inside.clone()));
+        stage.app().input.by_keys = false;
+        stage.rest();
+    };
+    go(&mut stage);
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, inside);
+    assert!(is_marked(&mut stage), "it is shown first");
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, inside.join("a"));
+    // Nor does the one that goes into a folder.
+    for (view, into) in [(Command::ViewColumns, "in/a"), (Command::ViewTree, "in")] {
+        stage.run(view);
+        go(&mut stage);
+        stage.press("right");
+        let tab = stage.app().tab();
+        assert!(tab.path == inside && tab.open.is_empty(), "{view:?}");
+        assert!(is_marked(&mut stage), "{view:?}");
+        stage.press("right");
+        let into = stage.path(into);
+        let tab = stage.app().tab();
+        assert_eq!(tab.path, into);
+        assert_eq!(tab.open.contains(&inside.join("a")), into == inside);
+    }
+    stage.run(Command::ViewDetails);
+    // What is typed in the filter says by itself that keys are used.
+    go(&mut stage);
+    stage.app().tab_mut().set_filter("b");
+    stage.rest();
+    assert!(is_marked(&mut stage));
+    stage.press("enter");
+    assert_eq!(stage.app().tab().path, inside.join("b"));
+    // One that was let go with the pointer is still the one that keys and commands are for.
+    go(&mut stage);
+    stage.click(&stage.item("b"));
+    stage.hold("ctrl");
+    stage.click(&stage.item("b"));
+    stage.hold("");
+    assert_eq!(stage.chosen(), [] as [&str; 0]);
+    assert!(is_marked(&mut stage));
 }
 
 #[test]

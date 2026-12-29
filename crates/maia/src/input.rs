@@ -27,14 +27,17 @@ pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
 /// Every key press comes here first. True when it was for Maia, not for a field.
 pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     app.input.pointed = None;
-    app.input.by_keys |= moves(&event.key);
     if !tx.key_repeat() {
         app.input.early = None;
     }
     let in_field = tx.text_focused();
-    app.key_over_all(event, tx)
+    let is_taken = app
+        .key_over_all(event, tx)
         .or_else(|| app.key_in_part(event, in_field, tx))
-        .unwrap_or_else(|| app.key_of_command(event, in_field, tx))
+        .unwrap_or_else(|| app.key_of_command(event, in_field, tx));
+    // Only now: what the key does goes by what was seen when it was pressed.
+    app.input.by_keys |= moves(&event.key);
+    is_taken
 }
 
 /// A button of the mouse that nothing under the pointer had a use for. True when a command has it.
@@ -67,10 +70,28 @@ fn moves(key: &Key) -> bool {
 
 impl App {
     /// Whether the item `id` of `tab` is marked as the one the keyboard is at, while the list has
-    /// the keyboard. In the manner of Windows that is only seen after keys were used.
+    /// the keyboard. In the manner of Windows a press of the pointer takes the mark away, but not
+    /// from an item that the next key is for without being chosen: one that the pointer let go, and
+    /// the first that a filter found.
     pub fn marks_cursor(&self, tab: &Tab, id: u32) -> bool {
-        let is_seen = self.input.by_keys || !self.look.is_windows();
+        let is_let_go = || tab.choice.cursor == Some(id) && !tab.choice.marks.has(id);
+        let is_seen = self.input.by_keys
+            || !self.look.is_windows()
+            || is_let_go()
+            || !tab.filter.text.is_empty();
         is_seen && tab.choice.shows_cursor(&tab.view, id)
+    }
+
+    /// Whether nothing shows yet that the keyboard is at the first item of the list in front. It is
+    /// shown from now on, for the key that would have opened it. Explorer opens nothing either
+    /// where nothing is chosen.
+    pub fn first_was_hidden(&mut self) -> bool {
+        let tab = self.tab();
+        // One that stands in front of the others is seen without a mark.
+        let first = tab.first().filter(|_| tab.in_front().is_none());
+        let is_hidden = first.is_some_and(|first| !self.marks_cursor(tab, first));
+        self.input.by_keys |= is_hidden;
+        is_hidden
     }
 
     /// A key for what goes before everything else: the letters over what can be pressed, a menu,

@@ -496,6 +496,9 @@ impl App {
         if !into {
             return self.go_up(id);
         }
+        if self.first_was_hidden() {
+            return;
+        }
         let tab = self.tab();
         let Some(at) = tab.at() else {
             return;
