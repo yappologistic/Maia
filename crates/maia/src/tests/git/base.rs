@@ -174,8 +174,12 @@ fn the_menu_is_there_at_once_and_stays_at_its_line() {
     stage.press("escape");
     // One that is newer than all, which comes above them once it is read.
     stage.git(&["branch", "aaa", "main"]);
-    stage.window.update(|app, tx| app.branch_menu(None, tx));
-    stage.strike("down");
+    // The key comes before what is read then, however fast git is.
+    let down = Stage::key_of("down");
+    stage.window.update(|app, tx| {
+        app.branch_menu(None, tx);
+        assert!(app.dialog_key(&down, tx));
+    });
     stage.window.frame(1.0 / 60.0);
     assert!(stage.shows("fix/lamp"));
     until(&mut stage, |stage| stage.shows("aaa"));
