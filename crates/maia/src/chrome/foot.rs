@@ -7,7 +7,7 @@ use std::time::Duration;
 use maia_base::say;
 use maia_config::Command;
 use maia_ui::{IconButton, Look, icons, key_caps, line, spinner, style};
-use rune::{Color, El, Tx};
+use rune::{AlignContent, Color, El, Tx};
 
 use super::kinds;
 use crate::app::App;
@@ -15,6 +15,7 @@ use crate::files;
 use crate::keys;
 use crate::list::Mode;
 use crate::panel::Panel;
+use crate::panels::Id;
 use crate::tab::Tab;
 
 /// A panel less wide than this has no room for more than words.
@@ -34,14 +35,12 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     } else {
         listed(app, tab)
     };
-    let mut taken = EDGES;
     let busy = tab.is_busy().then(|| spinner(look, 12.0, c.quiet));
     let room = app
         .room_at(&tab.path)
         .filter(|_| tab.is_real())
         .map(|[_, free]| {
             let free = format!("{} free", say::size(free));
-            taken += advance(&free);
             let free = line(free, style::META, c.quiet);
             // In a row of its own it keeps its width: the words on the left give way.
             rune::row().child(free)
@@ -70,7 +69,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .items_center()
         .role("status")
         .children(ring)
-        .child(waiting.unwrap_or_else(|| said(look, left, ink, wide - taken)))
+        .child(waiting.unwrap_or_else(|| said(look, panel.id, left, ink)))
         .children(busy)
         .child(rune::el().grow(1.0))
         .children(crate::git::foot_branch(app, panel, wide))
@@ -83,55 +82,37 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
 /// What is between two things that are said in one line.
 const BETWEEN: &str = " · ";
 
-/// The room that is not for words: at both ends and between them, and what else can be there.
-const EDGES: f32 = 64.0;
+/// How high a line of words is there.
+const HIGH: f32 = 20.0;
 
-/// How wide `words` are at the foot, or a little more.
-fn advance(words: &str) -> f32 {
-    words.chars().count() as f32 * 6.6
-}
-
-/// How many of `parts` are said in `room` points: the first always, and the others whole or not.
-fn whole(parts: &[&str], room: f32) -> usize {
-    let mut left = room - parts.first().map_or(0.0, |first| advance(first));
-    let more = parts.iter().skip(1).take_while(|part| {
-        left -= advance(part) + 17.0;
-        left >= 0.0
-    });
-    1 + more.count()
-}
-
-/// The `words` on the left, in `room` points. In the manner of Windows short lines part them, not
-/// dots, and one that has no room is not begun.
-fn said(look: &Look, words: String, ink: Color, room: f32) -> El {
+/// The `words` on the left of the foot of the panel `id`. In the manner of Windows short lines part
+/// them, not dots, and one that has no room is left out whole: it goes on to a line below, which is
+/// not seen. So only the first is ever cut.
+fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
     let part = |words: String| line(words, style::META, ink).truncate().shrink().min_w(0.0);
     if !look.is_windows() {
         return part(words);
     }
-    let parts: Vec<&str> = words.split(BETWEEN).collect();
-    let mut parts = parts
-        .iter()
-        .take(whole(&parts, room))
-        .map(|words| part((*words).to_owned()));
-    let first = parts.next();
-    // What comes first is said the longest.
-    let more = parts.map(|words| {
+    let parts = words.split(BETWEEN).enumerate().map(|(at, words)| {
         rune::row()
-            .shrink_by(9.0)
+            .h(HIGH)
+            .shrink()
             .min_w(0.0)
             .gap(8.0)
             .items_center()
-            .child(short_line(look))
-            .child(words)
+            .children((at > 0).then(|| short_line(look)))
+            .child(part(words.to_owned()))
     });
     rune::row()
+        .key(format!("said/{id}"))
+        .h(HIGH)
         .shrink()
         .min_w(0.0)
         .gap(8.0)
-        .items_center()
+        .flex_wrap()
+        .align_content(AlignContent::Start)
         .clip_rounded(0.0)
-        .children(first)
-        .children(more)
+        .children(parts)
 }
 
 fn short_line(look: &Look) -> El {
@@ -338,19 +319,5 @@ fn in_seconds(time: Duration) -> String {
         format!("{seconds:.0} s")
     } else {
         maia_base::time::length(time.as_secs())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_has_no_room_at_the_foot_is_left_out_whole() {
-        let parts = ["4 of 11 selected", "18.4 KB in files"];
-        assert_eq!(whole(&parts, 400.0), 2);
-        assert_eq!(whole(&parts, 180.0), 1);
-        assert_eq!(whole(&parts, 10.0), 1, "the first is cut");
-        assert_eq!(whole(&["Empty"], 400.0), 1);
     }
 }

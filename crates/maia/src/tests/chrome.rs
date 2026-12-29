@@ -2,10 +2,13 @@
 //! for its own panel, and the parts are in one line. Maia's own look has none of it.
 
 use maia_config::Command;
+use maia_desktop::appearance::Scheme;
 
 use super::Stage;
 use super::command_bar::{WIDE, styled};
+use crate::git::demo;
 use crate::list::Mode;
+use crate::scenes::manner::put_on;
 
 /// The keys of the elements on screen that have `part` in them.
 fn keys(stage: &Stage, part: &str) -> Vec<String> {
@@ -164,4 +167,72 @@ fn a_line_is_above_options_only_while_rows_go_on_below_what_is_seen() {
     low.run(Command::ToggleSidebar);
     low.run(Command::ToggleSidebar);
     assert!(is_there(&low));
+}
+
+/// What is said on the left of the foot of the panel in front, as far as it is seen: the words,
+/// where they begin and how wide they are.
+fn said(stage: &Stage) -> Vec<(String, [f32; 2])> {
+    let id = stage.window.state.panels.active();
+    let foot = stage.rect(&format!("foot/{id}"));
+    let within = format!("said%2F{id}/");
+    let elements = stage.window.elements();
+    let texts = elements.iter().filter(|el| el.path.contains(&within));
+    let texts = texts.filter_map(|el| Some((el.text.clone()?, el.rect)));
+    let seen = texts.filter(|(_, [_, y, _, h])| y + h / 2.0 < foot[1] + foot[3]);
+    seen.map(|(words, [x, _, w, _])| (words, [x, w])).collect()
+}
+
+#[test]
+fn no_words_at_the_foot_are_cut_but_the_first() {
+    for has_jobs in [false, true] {
+        let mut stage = Stage::harbor(demo::changed);
+        put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
+        if has_jobs {
+            let folder = stage.path("harbor");
+            stage
+                .window
+                .update(|app, _| crate::files::scenes::chip(app));
+            stage.rest();
+            stage.go(&folder.to_string_lossy());
+        }
+        let id = stage.app().panels.active();
+        stage.comes_to("the branch is there", |stage| {
+            !keys(stage, "branch/").is_empty()
+        });
+        stage.window.set_viewport((1500.0, 700.0), 1.0);
+        stage.rest();
+        assert_eq!(!keys(&stage, "transfers").is_empty(), has_jobs);
+        let whole = said(&stage);
+        assert!(whole.len() > 1, "{whole:?}");
+        let mut fewest = whole.len();
+        for wide in (420..=1300).rev().step_by(20) {
+            let wide = f32::from(u16::try_from(wide).unwrap());
+            stage.window.set_viewport((wide, 700.0), 1.0);
+            stage.rest();
+            let now = said(&stage);
+            assert!(!now.is_empty(), "{wide}");
+            fewest = fewest.min(now.len());
+            for (at, (part, all)) in now.iter().zip(&whole).enumerate() {
+                assert_eq!(part.0, all.0, "{wide}");
+                let is_whole = part.1[1] > all.1[1] - 0.6;
+                assert!(is_whole || at == 0 && now.len() == 1, "{wide}: {now:?}");
+            }
+            // Nor does anything else lie over them.
+            let (_, [x, w]) = now.last().unwrap();
+            if let [next] = &keys(&stage, "branch/")[..] {
+                assert!(x + w <= stage.rect(next)[0], "{wide}: {now:?}");
+            }
+            let [x, _, w, _] = stage.rect(&format!("foot/{id}"));
+            let last = if has_jobs {
+                "transfers".into()
+            } else {
+                format!("{id}/foot/view_large")
+            };
+            if let [last] = &keys(&stage, &last)[..] {
+                let [at, _, long, _] = stage.rect(last);
+                assert!(at + long <= x + w, "{wide}: beyond the edge");
+            }
+        }
+        assert_eq!(fewest, 1, "a narrow window has no room for all");
+    }
 }
