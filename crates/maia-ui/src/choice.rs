@@ -11,13 +11,38 @@ use crate::style;
 
 /// The box of something that is chosen or not. It does nothing itself: put it in what does.
 pub fn check(look: &Look, on: bool, some: bool) -> El {
+    let side = if look.is_windows() {
+        look.seen(20.0)
+    } else {
+        16.0
+    };
+    check_of(look, on, some, side)
+}
+
+/// The same for a line of a list, where there is one on every line: that of Windows is smaller
+/// there.
+pub fn check_in_line(look: &Look, on: bool, some: bool) -> El {
+    let side = if look.is_windows() {
+        look.seen(16.0)
+    } else {
+        16.0
+    };
+    check_of(look, on, some, side)
+}
+
+fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     let c = &look.colors;
     let sign = if some { &icons::MINUS } else { &icons::CHECK };
     let filled = on || some;
+    let corner = if look.is_windows() {
+        look.corner(style::TINY)
+    } else {
+        look.corner(4.5)
+    };
     rune::row()
-        .size(16.0, 16.0)
+        .size(side, side)
         .center()
-        .radius(look.corner(4.5))
+        .radius(corner)
         .fill(if filled { c.accent } else { c.sheet })
         .border(1.0, if filled { c.accent } else { c.faint })
         .children(filled.then(|| rune::icon(sign, 12.0).color(c.on_accent)))
@@ -35,7 +60,7 @@ pub fn switch<S: 'static>(
     let is_windows = look.is_windows();
     // That of Windows is longer, with a small knob in it.
     let (width, height, inset) = if is_windows {
-        (38.0, 19.0, 4.0)
+        (look.seen(40.0), look.seen(20.0), look.seen(4.0))
     } else {
         (34.0, 20.0, 2.0)
     };
@@ -51,20 +76,24 @@ pub fn switch<S: 'static>(
         (false, false) => (c.faint.mix(c.sheet, 0.35), c.sheet),
         (false, true) => (c.press, c.quiet),
     };
-    let knob = rune::el()
-        .pin(
-            Some(if on { width - inset - side } else { inset }),
-            Some(over + inset),
-            None,
-            None,
-        )
-        .size(side, side)
-        .radius(look.corner(side * 0.5))
-        .fill(knob);
+    let round = |more: f32| {
+        rune::el()
+            .pin(
+                Some(if on { width - inset - side } else { inset } - more),
+                Some(over + inset - more),
+                None,
+                None,
+            )
+            .size(side + 2.0 * more, side + 2.0 * more)
+            .radius(look.corner(side * 0.5 + more))
+            .fill(knob)
+    };
+    // The knob of Windows grows a little when the pointer comes to it.
+    let grown = is_windows.then(|| round(look.seen(1.0)).group_opacity(0.0, 1.0));
     let knob = if is_windows {
-        knob
+        round(0.0)
     } else {
-        knob.shadow(1.0, 2.0, c.shadow.alpha(0.25))
+        round(0.0).shadow(1.0, 2.0, c.shadow.alpha(0.25))
     };
     let track = rune::el()
         .pin(Some(0.0), Some(over), None, None)
@@ -96,6 +125,7 @@ pub fn switch<S: 'static>(
         .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
         .child(track)
         .child(knob)
+        .children(grown)
 }
 
 /// One of a few, all of them in sight.

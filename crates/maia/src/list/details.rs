@@ -26,9 +26,9 @@ const INSIDE: f32 = 10.0;
 /// The room above and below a row that stands by itself.
 const APART_ROWS: f32 = 1.0;
 /// One level of the tree.
-const LEVEL: f32 = 18.0;
+pub(super) const LEVEL: f32 = 18.0;
 /// The width of the arrow that opens a folder: enough to hit it.
-const ARROW: f32 = 24.0;
+pub(super) const ARROW: f32 = 24.0;
 
 pub(super) fn lay(view: &View, look: &Look) -> Laid {
     /// A row is hit wherever it is, also where its columns go on beyond the panel.
@@ -134,7 +134,13 @@ fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> E
                 }
             },
         )
-        .virtual_rows_version((tab_id, tab.version, app.learned, app.input.presses.asked))
+        .virtual_rows_version((
+            tab_id,
+            tab.version,
+            app.learned,
+            app.input.presses.asked,
+            app.input.by_keys,
+        ))
         .virtual_row_heights(move |_: &App, _| high)
 }
 
@@ -169,12 +175,37 @@ fn titles(
         .w_full()
         .clip_soft(0.0)
         .child(line)
-        .child(
+        // The bar above it has a line already, and in the manner of Windows one is enough.
+        .children((!look.is_windows()).then(|| {
             rune::el()
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
                 .h(look.hair())
-                .fill(look.colors.line),
-        )
+                .fill(look.colors.line)
+        }))
+}
+
+/// How the list is ordered, as the title of the column says it: an arrow beside the words, or in
+/// the manner of Windows a small one above them in the middle.
+fn order_sign(look: &Look, is_down: bool) -> El {
+    let c = &look.colors;
+    if !look.is_windows() {
+        let sign = if is_down {
+            &icons::ARROW_DOWN
+        } else {
+            &icons::ARROW_UP
+        };
+        return rune::icon(sign, 11.0).color(c.quiet);
+    }
+    let sign = if is_down {
+        &icons::CHEVRON_DOWN
+    } else {
+        &icons::CHEVRON_UP
+    };
+    rune::row()
+        .pin(Some(0.0), Some(-2.0), Some(0.0), None)
+        .justify_center()
+        .inert()
+        .child(rune::icon(sign, 9.0).color(c.quiet))
 }
 
 /// The title of `column`, with an arrow when the list is ordered by it.
@@ -182,14 +213,11 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     let look = &app.look;
     let c = &look.colors;
     let ordered = cells::is_ordered_by(tab, column);
-    let arrow = ordered.then(|| {
-        let sign = if tab.settings.desc {
-            &icons::ARROW_DOWN
-        } else {
-            &icons::ARROW_UP
-        };
-        rune::icon(sign, 11.0).color(c.quiet)
-    });
+    // What the list is only grouped by has no order of its own to show where there is one place for
+    // that.
+    let is_sorted = column.sort_key() == Some(tab.settings.sort);
+    let arrow =
+        (ordered && (is_sorted || !look.is_windows())).then(|| order_sign(look, tab.settings.desc));
     let is_computer = tab.shows_drives();
     let name = if column == Column::Usage && is_computer {
         "Space"
@@ -208,9 +236,21 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     let cell = if column == Column::Name {
         // It is over the names, with the box of all over the signs.
         let before = if tab.is_tree() { ARROW } else { 0.0 };
-        let all = rune::row().size(ROW, ROW);
-        let all = all.children(boxes::for_all(app, tab, panel));
-        cell.gap(APART).pl(before).child(all)
+        let all = boxes::for_all(app, tab, panel);
+        if look.is_windows() {
+            // It begins where the signs do, and what lies under it goes as far beyond as under
+            // the others.
+            let room = boxes::room(app, tab);
+            let all = (room > 0.0).then(|| rune::row().size(room, ROW).children(all));
+            cell.w(wide + INSIDE)
+                .ml(-INSIDE)
+                .pl(INSIDE)
+                .children(all)
+                .child(rune::el().w(before))
+        } else {
+            let all = rune::row().size(ROW, ROW).children(all);
+            cell.gap(APART).pl(before).child(all)
+        }
     } else {
         cell.gap(4.0).px(INSIDE)
     };
@@ -364,15 +404,11 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .a11y_selected(chosen)
         .children(cells);
     // A ticked box says it by itself.
-    let has_bar = active && !boxes::is_ticked(app, tab, id);
+    let has_bar = !boxes::is_ticked(app, tab, id);
     let mut body = if chosen {
-        body.fill(if active {
-            c.selected
-        } else {
-            c.selected.alpha(c.selected.a * 0.6)
-        })
-        .corners(corners(look, tab, row))
-        .children(look.accent_bar().filter(|_| has_bar))
+        super::on_chosen(look, body, active)
+            .corners(corners(look, tab, row))
+            .children(super::chosen_bar(look, active).filter(|_| has_bar))
     } else {
         let body = body.radius(look.corner(style::CONTROL)).hover_fill(c.hover);
         if app.settings.alt_rows && row % 2 == 1 {
@@ -381,8 +417,8 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             body
         }
     };
-    if active && tab.choice.shows_cursor(&tab.view, id) {
-        body = body.border(1.0, c.cursor);
+    if active && app.marks_cursor(tab, id) {
+        body = super::at_keyboard(look, body);
     }
     if dim {
         body = body.opacity(0.5);
@@ -417,7 +453,7 @@ fn names(
     let high = look.row();
     let opens = tab.is_tree().then(|| arrow(app, panel, id, item, high));
     let below = if tab.is_tree() {
-        f32::from(item.depth()) * LEVEL
+        f32::from(item.depth()) * LEVEL + boxes::room(app, tab)
     } else {
         0.0
     };

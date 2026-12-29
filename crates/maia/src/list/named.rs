@@ -61,7 +61,7 @@ pub fn named(
 ) -> El {
     let sign = sign_of(app, tab, id, item, ROW);
     let (mark, sign) = if boxes::has(app, tab) {
-        let mark = boxes::over(&app.look, panel, tab, (id, item), sign, high);
+        let mark = boxes::over(app, panel, tab, (id, item), sign, high);
         (Some(mark), None)
     } else {
         (None, Some(sign))

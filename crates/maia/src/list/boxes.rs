@@ -1,12 +1,14 @@
-//! Boxes to choose items by. The one of an item takes the place of its sign: where the pointer is,
-//! and on what is chosen as long as that is more than one.
+//! Boxes to choose items by. The one of an item takes the place of its sign, or in the manner of
+//! Windows stands before it: where the pointer is, and on what is chosen as long as that is more
+//! than one.
 
 use std::sync::Arc;
 
 use maia_fs::listing::Item;
-use maia_ui::{Look, check};
+use maia_ui::{Look, check_in_line};
 use rune::{Drag, El, Phase, Tx};
 
+use super::details::{ARROW, LEVEL};
 use super::named::APART;
 use super::{Mode, ROW, lay};
 use crate::app::App;
@@ -15,12 +17,27 @@ use crate::tab::Tab;
 
 /// How far a box can be hit around the place of a sign in a row.
 const AROUND: f32 = 4.0;
+/// How wide a box is that has a room of its own.
+const BOX: f32 = 15.0;
+/// How far the signs go to the side for a box before them, as it is seen.
+pub(super) const ASIDE: f32 = 26.0;
 /// The room of a box at the corner of a tile, which it is hit in too.
 const CORNER: f32 = 28.0;
 
 /// Whether the items of `tab` have boxes. Nothing is done to several drives at once.
 pub(super) fn has(app: &App, tab: &Tab) -> bool {
     app.settings.selection_boxes && !tab.shows_drives()
+}
+
+/// The room before the signs of the lines of `tab` for their boxes. In the manner of Windows a box
+/// stands there and the sign stays, and else in the place of the sign, as it does among columns:
+/// the ones beside have no boxes, and all of them begin alike.
+pub(super) fn room(app: &App, tab: &Tab) -> f32 {
+    if app.look.is_windows() && has(app, tab) && tab.mode() != Mode::Columns {
+        app.look.seen(ASIDE)
+    } else {
+        0.0
+    }
 }
 
 /// `el` seen while the pointer is on the item it belongs to, and always when it `stays`.
@@ -49,9 +66,15 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
     let every = chosen == count && count > 0;
     has(app, tab).then(|| {
         let side = ROW + AROUND * 2.0;
+        // In the room of its own the box of a line is at the left of it.
+        let left = if room(app, tab) > 0.0 {
+            (BOX - ROW) / 2.0 - AROUND
+        } else {
+            -AROUND
+        };
         let el = rune::row()
             .key("choose-all")
-            .pin(Some(-AROUND), Some(-AROUND), None, None)
+            .pin(Some(left), Some(-AROUND), None, None)
             .size(side, side)
             .center()
             .role("checkbox")
@@ -60,7 +83,7 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
             .focusable(true)
             .focus_ring(2.0, 1.0, look.ring())
             .on_press(choose)
-            .child(check(look, every, chosen > 0 && !every));
+            .child(check_in_line(look, every, chosen > 0 && !every));
         appears(el, chosen > 1)
     })
 }
@@ -102,7 +125,7 @@ fn of(
             Phase::Move => app.boxes_ticked(panel, id, [drag.x, drag.y]),
             Phase::Up => app.underway.ticking = None,
         })
-        .child(check(look, on, false))
+        .child(check_in_line(look, on, false))
 }
 
 /// Whether the box of the item `id` is there without the pointer.
@@ -116,17 +139,36 @@ pub(super) fn is_ticked(app: &App, tab: &Tab, id: u32) -> bool {
 }
 
 /// The box of the item `id` over its `sign`, for the beginning of a row that is `high` points high
-/// and the group that hovers: in the same place, so that nothing moves.
+/// and the group that hovers: in the same place, or before it in a [`room`] that is always there, so
+/// that nothing moves.
 pub(super) fn over(
-    look: &Look,
+    app: &App,
     panel: Id,
     tab: &Tab,
     (id, item): (u32, &Item<'_>),
     sign: El,
     high: f32,
 ) -> El {
-    let stays = stays(tab, id);
+    let (look, stays) = (&app.look, stays(tab, id));
     let mark = of(look, tab, panel, (id, item), [ROW + AROUND * 2.0, high]);
+    let room = room(app, tab);
+    if room > 0.0 {
+        let left = (BOX - ROW) / 2.0 - AROUND;
+        // In a tree they are below each other all the same, before the arrows.
+        let (left, room) = if tab.is_tree() {
+            let before = f32::from(item.depth()) * LEVEL + ARROW;
+            (left - room - before, 0.0)
+        } else {
+            (left, room)
+        };
+        let mark = mark.pin(Some(left), Some(0.0), None, None);
+        return rune::row()
+            .size(room + ROW + APART, high)
+            .items_center()
+            .pl(room)
+            .child(sign)
+            .child(appears(mark, stays));
+    }
     let mark = mark.pin(Some(-AROUND), Some(0.0), None, None);
     rune::row()
         .size(ROW + APART, high)

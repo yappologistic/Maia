@@ -333,20 +333,59 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     // Beside a name, and not at the edge of a picture. A ticked box says it by itself.
     let is_line = matches!(tab.mode(), Mode::Names | Mode::Columns);
     let has_bar = is_line && !boxes::is_ticked(app, tab, id);
-    let el = match (chosen, active) {
-        (true, true) => el
-            .fill(c.selected)
-            .children(look.accent_bar().filter(|_| has_bar)),
-        (true, false) => el.fill(c.selected.alpha(c.selected.a * 0.6)),
-        (false, _) => el.hover_fill(c.hover),
+    let el = if chosen {
+        let el = on_chosen(look, el, active);
+        el.children(chosen_bar(look, active).filter(|_| has_bar))
+    } else {
+        el.hover_fill(c.hover)
     };
-    let here = active && tab.choice.shows_cursor(&tab.view, id);
-    let el = if here { el.border(1.0, c.cursor) } else { el };
+    let el = if active && app.marks_cursor(tab, id) {
+        at_keyboard(look, el)
+    } else {
+        el
+    };
     let el = crate::files::lands_on_item(app, tab, id, item, el);
     if tab.is_faint(id) || app.is_cut(tab, id) {
         el.opacity(0.5)
     } else {
         el
+    }
+}
+
+/// `el`, an item that is chosen, on its ground, in a list that has the keyboard when it is `active`.
+/// In the manner of Windows it answers to the pointer as the others do.
+fn on_chosen(look: &Look, el: El, active: bool) -> El {
+    let c = &look.colors;
+    let share = if active { 1.0 } else { 0.6 };
+    let el = el.fill(c.selected.alpha(c.selected.a * share));
+    if look.is_windows() {
+        el.hover_fill(touched(c))
+    } else {
+        el
+    }
+}
+
+/// The ground of a chosen item with the pointer on it.
+fn touched(c: &maia_theme::Colors) -> Color {
+    maia_theme::between(c.selected, c.ink, 0.05)
+}
+
+/// The bar at the edge of a chosen line, where the style has one. That of a list without the
+/// keyboard has no colour.
+fn chosen_bar(look: &Look, active: bool) -> Option<El> {
+    if active {
+        look.accent_bar()
+    } else {
+        look.quiet_bar()
+    }
+}
+
+/// `el`, an item, marked as the one the keyboard is at.
+fn at_keyboard(look: &Look, el: El) -> El {
+    if look.is_windows() {
+        el.border(look.seen(2.0), look.ring())
+    } else {
+        el.border(1.0, look.colors.cursor)
     }
 }
 
@@ -358,6 +397,12 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
     let c = &look.colors;
     let label = group.label.clone();
     let sign = chevron(!group.closed);
+    // In the manner of Windows its words begin where the signs of the items do.
+    let aside = if look.is_windows() {
+        look.seen(boxes::ASIDE) - 13.0 - 6.0
+    } else {
+        0.0
+    };
     let fold = {
         let label = label.clone();
         move |app: &mut App, _: &mut Tx| {
@@ -379,7 +424,7 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
             maia_base::say::count(group.count, "item", "items")
         ))
         .expanded(!group.closed)
-        .child(rune::icon(sign, 13.0).color(c.faint))
+        .child(rune::icon(sign, 13.0).color(c.faint).mr(aside))
         .child(maia_ui::line(label, style::SECTION, c.ink))
         .child(maia_ui::line(
             maia_base::say::number(group.count as u64),
@@ -458,6 +503,20 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
 mod tests {
     use super::*;
     use maia_fs::listing::{About, Builder, Listing};
+
+    #[test]
+    fn a_chosen_item_under_the_pointer_differs_and_can_be_read() {
+        for id in [maia_theme::OF_WINDOWS.0, maia_theme::OF_WINDOWS.1] {
+            let c = maia_theme::by_id(id).colors();
+            let ground = touched(&c);
+            let apart = maia_theme::contrast(ground, c.selected);
+            assert!(apart > 1.05, "{id}: {apart:.3}");
+            for ink in [c.on_selected, c.quiet_on_selected, c.found_on_selected] {
+                let got = maia_theme::contrast(ink, ground);
+                assert!(got >= 4.5, "{id}: {got:.2}");
+            }
+        }
+    }
 
     #[test]
     fn the_wheel_goes_through_every_way_of_drawing_and_back() {

@@ -42,6 +42,7 @@ mod odd;
 mod options;
 mod palette;
 mod panels;
+mod parts;
 mod places;
 mod rest;
 mod servers;

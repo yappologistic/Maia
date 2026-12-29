@@ -14,10 +14,12 @@ pub use wheel::wheel;
 use crate::app::App;
 use crate::chrome;
 use crate::keys::{self, Meaning, Pressed};
+use crate::tab::Tab;
 
 /// Hears of every press of a button: notes where the pointer is, for a menu to open there.
 pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
     app.input.pointed = Some([at.window_x, at.window_y]);
+    app.input.by_keys = false;
     app.input.early = None;
     app.hold_no_keys();
 }
@@ -25,6 +27,7 @@ pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
 /// Every key press comes here first. True when it was for Maia, not for a field.
 pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     app.input.pointed = None;
+    app.input.by_keys |= moves(&event.key);
     if !tx.key_repeat() {
         app.input.early = None;
     }
@@ -45,7 +48,31 @@ pub fn button(app: &mut App, button: PointerButton, tx: &mut Tx) -> bool {
     app.press_chord(chord, tx)
 }
 
+/// Whether `key` is one that goes from one thing to another. Others are pressed beside the pointer
+/// too, as those that copy.
+fn moves(key: &Key) -> bool {
+    matches!(
+        key,
+        Key::Up
+            | Key::Down
+            | Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End
+            | Key::PageUp
+            | Key::PageDown
+            | Key::Tab
+    )
+}
+
 impl App {
+    /// Whether the item `id` of `tab` is marked as the one the keyboard is at, while the list has
+    /// the keyboard. In the manner of Windows that is only seen after keys were used.
+    pub fn marks_cursor(&self, tab: &Tab, id: u32) -> bool {
+        let is_seen = self.input.by_keys || !self.look.is_windows();
+        is_seen && tab.choice.shows_cursor(&tab.view, id)
+    }
+
     /// A key for what goes before everything else: the letters over what can be pressed, a menu,
     /// and a key that is held.
     fn key_over_all(&mut self, event: &KeyEvent, tx: &mut Tx) -> Option<bool> {

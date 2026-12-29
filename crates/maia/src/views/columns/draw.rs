@@ -96,7 +96,7 @@ fn rows(
                 drawn.unwrap_or_else(|| rune::el().h(high))
             },
         )
-        .virtual_rows_version((tab.id, tab.version, app.learned))
+        .virtual_rows_version((tab.id, tab.version, app.learned, app.input.by_keys))
         .virtual_row_heights(move |_: &App, _| high)
 }
 
