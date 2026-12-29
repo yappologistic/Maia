@@ -485,3 +485,36 @@ fn versions_are_told_apart(f: &Fixture, pic: &Path) {
         }
     }
 }
+/// A list can show a folder and what is in it, as one with what was found does.
+#[test]
+fn what_left_a_folder_that_went_too_goes_back_into_it() {
+    let f = Fixture::new("inside-out");
+    for name in ["box/a.txt", "box/b.txt"] {
+        f.write(name, name);
+    }
+    f.folder("to");
+    let before = f.tree();
+    let paths = vec![f.path("box/a.txt"), f.path("box")];
+    let names = vec![
+        (f.path("box/a.txt"), "c.txt".into()),
+        (f.path("box"), "bag".into()),
+    ];
+    for task in [
+        Task::Trash(paths.clone()),
+        Task::Move(Transfer::new(paths, f.path("to"))),
+        Task::Rename(names),
+    ] {
+        let mut stack = Stack::default();
+        f.done(task, &mut stack);
+        let after = f.tree();
+        for _ in 0..2 {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), before);
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), after);
+        }
+        assert!(f.undo(&mut stack).is_ok());
+    }
+}

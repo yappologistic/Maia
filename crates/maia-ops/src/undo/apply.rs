@@ -44,7 +44,8 @@ struct Hand<'a> {
 }
 
 impl Hand<'_> {
-    /// Takes the change back.
+    /// Takes the change back, what was done last first: a folder that went after something in it
+    /// has to be there again before that can go back into it.
     fn back(&mut self, kind: &Kind) -> Kind {
         match kind {
             Kind::Rename(pairs) => Kind::Rename(turned(&self.rename(&turned(pairs)))),
@@ -52,7 +53,7 @@ impl Hand<'_> {
             Kind::MovedOver(pairs, replaced) => {
                 let back = turned(&self.place(&turned(pairs), &[]).0);
                 // What was there before comes back, now that its place is free.
-                Kind::MovedOver(back, self.untrash(replaced))
+                Kind::MovedOver(back, self.bring_back(replaced))
             }
             Kind::Sorted(pairs, folders) => {
                 let back = turned(&self.place(&turned(pairs), &[]).0);
@@ -76,9 +77,9 @@ impl Hand<'_> {
             Kind::Synced(made, replaced, removed) => {
                 let swapped = self.swap(replaced);
                 let gone = self.trash(&without(made, replaced));
-                Kind::Synced(joined(gone, &swapped), swapped, self.untrash(removed))
+                Kind::Synced(joined(gone, &swapped), swapped, self.bring_back(removed))
             }
-            Kind::Trashed(paths) => Kind::Trashed(self.untrash(paths)),
+            Kind::Trashed(paths) => Kind::Trashed(self.bring_back(paths)),
             Kind::Replaced(paths) => Kind::Replaced(self.swap(paths)),
             Kind::Tagged(files) => Kind::Tagged(self.tag(files)),
             Kind::Permitted(files) => Kind::Permitted(self.permit(files)),
@@ -197,6 +198,14 @@ impl Hand<'_> {
         gone
     }
 
+    /// Takes back that `paths` went to the trash, the last first.
+    fn bring_back(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        let paths: Vec<PathBuf> = paths.iter().rev().cloned().collect();
+        let mut back = self.untrash(&paths);
+        back.reverse();
+        back
+    }
+
     fn untrash(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
         let back = self.each(paths, |hand, path| {
             let item = hand.find(path)?;
@@ -269,9 +278,10 @@ impl Hand<'_> {
     }
 }
 
+/// The way back: each from where it went, and the last first.
 fn turned(pairs: &[(PathBuf, PathBuf)]) -> Pairs {
     let turn = |(from, to): &(PathBuf, PathBuf)| (to.clone(), from.clone());
-    pairs.iter().map(turn).collect()
+    pairs.iter().rev().map(turn).collect()
 }
 
 fn without(paths: &[PathBuf], others: &[PathBuf]) -> Vec<PathBuf> {
