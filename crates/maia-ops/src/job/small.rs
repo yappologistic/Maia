@@ -1,6 +1,7 @@
 //! The jobs that need few words: links, empty files and folders, what is pasted, the trash and
 //! deleting, permissions, and what an administrator does.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
@@ -40,6 +41,33 @@ pub(super) fn each_of<T>(
     done
 }
 
+/// Folders that went with all that was in them. In a tree a folder can be chosen and also what is
+/// in it, which is then not missing but has gone along.
+#[derive(Default)]
+pub(crate) struct Along(HashSet<PathBuf>);
+
+impl Along {
+    /// Notes that the folder at `path` went. Not for a link to one: what is behind it stays.
+    pub(crate) fn add(&mut self, path: &Path) {
+        self.0.insert(path.to_path_buf());
+    }
+
+    /// Whether `path` was in one of them and nothing is there now.
+    pub(crate) fn has(&self, path: &Path) -> bool {
+        self.holds(path) && gone(path)
+    }
+
+    /// Whether `path` was in one of them.
+    pub(crate) fn holds(&self, path: &Path) -> bool {
+        !self.0.is_empty() && path.ancestors().skip(1).any(|above| self.0.contains(above))
+    }
+}
+
+/// Whether there is a folder at `path` itself, and not a link to one.
+pub(crate) fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|about| about.is_dir())
+}
+
 /// Puts `paths` in the trash, and gives those that went.
 pub(crate) fn throw_away(
     work: &Work<'_>,
@@ -47,6 +75,7 @@ pub(crate) fn throw_away(
     paths: &[PathBuf],
 ) -> Vec<PathBuf> {
     let mut done = Vec::new();
+    let mut along = Along::default();
     for some in paths.chunks(AT_ONCE) {
         let Some(first) = some.first() else { break };
         if work.state.stop() {
@@ -55,7 +84,13 @@ pub(crate) fn throw_away(
         work.state.current_path(first);
         for (path, thrown) in some.iter().zip(throwing.put_all(some)) {
             match thrown {
-                Ok(_) => done.push(path.clone()),
+                Ok(item) => {
+                    if is_folder(&item.file) {
+                        along.add(path);
+                    }
+                    done.push(path.clone());
+                }
+                Err(_) if along.has(path) => {}
                 Err(error) => work.state.problem(path, &error),
             }
             work.state.item_done();
@@ -112,19 +147,30 @@ pub(super) fn delete(work: &Work<'_>, things: &[Meant]) {
     work.state
         .files
         .set_total(crate::measure::size_of(things, work.state.cancel_signal()).files);
+    let mut along = Along::default();
     for thing in things {
         if work.state.stop() {
             break;
         }
         let path = thing.path();
         work.state.current_path(path);
+        if along.has(path) {
+            work.state.item_done();
+            continue;
+        }
+        let is_folder = is_folder(path);
         let gone = thing
             .check()
             .and_then(|()| Place::new(path))
             .map_err(|error| crate::copy::Failure::at(path, error))
             .and_then(|place| remove::everything(&place, work.state));
         match gone {
-            Ok(()) => lock(&work.state.ledger).gone.push(path.to_path_buf()),
+            Ok(()) => {
+                if is_folder {
+                    along.add(path);
+                }
+                lock(&work.state.ledger).gone.push(path.to_path_buf());
+            }
             Err(failure) => work.fail(path, &failure),
         }
         work.state.item_done();

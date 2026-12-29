@@ -442,3 +442,60 @@ fn what_took_the_place_of_what_was_asked_about_is_not_deleted() {
     assert_eq!(f.tree(), ["a: another"]);
     assert_eq!(fs::read_to_string(&items[0].file).unwrap(), "another");
 }
+
+/// As in a tree in which a folder is open and all rows down to one in it are chosen.
+#[test]
+fn what_is_in_a_folder_that_goes_too_goes_with_it() {
+    let f = Fixture::new("with-it");
+    let paths = ["box", "box/a.txt", "box/in", "box/in/b.txt"].map(|name| f.path(name));
+    let moved = |into: &Path| Task::Move(Transfer::new(paths.to_vec(), into));
+    let gone = |task: &dyn Fn() -> Task| {
+        f.write("box/a.txt", "a");
+        f.write("box/in/b.txt", "b");
+        let outcome = f.run(task());
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert!(!f.path("box").exists());
+    };
+    let arrived = |into: &Path| {
+        assert_eq!(fs::read(into.join("box/in/b.txt")).unwrap(), b"b");
+        // And not a second time beside it.
+        assert_eq!(fs::read_dir(into).unwrap().count(), 1);
+    };
+    gone(&|| Task::Trash(paths.to_vec()));
+    gone(&|| Task::Delete(Meant::all(paths.clone())));
+    let into = f.folder("to");
+    gone(&|| moved(&into));
+    arrived(&into);
+    if let Some(far) = f.other_disk() {
+        let into = far.join("to");
+        fs::create_dir(&into).unwrap();
+        gone(&|| moved(&into));
+        arrived(&into);
+    }
+}
+
+#[test]
+fn what_is_in_a_folder_that_stays_goes_by_itself() {
+    let f = Fixture::new("without-it");
+    f.write("box/a.txt", "a");
+    let paths = [f.path("box"), f.path("box/a.txt")];
+    let mut transfer = Transfer::new(paths.to_vec(), f.folder("to"));
+    f.folder("to/box");
+    transfer.decided.insert(f.path("box"), Conflict::Skip);
+    assert!(f.run(Task::Move(transfer)).is_ok());
+    assert_eq!(f.tree(), ["box/", "to/", "to/a.txt: a", "to/box/"]);
+}
+
+/// Only the link goes, and not the folder it leads to.
+#[test]
+fn what_is_behind_a_link_that_goes_does_not_count_as_gone() {
+    let f = Fixture::new("behind");
+    f.write("box/a.txt", "a");
+    if !maia_testkit::link(f.path("box"), &f.path("link")) {
+        return;
+    }
+    let paths = vec![f.path("link"), f.path("link/a.txt")];
+    let outcome = f.run(Task::Trash(paths));
+    assert_eq!(outcome.problems.len(), 1);
+    assert_eq!(f.tree(), ["box/", "box/a.txt: a"]);
+}

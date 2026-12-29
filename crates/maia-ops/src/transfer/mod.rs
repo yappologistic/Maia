@@ -16,7 +16,7 @@ use maia_base::work::lock;
 
 use crate::job::clash::Conflict;
 use crate::job::outcome::Note;
-use crate::job::{Work, throw_away};
+use crate::job::{Along, Work, is_folder, throw_away};
 use crate::place::Place;
 use crate::trash::AT_ONCE;
 use copying::{Copying, Found};
@@ -114,15 +114,26 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
         return;
     };
     let mut mover = Mover::new(work);
+    let mut along = Along::default();
     for (index, source) in transfer.sources.iter().enumerate() {
         if work.state.stop() {
             break;
+        }
+        // From another disk it is still there, until all has arrived.
+        if along.holds(source) {
+            work.state.item_done();
+            continue;
         }
         let rest = transfer.sources.get(index + 1..).unwrap_or_default();
         match decider.decide(source, rest) {
             Decided::Cancelled => break,
             Decided::Skip | Decided::Same(..) => work.state.item_done(),
-            Decided::Go(_, target) => mover.go(source, &target),
+            Decided::Go(_, target) => {
+                let is_folder = is_folder(source);
+                if mover.go(source, &target) && is_folder {
+                    along.add(source);
+                }
+            }
         }
     }
     mover.finish();

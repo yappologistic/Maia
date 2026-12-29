@@ -43,8 +43,8 @@ impl<'a> Mover<'a> {
     }
 
     /// Moves `source` to `target`, and notes what came of it. Nothing is final before
-    /// [`finish`](Self::finish).
-    pub(crate) fn go(&mut self, source: &Path, target: &Target) {
+    /// [`finish`](Self::finish). Says whether all of it is where it goes.
+    pub(crate) fn go(&mut self, source: &Path, target: &Target) -> bool {
         self.work.state.current_path(source);
         let from = match &self.last {
             Some(last) => last.near(source),
@@ -54,16 +54,21 @@ impl<'a> Mover<'a> {
             self.last = Some(from.clone());
             match self.rename(&from, target) {
                 Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-                    self.far(&from, target);
-                    Ok(())
+                    Ok(self.far(&from, target))
                 }
-                other => other.map(|landed| landed.write_down(self.work)),
+                other => other.map(|landed| {
+                    let whole = landed.whole;
+                    landed.write_down(self.work);
+                    whole
+                }),
             }
         });
-        if let Err(error) = moved {
+        let whole = moved.unwrap_or_else(|error| {
             self.work.state.problem(source, &error);
-        }
+            false
+        });
         self.work.state.item_done();
+        whole
     }
 
     fn rename(&self, from: &Place, target: &Target) -> io::Result<Landed> {
@@ -165,8 +170,8 @@ impl<'a> Mover<'a> {
         Ok(landed)
     }
 
-    /// Copies to another disk. The original goes at the end.
-    fn far(&mut self, from: &Place, target: &Target) {
+    /// Copies to another disk, and says whether all of it is there. The original goes at the end.
+    fn far(&mut self, from: &Place, target: &Target) -> bool {
         let source = from.path();
         let size = crate::measure::size_of(
             std::slice::from_ref(&source),
@@ -184,9 +189,13 @@ impl<'a> Mover<'a> {
         piece.to = piece.to.settled();
         let landed = match copier.copy(&piece) {
             Ok(copied) => settle(self.work, &piece, &target, copied),
-            Err(failure) => return self.work.fail(&source, &failure),
+            Err(failure) => {
+                self.work.fail(&source, &failure);
+                return false;
+            }
         };
-        if landed.whole {
+        let whole = landed.whole;
+        if whole {
             self.later.push(Later {
                 source: from.clone(),
                 to,
@@ -198,6 +207,7 @@ impl<'a> Mover<'a> {
             self.work.state.problem(&source, &error);
             landed.leave_both(self.work);
         }
+        whole
     }
 
     /// Deletes the originals of what went to other disks, once the copies are on them and not only

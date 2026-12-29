@@ -39,7 +39,7 @@ pub(crate) use words::counted;
 pub use words::{Label, Verb, amount, named, summary, time_left};
 
 use queue::Queue;
-pub(crate) use small::throw_away;
+pub(crate) use small::{Along, is_folder, throw_away};
 use state::State;
 
 /// Does what changes files. One for the whole window; clones share the line of waiting jobs.
