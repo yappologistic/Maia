@@ -696,20 +696,22 @@ mod tests {
     fn what_changed_during_the_question_is_seen_for_each_thing() {
         on_own_thread(|| {
             let at = folder("asked");
-            let all = ["a.txt", "b"].map(|name| at.join(name));
+            let all = ["a.txt", "b", "c.txt"].map(|name| at.join(name));
             let within = all[1].join("in.txt");
-            fs::write(&all[0], "seen").unwrap();
             fs::create_dir(&all[1]).unwrap();
-            fs::write(&within, "seen").unwrap();
+            for file in [&all[0], &within, &all[2]] {
+                fs::write(file, "seen").unwrap();
+            }
             let item = |path: &PathBuf| item(&wide::plain(path)).unwrap().0;
             let items = all.each_ref().map(item);
-            let refused = [item(&all[0]), item(&within)];
+            let refused = [item(&all[0]), item(&within), item(&all[2])];
             let called = items.each_ref().map(|item| place(item).unwrap());
             let check: Check = Arc::new(move |path| {
-                let is_other = path.is_some_and(Path::is_dir) && fs::read(&within)? != b"seen";
-                (!is_other)
+                let Some(path) = path else { return Ok(()) };
+                let file = if path.is_dir() { &within } else { path };
+                (fs::read(file)? == b"seen")
                     .then_some(())
-                    .ok_or_else(|| io::Error::other("it is another folder now"))
+                    .ok_or_else(|| io::Error::other("it is another now"))
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let watcher: IFileOperationProgressSink = Watcher {
@@ -731,11 +733,14 @@ mod tests {
                 after(refused, COPYENGINE_E_REQUIRES_ELEVATION).unwrap();
             }
             fs::write(all[1].join("in.txt"), "another").unwrap();
+            fs::write(&all[2], "another").unwrap();
             before(&items[0]).unwrap();
             after(&items[0], HRESULT(0)).unwrap();
-            before(&items[1]).unwrap_err();
-            let changed = lock(&seen).changed.take().unwrap();
-            assert_eq!(changed.to_string(), "it is another folder now");
+            for other in &items[1..] {
+                before(other).unwrap_err();
+                let changed = lock(&seen).changed.take().unwrap();
+                assert_eq!(changed.to_string(), "it is another now");
+            }
             fs::remove_dir_all(at).unwrap();
         })
         .unwrap();
