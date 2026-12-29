@@ -112,7 +112,9 @@ impl Stage {
         let open = app.over.dialog.as_deref();
         // Behind a paused job, or one with an open question, others wait.
         let stands = |it: &Running| {
-            let is_asking = matches!(it.job.progress().phase, Phase::Asking(_));
+            // What was just answered goes on, though the job may not have woken yet.
+            let is_asking = matches!(it.job.progress().phase, Phase::Asking(clash)
+                if it.asked != Asked::Answered(clash.from.clone()));
             is_asking || it.job.is_paused() || matches!(it.asked, Asked::Left(_) | Asked::Waits(_))
         };
         let running = &app.jobs.running;
