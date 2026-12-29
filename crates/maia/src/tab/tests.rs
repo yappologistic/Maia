@@ -412,6 +412,23 @@ fn what_is_chosen_in_a_tree_that_is_read_again_stays_chosen() {
 }
 
 #[test]
+fn a_tree_goes_on_when_a_folder_that_is_open_in_it_went() {
+    let bench = Bench::new(&["a/x", "b/in", "c"]);
+    let mut tab = bench.tab();
+    tab.settings.zoom = 0.1;
+    for folder in ["a", "b"] {
+        tab.unfold(&bench.path(folder), true);
+        bench.settle(&mut tab);
+    }
+    tab.choose_path(&bench.path("a/x"));
+    fs::remove_dir_all(bench.path("b")).unwrap();
+    tab.changed(&bench.path(""), &bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "x", "c"]);
+    assert_eq!(chosen(&tab), ["x"]);
+}
+
+#[test]
 fn what_was_removed_leaves_at_once() {
     let bench = Bench::new(&["a", "b/in", "c"]);
     let mut tab = bench.tab();
