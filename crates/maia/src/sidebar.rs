@@ -95,6 +95,9 @@ pub struct Sidebar {
     pub recent: Vec<PathBuf>,
     /// Whether the pointer is over it: letters go to its filter then.
     pub is_pointed: bool,
+    /// How far down the window its rows reach, with what is scrolled out of sight. It is known
+    /// where a line shows that they go on.
+    pub end: f32,
     /// The bookmark that is being moved.
     pub moving: Option<Moving>,
     marks: HashMap<PathBuf, Mark>,
@@ -127,6 +130,7 @@ impl Sidebar {
             volumes: Vec::new(),
             recent: Vec::new(),
             is_pointed: false,
+            end: 0.0,
             moving: None,
             marks: HashMap::new(),
             marked: Vec::new(),

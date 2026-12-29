@@ -21,6 +21,8 @@ const FIELD: f32 = 42.0;
 /// it.
 const FOOT: f32 = 42.0;
 const LEAST: f32 = 220.0;
+/// The empty room after the last row.
+const END: f32 = 12.0;
 
 /// The sidebar in `rect`.
 pub fn side(app: &App, rect: Rect) -> El {
@@ -28,7 +30,7 @@ pub fn side(app: &App, rect: Rect) -> El {
     let foot = if options.is_some() { FOOT } else { 0.0 };
     let field = filter(app);
     let taken = if field.is_some() { FIELD } else { 0.0 };
-    let mut list = rune::col().w_full().gap(1.0).pt(4.0).pb(12.0);
+    let mut list = rune::col().w_full().gap(1.0).pt(4.0).pb(END);
     let parts = parts(app);
     if parts.is_empty() && app.sidebar.sieve().is_some() {
         let c = &app.look.colors;
@@ -49,9 +51,25 @@ pub fn side(app: &App, rect: Rect) -> El {
             list = list.child(rows::row(app, spot, here == Some(&spot.key), rect.w));
         }
     }
+    let high = (rect.h - app.shelf_high() - taken - foot).max(0.0);
+    // Where rows go on below the last one that is seen, a line says that they are cut there.
+    let below = rect.y + taken + high + END;
+    let edge = (options.is_some() && app.sidebar.end > below).then(|| {
+        let line = rune::el().key("side-edge").mx(8.0).h(app.look.hair());
+        line.fill(app.look.colors.line).inert().a11y_hidden()
+    });
+    if options.is_some() {
+        list = list.on_layout_tx(move |app: &mut App, [_, y, _, high]: [f32; 4], tx| {
+            let before = std::mem::replace(&mut app.sidebar.end, y + high);
+            // Scrolling draws nothing anew but where the line comes or goes.
+            if (before > below) == (app.sidebar.end > below) {
+                tx.live_only();
+            }
+        });
+    }
     let scroll = rune::col()
         .key("side-list")
-        .size(rect.w, (rect.h - app.shelf_high() - taken - foot).max(0.0))
+        .size(rect.w, high)
         .px(8.0)
         .scroll(ScrollSpec::default())
         .child(list);
@@ -79,6 +97,7 @@ pub fn side(app: &App, rect: Rect) -> El {
         .on_hover_change(|app: &mut App, on, _: &mut Tx| app.sidebar.is_pointed = on)
         .children(field)
         .child(scroll)
+        .children(edge)
         .children(shelf)
         .children(options)
         .child(grip)

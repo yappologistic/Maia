@@ -127,3 +127,41 @@ fn the_field_at_the_top_is_in_one_line_with_the_tabs() {
         assert!((own - middle).abs() < 0.6, "{key}: {own} {middle}");
     }
 }
+
+#[test]
+fn a_line_is_above_options_only_while_rows_go_on_below_what_is_seen() {
+    let is_there = |stage: &Stage| !keys(stage, "side-edge").is_empty();
+    let names: Vec<String> = (0..20).map(|at| format!("{at}/")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let sized = |high: f32| {
+        let mut stage = styled((1100.0, high), &names);
+        let marks = names.iter().map(|name| stage.path(name)).collect();
+        stage.app().saved.bookmarks = marks;
+        stage.rest();
+        stage
+    };
+    assert!(!is_there(&sized(1400.0)), "all is seen");
+    let mut low = sized(500.0);
+    assert!(is_there(&low));
+    let [x, y, wide, thick] = low.rect("side-edge");
+    let [_, top, room, tall] = low.rect("side-list");
+    assert!((y - top - tall).abs() < 0.1 && thick <= 1.0, "{y} {thick}");
+    assert!((room - wide - 16.0).abs() < 0.1, "{room} {wide}");
+    // At the end of the list it goes, and it comes back.
+    let (across, down) = (x + wide / 2.0, top + tall / 2.0);
+    let turn = |stage: &mut Stage, by: f32| {
+        // Only frames: that the line comes and goes has to be asked for by the list.
+        stage.window.wheel(across, down, by);
+        for _ in 0..30 {
+            stage.window.frame(1.0 / 60.0);
+        }
+    };
+    turn(&mut low, -4000.0);
+    assert!(!is_there(&low), "the end is seen");
+    turn(&mut low, 4000.0);
+    assert!(is_there(&low));
+    // It is right when the sidebar was away, too.
+    low.run(Command::ToggleSidebar);
+    low.run(Command::ToggleSidebar);
+    assert!(is_there(&low));
+}
