@@ -3,7 +3,6 @@
 
 use rune_core::Color;
 
-use crate::between;
 use crate::table::Theme;
 
 /// The light one and the dark one, by their names in the settings.
@@ -13,8 +12,9 @@ pub const OF_WINDOWS: (&str, &str) = ("WindowsLight", "WindowsDark");
 /// white: a dark window has a lighter one, and a light window one that is a little darker.
 const LIGHTER: f32 = 0.24;
 const DARKER: f32 = 0.06;
-/// How much of the accent is in the ground of what is selected.
-const IN_SELECTED: f32 = 0.02;
+
+/// No accent is made lighter than this: yellow would end as white. One that is brighter stays.
+const BRIGHT: f32 = 0.82;
 
 impl Theme {
     /// Whether it is one of the two that take the accent of the desktop.
@@ -38,16 +38,13 @@ impl Theme {
         let mut accent = Color::srgb_u8(red, green, blue).to_oklab();
         let [light, ..] = &mut accent;
         *light = if self.is_dark() {
-            (*light + LIGHTER).min(1.0)
+            (*light + LIGHTER).min(light.max(BRIGHT))
         } else {
             (*light - DARKER).max(0.0)
         };
         let accent = Color::from_oklab_mapped(accent);
-        let [_, _, _, _, _, selected, cursor, own, ..] = &mut theme.colors;
+        let [_, _, _, _, _, _, _, own, ..] = &mut theme.colors;
         *own = written(accent);
-        for ground in [selected, cursor] {
-            *ground = written(between(Color::srgb(*ground), accent, IN_SELECTED));
-        }
         theme
     }
 }
@@ -65,7 +62,8 @@ mod tests {
     use super::*;
     use crate::{Behind, READABLE, STANDS_OUT, THEMES, VISIBLE, by_id, contrast};
 
-    const HARD: [(&str, [f32; 3]); 8] = [
+    /// Some that Windows offers, and some that are hard to write on.
+    const HARD: [(&str, [f32; 3]); 15] = [
         ("yellow", [1.0, 0.95, 0.0]),
         ("white", [1.0, 1.0, 1.0]),
         ("black", [0.0, 0.0, 0.0]),
@@ -74,6 +72,13 @@ mod tests {
         ("red", [1.0, 0.0, 0.0]),
         ("navy", [0.0, 0.0, 0.5]),
         ("the usual", [0.0, 0.47, 0.83]),
+        ("gold", [1.0, 0.73, 0.0]),
+        ("orange", [0.85, 0.23, 0.0]),
+        ("brick", [0.91, 0.07, 0.14]),
+        ("green", [0.06, 0.49, 0.06]),
+        ("violet", [0.36, 0.18, 0.57]),
+        ("orchid", [0.89, 0.0, 0.55]),
+        ("teal", [0.0, 0.72, 0.76]),
     ];
 
     fn pair() -> [&'static Theme; 2] {
@@ -117,6 +122,16 @@ mod tests {
             // The usual blue is much like what Windows makes of it for a light and a dark window.
             let blue = of(Some([0.0, 0.47, 0.83])).accent;
             assert!(crate::difference(blue, of(None).accent) < 0.06);
+        }
+    }
+
+    #[test]
+    fn a_bright_accent_keeps_its_colour() {
+        for theme in pair() {
+            for bright in [[1.0, 0.95, 0.0], [1.0, 0.73, 0.0]] {
+                let made = theme.with_accent(Some(bright)).colors().accent;
+                assert!(made.g > made.b * 2.0, "{} {made:?}", theme.id);
+            }
         }
     }
 
