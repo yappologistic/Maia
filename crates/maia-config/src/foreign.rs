@@ -2,7 +2,6 @@
 //! stays in the file, whatever else is written there.
 
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::read;
@@ -21,7 +20,7 @@ pub(crate) fn beside<T: Shared>(raw: &[u8], was: &T, chosen: &T) -> Option<Value
         // What was chosen here has to be read again, also when what it lies among cannot be.
         if was.get(name) != Some(own)
             && let Some(value) = all.get_mut(name)
-            && !is_read::<T>(name, value)
+            && !is_read::<T>(name, value, own)
         {
             value.clone_from(own);
         }
@@ -38,9 +37,12 @@ fn said<T: Serialize>(value: &T) -> Option<Value> {
     serde_json::from_slice(&serde_json::to_vec(value).ok()?).ok()
 }
 
-fn is_read<T: DeserializeOwned>(name: &str, value: &Value) -> bool {
+/// Whether `value` can be read under this name, or at least says `own` with what is not understood
+/// in it passed over.
+fn is_read<T: Shared>(name: &str, value: &Value, own: &Value) -> bool {
     let alone = Map::from_iter([(name.to_owned(), value.clone())]);
-    T::deserialize(Value::Object(alone)).is_ok()
+    T::deserialize(&alone).is_ok()
+        || said(&read::said::<T>(&alone)).is_some_and(|all| all.get(name) == Some(own))
 }
 
 fn over(raw: Value, was: &Value, now: Value) -> Value {
@@ -163,11 +165,12 @@ mod tests {
             mine.new_tab = NewTabShows::Custom("/a".into());
         });
         assert_eq!(all["show_ext"], mine.show_ext);
-        // The one value that nobody understands would take its neighbours with it.
+        // One value that nobody understands stays beside what is chosen under the same name.
         let text = r#"{"version":2,"show_ext":"often","source_views":{"markdown":"half"}}"#;
         let (_, all) = after::<Settings>("neighbours", text, |mine| mine.source_views.data = true);
         assert_eq!(all["source_views"]["data"], true);
         assert_eq!(all["show_ext"], "often", "nobody chose another");
+        assert_eq!(all["source_views"]["markdown"], "half", "nor here");
         let text = r#"{"views":{"/a":{"view":"Sphere"}},"bookmarks":["/a","/b"]}"#;
         let (_, all) = after::<Saved>("views", text, |mine| {
             let view = SavedView {
