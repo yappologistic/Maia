@@ -1,5 +1,6 @@
 //! What the engine can be asked to do.
 
+use std::cmp::Reverse;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -323,7 +324,12 @@ impl Task {
                     fs::File::create_new(part).map(drop)
                 });
             }
-            Self::Rename(plan) => drop(rename::run(work, plan)),
+            Self::Rename(plan) => {
+                // What is in a folder first, as its path is another one afterwards.
+                let mut inner_first = plan.clone();
+                inner_first.sort_by_key(|(from, _)| Reverse(from.components().count()));
+                rename::run(work, &inner_first);
+            }
             Self::Trash(paths) => {
                 let gone = small::throw_away(work, &mut work.trash.throwing(), paths);
                 lock(&state.ledger).gone = gone;

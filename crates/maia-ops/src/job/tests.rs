@@ -499,3 +499,24 @@ fn what_is_behind_a_link_that_goes_does_not_count_as_gone() {
     assert_eq!(outcome.problems.len(), 1);
     assert_eq!(f.tree(), ["box/", "box/a.txt: a"]);
 }
+
+#[test]
+fn a_folder_and_what_is_in_it_are_renamed_at_once() {
+    let f = Fixture::new("rename-both");
+    f.write("box/a.txt", "a");
+    let before = f.tree();
+    let plan = vec![
+        (f.path("box"), "bag".into()),
+        (f.path("box/a.txt"), "b.txt".into()),
+    ];
+    let mut stack = Stack::default();
+    f.done(Task::Rename(plan), &mut stack);
+    for _ in 0..2 {
+        assert_eq!(f.tree(), ["bag/", "bag/b.txt: a"]);
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+}
