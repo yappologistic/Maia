@@ -1,6 +1,6 @@
 //! Gives files new names, also names they take from each other.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,9 @@ fn line_from(start: usize, nexts: &[Option<usize>], looked_at: &mut [bool]) -> (
 ///
 /// Nothing is written over. A name that another file of the plan is about to give up is waited
 /// for; when names go round in a circle, one file waits under a hidden name for its own.
+///
+/// What is in a folder that should have got its name before, and did not, is left alone: at that
+/// path there may be another folder.
 pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf, PathBuf)> {
     let targets: Vec<PathBuf> = plan
         .iter()
@@ -57,6 +60,7 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
         .collect();
     let mut looked_at = vec![false; plan.len()];
     let mut done = vec![false; plan.len()];
+    let mut missed: HashSet<&Path> = HashSet::new();
     for start in 0..plan.len() {
         let (line, circle) = line_from(start, &nexts, &mut looked_at);
         let mut aside = None;
@@ -74,7 +78,9 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
             let (Some((from, name)), Some(to)) = (plan.get(index), targets.get(index)) else {
                 continue;
             };
+            let is_astray = from.ancestors().skip(1).any(|it| missed.contains(it));
             let renamed = match aside.take_if(|_| line.first() == Some(&index)) {
+                None if is_astray => Err(io::Error::other("the folder it is in kept its name")),
                 None => one(from, name),
                 Some((from, hidden)) => from_aside(&hidden, &from, name),
             };
@@ -84,7 +90,10 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
                         *done = from != to;
                     }
                 }
-                Err(error) => work.state.problem(from, &said(&error, name)),
+                Err(error) => {
+                    missed.insert(to);
+                    work.state.problem(from, &said(&error, name));
+                }
             }
             work.state.item_done();
         }

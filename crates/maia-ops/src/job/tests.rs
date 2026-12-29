@@ -501,6 +501,39 @@ fn what_is_behind_a_link_that_goes_does_not_count_as_gone() {
 }
 
 #[test]
+fn undo_of_a_name_leaves_another_folder_that_took_it_alone() {
+    let f = Fixture::new("rename-taken");
+    f.write("box/a.txt", "a");
+    let plan = vec![
+        (f.path("box"), "bag".into()),
+        (f.path("box/a.txt"), "b.txt".into()),
+    ];
+    let mut stack = Stack::default();
+    f.done(Task::Rename(plan), &mut stack);
+    f.write("box/b.txt", "somebody else's");
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 2, "{:?}", outcome.problems);
+    let as_it_was = ["bag/", "bag/b.txt: a", "box/", "box/b.txt: somebody else's"];
+    assert_eq!(f.tree(), as_it_was);
+}
+
+#[test]
+fn what_was_renamed_is_told_by_the_path_it_has_in_the_end() {
+    let f = Fixture::new("rename-made");
+    f.write("box/in/a.txt", "a");
+    f.write("c.txt", "c");
+    let plan = vec![
+        (f.path("box/in/a.txt"), "b.txt".into()),
+        (f.path("box"), "bag".into()),
+        (f.path("c.txt"), "d.txt".into()),
+        (f.path("box/in"), "out".into()),
+    ];
+    let outcome = f.run(Task::Rename(plan));
+    let made = ["bag", "d.txt", "bag/out", "bag/out/b.txt"];
+    assert_eq!(outcome.made, made.map(|name| f.path(name)));
+}
+
+#[test]
 fn a_folder_and_what_is_in_it_are_renamed_at_once() {
     let f = Fixture::new("rename-both");
     f.write("box/a.txt", "a");

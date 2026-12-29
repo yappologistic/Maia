@@ -1,6 +1,7 @@
 //! What the engine can be asked to do.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -411,8 +412,12 @@ impl Task {
             changed.came(path);
         }
         changed.tidy();
-        let landed = ledger.pairs.iter().map(|(_, to)| to);
-        let made: Vec<PathBuf> = landed.chain(&ledger.restored).cloned().collect();
+        let mut made = if moved {
+            in_the_end(&ledger.pairs)
+        } else {
+            ledger.pairs.iter().map(|(_, to)| to.clone()).collect()
+        };
+        made.extend(ledger.restored.iter().cloned());
         let change = self.kind(ledger).filter(|kind| kind.count() > 0);
         let change = change.map(|kind| Change {
             label: self.label().change(),
@@ -476,4 +481,34 @@ impl Task {
             }
         })
     }
+}
+
+/// Where all that went by `pairs`, one after the other, is in the end: a folder that got another
+/// name after what is in it took that along. Then what is in no other comes first.
+fn in_the_end(pairs: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
+    let turns: HashMap<&Path, (usize, &Path)> = pairs
+        .iter()
+        .enumerate()
+        .map(|(turn, (from, to))| (from.as_path(), (turn, to.as_path())))
+        .collect();
+    let mut is_nested = false;
+    let mut all: Vec<PathBuf> = Vec::with_capacity(pairs.len());
+    for (turn, (_, to)) in pairs.iter().enumerate() {
+        let mut path = to.clone();
+        // From the inside out: what is further out went later.
+        for folder in to.ancestors().skip(1) {
+            if let Some((later, went)) = turns.get(folder)
+                && *later > turn
+                && let Ok(rest) = path.strip_prefix(folder)
+            {
+                path = went.join(rest);
+                is_nested = true;
+            }
+        }
+        all.push(path);
+    }
+    if is_nested {
+        all.sort_by_key(|path| path.components().count());
+    }
+    all
 }
