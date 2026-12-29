@@ -8,7 +8,7 @@ use maia_fs::tags;
 use super::keep::Keeper;
 use super::stack::MOST;
 use super::*;
-use crate::fixture::{Fixture, read, until, write};
+use crate::fixture::{Fixture, read, tree, until, write};
 use crate::job::Task;
 use crate::job::clash::Conflict;
 use crate::transfer::Transfer;
@@ -630,4 +630,64 @@ fn a_folder_comes_back_before_what_left_it_earlier() {
     let outcome = f.run(Task::Restore(items));
     assert!(outcome.is_ok(), "{:?}", outcome.problems);
     assert_eq!(f.tree(), ["box/", "box/a.txt: a", "box/b.txt: b"]);
+}
+
+/// As in a list of what was found, where a file can come before the folder it is in. Another disk
+/// makes no difference to what comes of it.
+#[test]
+fn a_file_and_then_its_folder_move_to_another_disk_as_on_one() {
+    let f = Fixture::new("then-its-folder");
+    let mut places = vec![f.folder("to")];
+    places.extend(f.other_disk().map(|far| far.join("to")));
+    for to in places {
+        fs::create_dir_all(&to).unwrap();
+        f.write("box/a.txt", "a");
+        f.write("box/b.txt", "b");
+        f.write("box/in/c.txt", "c");
+        f.write("d.txt", "d");
+        let before = f.tree();
+        let names = ["box/in/c.txt", "d.txt", "box/a.txt", "box"];
+        let sources = names.map(|name| f.path(name)).to_vec();
+        let mut stack = Stack::default();
+        f.done(Task::Move(Transfer::new(sources, &to)), &mut stack);
+        for _ in 0..2 {
+            assert!(!f.path("box").exists() && !f.path("d.txt").exists());
+            let there = [
+                "a.txt: a",
+                "box/",
+                "box/b.txt: b",
+                "box/in/",
+                "c.txt: c",
+                "d.txt: d",
+            ];
+            assert_eq!(tree(&to), there);
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), before);
+            assert_eq!(tree(&to), [""; 0]);
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        }
+    }
+}
+
+#[test]
+fn two_folders_that_became_one_on_another_disk_come_back_as_two() {
+    let f = Fixture::new("two-far");
+    let Some(far) = f.other_disk() else {
+        return;
+    };
+    f.write("one/box/a.txt", "a");
+    f.write("two/box/b.txt", "b");
+    let before = f.tree();
+    let sources = vec![f.path("one/box"), f.path("two/box")];
+    let mut both = Transfer::new(sources, far.join("to"));
+    fs::create_dir(far.join("to")).unwrap();
+    both.otherwise = Conflict::Merge;
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    let outcome = f.undo(&mut stack);
+    assert_eq!(f.tree(), before, "{:?}", outcome.problems);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert!(!far.join("to/box").exists());
 }

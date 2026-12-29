@@ -471,9 +471,15 @@ fn the_original_stays_when_the_copy_may_not_be_on_the_other_disk() {
     assert_eq!(f.read("one.txt"), "one");
     // The copies are left too, and lists are told of them; there is nothing to undo.
     assert_eq!(read(&into.join("one.txt")), "one");
-    assert_eq!(outcome.changed.arrived, [into]);
+    assert_eq!(outcome.changed.arrived, std::slice::from_ref(&into));
     assert!(outcome.changed.gone.is_empty() && outcome.record.is_none());
     assert_eq!(f.trash.list().len(), 0);
+    // Nor does one go early because the folder it is in goes after it.
+    let sources = vec![f.path("trip/raw/1.raw"), f.path("trip")];
+    let outcome = f.run(Task::Move(Transfer::new(sources, &into)));
+    assert_eq!(outcome.problems.len(), 2, "{}", texts(&outcome));
+    assert_eq!(f.read("trip/raw/1.raw"), "raw");
+    assert!(outcome.changed.gone.is_empty() && outcome.record.is_none());
 }
 
 type Way = fn(Transfer) -> Task;

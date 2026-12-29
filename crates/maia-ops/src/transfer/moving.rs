@@ -1,8 +1,9 @@
 //! Moves one thing after the other to where it goes: a rename where the disk is the same, else a
 //! copy whose original goes only once the copy is on the other disk.
 
+use std::collections::HashSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use maia_base::folder::Names;
 
@@ -27,6 +28,8 @@ struct Later {
 pub(crate) struct Mover<'a> {
     work: &'a Work<'a>,
     later: Vec<Later>,
+    /// The folders that the originals of those are in, at any depth.
+    above: HashSet<PathBuf>,
     last: Option<Place>,
     /// For what goes to another disk, made when the first thing does.
     copier: Option<Copier<'a>>,
@@ -37,6 +40,7 @@ impl<'a> Mover<'a> {
         Self {
             work,
             later: Vec::new(),
+            above: HashSet::new(),
             last: None,
             copier: None,
         }
@@ -52,6 +56,7 @@ impl<'a> Mover<'a> {
         };
         let moved = from.and_then(|from| {
             self.last = Some(from.clone());
+            self.finish_below(&from.path());
             match self.rename(&from, target) {
                 Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
                     Ok(self.far(&from, target))
@@ -196,6 +201,11 @@ impl<'a> Mover<'a> {
         };
         let whole = landed.whole;
         if whole {
+            for folder in source.ancestors().skip(1) {
+                if !self.above.insert(folder.to_path_buf()) {
+                    break;
+                }
+            }
             self.later.push(Later {
                 source: from.clone(),
                 to,
@@ -210,14 +220,32 @@ impl<'a> Mover<'a> {
         whole
     }
 
+    /// Finishes what went out of the folder at `path`, which is about to go itself: else it would
+    /// go once more with that, and the folder would change while it is on its way.
+    fn finish_below(&mut self, path: &Path) {
+        if self.above.contains(path) {
+            let all = std::mem::take(&mut self.later);
+            let is_below = |later: &Later| later.source.path().starts_with(path);
+            let (below, others) = all.into_iter().partition(is_below);
+            self.later = others;
+            self.let_go(below);
+        }
+    }
+
+    /// Finishes all.
+    pub(crate) fn finish(mut self) {
+        let all = std::mem::take(&mut self.later);
+        self.let_go(all);
+    }
+
     /// Deletes the originals of what went to other disks, once the copies are on them and not only
     /// in memory: a write that fails late (a stick pulled out) must not find the original gone.
     ///
     /// Each disk is waited for once and not each item: a thousand photos on a stick are a
     /// thousand items.
-    pub(crate) fn finish(self) {
+    fn let_go(&self, all: Vec<Later>) {
         let mut flushed: Vec<(Option<u64>, Result<(), String>)> = Vec::new();
-        for later in self.later {
+        for later in all {
             // The first of each disk was open before anything was written there, so it is told of
             // every write that failed.
             let disk = later.to.folder().id().ok().map(|id| id.disk);
