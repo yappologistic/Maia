@@ -55,15 +55,34 @@ fn told(error: &NSError) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::time::{Duration, Instant};
+    use std::{fs, thread};
 
     use super::*;
-    use crate::tool::Tools;
+    use crate::tool::{Answer, Tools};
 
-    fn hdiutil(words: &[&str], last: &[&Path]) {
+    fn asked(words: &[&str], last: &[&Path]) -> Answer {
         let tool = Tools::system().tool("hdiutil").unwrap();
-        let answer = tool.args(words).args(last).run().unwrap();
+        tool.args(words).args(last).run().unwrap()
+    }
+
+    fn hdiutil(words: &[&str], last: &[&Path]) -> String {
+        let answer = asked(words, last);
         assert!(answer.ok(), "{}", answer.complaint);
+        String::from_utf8(answer.out).unwrap()
+    }
+
+    /// Takes `disk` out. The system looks at a new disk by itself, and it is busy for as long.
+    fn take_out(disk: &Path) {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let answer = asked(&["detach", "-force"], &[disk]);
+            if answer.ok() {
+                return;
+            }
+            assert!(Instant::now() < end, "{}", answer.complaint);
+            thread::sleep(Duration::from_millis(500));
+        }
     }
 
     /// With the Trash of this very computer, so only where that is thrown away afterwards.
@@ -79,7 +98,10 @@ mod tests {
             "create", "-size", "8m", "-fs", "MS-DOS", "-volname", "SMALL",
         ];
         hdiutil(&make, &[&image]);
-        hdiutil(&["attach", "-nobrowse", "-mountpoint"], &[&disk, &image]);
+        let attached = hdiutil(&["attach", "-nobrowse", "-mountpoint"], &[&disk, &image]);
+        // By its own name it is found also when only its folder is let go of.
+        let mut words = attached.split_whitespace();
+        let device = words.find(|word| word.starts_with("/dev/")).unwrap();
         let path = disk.join("precious.txt");
         fs::write(&path, "precious").unwrap();
         let gone = disk.join("not there");
@@ -96,10 +118,9 @@ mod tests {
                 path
             }
         };
-        let left = fs::read(&at);
-        hdiutil(&["detach", "-force"], &[&disk]);
-        assert_eq!(left.unwrap(), b"precious", "{}", at.display());
+        assert_eq!(fs::read(&at).unwrap(), b"precious", "{}", at.display());
         assert_eq!(missing.kind(), io::ErrorKind::NotFound, "{missing}");
+        take_out(Path::new(device));
         fs::remove_dir_all(folder).unwrap();
     }
 }
