@@ -96,21 +96,91 @@ fn while_it_is_off_nothing_is_different_whatever_the_desktop_says() {
     assert!((stage.app().zoom() - zoom).abs() < 0.001);
 }
 
+/// The next start of Maia, on what is in its files.
+fn restart(stage: &mut Stage) {
+    let around = stage.app().engines.around.clone();
+    *stage.app() = App::open(around, &[]);
+    stage.rest();
+}
+
+/// Presses the switch in Options.
+fn switch(stage: &mut Stage) {
+    finding(stage, "windows style");
+    let switch = stage.called("switch", "Windows style");
+    stage.click(&switch);
+    stage.press("escape");
+    stage.press("escape");
+}
+
 #[test]
-fn settings_from_a_system_that_has_it_do_no_harm_on_one_that_has_not() {
+fn settings_from_a_system_that_has_it_are_as_if_it_were_off_on_one_that_has_not() {
     if can::OWN_LOOK {
         return;
     }
     let mut stage = Stage::new(&["a.txt"]);
-    let own = look(&mut stage);
-    manner::play(true);
-    manner::turn(&mut stage.app().settings, true);
-    manner::play(false);
-    stage.app().settings_changed();
+    let config = stage.folder.path().join("config");
+    let file = config.join(Settings::FILE);
+    let mut before = Settings::default();
+    before.theme = "Nord".into();
+    before.follow_system_theme = false;
+    before.font_family = "Inter".into();
+    let mut there = before.clone();
+    manner::turn(&mut there, true);
+    let known = maia_config::Known::<Settings>::load(&config);
+    known.write(&config, &there, |all| all).unwrap();
+    let written = std::fs::read(&file).unwrap();
+
+    restart(&mut stage);
+    let settings = stage.app().settings.clone();
+    assert!(!settings.system_icons, "no icon theme of the desktop");
+    let shown = |it: &Settings| (it.theme.clone(), it.font_family.clone(), it.window_ground);
+    assert_eq!(shown(&settings), shown(&before));
     let now = look(&mut stage);
     assert_eq!(now.style, Style::Own);
-    assert_eq!(now.colors, own.colors, "the usual theme in the same shade");
+    assert_eq!(now.colors, maia_theme::by_id("Nord").colors());
     assert_eq!(works(&stage, Command::Copy), None);
+    finding(&mut stage, "colour theme");
+    assert!(stage.shows("Nord") && !stage.shows("Windows Dark"));
+    stage.press("escape");
+    stage.press("escape");
+    stage.pause();
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        written,
+        "nobody chose anything"
+    );
+
+    // What is chosen here is written, and nothing else.
+    stage.app().settings.show_hidden = true;
+    stage.app().settings.theme = "Dracula".into();
+    stage.app().keep_settings();
+    stage.comes_to("it is written", |_| Settings::load(&config).show_hidden);
+    stage.rest();
+    let now = Settings::load(&config);
+    assert!(now.windows_style && now.system_icons && now.font_family.is_empty());
+    assert_eq!(now.theme, "Dracula");
+    restart(&mut stage);
+    let settings = stage.app().settings.clone();
+    assert!(settings.show_hidden && !settings.system_icons);
+    let (theme, font) = (settings.theme.as_str(), settings.font_family.as_str());
+    assert_eq!((theme, font), ("Dracula", "Inter"));
+}
+
+#[test]
+fn a_theme_of_the_style_that_is_not_there_is_not_named() {
+    if can::OWN_LOOK {
+        return;
+    }
+    // As a file says that somebody wrote by hand, without what was there before.
+    let mut stage = Stage::new(&["a.txt"]);
+    let own = look(&mut stage);
+    stage.app().settings.windows_style = true;
+    stage.app().settings.theme = maia_theme::OF_WINDOWS.1.into();
+    stage.app().settings_changed();
+    assert_eq!(look(&mut stage), own, "the usual theme in the same shade");
+    finding(&mut stage, "colour theme");
+    assert!(stage.shows(maia_theme::following("", true).name));
+    assert!(!stage.shows("Windows Dark"));
 }
 
 #[test]
@@ -127,9 +197,7 @@ fn the_switch_gives_back_what_was_there_also_after_a_restart() {
     stage.app().settings_changed();
     let own = look(&mut stage);
 
-    finding(&mut stage, "windows style");
-    let switch = stage.called("switch", "Windows style");
-    stage.click(&switch);
+    switch(&mut stage);
     let on = stage.app().settings.clone();
     assert!(on.windows_style && on.system_icons && on.system_fonts && on.font_family.is_empty());
     assert_eq!(on.theme, maia_theme::OF_WINDOWS.1, "dark as the one before");
@@ -138,16 +206,57 @@ fn the_switch_gives_back_what_was_there_also_after_a_restart() {
     // The next start reads it from the disk.
     let config = stage.folder.path().join("config");
     stage.comes_to("it is written", |_| Settings::load(&config).windows_style);
-    let around = stage.app().engines.around.clone();
-    *stage.app() = App::open(around, &[]);
+    restart(&mut stage);
     assert_eq!(stage.app().settings, on);
     assert_eq!(look(&mut stage).style, Style::Windows);
-    stage.rest();
-    finding(&mut stage, "windows style");
-    let switch = stage.called("switch", "Windows style");
-    stage.click(&switch);
+    switch(&mut stage);
     assert_eq!(stage.app().settings, before);
     assert_eq!(look(&mut stage), own);
+}
+
+#[test]
+fn what_is_chosen_while_it_is_on_stays_when_it_is_turned_off() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let settings = &mut stage.app().settings;
+    settings.theme = "Nord".into();
+    settings.follow_system_theme = true;
+    settings.window_ground = WindowGround::Solid;
+    let before = settings.clone();
+    manner::play(true);
+    let now = |high_contrast| Appearance {
+        scheme: Some(Scheme::Dark),
+        accent: Some(BLUE),
+        high_contrast,
+        ..Appearance::default()
+    };
+    desktop(&mut stage, now(false));
+    // The strongest contrast comes and goes meanwhile, and changes no setting.
+    for is_strong in [false, true] {
+        switch(&mut stage);
+        desktop(&mut stage, now(is_strong));
+        stage.app().settings.font_family = "Inter".into();
+        stage.app().keep_theme(maia_theme::by_id("Day"));
+        assert!(!stage.app().settings.follow_system_theme, "it stays light");
+        stage.rest();
+        desktop(&mut stage, now(!is_strong));
+        desktop(&mut stage, now(false));
+        switch(&mut stage);
+        let mut there = before.clone();
+        there.font_family = "Inter".into();
+        there.theme = "Day".into();
+        there.follow_system_theme = false;
+        assert_eq!(stage.app().settings, there);
+        assert_eq!(look(&mut stage).colors, maia_theme::by_id("Day").colors());
+        stage.app().settings = before.clone();
+        stage.app().keep_settings();
+        // Nothing was chosen, so all of it goes back.
+        desktop(&mut stage, now(is_strong));
+        switch(&mut stage);
+        desktop(&mut stage, now(!is_strong));
+        switch(&mut stage);
+        assert_eq!(stage.app().settings, before);
+        desktop(&mut stage, now(false));
+    }
 }
 
 #[test]

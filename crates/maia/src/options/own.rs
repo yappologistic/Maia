@@ -16,6 +16,7 @@ use super::view::{control_of, field, shows, worded};
 use super::{Options, actions};
 use crate::app::App;
 use crate::dialog::News;
+use crate::manner;
 use crate::palette::Pick;
 use crate::place;
 use crate::start::VERSION;
@@ -262,7 +263,7 @@ fn turns(app: &App, at: usize, own: Own, label: &str, on: bool, off: bool) -> El
 
 /// Three colours of the theme before the button with its name.
 fn theme(app: &App, own: Own, at: usize) -> El {
-    let theme = maia_theme::by_id(&app.settings.theme);
+    let theme = manner::theme(maia_theme::by_id(&app.settings.theme));
     let colors = theme.colors();
     let of = [colors.accent, colors.code.string, colors.code.number];
     let dots = of.map(|color| dot(color, 8.0));

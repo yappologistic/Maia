@@ -37,10 +37,15 @@ What changes how a file is written:
 - A file with something in it that Maia cannot read is copied to `config.json.bak` before a new one is
   written, and Maia says so when it starts. Where no copy can be made the file
   stays as it is: Maia says so and goes on without writing.
-- `windows_style` in `config.json` is one switch for several settings. While it is on, `before_windows` has
-  what those were, and turning it off puts that back and leaves `before_windows` empty. Each of them can be
-  changed by itself meanwhile. A Maia that does not know the two leaves them in the file, and one that does
-  not know the themes `WindowsLight` and `WindowsDark` shows its usual one.
+- `windows_style` in `config.json` is one switch for several settings: the theme, the ground of the window,
+  the font, and the icons, fonts and signs of Windows. While it is on, `before_windows` has what those
+  were. Turning it off puts that back for each that is still as the switch set it, and leaves
+  `before_windows` empty. What a person chose meanwhile stays, whichever window they chose it in.
+- On a system without that style a file in which it is on is read as if it were off, with what
+  `before_windows` says. Nothing is written because of that. A choice made there for one of those settings
+  counts on both systems, and the style stays on where it can be had.
+- A Maia that does not know the two leaves them in the file, and one that does not know the themes
+  `WindowsLight` and `WindowsDark` shows its usual one.
 - The first start of 0.8 leaves `config.json` as it was beside the new one, as
   `config.json.before-0.8.0`. It is never written again and may be deleted.
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.

@@ -1,8 +1,10 @@
 //! The manner of Windows 11: where it can be had, and what belongs to it.
 //!
 //! It is one switch in Options. Turning it on chooses a theme, a ground for the window, the
-//! icons, the fonts and the signs of the system, and remembers what was there; see
-//! [`Settings::set_windows_style`]. The shapes are drawn by the shared parts, which ask the look.
+//! icons, the fonts and the signs of the system, and remembers what was there, which comes back when
+//! it is turned off; see [`Settings::set_windows_style`]. Settings that come from a system with the
+//! style to one without are read as if it were off, and go on saying what they said. The shapes are
+//! drawn by the shared parts, which ask the look.
 
 use maia_base::can;
 use maia_config::Settings;
@@ -59,11 +61,47 @@ pub fn is_had() -> bool {
     can::OWN_LOOK || is_played()
 }
 
+/// `theme`, or a plain one in the same shade where it belongs to this style and there is none.
+pub fn theme(theme: &'static Theme) -> &'static Theme {
+    if theme.takes_accent() && !is_had() {
+        maia_theme::following("", theme.is_dark())
+    } else {
+        theme
+    }
+}
+
 /// Turns it on or off in `settings`: the switch in Options.
 pub fn turn(settings: &mut Settings, on: bool) {
+    let theme = given(settings);
+    settings.set_windows_style(on, theme);
+}
+
+/// The theme that goes with it in place of the one in `settings`, as light or dark as that.
+fn given(settings: &Settings) -> &'static str {
     let (light, dark) = OF_WINDOWS;
-    let is_dark = maia_theme::by_id(&settings.theme).is_dark();
-    settings.set_windows_style(on, if is_dark { dark } else { light });
+    if maia_theme::by_id(&settings.theme).is_dark() {
+        dark
+    } else {
+        light
+    }
+}
+
+/// What a file of `settings` says on this system: it may come from one that has the style.
+pub fn read(settings: &Settings) -> Settings {
+    if is_had() {
+        settings.clone()
+    } else {
+        settings.without_windows(given(settings))
+    }
+}
+
+/// What is written for `settings`, which [`read`] made of `file` and a person has changed since.
+pub fn written(settings: &Settings, file: &Settings) -> Settings {
+    if is_had() {
+        settings.clone()
+    } else {
+        settings.with_windows_of(file, given(file))
+    }
 }
 
 /// Whether a test or a picture plays a system that has it. No release does.

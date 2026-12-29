@@ -372,7 +372,7 @@ const HIDDEN: &str = if can::DOTS_HIDE {
 /// All of them, in the order they stand.
 #[rustfmt::skip]
 pub static ALL: &[Opt] = &[
-    own_look(opt(Part::Look, "Style", "Windows style", "Shapes, colours, icons and font in the manner of Windows 11.", "fluent winui mica look design", Deed::Switch(|now| now.windows_style, manner::turn))),
+    own_look(opt(Part::Look, "Style", "Windows style", "Shapes, colours, icons and font in the manner of Windows 11. Off, what was there before is back.", "fluent winui mica look design", Deed::Switch(|now| now.windows_style, manner::turn))),
     own_look(below(|now| now.windows_style, opt(Part::Look, "Style", "Command bar", "New, cut, copy, paste, rename and delete below the path.", "toolbar buttons ribbon", switch!(command_bar)))),
     opt(Part::Look, "Theme", "Colour theme", "The colours of the window.", "color scheme dark light", Deed::Own(Own::Theme)),
     opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", switch!(follow_system_theme)),

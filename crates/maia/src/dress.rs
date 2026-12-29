@@ -144,11 +144,7 @@ fn theme(settings: &Settings, dark: bool) -> &'static Theme {
     } else {
         maia_theme::by_id(&settings.theme)
     };
-    if theme.takes_accent() && !manner::is_had() {
-        // Settings that came from another system: a plain one in the same shade.
-        return maia_theme::following("", theme.is_dark());
-    }
-    theme
+    manner::theme(theme)
 }
 
 /// How the window looks with `settings` on a desktop that is `dark` or not.

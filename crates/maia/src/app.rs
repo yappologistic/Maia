@@ -24,7 +24,7 @@ use crate::inspect::Inspect;
 use crate::jobs::Jobs;
 use crate::keep::{self, Keep, Placed};
 use crate::later::Later;
-use crate::manner::Told;
+use crate::manner::{self, Told};
 use crate::notice::Notices;
 use crate::options::Part;
 use crate::page::Pages;
@@ -141,7 +141,8 @@ impl App {
     /// A window on `places`, or on what the last one had when there are none.
     pub fn open(around: Surroundings, places: &[PathBuf]) -> Self {
         let files = keep::Files::load(&around);
-        let (settings, saved) = (files.settings.value.clone(), files.saved.value.clone());
+        let settings = manner::read(&files.settings.value);
+        let saved = files.saved.value.clone();
         let damage = files.damage();
         let session = Session::load(&around.state);
         let engines = Engines::new(around);
