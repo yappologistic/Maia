@@ -63,8 +63,15 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
     let mut missed: HashSet<&Path> = HashSet::new();
     for start in 0..plan.len() {
         let (line, circle) = line_from(start, &nexts, &mut looked_at);
+        let first = line.first().and_then(|&first| plan.get(first));
+        // Those of a line are all in one folder.
+        let is_astray =
+            first.is_some_and(|(from, _)| from.ancestors().skip(1).any(|it| missed.contains(it)));
         let mut aside = None;
-        if circle && let Some((from, _)) = line.first().and_then(|&first| plan.get(first)) {
+        if circle
+            && !is_astray
+            && let Some((from, _)) = first
+        {
             let moved = Place::new(from).and_then(|from| {
                 let hidden = from.part_for(from.name());
                 from.move_to(&hidden).map(|()| (from, hidden))
@@ -78,7 +85,6 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
             let (Some((from, name)), Some(to)) = (plan.get(index), targets.get(index)) else {
                 continue;
             };
-            let is_astray = from.ancestors().skip(1).any(|it| missed.contains(it));
             let renamed = match aside.take_if(|_| line.first() == Some(&index)) {
                 None if is_astray => Err(io::Error::other("the folder it is in kept its name")),
                 None => one(from, name),

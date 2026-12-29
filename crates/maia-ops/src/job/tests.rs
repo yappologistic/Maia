@@ -518,6 +518,38 @@ fn undo_of_a_name_leaves_another_folder_that_took_it_alone() {
 }
 
 #[test]
+fn undo_of_swapped_names_leaves_another_folder_alone_too() {
+    let f = Fixture::new("rename-taken-swap");
+    f.write("box/a", "1");
+    f.write("box/b", "2");
+    let plan = vec![
+        (f.path("box/a"), "b".into()),
+        (f.path("box/b"), "a".into()),
+        (f.path("box"), "bag".into()),
+    ];
+    let before = f.tree();
+    let mut stack = Stack::default();
+    f.done(Task::Rename(plan), &mut stack);
+    // One of the two is not there, so that nothing is in the way of the other.
+    f.write("box/a", "somebody else's");
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 3, "{:?}", outcome.problems);
+    let as_it_was = [
+        "bag/",
+        "bag/a: 2",
+        "bag/b: 1",
+        "box/",
+        "box/a: somebody else's",
+    ];
+    assert_eq!(f.tree(), as_it_was);
+    // It can still be taken back once that folder is gone.
+    fs::remove_dir_all(f.path("box")).unwrap();
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
 fn what_was_renamed_is_told_by_the_path_it_has_in_the_end() {
     let f = Fixture::new("rename-made");
     f.write("box/in/a.txt", "a");
