@@ -543,3 +543,17 @@ fn a_copy_and_what_came_into_it_are_taken_back() {
     assert!(outcome.is_ok(), "{:?}", outcome.problems);
     assert_eq!(f.tree(), after);
 }
+
+#[test]
+fn a_folder_comes_back_before_what_left_it_earlier() {
+    let f = Fixture::new("inner-first");
+    f.write("box/a.txt", "a");
+    f.write("box/b.txt", "b");
+    assert!(f.run(Task::Trash(vec![f.path("box/a.txt")])).is_ok());
+    assert!(f.run(Task::Trash(vec![f.path("box")])).is_ok());
+    let mut items = f.trash.list();
+    items.sort_by_key(|item| std::cmp::Reverse(item.original.clone()));
+    let outcome = f.run(Task::Restore(items));
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), ["box/", "box/a.txt: a", "box/b.txt: b"]);
+}
