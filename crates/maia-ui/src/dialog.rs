@@ -27,9 +27,9 @@ const BUTTON: f32 = 88.0;
 /// The most a dialog takes for a list, however long that is.
 const LONG: f32 = 600.0;
 
-/// `panel` as a sheet over the whole window, shaded. The top edge of everything
-/// that opens is at the same place and stays there: a panel grows and shrinks at its foot, and one
-/// that takes the place of another starts where that one did.
+/// `panel` as a sheet over the whole window, shaded. The top edge of everything that opens is at
+/// the same place and stays there: a panel grows and shrinks at its foot, and one that takes the
+/// place of another starts where that one did.
 pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
@@ -276,7 +276,13 @@ fn foot(look: &Look, buttons: Vec<El>) -> Option<El> {
         // their own.
         let row = if look.is_windows() {
             let round = look.corner(style::SHEET);
-            let buttons = buttons.into_iter().map(|button| button.min_w(BUTTON));
+            let buttons = buttons.into_iter().map(|part| {
+                // Every button has a label. What parts them has none, nor have words beside them.
+                match part.label_ref() {
+                    Some(_) => part.min_w(BUTTON),
+                    None => part,
+                }
+            });
             row.children(buttons)
                 .fill(look.colors.desk)
                 .corners([0.0, 0.0, round, round])

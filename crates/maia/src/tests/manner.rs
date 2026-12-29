@@ -260,6 +260,16 @@ fn the_switch_and_the_themes_are_only_shown_where_they_belong() {
 }
 
 #[test]
+fn the_buttons_of_a_foot_stand_beside_each_other_as_long_as_they_have_room() {
+    let mut stage = styled((420.0, 700.0), &["a.txt"]);
+    stage.run(Command::ChooseTheme);
+    let [no, yes] = ["themes/no", "themes/yes"].map(|key| stage.rect(key));
+    assert_eq!(no[1], yes[1], "{no:?} {yes:?}");
+    // They are still as wide as buttons of Windows are.
+    assert!(no[2] >= 88.0 - 0.1, "{no:?}");
+}
+
+#[test]
 fn another_accent_and_more_contrast_are_followed_at_once() {
     let mut stage = styled(WIDE, &["a.txt"]);
     let blue = look(&mut stage);
