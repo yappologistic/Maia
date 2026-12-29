@@ -21,8 +21,8 @@ const BUDGET: usize = 32 << 20;
 const MOST: usize = 4096;
 /// Icons waiting to be drawn. More are asked for again on the next frame.
 const MOST_WAITING: usize = 1024;
-/// After how long the system is asked again for an icon that it did not give. It may have been
-/// busy. Not without end: what hangs in it takes a thread for good.
+/// How old it has to be that the system gave no icon for it to be asked again when that is drawn
+/// next. It may have been busy. Not without end: what hangs in it takes a thread for good.
 const AGAIN: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(30)];
 /// The largest side.
 const LARGEST: u32 = 512;

@@ -36,8 +36,9 @@ use super::pictures::{Bitmap, Picture, aside};
 use super::{places, wide};
 use crate::work::Cancel;
 
-/// Threads that may ask at once. What hangs takes one for good.
-const MOST_ASKING: usize = 4;
+/// Threads that may ask at once. What hangs takes one for good with every try, and is tried three
+/// times.
+const MOST_ASKING: usize = 12;
 /// How long an icon may take. Something else is shown when it takes longer.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// Between two tries for the same.
