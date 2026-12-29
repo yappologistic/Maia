@@ -92,3 +92,16 @@ fn a_menu_beside_a_menu_lies_over_its_edge_in_the_manner_of_windows() {
     assert!((3.0..8.0).contains(&over), "{over}");
     assert!(aside(Stage::sized(WIDE, &FILES)) >= 0.0);
 }
+
+#[test]
+fn the_buttons_below_a_text_do_not_touch_the_edges_of_their_line() {
+    let mut stage = styled(WIDE, &FILES);
+    stage.choose("one.txt");
+    stage.press("shift f4");
+    let save = stage.rect("save");
+    let least = 24.0 - 0.1;
+    assert!(
+        save[3] >= least && save[3] <= maia_ui::style::FOOT - 4.0,
+        "{save:?}"
+    );
+}

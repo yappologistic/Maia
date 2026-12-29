@@ -434,6 +434,15 @@ impl Show for Editing {
                 app.save_edit(id);
             })
             .el();
+        // In a line as high as they are they would touch its edges, which a ground shows.
+        let low = |button: El| {
+            if look.is_windows() {
+                button.h(24.0)
+            } else {
+                button
+            }
+        };
+        let (close, save) = (low(close), low(save));
         vec![
             rune::row()
                 .grow(1.0)
