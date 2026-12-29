@@ -10,7 +10,9 @@ use maia_base::work::Cancel;
 use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
 use super::*;
-use crate::copy::tests::{COPIED, SPOILED, STUCK, UNFLUSHED, UNREADABLE, VANISHING};
+use crate::copy::tests::{
+    COPIED, SPOILED, STUCK, UNFLUSHED, UNFLUSHED_ONCE, UNREADABLE, VANISHING,
+};
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
 use crate::fixture::{Fixture, REFUSED, read, tree, until, write};
@@ -479,6 +481,28 @@ fn the_original_stays_when_the_copy_may_not_be_on_the_other_disk() {
     let outcome = f.run(Task::Move(Transfer::new(sources, &into)));
     assert_eq!(outcome.problems.len(), 2, "{}", texts(&outcome));
     assert_eq!(f.read("trip/raw/1.raw"), "raw");
+    assert!(outcome.changed.gone.is_empty() && outcome.record.is_none());
+}
+
+#[test]
+fn a_write_that_failed_keeps_all_originals_though_the_disk_says_it_only_once() {
+    let f = Fixture::new("unflushed-once");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    let into = far.join(UNFLUSHED_ONCE);
+    fs::create_dir(&into).unwrap();
+    f.write("one.txt", "one");
+    f.write("box/a.txt", "a");
+    f.write("box/b.txt", "b");
+    // The second is finished before the folder it is in goes, and is told of what failed. That
+    // may well have been the first.
+    let sources = vec![f.path("one.txt"), f.path("box/a.txt"), f.path("box")];
+    let outcome = f.run(Task::Move(Transfer::new(sources, &into)));
+    assert_eq!(outcome.problems.len(), 3, "{}", texts(&outcome));
+    assert_eq!(f.read("one.txt"), "one");
+    assert_eq!(f.read("box/a.txt"), "a");
+    assert_eq!(f.read("box/b.txt"), "b");
     assert!(outcome.changed.gone.is_empty() && outcome.record.is_none());
 }
 

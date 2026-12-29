@@ -33,6 +33,9 @@ pub(crate) struct Mover<'a> {
     last: Option<Place>,
     /// For what goes to another disk, made when the first thing does.
     copier: Option<Copier<'a>>,
+    /// The disks that did not take all that was written to them, and what to say of it. A disk says
+    /// that only once, of whichever file it was: from then on no original goes for a copy there.
+    failed: Vec<(Option<u64>, String)>,
 }
 
 impl<'a> Mover<'a> {
@@ -43,6 +46,7 @@ impl<'a> Mover<'a> {
             above: HashSet::new(),
             last: None,
             copier: None,
+            failed: Vec::new(),
         }
     }
 
@@ -238,36 +242,38 @@ impl<'a> Mover<'a> {
         self.let_go(all);
     }
 
+    /// What went wrong on `disk` before. One that does not say which it is may be any of them.
+    fn failure(&self, disk: Option<u64>) -> Option<&str> {
+        let is_it = |known: Option<u64>| known.is_none() || disk.is_none() || known == disk;
+        let failed = self.failed.iter().find(|(known, _)| is_it(*known));
+        failed.map(|(_, error)| error.as_str())
+    }
+
     /// Deletes the originals of what went to other disks, once the copies are on them and not only
     /// in memory: a write that fails late (a stick pulled out) must not find the original gone.
     ///
     /// Each disk is waited for once and not each item: a thousand photos on a stick are a
     /// thousand items.
-    fn let_go(&self, all: Vec<Later>) {
-        let mut flushed: Vec<(Option<u64>, Result<(), String>)> = Vec::new();
+    fn let_go(&mut self, all: Vec<Later>) {
+        // Only for these: what is copied later has to be waited for again.
+        let mut safe: Vec<u64> = Vec::new();
         for later in all {
             // The first of each disk was open before anything was written there, so it is told of
             // every write that failed.
             let disk = later.to.folder().id().ok().map(|id| id.disk);
-            // One that does not say which it is may be another one each time.
-            let known = flushed
-                .iter()
-                .find(|(known, _)| disk.is_some() && *known == disk);
-            let safe = if let Some((_, safe)) = known {
-                safe.clone()
-            } else {
+            if self.failure(disk).is_none() && !disk.is_some_and(|disk| safe.contains(&disk)) {
                 self.work.state.settling();
-                let safe = flush(&later.to).map_err(|error| {
-                    let error = maia_base::say::error(&error);
-                    format!(
-                        "the copy may not be on the disk yet, so the original was kept: {error}"
-                    )
-                });
-                flushed.push((disk, safe.clone()));
-                safe
-            };
+                match flush(&later.to) {
+                    // One that does not say which it is may be another one each time.
+                    Ok(()) => safe.extend(disk),
+                    Err(error) => self.failed.push((disk, maia_base::say::error(&error))),
+                }
+            }
             let source = later.source.path();
-            if let Err(text) = safe {
+            if let Some(error) = self.failure(disk) {
+                let text = format!(
+                    "the copy may not be on the disk yet, so the original was kept: {error}"
+                );
                 self.work.state.problem(&source, &io::Error::other(text));
                 later.landed.leave_both(self.work);
                 continue;
@@ -292,6 +298,15 @@ fn flush(to: &Place) -> io::Result<()> {
         .any(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED))
     {
         return Err(io::Error::other("it was pulled out"));
+    }
+    #[cfg(test)]
+    if let Some(folder) = to
+        .path()
+        .ancestors()
+        .find(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED_ONCE))
+        && std::fs::create_dir(folder.join("told")).is_ok()
+    {
+        return Err(io::Error::other("a write failed"));
     }
     to.folder().flush()
 }

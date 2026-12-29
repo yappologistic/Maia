@@ -28,6 +28,8 @@ pub(crate) const ELSEWHERE: &str = "elsewhere";
 
 /// What goes into a folder named so is copied, but never known to be on its disk.
 pub(crate) const UNFLUSHED: &str = "unflushed";
+/// A folder on a disk that says once that a write failed, as Linux does, and then that all is well.
+pub(crate) const UNFLUSHED_ONCE: &str = "unflushed once";
 
 /// Every file that was copied, and whether its copy was to be on the disk before it counts.
 pub(crate) static COPIED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
