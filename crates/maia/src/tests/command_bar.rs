@@ -1,6 +1,7 @@
 //! The command bar of the style of Windows: it does what it says, in the panel that it is in, and
 //! asks what the same commands ask elsewhere.
 
+use maia_base::can;
 use maia_config::Command;
 use maia_desktop::appearance::Scheme;
 
@@ -232,6 +233,10 @@ fn in_the_trash(count: usize) -> Stage {
 
 #[test]
 fn in_the_trash_the_bar_has_what_can_be_done_there() {
+    // Where it can't be listed, the system shows it.
+    if !can::TRASH {
+        return;
+    }
     let mut stage = in_the_trash(2);
     let of_folders = [
         Command::Cut,
@@ -270,6 +275,10 @@ fn in_the_trash_the_bar_has_what_can_be_done_there() {
 
 #[test]
 fn nothing_in_the_trash_goes_for_good_without_a_question() {
+    // Where it can't be listed, the system shows it.
+    if !can::TRASH {
+        return;
+    }
     for (command, goes) in [(Command::DeletePermanent, 1), (Command::EmptyTrash, 3)] {
         let mut stage = in_the_trash(3);
         let one = stage.names()[0].clone();
