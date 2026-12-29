@@ -12,6 +12,11 @@ impl Tab {
         !self.page_has_keys() || self.page.as_ref().is_some_and(|page| page.shows_choice())
     }
 
+    /// Whether anything is chosen, or the keyboard is at something, where it can be seen.
+    pub fn has_targets(&self) -> bool {
+        self.shows_choice() && (!self.choice.marks.is_empty() || self.choice.cursor.is_some())
+    }
+
     /// The numbers of the items that are chosen, or of the one the keyboard is at, in the order
     /// they are listed.
     pub fn meant(&self) -> Vec<u32> {

@@ -32,12 +32,20 @@ pub fn switch<S: 'static>(
     set: impl Fn(&mut S, bool, &mut Tx) + 'static,
 ) -> El {
     let c = &look.colors;
-    let (width, height, inset) = (34.0, 20.0, 2.0);
+    let is_windows = look.is_windows();
+    // That of Windows is longer, with a small knob in it.
+    let (width, height, inset) = if is_windows {
+        (38.0, 19.0, 4.0)
+    } else {
+        (34.0, 20.0, 2.0)
+    };
     // A little higher than it looks, so that it is hit.
-    let over = 2.0;
+    let over = (24.0 - height) / 2.0;
     let side = height - 2.0 * inset;
     // On a dark ground a knob darker than its track looks like a hole.
     let (ground, knob) = match (on, c.dark) {
+        (true, _) if is_windows => (c.accent, c.on_accent),
+        (false, _) if is_windows => (c.ink.alpha(0.03), c.quiet),
         (true, true) => (c.accent, c.sheet),
         (true, false) => (c.accent, c.on_accent),
         (false, false) => (c.faint.mix(c.sheet, 0.35), c.sheet),
@@ -52,13 +60,25 @@ pub fn switch<S: 'static>(
         )
         .size(side, side)
         .radius(look.corner(side * 0.5))
-        .fill(knob)
-        .shadow(1.0, 2.0, c.shadow.alpha(0.25));
+        .fill(knob);
+    let knob = if is_windows {
+        knob
+    } else {
+        knob.shadow(1.0, 2.0, c.shadow.alpha(0.25))
+    };
     let track = rune::el()
         .pin(Some(0.0), Some(over), None, None)
         .size(width, height)
         .radius(look.corner(height * 0.5))
         .fill(ground);
+    let track = match (is_windows, on) {
+        (false, _) => track,
+        (true, true) => {
+            let [hover, _] = look.touched(ground).unwrap_or([ground; 2]);
+            track.group_fill(hover)
+        }
+        (true, false) => track.border(1.0, c.quiet).group_fill(c.ink.alpha(0.08)),
+    };
     let whole = rune::el()
         .key(key.into())
         .size(width, height + 2.0 * over)
@@ -66,7 +86,13 @@ pub fn switch<S: 'static>(
         .role("switch")
         .label(label)
         .checked(on);
-    look.answers(whole, None)
+    let whole = if is_windows {
+        // The track answers in place of what is around it.
+        look.takes_keys(whole).hover_group()
+    } else {
+        look.answers(whole, None)
+    };
+    whole
         .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
         .child(track)
         .child(knob)
@@ -154,7 +180,7 @@ impl<'a> Segments<'a> {
         let c = &look.colors;
         let on = place == self.at;
         let text = rune::text(name.to_owned())
-            .font(style::LABEL)
+            .font(look.label())
             .color(if on { c.ink } else { c.quiet })
             .nowrap()
             .truncate();
@@ -185,6 +211,9 @@ impl<'a> Segments<'a> {
         } else {
             c.sheet
         };
+        if look.is_windows() {
+            return look.standing(look.answers(one, Some(look.raised_choice())));
+        }
         look.answers(one, Some(ground))
             .shadow(1.0, 2.0, c.shadow.alpha(0.2))
     }
@@ -192,6 +221,9 @@ impl<'a> Segments<'a> {
 
 /// The layer that the lists of [`Select`] open in. The window's root element has it.
 pub const LISTS: &str = "lists";
+
+/// How high a choice in such a list is.
+const CHOICE: f32 = 28.0;
 
 /// One of many, in a list that opens under the field.
 pub struct Select<'a> {
@@ -309,7 +341,7 @@ impl<'a> Select<'a> {
             .expanded(self.open)
             .child(line(now, style::TEXT, c.ink).grow(1.0))
             .child(rune::icon(&icons::CHEVRON_DOWN, 14.0).color(c.quiet));
-        look.answers(field, Some(c.field))
+        look.standing(look.answers(field, Some(look.standard())))
     }
 
     /// The choice at `place` in the list.
@@ -317,15 +349,19 @@ impl<'a> Select<'a> {
         let look = self.look;
         let c = &look.colors;
         let on = self.at == Some(place);
-        let sign = if on {
-            rune::icon(&icons::CHECK, 14.0).color(c.accent_text)
+        // The bar at its edge says the same in the manner of Windows.
+        let sign = if look.is_windows() {
+            None
+        } else if on {
+            Some(rune::icon(&icons::CHECK, 14.0).color(c.accent_text))
         } else {
-            rune::el().size(14.0, 14.0)
+            Some(rune::el().size(14.0, 14.0))
         };
+        let bar = look.accent_bar().filter(|_| on);
         let row = rune::row()
             .key(format!("{}/{place}", self.key))
             .w_full()
-            .h(28.0)
+            .h(CHOICE)
             .px(8.0)
             .gap(8.0)
             .items_center()
@@ -334,11 +370,12 @@ impl<'a> Select<'a> {
             .label(name.to_owned())
             .checked(on)
             .focus_selected(on)
-            .child(sign)
+            .children(sign)
+            .children(bar)
             .child(line(name.to_owned(), style::TEXT, c.ink).grow(1.0));
         let row = look
             .answers(row, on.then_some(c.field))
-            .focus_ring(2.0, -2.0, c.accent);
+            .focus_ring(2.0, -2.0, look.ring());
         if on { row.autofocus() } else { row }
     }
 }

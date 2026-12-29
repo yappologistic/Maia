@@ -144,6 +144,7 @@ well on a system is not on screen there:
 | Opening folders for other programs | when you turn it on | no | when you turn it on |
 | A window that lets something through | Mica, Mica Alt and Acrylic, on Windows 11 from 22H2 on | no | blurred, on a Wayland desktop that can do it |
 | Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | no | icons, from the theme of the desktop |
+| The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | no | no |
 | Updating itself | yes, when the installer put it there; else it shows where the new version is | it shows where the new version is | yes |
 
 The window is solid until something else is chosen in Options > Appearance > *Window background*. Lists, menus and

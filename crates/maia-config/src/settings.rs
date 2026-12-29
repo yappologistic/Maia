@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use maia_fs::mounts::DriveKind;
 use serde::{Deserialize, Serialize};
 
+use crate::before::Before;
 use crate::read;
 use crate::shared::{Known, Shared};
 
@@ -257,6 +258,12 @@ pub struct Settings {
     pub system_fonts: bool,
     /// The signs on buttons that the system's own programs have.
     pub system_signs: bool,
+    /// The parts in the manner of Windows 11. It is turned by [`Settings::set_windows_style`].
+    pub windows_style: bool,
+    /// The bar with what can be done to files, in that manner.
+    pub command_bar: bool,
+    /// What was chosen before that manner was, to go back to.
+    pub before_windows: Option<Before>,
     /// Options and the palette without the line that explains each.
     pub compact_lists: bool,
     /// The font of code; empty for the one Maia comes with.
@@ -367,6 +374,9 @@ impl Default for Settings {
             system_icons: false,
             system_fonts: false,
             system_signs: false,
+            windows_style: false,
+            command_bar: true,
+            before_windows: None,
             compact_lists: false,
             inspector_font: String::new(),
             thumbnails: ThumbMode::LocalDisks,
@@ -418,6 +428,10 @@ impl Shared for Settings {
 
     fn sound(self) -> Self {
         self.brought_up_to_date()
+    }
+
+    fn of_both(self, base: &Self, mine: &Self, theirs: &Self) -> Self {
+        self.with_choices_of(base, mine, theirs)
     }
 
     /// Without a folder that is no text, which JSON cannot hold. It would keep every other setting

@@ -156,7 +156,11 @@ fn main(app: &App, now: &Now, show: &dyn Show, at: Place) -> El {
         rune::row()
             .size(room[0], room[1])
             .child(shown([left, room[1]]))
-            .child(rune::el().size(1.0, room[1]).fill(app.look.colors.line))
+            .child(
+                rune::el()
+                    .size(app.look.hair(), room[1])
+                    .fill(app.look.colors.line),
+            )
             .child(rune::col().size(FACTS, room[1]).child(known.h(high)))
     } else if has_facts && room[1] > 230.0 {
         let (known, high) = facts(app, now, sized([room[0], room[1] * 0.44]));

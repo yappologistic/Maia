@@ -198,7 +198,7 @@ impl Naming {
                 .role("textbox")
                 .label("All names, typed into together")
                 .focusable(true)
-                .focus_ring(2.0, 0.0, look.colors.accent)
+                .focus_ring(2.0, 0.0, look.ring())
                 .autofocus(),
         }
     }

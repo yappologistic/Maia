@@ -5,12 +5,13 @@ use std::sync::mpsc::Receiver;
 
 use maia_base::can;
 use maia_config::Settings;
-use maia_desktop::appearance::Scheme;
+use maia_desktop::appearance::{Scheme, Watch};
 use maia_theme::{Behind, Theme};
 use maia_ui::{Look, segoe};
 use rune::Tx;
 
 use crate::app::App;
+use crate::manner::{self, Told};
 
 /// The fonts for words and for code that come with Maia.
 pub const FAMILIES: (&str, &str) = ("Google Sans Flex", "JetBrains Mono");
@@ -62,7 +63,8 @@ impl App {
 
     /// How the window looks in `theme`, on the ground it has now.
     pub(crate) fn dressed(&self, theme: &Theme) -> Look {
-        dress_in(&self.settings, theme, self.ground.behind(&self.settings))
+        let behind = self.ground.behind(&self.settings);
+        dress_in(&self.settings, theme, behind, self.told)
     }
 
     /// The desktop is dark, or light. True when the window was not.
@@ -114,36 +116,50 @@ impl App {
     }
 
     pub(crate) fn poll_appearance(&mut self) -> bool {
-        let scheme = self.engines.appearance.as_ref().map(|it| it.get().scheme);
-        scheme.is_some_and(|scheme| self.desktop_is(scheme == Some(Scheme::Dark)))
+        let Some(now) = self.engines.appearance.as_ref().map(Watch::get) else {
+            return false;
+        };
+        let told = Told::of(&now);
+        let is_followed = self.settings.windows_style || self.theme().takes_accent();
+        let is_new = std::mem::replace(&mut self.told, told) != told && is_followed;
+        if self.desktop_is(now.scheme == Some(Scheme::Dark)) {
+            return true;
+        }
+        if is_new {
+            self.look = Rc::new(self.dressed(self.theme()));
+        }
+        is_new
     }
 
     /// How much larger than usual the window is drawn.
     pub fn zoom(&self) -> f32 {
         // The size of the font as people set it: 12 is as drawn.
-        (self.settings.font_size / 12.0).clamp(0.6, 2.5)
+        (self.settings.font_size / 12.0).clamp(0.6, 2.5) * self.look.style.scale()
     }
 }
 
 fn theme(settings: &Settings, dark: bool) -> &'static Theme {
-    if settings.follow_system_theme {
+    let theme = if settings.follow_system_theme {
         maia_theme::following(&settings.theme, dark)
     } else {
         maia_theme::by_id(&settings.theme)
-    }
+    };
+    manner::theme(theme)
 }
 
 /// How the window looks with `settings` on a desktop that is `dark` or not.
 pub fn dress(settings: &Settings, dark: bool) -> Look {
-    dress_in(settings, theme(settings, dark), None)
+    dress_in(settings, theme(settings, dark), None, Told::default())
 }
 
-fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>) -> Look {
+fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>, told: Told) -> Look {
+    let theme = told.dress(theme);
     let mut colors = behind.map_or_else(|| theme.colors(), |(it, own)| theme.over(it, own));
     if !settings.syntax_theme {
         colors.code = theme.plain_code();
     }
     Look {
+        style: told.style(settings, &colors),
         round: settings.round_corners,
         still: !settings.animations,
         tooltips: settings.tooltips,

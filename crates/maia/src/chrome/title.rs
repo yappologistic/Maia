@@ -111,6 +111,6 @@ fn search(app: &App, look: &Look) -> El {
         );
     let keys = keys::caps(&app.keymap, Command::GoTo);
     let row = look.told(row, "Go to a place or run a command", &keys);
-    look.answers(row, Some(c.sheet))
+    look.standing(look.answers(row, Some(c.sheet)))
         .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::GoTo, tx))
 }

@@ -2,9 +2,10 @@
 
 use maia_config::Command;
 use maia_fs::look::SaveScope;
-use maia_ui::{IconButton, TextField, icons, style};
+use maia_ui::{IconButton, TextField, icons};
 use rune::{El, Icon, Tx};
 
+use super::commands::{has_commands, tools_high};
 use super::path::{crumbs, least};
 use crate::app::App;
 use crate::find::{filter_buttons, filter_note, filter_spans};
@@ -48,8 +49,9 @@ struct Fit {
 
 impl Fit {
     /// The parts of a bar that is `wide`, whose path wants `least` for its last folder. A page
-    /// shows no list to filter, to look at in another way or to preview.
-    fn new(wide: f32, least: f32, is_list: bool, filters: bool) -> Self {
+    /// shows no list to filter, to look at in another way or to preview, and the list has the
+    /// button for the second of these only where nothing else has it.
+    fn new(wide: f32, least: f32, [is_list, has_view]: [bool; 2], filters: bool) -> Self {
         let (is_narrow, is_roomy) = (wide < NARROW, wide >= TIGHT);
         let is_tiny = wide < TINY;
         let mut fit = Self {
@@ -57,7 +59,7 @@ impl Fit {
             forward: is_roomy,
             up: !is_tiny,
             filter: None,
-            view: is_list && !is_tiny,
+            view: has_view && !is_tiny,
             beside: is_list && is_roomy,
         };
         if is_list && filters && is_narrow {
@@ -99,7 +101,9 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
-    let fit = Fit::new(rect.w, least(app, panel), is_list, filters);
+    // The command bar has the button of the views, too.
+    let has_view = is_list && !has_commands(app, panel, rect);
+    let fit = Fit::new(rect.w, least(app, panel), [is_list, has_view], filters);
     let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
     let up = || way(Command::Up, &icons::ARROW_UP);
@@ -114,7 +118,10 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
             .on(panel.inspector)
             .el()
     };
-    let more = IconButton::new(look, format!("{id}/more"), &icons::ELLIPSIS, "Menu")
+    let key = format!("{id}/more");
+    let is_open = says_open(app, &key);
+    let more = IconButton::new(look, key, &icons::ELLIPSIS, "Menu")
+        .open(is_open)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
             app.run(Command::MainMenu, tx);
@@ -122,7 +129,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .el();
     rune::row()
         .key(format!("tools/{id}"))
-        .size(rect.w, style::TOOLS)
+        .size(rect.w, tools_high(app, panel, rect))
         .px(8.0)
         .gap(2.0)
         .items_center()
@@ -148,21 +155,37 @@ fn is_filtered(tab: &Tab) -> bool {
 /// The button that shows how the list of `panel` is drawn and opens the menu of its views.
 fn view_button(app: &App, panel: &Panel) -> El {
     let (tab, id) = (panel.tab(), panel.id);
-    let help = match tab.scope {
-        None => "View",
-        Some(SaveScope::ThisFolder) => "View, saved for this folder",
-        Some(SaveScope::Subfolders) => "View, saved for this folder and those in it",
-    };
+    let help = tab.scope.map_or("View", view_help);
     let (key, icon) = (format!("{id}/view"), mode_icon(tab.mode()));
-    IconButton::new(&app.look, key, icon, "View")
+    let is_open = says_open(app, &key);
+    let button = IconButton::new(&app.look, key, icon, "View")
         .help(help)
+        .open(is_open)
         .dotted(tab.scope.is_some())
-        .on_press(move |app: &mut App, tx: &mut Tx| app.view_menu(id, tx))
-        .el()
-        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
-            app.panels.focus(id);
-            app.run(Command::QuickMenu, tx);
-        })
+        .on_press(move |app: &mut App, tx: &mut Tx| app.view_menu(id, tx));
+    with_quick_menu(button.el(), id)
+}
+
+/// Whether the menu of the button `key` is open, which buttons say in the manner of Windows.
+fn says_open(app: &App, key: &str) -> Option<bool> {
+    app.look.is_windows().then(|| app.is_open_under(key))
+}
+
+/// What there is to say of the view of a folder that is saved for `scope`.
+pub(super) fn view_help(scope: SaveScope) -> &'static str {
+    match scope {
+        SaveScope::ThisFolder => "View, saved for this folder",
+        SaveScope::Subfolders => "View, saved for this folder and those in it",
+    }
+}
+
+/// `button`, that of the views in the panel `id`, which has the quick menu for the other button of
+/// the pointer.
+pub(super) fn with_quick_menu(button: El, id: Id) -> El {
+    button.on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
+        app.panels.focus(id);
+        app.run(Command::QuickMenu, tx);
+    })
 }
 
 /// The field that filters the list of `panel`, with its buttons while it is `used`.
@@ -240,7 +263,8 @@ pub fn filter_key(panel: u64) -> String {
     format!("filter/{panel}")
 }
 
-fn mode_icon(mode: Mode) -> &'static Icon {
+/// The sign of a way to show a list.
+pub(super) fn mode_icon(mode: Mode) -> &'static Icon {
     match mode {
         Mode::Details => &icons::LIST,
         Mode::Tree => &icons::LIST_TREE,
@@ -270,8 +294,14 @@ mod tests {
     fn all_that_is_on_a_bar_fits_in_it() {
         for wide in (240..1600).step_by(20) {
             let wide = f32::from(u16::try_from(wide).unwrap());
-            for (is_list, filters) in [(true, false), (true, true), (false, false)] {
-                let fit = Fit::new(wide, 130.0, is_list, filters);
+            for (is_list, has_view, filters) in [
+                (true, true, false),
+                (true, true, true),
+                (true, false, false),
+                (true, false, true),
+                (false, false, false),
+            ] {
+                let fit = Fit::new(wide, 130.0, [is_list, has_view], filters);
                 assert!(total(fit, is_list) <= wide + 0.1, "{wide}: {fit:?}");
             }
         }
@@ -279,14 +309,26 @@ mod tests {
 
     #[test]
     fn a_narrow_bar_has_the_path_or_the_field() {
-        let fit = Fit::new(480.0, 130.0, true, false);
+        let fit = Fit::new(480.0, 130.0, [true; 2], false);
         assert!(fit.path.is_some() && fit.filter.is_none() && fit.up);
-        let fit = Fit::new(480.0, 130.0, true, true);
+        let fit = Fit::new(480.0, 130.0, [true; 2], true);
         assert!(fit.path.is_none() && fit.filter.is_some() && !fit.up);
         // The name of the folder is worth more than an empty field, and less than one in use.
-        let fit = Fit::new(600.0, 400.0, true, false);
+        let fit = Fit::new(600.0, 400.0, [true; 2], false);
         assert!(fit.path.is_some() && fit.filter.is_none());
-        let fit = Fit::new(600.0, 400.0, true, true);
+        let fit = Fit::new(600.0, 400.0, [true; 2], true);
         assert!(fit.path.is_some() && fit.filter == Some(FILTER));
+    }
+
+    #[test]
+    fn a_button_that_is_elsewhere_leaves_its_room_to_the_path() {
+        for wide in [480.0, 700.0, 1200.0] {
+            let [with, without] = [true, false].map(|has_view| {
+                let fit = Fit::new(wide, 130.0, [true, has_view], false);
+                assert_eq!(fit.view, has_view);
+                fit.path.unwrap() + fit.filter.unwrap_or(BUTTON)
+            });
+            assert!((without - with - BUTTON).abs() < 0.1, "{wide}");
+        }
     }
 }

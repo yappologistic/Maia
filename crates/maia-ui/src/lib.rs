@@ -8,6 +8,7 @@ pub mod icons;
 pub mod segoe;
 
 mod button;
+mod card;
 mod choice;
 mod dialog;
 mod field;
@@ -16,12 +17,14 @@ mod finder;
 mod look;
 mod menu;
 mod rail;
+mod shape;
 mod show;
 mod slider;
 pub mod style;
 mod sys;
 
 pub use button::{Button, IconButton, Kind};
+pub use card::OnCard;
 pub use choice::{LISTS, Segments, Select, check, switch};
 pub use dialog::{Dialog, scrim};
 pub use field::{TextField, secret_field, text_area, to_be_replaced};
@@ -30,6 +33,7 @@ pub use finder::{Finder, hint};
 pub use look::{Inks, Look};
 pub use menu::{Entry, Item, Menu, Sign};
 pub use rail::{Part, rail};
+pub use shape::Style;
 pub use show::{
     badge, chevron, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter,
     mono, notice, spinner, words,

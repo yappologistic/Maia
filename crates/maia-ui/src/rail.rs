@@ -32,6 +32,7 @@ impl Part {
         let ink = match (self.on, self.faint) {
             (true, _) => c.ink,
             (false, true) => c.faint,
+            (false, false) if look.is_windows() => c.ink,
             (false, false) => c.quiet,
         };
         let sign = rune::icon(self.icon, 15.0).color(if self.on { c.accent_text } else { ink });
@@ -46,11 +47,14 @@ impl Part {
             .a11y_selected(self.on)
             .focus_selected(self.on)
             .radius(look.corner(style::CONTROL));
-        let row = look.answers(row, self.on.then_some(c.press)).child(sign);
+        let row = look
+            .answers(row, self.on.then_some(look.chosen()))
+            .children(look.accent_bar().filter(|_| self.on))
+            .child(sign);
         if !wide {
             return look.told(row.justify_center(), &self.name, &[]);
         }
-        let name = if self.on { style::LABEL } else { style::TEXT };
+        let name = if self.on { look.label() } else { style::TEXT };
         row.label(self.name.clone())
             .child(line(self.name, name, ink).grow(1.0).min_w(0.0))
             .child(line(self.end, style::SMALL, c.faint).a11y_hidden())
@@ -73,6 +77,7 @@ pub fn rail(look: &Look, key: &str, label: &str, wide: bool, parts: Vec<El>) -> 
         .focus_group_axis(FocusGroupAxis::Vertical)
         .scroll(ScrollSpec::default())
         .children(parts);
-    let edge = rune::el().w(1.0).h_full().fill(look.colors.line);
-    rune::row().h_full().child(parts).child(edge)
+    // In the manner of Windows the parts stand on the same ground as what they are of.
+    let edge = (!look.is_windows()).then(|| rune::el().w(1.0).h_full().fill(look.colors.line));
+    rune::row().h_full().child(parts).children(edge)
 }

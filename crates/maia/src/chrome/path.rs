@@ -320,7 +320,7 @@ fn crumb(
     let row = rune::row()
         .key(format!("crumb/{}", step.path.display()))
         .h(26.0)
-        .px(7.0)
+        .px(if look.is_windows() { 8.0 } else { 7.0 })
         .gap(6.0)
         .items_center()
         .radius(look.corner(style::CONTROL))
@@ -328,7 +328,7 @@ fn crumb(
         .label(format!("Go to {name}"))
         .children(icon.map(|(icon, color)| rune::icon(icon, 15.0).color(color)))
         .child(
-            line(name, style::LABEL, c.ink)
+            line(name, look.label(), c.ink)
                 .truncate_middle()
                 .shrink()
                 .min_w(0.0)

@@ -13,7 +13,7 @@ pub enum Shade {
 }
 
 /// A theme.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Theme {
     /// What the settings call it. It never changes.
     pub id: &'static str,
@@ -45,7 +45,7 @@ macro_rules! theme {
 
 /// Every theme, the two plain ones first.
 #[rustfmt::skip]
-pub static THEMES: [Theme; 124] = [
+pub static THEMES: [Theme; 126] = [
     theme!("Day", "Day", "Plain white, nothing in the way", Light,
         [0xf4f4f5, 0xffffff, 0xf4f4f5, 0xffffff, 0xf0f0f1, 0xdce8fa, 0xc4d8f5, 0x2067c9, 0x18181b, 0x62626a, 0xe2e2e5, 0xc02b2b],
         [0x7a2eb8, 0x0b6e8a, 0x37761d, 0x6f757e, 0xa84e0f, 0x1f5fbf, 0xb3261e, 0x806200]),
@@ -418,10 +418,18 @@ pub static THEMES: [Theme; 124] = [
     theme!("HighContrastLight", "High Contrast Light", "Black on white, blue selection", Light,
         [0xffffff, 0xffffff, 0xf5f5f5, 0xffffff, 0xe0e0e0, 0x0033cc, 0x002299, 0x0033cc, 0x000000, 0x3d3d3d, 0x000000, 0xa00000],
         [0x5c00a3, 0x005263, 0x1a5c00, 0x474747, 0x8a3300, 0x003aa8, 0x9a001c, 0x5c4700]),
+    // These two take the accent of the desktop, and are listed only where a desktop has such a look
+    // of its own: see `accent`.
+    theme!("WindowsLight", "Windows Light", "Your accent, light layers", Light,
+        [0xf3f3f3, 0xfbfbfb, 0xf3f3f3, 0xffffff, 0xf0f0f0, 0xe6e6e6, 0xd0d0d0, 0x005fb8, 0x1b1b1b, 0x5d5d5d, 0xe5e5e5, 0xc42b1c],
+        [0x7a2eb8, 0x0b6e8a, 0x37761d, 0x6b6b6b, 0xa84e0f, 0x1f5fbf, 0xb3261e, 0x806200]),
+    theme!("WindowsDark", "Windows Dark", "Your accent, dark layers", Dark,
+        [0x202020, 0x272727, 0x202020, 0x2c2c2c, 0x323232, 0x373737, 0x454545, 0x60cdff, 0xffffff, 0xc5c5c5, 0x3a3a3a, 0xff99a4],
+        [0xc692f2, 0x5ec4d8, 0x9ccf7a, 0x9a9a9a, 0xf0a06a, 0x6cb0f4, 0xe88b8b, 0xe3c97a]),
 ];
 
 /// Light and dark halves of one family.
-pub(crate) const PAIRS: [(&str, &str); 28] = [
+pub(crate) const PAIRS: [(&str, &str); 29] = [
     ("Day", "Night"),
     ("Paper", "Midnight"),
     ("Linen", "Graphite"),
@@ -450,4 +458,5 @@ pub(crate) const PAIRS: [(&str, &str); 28] = [
     ("MonokaiProLight", "MonokaiPro"),
     ("Alucard", "Dracula"),
     ("HighContrastLight", "HighContrastDark"),
+    crate::accent::OF_WINDOWS,
 ];

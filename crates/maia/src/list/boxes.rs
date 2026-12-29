@@ -58,7 +58,7 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
             .label("Select all")
             .checked(every)
             .focusable(true)
-            .focus_ring(2.0, 1.0, look.colors.accent)
+            .focus_ring(2.0, 1.0, look.ring())
             .on_press(choose)
             .child(check(look, every, chosen > 0 && !every));
         appears(el, chosen > 1)
@@ -108,6 +108,11 @@ fn of(
 /// Whether the box of the item `id` is there without the pointer.
 fn stays(tab: &Tab, id: u32) -> bool {
     tab.choice.marks.len() > 1 && tab.choice.marks.has(id)
+}
+
+/// Whether the item `id` has a ticked box beside its name, also without the pointer.
+pub(super) fn is_ticked(app: &App, tab: &Tab, id: u32) -> bool {
+    has(app, tab) && stays(tab, id)
 }
 
 /// The box of the item `id` over its `sign`, for the beginning of a row that is `high` points high

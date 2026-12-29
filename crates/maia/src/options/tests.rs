@@ -1,10 +1,12 @@
 //! The options themselves: that none is missing, and that each can be turned and put back.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use maia_config::Settings;
+use maia_config::{Command, Settings};
 
-use super::table::{ALL, Deed, Own};
+use super::own;
+use super::table::{ALL, Deed, Own, Part, listed};
+use crate::tests::styled;
 
 /// Settings that are set elsewhere: by dragging, or in the editor of a command's keys.
 const ELSEWHERE: [&str; 3] = ["version", "readme_height", "hotkeys"];
@@ -31,10 +33,22 @@ fn written(settings: &Settings) -> BTreeMap<String, String> {
     named
 }
 
+/// What the one switch sets that is for several options, and where it keeps what they were.
+const OF_THE_STYLE: [&str; 7] = [
+    "before_windows",
+    "system_fonts",
+    "system_icons",
+    "system_signs",
+    "theme",
+    "window_ground",
+    "windows_style",
+];
+
 #[test]
 fn every_setting_has_an_option() {
     let usual = written(&Settings::default());
     let mut reached: BTreeSet<&str> = ELSEWHERE.into();
+    let mut twice = Vec::new();
     for opt in ALL {
         let mut now = Settings::default();
         match &opt.deed {
@@ -62,8 +76,17 @@ fn every_setting_has_an_option() {
             .iter()
             .filter(|(name, was)| changed.get(*name) != Some(was));
         let of: Vec<&str> = of.map(|(name, _)| name.as_str()).collect();
-        assert_eq!(of.len(), 1, "{} changes {of:?}", opt.title);
-        reached.extend(of);
+        if opt.title == "Windows style" {
+            assert_eq!(of, OF_THE_STYLE);
+            // The others have an option each, for who wants only that.
+            reached.extend(["before_windows", "windows_style"]);
+        } else {
+            assert_eq!(of.len(), 1, "{} changes {of:?}", opt.title);
+            // The icons have one for each system, and views of the source one for each kind.
+            if !reached.insert(of[0]) {
+                twice.push(opt.title);
+            }
+        }
         if !matches!(opt.deed, Deed::Own(Own::Actions)) {
             assert!(!opt.is_usual(&now), "{}", opt.title);
             opt.put_back(&mut now);
@@ -74,6 +97,10 @@ fn every_setting_has_an_option() {
     let all: BTreeSet<&str> = usual.keys().map(String::as_str).collect();
     let missing: Vec<&&str> = all.difference(&reached).collect();
     assert!(missing.is_empty(), "no option for {missing:?}");
+    assert_eq!(
+        twice,
+        ["Icons of Windows", "Data as text", "Tables as text"]
+    );
 }
 
 #[test]
@@ -94,4 +121,46 @@ fn what_is_kept_by_hand_between_two_choices_shows_the_next() {
         names[get(&now)]
     };
     assert_eq!([at(16), at(200), at(4096)], ["32 MB", "256 MB", "2 GB"]);
+}
+
+#[test]
+fn nothing_said_of_an_option_is_cut_in_the_smallest_window() {
+    // Each text with how wide and high it is, in a window that is so wide.
+    let texts = |wide: f32, part: Part| {
+        let mut stage = styled((wide, 900.0), &["a.txt"]);
+        stage.run(Command::Options);
+        stage.click(&format!("options/part/{}", part.name()));
+        let elements = stage.window.elements();
+        let said = elements.iter();
+        let said = said.filter_map(|el| Some((el.text.clone()?, [el.rect[2], el.rect[3]])));
+        let said: HashMap<_, _> = said.collect();
+        for (_, opt) in listed().filter(|(_, opt)| opt.part == part) {
+            let (about, _) = own::about(stage.app(), opt);
+            assert!(said.contains_key(opt.title), "{}, {wide}", opt.title);
+            assert!(
+                about.is_empty() || said.contains_key(&*about),
+                "{about}, {wide}"
+            );
+        }
+        said
+    };
+    let mut seen = 0;
+    for part in Part::ALL {
+        let (small, large) = (texts(420.0, part), texts(1600.0, part));
+        let here = || listed().filter(|(_, opt)| opt.part == part);
+        let high = here().filter_map(|(_, opt)| Some(large.get(opt.about)?[1]));
+        let line = high.fold(f32::INFINITY, f32::min);
+        for (_, opt) in here() {
+            if let (Some(it), Some(whole)) = (small.get(opt.title), large.get(opt.title)) {
+                assert!(it[0] >= whole[0] - 1.0, "{}: {it:?} {whole:?}", opt.title);
+                seen += 1;
+            }
+            // One that could go on has a line left.
+            if let Some([_, high]) = small.get(opt.about) {
+                assert!((high / line).round() <= 4.0, "{}: {high}", opt.about);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 60, "{seen}");
 }

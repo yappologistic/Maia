@@ -19,6 +19,7 @@ use crate::engines::Surroundings;
 
 mod astray;
 mod bars;
+mod command_bar;
 mod commands;
 mod drives;
 mod edit;
@@ -33,6 +34,7 @@ mod inspect;
 mod instant;
 mod kept;
 mod lists;
+mod manner;
 mod marks;
 mod meant;
 mod menus;
@@ -52,6 +54,8 @@ mod views;
 mod waits;
 mod welcome;
 mod window;
+
+pub(crate) use command_bar::styled;
 
 const FRAME: f64 = 1.0 / 60.0;
 
@@ -143,6 +147,8 @@ impl Stage {
         files: &[&str],
         open: impl FnOnce(Surroundings, PathBuf) -> App,
     ) -> Self {
+        // Another test on this thread may have played such a system.
+        crate::manner::play(false);
         let folder = TempFolder::new();
         let at = |name: &str| folder.path().join(name);
         for name in [

@@ -34,6 +34,8 @@ pub const CODE: TextStyle = TextStyle::new(12.5, 400.0).lh(18.0).family(Family::
 pub const TINY: f32 = 5.0;
 /// Rows, buttons, fields.
 pub const CONTROL: f32 = 7.0;
+/// Tabs.
+pub const TAB: f32 = 8.0;
 /// Menus, cards.
 pub const MENU: f32 = 11.0;
 /// Sheets and dialogs.

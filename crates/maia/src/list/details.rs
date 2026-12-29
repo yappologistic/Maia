@@ -23,6 +23,8 @@ use crate::tab::Tab;
 /// Between the edge of the sheet and the rows, and inside a row at its ends.
 const EDGE: f32 = 6.0;
 const INSIDE: f32 = 10.0;
+/// The room above and below a row that stands by itself.
+const APART_ROWS: f32 = 1.0;
 /// One level of the tree.
 const LEVEL: f32 = 18.0;
 /// The width of the arrow that opens a folder: enough to hit it.
@@ -170,7 +172,7 @@ fn titles(
         .child(
             rune::el()
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(1.0)
+                .h(look.hair())
                 .fill(look.colors.line),
         )
 }
@@ -271,7 +273,9 @@ fn grips(look: &Look, panel: Id, columns: &[(Column, f32)], high: f32, is_wider:
             (x + width, false)
         };
         x += width;
-        let mark = rune::el().size(1.0, (high - 16.0).max(8.0)).fill(c.line);
+        let mark = rune::el()
+            .size(look.hair(), (high - 16.0).max(8.0))
+            .fill(c.line);
         if column == Column::Name {
             // Names have what is left, and an end that can be seen where nothing else marks it.
             if is_wider {
@@ -346,9 +350,11 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             }
         }
     });
+    // In the manner of Windows each row stands by itself, chosen or not.
+    let apart = if look.is_windows() { APART_ROWS } else { 0.0 };
     let body = rune::row()
         .key(item_key(tab, id))
-        .h(high)
+        .h(high - 2.0 * apart)
         .w_full()
         .px(INSIDE)
         .items_center()
@@ -357,6 +363,8 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .label(item.text())
         .a11y_selected(chosen)
         .children(cells);
+    // A ticked box says it by itself.
+    let has_bar = active && !boxes::is_ticked(app, tab, id);
     let mut body = if chosen {
         body.fill(if active {
             c.selected
@@ -364,6 +372,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             c.selected.alpha(c.selected.a * 0.6)
         })
         .corners(corners(look, tab, row))
+        .children(look.accent_bar().filter(|_| has_bar))
     } else {
         let body = body.radius(look.corner(style::CONTROL)).hover_fill(c.hover);
         if app.settings.alt_rows && row % 2 == 1 {
@@ -380,13 +389,14 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     }
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
-    rune::row().h(high).w_full().px(EDGE).child(body)
+    let row = rune::row().h(high).w_full().px(EDGE).py(apart);
+    row.child(body)
 }
 
-/// The corners of a chosen `row`: chosen rows next to each other are one piece.
+/// The corners of a chosen `row`: chosen rows next to each other are one piece, where they touch.
 fn corners(look: &Look, tab: &Tab, row: usize) -> [f32; 4] {
     let corner = |beside: Option<usize>| match beside.and_then(|row| tab.view.row(row)) {
-        Some(Row::Item(id)) if tab.choice.marks.has(id) => 0.0,
+        Some(Row::Item(id)) if tab.choice.marks.has(id) && !look.is_windows() => 0.0,
         _ => look.corner(style::CONTROL),
     };
     let (top, bottom) = (corner(row.checked_sub(1)), corner(row.checked_add(1)));

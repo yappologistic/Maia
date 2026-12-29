@@ -12,10 +12,11 @@ use rune::{El, Tx};
 
 use super::table::{Deed, Opt, Own};
 use super::themes::Themes;
-use super::view::{control_of, field, shows};
+use super::view::{control_of, field, shows, worded};
 use super::{Options, actions};
 use crate::app::App;
 use crate::dialog::News;
+use crate::manner;
 use crate::palette::Pick;
 use crate::place;
 use crate::start::VERSION;
@@ -160,7 +161,7 @@ fn runs(command: Command) -> impl Fn(&mut App, &mut Tx) {
 }
 
 /// What sets the option.
-pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
+pub fn control(it: &Options, app: &App, at: usize, own: Own, room: f32) -> El {
     let look = &app.look;
     let key = control_of(at);
     let does = presses(own);
@@ -185,13 +186,14 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
         Own::Default => {
             let on = desktop.is_some_and(|it| it.default);
             let lacks = desktop.is_some_and(|it| it.no_folders.is_some());
-            turns(app, at, own, "Open folders in Maia", on, !ready || lacks)
+            let label = "Open folders in Maia";
+            turns(app, at, own, label, [on, !ready || lacks], room)
         }
         Own::Picker => {
             let on = desktop.is_some_and(|it| it.picker);
             let lacks = desktop.is_some_and(|it| it.missing.is_some());
             let label = "Open and Save for other programs";
-            turns(app, at, own, label, on, !ready || lacks && !on)
+            turns(app, at, own, label, [on, !ready || lacks && !on], room)
         }
         Own::Tour => pair(
             button("What’s New").on_press(does),
@@ -235,8 +237,9 @@ fn presses(own: Own) -> impl Fn(&mut App, &mut Tx) {
     }
 }
 
-/// A switch for what the desktop is asked to do, which takes a moment.
-fn turns(app: &App, at: usize, own: Own, label: &str, on: bool, off: bool) -> El {
+/// A switch for what the desktop is asked to do, which takes a moment: whether it is on, and whether
+/// it cannot be turned.
+fn turns(app: &App, at: usize, own: Own, label: &str, [on, off]: [bool; 2], room: f32) -> El {
     let look = &app.look;
     let does = presses(own);
     let control = switch(
@@ -247,6 +250,7 @@ fn turns(app: &App, at: usize, own: Own, label: &str, on: bool, off: bool) -> El
         move |app: &mut App, _, tx| does(app, tx),
     );
     let busy = (!app.setup.is_ready()).then(|| spinner(look, 14.0, look.colors.quiet));
+    let control = worded(look, control, on, room);
     let control = if off {
         control.opacity(0.45).disabled(true).inert()
     } else {
@@ -261,7 +265,7 @@ fn turns(app: &App, at: usize, own: Own, label: &str, on: bool, off: bool) -> El
 
 /// Three colours of the theme before the button with its name.
 fn theme(app: &App, own: Own, at: usize) -> El {
-    let theme = maia_theme::by_id(&app.settings.theme);
+    let theme = manner::theme(maia_theme::by_id(&app.settings.theme));
     let colors = theme.colors();
     let of = [colors.accent, colors.code.string, colors.code.number];
     let dots = of.map(|color| dot(color, 8.0));

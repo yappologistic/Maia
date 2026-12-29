@@ -6,7 +6,7 @@ use rune::{Color, El, Icon, Pixels, ScrollSpec, Tx};
 
 use crate::icons;
 use crate::look::Look;
-use crate::show::{found, key_caps, line};
+use crate::show::{found, keys_at_end, line};
 use crate::style;
 
 /// What stands before a line of a menu.
@@ -270,7 +270,7 @@ impl<'a> Menu<'a> {
     /// The element, without a place yet. `point` hears which line the pointer comes to, `choose`
     /// which is chosen and `pin` which is put at the top or taken from there.
     pub fn el<S: 'static>(
-        self,
+        mut self,
         point: impl Fn(&mut S, usize, &mut Tx) + 'static,
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
         pin: impl Fn(&mut S, usize, &mut Tx) + 'static,
@@ -288,16 +288,18 @@ impl<'a> Menu<'a> {
             };
             let row = self.line(entry, place, signs, &pin);
             if entry.off {
-                return row.opacity(0.42);
+                return self.beside_edge(row.opacity(0.42));
             }
             let (point, choose) = (Rc::clone(&point), Rc::clone(&choose));
-            row.press_fill(look.colors.press)
+            let row = row
+                .press_fill(look.colors.press)
                 .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
                     if over {
                         point(state, place, tx);
                     }
                 })
-                .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
+                .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx));
+            self.beside_edge(row)
         });
         let list = rune::col().w_full().role("menu").label(self.label.clone());
         let list = rune::col()
@@ -307,26 +309,54 @@ impl<'a> Menu<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(list.children(lines));
+        let top = self.top.take().map(|top| self.beside_edge(top));
         let menu = rune::col()
             .key(self.key)
             .w(self.width)
-            .padding(EDGE)
+            .py(EDGE)
+            .px(if look.is_windows() { 0.0 } else { EDGE })
             .raise()
-            .children(self.top)
+            .children(top)
             .child(list);
         look.float(menu, style::MENU)
     }
 
+    /// `row` with the room beside it that the menu has itself, except in the manner of Windows,
+    /// where the lines that part go from edge to edge.
+    fn beside_edge(&self, row: El) -> El {
+        if self.look.is_windows() {
+            rune::col().w_full().px(EDGE).child(row)
+        } else {
+            row
+        }
+    }
+
     fn rule(&self) -> El {
-        let line = rune::el().w_full().h(1.0).fill(self.look.colors.line);
+        let line = rune::el()
+            .w_full()
+            .h(self.look.hair())
+            .fill(self.look.colors.line);
         let around = (RULE - 1.0) / 2.0;
-        rune::el().w_full().h(RULE).px(8.0).py(around).child(line)
+        let beside = if self.look.is_windows() { 0.0 } else { 8.0 };
+        rune::el()
+            .w_full()
+            .h(RULE)
+            .px(beside)
+            .py(around)
+            .child(line)
+    }
+
+    /// A line that parts what is above the lines of a menu from them. In the manner of Windows it
+    /// goes from edge to edge, as the others do.
+    pub fn top_rule(look: &Look) -> El {
+        let line = rune::el().h(look.hair()).fill(look.colors.line);
+        line.mx(if look.is_windows() { -EDGE } else { 0.0 })
     }
 
     fn head(&self, name: &str) -> El {
         let name = line(name.to_owned(), style::SMALL, self.look.colors.quiet);
         let row = rune::row().w_full().h(HEAD).px(8.0);
-        row.items_center().child(name)
+        self.beside_edge(row.items_center().child(name))
     }
 
     /// The line of `entry`, without what it does.
@@ -379,7 +409,7 @@ impl<'a> Menu<'a> {
         let c = &self.look.colors;
         let note = (!entry.note.is_empty())
             .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
-        let keys = (!entry.keys.is_empty()).then(|| key_caps(self.look, &entry.keys));
+        let keys = (!entry.keys.is_empty()).then(|| keys_at_end(self.look, &entry.keys));
         let more = entry.more.then(|| {
             let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
             rune::row().size(18.0, 18.0).center().child(sign)

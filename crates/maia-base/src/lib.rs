@@ -8,6 +8,7 @@
 //! where `unsafe` is allowed. Each use says why it is sound.
 
 pub mod crash;
+pub mod dots;
 pub mod files;
 pub mod folder;
 pub mod internet;

@@ -9,6 +9,7 @@ use maia_ops::convert;
 
 use super::chosen::{Chosen, Where, extension};
 use crate::app::App;
+use crate::tab::Tab;
 
 impl App {
     /// Whether `command` fits the place and what is chosen there. What a command needs besides,
@@ -19,7 +20,19 @@ impl App {
             .or_else(|| self.fits_git(command))
             .or_else(|| self.fits_place(command, place))
             .or_else(|| fits_chosen(self, command, place))
-            .unwrap_or(true)
+            .unwrap_or_else(|| self.fits_files(command, self.tab()))
+    }
+
+    /// Whether `command` fits what is chosen in `tab`, in whichever panel that is: for the few that
+    /// each panel has a button for. True for all others.
+    pub(crate) fn fits_files(&self, command: Command, tab: &Tab) -> bool {
+        match command {
+            Command::Copy | Command::Trash | Command::DeletePermanent => tab.has_targets(),
+            Command::Rename => tab.has_targets() || tab.found().is_some(),
+            Command::Cut | Command::Duplicate => tab.is_real() && tab.has_targets(),
+            Command::RestoreTrash => self.place_of(tab) == Where::Trash && tab.has_targets(),
+            _ => true,
+        }
     }
 
     fn fits_tabs(&self, command: Command) -> Option<bool> {
@@ -113,9 +126,6 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
     let pictures = || kept && chosen().converts_as() == Some(convert::Kind::Picture);
     let converts = |kind| kept && chosen().converts_as() == Some(kind);
     Some(match command {
-        Command::Copy | Command::Trash | Command::DeletePermanent => app.has_targets(),
-        Command::Rename => app.has_targets() || tab.found().is_some(),
-        Command::Cut | Command::Duplicate => real && app.has_targets(),
         Command::SendToPhone | Command::MoveTo | Command::WhatsUsing | Command::CopyCodeBlocks => {
             real && app.has_targets()
         }
@@ -132,7 +142,6 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         | Command::Compress7z
         | Command::CompressLocked => kept && app.has_targets(),
         Command::CopyTo => (real || tab.archive.is_some()) && app.has_targets(),
-        Command::RestoreTrash => place == Where::Trash && app.has_targets(),
         Command::OpenWith => real && chosen().any(|one| !one.is_folder()),
         Command::ExtractHere => {
             tab.archive.is_some() || real && chosen().any(|one| one.kind() == Kind::Archive)

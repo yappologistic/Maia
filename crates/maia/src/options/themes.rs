@@ -14,6 +14,7 @@ use super::NAMED;
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::keys;
+use crate::manner;
 use crate::palette::Typed;
 
 const FIND: &str = "themes/find";
@@ -52,9 +53,16 @@ impl Shades {
     }
 }
 
+/// The themes that can be chosen here, each with its place in [`THEMES`].
+fn listed() -> impl Iterator<Item = (usize, &'static Theme)> {
+    let is_had = manner::is_had();
+    let all = THEMES.iter().enumerate();
+    all.filter(move |(_, theme)| is_had || !theme.takes_accent())
+}
+
 /// Whether a theme is called as `typed`, not only described so.
 pub fn is_named(typed: &Typed) -> bool {
-    let mut ranks = THEMES.iter().filter_map(|theme| typed.rank(theme.name));
+    let mut ranks = listed().filter_map(|(_, theme)| typed.rank(theme.name));
     ranks.any(|rank| rank >= NAMED)
 }
 
@@ -98,9 +106,7 @@ impl Themes {
     fn look(&mut self, app: &App) {
         let was = self.marked().unwrap_or_else(|| app.theme());
         let typed = Typed::new(&self.find.text);
-        let mut list: Vec<(i32, usize)> = THEMES
-            .iter()
-            .enumerate()
+        let mut list: Vec<(i32, usize)> = listed()
             .filter(|(_, theme)| self.shades.has(theme))
             .filter_map(|(at, theme)| Some((typed.rank_with(theme.name, theme.about)?, at)))
             .collect();
@@ -202,7 +208,7 @@ fn card(app: &App, at: usize, theme: &'static Theme, on: bool, typed: &Typed) ->
             });
         })
         .child(
-            small(look, theme)
+            small(look, &app.told.dress(theme))
                 .border(if on { 2.0 } else { 1.0 }, ring)
                 .w_full()
                 .h(84.0),

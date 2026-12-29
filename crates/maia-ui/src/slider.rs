@@ -5,9 +5,14 @@ use std::rc::Rc;
 use rune::{Drag, El, Phase, Tx};
 
 use crate::look::Look;
+use crate::show::dot;
 
 /// The width of the knob, which is also how high a slider answers.
 const KNOB: f32 = 16.0;
+/// The dot in the middle of the knob of Windows.
+const DOT: f32 = 10.0;
+/// The same while the pointer is at the slider.
+const HELD: f32 = 13.0;
 /// How high it answers, so that a hand need not hit the knob.
 const HIGH: f32 = 28.0;
 
@@ -72,7 +77,9 @@ impl<'a> Slider<'a> {
         let [least, most] = self.ends;
         let (step, width, now) = (self.step, self.width, self.now.clamp(least, most));
         let share = (now - least) / (most - least).max(f32::EPSILON);
-        let at = share * (width - KNOB);
+        // The knob of Windows has the accent in its middle.
+        let knob_wide = if look.is_windows() { 18.0 } else { KNOB };
+        let at = share * (width - knob_wide);
         let middle = (HIGH - 4.0) / 2.0;
         let bar = |from: f32, to: f32| {
             rune::el()
@@ -81,24 +88,44 @@ impl<'a> Slider<'a> {
                 .radius(look.corner(2.0))
         };
         let knob = rune::el()
-            .pin(Some(at), Some((HIGH - KNOB) / 2.0), None, None)
-            .size(KNOB, KNOB)
-            .radius(look.corner(KNOB / 2.0))
-            .fill(if c.dark { c.ink } else { c.sheet })
+            .pin(Some(at), Some((HIGH - knob_wide) / 2.0), None, None)
+            .size(knob_wide, knob_wide)
+            .radius(look.corner(knob_wide / 2.0))
             .border(1.0, c.edge)
             .shadow(1.0, 3.0, c.shadow.alpha(0.3));
+        let knob = match (look.is_windows(), c.dark) {
+            (true, dark) => {
+                let ground = if dark {
+                    maia_theme::between(c.raised, c.ink, 0.1)
+                } else {
+                    c.raised
+                };
+                let dot = |wide: f32| {
+                    let inset = (knob_wide - wide) / 2.0;
+                    dot(c.accent, wide).pin(Some(inset), Some(inset), None, None)
+                };
+                let held = dot(HELD).group_opacity(0.0, 1.0);
+                knob.fill(ground).child(dot(DOT)).child(held)
+            }
+            (false, true) => knob.fill(c.ink),
+            (false, false) => knob.fill(c.sheet),
+        };
         let set = Rc::new(set);
         let (pulled, stepped, jumped) = (Rc::clone(&set), Rc::clone(&set), set);
-        rune::el()
-            .key(self.key)
-            .size(width, HIGH)
+        let whole = rune::el().key(self.key).size(width, HIGH);
+        let whole = if look.is_windows() {
+            whole.hover_group()
+        } else {
+            whole
+        };
+        whole
             .role("slider")
             .label(self.label)
             .a11y_value(self.says)
             .range_value(f64::from(now), f64::from(least), f64::from(most))
             .range_step(f64::from(step))
             .focusable(true)
-            .focus_ring(2.0, 0.0, c.accent)
+            .focus_ring(2.0, 0.0, look.ring())
             .radius(look.corner(6.0))
             .touch_drag_axis(true)
             .on_step(move |state: &mut S, steps, tx: &mut Tx| {
@@ -109,13 +136,13 @@ impl<'a> Slider<'a> {
                 jumped(state, if end { most } else { least }, true, tx);
             })
             .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
-                let share = ((drag.x - KNOB / 2.0) / (width - KNOB)).clamp(0.0, 1.0);
+                let share = ((drag.x - knob_wide / 2.0) / (width - knob_wide)).clamp(0.0, 1.0);
                 let to = least + share * (most - least);
                 let to = ((to / step).round() * step).clamp(least, most);
                 pulled(state, to, drag.phase == Phase::Up, tx);
             })
             .child(bar(0.0, width).fill(c.faint.mix(c.sheet, 0.45)))
-            .child(bar(0.0, at + KNOB / 2.0).fill(c.accent))
+            .child(bar(0.0, at + knob_wide / 2.0).fill(c.accent))
             .child(knob)
     }
 }

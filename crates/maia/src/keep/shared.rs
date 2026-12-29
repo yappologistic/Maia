@@ -13,6 +13,7 @@ use maia_config::{Known, Saved, Settings};
 
 use crate::app::App;
 use crate::engines::Surroundings;
+use crate::manner;
 use crate::welcome;
 
 /// Seconds that changes are gathered for before they are written.
@@ -193,7 +194,8 @@ impl App {
         let (mut settings, mut saved) = (None, None);
         if is_due {
             keep.due = None;
-            settings = std::mem::take(&mut keep.settings).then(|| self.settings.clone());
+            settings = std::mem::take(&mut keep.settings)
+                .then(|| manner::written(&self.settings, &keep.known.settings.value));
             if std::mem::take(&mut keep.saved) {
                 if self.settings.recents_store == RecentsStore::Off && self.saved.has_history() {
                     self.saved = std::mem::take(&mut self.saved).without_history();
@@ -253,11 +255,9 @@ impl App {
         let keep = &mut self.keep.files;
         if let Ok(Some(now)) = news.settings {
             let was = std::mem::replace(&mut keep.known.settings, now.clone());
-            let all = merged(
-                &work.settings.unwrap_or(was.value),
-                &self.settings,
-                &now.value,
-            );
+            let base = work.settings.unwrap_or(was.value);
+            let mine = manner::written(&self.settings, &base);
+            let all = manner::read(&merged(&base, &mine, &now.value));
             if all != self.settings {
                 self.settings = all;
                 self.settings_changed();
@@ -301,12 +301,13 @@ impl App {
         let told = self.is_told();
         let keep = &self.keep.files;
         let has_untold = !told && keep.known.saved.value.has_history();
-        let settings = keep.settings.then_some(&self.settings);
+        let file = &keep.known.settings.value;
+        let settings = keep.settings.then(|| manner::written(&self.settings, file));
         let saved = (keep.saved || has_untold).then_some(&self.saved);
         if settings.is_some() || saved.is_some() {
             let known = keep.known.clone();
             // Nobody is there any more to be told about what fails.
-            let _ = known.write(&self.engines.around, settings, saved, told);
+            let _ = known.write(&self.engines.around, settings.as_ref(), saved, told);
         }
     }
 }

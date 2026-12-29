@@ -39,6 +39,7 @@ const SIGNS: &[(&Icon, char)] = &[
     (&icons::CLOCK, '\u{e823}'),
     (&icons::CLOUD, '\u{e753}'),
     (&icons::CODE, '\u{e943}'),
+    (&icons::COLUMNS_2, '\u{e89a}'),
     (&icons::COPY, '\u{e8c8}'),
     (&icons::CPU, '\u{eea1}'),
     (&icons::CROP, '\u{e7a8}'),
@@ -106,6 +107,7 @@ const SIGNS: &[(&Icon, char)] = &[
     (&icons::POWER, '\u{e7e8}'),
     (&icons::PRINTER, '\u{e749}'),
     (&icons::QR_CODE, '\u{ed14}'),
+    (&icons::RECYCLE, '\u{e777}'),
     (&icons::REDO_2, '\u{e7a6}'),
     (&icons::REFRESH_CW, '\u{e72c}'),
     (&icons::SAVE, '\u{e74e}'),
@@ -119,6 +121,7 @@ const SIGNS: &[(&Icon, char)] = &[
     (&icons::SHUFFLE, '\u{e8b1}'),
     (&icons::SLIDERS_HORIZONTAL, '\u{e9e9}'),
     (&icons::SMARTPHONE, '\u{e8ea}'),
+    (&icons::SQUARE, '\u{e739}'),
     (&icons::SQUARE_ARROW_OUT_UP_RIGHT, '\u{e8a7}'),
     (&icons::SQUARE_TERMINAL, '\u{e756}'),
     (&icons::STAR, '\u{e734}'),
@@ -137,6 +140,7 @@ const SIGNS: &[(&Icon, char)] = &[
     (&icons::USERS, '\u{e716}'),
     (&icons::VOLUME_2, '\u{e767}'),
     (&icons::VOLUME_X, '\u{e74f}'),
+    (&icons::WALLPAPER, '\u{e771}'),
     (&icons::WRENCH, '\u{e90f}'),
     (&icons::X, '\u{e711}'),
     (&icons::ZAP, '\u{e945}'),
@@ -150,6 +154,11 @@ static READ: OnceLock<HashMap<&'static str, Icon>> = OnceLock::new();
 /// The places in the font to read, in the order in which [`keep`] takes the outlines.
 pub fn codes() -> Vec<char> {
     SIGNS.iter().map(|(_, code)| *code).collect()
+}
+
+/// Whether a sign of Maia has a counterpart there.
+pub fn has(ours: &Icon) -> bool {
+    SIGNS.iter().any(|(known, _)| known.name == ours.name)
 }
 
 /// Whether the outlines are there.

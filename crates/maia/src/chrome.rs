@@ -1,5 +1,6 @@
 //! What is around the lists: the bar at the top, the sidebar, and each panel's own bars.
 
+mod commands;
 mod dock;
 mod foot;
 mod kinds;
@@ -9,6 +10,7 @@ mod tabs;
 mod title;
 mod tools;
 
+pub use commands::{commands, head_high};
 pub use dock::{Docking, docking};
 pub use foot::foot;
 pub use kinds::Kinds;

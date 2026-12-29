@@ -36,6 +36,7 @@ mod keys;
 mod knowledge;
 mod later;
 mod list;
+mod manner;
 mod menus;
 mod missing;
 mod notches;
@@ -177,6 +178,8 @@ impl App {
     fn begin() -> Self {
         let mut app = Self::open(Surroundings::real(), &[]);
         app.keep.leave_nothing();
+        #[cfg(feature = "pictures")]
+        scenes::manner::as_asked(&mut app);
         app
     }
 }

@@ -61,7 +61,28 @@ where
             whole.remove(&name);
             continue;
         };
-        if T::deserialize(&Value::Object(whole.clone())).is_err() {
+        let understood = |whole: &Map<_, _>| T::deserialize(&Value::Object(whole.clone())).is_ok();
+        if understood(&whole) {
+            continue;
+        }
+        let parts = whole.insert(name.clone(), before.clone());
+        let Some(Value::Object(parts)) = parts else {
+            continue;
+        };
+        // Of several values under one name each that is not understood costs only itself, too.
+        let mut known = before.as_object().cloned().unwrap_or_default();
+        for (part, value) in parts {
+            let had = known.insert(part.clone(), value);
+            whole.insert(name.clone(), Value::Object(known.clone()));
+            if !understood(&whole) {
+                match had {
+                    Some(had) => known.insert(part, had),
+                    None => known.remove(&part),
+                };
+            }
+        }
+        whole.insert(name.clone(), Value::Object(known));
+        if !understood(&whole) {
             whole.insert(name, before);
         }
     }
@@ -111,7 +132,8 @@ mod tests {
         let file = folder.join("config.json");
         fs::write(
             &file,
-            r#"{"thumbnails":"Holograms","show_hidden":true,"font_size":"big","unknown":1}"#,
+            r#"{"thumbnails":"Holograms","show_hidden":true,"font_size":"big","unknown":1,
+            "source_views":{"markdown":true,"data":"maybe"}}"#,
         )
         .unwrap();
         let read: Settings = load(&file, Settings::default);
@@ -120,6 +142,8 @@ mod tests {
             (read.thumbnails, read.font_size),
             (ThumbMode::LocalDisks, 12.0)
         );
+        // Of several values under one name, too.
+        assert!(read.source_views.markdown && !read.source_views.data);
         fs::write(&file, "{").unwrap();
         assert_eq!(load(&file, Settings::default), Settings::default());
         fs::remove_file(&file).unwrap();

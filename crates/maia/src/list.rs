@@ -330,8 +330,13 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
         .focusable(true)
         .tab_index(-1)
         .no_focus_ring();
+    // Beside a name, and not at the edge of a picture. A ticked box says it by itself.
+    let is_line = matches!(tab.mode(), Mode::Names | Mode::Columns);
+    let has_bar = is_line && !boxes::is_ticked(app, tab, id);
     let el = match (chosen, active) {
-        (true, true) => el.fill(c.selected),
+        (true, true) => el
+            .fill(c.selected)
+            .children(look.accent_bar().filter(|_| has_bar)),
         (true, false) => el.fill(c.selected.alpha(c.selected.a * 0.6)),
         (false, _) => el.hover_fill(c.hover),
     };
