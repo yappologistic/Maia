@@ -175,28 +175,48 @@ impl Settings {
     /// `theirs`. Where the style is on and that choice was made without it, the setting is as the
     /// style has it, and the choice is what was there before.
     pub(crate) fn with_choices_of(mut self, base: &Self, mine: &Self, theirs: &Self) -> Self {
-        let wanted = |of: &Self| of.wanted(&of.theme);
-        let was = wanted(mine).turned(&wanted(base), &wanted(theirs));
+        // For a file that does not say which theme the style set.
+        let theme = if base.windows_style { base } else { &self }.theme.clone();
+        let style = |of: &Self| {
+            let before = of.before_windows.as_ref();
+            before.map_or_else(|| Choices::of_the_style(&theme), |it| it.given(&theme))
+        };
+        let given = style(&self);
+        // What each shows with the style on. One that has it off has no say in that.
+        let seen = |of: &Self, otherwise: &Choices| {
+            if of.windows_style {
+                Choices::of(of).turned(&style(of), &given)
+            } else {
+                otherwise.clone()
+            }
+        };
+        let there = seen(base, &given);
+        let own = seen(mine, &there);
+        // The last choice. One that was made with the style on counts too where it is just what was
+        // there before the style.
+        let wanted = mine.wanted(&theme);
+        let last = wanted.turned(&base.wanted(&theme), &theirs.wanted(&theme));
+        let last = own.picked(&given, &last, &own.picked(&there, &last, &wanted));
         if !self.windows_style {
             self.before_windows = None;
-            was.put(&mut self);
+            last.put(&mut self);
             return self;
         }
         // Without it somebody wrote the switch into the file by hand, and nothing can go back.
         let Some(gave) = self.before_windows.take().map(|before| before.gave) else {
             return self;
         };
-        // What each shows with the style on. One that has it off has no say in that.
-        let given = Choices::of_the_style(&gave);
-        let seen = |of: &Self, otherwise: &Choices| {
-            of.before().map_or_else(
-                || otherwise.clone(),
-                |before| Choices::of(of).turned(&before.given(&of.theme), &given),
-            )
+        let now = own.turned(&there, &seen(theirs, &there));
+        let now = now.picked(&given, &given, &last);
+        // Under a choice that can be seen there is still what was before the style, for when that
+        // choice is taken back.
+        let was = |of: &Self| {
+            let before = of.before();
+            before.map_or_else(|| Choices::of(of), |it| it.was.clone())
         };
-        let there = seen(base, &given);
-        let now = seen(mine, &there).turned(&there, &seen(theirs, &there));
-        now.picked(&given, &given, &was).put(&mut self);
+        let was = was(mine).turned(&was(base), &was(theirs));
+        let was = now.picked(&given, &last, &was);
+        now.put(&mut self);
         self.before_windows = Some(Before { was, gave });
         self
     }
@@ -434,6 +454,17 @@ mod tests {
             self
         }
 
+        /// Whether that was chosen since there was `base`.
+        fn is_new(self, base: Self) -> bool {
+            let is_seen = self.on && self.now != 0 && !(base.on && self.now == base.now);
+            is_seen || self.wants() != base.wants()
+        }
+
+        /// What was there before the style, or would be if it were turned on.
+        fn under(self) -> usize {
+            if self.on { self.before } else { self.now }
+        }
+
         /// What is there once the style is off.
         fn wants(self) -> usize {
             if self.on && self.now == 0 {
@@ -458,7 +489,8 @@ mod tests {
     }
 
     /// The rule: each setting is what the last choice for it says, mine before theirs, and only
-    /// hidden by what the style has as long as that is on and nobody chose while it was on.
+    /// hidden by what the style has as long as that is on and nobody chose while it was on. When a
+    /// choice that can be seen is taken back, it is as it was before the style.
     #[test]
     fn two_windows_lose_no_choice_whatever_they_do() {
         for (name, values) in values() {
@@ -486,7 +518,13 @@ mod tests {
                 let done: Vec<_> = done.collect();
                 for (mine, ours, first) in &done {
                     for (theirs, others, second) in &done {
-                        let mut all = merged(&base, ours, others);
+                        // Each did something else besides, or there would be nothing to put together.
+                        let (mut ours, mut others) = (ours.clone(), others.clone());
+                        ours.show_hidden = !base.show_hidden;
+                        others.show_ext = !base.show_ext;
+                        let mut all = merged(&base, &ours, &others);
+                        assert_eq!(all.show_hidden, ours.show_hidden);
+                        assert_eq!(all.show_ext, others.show_ext);
                         let what = format!("{name}: {has:?}, {first:?} and {second:?}");
                         // The new one of `of` in mine, else that in theirs, else what was there.
                         let last = |of: &dyn Fn(Has) -> usize| {
@@ -495,7 +533,8 @@ mod tests {
                             new.unwrap_or(of(has))
                         };
                         let on = last(&|it| it.on.into()) == 1;
-                        let wanted = last(&Has::wants);
+                        let who = if mine.is_new(has) { mine } else { theirs };
+                        let wanted = who.wants();
                         // One that has the style off says nothing of how it looks with it.
                         let is_hidden = on
                             && 0 == last(&|it| match (it.on, has.on) {
@@ -507,11 +546,58 @@ mod tests {
                         assert_eq!(all.windows_style, on, "{what}");
                         assert_eq!(all.before_windows.is_some(), on, "{what}");
                         assert_eq!(says(&all, name), values[seen], "{what}");
+                        let mut back = all.clone();
                         all.set_windows_style(false, THEME);
                         assert_eq!(says(&all, name), values[wanted], "{what}");
+                        if seen != 0 && on {
+                            choose(&mut back, name, &values[0]);
+                            back.set_windows_style(false, THEME);
+                            let under = last(&|it| it.under());
+                            assert_eq!(says(&back, name), values[under], "{what}, taken back");
+                        }
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn what_was_written_by_hand_is_no_trouble_for_two_windows() {
+        // It is not said which theme the style set.
+        let mut base = Settings::default();
+        base.theme = "Nord".into();
+        base.set_windows_style(true, THEME);
+        base.before_windows.as_mut().unwrap().gave.clear();
+        let (mut mine, mut theirs) = (base.clone(), base.clone());
+        mine.show_hidden = true;
+        theirs.show_ext = false;
+        let mut all = merged(&base, &mine, &theirs);
+        assert_eq!(all.theme, THEME);
+        all.set_windows_style(false, THEME);
+        assert_eq!(all.theme, "Nord");
+        for (one, other) in [(&mine, &theirs), (&theirs, &mine)] {
+            let mut chose = one.clone();
+            chose.theme = "Dracula".into();
+            for (mine, theirs) in [(&chose, other), (other, &chose)] {
+                let mut all = merged(&base, mine, theirs);
+                assert_eq!(all.theme, "Dracula");
+                all.set_windows_style(false, THEME);
+                assert_eq!(all.theme, "Dracula");
+            }
+        }
+        // Only the switch was written.
+        let mut base = Settings::default();
+        base.windows_style = true;
+        base.theme = THEME.into();
+        let (mut mine, mut theirs) = (base.clone(), base.clone());
+        mine.font_family = "Verdana".into();
+        theirs.set_windows_style(false, THEME);
+        theirs.set_windows_style(true, THEME);
+        for all in [merged(&base, &mine, &theirs), merged(&base, &theirs, &mine)] {
+            assert_eq!(
+                (all.font_family.as_str(), all.theme.as_str()),
+                ("Verdana", THEME)
+            );
         }
     }
 
