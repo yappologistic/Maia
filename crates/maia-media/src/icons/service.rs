@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use maia_base::Wake;
 use maia_base::work::{Pool, lock};
@@ -20,6 +21,9 @@ const BUDGET: usize = 32 << 20;
 const MOST: usize = 4096;
 /// Icons waiting to be drawn. More are asked for again on the next frame.
 const MOST_WAITING: usize = 1024;
+/// After how long the system is asked again for an icon that it did not give. It may have been
+/// busy. Not without end: what hangs in it takes a thread for good.
+const AGAIN: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(30)];
 /// The largest side.
 const LARGEST: u32 = 512;
 
@@ -93,6 +97,10 @@ struct Known {
     /// None when no theme has it.
     icon: Option<Icon>,
     used: u64,
+    /// How often it was looked for.
+    tries: usize,
+    /// From when on it is worth another look.
+    again: Option<Instant>,
 }
 
 impl State {
@@ -193,7 +201,9 @@ impl Icons {
         let clock = state.clock;
         if let Some(known) = state.known.get_mut(&key) {
             known.used = clock;
-            return known.icon.clone();
+            if known.again.is_none_or(|again| Instant::now() < again) {
+                return known.icon.clone();
+            }
         }
         if state.waiting.len() >= MOST_WAITING || !state.asked.insert(key.clone()) {
             return None;
@@ -248,12 +258,22 @@ impl Shared {
             state.clock += 1;
             state.generation += 1;
             let used = state.clock;
+            let tries = state.known.get(&key).map_or(0, |known| known.tries) + 1;
+            let may_come = icon.is_none() && matches!(key.0, Sought::OfSystem(_));
+            let wait = AGAIN.get(tries - 1).filter(|_| may_come);
+            let again = wait.map(|wait| Instant::now() + *wait);
             let icon = icon.map(|pixels| Icon {
                 id: number(),
                 pixels,
             });
             state.bytes += icon.as_ref().map_or(0, |icon| icon.pixels.bytes());
-            state.known.insert(key, Known { icon, used });
+            let known = Known {
+                icon,
+                used,
+                tries,
+                again,
+            };
+            state.known.insert(key, known);
             state.make_room();
             drop(state);
             self.wake.wake();
@@ -270,4 +290,41 @@ fn draw(path: &Path, side: u32) -> Option<Pixels> {
     };
     // Of a drawing that is all letters nothing is left, and an empty place is no icon.
     Some(picture?.pixels).filter(|pixels| !pixels.is_clear())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asks for it until it was looked for `times` times, or for a moment.
+    fn looked(icons: &Icons, asked: &SystemIcon, times: u64) -> u64 {
+        let end = Instant::now() + Duration::from_secs(10);
+        while icons.generation() < times && Instant::now() < end {
+            assert!(icons.of_system(asked, 16).is_none());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for _ in 0..10 {
+            assert!(icons.of_system(asked, 16).is_none());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        icons.generation()
+    }
+
+    #[test]
+    fn a_system_that_gave_no_icon_is_asked_again_later_and_not_for_ever() {
+        let icons = Icons::new(IconFolders::default(), None, Wake::none());
+        let gone = SystemIcon::Own("no such folder/gone.exe".into(), None);
+        let all = AGAIN.len() as u64 + 1;
+        for times in 1..=all {
+            assert_eq!(looked(&icons, &gone, times), times, "not before its time");
+            for known in lock(&icons.shared.state).known.values_mut() {
+                known.again = known.again.map(|_| Instant::now());
+            }
+        }
+        for _ in 0..10 {
+            assert!(icons.of_system(&gone, 16).is_none());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(icons.generation(), all, "it is given up");
+    }
 }

@@ -73,14 +73,18 @@ pub enum Drive {
 
 /// The icon of `of` for a square of `side` pixels: a little smaller where Windows has one drawn
 /// for that size, which is sharper than one that is made to fit, or larger. `None` when Windows
-/// has none, or needs too long.
+/// has none, or needs too long, as it does while it deletes many files: later there may be one.
 pub fn icon(of: &Of, side: u32) -> Option<Picture> {
+    icon_within(PATIENCE, of, side)
+}
+
+fn icon_within(patience: Duration, of: &Of, side: u32) -> Option<Picture> {
     static ASKING: AtomicUsize = AtomicUsize::new(0);
     let of = of.clone();
     aside(
         "system icons",
         (&ASKING, MOST_ASKING),
-        PATIENCE,
+        patience,
         &Cancel::new(),
         move || {
             let _apartment = Apartment::enter()?;
@@ -395,6 +399,11 @@ mod tests {
     use windows::core::PCWSTR;
 
     use super::*;
+
+    /// What Windows answers, however busy the computer is with the other tests.
+    fn icon(of: &Of, side: u32) -> Option<Picture> {
+        icon_within(Duration::from_secs(60), of, side)
+    }
 
     /// How many different colours there are, which tells a drawing from an empty square.
     fn colours(picture: &Picture) -> usize {
