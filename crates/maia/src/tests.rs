@@ -55,6 +55,8 @@ mod waits;
 mod welcome;
 mod window;
 
+pub(crate) use command_bar::styled;
+
 const FRAME: f64 = 1.0 / 60.0;
 
 /// What a terminal is opened with on Linux, macOS and Windows.

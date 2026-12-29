@@ -29,6 +29,8 @@ const HEAD: f32 = 40.0;
 /// The height of the title of a part, and the room beside a page of cards.
 const TITLE: f32 = 36.0;
 const BESIDE: f32 = 20.0;
+/// The most lines that an explanation has. The style of Windows has more for a small window.
+const LINES: usize = 3;
 /// Letters of all the names of a choice up to which they stand side by side.
 const ROOM: usize = 32;
 
@@ -128,7 +130,11 @@ fn list(it: &Options, app: &App, room: f32) -> El {
         .grow(1.0)
         .min_w(0.0)
         .shrink()
-        .px(if is_paged { BESIDE } else { 8.0 })
+        .px(if is_paged && room >= STACKED {
+            BESIDE
+        } else {
+            8.0
+        })
         .pt(4.0)
         .pb(if is_paged { BESIDE } else { 12.0 })
         .scroll(ScrollSpec::default())
@@ -309,7 +315,12 @@ fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
         format!("{}. {about}", opt.part.name())
     };
     let ink = if wrong { c.warn } else { c.quiet };
-    (!about.is_empty()).then(|| words(about, style::META, ink).max_lines(3))
+    let most = if app.look.is_windows() {
+        LINES + 2
+    } else {
+        LINES
+    };
+    (!about.is_empty()).then(|| words(about, style::META, ink).max_lines(most))
 }
 
 fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
@@ -328,15 +339,16 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
             opt.deed,
             Deed::Switch(..) | Deed::Own(Own::Default | Own::Picker)
         );
-    let control = control(it, app, at, opt);
+    let control = control(it, app, at, opt, room);
     let is_card = look.is_windows();
     let below = if opt.under.is_some() && !it.searches() && !is_card {
         18.0
     } else {
         0.0
     };
-    // One without a sign of its own stands in line with the one above, which it depends on.
-    let sign = is_card.then(|| {
+    // One without a sign of its own stands in line with the one above, which it depends on. Where
+    // there is little room it is for the words.
+    let sign = (is_card && room >= STACKED).then(|| {
         let sign = signs::of(opt).map(|sign| rune::icon(sign, 16.0).color(look.colors.ink));
         rune::row()
             .size(16.0, 20.0)
@@ -377,7 +389,7 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
     rune::row().child(row)
 }
 
-fn control(it: &Options, app: &App, at: usize, opt: &'static Opt) -> El {
+fn control(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
     let look = &app.look;
     let settings = &app.settings;
     let key = control_of(at);
@@ -388,7 +400,7 @@ fn control(it: &Options, app: &App, at: usize, opt: &'static Opt) -> El {
                 set(&mut app.settings, on);
                 app.keep_settings();
             });
-            worded(look, switch, on)
+            worded(look, switch, on, room)
         }
         Deed::Choice(names, get, set) => {
             let (set, now) = (*set, get(settings));
@@ -408,13 +420,14 @@ fn control(it: &Options, app: &App, at: usize, opt: &'static Opt) -> El {
         }
         Deed::Number(number) => slider(it, app, at, opt, number),
         Deed::Text(hint, ..) => field(it, app, at, opt.title, hint),
-        Deed::Own(own) => own::control(it, app, at, *own),
+        Deed::Own(own) => own::control(it, app, at, *own, room),
     }
 }
 
-/// `switch` with a word before it that says whether it is `on`, where the style has that.
-pub fn worded(look: &Look, switch: El, on: bool) -> El {
-    if !look.is_windows() {
+/// `switch` with a word before it that says whether it is `on`, where the style has that and the
+/// options have the `room` for it.
+pub fn worded(look: &Look, switch: El, on: bool, room: f32) -> El {
+    if !look.is_windows() || room < STACKED {
         return switch;
     }
     let word = line(if on { "On" } else { "Off" }, style::TEXT, look.colors.ink);

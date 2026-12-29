@@ -1,10 +1,11 @@
 //! The options themselves: that none is missing, and that each can be turned and put back.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use maia_config::Settings;
+use maia_config::{Command, Settings};
 
-use super::table::{ALL, Deed, Own};
+use super::table::{ALL, Deed, Own, Part, listed};
+use crate::tests::styled;
 
 /// Settings that are set elsewhere: by dragging, or in the editor of a command's keys.
 const ELSEWHERE: [&str; 3] = ["version", "readme_height", "hotkeys"];
@@ -119,4 +120,37 @@ fn what_is_kept_by_hand_between_two_choices_shows_the_next() {
         names[get(&now)]
     };
     assert_eq!([at(16), at(200), at(4096)], ["32 MB", "256 MB", "2 GB"]);
+}
+
+#[test]
+fn nothing_said_of_an_option_is_cut_in_the_smallest_window() {
+    // Each text with how wide and high it is, in a window that is so wide.
+    let texts = |wide: f32, part: Part| {
+        let mut stage = styled((wide, 900.0), &["a.txt"]);
+        stage.run(Command::Options);
+        stage.click(&format!("options/part/{}", part.name()));
+        let elements = stage.window.elements();
+        let said = elements.iter();
+        said.filter_map(|el| Some((el.text.clone()?, [el.rect[2], el.rect[3]])))
+            .collect::<HashMap<_, _>>()
+    };
+    let mut seen = 0;
+    for part in Part::ALL {
+        let (small, large) = (texts(420.0, part), texts(1600.0, part));
+        let here = || listed().filter(|(_, opt)| opt.part == part);
+        let high = here().filter_map(|(_, opt)| Some(large.get(opt.about)?[1]));
+        let line = high.fold(f32::INFINITY, f32::min);
+        for (_, opt) in here() {
+            if let (Some(it), Some(whole)) = (small.get(opt.title), large.get(opt.title)) {
+                assert!(it[0] >= whole[0] - 1.0, "{}: {it:?} {whole:?}", opt.title);
+                seen += 1;
+            }
+            // One that could go on has a line left.
+            if let Some([_, high]) = small.get(opt.about) {
+                assert!((high / line).round() <= 4.0, "{}: {high}", opt.about);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 60, "{seen}");
 }
