@@ -507,7 +507,10 @@ fn a_reset_does_not_uncount_the_prompts() {
     let mut t = terminal(20, 2, "\x1b]133;A\x07$ \r\n\x1b]133;A\x07$ ");
     let sent = t.screen.command_sent();
     t.feed(b"reset\r\n\x1bc\x1b]133;A\x07$ ");
-    assert!(t.screen.prompts() > sent);
+    assert!(t.screen.marked() > Some(sent));
+    // The next shell may be one that marks none.
+    t.feed(b"exec sh\r\n\x1bc$ ");
+    assert_eq!(t.screen.marked(), None);
 }
 
 /// Who types faster than the shell sends the next command before it asks for one.

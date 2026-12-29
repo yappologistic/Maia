@@ -331,6 +331,7 @@ impl Screen {
                     .any(|kind| matches!(*kind, b"k=s" | b"k=c" | b"k=r")) =>
             {
                 self.prompts += 1;
+                self.marks = true;
                 self.asked = kinds.contains(&OUR_PROMPTS).then(|| self.cursor_row());
             }
             [b"8", _, address @ ..] => {

@@ -373,7 +373,7 @@ impl Shell {
         };
         let (marked, before) = self
             .pty
-            .screen(|screen| (screen.prompts(), screen.before_cursor()));
+            .screen(|screen| (screen.marked(), screen.before_cursor()));
         if !self.prompts.take(marked, &before) {
             return;
         }

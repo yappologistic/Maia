@@ -74,15 +74,16 @@ impl Prompts {
     }
 
     /// Whether the shell asks for a new command, with `before` in front of the cursor and
-    /// `marked` prompts so far. It goes by this for the command that is sent to it then.
-    pub(crate) fn take(&mut self, marked: u64, before: &str) -> bool {
+    /// `marked` prompts so far, if it marks them. It goes by this for the command that is sent to it
+    /// then.
+    pub(crate) fn take(&mut self, marked: Option<u64>, before: &str) -> bool {
         let Since::Entered(then) = self.since else {
             self.typed(|| Some(before.to_owned()));
             self.since = Since::Ours;
             return true;
         };
         let last = sign(before);
-        let is_new = if marked > 0 {
+        let is_new = if let Some(marked) = marked {
             marked > then && last.is_some()
         } else {
             last.is_some() && !goes_on(before) && self.sign.is_none_or(|sign| last == Some(sign))
@@ -119,7 +120,7 @@ mod tests {
         let mut prompts = Prompts::default();
         prompts.typed(|| Some(first.to_owned()));
         prompts.entered(0);
-        prompts.take(0, after)
+        prompts.take(None, after)
     }
 
     #[test]
@@ -145,12 +146,20 @@ mod tests {
     #[test]
     fn a_shell_that_marks_its_prompts_is_believed() {
         let mut prompts = Prompts::default();
-        assert!(prompts.take(1, "> "), "nothing was entered yet");
+        assert!(prompts.take(Some(1), "> "), "nothing was entered yet");
         prompts.entered(1);
-        assert!(!prompts.take(1, "> "), "no new one came");
-        assert!(prompts.take(2, "> "));
-        assert!(prompts.take(2, ""), "our own command is a whole one");
+        assert!(!prompts.take(Some(1), "> "), "no new one came");
+        assert!(prompts.take(Some(2), "> "));
+        assert!(prompts.take(Some(2), ""), "our own command is a whole one");
         prompts.entered(2);
-        assert!(!prompts.take(3, "   "), "one that was only drawn again");
+        assert!(
+            !prompts.take(Some(3), "   "),
+            "one that was only drawn again"
+        );
+        // Another shell may take its place, which marks none.
+        let mut prompts = Prompts::default();
+        assert!(prompts.take(Some(1), "$ "));
+        prompts.entered(1);
+        assert!(prompts.take(None, "$ "));
     }
 }
