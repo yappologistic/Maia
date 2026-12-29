@@ -167,3 +167,63 @@ fn a_folder_sorts_by_colour_and_remembers() {
     let names: Vec<_> = paths.iter().map(|path| path.file_stem().unwrap()).collect();
     assert_eq!(names, ["red", "green", "blue", "grey"]);
 }
+
+/// The test runs itself once more, as the Maia that is closed while a photo is read.
+#[cfg(unix)]
+#[test]
+fn a_photo_that_was_being_read_as_maia_ended_is_read_the_next_time() {
+    use std::path::Path;
+
+    use maia_base::tool::Tool;
+
+    use crate::testing::shell;
+
+    const FOLDER: &str = "MAIA_TEST_CLOSED_IN";
+    let number = |folder: &Path| {
+        let data = |name: &str| folder.join(name);
+        let tools = Tools::stand_ins(&data("bin"));
+        let maker = Arc::new(Maker::new(Sources {
+            tools: tools.clone(),
+            shared: data("shared"),
+            scratch: data("scratch"),
+            data: vec![],
+            type_of: Arc::new(|_| String::new()),
+        }));
+        let order = ColourOrder::new(maker, &tools, data("kept"), Wake::none());
+        order.number(&data("a.heic"));
+        if data("closes").exists() {
+            wait(|| data("begun").exists().then_some(()));
+            maia_base::tool::leave();
+        }
+        wait(|| (order.generation() > 0).then_some(()));
+        order.number(&data("a.heic"))
+    };
+    if let Some(folder) = std::env::var_os(FOLDER) {
+        assert_eq!(number(Path::new(&folder)), None);
+        std::process::exit(0);
+    }
+    let folder = Folder::new();
+    let red = encode_png(&plain(24, 24, [220, 30, 40, 255]), &[]).unwrap();
+    let red = folder.file("red.png", red);
+    folder.file("a.heic", "photo");
+    let closes = folder.file("closes", "");
+    let script = format!(
+        "[ -e {} ] && {{ touch {}; exec sleep 20; }}; cp {} \"$2\"",
+        shell(&closes),
+        shell(&folder.join("begun")),
+        shell(&red)
+    );
+    folder.program("heif-dec", &script);
+    let ended = Tool::program(&std::env::current_exe().unwrap())
+        .unwrap()
+        .args([
+            "--exact",
+            "colours::tests::a_photo_that_was_being_read_as_maia_ended_is_read_the_next_time",
+        ])
+        .env(FOLDER, folder.join(""))
+        .run()
+        .unwrap();
+    assert!(ended.ok() && folder.join("begun").exists(), "{ended:?}");
+    std::fs::remove_file(closes).unwrap();
+    assert!(number(&folder.join("")).is_some());
+}

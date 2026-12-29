@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
-use maia_base::tool::{NOWHERE, Tools};
+use maia_base::tool::{self, NOWHERE, Tools};
 use maia_base::work::Cancel;
 use maia_base::{Sockets, files};
 
@@ -181,7 +181,7 @@ impl Maker {
             return None;
         } else {
             let made = self.by_program(subject.path, &end, side, cancel);
-            if made.is_none() && !cancel.is_cancelled() {
+            if made.is_none() && !cancel.is_cancelled() && !tool::is_leaving() {
                 self.cache.mark_failed(subject);
             }
             made?

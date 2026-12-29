@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::Wake;
-use maia_base::tool::Tools;
+use maia_base::tool::{self, Tools};
 use maia_base::work::Cancel;
 
 use super::palette::{palette, sort_number};
@@ -90,7 +90,7 @@ impl Reader for Numbers {
         }
         let modified = path.metadata().and_then(|about| about.modified()).ok();
         let picture = self.maker.make(path, modified, SIDE, cancel);
-        if cancel.is_cancelled() {
+        if cancel.is_cancelled() || (picture.is_none() && tool::is_leaving()) {
             return None;
         }
         let number = picture.map(|picture| sort_number(&palette(&picture.pixels)));
