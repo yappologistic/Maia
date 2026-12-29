@@ -200,6 +200,22 @@ fn what_others_wrote_is_kept_and_what_was_saved_here_is_not() {
     assert_eq!(folder.names(), ["a.txt"]);
 }
 
+/// A text can outgrow what is opened here while it is typed.
+#[test]
+fn a_file_that_grew_here_past_the_largest_is_still_known() {
+    let folder = Folder::new();
+    let largest = usize::try_from(LARGEST).unwrap();
+    let path = folder.file("a.txt", "a".repeat(largest - 1));
+    let (mut edit, text) = Edit::open(&path).unwrap();
+    let longer = text + &"b".repeat(100);
+    save(&mut edit, &longer).unwrap();
+    assert_eq!(save(&mut edit, &longer).unwrap(), Before::Nothing);
+    // One byte that somebody else puts behind it is seen.
+    fs::write(&path, format!("{longer}c")).unwrap();
+    let asked = save(&mut edit, "mine");
+    assert!(matches!(asked, Err(Unsaved::Ask(Doubt::Changed))));
+}
+
 #[test]
 fn an_original_that_cannot_be_kept_goes_back_or_is_told_to_be_gone() {
     let folder = Folder::new();

@@ -296,8 +296,11 @@ impl Edit {
     /// Whether the file has the text that is known. Its times would not say so for sure: two
     /// changes in one moment get the same ones, and some programs set them back.
     fn is_known(&self, path: &Path) -> bool {
-        let bytes = maia_base::files::read_start(path, LARGEST + 4);
-        bytes.is_some_and(|bytes| self.bytes(&self.saved).is_ok_and(|saved| saved == bytes))
+        self.bytes(&self.saved).is_ok_and(|saved| {
+            // One more than it should have, to see what somebody put behind it.
+            let bytes = maia_base::files::read_start(path, saved.len() as u64 + 1);
+            bytes.is_some_and(|bytes| bytes == saved)
+        })
     }
 }
 
