@@ -1,0 +1,254 @@
+//! The shapes of the parts: Maia's own, or those in the manner of Windows 11.
+//!
+//! A part asks here for what differs, and never which system it runs on. With [`Style::Own`]
+//! every answer is what Maia always had, so nothing changes where nobody asked for the other.
+
+use std::f32::consts::PI;
+
+use rune::{Color, El, TextStyle};
+
+use crate::look::Look;
+use crate::style;
+
+/// In whose manner the parts are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Maia's own.
+    #[default]
+    Own,
+    /// That of Windows 11.
+    Windows,
+}
+
+impl Style {
+    /// How much larger everything is drawn than in Maia's own style. Text that is read is 14
+    /// points high there and 13 here, and rows, buttons and signs differ by as much, so all of it
+    /// grows together.
+    pub const fn scale(self) -> f32 {
+        match self {
+            Self::Own => 1.0,
+            Self::Windows => SCALE,
+        }
+    }
+}
+
+const SCALE: f32 = 14.0 / 13.0;
+
+/// The corners of what is pressed and typed in, and of what floats.
+const SMALL: f32 = 4.0 / SCALE;
+const LARGE: f32 = 8.0 / SCALE;
+/// The bar at what is chosen.
+const BAR: [f32; 2] = [3.0 / SCALE, 16.0 / SCALE];
+
+impl Look {
+    /// Whether the parts are drawn in the manner of Windows 11.
+    pub fn is_windows(&self) -> bool {
+        self.style == Style::Windows
+    }
+
+    /// `points` as this style has them: it knows two corners, one for what is pressed and one for
+    /// what floats. What is round all over stays so.
+    pub(crate) fn shaped(&self, points: f32) -> f32 {
+        let is = |usual: f32| (points - usual).abs() < 0.01;
+        if !self.is_windows() {
+            points
+        } else if is(style::MENU) || is(style::SHEET) || is(style::TAB) {
+            LARGE
+        } else if is(style::CONTROL) || is(style::TINY) {
+            SMALL
+        } else {
+            points
+        }
+    }
+
+    /// The ring around what the keyboard is at. That of Windows is black or white, with a bright
+    /// line within: there the ground shows between the ring and what it is around.
+    pub fn ring(&self) -> Color {
+        if self.is_windows() {
+            self.colors.ink
+        } else {
+            self.colors.accent
+        }
+    }
+
+    /// The heading of a dialog or a page.
+    pub fn title(&self) -> TextStyle {
+        if self.is_windows() {
+            TextStyle::new(20.0 / SCALE, 600.0).lh(28.0 / SCALE)
+        } else {
+            style::TITLE
+        }
+    }
+
+    /// What is pressed or chosen.
+    pub fn label(&self) -> TextStyle {
+        if self.is_windows() {
+            style::TEXT
+        } else {
+            style::LABEL
+        }
+    }
+
+    /// Under the one of several places that is shown.
+    pub fn chosen(&self) -> Color {
+        if self.is_windows() {
+            self.colors.hover
+        } else {
+            self.colors.press
+        }
+    }
+
+    /// The bar at the left edge of a row that is chosen. Maia's own style has none.
+    pub fn accent_bar(&self) -> Option<El> {
+        let [wide, long] = BAR;
+        self.is_windows().then(|| {
+            let bar = rune::el()
+                .size(wide, long)
+                .radius(self.corner(wide / 2.0))
+                .fill(self.colors.accent);
+            rune::col()
+                .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .justify_center()
+                .inert()
+                .a11y_hidden()
+                .child(bar)
+        })
+    }
+
+    /// The ground of a button that asks for nothing.
+    pub(crate) fn standard(&self) -> Color {
+        let c = &self.colors;
+        match (self.is_windows(), c.dark) {
+            (false, _) => c.field,
+            (true, false) => c.raised,
+            (true, true) => maia_theme::between(c.raised, c.ink, 0.045),
+        }
+    }
+
+    /// `el`, a button or a field to press, with the line around it: a little darker below, as
+    /// if light fell on it.
+    pub fn standing(&self, el: El) -> El {
+        let c = &self.colors;
+        if !self.is_windows() {
+            return el;
+        }
+        let (around, below) = if c.dark {
+            (c.ink.alpha(0.09), c.ink.alpha(0.055))
+        } else {
+            (c.ink.alpha(0.08), c.ink.alpha(0.2))
+        };
+        lit(el, around, below)
+    }
+
+    /// The same for one in the accent or another strong colour.
+    pub(crate) fn standing_strong(&self, el: El) -> El {
+        if !self.is_windows() {
+            return el;
+        }
+        let below = if self.colors.dark { 0.14 } else { 0.35 };
+        lit(el, Color::WHITE.alpha(0.08), Color::BLACK.alpha(below))
+    }
+
+    /// The soft line around a panel of the window, given by its left and top, its width and its
+    /// height: it lies on the ground as a layer. A tab can lie over the line, since it is an
+    /// element of its own.
+    pub fn layer_edge(&self, [x, y, w, h]: [f32; 4]) -> Option<El> {
+        self.is_windows().then(|| {
+            rune::el()
+                .pin(Some(x - 1.0), Some(y - 1.0), None, None)
+                .size(w + 2.0, h + 2.0)
+                .radius(self.corner(style::SHEET) + 1.0)
+                .border(1.0, self.colors.line)
+                .inert()
+                .a11y_hidden()
+        })
+    }
+
+    /// The shadow of what floats: a soft one from above, and hardly a line close to it.
+    pub(crate) fn lifted(&self, el: El) -> El {
+        let shadow = self.colors.shadow;
+        el.shadow(1.0, 3.0, shadow.alpha(shadow.a * 0.4))
+            .shadow(8.0, 24.0, shadow)
+    }
+
+    /// `field`, a frame to type in. While the element `input` in it has the keyboard, it has a
+    /// ring or, in the manner of Windows, a line in the accent below.
+    pub(crate) fn typing(&self, field: El, input: &str, wrong: bool) -> El {
+        let c = &self.colors;
+        let own = |usual: Color| if wrong { c.danger } else { usual };
+        let field = field.radius(self.corner(style::CONTROL));
+        if !self.is_windows() {
+            return field
+                .fill(c.field)
+                .border(1.0, own(c.line))
+                .focus_within_ring(2.0, -1.0, own(c.accent));
+        }
+        let below = own(c.ink.alpha(if c.dark { 0.5 } else { 0.42 }));
+        // A ring as thick as the line is high fills it.
+        let line = rune::el()
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(2.0)
+            .focus_ring_for(input, 1.0, -1.0, own(c.accent))
+            .focus_ring_always()
+            .focus_ring_radius(0.0)
+            .inert()
+            .a11y_hidden();
+        let corner = self.corner(style::CONTROL);
+        lit(field.fill(self.standard()), own(c.ink.alpha(0.08)), below)
+            .clip_rounded(corner)
+            .child(line)
+    }
+}
+
+/// `el` with a line `around` it that is `below` at its lower edge.
+fn lit(el: El, around: Color, below: Color) -> El {
+    el.border_linear_gradient(1.0, PI, [(0.0, around), (0.9, around), (1.0, below)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn looks() -> [Look; 2] {
+        [Style::Own, Style::Windows].map(|style| Look {
+            style,
+            ..Look::new(maia_theme::by_id("Day").colors())
+        })
+    }
+
+    #[test]
+    fn corners_are_four_and_eight_points_as_they_are_seen() {
+        let [own, windows] = looks();
+        let seen = |look: &Look, points| look.corner(points) * look.style.scale();
+        for (points, there) in [
+            (style::TINY, 4.0),
+            (style::CONTROL, 4.0),
+            (style::TAB, 8.0),
+            (style::MENU, 8.0),
+            (style::SHEET, 8.0),
+        ] {
+            assert_eq!(own.corner(points), points);
+            assert!((seen(&windows, points) - there).abs() < 0.01, "{points}");
+        }
+        // Half of a height is a pill in both.
+        assert_eq!(windows.corner(10.0), 10.0);
+        let straight = Look {
+            round: false,
+            ..windows
+        };
+        assert_eq!(straight.corner(style::MENU), 0.0);
+    }
+
+    #[test]
+    fn maias_own_style_asks_for_nothing_new() {
+        let [own, windows] = looks();
+        let c = &own.colors;
+        assert_eq!(own.style, Style::default());
+        assert_eq!(own.style.scale(), 1.0);
+        assert_eq!((own.ring(), own.chosen()), (c.accent, c.press));
+        assert_eq!(own.standard(), c.field);
+        assert_eq!((own.title(), own.label()), (style::TITLE, style::LABEL));
+        assert!(own.accent_bar().is_none() && windows.accent_bar().is_some());
+        assert_eq!(windows.ring(), c.ink);
+    }
+}

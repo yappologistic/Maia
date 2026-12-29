@@ -3,7 +3,7 @@
 use rune::{Color, El, Icon, IntoPressHandler, TxHandler};
 
 use crate::look::Look;
-use crate::show::{dot, key_caps, spinner};
+use crate::show::{dot, keys_at_end, spinner};
 use crate::style;
 
 /// How much a button asks for attention.
@@ -25,7 +25,7 @@ impl Kind {
         let c = &look.colors;
         match self {
             Self::Main => (Some(c.accent), c.on_accent),
-            Self::Quiet => (Some(c.field), c.ink),
+            Self::Quiet => (Some(look.standard()), c.ink),
             Self::Plain => (None, c.ink),
             Self::Danger => {
                 let light = maia_theme::contrast(c.danger, Color::WHITE);
@@ -39,6 +39,15 @@ impl Kind {
                     },
                 )
             }
+        }
+    }
+
+    /// `button` with the line that goes around one of this kind.
+    fn edged(self, look: &Look, button: El) -> El {
+        match self {
+            Self::Main | Self::Danger => look.standing_strong(button),
+            Self::Quiet => look.standing(button),
+            Self::Plain => button,
         }
     }
 }
@@ -137,7 +146,7 @@ impl<'a> Button<'a> {
             self.icon.map(|icon| rune::icon(icon, 15.0).color(ink))
         };
         let words = rune::text(self.label.clone())
-            .font(style::LABEL)
+            .font(look.label())
             .color(ink)
             .nowrap();
         let mut button = rune::row()
@@ -153,7 +162,8 @@ impl<'a> Button<'a> {
             .disabled(still)
             .children(sign)
             .child(words)
-            .children((!self.caps.is_empty()).then(|| key_caps(look, &self.caps)));
+            .children((!self.caps.is_empty()).then(|| keys_at_end(look, &self.caps)));
+        button = self.kind.edged(look, button);
         if let Some(help) = self.help {
             button = look.helped_with(button, help, &self.keys);
         }

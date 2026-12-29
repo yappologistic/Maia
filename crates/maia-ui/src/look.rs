@@ -4,6 +4,7 @@ use maia_theme::Colors;
 pub use maia_theme::Inks;
 use rune::{Color, El};
 
+use crate::shape::Style;
 use crate::show::cap;
 
 /// Colours and choices, made once whenever one of them changes.
@@ -11,6 +12,8 @@ use crate::show::cap;
 pub struct Look {
     /// The colours of the theme.
     pub colors: Colors,
+    /// In whose manner the parts are drawn.
+    pub style: Style,
     /// Whether corners are round.
     pub round: bool,
     /// Whether nothing moves.
@@ -28,6 +31,7 @@ impl Look {
     pub fn new(colors: Colors) -> Self {
         Self {
             colors,
+            style: Style::default(),
             round: true,
             still: false,
             tooltips: true,
@@ -36,9 +40,9 @@ impl Look {
         }
     }
 
-    /// `points` where corners are round, else none.
+    /// `points`, or what the style has in their place, where corners are round, else none.
     pub fn corner(&self, points: f32) -> f32 {
-        if self.round { points } else { 0.0 }
+        if self.round { self.shaped(points) } else { 0.0 }
     }
 
     /// The height of a row with one line of text.
@@ -49,9 +53,11 @@ impl Look {
     /// `el` as something that floats over the window: its ground, its edge and its shadow.
     pub fn float(&self, el: El, corner: f32) -> El {
         let c = &self.colors;
-        el.fill(c.raised)
-            .radius(self.corner(corner))
-            .border(1.0, c.edge)
+        let el = el.fill(c.raised).radius(self.corner(corner));
+        if self.is_windows() {
+            return self.lifted(el.border(1.0, c.line));
+        }
+        el.border(1.0, c.edge)
             .shadow(2.0, 6.0, c.shadow.alpha(0.5))
             .shadow(12.0, 36.0, c.shadow)
     }
@@ -67,7 +73,7 @@ impl Look {
         };
         el.hover_fill(on(c.hover))
             .press_fill(on(c.press))
-            .focus_ring(2.0, 1.0, c.accent)
+            .focus_ring(2.0, 1.0, self.ring())
             .focusable(true)
             .press_on_return()
     }

@@ -208,7 +208,7 @@ impl<'a> TextField<'a> {
         if self.bare {
             field
         } else {
-            framed(look, field, self.wrong)
+            framed(look, field, &self.key, self.wrong)
         }
     }
 
@@ -267,7 +267,7 @@ pub fn text_area<S: 'static>(
         .key(format!("{key}/field"))
         .min_w(0.0)
         .child(input);
-    framed(look, field, false)
+    framed(look, field, key, false)
 }
 
 /// A field for a password. What is typed shows as dots and is wiped from memory afterwards.
@@ -290,7 +290,7 @@ pub fn secret_field<S: 'static>(
         .min_w(0.0)
         .items_center()
         .child(typed(look, input, label));
-    framed(look, field, false)
+    framed(look, field, key, false)
 }
 
 /// `input` as every field has it: `hint` while it is empty, and all the room there is.
@@ -307,13 +307,7 @@ fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
         .grow(1.0)
 }
 
-fn framed(look: &Look, field: El, wrong: bool) -> El {
-    let c = &look.colors;
-    field
-        .pl(9.0)
-        .pr(5.0)
-        .radius(look.corner(style::CONTROL))
-        .fill(c.field)
-        .border(1.0, if wrong { c.danger } else { c.line })
-        .focus_within_ring(2.0, -1.0, if wrong { c.danger } else { c.accent })
+/// `field` around the element `input`, which is typed in.
+fn framed(look: &Look, field: El, input: &str, wrong: bool) -> El {
+    look.typing(field.pl(9.0).pr(5.0), input, wrong)
 }

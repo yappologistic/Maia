@@ -135,6 +135,16 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
         .children(keys.iter().map(cap))
 }
 
+/// `keys` at the end of a line that does what they do: as they are on a keyboard, or in the manner
+/// of Windows as quiet words.
+pub(crate) fn keys_at_end(look: &Look, keys: &[String]) -> El {
+    if !look.is_windows() {
+        return key_caps(look, keys);
+    }
+    let keys: Vec<&str> = keys.iter().map(|key| cap(key)).collect();
+    line(keys.join(TOGETHER), style::META, look.colors.quiet).a11y_hidden()
+}
+
 /// A few letters or a number on a ground of its own.
 pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
     rune::row()
