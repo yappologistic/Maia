@@ -5,12 +5,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use maia_base::say;
-use maia_ui::{key_caps, line, spinner, style};
-use rune::El;
+use maia_config::Command;
+use maia_ui::{IconButton, Look, icons, key_caps, line, spinner, style};
+use rune::{Color, El, Tx};
 
 use super::kinds;
 use crate::app::App;
 use crate::files;
+use crate::keys;
+use crate::list::Mode;
 use crate::panel::Panel;
 use crate::tab::Tab;
 
@@ -31,19 +34,28 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     } else {
         listed(app, tab)
     };
+    let mut taken = EDGES;
     let busy = tab.is_busy().then(|| spinner(look, 12.0, c.quiet));
     let room = app
         .room_at(&tab.path)
         .filter(|_| tab.is_real())
         .map(|[_, free]| {
-            let free = line(format!("{} free", say::size(free)), style::META, c.quiet);
+            let free = format!("{} free", say::size(free));
+            taken += advance(&free);
+            let free = line(free, style::META, c.quiet);
             // In a row of its own it keeps its width: the words on the left give way.
             rune::row().child(free)
         });
     // All jobs are told at the corner of the window.
     let corner = app.panels.tree.leaves().last() == Some(&panel.id);
     let jobs = corner.then(|| files::chip(app, wide < NARROW)).flatten();
-    let end = if jobs.is_some() { 8.0 } else { 16.0 };
+    let views = (look.is_windows() && wide >= NARROW).then(|| views(app, panel));
+    let end = match (&jobs, &views) {
+        (Some(_), _) => 8.0,
+        // The last sign is below those at the end of the bars above.
+        (None, Some(_)) => 10.0,
+        (None, None) => 16.0,
+    };
     let waiting = (panel.id == app.panels.active())
         .then(|| waiting(app))
         .flatten();
@@ -58,15 +70,104 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .items_center()
         .role("status")
         .children(ring)
-        .child(
-            waiting.unwrap_or_else(|| line(left, style::META, ink).truncate().shrink().min_w(0.0)),
-        )
+        .child(waiting.unwrap_or_else(|| said(look, left, ink, wide - taken)))
         .children(busy)
         .child(rune::el().grow(1.0))
         .children(crate::git::foot_branch(app, panel, wide))
         .children(crate::git::foot_changes(app, panel, wide))
         .children(room)
+        .children(views)
         .children(jobs)
+}
+
+/// What is between two things that are said in one line.
+const BETWEEN: &str = " · ";
+
+/// The room that is not for words: at both ends and between them, and what else can be there.
+const EDGES: f32 = 64.0;
+
+/// How wide `words` are at the foot, or a little more.
+fn advance(words: &str) -> f32 {
+    words.chars().count() as f32 * 6.6
+}
+
+/// How many of `parts` are said in `room` points: the first always, and the others whole or not.
+fn whole(parts: &[&str], room: f32) -> usize {
+    let mut left = room - parts.first().map_or(0.0, |first| advance(first));
+    let more = parts.iter().skip(1).take_while(|part| {
+        left -= advance(part) + 17.0;
+        left >= 0.0
+    });
+    1 + more.count()
+}
+
+/// The `words` on the left, in `room` points. In the manner of Windows short lines part them, not
+/// dots, and one that has no room is not begun.
+fn said(look: &Look, words: String, ink: Color, room: f32) -> El {
+    let part = |words: String| line(words, style::META, ink).truncate().shrink().min_w(0.0);
+    if !look.is_windows() {
+        return part(words);
+    }
+    let parts: Vec<&str> = words.split(BETWEEN).collect();
+    let mut parts = parts
+        .iter()
+        .take(whole(&parts, room))
+        .map(|words| part((*words).to_owned()));
+    let first = parts.next();
+    // What comes first is said the longest.
+    let more = parts.map(|words| {
+        rune::row()
+            .shrink_by(9.0)
+            .min_w(0.0)
+            .gap(8.0)
+            .items_center()
+            .child(short_line(look))
+            .child(words)
+    });
+    rune::row()
+        .shrink()
+        .min_w(0.0)
+        .gap(8.0)
+        .items_center()
+        .clip_rounded(0.0)
+        .children(first)
+        .children(more)
+}
+
+fn short_line(look: &Look) -> El {
+    let line = rune::el().size(look.hair(), look.seen(12.0));
+    line.fill(look.colors.line).a11y_hidden()
+}
+
+/// Two small buttons for the two ways to look at a list that are changed between most, of which
+/// the one that holds is lit.
+fn views(app: &App, panel: &Panel) -> El {
+    let (look, id, mode) = (&app.look, panel.id, panel.tab().mode());
+    let all = [
+        (Command::ViewDetails, &icons::LIST, mode == Mode::Details),
+        (
+            Command::ViewLarge,
+            &icons::LAYOUT_GRID,
+            matches!(mode, Mode::Tiles(_)),
+        ),
+    ];
+    let buttons = all.map(|(command, icon, is_on)| {
+        let about = command.info();
+        IconButton::new(look, format!("{id}/foot/{}", about.id), icon, about.title)
+            .keys(keys::caps(&app.keymap, command))
+            .size(24.0)
+            .on(is_on)
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.panels.focus(id);
+                app.run(command, tx);
+            })
+            .el()
+    });
+    rune::row()
+        .ml(4.0)
+        .gap(2.0)
+        .items_center()
+        .children(buttons)
 }
 
 /// The keys pressed so far of a command that has several, which stand here until the next.
@@ -117,7 +218,7 @@ fn chosen(app: &App, tab: &Tab) -> String {
         .as_ref()
         .map(|all| all.iter().filter(|path| !within(path)));
     if let Some(size) = taken(app, size, tops) {
-        words.push_str(" · ");
+        words.push_str(BETWEEN);
         words.push_str(&size);
     }
     words
@@ -184,7 +285,7 @@ fn listed(app: &App, tab: &Tab) -> String {
         words = format!("{words} of the first {most} items");
     }
     let mut add = |more: String| {
-        words.push_str(" · ");
+        words.push_str(BETWEEN);
         words.push_str(&more);
     };
     let folders = folders(tab);
@@ -237,5 +338,19 @@ fn in_seconds(time: Duration) -> String {
         format!("{seconds:.0} s")
     } else {
         maia_base::time::length(time.as_secs())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_has_no_room_at_the_foot_is_left_out_whole() {
+        let parts = ["4 of 11 selected", "18.4 KB in files"];
+        assert_eq!(whole(&parts, 400.0), 2);
+        assert_eq!(whole(&parts, 180.0), 1);
+        assert_eq!(whole(&parts, 10.0), 1, "the first is cut");
+        assert_eq!(whole(&["Empty"], 400.0), 1);
     }
 }

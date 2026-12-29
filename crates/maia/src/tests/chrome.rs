@@ -5,6 +5,7 @@ use maia_config::Command;
 
 use super::Stage;
 use super::command_bar::{WIDE, styled};
+use crate::list::Mode;
 
 /// The keys of the elements on screen that have `part` in them.
 fn keys(stage: &Stage, part: &str) -> Vec<String> {
@@ -24,7 +25,13 @@ fn line(stage: &Stage, key: &str) -> [f32; 2] {
 fn maias_own_look_has_none_of_the_parts_of_the_style() {
     let own = Stage::sized(WIDE, &["a.txt"]);
     let windows = styled(WIDE, &["a.txt"]);
-    for part in ["address/", "/refresh", "side-options"] {
+    for part in [
+        "address/",
+        "/refresh",
+        "/foot/view_details",
+        "/foot/view_large",
+        "side-options",
+    ] {
         assert!(keys(&own, part).is_empty(), "{part}");
         assert_eq!(keys(&windows, part).len(), 1, "{part}");
     }
@@ -65,6 +72,21 @@ fn refresh_reads_the_folder_of_its_own_panel() {
     stage.click(&format!("{left}/refresh"));
     stage.comes_to("the new file is listed", is_there);
     assert_ne!(left, right);
+}
+
+#[test]
+fn the_two_buttons_at_the_foot_say_and_change_how_their_own_list_is_shown() {
+    let mut stage = styled((1400.0, 700.0), &["a.txt"]);
+    let left = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let right = stage.app().panels.active();
+    let mode = |stage: &mut Stage, id| stage.app().panels.get(id).unwrap().tab().mode();
+    let before = mode(&mut stage, right);
+    stage.click(&format!("{left}/foot/view_large"));
+    assert!(matches!(mode(&mut stage, left), Mode::Tiles(_)));
+    assert_eq!(mode(&mut stage, right), before);
+    stage.click(&format!("{left}/foot/view_details"));
+    assert_eq!(mode(&mut stage, left), Mode::Details);
 }
 
 #[test]
