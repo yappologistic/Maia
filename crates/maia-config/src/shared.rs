@@ -29,6 +29,13 @@ pub trait Shared: Clone + PartialEq + Serialize + DeserializeOwned {
     fn writable(self) -> Self {
         self
     }
+
+    /// The last word on what [`merged`] made value by value of what `mine` and `theirs` have, for
+    /// values that belong together.
+    #[must_use]
+    fn of_both(self, _base: &Self, _mine: &Self, _theirs: &Self) -> Self {
+        self
+    }
 }
 
 /// What a window last knew the file to say.
@@ -122,12 +129,14 @@ pub fn merged<T: Shared>(base: &T, mine: &T, theirs: &T) -> T {
         Ok(Value::Object(fields)) => Some(fields),
         _ => None,
     };
-    let (Some(base), Some(ours), Some(theirs)) = (fields(base), fields(mine), fields(theirs))
-    else {
+    let (Some(was), Some(ours), Some(others)) = (fields(base), fields(mine), fields(theirs)) else {
         return mine.clone();
     };
-    let all = by_name(&base, &ours, &theirs, field);
-    serde_json::from_value(Value::Object(all)).map_or_else(|_| mine.clone(), T::sound)
+    let all = by_name(&was, &ours, &others, field);
+    serde_json::from_value::<T>(Value::Object(all)).map_or_else(
+        |_| mine.clone(),
+        |all| all.sound().of_both(base, mine, theirs),
+    )
 }
 
 /// Merges two of the same name that both differ from what was there.

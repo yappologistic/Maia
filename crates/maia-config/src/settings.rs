@@ -263,6 +263,7 @@ pub struct Settings {
     /// The bar with what can be done to files, in that manner.
     pub command_bar: bool,
     /// What was chosen before that manner was, to go back to.
+    #[serde(deserialize_with = "read::parts")]
     pub before_windows: Option<Before>,
     /// Options and the palette without the line that explains each.
     pub compact_lists: bool,
@@ -428,6 +429,10 @@ impl Shared for Settings {
 
     fn sound(self) -> Self {
         self.brought_up_to_date()
+    }
+
+    fn of_both(self, base: &Self, mine: &Self, theirs: &Self) -> Self {
+        self.with_choices_of(base, mine, theirs)
     }
 
     /// Without a folder that is no text, which JSON cannot hold. It would keep every other setting

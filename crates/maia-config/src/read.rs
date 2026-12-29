@@ -68,6 +68,16 @@ where
     T::deserialize(Value::Object(whole)).unwrap_or_else(|_| start())
 }
 
+/// Several values under one name, of which each that is not understood is left at its usual one.
+pub(crate) fn parts<'de, D, T>(from: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Serialize + DeserializeOwned + Default,
+{
+    let fields = Option::<Map<String, Value>>::deserialize(from)?;
+    Ok(fields.map(|fields| field_by_field(fields, &T::default)))
+}
+
 /// Entries of a list that are understood; the others are dropped. For lists whose entries mean
 /// something by themselves.
 pub(crate) fn each<'de, D, T>(from: D) -> Result<Vec<T>, D::Error>
