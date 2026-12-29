@@ -109,7 +109,9 @@ fn icons_come_from_the_theme_of_the_desktop_when_that_is_wanted() {
         app.settings.system_icons = true;
         app.settings_changed();
     });
-    stage.wait_until(|stage| stage.count("icon/") == 1);
+    // The theme has none for a folder. A system with icons of its own has one for both.
+    let all = if can::OWN_LOOK { 2 } else { 1 };
+    stage.wait_until(|stage| stage.count("icon/") == all);
 }
 
 #[test]
