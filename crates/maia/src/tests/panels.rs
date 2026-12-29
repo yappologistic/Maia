@@ -405,7 +405,7 @@ fn a_tab_that_comes_to_the_front_lists_what_changed_meanwhile() {
     std::fs::remove_file(stage.path("a.txt")).unwrap();
     std::fs::write(stage.path("new.txt"), "").unwrap();
     stage.rest();
-    stage.press("ctrl tab");
+    stage.run(Command::NextTab);
     assert_eq!(stage.names(), ["sub", "b.txt", "new.txt"]);
     // One that was closed and is opened again does too.
     stage.press("ctrl w");
