@@ -33,6 +33,7 @@ mod inspect;
 mod instant;
 mod kept;
 mod lists;
+mod manner;
 mod marks;
 mod meant;
 mod menus;
@@ -143,6 +144,8 @@ impl Stage {
         files: &[&str],
         open: impl FnOnce(Surroundings, PathBuf) -> App,
     ) -> Self {
+        // Another test on this thread may have played such a system.
+        crate::manner::play(false);
         let folder = TempFolder::new();
         let at = |name: &str| folder.path().join(name);
         for name in [
