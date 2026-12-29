@@ -6,7 +6,7 @@ use maia_config::Command;
 use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{Cx, El, MenuItem, Titlebar, Tx};
 
-use super::tabs::strip_at;
+use super::tabs::{ABOVE, strip_at};
 use crate::app::App;
 use crate::frame::{Frame, Rect};
 use crate::keys;
@@ -52,6 +52,13 @@ pub fn title(app: &App, cx: &mut Cx<App>, frame: &Frame) -> El {
     let lists = frame
         .side
         .map_or(start + 38.0, |side| side.w.max(start + 38.0));
+    // In one line with the tabs, and its sign with those of the sidebar below it.
+    let (is_windows, high) = (look.is_windows(), style::HIGH);
+    let (start, top, high) = if is_windows {
+        (start + 4.0, style::BAR - ABOVE - high, high)
+    } else {
+        (start, 0.0, style::BAR)
+    };
     let toggle = IconButton::new(look, "toggle-side", &icons::PANEL_LEFT, "Sidebar")
         .keys(keys::caps(&app.keymap, Command::ToggleSidebar))
         .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::ToggleSidebar, tx))
@@ -64,8 +71,8 @@ pub fn title(app: &App, cx: &mut Cx<App>, frame: &Frame) -> El {
         .items_center()
         .window_drag();
     let side = rune::row()
-        .pin(Some(start), Some(0.0), None, None)
-        .size((lists - start - 8.0).max(30.0), style::BAR)
+        .pin(Some(start), Some(top), None, None)
+        .size((lists - start - 8.0).max(30.0), high)
         .items_center()
         .gap(6.0)
         .child(toggle)
@@ -94,7 +101,7 @@ fn search(app: &App, look: &Look) -> El {
     let c = &look.colors;
     let row = rune::row()
         .key("search")
-        .h(28.0)
+        .h(if look.is_windows() { style::HIGH } else { 28.0 })
         .shrink()
         .min_w(0.0)
         .px(9.0)

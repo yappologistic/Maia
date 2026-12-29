@@ -91,3 +91,17 @@ fn options_are_at_the_foot_of_the_sidebar_apart_from_what_scrolls() {
     assert!(stage.app().over.dialog.is_some());
     assert!(stage.shows("Options"));
 }
+
+#[test]
+fn the_field_at_the_top_is_in_one_line_with_the_tabs() {
+    let mut stage = styled(WIDE, &["a.txt", "folder/"]);
+    stage.run(Command::NewTab);
+    let tabs = keys(&stage, "tab/");
+    let front = format!("tab/{}", stage.app().tab().id);
+    let behind = tabs.iter().find(|key| **key != front).unwrap();
+    let [middle, _] = line(&stage, behind);
+    for key in ["search", "toggle-side"] {
+        let [own, _] = line(&stage, key);
+        assert!((own - middle).abs() < 0.6, "{key}: {own} {middle}");
+    }
+}
