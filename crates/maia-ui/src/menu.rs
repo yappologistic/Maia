@@ -6,7 +6,7 @@ use rune::{Color, El, Icon, Pixels, ScrollSpec, Tx};
 
 use crate::icons;
 use crate::look::Look;
-use crate::show::{found, keys_at_end, line};
+use crate::show::{found, hairline, keys_at_end, line};
 use crate::style;
 
 /// What stands before a line of a menu.
@@ -332,10 +332,7 @@ impl<'a> Menu<'a> {
     }
 
     fn rule(&self) -> El {
-        let line = rune::el()
-            .w_full()
-            .h(self.look.hair())
-            .fill(self.look.colors.line);
+        let line = hairline(self.look);
         let around = (RULE - 1.0) / 2.0;
         let beside = if self.look.is_windows() { 0.0 } else { 8.0 };
         rune::el()
@@ -349,8 +346,11 @@ impl<'a> Menu<'a> {
     /// A line that parts what is above the lines of a menu from them. In the manner of Windows it
     /// goes from edge to edge, as the others do.
     pub fn top_rule(look: &Look) -> El {
-        let line = rune::el().h(look.hair()).fill(look.colors.line);
-        line.mx(if look.is_windows() { -EDGE } else { 0.0 })
+        if look.is_windows() {
+            rune::rule(look.hair(), look.colors.line).mx(-EDGE)
+        } else {
+            rune::el().h(look.hair()).fill(look.colors.line)
+        }
     }
 
     fn head(&self, name: &str) -> El {

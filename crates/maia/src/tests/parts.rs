@@ -1,6 +1,8 @@
 //! What the style of Windows changes inside the window: the lists, the cards of the options, menus
 //! and what stands in them. Maia's own style has none of it.
 
+use maia_config::Command;
+
 use super::Stage;
 use super::command_bar::{WIDE, styled};
 
@@ -67,4 +69,26 @@ fn a_box_stands_before_the_sign_and_nothing_moves_when_it_comes() {
     stage.rest();
     let without = part(&stage, "one.txt", "name").unwrap();
     assert!(without[0] < after[0], "{without:?} {after:?}");
+}
+
+#[test]
+fn a_menu_beside_a_menu_lies_over_its_edge_in_the_manner_of_windows() {
+    let aside = |mut stage: Stage| {
+        stage.select(&["one.txt"]);
+        stage.run(Command::ContextMenu);
+        stage.click(&stage.called("menuitem", "Copy As"));
+        let menus: Vec<[f32; 4]> = {
+            let elements = stage.window.elements();
+            let menus = elements
+                .iter()
+                .filter(|el| !el.exiting && el.role == "menu");
+            menus.map(|el| el.rect).collect()
+        };
+        assert_eq!(menus.len(), 2, "{menus:?}");
+        menus[1][0] - menus[0][0] - menus[0][2]
+    };
+    // It hides the edge, and not the ends of the lines beyond that.
+    let over = -aside(styled(WIDE, &FILES));
+    assert!((3.0..8.0).contains(&over), "{over}");
+    assert!(aside(Stage::sized(WIDE, &FILES)) >= 0.0);
 }
