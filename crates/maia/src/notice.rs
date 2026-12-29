@@ -2,7 +2,7 @@
 
 use maia_config::Command;
 use maia_ui::{Button, IconButton, Look, dot, icons, style, words};
-use rune::{Easing, El, LoopSpec, Tx, WakeKey};
+use rune::{Color, Easing, El, LoopSpec, TextStyle, Tx, WakeKey};
 
 use crate::app::App;
 use crate::frame::Rect;
@@ -256,22 +256,45 @@ fn card(app: &App, notice: &Notice) -> El {
         .on_press(move |app: &mut App, _: &mut Tx| app.notices.close(id))
         .el();
     let end = rune::el().grow(1.0);
-    let row = row.pr(5.0).max_w_full().child(end);
+    let row = row
+        .min_h(look.seen(48.0))
+        .pr(8.0)
+        .gap(look.seen(12.0))
+        .max_w_full()
+        .child(end);
     let row = row.children(button).child(close).children(left);
     let row = look.float(row, style::MENU);
     match notice.tone {
         Tone::Plain => row,
-        Tone::Wrong => row.fill(maia_theme::between(c.raised, c.danger, 0.1)),
+        Tone::Wrong => row.fill(wrong_ground(c)),
     }
+}
+
+/// The ground of what went wrong.
+fn wrong_ground(c: &maia_theme::Colors) -> Color {
+    maia_theme::between(c.raised, c.danger, 0.12)
 }
 
 /// What is before the words: nothing or a dot, or in the manner of Windows a sign.
 fn sign(look: &Look, tone: Tone) -> Option<El> {
     let c = &look.colors;
-    let sign = |icon, color| Some(rune::icon(icon, 16.0).color(color));
+    // A round one that is filled, in the middle of the first line.
+    let filled = |color: Color, mark: El| {
+        let side = look.seen(16.0);
+        let round = rune::row()
+            .size(side, side)
+            .center()
+            .radius(side / 2.0)
+            .fill(color)
+            .a11y_hidden();
+        Some(round.child(mark.color(c.raised)))
+    };
     match (look.is_windows(), tone) {
-        (true, Tone::Plain) => sign(&icons::INFO, c.accent_text),
-        (true, Tone::Wrong) => sign(&icons::CIRCLE_X, c.danger),
+        (true, Tone::Plain) => filled(
+            c.accent_text,
+            rune::text("i").font(TextStyle::new(11.0, 800.0).lh(14.0)),
+        ),
+        (true, Tone::Wrong) => filled(c.danger, rune::icon(&icons::X, 10.0)),
         (false, Tone::Plain) => None,
         (false, Tone::Wrong) => Some(dot(c.danger, 8.0)),
     }
@@ -304,6 +327,19 @@ fn time_left(look: &Look, notice: &Notice, is_held: bool) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mark_in_the_round_sign_can_be_seen_and_the_words_read_on_its_ground() {
+        for id in [maia_theme::OF_WINDOWS.0, maia_theme::OF_WINDOWS.1] {
+            let c = maia_theme::by_id(id).colors();
+            for round in [c.accent_text, c.danger] {
+                let got = maia_theme::contrast(c.raised, round);
+                assert!(got >= 3.0, "{id}: {got:.2}");
+            }
+            let got = maia_theme::contrast(c.ink, wrong_ground(&c));
+            assert!(got >= 4.5, "{id}: {got:.2}");
+        }
+    }
 
     #[test]
     fn what_is_said_goes_by_itself_and_an_offer_stays_longer() {
