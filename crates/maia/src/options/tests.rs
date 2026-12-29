@@ -46,6 +46,7 @@ const OF_THE_STYLE: [&str; 7] = [
 fn every_setting_has_an_option() {
     let usual = written(&Settings::default());
     let mut reached: BTreeSet<&str> = ELSEWHERE.into();
+    let mut twice = Vec::new();
     for opt in ALL {
         let mut now = Settings::default();
         match &opt.deed {
@@ -75,10 +76,15 @@ fn every_setting_has_an_option() {
         let of: Vec<&str> = of.map(|(name, _)| name.as_str()).collect();
         if opt.title == "Windows style" {
             assert_eq!(of, OF_THE_STYLE);
+            // The others have an option each, for who wants only that.
+            reached.extend(["before_windows", "windows_style"]);
         } else {
             assert_eq!(of.len(), 1, "{} changes {of:?}", opt.title);
+            // The icons have one for each system, and views of the source one for each kind.
+            if !reached.insert(of[0]) {
+                twice.push(opt.title);
+            }
         }
-        reached.extend(of);
         if !matches!(opt.deed, Deed::Own(Own::Actions)) {
             assert!(!opt.is_usual(&now), "{}", opt.title);
             opt.put_back(&mut now);
@@ -89,6 +95,10 @@ fn every_setting_has_an_option() {
     let all: BTreeSet<&str> = usual.keys().map(String::as_str).collect();
     let missing: Vec<&&str> = all.difference(&reached).collect();
     assert!(missing.is_empty(), "no option for {missing:?}");
+    assert_eq!(
+        twice,
+        ["Icons of Windows", "Data as text", "Tables as text"]
+    );
 }
 
 #[test]
