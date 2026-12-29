@@ -32,9 +32,8 @@ const IN_FOLDER: [Command; 5] = [
     Command::Rename,
     Command::Trash,
 ];
-/// The same in an archive, which keeps nothing in the trash.
-const IN_ARCHIVE: [Command; 5] = [
-    Command::Cut,
+/// The same in an archive: things are copied out of it, not cut, and it keeps nothing in the trash.
+const IN_ARCHIVE: [Command; 4] = [
     Command::Copy,
     Command::Paste,
     Command::Rename,
@@ -90,14 +89,14 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
             named(app, id, Command::EmptyTrash, "Empty", true),
         ],
         place => {
-            let deeds = if place == Where::Archive {
-                IN_ARCHIVE
+            let deeds: &[Command] = if place == Where::Archive {
+                &IN_ARCHIVE
             } else {
-                IN_FOLDER
+                &IN_FOLDER
             };
             let new = [new(app, id).el(app, id, is_wide), part()];
             new.into_iter()
-                .chain(deeds.map(|command| deed(app, id, command)))
+                .chain(deeds.iter().map(|command| deed(app, id, *command)))
                 .collect()
         }
     };

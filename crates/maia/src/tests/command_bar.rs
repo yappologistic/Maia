@@ -296,6 +296,78 @@ fn nothing_in_the_trash_goes_for_good_without_a_question() {
     }
 }
 
+/// A window that looks into `old.zip` with `top.txt` in it. `None` where nothing can make one.
+fn in_an_archive() -> Option<Stage> {
+    let mut stage = styled(WIDE, &["top.txt", "new.txt"]);
+    if !stage.lend(&["bsdtar", "7z"]) {
+        return None;
+    }
+    let (top, zip) = (stage.path("top.txt"), stage.path("old.zip"));
+    let task = maia_ops::Task::Compress {
+        sources: vec![top.clone()],
+        to: zip.clone(),
+        level: maia_ops::archive::Level::Fast,
+        password: None,
+    };
+    stage.window.update(|app, _| app.start(task, None));
+    stage.comes_to("it is made", |stage| stage.is("old.zip"));
+    std::fs::remove_file(top).unwrap();
+    let id = stage.app().panels.active();
+    go(&mut stage, id, zip);
+    stage.comes_to("it is read", |stage| stage.names() == ["top.txt"]);
+    Some(stage)
+}
+
+#[test]
+fn in_an_archive_the_bar_has_what_can_be_done_there() {
+    let Some(mut stage) = in_an_archive() else {
+        return;
+    };
+    let of_files = [Command::Copy, Command::Rename, Command::DeletePermanent];
+    for is_chosen in [false, true] {
+        if is_chosen {
+            stage.select(&["top.txt"]);
+            stage.rest();
+        }
+        assert_eq!(works(&stage, Command::Paste), Some(true));
+        for command in of_files {
+            assert_eq!(works(&stage, command), Some(is_chosen), "{command:?}");
+        }
+        // Nothing there goes to the trash, and nothing is taken out by cutting it.
+        for command in [Command::Trash, Command::Cut, Command::RestoreTrash] {
+            assert_eq!(works(&stage, command), None, "{command:?}");
+        }
+    }
+    press(&mut stage, Command::Rename);
+    stage.write("other");
+    stage.press("enter");
+    stage.comes_to("it has its name", |stage| stage.names() == ["other.txt"]);
+    stage.select(&["other.txt"]);
+    stage.rest();
+    press(&mut stage, Command::DeletePermanent);
+    stage.comes_to("it is gone", |stage| stage.names().is_empty());
+    assert!(stage.is("old.zip") && stage.is("new.txt"));
+}
+
+#[test]
+fn what_is_copied_beside_an_archive_is_pasted_into_it() {
+    let Some(mut stage) = in_an_archive() else {
+        return;
+    };
+    let (id, zip) = (stage.app().panels.active(), stage.path("old.zip"));
+    let home = stage.path("");
+    go(&mut stage, id, home);
+    stage.select(&["new.txt"]);
+    stage.rest();
+    press(&mut stage, Command::Copy);
+    go(&mut stage, id, zip);
+    press(&mut stage, Command::Paste);
+    stage.comes_to("it is in it", |stage| {
+        stage.names() == ["new.txt", "top.txt"]
+    });
+    assert!(stage.is("new.txt"));
+}
+
 #[test]
 fn the_view_says_that_it_is_saved_and_has_the_quick_menu() {
     let mut stage = styled(WIDE, &["a.txt"]);
