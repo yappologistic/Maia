@@ -54,19 +54,25 @@ impl Choices {
         }
     }
 
+    /// Each as it is in `then` where here it is as in `was`, and as in `otherwise` where it is not.
+    fn picked(&self, was: &Self, then: &Self, otherwise: &Self) -> Self {
+        fn one<T: PartialEq + Clone>([now, was, then, otherwise]: [&T; 4]) -> T {
+            if now == was { then } else { otherwise }.clone()
+        }
+        let all = [self, was, then, otherwise];
+        Self {
+            theme: one(all.map(|it| &it.theme)),
+            window_ground: one(all.map(|it| &it.window_ground)),
+            font_family: one(all.map(|it| &it.font_family)),
+            system_icons: one(all.map(|it| &it.system_icons)),
+            system_fonts: one(all.map(|it| &it.system_fonts)),
+            system_signs: one(all.map(|it| &it.system_signs)),
+        }
+    }
+
     /// The same, but each that is as in `was` as it is in `then`.
     fn turned(&self, was: &Self, then: &Self) -> Self {
-        fn one<T: PartialEq + Clone>(now: &T, was: &T, then: &T) -> T {
-            if now == was { then } else { now }.clone()
-        }
-        Self {
-            theme: one(&self.theme, &was.theme, &then.theme),
-            window_ground: one(&self.window_ground, &was.window_ground, &then.window_ground),
-            font_family: one(&self.font_family, &was.font_family, &then.font_family),
-            system_icons: one(&self.system_icons, &was.system_icons, &then.system_icons),
-            system_fonts: one(&self.system_fonts, &was.system_fonts, &then.system_fonts),
-            system_signs: one(&self.system_signs, &was.system_signs, &then.system_signs),
-        }
+        self.picked(was, then, self)
     }
 
     fn put(self, settings: &mut Settings) {
@@ -164,24 +170,34 @@ impl Settings {
         all
     }
 
-    /// The rule for two windows, of which one turns the style on or off while the other chooses
-    /// something that belongs to it. `self` is what [`crate::shared::merged`] made of what both
-    /// have, in which `mine` counts more. What the other chose is no less a choice than what was
-    /// there before the style.
+    /// The rule for two windows, for `self` that [`crate::shared::merged`] made of what both have:
+    /// each setting of the style is what the last choice for it says, that of `mine` before that of
+    /// `theirs`. Where the style is on and that choice was made without it, the setting is as the
+    /// style has it, and the choice is what was there before.
     pub(crate) fn with_choices_of(mut self, base: &Self, mine: &Self, theirs: &Self) -> Self {
-        let there = Choices::of(theirs);
-        match (&base.before_windows, &mut self.before_windows) {
-            (Some(before), None) if base.windows_style && !mine.windows_style => {
-                let went_back = before.given(&base.theme);
-                let went_back = Choices::of(base).turned(&went_back, &before.was);
-                let theirs = there.turned(&Choices::of(base), &Choices::of(mine));
-                Choices::of(mine).turned(&went_back, &theirs).put(&mut self);
-            }
-            (None, Some(before)) if !base.windows_style && mine.windows_style => {
-                before.was = before.was.turned(&Choices::of(base), &there);
-            }
-            _ => {}
+        let wanted = |of: &Self| of.wanted(&of.theme);
+        let was = wanted(mine).turned(&wanted(base), &wanted(theirs));
+        if !self.windows_style {
+            self.before_windows = None;
+            was.put(&mut self);
+            return self;
         }
+        // Without it somebody wrote the switch into the file by hand, and nothing can go back.
+        let Some(gave) = self.before_windows.take().map(|before| before.gave) else {
+            return self;
+        };
+        // What each shows with the style on. One that has it off has no say in that.
+        let given = Choices::of_the_style(&gave);
+        let seen = |of: &Self, otherwise: &Choices| {
+            of.before().map_or_else(
+                || otherwise.clone(),
+                |before| Choices::of(of).turned(&before.given(&of.theme), &given),
+            )
+        };
+        let there = seen(base, &given);
+        let now = seen(mine, &there).turned(&there, &seen(theirs, &there));
+        now.picked(&given, &given, &was).put(&mut self);
+        self.before_windows = Some(Before { was, gave });
         self
     }
 }
@@ -389,6 +405,114 @@ mod tests {
 
     fn says(settings: &Settings, name: &str) -> Value {
         serde_json::to_value(settings).unwrap()[name].clone()
+    }
+
+    /// What a window does with one setting, which goes by the place of its value.
+    #[derive(Clone, Copy, Debug)]
+    enum Deed {
+        Turn,
+        Choose(usize),
+    }
+
+    /// What such a window has: whether the style is on, and the setting now and before it was.
+    #[derive(Clone, Copy, Debug)]
+    struct Has {
+        on: bool,
+        now: usize,
+        before: usize,
+    }
+
+    impl Has {
+        fn done(mut self, deeds: &[Deed]) -> Self {
+            for deed in deeds {
+                match deed {
+                    Deed::Choose(value) => self.now = *value,
+                    Deed::Turn if self.on => (self.on, self.now) = (false, self.wants()),
+                    Deed::Turn => (self.on, self.before, self.now) = (true, self.now, 0),
+                }
+            }
+            self
+        }
+
+        /// What is there once the style is off.
+        fn wants(self) -> usize {
+            if self.on && self.now == 0 {
+                self.before
+            } else {
+                self.now
+            }
+        }
+    }
+
+    /// All that a window may do in the moment before it hears of another, with `count` values.
+    fn all_deeds(count: usize) -> Vec<Vec<Deed>> {
+        let mut all = vec![vec![], vec![Deed::Turn], vec![Deed::Turn, Deed::Turn]];
+        for value in (0..count).map(Deed::Choose) {
+            all.extend([
+                vec![value],
+                vec![value, Deed::Turn],
+                vec![Deed::Turn, value],
+            ]);
+        }
+        all
+    }
+
+    /// The rule: each setting is what the last choice for it says, mine before theirs, and only
+    /// hidden by what the style has as long as that is on and nobody chose while it was on.
+    #[test]
+    fn two_windows_lose_no_choice_whatever_they_do() {
+        for (name, values) in values() {
+            let count = values.len();
+            let starts = (0..count).flat_map(|before| {
+                let off = (false, before, before);
+                std::iter::once(off).chain((0..count).map(move |now| (true, now, before)))
+            });
+            for (on, now, before) in starts {
+                let has = Has { on, now, before };
+                let mut base = Settings::default();
+                choose(&mut base, name, &values[before]);
+                base.set_windows_style(on, THEME);
+                choose(&mut base, name, &values[now]);
+                let done = all_deeds(count).into_iter().map(|deeds| {
+                    let mut all = base.clone();
+                    for deed in &deeds {
+                        match deed {
+                            Deed::Turn => all.set_windows_style(!all.windows_style, THEME),
+                            Deed::Choose(value) => choose(&mut all, name, &values[*value]),
+                        }
+                    }
+                    (has.done(&deeds), all, deeds)
+                });
+                let done: Vec<_> = done.collect();
+                for (mine, ours, first) in &done {
+                    for (theirs, others, second) in &done {
+                        let mut all = merged(&base, ours, others);
+                        let what = format!("{name}: {has:?}, {first:?} and {second:?}");
+                        // The new one of `of` in mine, else that in theirs, else what was there.
+                        let last = |of: &dyn Fn(Has) -> usize| {
+                            let all = [of(*mine), of(*theirs)];
+                            let new = all.into_iter().find(|one| *one != of(has));
+                            new.unwrap_or(of(has))
+                        };
+                        let on = last(&|it| it.on.into()) == 1;
+                        let wanted = last(&Has::wants);
+                        // One that has the style off says nothing of how it looks with it.
+                        let is_hidden = on
+                            && 0 == last(&|it| match (it.on, has.on) {
+                                (true, _) => it.now,
+                                (false, true) => has.now,
+                                (false, false) => 0,
+                            });
+                        let seen = if is_hidden { 0 } else { wanted };
+                        assert_eq!(all.windows_style, on, "{what}");
+                        assert_eq!(all.before_windows.is_some(), on, "{what}");
+                        assert_eq!(says(&all, name), values[seen], "{what}");
+                        all.set_windows_style(false, THEME);
+                        assert_eq!(says(&all, name), values[wanted], "{what}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
