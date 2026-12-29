@@ -3,10 +3,12 @@
 //! A theme is twelve colours. Everything else is worked out from them here, so that every theme
 //! looks like the same app, and so that text can be read in all of them.
 
+mod accent;
 mod table;
 
 use rune_core::Color;
 
+pub use accent::OF_WINDOWS;
 pub use table::{Shade, THEMES, Theme};
 
 /// The contrast text has to have, as WCAG AA asks for it.
