@@ -80,6 +80,30 @@ fn the_builds_of_the_whole_home_folder_can_be_deleted_for_good() {
 }
 
 #[test]
+fn a_double_click_on_what_asks_leaves_the_question_there() {
+    for is_windows in [false, true] {
+        let mut stage = builds();
+        if is_windows {
+            let scheme = maia_desktop::appearance::Scheme::Light;
+            crate::scenes::manner::put_on(stage.app(), scheme, [0.0, 0.47, 0.83]);
+        }
+        stage.run(Command::CleanBuilds);
+        stage.sees("2 folders, ");
+        stage.press("ctrl a");
+        for button in ["builds/delete", "builds/trash"] {
+            let at = stage.at(button);
+            stage.double_click(at);
+            assert!(stage.shows("makes them again."), "{button} {is_windows}");
+            // Read, it can be taken back by its button, wherever that is.
+            stage.pause();
+            stage.click("builds/no");
+            assert!(!stage.shows("makes them again."), "{button} {is_windows}");
+        }
+        assert!(stage.is("one/target") && stage.is("two/target"));
+    }
+}
+
+#[test]
 fn a_folder_that_is_no_build_any_more_stays() {
     let mut stage = builds();
     stage.run(Command::CleanBuilds);
