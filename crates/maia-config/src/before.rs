@@ -172,8 +172,8 @@ impl Settings {
 
     /// The rule for two windows, for `self` that [`crate::shared::merged`] made of what both have:
     /// each setting of the style is what the last choice for it says, that of `mine` before that of
-    /// `theirs`. Where the style is on and that choice was made without it, the setting is as the
-    /// style has it, and the choice is what was there before.
+    /// `theirs`. As long as nobody chose something else for it with the style on, the setting is as
+    /// the style has it, and that choice is what was there before.
     pub(crate) fn with_choices_of(mut self, base: &Self, mine: &Self, theirs: &Self) -> Self {
         // For a file that does not say which theme the style set.
         let theme = if base.windows_style { base } else { &self }.theme.clone();
@@ -194,9 +194,17 @@ impl Settings {
         let own = seen(mine, &there);
         // The last choice. One that was made with the style on counts too where it is just what was
         // there before the style.
-        let wanted = mine.wanted(&theme);
-        let last = wanted.turned(&base.wanted(&theme), &theirs.wanted(&theme));
-        let last = own.picked(&given, &last, &own.picked(&there, &last, &wanted));
+        let wanted = |of: &Self| {
+            let mut wanted = of.wanted(&theme);
+            if of.windows_style && of.before_windows.is_none() && wanted.theme == theme {
+                // As it is once the style is turned off, or turning it off were a choice.
+                wanted.theme.clear();
+            }
+            wanted
+        };
+        let new = wanted(mine);
+        let last = new.turned(&wanted(base), &wanted(theirs));
+        let last = own.picked(&given, &last, &own.picked(&there, &last, &new));
         if !self.windows_style {
             self.before_windows = None;
             last.put(&mut self);
@@ -589,6 +597,16 @@ mod tests {
         let mut base = Settings::default();
         base.windows_style = true;
         base.theme = THEME.into();
+        // That one turned it off and on is no choice of a theme.
+        let (mut again, mut nord) = (base.clone(), base.clone());
+        again.set_windows_style(false, THEME);
+        again.set_windows_style(true, THEME);
+        nord.theme = "Nord".into();
+        for mut all in [merged(&base, &again, &nord), merged(&base, &nord, &again)] {
+            assert_eq!(all.theme, "Nord");
+            all.set_windows_style(false, THEME);
+            assert_eq!(all.theme, "Nord");
+        }
         let (mut mine, mut theirs) = (base.clone(), base.clone());
         mine.font_family = "Verdana".into();
         theirs.set_windows_style(false, THEME);
