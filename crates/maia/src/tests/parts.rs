@@ -50,6 +50,38 @@ fn where_the_keyboard_is_shows_in_the_manner_of_windows_once_it_is_used() {
     assert!(is_marked(&mut own));
 }
 
+/// The middle of the sign of the item called `name`, right before the name.
+fn sign_of(stage: &Stage, name: &str) -> (f32, f32) {
+    let line = stage.item(name);
+    let elements = stage.window.elements();
+    let mut words = elements.iter().filter(|el| !el.exiting);
+    let words = words.find(|el| el.path.contains(&line) && el.text.as_deref() == Some(name));
+    let [x, y, _, high] = words.unwrap().rect;
+    (x - 8.0 - crate::inspect::ROW / 2.0, y + high / 2.0)
+}
+
+#[test]
+fn a_file_is_carried_and_chosen_by_its_sign_beside_a_box() {
+    for view in [Command::ViewDetails, Command::ViewTree, Command::ViewList] {
+        let mut stage = styled(WIDE, &["into/", "one.txt", "three.txt", "two.txt"]);
+        stage.app().settings.selection_boxes = true;
+        stage.run(view);
+        let (from, to) = (sign_of(&stage, "one.txt"), stage.at(&stage.item("into")));
+        stage.carry(from, to);
+        // Files that are let go wait for the next picture of the window.
+        stage.pause();
+        assert!(stage.is("into/one.txt"), "{view:?} {:?}", stage.chosen());
+        // A press on it chooses that one alone, and one on the box ticks another.
+        stage.select(&["into", "two.txt"]);
+        stage.rest();
+        let (x, y) = sign_of(&stage, "three.txt");
+        stage.carry((x, y), (x, y));
+        assert_eq!(stage.chosen(), ["three.txt"], "{view:?}");
+        stage.click(&format!("{}/box", stage.item("two.txt")));
+        assert_eq!(stage.chosen(), ["three.txt", "two.txt"], "{view:?}");
+    }
+}
+
 #[test]
 fn a_box_stands_before_the_sign_and_nothing_moves_when_it_comes() {
     let mut stage = styled(WIDE, &FILES);
@@ -62,10 +94,9 @@ fn a_box_stands_before_the_sign_and_nothing_moves_when_it_comes() {
     stage.rest();
     let after = part(&stage, "one.txt", "name").unwrap();
     assert_eq!(before, after);
-    // The sign is as wide as a line of the list is given for it, right before the name.
     let mark = part(&stage, "one.txt", "box").unwrap();
     let middle = mark[0] + mark[2] / 2.0;
-    let sign = after[0] - crate::inspect::ROW;
+    let sign = sign_of(&stage, "one.txt").0 - crate::inspect::ROW / 2.0;
     assert!(middle + 7.5 < sign, "{mark:?} {after:?}");
     // Without boxes there is no room for them.
     stage.app().settings.selection_boxes = false;

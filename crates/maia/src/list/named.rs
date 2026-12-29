@@ -50,7 +50,8 @@ pub fn marked_name(
 }
 
 /// How the row of the item `id` begins, `high` points high: with its sign or the box in its place,
-/// and its name. That carries the item when it is dragged, the empty rest of the row does not.
+/// and its name. That carries the item when it is dragged, with a sign that is seen beside a box; the
+/// box and the empty rest of the row do not.
 pub fn named(
     app: &App,
     panel: Id,
@@ -61,8 +62,8 @@ pub fn named(
 ) -> El {
     let sign = sign_of(app, tab, id, item, ROW);
     let (mark, sign) = if boxes::has(app, tab) {
-        let mark = boxes::over(app, panel, tab, (id, item), sign, high);
-        (Some(mark), None)
+        let (mark, sign) = boxes::with_sign(app, panel, tab, (id, item), sign, high);
+        (Some(mark), sign)
     } else {
         (None, Some(sign))
     };

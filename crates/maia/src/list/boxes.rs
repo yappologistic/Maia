@@ -138,17 +138,17 @@ pub(super) fn is_ticked(app: &App, tab: &Tab, id: u32) -> bool {
     has(app, tab) && stays(tab, id)
 }
 
-/// The box of the item `id` over its `sign`, for the beginning of a row that is `high` points high
-/// and the group that hovers: in the same place, or before it in a [`room`] that is always there, so
-/// that nothing moves.
-pub(super) fn over(
+/// The box of the item `id` for the beginning of a row that is `high` points high and the group that
+/// hovers: over its `sign`, or before it in a [`room`] that is always there, so that nothing moves.
+/// The sign comes back then, for what goes on with it.
+pub(super) fn with_sign(
     app: &App,
     panel: Id,
     tab: &Tab,
     (id, item): (u32, &Item<'_>),
     sign: El,
     high: f32,
-) -> El {
+) -> (El, Option<El>) {
     let (look, stays) = (&app.look, stays(tab, id));
     let mark = of(look, tab, panel, (id, item), [ROW + AROUND * 2.0, high]);
     let room = room(app, tab);
@@ -162,19 +162,16 @@ pub(super) fn over(
             (left, room)
         };
         let mark = mark.pin(Some(left), Some(0.0), None, None);
-        return rune::row()
-            .size(room + ROW + APART, high)
-            .items_center()
-            .pl(room)
-            .child(sign)
-            .child(appears(mark, stays));
+        let mark = rune::el().size(room, high).child(appears(mark, stays));
+        return (mark, Some(sign));
     }
     let mark = mark.pin(Some(-AROUND), Some(0.0), None, None);
-    rune::row()
+    let mark = rune::row()
         .size(ROW + APART, high)
         .items_center()
         .children((!stays).then(|| sign.group_opacity(1.0, 0.0)))
-        .child(appears(mark, stays))
+        .child(appears(mark, stays));
+    (mark, None)
 }
 
 /// The box of the item `id` for the upper left corner of its tile.
