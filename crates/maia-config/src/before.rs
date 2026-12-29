@@ -613,6 +613,8 @@ mod tests {
             "system_icons":7,"system_signs":true,"gave":"WindowsDark"}}"#,
         );
         assert!(damaged.show_hidden && damaged.windows_style);
+        let aside = std::fs::read_to_string(folder.join("config.json.bak")).unwrap();
+        assert!(aside.contains("Clouds"), "what was not understood is kept");
         damaged.set_windows_style(false, THEME);
         assert_eq!(
             Choices::of(&damaged),

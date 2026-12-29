@@ -263,7 +263,6 @@ pub struct Settings {
     /// The bar with what can be done to files, in that manner.
     pub command_bar: bool,
     /// What was chosen before that manner was, to go back to.
-    #[serde(deserialize_with = "read::parts")]
     pub before_windows: Option<Before>,
     /// Options and the palette without the line that explains each.
     pub compact_lists: bool,
