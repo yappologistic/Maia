@@ -1,5 +1,6 @@
 //! Windows, from version 10 on.
 
+pub mod administrator;
 pub mod alone;
 mod apartment;
 mod attributes;
@@ -14,6 +15,7 @@ pub(crate) mod disk;
 pub mod door;
 pub mod extents;
 pub(crate) mod folder;
+pub mod icons;
 pub(crate) mod internet;
 pub(crate) mod known;
 pub(crate) mod letters;

@@ -82,7 +82,7 @@ impl App {
             Item::act("Open In New Window").signed(&icons::APP_WINDOW),
             move |app, _| app.window_on(std::slice::from_ref(&window)),
         );
-        if place::is_drawn(&path) {
+        if place::is_drawn(&path) || self.engines.around.bin.is_gathered(&path) {
             return;
         }
         let (terminal, about) = (path.clone(), path.clone());
@@ -109,7 +109,8 @@ impl App {
         let marks = &self.saved.bookmarks;
         let own = path.to_path_buf();
         let Some(at) = marks.iter().position(|mark| mark == path) else {
-            if !place::is_drawn(path) && !self.is_no_folder_yet(path) {
+            let is_gathered = self.engines.around.bin.is_gathered(path);
+            if !place::is_drawn(path) && !is_gathered && !self.is_no_folder_yet(path) {
                 let item = Item::act("Add Bookmark").signed(&icons::BOOKMARK);
                 lines.line(item, move |app, _| app.flip_bookmarks(vec![own.clone()]));
             }

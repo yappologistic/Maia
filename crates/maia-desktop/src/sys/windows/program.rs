@@ -1,6 +1,6 @@
 use std::fs::{self, Metadata};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// No file is marked as a program: its name says that, as it says every other type.
 pub(crate) fn is_executable(_: &Metadata) -> bool {
@@ -15,4 +15,9 @@ pub(crate) fn mode_of(about: &Metadata) -> u32 {
 /// Makes a folder. What is in the temporary folder is this person's alone.
 pub(crate) fn make_private(folder: &Path) -> io::Result<()> {
     fs::create_dir(folder)
+}
+
+/// Shows the dialog of Windows for `files`, and is back when it is closed.
+pub(crate) fn properties(files: &[PathBuf]) -> io::Result<()> {
+    maia_base::own::desktop::properties(files)
 }

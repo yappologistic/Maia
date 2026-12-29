@@ -470,6 +470,7 @@ impl App {
             self.later(|| (), move |app, (), tx| app.show_pages(pages, true, tx));
         }
         self.tell_of_drafts();
+        self.tell_of_update();
     }
 
     pub(super) fn run_welcome(&mut self, command: Command, tx: &mut Tx) -> bool {

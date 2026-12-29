@@ -141,6 +141,11 @@ fn steps_of(app: &App, panel: &Panel) -> Vec<Step> {
         None => match app.begins_at(&tab.path) {
             Some((root, name)) => {
                 let mut steps = steps(&tab.path, &root, &[], true);
+                for step in &mut steps {
+                    if let Some(before) = app.name_before(&step.path) {
+                        step.name = before;
+                    }
+                }
                 if let Some(first) = steps.first_mut() {
                     first.name = name;
                 }
@@ -256,7 +261,7 @@ fn ribbon(app: &App, panel: &Panel) -> Option<El> {
 /// The path as it is written, for those who would rather read it.
 fn plain(app: &App, panel: &Panel, room: f32) -> El {
     let (look, id, path) = (&app.look, panel.id, &panel.tab().path);
-    let words = if app.settings.compact_paths {
+    let words = if app.settings.compact_paths || app.bin_at(path).is_some() {
         app.short(path)
     } else {
         names::shown(path)

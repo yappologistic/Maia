@@ -1,5 +1,6 @@
 //! Small pictures in lists, the panel beside them, the viewer.
 
+use maia_base::can;
 use maia_config::Command;
 use maia_fs::look::{Column, SortKey};
 
@@ -109,6 +110,29 @@ fn icons_come_from_the_theme_of_the_desktop_when_that_is_wanted() {
         app.settings_changed();
     });
     stage.wait_until(|stage| stage.count("icon/") == 1);
+}
+
+#[test]
+fn the_look_of_the_system_is_worn_where_it_has_one_and_taken_off_again() {
+    let mut stage = Stage::new(&["a.txt", "b.exe", "folder/"]);
+    stage.rest();
+    assert_eq!(stage.count("icon/"), 0);
+    let wear = |stage: &mut Stage, on: bool| {
+        stage.window.update(|app, _| {
+            app.settings.system_icons = on;
+            app.settings.system_fonts = on;
+            app.settings.system_signs = on;
+            app.settings_changed();
+        });
+    };
+    wear(&mut stage, true);
+    if can::OWN_LOOK {
+        stage.wait_until(|stage| stage.count("icon/") == 3 && maia_ui::segoe::is_read());
+    }
+    stage.rest();
+    wear(&mut stage, false);
+    stage.rest();
+    assert_eq!(stage.count("icon/"), 0);
 }
 
 #[test]

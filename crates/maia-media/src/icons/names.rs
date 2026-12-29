@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use maia_base::files;
 use maia_base::paths::Known;
@@ -10,6 +11,32 @@ use maia_base::paths::Known;
 /// Names to try for one icon, the most fitting first. An absolute path is a file of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IconNames(pub(super) Arc<[String]>);
+
+/// What a system that has icons of its own is asked for one of.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SystemIcon {
+    /// Any folder.
+    Folder,
+    /// A folder everybody has, such as the one for downloads.
+    Place(PathBuf),
+    /// Any file with this ending, without the dot and in small letters.
+    Kind(String),
+    /// A program or a shortcut, which bring their own, as it was at this time.
+    Own(PathBuf, Option<SystemTime>),
+    /// A drive.
+    Drive(DriveIcon),
+}
+
+/// What a drive is, as far as an icon says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DriveIcon {
+    /// It stays in the computer.
+    Fixed,
+    /// It can be taken out.
+    Removable,
+    /// Another computer has it.
+    Network,
+}
 
 impl IconNames {
     /// One name, or an absolute path, such as an application's entry gives.

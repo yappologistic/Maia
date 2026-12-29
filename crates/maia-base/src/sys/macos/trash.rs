@@ -23,6 +23,9 @@ pub fn is_missing(path: &Path) -> bool {
     Medium::of(path).is_ok_and(|medium| medium != Medium::Local)
 }
 
+/// The Finder sees by itself what leaves its Trash.
+pub fn tell() {}
+
 fn one(path: &Path) -> io::Result<PathBuf> {
     autoreleasepool(|_| {
         let bad = || io::Error::from(io::ErrorKind::InvalidFilename);

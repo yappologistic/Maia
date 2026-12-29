@@ -9,6 +9,15 @@ use crate::sys;
 /// Maia's icon, a PNG of 256 by 256 pixels.
 pub const ICON: &[u8] = include_bytes!("../../../assets/maia.png");
 
+/// What Maia is started with to show the system's own dialog of what is known of files, where it
+/// has one. The files follow.
+pub const PROPERTIES: &str = "--system-properties";
+
+/// Shows that dialog, and is back when it is closed.
+pub fn show_properties(files: &[PathBuf]) -> io::Result<()> {
+    sys::program::properties(files)
+}
+
 /// The program that runs, and how to start it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {

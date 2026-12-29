@@ -5,6 +5,9 @@ mod trust;
 
 use std::path::{Path, PathBuf};
 
+use crate::icons::SystemIcon;
+use crate::pixels::Pixels;
+
 #[expect(
     clippy::unnecessary_wraps,
     reason = "on another system there may be none"
@@ -71,4 +74,13 @@ pub(crate) mod facts {
     pub(crate) fn read(_: &Path, _: &Tools, _: &Cancel) -> Fact {
         Fact::default()
     }
+}
+
+/// The desktop has a theme for them.
+pub(crate) fn icon(_: &SystemIcon, _: u32) -> Option<Pixels> {
+    None
+}
+
+pub(crate) fn sign_fonts() -> Vec<PathBuf> {
+    vec![]
 }

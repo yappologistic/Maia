@@ -154,11 +154,12 @@ The first start shows a short tour, and the first start after an update shows wh
 new; both are in the palette too. Opening a folder from another app while Maia runs
 adds a tab to that window.
 
-On Linux, Options > System > Updates fetches a newer release, checks it
-against its checksum and runs it once before swapping it in; `maia --update` does the
-same. Maia never checks on its own. An install from the .deb, .rpm or pacman package gets the new
+On Linux and Windows, Options > System > Updates fetches a newer release and checks it
+against its checksum; `maia --update` does the same. Maia never checks on its own. On Linux it
+runs the new version once before swapping it in. An install from the .deb, .rpm or pacman package gets the new
 package through your package manager, after your password; an AppImage replaces itself. On
-Windows and macOS it shows where the new version is.
+Windows the setup runs once Maia is closed, and the version you had comes back when the new one
+does not start. On macOS, and for the .zip of Windows, it shows where the new version is.
 
 Settings live in `~/.config/maia/config.json` on Linux; [docs/platforms.md](docs/platforms.md#where-its-files-are)
 has the folders of Windows and macOS.

@@ -614,9 +614,9 @@ impl Listing {
     pub fn find<'p>(&self, paths: impl IntoIterator<Item = &'p Path>) -> Vec<u32> {
         // By folder first: many items of one folder are then found in one pass over it.
         let mut wanted: HashMap<&Path, Vec<&OsStr>> = HashMap::new();
-        let mut whole: Vec<&Path> = Vec::new();
+        let mut whole: HashSet<&Path> = HashSet::new();
         for path in paths {
-            whole.push(path);
+            whole.insert(path);
             let below = path.strip_prefix(&self.root).ok();
             if let Some((folder, name)) =
                 below.and_then(|below| below.parent().zip(below.file_name()))
@@ -672,7 +672,8 @@ impl Listing {
             .iter()
             .filter_map(|path| path.strip_prefix(&self.root).ok())
             .collect();
-        if below.is_empty() {
+        let is_placed = self.batches.iter().any(|batch| batch.places.is_some());
+        if below.is_empty() && !is_placed {
             return false;
         }
         let mut gone = self.find(paths.iter().map(PathBuf::as_path));

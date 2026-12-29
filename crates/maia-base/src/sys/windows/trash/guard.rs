@@ -181,7 +181,7 @@ impl IFileOperationProgressSink_Impl for Guard_Impl {
 }
 
 /// Where `item` is on the disk.
-pub(super) fn place(item: &IShellItem) -> Option<PathBuf> {
+pub(in crate::sys::system) fn place(item: &IShellItem) -> Option<PathBuf> {
     // SAFETY: the item is alive. The text is ours to give back, once, after it was read.
     unsafe {
         let text = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;

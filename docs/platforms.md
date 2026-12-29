@@ -8,7 +8,8 @@ what it does to a computer, where it keeps its things, and what differs.
 A file manager has your files in its hands. These rules hold everywhere, and tests hold them.
 
 - **It runs as you.** No service, no driver, nothing that starts with the computer. Maia never asks for an
-  administrator, but for the retry on Linux that you choose yourself.
+  administrator, but for trying again what was refused, on Linux and Windows, when you choose that yourself. Even
+  then Maia does not get the rights: the system asks you, and does that one thing.
 - **It puts itself nowhere but its folder.** It registers no file types, adds nothing to Explorer or Finder,
   and leaves `PATH` and the default programs alone. On Linux and Windows it opens folders for other programs
   once you turn that on, and gives back what was there before. [What that means on Windows](#folders-in-maia-on-windows)
@@ -62,15 +63,24 @@ folders opened in Maia meanwhile (`tools/try-setup.sh`). The disk image is opene
 
 Off until you turn it on, in Options > System > *Open folders in Maia* or with `maia --set-default`. Then
 folders and drives that other programs open, a double click on one in Explorer or on the desktop, and the keys
-Win+E open in Maia. `maia --unset-default` or the same switch gives them back, and so does removing Maia.
+Win+E open in Maia. So do files that a program wants shown in their folder, as a browser does for a
+download: Maia opens the folder and chooses them. `maia --unset-default` or the same switch gives them back, and so does removing Maia.
 
 Explorer is still there, and nothing of it is replaced or stopped:
 
 - *Show in Explorer* in Maia's menus shows a file or folder there. So does Win+R with `explorer`.
 - What has no path stays in Explorer: This PC, the Control Panel, the Recycle Bin, phones, libraries. So do the
-  tree and the address bar of its windows, *Open in new window*, and programs that ask it to show a file in
-  its folder.
+  tree and the address bar of its windows, and *Open in new window*.
+- Some programs start `explorer /select` themselves to show a file. That is Explorer by name, and it stays so.
 - The File Explorer button of the taskbar may open Maia too: some versions of Windows have it do what Win+E does.
+
+For the files, a Maia that runs tells Windows which folders it shows, in the list where Explorer has its
+windows too (`IShellWindows`). Nothing of it is written down. It is there while the option is on and Maia has a
+window, and Windows takes it out when Maia ends in any way. Programs that go through that list find these
+folders by name, the desktop and the downloads more than once, for Windows has several places for them. They
+cannot close or steer Maia there. The program that asks waits until Maia has taken the
+files, which is a moment. Should the whole of Maia be frozen, it waits as long as that lasts, as it would for a
+frozen Explorer.
 
 It is written for you alone, without an administrator, in `HKCU\Software\Classes`:
 
@@ -123,21 +133,49 @@ well on a system is not on screen there:
 | --- | --- | --- | --- |
 | Programs that open files from strangers are kept from the network and from changing your files | no, so Maia does not start them | yes | yes, from Linux 5.19 on; before that only from the network |
 | Films and music beside the list | no, for that reason; Enter opens them in your player | with ffmpeg | with ffmpeg |
-| Looking into the trash, putting back any item, emptying it | the Recycle Bin of Windows opens | the Trash of macOS opens | in Maia |
+| Looking into the trash, putting back any item, emptying it | in Maia, for the bins of all your drives together | the Trash of macOS opens | in Maia |
 | Undo of deleting | yes | yes | yes |
-| Owner and permissions of a file | no | yes | yes |
-| Trying again as the administrator | no | no | yes |
+| Owner and permissions of a file | in the dialog of Windows, which *Properties of Windows* opens | yes | yes |
+| Trying again as the administrator | yes, where Windows asks for one | no | yes |
 | Drives that are not mounted, and locked ones | Windows mounts and unlocks them | macOS mounts and unlocks them | mounted and unlocked in Maia |
 | Shares, phones and cameras | those Windows shows as drives or paths | those macOS has mounted | opened by Maia |
 | Erasing a disk, previous versions from snapshots | no | no | yes |
 | Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |
 | Opening folders for other programs | when you turn it on | no | when you turn it on |
-| Updating itself | it shows where the new version is | it shows where the new version is | yes |
+| A window that lets something through | Mica, Mica Alt and Acrylic, on Windows 11 from 22H2 on | no | blurred, on a Wayland desktop that can do it |
+| Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | no | icons, from the theme of the desktop |
+| Updating itself | yes, when the installer put it there; else it shows where the new version is | it shows where the new version is | yes |
+
+The window is solid until something else is chosen in Options > Appearance > *Window background*. Lists, menus and
+dialogs stay solid then too. The system can refuse: an older Windows, a computer without a graphics card, a remote
+session, a battery that is being saved, high contrast, or *Transparency effects* turned off in the settings of Windows. The
+window then looks as if nothing had been chosen. Windows does the same to a window without the keyboard.
+
+The icons, fonts and signs of Windows are used where they are installed, and never come with Maia. An icon is asked
+for by the end of a name, so Windows never looks into the file. Only a program and a shortcut have their own, and only on
+a disk of this computer: a shortcut that names an icon on another computer gets a plain one, or opening a folder would
+sign the person in there. A sign that the fonts of Windows do not have stays Maia's.
+
+Maia updates itself on Windows when you ask for it in Options. It gets the setup of the release from the page on GitHub,
+compares it with every checksum there, and asks about unsaved work and jobs as on quitting. Then it closes, and a copy of
+it that is left behind runs the setup and starts Maia, which says how it went. If the setup fails or the new Maia does not
+start, the old one stays or comes back, in “Installed apps” too. What this takes is in `%LOCALAPPDATA%\Maia` until then.
+
+As the administrator, Windows copies, moves, renames, makes or deletes with its own file operation, after its own question.
+Nothing is written over: what would take a name that is used gets another. The dialog *Properties of Windows* runs in a
+process of its own, since other programs add to it and could take Maia down with them.
 
 On Windows a folder that another program renames while Maia shows it goes on being shown under its old name until you
 do something in it or refresh, unless the folder above it is on screen too, as in the tree and the columns: Windows
 says nothing of it. And while Maia shows a folder, other programs cannot rename or move one that it is in. Maia itself
 can.
+
+On Windows the Recycle Bin in Maia shows what you threw away on every drive of this computer, whichever program did
+it, under the names things had. Nobody else's is read, nor one on another computer. A disk that has no letter and is
+seen only in a folder is left out, and so is a thing without a readable note of where it was. What is in there can
+be looked at, put back or deleted for good; to open or copy something, put it back first. Something goes back to the
+drive it is on, also when that has another letter by now, and never in the place of something else without asking.
+*Show in Explorer* opens the Recycle Bin of Windows.
 
 On Windows Maia reads and writes zip, tar and tar.gz by itself, so names in any script come out as they went in.
 A tar.xz, tar.bz2 or tar.zst also takes the program for its compression or 7z, and 7z does its own archives, rar, iso images

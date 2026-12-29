@@ -10,17 +10,36 @@ mod look;
 mod open;
 mod printer;
 mod programs;
+mod properties;
+mod shown;
 
 pub use drives::{eject, letters, volumes};
 pub use look::{look, set_wallpaper};
 pub use open::{choose_program, open, open_address, print, run, show};
 pub use printer::printer;
 pub use programs::{open_with, programs_for};
+pub use properties::properties;
+pub use shown::Shown;
 
 pub use crate::sys::desktop::{Look, Program, Volume};
 
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 use windows::core::PWSTR;
+
+/// Whether the person signs out or the computer shuts down. Nothing new should begin then.
+pub fn session_ends() -> bool {
+    // SAFETY: it only reads one number of the system.
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+/// From now on a program that cannot be started is an error for this one, and for those that it
+/// starts. Windows would show a box about it, and whoever started it would wait for an answer.
+pub fn without_boxes() {
+    // SAFETY: it only sets how this process hears of errors.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
+}
 
 /// Text that the shell made for the caller to free.
 ///

@@ -284,6 +284,27 @@ refuse() {
     $key.SetAccessControl($access)'
 }
 
+# Fails unless a program that asks Windows to show a.txt in the folder $1 is told soon that it is done.
+# Without a window that Windows finds it would wait for 20 seconds. $2 says how it was tried.
+answered() {
+  WHERE=$1 timeout 60 powershell -NoProfile -Command '
+    $ErrorActionPreference = "Stop"
+    Add-Type -Namespace Try -Name Folders -MemberDefinition @"
+      [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+      public static extern int SHParseDisplayName(string name, IntPtr with, out IntPtr item, uint ask, IntPtr answer);
+      [DllImport("shell32.dll")]
+      public static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, IntPtr[] items, uint flags);
+"@
+    $folder = $file = [IntPtr]::Zero
+    [void] [Try.Folders]::SHParseDisplayName($env:WHERE, 0, [ref] $folder, 0, 0)
+    [void] [Try.Folders]::SHParseDisplayName("$env:WHERE\a.txt", 0, [ref] $file, 0, 0)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $answer = [Try.Folders]::SHOpenFolderAndSelectItems($folder, 1, @($file), 0)
+    "answer {0:x} after {1} ms" -f $answer, $clock.ElapsedMilliseconds
+    if ($answer -ne 0 -or $clock.ElapsedMilliseconds -gt 10000) { exit 1 }' \
+    || { echo "a file was not shown $2" >&2; exit 1; }
+}
+
 # A program that is not the installed one cannot do it.
 "$setup" /S
 cp "$folder/maia.exe" "$other/maia.exe"
@@ -311,8 +332,17 @@ printf '@"%s" --which "C:\\"\r\n' "$program" > "$work/top.cmd"
 cmd /c "$(cygpath -w "$work/top.cmd")" | tr -d '\r' > "$work/top"
 head -n 1 "$work/top" | grep -qxF 'C:\' || { cat "$work/top" >&2; exit 1; }
 
-# What Windows does with it: folders and drives open in Maia, and the Recycle Bin does not.
+# A program that wants a file shown in its folder, as browsers do for a download, is answered at once
+# while folders open in Maia: when Maia is closed, when it is open, and with the folder open already.
 "$folder/maia.exe" --set-default
+for name in closed open open; do
+  mkdir -p "$work/shown $name"
+  echo one > "$work/shown $name/a.txt"
+  answered "$(cygpath -lw "$work/shown $name")" "with Maia $name"
+done
+taskkill /F /IM maia.exe
+
+# What Windows does with it: folders and drives open in Maia, and the Recycle Bin does not.
 stand_in
 mkdir "$work/a b"
 # With its long name, as the shell gives it on.

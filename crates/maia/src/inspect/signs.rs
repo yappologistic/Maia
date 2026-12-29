@@ -4,11 +4,13 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use maia_base::can;
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
+use maia_media::icons::{DriveIcon, SystemIcon};
 use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
-use rune::{El, SurfaceFit};
+use rune::{El, Pixels, SurfaceFit};
 
 use super::pictures::time_of;
 use crate::app::App;
@@ -40,16 +42,7 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
         let on = app.settings.system_icons;
         on.then(|| pictures.icon_of(&app.engines.catalogue, item, &path, size))
             .flatten()
-            .map(|icon| {
-                let [wide, high] = [icon.size().0, icon.size().1].map(|side| side as f32);
-                let scale = (size / wide.max(high).max(1.0)).min(1.0);
-                square(size).justify_center().child(
-                    rune::el()
-                        .key("icon/theme")
-                        .size(wide * scale, high * scale)
-                        .pixels(&icon),
-                )
-            })
+            .map(|icon| icon_in(&icon, size, pictures.density()))
     };
     let sign = if item.is_folder() {
         let tint = app.engines.tags.leading(&path);
@@ -139,6 +132,28 @@ fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
     square(size).justify_end().child(el)
 }
 
+/// An icon in the middle of a square of `size` points. One that has nearly as many pixels as the
+/// square, `density` of them to a point, is shown pixel for pixel, or it would be blurred.
+fn icon_in(icon: &Pixels, size: f32, density: f32) -> El {
+    let [wide, high] = [icon.size().0, icon.size().1].map(|side| side as f32);
+    let long = wide.max(high).max(1.0);
+    let room = size * density;
+    let scale = if long <= room && long >= room * NEARLY {
+        1.0 / density
+    } else {
+        (size / long).min(1.0)
+    };
+    square(size).justify_center().child(
+        rune::el()
+            .key("icon/theme")
+            .size(wide * scale, high * scale)
+            .pixels(icon),
+    )
+}
+
+/// The share of its square that an icon has to fill to be left as large as it is.
+const NEARLY: f32 = 0.85;
+
 /// Whether a picture has a clear corner: one cut out of its ground gets no frame.
 fn is_cut_out(thumbnail: &Thumbnail) -> bool {
     let pixels = &thumbnail.pixels;
@@ -149,6 +164,15 @@ fn is_cut_out(thumbnail: &Thumbnail) -> bool {
 }
 
 impl App {
+    /// What the system shows for a drive, where that is wanted and there.
+    pub fn system_drive(&self, drive: DriveIcon, size: f32) -> Option<El> {
+        let pictures = &self.engines.pictures;
+        let on = can::OWN_LOOK && self.settings.system_icons;
+        let icon = on.then(|| pictures.system_icon(&SystemIcon::Drive(drive), size));
+        let icon = icon.flatten()?;
+        Some(icon_in(&icon, size, pictures.density()).a11y_hidden())
+    }
+
     /// The folder at `path`, in the colour the person gave it and with its sign when it is one of
     /// the places everyone has.
     pub fn folder_at(&self, path: &Path, size: f32) -> El {

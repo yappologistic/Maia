@@ -202,6 +202,7 @@ impl Hand<'_> {
             let item = hand.find(path)?;
             hand.work.trash.restore(&item)
         });
+        self.work.trash.tell();
         let mut ledger = lock(&self.work.state.ledger);
         ledger.restored.extend(back.iter().cloned());
         back

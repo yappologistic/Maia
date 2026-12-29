@@ -51,8 +51,12 @@ fn meant(path: &Path) -> Option<OsString> {
 }
 
 /// Shows `path` in Explorer: chosen in its folder, or in the list of the drives when it is the top
-/// of one. This goes to Explorer whichever program folders open in.
+/// of one. This goes to Explorer whichever program folders open in. So does the Recycle Bin, which is
+/// opened.
 pub fn show(path: &Path) -> io::Result<()> {
+    if path == Path::new(trash::FRONT) {
+        return open(path);
+    }
     // Not every Windows knows a path here that begins with `\\?\`.
     let path = text(plain(&whole(path)?).as_os_str())?;
     let _shell = Apartment::enter();

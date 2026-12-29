@@ -154,11 +154,12 @@ mod tests {
         // What there is for each system.
         let program = format!("maia-linux-{}", std::env::consts::ARCH);
         let sums = format!("{program}.sha256");
+        let setup = format!("Maia-9.9.9-windows-{}-setup.exe", std::env::consts::ARCH);
         let file = |name: &str| {
             let address = format!("{host}/{REPOSITORY}/releases/download/{tag}/{name}");
             format!(r#"{{"name":"{name}","browser_download_url":"{address}","size":7}}"#)
         };
-        let files = [&program, &sums, "Maia-setup.exe", "Maia.dmg"]
+        let files = [&program, &sums, &setup, "SHA256SUMS", "Maia.dmg"]
             .map(file)
             .join(",");
         format!(r#"{{"tag_name":"{tag}","body":" New. ","assets":[{files}]{more}}}"#).into_bytes()

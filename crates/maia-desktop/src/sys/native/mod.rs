@@ -11,7 +11,6 @@ pub(crate) mod network;
 pub(crate) mod program;
 pub(crate) mod programs;
 pub(crate) mod session;
-pub(crate) mod update;
 pub(crate) mod wallpaper;
 
 #[cfg(target_os = "macos")]
@@ -19,4 +18,4 @@ use super::macos as system;
 #[cfg(windows)]
 use super::windows as system;
 
-pub(crate) use system::{action, door, print};
+pub(crate) use system::{action, door, print, update};

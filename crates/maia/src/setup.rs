@@ -4,10 +4,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use maia_base::can;
 use maia_config::{Command, Known, Settings};
 use maia_desktop::editor::{self, Editor};
 use maia_desktop::join;
-use maia_desktop::update::{State, Updater};
+use maia_desktop::update::{self, State, Updater, Went};
 use maia_ui::icons;
 use rune::{Pixels, Tx};
 
@@ -39,7 +40,7 @@ pub struct Setup {
     pub known: Option<Standing>,
     /// Whether something is being read or changed.
     busy: bool,
-    updater: Option<Updater>,
+    pub(crate) updater: Option<Updater>,
     /// Maia's own sign, once it was read for something that shows it.
     pub mark: Option<Pixels>,
 }
@@ -48,6 +49,11 @@ impl Setup {
     /// How far looking for an update is.
     pub fn update(&self) -> State {
         self.updater.as_ref().map_or(State::Idle, Updater::state)
+    }
+
+    /// Whether a newer version takes the place of this one.
+    pub fn replaces_itself(&self) -> bool {
+        self.updater.as_ref().is_some_and(Updater::replaces_itself)
     }
 
     /// Whether it can be changed now.
@@ -78,6 +84,7 @@ impl App {
             |app, known, _| {
                 app.setup.busy = false;
                 app.setup.known = known;
+                app.tell_shown(true);
             },
         );
     }
@@ -151,7 +158,7 @@ impl App {
     }
 
     /// The one that looks for updates, which nothing starts before it is asked for.
-    fn updater(&mut self) -> Option<Updater> {
+    pub(crate) fn updater(&mut self) -> Option<Updater> {
         if self.setup.updater.is_none() {
             let around = &self.engines.around;
             self.setup.updater = Some(Updater::new(
@@ -177,14 +184,40 @@ impl App {
                 let held = self.engines.writes.begin_long("Updating Maia".to_owned());
                 updater.install(release, held);
             }
-            State::Ready(_) => match updater.start_again() {
-                Ok(()) => self.run(Command::Quit, tx),
-                Err(words) => self
-                    .notices
-                    .complain(format!("Maia couldn't be started again: {words}")),
-            },
+            State::Ready(_) => {
+                self.start_after(updater);
+                self.run(Command::Quit, tx);
+            }
             State::Idle | State::Latest | State::Failed(_) | State::NoWrite(_) => updater.check(),
             State::Checking | State::Downloading(_) | State::Installing(_) => {}
+        }
+    }
+
+    /// Says how an update went that was put in place while no Maia ran.
+    pub fn tell_of_update(&mut self) {
+        if !can::UPDATE_ON_LEAVING {
+            return;
+        }
+        let ours = self.engines.around.ours.clone();
+        self.later(
+            move || update::outcome(&ours, VERSION),
+            |app, went, _| app.take_outcome(went),
+        );
+    }
+
+    fn take_outcome(&mut self, went: Option<Went>) {
+        match went {
+            Some(Went::Well(number)) => self.notices.say(format!("Maia is updated to {number}")),
+            Some(Went::Badly(why)) => self.notices.complain(why),
+            Some(Went::Waits) => {
+                self.notices
+                    .say("An update waits for Maia to close. Close it, and the new one opens");
+                let ours = self.engines.around.ours.clone();
+                let at_last = move || update::outcome_at_last(&ours, VERSION);
+                let answer = self.engines.long_errand(at_last);
+                self.when(answer, |app, went, _| app.take_outcome(went));
+            }
+            None => {}
         }
     }
 

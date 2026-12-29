@@ -3,18 +3,23 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maia_base::files::free_name;
 use maia_base::meant::Meant;
+use maia_base::names;
 use maia_base::say;
-use maia_base::words::THE_BIN;
+use maia_base::words::{BIN, THE_BIN};
+use maia_base::work::lock;
 use maia_base::{bin, can, the_bin};
 use maia_fs::facts::Trashed;
-use maia_ops::{Item, NoTrash, Task};
+use maia_fs::gather::read_named;
+use maia_fs::listing::Builder;
+use maia_ops::{Item, NoTrash, Task, Trash};
 use maia_ui::icons;
 use rune::{Tx, WakeKey};
 
@@ -23,6 +28,10 @@ use crate::app::App;
 use crate::ask::Ask;
 use crate::jobs::Running;
 use crate::panel::Panel;
+use crate::tab::Moment;
+
+/// Said when something went that was to be deleted.
+const GONE: &str = concat!("That is not in ", the_bin!(), " any more");
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -73,9 +82,37 @@ impl App {
         !can::TRASH && path == self.engines.around.bin.front()
     }
 
+    /// `to`, or the page of the whole trash when that is the folder of one disk's.
+    pub fn past_the_bins(&self, mut to: Moment) -> Moment {
+        if let Some(whole) = self.engines.around.bin.gathered_for(&to.path) {
+            to.path = whole;
+        }
+        to
+    }
+
+    /// The name of `path` where it stands for the trash of every disk. That is no folder, and its path
+    /// is a word of the system that tells a person nothing.
+    pub fn bin_at(&self, path: &Path) -> Option<&'static str> {
+        self.engines.around.bin.is_gathered(path).then_some(BIN)
+    }
+
+    /// What the thing at `path` was called before it was thrown away, where the trash gives things
+    /// other names.
+    pub fn name_before(&self, path: &Path) -> Option<String> {
+        let bin = &self.engines.around.bin;
+        if !bin.is_gathered(&bin.front()) {
+            return None;
+        }
+        let known = lock(&self.engines.knowledge.trashed);
+        known.get(path).map(|was| name(&was.original))
+    }
+
     /// Something in `folder` has changed.
     pub fn trash_changed(&mut self, folder: &Path) {
-        self.files.trash.is_old |= self.files.trash.shown.contains(folder);
+        let bin = &self.engines.around.bin;
+        let shown = &self.files.trash.shown;
+        self.files.trash.is_old |= shown.contains(folder)
+            || shown.contains(&bin.front()) && bin.gathered_for(folder).is_some();
     }
 
     /// Has it read where the things in the trash come from, while a panel shows them.
@@ -110,6 +147,10 @@ impl App {
 
     /// Asks whether what is at `paths` now is deleted for good.
     pub fn ask_delete(&mut self, paths: Vec<PathBuf>) {
+        let bin = &self.engines.around.bin;
+        if self.tab().is_gathered && paths.iter().all(|path| bin.holds(path)) {
+            return self.ask_purge(paths);
+        }
         let title = match paths.as_slice() {
             [] => return,
             [one] => format!("Delete “{}” for good?", self.name_of_path(one)),
@@ -130,6 +171,42 @@ impl App {
                     app.pass_over(&paths);
                     app.start(Task::Delete(things.clone()), Some(done));
                 }));
+            },
+        );
+    }
+
+    /// The same with things in the trash, as it shows them. What the trash knows of them goes too.
+    fn ask_purge(&mut self, chosen: Vec<PathBuf>) {
+        let trash = self.engines.around.bin.clone();
+        self.later(
+            move || {
+                let chosen: BTreeSet<PathBuf> = chosen.into_iter().collect();
+                let mut items = trash.list();
+                items.retain(|item| chosen.contains(&item.file));
+                items.into_iter().map(seen).collect::<Vec<_>>()
+            },
+            |app, items, _| {
+                let title = match items.as_slice() {
+                    [] => return app.notices.say(GONE),
+                    [(one, _)] => format!("Delete “{}” for good?", name(&one.original)),
+                    many => format!("Delete {} items for good?", say::number(many.len() as u64)),
+                };
+                let were: Vec<_> = items
+                    .iter()
+                    .map(|(item, _)| item.original.clone())
+                    .collect();
+                let done = format!("Deleted {}", what(&were));
+                app.show_next(
+                    Ask::new(&icons::TRASH_2, title, "This cannot be undone.")
+                        .about(were)
+                        .danger()
+                        .answer("Delete", move |app, _| {
+                            let files: Vec<_> =
+                                items.iter().map(|(item, _)| item.file.clone()).collect();
+                            app.pass_over(&files);
+                            app.start(Task::Purge(items.clone()), Some(done.clone()));
+                        }),
+                );
             },
         );
     }
@@ -219,10 +296,6 @@ impl App {
         let trash = self.engines.around.bin.clone();
         self.later(
             move || {
-                let seen = |item: Item| {
-                    let file = Meant::now(item.file.clone());
-                    (item, file)
-                };
                 trash.list().into_iter().map(seen).collect::<Vec<_>>()
             },
             |app, items, _| {
@@ -236,7 +309,8 @@ impl App {
                     Ask::new(&icons::TRASH_2, concat!("Empty ", the_bin!(), "?"), about)
                         .danger()
                         .answer(concat!("Empty ", bin!()), move |app, _| {
-                            let done = Some(concat!("Nothing is in ", the_bin!()).to_owned());
+                            // Something may have come since, or have nothing that says what it is.
+                            let done = Some(format!("Deleted {count} for good"));
                             app.start(Task::Purge(items.clone()), done);
                         }),
                 );
@@ -273,6 +347,42 @@ impl App {
     }
 }
 
+/// `item`, and which file that is now.
+fn seen(item: Item) -> (Item, Meant) {
+    let file = Meant::now(item.file.clone());
+    (item, file)
+}
+
+/// Reads what is in the trash of every disk, each thing called as it was.
+pub fn all_trashed(trash: &Trash) -> crate::tab::gathered::Trashed {
+    let bins = trash.folders();
+    let mut builder = Builder::top();
+    let mut failed = None;
+    for bin in &bins {
+        let mut known: HashMap<OsString, String> = HashMap::new();
+        for item in trash.list_around(bin) {
+            if let Some(file) = item.file.file_name() {
+                known.insert(file.to_owned(), said(&item.original));
+            }
+        }
+        let called = |name: &[u8]| known.get(&*names::os(name)).cloned();
+        if let Err(error) = read_named(bin, called, &mut builder) {
+            failed = Some(error);
+        }
+    }
+    match failed {
+        // An empty list would say that nothing is in there.
+        Some(error) if builder.is_empty() => Err(error),
+        _ => Ok((bins, builder.finish())),
+    }
+}
+
+/// The name of `original` as text.
+fn said(original: &Path) -> String {
+    let name = original.file_name().unwrap_or(original.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
 /// The same with names that are free, each of them another.
 fn beside(mut items: Vec<Item>) -> Vec<Item> {
     let mut given = Vec::new();
@@ -286,7 +396,7 @@ fn beside(mut items: Vec<Item>) -> Vec<Item> {
         while given.contains(&free) {
             number += 1;
             let bytes = name.as_encoded_bytes();
-            let (stem, rest) = bytes.split_at(maia_base::names::number_at(bytes));
+            let (stem, rest) = bytes.split_at(names::number_at(bytes));
             let stem = String::from_utf8_lossy(stem);
             let rest = String::from_utf8_lossy(rest);
             free = free_name(folder, format!("{stem} ({number}){rest}").as_ref());

@@ -245,6 +245,7 @@ const BROKEN: [&str; 5] = [
 /// What a program's complaints come down to: a password it wants or refuses, or else the first
 /// thing it said, as what follows is of no more use ("Error exit delayed from previous errors").
 pub(super) fn complaint(said: &str, password: Option<&Secret>) -> io::Error {
+    const WORDLESS: &str = "It could not be read";
     const PROMPTS: [&str; 4] = [
         "Enter passphrase:",
         "Enter password (will not be echoed):",
@@ -270,7 +271,7 @@ pub(super) fn complaint(said: &str, password: Option<&Secret>) -> io::Error {
         return damaged();
     }
     let first = said.lines().map(str::trim).find(|line| !line.is_empty());
-    let first = first.unwrap_or("It could not be read");
+    let first = first.unwrap_or(WORDLESS);
     // It may come after the name the program was at: "x notes.txt", "a notes.txtbsdtar: ".
     let named = ["bsdtar: ", "bsdcat: ", "tar.exe: "];
     let first = match named.iter().find_map(|name| first.split_once(name)) {
@@ -280,6 +281,8 @@ pub(super) fn complaint(said: &str, password: Option<&Secret>) -> io::Error {
             .or(first.strip_prefix("a "))
             .unwrap_or(first),
     };
+    // It has no words for some of what can be wrong with an archive.
+    let first = if first == "(null)" { WORDLESS } else { first };
     io::Error::other(first.to_owned())
 }
 
@@ -308,6 +311,8 @@ mod tests {
         assert_eq!(said("a b.txttar.exe: No room\r\n", None), "No room");
         assert_eq!(said("x b.txt: No room\n", None), "b.txt: No room");
         assert_eq!(said("", None), "It could not be read");
+        let wordless = "bsdtar: (null)\nbsdtar: Error exit delayed from previous errors.\n";
+        assert_eq!(said(wordless, None), "It could not be read");
         assert_eq!(said("\n\nBreak signaled\n", None), "Password-protected");
         let cut = "ERROR: x.7z\nx.7z\nOpen ERROR: Cannot open the file as [7z] archive\n";
         assert_eq!(said(cut, None), "It is damaged or cut off");

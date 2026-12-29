@@ -26,10 +26,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     cx.focus_ring(2.0, 1.0, c.accent);
     let size = cx.window_size();
     let frame = app.frame(size);
+    let ground = app.ground(cx.window_backdrop(), &app.engines.bell.wake());
     let mut window = rune::el()
         .key("window")
         .size(size.0, size.1)
-        .fill(c.desk)
+        .fill(ground)
+        .on_window_focus(|app: &mut App, front, _: &mut Tx| app.in_front(front))
         .overlay_target(LISTS)
         .instant_changes()
         .motion(Spring::NONE)

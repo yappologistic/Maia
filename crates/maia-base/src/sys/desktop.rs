@@ -44,4 +44,7 @@ pub struct Look {
     pub accent: Option<[f32; 3]>,
     /// More contrast is asked for.
     pub high_contrast: bool,
+    /// Windows may let through what is behind them. The person, a battery that runs low or a
+    /// remote session can be against it.
+    pub translucent: bool,
 }

@@ -341,6 +341,12 @@ impl Dialog for Properties {
                 .on_press(|app: &mut App, _: &mut Tx| app.change_rights())
                 .el()
         });
+        let system = (can::SYSTEM_PROPERTIES && there.is_some()).then(|| {
+            let paths = self.paths.clone();
+            Button::new(look, "properties/system", "Windows Properties…")
+                .on_press(move |app: &mut App, _: &mut Tx| app.system_properties_of(paths.clone()))
+                .el()
+        });
         let sheet = Sheet::new(look, "properties", title);
         let sheet = match self.sign(app) {
             Some(sign) => sheet.sign(sign),
@@ -350,7 +356,7 @@ impl Dialog for Properties {
             .about(self.about())
             .width(480.0)
             .body(body)
-            .foot(std::iter::once(close).chain(yes));
+            .foot(system.into_iter().chain([close]).chain(yes));
         sheet.el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 

@@ -30,11 +30,12 @@ use windows::Win32::Foundation::MAX_PATH;
 use windows::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
-    CoUninitialize,
+    CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
-    FOF_ALLOWUNDO, FOF_NO_UI, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
-    IFileOperationProgressSink, IShellItem, SHCreateItemFromParsingName,
+    FOF_ALLOWUNDO, FOF_NO_UI, FOFX_RECYCLEONDELETE, FOLDERID_RecycleBinFolder, FileOperation,
+    IFileOperation, IFileOperationProgressSink, IShellItem, SHCNE_UPDATEDIR, SHCNF_FLUSHNOWAIT,
+    SHCNF_IDLIST, SHChangeNotify, SHCreateItemFromParsingName, SHGetKnownFolderIDList,
 };
 use windows::core::Result as Answer;
 
@@ -44,7 +45,8 @@ use crate::folder::Id;
 use crate::names::unfit;
 use crate::work::lock;
 pub use bins::folders;
-use guard::{Guard, Seen, place};
+pub(super) use guard::place;
+use guard::{Guard, Seen};
 use list::List;
 use net::Net;
 
@@ -68,13 +70,35 @@ pub fn is_missing(path: &Path) -> bool {
         .is_err_and(|error| error.kind() == io::ErrorKind::Unsupported)
 }
 
+/// Whether `path`, as the bin at `bin` has it, was on the disk of that bin. The path is not looked for.
+pub fn is_of(bin: &Path, path: &Path) -> bool {
+    bins::is_beside(bin, path)
+}
+
+/// Has Windows look at its bin again: things have left it that it did not take out itself.
+/// Without that its icon goes on saying that something is in there.
+pub fn tell() {
+    let told = on_own_thread(|| {
+        // SAFETY: the list is ours to give back, once, after the call that reads it.
+        unsafe {
+            if let Ok(bin) = SHGetKnownFolderIDList(&FOLDERID_RecycleBinFolder, 0, None) {
+                let flags = SHCNF_IDLIST | SHCNF_FLUSHNOWAIT;
+                SHChangeNotify(SHCNE_UPDATEDIR, flags, Some(bin.cast_const().cast()), None);
+                CoTaskMemFree(Some(bin.cast_const().cast()));
+            }
+        }
+    });
+    // It finds out later by itself.
+    drop(told);
+}
+
 fn failed(paths: &[PathBuf], error: &io::Error) -> Vec<Thrown> {
     let one = |_| Err(io::Error::new(error.kind(), error.to_string()));
     paths.iter().map(one).collect()
 }
 
 /// Does `work` where the objects of the system can be used.
-fn on_own_thread<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
+pub(super) fn on_own_thread<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
     struct Joined;
     impl Drop for Joined {
         fn drop(&mut self) {
@@ -219,8 +243,8 @@ fn start(seen: &Arc<Mutex<Seen>>) -> Answer<IFileOperation> {
 
 /// What is at `path`, for the shell, and where that has it. It reads some paths as those of other
 /// files, so such a one is refused.
-fn item(path: &Path) -> io::Result<(IShellItem, PathBuf)> {
-    let odd = || io::Error::other("the Recycle Bin can't take something with such a name");
+pub(super) fn item(path: &Path) -> io::Result<(IShellItem, PathBuf)> {
+    let odd = || io::Error::other("Windows can't do this with something that has such a name");
     // The first two are the disk and its highest folder.
     if path.iter().skip(2).any(|name| unfit(name).is_some()) {
         return Err(odd());
@@ -230,7 +254,7 @@ fn item(path: &Path) -> io::Result<(IShellItem, PathBuf)> {
     let item = unsafe { SHCreateItemFromParsingName(wide::pointer(&text), None) };
     let item: IShellItem = item.map_err(|error| {
         if text.len() >= MAX_PATH as usize && fs::symlink_metadata(path).is_ok() {
-            return io::Error::other("its path is too long for the Recycle Bin");
+            return io::Error::other("its path is too long for Windows to do this");
         }
         wide::error(&error)
     })?;

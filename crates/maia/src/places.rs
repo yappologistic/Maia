@@ -116,6 +116,9 @@ impl App {
         if let Some(place) = place {
             return place.name.clone();
         }
+        if let Some(name) = self.name_before(path) {
+            return name;
+        }
         let root = self.begins_at(path).filter(|(root, _)| root == path);
         root.map_or_else(|| place::name(path), |(_, name)| name)
     }

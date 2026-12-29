@@ -2,6 +2,7 @@
 //! thrown away afterwards: see [`is_thrown_away`].
 
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt;
 use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
@@ -374,6 +375,49 @@ fn a_deep_folder_goes_whole() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// Each has an answer of its own, however many go together.
+#[test]
+fn of_many_files_those_in_use_stay_and_all_others_go() {
+    use std::io::Write;
+    if !is_thrown_away() {
+        return;
+    }
+    let _turn = turn();
+    let folder = folder("some");
+    let paths: Vec<PathBuf> = (0..256).map(|n| folder.join(format!("{n}.txt"))).collect();
+    for path in &paths {
+        fs::write(path, path.as_os_str().as_encoded_bytes()).unwrap();
+    }
+    let missing = folder.join("77.txt");
+    fs::remove_file(&missing).unwrap();
+    // For nobody else to read, write or delete.
+    let hold = |n: usize| {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).share_mode(0).open(&paths[n]).unwrap()
+    };
+    let held = [0, 100, 255].map(hold);
+    let start = Instant::now();
+    let done = throw(&paths);
+    let _ = writeln!(io::stderr(), "bin: 252 of 256 in {:?}", start.elapsed());
+    drop(held);
+    assert_eq!(done.len(), 256);
+    for (n, (path, there)) in paths.iter().zip(done).enumerate() {
+        let content = path.as_os_str().as_encoded_bytes();
+        if [0, 100, 255].contains(&n) {
+            assert_eq!(there.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+            assert_eq!(fs::read(path).unwrap(), content);
+        } else if n == 77 {
+            assert_eq!(there.unwrap_err().kind(), io::ErrorKind::NotFound);
+        } else {
+            assert_eq!(fs::read(there.unwrap()).unwrap(), content);
+            assert!(!path.exists());
+        }
+    }
+    // The three, and no second name of any.
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// Says, past the tests, which show only what went wrong, what the nets cost.
 #[test]
 fn many_small_files_go_at_once() {
@@ -394,7 +438,7 @@ fn many_small_files_go_at_once() {
     }
     let nets = start.elapsed();
     let start = Instant::now();
-    let done = paths.chunks(64).flat_map(throw).flatten().count();
+    let done = paths.chunks(256).flat_map(throw).flatten().count();
     let all = start.elapsed();
     let _ = writeln!(
         io::stderr(),

@@ -26,6 +26,13 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.2" date="2026-12-29">
+      <description>
+        <p>On Windows the Recycle Bin opens in Maia, programs can show you a file in it, and Maia
+        updates itself. The window can let the desktop through, blurred, where the desktop can do
+        that.</p>
+      </description>
+    </release>
     <release version="0.8.1" date="2026-12-28">
       <description>
         <p>Your earlier file manager is there again when Maia is turned off or removed, and the

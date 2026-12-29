@@ -2,7 +2,7 @@
 //!
 //! A check reads what the latest release is. An update downloads its build, compares it with
 //! every checksum the release has for it, tries whether it runs, and puts it where the
-//! installed one is; the next start runs it. The program alone and an AppImage are replaced by
+//! installed one is; the next start runs it. On Windows its setup does that, once Maia has closed. The program alone and an AppImage are replaced by
 //! a rename. One that came in a package gets the release's package, handed to the package
 //! manager, which asks for the password and goes on knowing what is installed. Nothing is sent
 //! but the requests themselves.
@@ -10,15 +10,17 @@
 pub(crate) mod fetch;
 pub(crate) mod release;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use maia_base::tool::Tools;
 use maia_base::work::{self, lock};
 use maia_base::{Wake, can};
 
 use crate::program::Program;
-use crate::sys::update::Means;
+use crate::sys::{self, update::Means};
 use fetch::Fetch;
 use release::{Found, is_newer};
 
@@ -26,6 +28,52 @@ pub use release::Release;
 
 /// Where the releases are.
 pub(crate) const REPOSITORY: &str = "yappologistic/Maia";
+
+/// What Maia is started with to put a newer one in place while no other runs. What it needs to know
+/// follows.
+pub const FINISH: &str = "--finish-update";
+
+/// Does that, and starts the Maia that is there then. Blocks.
+pub fn finish(arguments: &[OsString]) -> Result<(), String> {
+    sys::update::finish(arguments)
+}
+
+/// How an update stands that goes on while no Maia runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Went {
+    /// This Maia is the new one, of this version.
+    Well(String),
+    /// Why it is not, for the person.
+    Badly(String),
+    /// It waits for every Maia to close, also for this one.
+    Waits,
+}
+
+/// How the update went that was finished before this Maia, of `version`, was started. It is told
+/// once. `cache` is Maia's own cache folder.
+pub fn outcome(cache: &Path, version: &str) -> Option<Went> {
+    sys::update::outcome(&cache.join(FOLDER), version)
+}
+
+/// The same once it no longer waits. Blocks, for as long as an update can take.
+pub fn outcome_at_last(cache: &Path, version: &str) -> Option<Went> {
+    let begun = Instant::now();
+    loop {
+        match outcome(cache, version) {
+            Some(Went::Waits) if begun.elapsed() < LONGEST => std::thread::sleep(LOOK),
+            Some(Went::Waits) => return None,
+            went => return went,
+        }
+    }
+}
+
+/// Longer than waiting for Maia and the setup take together.
+const LONGEST: Duration = Duration::from_mins(10);
+/// How often is looked.
+const LOOK: Duration = Duration::from_millis(500);
+
+/// Where downloads are until they are used, in Maia's own cache folder.
+const FOLDER: &str = "updates";
 
 /// How far an update is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +134,7 @@ impl Updater {
         Self {
             state: Arc::new(Mutex::new(State::Idle)),
             fetch: fetch::with(&tools),
-            means: Means::new(program, home, cache.join("updates"), tools),
+            means: Means::new(program, home, cache.join(FOLDER), tools),
             version: version.to_owned(),
             wake,
         }
@@ -151,7 +199,7 @@ impl Updater {
     /// does not replace itself, the page of the release opens, and it stays available. What is `held`
     /// is let go of when it is over.
     pub fn install(&self, release: Release, held: impl Send + 'static) {
-        let state = if can::UPDATE_ITSELF {
+        let state = if self.replaces_itself() {
             State::Downloading(release.version.clone())
         } else {
             State::Available(release.clone())
@@ -167,7 +215,13 @@ impl Updater {
         self.means.apply(release, &*self.fetch, &installing)
     }
 
-    /// Starts the new version as soon as this one has ended, which the caller sees to.
+    /// Whether this Maia is replaced by a newer one. Where it is not, the page to get that from opens.
+    pub fn replaces_itself(&self) -> bool {
+        can::UPDATE_ITSELF && self.means.replaces_itself()
+    }
+
+    /// Starts the new version as soon as this one has ended, which the caller sees to. Where
+    /// `can::UPDATE_ON_LEAVING` says so, that is also when it is put in place.
     pub fn start_again(&self) -> Result<(), String> {
         self.means.start_again()
     }
@@ -187,6 +241,12 @@ impl Updater {
                 "Can't write to {}: update Maia the way it was installed",
                 maia_base::names::shown(folder)
             )),
+            _ if can::UPDATE_ON_LEAVING => {
+                self.start_again()?;
+                Ok(format!(
+                    "Maia {number} is put in place once every window of Maia is closed, within a minute, and opens then"
+                ))
+            }
             _ => Ok(format!(
                 "Updated Maia {} to {number}; start it again to use it",
                 self.version,

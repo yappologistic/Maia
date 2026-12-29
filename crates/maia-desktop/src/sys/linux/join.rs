@@ -1,6 +1,6 @@
 //! Maia among the applications of a freedesktop.org desktop.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::say;
@@ -88,6 +88,28 @@ impl Joined {
 pub fn serve(session: &Session, door: Door) {
     if let Some(bus) = &session.bus {
         manager::serve(bus.clone(), door);
+    }
+}
+
+/// What would tell the system which folders a window shows. There is never one: who wants a file
+/// shown asks Maia itself, see [`serve`].
+#[derive(Debug)]
+pub enum Showing {}
+
+impl Showing {
+    /// `None`.
+    pub fn new(_: Joined, _: Door) -> Option<Self> {
+        None
+    }
+
+    /// Nobody can call it.
+    pub fn note(&self, _: Vec<PathBuf>) {
+        match *self {}
+    }
+
+    /// Nobody can call it.
+    pub fn tell(&self) {
+        match *self {}
     }
 }
 

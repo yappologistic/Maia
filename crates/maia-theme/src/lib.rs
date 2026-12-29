@@ -19,6 +19,10 @@ const STANDS_OUT: f32 = 1.2;
 const MARKED: f32 = 1.4;
 /// The same for a field on its sheet, which is only just seen.
 const FIELD: f32 = 1.09;
+/// How much of a window's own colour is kept at least over what the system draws behind it.
+pub const LEAST_OVER_MATERIAL: f32 = 0.4;
+/// The same over the desktop itself, where anything can be: white pages under a dark theme too.
+pub const LEAST_OVER_DESKTOP: f32 = 0.75;
 /// Colours nearer to each other than this are taken for the same.
 const ALIKE: f32 = 0.07;
 
@@ -41,6 +45,42 @@ pub fn following(chosen: &str, dark: bool) -> &'static Theme {
     let half = pairs.find(|(light, night)| theme.id == if dark { *light } else { *night });
     let plain = if dark { "Night" } else { "Day" };
     by_id(half.map_or(plain, |(light, night)| if dark { night } else { light }))
+}
+
+/// What is behind a window that lets something of it through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behind {
+    /// A material that the system makes light or dark as the theme is, such as Mica.
+    Material,
+    /// The desktop and other windows, blurred or not.
+    Desktop,
+}
+
+impl Behind {
+    /// The darkest and the lightest it can be where the theme is `dark` or not.
+    fn ends(self, dark: bool) -> [Color; 2] {
+        let ends = match (self, dark) {
+            // Windows keeps the light of its materials near one grey, whatever the wallpaper is.
+            // This is wider than what is seen, since nobody promises it.
+            (Self::Material, true) => [0x000000, 0x505050],
+            (Self::Material, false) => [0xb0b0b0, 0xffffff],
+            (Self::Desktop, _) => [0x000000, 0xffffff],
+        };
+        ends.map(Color::srgb)
+    }
+
+    /// `own`, the share of its own colour that a window keeps, as far as text stays readable.
+    fn share(self, own: f32) -> f32 {
+        let least = match self {
+            Self::Material => LEAST_OVER_MATERIAL,
+            Self::Desktop => LEAST_OVER_DESKTOP,
+        };
+        if own.is_finite() {
+            own.clamp(least, 1.0)
+        } else {
+            1.0
+        }
+    }
 }
 
 impl Colors {
@@ -115,6 +155,17 @@ impl Theme {
 
     /// Its colours for the parts of the window.
     pub fn colors(&self) -> Colors {
+        self.colors_over(None)
+    }
+
+    /// The same for a window that keeps the share `own` of its colour and lets what is `behind` it
+    /// through. Only the ground of the window does; what is written there is still read, whatever
+    /// is behind. The themes of the strongest contrast let nothing through.
+    pub fn over(&self, behind: Behind, own: f32) -> Colors {
+        self.colors_over((!self.is_strong()).then_some((behind, own)))
+    }
+
+    fn colors_over(&self, behind: Option<(Behind, f32)>) -> Colors {
         let [
             window,
             list,
@@ -136,7 +187,12 @@ impl Theme {
         } else {
             below_sheet(sidebar, list, ink, dark)
         };
-        let grounds = [desk, list, raised, window];
+        let mut grounds = vec![desk, list, raised, window];
+        let mut ground = desk;
+        if let Some((behind, own)) = behind {
+            ground = desk.alpha(behind.share(own));
+            grounds.extend(behind.ends(dark).map(|end| seen(ground, end)));
+        }
         let ink = readable(ink, &grounds, READABLE, dark);
         let quiet = readable(quiet, &grounds, READABLE, dark);
         let selected = apart(selected, &[list], ink, STANDS_OUT);
@@ -164,6 +220,7 @@ impl Theme {
             dark,
             strong,
             desk,
+            ground,
             sheet: list,
             raised,
             field,
@@ -232,6 +289,9 @@ pub struct Colors {
     pub strong: bool,
     /// What everything lies on: the bar at the top, the sidebar, the line at the foot.
     pub desk: Color,
+    /// The same as the window itself is filled with. It lets through what is behind the window
+    /// where that is wanted; otherwise it is `desk`.
+    pub ground: Color,
     /// What lists and pages are written on.
     pub sheet: Color,
     /// What floats: menus, dialogs, the palette.
@@ -392,6 +452,20 @@ pub fn between(from: Color, to: Color, share: f32) -> Color {
     Color::from_oklab_mapped(mixed)
 }
 
+/// What is seen where `over`, which lets some light through, lies on `ground`. It is mixed as the
+/// screen does it, which is not by light.
+fn seen(over: Color, ground: Color) -> Color {
+    let (over_parts, under) = (over.premul_srgb(1.0), ground.premul_srgb(1.0));
+    let mixed =
+        |over_part: f32, under: f32| ((over_part + under * (1.0 - over.a)) * 255.0).round() as u8;
+    let ([red, green, blue, _], [under_red, under_green, under_blue, _]) = (over_parts, under);
+    Color::srgb_u8(
+        mixed(red, under_red),
+        mixed(green, under_green),
+        mixed(blue, under_blue),
+    )
+}
+
 /// `ink`, moved towards white or black no further than it takes to be read on all `grounds`.
 pub fn readable(ink: Color, grounds: &[Color], least: f32, dark: bool) -> Color {
     let end = if dark { Color::WHITE } else { Color::BLACK };
@@ -515,6 +589,56 @@ mod tests {
                 read("string", code.string, c.sheet, READABLE);
             }
             assert_eq!(c.sheet.luminance() < 0.2, theme.is_dark(), "{}", theme.id);
+        }
+    }
+
+    #[test]
+    fn everything_on_the_ground_can_be_read_whatever_is_behind_it() {
+        for theme in THEMES.iter().filter(|theme| !theme.is_strong()) {
+            for (behind, own) in [
+                (Behind::Material, 0.0),
+                (Behind::Material, 0.6),
+                (Behind::Desktop, 0.0),
+                (Behind::Desktop, 0.9),
+            ] {
+                let c = theme.over(behind, own);
+                assert!(c.ground.a < 1.0, "{}", theme.id);
+                for behind in behind.ends(c.dark) {
+                    let ground = seen(c.ground, behind);
+                    for (what, ink, least) in [
+                        ("ink", c.ink, READABLE),
+                        ("quiet", c.quiet, READABLE),
+                        ("accent_text", c.accent_text, READABLE),
+                        ("danger", c.danger, READABLE),
+                        ("warn", c.warn, READABLE),
+                        ("good", c.good, READABLE),
+                        ("accent", c.accent, VISIBLE),
+                    ] {
+                        let got = contrast(ink, ground);
+                        assert!(got >= least, "{}: {what} has {got:.2}", theme.id);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_ground_lets_anything_through() {
+        for theme in &THEMES {
+            let (solid, over) = (theme.colors(), theme.over(Behind::Material, 0.5));
+            assert_eq!(solid.ground, solid.desk, "{}", theme.id);
+            assert_eq!(over.ground.a < 1.0, !theme.is_strong(), "{}", theme.id);
+            for fill in [
+                over.desk,
+                over.sheet,
+                over.raised,
+                over.field,
+                over.selected,
+            ] {
+                assert!(fill.a >= 1.0, "{}", theme.id);
+            }
+            // Nothing that is typed into the settings makes a window that cannot be read.
+            assert!(theme.over(Behind::Desktop, f32::NAN).ground.a >= 1.0);
         }
     }
 

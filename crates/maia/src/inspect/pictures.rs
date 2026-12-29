@@ -11,12 +11,12 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use maia_base::Wake;
+use maia_base::{Wake, can};
 use maia_desktop::mime::{Catalogue, Shape};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::{
-    GenericNames, Icon, IconFolders, IconNames, Icons, configured_theme, pixels_for,
+    GenericNames, Icon, IconFolders, IconNames, Icons, SystemIcon, configured_theme, pixels_for,
     special_folders,
 };
 use maia_media::thumbnail::{
@@ -179,7 +179,7 @@ impl Pictures {
         side_for(size * self.density)
     }
 
-    /// The theme's icon for an item at `path`, `None` as long as it is not there.
+    /// The icon of the theme or of the system for an item at `path`, `None` as long as it is not there.
     pub fn icon_of(
         &self,
         catalogue: &Catalogue,
@@ -187,6 +187,9 @@ impl Pictures {
         path: &Path,
         size: f32,
     ) -> Option<Pixels> {
+        if can::OWN_LOOK {
+            return self.icon_of_system(item, path, size);
+        }
         let names = self.names.as_ref()?;
         let names = if item.is_folder() {
             IconNames::of_folder(path, item.is_link(), &names.special)
@@ -196,6 +199,37 @@ impl Pictures {
             IconNames::of_file(mime, item.is_program(), &names.generic)
         };
         self.icon(&names, size)
+    }
+
+    /// The icon that the system itself has for an item at `path`, `None` as long as it is not
+    /// there.
+    fn icon_of_system(&self, item: &Item<'_>, path: &Path, size: f32) -> Option<Pixels> {
+        if item.is_folder() {
+            let mut special = self.names.iter().flat_map(|names| &names.special);
+            let icon = if special.any(|(known, _)| known == path) {
+                SystemIcon::Place(path.to_owned())
+            } else {
+                SystemIcon::Folder
+            };
+            return self.system_icon(&icon, size);
+        }
+        let name = item.text();
+        let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+        let end = end.to_lowercase();
+        let own = matches!(end.as_str(), "exe" | "lnk").then(|| {
+            let icon = SystemIcon::Own(path.to_owned(), time_of(item.modified()));
+            self.system_icon(&icon, size)
+        });
+        // What brings its own shows that of its kind until it is there.
+        own.flatten()
+            .or_else(|| self.system_icon(&SystemIcon::Kind(end), size))
+    }
+
+    /// The icon that the system has for `asked`, `None` as long as it is not there.
+    pub fn system_icon(&self, asked: &SystemIcon, size: f32) -> Option<Pixels> {
+        let side = pixels_for(size * self.density);
+        let Icon { id, pixels } = self.icons.of_system(asked, side)?;
+        Some(self.textures.of(id, &pixels))
     }
 
     /// The icon with one of `names`, such as an application has, `None` as long as it is not
@@ -292,7 +326,7 @@ impl App {
                 seen.places.start
             },
             side,
-            allowed: tab.is_real() && self.settings.thumbnails_on(drive),
+            allowed: (tab.is_real() || tab.is_gathered) && self.settings.thumbnails_on(drive),
         };
         if seen.asked.as_ref() == Some(&asks) {
             return;

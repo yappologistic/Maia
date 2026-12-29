@@ -5,6 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
 
 use maia_fs::gather::{All, Gather};
 use maia_fs::listing::Listing;
@@ -143,6 +144,26 @@ impl Tab {
             let own = [self.path.clone()];
             self.came(&own, rules, shop);
         }
+        if self.late && self.rest().is_zero() && matches!(self.reading, Reading::Done) {
+            self.read(rules, shop);
+        }
+    }
+
+    /// How long the folder is still not read again for what others change.
+    pub(super) fn rest(&self) -> Duration {
+        let now = Instant::now();
+        self.rests
+            .map_or(Duration::ZERO, |until| until.saturating_duration_since(now))
+    }
+
+    /// Reads the folder again now, or once what is being read of it is there: reading that is cut
+    /// short by every change would never come to its end where changes do not.
+    fn read_again(&mut self, rules: &Rules, shop: &Workshop) {
+        if matches!(self.reading, Reading::Done) && self.rest().is_zero() {
+            self.read(rules, shop);
+        } else {
+            self.late = true;
+        }
     }
 
     /// Where to go instead, once the folder is found to be gone. A tab that is to stay shows that
@@ -204,8 +225,11 @@ impl Tab {
         // An archive that was written anew is another file in its folder. One that is as it was
         // is known already and costs nothing.
         let holds = |archive: &Path| archive == folder || archive.parent() == Some(folder);
-        if self.archive.as_deref().is_some_and(holds) || folder == self.path && !self.flat {
-            self.read(rules, shop);
+        if self.archive.as_deref().is_some_and(holds)
+            || folder == self.path && !self.flat
+            || self.bins.iter().any(|bin| bin == folder)
+        {
+            self.read_again(rules, shop);
         } else if self.flat {
             // What others do below a folder is not followed: a walk can take long, and something
             // below a home folder changes all the time. But the folder itself can be gone.

@@ -23,6 +23,11 @@ impl App {
                 *path = PathBuf::from(device);
             }
         }
+        for path in &mut paths {
+            if let Some(name) = self.bin_at(path) {
+                *path = name.into();
+            }
+        }
         if !self.are_text(&paths, how == Command::CopyName) {
             return;
         }

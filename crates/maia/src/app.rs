@@ -14,11 +14,12 @@ use maia_fs::smart::SmartFolder;
 use maia_ui::{Look, icons};
 use rune::{Icon, Tx, WakeKey};
 
-use crate::dress::dress;
+use crate::dress::{Signs, dress};
 use crate::engines::{Engines, Surroundings};
 use crate::find::Kept;
 use crate::frame::Frame;
 use crate::git::Git;
+use crate::ground::Ground;
 use crate::inspect::Inspect;
 use crate::jobs::Jobs;
 use crate::keep::{self, Keep, Placed};
@@ -115,7 +116,11 @@ pub struct App {
     /// What is the same in every list.
     pub rules: Rules,
     /// The font of the person's own that words are drawn in, as the settings have it.
-    pub font: String,
+    pub font: (String, bool),
+    /// The signs on buttons.
+    pub signs: Signs,
+    /// What the window lies on.
+    pub ground: Ground,
     /// Whether the desktop is dark.
     pub dark: bool,
     /// What was known of files at the last frame.
@@ -154,7 +159,9 @@ impl App {
             jobs: Jobs::new(&engines),
             files: crate::files::Files::default(),
             inspect: Inspect::new(engines.around.tools.clone(), engines.bell.wake()),
-            font: String::new(),
+            font: Default::default(),
+            signs: Signs::default(),
+            ground: Ground::default(),
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
             terminal: Terminal::new(
@@ -263,6 +270,7 @@ impl App {
 
     /// Shows `to` in the tab in front of the panel `id`.
     pub fn go(&mut self, id: Id, to: Moment) {
+        let to = self.past_the_bins(to);
         if self.opens_otherwise(&to.path, id, Way::Here) {
             return;
         }
@@ -319,6 +327,7 @@ impl App {
 
     /// Opens a tab on `to` in the panel `id`.
     pub fn new_tab(&mut self, id: Id, to: Moment, show: bool) {
+        let to = self.past_the_bins(to);
         if self.opens_otherwise(&to.path, id, Way::Tab(show)) {
             return;
         }
@@ -367,6 +376,7 @@ impl App {
 
     /// Opens a panel on `to` at an edge of the panel `id`.
     pub fn split(&mut self, id: Id, to: Moment, edge: crate::panels::Edge) {
+        let to = self.past_the_bins(to);
         if self.opens_otherwise(&to.path, id, Way::Split(edge)) {
             return;
         }
@@ -476,7 +486,7 @@ impl App {
     pub fn settings_changed(&mut self) {
         self.settings_known();
         self.keymap = Keymap::new(&self.settings.hotkeys);
-        self.look = Rc::new(dress(&self.settings, self.dark));
+        self.look = Rc::new(self.dressed(self.theme()));
         self.rules_changed();
         self.follow_meaning();
     }
@@ -606,7 +616,9 @@ impl App {
         changed |= self.poll_files(tx);
         changed |= self.poll_band(seconds, tx);
         changed |= self.poll_appearance();
+        changed |= self.poll_ground(tx);
         self.poll_font(tx);
+        changed |= self.poll_signs();
         changed |= self.poll_launched();
         changed |= self.poll_terminal(clock, tx);
         changed |= self.poll_requests(tx);
@@ -711,7 +723,7 @@ impl App {
             for (at, tab) in panel.tabs_mut().iter_mut().enumerate() {
                 let new = tab.poll(&self.rules, &self.engines.shop);
                 changed |= new && at == front;
-                opened |= tab.deep.has_ended();
+                opened |= tab.deep.has_ended() | tab.take_new_bins();
                 due = due.into_iter().chain(tab.due_in()).min();
             }
         }
@@ -736,6 +748,7 @@ fn rules(settings: &Settings, saved: &Saved, engines: &Engines) -> Rules {
         pick: None,
         facts: Arc::clone(&engines.knowledge) as _,
         tags: Arc::clone(&engines.tags),
+        trash: engines.around.bin.clone(),
         skip: Arc::new(maia_find::builds::is_output),
     }
 }

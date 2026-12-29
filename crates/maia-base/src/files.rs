@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File, FileType, Metadata, OpenOptions, Permissions, TryLockError};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -218,18 +218,25 @@ impl<T: Default> Loaded<T> {
 /// Reads JSON. A file that cannot be understood is copied aside before anything can write over
 /// it, so nothing the person made is lost to a mistake in it.
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
-    let Some(bytes) = read_start(path, LARGEST_OWN) else {
+    let Some(mut file) = open_plain(path) else {
         return Loaded::Missing;
     };
+    let mut bytes = Vec::new();
+    if (&file).take(LARGEST_OWN).read_to_end(&mut bytes).is_err() {
+        return Loaded::Missing;
+    }
     match serde_json::from_slice(&bytes) {
         Ok(value) => Loaded::Read(value),
-        Err(error) => Loaded::Damaged(keep_aside(path), error.to_string()),
+        Err(error) => Loaded::Damaged(keep_aside(path, &mut file), error.to_string()),
     }
 }
 
-fn keep_aside(path: &Path) -> io::Result<PathBuf> {
+/// Copies the `file` that was read from `path`, and not what has that name by now: another window
+/// may have written it anew, and its copy of the damaged one would be lost.
+fn keep_aside(path: &Path, file: &mut File) -> io::Result<PathBuf> {
     let aside = ending_in(path, ".bak");
-    copy_whole(path, &aside)?;
+    file.rewind()?;
+    make_whole(&aside, |copy| io::copy(file, copy).map(drop))?;
     Ok(aside)
 }
 
@@ -502,6 +509,31 @@ mod tests {
             load_json::<Vec<u8>>(&at.join("none")),
             Loaded::Missing
         ));
+        fs::remove_dir_all(at).unwrap();
+    }
+
+    /// What another window writes while one reads the file, and what makes no sense in it.
+    struct Overtaken;
+
+    impl<'de> serde::Deserialize<'de> for Overtaken {
+        fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+            let at =
+                std::env::temp_dir().join(format!("maia-files-{}-overtaken", std::process::id()));
+            write_whole(&at.join("x.json"), b"[1]").unwrap();
+            Err(serde::de::Error::custom("oops"))
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_that_is_written_anew_meanwhile_is_kept_as_it_was() {
+        let at = folder("overtaken");
+        let path = at.join("x.json");
+        fs::write(&path, "{oops").unwrap();
+        let Loaded::Damaged(aside, _) = load_json::<Overtaken>(&path) else {
+            panic!("it was understood");
+        };
+        assert_eq!(fs::read_to_string(aside.unwrap()).unwrap(), "{oops");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[1]");
         fs::remove_dir_all(at).unwrap();
     }
 

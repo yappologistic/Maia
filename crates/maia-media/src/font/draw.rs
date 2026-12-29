@@ -1,6 +1,6 @@
 //! Text drawn with a font that is not installed.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -110,6 +110,24 @@ impl<'a> Pen<'a> {
         Some((places, x))
     }
 
+    /// The outline of `letter` as the `d` of a path, in the middle of a square of `side` that is
+    /// as large as its letters are said to be. `None` when the font does not have it, or has
+    /// nothing to show for it.
+    pub(super) fn outline(&mut self, letter: char, side: f32) -> Option<String> {
+        let glyph = self.font.cmap().ok()?.map(letter)?;
+        let scale = side * self.unit;
+        let wide = self.font.hmtx().ok()?.advance(glyph).unwrap_or(0);
+        let mut written = Written {
+            text: String::new(),
+            left: (side - f32::from(wide) * scale) / 2.0,
+            top: side * (1.0 + self.ascent + self.descent) / 2.0,
+        };
+        self.font
+            .outline_glyph_scaled(glyph, &[], scale, &mut self.scratch, &mut written)
+            .ok()?;
+        (!written.text.is_empty()).then_some(written.text)
+    }
+
     /// `text` in letters of `size` pixels. None when nothing of it can be seen.
     pub(super) fn line(&mut self, text: &str, size: f32) -> Option<Line> {
         if !size.is_finite() {
@@ -147,6 +165,47 @@ impl<'a> Pen<'a> {
             height,
             coverage: coverage.into(),
         })
+    }
+}
+
+/// Writes an outline as the `d` of a path, in tenths of a unit at the finest.
+struct Written {
+    text: String,
+    left: f32,
+    top: f32,
+}
+
+impl Written {
+    fn add(&mut self, letter: char, points: &[(f32, f32)]) {
+        self.text.push(letter);
+        for (x, y) in points {
+            let tenths = |value: f32| (value.clamp(-9e3, 9e3) * 10.0).round() / 10.0;
+            let (x, y) = (tenths(self.left + x), tenths(self.top - y));
+            // Writing into a text cannot fail.
+            let _ = write!(self.text, "{x} {y} ");
+        }
+    }
+}
+
+impl OutlineSink for Written {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.add('M', &[(x, y)]);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.add('L', &[(x, y)]);
+    }
+
+    fn quad_to(&mut self, bend_x: f32, bend_y: f32, x: f32, y: f32) {
+        self.add('Q', &[(bend_x, bend_y), (x, y)]);
+    }
+
+    fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.add('C', &[(ax, ay), (bx, by), (x, y)]);
+    }
+
+    fn close(&mut self) {
+        self.text.push('Z');
     }
 }
 

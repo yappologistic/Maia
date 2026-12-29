@@ -171,7 +171,10 @@ impl Tab {
             .flatten()
             .take(MOST_WATCHED);
         let own = self.is_real().then_some(&self.path);
-        own.into_iter().chain(self.archive.as_ref()).chain(below)
+        own.into_iter()
+            .chain(self.archive.as_ref())
+            .chain(&self.bins)
+            .chain(below)
     }
 
     /// Nothing more to come ends it.

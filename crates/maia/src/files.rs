@@ -40,6 +40,7 @@ pub use programs::runs;
 pub use shelf::{loose as loose_shelf, shelf};
 pub use tag::tag_trouble;
 pub use transfers::{SEEN_AFTER as JOB_SEEN_AFTER, Transfers, chip, seen as jobs_seen, work_into};
+pub use trashed::all_trashed;
 
 pub use bring::{How, Order, Way};
 pub use common::{
@@ -121,6 +122,7 @@ impl App {
             Command::ToggleSharePlace => self.toggle_share_place(),
             Command::OpenInEditor => self.edit_chosen(),
             Command::ShowInSystem => self.show_in_system(),
+            Command::SystemProperties => self.system_properties(),
             Command::SetWallpaper => self.set_wallpaper(),
             Command::Print => self.print(),
             Command::SendToPhone => self.send_to_phone(),

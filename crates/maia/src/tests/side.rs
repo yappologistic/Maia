@@ -1,6 +1,7 @@
 //! The sidebar: what is typed over it, bookmarks that move, and where its rows lead.
 
 use maia_base::can;
+use maia_base::words::BIN;
 use maia_config::Command;
 use rune::PointerButton;
 
@@ -187,15 +188,37 @@ fn the_trash_is_one_step_with_its_own_name() {
         assert!(stage.app().is_shown_by_system(&front));
         return;
     }
-    let trash = stage.folder.path().join("trash/files");
-    std::fs::create_dir_all(trash.join("old/deep")).unwrap();
     let id = stage.app().panels.active();
     let go = |stage: &mut Stage, path: std::path::PathBuf| {
         stage.app().go(id, crate::tab::Moment::new(path));
         stage.rest();
     };
-    go(&mut stage, trash.clone());
     let title = |stage: &mut Stage| stage.window.state.title_of(stage.window.state.tab());
+    let bin = stage.app().engines.around.bin.clone();
+    // Where the trash is no folder of its own, what is in it lies elsewhere under other names.
+    if bin.is_gathered(&bin.front()) {
+        go(&mut stage, bin.front());
+        assert_eq!(title(&mut stage), BIN);
+        assert_eq!(crumbs(&stage), [BIN]);
+        // Its path is a word of the system. Nobody gets to see it.
+        assert_eq!(stage.app().short(&bin.front()), BIN);
+        stage.run(Command::CopyPathRaw);
+        assert_eq!(stage.copied(), BIN);
+        for compact in [false, true] {
+            stage.app().settings.compact_paths = compact;
+            stage.rest();
+            assert!(!stage.shows(&bin.front().display().to_string()));
+        }
+        stage.run(Command::AddressBar);
+        assert!(!stage.shows(&bin.front().display().to_string()));
+        stage.press("escape");
+        stage.run(Command::Up);
+        assert_eq!(title(&mut stage), "Computer");
+        return;
+    }
+    let trash = stage.folder.path().join("trash/files");
+    std::fs::create_dir_all(trash.join("old/deep")).unwrap();
+    go(&mut stage, trash.clone());
     assert_eq!(title(&mut stage), "Trash");
     assert_eq!(crumbs(&stage), ["Trash"]);
     go(&mut stage, trash.join("old/deep"));

@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex};
 use maia_base::Wake;
 use maia_base::work::{Pool, lock};
 
-use super::names::IconNames;
+use super::names::{IconNames, SystemIcon};
 use super::theme::{IconFolders, Themes};
 use crate::picture;
 use crate::pixels::{Pixels, number};
+use crate::sys;
 
 /// What the icons may take, in bytes of pixels. A screen full of different ones, each of 256
 /// pixels a side, is a quarter of it.
@@ -49,7 +50,14 @@ struct Source {
     theme: Option<String>,
 }
 
-type Key = (IconNames, u32);
+/// What an icon is asked for by.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Sought {
+    Named(IconNames),
+    OfSystem(SystemIcon),
+}
+
+type Key = (Sought, u32);
 
 /// Finds icons in the theme and draws them, on a thread of its own.
 #[derive(Debug)]
@@ -169,8 +177,18 @@ impl Icons {
     /// [`pixels_for`]). None while it is being drawn, which begins with this, and when there
     /// is none: something else has to be shown then. Never blocks.
     pub fn get(&self, names: &IconNames, side: u32) -> Option<Icon> {
+        self.ask(Sought::Named(names.clone()), side)
+    }
+
+    /// The same of an icon that the system itself has for what is `asked` for. It may be of
+    /// another size: the nearest that is sharp.
+    pub fn of_system(&self, asked: &SystemIcon, side: u32) -> Option<Icon> {
+        self.ask(Sought::OfSystem(asked.clone()), side)
+    }
+
+    fn ask(&self, sought: Sought, side: u32) -> Option<Icon> {
         let mut state = lock(&self.shared.state);
-        let key = (names.clone(), side.clamp(1, LARGEST));
+        let key = (sought, side.clamp(1, LARGEST));
         state.clock += 1;
         let clock = state.clock;
         if let Some(known) = state.known.get_mut(&key) {
@@ -211,13 +229,17 @@ impl Shared {
             };
             let source = state.source.clone();
             drop(state);
-            let themes = themes
-                .get_or_insert_with(|| Themes::read(&source.folders, source.theme.as_deref()));
-            let (names, side) = &key;
-            let icon = names
-                .0
-                .iter()
-                .find_map(|name| draw(&themes.find(name, *side)?, *side));
+            let (sought, side) = &key;
+            let icon = match sought {
+                Sought::Named(names) => {
+                    let themes = themes.get_or_insert_with(|| {
+                        Themes::read(&source.folders, source.theme.as_deref())
+                    });
+                    let mut names = names.0.iter();
+                    names.find_map(|name| draw(&themes.find(name, *side)?, *side))
+                }
+                Sought::OfSystem(asked) => sys::icon(asked, *side).filter(|icon| !icon.is_clear()),
+            };
             let mut state = lock(&self.state);
             // Taken back meanwhile: it was of another theme.
             if !state.asked.remove(&key) || state.source != source {

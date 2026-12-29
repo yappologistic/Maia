@@ -25,6 +25,7 @@ mod find;
 mod finder;
 mod frame;
 mod git;
+mod ground;
 mod hints;
 mod input;
 mod inside;
@@ -112,8 +113,12 @@ fn window(
     app.stand_by(listener);
     app.greet();
     let placed = app.placed;
+    let ground = app.first_ground();
     let known = Rc::clone(&app.requests.window);
     let mut window = dressed(Window::new(spec(App::begin)).with_state(app));
+    if let Some(ground) = ground {
+        window = window.transparent(true).window_backdrop(ground);
+    }
     // Nothing else sets it.
     let _ = known.set(window.handle());
     // The session ends, or somebody ends Maia. Nobody is asked anything then.

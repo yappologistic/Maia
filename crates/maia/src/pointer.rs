@@ -159,7 +159,7 @@ impl App {
 
     /// The same, and where they come from.
     pub fn carried(&self, panel: Id, id: u32) -> Option<Carried> {
-        let tab = self.tab_of(panel)?;
+        let tab = self.tab_of(panel).filter(|tab| !tab.is_gathered)?;
         Some(Carried {
             paths: self.carries(panel, id)?,
             is_real: tab.is_real(),

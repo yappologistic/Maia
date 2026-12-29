@@ -4,11 +4,12 @@ use std::ffi::c_void;
 use std::io;
 use std::path::Path;
 
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETHIGHCONTRAST, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    GetSystemMetrics, SM_REMOTESESSION, SPI_GETHIGHCONTRAST, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE,
+    SPIF_UPDATEINIFILE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -29,7 +30,25 @@ pub fn look() -> Look {
         dark: number(THEMES, w!("AppsUseLightTheme")).map(|light| light == 0),
         accent,
         high_contrast: high_contrast(),
+        // Where nothing is said of it, Windows has it on.
+        translucent: number(THEMES, w!("EnableTransparency")) != Some(0)
+            && !saves_battery()
+            && !is_remote(),
     }
+}
+
+/// Whether Windows saves the battery, and draws its materials as one plain colour.
+fn saves_battery() -> bool {
+    let mut power = SYSTEM_POWER_STATUS::default();
+    // SAFETY: the answer is written into a live local of the kind that is asked for.
+    let answer = unsafe { GetSystemPowerStatus(&raw mut power) };
+    answer.is_ok() && power.SystemStatusFlag == 1
+}
+
+/// Whether the screen is that of another computer.
+fn is_remote() -> bool {
+    // SAFETY: it takes a number and gives one.
+    unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
 }
 
 /// A number among the settings of this person.

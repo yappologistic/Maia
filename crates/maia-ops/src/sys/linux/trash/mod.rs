@@ -159,6 +159,16 @@ impl Bins {
         Ok(bin)
     }
 
+    /// Each trash is a folder of its own that is shown as it is.
+    #[expect(clippy::unused_self, reason = "elsewhere it is asked for its place")]
+    pub(crate) fn is_gathered(&self, _: &Path) -> bool {
+        false
+    }
+
+    /// Every program looks for itself.
+    #[expect(clippy::unused_self, reason = "elsewhere tests tell nobody")]
+    pub(crate) fn tell(&self) {}
+
     /// The folder with the things in the person's own.
     pub(crate) fn front(&self) -> PathBuf {
         self.home.join("files")

@@ -5,6 +5,7 @@
 //! so that a screen only says what is on it.
 
 pub mod icons;
+pub mod segoe;
 
 mod button;
 mod choice;

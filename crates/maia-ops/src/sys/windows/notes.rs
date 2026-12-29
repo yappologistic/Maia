@@ -9,7 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use maia_base::files::read_start;
@@ -50,6 +50,10 @@ impl Notes {
     pub(in crate::sys) fn front(&self) -> PathBuf {
         trash::FRONT.into()
     }
+
+    /// Whether what stands for all bins can be listed by reading each: the system gives things names
+    /// of its own, and each disk a folder.
+    pub(in crate::sys) const GATHERS: bool = true;
 
     /// Whether `folder` is the bin of one person on a disk.
     pub(in crate::sys) fn are_on(&self, folder: &Path) -> bool {
@@ -133,17 +137,45 @@ fn read(path: &Path, file: PathBuf) -> Option<Item> {
     let original: Vec<u16> = letters.take_while(|&letter| letter != 0).collect();
     let original = PathBuf::from(OsString::from_wide(&original));
     let deleted = i64::try_from(number(16)?).ok()?;
-    original.is_absolute().then(|| Item {
+    let original = within_disk(&file, original)?;
+    Some(Item {
         file,
         original,
-        deleted: Some(deleted / STEPS - TO_1970),
+        // Without one it is nothing old.
+        deleted: (deleted != 0).then_some(deleted / STEPS - TO_1970),
     })
+}
+
+/// Where the thing at `file` in a bin was, by the `original` path of its note. A disk may come from
+/// anywhere and have another letter by now, and what it says must not lead off it: that path is
+/// looked for on the disk with the bin. `None` for one that leads through folders above, or has a part
+/// that no name can be and that would be read as the beginning of another path.
+fn within_disk(file: &Path, original: PathBuf) -> Option<PathBuf> {
+    let is_plain = |part| match part {
+        Component::ParentDir | Component::CurDir => false,
+        Component::Normal(name) => !name.as_encoded_bytes().iter().any(|it| b":/".contains(it)),
+        Component::Prefix(_) | Component::RootDir => true,
+    };
+    if !original.is_absolute() || !original.components().all(is_plain) {
+        return None;
+    }
+    let bin = file.parent()?;
+    // The bin of a test is a folder like any other.
+    let Some(top) = Notes.are_on(bin).then(|| bin.parent()?.parent()).flatten() else {
+        return Some(original);
+    };
+    if original.starts_with(top) || trash::is_of(bin, &original) {
+        return Some(original);
+    }
+    let parts = original.components();
+    let below = parts.filter(|part| matches!(part, Component::Normal(_)));
+    Some(below.fold(top.to_owned(), |path, part| path.join(part)))
 }
 
 /// The bytes of a note on `item`.
 fn write(item: &Item) -> Vec<u8> {
     let size = item.file.symlink_metadata().map_or(0, |about| about.len());
-    let deleted = (item.deleted.unwrap_or(0) + TO_1970) * STEPS;
+    let deleted = item.deleted.map_or(0, |at| (at + TO_1970) * STEPS);
     let path: Vec<u16> = item.original.as_os_str().encode_wide().chain([0]).collect();
     let mut note = Vec::with_capacity(PATH + path.len() * 2);
     note.extend(VERSION.to_le_bytes());
@@ -157,6 +189,47 @@ fn write(item: &Item) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stick from somebody else, or one that had another letter.
+    #[test]
+    fn a_note_does_not_lead_off_its_disk() {
+        let bin = Path::new(r"Q:\$Recycle.Bin\S-1-5-21");
+        let file = bin.join("$R1.txt");
+        let is = |path: &str| within_disk(&file, path.into());
+        assert_eq!(is(r"Q:\a\b.txt"), Some(r"Q:\a\b.txt".into()));
+        assert_eq!(is(r"C:\Windows\b.txt"), Some(r"Q:\Windows\b.txt".into()));
+        assert_eq!(is(r"\\server\share\b.txt"), Some(r"Q:\b.txt".into()));
+        for odd in [
+            r"Q:\a\..\..\b.txt",
+            r"a\b.txt",
+            r"\a\b.txt",
+            "",
+            r"X:\C:\Users\a",
+            r"\\?\X\C:/Users/me/a",
+            r"\\?\X\//evil/share/a",
+            r"\\?\Q:\a/../../b.txt",
+        ] {
+            assert_eq!(is(odd), None, "{odd}");
+        }
+    }
+
+    /// With the disk that is there. The address is one that is kept for documentation: nothing is
+    /// there, and to look would take many seconds. No other test may have it, for Windows remembers
+    /// for a while that nobody answered.
+    #[test]
+    fn nobody_is_asked_for_a_place_on_another_computer() {
+        let here = std::env::temp_dir();
+        let top = here.ancestors().last().unwrap();
+        let file = top.join(r"$Recycle.Bin\S-1-5-21\$R1.txt");
+        let began = std::time::Instant::now();
+        for far in [
+            r"\\198.51.100.1\share\b.txt",
+            r"\\?\UNC\198.51.100.1\share\b.txt",
+        ] {
+            assert_eq!(within_disk(&file, far.into()), Some(top.join("b.txt")));
+        }
+        assert!(began.elapsed() < std::time::Duration::from_secs(2));
+    }
 
     #[test]
     fn a_note_of_either_version_is_read() {
@@ -178,6 +251,10 @@ mod tests {
         old[0] = 1;
         fs::write(&note, &old).unwrap();
         assert_eq!(Notes.list_in(&folder), [item]);
+        // A thing without a date is not one of the oldest.
+        old[16..24].fill(0);
+        fs::write(&note, &old).unwrap();
+        assert_eq!(Notes.on(&file).unwrap().deleted, None);
         for bad in [&old[..20], &old[..24], &[], &[9; 60]] {
             fs::write(&note, bad).unwrap();
             assert_eq!(Notes.on(&file), None, "{bad:?}");

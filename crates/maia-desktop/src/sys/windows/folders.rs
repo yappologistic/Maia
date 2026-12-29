@@ -4,19 +4,22 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use maia_base::own::alone::Alone;
+use maia_base::own::desktop::Shown;
 use maia_base::own::registry::{Registry, programs_changed};
 use maia_base::say;
 use maia_base::tool::Tools;
+use maia_base::work::lock;
 
 use crate::program::Program;
+use crate::single::{Ask, Door, Request};
 use crate::sys::openers::{Keys, NAME, Openers};
 
 /// What the option for it changes, for the person.
-pub(crate) const ABOUT: &str =
-    "Folders and drives that other programs open, and the keys Win+E. Explorer stays for the rest.";
+pub(crate) const ABOUT: &str = "Folders that other programs open, files they want shown, and Win+E. Explorer stays for the rest.";
 
 /// Where the installer writes down what it installed.
 const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia";
@@ -81,6 +84,59 @@ impl Opening {
             "Folders open as they did before Maia"
         }
         .into())
+    }
+}
+
+/// Has programs that want a file shown in its folder find the folders that a window shows. While
+/// folders open in Maia, they would wait in vain for a window otherwise.
+#[derive(Debug)]
+pub(crate) struct Showing {
+    opening: Opening,
+    door: Door,
+    /// What was last shown. It is only held to copy: the thread that draws takes it.
+    folders: Mutex<Vec<PathBuf>>,
+    /// What tells Windows of it while folders open in Maia. Whoever holds it may wait for Explorer.
+    shown: Mutex<Option<Shown>>,
+}
+
+impl Showing {
+    /// Files that are asked for come in at `door`.
+    #[expect(clippy::unnecessary_wraps, reason = "other systems have none")]
+    pub(crate) fn new(opening: Opening, door: Door) -> Option<Self> {
+        Some(Self {
+            opening,
+            door,
+            folders: Mutex::default(),
+            shown: Mutex::default(),
+        })
+    }
+
+    /// The window shows `folders` now.
+    pub(crate) fn note(&self, folders: Vec<PathBuf>) {
+        *lock(&self.folders) = folders;
+    }
+
+    /// Tells Windows of the folders that were noted last, when folders open in Maia now.
+    pub(crate) fn tell(&self) {
+        let is_on = self.opening.is_on();
+        let mut shown = lock(&self.shown);
+        if !is_on {
+            *shown = None;
+            return;
+        }
+        if shown.is_none() {
+            let (door, opening) = (self.door.clone(), self.opening.clone());
+            let show = move |files| {
+                let ask = Ask::Show(files);
+                door.hand(Request { ask, token: None });
+            };
+            // Without it folders open all the same.
+            *shown = Shown::new(show, move || opening.is_on()).ok();
+        }
+        if let Some(shown) = &*shown {
+            let folders = lock(&self.folders).clone();
+            shown.set(&folders);
+        }
     }
 }
 
@@ -312,6 +368,32 @@ mod tests {
             assert_eq!(lacks(keys(), &running), lacking, "{state}");
             assert_eq!(turn(keys(), &running, true).is_err(), state != "whole");
         }
+    }
+
+    #[test]
+    fn the_window_goes_on_while_windows_is_told_of_its_folders() {
+        let at = folder("folders-shown");
+        let file = at.join("maia.exe");
+        let (image, search) = (None, vec![]);
+        let program = Program {
+            file,
+            image,
+            search,
+        };
+        let opening = Opening::new(program, Tools::stand_ins(&at)).unwrap();
+        let (door, _requests) = Door::new(maia_base::Wake::none());
+        let showing = Showing::new(opening, door).unwrap();
+        // Another thread is at it, and Explorer keeps it.
+        let _kept = lock(&showing.shown);
+        std::thread::scope(|threads| {
+            let (noted, done) = std::sync::mpsc::channel();
+            let showing = &showing;
+            threads.spawn(move || {
+                showing.note(vec![at]);
+                noted.send(()).unwrap();
+            });
+            done.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
     }
 
     #[test]

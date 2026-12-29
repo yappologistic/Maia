@@ -121,7 +121,7 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         }
         // The folder itself, when nothing in it is chosen.
         Command::OpenInEditor => real,
-        Command::ShowInSystem => app.for_the_system().is_some(),
+        Command::ShowInSystem | Command::SystemProperties => app.for_the_system().is_some(),
         Command::BatchRename => (kept || tab.archive.is_some()) && app.has_targets(),
         Command::AddToShelf
         | Command::CreateLink

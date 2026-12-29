@@ -1,0 +1,126 @@
+//! What the window lies on: the colour of the theme, or that over a material of the system.
+//!
+//! The setting says what Rune is asked for. Whether anything is let through is decided apart from
+//! that, for every frame: the system may not have the material, or take it away at any moment. The
+//! window is then filled as if nothing had been asked for.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use maia_base::{Wake, can};
+use maia_config::Settings;
+use maia_config::settings::WindowGround;
+use maia_desktop::appearance::Watch;
+use maia_theme::Behind;
+use rune::{Color, ColorScheme, Tx, WindowBackdrop};
+
+use crate::app::App;
+
+/// How the ground of the window is.
+pub struct Ground {
+    /// What Rune was asked for last.
+    asked: WindowBackdrop,
+    /// The scheme the material was asked to be in.
+    scheme: ColorScheme,
+    /// Whether there was a material behind the window at the last frame.
+    there: Cell<bool>,
+    /// Whether the colours are those for a window that lets it through.
+    through: bool,
+    /// Whether the window has the keyboard.
+    front: bool,
+}
+
+impl Default for Ground {
+    fn default() -> Self {
+        Self {
+            asked: WindowBackdrop::None,
+            scheme: ColorScheme::System,
+            there: Cell::new(false),
+            through: false,
+            front: true,
+        }
+    }
+}
+
+/// The material for `ground`, where this system has it.
+fn material(ground: WindowGround) -> WindowBackdrop {
+    match ground {
+        WindowGround::Mica if can::MATERIALS => WindowBackdrop::Mica,
+        WindowGround::MicaAlt if can::MATERIALS => WindowBackdrop::MicaAlt,
+        WindowGround::Acrylic if can::MATERIALS => WindowBackdrop::Acrylic,
+        WindowGround::Blur if can::BLUR => WindowBackdrop::Blur,
+        _ => WindowBackdrop::None,
+    }
+}
+
+impl Ground {
+    /// What is behind the window with `settings`, when something is let through now.
+    pub fn behind(&self, settings: &Settings) -> Option<(Behind, f32)> {
+        let behind = match self.asked {
+            WindowBackdrop::Blur => Behind::Desktop,
+            _ => Behind::Material,
+        };
+        self.through.then_some((behind, settings.window_colour))
+    }
+
+    /// Whether a material was chosen and there is none.
+    pub fn is_refused(&self) -> bool {
+        self.asked.is_active() && !self.through
+    }
+}
+
+impl App {
+    /// What a window has to be opened with. It is then not made anew once it is there.
+    pub fn first_ground(&mut self) -> Option<WindowBackdrop> {
+        self.ground.asked = material(self.settings.window_ground);
+        Some(self.ground.asked).filter(|asked| asked.is_active())
+    }
+
+    /// What the window is filled with while `there` is behind it. Asked by the view, which alone
+    /// is told what the system has granted.
+    pub fn ground(&self, there: WindowBackdrop, wake: &Wake) -> Color {
+        let c = &self.look.colors;
+        if self.ground.there.replace(there.is_active()) != there.is_active() {
+            wake.wake();
+        }
+        // Windows draws its materials as one plain grey behind a window without the keyboard.
+        let is_drawn = there == WindowBackdrop::Blur || there.is_active() && self.ground.front;
+        if is_drawn { c.ground } else { c.desk }
+    }
+
+    /// The window has the keyboard, or lost it.
+    pub fn in_front(&mut self, front: bool) {
+        self.ground.front = front;
+    }
+
+    /// Asks for what is set, and takes in what the system has made of it.
+    pub(crate) fn poll_ground(&mut self, tx: &mut Tx) -> bool {
+        let wanted = material(self.settings.window_ground);
+        if wanted != self.ground.asked {
+            self.ground.asked = wanted;
+            tx.set_window_backdrop(wanted);
+            if !wanted.is_active() {
+                tx.set_window_transparent(false);
+            }
+        }
+        // The material is light or dark as the theme is, not as the desktop.
+        let scheme = match (wanted.is_active(), self.look.colors.dark) {
+            (false, _) => ColorScheme::System,
+            (true, true) => ColorScheme::Dark,
+            (true, false) => ColorScheme::Light,
+        };
+        if scheme != self.ground.scheme {
+            self.ground.scheme = scheme;
+            tx.set_color_scheme(scheme);
+        }
+        let desktop = self.engines.appearance.as_ref().map(Watch::get);
+        let is_let = desktop.is_some_and(|it| it.translucent && !it.high_contrast);
+        let through = wanted.is_active() && is_let && self.ground.there.get();
+        if through == self.ground.through {
+            return false;
+        }
+        self.ground.through = through;
+        self.look = Rc::new(self.dressed(self.theme()));
+        true
+    }
+}

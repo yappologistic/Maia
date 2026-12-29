@@ -146,3 +146,33 @@ fn installing_copies_the_font_once_and_never_over_another() {
         "no parts are left"
     );
 }
+
+#[test]
+fn a_sign_is_an_outline_in_the_middle_of_its_square() {
+    let signs = signs(&sample(), &['H', '\u{e74d}', ' ', 'o']).unwrap();
+    assert!(signs[1].is_none(), "the font has no such sign");
+    assert!(signs[2].is_none(), "nothing is to be seen of it");
+    let h = signs[0].as_deref().unwrap();
+    assert!(h.starts_with('M') && h.ends_with('Z'), "{h}");
+    let numbers: Vec<f32> = h
+        .split(|letter: char| letter.is_ascii_alphabetic() || letter == ' ')
+        .filter_map(|number| number.parse().ok())
+        .collect();
+    let (across, down): (Vec<f32>, Vec<f32>) = numbers
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|at| (at[0], at[1]))
+        .unzip();
+    let ends = |all: &[f32]| {
+        let least = all.iter().copied().fold(f32::MAX, f32::min);
+        [least, all.iter().copied().fold(f32::MIN, f32::max)]
+    };
+    let ([left, right], [top, bottom]) = (ends(&across), ends(&down));
+    assert!((left + right - SIGN).abs() < SIGN * 0.02, "{left} {right}");
+    assert!(
+        top > 0.0 && bottom < SIGN && bottom - top > SIGN * 0.4,
+        "{top} {bottom}"
+    );
+    assert!(signs[3].as_deref().unwrap().contains(['Q', 'C']), "round");
+}

@@ -1,11 +1,13 @@
 //! How the window looks: the theme that is chosen, the one that is tried, and the size of it all.
 
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 
+use maia_base::can;
 use maia_config::Settings;
 use maia_desktop::appearance::Scheme;
-use maia_theme::Theme;
-use maia_ui::Look;
+use maia_theme::{Behind, Theme};
+use maia_ui::{Look, segoe};
 use rune::Tx;
 
 use crate::app::App;
@@ -13,12 +15,22 @@ use crate::app::App;
 /// The fonts for words and for code that come with Maia.
 pub const FAMILIES: (&str, &str) = ("Google Sans Flex", "JetBrains Mono");
 
-/// The fonts that words are looked for in: the one called `own`, then Maia's for the signs that
+/// The same of Windows, as far as they are installed. Windows 11 has the first for words, the
+/// second is in all.
+const SYSTEM: (&str, &str) = (
+    "\"Segoe UI Variable Text\", \"Segoe UI Variable\", \"Segoe UI\"",
+    "\"Cascadia Mono\"",
+);
+
+/// The fonts that words are looked for in: the one called `own` or else the system's when that
+/// is wanted, then Maia's for the signs that
 /// one does not have, or when nobody has it.
-fn families(own: &str) -> String {
+fn families(own: &str, of_system: bool) -> String {
     let clean = |letter: &char| !letter.is_control() && !matches!(letter, '"' | '\'' | ',' | '\\');
     let own: String = own.trim().chars().filter(clean).take(NAME).collect();
-    if own.is_empty() {
+    if own.is_empty() && of_system {
+        format!("{}, {}", SYSTEM.0, FAMILIES.0)
+    } else if own.is_empty() {
         FAMILIES.0.to_owned()
     } else {
         format!("\"{own}\", {}", FAMILIES.0)
@@ -27,6 +39,13 @@ fn families(own: &str) -> String {
 
 /// Letters of the name of a font. None has one half as long.
 const NAME: usize = 128;
+
+/// The signs on buttons that the system has.
+#[derive(Debug, Default)]
+pub struct Signs {
+    shown: bool,
+    reading: Option<Receiver<Vec<Option<String>>>>,
+}
 
 impl App {
     /// The theme that is chosen, as it is shown now.
@@ -38,7 +57,12 @@ impl App {
     /// that is chosen.
     pub fn try_theme(&mut self, theme: Option<&Theme>) {
         let theme = theme.unwrap_or_else(|| self.theme());
-        self.look = Rc::new(dress_in(&self.settings, theme));
+        self.look = Rc::new(self.dressed(theme));
+    }
+
+    /// How the window looks in `theme`, on the ground it has now.
+    pub(crate) fn dressed(&self, theme: &Theme) -> Look {
+        dress_in(&self.settings, theme, self.ground.behind(&self.settings))
     }
 
     /// The desktop is dark, or light. True when the window was not.
@@ -47,16 +71,46 @@ impl App {
             return false;
         }
         self.dark = dark;
-        self.look = Rc::new(dress(&self.settings, dark));
+        self.look = Rc::new(self.dressed(self.theme()));
         true
     }
 
     /// Draws words in the font that is set.
     pub(crate) fn poll_font(&mut self, tx: &mut Tx) {
-        if self.font != self.settings.font_family {
-            self.font.clone_from(&self.settings.font_family);
-            tx.set_font_families(families(&self.font), FAMILIES.1);
+        let of_system = can::OWN_LOOK && self.settings.system_fonts;
+        if (&self.font.0, self.font.1) != (&self.settings.font_family, of_system) {
+            self.font = (self.settings.font_family.clone(), of_system);
+            let code = if of_system {
+                format!("{}, {}", SYSTEM.1, FAMILIES.1)
+            } else {
+                FAMILIES.1.to_owned()
+            };
+            tx.set_font_families(families(&self.font.0, of_system), code);
         }
+    }
+
+    /// Shows the signs of the system on buttons, or Maia's, as it is set. The first time they are
+    /// read out of its font, and Maia's stay until that is done.
+    pub(crate) fn poll_signs(&mut self) -> bool {
+        let wanted = can::OWN_LOOK && self.settings.system_signs;
+        if wanted && !segoe::is_read() {
+            let signs = &mut self.signs;
+            let reading = signs.reading.get_or_insert_with(|| {
+                let read = || maia_media::font::system_signs(&segoe::codes());
+                self.engines.long_errand(read)
+            });
+            let Ok(outlines) = reading.try_recv() else {
+                return false;
+            };
+            signs.reading = None;
+            segoe::keep(outlines, maia_media::font::SIGN);
+        }
+        if wanted == self.signs.shown {
+            return false;
+        }
+        self.signs.shown = wanted;
+        segoe::show(wanted);
+        true
     }
 
     pub(crate) fn poll_appearance(&mut self) -> bool {
@@ -81,11 +135,11 @@ fn theme(settings: &Settings, dark: bool) -> &'static Theme {
 
 /// How the window looks with `settings` on a desktop that is `dark` or not.
 pub fn dress(settings: &Settings, dark: bool) -> Look {
-    dress_in(settings, theme(settings, dark))
+    dress_in(settings, theme(settings, dark), None)
 }
 
-fn dress_in(settings: &Settings, theme: &Theme) -> Look {
-    let mut colors = theme.colors();
+fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>) -> Look {
+    let mut colors = behind.map_or_else(|| theme.colors(), |(it, own)| theme.over(it, own));
     if !settings.syntax_theme {
         colors.code = theme.plain_code();
     }
@@ -105,11 +159,14 @@ mod tests {
 
     #[test]
     fn a_font_is_one_name_whatever_is_written() {
-        assert_eq!(families(" "), "Google Sans Flex");
-        assert_eq!(families("Inter"), "\"Inter\", Google Sans Flex");
+        assert_eq!(families(" ", false), "Google Sans Flex");
+        assert_eq!(families("Inter", true), "\"Inter\", Google Sans Flex");
         assert_eq!(
-            families("a\", serif,\n b"),
+            families("a\", serif,\n b", false),
             "\"a serif b\", Google Sans Flex"
         );
+        let of_system = families("", true);
+        assert!(of_system.starts_with("\"Segoe UI Variable Text\", "));
+        assert!(of_system.ends_with("\"Segoe UI\", Google Sans Flex"));
     }
 }

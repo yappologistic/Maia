@@ -105,29 +105,45 @@ fn ask<T: Send + 'static>(
     question: impl FnOnce(&IShellItem2, bool) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     static ASKING: AtomicUsize = AtomicUsize::new(0);
-    /// Counts one thread for as long as it runs.
-    struct Asking;
-    impl Drop for Asking {
-        fn drop(&mut self) {
-            ASKING.fetch_sub(1, Ordering::AcqRel);
-        }
-    }
     // Pipes and devices would be waited for.
     let about = fs::metadata(path).ok().filter(Metadata::is_file)?;
     let is_elsewhere = files::is_elsewhere(&about);
     let path = super::disk::whole(path).ok()?;
-    let asking = ASKING.fetch_add(1, Ordering::AcqRel);
-    let one = Asking;
-    if asking >= MOST_ASKING {
+    let most = (&ASKING, MOST_ASKING);
+    aside("system pictures", most, patience, cancel, move || {
+        let _apartment = Apartment::enter()?;
+        let item = item(&path).ok()?;
+        question(&item, is_elsewhere)
+    })
+}
+
+/// Has `question` answered on a thread called `name`, unless as many as `most` says are at it
+/// already: it counts them.
+pub(super) fn aside<T: Send + 'static>(
+    name: &str,
+    most: (&'static AtomicUsize, usize),
+    patience: Duration,
+    cancel: &Cancel,
+    question: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Option<T> {
+    /// Counts one thread for as long as it runs.
+    struct Asking(&'static AtomicUsize);
+    impl Drop for Asking {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    let (count, most) = most;
+    let asking = count.fetch_add(1, Ordering::AcqRel);
+    let one = Asking(count);
+    if asking >= most {
         return None;
     }
     let (tell, told) = sync_channel(1);
-    work::start("system pictures", move || {
-        let _one = one;
-        let answer = Apartment::enter().and_then(|_apartment| {
-            let item = item(&path).ok()?;
-            question(&item, is_elsewhere)
-        });
+    work::start(name, move || {
+        let answer = question();
+        // Before it is told: whoever has the answer may ask the next at once.
+        drop(one);
         // Nobody may wait for it any more.
         let _ = tell.send(answer);
     })?;
@@ -152,10 +168,31 @@ fn item(path: &Path) -> io::Result<IShellItem2> {
         .map_err(|error| wide::error(&error))
 }
 
-struct Bitmap(HBITMAP);
+/// A picture of the system that is given back.
+pub(super) struct Bitmap(pub(super) HBITMAP);
 
 impl Bitmap {
+    /// Its pixels, of one whose colours were multiplied by the alpha.
     fn read(&self) -> Option<Picture> {
+        let mut picture = self.read_raw()?;
+        straighten(&mut picture.rgba);
+        Some(picture)
+    }
+
+    /// Its pixels, of one whose colours are plain, as in an icon.
+    pub(super) fn read_plain(&self) -> Option<Picture> {
+        let mut picture = self.read_raw()?;
+        let (pixels, _) = picture.rgba.as_chunks_mut::<4>();
+        let is_solid = pixels.iter().all(|[.., alpha]| *alpha == 0);
+        for pixel in pixels {
+            let [blue, green, red, alpha] = *pixel;
+            *pixel = [red, green, blue, if is_solid { 255 } else { alpha }];
+        }
+        Some(picture)
+    }
+
+    /// Its pixels as the system has them: blue, green, red and alpha.
+    fn read_raw(&self) -> Option<Picture> {
         let mut about = BITMAP::default();
         // SAFETY: the bitmap is ours, and the structure as large as is said.
         let known = unsafe {
@@ -204,7 +241,6 @@ impl Bitmap {
         if u32::try_from(rows) != Ok(height) {
             return None;
         }
-        straighten(&mut pixels);
         Some(Picture {
             size: [width, height],
             rgba: pixels,

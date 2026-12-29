@@ -4,6 +4,7 @@ mod again;
 mod choice;
 mod chosen;
 mod coming;
+pub mod gathered;
 mod made;
 mod marks;
 mod past;
@@ -19,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use maia_base::Wake;
 use maia_base::people;
+use maia_base::the_bin;
 use maia_base::work::{Cancel, Pool};
 use maia_fs::facts::Facts;
 use maia_fs::gather::{Branches, Gather, Piece};
@@ -29,6 +31,7 @@ use maia_fs::query::Filter;
 use maia_fs::smart::{Skip, SmartFolder};
 use maia_fs::tags::Tags;
 use maia_fs::view::{Count, Pick, View};
+use maia_ops::Trash;
 use maia_ops::archive::Lock;
 use rune::{Live, TextEdit};
 
@@ -40,6 +43,7 @@ use crate::views::stack::Ways;
 use again::Again;
 pub use choice::{Choice, Reach, Step};
 use coming::Coming;
+use gathered::Trashed;
 use made::Awaited;
 pub use made::Held;
 use marks::InTree;
@@ -57,6 +61,9 @@ const SOON: Duration = Duration::from_millis(4);
 /// While a search below a folder is under way, its list is worked out again this often at most,
 /// or as many times slower as working it out takes.
 const PACE: Duration = Duration::from_millis(120);
+/// A folder in which others change things all the time is read a fifth of the time at most, and
+/// what is new in it is never older than this and one reading.
+const LONGEST: Duration = Duration::from_secs(1);
 
 /// What a list shows that is the same in every tab: what the person set, and what is known of
 /// files besides what the folder says.
@@ -80,6 +87,8 @@ pub struct Rules {
     pub facts: Arc<dyn Facts>,
     /// The tags on files.
     pub tags: Arc<Tags>,
+    /// The person's trash.
+    pub trash: Trash,
     /// Folders that smart folders do not look into, such as what a build leaves behind.
     pub skip: Skip,
 }
@@ -110,6 +119,8 @@ enum Reading {
     Drives,
     /// What an archive holds, or the nearest folder that is there when it is in none.
     Archive(Receiver<Result<InArchive, PathBuf>>),
+    /// The trash of every disk together.
+    Trash(Receiver<Trashed>),
 }
 
 /// A list that is being worked out.
@@ -158,6 +169,12 @@ pub struct Tab {
     pub flat: bool,
     /// The archive it looks into.
     pub archive: Option<PathBuf>,
+    /// Whether it shows the trash of every disk together, for which there is no folder.
+    pub is_gathered: bool,
+    /// The folders that its things are in, once those were read.
+    bins: Vec<PathBuf>,
+    /// They are others than before, and not watched yet.
+    has_new_bins: bool,
     /// Its order, groups, columns and size.
     pub settings: ViewSettings,
     /// How far the view reaches, when it is one saved for this folder.
@@ -240,6 +257,10 @@ pub struct Tab {
     /// It was chosen just now, and the view that is to have it is not there yet.
     has_made: bool,
     again: Again,
+    /// Whether the folder has changed since it was last read, or while it was.
+    late: bool,
+    /// Until when it is not read again for what others change in it.
+    rests: Option<Instant>,
     read_archive: ReadArchive,
 }
 
@@ -268,6 +289,9 @@ impl Tab {
             unseen: None,
             flat: false,
             archive: None,
+            is_gathered: false,
+            bins: Vec::new(),
+            has_new_bins: false,
             settings,
             scope: None,
             free: None,
@@ -311,6 +335,8 @@ impl Tab {
             awaited: None,
             has_made: false,
             again: Again::default(),
+            late: false,
+            rests: None,
             read_archive,
         }
     }
@@ -356,6 +382,12 @@ impl Tab {
         self.sifts
     }
 
+    /// Whether the folder has changed and is read again soon.
+    #[cfg(any(test, feature = "pictures"))]
+    pub fn is_behind(&self) -> bool {
+        self.late
+    }
+
     /// Whether more is still being read or worked out.
     pub fn is_busy(&self) -> bool {
         !matches!(self.reading, Reading::Done)
@@ -371,9 +403,10 @@ impl Tab {
         self.reads
     }
 
-    /// Whether its items are on the disk, so that something can be done to them there.
+    /// Whether its items are on the disk, so that something can be done to them there. Those of a
+    /// gathered trash have to be put back first: they are not called there as they are shown.
     pub fn is_real(&self) -> bool {
-        self.archive.is_none() && !place::is_drawn(&self.path)
+        self.archive.is_none() && !self.is_gathered && !place::is_drawn(&self.path)
     }
 
     /// Whether `item` is an archive that can be looked into: not one in another.
@@ -457,7 +490,9 @@ impl Tab {
             }
         };
         self.smart.clone_from(&to.smart);
-        self.flat = to.flat;
+        self.is_gathered = self.smart.is_none() && rules.trash.is_gathered(&self.path);
+        self.bins.clear();
+        self.flat = to.flat && !self.is_gathered;
         let ranks = self.smart.as_ref().filter(|smart| smart.tag.is_empty());
         self.rank = ranks.map(|smart| {
             Arc::new(maia_fs::query::parse(
@@ -498,6 +533,7 @@ impl Tab {
         (self.more, self.walked) = (false, None);
         self.archive = None;
         self.again = Again::default();
+        (self.late, self.rests) = (false, None);
         self.branches = Branches::new(shop.wake.clone());
         if place::is_drawn(&self.path) {
             if place::is_computer(&self.path) {
@@ -507,6 +543,9 @@ impl Tab {
                 self.show(Listing::new(&self.path));
             }
             return;
+        }
+        if self.is_gathered {
+            return self.read_trash(rules, shop);
         }
         if self.flat {
             self.reading = Reading::Gather(self.walk(rules, shop));
@@ -641,6 +680,20 @@ impl Tab {
                     self.fail(Trouble::Said("The archive could not be read.".into()));
                 }
             },
+            Reading::Trash(answer) => match answer.try_recv() {
+                Ok(Ok((bins, batch))) => {
+                    self.has_new_bins |= self.bins != bins;
+                    self.bins = bins;
+                    self.put(batch);
+                }
+                Ok(Err(error)) => self.fail(Trouble::Said(maia_base::say::error(&error))),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.fail(Trouble::Said(
+                        concat!(the_bin!(), " could not be read.").into(),
+                    ));
+                }
+            },
             Reading::Gather(_) => self.take_gathered(shop),
         }
     }
@@ -673,6 +726,7 @@ impl Tab {
         }
         let done = gather.is_done();
         if done {
+            self.rests = Some(Instant::now() + (gather.age() * 4).min(LONGEST));
             self.reading = Reading::Done;
             self.stale = true;
         }
