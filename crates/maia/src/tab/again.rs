@@ -14,6 +14,7 @@ use maia_fs::smart::Finder;
 use maia_fs::walk::Options;
 
 use super::{Reading, Rules, Tab, Trouble, Workshop};
+use crate::place;
 
 /// What a tab knows of a place that has changed under it.
 #[derive(Default)]
@@ -26,6 +27,18 @@ pub(super) struct Again {
     pub(super) nearest: Option<PathBuf>,
     /// Whether it is still there is being looked at.
     asked: Option<Receiver<Option<PathBuf>>>,
+    /// Whether the tab was out of sight: nobody told it what changed in its folder meanwhile.
+    unwatched: bool,
+}
+
+impl Again {
+    /// What is still known once the place is read from the beginning.
+    pub(super) fn anew(&self) -> Self {
+        Self {
+            unwatched: self.unwatched,
+            ..Self::default()
+        }
+    }
 }
 
 /// Whether nothing is at `path`. A drive that fails to answer for a moment says something else.
@@ -217,6 +230,19 @@ impl Tab {
         self.heed_letting_go();
         if self.listing.forget(gone) | self.forget_in_coming(gone) {
             self.stale = true;
+        }
+    }
+
+    /// The tab is out of sight, and what changes in its folder is not told from now on.
+    pub fn leave_sight(&mut self) {
+        self.again.unwatched = true;
+    }
+
+    /// The tab is in sight, and its folder is watched. When it was not until now, anything may have
+    /// changed in it.
+    pub fn in_sight(&mut self, rules: &Rules, shop: &Workshop) {
+        if std::mem::take(&mut self.again.unwatched) && !place::is_drawn(&self.path) {
+            self.changed(&self.path.clone(), rules, shop);
         }
     }
 
