@@ -518,3 +518,28 @@ fn what_left_a_folder_that_went_too_goes_back_into_it() {
         assert!(f.undo(&mut stack).is_ok());
     }
 }
+
+/// A copy can bring a folder and then something more into it.
+#[test]
+fn a_copy_and_what_came_into_it_are_taken_back() {
+    let f = Fixture::new("copied-into");
+    f.write("one/box/a.txt", "one");
+    f.write("two/box/a.txt", "two");
+    f.folder("to");
+    let before = f.tree();
+    let mut both = Transfer::new(vec![f.path("one/box"), f.path("two/box")], f.path("to"));
+    both.otherwise = Conflict::Merge;
+    let mut stack = Stack::default();
+    f.done(Task::Copy(both), &mut stack);
+    let after = f.tree();
+    assert!(
+        after.contains(&"to/box/a (1).txt: two".to_owned()),
+        "{after:?}"
+    );
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+    let outcome = f.redo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), after);
+}

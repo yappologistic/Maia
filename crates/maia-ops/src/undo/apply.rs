@@ -68,15 +68,15 @@ impl Hand<'_> {
                 gone.reverse();
                 Kind::Sorted(back, gone)
             }
-            Kind::Created(paths) => Kind::Created(self.trash(paths)),
+            Kind::Created(paths) => Kind::Created(self.take_away(paths)),
             Kind::Copied(made, replaced) => {
                 let swapped = self.swap(replaced);
-                let gone = self.trash(&without(made, replaced));
+                let gone = self.take_away(&without(made, replaced));
                 Kind::Copied(joined(gone, &swapped), swapped)
             }
             Kind::Synced(made, replaced, removed) => {
                 let swapped = self.swap(replaced);
-                let gone = self.trash(&without(made, replaced));
+                let gone = self.take_away(&without(made, replaced));
                 Kind::Synced(joined(gone, &swapped), swapped, self.bring_back(removed))
             }
             Kind::Trashed(paths) => Kind::Trashed(self.bring_back(paths)),
@@ -195,6 +195,14 @@ impl Hand<'_> {
         lock(&self.work.state.ledger)
             .gone
             .extend(gone.iter().cloned());
+        gone
+    }
+
+    /// Takes back that `paths` were made, the last first.
+    fn take_away(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        let paths: Vec<PathBuf> = paths.iter().rev().cloned().collect();
+        let mut gone = self.trash(&paths);
+        gone.reverse();
         gone
     }
 
