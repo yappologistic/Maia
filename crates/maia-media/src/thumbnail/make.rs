@@ -181,7 +181,7 @@ impl Maker {
             return None;
         } else {
             let made = self.by_program(subject.path, &end, side, cancel);
-            if made.is_none() && !cancel.is_cancelled() && !tool::is_leaving() {
+            if made.is_none() && !cancel.is_cancelled() && is_its_fault(subject.path) {
                 self.cache.mark_failed(subject);
             }
             made?
@@ -229,6 +229,12 @@ impl Maker {
             by_thumbnailer().or_else(|| photo_tools::load(path, side, &with))
         }
     }
+}
+
+/// Whether it is for what is in the file that nothing could be made of it, and will be the next
+/// time. Not when Maia ends, nor when the file cannot be read now, as on a disk that was taken out.
+pub(crate) fn is_its_fault(path: &Path) -> bool {
+    !tool::is_leaving() && files::read_start(path, 1).is_some()
 }
 
 fn extension(path: &Path) -> String {
