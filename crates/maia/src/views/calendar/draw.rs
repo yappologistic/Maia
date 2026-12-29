@@ -265,7 +265,7 @@ impl Days {
             .help(name)
             .cursor(rune::Cursor::Pointer)
             .focusable(true)
-            .focus_ring(2.0, 1.0, look.colors.accent)
+            .focus_ring(2.0, 1.0, look.ring())
             .press_on_return()
             .children(cover)
             .on_press(on(id, move |page, app, tx| {
