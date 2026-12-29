@@ -27,6 +27,8 @@ fn the_foot_says_when_folders_or_files_are_not_listed() {
     let mut stage = files();
     stage.app().settings.folder_sizes = false;
     stage.app().settings_changed();
+    // What was asked for before that still comes.
+    stage.rest();
     // What the folders take is not known then, or no longer when something changes.
     let inside = ["one", "two"].map(|folder| stage.path(folder));
     for folder in inside {
