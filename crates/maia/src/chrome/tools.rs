@@ -49,8 +49,9 @@ struct Fit {
 
 impl Fit {
     /// The parts of a bar that is `wide`, whose path wants `least` for its last folder. A page
-    /// shows no list to filter, to look at in another way or to preview.
-    fn new(wide: f32, least: f32, is_list: bool, filters: bool) -> Self {
+    /// shows no list to filter, to look at in another way or to preview, and the list has the
+    /// button for the second of these only where nothing else has it.
+    fn new(wide: f32, least: f32, [is_list, has_view]: [bool; 2], filters: bool) -> Self {
         let (is_narrow, is_roomy) = (wide < NARROW, wide >= TIGHT);
         let is_tiny = wide < TINY;
         let mut fit = Self {
@@ -58,7 +59,7 @@ impl Fit {
             forward: is_roomy,
             up: !is_tiny,
             filter: None,
-            view: is_list && !is_tiny,
+            view: has_view && !is_tiny,
             beside: is_list && is_roomy,
         };
         if is_list && filters && is_narrow {
@@ -100,9 +101,9 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
-    let mut fit = Fit::new(rect.w, least(app, panel), is_list, filters);
-    // The command bar has that button.
-    fit.view &= !has_commands(app, panel, rect);
+    // The command bar has the button of the views, too.
+    let has_view = is_list && !has_commands(app, panel, rect);
+    let fit = Fit::new(rect.w, least(app, panel), [is_list, has_view], filters);
     let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
     let up = || way(Command::Up, &icons::ARROW_UP);
@@ -274,8 +275,14 @@ mod tests {
     fn all_that_is_on_a_bar_fits_in_it() {
         for wide in (240..1600).step_by(20) {
             let wide = f32::from(u16::try_from(wide).unwrap());
-            for (is_list, filters) in [(true, false), (true, true), (false, false)] {
-                let fit = Fit::new(wide, 130.0, is_list, filters);
+            for (is_list, has_view, filters) in [
+                (true, true, false),
+                (true, true, true),
+                (true, false, false),
+                (true, false, true),
+                (false, false, false),
+            ] {
+                let fit = Fit::new(wide, 130.0, [is_list, has_view], filters);
                 assert!(total(fit, is_list) <= wide + 0.1, "{wide}: {fit:?}");
             }
         }
@@ -283,14 +290,26 @@ mod tests {
 
     #[test]
     fn a_narrow_bar_has_the_path_or_the_field() {
-        let fit = Fit::new(480.0, 130.0, true, false);
+        let fit = Fit::new(480.0, 130.0, [true; 2], false);
         assert!(fit.path.is_some() && fit.filter.is_none() && fit.up);
-        let fit = Fit::new(480.0, 130.0, true, true);
+        let fit = Fit::new(480.0, 130.0, [true; 2], true);
         assert!(fit.path.is_none() && fit.filter.is_some() && !fit.up);
         // The name of the folder is worth more than an empty field, and less than one in use.
-        let fit = Fit::new(600.0, 400.0, true, false);
+        let fit = Fit::new(600.0, 400.0, [true; 2], false);
         assert!(fit.path.is_some() && fit.filter.is_none());
-        let fit = Fit::new(600.0, 400.0, true, true);
+        let fit = Fit::new(600.0, 400.0, [true; 2], true);
         assert!(fit.path.is_some() && fit.filter == Some(FILTER));
+    }
+
+    #[test]
+    fn a_button_that_is_elsewhere_leaves_its_room_to_the_path() {
+        for wide in [480.0, 700.0, 1200.0] {
+            let [with, without] = [true, false].map(|has_view| {
+                let fit = Fit::new(wide, 130.0, [true, has_view], false);
+                assert_eq!(fit.view, has_view);
+                fit.path.unwrap() + fit.filter.unwrap_or(BUTTON)
+            });
+            assert!((without - with - BUTTON).abs() < 0.1, "{wide}");
+        }
     }
 }
