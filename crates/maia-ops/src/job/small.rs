@@ -68,6 +68,32 @@ pub(crate) fn is_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|about| about.is_dir())
 }
 
+/// `paths` in their order, in parts of `most` at most, none with a folder and something in it.
+/// Windows does all of a part in one go, for which the folder of each file in it is held: such a
+/// folder would be in use by ourselves, and stay.
+fn parts(paths: &[PathBuf], most: usize) -> Vec<&[PathBuf]> {
+    let mut parts = Vec::new();
+    let mut rest = paths;
+    while !rest.is_empty() {
+        let (mut here, mut above) = (HashSet::new(), HashSet::new());
+        let mut count = 0;
+        for path in rest.iter().take(most) {
+            let folders = || path.ancestors().skip(1);
+            if above.contains(path.as_path()) || folders().any(|folder| here.contains(folder)) {
+                break;
+            }
+            here.insert(path.as_path());
+            above.extend(folders());
+            count += 1;
+        }
+        // The first always fits.
+        let (part, after) = rest.split_at(count.max(1));
+        parts.push(part);
+        rest = after;
+    }
+    parts
+}
+
 /// Puts `paths` in the trash, and gives those that went.
 pub(crate) fn throw_away(
     work: &Work<'_>,
@@ -76,7 +102,7 @@ pub(crate) fn throw_away(
 ) -> Vec<PathBuf> {
     let mut done = Vec::new();
     let mut along = Along::default();
-    for some in paths.chunks(AT_ONCE) {
+    for some in parts(paths, AT_ONCE) {
         let Some(first) = some.first() else { break };
         if work.state.stop() {
             break;
@@ -312,4 +338,42 @@ fn finish_new(work: &Work<'_>, wanted: &Path, made: io::Result<Place>) {
         Err(error) => work.state.problem(wanted, &error),
     }
     work.state.item_done();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_and_what_is_in_it_are_in_two_parts() {
+        let split = |names: &[&str], most| -> Vec<Vec<String>> {
+            let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+            let text = |path: &PathBuf| path.display().to_string();
+            let parts = parts(&paths, most);
+            parts
+                .iter()
+                .map(|part| part.iter().map(text).collect())
+                .collect()
+        };
+        assert_eq!(
+            split(&["/a", "/b", "/c"], 2),
+            [vec!["/a", "/b"], vec!["/c"]]
+        );
+        // The folder first, as in a tree, and last, as in a list of what was found.
+        assert_eq!(
+            split(&["/x", "/box", "/box/in/a", "/box/b", "/y"], 9),
+            [vec!["/x", "/box"], vec!["/box/in/a", "/box/b", "/y"]]
+        );
+        assert_eq!(
+            split(&["/box/in/a", "/x", "/box", "/y"], 9),
+            [vec!["/box/in/a", "/x"], vec!["/box", "/y"]]
+        );
+        // One part has forgotten the one before it, and a name that only begins alike is another.
+        assert_eq!(
+            split(&["/box", "/box/a", "/box", "/box/a"], 9),
+            [["/box"], ["/box/a"], ["/box"], ["/box/a"]]
+        );
+        assert_eq!(split(&["/box", "/box 2/a", "/bo"], 9).len(), 1);
+        assert_eq!(split(&[], 9).len(), 0);
+    }
 }
