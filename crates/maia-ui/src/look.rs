@@ -71,8 +71,11 @@ impl Look {
             Some(ground) => el.fill(ground),
             None => el,
         };
-        el.hover_fill(on(c.hover))
-            .press_fill(on(c.press))
+        let [hover, press] = ground
+            .and_then(|ground| self.touched(ground))
+            .unwrap_or_else(|| [on(c.hover), on(c.press)]);
+        el.hover_fill(hover)
+            .press_fill(press)
             .focus_ring(2.0, 1.0, self.ring())
             .focusable(true)
             .press_on_return()

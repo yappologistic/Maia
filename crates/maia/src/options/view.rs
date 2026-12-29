@@ -336,16 +336,24 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
         0.0
     };
     // One without a sign of its own stands in line with the one above, which it depends on.
-    let sign = (is_card && !stacks).then(|| {
+    let sign = is_card.then(|| {
         let sign = signs::of(opt).map(|sign| rune::icon(sign, 16.0).color(look.colors.ink));
-        rune::row().size(16.0, 16.0).mx(4.0).children(sign)
+        rune::row()
+            .size(16.0, 20.0)
+            .items_center()
+            .mx(4.0)
+            .children(sign)
     });
     let row = if stacks {
-        rune::col()
+        let both = rune::col()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
             .gap(6.0)
             .items_start()
             .child(text.w_full())
-            .child(control)
+            .child(control);
+        rune::row().gap(16.0).children(sign).child(both)
     } else {
         rune::row()
             .gap(16.0)

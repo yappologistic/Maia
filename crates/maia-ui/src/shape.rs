@@ -37,6 +37,8 @@ const SCALE: f32 = 14.0 / 13.0;
 /// The corners of what is pressed and typed in, and of what floats.
 const SMALL: f32 = 4.0 / SCALE;
 const LARGE: f32 = 8.0 / SCALE;
+/// A ground with more contrast than this to what it lies on is one that calls, as the accent is.
+const STANDS_OUT: f32 = 2.0;
 /// The bar at what is chosen.
 const BAR: [f32; 2] = [3.0 / SCALE, 16.0 / SCALE];
 
@@ -44,6 +46,18 @@ impl Look {
     /// Whether the parts are drawn in the manner of Windows 11.
     pub fn is_windows(&self) -> bool {
         self.style == Style::Windows
+    }
+
+    /// How thick a line between two parts is. All of the window is drawn larger in the manner of
+    /// Windows, and a line that grew too would be now two and now three dots thick at 200 %.
+    pub fn hair(&self) -> f32 {
+        1.0 / self.style.scale()
+    }
+
+    /// How wide the bar at the edge of a list is at rest and under the pointer, where this style
+    /// has a say in it: a thin mark that becomes a bar when the pointer comes to it.
+    pub fn scroll_bar(&self) -> Option<[f32; 2]> {
+        self.is_windows().then_some([2.0 / SCALE, 6.0 / SCALE])
     }
 
     /// `points` as this style has them: it knows two corners, one for what is pressed and one for
@@ -113,6 +127,35 @@ impl Look {
                 .a11y_hidden()
                 .child(bar)
         })
+    }
+
+    /// What becomes of a `ground` under the pointer and while it is pressed, where this style has
+    /// a say in it. A quiet one moves a little towards the ink, and steps back when it is
+    /// pressed. One that stands out, as the accent does, fades towards what it lies on.
+    pub(crate) fn touched(&self, ground: Color) -> Option<[Color; 2]> {
+        // One that lets light through says nothing of what is seen there.
+        if !self.is_windows() || ground.a < 1.0 {
+            return None;
+        }
+        let c = &self.colors;
+        let stands_out = maia_theme::contrast(ground, c.raised) > STANDS_OUT;
+        let (to, shares) = match (stands_out, c.dark) {
+            (true, _) => (c.raised, [0.08, 0.16]),
+            (false, true) => (c.ink, [0.05, 0.025]),
+            (false, false) => (c.ink, [0.025, 0.05]),
+        };
+        Some(shares.map(|share| maia_theme::between(ground, to, share)))
+    }
+
+    /// The ground of the choice that holds among several in a row. It is lifted out of the
+    /// others' in the dark too.
+    pub(crate) fn raised_choice(&self) -> Color {
+        let c = &self.colors;
+        if c.dark {
+            maia_theme::between(c.raised, c.ink, 0.17)
+        } else {
+            c.raised
+        }
     }
 
     /// The ground of a button that asks for nothing.
@@ -214,6 +257,50 @@ mod tests {
             style,
             ..Look::new(maia_theme::by_id("Day").colors())
         })
+    }
+
+    #[test]
+    fn what_is_touched_changes_a_little_and_can_still_be_read() {
+        for id in [maia_theme::OF_WINDOWS.0, maia_theme::OF_WINDOWS.1] {
+            for accent in [
+                [1.0, 0.95, 0.0],
+                [0.0; 3],
+                [1.0; 3],
+                [0.47; 3],
+                [0.0, 0.47, 0.83],
+            ] {
+                let theme = maia_theme::by_id(id).with_accent(Some(accent));
+                let mut look = Look::new(theme.colors());
+                assert_eq!(look.touched(look.colors.accent), None);
+                look.style = Style::Windows;
+                let c = look.colors;
+                let grounds = [
+                    (look.standard(), c.ink),
+                    (look.raised_choice(), c.ink),
+                    (c.accent, c.on_accent),
+                ];
+                for (ground, ink) in grounds {
+                    let states = look.touched(ground).expect("this style has a say");
+                    for state in states {
+                        let ([light, ..], [was, ..]) = (state.to_oklab(), ground.to_oklab());
+                        let moved = (light - was).abs();
+                        assert!((0.01..0.17).contains(&moved), "{id} {accent:?} {moved}");
+                        let read = maia_theme::contrast(ink, state);
+                        assert!(read >= 3.5, "{id} {accent:?} {read}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lines_are_one_point_thick_as_they_are_seen() {
+        for look in looks() {
+            assert!((look.hair() * look.style.scale() - 1.0).abs() < 1e-6);
+        }
+        let [own, windows] = looks();
+        assert_eq!((own.hair(), own.scroll_bar()), (1.0, None));
+        assert!(windows.scroll_bar().is_some_and(|[rest, held]| rest < held));
     }
 
     #[test]

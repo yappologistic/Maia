@@ -203,7 +203,7 @@ impl<'a> Segments<'a> {
             c.sheet
         };
         if look.is_windows() {
-            return look.standing(look.answers(one, Some(look.standard())));
+            return look.standing(look.answers(one, Some(look.raised_choice())));
         }
         look.answers(one, Some(ground))
             .shadow(1.0, 2.0, c.shadow.alpha(0.2))

@@ -141,7 +141,12 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
         })
         .child(chrome::tools(app, panel, rect))
         .children(chrome::commands(app, panel, rect))
-        .child(rune::el().w_full().h(1.0).fill(c.line))
+        .child(
+            rune::el()
+                .w_full()
+                .h(1.0)
+                .child(rune::el().w_full().h(look.hair()).fill(c.line)),
+        )
         .child(body(app, panel, rect, top))
 }
 

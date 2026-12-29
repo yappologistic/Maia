@@ -306,7 +306,7 @@ impl Shown<'_> {
         let part = (!self.before_front).then(|| {
             rune::el()
                 .pin(None, Some((HIGH - 14.0) / 2.0), Some(-1.5), None)
-                .size(1.0, 14.0)
+                .size(look.hair(), 14.0)
                 .fill(c.line)
                 .inert()
         });

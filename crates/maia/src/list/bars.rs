@@ -23,6 +23,10 @@ pub fn with_bars(look: &Look, list: El, ways: Ways) -> El {
         .thumb(c.faint.alpha(0.6))
         .thumb_hover(c.quiet)
         .min_thumb(LEAST);
+    let style = match look.scroll_bar() {
+        Some([rest, held]) => style.width(rest).hover_width(held).thumb(c.faint),
+        None => style,
+    };
     match ways {
         Ways::Down => list.scroll_bar_styled(style),
         Ways::Along => list.scroll_bar_styled(style.horizontal()),

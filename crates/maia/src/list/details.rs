@@ -172,7 +172,7 @@ fn titles(
         .child(
             rune::el()
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(1.0)
+                .h(look.hair())
                 .fill(look.colors.line),
         )
 }
@@ -273,7 +273,9 @@ fn grips(look: &Look, panel: Id, columns: &[(Column, f32)], high: f32, is_wider:
             (x + width, false)
         };
         x += width;
-        let mark = rune::el().size(1.0, (high - 16.0).max(8.0)).fill(c.line);
+        let mark = rune::el()
+            .size(look.hair(), (high - 16.0).max(8.0))
+            .fill(c.line);
         if column == Column::Name {
             // Names have what is left, and an end that can be seen where nothing else marks it.
             if is_wider {

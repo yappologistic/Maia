@@ -332,7 +332,10 @@ impl<'a> Menu<'a> {
     }
 
     fn rule(&self) -> El {
-        let line = rune::el().w_full().h(1.0).fill(self.look.colors.line);
+        let line = rune::el()
+            .w_full()
+            .h(self.look.hair())
+            .fill(self.look.colors.line);
         let around = (RULE - 1.0) / 2.0;
         let beside = if self.look.is_windows() { 0.0 } else { 8.0 };
         rune::el()
@@ -346,7 +349,7 @@ impl<'a> Menu<'a> {
     /// A line that parts what is above the lines of a menu from them. In the manner of Windows it
     /// goes from edge to edge, as the others do.
     pub fn top_rule(look: &Look) -> El {
-        let line = rune::el().h(1.0).fill(look.colors.line);
+        let line = rune::el().h(look.hair()).fill(look.colors.line);
         line.mx(if look.is_windows() { -EDGE } else { 0.0 })
     }
 

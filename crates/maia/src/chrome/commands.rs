@@ -66,7 +66,7 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
     let (look, id) = (&app.look, panel.id);
     let c = &look.colors;
     let is_wide = rect.w >= WORDS;
-    let part = || rune::el().size(1.0, 18.0).mx(5.0).fill(c.line);
+    let part = || rune::el().size(look.hair(), 18.0).mx(5.0).fill(c.line);
     let new = Opener {
         key: "new",
         icon: &icons::PLUS,

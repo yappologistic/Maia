@@ -88,7 +88,7 @@ pub fn live_text(words: impl Into<String>, font: TextStyle, color: Color) -> El 
 
 /// A line between two regions, as wide as what it is in.
 pub fn hairline(look: &Look) -> El {
-    rune::el().w_full().h(1.0).fill(look.colors.line)
+    rune::el().w_full().h(look.hair()).fill(look.colors.line)
 }
 
 /// A dot of `color`.

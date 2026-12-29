@@ -37,7 +37,11 @@ pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             .key(format!("place/{}", path.display()))
             .size(wide, room[1])
             .child(body)
-            .child(rune::el().size(1.0, room[1]).fill(app.look.colors.line))
+            .child(
+                rune::el()
+                    .size(app.look.hair(), room[1])
+                    .fill(app.look.colors.line),
+            )
     };
     let size = [wide - 1.0, room[1]];
     let beside = |path: &PathBuf| {
