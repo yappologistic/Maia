@@ -736,3 +736,22 @@ fn letters_lead_to_the_next_name_that_begins_with_them() {
         assert_eq!(chosen(&tab), [there], "{typed}");
     }
 }
+
+#[test]
+fn what_is_chosen_while_everything_below_is_found_stays_chosen() {
+    let bench = Bench::new(&["a.txt", "b.txt", "sub/c.txt"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("a.txt"));
+    tab.flip_flat(&bench.rules, &bench.shop);
+    let mut found = Builder::top();
+    found.item(b"a.txt", &About::made_up(false, 1, None));
+    found.item(b"b.txt", &About::made_up(false, 1, None));
+    tab.listing.push(found.finish());
+    tab.stale = true;
+    tab.built = Instant::now().checked_sub(Duration::from_secs(9)).unwrap();
+    assert!(tab.build(&bench.rules, &bench.shop));
+    let id = tab.listing.find([bench.path("b.txt").as_path()])[0];
+    tab.choice.only(id);
+    bench.settle(&mut tab);
+    assert_eq!(chosen(&tab), ["b.txt"]);
+}

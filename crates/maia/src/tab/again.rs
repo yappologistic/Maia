@@ -136,7 +136,10 @@ impl Tab {
         self.unseen = None;
         if let Some(fresh) = self.again.fresh.take() {
             self.show(fresh);
-        } else if let Some(restore) = self.restore.take() {
+        } else if let Some(restore) = self.restore.take()
+            && self.choice.marks.is_empty()
+        {
+            // What the person chose while things were still found is their last word.
             self.choose_again(&restore);
         }
     }
