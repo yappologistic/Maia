@@ -57,8 +57,11 @@ impl App {
     /// Shows the window in `theme` until it is asked for another; `None` goes back to the one
     /// that is chosen.
     pub fn try_theme(&mut self, theme: Option<&Theme>) {
-        let theme = theme.unwrap_or_else(|| self.theme());
-        self.look = Rc::new(self.dressed(theme));
+        let mut look = self.dressed(theme.unwrap_or_else(|| self.theme()));
+        // The shapes stay those of the chosen one. With them everything has another size, and what
+        // the pointer is on would leave it, go back, and come under it again without end.
+        look.style = self.dressed(self.theme()).style;
+        self.look = Rc::new(look);
     }
 
     /// How the window looks in `theme`, on the ground it has now.
