@@ -108,7 +108,7 @@ impl Dialog for Quit {
             .alert()
             .foot([
                 Button::new(look, "quit/back", "Cancel")
-                    .kind(Kind::Plain)
+                    .kind(Kind::beside(look))
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
                     .el(),
                 Button::new(look, "quit/no", "Quit Without Saving")

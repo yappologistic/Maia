@@ -2,7 +2,7 @@
 
 use maia_theme::Colors;
 pub use maia_theme::Inks;
-use rune::{Color, El};
+use rune::{Color, El, TextStyle};
 
 use crate::shape::Style;
 use crate::show::cap;
@@ -47,7 +47,44 @@ impl Look {
 
     /// The height of a row with one line of text.
     pub fn row(&self) -> f32 {
+        if self.is_windows() {
+            // The usual there, as it is seen.
+            return self.seen((32.0 * self.room).round().max(22.0));
+        }
         (28.0 * self.room).round().max(20.0)
+    }
+
+    /// What is drawn as `points` when all of the window is as large as its style has it: sizes
+    /// that somebody else has written down.
+    pub fn seen(&self, points: f32) -> f32 {
+        points / self.style.scale()
+    }
+
+    /// [`Look::accent_bar`] at what is chosen in a part that does not have the keyboard.
+    pub fn quiet_bar(&self) -> Option<El> {
+        let colors = Colors {
+            accent: self.colors.faint,
+            ..self.colors
+        };
+        Self { colors, ..*self }.accent_bar()
+    }
+
+    /// The heading of a page that fills a window or a large sheet.
+    pub fn page_title(&self) -> TextStyle {
+        if self.is_windows() {
+            TextStyle::new(self.seen(28.0), 600.0).lh(self.seen(36.0))
+        } else {
+            self.title()
+        }
+    }
+
+    /// What lies over the window while something is open in front of it.
+    pub(crate) fn smoke(&self) -> Color {
+        if self.is_windows() {
+            Color::BLACK.alpha(0.3)
+        } else {
+            self.colors.shade
+        }
     }
 
     /// `el` as something that floats over the window: its ground, its edge and its shadow.
@@ -107,4 +144,38 @@ impl Look {
 /// `over`, which may let light through, on `ground`.
 pub(crate) fn laid(over: Color, ground: Color) -> Color {
     ground.mix(over.alpha(1.0), over.a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(style: Style) -> Look {
+        Look {
+            style,
+            ..Look::new(maia_theme::by_id("Day").colors())
+        }
+    }
+
+    #[test]
+    fn rows_are_as_high_as_the_style_has_them_and_follow_the_room_that_was_chosen() {
+        let (mut own, mut windows) = (look(Style::Own), look(Style::Windows));
+        let seen = |look: &Look| look.row() * look.style.scale();
+        assert_eq!(own.row(), 28.0);
+        assert!((seen(&windows) - 32.0).abs() < 1e-3);
+        for room in [0.7, 0.8, 1.25, 1.6] {
+            (own.room, windows.room) = (room, room);
+            // Whole points, so that rows below each other are all as high.
+            assert!((seen(&windows).round() - seen(&windows)).abs() < 1e-3);
+            assert_eq!(own.row() < 28.0, seen(&windows) < 32.0, "{room}");
+        }
+    }
+
+    #[test]
+    fn what_was_written_down_as_seen_is_seen_so() {
+        for style in [Style::Own, Style::Windows] {
+            let look = look(style);
+            assert!((look.seen(20.0) * style.scale() - 20.0).abs() < 1e-4);
+        }
+    }
 }
