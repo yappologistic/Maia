@@ -8,10 +8,11 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use maia_base::can;
+use maia_base::{can, say};
 use maia_config::Settings;
 use maia_desktop::join::Service;
 use maia_desktop::single::{self, Launch, Listener, Request, clean_token};
+use maia_desktop::{program, update};
 
 use crate::engines::Surroundings;
 
@@ -90,6 +91,10 @@ pub enum Start {
     Chore(Chore),
     /// Which program opens each of these.
     Which(Vec<PathBuf>),
+    /// The system's own dialog of what is known of these files. Maia starts this itself.
+    SystemProperties(Vec<PathBuf>),
+    /// To put a newer version in place while no other Maia runs. Maia starts this itself.
+    FinishUpdate(Vec<OsString>),
     /// To stand by for other programs. The desktop starts this.
     Service(Service),
     /// To ask for a file: what is wanted comes in, and the answer goes out.
@@ -126,6 +131,14 @@ impl Start {
                     let files = arguments.filter(|file| file != "--");
                     return Ok(Self::Which(files.map(|file| place(&file, here)).collect()));
                 }
+                Some(program::PROPERTIES) if can::SYSTEM_PROPERTIES => {
+                    let files = arguments.filter(|file| file != "--");
+                    let files = files.map(|file| here.join(file)).collect();
+                    return Ok(Self::SystemProperties(files));
+                }
+                Some(update::FINISH) if can::UPDATE_ON_LEAVING => {
+                    return Ok(Self::FinishUpdate(arguments.collect()));
+                }
                 Some("--pick") if can::JOIN => return Ok(Self::Pick),
                 Some("--install") if can::JOIN => Chore::Install,
                 Some("--uninstall") if can::JOIN => Chore::Uninstall,
@@ -159,6 +172,10 @@ impl Start {
                 };
             }
             Self::Pick => return crate::places::picker::ask(around),
+            Self::SystemProperties(files) => {
+                return program::show_properties(&files).map_err(|why| say::error(&why));
+            }
+            Self::FinishUpdate(arguments) => return update::finish(&arguments),
             Self::Service(service) => {
                 return service.run(&chores::program()?, &around.folders, &around.session);
             }

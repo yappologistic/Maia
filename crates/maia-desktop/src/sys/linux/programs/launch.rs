@@ -321,6 +321,11 @@ impl Launcher {
         Err("There is no telling which file manager that is".into())
     }
 
+    /// Never asked for: `can::SYSTEM_PROPERTIES`.
+    pub fn system_properties(&self, _: &[PathBuf]) -> Result<(), String> {
+        Err("There is no such dialog".into())
+    }
+
     /// Never asked for: [`Catalogue::applications`] are all there are.
     pub fn choose_program(&self, _: &Path) -> Result<(), String> {
         Err("There is no other list of programs".into())

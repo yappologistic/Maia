@@ -34,6 +34,10 @@ pub const LIST_OF_PROGRAMS: bool = false;
 pub const ICON_THEMES: bool = false;
 /// A name that begins with a dot is not shown.
 pub const DOTS_HIDE: bool = true;
+/// The system has materials that it draws behind a window, such as Mica.
+pub const MATERIALS: bool = false;
+/// The desktop may blur what is behind a window.
+pub const BLUR: bool = false;
 /// Every program has its menus in a bar of the system.
 pub const MENU_BAR: bool = true;
 /// Snapshots of a disk can be looked into for earlier copies of a file.
@@ -44,3 +48,10 @@ pub const TRASH: bool = false;
 /// To look for a file of another computer is to sign in there, so what comes from a stranger may not
 /// name one.
 pub const LOOKING_SIGNS_IN: bool = false;
+/// The system has icons for files, a font and signs for buttons that its own programs wear, and
+/// that Maia can wear too.
+pub const OWN_LOOK: bool = false;
+/// The system has a dialog of its own that says who may do what with a file.
+pub const SYSTEM_PROPERTIES: bool = false;
+/// The newer version is put in place only when Maia has closed.
+pub const UPDATE_ON_LEAVING: bool = false;

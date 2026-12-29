@@ -26,6 +26,7 @@ impl Bench {
             pick: None,
             facts: Arc::new(Nothing),
             tags: Arc::new(Tags::new(Wake::none())),
+            trash: Trash::at(&dir.path().join("trash"), &[]),
             skip: Arc::new(|_, _| false),
         };
         let shop = Workshop {
@@ -62,7 +63,7 @@ impl Bench {
         let start = Instant::now();
         loop {
             tab.poll(&self.rules, &self.shop);
-            if !tab.is_busy() && tab.building.is_none() && !tab.stale {
+            if !tab.is_busy() && tab.building.is_none() && !tab.stale && !tab.late {
                 return;
             }
             assert!(
@@ -240,6 +241,43 @@ fn reading_again_keeps_what_is_chosen_and_drops_what_is_gone() {
             vec!["a".to_owned()]
         )
     );
+}
+
+#[test]
+fn a_change_does_not_cut_short_what_is_being_read() {
+    let bench = Bench::new(&["a"]);
+    let mut tab = bench.tab();
+    tab.read(&bench.rules, &bench.shop);
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(bench.path("b"), "").unwrap();
+    tab.changed(&bench.path(""), &bench.rules, &bench.shop);
+    // Begun anew with every change, it would never end in a folder that goes on changing.
+    let Reading::Gather(gather) = &tab.reading else {
+        panic!("it is no longer read");
+    };
+    assert!(gather.age() >= Duration::from_millis(20), "begun anew");
+    // What came meanwhile is looked for without another word of the system.
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "b"]);
+    assert!(tab.due_in().is_none());
+}
+
+#[test]
+fn a_folder_that_takes_long_to_read_rests_in_between() {
+    let bench = Bench::new(&["a"]);
+    let mut tab = bench.tab();
+    tab.rests = Some(Instant::now() + Duration::from_millis(80));
+    fs::write(bench.path("b"), "").unwrap();
+    tab.changed(&bench.path(""), &bench.rules, &bench.shop);
+    assert!(matches!(tab.reading, Reading::Done), "not at once");
+    let due = tab.due_in().unwrap();
+    assert!(due > Duration::ZERO && due <= Duration::from_millis(80));
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "b"]);
+    // The person does not wait for that.
+    tab.rests = Some(Instant::now() + LONGEST);
+    tab.read(&bench.rules, &bench.shop);
+    assert!(tab.is_busy() && tab.rests.is_none());
 }
 
 #[test]

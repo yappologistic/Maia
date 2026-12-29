@@ -145,6 +145,37 @@ pub fn read(path: &Path, scale: f32, fonts: Option<&Path>) -> Result<Sheet, Stri
     })
 }
 
+/// The signs in the fonts that the programs of the system have on their buttons: for each of
+/// `codes` its outline as the `d` of a path in a square of [`SIGN`] units, `None` for those that
+/// no such font has. Nothing at all when none is installed. Blocks.
+pub fn system_signs(codes: &[char]) -> Vec<Option<String>> {
+    let mut all: Vec<Option<String>> = vec![];
+    for path in sys::sign_fonts() {
+        let Some(signs) = signs(&path, codes) else {
+            continue;
+        };
+        if all.is_empty() {
+            all = signs;
+            continue;
+        }
+        for (known, other) in all.iter_mut().zip(signs) {
+            *known = known.take().or(other);
+        }
+    }
+    all
+}
+
+/// The square that [`system_signs`] are in.
+pub const SIGN: f32 = 1000.0;
+
+fn signs(path: &Path, codes: &[char]) -> Option<Vec<Option<String>>> {
+    let (bytes, _) = whole(path).ok()?;
+    let plain = unpack::plain(&bytes).ok()?;
+    let font = FontRef::from_index(&plain, 0).ok()?;
+    let mut pen = draw::Pen::new(&font)?;
+    Some(codes.iter().map(|code| pen.outline(*code, SIGN)).collect())
+}
+
 /// A font file and its length.
 fn whole(path: &Path) -> Result<(Vec<u8>, u64), String> {
     let file = files::open_plain(path).ok_or("It cannot be read")?;

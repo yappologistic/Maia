@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use maia_base::the_bin;
-use maia_ops::Task;
 use maia_ops::administrator::Errand;
+use maia_ops::{Task, administrator};
 use maia_ui::{Button, Dialog as Sheet, Kind, icons};
 use rune::{Cx, El, Tx};
 
@@ -25,7 +25,6 @@ fn said(app: &App, errand: &Errand) -> (String, String, &'static str, Vec<PathBu
         [one] => format!("“{}”", name(one)),
         many => maia_base::say::count(many.len(), "item", "items"),
     };
-    let backup = "What is there under the same name is kept, with “.~1~” after its name.";
     match errand {
         Errand::Copy(paths, into) => (
             format!(
@@ -33,7 +32,7 @@ fn said(app: &App, errand: &Errand) -> (String, String, &'static str, Vec<PathBu
                 what(paths),
                 app.name_of_path(into)
             ),
-            format!("They will belong to whom they belong to now. {backup}"),
+            administrator::COPIED.to_owned(),
             "Copy",
             paths.clone(),
         ),
@@ -43,7 +42,7 @@ fn said(app: &App, errand: &Errand) -> (String, String, &'static str, Vec<PathBu
                 what(paths),
                 app.name_of_path(into)
             ),
-            backup.to_owned(),
+            administrator::MOVED.to_owned(),
             "Move",
             paths.clone(),
         ),

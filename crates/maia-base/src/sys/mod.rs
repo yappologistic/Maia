@@ -10,6 +10,7 @@
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
 //! - `folder`: an open folder, and what is done in it
+//! - `icons` (Windows only): what the system shows for files, folders and drives
 //! - `internet`: the mark of what came from there
 //! - `known`: the folders everybody has
 //! - `listeners` (Windows only): what listens on the network
@@ -77,6 +78,7 @@ pub(crate) use system::watch;
 
 /// What only this system has, for the `sys` folders of other crates.
 ///
+/// - `administrator`: changes to files that the system asks a person to allow
 /// - `alone`: a turn that the programs of one person take, where files are not what they change
 /// - `desktop`: what a system that is its own desktop does for programs, where elsewhere one is
 ///   asked over D-Bus
@@ -87,6 +89,8 @@ pub(crate) use system::watch;
 /// - `streams`: small notes that a disk keeps beside the content of a file
 pub mod own {
     #[cfg(windows)]
+    pub use super::system::administrator;
+    #[cfg(windows)]
     pub use super::system::alone;
     #[cfg(not(target_os = "linux"))]
     pub use super::system::desktop;
@@ -94,6 +98,8 @@ pub mod own {
     pub use super::system::digest;
     #[cfg(windows)]
     pub use super::system::door;
+    #[cfg(windows)]
+    pub use super::system::icons;
     #[cfg(windows)]
     pub use super::system::listeners;
     #[cfg(unix)]

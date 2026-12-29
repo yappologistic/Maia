@@ -2,7 +2,7 @@
 //! one that asks for files for other programs. `can::JOIN` says whether Maia does this itself; where
 //! it does not, its installer did what there is to do. `can::OPEN_FOLDERS` says it of the folders alone.
 
-pub use crate::sys::join::{FOLDERS, Joined, Service, serve};
+pub use crate::sys::join::{FOLDERS, Joined, Service, Showing, serve};
 
 /// How Maia stands to the desktop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

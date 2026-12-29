@@ -95,6 +95,9 @@ impl Notes {
         }
     }
 
+    /// The system keeps others from listing it.
+    pub(in crate::sys) const GATHERS: bool = false;
+
     /// What the Finder shows as the Trash.
     pub(in crate::sys) fn front(&self) -> PathBuf {
         paths::home().join(".Trash")

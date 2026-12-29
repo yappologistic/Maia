@@ -15,14 +15,15 @@ use maia_base::say;
 use maia_base::tool::{Tool, Tools};
 use maia_base::work::Cancel;
 
-use files::{Download, Kind, SUMS, sum, sum_of};
+use files::Kind;
 
 use super::admin;
 use super::program::is_writable;
 use crate::program::Program;
+use crate::sys::downloads::{Download, sum, wanted};
+pub(crate) use crate::sys::downloads::{Files, Listed};
 use crate::update::fetch::Fetch;
-use crate::update::{Release, State};
-pub(crate) use files::{Files, Listed};
+use crate::update::{Release, State, Went};
 
 /// How this copy was installed, which says how to replace it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +171,15 @@ impl Means {
         }
     }
 
+    /// Whether it does: where it cannot, it says so once it is asked to.
+    #[expect(
+        clippy::unused_self,
+        reason = "elsewhere it depends on how it was installed"
+    )]
+    pub(crate) fn replaces_itself(&self) -> bool {
+        true
+    }
+
     /// Starts the new version as soon as this one has ended, which the caller sees to.
     pub(crate) fn start_again(&self) -> Result<(), String> {
         // One that started sooner would find this one and hand over to it.
@@ -272,30 +282,14 @@ impl Means {
     }
 }
 
-/// The sum `file` must have. The release says it in up to three places: beside the file, in
-/// the list of all, and in what the server knows of it. One of the first two has to be
-/// there, and none may say anything else.
-fn wanted(release: &Release, file: &Download, fetch: &Fetch) -> Result<String, String> {
-    let unreadable = || "The release's checksum couldn't be read".to_owned();
-    let mut found: Option<String> = None;
-    for list in [format!("{}.sha256", file.name), SUMS.to_owned()] {
-        let Some(list) = release.files.get(&list) else {
-            continue;
-        };
-        let text = fetch(&list.address, None)?;
-        let sum = sum_of(&String::from_utf8_lossy(&text), &file.name).ok_or_else(unreadable)?;
-        if found
-            .replace(sum.clone())
-            .is_some_and(|before| before != sum)
-        {
-            return Err("The release's checksums contradict each other".into());
-        }
-    }
-    let found = found.ok_or_else(unreadable)?;
-    if file.sum.as_ref().is_some_and(|sum| *sum != found) {
-        return Err("The release's checksums contradict each other".into());
-    }
-    Ok(found)
+/// Never asked for: `can::UPDATE_ON_LEAVING`.
+pub(crate) fn finish(_: &[OsString]) -> Result<(), String> {
+    Err("Nothing is left to do".into())
+}
+
+/// How the last one went, where that is known only later.
+pub(crate) fn outcome(_: &Path, _: &str) -> Option<Went> {
+    None
 }
 
 #[cfg(test)]

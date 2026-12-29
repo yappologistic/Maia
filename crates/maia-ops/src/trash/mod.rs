@@ -104,6 +104,19 @@ impl Trash {
         path.ancestors().find(|above| self.0.has_things_in(above))
     }
 
+    /// Whether `path` stands for the trashes of all disks together. There is no such folder: what it
+    /// shows is read from [`folders`](Self::folders), and things there have other names than they
+    /// had.
+    pub fn is_gathered(&self, path: &Path) -> bool {
+        self.0.is_gathered(path)
+    }
+
+    /// The place that shows what is in the trash folder `path`, where that is another than itself.
+    pub fn gathered_for(&self, path: &Path) -> Option<PathBuf> {
+        let front = self.front();
+        (path != front && self.is_gathered(&front) && self.0.is_trash(path)).then_some(front)
+    }
+
     /// Whether `path` is a trash or in one, by the names alone. Things go there by being thrown
     /// away, which keeps where they came from.
     pub fn holds(&self, path: &Path) -> bool {
@@ -171,7 +184,16 @@ impl Trash {
     pub fn empty_older(&self, cutoff: i64) -> usize {
         let old = |item: &Item| item.deleted.is_some_and(|deleted| deleted < cutoff);
         let items = self.list().into_iter().filter(old);
-        items.filter(|item| self.purge(item).is_ok()).count()
+        let gone = items.filter(|item| self.purge(item).is_ok()).count();
+        if gone > 0 {
+            self.tell();
+        }
+        gone
+    }
+
+    /// Has the system look at its trash again, once things were taken out of it here.
+    pub(crate) fn tell(&self) {
+        self.0.tell();
     }
 
     /// The trash by where things were, for looking up many.

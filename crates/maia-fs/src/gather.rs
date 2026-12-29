@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use maia_base::Wake;
 use maia_base::folder::{self, Kind, Names};
+use maia_base::names;
 use maia_base::work::{Cancel, CancelOnDrop, Pool, split, start};
 
 use crate::listing::{About, Batch, Builder};
@@ -47,6 +48,27 @@ pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
         builder.item(names.name(index), &about);
     }
     Ok(builder.finish())
+}
+
+/// Reads those items of the folder at `path` that `called` has a name for, which is what they are
+/// shown as. They are added to `builder` with their place on the disk.
+pub fn read_named(
+    path: &Path,
+    called: impl Fn(&[u8]) -> Option<String>,
+    builder: &mut Builder,
+) -> io::Result<()> {
+    let open = folder::Folder::open(path, true)?;
+    let mut names = Names::default();
+    names.read(&open)?;
+    for index in 0..names.len() {
+        let name = names.name(index);
+        let Some(called) = called(name) else { continue };
+        // One that is gone by now is left out.
+        if let Ok(about) = about(&open, &names, index) {
+            builder.placed(&called, path.join(names::os(name)), &about);
+        }
+    }
+    Ok(())
 }
 
 /// Something that was read.
@@ -321,6 +343,26 @@ mod tests {
         fs::write(folder.path().join("a/b/deep.txt"), "12345").unwrap();
         fs::write(folder.path().join("top"), "1").unwrap();
         folder
+    }
+
+    #[test]
+    fn named_items_are_shown_by_their_names_and_known_by_their_places() {
+        let dir = tree();
+        let root = Path::new("shell:somewhere");
+        let mut builder = Builder::top();
+        let called = |name: &[u8]| (name == b"top").then(|| "Letter.TXT".to_owned());
+        read_named(dir.path(), called, &mut builder).unwrap();
+        let mut listing = Listing::new(root);
+        listing.push(builder.finish());
+        assert_eq!(listing.end(), 1);
+        let item = listing.item(0).unwrap();
+        assert_eq!((item.name(), item.size()), (&b"Letter.TXT"[..], 1));
+        assert_eq!(item.extension(), b"TXT");
+        let place = dir.path().join("top");
+        assert_eq!(listing.path(0), Some(place.clone()));
+        assert_eq!(listing.find([place.as_path()]), [0]);
+        assert!(!listing.forget(&[dir.path().join("a")]));
+        assert!(listing.forget(&[place]) && listing.item(0).is_none());
     }
 
     fn all(mut gather: Gather, root: &Path) -> (Listing, bool) {

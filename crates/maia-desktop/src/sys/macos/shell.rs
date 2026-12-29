@@ -59,6 +59,11 @@ pub(crate) fn show(_: &Tools, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Never asked for: `can::SYSTEM_PROPERTIES`.
+pub(crate) fn properties(_: &Tools, _: &[PathBuf]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
     say(tools.tool("open")?.arg(path))
 }

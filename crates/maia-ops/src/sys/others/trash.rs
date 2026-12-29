@@ -17,8 +17,8 @@ use crate::place::Place;
 use crate::trash::{Item, real as real_of};
 
 /// How many things are best put in at a time: the system takes a while for each call, and hardly
-/// longer for many things.
-pub(crate) const AT_ONCE: usize = 64;
+/// longer for many things. More than this gain nothing on Windows, and nobody can stop in between.
+pub(crate) const AT_ONCE: usize = 256;
 
 /// Every trash of one person, one for each disk.
 #[derive(Clone, Debug)]
@@ -131,6 +131,19 @@ impl Bins {
         thrown.into_iter().zip(things).map(one).collect()
     }
 
+    /// Whether `path` stands for every trash there is, whose things are read from the folders of
+    /// each.
+    pub(crate) fn is_gathered(&self, path: &Path) -> bool {
+        Notes::GATHERS && path == self.front()
+    }
+
+    /// Tells the system that things have left the trash.
+    pub(crate) fn tell(&self) {
+        if self.folders.is_none() {
+            trash::tell();
+        }
+    }
+
     /// What stands for the person's own, which the system shows.
     pub(crate) fn front(&self) -> PathBuf {
         match &self.folders {
@@ -163,6 +176,10 @@ impl Bins {
 
     /// What is in the trash that has its things in `folder`.
     pub(crate) fn list_around(&self, folder: &Path) -> Vec<Item> {
+        if self.is_gathered(folder) {
+            let all = self.folders();
+            return all.iter().flat_map(|one| self.list_in(one)).collect();
+        }
         self.list_in(folder)
     }
 
@@ -302,6 +319,11 @@ pub(crate) mod tests {
                 .iter()
                 .all(|path| listed.iter().any(|item| item.original == *path))
         );
+        let front = trash.front();
+        if trash.is_gathered(&front) {
+            let gathered = trash.list_around(&front);
+            assert!(listed.iter().all(|item| gathered.contains(item)));
+        }
         let mut stack = Stack::default();
         stack.record(thrown.record.unwrap());
         let undo = Task::Undo(stack.undo().unwrap());

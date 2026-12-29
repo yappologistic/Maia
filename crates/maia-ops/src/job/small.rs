@@ -68,6 +68,7 @@ pub(crate) fn throw_away(
 pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
     let back = |item: &Item| restore_one(work, item, over);
     let done = each_of(work, items, |item| &item.original, back);
+    work.trash.tell();
     let mut ledger = lock(&work.state.ledger);
     // The trash shows them no more.
     ledger.gone = items
@@ -85,6 +86,7 @@ pub(super) fn purge(work: &Work<'_>, items: &[(Item, Meant)]) {
         work.trash.purge(item)
     };
     let done = each_of(work, items, |(item, _)| &item.file, one);
+    work.trash.tell();
     lock(&work.state.ledger).gone = done;
 }
 

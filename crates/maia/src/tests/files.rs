@@ -1,4 +1,6 @@
+use maia_base::meant::Meant;
 use maia_base::the_bin;
+use maia_ops::administrator::Errand;
 
 use super::*;
 use crate::files::Way;
@@ -256,6 +258,19 @@ fn deleting_for_good_asks_first() {
     stage.run(Command::DeletePermanent);
     stage.click("ask/0");
     assert!(!stage.is("a.txt") && stage.is("b.txt"));
+}
+
+/// Not even the trash would have it then.
+#[test]
+fn deleting_as_administrator_says_first_that_it_is_for_good() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let what = vec![Meant::now(stage.path("a.txt"))];
+    stage.app().ask_administrator(Errand::Delete(what));
+    stage.rest();
+    stage.sees("Delete “a.txt” for good as administrator?");
+    stage.sees("This cannot be undone");
+    stage.click("administrator/no");
+    assert!(stage.is("a.txt") && !stage.shows("as administrator?"));
 }
 
 #[test]

@@ -14,6 +14,7 @@ use maia_base::say;
 use maia_base::work::{self, lock};
 use maia_desktop::devices::Snapshot;
 use maia_desktop::drives::{Drive, Encryption, mounted_at};
+use maia_media::icons::DriveIcon;
 use maia_ui::icons;
 use rune::Icon;
 
@@ -68,6 +69,17 @@ impl Volume {
             On::System | On::Disk => &icons::HARD_DRIVE,
             On::Stick => &icons::USB,
             On::Share => &icons::SERVER,
+        }
+    }
+
+    /// What the system would show for it. Nothing for one that is locked, which its icons do not
+    /// say.
+    pub fn system_icon(&self) -> Option<DriveIcon> {
+        match self.on {
+            _ if self.is_locked() => None,
+            On::System | On::Disk => Some(DriveIcon::Fixed),
+            On::Stick => Some(DriveIcon::Removable),
+            On::Share => Some(DriveIcon::Network),
         }
     }
 

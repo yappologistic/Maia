@@ -10,12 +10,13 @@ use std::sync::mpsc::Receiver;
 use maia_base::names;
 use maia_base::say;
 use maia_config::Command;
-use maia_desktop::join;
+use maia_desktop::join::{self, Showing};
 use maia_desktop::single::{Ask, Door, Listener, Request};
 use rune::{AppHandle, Tx};
 
 use super::chores;
 use crate::app::App;
+use crate::panel::Panel;
 use crate::tab::Moment;
 
 /// A window whose door is open to requests.
@@ -26,6 +27,10 @@ pub struct Requests {
     looking: Vec<Receiver<Found>>,
     /// Files whose properties are shown once the list has them.
     properties: Option<Vec<PathBuf>>,
+    /// What tells the system which folders this window shows, where programs look for that.
+    showing: Option<Arc<Showing>>,
+    /// The folders that it was told of last.
+    told: Vec<PathBuf>,
     /// What the window is called.
     title: String,
     /// The window as the system knows it.
@@ -138,8 +143,13 @@ impl App {
             listener.serve(door.clone());
         }
         let around = self.engines.around.clone();
-        join::serve(&around.session, door);
+        join::serve(&around.session, door.clone());
         let catalogue = Arc::clone(&self.engines.catalogue);
+        let maia = around.program.clone();
+        self.requests.showing = maia
+            .and_then(|maia| chores::joined(&around, maia, Arc::clone(&catalogue)))
+            .and_then(|joined| Showing::new(joined, door))
+            .map(Arc::new);
         self.engines
             .long
             .run(move || chores::refresh(&around, catalogue));
@@ -158,6 +168,28 @@ impl App {
         }
     }
 
+    /// Tells the system which folders this window shows, when they are others than before or
+    /// `anyway`: somebody may have begun to wait for one of them, or folders open in Maia only now.
+    pub(crate) fn tell_shown(&mut self, anyway: bool) {
+        let Some(showing) = &self.requests.showing else {
+            return;
+        };
+        let tabs = || {
+            self.panels
+                .iter()
+                .map(Panel::tab)
+                .filter(|tab| tab.is_real())
+        };
+        if !anyway && tabs().map(|tab| &tab.path).eq(&self.requests.told) {
+            return;
+        }
+        let folders: Vec<PathBuf> = tabs().map(|tab| tab.path.clone()).collect();
+        self.requests.told.clone_from(&folders);
+        showing.note(folders);
+        let showing = Arc::clone(showing);
+        self.engines.long.run(move || showing.tell());
+    }
+
     pub(crate) fn poll_requests(&mut self, tx: &mut Tx) -> bool {
         while let Some(request) = (self.requests.asked.as_ref()).and_then(|it| it.try_recv().ok()) {
             self.take_request(request);
@@ -173,6 +205,7 @@ impl App {
         for found in found {
             self.found(found);
         }
+        self.tell_shown(changed);
         self.poll_properties(tx) || changed
     }
 

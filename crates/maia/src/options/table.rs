@@ -3,6 +3,7 @@
 use maia_base::{can, the_bin};
 use maia_config::settings::{
     CharKeyAction, IgnoredFiles, InspectorLayout, MiddleClick, RecentsStore, Settings, ThumbMode,
+    WindowGround,
 };
 use maia_desktop::join;
 use maia_ui::icons;
@@ -299,6 +300,39 @@ fn days_at(now: &Settings) -> usize {
     DAYS.iter().position(near).unwrap_or(DAYS.len() - 1)
 }
 
+/// What the window can lie on here, and what each is called.
+const GROUNDS: &[WindowGround] = if can::MATERIALS {
+    &[
+        WindowGround::Solid,
+        WindowGround::Mica,
+        WindowGround::MicaAlt,
+        WindowGround::Acrylic,
+    ]
+} else {
+    &[WindowGround::Solid, WindowGround::Blur]
+};
+const GROUND_NAMES: &[&str] = if can::MATERIALS {
+    &["Solid", "Mica", "Mica Alt", "Acrylic"]
+} else {
+    &["Solid", "Blurred"]
+};
+const GROUND: &str = if can::MATERIALS {
+    "Around the lists. Mica and Acrylic need Windows 11 22H2 and a graphics card; elsewhere it stays solid."
+} else {
+    "Around the lists. Blurred needs a Wayland desktop that can do it; elsewhere it stays solid."
+};
+/// The least of the theme's colour with which text is still read.
+const LEAST: f32 = if can::MATERIALS {
+    maia_theme::LEAST_OVER_MATERIAL
+} else {
+    maia_theme::LEAST_OVER_DESKTOP
+};
+
+fn ground_at(now: &Settings) -> usize {
+    let set = |ground: &WindowGround| *ground == now.window_ground;
+    GROUNDS.iter().position(set).unwrap_or(0)
+}
+
 /// Those that are listed here, and the place of each in [`ALL`].
 pub fn listed() -> impl Iterator<Item = (usize, &'static Opt)> {
     ALL.iter().enumerate().filter(|(_, opt)| opt.here)
@@ -316,7 +350,14 @@ pub static ALL: &[Opt] = &[
     opt(Part::Look, "Theme", "Colour theme", "The colours of the window.", "color scheme dark light", Deed::Own(Own::Theme)),
     opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", switch!(follow_system_theme)),
     opt(Part::Look, "Theme", "Theme colours in code", "Previews of code take their colours from the theme.", "syntax highlight color", switch!(syntax_theme)),
+    only(can::MATERIALS || can::BLUR, opt(Part::Look, "Theme", "Window background", GROUND, "mica acrylic transparency translucent blur material", Deed::Choice(
+        GROUND_NAMES,
+        ground_at,
+        |now, at| if let Some(ground) = GROUNDS.get(at) { now.window_ground = *ground; },
+    ))),
+    only(can::MATERIALS || can::BLUR, below(|now| ground_at(now) > 0, opt(Part::Look, "Theme", "Colour over it", "How much of the theme's colour lies over what comes through.", "transparency opacity tint", number!(window_colour, [LEAST, 1.0], 0.05, share)))),
     opt(Part::Look, "Text", "Font", "A font that is installed. Empty for the one Maia comes with.", "typeface family", text!(font_family, "Built in")),
+    only(can::OWN_LOOK, opt(Part::Look, "Text", "Fonts of Windows", "Segoe UI for words and Cascadia Mono for code, where no other font is named.", "segoe system typeface", switch!(system_fonts))),
     opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow together.", "font zoom scale", number!(font_size, [9.0, 24.0], 0.5, points, true)),
     opt(Part::Look, "Layout", "Spacing", "From compact to roomy.", "density", number!(spacing, [0.8, 1.6], 0.05, share)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),
@@ -327,6 +368,8 @@ pub static ALL: &[Opt] = &[
     opt(Part::Look, "Layout", "Tooltips", "Pointing at a button says what it does and its keys.", "help hints", switch!(tooltips)),
     opt(Part::Look, "Layout", "Short lists", "The palette and Options without the line that explains each.", "compact descriptions", switch!(compact_lists)),
     only(can::ICON_THEMES, opt(Part::Look, "Icons and paths", "Icons of the desktop", "The icon theme of the desktop in place of Maia's signs.", "system theme", switch!(system_icons))),
+    only(can::OWN_LOOK, opt(Part::Look, "Icons and paths", "Icons of Windows", "Files, folders and drives look as in the Explorer.", "system explorer theme", switch!(system_icons))),
+    only(can::OWN_LOOK, opt(Part::Look, "Icons and paths", "Buttons as in Windows", "The signs on buttons that programs of Windows have.", "segoe fluent system icons", switch!(system_signs))),
     opt(Part::Look, "Icons and paths", "Path as buttons", "Each folder of the path can be pressed.", "breadcrumbs", switch!(breadcrumbs)),
     opt(Part::Look, "Icons and paths", "Short paths", "Begins at the home folder or the drive instead of at the top.", "compact", switch!(compact_paths)),
 

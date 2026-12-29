@@ -100,7 +100,9 @@ impl App {
             let ring = spinner(look, (size * 0.8).min(28.0), look.colors.quiet);
             return Some(rune::row().size(size, size).center().child(ring));
         }
-        Some(drive_sign(look, size, volume.icon()))
+        let own = volume.system_icon();
+        let own = own.and_then(|drive| self.system_drive(drive, size));
+        Some(own.unwrap_or_else(|| drive_sign(look, size, volume.icon())))
     }
 
     /// What `column` says of the item `id` when that is a drive.

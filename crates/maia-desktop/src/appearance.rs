@@ -25,6 +25,8 @@ pub struct Appearance {
     pub accent: Option<[f32; 3]>,
     /// More contrast is asked for.
     pub high_contrast: bool,
+    /// Windows may let through what is behind them. Not before the desktop was asked.
+    pub translucent: bool,
 }
 
 /// Follows the desktop's settings.
@@ -41,6 +43,11 @@ impl Watch {
             sys::appearance::follow(&shared, address, &folders, &wake);
         });
         watch
+    }
+
+    /// One that always says `now` and asks nobody, for tests and pictures.
+    pub fn stand_in(now: Appearance) -> Self {
+        Self(Arc::new(Mutex::new(now)))
     }
 
     /// What is set now.

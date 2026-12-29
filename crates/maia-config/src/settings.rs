@@ -12,6 +12,26 @@ use crate::shared::{Known, Shared};
 /// How the file is written. Version 2 left the date pattern empty for "as dates are read best".
 const VERSION: u32 = 2;
 
+/// What the window lies on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowGround {
+    /// The colour of the theme.
+    #[default]
+    Solid,
+    /// Mica of Windows 11: a little of the wallpaper's colour.
+    Mica,
+    /// The same, with more of it.
+    MicaAlt,
+    /// Acrylic of Windows 11: what is behind, blurred.
+    Acrylic,
+    /// What is behind, blurred by the desktop. On Linux.
+    Blur,
+}
+
+/// How much of the theme's colour is over a ground that lets something through. More is needed
+/// where that can be anything.
+const WINDOW_COLOUR: f32 = if maia_base::can::BLUR { 0.85 } else { 0.6 };
+
 /// How long recent files are remembered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RecentsStore {
@@ -169,6 +189,10 @@ pub struct Settings {
     pub follow_system_theme: bool,
     /// Code in the theme's own colours instead of the same for all.
     pub syntax_theme: bool,
+    /// What the window lies on.
+    pub window_ground: WindowGround,
+    /// How much of the theme's colour is over that, from 0 to 1.
+    pub window_colour: f32,
     /// Rounded corners on buttons, rows and cards.
     pub round_corners: bool,
     /// Buttons with a ground of their own when nothing points at them.
@@ -227,8 +251,12 @@ pub struct Settings {
     pub sizes_network: bool,
     /// Boxes to select items by.
     pub selection_boxes: bool,
-    /// Icons of the desktop's theme instead of Maia's.
+    /// Icons of the desktop's theme, or of the system, instead of Maia's.
     pub system_icons: bool,
+    /// The fonts of the system where no other is named.
+    pub system_fonts: bool,
+    /// The signs on buttons that the system's own programs have.
+    pub system_signs: bool,
     /// Options and the palette without the line that explains each.
     pub compact_lists: bool,
     /// The font of code; empty for the one Maia comes with.
@@ -305,6 +333,8 @@ impl Default for Settings {
             theme: String::new(),
             follow_system_theme: true,
             syntax_theme: true,
+            window_ground: WindowGround::Solid,
+            window_colour: WINDOW_COLOUR,
             round_corners: true,
             rect_buttons: false,
             font_family: String::new(),
@@ -335,6 +365,8 @@ impl Default for Settings {
             sizes_network: false,
             selection_boxes: true,
             system_icons: false,
+            system_fonts: false,
+            system_signs: false,
             compact_lists: false,
             inspector_font: String::new(),
             thumbnails: ThumbMode::LocalDisks,
@@ -426,6 +458,7 @@ impl Settings {
         self.preview_line_spacing = keep(self.preview_line_spacing, 1.0, 2.5, 1.25);
         self.spacing = keep(self.spacing, 0.5, 2.0, 1.0);
         self.inactive_opacity = keep(self.inactive_opacity, 0.3, 1.0, 0.85);
+        self.window_colour = keep(self.window_colour, 0.4, 1.0, WINDOW_COLOUR);
         self.readme_height = keep(self.readme_height, 0.0, 10_000.0, 0.0);
         self.asset_cache_mb = self.asset_cache_mb.clamp(16, 4_096);
         self

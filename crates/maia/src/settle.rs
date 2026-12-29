@@ -4,6 +4,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::app::App;
+use crate::panel::Panel;
 
 /// Something that never comes keeps nobody longer than this many looks,
 const LOOKS: usize = 400;
@@ -15,7 +16,8 @@ type Part = (&'static str, fn(&mut App) -> bool);
 
 const PARTS: [Part; 10] = [
     ("the lists of tabs", |app| {
-        !app.panels.iter().any(|panel| panel.tab().is_busy())
+        let mut tabs = app.panels.iter().map(Panel::tab);
+        !tabs.any(|tab| tab.is_busy() || tab.is_behind())
     }),
     ("a look at the places", |app| !app.sidebar.is_looking()),
     ("the first look at the drives", |app| {

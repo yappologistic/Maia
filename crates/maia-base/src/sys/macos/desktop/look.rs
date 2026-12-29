@@ -29,6 +29,8 @@ pub fn look() -> Look {
                 // SAFETY: the object has this method, which takes nothing and gives a BOOL.
                 unsafe { msg_send![&*workspace, accessibilityDisplayShouldIncreaseContrast] }
             }),
+            // Nothing here asks for it.
+            translucent: false,
         }
     })
 }

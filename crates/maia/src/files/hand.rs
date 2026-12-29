@@ -98,6 +98,9 @@ impl App {
         if tab.shows_drives() {
             return first().filter(|drive| place::unmounted(drive).is_none());
         }
+        if tab.is_gathered {
+            return Some(tab.path.clone());
+        }
         tab.is_real()
             .then(|| first().unwrap_or_else(|| tab.path.clone()))
     }
@@ -115,6 +118,32 @@ impl App {
             shown
                 .err()
                 .map(|why| format!("Cannot show {}: {why}", name(&path)))
+        }));
+    }
+
+    /// Shows the system's own dialog of what is known of what is chosen, or of this folder.
+    pub(super) fn system_properties(&mut self) {
+        let Some(first) = self.for_the_system() else {
+            return self
+                .notices
+                .say("Only what is on a disk can be shown there");
+        };
+        let mut paths = self.tab().targets();
+        paths.retain(|path| place::unmounted(path).is_none());
+        if paths.is_empty() {
+            paths.push(first);
+        }
+        self.system_properties_of(paths);
+    }
+
+    /// The same of `paths`.
+    pub(super) fn system_properties_of(&mut self, paths: Vec<PathBuf>) {
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(self.engines.errand(move || {
+            let shown = launcher.system_properties(&paths);
+            shown
+                .err()
+                .map(|why| format!("Cannot show the properties: {why}"))
         }));
     }
 

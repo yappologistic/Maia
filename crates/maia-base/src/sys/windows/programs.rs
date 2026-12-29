@@ -26,7 +26,8 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+    WM_CLOSE,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -257,6 +258,32 @@ fn close_windows(pid: u32) -> bool {
     // returns.
     let _ = unsafe { EnumWindows(Some(ask), LPARAM((&raw mut asked) as isize)) };
     asked.any
+}
+
+/// The window of this program that is seen, when it has one.
+pub(super) fn own_window() -> Option<HWND> {
+    unsafe extern "system" fn ask(window: HWND, found: LPARAM) -> BOOL {
+        let mut pid = 0;
+        // SAFETY: `found` is the one below, which lives through the call, and nobody else has it.
+        // A window that is gone meanwhile is of no program.
+        unsafe {
+            GetWindowThreadProcessId(window, Some(&raw mut pid));
+            let is_it = pid == std::process::id()
+                && IsWindowVisible(window).as_bool()
+                // A menu or a tip belongs to another window.
+                && GetWindow(window, GW_OWNER).is_err();
+            if is_it {
+                *(found.0 as *mut Option<HWND>) = Some(window);
+            }
+            (!is_it).into()
+        }
+    }
+
+    let mut found = None;
+    // SAFETY: the function has the signature that is asked for, and is called only until this
+    // returns.
+    let _ = unsafe { EnumWindows(Some(ask), LPARAM((&raw mut found) as isize)) };
+    found
 }
 
 #[cfg(test)]

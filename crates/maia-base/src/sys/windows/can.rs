@@ -5,7 +5,7 @@ pub const CONFINE: bool = false;
 /// Files have an owner, a group and permission bits.
 pub const PERMISSIONS: bool = false;
 /// A job can be done again as the administrator.
-pub const ADMINISTRATOR: bool = false;
+pub const ADMINISTRATOR: bool = true;
 /// All that was written to a disk can be made to reach it at once. Where not, each file is.
 pub const FLUSH: bool = false;
 /// Maia installs itself among the programs of the desktop and answers for files there.
@@ -27,20 +27,31 @@ pub const PRINTERS: bool = false;
 /// Maia may choose which program always opens a kind of file.
 pub const SET_PROGRAMS: bool = false;
 /// Maia puts a newer version in its own place. Elsewhere it shows where to get it.
-pub const UPDATE_ITSELF: bool = false;
+pub const UPDATE_ITSELF: bool = true;
 /// The system has a list of programs of its own to open a file with.
 pub const LIST_OF_PROGRAMS: bool = true;
 /// The desktop has a set of icons for files that programs take theirs from.
 pub const ICON_THEMES: bool = false;
 /// A name that begins with a dot is not shown.
 pub const DOTS_HIDE: bool = false;
+/// The system has materials that it draws behind a window, such as Mica.
+pub const MATERIALS: bool = true;
+/// The desktop may blur what is behind a window.
+pub const BLUR: bool = false;
 /// Every program has its menus in a bar of the system.
 pub const MENU_BAR: bool = false;
 /// Snapshots of a disk can be looked into for earlier copies of a file.
 pub const SNAPSHOTS: bool = false;
 /// What is in the trash can be listed. Where not, the system shows it, empties it and puts things
 /// back, and Maia only throws away and undoes that.
-pub const TRASH: bool = false;
+pub const TRASH: bool = true;
 /// To look for a file of another computer is to sign in there, so what comes from a stranger may not
 /// name one.
 pub const LOOKING_SIGNS_IN: bool = true;
+/// The system has icons for files, a font and signs for buttons that its own programs wear, and
+/// that Maia can wear too.
+pub const OWN_LOOK: bool = true;
+/// The system has a dialog of its own that says who may do what with a file.
+pub const SYSTEM_PROPERTIES: bool = true;
+/// The newer version is put in place only when Maia has closed.
+pub const UPDATE_ON_LEAVING: bool = true;

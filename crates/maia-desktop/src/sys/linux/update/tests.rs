@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{TryRecvError, channel};
 
 use super::*;
+use crate::sys::downloads::SUMS;
 use crate::testing::{calls, folder, put, stand_in, until};
 use crate::update::fetch::{arguments, with};
 use crate::update::{REPOSITORY, Updater};

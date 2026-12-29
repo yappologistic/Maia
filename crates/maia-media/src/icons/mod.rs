@@ -7,6 +7,6 @@ mod service;
 mod tests;
 mod theme;
 
-pub use names::{GenericNames, IconNames, special_folders};
+pub use names::{DriveIcon, GenericNames, IconNames, SystemIcon, special_folders};
 pub use service::{Icon, Icons, pixels_for};
 pub use theme::{IconFolders, configured_theme};

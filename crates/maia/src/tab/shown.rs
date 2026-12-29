@@ -33,7 +33,10 @@ impl Tab {
     pub fn due_in(&self) -> Option<Duration> {
         let waits = self.stale && self.building.is_none();
         let list = waits.then(|| PACE.max(self.took * 4).saturating_sub(self.built.elapsed()));
-        list.into_iter().chain(self.stays_for()).min()
+        let again = self.late && matches!(self.reading, Reading::Done);
+        let again = again.then(|| self.rest());
+        let all = list.into_iter().chain(again);
+        all.chain(self.stays_for()).min()
     }
 
     /// Everything the list depends on.

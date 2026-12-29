@@ -1,7 +1,7 @@
 //! What of the desktop is Maia's here. An installer puts it among the programs, so all that is left
 //! is which program opens folders, where a person may choose that.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::system::folders;
@@ -67,8 +67,30 @@ impl Joined {
     pub fn refresh(&self) {}
 }
 
-/// Nobody asks: a later launch is the only way to the window.
+/// Nobody asks on a bus: a later launch and [`Showing`] are the ways to the window.
 pub fn serve(_: &Session, _: Door) {}
+
+/// Has programs that want a file shown in its folder find what a window of Maia shows, for as long
+/// as folders open in Maia.
+#[derive(Debug)]
+pub struct Showing(folders::Showing);
+
+impl Showing {
+    /// Files that are asked for come in at `door`. `None` where the system has no such thing.
+    pub fn new(joined: Joined, door: Door) -> Option<Self> {
+        folders::Showing::new(joined.0, door).map(Self)
+    }
+
+    /// The window shows `folders` now. This only writes it down.
+    pub fn note(&self, folders: Vec<PathBuf>) {
+        self.0.note(folders);
+    }
+
+    /// Tells the system what was noted. It may wait for the system, so it is for a worker.
+    pub fn tell(&self) {
+        self.0.tell();
+    }
+}
 
 /// What the desktop would start Maia for besides a window. There is nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

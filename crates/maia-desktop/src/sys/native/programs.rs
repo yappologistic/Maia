@@ -254,6 +254,11 @@ impl Launcher {
         words(shell::show(&self.tools, path))
     }
 
+    /// Shows the system's own dialog of what is known of `paths`.
+    pub fn system_properties(&self, paths: &[PathBuf]) -> Result<(), String> {
+        words(shell::properties(&self.tools, paths))
+    }
+
     /// What [`Launcher::open`] would do with `path`.
     pub fn describe(&self, path: &Path) -> Described {
         let types = self.catalogue.types();

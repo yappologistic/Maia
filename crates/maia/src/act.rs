@@ -102,7 +102,8 @@ impl App {
             | Command::DeletePermanent
             | Command::Duplicate
             | Command::Rename => {
-                let is_place = tab.is_real() || tab.archive.is_some();
+                let goes = matches!(command, Command::Trash | Command::DeletePermanent);
+                let is_place = tab.is_real() || tab.archive.is_some() || tab.is_gathered && goes;
                 return (!is_place || !tab.shows_choice()).then_some(false);
             }
             Command::Activate => self.has_targets() || tab.first().is_some(),

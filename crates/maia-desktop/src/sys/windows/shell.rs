@@ -11,6 +11,7 @@ use maia_base::tool::{Tool, Tools};
 
 use crate::mime::Application;
 use crate::place::Folders;
+use crate::program::{self, Program};
 
 /// Windows lists programs by what they open, and has a list of its own for the rest.
 pub(crate) fn applications(_: &Folders) -> Vec<Application> {
@@ -31,6 +32,25 @@ pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
 pub(crate) fn show(tools: &Tools, path: &Path) -> io::Result<()> {
     tools.reach_the_system()?;
     desktop::show(path)
+}
+
+/// Shows what Windows knows of `paths`, in a process of its own: other programs add to that dialog,
+/// and their mistakes stay out of this one.
+pub(crate) fn properties(tools: &Tools, paths: &[PathBuf]) -> io::Result<()> {
+    tools.reach_the_system()?;
+    // A command of Windows has 32,767 characters at most.
+    let long: usize = paths.iter().map(|path| path.as_os_str().len() + 3).sum();
+    if long > 32_000 {
+        return Err(io::Error::other("These are too many at once"));
+    }
+    let maia = Program::running()?;
+    let system = Path::new(maia.starts()).parent().unwrap_or(Path::new("."));
+    Tool::program(maia.starts())?
+        .arg(program::PROPERTIES)
+        .arg("--")
+        .args(paths)
+        .within(system)
+        .launch()
 }
 
 pub(crate) fn open_address(tools: &Tools, address: &str) -> io::Result<()> {

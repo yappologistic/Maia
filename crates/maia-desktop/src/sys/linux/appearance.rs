@@ -39,8 +39,17 @@ impl Appearance {
         }
     }
 
+    /// What there is before anything was said. No desktop has a word against windows that let
+    /// something through but more contrast.
+    fn asked() -> Self {
+        Self {
+            translucent: true,
+            ..Self::default()
+        }
+    }
+
     fn from_portal(answer: &[Value]) -> Self {
-        let mut appearance = Self::default();
+        let mut appearance = Self::asked();
         let groups = answer.first().into_iter().flat_map(Value::items);
         for group in groups {
             let Value::Entry(group) = group else { continue };
@@ -129,7 +138,7 @@ fn from_files(folders: &Folders) -> Appearance {
         let bytes = read_start(&folders.config.join(name), LONGEST)?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     };
-    let mut appearance = Appearance::default();
+    let mut appearance = Appearance::asked();
     if let Some(kde) = read("kdeglobals") {
         let get = |group, key| keyfile::get(&kde, group, key);
         appearance.accent = get("General", "AccentColor").and_then(colour);
@@ -262,7 +271,7 @@ mod tests {
     fn without_a_portal_the_settings_files_speak() {
         let at = folder("appearance-files");
         let folders = Folders::below(&at);
-        assert_eq!(from_files(&folders), Appearance::default());
+        assert_eq!(from_files(&folders), Appearance::asked());
         let gtk = folders.config.join("gtk-3.0/settings.ini");
         put(&gtk, "[Settings]\ngtk-theme-name=Arc-Dark\n");
         assert_eq!(from_files(&folders).scheme, Some(Scheme::Dark));

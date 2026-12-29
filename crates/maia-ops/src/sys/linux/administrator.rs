@@ -15,6 +15,13 @@ use rustix::fs::{CWD, FileType, Mode, OFlags, fstat, openat};
 use crate::administrator::Errand;
 use crate::job::name_of;
 
+/// What is said of things that are copied.
+pub(crate) const COPIED: &str = "They will belong to whom they belong to now. \
+    What is there under the same name is kept, with “.~1~” after its name.";
+/// The same of those that are moved.
+pub(crate) const MOVED: &str =
+    "What is there under the same name is kept, with “.~1~” after its name.";
+
 /// Whether it can be offered.
 pub(crate) fn available(tools: &Tools) -> bool {
     tools.find_trusted("pkexec").is_some()

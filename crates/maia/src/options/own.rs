@@ -53,6 +53,10 @@ pub fn about<'a>(app: &'a App, opt: &'a Opt) -> (Cow<'a, str>, bool) {
                 true,
             )
         }
+        Deed::Choice(..) if opt.title == "Window background" && app.ground.is_refused() => (
+            "Solid for now: the system can't do it here, or transparency is turned off.".into(),
+            true,
+        ),
         _ => (opt.about.into(), false),
     }
 }
@@ -76,6 +80,10 @@ fn update(app: &App) -> (Cow<'static, str>, bool) {
         }
         State::Downloading(version) => format!("Downloading {}.", number(&version)),
         State::Installing(version) => format!("Installing {}.", number(&version)),
+        State::Ready(version) if can::UPDATE_ON_LEAVING => format!(
+            "{} is here and checked. Maia closes, puts it in place and starts again.",
+            number(&version)
+        ),
         State::Ready(version) => {
             format!(
                 "{} is installed and runs from the next start.",
@@ -190,7 +198,7 @@ pub fn control(it: &Options, app: &App, at: usize, own: Own) -> El {
             Button::new(look, format!("{key}/tour"), "Tour").on_press(runs(Command::Welcome)),
         ),
         Own::Update => {
-            let (label, busy) = next_step(&app.setup.update());
+            let (label, busy) = next_step(&app.setup.update(), app.setup.replaces_itself());
             button(&label).busy(busy).on_press(does).el()
         }
         Own::Install => {
@@ -269,17 +277,13 @@ fn theme(app: &App, own: Own, at: usize) -> El {
 }
 
 /// What the button of the updates says, and whether it is at work.
-fn next_step(state: &State) -> (Cow<'static, str>, bool) {
+fn next_step(state: &State, replaces: bool) -> (Cow<'static, str>, bool) {
     match state {
         State::Idle => ("Check now".into(), false),
         State::Latest | State::NoWrite(_) => ("Check again".into(), false),
         State::Checking => ("Checking".into(), true),
         State::Available(release) => {
-            let does = if can::UPDATE_ITSELF {
-                "Update to"
-            } else {
-                "Get"
-            };
+            let does = if replaces { "Update to" } else { "Get" };
             (format!("{does} {}", release.number()).into(), false)
         }
         State::Downloading(_) => ("Downloading".into(), true),

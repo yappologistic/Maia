@@ -42,6 +42,12 @@ pub enum Errand {
     },
 }
 
+/// What the person is told before things are copied: whose they will be, and what becomes of what
+/// is there under the same name.
+pub const COPIED: &str = system::COPIED;
+/// The same before they are moved.
+pub const MOVED: &str = system::MOVED;
+
 /// Whether it can be offered.
 pub fn available(tools: &Tools) -> bool {
     system::available(tools)
@@ -96,7 +102,9 @@ impl Errand {
         }
     }
 
-    pub(crate) fn run(&self, tools: &Tools, cancel: &Cancel) -> io::Result<()> {
+    /// Whether it may be done: nothing goes that the computer needs, and what is deleted is still
+    /// what the person was asked about.
+    pub(crate) fn check(&self) -> io::Result<()> {
         for path in self.going() {
             // What only an administrator can see is not one of those.
             if let Ok(about) = Place::new(path).and_then(|at| at.look()) {
@@ -106,6 +114,11 @@ impl Errand {
         if let Self::Delete(things) = self {
             things.iter().try_for_each(Meant::check)?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn run(&self, tools: &Tools, cancel: &Cancel) -> io::Result<()> {
+        self.check()?;
         system::carry_out(self, tools, cancel)
     }
 }

@@ -192,7 +192,10 @@ impl App {
         if !folders.is_empty() && tab.is_real() {
             return folders;
         }
-        let own = tab.archive.is_none() && tab.smart.is_none() && !place::is_drawn(&tab.path);
+        let own = !tab.is_gathered
+            && tab.archive.is_none()
+            && tab.smart.is_none()
+            && !place::is_drawn(&tab.path);
         own.then(|| tab.path.clone()).into_iter().collect()
     }
 
@@ -214,7 +217,7 @@ impl App {
         {
             return self.ask_run(&program);
         }
-        let is_packed = tab.archive.is_some();
+        let (is_packed, is_trash) = (tab.archive.is_some(), tab.is_gathered);
         let opens_here = |id: &u32| {
             let item = tab.item(*id);
             item.is_some_and(|item| item.is_folder() || tab.is_archive(&item))
@@ -237,6 +240,9 @@ impl App {
             for file in files {
                 self.open_packed(file, tx);
             }
+        } else if is_trash && !files.is_empty() {
+            // A program would find it by another name, and keep its changes in there.
+            self.properties_of(files);
         } else if !files.is_empty() {
             self.open_files(files);
         }

@@ -5,7 +5,7 @@ use std::fs;
 use std::time::{Duration, SystemTime};
 
 use maia_base::Wake;
-use maia_base::tool::Tools;
+use maia_base::tool::{Tool, Tools};
 use maia_base::work::Cancel;
 use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
@@ -560,6 +560,64 @@ fn what_vanishes_on_the_way_is_said_and_the_rest_arrives() {
         fs::remove_file(into.join("3.txt")).unwrap();
     }
     assert_eq!(tree(&f.path("src")), ["1 folder/", "1 folder/z.txt: z"]);
+}
+
+/// The program itself ends, and not only the job: nobody is there to take away what is half done.
+#[test]
+fn killed_in_the_middle_no_name_has_half_a_file() {
+    const HERE: &str = "MAIA_TEST_KILLED";
+    let content = |name: &str| format!("{name}\n").repeat(400);
+    if let Some(here) = std::env::var_os(HERE) {
+        let here = Path::new(&here);
+        let mut sources = Vec::new();
+        for entry in fs::read_dir(here.join("src")).unwrap() {
+            sources.push(entry.unwrap().path());
+        }
+        let trash = Trash::at(&here.join("trash"), &[]);
+        let engine = Engine::new(trash, Tools::system(), Wake::none());
+        let copy = Task::Copy(Transfer::new(sources, here.join("dst")));
+        engine.start(copy, false).wait();
+        return;
+    }
+    let f = Fixture::new("killed");
+    let names: Vec<String> = (0..4000).map(|n| format!("{n}.txt")).collect();
+    for name in &names {
+        f.write(&format!("src/{name}"), &content(name));
+    }
+    let (mut ended, mut hidden) = (0, 0);
+    // How far it is when it ends hangs on the speed of the machine, so what was too late or caught
+    // nothing half done does not count.
+    for _ in 0..50 {
+        f.folder("dst");
+        let cancel = Cancel::new();
+        let child = Tool::program(&std::env::current_exe().unwrap()).unwrap();
+        let test = "transfer::tests::killed_in_the_middle_no_name_has_half_a_file";
+        let child = child.args(["--exact", test]).env(HERE, f.root());
+        let child = child.cancel(&cancel);
+        let there = || fs::read_dir(f.path("dst")).unwrap().count();
+        std::thread::scope(|scope| {
+            let ran = scope.spawn(|| child.run());
+            until("some of them", || there() > 1100);
+            cancel.cancel();
+            ended += usize::from(ran.join().unwrap().is_err());
+        });
+        for entry in fs::read_dir(f.path("dst")).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if maia_base::names::is_part(name.as_bytes()) {
+                hidden += 1;
+            } else {
+                assert_eq!(f.read(&format!("dst/{name}")), content(&name));
+            }
+        }
+        fs::remove_dir_all(f.path("dst")).unwrap();
+        if ended >= 3 && hidden > 0 {
+            break;
+        }
+    }
+    assert!(ended >= 3 && hidden > 0, "{ended} ended, {hidden} hidden");
+    for name in &names {
+        assert_eq!(f.read(&format!("src/{name}")), content(name));
+    }
 }
 
 #[test]

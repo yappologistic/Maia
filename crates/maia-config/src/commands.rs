@@ -117,6 +117,7 @@ impl Command {
             Self::Install | Self::Uninstall => can::JOIN,
             Self::SetDefault => can::OPEN_FOLDERS,
             Self::ShowInSystem => can::SHOW_IN_SYSTEM,
+            Self::SystemProperties => can::SYSTEM_PROPERTIES,
             Self::PreviousVersions => can::SNAPSHOTS,
             Self::ConnectServer => can::NETWORK_PLACES,
             Self::Email => can::MAIL_FILES,
@@ -602,6 +603,8 @@ commands! {
         "Open the selected files in your code editor (chosen in Options).", ["F4"];
     ShowInSystem, "show_in_system", Files, "Show in Explorer",
         "Show the selection, or this folder, in the file manager that came with Windows.", [];
+    SystemProperties, "system_properties", Files, "Properties of Windows",
+        "What Windows shows for the selection, or this folder, with who may do what under Security.", [];
     WhatsUsing, "whats_using", Files, "What's Using This…",
         "List the programs that have the selection open or work inside it, and stop your own.", [];
     FindDuplicates, "find_duplicates", Files, "Find Duplicates…",

@@ -23,5 +23,6 @@ fn now() -> Appearance {
         scheme: now.dark.map(scheme),
         accent: now.accent,
         high_contrast: now.high_contrast,
+        translucent: now.translucent,
     }
 }

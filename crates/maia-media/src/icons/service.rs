@@ -3,14 +3,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use maia_base::Wake;
 use maia_base::work::{Pool, lock};
 
-use super::names::IconNames;
+use super::names::{IconNames, SystemIcon};
 use super::theme::{IconFolders, Themes};
 use crate::picture;
 use crate::pixels::{Pixels, number};
+use crate::sys;
 
 /// What the icons may take, in bytes of pixels. A screen full of different ones, each of 256
 /// pixels a side, is a quarter of it.
@@ -19,6 +21,9 @@ const BUDGET: usize = 32 << 20;
 const MOST: usize = 4096;
 /// Icons waiting to be drawn. More are asked for again on the next frame.
 const MOST_WAITING: usize = 1024;
+/// How old it has to be that the system gave no icon for it to be asked again when that is drawn
+/// next. It may have been busy. Not without end: what hangs in it takes a thread for good.
+const AGAIN: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(30)];
 /// The largest side.
 const LARGEST: u32 = 512;
 
@@ -49,7 +54,14 @@ struct Source {
     theme: Option<String>,
 }
 
-type Key = (IconNames, u32);
+/// What an icon is asked for by.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Sought {
+    Named(IconNames),
+    OfSystem(SystemIcon),
+}
+
+type Key = (Sought, u32);
 
 /// Finds icons in the theme and draws them, on a thread of its own.
 #[derive(Debug)]
@@ -85,6 +97,10 @@ struct Known {
     /// None when no theme has it.
     icon: Option<Icon>,
     used: u64,
+    /// How often it was looked for.
+    tries: usize,
+    /// From when on it is worth another look.
+    again: Option<Instant>,
 }
 
 impl State {
@@ -169,13 +185,25 @@ impl Icons {
     /// [`pixels_for`]). None while it is being drawn, which begins with this, and when there
     /// is none: something else has to be shown then. Never blocks.
     pub fn get(&self, names: &IconNames, side: u32) -> Option<Icon> {
+        self.ask(Sought::Named(names.clone()), side)
+    }
+
+    /// The same of an icon that the system itself has for what is `asked` for. It may be of
+    /// another size: the nearest that is sharp.
+    pub fn of_system(&self, asked: &SystemIcon, side: u32) -> Option<Icon> {
+        self.ask(Sought::OfSystem(asked.clone()), side)
+    }
+
+    fn ask(&self, sought: Sought, side: u32) -> Option<Icon> {
         let mut state = lock(&self.shared.state);
-        let key = (names.clone(), side.clamp(1, LARGEST));
+        let key = (sought, side.clamp(1, LARGEST));
         state.clock += 1;
         let clock = state.clock;
         if let Some(known) = state.known.get_mut(&key) {
             known.used = clock;
-            return known.icon.clone();
+            if known.again.is_none_or(|again| Instant::now() < again) {
+                return known.icon.clone();
+            }
         }
         if state.waiting.len() >= MOST_WAITING || !state.asked.insert(key.clone()) {
             return None;
@@ -211,13 +239,17 @@ impl Shared {
             };
             let source = state.source.clone();
             drop(state);
-            let themes = themes
-                .get_or_insert_with(|| Themes::read(&source.folders, source.theme.as_deref()));
-            let (names, side) = &key;
-            let icon = names
-                .0
-                .iter()
-                .find_map(|name| draw(&themes.find(name, *side)?, *side));
+            let (sought, side) = &key;
+            let icon = match sought {
+                Sought::Named(names) => {
+                    let themes = themes.get_or_insert_with(|| {
+                        Themes::read(&source.folders, source.theme.as_deref())
+                    });
+                    let mut names = names.0.iter();
+                    names.find_map(|name| draw(&themes.find(name, *side)?, *side))
+                }
+                Sought::OfSystem(asked) => sys::icon(asked, *side).filter(|icon| !icon.is_clear()),
+            };
             let mut state = lock(&self.state);
             // Taken back meanwhile: it was of another theme.
             if !state.asked.remove(&key) || state.source != source {
@@ -226,12 +258,22 @@ impl Shared {
             state.clock += 1;
             state.generation += 1;
             let used = state.clock;
+            let tries = state.known.get(&key).map_or(0, |known| known.tries) + 1;
+            let may_come = icon.is_none() && matches!(key.0, Sought::OfSystem(_));
+            let wait = AGAIN.get(tries - 1).filter(|_| may_come);
+            let again = wait.map(|wait| Instant::now() + *wait);
             let icon = icon.map(|pixels| Icon {
                 id: number(),
                 pixels,
             });
             state.bytes += icon.as_ref().map_or(0, |icon| icon.pixels.bytes());
-            state.known.insert(key, Known { icon, used });
+            let known = Known {
+                icon,
+                used,
+                tries,
+                again,
+            };
+            state.known.insert(key, known);
             state.make_room();
             drop(state);
             self.wake.wake();
@@ -248,4 +290,41 @@ fn draw(path: &Path, side: u32) -> Option<Pixels> {
     };
     // Of a drawing that is all letters nothing is left, and an empty place is no icon.
     Some(picture?.pixels).filter(|pixels| !pixels.is_clear())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asks for it until it was looked for `times` times, or for a moment.
+    fn looked(icons: &Icons, asked: &SystemIcon, times: u64) -> u64 {
+        let end = Instant::now() + Duration::from_secs(10);
+        while icons.generation() < times && Instant::now() < end {
+            assert!(icons.of_system(asked, 16).is_none());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for _ in 0..10 {
+            assert!(icons.of_system(asked, 16).is_none());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        icons.generation()
+    }
+
+    #[test]
+    fn a_system_that_gave_no_icon_is_asked_again_later_and_not_for_ever() {
+        let icons = Icons::new(IconFolders::default(), None, Wake::none());
+        let gone = SystemIcon::Own("no such folder/gone.exe".into(), None);
+        let all = AGAIN.len() as u64 + 1;
+        for times in 1..=all {
+            assert_eq!(looked(&icons, &gone, times), times, "not before its time");
+            for known in lock(&icons.shared.state).known.values_mut() {
+                known.again = known.again.map(|_| Instant::now());
+            }
+        }
+        for _ in 0..10 {
+            assert!(icons.of_system(&gone, 16).is_none());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(icons.generation(), all, "it is given up");
+    }
 }

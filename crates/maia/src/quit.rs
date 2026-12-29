@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use maia_base::say;
+use maia_desktop::update::Updater;
 use maia_ui::icons;
 use rune::{QuitResponse, Tx, WakeKey};
 
@@ -38,6 +39,12 @@ pub struct Quitting {
     pub quits: Quits,
     /// The person said that it may close, whatever is not saved.
     pub gives_up: bool,
+    /// Starts the version that is ready once this one has closed. The person can still stay.
+    pub(crate) starts_next: Option<Updater>,
+    /// Whether closing was tried since that was asked for.
+    tried: bool,
+    /// Maia closes because the person wants it to. The end of a session asks nobody.
+    agreed: bool,
     /// How often something had not worked when it began to wait.
     complaints: u64,
 }
@@ -45,6 +52,7 @@ pub struct Quitting {
 impl App {
     /// Whether the window may close, or something has to be asked or finished before that.
     pub fn may_quit(&mut self) -> QuitResponse {
+        self.quitting.tried = true;
         // It counts for this once: who goes back to the window has not given up a change.
         let gives_up = std::mem::take(&mut self.quitting.gives_up);
         let before = self.quitting.quits;
@@ -54,6 +62,7 @@ impl App {
         }
         if self.is_all_done() || before == Quits::Now {
             self.give_up_edits();
+            self.quitting.agreed = true;
             return QuitResponse::Quit;
         }
         self.wait_to_quit(Quits::Soon);
@@ -86,6 +95,12 @@ impl App {
     /// something.
     pub(crate) fn poll_quit(&mut self, tx: &mut Tx) -> bool {
         if matches!(self.quitting.quits, Quits::No | Quits::Now) {
+            // Whoever stays after all closes Maia another time for another reason.
+            let stays = self.quitting.quits == Quits::No && !self.quitting.gives_up;
+            if stays && self.quitting.tried && self.over.dialog.is_none() {
+                self.quitting.starts_next = None;
+                self.quitting.tried = false;
+            }
             return false;
         }
         if !self.is_all_done() {
@@ -98,6 +113,8 @@ impl App {
             self.stay();
         } else {
             self.quitting.quits = Quits::No;
+            // Rune asks for it a moment later. Until then nobody has decided to stay.
+            self.quitting.tried = false;
             tx.request_quit();
         }
         false
@@ -164,6 +181,27 @@ impl App {
         self.jobs.finish();
     }
 
+    /// Asks for the version that is ready to start once this one has closed.
+    pub(crate) fn start_after(&mut self, updater: Updater) {
+        self.quitting.starts_next = Some(updater);
+        self.quitting.tried = false;
+    }
+
+    /// Whether another version starts when this one is gone. As a session ends nothing new begins,
+    /// for it would be cut off.
+    fn starts_next(&self) -> bool {
+        self.quitting.agreed && self.quitting.starts_next.is_some()
+    }
+
+    /// Has the version that is ready start when this one is gone, if that was asked for.
+    pub(crate) fn start_next(&mut self) {
+        let is_wanted = self.starts_next();
+        if let Some(updater) = self.quitting.starts_next.take().filter(|_| is_wanted) {
+            // Nobody is there to be told. The next Maia says it where it can.
+            let _ = updater.start_again();
+        }
+    }
+
     /// Takes in what was written and can be taken back. True when that has more written.
     fn take_written(&mut self) -> bool {
         self.poll_tagging();
@@ -207,6 +245,61 @@ mod tests {
         let mut tx = Tx::at(0.0);
         stage.app().run(maia_config::Command::Quit, &mut tx);
         assert_eq!(tx.requested().shell(), None);
+    }
+
+    #[test]
+    fn who_stays_has_no_other_version_started_later() {
+        let mut stage = Stage::new(&["Documents/a.txt"]);
+        stage.window.update(|app, _| scenes::chip(app));
+        stage.rest();
+        let asks = |stage: &mut Stage| {
+            let updater = stage.app().updater().unwrap();
+            stage.app().start_after(updater);
+            stage.rest();
+            assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+            stage.rest();
+        };
+        asks(&mut stage);
+        assert!(stage.app().quitting.starts_next.is_some(), "it is asked");
+        stage.click("ask/no");
+        stage.rest();
+        assert!(stage.app().quitting.starts_next.is_none());
+        asks(&mut stage);
+        stage.click("ask/0");
+        stage.rest();
+        assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+        assert!(stage.app().quitting.starts_next.is_some());
+    }
+
+    #[test]
+    fn a_short_job_that_is_waited_for_does_not_lose_the_update() {
+        let mut stage = Stage::new(&["a.txt", "into/"]);
+        let copy = Transfer::new(vec![stage.path("a.txt")], stage.path("into"));
+        let updater = stage.app().updater().unwrap();
+        stage.app().start_after(updater);
+        stage.app().start(Task::Copy(copy), None);
+        assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+        stage.comes_to("it is there", |stage| stage.is("into/a.txt"));
+        // Maia looks around once more before the window asks whether it may close.
+        stage.rest();
+        assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+        assert!(stage.app().starts_next());
+    }
+
+    /// The session can end while the person is asked. It closes the window without `may_quit`.
+    #[test]
+    fn as_the_session_ends_no_other_version_is_started() {
+        let mut stage = Stage::new(&["Documents/a.txt"]);
+        stage.window.update(|app, _| scenes::chip(app));
+        stage.rest();
+        let updater = stage.app().updater().unwrap();
+        stage.app().start_after(updater);
+        assert_eq!(stage.app().may_quit(), QuitResponse::Defer);
+        assert!(!stage.app().starts_next());
+        stage.rest();
+        stage.click("ask/0");
+        assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+        assert!(stage.app().starts_next());
     }
 
     #[test]

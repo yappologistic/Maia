@@ -371,7 +371,7 @@ impl App {
     pub fn go_on_from_here(&mut self, id: Id) {
         self.panels.focus(id);
         let here = &self.tab().path;
-        let typed = if place::is_drawn(here) {
+        let typed = if place::is_drawn(here) || self.bin_at(here).is_some() {
             String::new()
         } else {
             Places::as_typed(self, here)
@@ -408,6 +408,9 @@ impl App {
 
     /// `path` as it is shown, with the home folder as `~`.
     pub fn short(&self, path: &Path) -> String {
+        if let Some(name) = self.bin_at(path) {
+            return name.into();
+        }
         paths::short_at(path, &self.engines.around.folders.home)
     }
 

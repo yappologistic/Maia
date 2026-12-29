@@ -5,6 +5,8 @@
 //! where the system itself is the desktop, and leaves to `windows` and `macos` what even those do
 //! in two ways. `unix` has what Linux and macOS share.
 
+#[cfg(not(target_os = "macos"))]
+mod downloads;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

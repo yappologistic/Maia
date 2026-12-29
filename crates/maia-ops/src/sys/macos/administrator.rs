@@ -7,6 +7,9 @@ use maia_base::work::Cancel;
 
 use crate::administrator::Errand;
 
+pub(crate) const COPIED: &str = "";
+pub(crate) const MOVED: &str = COPIED;
+
 pub(crate) fn available(_tools: &Tools) -> bool {
     false
 }
