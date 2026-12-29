@@ -1,5 +1,5 @@
-//! The style of Windows: off it is not there, on it can be taken back, and its command bar does
-//! what it says. A system that has it is played, so all of this runs everywhere.
+//! The style of Windows: off it is not there, and on it can be taken back. A system that has it is
+//! played, so all of this runs everywhere.
 
 use maia_base::can;
 use maia_config::settings::WindowGround;
@@ -8,22 +8,13 @@ use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_ui::{Look, Style};
 
 use super::Stage;
+use super::command_bar::{WIDE, styled, works};
 use crate::app::App;
 use crate::manner;
 use crate::options::Options;
-use crate::scenes::manner::put_on;
 
-const WIDE: (f32, f32) = (1000.0, 700.0);
 const BLUE: [f32; 3] = [0.0, 0.47, 0.83];
 const YELLOW: [f32; 3] = [1.0, 0.95, 0.0];
-
-/// A window in the style, on files called so.
-fn styled(size: (f32, f32), files: &[&str]) -> Stage {
-    let mut stage = Stage::sized(size, files);
-    put_on(stage.app(), Scheme::Light, BLUE);
-    stage.rest();
-    stage
-}
 
 /// Has the desktop say this, and the window hear it.
 fn desktop(stage: &mut Stage, now: Appearance) {
@@ -34,21 +25,6 @@ fn desktop(stage: &mut Stage, now: Appearance) {
 
 fn look(stage: &mut Stage) -> Look {
     (*stage.app().look).clone()
-}
-
-/// The button of the command bar for `command`: whether it can be pressed. `None` when there is
-/// no such button.
-fn works(stage: &Stage, command: Command) -> Option<bool> {
-    let end = format!("/bar/{}", command.info().id);
-    let elements = stage.window.elements();
-    let mut keyed = elements.iter().filter(|el| !el.exiting);
-    let button = keyed.find(|el| el.key.as_ref().is_some_and(|key| key.ends_with(&end)));
-    button.map(|button| !button.disabled)
-}
-
-fn press(stage: &mut Stage, command: Command) {
-    let key = format!("{}/bar/{}", stage.app().panels.active(), command.info().id);
-    stage.click(&key);
 }
 
 fn finding(stage: &mut Stage, text: &str) {
@@ -308,78 +284,4 @@ fn another_accent_and_more_contrast_are_followed_at_once() {
     desktop(&mut stage, now(BLUE, false));
     assert_eq!(look(&mut stage), blue);
     assert!(works(&stage, Command::Copy).is_some());
-}
-
-#[test]
-fn the_command_bar_does_what_it_says_and_is_grey_when_it_cannot() {
-    let mut stage = styled(WIDE, &["a.txt", "b.txt", "d/"]);
-    let of_files = [Command::Cut, Command::Copy, Command::Rename, Command::Trash];
-    for command in of_files {
-        assert_eq!(works(&stage, command), Some(false), "nothing is chosen");
-    }
-    stage.select(&["a.txt"]);
-    stage.rest();
-    for command in of_files {
-        assert_eq!(works(&stage, command), Some(true), "{command:?}");
-    }
-    press(&mut stage, Command::Copy);
-    assert!(stage.copied().contains("a.txt"));
-    let inside = stage.path("d");
-    stage.window.update(|app, _| {
-        let id = app.panels.active();
-        app.go(id, crate::tab::Moment::new(inside));
-    });
-    stage.rest();
-    stage.comes_to("it can be pasted", |stage| {
-        works(stage, Command::Paste) == Some(true)
-    });
-    press(&mut stage, Command::Paste);
-    stage.comes_to("it is pasted", |stage| stage.is("d/a.txt"));
-    stage.comes_to("it is listed", |stage| stage.names() == ["a.txt"]);
-    stage.select(&["a.txt"]);
-    stage.rest();
-    press(&mut stage, Command::Trash);
-    stage.comes_to("it is in the trash", |stage| !stage.is("d/a.txt"));
-    assert!(stage.is("a.txt") && stage.trashed() == 1);
-}
-
-#[test]
-fn the_command_bar_opens_what_is_new_the_order_and_the_view() {
-    let mut stage = styled(WIDE, &["a.txt"]);
-    let id = stage.app().panels.active();
-    for (button, line) in [("new", "New Folder"), ("sort", "Size"), ("view", "Columns")] {
-        assert!(!stage.shows(line) || button == "sort");
-        stage.click(&format!("{id}/{button}"));
-        assert!(stage.app().over.popup.is_some(), "{button}");
-        let lines = stage.labels("menuitem");
-        let checked = stage.labels("menuitemcheckbox");
-        let has = |line: &str| lines.iter().chain(&checked).any(|it| it.starts_with(line));
-        assert!(has(line), "{button}: {lines:?} {checked:?}");
-        stage.press("escape");
-        assert!(stage.app().over.popup.is_none());
-    }
-}
-
-#[test]
-fn the_command_bar_gives_way_and_can_be_switched_off() {
-    // What is said beside a sign takes its room first, and the whole bar goes when it must.
-    let words = |stage: &Stage| stage.shows("Sort");
-    let wide = styled(WIDE, &["a.txt"]);
-    assert!(words(&wide) && works(&wide, Command::Cut).is_some());
-    let narrow = styled((700.0, 600.0), &["a.txt"]);
-    assert!(!words(&narrow) && works(&narrow, Command::Cut).is_some());
-    let narrowest = styled((500.0, 600.0), &["a.txt"]);
-    assert_eq!(works(&narrowest, Command::Cut), None);
-    let low = styled((1000.0, 320.0), &["a.txt"]);
-    assert_eq!(works(&low, Command::Cut), None);
-
-    let mut off = wide;
-    off.app().settings.command_bar = false;
-    off.app().settings_changed();
-    off.rest();
-    assert_eq!(works(&off, Command::Cut), None);
-    // The way to look at the list in another way is back in the bar of the path.
-    let id = off.app().panels.active();
-    off.click(&format!("{id}/view"));
-    assert!(off.app().over.popup.is_some());
 }

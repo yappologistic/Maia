@@ -107,7 +107,11 @@ pub enum Where {
 impl App {
     /// Where the tab in front is.
     pub fn place(&self) -> Where {
-        let tab = self.tab();
+        self.place_of(self.tab())
+    }
+
+    /// Where `tab` is.
+    pub fn place_of(&self, tab: &Tab) -> Where {
         if tab.archive.is_some() {
             Where::Archive
         } else if tab.shows_drives() {

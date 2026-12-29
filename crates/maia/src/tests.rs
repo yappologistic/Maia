@@ -19,6 +19,7 @@ use crate::engines::Surroundings;
 
 mod astray;
 mod bars;
+mod command_bar;
 mod commands;
 mod drives;
 mod edit;

@@ -14,7 +14,9 @@ use maia_config::Command;
 use rune::Tx;
 
 use crate::app::App;
+use crate::panels::Id;
 use crate::repeat::repeats;
+use crate::tab::Tab;
 
 impl App {
     /// Does `command`, once for each press of its keys unless it is one that goes on.
@@ -90,26 +92,31 @@ impl App {
                 tab.is_tree() && !tab.open.is_empty()
                     || tab.view.groups.iter().any(|group| !group.closed)
             }
-            // What they make would come out of sight.
-            Command::NewFolder | Command::NewFile | Command::Paste if !tab.shows_choice() => false,
-            Command::NewFolder | Command::NewFile => {
-                tab.archive.is_some() || tab.is_real() && tab.smart.is_none()
-            }
-            Command::Paste => tab.is_real() || tab.archive.is_some(),
+            Command::NewFolder | Command::NewFile | Command::Paste => takes(tab, command),
             Command::Copy
             | Command::Cut
             | Command::Trash
             | Command::DeletePermanent
             | Command::Duplicate
-            | Command::Rename => {
-                let goes = matches!(command, Command::Trash | Command::DeletePermanent);
-                let is_place = tab.is_real() || tab.archive.is_some() || tab.is_gathered && goes;
-                return (!is_place || !tab.shows_choice()).then_some(false);
-            }
+            | Command::Rename => return (!gives(tab, command)).then_some(false),
             Command::Activate => self.has_targets() || tab.first().is_some(),
             Command::ToggleBookmark => !self.to_bookmark().is_empty(),
             _ => return self.can_inspect(command),
         })
+    }
+
+    /// Whether `command`, one for the files of a list or for what is chosen among them, can be done
+    /// in the panel `id`. [`App::can`] is about the panel with the keyboard, which others get when
+    /// a button in them is pressed.
+    pub fn can_in(&self, id: Id, command: Command) -> bool {
+        let Some(tab) = self.tab_of(id).filter(|_| command.is_here()) else {
+            return false;
+        };
+        match command {
+            Command::NewFolder | Command::NewFile | Command::Paste => takes(tab, command),
+            Command::RestoreTrash | Command::EmptyTrash => self.fits_files(command, tab),
+            _ => gives(tab, command) && self.fits_files(command, tab),
+        }
     }
 
     /// Whether what `command` turns on is on; `None` for one that turns nothing on.
@@ -131,7 +138,23 @@ impl App {
 
     /// Whether anything is chosen, or the keyboard is at something, where it can be seen.
     pub fn has_targets(&self) -> bool {
-        let tab = self.tab();
-        tab.shows_choice() && (!tab.choice.marks.is_empty() || tab.choice.cursor.is_some())
+        self.tab().has_targets()
     }
+}
+
+/// Whether what `command` makes or brings can be in the folder of `tab`, and would be seen there.
+fn takes(tab: &Tab, command: Command) -> bool {
+    let is_place = if command == Command::Paste {
+        tab.is_real()
+    } else {
+        tab.is_real() && tab.smart.is_none()
+    };
+    tab.shows_choice() && (tab.archive.is_some() || is_place)
+}
+
+/// Whether things that `tab` lists can be given to `command` at all, whatever is chosen.
+fn gives(tab: &Tab, command: Command) -> bool {
+    let goes = matches!(command, Command::Trash | Command::DeletePermanent);
+    let is_place = tab.is_real() || tab.archive.is_some() || tab.is_gathered && goes;
+    is_place && tab.shows_choice()
 }

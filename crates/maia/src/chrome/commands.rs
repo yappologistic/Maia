@@ -2,15 +2,18 @@
 //! path. All of it are commands that the menus and the keys have too.
 
 use maia_config::Command;
-use maia_ui::{IconButton, icons, line, style};
+use maia_ui::{IconButton, Look, icons, line, style};
 use rune::{El, Icon, Tx};
 
+use super::tools;
 use crate::app::App;
 use crate::frame::Rect;
 use crate::keys;
+use crate::menus::Where;
 use crate::palette::sign;
 use crate::panel::Panel;
 use crate::panels::Id;
+use crate::tab::Tab;
 
 /// How high it is without the line below it, and how high the bar of the path is over it. The two
 /// are one head.
@@ -21,13 +24,21 @@ const WORDS: f32 = 480.0;
 const LEAST: f32 = 316.0;
 /// The same for how high the panel is.
 const LEAST_HIGH: f32 = 260.0;
-/// What is done to files, in the order of the bar.
-const DEEDS: [Command; 5] = [
+/// What is done to files in a folder, in the order of the bar.
+const IN_FOLDER: [Command; 5] = [
     Command::Cut,
     Command::Copy,
     Command::Paste,
     Command::Rename,
     Command::Trash,
+];
+/// The same in an archive, which keeps nothing in the trash.
+const IN_ARCHIVE: [Command; 5] = [
+    Command::Cut,
+    Command::Copy,
+    Command::Paste,
+    Command::Rename,
+    Command::DeletePermanent,
 ];
 
 /// Whether `panel` at `rect` has the bar. Not where it is not wanted, where a page is in place of
@@ -64,29 +75,31 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
         return None;
     }
     let (look, id) = (&app.look, panel.id);
-    let c = &look.colors;
     let is_wide = rect.w >= WORDS;
-    let part = || rune::el().size(look.hair(), 18.0).mx(5.0).fill(c.line);
-    let new = Opener {
-        key: "new",
-        icon: &icons::PLUS,
-        name: "New",
-        works: can(app, id, Command::NewFolder) || can(app, id, Command::NewFile),
-        open: App::new_menu,
+    let part = || {
+        let line = rune::el().size(look.hair(), 18.0).mx(5.0);
+        line.fill(look.colors.line)
     };
-    let sort = Opener {
-        key: "sort",
-        icon: &icons::ARROW_DOWN_A_Z,
-        name: "Sort",
-        works: true,
-        open: App::sort_menu,
-    };
-    let view = Opener {
-        key: "view",
-        icon: super::tools::mode_icon(panel.tab().mode()),
-        name: "View",
-        works: true,
-        open: App::view_menu,
+    let deeds: Vec<El> = match app.place_of(panel.tab()) {
+        // Things there are brought back or go for good, and nothing else is done with them.
+        Where::Trash => vec![
+            named(app, id, Command::RestoreTrash, "Restore", is_wide),
+            named(app, id, Command::DeletePermanent, "Delete", is_wide),
+            part(),
+            // It has the same sign as the one before, so its word is always there.
+            named(app, id, Command::EmptyTrash, "Empty", true),
+        ],
+        place => {
+            let deeds = if place == Where::Archive {
+                IN_ARCHIVE
+            } else {
+                IN_FOLDER
+            };
+            let new = [new(app, id).el(app, id, is_wide), part()];
+            new.into_iter()
+                .chain(deeds.map(|command| deed(app, id, command)))
+                .collect()
+        }
     };
     let bar = rune::row()
         .key(format!("commands/{id}"))
@@ -96,34 +109,98 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
         .items_center()
         .role("toolbar")
         .label("Files")
-        .child(new.el(app, id, is_wide))
+        .children(deeds)
         .child(part())
-        .children(DEEDS.map(|command| deed(app, id, command)))
-        .child(part())
-        .child(sort.el(app, id, is_wide))
-        .child(view.el(app, id, is_wide));
+        .child(sort().el(app, id, is_wide))
+        .child(view(panel.tab()).el(app, id, is_wide));
     Some(bar)
 }
 
-/// Whether the panel `id` can do `command` now. Only the one with the keyboard can do anything to
-/// what is chosen; a press on another gives it the keyboard first.
-fn can(app: &App, id: Id, command: Command) -> bool {
-    app.panels.active() == id && app.can(command)
+/// Gives the keyboard to the panel `id`, whose button was pressed. False when that is gone: another
+/// command may have closed it since the button was drawn, and nothing is done in another in its
+/// place.
+fn is_taken_by(app: &mut App, id: Id) -> bool {
+    app.panels.focus(id);
+    app.panels.active() == id
 }
 
-/// The button of `command`, which is done to what is chosen.
+/// Does `command` in the panel `id`, for what is chosen there.
+fn press(app: &mut App, id: Id, command: Command, tx: &mut Tx) {
+    // The second press of a double click would be for what comes after what the first took away. A
+    // key that is held does not go on either.
+    if tx.press_clicks() < 2 && is_taken_by(app, id) {
+        app.run(command, tx);
+    }
+}
+
+/// The button of `command`, which is done to what is chosen, as a sign.
 fn deed(app: &App, id: Id, command: Command) -> El {
-    let key = format!("{id}/bar/{}", command.info().id);
-    let button = IconButton::new(&app.look, key, sign(command), command.info().title)
-        .keys(keys::caps(&app.keymap, command))
-        .ink(app.look.colors.ink);
-    button
-        .off(!can(app, id, command))
-        .on_press(move |app: &mut App, tx: &mut Tx| {
-            app.panels.focus(id);
-            app.run(command, tx);
-        })
-        .el()
+    IconButton::new(
+        &app.look,
+        key(id, command),
+        sign(command),
+        command.info().title,
+    )
+    .keys(keys::caps(&app.keymap, command))
+    .ink(app.look.colors.ink)
+    .off(!app.can_in(id, command))
+    .on_press(move |app: &mut App, tx: &mut Tx| press(app, id, command, tx))
+    .el()
+}
+
+/// The same with `word` beside the sign where the bar is `wide`.
+fn named(app: &App, id: Id, command: Command, word: &'static str, wide: bool) -> El {
+    let (look, title) = (&app.look, command.info().title);
+    let button = Named {
+        key: key(id, command),
+        icon: sign(command),
+        word: wide.then_some(word),
+        opens: false,
+    };
+    let button = look.told(button.el(look), title, &keys::caps(&app.keymap, command));
+    if !app.can_in(id, command) {
+        return off(button);
+    }
+    look.answers(button, None)
+        .on_press(move |app: &mut App, tx: &mut Tx| press(app, id, command, tx))
+}
+
+fn key(id: Id, command: Command) -> String {
+    format!("{id}/bar/{}", command.info().id)
+}
+
+/// A button that nothing can be done with now.
+fn off(button: El) -> El {
+    button.disabled(true).opacity(0.4)
+}
+
+/// A button with a word beside its sign, as far as the bar has room for it.
+struct Named {
+    key: String,
+    icon: &'static Icon,
+    word: Option<&'static str>,
+    /// It opens a menu.
+    opens: bool,
+}
+
+impl Named {
+    fn el(self, look: &Look) -> El {
+        let c = &look.colors;
+        let sign = rune::icon(self.icon, 16.0).color(c.ink);
+        let word = self.word.map(|word| line(word, look.label(), c.ink));
+        let chevron = || rune::icon(&icons::CHEVRON_DOWN, 11.0).color(c.quiet);
+        rune::row()
+            .key(self.key)
+            .h(28.0)
+            .px(6.0)
+            .gap(if word.is_some() { 7.0 } else { 3.0 })
+            .items_center()
+            .radius(look.corner(style::CONTROL))
+            .role("button")
+            .child(sign)
+            .children(word)
+            .children(self.opens.then(chevron))
+    }
 }
 
 /// What opens a menu below itself.
@@ -136,24 +213,47 @@ struct Opener {
     open: fn(&mut App, Id, &mut Tx),
 }
 
+fn new(app: &App, id: Id) -> Opener {
+    Opener {
+        key: "new",
+        icon: &icons::PLUS,
+        name: "New",
+        works: app.can_in(id, Command::NewFolder) || app.can_in(id, Command::NewFile),
+        open: App::new_menu,
+    }
+}
+
+fn sort() -> Opener {
+    Opener {
+        key: "sort",
+        icon: &icons::ARROW_DOWN_A_Z,
+        name: "Sort",
+        works: true,
+        open: App::sort_menu,
+    }
+}
+
+fn view(tab: &Tab) -> Opener {
+    Opener {
+        key: "view",
+        icon: tools::mode_icon(tab.mode()),
+        name: "View",
+        works: true,
+        open: App::view_menu,
+    }
+}
+
 impl Opener {
     /// The button in the panel `id`, with its name where the bar is `wide`.
     fn el(self, app: &App, id: Id, wide: bool) -> El {
         let look = &app.look;
-        let c = &look.colors;
-        let name = wide.then(|| line(self.name, look.label(), c.ink));
-        let button = rune::row()
-            .key(format!("{id}/{}", self.key))
-            .h(28.0)
-            .px(6.0)
-            .gap(if wide { 7.0 } else { 3.0 })
-            .items_center()
-            .radius(look.corner(style::CONTROL))
-            .role("button")
-            .disabled(!self.works)
-            .child(rune::icon(self.icon, 16.0).color(c.ink))
-            .children(name)
-            .child(rune::icon(&icons::CHEVRON_DOWN, 11.0).color(c.quiet));
+        let button = Named {
+            key: format!("{id}/{}", self.key),
+            icon: self.icon,
+            word: wide.then_some(self.name),
+            opens: true,
+        };
+        let button = button.el(look);
         // Its name is there to be read, or said where it is not.
         let button = if wide {
             button.label(self.name)
@@ -161,10 +261,14 @@ impl Opener {
             look.told(button, self.name, &[])
         };
         if !self.works {
-            return button.opacity(0.4);
+            return off(button);
         }
         let open = self.open;
         look.answers(button, None)
-            .on_press(move |app: &mut App, tx: &mut Tx| open(app, id, tx))
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                if is_taken_by(app, id) {
+                    open(app, id, tx);
+                }
+            })
     }
 }
