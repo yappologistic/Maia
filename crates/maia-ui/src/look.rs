@@ -2,10 +2,12 @@
 
 use maia_theme::Colors;
 pub use maia_theme::Inks;
-use rune::{Color, El, TextStyle};
+use rune::{Color, El, HelpLook, Shadow, TextStyle};
 
 use crate::shape::Style;
 use crate::show::cap;
+use crate::style;
+use crate::sys::TOGETHER;
 
 /// Colours and choices, made once whenever one of them changes.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,17 +130,50 @@ impl Look {
 
     /// The same with the keys that do it, as this system writes them.
     pub(crate) fn helped_with(&self, el: El, more: impl Into<String>, keys: &[String]) -> El {
-        if self.tooltips {
-            el.help(more).help_keys(keys.iter().map(|key| cap(key)))
-        } else {
-            el
+        if !self.tooltips {
+            return el;
         }
+        if self.is_windows() {
+            return el.help(with_keys(more.into(), keys));
+        }
+        el.help(more).help_keys(keys.iter().map(|key| cap(key)))
+    }
+
+    /// How tooltips look, where the style has a say in it: a small card like the others that float,
+    /// with corners as small as those of a button.
+    pub fn help_look(&self) -> Option<HelpLook> {
+        self.is_windows().then(|| {
+            let c = &self.colors;
+            HelpLook::system(c.dark)
+                .fill(c.raised)
+                .ink(c.ink)
+                .ring(self.hair(), c.line)
+                .radius(self.corner(style::CONTROL))
+                .padding(self.seen(8.0), self.seen(6.0))
+                .font(style::META)
+                .max_width(Some(self.seen(320.0)))
+                .shadows([Shadow {
+                    y: 4.0,
+                    blur: 8.0,
+                    color: c.shadow,
+                    ..Shadow::default()
+                }])
+        })
     }
 
     /// Text that says what `el` is once the pointer rests on it, and to a screen reader always.
     pub fn told(&self, el: El, what: &str, keys: &[String]) -> El {
         self.helped_with(el.label(what), what, keys)
     }
+}
+
+/// `words` and the keys for the same in brackets, as Windows says them in a tooltip.
+fn with_keys(words: String, keys: &[String]) -> String {
+    if keys.is_empty() {
+        return words;
+    }
+    let keys: Vec<&str> = keys.iter().map(|key| cap(key)).collect();
+    format!("{words} ({})", keys.join(TOGETHER))
 }
 
 /// `over`, which may let light through, on `ground`.
@@ -169,6 +204,21 @@ mod tests {
             assert!((seen(&windows).round() - seen(&windows)).abs() < 1e-3);
             assert_eq!(own.row() < 28.0, seen(&windows) < 32.0, "{room}");
         }
+    }
+
+    #[test]
+    fn a_tooltip_of_windows_says_its_keys_in_words_on_a_card_of_the_theme() {
+        let (own, windows) = (look(Style::Own), look(Style::Windows));
+        let keys = ["Ctrl", "C"].map(str::to_owned);
+        let both = [cap("Ctrl"), cap("C")].join(TOGETHER);
+        assert_eq!(with_keys("Copy".into(), &keys), format!("Copy ({both})"));
+        assert_eq!(with_keys("Copy".into(), &[]), "Copy");
+        assert_eq!(own.help_look(), None);
+        let card = windows.help_look().map(|help| (help.ink, help.radius));
+        assert_eq!(
+            card,
+            Some((windows.colors.ink, windows.corner(style::CONTROL)))
+        );
     }
 
     #[test]
