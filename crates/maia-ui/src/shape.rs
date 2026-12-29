@@ -264,12 +264,6 @@ impl Look {
         let c = &self.colors;
         c.ink.alpha(if c.dark { 0.5 } else { 0.42 })
     }
-
-    /// `points` as they are seen: sizes of Microsoft's guidance, which all of this style is
-    /// drawn larger than.
-    pub fn seen(&self, points: f32) -> f32 {
-        points / self.style.scale()
-    }
 }
 
 /// `el` with a line `around` it that is `below` at its lower edge.
