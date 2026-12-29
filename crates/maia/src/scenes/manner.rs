@@ -96,6 +96,8 @@ fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {
 fn put_on_like(app: &mut App, desktop: Appearance) {
     manner::play(true);
     app.engines.appearance = Some(Watch::stand_in(desktop));
+    // The pictures are as light or dark as that desktop, whatever the settings here say.
+    app.settings.follow_system_theme = true;
     manner::turn(&mut app.settings, true);
     app.settings_changed();
     app.poll_appearance();

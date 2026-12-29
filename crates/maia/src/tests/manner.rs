@@ -46,6 +46,17 @@ fn drawn(stage: &Stage) -> Vec<String> {
 }
 
 #[test]
+fn a_picture_is_as_dark_as_was_asked_whatever_the_settings_follow() {
+    for (theme, scheme) in [("Nord", Scheme::Light), ("WindowsLight", Scheme::Dark)] {
+        let mut stage = Stage::new(&[]);
+        stage.app().settings.theme = theme.into();
+        stage.app().settings.follow_system_theme = false;
+        crate::scenes::manner::put_on(stage.app(), scheme, BLUE);
+        assert_eq!(look(&mut stage).colors.dark, scheme == Scheme::Dark);
+    }
+}
+
+#[test]
 fn while_it_is_off_nothing_is_different_whatever_the_desktop_says() {
     let mut stage = Stage::new(&["a.txt", "b/"]);
     let (own, elements) = (look(&mut stage), drawn(&stage));
