@@ -192,18 +192,19 @@ impl Settings {
         };
         let there = seen(base, &given);
         let own = seen(mine, &there);
-        // The last choice. One that was made with the style on counts too where it is just what was
-        // there before the style.
-        let wanted = |of: &Self| {
-            let mut wanted = of.wanted(&theme);
-            if of.windows_style && of.before_windows.is_none() && wanted.theme == theme {
-                // As it is once the style is turned off, or turning it off were a choice.
-                wanted.theme.clear();
-            }
-            wanted
-        };
-        let new = wanted(mine);
-        let last = new.turned(&wanted(base), &wanted(theirs));
+        // The last choice of each. In a file whose switch somebody wrote by hand, turning the style
+        // off takes its theme away. That is no choice of another.
+        let (was, new, other) = (
+            base.wanted(&theme),
+            mine.wanted(&theme),
+            theirs.wanted(&theme),
+        );
+        let mut chosen = new.clone();
+        if base.windows_style && base.before_windows.is_none() && chosen.theme.is_empty() {
+            chosen.theme.clone_from(&was.theme);
+        }
+        let last = chosen.picked(&was, &other.turned(&was, &new), &new);
+        // One that was made with the style on counts too where it is just what was there before.
         let last = own.picked(&given, &last, &own.picked(&there, &last, &new));
         if !self.windows_style {
             self.before_windows = None;
@@ -597,16 +598,33 @@ mod tests {
         let mut base = Settings::default();
         base.windows_style = true;
         base.theme = THEME.into();
-        // That one turned it off and on is no choice of a theme.
-        let (mut again, mut nord) = (base.clone(), base.clone());
-        again.set_windows_style(false, THEME);
-        again.set_windows_style(true, THEME);
-        nord.theme = "Nord".into();
-        for mut all in [merged(&base, &again, &nord), merged(&base, &nord, &again)] {
-            assert_eq!(all.theme, "Nord");
-            all.set_windows_style(false, THEME);
-            assert_eq!(all.theme, "Nord");
+        // That one turned it off, or off and on, is no choice of a theme, whatever that is.
+        for (theme, left) in [(THEME, ""), ("Nord", "Nord")] {
+            base.theme = theme.into();
+            let mut off = base.clone();
+            off.set_windows_style(false, THEME);
+            let mut again = off.clone();
+            again.set_windows_style(true, THEME);
+            let (mut font, mut chose) = (base.clone(), base.clone());
+            font.font_family = "Verdana".into();
+            chose.theme = "Dracula".into();
+            for turned in [&off, &again] {
+                for (other, wanted) in [(&font, left), (&chose, "Dracula")] {
+                    for (mine, theirs) in [(turned, other), (other, turned)] {
+                        let mut all = merged(&base, mine, theirs);
+                        let what = format!("{theme}, then {wanted}, {}", all.windows_style);
+                        assert_eq!(all.windows_style, turned.windows_style, "{what}");
+                        if wanted == "Dracula" {
+                            assert_eq!(all.theme, wanted, "{what}");
+                        }
+                        all.set_windows_style(false, THEME);
+                        assert_eq!(all.theme, wanted, "{what}");
+                        assert_eq!(all.font_family, other.font_family, "{what}");
+                    }
+                }
+            }
         }
+        base.theme = THEME.into();
         let (mut mine, mut theirs) = (base.clone(), base.clone());
         mine.font_family = "Verdana".into();
         theirs.set_windows_style(false, THEME);
