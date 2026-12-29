@@ -404,13 +404,14 @@ impl Screen {
         }
     }
 
-    /// Everything as it was at the start, but for the history.
+    /// Everything as it was at the start, but for the history and what is counted.
     fn reset(&mut self) {
         self.show_alternate(false);
         let fresh = Self::new(self.size());
         let old = std::mem::replace(self, fresh);
         self.history = old.history;
         self.changes = old.changes;
+        self.prompts = old.prompts;
         self.replies = old.replies;
         self.drawn = old.drawn;
     }

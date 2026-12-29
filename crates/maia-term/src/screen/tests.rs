@@ -501,6 +501,15 @@ fn only_our_own_prompt_asks_for_certain() {
     assert_eq!(t.screen.command_sent(), 2);
 }
 
+/// `reset` gives the terminal a fresh start, but its next prompt is still a new one.
+#[test]
+fn a_reset_does_not_uncount_the_prompts() {
+    let mut t = terminal(20, 2, "\x1b]133;A\x07$ \r\n\x1b]133;A\x07$ ");
+    let sent = t.screen.command_sent();
+    t.feed(b"reset\r\n\x1bc\x1b]133;A\x07$ ");
+    assert!(t.screen.prompts() > sent);
+}
+
 /// Who types faster than the shell sends the next command before it asks for one.
 #[test]
 fn a_command_typed_ahead_is_one() {
