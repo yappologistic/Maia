@@ -2,9 +2,12 @@
 //! and what stands in them. Maia's own style has none of it.
 
 use maia_config::Command;
+use maia_desktop::appearance::Scheme;
 
 use super::Stage;
 use super::command_bar::{WIDE, styled};
+use crate::options::Options;
+use crate::scenes::manner::put_on;
 
 const FILES: [&str; 3] = ["one.txt", "three.txt", "two.txt"];
 
@@ -69,6 +72,63 @@ fn a_box_stands_before_the_sign_and_nothing_moves_when_it_comes() {
     stage.rest();
     let without = part(&stage, "one.txt", "name").unwrap();
     assert!(without[0] < after[0], "{without:?} {after:?}");
+}
+
+/// The places of the options that are drawn, from the top, on the page of the files.
+fn cards(stage: &mut Stage) -> Vec<[f32; 4]> {
+    stage.window.update(|app, _| {
+        let options = Options::finding(app, "folder");
+        app.show(options);
+    });
+    stage.rest();
+    let elements = stage.window.elements();
+    let lines = elements.iter().filter(|el| {
+        let key = el.key.as_deref().unwrap_or_default();
+        !el.exiting && key.starts_with("options/one/")
+    });
+    let mut all: Vec<[f32; 4]> = lines.map(|el| el.rect).collect();
+    all.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    all
+}
+
+/// The least that is between two of `cards`.
+fn least_between(cards: &[[f32; 4]]) -> f32 {
+    let pairs = cards.windows(2);
+    pairs
+        .map(|two| two[1][1] - two[0][1] - two[0][3])
+        .fold(f32::INFINITY, f32::min)
+}
+
+#[test]
+fn every_option_is_a_card_of_its_own_in_the_manner_of_windows() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let seen = stage.app().look.seen(68.0);
+    let all = cards(&mut stage);
+    assert!(all.len() > 2, "{all:?}");
+    assert!(all.iter().all(|card| card[3] >= seen - 0.5), "{all:?}");
+    assert!(least_between(&all) > 3.0, "{all:?}");
+    let mut own = Stage::sized(WIDE, &["a.txt"]);
+    let all = cards(&mut own);
+    assert!(least_between(&all) < 0.5, "{all:?}");
+}
+
+#[test]
+fn the_options_name_the_theme_that_is_seen() {
+    for (scheme, name) in [
+        (Scheme::Light, "Windows Light"),
+        (Scheme::Dark, "Windows Dark"),
+    ] {
+        let mut stage = styled(WIDE, &["a.txt"]);
+        // The half of the light is what was chosen, and the desktop is as it is.
+        put_on(stage.app(), scheme, [0.0, 0.47, 0.83]);
+        stage.app().settings.theme = maia_theme::OF_WINDOWS.0.into();
+        stage.window.update(|app, _| {
+            let options = Options::finding(app, "colour theme");
+            app.show(options);
+        });
+        stage.rest();
+        assert!(stage.shows(name), "{name}");
+    }
 }
 
 #[test]

@@ -265,8 +265,13 @@ fn turns(app: &App, at: usize, own: Own, label: &str, [on, off]: [bool; 2], room
 
 /// Three colours of the theme before the button with its name.
 fn theme(app: &App, own: Own, at: usize) -> El {
-    let theme = manner::theme(maia_theme::by_id(&app.settings.theme));
-    let colors = theme.colors();
+    // The one that is chosen, or in the manner of Windows the half of it that is seen.
+    let (theme, colors) = if app.look.is_windows() {
+        (app.theme(), app.look.colors)
+    } else {
+        let theme = manner::theme(maia_theme::by_id(&app.settings.theme));
+        (theme, theme.colors())
+    };
     let of = [colors.accent, colors.code.string, colors.code.number];
     let dots = of.map(|color| dot(color, 8.0));
     rune::row()

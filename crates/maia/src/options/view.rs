@@ -26,8 +26,12 @@ const STACKED: f32 = 460.0;
 const KEYS: f32 = 36.0;
 /// The height of a heading, with the room over it.
 const HEAD: f32 = 40.0;
+/// The height of a card, between two of them, and the signs on them, as they are seen.
+const CARD: f32 = 68.0;
+const APART: f32 = 4.0;
+const SIGN: f32 = 20.0;
 /// The height of the title of a part, and the room beside a page of cards.
-const TITLE: f32 = 36.0;
+const TITLE: f32 = 44.0;
 const BESIDE: f32 = 20.0;
 /// The most lines that an explanation has. The style of Windows has more for a small window.
 const LINES: usize = 3;
@@ -122,7 +126,7 @@ fn list(it: &Options, app: &App, room: f32) -> El {
         rune::row()
             .h(TITLE)
             .items_center()
-            .child(line(it.part.name(), look.title(), look.colors.ink).role("heading"))
+            .child(line(it.part.name(), look.page_title(), look.colors.ink).role("heading"))
     });
     let list = rune::col()
         .key(LIST)
@@ -187,13 +191,11 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
     let Some(&line_) = it.lines.get(nth) else {
         return rune::el();
     };
-    let is_edge = |beside: Option<usize>| {
-        let beside = beside.and_then(|nth| it.lines.get(nth));
-        beside.is_none_or(|line| matches!(line, Line::Head(_)))
-    };
+    let above = nth.checked_sub(1).and_then(|nth| it.lines.get(nth));
+    let below = it.lines.get(nth + 1);
     let place = OnCard {
-        first: is_edge(nth.checked_sub(1)),
-        last: is_edge(nth.checked_add(1)),
+        first: above.is_none_or(|above| parts(it, *above, line_)),
+        last: below.is_none_or(|below| parts(it, line_, *below)),
     };
     let look = &app.look;
     let c = &look.colors;
@@ -217,13 +219,34 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
             option(it, app, at, opt, room)
         }
     };
+    let is_card = look.is_windows();
     let row = row
         .key(key_of(line_))
         .w_full()
-        .px(12.0)
+        .px(if is_card && room >= STACKED {
+            look.seen(16.0)
+        } else {
+            12.0
+        })
         .radius(look.corner(style::CONTROL));
     let row = look.on_card(row, place);
+    let after_card = matches!((above, line_), (Some(Line::One(_)), Line::One(_)));
+    let row = if is_card && place.first && after_card {
+        row.mt(look.seen(APART))
+    } else {
+        row
+    };
     if on { row.fill(c.selected) } else { row }
+}
+
+/// Whether a card ends between the lines `above` and `below` of `it`. Every option has one of its
+/// own, with those on it that depend on it, and keys below each other are one.
+fn parts(it: &Options, above: Line, below: Line) -> bool {
+    match (above, below) {
+        (Line::Head(_), _) | (_, Line::Head(_)) | (Line::One(_), Line::Keys(_)) => true,
+        (Line::Keys(_), Line::Keys(_)) => false,
+        (_, Line::One(at)) => it.searches() || ALL.get(at).is_none_or(|opt| opt.under.is_none()),
+    }
 }
 
 /// A command and its keys.
@@ -354,11 +377,12 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
     // One without a sign of its own stands in line with the one above, which it depends on. Where
     // there is little room it is for the words.
     let sign = (is_card && room >= STACKED).then(|| {
-        let sign = signs::of(opt).map(|sign| rune::icon(sign, 16.0).color(look.colors.ink));
+        let sign =
+            signs::of(opt).map(|sign| rune::icon(sign, look.seen(SIGN)).color(look.colors.ink));
         rune::row()
-            .size(16.0, 20.0)
-            .items_center()
-            .mx(4.0)
+            .size(look.seen(SIGN), look.seen(SIGN))
+            .center()
+            .mr(look.seen(4.0))
             .children(sign)
     });
     let row = if stacks {
@@ -383,7 +407,11 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
         .w_full()
         .pl(below)
         .py(if is_card { 10.0 } else { 7.0 })
-        .min_h(if settings.compact_lists { 38.0 } else { 44.0 })
+        .min_h(match (settings.compact_lists, is_card) {
+            (true, _) => 38.0,
+            (false, true) => look.seen(CARD),
+            (false, false) => 44.0,
+        })
         .justify_center()
         .child(row.w_full());
     let row = if live {
