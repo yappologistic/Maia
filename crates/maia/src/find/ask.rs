@@ -75,8 +75,14 @@ pub fn foot(
             }
         })
         .el();
+    // What goes on is first in the manner of Windows, and the way out last.
+    let [one, other] = if look.is_windows() {
+        [yes, no]
+    } else {
+        [no, yes]
+    };
     if !narrow {
-        return vec![said.grow(1.0).shrink().min_w(0.0), no, yes];
+        return vec![said.grow(1.0).shrink().min_w(0.0), one, other];
     }
     let buttons = rune::row().w_full().gap(8.0).justify_end();
     vec![
@@ -84,6 +90,35 @@ pub fn foot(
             .w_full()
             .gap(10.0)
             .child(said.w_full())
-            .child(buttons.child(no).child(yes)),
+            .child(buttons.child(one).child(other)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use maia_ui::Style;
+
+    #[test]
+    fn what_goes_on_is_first_in_the_manner_of_windows_alone() {
+        let ask = Ask {
+            words: "Delete it?".into(),
+            about: String::new(),
+            yes: "Delete",
+            for_good: true,
+            since: 0.0,
+        };
+        for (style, order) in [
+            (Style::Own, ["Cancel", "Delete"]),
+            (Style::Windows, ["Delete", "Cancel"]),
+        ] {
+            let look = Look {
+                style,
+                ..Look::new(maia_theme::by_id("Day").colors())
+            };
+            let parts = foot(&look, "it", &ask, false, |_, _| {}, |_, _| {});
+            let said: Vec<&str> = parts.iter().filter_map(El::label_ref).collect();
+            assert_eq!(said, order);
+        }
+    }
 }
