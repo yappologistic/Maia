@@ -95,12 +95,18 @@ fn try_op(at: &Fixture, op: &Op) -> Result<String, Refused> {
     run(&at.repository(), op, &[], &|_| Ok(()))
 }
 
-/// The settings that a refusal names.
-fn named(result: Result<String, Refused>) -> Vec<String> {
+/// The programs that a refusal is for.
+fn programs(result: Result<String, Refused>) -> Vec<OwnProgram> {
     match result {
-        Err(Refused::OwnPrograms(list)) => list.into_iter().map(|own| own.setting).collect(),
+        Err(Refused::OwnPrograms(list)) => list,
         other => panic!("it was to be refused for its programs: {other:?}"),
     }
+}
+
+/// The settings that a refusal names.
+fn named(result: Result<String, Refused>) -> Vec<String> {
+    let programs = programs(result).into_iter();
+    programs.map(|own| own.setting).collect()
 }
 
 #[test]
@@ -286,6 +292,12 @@ fn every_change_names_what_it_would_run() {
         assert_eq!(named(try_op(&at, &op)), [files, merge, sign]);
     }
     assert_eq!(named(try_op(&at, &Op::Fetch)), network);
+    // What would run is said, and not the address it takes the place of.
+    for own in programs(try_op(&at, &Op::Fetch)) {
+        if own.setting.starts_with("url.") {
+            assert_eq!(own.command.trim_end(), format!("ext::{trap}"));
+        }
+    }
     assert_eq!(named(try_op(&at, &Op::Push)).len(), network.len() + 1);
     assert_eq!(
         named(try_op(&at, &Op::Pull(crate::act::Pull::Merge))).len(),
