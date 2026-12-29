@@ -174,7 +174,10 @@ impl Reader for Media {
         let Some(stamp) = stamp(path).filter(|_| probes || sys::facts::CAN) else {
             return Some(Fact::default());
         };
-        if let Some(fact) = self.kept.get(path, stamp).as_deref().and_then(parse) {
+        // Nothing known may mean a slow disk, or that Maia was closed: it is asked again then.
+        let is_worth_keeping = |fact: &Fact| *fact != Fact::default();
+        let kept = self.kept.get(path, stamp).as_deref().and_then(parse);
+        if let Some(fact) = kept.filter(is_worth_keeping) {
             return Some(fact);
         }
         let fact = if probes {
@@ -189,7 +192,9 @@ impl Reader for Media {
         if cancel.is_cancelled() {
             return None;
         }
-        self.kept.put(path, stamp, written(&fact));
+        if is_worth_keeping(&fact) {
+            self.kept.put(path, stamp, written(&fact));
+        }
         Some(fact)
     }
 }
@@ -294,6 +299,28 @@ format.tags.creation_time=\"2024-05-01T10:00:00.000000Z\"'";
             (expected.pixels(), expected.milliseconds()),
             (Some(76_800), Some(2500))
         );
+    }
+
+    #[test]
+    fn a_probe_that_was_stopped_is_no_answer_to_keep() {
+        let folder = Folder::new();
+        let log = folder.join("log");
+        // The first time it goes on for longer than it may.
+        folder.program(
+            "ffprobe",
+            &format!(
+                "[ -e {0} ] || {{ touch {0}; exec yes; }}\necho 'format.duration=\"2.5\"
+streams.stream.0.codec_type=\"audio\"'",
+                shell(&log)
+            ),
+        );
+        let song = folder.file("song.mp3", "song");
+        let get = || {
+            let facts = facts(&folder);
+            wait(|| facts.get(&song)).duration
+        };
+        assert_eq!(get(), None);
+        assert_eq!(get(), Some(2.5), "it is asked again the next time");
     }
 
     #[test]
