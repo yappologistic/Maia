@@ -100,10 +100,12 @@ impl Setting {
     /// When git would run what this names; `None` when it names no program, or one that is
     /// always off here.
     fn runs(&self) -> Option<Runs> {
-        if self.value.is_empty() {
+        let parts = self.parts();
+        // What an address begins with may be nothing: then git changes every one.
+        if self.value.is_empty() && parts.0 != b"url" {
             return None;
         }
-        match self.parts() {
+        match parts {
             // git-lfs is a filter most people have, and it reads more programs from here.
             (b"filter", _, b"clean" | b"smudge" | b"process")
             | (b"lfs", _, b"clean" | b"smudge" | b"path") => Some(Runs::OnFiles),

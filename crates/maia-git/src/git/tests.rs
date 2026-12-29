@@ -252,18 +252,22 @@ fn every_change_names_what_it_would_run() {
              [core]\n\tsshCommand = {trap}\n[credential]\n\thelper = !{trap}\n\
              [remote \"origin\"]\n\turl = ext::{trap}\n\tuploadpack = {trap}\n\
              [url \"ext::{trap}\"]\n\tinsteadOf = https://a.example/\n\
-             [url \"https://b.example/\"]\n\tinsteadOf = b:\n"
+             [url \"https://b.example/\"]\n\tinsteadOf = b:\n\
+             [url \"ext::{trap} \"]\n\tinsteadOf =\n"
         ),
     );
     let (files, merge, sign) = ("filter.f.smudge", "merge.m.driver", "gpg.program");
     // An address that git puts in the place of others may be a command too.
     let instead = format!("url.ext::{trap}.insteadof");
+    // With nothing after it, it stands before all of them.
+    let any = format!("url.ext::{trap} .insteadof");
     let network = [
         "core.sshcommand",
         "credential.helper",
         "remote.origin.url",
         "remote.origin.uploadpack",
         &instead,
+        &any,
     ];
     let commit = Op::Commit {
         summary: "x".into(),
@@ -285,7 +289,7 @@ fn every_change_names_what_it_would_run() {
     assert_eq!(named(try_op(&at, &Op::Push)).len(), network.len() + 1);
     assert_eq!(
         named(try_op(&at, &Op::Pull(crate::act::Pull::Merge))).len(),
-        8
+        9
     );
     assert!(!at.ran("any"));
 }
