@@ -55,17 +55,17 @@ impl Choices {
     }
 
     /// The same, but each that is as in `was` as it is in `then`.
-    fn turned(self, was: &Self, then: &Self) -> Self {
-        fn one<T: PartialEq + Clone>(now: T, was: &T, then: &T) -> T {
-            if now == *was { then.clone() } else { now }
+    fn turned(&self, was: &Self, then: &Self) -> Self {
+        fn one<T: PartialEq + Clone>(now: &T, was: &T, then: &T) -> T {
+            if now == was { then } else { now }.clone()
         }
         Self {
-            theme: one(self.theme, &was.theme, &then.theme),
-            window_ground: one(self.window_ground, &was.window_ground, &then.window_ground),
-            font_family: one(self.font_family, &was.font_family, &then.font_family),
-            system_icons: one(self.system_icons, &was.system_icons, &then.system_icons),
-            system_fonts: one(self.system_fonts, &was.system_fonts, &then.system_fonts),
-            system_signs: one(self.system_signs, &was.system_signs, &then.system_signs),
+            theme: one(&self.theme, &was.theme, &then.theme),
+            window_ground: one(&self.window_ground, &was.window_ground, &then.window_ground),
+            font_family: one(&self.font_family, &was.font_family, &then.font_family),
+            system_icons: one(&self.system_icons, &was.system_icons, &then.system_icons),
+            system_fonts: one(&self.system_fonts, &was.system_fonts, &then.system_fonts),
+            system_signs: one(&self.system_signs, &was.system_signs, &then.system_signs),
         }
     }
 
@@ -108,36 +108,43 @@ impl Settings {
         if self.windows_style == on {
             return;
         }
+        let mut now = self.wanted(theme);
         self.windows_style = on;
         if on {
             self.before_windows = Some(Before {
-                was: Choices::of(self),
+                was: now,
                 gave: theme.to_owned(),
             });
-            Choices::of_the_style(theme).put(self);
-        } else if let Some(before) = self.before_windows.take() {
-            Choices::of(self)
-                .turned(&before.given(theme), &before.was)
-                .put(self);
-        } else if self.theme == theme {
+            now = Choices::of_the_style(theme);
+        } else if self.before_windows.take().is_none() && now.theme == theme {
             // Somebody wrote the switch into the file by hand. The rest may be what they want.
-            self.theme.clear();
+            now.theme.clear();
+        }
+        now.put(self);
+    }
+
+    /// What was before the style, while it is on.
+    fn before(&self) -> Option<&Before> {
+        self.before_windows.as_ref().filter(|_| self.windows_style)
+    }
+
+    /// What the settings of the style are without it: what the style set and nobody has changed is as
+    /// it was before.
+    fn wanted(&self, theme: &str) -> Choices {
+        let now = Choices::of(self);
+        match self.before() {
+            Some(before) => now.turned(&before.given(theme), &before.was),
+            None => now,
         }
     }
 
-    /// What these say on a system that has no such style: they come from one that has, and what the
-    /// style set there is as it was before. That the style is on is still said, or it would be off
-    /// for that system once these are written. `theme` is as in [`Settings::set_windows_style`].
+    /// What these say on a system that has no such style: they come from one that has. That the style
+    /// is on is still said, or it would be off for that system once these are written. `theme` is as
+    /// in [`Settings::set_windows_style`].
     #[must_use]
     pub fn without_windows(&self, theme: &str) -> Self {
         let mut here = self.clone();
-        if self.windows_style
-            && let Some(before) = &self.before_windows
-        {
-            Choices::of(self)
-                .turned(&before.given(theme), &before.was)
-                .put(&mut here);
-        }
+        self.wanted(theme).put(&mut here);
         here
     }
 
@@ -146,13 +153,14 @@ impl Settings {
     #[must_use]
     pub fn with_windows_of(&self, file: &Self, theme: &str) -> Self {
         let mut all = self.clone();
-        let Some(before) = all.before_windows.as_mut().filter(|_| self.windows_style) else {
-            return all;
-        };
-        let shown = Choices::of(&file.without_windows(theme));
-        let mine = Choices::of(self);
-        before.was = mine.clone().turned(&shown, &before.was);
-        mine.turned(&shown, &Choices::of(file)).put(&mut all);
+        if let Some(before) = file.before().filter(|_| self.windows_style) {
+            let (shown, mine) = (file.wanted(theme), Choices::of(self));
+            all.before_windows = Some(Before {
+                was: mine.turned(&shown, &before.was),
+                gave: before.gave.clone(),
+            });
+            mine.turned(&shown, &Choices::of(file)).put(&mut all);
+        }
         all
     }
 
@@ -170,7 +178,7 @@ impl Settings {
                 Choices::of(mine).turned(&went_back, &theirs).put(&mut self);
             }
             (None, Some(before)) if !base.windows_style && mine.windows_style => {
-                before.was = before.was.clone().turned(&Choices::of(base), &there);
+                before.was = before.was.turned(&Choices::of(base), &there);
             }
             _ => {}
         }
@@ -182,6 +190,8 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::Known;
+    use crate::shared::merged;
+    use serde_json::{Value, json};
     use std::path::PathBuf;
 
     const THEME: &str = "WindowsDark";
@@ -350,6 +360,74 @@ mod tests {
             // What the style set and nobody has touched is still on there.
             let untouched = Choices::of(&now) == Choices::of(&here);
             assert_eq!(Choices::of(&written) == Choices::of(&file), untouched);
+        }
+    }
+
+    /// The settings of the style by their names, each with what the style sets and with others.
+    fn values() -> [(&'static str, Vec<Value>); 6] {
+        [
+            ("theme", vec![json!(THEME), json!("Nord"), json!("Dracula")]),
+            (
+                "window_ground",
+                vec![json!("Mica"), json!("Solid"), json!("Acrylic")],
+            ),
+            (
+                "font_family",
+                vec![json!(""), json!("Inter"), json!("Verdana")],
+            ),
+            ("system_icons", vec![json!(true), json!(false)]),
+            ("system_fonts", vec![json!(true), json!(false)]),
+            ("system_signs", vec![json!(true), json!(false)]),
+        ]
+    }
+
+    fn choose(settings: &mut Settings, name: &str, value: &Value) {
+        let mut all = serde_json::to_value(&*settings).unwrap();
+        all[name] = value.clone();
+        *settings = serde_json::from_value(all).unwrap();
+    }
+
+    fn says(settings: &Settings, name: &str) -> Value {
+        serde_json::to_value(settings).unwrap()[name].clone()
+    }
+
+    #[test]
+    fn what_is_chosen_elsewhere_stays_chosen_when_something_else_is_written() {
+        let folder = &folder("rounds");
+        for (name, values) in values() {
+            for (before, chosen) in (0..values.len())
+                .flat_map(|before| (0..values.len()).map(move |chosen| (before, chosen)))
+            {
+                let what = format!("{name}: {before}, then {chosen}");
+                let mut file = Settings::default();
+                choose(&mut file, name, &values[before]);
+                file.set_windows_style(true, THEME);
+                let mut known = Known::<Settings>::load(folder);
+                known = known.write(folder, &file, |all| all).unwrap();
+                let mut here = known.value.without_windows(THEME);
+                assert_eq!(says(&here, name), values[before], "{what}");
+                choose(&mut here, name, &values[chosen]);
+                // It is written, what the file says then is taken in, and so again for others.
+                for round in 0..3 {
+                    here.show_hidden = round == 1;
+                    let wrote = here.with_windows_of(&known.value, THEME);
+                    known = known.write(folder, &wrote, |all| all).unwrap();
+                    let mine = here.with_windows_of(&wrote, THEME);
+                    here = merged(&wrote, &mine, &known.value).without_windows(THEME);
+                    assert_eq!(says(&here, name), values[chosen], "{what}, {round}");
+                }
+                let mut there = Settings::load(folder);
+                assert!(there.windows_style);
+                let on = if chosen == before {
+                    &values[0]
+                } else {
+                    &values[chosen]
+                };
+                assert_eq!(says(&there, name), *on, "{what}");
+                there.set_windows_style(false, THEME);
+                assert_eq!(says(&there, name), values[chosen], "{what}");
+                std::fs::remove_dir_all(folder).unwrap();
+            }
         }
     }
 

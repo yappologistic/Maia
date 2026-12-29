@@ -143,6 +143,58 @@ fn settings_from_a_system_that_has_it_are_as_if_it_were_off_on_one_that_has_not(
 }
 
 #[test]
+fn a_choice_on_a_system_without_it_stays_when_it_has_been_written() {
+    type Choice = (&'static str, fn(&mut Settings));
+
+    if can::OWN_LOOK {
+        return;
+    }
+    // Each is what the style sets as well.
+    let choices: [Choice; 6] = [
+        ("theme", |it| it.theme = maia_theme::OF_WINDOWS.0.into()),
+        ("ground", |it| it.window_ground = WindowGround::Mica),
+        ("font", |it| it.font_family.clear()),
+        ("icons", |it| it.system_icons = true),
+        ("fonts", |it| it.system_fonts = true),
+        ("signs", |it| it.system_signs = true),
+    ];
+    for (name, choose) in choices {
+        let mut stage = Stage::new(&["a.txt"]);
+        let config = stage.folder.path().join("config");
+        let mut there = Settings::default();
+        there.font_family = "Inter".into();
+        manner::turn(&mut there, true);
+        let known = maia_config::Known::<Settings>::load(&config);
+        known.write(&config, &there, |all| all).unwrap();
+        restart(&mut stage);
+
+        choose(&mut stage.app().settings);
+        let mut chosen = stage.app().settings.clone();
+        // It is written, and then something else is.
+        for shows_hidden in [true, false] {
+            stage.app().settings.show_hidden = shows_hidden;
+            chosen.show_hidden = shows_hidden;
+            stage.app().keep_settings();
+            stage.comes_to("it is written", |_| {
+                Settings::load(&config).show_hidden == shows_hidden
+            });
+            let mut now = stage.app().settings.clone();
+            // The way back goes along with it.
+            now.before_windows.clone_from(&chosen.before_windows);
+            assert_eq!(now, chosen, "{name}");
+        }
+        let mut file = Settings::load(&config);
+        assert!(file.windows_style);
+        assert_eq!(manner::read(&file).font_family, chosen.font_family);
+        // Where it can be had it is on, and what was chosen is there without it too.
+        manner::turn(&mut file, false);
+        chosen.windows_style = false;
+        chosen.before_windows = None;
+        assert_eq!(file, chosen, "{name}");
+    }
+}
+
+#[test]
 fn a_theme_of_the_style_that_is_not_there_is_not_named() {
     if can::OWN_LOOK {
         return;
