@@ -115,7 +115,7 @@ fn char_at(text: &str, at: usize) -> Option<char> {
 fn after(pattern: &str, at: usize) -> usize {
     let length = |at| char_at(pattern, at).map_or(0, char::len_utf8);
     match char_at(pattern, at) {
-        Some('\\') => at + 1 + length(at + 1) + digits(pattern, at + 1),
+        Some('\\') => at + 1 + length(at + 1) + belongs(pattern, at + 1),
         Some('[') => {
             let mut inside = at + 1;
             if char_at(pattern, inside) == Some('^') {
@@ -139,13 +139,17 @@ fn after(pattern: &str, at: usize) -> usize {
     }
 }
 
-/// How many digits follow the letter at `at` of an escape, when it is one for a character by its
-/// number: they are no text. In braces they are told by those.
-fn digits(pattern: &str, at: usize) -> usize {
+/// How much after the letter at `at` of an escape belongs to it and is no text: the digits of a
+/// character by its number, or the one letter for a kind of them. In braces it is told by those.
+fn belongs(pattern: &str, at: usize) -> usize {
     let count = match char_at(pattern, at) {
         Some('x') => 2,
         Some('u') => 4,
         Some('U') => 8,
+        Some('p' | 'P') => {
+            let kind = char_at(pattern, at + 1).filter(char::is_ascii_alphabetic);
+            return usize::from(kind.is_some());
+        }
         _ => return 0,
     };
     let is_whole = pattern
@@ -193,6 +197,8 @@ mod tests {
             (r"\x1b\[31m", Some("[31m")),
             (r"\x41bcd|\u00e9t\u00e9s|\U0001f600", None),
             (r"\u{e9}def?ghi", Some("ghi")),
+            (r"\pLabcd|\PLabce", Some("abcd|abce")),
+            (r"\p{L}abcd", Some("abcd")),
             (r"[a\]xyzw]def", Some("def")),
             (r"[[:alpha:]xyz]end", Some("end")),
             ("abcd+", Some("abcd")),
