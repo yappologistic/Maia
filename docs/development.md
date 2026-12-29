@@ -43,6 +43,10 @@ A scene is a state of the window, in `crates/maia/src/scenes.rs`. A change that 
 its scenes, and somebody looks at them: dark and light, narrow and wide, with long names. Pictures show
 invented files only. Set `HOME` to a folder made for it.
 
+`MAIA_MANNER` draws any scene in the style of Windows, on every system: `light` or `dark`, then `strong` for
+the high contrast of the desktop or six digits for its accent, as in `MAIA_MANNER="dark ffb900"`. Maia's own
+letters and icons stand in for those of Windows.
+
 ## Measuring
 
 Measure before and after, on the same files, and say how. `cargo bench -p maia-fs -- FOLDER` times the parts

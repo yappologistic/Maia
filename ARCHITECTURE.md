@@ -131,6 +131,9 @@ All of it is in `crates/maia/src`. Where to begin:
 
 - **A command:** a line in `maia-config/src/commands.rs`, an arm in the module it belongs to. The palette,
   the key editor and menus know it from there. A test fails while nothing runs it.
+- **A shape:** `maia-ui` has two styles, Maia's own and that of Windows 11, and `maia-ui/src/shape.rs` says
+  where they differ. A part asks the look there and never which system it runs on. `manner.rs` in `maia`
+  says where the second can be had and turns it on.
 - **A theme:** a row in `maia-theme/src/table.rs`. Tests check that its text can be read.
 - **A tool that Maia runs:** through `maia_base::tool::Tools`, with a limit, and a sentence for the person
   when it is missing.
