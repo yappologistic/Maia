@@ -364,6 +364,14 @@ impl Task {
         self.outcome(&lock(&state.ledger))
     }
 
+    /// What comes of it when it is over before it began. The lists of changes wait for each Undo.
+    pub(super) fn not_begun(&self) -> Outcome {
+        Outcome {
+            record: matches!(self, Self::Undo(_)).then_some(Record::Untried),
+            ..Outcome::default()
+        }
+    }
+
     /// Goes back or on by one step, and writes down what is left of it to be taken back.
     fn undone(&self, work: &Work<'_>, undoing: &Undoing) -> Outcome {
         let done = undo::run(work, undoing).map(|kind| Change {

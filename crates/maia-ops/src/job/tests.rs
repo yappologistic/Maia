@@ -12,6 +12,7 @@ use crate::copy::tests::STUCK;
 use crate::fixture::{Fixture, over, until};
 use crate::transfer::Transfer;
 use crate::trash::{Item, NoTrash};
+use crate::undo::Stack;
 
 fn copy(f: &Fixture, name: &str, into: &str) -> Job {
     let into = f.folder(into);
@@ -63,6 +64,47 @@ fn jobs_on_one_disk_take_turns() {
     first.cancel();
     assert!(over(&second).is_ok());
     assert_eq!(f.engine.running(), [0; 0]);
+}
+
+/// The lists wait for what came of it, and nothing could be taken back any more.
+#[test]
+fn an_undo_that_is_cancelled_while_it_waits_can_be_asked_for_again() {
+    let f = Fixture::new("undo-waits");
+    let Some(far) = f.other_disk() else {
+        return;
+    };
+    f.write("a.txt", "a");
+    f.write(STUCK, "x");
+    let mut stack = Stack::default();
+    let away = Transfer::new(vec![f.path("a.txt")], far);
+    f.done(Task::Move(away), &mut stack);
+    for again in [false, true] {
+        let first = copy(&f, STUCK, "out");
+        until("the first to hold the disk", || {
+            f.engine.running() == [first.id]
+        });
+        // However often.
+        for _ in 0..3 {
+            let next = if again { stack.redo() } else { stack.undo() };
+            let job = f.engine.start(Task::Undo(next.unwrap()), false);
+            waits_for(&job, &format!("Copying {STUCK}"));
+            job.cancel();
+            let outcome = over(&job);
+            assert!(outcome.cancelled);
+            stack.record(outcome.record.expect("a record"));
+            assert!(stack.has_rest(again), "several steps end here");
+        }
+        first.cancel();
+        over(&first);
+        let outcome = if again {
+            f.redo(&mut stack)
+        } else {
+            f.undo(&mut stack)
+        };
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.path("a.txt").exists(), !again);
+        assert!(!stack.has_rest(again));
+    }
 }
 
 #[test]
@@ -267,7 +309,7 @@ fn new_things_get_a_free_name_and_are_taken_back() {
     let f = Fixture::new("create");
     f.write("New folder/x", "x");
     f.write("target.txt", "t");
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let root = f.root().to_path_buf();
     let made = f.done(
         Task::NewFolder(root.clone(), "New folder".into()),
@@ -321,7 +363,7 @@ fn what_is_restored_goes_back_to_the_trash_with_undo() {
     assert_eq!(refused.problems.len(), 1);
     assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("new", 1));
 
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let over = f.run(Task::RestoreOver(item));
     assert!(over.is_ok());
     assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("old", 1));
@@ -343,7 +385,7 @@ fn trashed_deleted_and_restored() {
     for name in ["a", "b", "c"] {
         f.write(name, name);
     }
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let some = vec![f.path("a"), f.path("missing"), f.path("b")];
     let outcome = f.run(Task::Trash(some));
     assert_eq!(outcome.problems.len(), 1);

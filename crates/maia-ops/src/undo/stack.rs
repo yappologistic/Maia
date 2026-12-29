@@ -68,6 +68,8 @@ pub enum Record {
     Undone(Option<Change>),
     /// As much of a change as could be done again, for Undo.
     Redone(Option<Change>),
+    /// The change was not looked at, as the job was cancelled before its turn came.
+    Untried,
     /// Files were changed in place, and these are the new ones. With no change, the newest one was
     /// carried further, and one Undo still goes back to what is in the trash.
     Renewed(Option<Change>, Made),
@@ -81,6 +83,8 @@ pub struct Stack {
     /// The one that is being taken back or, with `true`, done again. The next waits for what
     /// comes of it.
     under_way: Option<(Entry, bool)>,
+    /// The last one was put back as it was.
+    untried: bool,
     /// Those that left the lists because of what was done, for other windows that have them too.
     pub(super) gone: Vec<u64>,
     /// Counts every change to the lists, for the file that keeps them.
@@ -109,6 +113,14 @@ impl Stack {
                     self.gone
                         .push(std::mem::replace(&mut newest.id, fresh_id()));
                     newest.made = made;
+                }
+            }
+            Record::Untried => {
+                if let Some((entry, again)) = self.under_way.take() {
+                    // Other windows know the old number as one that is gone.
+                    let id = fresh_id();
+                    add(self.list(again), Entry { id, ..entry });
+                    self.untried = true;
                 }
             }
             Record::Undone(change) => {
@@ -154,11 +166,6 @@ impl Stack {
             .kind
             .without(done.map(|done| &done.kind), again);
         let Some(kind) = rest else { return };
-        let list = if again {
-            &mut self.redo
-        } else {
-            &mut self.undo
-        };
         let change = Arc::new(Change {
             label: entry.change.label.clone(),
             kind,
@@ -169,7 +176,16 @@ impl Stack {
             is_rest: true,
             ..entry
         };
-        add(list, rest);
+        add(self.list(again), rest);
+    }
+
+    /// What Undo takes from or, with `again`, Redo.
+    fn list(&mut self, again: bool) -> &mut VecDeque<Entry> {
+        if again {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        }
     }
 
     /// The newest change, to be taken back by a job whose record then has to come here. `None`
@@ -187,13 +203,9 @@ impl Stack {
         if self.under_way.is_some() {
             return None;
         }
-        let list = if again {
-            &mut self.redo
-        } else {
-            &mut self.undo
-        };
-        let entry = list.pop_back()?;
+        let entry = self.list(again).pop_back()?;
         self.gone.push(entry.id);
+        self.untried = false;
         self.generation += 1;
         let undoing = Undoing {
             change: Change::clone(&entry.change),
@@ -213,7 +225,8 @@ impl Stack {
     /// would go on with.
     pub fn has_rest(&self, again: bool) -> bool {
         let list = if again { &self.redo } else { &self.undo };
-        list.back().is_some_and(|entry| entry.is_rest)
+        list.back()
+            .is_some_and(|entry| entry.is_rest || self.untried)
     }
 
     /// What Undo would take back.

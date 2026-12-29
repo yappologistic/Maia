@@ -355,7 +355,7 @@ impl App {
 /// What can be done about a change once it is noted: the words on the button, and the command.
 fn offer(record: &Record) -> Option<(&'static str, Command)> {
     match record {
-        Record::Undone(None) | Record::Redone(None) => None,
+        Record::Undone(None) | Record::Redone(None) | Record::Untried => None,
         Record::Undone(Some(_)) => Some(("Redo", Command::Redo)),
         Record::New(_) | Record::Redone(Some(_)) | Record::Renewed(..) => {
             Some(("Undo", Command::Undo))
