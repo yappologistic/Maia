@@ -2,7 +2,7 @@
 //! path. All of it are commands that the menus and the keys have too.
 
 use maia_config::Command;
-use maia_ui::{IconButton, Look, icons, line, style};
+use maia_ui::{IconButton, Look, dot, icons, line, style};
 use rune::{El, Icon, Tx};
 
 use super::tools;
@@ -101,6 +101,7 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
                 .collect()
         }
     };
+    let view = view(panel.tab()).el(app, id, is_wide);
     let bar = rune::row()
         .key(format!("commands/{id}"))
         .size(rect.w, HIGH)
@@ -112,7 +113,7 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
         .children(deeds)
         .child(part())
         .child(sort().el(app, id, is_wide))
-        .child(view(panel.tab()).el(app, id, is_wide));
+        .child(tools::with_quick_menu(view, id));
     Some(bar)
 }
 
@@ -155,7 +156,8 @@ fn named(app: &App, id: Id, command: Command, word: &'static str, wide: bool) ->
         key: key(id, command),
         icon: sign(command),
         word: wide.then_some(word),
-        opens: false,
+        dotted: false,
+        open: None,
     };
     let button = look.told(button.el(look), title, &keys::caps(&app.keymap, command));
     if !app.can_in(id, command) {
@@ -179,17 +181,25 @@ struct Named {
     key: String,
     icon: &'static Icon,
     word: Option<&'static str>,
-    /// It opens a menu.
-    opens: bool,
+    /// There is more to it than usual, which its help tells.
+    dotted: bool,
+    /// Whether what it opens is open, for one that opens something.
+    open: Option<bool>,
 }
 
 impl Named {
     fn el(self, look: &Look) -> El {
         let c = &look.colors;
-        let sign = rune::icon(self.icon, 16.0).color(c.ink);
+        let mut sign = rune::el()
+            .size(16.0, 16.0)
+            .child(rune::icon(self.icon, 16.0).color(c.ink));
+        if self.dotted {
+            let dot = dot(c.accent, 6.0);
+            sign = sign.child(dot.pin(None, Some(-2.0), Some(-3.0), None));
+        }
         let word = self.word.map(|word| line(word, look.label(), c.ink));
         let chevron = || rune::icon(&icons::CHEVRON_DOWN, 11.0).color(c.quiet);
-        rune::row()
+        let button = rune::row()
             .key(self.key)
             .h(28.0)
             .px(6.0)
@@ -199,7 +209,11 @@ impl Named {
             .role("button")
             .child(sign)
             .children(word)
-            .children(self.opens.then(chevron))
+            .children(self.open.is_some().then(chevron));
+        match self.open {
+            Some(is_open) => button.expanded(is_open),
+            None => button,
+        }
     }
 }
 
@@ -208,6 +222,8 @@ struct Opener {
     key: &'static str,
     icon: &'static Icon,
     name: &'static str,
+    /// What there is to say of it besides its name.
+    more: Option<&'static str>,
     /// What it opens has something in it.
     works: bool,
     open: fn(&mut App, Id, &mut Tx),
@@ -218,6 +234,7 @@ fn new(app: &App, id: Id) -> Opener {
         key: "new",
         icon: &icons::PLUS,
         name: "New",
+        more: None,
         works: app.can_in(id, Command::NewFolder) || app.can_in(id, Command::NewFile),
         open: App::new_menu,
     }
@@ -228,6 +245,7 @@ fn sort() -> Opener {
         key: "sort",
         icon: &icons::ARROW_DOWN_A_Z,
         name: "Sort",
+        more: None,
         works: true,
         open: App::sort_menu,
     }
@@ -238,6 +256,7 @@ fn view(tab: &Tab) -> Opener {
         key: "view",
         icon: tools::mode_icon(tab.mode()),
         name: "View",
+        more: tab.scope.map(tools::view_help),
         works: true,
         open: App::view_menu,
     }
@@ -247,24 +266,26 @@ impl Opener {
     /// The button in the panel `id`, with its name where the bar is `wide`.
     fn el(self, app: &App, id: Id, wide: bool) -> El {
         let look = &app.look;
+        let key = format!("{id}/{}", self.key);
+        let is_open = app.is_open_under(&key);
         let button = Named {
-            key: format!("{id}/{}", self.key),
+            key,
             icon: self.icon,
             word: wide.then_some(self.name),
-            opens: true,
+            dotted: self.more.is_some(),
+            open: Some(is_open),
         };
         let button = button.el(look);
         // Its name is there to be read, or said where it is not.
-        let button = if wide {
-            button.label(self.name)
-        } else {
-            look.told(button, self.name, &[])
+        let button = match self.more {
+            None if wide => button.label(self.name),
+            more => look.told(button, more.unwrap_or(self.name), &[]),
         };
         if !self.works {
             return off(button);
         }
         let open = self.open;
-        look.answers(button, None)
+        look.answers(button, is_open.then_some(look.colors.press))
             .on_press(move |app: &mut App, tx: &mut Tx| {
                 if is_taken_by(app, id) {
                     open(app, id, tx);

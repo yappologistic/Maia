@@ -193,6 +193,7 @@ pub struct IconButton<'a> {
     help: Option<String>,
     keys: Vec<String>,
     on: Option<bool>,
+    open: Option<bool>,
     dotted: bool,
     off: bool,
     size: f32,
@@ -216,6 +217,7 @@ impl<'a> IconButton<'a> {
             help: None,
             keys: Vec::new(),
             on: None,
+            open: None,
             dotted: false,
             off: false,
             size: 28.0,
@@ -249,6 +251,13 @@ impl<'a> IconButton<'a> {
     #[must_use]
     pub fn on(mut self, on: bool) -> Self {
         self.on = Some(on);
+        self
+    }
+
+    /// Whether the menu that it opens is open, where it is to say so.
+    #[must_use]
+    pub fn open(mut self, open: Option<bool>) -> Self {
+        self.open = open;
         self
     }
 
@@ -304,11 +313,15 @@ impl<'a> IconButton<'a> {
         if let Some(on) = self.on {
             button = button.checked(on);
         }
+        if let Some(open) = self.open {
+            button = button.expanded(open);
+        }
         let help = self.help.as_ref().unwrap_or(&self.label);
         let button = look.told(button, help, &self.keys).label(self.label);
         match self.press {
             Some(press) if !self.off => {
                 let ground = (lit || look.grounded).then_some(c.hover);
+                let ground = (self.open == Some(true)).then_some(c.press).or(ground);
                 look.answers(button, ground).on_press(press)
             }
             _ if self.off => button.opacity(0.4),

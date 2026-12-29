@@ -253,6 +253,12 @@ impl App {
         self.over.popup = Some(popup);
     }
 
+    /// Whether a menu is open under the element `key`.
+    pub fn is_open_under(&self, key: &str) -> bool {
+        let popup = self.over.popup.as_ref();
+        popup.is_some_and(|popup| matches!(&popup.hook, Hook::Under(under) if under == key))
+    }
+
     /// A key while a menu is open. False when it is for the field at its top; it is never for
     /// what lies under the menu.
     pub fn menu_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {

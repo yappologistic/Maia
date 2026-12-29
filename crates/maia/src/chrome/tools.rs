@@ -118,7 +118,10 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
             .on(panel.inspector)
             .el()
     };
-    let more = IconButton::new(look, format!("{id}/more"), &icons::ELLIPSIS, "Menu")
+    let key = format!("{id}/more");
+    let is_open = says_open(app, &key);
+    let more = IconButton::new(look, key, &icons::ELLIPSIS, "Menu")
+        .open(is_open)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
             app.run(Command::MainMenu, tx);
@@ -152,21 +155,37 @@ fn is_filtered(tab: &Tab) -> bool {
 /// The button that shows how the list of `panel` is drawn and opens the menu of its views.
 fn view_button(app: &App, panel: &Panel) -> El {
     let (tab, id) = (panel.tab(), panel.id);
-    let help = match tab.scope {
-        None => "View",
-        Some(SaveScope::ThisFolder) => "View, saved for this folder",
-        Some(SaveScope::Subfolders) => "View, saved for this folder and those in it",
-    };
+    let help = tab.scope.map_or("View", view_help);
     let (key, icon) = (format!("{id}/view"), mode_icon(tab.mode()));
-    IconButton::new(&app.look, key, icon, "View")
+    let is_open = says_open(app, &key);
+    let button = IconButton::new(&app.look, key, icon, "View")
         .help(help)
+        .open(is_open)
         .dotted(tab.scope.is_some())
-        .on_press(move |app: &mut App, tx: &mut Tx| app.view_menu(id, tx))
-        .el()
-        .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
-            app.panels.focus(id);
-            app.run(Command::QuickMenu, tx);
-        })
+        .on_press(move |app: &mut App, tx: &mut Tx| app.view_menu(id, tx));
+    with_quick_menu(button.el(), id)
+}
+
+/// Whether the menu of the button `key` is open, which buttons say in the manner of Windows.
+fn says_open(app: &App, key: &str) -> Option<bool> {
+    app.look.is_windows().then(|| app.is_open_under(key))
+}
+
+/// What there is to say of the view of a folder that is saved for `scope`.
+pub(super) fn view_help(scope: SaveScope) -> &'static str {
+    match scope {
+        SaveScope::ThisFolder => "View, saved for this folder",
+        SaveScope::Subfolders => "View, saved for this folder and those in it",
+    }
+}
+
+/// `button`, that of the views in the panel `id`, which has the quick menu for the other button of
+/// the pointer.
+pub(super) fn with_quick_menu(button: El, id: Id) -> El {
+    button.on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
+        app.panels.focus(id);
+        app.run(Command::QuickMenu, tx);
+    })
 }
 
 /// The field that filters the list of `panel`, with its buttons while it is `used`.

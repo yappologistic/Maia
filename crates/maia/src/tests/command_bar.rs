@@ -297,6 +297,52 @@ fn nothing_in_the_trash_goes_for_good_without_a_question() {
 }
 
 #[test]
+fn the_view_says_that_it_is_saved_and_has_the_quick_menu() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let id = stage.app().panels.active();
+    let view = format!("{id}/view");
+    let label = |stage: &Stage| {
+        let all = stage.window.elements();
+        let button = all.into_iter().find(|el| el.key.as_ref() == Some(&view));
+        button.unwrap().label.unwrap()
+    };
+    assert_eq!(label(&stage), "View");
+    stage.right_click(&view);
+    let quick = stage.labels("menuitem");
+    stage.press("escape");
+    stage.run(Command::QuickMenu);
+    assert!(!quick.is_empty() && quick == stage.labels("menuitem"));
+    stage.press("escape");
+    stage.run(Command::SavedView);
+    let line = stage.called("menuitemcheckbox", "For This Folder");
+    stage.click(&line);
+    stage.comes_to("it is saved", |stage| stage.app().tab().scope.is_some());
+    stage.rest();
+    assert_eq!(label(&stage), "View, saved for this folder");
+}
+
+#[test]
+fn a_button_says_while_its_menu_is_open() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let id = stage.app().panels.active();
+    let expanded = |stage: &Stage, button: &str| {
+        let key = format!("{id}/{button}");
+        let all = stage.window.elements();
+        let button = all.into_iter().find(|el| el.key.as_ref() == Some(&key));
+        button.unwrap().expanded
+    };
+    let all = ["new", "sort", "view", "more"];
+    for button in all {
+        assert!(all.iter().all(|it| expanded(&stage, it) == Some(false)));
+        stage.click(&format!("{id}/{button}"));
+        for it in all {
+            assert_eq!(expanded(&stage, it), Some(it == button), "{button} {it}");
+        }
+        stage.press("escape");
+    }
+}
+
+#[test]
 fn the_command_bar_does_what_it_says_and_is_grey_when_it_cannot() {
     let mut stage = styled(WIDE, &["a.txt", "b.txt", "d/"]);
     let of_files = [Command::Cut, Command::Copy, Command::Rename, Command::Trash];
