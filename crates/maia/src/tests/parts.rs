@@ -165,3 +165,31 @@ fn the_buttons_below_a_text_do_not_touch_the_edges_of_their_line() {
         "{save:?}"
     );
 }
+
+#[test]
+fn the_facts_of_a_file_are_a_part_with_a_heading_in_the_manner_of_windows() {
+    let facts = |mut stage: Stage| {
+        stage.choose("one.txt");
+        stage.run(Command::ToggleInspector);
+        stage.comes_to("the preview is there", |stage| stage.shows("Text"));
+        stage.click(&stage.called("button", "Details"));
+        let elements = stage.window.elements();
+        let places = |end: &str| {
+            let mut of = elements.iter().filter(|el| !el.exiting);
+            let found = of.find(|el| el.key.as_ref().is_some_and(|key| key.ends_with(end)));
+            found.map(|el| el.rect).unwrap()
+        };
+        let (size, changed) = (places("facts/Size"), places("facts/Modified"));
+        // Both values begin at the same edge.
+        assert!((size[0] - changed[0]).abs() < 0.1, "{size:?} {changed:?}");
+        let mut headings = elements.iter().filter(|el| el.role == "heading");
+        let is_named = headings.any(|el| !el.exiting && el.text.as_deref() == Some("Details"));
+        (is_named, size[1] - places("/facts")[1])
+    };
+    let (windows, own) = (
+        facts(styled(WIDE, &FILES)),
+        facts(Stage::sized(WIDE, &FILES)),
+    );
+    assert_eq!((windows.0, own.0), (true, false));
+    assert!(windows.1 > own.1 + 20.0, "{windows:?} {own:?}");
+}

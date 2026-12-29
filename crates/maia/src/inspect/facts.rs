@@ -247,7 +247,22 @@ pub fn facts(app: &App, now: &Now, at: Place) -> (El, f32) {
     let has_rare = all.iter().any(|fact| fact.rare);
     let shown = all.into_iter().filter(|fact| more || !fact.rare);
     let wide = (at.size[0] - 2.0 * EDGE - NAMES).max(40.0);
-    let rows: Vec<El> = shown.map(|fact| row(app, &fact, at, wide)).collect();
+    let is_windows = look.is_windows();
+    let (each, pad) = if is_windows {
+        (look.seen(28.0), look.seen(12.0))
+    } else {
+        (ROW, PAD)
+    };
+    let rows: Vec<El> = shown
+        .map(|fact| row(app, &fact, at, wide).h(each))
+        .collect();
+    // In the manner of Windows a part of a page says what it is.
+    let head = is_windows.then(|| {
+        rune::row()
+            .h(each)
+            .items_center()
+            .child(line("Details", style::SECTION, look.colors.ink).role("heading"))
+    });
     let words = if more { "Show less" } else { "Show more" };
     let button = has_rare.then(|| {
         rune::row().h(BUTTON).items_center().pl(NAMES - 12.0).child(
@@ -261,15 +276,17 @@ pub fn facts(app: &App, now: &Now, at: Place) -> (El, f32) {
         )
     });
     let last = if button.is_some() { BUTTON } else { 0.0 };
-    let high = (rows.len() as f32 * ROW + last + 2.0 * PAD).min(at.size[1]);
+    let lines = rows.len() + usize::from(is_windows);
+    let high = (lines as f32 * each + last + 2.0 * pad).min(at.size[1]);
     let el = rune::col()
         .key(at.key("facts"))
         .size(at.size[0], high)
         .scroll(ScrollSpec::default())
         .px(EDGE)
-        .py(PAD)
+        .py(pad)
         .role("group")
         .label("Facts")
+        .children(head)
         .children(rows)
         .children(button);
     (el, high)
