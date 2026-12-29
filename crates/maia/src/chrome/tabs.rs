@@ -1,8 +1,8 @@
 //! The tabs of a panel.
 
 use maia_config::Command;
-use maia_ui::{IconButton, icons, line, spinner, style};
-use rune::{Drag, El, Phase, Tx};
+use maia_ui::{IconButton, Look, icons, line, spinner, style};
+use rune::{Color, Drag, El, Phase, Tx};
 
 use crate::app::App;
 use crate::files;
@@ -201,6 +201,17 @@ struct Shown<'a> {
     width: f32,
 }
 
+/// The colour of the sign of a tab. In the manner of Windows the ones behind have no ground of their
+/// own, and the faintest ink can hardly be seen on the window's.
+fn sign_ink(look: &Look, is_front: bool) -> Color {
+    let c = &look.colors;
+    match (is_front, look.is_windows()) {
+        (true, _) => c.accent_text,
+        (false, true) => c.quiet,
+        (false, false) => c.faint,
+    }
+}
+
 impl Shown<'_> {
     /// Its sign, and in its place how far the work in its folder is.
     fn sign(&self) -> El {
@@ -213,12 +224,7 @@ impl Shown<'_> {
         if let Some(share) = work.flatten() {
             return super::kinds::share(look, share);
         }
-        let color = if self.is_front {
-            c.accent_text
-        } else {
-            c.faint
-        };
-        rune::icon(app.icon_of(tab), 14.0).color(color)
+        rune::icon(app.icon_of(tab), 14.0).color(sign_ink(look, self.is_front))
     }
 
     /// Its title, and the folder it is in where another has the same.
@@ -416,7 +422,35 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use maia_theme::{Behind, OF_WINDOWS, contrast};
+    use maia_ui::Style;
+
     use super::*;
+
+    #[test]
+    fn the_signs_of_all_tabs_can_be_seen_on_mica_too() {
+        for (id, ends) in [
+            (OF_WINDOWS.0, [0xb0b0b0, 0xffffff]),
+            (OF_WINDOWS.1, [0x000000, 0x505050]),
+        ] {
+            let theme = maia_theme::by_id(id);
+            for colors in [theme.colors(), theme.over(Behind::Material, 0.0)] {
+                let look = Look {
+                    style: Style::Windows,
+                    ..Look::new(colors)
+                };
+                let desk = look.colors.ground;
+                for behind in ends {
+                    let ground = Color::srgb(behind).mix(desk.alpha(1.0), desk.a);
+                    let seen = contrast(sign_ink(&look, false), ground);
+                    assert!(seen >= 3.0, "{id} on {behind:x}: {seen:.2}");
+                }
+            }
+        }
+        // Maia's own look has it as it was.
+        let own = Look::new(maia_theme::by_id("Day").colors());
+        assert_eq!(sign_ink(&own, false), own.colors.faint);
+    }
 
     #[test]
     fn tabs_shrink_together_until_they_scroll() {
