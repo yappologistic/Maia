@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use maia_config::{Command, Settings};
 
+use super::own;
 use super::table::{ALL, Deed, Own, Part, listed};
 use crate::tests::styled;
 
@@ -131,8 +132,17 @@ fn nothing_said_of_an_option_is_cut_in_the_smallest_window() {
         stage.click(&format!("options/part/{}", part.name()));
         let elements = stage.window.elements();
         let said = elements.iter();
-        said.filter_map(|el| Some((el.text.clone()?, [el.rect[2], el.rect[3]])))
-            .collect::<HashMap<_, _>>()
+        let said = said.filter_map(|el| Some((el.text.clone()?, [el.rect[2], el.rect[3]])));
+        let said: HashMap<_, _> = said.collect();
+        for (_, opt) in listed().filter(|(_, opt)| opt.part == part) {
+            let (about, _) = own::about(stage.app(), opt);
+            assert!(said.contains_key(opt.title), "{}, {wide}", opt.title);
+            assert!(
+                about.is_empty() || said.contains_key(&*about),
+                "{about}, {wide}"
+            );
+        }
+        said
     };
     let mut seen = 0;
     for part in Part::ALL {
@@ -141,10 +151,6 @@ fn nothing_said_of_an_option_is_cut_in_the_smallest_window() {
         let high = here().filter_map(|(_, opt)| Some(large.get(opt.about)?[1]));
         let line = high.fold(f32::INFINITY, f32::min);
         for (_, opt) in here() {
-            // What is there in a large window is there in a small one.
-            for text in [opt.title, opt.about] {
-                assert_eq!(small.contains_key(text), large.contains_key(text), "{text}");
-            }
             if let (Some(it), Some(whole)) = (small.get(opt.title), large.get(opt.title)) {
                 assert!(it[0] >= whole[0] - 1.0, "{}: {it:?} {whole:?}", opt.title);
                 seen += 1;
