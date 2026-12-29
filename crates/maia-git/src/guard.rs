@@ -121,6 +121,10 @@ impl Setting {
             // An `ext::` address is a command. git refuses those unless it is told otherwise,
             // which the person's own settings may do.
             (b"remote", _, b"url" | b"pushurl") => value.starts_with(b"ext::"),
+            // This goes in the place of how an address begins, and may bring only a part of `ext::`.
+            (b"url", instead, b"insteadof" | b"pushinsteadof") => {
+                instead.starts_with(b"ext::") || b"ext::".starts_with(instead)
+            }
             (b"protocol", _, b"allow") => value != b"never",
             (b"submodule", _, b"update") => value.starts_with(b"!"),
             // One word is a helper that is installed here, such as `store`; the rest is a command.
@@ -255,10 +259,14 @@ impl Settings {
     /// Every program the repository's own settings name.
     pub(crate) fn programs(&self) -> Vec<OwnProgram> {
         let own = self.own().filter_map(|setting| {
+            let command = match setting.parts() {
+                (b"url", instead, _) => instead,
+                _ => &setting.value,
+            };
             Some(OwnProgram {
                 runs: setting.runs()?,
                 setting: String::from_utf8_lossy(&setting.name).into_owned(),
-                command: String::from_utf8_lossy(&setting.value).into_owned(),
+                command: String::from_utf8_lossy(command).into_owned(),
                 submodule: None,
                 versions: Versions::default(),
             })
