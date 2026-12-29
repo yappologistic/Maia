@@ -30,7 +30,7 @@ pub enum Build {
     PythonToolCache,
     /// `.tox` and `.nox`.
     PythonTestEnvironments,
-    /// A folder with a `pyvenv.cfg`.
+    /// A folder with a `pyvenv.cfg` and nothing that Python doesn't put beside it.
     PythonEnvironment,
     /// Cargo's `target`.
     Rust,
@@ -140,8 +140,11 @@ impl Build {
 
     /// What a folder is by what it holds.
     fn by_contents(folder: &folder::Folder, names: &Names) -> Option<Self> {
-        if names.has(b"pyvenv.cfg") {
-            Some(Self::PythonEnvironment)
+        if names.has(b".git") {
+            // Someone's work, whatever else is in it.
+            None
+        } else if names.has(b"pyvenv.cfg") {
+            is_only_environment(names).then_some(Self::PythonEnvironment)
         } else if names.has(b"CACHEDIR.TAG") && is_tagged(folder) {
             Some(Self::Cache)
         } else {
@@ -163,6 +166,34 @@ impl Build {
         ];
         names.has(b".git") || (self == Self::Rust && !CARGO.iter().any(|name| names.has(name)))
     }
+}
+
+/// Whether an environment is all there is. `python -m venv .` makes one in the very folder a person
+/// has their program in, and no install brings that back.
+fn is_only_environment(names: &Names) -> bool {
+    const PARTS: [&[u8]; 20] = [
+        b"pyvenv.cfg",
+        b"bin",
+        b"Scripts",
+        b"include",
+        b"Include",
+        b"lib",
+        b"Lib",
+        b"lib64",
+        b"share",
+        b"etc",
+        b"man",
+        b"doc",
+        b"tcl",
+        b"local",
+        b".gitignore",
+        b"CACHEDIR.TAG",
+        b".lock",
+        b"pip-selfcheck.json",
+        b"__pycache__",
+        b".DS_Store",
+    ];
+    (0..names.len()).all(|at| PARTS.contains(&names.name(at)))
 }
 
 /// Whether the folder's `CACHEDIR.TAG` begins as the standard says. The name alone is not enough.
@@ -384,7 +415,12 @@ mod tests {
             ("py/env/pyvenv.cfg", ""),
             ("py/pkg/__pycache__/m.pyc", "c"),
             ("py/.pytest_cache/v", "p"),
+            ("tool/pyvenv.cfg", "made with `python -m venv .`"),
+            ("tool/lib/python3/site.py", "s"),
+            ("tool/main.py", "a program that nothing makes again"),
             ("misc/cache/CACHEDIR.TAG", TAG),
+            ("misc/clone/CACHEDIR.TAG", TAG),
+            ("misc/clone/.git/HEAD", "ref: refs/heads/main"),
             ("misc/other/CACHEDIR.TAG", "not what the standard says"),
             (
                 ".hidden/node_modules/x.js",
@@ -458,6 +494,8 @@ mod tests {
         assert!(!still("py/env", Build::PythonEnvironment));
         assert!(!still("gone/node_modules", Build::NodePackages));
         assert!(!is_still(Path::new("/"), Build::Cache));
+        assert!(!still("tool", Build::PythonEnvironment), "a program too");
+        assert!(!still("misc/clone", Build::Cache), "someone's work");
         // The folder it is in may be reached by a link, as a home on another disk is.
         if tree.link("web", "linked") {
             assert!(still("linked/dist", Build::Output));
