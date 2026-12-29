@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use maia_base::can;
+use maia_base::{can, dots};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::{DriveIcon, SystemIcon};
@@ -40,9 +40,10 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     let path = tab.path_of(id).unwrap_or_default();
     let themed = || {
         let on = app.settings.system_icons;
-        on.then(|| pictures.icon_of(&app.engines.catalogue, item, &path, size))
+        let room = icon_room(look, size);
+        on.then(|| pictures.icon_of(&app.engines.catalogue, item, &path, room))
             .flatten()
-            .map(|icon| icon_in(&icon, size, pictures.density()))
+            .map(|icon| icon_in(&icon, size, room, pictures.density()))
     };
     let sign = if item.is_folder() {
         let tint = app.engines.tags.leading(&path);
@@ -132,27 +133,37 @@ fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
     square(size).justify_end().child(el)
 }
 
-/// An icon in the middle of a square of `size` points. One that has nearly as many pixels as the
-/// square, `density` of them to a point, is shown pixel for pixel, or it would be blurred.
-fn icon_in(icon: &Pixels, size: f32, density: f32) -> El {
-    let [wide, high] = [icon.size().0, icon.size().1].map(|side| side as f32);
-    let long = wide.max(high).max(1.0);
-    let room = size * density;
-    let scale = if long <= room && long >= room * NEARLY {
-        1.0 / density
-    } else {
-        (size / long).min(1.0)
-    };
-    square(size).justify_center().child(
-        rune::el()
-            .key("icon/theme")
-            .size(wide * scale, high * scale)
-            .pixels(icon),
-    )
+/// An icon in the middle of a square of `size` points, fitted into `room` of them.
+fn icon_in(icon: &Pixels, size: f32, room: f32, density: f32) -> El {
+    let sides = [icon.size().0, icon.size().1].map(|side| side as f32);
+    let [wide, high] = icon_shown(sides, room, density);
+    let icon = rune::el().key("icon/theme").size(wide, high).pixels(icon);
+    square(size).justify_center().child(icon)
 }
 
-/// The share of its square that an icon has to fill to be left as large as it is.
-const NEARLY: f32 = 0.85;
+/// How large an icon of `sides` pixels is shown in a square of `room` points, `density` pixels to
+/// a point. One that has nearly as many as the square is shown pixel for pixel, or it would be
+/// blurred.
+fn icon_shown(sides: [f32; 2], room: f32, density: f32) -> [f32; 2] {
+    let long = sides[0].max(sides[1]).max(1.0);
+    let scale = if dots::fills(long, room * density) {
+        1.0 / density
+    } else {
+        (room / long).min(1.0)
+    };
+    sides.map(|side| side * scale)
+}
+
+/// The room that an icon of the system is fitted into where a sign is `size` points high. All of
+/// the window is drawn larger in the manner of Windows, which in rows would be too much for the
+/// size that icons have there. They stay as large as in Maia's own look.
+fn icon_room(look: &Look, size: f32) -> f32 {
+    if size <= ROW {
+        size / look.style.scale()
+    } else {
+        size
+    }
+}
 
 /// Whether a picture has a clear corner: one cut out of its ground gets no frame.
 fn is_cut_out(thumbnail: &Thumbnail) -> bool {
@@ -168,9 +179,10 @@ impl App {
     pub fn system_drive(&self, drive: DriveIcon, size: f32) -> Option<El> {
         let pictures = &self.engines.pictures;
         let on = can::OWN_LOOK && self.settings.system_icons;
-        let icon = on.then(|| pictures.system_icon(&SystemIcon::Drive(drive), size));
+        let room = icon_room(&self.look, size);
+        let icon = on.then(|| pictures.system_icon(&SystemIcon::Drive(drive), room));
         let icon = icon.flatten()?;
-        Some(icon_in(&icon, size, pictures.density()).a11y_hidden())
+        Some(icon_in(&icon, size, room, pictures.density()).a11y_hidden())
     }
 
     /// The folder at `path`, in the colour the person gave it and with its sign when it is one of
@@ -260,4 +272,38 @@ fn folder_icon(app: &App, tab: &Tab, path: &Path) -> Option<&'static rune::Icon>
         .iter()
         .find(|place| place.path == path)
         .map(|place| place.icon)
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_media::icons::pixels_for;
+    use maia_ui::Style;
+
+    use super::*;
+
+    #[test]
+    fn icons_in_rows_are_shown_pixel_for_pixel_at_every_scale() {
+        for style in [Style::Own, Style::Windows] {
+            let look = Look {
+                style,
+                ..Look::new(maia_theme::by_id("Day").colors())
+            };
+            // The sizes that a system has where a small icon is 16 points high.
+            for (scale, sizes) in [
+                (1.0, [16, 32, 48, 256]),
+                (1.25, [20, 40, 60, 256]),
+                (1.5, [24, 48, 72, 256]),
+                (2.0, [32, 64, 96, 256]),
+            ] {
+                let density = scale * style.scale();
+                let room = icon_room(&look, ROW);
+                let taken = dots::best(&sizes, pixels_for(room * density)).unwrap();
+                assert_eq!(taken, 0, "{style:?} {scale}");
+                let side = sizes[taken] as f32;
+                let [wide, high] = icon_shown([side; 2], room, density);
+                assert!((wide * density - side).abs() < 0.01, "{style:?} {scale}");
+                assert_eq!(wide, high);
+            }
+        }
+    }
 }

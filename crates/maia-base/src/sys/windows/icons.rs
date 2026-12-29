@@ -34,6 +34,7 @@ use windows::core::{HSTRING, Interface};
 use super::apartment::Apartment;
 use super::pictures::{Bitmap, Picture, aside};
 use super::{places, wide};
+use crate::dots;
 use crate::work::Cancel;
 
 /// Threads that may ask at once. What hangs takes one for good with every try, and is tried three
@@ -312,7 +313,7 @@ fn listed(at: i32, side: u32) -> Option<Picture> {
     });
     let lists: Vec<(IImageList, u32)> = lists.into_iter().flatten().collect();
     let sizes: Vec<u32> = lists.iter().map(|(_, size)| *size).collect();
-    let best = best(&sizes, side)?;
+    let best = dots::best(&sizes, side)?;
     let drawn = |place: usize| {
         let (list, size) = lists.get(place)?;
         // SAFETY: as above; the icon is ours.
@@ -328,17 +329,6 @@ fn listed(at: i32, side: u32) -> Option<Picture> {
         }
         _ => Some(picture),
     }
-}
-
-/// Which of `sizes`, from the smallest up, is shown in a square of `side`.
-fn best(sizes: &[u32], side: u32) -> Option<usize> {
-    let nearly = |size: &u32| *size <= side && f64::from(*size) >= f64::from(side) * 0.85;
-    let enough = |size: &u32| *size >= side;
-    sizes
-        .iter()
-        .rposition(nearly)
-        .or_else(|| sizes.iter().position(enough))
-        .or_else(|| sizes.len().checked_sub(1))
 }
 
 /// Whether there is nothing in `picture` but in a square of `side` at its start.
@@ -411,28 +401,6 @@ mod tests {
         let (pixels, _) = picture.rgba.as_chunks::<4>();
         let seen = pixels.iter().filter(|it| it[3] > 0);
         seen.collect::<std::collections::HashSet<_>>().len()
-    }
-
-    #[test]
-    fn a_size_that_windows_has_is_taken_before_one_that_is_made_to_fit() {
-        let sizes = [16, 32, 48, 256];
-        for (side, size) in [
-            (18, 16),
-            (20, 32),
-            (27, 32),
-            (36, 32),
-            (40, 48),
-            (54, 48),
-            (96, 256),
-            (400, 256),
-        ] {
-            assert_eq!(
-                best(&sizes, side).and_then(|at| sizes.get(at)),
-                Some(&size),
-                "{side}"
-            );
-        }
-        assert_eq!(best(&[], 16), None);
     }
 
     #[test]
