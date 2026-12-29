@@ -226,7 +226,7 @@ impl Look {
                 .border(1.0, own(c.line))
                 .focus_within_ring(2.0, -1.0, own(c.accent));
         }
-        let below = own(c.ink.alpha(if c.dark { 0.5 } else { 0.42 }));
+        let below = own(self.field_foot());
         // A ring as thick as the line is high fills it.
         let line = rune::el()
             .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -240,6 +240,35 @@ impl Look {
         lit(field.fill(self.standard()), own(c.ink.alpha(0.08)), below)
             .clip_rounded(corner)
             .child(line)
+    }
+
+    /// The ground of a field, for what is in one and has a ground of its own under the pointer.
+    pub fn field_ground(&self) -> Color {
+        self.standard()
+    }
+
+    /// `el` in the box of a field, for a path that is pressed and not typed in there: it stands
+    /// beside fields and looks like them.
+    pub fn like_field(&self, el: El) -> El {
+        let c = &self.colors;
+        let el = el.radius(self.corner(style::CONTROL)).fill(self.standard());
+        if self.is_windows() {
+            lit(el, c.ink.alpha(0.08), self.field_foot())
+        } else {
+            el.border(1.0, c.line)
+        }
+    }
+
+    /// The line below a field that nobody types in.
+    fn field_foot(&self) -> Color {
+        let c = &self.colors;
+        c.ink.alpha(if c.dark { 0.5 } else { 0.42 })
+    }
+
+    /// `points` as they are seen: sizes of Microsoft's guidance, which all of this style is
+    /// drawn larger than.
+    pub fn seen(&self, points: f32) -> f32 {
+        points / self.style.scale()
     }
 }
 

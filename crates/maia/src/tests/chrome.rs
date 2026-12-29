@@ -1,6 +1,8 @@
 //! What is around the lists in the manner of Windows: each part starts the command it stands for,
 //! for its own panel, and the parts are in one line. Maia's own look has none of it.
 
+use maia_config::Command;
+
 use super::Stage;
 use super::command_bar::{WIDE, styled};
 
@@ -12,13 +14,71 @@ fn keys(stage: &Stage, part: &str) -> Vec<String> {
     keys.filter(|key| key.contains(part)).collect()
 }
 
+/// The upper edge, the height and the middle of what is called `key`.
+fn line(stage: &Stage, key: &str) -> [f32; 2] {
+    let [_, y, _, h] = stage.rect(key);
+    [y + h / 2.0, h]
+}
+
 #[test]
 fn maias_own_look_has_none_of_the_parts_of_the_style() {
     let own = Stage::sized(WIDE, &["a.txt"]);
     let windows = styled(WIDE, &["a.txt"]);
-    let part = "side-options";
-    assert!(keys(&own, part).is_empty(), "{part}");
-    assert_eq!(keys(&windows, part).len(), 1, "{part}");
+    for part in ["address/", "/refresh", "side-options"] {
+        assert!(keys(&own, part).is_empty(), "{part}");
+        assert_eq!(keys(&windows, part).len(), 1, "{part}");
+    }
+}
+
+#[test]
+fn the_path_is_in_a_box_as_high_as_the_filter_that_takes_all_the_room() {
+    let mut stage = styled(WIDE, &["folder/a.txt"]);
+    let id = stage.app().panels.active();
+    let address = format!("address/{id}");
+    let filter = format!("filter/{id}/field");
+    assert_eq!(line(&stage, &address), line(&stage, &filter));
+    let up = stage.rect(&format!("{id}/refresh"));
+    let [x, _, w, _] = stage.rect(&address);
+    let [end, ..] = stage.rect(&filter);
+    assert!((4.0..12.0).contains(&(x - up[0] - up[2])), "{x} {up:?}");
+    assert!((4.0..12.0).contains(&(end - x - w)), "{x} {w} {end}");
+    // Another folder has another path, and the box stays where it is.
+    let before = stage.rect(&address);
+    stage.go("folder");
+    assert_eq!(stage.rect(&address), before);
+    // Its empty end is where one types a path.
+    stage.click(&format!("type-path/{id}"));
+    assert!(stage.app().over.dialog.is_some());
+}
+
+#[test]
+fn refresh_reads_the_folder_of_its_own_panel() {
+    let mut stage = styled((1400.0, 700.0), &["l/one.txt", "r/two.txt"]);
+    let left = stage.app().panels.active();
+    stage.go("l");
+    stage.run(Command::SplitRight);
+    let right = stage.app().panels.active();
+    stage.click(&format!("{left}/refresh"));
+    assert_eq!(stage.app().panels.active(), left);
+    let is_there = |stage: &mut Stage| stage.names().contains(&"new.txt".to_owned());
+    std::fs::write(stage.path("l/new.txt"), "").unwrap();
+    stage.click(&format!("{left}/refresh"));
+    stage.comes_to("the new file is listed", is_there);
+    assert_ne!(left, right);
+}
+
+#[test]
+fn a_panel_has_one_button_for_the_preview_with_the_command_bar_and_without() {
+    for has_bar in [true, false] {
+        let mut stage = styled(WIDE, &["a.txt"]);
+        stage.app().settings.command_bar = has_bar;
+        stage.rest();
+        let id = stage.app().panels.active();
+        let buttons = keys(&stage, "/toggle_inspector");
+        assert_eq!(buttons, [format!("{id}/toggle_inspector")], "{has_bar}");
+        stage.click(&buttons[0]);
+        assert!(stage.app().panels.get(id).unwrap().inspector);
+    }
 }
 
 #[test]

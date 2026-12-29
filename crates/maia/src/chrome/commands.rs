@@ -17,7 +17,8 @@ use crate::tab::Tab;
 
 /// How high it is without the line below it, and how high the bar of the path is over it. The two
 /// are one head.
-const HIGH: f32 = 37.0;
+const HIGH: f32 = 38.0;
+const PATH: f32 = 42.0;
 /// A bar as wide as this has words beside the signs of what opens a menu.
 const WORDS: f32 = 480.0;
 /// A narrower one has no room for all its signs, and is not there: the menu has all of it.
@@ -51,7 +52,7 @@ pub fn has_commands(app: &App, panel: &Panel, rect: Rect) -> bool {
 /// How high the bar of the path of `panel` at `rect` is, without the line below the head.
 pub fn tools_high(app: &App, panel: &Panel, rect: Rect) -> f32 {
     if has_commands(app, panel, rect) {
-        HIGH
+        PATH
     } else {
         style::TOOLS
     }
@@ -76,7 +77,7 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
     let (look, id) = (&app.look, panel.id);
     let is_wide = rect.w >= WORDS;
     let part = || {
-        let line = rune::el().size(look.hair(), 18.0).mx(5.0);
+        let line = rune::el().size(look.hair(), look.seen(20.0)).mx(4.0);
         line.fill(look.colors.line)
     };
     let deeds: Vec<El> = match app.place_of(panel.tab()) {
@@ -112,7 +113,9 @@ pub fn commands(app: &App, panel: &Panel, rect: Rect) -> Option<El> {
         .children(deeds)
         .child(part())
         .child(sort().el(app, id, is_wide))
-        .child(tools::with_quick_menu(view, id));
+        .child(tools::with_quick_menu(view, id))
+        .child(rune::el().grow(1.0))
+        .children((rect.w >= tools::TIGHT).then(|| tools::beside_button(app, panel)));
     Some(bar)
 }
 
@@ -156,6 +159,7 @@ fn named(app: &App, id: Id, command: Command, word: &'static str, wide: bool) ->
         icon: sign(command),
         word: wide.then_some(word),
         dotted: false,
+        main: false,
         open: None,
     };
     let button = look.told(button.el(look), title, &keys::caps(&app.keymap, command));
@@ -182,6 +186,8 @@ struct Named {
     word: Option<&'static str>,
     /// There is more to it than usual, which its help tells.
     dotted: bool,
+    /// The sign is in the accent: there is one such button in a bar.
+    main: bool,
     /// Whether what it opens is open, for one that opens something.
     open: Option<bool>,
 }
@@ -189,9 +195,10 @@ struct Named {
 impl Named {
     fn el(self, look: &Look) -> El {
         let c = &look.colors;
+        let ink = if self.main { c.accent_text } else { c.ink };
         let mut sign = rune::el()
             .size(16.0, 16.0)
-            .child(rune::icon(self.icon, 16.0).color(c.ink));
+            .child(rune::icon(self.icon, 16.0).color(ink));
         if self.dotted {
             let dot = dot(c.accent, 6.0);
             sign = sign.child(dot.pin(None, Some(-2.0), Some(-3.0), None));
@@ -223,6 +230,8 @@ struct Opener {
     name: &'static str,
     /// What there is to say of it besides its name.
     more: Option<&'static str>,
+    /// It is the main one of its bar.
+    main: bool,
     /// What it opens has something in it.
     works: bool,
     open: fn(&mut App, Id, &mut Tx),
@@ -231,9 +240,10 @@ struct Opener {
 fn new(app: &App, id: Id) -> Opener {
     Opener {
         key: "new",
-        icon: &icons::PLUS,
+        icon: &icons::CIRCLE_PLUS,
         name: "New",
         more: None,
+        main: true,
         works: app.can_in(id, Command::NewFolder) || app.can_in(id, Command::NewFile),
         open: App::new_menu,
     }
@@ -245,6 +255,7 @@ fn sort() -> Opener {
         icon: &icons::ARROW_DOWN_A_Z,
         name: "Sort",
         more: None,
+        main: false,
         works: true,
         open: App::sort_menu,
     }
@@ -256,6 +267,7 @@ fn view(tab: &Tab) -> Opener {
         icon: tools::mode_icon(tab.mode()),
         name: "View",
         more: tab.scope.map(tools::view_help),
+        main: false,
         works: true,
         open: App::view_menu,
     }
@@ -272,6 +284,7 @@ impl Opener {
             icon: self.icon,
             word: wide.then_some(self.name),
             dotted: self.more.is_some(),
+            main: self.main,
             open: Some(is_open),
         };
         let button = button.el(look);

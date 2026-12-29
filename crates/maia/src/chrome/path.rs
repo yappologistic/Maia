@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use maia_base::names;
 use maia_base::paths;
 use maia_ui::{IconButton, Look, icons, line, style};
-use rune::{El, Icon, Tx};
+use rune::{Cursor, El, Tx};
 
 use crate::app::App;
 use crate::files;
@@ -66,7 +66,7 @@ pub(super) fn steps(path: &Path, home: &Path, drives: &[PathBuf], compact: bool)
     steps
 }
 
-/// The least room there is after the path.
+/// The least room there is after the path, and in its box.
 const REST: f32 = 26.0;
 /// The ribbon after the path, and the room around it.
 const RIBBON: f32 = 26.0;
@@ -94,7 +94,8 @@ fn shown(widths: &[f32], room: f32) -> (bool, usize) {
     (false, fits(room - DOTS).min(widths.len().saturating_sub(1)))
 }
 
-/// Room for the sign of the first step.
+/// The sign of the first step, and the room for it.
+const SIDE: f32 = 15.0;
 const SIGN: f32 = 21.0;
 /// The most room the name of a step takes.
 const NAME: f32 = 210.0;
@@ -156,13 +157,32 @@ fn steps_of(app: &App, panel: &Panel) -> Vec<Step> {
     }
 }
 
-/// The path of `panel` in `room` points.
+/// The room between the edge of the box around a path and the path.
+const WITHIN: f32 = 3.0;
+
+/// The path of `panel` in `room` points: in the manner of Windows in the box of a field, which
+/// takes all of the room.
 pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
-    let (look, id, tab) = (&app.look, panel.id, panel.tab());
-    let c = &look.colors;
-    if !app.settings.breadcrumbs && tab.is_real() {
+    let look = &app.look;
+    if !app.settings.breadcrumbs && panel.tab().is_real() {
         return plain(app, panel, room);
     }
+    if !look.is_windows() {
+        return parted(app, panel, room);
+    }
+    let path = parted(app, panel, room - 2.0 * WITHIN);
+    let field = rune::row()
+        .key(format!("address/{}", panel.id))
+        .size(room, style::HIGH)
+        .px(WITHIN)
+        .items_center();
+    look.like_field(field).child(path)
+}
+
+/// The path of `panel` as folders to press.
+fn parted(app: &App, panel: &Panel, room: f32) -> El {
+    let (look, id, tab) = (&app.look, panel.id, panel.tab());
+    let c = &look.colors;
     let steps = steps_of(app, panel);
     let mut widths: Vec<f32> = steps.iter().map(width).collect();
     if let Some(first) = widths.first_mut() {
@@ -200,16 +220,19 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         if let Some(before) = before.and_then(|at| steps.get(at)) {
             row = row.child(chevron(look, id, before, Some(step)));
         }
-        let icon = (at == 0).then(|| {
+        let sign = (at == 0).then(|| {
             let is_smart = tab.smart.is_some();
             let icon = if is_smart {
                 app.icon_of(tab)
             } else {
                 app.icon_of_path(&step.path)
             };
-            (icon, if at == last { c.accent_text } else { c.quiet })
+            let own = app.place_sign(&step.path, icon, SIDE);
+            let ink = if at == last { c.accent_text } else { c.quiet };
+            own.filter(|_| !is_smart)
+                .unwrap_or_else(|| rune::icon(icon, SIDE).color(ink))
         });
-        let el = crumb(look, id, &step.name, icon, step);
+        let el = crumb(look, id, &step.name, sign, step);
         let el = files::lands(app, el, files::Target::Folder(step.path.clone()));
         row = row.child(if at == last {
             el.shrink().min_w(30.0)
@@ -225,8 +248,19 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         .grow(1.0)
         .min_w(REST)
         .label("Type a path")
+        .cursor(if look.is_windows() {
+            Cursor::Text
+        } else {
+            Cursor::Default
+        })
         .on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id));
-    row.children(ribbon).children((!is_tight).then_some(rest))
+    let rest = (!is_tight).then_some(rest);
+    // In a box it is at the end, where it stays when the path is another.
+    if look.is_windows() {
+        row.children(rest).children(ribbon)
+    } else {
+        row.children(ribbon).children(rest)
+    }
 }
 
 /// The ribbon that adds the folder of `panel` to the bookmarks and takes it away again. Where the
@@ -278,8 +312,12 @@ fn plain(app: &App, panel: &Panel, room: f32) -> El {
         .label(format!("Type a path. This is {words}"))
         .child(text.shrink());
     let own = path.clone();
-    look.answers(row, None)
-        .on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id))
+    let row = if look.is_windows() {
+        look.answers(look.like_field(row), Some(look.field_ground()))
+    } else {
+        look.answers(row, None)
+    };
+    row.on_press(move |app: &mut App, _: &mut Tx| app.go_on_from_here(id))
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
             app.crumb_menu(id, own.clone(), tx);
         })
@@ -307,26 +345,20 @@ fn chevron(look: &Look, panel: u64, step: &Step, next: Option<&Step>) -> El {
         })
 }
 
-fn crumb(
-    look: &Look,
-    panel: u64,
-    name: &str,
-    icon: Option<(&'static Icon, rune::Color)>,
-    step: &Step,
-) -> El {
+fn crumb(look: &Look, panel: u64, name: &str, sign: Option<El>, step: &Step) -> El {
     let c = &look.colors;
     let to = step.path.clone();
     let (aside, own) = (to.clone(), to.clone());
     let row = rune::row()
         .key(format!("crumb/{}", step.path.display()))
-        .h(26.0)
+        .h(if look.is_windows() { 24.0 } else { 26.0 })
         .px(if look.is_windows() { 8.0 } else { 7.0 })
         .gap(6.0)
         .items_center()
         .radius(look.corner(style::CONTROL))
         .role("link")
         .label(format!("Go to {name}"))
-        .children(icon.map(|(icon, color)| rune::icon(icon, 15.0).color(color)))
+        .children(sign)
         .child(
             line(name, look.label(), c.ink)
                 .truncate_middle()
