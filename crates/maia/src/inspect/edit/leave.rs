@@ -76,7 +76,7 @@ impl Dialog for Question {
         let back = self.can_return && is_plain;
         let back = back.then(|| {
             Button::new(look, "edit/back", "Cancel")
-                .kind(Kind::Plain)
+                .kind(Kind::beside(look))
                 .on_press(|app: &mut App, _: &mut Tx| app.go_back_to_edit())
                 .el()
         });
