@@ -224,6 +224,80 @@ fn a_new_change_ends_redo_and_one_goes_at_a_time() {
     assert!(stack.next_redo().is_none());
 }
 
+/// Nothing came of it, or only a part, while something else was done.
+#[test]
+fn what_is_put_back_goes_below_what_is_newer() {
+    let f = Fixture::new("put-back");
+    let labels = |stack: &Stack| -> Vec<String> {
+        let label = |row: Row| format!("{}{}", if row.undone { "un" } else { "" }, row.label);
+        rows(stack).into_iter().map(label).collect()
+    };
+    let made = |name: &str| {
+        new(
+            name,
+            Kind::Created(vec![f.write(name, name), f.path("gone")]),
+        )
+    };
+    let part = Change {
+        label: "old".into(),
+        kind: Kind::Created(vec![f.path("gone")]),
+    };
+    for record in [
+        Record::Untried,
+        Record::Undone(None),
+        Record::Undone(Some(part)),
+    ] {
+        let _ = fs::remove_file(f.root().parent().unwrap().join("undo.json"));
+        let mut stack = Stack::default();
+        let mut keeper = kept(&f, &mut stack);
+        stack.record(made("oldest"));
+        stack.record(made("old"));
+        assert!(stack.undo().is_some());
+        stack.record(made("new"));
+        stack.record(made("newest"));
+        stack.record(record.clone());
+        let mut expected = vec!["newest", "new", "old", "oldest"];
+        if matches!(record, Record::Undone(Some(_))) {
+            expected.insert(0, "unold");
+        }
+        assert_eq!(labels(&stack), expected, "{record:?}");
+        assert!(!stack.has_rest(false), "the next one is another change");
+        // Other windows and the next run have them in the same order.
+        keeper.finish(&mut stack);
+        let mut next = Stack::default();
+        kept(&f, &mut next);
+        expected.retain(|label| *label != "unold");
+        assert_eq!(labels(&next), expected, "{record:?}");
+    }
+}
+
+#[test]
+fn what_waits_to_be_done_again_is_not_once_something_new_was_done() {
+    let kind = || Kind::Created(vec!["/x".into(), "/y".into()]);
+    let change = |label: &str| Change {
+        label: label.into(),
+        kind: kind(),
+    };
+    let new = [
+        Record::New(change("new")),
+        Record::Renewed(Some(change("new")), Made::new()),
+    ];
+    for new in new {
+        for end in [Record::Untried, Record::Redone(None)] {
+            let mut stack = Stack::default();
+            stack.record(Record::New(change("old")));
+            let undoing = stack.undo().unwrap();
+            stack.record(Record::Undone(Some(undoing.change)));
+            assert!(stack.redo().is_some());
+            stack.record(new.clone());
+            stack.record(end);
+            assert!(!stack.is_under_way() && stack.next_redo().is_none());
+            assert!(!stack.has_rest(true));
+            assert_eq!(rows(&stack).len(), 1);
+        }
+    }
+}
+
 #[test]
 fn the_history_has_redo_on_top_and_counts_the_steps() {
     let mut stack = Stack::default();

@@ -75,16 +75,25 @@ pub enum Record {
     Renewed(Option<Change>, Made),
 }
 
+/// The change that is being taken back or, `again`, done again.
+#[derive(Clone, Debug)]
+struct UnderWay {
+    entry: Entry,
+    again: bool,
+    /// The numbers of those that came onto the list of Undo since. By number and not by time, as
+    /// clocks are set back.
+    newer: Vec<u64>,
+}
+
 /// Both lists.
 #[derive(Clone, Debug, Default)]
 pub struct Stack {
     pub(super) undo: VecDeque<Entry>,
     pub(super) redo: VecDeque<Entry>,
-    /// The one that is being taken back or, with `true`, done again. The next waits for what
-    /// comes of it.
-    under_way: Option<(Entry, bool)>,
-    /// The last one was put back as it was.
-    untried: bool,
+    /// The next waits for what comes of it.
+    under_way: Option<UnderWay>,
+    /// The number of the last one when it was put back as it was.
+    untried: Option<u64>,
     /// Those that left the lists because of what was done, for other windows that have them too.
     pub(super) gone: Vec<u64>,
     /// Counts every change to the lists, for the file that keeps them.
@@ -99,28 +108,30 @@ impl Stack {
         self.generation += 1;
         match record {
             Record::New(change) => {
-                self.end_redo();
-                add(&mut self.undo, entry(change));
+                self.add_new(entry(change));
             }
             Record::Renewed(Some(change), made) => {
-                self.end_redo();
                 let entry = entry(change);
-                add(&mut self.undo, Entry { made, ..entry });
+                self.add_new(Entry { made, ..entry });
             }
             Record::Renewed(None, made) => {
                 if let Some(newest) = self.undo.back_mut() {
                     // Not what another window knows of it any more.
-                    self.gone
-                        .push(std::mem::replace(&mut newest.id, fresh_id()));
+                    let old = std::mem::replace(&mut newest.id, fresh_id());
+                    self.gone.push(old);
                     newest.made = made;
+                    let newer = self.under_way.iter_mut().flat_map(|it| &mut it.newer);
+                    newer
+                        .filter(|id| **id == old)
+                        .for_each(|id| *id = newest.id);
                 }
             }
             Record::Untried => {
-                if let Some((entry, again)) = self.under_way.take() {
+                if let Some(was) = self.under_way.take() {
                     // Other windows know the old number as one that is gone.
                     let id = fresh_id();
-                    add(self.list(again), Entry { id, ..entry });
-                    self.untried = true;
+                    self.untried = Some(id);
+                    self.put_back(Entry { id, ..was.entry }, was.again, &was.newer);
                 }
             }
             Record::Undone(change) => {
@@ -138,8 +149,28 @@ impl Stack {
         }
     }
 
-    fn end_redo(&mut self) {
+    /// Adds something that was done now, after which nothing can be done again.
+    fn add_new(&mut self, entry: Entry) {
         self.gone.extend(self.redo.drain(..).map(|entry| entry.id));
+        if let Some(under_way) = &mut self.under_way {
+            under_way.newer.push(entry.id);
+        }
+        add(&mut self.undo, entry);
+    }
+
+    /// Puts an entry that was under way where it was: below what is `newer`. One of Redo goes when
+    /// there is such, as all others of that list did.
+    fn put_back(&mut self, entry: Entry, again: bool, newer: &[u64]) {
+        if again {
+            if newer.is_empty() {
+                add(&mut self.redo, entry);
+            }
+            return;
+        }
+        let is_newer = |it: &Entry| newer.contains(&it.id);
+        let at = self.undo.iter().position(is_newer);
+        self.undo.insert(at.unwrap_or(self.undo.len()), entry);
+        cap(&mut self.undo);
     }
 
     /// Another window took these back, did them again, or did something after which they can't
@@ -155,9 +186,14 @@ impl Stack {
     /// Puts back what is left of the change under way when `done` of it is done. A rest of which
     /// nothing could be done the second time goes: it would be in the way of all that is older.
     fn keep_rest(&mut self, done: Option<&Change>) {
-        let Some((entry, again)) = self.under_way.take() else {
+        let Some(was) = self.under_way.take() else {
             return;
         };
+        let UnderWay {
+            entry,
+            again,
+            newer,
+        } = was;
         if entry.is_rest && done.is_none() {
             return;
         }
@@ -176,16 +212,7 @@ impl Stack {
             is_rest: true,
             ..entry
         };
-        add(self.list(again), rest);
-    }
-
-    /// What Undo takes from or, with `again`, Redo.
-    fn list(&mut self, again: bool) -> &mut VecDeque<Entry> {
-        if again {
-            &mut self.redo
-        } else {
-            &mut self.undo
-        }
+        self.put_back(rest, again, &newer);
     }
 
     /// The newest change, to be taken back by a job whose record then has to come here. `None`
@@ -203,16 +230,25 @@ impl Stack {
         if self.under_way.is_some() {
             return None;
         }
-        let entry = self.list(again).pop_back()?;
+        let list = if again {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        };
+        let entry = list.pop_back()?;
         self.gone.push(entry.id);
-        self.untried = false;
+        self.untried = None;
         self.generation += 1;
         let undoing = Undoing {
             change: Change::clone(&entry.change),
             at: entry.at,
             again,
         };
-        self.under_way = Some((entry, again));
+        self.under_way = Some(UnderWay {
+            entry,
+            again,
+            newer: Vec::new(),
+        });
         Some(undoing)
     }
 
@@ -226,7 +262,7 @@ impl Stack {
     pub fn has_rest(&self, again: bool) -> bool {
         let list = if again { &self.redo } else { &self.undo };
         list.back()
-            .is_some_and(|entry| entry.is_rest || self.untried)
+            .is_some_and(|entry| entry.is_rest || self.untried == Some(entry.id))
     }
 
     /// What Undo would take back.
