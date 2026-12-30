@@ -26,6 +26,13 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.4" date="2026-12-30">
+      <description>
+        <p>The style of Windows 11 is finer in every part, movements can be smooth if you want them,
+        and folders of small files move to another disk faster on Windows. Originals wait for the
+        disk that really has their copies.</p>
+      </description>
+    </release>
     <release version="0.8.3" date="2026-12-30">
       <description>
         <p>On Windows the whole window can be in the manner of Windows 11, with one switch. Undo and

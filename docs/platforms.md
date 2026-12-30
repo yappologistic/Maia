@@ -155,7 +155,8 @@ window then looks as if nothing had been chosen. Windows does the same to a wind
 The icons, fonts and signs of Windows are used where they are installed, and never come with Maia. An icon is asked
 for by the end of a name, so Windows never looks into the file. Only a program and a shortcut have their own, and only on
 a disk of this computer: a shortcut that names an icon on another computer gets a plain one, or opening a folder would
-sign the person in there. A sign that the fonts of Windows do not have stays Maia's.
+sign the person in there. A sign that the fonts of Windows do not have stays Maia's. Which folders are Documents,
+Pictures and the like, and their icons, comes from the list Windows keeps of them; the folders are not looked at.
 
 Maia updates itself on Windows when you ask for it in Options. It gets the setup of the release from the page on GitHub,
 compares it with every checksum there, and asks about unsaved work and jobs as on quitting. Then it closes, and a copy of
