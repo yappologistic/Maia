@@ -183,6 +183,8 @@ pub struct Tab {
     pub scope: Option<SaveScope>,
     /// The view of folders without a saved one, while a saved one is shown.
     free: Option<ViewSettings>,
+    /// The view as it was when it was last asked whether somebody changed it.
+    worn: Option<ViewSettings>,
     /// The way here.
     pub past: Past,
     /// What the smart folder looks for, to put the best match first.
@@ -299,6 +301,7 @@ impl Tab {
             settings,
             scope: None,
             free: None,
+            worn: None,
             past: Past::default(),
             filter: TextEdit::default(),
             wanted: Arc::default(),

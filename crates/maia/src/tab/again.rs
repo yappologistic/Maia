@@ -76,6 +76,17 @@ impl Tab {
             }
             self.scope = None;
         }
+        self.worn = Some(self.settings.clone());
+    }
+
+    /// Whether its view was changed since it came here or this was asked last: what came along or
+    /// was lent is no change, nor is what was kept for this place meanwhile.
+    pub fn view_was_changed(&mut self) -> bool {
+        let is_other = self.worn.as_ref() != Some(&self.settings);
+        if is_other {
+            self.worn = Some(self.settings.clone());
+        }
+        is_other
     }
 
     /// The view that it has where no folder has one of its own, which is what is left of it when the

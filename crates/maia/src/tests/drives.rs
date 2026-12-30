@@ -527,3 +527,90 @@ fn a_drive_that_is_not_mounted_is_not_faint_with_the_strongest_contrast() {
     std::rc::Rc::make_mut(&mut stage.app().look).colors = strong;
     assert_eq!(faint(&mut stage), 0);
 }
+
+/// Each of them would take the view that the other kept for a choice, and write its own.
+#[test]
+fn two_windows_on_the_drives_come_to_rest() {
+    let mut stage = as_cards();
+    let folder = stage.folder.path().to_owned();
+    let around = stage.app().engines.around.clone();
+    let mut other = App::open(around, &[place::COMPUTER.into()]);
+    put_on(&mut other, Scheme::Light, [0.0, 0.47, 0.83]);
+    let id = other.panels.active();
+    other.go(id, Moment::new(folder));
+    other.go(id, Moment::new(place::COMPUTER.into()));
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    other.tab_mut().sort_by(SortKey::Size, Some(true));
+    other.poll_view_of_drives();
+    stage.rest();
+    let kept = |app: &App| {
+        let view = app.saved.views.get(Path::new(place::COMPUTER));
+        view.map(|kept| kept.view.sort)
+    };
+    let mut now = 0.0;
+    let mut turn = |stage: &mut Stage, other: &mut App| {
+        now += 1.0;
+        // What a watch says when the other has written.
+        for app in [stage.app(), &mut *other] {
+            app.kept_elsewhere();
+        }
+        other.poll_keep(now);
+        other.poll_view_of_drives();
+        stage.window.frame(0.1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        [kept(stage.app()), kept(other)]
+    };
+    // Until each has taken in what the other wrote.
+    let mut last = turn(&mut stage, &mut other);
+    for _ in 0..2_000 {
+        if last[0].is_some() && last[0] == last[1] {
+            break;
+        }
+        last = turn(&mut stage, &mut other);
+    }
+    assert_eq!(last[0], last[1], "each has heard of the other");
+    for _ in 0..400 {
+        assert_eq!(turn(&mut stage, &mut other), last, "nobody chose anything");
+    }
+    // Each has the page as it was.
+    assert_eq!(stage.app().tab().settings.sort, SortKey::Usage);
+    assert_eq!(other.tab().settings.sort, SortKey::Size);
+}
+
+#[test]
+fn another_panel_with_the_keyboard_keeps_no_view_of_the_drives() {
+    let mut stage = as_cards();
+    stage.run(Command::SplitRight);
+    let right = stage.app().panels.active();
+    stage.app().go(right, Moment::new(place::COMPUTER.into()));
+    stage.rest();
+    let left = stage.app().panels.other().unwrap();
+    // Both have one of their own, the right one the newer.
+    stage.app().panels.focus(left);
+    stage.app().tab_mut().sort_by(SortKey::Size, Some(true));
+    stage.rest();
+    stage.app().panels.focus(right);
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    stage.rest();
+    let kept = |stage: &mut Stage| {
+        let views = &stage.app().saved.views;
+        views
+            .get(Path::new(place::COMPUTER))
+            .cloned()
+            .unwrap()
+            .view
+            .sort
+    };
+    assert_eq!(kept(&mut stage), SortKey::Usage);
+    stage.app().panels.focus(left);
+    stage.rest();
+    assert_eq!(
+        kept(&mut stage),
+        SortKey::Usage,
+        "nobody chose the older one"
+    );
+    // What is chosen there is kept.
+    stage.app().tab_mut().sort_by(SortKey::Type, Some(true));
+    stage.rest();
+    assert_eq!(kept(&mut stage), SortKey::Type);
+}

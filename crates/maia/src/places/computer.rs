@@ -4,6 +4,7 @@ use std::path::Path;
 
 use maia_base::say;
 use maia_base::work::lock;
+use maia_config::saved::SavedView;
 use maia_fs::facts::Room;
 use maia_fs::listing::{About, Batch, Builder};
 use maia_fs::look::{Column, SaveScope, ViewSettings};
@@ -196,31 +197,31 @@ impl App {
     /// Remembers how somebody wants to see the page of the drives, in the manner of Windows: it
     /// begins as [`view_of_drives`](Self::view_of_drives) says, and is not to do so again once it
     /// was changed by hand. Asked with every frame.
+    ///
+    /// Only a change in a tab here is kept. What another window or panel kept is seen where the
+    /// page is opened anew: a tab that took it, or wrote its own because the two differ, would
+    /// never come to rest with one that does the same.
     pub fn poll_view_of_drives(&mut self) {
-        let tab = self.tab();
-        if !self.look.is_windows() || !place::is_computer(&tab.path) {
-            return;
-        }
-        let known = match tab.scope {
-            None => tab.lent().map(as_cards),
-            Some(SaveScope::ThisFolder) => {
-                let kept = self.saved.saved_view_for(&tab.path);
-                kept.map(|(view, _)| view)
+        let is_windows = self.look.is_windows();
+        let mut kept = None;
+        for tab in self.panels.iter_mut().map(Panel::tab_mut) {
+            if !place::is_computer(&tab.path) || !tab.view_was_changed() || !is_windows {
+                continue;
             }
-            Some(SaveScope::Subfolders) => None,
-        };
-        let now = &tab.settings;
-        // Columns and the stack come along from the folder before, and nobody chose them here.
-        let is_other = known.is_some_and(|known| {
-            let known = ViewSettings {
-                column_view: now.column_view,
-                stack_view: now.stack_view,
-                ..known
+            let is_for_here = match tab.scope {
+                None => tab.lent().is_some(),
+                Some(scope) => scope == SaveScope::ThisFolder,
             };
-            known != *now
-        });
-        if is_other {
-            self.view_is_for(Some(SaveScope::ThisFolder));
+            if is_for_here {
+                let scope = SaveScope::ThisFolder;
+                tab.view_is_kept(Some(scope));
+                let view = tab.settings.clone();
+                kept = Some((tab.path.clone(), SavedView { scope, view }));
+            }
+        }
+        if let Some((path, view)) = kept {
+            self.saved.views.insert(path, view);
+            self.keep_saved();
         }
     }
 
