@@ -67,8 +67,8 @@ fn what_opens_closes_and_goes_elsewhere_glides() {
         ("ctrl b", "side"),
         ("ctrl b", "panel%2F"),
         ("ctrl b", "panel%2F"),
-        ("ctrl `", "terminal"),
-        ("ctrl `", "terminal"),
+        ("apart `", "terminal"),
+        ("apart `", "terminal"),
         ("ctrl ,", "scrim"),
         ("escape", "scrim"),
     ];
