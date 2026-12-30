@@ -37,34 +37,39 @@ const ORDERS: [(Command, &str); 10] = [
     (Command::SortColour, "Colour"),
 ];
 
+/// What stands in the menu itself in the manner of Windows, by what it is called. The rest is
+/// behind "More", as in the menu of a file.
+const SHORT: [&str; 10] = [
+    "View",
+    "Sort By",
+    "Group By",
+    "New",
+    "Paste",
+    "Undo",
+    "Open Terminal Here",
+    "Extract Here",
+    "Connect To Server…",
+    "Properties",
+];
+
 impl App {
     /// The menu of the folder that is shown.
     pub(super) fn folder_lines(&self) -> Lines {
-        let mut lines = Lines::new().pinnable();
+        if self.look.is_windows() {
+            return self.short_lines();
+        }
         let place = self.place();
+        let mut lines = Lines::new().pinnable();
         match place {
             Where::Trash => {
                 lines.offer_all(self, &[Command::EmptyTrash]);
             }
             Where::Computer | Where::Page => {}
             Where::Folder | Where::Archive => {
-                lines.offer_all(
-                    self,
-                    &[
-                        Command::NewFolder,
-                        Command::NewFile,
-                        Command::Paste,
-                        Command::PasteEarlier,
-                        Command::ShelfMoveHere,
-                        Command::ShelfCopyHere,
-                    ],
-                );
-                let whole = match place {
-                    Where::Archive => Command::ExtractHere,
-                    _ => Command::OpenTerminal,
-                };
-                lines.rule().offer_all(self, &[whole]);
-                self.own_actions(&mut lines, true);
+                lines.offer_all(self, &[Command::NewFolder, Command::NewFile]);
+                self.bring_here(&mut lines);
+                lines.rule();
+                self.whole_lines(&mut lines);
             }
         }
         lines
@@ -72,7 +77,77 @@ impl App {
             .offer_all(self, &[Command::SelectAll])
             .more("Show As", Some(&icons::LAYOUT_GRID), self.show_as())
             .more("Order By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
+            .more("Group By", Some(&icons::GROUP), self.groups());
+        self.other_lines(&mut lines);
+        lines
+    }
+
+    /// The same in the manner of Windows: how the folder is shown first, then what is put into it,
+    /// and what is seldom wanted behind "More".
+    fn short_lines(&self) -> Lines {
+        let mut lines = Lines::new().pinnable();
+        lines
+            .more("View", Some(&icons::LAYOUT_GRID), self.show_as())
+            .more("Sort By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
             .more("Group By", Some(&icons::GROUP), self.groups())
+            .rule();
+        match self.place() {
+            Where::Trash => {
+                lines.offer_all(self, &[Command::EmptyTrash]);
+                self.undo_line(&mut lines);
+            }
+            Where::Computer | Where::Page => {}
+            Where::Folder | Where::Archive => {
+                let mut new = Lines::new();
+                new.offer_all(self, &[Command::NewFolder, Command::NewFile]);
+                lines.more("New", Some(&icons::CIRCLE_PLUS), new);
+                self.bring_here(&mut lines);
+                self.undo_line(&mut lines);
+                lines.rule();
+                self.whole_lines(&mut lines);
+            }
+        }
+        lines.rule().offer_all(self, &[Command::SelectAll]);
+        self.other_lines(&mut lines);
+        // Each system has a name of its own for the trash.
+        let empty = Command::EmptyTrash.info().title;
+        lines.tucked(|name| SHORT.contains(&name) || name == empty)
+    }
+
+    /// The line that takes back what was done last, where there is something.
+    fn undo_line(&self, lines: &mut Lines) {
+        if self.jobs.stack.next_undo().is_some() {
+            lines.offer_all(self, &[Command::Undo]);
+        }
+    }
+
+    /// What is put into this folder from elsewhere.
+    fn bring_here(&self, lines: &mut Lines) {
+        lines.offer_all(
+            self,
+            &[
+                Command::Paste,
+                Command::PasteEarlier,
+                Command::ShelfMoveHere,
+                Command::ShelfCopyHere,
+            ],
+        );
+    }
+
+    /// What is done with this folder as a whole.
+    fn whole_lines(&self, lines: &mut Lines) {
+        let whole = match self.place() {
+            Where::Archive => Command::ExtractHere,
+            _ => Command::OpenTerminal,
+        };
+        lines.offer_all(self, &[whole]);
+        self.own_actions(lines, true);
+    }
+
+    /// What follows the ways to show it, up to its facts.
+    fn other_lines(&self, lines: &mut Lines) {
+        let place = self.place();
+        lines
             .named(
                 self,
                 Command::ToggleHidden,
@@ -101,14 +176,13 @@ impl App {
                         ],
                     )
                     .rule();
-                self.bookmark_line(&mut lines);
+                self.bookmark_line(lines);
             }
             _ => {}
         }
         if self.tab().is_real() {
             lines.offer_all(self, &[Command::Properties]);
         }
-        lines
     }
 
     /// The line that adds what is chosen, or this folder, to the bookmarks or takes it away.
