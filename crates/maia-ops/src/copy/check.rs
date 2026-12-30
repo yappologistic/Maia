@@ -11,6 +11,7 @@ use maia_base::work::lock;
 
 use super::{Copier, Failure, Item, Piece};
 use crate::job::outcome::worded;
+use crate::place::Place;
 
 /// Read at a time.
 const CHUNK: usize = 1 << 20;
@@ -30,7 +31,35 @@ impl Written {
     }
 }
 
+/// Has all that was written to the disk of `to` reach it.
+pub(crate) fn flush(to: &Place) -> io::Result<()> {
+    #[cfg(test)]
+    if to
+        .path()
+        .ancestors()
+        .any(|folder| folder.ends_with(super::tests::UNFLUSHED))
+    {
+        return Err(io::Error::other("it was pulled out"));
+    }
+    #[cfg(test)]
+    if let Some(folder) = to
+        .path()
+        .ancestors()
+        .find(|folder| folder.ends_with(super::tests::UNFLUSHED_ONCE))
+        && std::fs::create_dir(folder.join("told")).is_ok()
+    {
+        return Err(io::Error::other("a write failed"));
+    }
+    to.folder().flush()
+}
+
 impl Copier<'_> {
+    /// What a disk said that did not take what was to be read back from it, since this was asked
+    /// last. It says that only once, of whatever was written to it by then.
+    pub(crate) fn unflushed(&self) -> Option<String> {
+        lock(&self.unflushed).take()
+    }
+
     /// Reads back what was written for `items`. One that comes back different fails, and is taken
     /// away with the others that did.
     pub(super) fn read_back(&self, pieces: &[Piece], items: &[Item]) {
@@ -40,7 +69,8 @@ impl Copier<'_> {
         // a folder of photos is thousands.
         if let Some((_, piece)) = items.iter().zip(pieces).find(|(item, _)| written(item)) {
             self.state.settling();
-            if let Err(error) = piece.to.folder().flush() {
+            if let Err(error) = flush(&piece.to) {
+                *lock(&self.unflushed) = Some(say::error(&error));
                 for (item, piece) in items.iter().zip(pieces) {
                     item.fail(Failure::at(
                         piece.from.path(),

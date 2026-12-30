@@ -9,6 +9,7 @@ use maia_base::folder::Names;
 
 use super::copying::{Landed, piece_for, settle};
 use super::{Target, remove_empty};
+use crate::copy::check::flush;
 use crate::copy::{Copier, Purpose};
 use crate::job::Work;
 use crate::landing::{self, Old};
@@ -199,6 +200,11 @@ impl<'a> Mover<'a> {
         let landed = match copier.copy(&piece) {
             Ok(copied) => settle(self.work, &piece, &target, copied),
             Err(failure) => {
+                // It may be the last word of the disk on what came before, too.
+                if let Some(error) = copier.unflushed() {
+                    let disk = piece.to.folder().id().ok().map(|id| id.disk);
+                    self.failed.push((disk, error));
+                }
                 self.work.fail(&source, &failure);
                 return false;
             }
@@ -287,26 +293,4 @@ impl<'a> Mover<'a> {
             }
         }
     }
-}
-
-/// Has all that was written to the disk of `to` reach it.
-fn flush(to: &Place) -> io::Result<()> {
-    #[cfg(test)]
-    if to
-        .path()
-        .ancestors()
-        .any(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED))
-    {
-        return Err(io::Error::other("it was pulled out"));
-    }
-    #[cfg(test)]
-    if let Some(folder) = to
-        .path()
-        .ancestors()
-        .find(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED_ONCE))
-        && std::fs::create_dir(folder.join("told")).is_ok()
-    {
-        return Err(io::Error::other("a write failed"));
-    }
-    to.folder().flush()
 }

@@ -5,7 +5,7 @@
 //! gets its real name only once it is whole (see [`landing`](crate::landing)). Should it fail or
 //! be cancelled, everything it made is taken away again and nothing else.
 
-mod check;
+pub(crate) mod check;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -124,6 +124,8 @@ pub(crate) struct Copier<'a> {
     /// Have the disk take each file before it counts as copied: a network disk says only then
     /// that it is full.
     settle_each: bool,
+    /// See [`unflushed`](Self::unflushed).
+    unflushed: Mutex<Option<String>>,
 }
 
 /// Where the copy of a folder is made.
@@ -223,6 +225,7 @@ impl<'a> Copier<'a> {
             ways: Ways::default(),
             // Where that cannot be had for a whole disk at once, once all is copied.
             settle_each: !can::FLUSH && (check || purpose == Purpose::Move),
+            unflushed: Mutex::default(),
         }
     }
 

@@ -506,6 +506,27 @@ fn a_write_that_failed_keeps_all_originals_though_the_disk_says_it_only_once() {
     assert!(outcome.changed.gone.is_empty() && outcome.record.is_none());
 }
 
+/// The same where copies are read back, for which the disk is waited for after each of them.
+#[test]
+fn a_write_that_failed_before_a_copy_was_read_back_keeps_all_originals_too() {
+    let f = Fixture::new("unflushed-check");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    let into = far.join(UNFLUSHED_ONCE);
+    fs::create_dir(&into).unwrap();
+    for name in ["one.txt", "two.txt"] {
+        f.write(name, name);
+    }
+    let sources = vec![f.path("one.txt"), f.path("two.txt")];
+    let task = Task::Move(Transfer::new(sources, &into));
+    let outcome = f.engine.start(task, true).wait();
+    assert_eq!(outcome.problems.len(), 2, "{}", texts(&outcome));
+    for name in ["one.txt", "two.txt"] {
+        assert_eq!(f.read(name), name);
+    }
+}
+
 type Way = fn(Transfer) -> Task;
 
 /// A folder, on another disk if there is one, and the ways to get there that make copies.
