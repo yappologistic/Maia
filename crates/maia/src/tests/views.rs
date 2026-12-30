@@ -171,6 +171,19 @@ fn columns_follow_what_happens_in_their_folders() {
 }
 
 #[test]
+fn a_column_that_comes_back_shows_what_happened_meanwhile() {
+    let mut stage = stage();
+    stage.press("down");
+    assert_eq!(column(&stage, "Music"), ["song.txt"]);
+    stage.press("down");
+    assert!(column(&stage, "Music").is_empty(), "nobody looks at it");
+    std::fs::rename(stage.path("Music/song.txt"), stage.path("Music/air.txt")).unwrap();
+    stage.press("up");
+    stage.rest();
+    assert_eq!(column(&stage, "Music"), ["air.txt"]);
+}
+
+#[test]
 fn the_stack_goes_one_at_a_time() {
     let mut stage = Stage::new(&[
         "a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt", "g.txt", "h.txt", "i.txt", "j.txt",

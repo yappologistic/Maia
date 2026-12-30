@@ -50,8 +50,12 @@ pub(super) fn switch(change: &Change<'_>, name: &str) -> Result<String, Refused>
     Ok(format!("Switched to {name}"))
 }
 
-pub(super) fn track(change: &Change<'_>, name: &str) -> Result<String, Refused> {
-    let (_, branch) = name.split_once('/').unwrap_or(("", name));
+pub(super) fn track(git: &Git, change: &Change<'_>, name: &str) -> Result<String, Refused> {
+    // The name of a remote may have a slash in it, and be the start of another's.
+    let remotes = git.settings.remotes();
+    let on = |remote: &String| name.strip_prefix(remote.as_str())?.strip_prefix('/');
+    let branch = remotes.iter().filter_map(on).min_by_key(|name| name.len());
+    let branch = branch.unwrap_or_else(|| name.split_once('/').map_or(name, |(_, it)| it));
     switching(change, &["--track", "-c", named(branch)?, named(name)?])?;
     Ok(format!("Switched to {branch}"))
 }
