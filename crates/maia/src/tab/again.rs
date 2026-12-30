@@ -78,6 +78,18 @@ impl Tab {
         }
     }
 
+    /// The view that it has where no folder has one of its own, which is what is left of it when the
+    /// window closes: a folder brings its own again.
+    pub fn own_view(&self) -> &ViewSettings {
+        let free = self.free.as_ref().filter(|_| self.smart.is_none());
+        free.unwrap_or(&self.settings)
+    }
+
+    /// The view that it goes back to elsewhere, while it has one that was lent to it.
+    pub fn lent(&self) -> Option<&ViewSettings> {
+        self.free.as_ref()
+    }
+
     /// The view it has now was kept for this place and as much as `scope` says, or forgotten.
     pub fn view_is_kept(&mut self, scope: Option<SaveScope>) {
         // Places without a view of their own get back what they had, or this one.

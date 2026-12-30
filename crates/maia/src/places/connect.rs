@@ -256,7 +256,7 @@ fn under(app: &App, name: &str, field: El) -> El {
     rune::col()
         .w_full()
         .gap(6.0)
-        .child(line(name, style::LABEL, app.look.colors.ink))
+        .child(line(name, app.look.label(), app.look.colors.ink))
         .child(field)
 }
 

@@ -13,6 +13,7 @@ mod view;
 use std::collections::HashMap;
 
 use maia_config::{Category, Command, Settings};
+use maia_ui::Look;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, WakeKey};
 
 use crate::app::App;
@@ -345,6 +346,10 @@ impl Dialog for Options {
             _ => return News::None,
         }
         News::Some
+    }
+
+    fn is_page(&self, look: &Look) -> bool {
+        look.is_windows()
     }
 
     fn typed(&mut self, _: &mut App, letter: &str, tx: &mut Tx) -> bool {

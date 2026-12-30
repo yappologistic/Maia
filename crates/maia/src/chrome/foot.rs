@@ -56,7 +56,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .filter(|_| tab.is_real() && (jobs.is_none() || wide >= NARROW))
         .map(|[_, free]| {
             let free = format!("{} free", say::size(free));
-            let free = line(free, style::META, c.quiet);
+            let free = line(free, look.caption(), c.quiet);
             // In a row of its own it keeps its width: the words on the left give way.
             rune::row().child(free)
         });
@@ -71,8 +71,19 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let waiting = (panel.id == app.panels.active())
         .then(|| waiting(app))
         .flatten();
-    let ring = (wide >= NARROW).then(|| kinds::ring(look, panel)).flatten();
+    // Only the words are there in the manner of Windows. They say the kinds when they are pointed at.
+    let ring = (wide >= NARROW && !look.is_windows())
+        .then(|| kinds::ring(look, panel))
+        .flatten();
     let ink = if is_chosen { c.ink } else { c.quiet };
+    let words = || {
+        let words = said(look, panel.id, left, ink);
+        if look.is_windows() && !is_chosen {
+            kinds::told(look, panel, words)
+        } else {
+            words
+        }
+    };
     rune::row()
         .key(format!("foot/{}", panel.id))
         .size(wide, style::FOOT)
@@ -82,7 +93,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .items_center()
         .role("status")
         .children(ring)
-        .child(waiting.unwrap_or_else(|| said(look, panel.id, left, ink)))
+        .child(waiting.unwrap_or_else(words))
         .children(busy)
         .child(rune::el().grow(1.0))
         .children(crate::git::foot_branch(app, panel, wide))
@@ -102,7 +113,7 @@ const HIGH: f32 = 20.0;
 /// them, not dots, and one that has no room is left out whole: it goes on to a line below, which is
 /// not seen. So only the first is ever cut.
 fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
-    let part = |words: String| line(words, style::META, ink).truncate().shrink();
+    let part = |words: String| line(words, look.caption(), ink).truncate().shrink();
     let is_short = words.chars().count() < FEW;
     let least = |el: El| {
         if is_short {

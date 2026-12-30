@@ -168,3 +168,20 @@ fn about_says_which_version_this_is() {
     press(&mut stage, "button", "What’s New");
     assert!(is_open(&mut stage));
 }
+
+#[test]
+fn the_tour_begins_with_the_themes_that_belong_to_the_look() {
+    let themes = |mut stage: Stage| {
+        stage.run(Command::Welcome);
+        stage.press("enter");
+        let shown = stage.labels("radio");
+        press(&mut stage, "radio", &shown[1]);
+        (shown, stage.app().settings.theme.clone())
+    };
+    let (own, _) = themes(Stage::new(&["a.txt"]));
+    assert_eq!(own[..2], ["Day", "Night"]);
+    let styled = super::command_bar::styled((1000.0, 700.0), &["a.txt"]);
+    let (windows, taken) = themes(styled);
+    assert_eq!(windows[..2], ["Windows Light", "Windows Dark"]);
+    assert_eq!(taken, maia_theme::OF_WINDOWS.1);
+}

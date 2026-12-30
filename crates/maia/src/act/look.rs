@@ -250,6 +250,16 @@ impl App {
 
     /// Keeps the view as it is for the folder in front and whatever `scope` says, or forgets it.
     fn keep_view(&mut self, scope: Option<SaveScope>) {
+        self.view_is_for(scope);
+        self.notices.say(match scope {
+            None => "The view of this folder is not kept",
+            Some(SaveScope::ThisFolder) => "This folder keeps its view",
+            Some(SaveScope::Subfolders) => "This folder and all below it keep this view",
+        });
+    }
+
+    /// The same without a word.
+    pub fn view_is_for(&mut self, scope: Option<SaveScope>) {
         let tab = self.panels.now_mut().tab_mut();
         tab.view_is_kept(scope);
         let path = tab.path.clone();
@@ -259,11 +269,6 @@ impl App {
         } else {
             self.saved.views.remove(&path);
         }
-        self.notices.say(match scope {
-            None => "The view of this folder is not kept",
-            Some(SaveScope::ThisFolder) => "This folder keeps its view",
-            Some(SaveScope::Subfolders) => "This folder and all below it keep this view",
-        });
         self.keep_saved();
     }
 

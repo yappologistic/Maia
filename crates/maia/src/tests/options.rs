@@ -5,6 +5,7 @@ use maia_config::settings::{NewTabShows, Startup};
 use maia_config::{Command, Settings};
 use maia_desktop::update::State;
 
+use super::command_bar::{WIDE, styled};
 use super::{FRAME, Stage};
 use crate::options::{Options, Part};
 
@@ -453,4 +454,54 @@ fn letters_go_to_the_search_after_a_press_of_the_pointer_too() {
     stage.click(&folder);
     stage.write("lamp");
     assert_eq!(focused(&stage), "code/field");
+}
+
+/// Whether anything with a key that begins like this is drawn.
+fn has(stage: &Stage, start: &str) -> bool {
+    let elements = stage.window.elements();
+    let mut keys = elements.iter().filter_map(|el| el.key.as_ref());
+    keys.any(|key| key.starts_with(start))
+}
+
+#[test]
+fn in_the_manner_of_windows_options_are_a_page() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    stage.run(Command::Options);
+    let page = stage.rect("options");
+    let zoom = stage.app().zoom();
+    let whole = [0.0, 0.0, WIDE.0 / zoom, WIDE.1 / zoom];
+    let off = page
+        .iter()
+        .zip(whole)
+        .map(|(is, wanted)| (is - wanted).abs());
+    assert!(off.fold(0.0, f32::max) < 0.1, "{page:?}");
+    // A press beside the cards is no press beside a dialog.
+    stage.double_click((WIDE.0 - 6.0, WIDE.1 - 6.0));
+    stage.rest();
+    assert!(stage.app().dialog_ref::<Options>().is_some());
+    stage.click("options/close");
+    stage.rest();
+    assert!(stage.app().dialog_ref::<Options>().is_none());
+    assert!(!has(&stage, "options"));
+}
+
+#[test]
+fn the_page_of_options_stays_in_sight_under_what_is_opened_from_it() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    stage.run(Command::Options);
+    stage.write("duplicate tab");
+    let rows = stage.labels("button");
+    let row = rows.iter().find(|row| row.starts_with("Duplicate Tab:"));
+    let row = row.unwrap().clone();
+    press(&mut stage, "button", &row);
+    assert!(stage.shows("Press the new keys"));
+    assert!(has(&stage, "options/close"));
+    // It is only seen: a press on its way back closes what is over it, as any press beside that.
+    let (x, y) = stage.at("options/close");
+    stage.window.pointer_move(x, y);
+    stage.window.pointer_down(x, y);
+    stage.window.pointer_up(x, y);
+    stage.rest();
+    let is_open = stage.app().over.dialog.as_ref();
+    assert!(is_open.is_some_and(|open| (open.as_ref() as &dyn std::any::Any).is::<Options>()));
 }

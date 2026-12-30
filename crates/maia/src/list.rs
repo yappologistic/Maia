@@ -4,6 +4,7 @@
 pub mod band;
 mod bars;
 pub mod boxes;
+mod cards;
 mod cells;
 mod details;
 mod flow;
@@ -130,7 +131,7 @@ pub fn lay(tab: &Tab, look: &Look, room: [f32; 2]) -> Laid {
     let view = &tab.view;
     match tab.mode() {
         Mode::Names => names::lay(view, look, room),
-        Mode::Tiles(size) => tiles::lay(view, look, size, room),
+        Mode::Tiles(size) => tiles::lay(tab, look, size, room),
         Mode::Details | Mode::Tree | Mode::Columns | Mode::Stack => details::lay(view, look),
     }
 }

@@ -3,8 +3,8 @@
 use maia_base::can;
 use maia_config::Command;
 use maia_config::settings::{Settings, ThumbMode};
-use maia_theme::Theme;
-use maia_ui::{Button, Segments, icons, line, style, switch, words};
+use maia_theme::{OF_WINDOWS, Theme};
+use maia_ui::{Button, Look, Segments, icons, line, style, switch, words};
 use rune::{El, Icon, Tx};
 
 use super::drawn::{Card, ROWS, choices, listed, mark, rows};
@@ -204,15 +204,21 @@ fn tile(app: &App, version: Option<&str>) -> El {
 /// Themes to begin with: the plain ones, and a few that look like nothing else.
 const THEMES: [&str; 6] = ["Day", "Night", "Graphite", "TokyoNight", "Mocha", "Paper"];
 
-/// The one on the card `at`.
-fn theme(at: usize) -> Option<&'static Theme> {
-    THEMES.get(at).map(|id| maia_theme::by_id(id))
+/// The one on the card `at`. In the manner of Windows its own two are the plain ones.
+fn theme(look: &Look, at: usize) -> Option<&'static Theme> {
+    let id = match at {
+        0 if look.is_windows() => OF_WINDOWS.0,
+        1 if look.is_windows() => OF_WINDOWS.1,
+        _ => THEMES.get(at)?,
+    };
+    Some(maia_theme::by_id(id))
 }
 
 fn themes(it: &Scene<'_>) -> El {
     let app = it.app;
     let kept = app.theme().id;
-    let cards = (0..THEMES.len()).filter_map(theme).map(|theme| {
+    let cards = (0..THEMES.len()).filter_map(|at| theme(&app.look, at));
+    let cards = cards.map(|theme| {
         // Within the line around the card, which says which one is chosen.
         let picture = sample(&app.look, theme).w_full().h(112.0);
         Card {
@@ -229,11 +235,14 @@ fn themes(it: &Scene<'_>) -> El {
         it.room[0],
         cards.collect(),
         |app, at| {
-            if let Some(theme) = theme(at) {
+            if let Some(theme) = theme(&app.look, at) {
                 app.keep_theme(theme);
             }
         },
-        Some(|app, at| app.try_theme(at.and_then(theme))),
+        Some(|app, at| {
+            let theme = at.and_then(|at| theme(&app.look, at));
+            app.try_theme(theme);
+        }),
     );
     let follow = said(
         app,
@@ -242,7 +251,11 @@ fn themes(it: &Scene<'_>) -> El {
         app.settings.follow_system_theme,
         |settings, on| settings.follow_system_theme = on,
     );
-    rune::col().w_full().gap(16.0).child(cards).child(follow)
+    rune::col()
+        .w_full()
+        .gap(16.0)
+        .child(cards)
+        .child(alone(&app.look, follow))
 }
 
 /// Sizes of text and the room between rows that go together.
@@ -282,7 +295,11 @@ fn sizes(it: &Scene<'_>) -> El {
         app.settings.animations,
         |settings, on| settings.animations = on,
     );
-    rune::col().w_full().gap(16.0).child(cards).child(moves)
+    rune::col()
+        .w_full()
+        .gap(16.0)
+        .child(cards)
+        .child(alone(&app.look, moves))
 }
 
 fn clicks(it: &Scene<'_>) -> El {
@@ -321,6 +338,11 @@ fn clicks(it: &Scene<'_>) -> El {
         )
     } else {
         rune::el().h(SAID)
+    };
+    let only = if one || !app.look.is_windows() {
+        alone(&app.look, only)
+    } else {
+        only
     };
     rune::col().w_full().gap(16.0).child(cards).child(only)
 }
@@ -375,7 +397,7 @@ fn seen(it: &Scene<'_>) -> El {
         .gap(8.0)
         .child(line(
             "Small pictures in lists",
-            style::LABEL,
+            look.label(),
             look.colors.ink,
         ))
         .child(where_to);
@@ -441,7 +463,7 @@ fn also(it: &Scene<'_>) -> El {
             .shrink()
             .min_w(0.0)
             .gap(1.0)
-            .child(line(name, style::LABEL, look.colors.ink))
+            .child(line(name, look.label(), look.colors.ink))
             .child(words(about, style::TEXT, look.colors.quiet));
         card(app, icon, text)
     });
@@ -458,18 +480,38 @@ fn also(it: &Scene<'_>) -> El {
         .child(rune::row().pt(4.0).child(all))
 }
 
+/// `row`, a switch below a choice: a card of its own in the manner of Windows.
+fn alone(look: &Look, row: El) -> El {
+    if look.is_windows() {
+        on_ground(look, row).h(look.seen(64.0)).px(16.0)
+    } else {
+        row
+    }
+}
+
+/// `el` as a card.
+fn on_ground(look: &Look, el: El) -> El {
+    let c = &look.colors;
+    el.radius(look.corner(style::CONTROL))
+        .fill(c.raised)
+        .border(look.hair(), c.line)
+}
+
 /// Something that stands by itself on the page, with a sign before it.
 fn card(app: &App, icon: &'static Icon, of: El) -> El {
     let look = &app.look;
-    rune::row()
+    let card = rune::row()
         .w_full()
         .gap(16.0)
         .items_center()
         .child(badge(app, icon))
         .child(of.grow(1.0))
         .px(16.0)
-        .py(12.0)
-        .radius(look.corner(style::MENU))
+        .py(12.0);
+    if look.is_windows() {
+        return on_ground(look, card);
+    }
+    card.radius(look.corner(style::MENU))
         .border(1.0, look.colors.line)
 }
 
@@ -516,7 +558,7 @@ fn row(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(line(name, style::LABEL, c.ink).a11y_hidden())
+        .child(line(name, look.label(), c.ink).a11y_hidden())
         .child(words(about, style::META, c.quiet));
     let turn = switch(
         look,

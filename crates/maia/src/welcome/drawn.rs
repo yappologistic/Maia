@@ -55,10 +55,17 @@ impl Card {
             .focus_selected(self.is_chosen)
             .radius(look.corner(style::MENU))
             .border(edge, line_color);
+        // Cards of Windows have a ground of their own and small corners.
+        let card = if look.is_windows() {
+            card.radius(look.corner(style::CONTROL))
+        } else {
+            card
+        };
         let about = has_more.then(|| line(self.about, style::META, c.quiet));
         let words = rune::col().w_full().px(12.0).py(8.0);
-        let words = words.child(line(self.name, style::LABEL, c.ink));
-        look.answers(card, None)
+        let words = words.child(line(self.name, look.label(), c.ink));
+        let ground = look.is_windows().then_some(c.raised);
+        look.answers(card, ground)
             .child(self.picture.w_full().a11y_hidden())
             .child(words.children(about))
     }

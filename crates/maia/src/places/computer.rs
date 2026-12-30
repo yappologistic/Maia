@@ -2,15 +2,17 @@
 
 use std::path::Path;
 
+use maia_base::say;
 use maia_base::work::lock;
 use maia_fs::facts::Room;
 use maia_fs::listing::{About, Batch, Builder};
-use maia_fs::look::Column;
+use maia_fs::look::{Column, SaveScope, ViewSettings};
 use maia_ui::{Look, drive_sign, line, meter, spinner, style};
 use rune::{Color, El};
 
 use super::volumes::Volume;
 use crate::app::App;
+use crate::list::STOPS;
 use crate::panel::Panel;
 use crate::place;
 use crate::tab::Tab;
@@ -18,6 +20,11 @@ use crate::tab::Tab;
 /// From these shares on a drive is nearly full, and full.
 const NEARLY: f32 = 0.8;
 const FULL: f32 = 0.95;
+/// The share from which Windows shows one as full. It has no step before that.
+const RED: f32 = 0.9;
+
+/// The size of the cards that drives are shown as.
+const CARDS: f32 = STOPS[3];
 
 /// How full a drive of `total` bytes is with `free` of them left: in `fine` as long as there is
 /// room, and then in the colours of what to mind. None for one that says nothing.
@@ -26,12 +33,27 @@ pub fn room_meter(look: &Look, [total, free]: [u64; 2], fine: Color) -> Option<E
         return None;
     }
     let used = (total.saturating_sub(free) as f64 / total as f64) as f32;
-    let color = match used {
-        FULL.. => look.colors.danger,
-        NEARLY.. => look.colors.warn,
+    Some(meter(look, used, ink(look, used, fine)))
+}
+
+/// The colour of the bar of a drive of which the share `used` is taken.
+fn ink(look: &Look, used: f32, fine: Color) -> Color {
+    let c = &look.colors;
+    match used {
+        RED.. if look.is_windows() => c.danger,
+        _ if look.is_windows() => fine,
+        FULL.. => c.danger,
+        NEARLY.. => c.warn,
         _ => fine,
-    };
-    Some(meter(look, used, color))
+    }
+}
+
+/// The view `now` with drives as cards.
+pub fn as_cards(now: &ViewSettings) -> ViewSettings {
+    ViewSettings {
+        zoom: CARDS,
+        ..now.clone()
+    }
 }
 
 impl App {
@@ -150,6 +172,58 @@ impl App {
         Some(row.children(bar))
     }
 
+    /// How full the item `id` is when that is a drive, as a bar and in words, for its card.
+    pub fn fullness_of_drive(&self, tab: &Tab, id: u32) -> (Option<El>, String) {
+        let Some(volume) = self.volume_of(tab, id) else {
+            return (None, String::new());
+        };
+        let look = &self.look;
+        let Some(room) = volume.room else {
+            return (None, volume.about());
+        };
+        let [total, free] = room.map(say::size);
+        let bar = room_meter(look, room, look.colors.accent);
+        (bar, format!("{free} free of {total}"))
+    }
+
+    /// The view of the page of the drives where none is kept for it: cards, in the manner of
+    /// Windows. `now` is the view of the tab.
+    pub fn view_of_drives(&self, path: &Path, now: &ViewSettings) -> Option<ViewSettings> {
+        let are_cards = self.look.is_windows() && place::is_computer(path);
+        are_cards.then(|| as_cards(now))
+    }
+
+    /// Remembers how somebody wants to see the page of the drives, in the manner of Windows: it
+    /// begins as [`view_of_drives`](Self::view_of_drives) says, and is not to do so again once it
+    /// was changed by hand. Asked with every frame.
+    pub fn poll_view_of_drives(&mut self) {
+        let tab = self.tab();
+        if !self.look.is_windows() || !place::is_computer(&tab.path) {
+            return;
+        }
+        let known = match tab.scope {
+            None => tab.lent().map(as_cards),
+            Some(SaveScope::ThisFolder) => {
+                let kept = self.saved.saved_view_for(&tab.path);
+                kept.map(|(view, _)| view)
+            }
+            Some(SaveScope::Subfolders) => None,
+        };
+        let now = &tab.settings;
+        // Columns and the stack come along from the folder before, and nobody chose them here.
+        let is_other = known.is_some_and(|known| {
+            let known = ViewSettings {
+                column_view: now.column_view,
+                stack_view: now.stack_view,
+                ..known
+            };
+            known != *now
+        });
+        if is_other {
+            self.view_is_for(Some(SaveScope::ThisFolder));
+        }
+    }
+
     /// Whether the item `id` is a drive that is not mounted.
     pub fn is_away(&self, tab: &Tab, id: u32) -> bool {
         self.volume_of(tab, id)
@@ -170,4 +244,21 @@ fn listed(volumes: &[Volume]) -> Batch {
         );
     }
     builder.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_ui::Style;
+
+    use super::*;
+
+    #[test]
+    fn in_the_manner_of_windows_only_a_full_drive_has_another_colour() {
+        let mut look = Look::new(maia_theme::by_id("Day").colors());
+        let c = look.colors;
+        let inks = |look: &Look| [0.5, 0.85, 0.92, 0.99].map(|used| ink(look, used, c.accent));
+        assert_eq!(inks(&look), [c.accent, c.warn, c.warn, c.danger]);
+        look.style = Style::Windows;
+        assert_eq!(inks(&look), [c.accent, c.accent, c.danger, c.danger]);
+    }
 }

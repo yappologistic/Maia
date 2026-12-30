@@ -7,7 +7,7 @@ use crate::show::line;
 use crate::style;
 
 /// How wide a rail is with names and with signs only.
-const RAIL: [f32; 2] = [168.0, 48.0];
+pub const RAIL: [f32; 2] = [168.0, 48.0];
 
 /// One part in a rail.
 pub struct Part {
@@ -39,8 +39,12 @@ impl Part {
         let row = rune::row()
             .key(self.key)
             .w_full()
-            .h(30.0)
-            .px(8.0)
+            .h(if look.is_windows() {
+                look.seen(36.0)
+            } else {
+                30.0
+            })
+            .px(if look.is_windows() { 10.0 } else { 8.0 })
             .gap(9.0)
             .items_center()
             .role("tab")
@@ -61,13 +65,12 @@ impl Part {
     }
 }
 
-/// The rail that `parts` are in. Tab goes to the one that is shown and then past the rail; the
+/// The rail that `parts` are in, `wide` points wide. Tab goes to the one that is shown and then past the rail; the
 /// arrows go from part to part.
-pub fn rail(look: &Look, key: &str, label: &str, wide: bool, parts: Vec<El>) -> El {
-    let [with, without] = RAIL;
+pub fn rail(look: &Look, key: &str, label: &str, wide: f32, parts: Vec<El>) -> El {
     let parts = rune::col()
         .key(key.to_owned())
-        .w(if wide { with } else { without })
+        .w(wide)
         .h_full()
         .padding(8.0)
         .gap(2.0)

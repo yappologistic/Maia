@@ -101,17 +101,35 @@ pub(super) fn ring(look: &Look, panel: &Panel) -> Option<El> {
         }
         from = to;
     }
-    let mut words = shares.iter().take(NAMED).copied().map(said);
+    let names: Vec<String> = shares.iter().take(NAMED).copied().map(said).collect();
     let ring = rune::el()
         .key("kinds")
         .size(SIDE, SIDE)
         .shape(shape)
         .role("img")
-        .label(words.clone().collect::<Vec<_>>().join(", "));
-    Some(match words.next().filter(|_| look.tooltips) {
-        Some(first) => words.fold(ring.help(first), El::help_row).help_above(),
-        None => ring,
-    })
+        .label(names.join(", "));
+    Some(helped(look, ring, names))
+}
+
+/// `words` about what the tab in front of `panel` lists, which say its kinds when they are pointed
+/// at: for a foot without the ring.
+pub(super) fn told(look: &Look, panel: &Panel, words: El) -> El {
+    let tab = panel.tab();
+    if crate::place::is_drawn(&tab.path) || tab.view.items.is_empty() {
+        return words;
+    }
+    let shares = panel.kinds.of(tab);
+    let names = shares.iter().take(NAMED).copied().map(said);
+    helped(look, words, names.collect())
+}
+
+/// `el`, which says each of `names` in a line of its own when it is pointed at.
+fn helped(look: &Look, el: El, names: Vec<String>) -> El {
+    let mut names = names.into_iter();
+    match names.next().filter(|_| look.tooltips) {
+        Some(first) => names.fold(el.help(first), El::help_row).help_above(),
+        None => el,
+    }
 }
 
 /// A ring as much of which is in the accent as `share` says, for work that goes on.

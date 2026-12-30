@@ -43,7 +43,7 @@ pub fn title(app: &App, cx: &mut Cx<App>, frame: &Frame) -> El {
         cx.set_titlebar(titlebar().controls(false));
     }
     cx.titlebar_height(style::BAR * app.zoom());
-    cx.caption_color(look.colors.ink);
+    cx.caption_color(app.title_ink());
     let insets = cx.chrome_insets();
     // Apart from the window's own buttons where they are on this side.
     let start = insets.leading + style::GAP;

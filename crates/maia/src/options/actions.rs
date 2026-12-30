@@ -376,7 +376,7 @@ fn written(look: &Look, field: Field, edit: &TextEdit) -> El {
     rune::col()
         .w_full()
         .gap(5.0)
-        .child(line(field.title(), style::LABEL, c.ink).a11y_hidden())
+        .child(line(field.title(), look.label(), c.ink).a11y_hidden())
         .child(input)
         .children(about)
 }

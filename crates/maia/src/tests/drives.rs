@@ -5,13 +5,17 @@ use std::path::Path;
 
 use maia_base::can;
 use maia_config::Command;
+use maia_desktop::appearance::Scheme;
 use maia_fs::look::{GroupBy, SortKey};
 use rune::PointerButton;
 
 use super::Stage;
 use crate::app::App;
+use crate::list::Mode;
 use crate::place;
 use crate::scenes::made_up;
+use crate::scenes::manner::put_on;
+use crate::tab::Moment;
 
 /// What udisks answers here: it writes down what it was asked, and `lsblk` says it is so.
 const UDISKS: &str = r#"D=$(dirname "$0"); S="$D/../home/"Mounted/stick; echo "$*" >> "$D/asked"
@@ -450,4 +454,57 @@ fn a_drive_at_a_place_everyone_has_stands_in_the_sidebar_once() {
     // The page of drives has it.
     stage.run(Command::Computer);
     assert_eq!(stage.names(), ["home", "System"]);
+}
+
+fn to_drives(stage: &mut Stage) {
+    let id = stage.app().panels.active();
+    stage.app().go(id, Moment::new(place::COMPUTER.into()));
+    stage.rest();
+}
+
+/// The page of the drives in the manner of Windows.
+fn as_cards() -> Stage {
+    let mut stage = stage();
+    put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
+    stage.go("");
+    to_drives(&mut stage);
+    stage
+}
+
+#[test]
+fn in_the_manner_of_windows_drives_are_cards_with_their_room() {
+    let mut stage = as_cards();
+    let has_columns = |stage: &mut Stage| stage.app().tab().mode() == Mode::Details;
+    assert!(!has_columns(&mut stage));
+    assert!(stage.shows("1.0 GB free of 30.0 GB"));
+    let card = stage.rect(&stage.item("Trip to Norway"));
+    assert!(card[2] > card[3] * 2.0, "{card:?}");
+    // Other folders are as they were.
+    stage.go("");
+    assert!(has_columns(&mut stage));
+}
+
+#[test]
+fn who_wants_the_drives_otherwise_keeps_them_so() {
+    let mut stage = as_cards();
+    assert!(stage.app().tab().scope.is_none());
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    stage.rest();
+    stage.go("");
+    to_drives(&mut stage);
+    assert_eq!(stage.app().tab().settings.sort, SortKey::Usage);
+    assert!(stage.shows("1.0 GB free of 30.0 GB"));
+    stage.app().set_zoom(0.0);
+    stage.rest();
+    stage.go("");
+    to_drives(&mut stage);
+    assert_eq!(stage.app().tab().mode(), Mode::Details);
+}
+
+#[test]
+fn the_view_of_the_drives_is_not_that_of_the_next_window() {
+    let mut stage = as_cards();
+    let zoom = stage.app().tab().settings.zoom;
+    let left = stage.app().tab().own_view().zoom;
+    assert!(zoom > left, "{zoom} {left}");
 }
