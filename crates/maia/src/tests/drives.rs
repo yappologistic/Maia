@@ -508,3 +508,22 @@ fn the_view_of_the_drives_is_not_that_of_the_next_window() {
     let left = stage.app().tab().own_view().zoom;
     assert!(zoom > left, "{zoom} {left}");
 }
+
+/// It says in words that it is not mounted, and those must be read.
+#[test]
+fn a_drive_that_is_not_mounted_is_not_faint_with_the_strongest_contrast() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    let faint = |stage: &mut Stage| {
+        let app = stage.app();
+        let tab = app.tab();
+        let all = tab.view.items.iter();
+        all.filter(|id| app.is_cut(tab, **id)).count()
+    };
+    assert_eq!(faint(&mut stage), 2);
+    let strong = maia_theme::by_id("HighContrastLight").colors();
+    std::rc::Rc::make_mut(&mut stage.app().look).colors = strong;
+    assert_eq!(faint(&mut stage), 0);
+}

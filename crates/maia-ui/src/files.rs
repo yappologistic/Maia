@@ -151,7 +151,9 @@ pub fn drive_sign(look: &Look, size: f32, sign: &'static Icon) -> El {
         return rune::icon(sign, size).color(c.quiet);
     }
     let layer = |icon, color| layer(icon, size, color);
-    let [top, front] = if c.dark {
+    // In the manner of Windows it stands on cards. Those that are chosen are as dark in the light
+    // as its top is otherwise.
+    let [top, front] = if c.dark || look.is_windows() {
         [c.sheet.mix(c.ink, 0.3), c.sheet.mix(c.ink, 0.42)]
     } else {
         [c.sheet.mix(c.ink, 0.17), c.sheet.mix(c.ink, 0.3)]

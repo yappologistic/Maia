@@ -168,9 +168,10 @@ impl App {
     }
 
     /// Whether the item is not quite there: it was cut and waits to be pasted, or it is a drive
-    /// that is not mounted.
+    /// that is not mounted. That one says so in words, which have to be read where the strongest
+    /// contrast is wanted.
     pub fn is_cut(&self, tab: &Tab, id: u32) -> bool {
-        self.is_away(tab, id)
+        !self.look.colors.strong && self.is_away(tab, id)
             || !self.underway.cut.is_empty()
                 && tab
                     .path_of(id)

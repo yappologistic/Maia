@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use maia_base::say;
 
 pub use self::rules::{Rules, TAG_WORDS};
-use super::problem::{Problem, Taken, problems};
+use super::problem::{Problem, Seen, Taken, problems};
 use super::text::Text;
 use crate::music::Tags;
 
@@ -43,6 +43,7 @@ pub struct Batch {
     tags: Option<Vec<Option<Tags>>>,
     /// What is wrong with the expression.
     wrong: Option<String>,
+    seen: Seen,
 }
 
 impl Batch {
@@ -59,6 +60,7 @@ impl Batch {
             rules: Rules::default(),
             tags: None,
             wrong: None,
+            seen: Seen::default(),
         }
     }
 
@@ -114,7 +116,7 @@ impl Batch {
             row.name = old.name(&maker.name(&old.text, row.folder, index, tags));
         }
         let plan = self.rows.iter().map(|row| (&*row.path, row.name.clone()));
-        let found = problems(&plan.collect::<Vec<_>>(), taken);
+        let found = problems(&plan.collect::<Vec<_>>(), taken, &mut self.seen);
         for (row, problem) in self.rows.iter_mut().zip(found) {
             row.problem = problem;
         }
