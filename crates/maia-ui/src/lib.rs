@@ -38,6 +38,6 @@ pub use rail::{Part, RAIL, rail};
 pub use shape::Style;
 pub use show::{
     badge, chevron, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter,
-    mono, notice, spinner, words,
+    mono, notice, progress, spinner, words,
 };
 pub use slider::Slider;

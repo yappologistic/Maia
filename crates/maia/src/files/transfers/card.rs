@@ -1,7 +1,7 @@
 //! How one job is drawn in the panel of all jobs.
 
 use maia_ops::{Clash, Conflict, Job, Phase};
-use maia_ui::{Button, IconButton, Kind, Look, icons, line, meter, style, words};
+use maia_ui::{Button, IconButton, Kind, Look, icons, line, progress, style, words};
 use rune::{Color, Cursor, Drag, El, Phase as Press, TextStyle, Tx};
 
 use super::super::common::GONE_FOR_GOOD;
@@ -70,7 +70,7 @@ pub fn working(app: &App, job: &Job, marked: bool) -> El {
             .child(pause_button(look, id, paused))
             .child(cancel(look, id)),
     )
-    .child(meter(look, now.part(), color).a11y_hidden())
+    .child(progress(look, now.part(), color).a11y_hidden())
     .child(facts(look, pace, amount).mt(2.0))
     .children(more)
     .children(question)
@@ -87,8 +87,8 @@ fn facts(look: &Look, left: String, right: String) -> El {
     rune::row()
         .w_full()
         .gap(12.0)
-        .child(flowing(left, style::META, ink))
-        .child(line(right, style::META, ink))
+        .child(flowing(left, look.caption(), ink))
+        .child(line(right, look.caption(), ink))
 }
 
 fn pause_button(look: &Look, id: u64, paused: bool) -> El {
