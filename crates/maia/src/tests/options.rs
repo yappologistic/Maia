@@ -486,6 +486,21 @@ fn in_the_manner_of_windows_options_are_a_page() {
 }
 
 #[test]
+fn the_page_of_options_stays_in_sight_under_two_dialogs() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    stage.run(Command::Options);
+    for title in ["One?", "Another?"] {
+        let ask = crate::ask::Ask::new(&maia_ui::icons::WRENCH, title, "");
+        stage.app().show_over(ask);
+        stage.rest();
+        assert!(
+            stage.shows(title) && has(&stage, "options/close"),
+            "{title}"
+        );
+    }
+}
+
+#[test]
 fn the_page_of_options_stays_in_sight_under_what_is_opened_from_it() {
     let mut stage = styled(WIDE, &["a.txt"]);
     stage.run(Command::Options);

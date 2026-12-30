@@ -135,11 +135,11 @@ impl App {
         drawn.find_map(|dialog| (dialog as &dyn Any).downcast_ref())
     }
 
-    /// The page that the dialog that is open was opened from.
+    /// The page that the dialog that is open was opened from, over whatever dialogs in between.
     pub fn page_beneath(&self) -> Option<&dyn Dialog> {
         self.over.dialog.as_ref()?;
-        let under = self.over.beneath.all.last()?.as_ref();
-        under.is_page(&self.look).then_some(under)
+        let mut under = self.over.beneath.all.iter().rev().map(AsRef::as_ref);
+        under.find(|under| under.is_page(&self.look))
     }
 
     /// What is typed in a field of the dialog that is open. A field that is on its way out still
