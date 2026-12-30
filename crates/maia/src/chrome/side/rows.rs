@@ -250,7 +250,13 @@ fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
 /// How full a drive is, as a bar and in words.
 fn fullness(look: &Look, volume: &Volume, wide: f32) -> Option<El> {
     let room = volume.room?;
-    let bar = room_meter(look, room, look.colors.accent)?;
+    // Beside so many rows of places it is quiet until a drive is full.
+    let (fine, high) = if look.is_windows() {
+        (look.colors.faint, 3.0)
+    } else {
+        (look.colors.accent, 4.0)
+    };
+    let bar = room_meter(look, room, fine)?.h(high);
     let [_, free] = room.map(say::size);
     let free = if wide < WORDY {
         free
@@ -325,7 +331,12 @@ fn ink(look: &Look, here: bool) -> Color {
 }
 
 fn small(look: &Look, words: String) -> El {
-    line(words, style::SMALL, look.colors.quiet)
+    let font = if look.is_windows() {
+        look.caption()
+    } else {
+        style::SMALL
+    };
+    line(words, font, look.colors.quiet)
 }
 
 /// Something is done with it.

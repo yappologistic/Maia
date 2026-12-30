@@ -191,11 +191,7 @@ fn section(app: &App, part: &Part<'_>) -> El {
         .role("button")
         .expanded(open)
         .label(part.name)
-        .child(if look.is_windows() {
-            line(part.name, style::SECTION, c.ink)
-        } else {
-            line(part.name, style::HEAD, c.quiet)
-        })
+        .child(line(part.name, style::HEAD, c.quiet))
         .child(
             rune::icon(chevron(open), 12.0)
                 .color(c.faint)
