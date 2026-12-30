@@ -112,6 +112,21 @@ mod tests {
         }
     }
 
+    /// Without lines to help: what lies on what is seen by its ground alone.
+    #[test]
+    fn the_layers_can_be_told_apart() {
+        for theme in pair() {
+            let c = theme.colors();
+            for (what, one, other) in [
+                ("the list on the window", c.sheet, c.desk),
+                ("a dialog on its buttons", c.raised, c.desk),
+            ] {
+                let got = contrast(one, other);
+                assert!(got >= 1.1, "{}: {what} has {got:.3}", theme.id);
+            }
+        }
+    }
+
     #[test]
     fn the_accent_is_the_one_that_was_chosen() {
         for theme in pair() {

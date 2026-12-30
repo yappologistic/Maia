@@ -35,7 +35,7 @@ const DESKTOP: [u32; 2] = [0x1a73a8, 0x74c0ee];
 const DOWNLOADS: [u32; 2] = [0x127a72, 0x5ec8bc];
 /// Those of what is of one kind are nearly those of its files, and a little stronger: they are seen
 /// on what is behind the window too.
-const DOCUMENTS: [u32; 2] = [0x2f6bd8, 0x8fb8fa];
+const DOCUMENTS: [u32; 2] = [0x2a66d2, 0x8fb8fa];
 const VIDEOS: [u32; 2] = [0x8a4bd0, 0xc3a5f4];
 const MUSIC: [u32; 2] = [0xb03470, 0xf49cc2];
 const PICTURES: [u32; 2] = [0x1a7a4a, 0x62c894];
