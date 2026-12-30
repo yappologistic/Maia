@@ -183,6 +183,34 @@ impl Look {
             .transition_motion(moving(), moving())
     }
 
+    /// `el`, the mark at the one that is chosen among the parts of `whole`: from the one that was
+    /// it goes to the next.
+    pub fn follows(&self, el: El, whole: &str) -> El {
+        if !self.smooth {
+            return el;
+        }
+        // With a key, or the sign beside it is taken for the one that was there before.
+        el.key("mark")
+            .animated_changes()
+            .transition(Transition::none())
+            .matched(format!("mark/{whole}"))
+            .matched_in_place()
+            .matched_motion(opening())
+    }
+
+    /// `el`, a small part of something that is pressed, which goes from one side of it to the
+    /// other.
+    pub(crate) fn turns(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        // Among lines that come and go what is in one stands still without `animate_layout`.
+        el.animated_changes()
+            .animate_layout()
+            .frame_motion(opening())
+            .transition(Transition::none())
+    }
+
     /// `el`, one of a few cards that nobody asked for: it comes `from` there once and fades when
     /// it goes, and the others make room for it and close up after it.
     pub fn comes_by_itself(&self, el: El, from: Whence) -> El {

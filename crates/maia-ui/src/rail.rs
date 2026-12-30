@@ -51,9 +51,11 @@ impl Part {
             .a11y_selected(self.on)
             .focus_selected(self.on)
             .radius(look.corner(style::CONTROL));
+        let mark = look.accent_bar().filter(|_| self.on);
+        let mark = mark.map(|mark| look.follows(mark, "rail"));
         let row = look
             .answers(row, self.on.then_some(look.chosen()))
-            .children(look.accent_bar().filter(|_| self.on))
+            .children(mark)
             .child(sign);
         if !wide {
             return look.told(row.justify_center(), &self.name, &[]);

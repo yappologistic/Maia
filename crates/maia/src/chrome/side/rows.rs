@@ -107,6 +107,8 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         inks.name = c.quiet;
     }
     let words = named(look, spot, inks, here, dress.end).children(dress.second);
+    let mark = look.accent_bar().filter(|_| here);
+    let mark = mark.map(|mark| look.follows(mark, "side"));
     let mut row = rune::row()
         .key(spot.key.clone())
         .h((high * look.room).round())
@@ -118,7 +120,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         .hover_group()
         .role("link")
         .label(spot.name.clone())
-        .children(look.accent_bar().filter(|_| here))
+        .children(mark)
         .child(dress.sign)
         .child(words);
     if here {

@@ -628,8 +628,9 @@ impl App {
         if let Some(due) = due {
             tx.wake_after_key(LISTS, due);
         }
-        if new {
-            // A list is there or it is not: rows do not fly in.
+        if new && !self.look.smooth {
+            // A list is there or it is not: rows do not fly in. Where parts of the window glide,
+            // the lists are told so by themselves.
             tx.instant();
         }
         changed |= self.poll_pictures(tx.scale());
