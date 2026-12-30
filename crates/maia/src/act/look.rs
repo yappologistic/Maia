@@ -261,6 +261,7 @@ impl App {
     }
 
     /// Keeps the view as it is for the folder in front and whatever `scope` says, or forgets it.
+    /// The page of the drives then has the one it begins with, which is nobody's elsewhere.
     fn keep_view(&mut self, scope: Option<SaveScope>) {
         self.view_is_for(scope);
         self.notices.say(match scope {
@@ -272,8 +273,13 @@ impl App {
 
     /// The same without a word.
     pub fn view_is_for(&mut self, scope: Option<SaveScope>) {
+        let tab = self.tab();
+        let first = self.view_of_drives(&tab.path, tab.view_elsewhere());
         let tab = self.panels.now_mut().tab_mut();
-        tab.view_is_kept(scope);
+        match first.filter(|_| scope.is_none()) {
+            Some(first) => tab.view_is_lent(first),
+            None => tab.view_is_kept(scope),
+        }
         let path = tab.path.clone();
         if let Some(scope) = scope {
             let view = tab.settings.clone();

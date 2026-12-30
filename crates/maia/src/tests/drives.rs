@@ -691,3 +691,34 @@ fn what_is_opened_beside_the_timeline_has_not_its_view() {
     stage.run(Command::Timeline);
     assert_eq!(stage.app().tab().settings.zoom, size);
 }
+
+/// The sort and the size of the view of the tab in front.
+fn view(stage: &mut Stage) -> (SortKey, f32) {
+    let view = &stage.app().tab().settings;
+    (view.sort, view.zoom)
+}
+
+#[test]
+fn drives_whose_view_is_kept_nowhere_are_cards_again_and_other_folders_as_before() {
+    for is_kept in [false, true] {
+        let mut stage = as_cards();
+        let cards = view(&mut stage);
+        stage.go("");
+        let folder = view(&mut stage);
+        assert_ne!(folder, cards);
+        to_drives(&mut stage);
+        if is_kept {
+            stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+            stage.app().set_zoom(0.0);
+            stage.rest();
+            assert!(!stage.app().saved.views.is_empty());
+        }
+        stage.run(Command::SavedView);
+        stage.click(&stage.called("menuitemcheckbox", "Nowhere"));
+        stage.rest();
+        assert!(stage.app().saved.views.is_empty(), "{is_kept}");
+        assert_eq!(view(&mut stage), cards, "{is_kept}");
+        stage.go("");
+        assert_eq!(view(&mut stage), folder, "{is_kept}");
+    }
+}

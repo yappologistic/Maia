@@ -118,6 +118,15 @@ impl Tab {
         self.scope = scope;
     }
 
+    /// The place lends it `view`, and keeps none for it.
+    pub fn view_is_lent(&mut self, view: ViewSettings) {
+        self.free.get_or_insert_with(|| self.settings.clone());
+        self.scope = None;
+        self.worn = Some(view.clone());
+        self.settings = view;
+        self.refresh();
+    }
+
     /// The view it has now is chosen for every place without one of its own.
     pub fn view_is_for_all(&mut self) {
         if let Some(free) = &mut self.free {
