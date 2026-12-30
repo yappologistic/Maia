@@ -209,7 +209,7 @@ impl App {
             )
         };
         let touched = laid.flow.touched(across, down.map(f64::from));
-        tab.choice.marks = band.before.in_tab(tab);
+        tab.choice.choose(band.before.in_tab(tab));
         let view = std::sync::Arc::clone(&tab.view);
         for places in touched {
             tab.choice.add(&view, places);
@@ -226,7 +226,7 @@ impl App {
             return;
         };
         if cancelled && band.begun {
-            tab.choice.marks = band.before.in_tab(tab);
+            tab.choice.choose(band.before.in_tab(tab));
         }
     }
 

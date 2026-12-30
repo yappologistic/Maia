@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use maia_config::Command;
 use maia_fs::kind::Kind;
+use maia_fs::marks::Marks;
 use maia_media::calendar::{Calendar, Date, Shot};
 use maia_ui::icons;
 use rune::{El, Icon, Key, KeyEvent, Tx};
@@ -112,6 +113,7 @@ impl Days {
         let mut ids = tab.listing.find(paths);
         ids.retain(|id| tab.view.has(*id));
         let first = ids.first().copied();
+        tab.choice.choose(Marks::new());
         tab.choice.put_back(ids, first);
         tab.glance = Some(Glance::Cursor);
         News::Some

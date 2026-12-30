@@ -11,7 +11,7 @@ use maia_fs::view::View;
 
 use crate::find::Inside;
 
-use super::{AT_ONCE, Choice, Glance, Moment, Reading, Tab};
+use super::{AT_ONCE, Glance, Moment, Reading, Tab};
 
 /// How long the list of the place before stays in sight at most. Most folders are read long before,
 /// and nothing flashes on the way; after it the files of one place would stand under the name of
@@ -138,7 +138,7 @@ impl Tab {
         self.reads += 1;
         if self.way.take().is_some() {
             self.trip.arrive();
-            self.choice = Choice::default();
+            self.choice.leave();
             self.choice.start_at_first(begins);
         }
     }

@@ -1,6 +1,7 @@
 //! A chosen file that is written anew.
 
 use super::*;
+use crate::tab::choice::{Reach, Step};
 
 /// The list can be read without the file and with it again before anybody hears that it was written:
 /// no other list comes then that could choose it.
@@ -8,11 +9,13 @@ use super::*;
 fn a_file_that_is_back_before_it_is_said_to_be_written_is_chosen() {
     let bench = Bench::new(&["a", "b"]);
     let (a, aside) = (bench.path("a"), bench.path(".aside"));
-    for (does, left) in [
-        ("nothing", vec!["a"]),
-        ("lets go of it", vec![]),
-        ("chooses another", vec!["b"]),
-        ("hides it", vec![]),
+    // What the next command is about then, and how many are chosen.
+    for (does, left, count) in [
+        ("nothing", vec!["a"], 1),
+        ("lets go of it", vec![], 0),
+        ("chooses another", vec!["b"], 1),
+        ("hides it", vec![], 0),
+        ("only goes to another", vec!["b"], 0),
     ] {
         let mut tab = bench.tab();
         tab.choose_path(&a);
@@ -27,6 +30,10 @@ fn a_file_that_is_back_before_it_is_said_to_be_written_is_chosen() {
         match does {
             "lets go of it" => tab.choice.clear(),
             "chooses another" => tab.choose_path(&bench.path("b")),
+            "only goes to another" => {
+                let view = Arc::clone(&tab.view);
+                assert!(tab.choice.go(&view, Step::Last, Reach::Keep));
+            }
             "hides it" => {
                 tab.set_filter("b");
                 bench.settle(&mut tab);
@@ -37,7 +44,7 @@ fn a_file_that_is_back_before_it_is_said_to_be_written_is_chosen() {
         tab.stays_chosen(&a, since);
         assert_eq!(chosen(&tab), left, "{does}");
         // What is hidden is not a target, but would be one again without the filter.
-        assert_eq!(tab.choice.marks.len(), left.len(), "{does}");
+        assert_eq!(tab.choice.marks.len(), count, "{does}");
     }
 }
 
@@ -45,7 +52,7 @@ fn a_file_that_is_back_before_it_is_said_to_be_written_is_chosen() {
 #[test]
 fn a_file_in_an_open_folder_that_is_back_is_chosen() {
     let bench = Bench::new(&["a/x", "a/y", "b"]);
-    let (x, aside) = (bench.path("a/x"), bench.path("a/.aside"));
+    let (x, aside) = (bench.path("a/x"), bench.path(".aside"));
     let mut tab = bench.tab();
     tab.settings.zoom = 0.1;
     tab.unfold(&bench.path("a"), true);

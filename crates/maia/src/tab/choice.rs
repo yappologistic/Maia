@@ -8,7 +8,7 @@ use maia_fs::view::View;
 /// The items chosen in a list, by their numbers in its listing.
 #[derive(Clone, Debug, Default)]
 pub struct Choice {
-    /// The ones that are chosen.
+    /// The ones that are chosen. To be changed only by what is here, which counts it.
     pub marks: Marks,
     /// Where the keyboard is.
     pub cursor: Option<u32>,
@@ -19,7 +19,9 @@ pub struct Choice {
     left: Option<u32>,
     /// Whether the keys begin at the first item, as in a folder that was just opened.
     at_first: bool,
-    /// How often the person chose or let go of something, whatever is chosen by now.
+    /// How often the person chose or let go of something, whatever is chosen by now. It never
+    /// goes back: with a number that was there before, something could be chosen again that the
+    /// person let go of, and the next command would be about it.
     acts: u64,
 }
 
@@ -103,8 +105,22 @@ impl Choice {
         };
     }
 
+    /// Nothing is chosen in another folder, and the keyboard was nowhere in it.
+    pub fn leave(&mut self) {
+        *self = Self {
+            acts: self.acts + 1,
+            ..Self::default()
+        };
+    }
+
+    /// The person has `marks` chosen, and nothing else.
+    pub fn choose(&mut self, marks: Marks) {
+        self.acts += 1;
+        self.marks = marks;
+    }
+
     /// Another number each time after the person chose or let go of something, also when the same
-    /// is chosen in the end.
+    /// is chosen in the end, or went on to something else with the keyboard alone.
     pub fn acts(&self) -> u64 {
         self.acts
     }
@@ -178,6 +194,7 @@ impl Choice {
             Reach::One => self.only(id),
             Reach::Run => self.run_to(view, id, false),
             Reach::Keep => {
+                self.acts += 1;
                 self.cursor = Some(id);
                 self.anchor = Some(id);
             }
@@ -200,6 +217,8 @@ impl Choice {
     /// Drops what is no longer listed: nothing may be deleted that cannot be seen.
     pub fn keep_listed(&mut self, view: &View) {
         if self.marks.iter().any(|id| !view.has(id)) {
+            // It is there, and the person hid it.
+            self.acts += 1;
             let mut marks = Marks::new();
             for id in self.marks.iter().filter(|id| view.has(*id)) {
                 marks.add(id);
