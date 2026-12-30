@@ -113,6 +113,13 @@ fn a_key_opens_nothing_that_is_not_shown_in_the_manner_of_windows() {
         assert_eq!(tab.open.contains(&inside.join("a")), into == inside);
     }
     stage.run(Command::ViewDetails);
+    // A command that is chosen by its name opens it, with the pointer too.
+    go(&mut stage);
+    stage.run(Command::Palette);
+    stage.write("open");
+    let row = stage.called("option", "Open");
+    stage.click(&row);
+    assert_eq!(stage.app().tab().path, inside.join("a"));
     // What is typed in the filter says by itself that keys are used.
     go(&mut stage);
     stage.app().tab_mut().set_filter("b");

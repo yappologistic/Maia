@@ -35,7 +35,7 @@ impl App {
             Command::Timeline => self.go_timeline(),
             Command::Refresh => self.refresh(id),
             Command::AddressBar => self.go_on_from_here(id),
-            Command::Activate if self.first_was_hidden() || self.pick_enter(tx) => {}
+            Command::Activate if self.pick_enter(tx) => {}
             Command::Activate => {
                 let tab = self.tab();
                 let mut targets = tab.meant();

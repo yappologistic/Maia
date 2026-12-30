@@ -48,7 +48,7 @@ pub fn button(app: &mut App, button: PointerButton, tx: &mut Tx) -> bool {
     let Some(chord) = keys::of_mouse(button, tx.mods()) else {
         return false;
     };
-    app.press_chord(chord, tx)
+    app.press_chord(chord, tx, false)
 }
 
 /// Whether `key` is one that goes from one thing to another. Others are pressed beside the pointer
@@ -176,12 +176,15 @@ impl App {
         if is_letter && !in_field && types {
             return self.typed(event, tx);
         }
-        self.press_chord(chord, tx) || !in_field && self.typed(event, tx)
+        self.press_chord(chord, tx, true) || !in_field && self.typed(event, tx)
     }
 
-    /// Does what `chord` means after the ones before it. False when that is nothing.
-    fn press_chord(&mut self, chord: Chord, tx: &mut Tx) -> bool {
+    /// Does what `chord` means after the ones before it, pressed on the keyboard when `by_key`.
+    /// False when that is nothing.
+    fn press_chord(&mut self, chord: Chord, tx: &mut Tx, by_key: bool) -> bool {
         match self.input.pressed.press(&self.keymap, chord, tx.clock()) {
+            // A command that is chosen by its name opens the first item at once.
+            Meaning::Run(Command::Activate) if by_key && self.first_was_hidden() => {}
             Meaning::Run(command) => self.run(command, tx),
             Meaning::Start => {}
             Meaning::Nothing => return false,
