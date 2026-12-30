@@ -12,9 +12,13 @@ use crate::job::Work;
 use crate::landing;
 use crate::place::{Place, folded, valid};
 
-/// Those from `start` on that wait for each other, as each wants the name of the next in `nexts`,
-/// and whether the last wants that of the first. None that were `looked_at` before.
-fn line_from(start: usize, nexts: &[Option<usize>], looked_at: &mut [bool]) -> (Vec<usize>, bool) {
+/// Those from `start` on that wait for each other, as each wants the name of the one that `next_of`
+/// says, and whether the last wants that of the first. None that were `looked_at` before.
+fn line_from(
+    start: usize,
+    mut next_of: impl FnMut(usize) -> Option<usize>,
+    looked_at: &mut [bool],
+) -> (Vec<usize>, bool) {
     let mut line = Vec::new();
     let mut next = Some(start);
     while let Some(index) = next {
@@ -27,11 +31,7 @@ fn line_from(start: usize, nexts: &[Option<usize>], looked_at: &mut [bool]) -> (
         }
         line.push(index);
         // One that wants its own name has nothing to do, which `one` sees.
-        next = nexts
-            .get(index)
-            .copied()
-            .flatten()
-            .filter(|&next| next != index);
+        next = next_of(index).filter(|&next| next != index);
     }
     (line, false)
 }
@@ -55,26 +55,32 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
         .map(|(index, (from, _))| (from.as_path(), index))
         .collect();
     let next = |target: &PathBuf| by_source.get(target.as_path()).copied();
-    let mut nexts: Vec<Option<usize>> = targets.iter().map(next).collect();
-    // On some disks "B" is the name of "b". On the others nothing is lost by waiting for that too,
-    // unless somebody wants the very name.
+    let nexts: Vec<Option<usize>> = targets.iter().map(next).collect();
     let alike = |path: &Path| Some((path.parent()?.to_owned(), folded(path.file_name()?)));
     let sources = plan.iter().enumerate();
     let by_alike: HashMap<_, usize> = sources
         .filter_map(|(index, (from, _))| Some((alike(from)?, index)))
         .collect();
     let mut wanted: HashSet<usize> = nexts.iter().copied().flatten().collect();
-    for (next, target) in nexts.iter_mut().zip(&targets) {
-        if next.is_none() {
-            let other = alike(target).and_then(|target| by_alike.get(&target).copied());
-            *next = other.filter(|&other| wanted.insert(other));
-        }
-    }
+    // On some disks "B" is the name of "b", on others that of another file: the disk is asked. Not
+    // before it is the turn of a name, as the folder may get its own name first.
+    let mut next_alike = |index: usize| {
+        let target = targets.get(index)?;
+        let other = *by_alike.get(&alike(target)?)?;
+        let (source, _) = plan.get(other)?;
+        let source = Place::new(source).ok()?;
+        let is_one = other != index && is_one_file(&source, &source.beside(target.file_name()?));
+        (is_one && wanted.insert(other)).then_some(other)
+    };
+    let mut next_of = |index: usize| {
+        let next = nexts.get(index).copied().flatten();
+        next.or_else(|| next_alike(index))
+    };
     let mut looked_at = vec![false; plan.len()];
     let mut done = vec![false; plan.len()];
     let mut missed: HashSet<&Path> = HashSet::new();
     for start in 0..plan.len() {
-        let (line, circle) = line_from(start, &nexts, &mut looked_at);
+        let (line, circle) = line_from(start, &mut next_of, &mut looked_at);
         let first = line.first().and_then(|&first| plan.get(first));
         // Those of a line are all in one folder.
         let is_astray =

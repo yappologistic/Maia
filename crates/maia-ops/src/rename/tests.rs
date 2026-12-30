@@ -233,3 +233,29 @@ fn a_name_that_only_the_file_itself_has_is_not_taken() {
         }
     }
 }
+
+#[test]
+fn a_name_like_the_one_of_another_file_is_not_waited_for() {
+    let f = Fixture::new("rename-apart");
+    for name in ["b", "c"] {
+        f.write(name, name);
+    }
+    if f.path("C").exists() {
+        return;
+    }
+    f.write("C", "somebody else's");
+    let before = f.tree();
+    // "C" is not the name of "c" here, so neither can go, and neither gets a name nobody chose.
+    let outcome = rename(&f, &[("b", "C"), ("c", "b")]);
+    assert_eq!(outcome.problems.len(), 2, "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+    assert!(outcome.record.is_none());
+    // The one that can go does.
+    let outcome = rename(&f, &[("c", "B"), ("b", "C")]);
+    assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+    assert_eq!(f.tree(), ["B: c", "C: somebody else's", "b: b"]);
+    let mut stack = Stack::default();
+    stack.record(outcome.record.unwrap());
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), before);
+}
