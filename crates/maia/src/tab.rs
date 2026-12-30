@@ -555,13 +555,7 @@ impl Tab {
         }
         self.reading = Reading::Gather(Gather::folder(self.path.clone(), shop.wake.clone()));
         if self.is_tree() {
-            for below in self
-                .open
-                .iter()
-                .filter_map(|open| open.strip_prefix(&self.path).ok())
-            {
-                self.branches.read(&self.path, below.to_owned());
-            }
+            self.read_open();
         }
     }
 
@@ -645,6 +639,7 @@ impl Tab {
     pub fn poll(&mut self, rules: &Rules, shop: &Workshop) -> bool {
         self.take_read(shop);
         self.take_again(rules, shop);
+        self.open_again();
         self.take_branches();
         let mut changed = self.poll_inside(rules, shop) | self.leave_behind();
         if let Some(building) = &self.building

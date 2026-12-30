@@ -29,6 +29,8 @@ pub(super) struct Again {
     asked: Option<Receiver<Option<PathBuf>>>,
     /// Whether the tab was out of sight: nobody told it what changed in its folder meanwhile.
     unwatched: bool,
+    /// Whether the folders that are open in the tree are followed: only while it is one.
+    pub(super) branches: bool,
 }
 
 impl Again {
