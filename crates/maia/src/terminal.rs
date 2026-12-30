@@ -9,6 +9,7 @@ mod find;
 mod keys;
 mod pane;
 mod paste;
+mod signs;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,6 +53,8 @@ pub struct Terminal {
     view: Option<View>,
     /// Its lines, told apart from those before them.
     numbered: draw::Numbered,
+    /// Where the pictures of prompts come from.
+    signs: signs::Signs,
     /// What the shells are called, in the order of their tabs.
     names: Vec<Name>,
     /// How high it is, in points.
@@ -95,6 +98,7 @@ impl Terminal {
             shells: Shells::new(program, wake),
             view: None,
             numbered: draw::Numbered::default(),
+            signs: signs::Signs::default(),
             names: Vec::new(),
             has_keys: false,
             room: [0.0; 2],
@@ -211,7 +215,7 @@ fn panel(shown: &(PathBuf, bool)) -> Panel<'_> {
 impl App {
     /// How large a cell is.
     pub(crate) fn terminal_cell(&self) -> [f32; 2] {
-        draw::cell(self.settings.inspector_font_size)
+        draw::cell(draw::font(&self.settings))
     }
 
     /// Opens another shell in the folder shown. Whether there is one now.
@@ -427,7 +431,7 @@ impl App {
             changed |= terminal.seek(cell);
         }
         changed |= terminal.blink(clock, still, tx);
-        changed
+        changed | self.poll_prompt_signs()
     }
 }
 

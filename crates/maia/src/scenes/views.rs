@@ -11,6 +11,7 @@ pub(super) const ALL: &[Scene] = &[
     ("view-terminal", terminal),
     ("view-terminal-dark", terminal_dark),
     ("view-terminal-tabs", terminal_tabs),
+    ("view-terminal-prompt", terminal_prompt),
     ("view-terminal-find", terminal_find),
     ("view-columns", columns),
     ("view-columns-dark", columns_dark),
@@ -43,6 +44,17 @@ printf "$p "
 exec cat
 "#;
 
+/// Prompts as themes for shells print them, with every shape that leads from one ground to the next.
+const PROMPTS: &str = "\
+n='\\033[0m' k='\\033[30m'
+printf \"\\033[34m\u{e0b6}\\033[44m${k}~/Documents \\033[34;42m\u{e0b0}${k} \u{e0a0} main \\033[32;43m\u{e0b0}${k} \u{f07b} 3 \\033[0;33m\u{e0b4}${n}\\n\"
+printf \"\\033[34m\u{e0b6}\\033[44m${k}~/Documents\\033[0;34m\u{e0b4}${n} \\033[35m\u{e0b2}\\033[45m${k} 12:04 \\033[0;35m\u{e0b0}${n}\\n\"
+printf \"\\033[36m\u{e0ba}\\033[46m${k} one \\033[0;36m\u{e0bc}${n} \\033[36m\u{e0be}\\033[46m${k} two \\033[0;36m\u{e0b8}${n}\\n\"
+printf \"a \u{e0b1} b \u{e0b3} c \u{e0b5} d \u{e0b7} e \u{e0b9} f \u{e0bb} g\\n\"
+printf \"0123456789012345678901234567890123456789\\n\u{276f} \"
+exec cat
+";
+
 fn show(app: &mut App, keys: bool, find: Option<&str>) {
     app.terminal_shows(keys, find);
 }
@@ -61,6 +73,14 @@ pub(super) fn terminal(app: &mut App) {
 pub(super) fn terminal_dark(app: &mut App) {
     app.desktop_is(true);
     terminal(app);
+}
+
+pub(super) fn terminal_prompt(app: &mut App) {
+    app.desktop_is(true);
+    go(app, "Documents");
+    app.terminal_runs(Program::new("/bin/bash").args(["-c", PROMPTS]));
+    app.terminal.height = 260.0;
+    show(app, true, None);
 }
 
 pub(super) fn terminal_tabs(app: &mut App) {

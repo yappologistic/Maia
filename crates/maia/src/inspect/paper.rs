@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use maia_config::Settings;
 use maia_ui::style;
 use rune::{
     El, Family, GrowthSpec, Key, KeyEvent, ScrollPos, ScrollSpec, TextStyle, Tx,
@@ -30,6 +31,14 @@ pub struct Letters {
     pub wide: f32,
 }
 
+/// The font of code that is set, or else the one Maia comes with.
+pub fn code_family(settings: &Settings) -> Family {
+    match settings.inspector_font.trim() {
+        "" => Family::Mono,
+        name => Family::try_intern(name).unwrap_or(Family::Mono),
+    }
+}
+
 impl Letters {
     /// As the settings and the person want them.
     pub fn of(app: &App) -> Self {
@@ -37,13 +46,9 @@ impl Letters {
         let step = app.inspect.options.step() as f32;
         let size = (settings.inspector_font_size + step).clamp(SIZES[0], SIZES[1]);
         let high = (size * HIGH * settings.preview_line_spacing).round();
-        let family = match settings.inspector_font.trim() {
-            "" => Family::Mono,
-            name => Family::try_intern(name).unwrap_or(Family::Mono),
-        };
         let font = TextStyle::new(size, style::CODE.weight)
             .lh(high)
-            .family(family);
+            .family(code_family(settings));
         // Many at once, as one alone is rounded.
         let wide = rune::text::measure("0000000000000000", &[], font, None).0 / 16.0;
         Self {
