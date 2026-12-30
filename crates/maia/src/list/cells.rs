@@ -59,12 +59,16 @@ pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
         &tab.view.shown
     };
     if counted.folders == 0 && (is_narrowed || !tab.view.items.is_empty()) {
-        columns.retain(|(column, _)| {
-            !matches!(column, Column::Folders | Column::Files)
-                || matches!(tab.settings.sort, SortKey::Folders | SortKey::Files)
-        });
+        drop_counts(&mut columns, tab);
     }
     columns
+}
+
+/// Leaves out of `columns` those that count what is in folders, but where the list is ordered by it.
+pub(super) fn drop_counts(columns: &mut Vec<(Column, f32)>, tab: &Tab) {
+    if !matches!(tab.settings.sort, SortKey::Folders | SortKey::Files) {
+        columns.retain(|(column, _)| !matches!(column, Column::Folders | Column::Files));
+    }
 }
 
 /// The widths of `columns` in a list `wide` points wide: names take what the others leave. When

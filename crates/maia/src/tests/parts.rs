@@ -319,3 +319,21 @@ fn the_menu_of_a_file_is_short_in_the_manner_of_windows() {
         stage.press("escape");
     }
 }
+
+#[test]
+fn counts_of_what_is_in_folders_have_no_columns_where_nobody_counts() {
+    let mut stage = styled((1700.0, 900.0), &["in/a.txt"]);
+    let counts = |stage: &mut Stage, on: bool| {
+        stage.app().settings.folder_sizes = on;
+        stage.app().keep_settings();
+        stage.rest();
+        stage.shows("Folders") && stage.shows("Files")
+    };
+    assert!(!counts(&mut stage, false));
+    // Who orders the list by them wants to see them.
+    stage
+        .app()
+        .tab_mut()
+        .sort_by(maia_fs::look::SortKey::Files, None);
+    assert!(counts(&mut stage, false));
+}
