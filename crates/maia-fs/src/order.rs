@@ -5,6 +5,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::path::Path;
 
 use maia_base::{names, work};
 
@@ -151,6 +152,7 @@ impl Order<'_> {
             SortKey::Folders | SortKey::Files if !self.listing.root().is_absolute() => {
                 Value::Number(0)
             }
+            SortKey::Name if !self.listing.root().is_absolute() => Value::Number(letter(&path())),
             SortKey::Type => {
                 Value::Text(types.of(item, self.facts, || self.facts.short_type_name(item)))
             }
@@ -200,6 +202,16 @@ impl Order<'_> {
             })
             // The same name in two folders.
             .then_with(|| a.id.cmp(&b.id))
+    }
+}
+
+/// The place in the alphabet of the letter of a drive, as people look for drives: C before D,
+/// whatever their names are. A drive without a letter goes after all that have one.
+fn letter(drive: &Path) -> u64 {
+    let drive = drive.as_os_str().as_encoded_bytes();
+    match drive.strip_suffix(b"\\").unwrap_or(drive) {
+        [letter, b':'] if letter.is_ascii_alphabetic() => letter.to_ascii_uppercase().into(),
+        _ => u64::MAX,
     }
 }
 
