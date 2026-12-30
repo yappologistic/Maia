@@ -2,7 +2,7 @@
 
 use maia_config::Command;
 use maia_term::{Button as Held, MouseEvent, Name, Place};
-use maia_ui::{IconButton, Item, icons, line, style};
+use maia_ui::{IconButton, Item, Whence, icons, line, style};
 use rune::{Cursor, Drag, El, Phase, PointerButton, PointerEvent, Tx, WheelEvent};
 
 use super::draw::{PAD, rows};
@@ -43,8 +43,7 @@ pub fn pane(app: &App, rect: Rect) -> El {
         c.accent.alpha(0.0)
     };
     let room = [rect.w, (rect.h - HEAD - 1.0).max(0.0)];
-    rune::col()
-        .key("terminal")
+    look.slides(rune::col().key("terminal"), Whence::Below, rect.h)
         .role("region")
         .label("Terminal")
         .pin(Some(rect.x), Some(rect.y), None, None)
@@ -52,9 +51,9 @@ pub fn pane(app: &App, rect: Rect) -> El {
         .radius(round)
         .clip_rounded(round)
         .fill(c.sheet)
-        .child(head(app, rect.w))
+        .child(head(app, rect.w).instant_changes())
         .child(rune::el().w_full().h(1.0).fill(c.line))
-        .child(screen(app, room))
+        .child(screen(app, room).instant_changes())
         .child(
             rune::el()
                 .key("terminal/rim")

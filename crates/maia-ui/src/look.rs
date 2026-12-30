@@ -20,6 +20,8 @@ pub struct Look {
     pub round: bool,
     /// Whether nothing moves.
     pub still: bool,
+    /// Whether what opens, closes and changes place glides; never while nothing moves.
+    pub smooth: bool,
     /// Whether pointing at something says what it is.
     pub tooltips: bool,
     /// Buttons with a ground of their own at rest.
@@ -36,6 +38,7 @@ impl Look {
             style: Style::default(),
             round: true,
             still: false,
+            smooth: false,
             tooltips: true,
             grounded: false,
             room: 1.0,

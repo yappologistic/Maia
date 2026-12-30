@@ -14,7 +14,7 @@ use maia_fs::smart::SmartFolder;
 use maia_ui::{Look, icons};
 use rune::{Icon, Tx, WakeKey};
 
-use crate::dress::{Signs, dress};
+use crate::dress::{Calm, Signs, dress};
 use crate::engines::{Engines, Surroundings};
 use crate::find::Kept;
 use crate::frame::Frame;
@@ -124,6 +124,8 @@ pub struct App {
     pub ground: Ground,
     /// What else of the desktop's choices the look follows.
     pub(crate) told: Told,
+    /// Whether the system asks for less movement.
+    pub(crate) calm: Calm,
     /// Whether the desktop is dark.
     pub dark: bool,
     /// What was known of files at the last frame.
@@ -167,6 +169,7 @@ impl App {
             signs: Signs::default(),
             ground: Ground::default(),
             told: Told::default(),
+            calm: Calm::default(),
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
             terminal: Terminal::new(
@@ -635,6 +638,7 @@ impl App {
         changed |= self.poll_files(tx);
         changed |= self.poll_band(seconds, tx);
         changed |= self.poll_appearance();
+        changed |= self.poll_calm();
         changed |= self.poll_ground(tx);
         self.poll_font(tx);
         changed |= self.poll_signs();

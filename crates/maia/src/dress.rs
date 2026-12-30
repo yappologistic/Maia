@@ -1,5 +1,6 @@
 //! How the window looks: the theme that is chosen, the one that is tried, and the size of it all.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
@@ -48,6 +49,15 @@ pub struct Signs {
     reading: Option<Receiver<Vec<Option<String>>>>,
 }
 
+/// Whether the system asks for less movement: in its settings for accessibility.
+#[derive(Debug, Default)]
+pub struct Calm {
+    /// As the view was told last.
+    asked: Cell<bool>,
+    /// As the look has it.
+    heeded: bool,
+}
+
 impl App {
     /// The theme that is chosen, as it is shown now.
     pub fn theme(&self) -> &'static Theme {
@@ -67,7 +77,30 @@ impl App {
     /// How the window looks in `theme`, on the ground it has now.
     pub(crate) fn dressed(&self, theme: &Theme) -> Look {
         let behind = self.ground.behind(&self.settings);
-        dress_in(&self.settings, theme, behind, self.told)
+        let mut look = dress_in(&self.settings, theme, behind, self.told);
+        look.smooth &= !self.calm.heeded;
+        look
+    }
+
+    /// Whether the system `asks` for less movement. The view alone is told, on every system: the
+    /// window is dressed for it with the next frame.
+    pub fn heed_calm(&self, asks: bool) {
+        if self.calm.asked.replace(asks) != asks {
+            self.engines.bell.wake().wake();
+        }
+    }
+
+    /// Lets nothing glide any more once the system asks for that, or again.
+    pub(crate) fn poll_calm(&mut self) -> bool {
+        let asks = self.calm.asked.get();
+        if self.calm.heeded == asks {
+            return false;
+        }
+        self.calm.heeded = asks;
+        if self.settings.smooth_animations {
+            self.look = Rc::new(self.dressed(self.theme()));
+        }
+        self.settings.smooth_animations
     }
 
     /// The desktop is dark, or light. True when the window was not.
@@ -165,6 +198,7 @@ fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>, t
         style: told.style(settings, &colors),
         round: settings.round_corners,
         still: !settings.animations,
+        smooth: settings.animations && settings.smooth_animations,
         tooltips: settings.tooltips,
         grounded: settings.rect_buttons,
         room: settings.spacing.clamp(0.7, 1.8),

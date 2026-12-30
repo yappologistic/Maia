@@ -10,8 +10,7 @@ use crate::style;
 
 /// A layer over the whole window that keeps the hand off what is below.
 pub fn scrim(look: &Look, key: impl Into<String>) -> El {
-    rune::col()
-        .key(key.into())
+    look.darkens(rune::col().key(key.into()))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .items_center()
         .fill(look.smoke())
@@ -41,6 +40,7 @@ const LONG: f32 = 600.0;
 /// place of another starts where that one did.
 pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
+    let panel = look.grows(panel);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
     scrim(look, format!("{key}/scrim"))
         .px(16.0)
@@ -52,6 +52,7 @@ pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
 /// The same in the middle of the window, on this `ground`, as dialogs of Windows are.
 fn stand_in_middle(look: &Look, key: &str, panel: El, ground: Color) -> El {
     let panel = look.float(panel, style::SHEET).fill(ground).clip_soft(0.0);
+    let panel = look.grows(panel);
     scrim(look, format!("{key}/scrim"))
         .padding(16.0)
         .justify_center()
@@ -246,9 +247,9 @@ impl<'a> Dialog<'a> {
             .modal_tx(!self.alert, move |state: &mut S, tx: &mut Tx| {
                 dismiss(state, tx);
             })
-            .child(head)
-            .children(body(look, self.body, self.flush))
-            .children(foot(look, self.foot, self.width, self.flush));
+            .child(head.instant_changes())
+            .children(body(look, self.body, self.flush).map(El::instant_changes))
+            .children(foot(look, self.foot, self.width, self.flush).map(El::instant_changes));
         panel = match self.height {
             Some(height) => panel.h(height),
             None if self.flush => panel.max_h(LONG),

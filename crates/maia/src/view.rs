@@ -1,7 +1,7 @@
 //! The window, drawn from what it knows.
 
 use maia_ui::{LISTS, Look, style};
-use rune::{Anim, Cursor, Cx, Drag, El, Phase, Spring, Tx};
+use rune::{Cursor, Cx, Drag, El, Phase, Tx};
 
 use crate::app::App;
 use crate::beside::body;
@@ -21,7 +21,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     cx.zoom(app.zoom());
     // Scrolling to something and all that changes its place is there at once. What moves so that
     // it is not missed does so by a value of its own.
-    cx.reduced_motion(true);
+    cx.reduced_motion(!look.smooth);
+    app.heed_calm(cx.system_reduced_motion());
     cx.focus_ring(2.0, 1.0, look.ring());
     if let Some(help) = look.help_look() {
         cx.help_look(help);
@@ -29,15 +30,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let size = cx.window_size();
     let frame = app.frame(size);
     let ground = app.ground(cx.window_backdrop(), &app.engines.bell.wake());
-    let mut window = rune::el()
+    let mut window = look
+        .window(rune::el())
         .key("window")
         .size(size.0, size.1)
         .fill(ground)
         .on_window_focus(|app: &mut App, front, _: &mut Tx| app.in_front(front))
         .overlay_target(LISTS)
-        .instant_changes()
-        .motion(Spring::NONE)
-        .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
         .on_any_press(crate::input::pointed)
@@ -123,8 +122,7 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
     let id = panel.id;
     let top = chrome::head_high(app, panel, rect);
     let faint = many && app.panels.active() != id;
-    rune::col()
-        .key(format!("panel/{id}"))
+    look.moves(rune::col().key(format!("panel/{id}")))
         .role("region")
         .label(app.title_of(panel.tab()))
         .pin(Some(rect.x), Some(rect.y), None, None)
@@ -142,15 +140,15 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
         } else {
             1.0
         })
-        .child(chrome::tools(app, panel, rect))
-        .children(chrome::commands(app, panel, rect))
+        .child(chrome::tools(app, panel, rect).instant_changes())
+        .children(chrome::commands(app, panel, rect).map(El::instant_changes))
         .child(
             rune::el()
                 .w_full()
                 .h(1.0)
                 .child(rune::el().w_full().h(look.hair()).fill(c.line)),
         )
-        .child(body(app, panel, rect, top))
+        .child(body(app, panel, rect, top).instant_changes())
 }
 
 /// The room between two panels, which moves the line between them.

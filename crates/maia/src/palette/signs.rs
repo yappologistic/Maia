@@ -124,7 +124,7 @@ pub fn sign(command: Command) -> &'static Icon {
         C::Hints => &icons::KEYBOARD,
         C::Quit => &icons::POWER,
         C::FontBigger | C::FontSmaller => &icons::TYPE,
-        C::ToggleAnimations => &icons::SPARKLES,
+        C::ToggleAnimations | C::ToggleSmooth => &icons::SPARKLES,
         C::OpenConfig => &icons::FILE_COG,
         C::RevealConfig => &icons::FOLDER,
         C::SetDefault => &icons::CIRCLE_CHECK,

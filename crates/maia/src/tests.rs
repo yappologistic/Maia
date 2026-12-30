@@ -48,6 +48,7 @@ mod places;
 mod rest;
 mod servers;
 mod side;
+mod smooth;
 mod start;
 mod terminal;
 mod text;

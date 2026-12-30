@@ -3,7 +3,7 @@
 mod rows;
 
 use maia_config::Command;
-use maia_ui::{IconButton, TextField, chevron, icons, line, style, words};
+use maia_ui::{IconButton, TextField, Whence, chevron, icons, line, style, words};
 use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use crate::app::App;
@@ -89,19 +89,16 @@ pub fn side(app: &App, rect: Rect) -> El {
         });
     let shelf = files::shelf(app, rect.w - 16.0)
         .map(|shelf| shelf.pin(Some(8.0), None, None, Some(style::GAP + foot)));
-    rune::col()
-        .key("side")
+    let parts = field.into_iter().chain([scroll]).chain(edge);
+    let parts = parts.chain(shelf).chain(options).chain([grip]);
+    app.look
+        .slides(rune::col().key("side"), Whence::Left, rect.w)
         .role("navigation")
         .label("Places")
         .pin(Some(rect.x), Some(rect.y), None, None)
         .size(rect.w, rect.h)
         .on_hover_change(|app: &mut App, on, _: &mut Tx| app.sidebar.is_pointed = on)
-        .children(field)
-        .child(scroll)
-        .children(edge)
-        .children(shelf)
-        .children(options)
-        .child(grip)
+        .children(parts.map(El::instant_changes))
 }
 
 /// The way to Options in the manner of Windows: a quiet last row, apart from what scrolls.

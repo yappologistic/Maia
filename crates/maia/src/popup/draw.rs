@@ -1,6 +1,6 @@
 //! The menus that are open, drawn over the window.
 
-use maia_ui::{IconButton, Look, Menu, Slider, TextField, icons, line, style};
+use maia_ui::{IconButton, Look, Menu, Slider, TextField, Whence, icons, line, style};
 use rune::{Align, Cx, El, Side, Tx};
 
 use super::lines::Sign;
@@ -38,8 +38,9 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
         Hook::Under(key) | Hook::Item(key) if !is_drawn(cx, key) => &Hook::Point([EDGE, EDGE]),
         hook => hook,
     };
-    let mut layer = rune::el()
-        .key("popup")
+    let mut layer = app
+        .look
+        .goes(rune::el().key("popup"))
         .pin(Some(0.0), Some(0.0), None, None)
         .size(0.0, 0.0)
         .modal_tx(true, |app: &mut App, _: &mut Tx| app.over.popup = None)
@@ -78,7 +79,7 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             .on_pointer_move_local(|app: &mut App, at, tx: &mut Tx| {
                 app.menu_moved([at.window_x, at.window_y], tx);
             });
-        layer = layer.child(if at == 0 {
+        let menu = if at == 0 {
             // As high as the menu is with all its lines, however few of them are found: what is
             // typed must not move it.
             let whole = rune::col()
@@ -103,7 +104,9 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
                 menu.anchored_fit(line, Side::Right, Align::Start, apart)
                     .mt(-Menu::RISE)
             }
-        });
+        };
+        let from = if at == 0 { Whence::Above } else { Whence::Left };
+        layer = layer.child(app.look.drops(menu, from));
     }
     Some(layer)
 }

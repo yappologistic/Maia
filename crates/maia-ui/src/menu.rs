@@ -301,7 +301,11 @@ impl<'a> Menu<'a> {
                 .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx));
             self.beside_edge(row)
         });
-        let list = rune::col().w_full().role("menu").label(self.label.clone());
+        let list = rune::col()
+            .w_full()
+            .instant_changes()
+            .role("menu")
+            .label(self.label.clone());
         let list = rune::col()
             .key(format!("{}/lines", self.key))
             .w_full()
@@ -309,7 +313,8 @@ impl<'a> Menu<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(list.children(lines));
-        let top = self.top.take().map(|top| self.beside_edge(top));
+        let top = self.top.take();
+        let top = top.map(|top| self.beside_edge(top).instant_changes());
         let menu = rune::col()
             .key(self.key)
             .w(self.width)

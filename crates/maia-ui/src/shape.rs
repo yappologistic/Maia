@@ -197,7 +197,7 @@ impl Look {
     /// element of its own.
     pub fn layer_edge(&self, [x, y, w, h]: [f32; 4]) -> Option<El> {
         self.is_windows().then(|| {
-            rune::el()
+            self.moves(rune::el())
                 .pin(Some(x - 1.0), Some(y - 1.0), None, None)
                 .size(w + 2.0, h + 2.0)
                 .radius(self.corner(style::SHEET) + 1.0)

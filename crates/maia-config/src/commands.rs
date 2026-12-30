@@ -713,6 +713,8 @@ commands! {
         "Make text smaller.", ["Ctrl+Shift+Minus"];
     ToggleAnimations, "toggle_animations", General, "Toggle Animations",
         "Turn all animations on or off.", [];
+    ToggleSmooth, "toggle_smooth_animations", General, "Toggle Smooth Animations",
+        "Have menus, dialogs, panels and lists glide, or change at once.", [];
     OpenConfig, "open_config", General, "Open Config",
         "Open the settings file in your editor.", [];
     RevealConfig, "reveal_config", General, "Reveal Config Folder",

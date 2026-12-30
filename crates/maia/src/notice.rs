@@ -1,7 +1,7 @@
 //! What is said at the foot of the window and goes away by itself.
 
 use maia_config::Command;
-use maia_ui::{Button, IconButton, Look, dot, icons, style, words};
+use maia_ui::{Button, IconButton, Look, Whence, dot, icons, style, words};
 use rune::{Color, Easing, El, LoopSpec, TextStyle, Tx, WakeKey};
 
 use crate::app::App;
@@ -157,6 +157,10 @@ impl Notices {
         {
             tx.wake_at_key(NOTICES, next);
         }
+        if gone {
+            // Nobody asked for it, and Rune would have them gone at once.
+            tx.animated();
+        }
         gone
     }
 
@@ -229,8 +233,8 @@ fn card(app: &App, notice: &Notice) -> El {
         }
         (None, None) => None,
     };
-    let row = rune::row()
-        .key(format!("notice/{id}"))
+    let row = look
+        .comes_by_itself(rune::row().key(format!("notice/{id}")), Whence::Below)
         .min_h(40.0)
         .py(5.0)
         .pl(14.0)
