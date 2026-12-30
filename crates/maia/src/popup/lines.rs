@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use maia_config::Command;
-use maia_ui::{Entry, Item};
+use maia_ui::{Entry, Item, icons};
 use rune::{Icon, Tx};
 
 use crate::app::App;
@@ -15,6 +15,9 @@ type Deed = Rc<dyn Fn(&mut App, &mut Tx)>;
 
 /// Lines found at most. More are not read, and a word more finds the one that is meant.
 const FOUND: usize = 40;
+
+/// What the names begin with that actions of the person are remembered by.
+pub const OWN: &str = "custom:";
 
 /// What a line of a menu does.
 #[derive(Clone)]
@@ -199,6 +202,45 @@ impl Lines {
             off: !app.can(command),
         });
         self
+    }
+
+    /// A short menu of the same: the lines that `stays` knows by what they are called, and all
+    /// others in a menu "More" that is the last of them. Those a person made stay as well, and none
+    /// is lost.
+    #[must_use]
+    pub fn tucked(self, stays: impl Fn(&str) -> bool) -> Self {
+        const MORE: &str = "More";
+        let mut own = Self {
+            items: Vec::new(),
+            deeds: Vec::new(),
+            ..self
+        };
+        let mut more = Self::new();
+        let mut last = Self::new();
+        for (item, line) in self.items.into_iter().zip(self.deeds) {
+            let label = item.entry().map(|entry| entry.label.as_str());
+            match (&line.act, label) {
+                (_, None) => {
+                    own.rule();
+                    more.rule();
+                }
+                (Act::More(inner), Some(MORE)) => {
+                    last.items.extend(inner.items.iter().cloned());
+                    last.deeds.extend(inner.deeds.iter().cloned());
+                }
+                (_, Some(name)) if stays(name) || line.id.starts_with(OWN) => {
+                    own.add(item, line.act, &line.id);
+                }
+                _ => {
+                    more.add(item, line.act, &line.id);
+                }
+            }
+        }
+        more.rule();
+        more.items.append(&mut last.items);
+        more.deeds.append(&mut last.deeds);
+        own.more(MORE, Some(&icons::ELLIPSIS), more);
+        own
     }
 
     /// Takes away a line across that has nothing below it.
@@ -398,6 +440,34 @@ mod tests {
         lines.trim();
         assert_eq!(labels(&lines), ["[One]", "-", "Two"]);
         assert_eq!(lines.items.len(), lines.deeds.len());
+    }
+
+    #[test]
+    fn a_short_menu_has_the_rest_behind_its_last_line() {
+        let mut lines = sample();
+        lines.known("custom:Mine", Item::act("Mine"), |_, _| {});
+        let mut own = Lines::new();
+        own.known("link", Item::act("Link"), |_, _| {});
+        lines.more("More", None, own);
+        let short = lines.clone().tucked(|name| name == "Open");
+        assert_eq!(labels(&short), ["Open", "-", "Mine", "More"]);
+        let more = match short.deeds.last().map(|line| &line.act) {
+            Some(Act::More(more)) => labels(more),
+            _ => Vec::new(),
+        };
+        assert_eq!(more, ["Compress", "Properties", "-", "Link"]);
+        // All of it is found as before, and what was put at the top is still there.
+        for name in ["open", "zip", "tar", "prop", "mine", "link"] {
+            assert_eq!(
+                short.find(name, &[]).items.len(),
+                lines.find(name, &[]).items.len()
+            );
+        }
+        let pins = ["zip".to_owned(), "link".to_owned()];
+        assert_eq!(
+            labels(&short.arranged(&pins))[..3],
+            ["Zip (Compress)", "Link (More)", "-"]
+        );
     }
 
     #[test]

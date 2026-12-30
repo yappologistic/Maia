@@ -122,6 +122,7 @@ impl App {
             Command::ToggleRecentsOnTop => self.change(|settings| &mut settings.recents_on_top),
             Command::ToggleReadme => self.toggle_readme(),
             Command::ToggleAnimations => self.change(|settings| &mut settings.animations),
+            Command::ToggleSmooth => self.toggle_smooth(),
             Command::ToggleRecents => self.change(|settings| &mut settings.highlight_recents),
             Command::FontBigger => self.set_font(self.settings.font_size + 1.0),
             Command::FontSmaller => self.set_font(self.settings.font_size - 1.0),
@@ -162,6 +163,7 @@ impl App {
             Command::ToggleRecentsOnTop => settings.recents_on_top,
             Command::ToggleReadme => settings.show_readme,
             Command::ToggleAnimations => settings.animations,
+            Command::ToggleSmooth => settings.animations && settings.smooth_animations,
             Command::ToggleRecents => settings.highlight_recents,
             Command::SavedView => tab.scope.is_some(),
             _ => return None,
@@ -198,6 +200,14 @@ impl App {
     pub fn change(&mut self, which: impl Fn(&mut Settings) -> &mut bool) {
         let setting = which(&mut self.settings);
         *setting = !*setting;
+        self.keep_settings();
+    }
+
+    /// Has things glide, or change at once. Where nothing moved at all, that is changed with it.
+    fn toggle_smooth(&mut self) {
+        let settings = &mut self.settings;
+        settings.smooth_animations = !(settings.animations && settings.smooth_animations);
+        settings.animations |= settings.smooth_animations;
         self.keep_settings();
     }
 

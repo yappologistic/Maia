@@ -2,7 +2,7 @@
 //! the items, and those are others in another reading. So the old reading stays with the old list,
 //! and both go at once: until then a click is for the item that is drawn there.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -88,7 +88,8 @@ impl Tab {
     }
 
     /// Goes to another place. Nothing in the list that is there still is chosen any more.
-    pub(super) fn set_out(&mut self) {
+    pub(super) fn set_out(&mut self, to: &Path) {
+        self.trip.begin(&self.path, to);
         self.trips += 1;
         self.way.get_or_insert_with(Instant::now);
         self.choice.clear();
@@ -136,6 +137,7 @@ impl Tab {
         self.listing = listing;
         self.reads += 1;
         if self.way.take().is_some() {
+            self.trip.arrive();
             self.choice = Choice::default();
             self.choice.start_at_first(begins);
         }

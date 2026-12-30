@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::*;
 
 /// Every key that opens, closes or moves something.
-const KEYS: &str = "down, end, home, shift end, ctrl a, escape, ctrl shift 5, right, end, \
+pub(super) const KEYS: &str = "down, end, home, shift end, ctrl a, escape, ctrl shift 5, right, end, \
     ctrl shift 1, ctrl i, down, ctrl i, ctrl t, ctrl w, ctrl p, a, escape, ctrl shift p, down, \
     escape, ctrl b, ctrl b, f1, escape, f2, escape, enter, alt up, ctrl j, ctrl j";
 

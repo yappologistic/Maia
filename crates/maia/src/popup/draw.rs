@@ -1,6 +1,6 @@
 //! The menus that are open, drawn over the window.
 
-use maia_ui::{IconButton, Look, Menu, Slider, TextField, icons, line, style};
+use maia_ui::{IconButton, Look, Menu, Slider, TextField, Whence, icons, line, style};
 use rune::{Align, Cx, El, Side, Tx};
 
 use super::lines::Sign;
@@ -38,8 +38,9 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
         Hook::Under(key) | Hook::Item(key) if !is_drawn(cx, key) => &Hook::Point([EDGE, EDGE]),
         hook => hook,
     };
-    let mut layer = rune::el()
-        .key("popup")
+    let mut layer = app
+        .look
+        .goes(rune::el().key("popup"))
         .pin(Some(0.0), Some(0.0), None, None)
         .size(0.0, 0.0)
         .modal_tx(true, |app: &mut App, _: &mut Tx| app.over.popup = None)
@@ -78,11 +79,11 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             .on_pointer_move_local(|app: &mut App, at, tx: &mut Tx| {
                 app.menu_moved([at.window_x, at.window_y], tx);
             });
-        layer = layer.child(if at == 0 {
+        let menu = if at == 0 {
             // As high as the menu is with all its lines, however few of them are found: what is
             // typed must not move it.
             let whole = rune::col()
-                .h(height(popup))
+                .h(height(popup, &app.look))
                 .max_h(high - EDGE * 2.0)
                 .child(menu.shrink().min_h(0.0));
             match hook {
@@ -103,7 +104,9 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
                 menu.anchored_fit(line, Side::Right, Align::Start, apart)
                     .mt(-Menu::RISE)
             }
-        });
+        };
+        let from = if at == 0 { Whence::Above } else { Whence::Left };
+        layer = layer.child(app.look.drops(menu, from));
     }
     Some(layer)
 }
@@ -122,9 +125,11 @@ pub fn hung(cx: &Cx<App>, el: El, key: &str, side: Side) -> El {
 }
 
 /// The height of the first menu before anything is typed.
-fn height(popup: &Popup) -> f32 {
+fn height(popup: &Popup, look: &Look) -> f32 {
     let whole = &popup.whole;
     let field = (whole.searched || whole.sized).then_some(FIELD);
+    let line = (whole.searched && look.is_windows()).then_some(look.hair());
+    let field = field.map(|field| field - line.unwrap_or_default());
     let signs = (!whole.bar.is_empty()).then_some(SIGNS);
     popup.high + field.unwrap_or_default() + signs.unwrap_or_default()
 }
@@ -212,7 +217,8 @@ fn top(app: &App, popup: &Popup) -> El {
     rune::col()
         .w_full()
         .child(field)
-        .child(Menu::top_rule(look))
+        // In the manner of Windows there are fewer lines: a field is seen to be one without.
+        .children((!look.is_windows()).then(|| Menu::top_rule(look)))
         .children(signs.map(|signs| {
             rune::col()
                 .w_full()

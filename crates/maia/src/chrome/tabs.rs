@@ -113,8 +113,7 @@ pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
     } else {
         0.0
     };
-    rune::row()
-        .key(format!("strip/{}", panel.id))
+    look.moves(rune::row().key(format!("strip/{}", panel.id)))
         .pin(Some(rect.x), Some(rect.y), None, None)
         .h(rect.h)
         .max_w(rect.w)
@@ -131,7 +130,7 @@ pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
                 }
             }
         })
-        .child(strip(app, panel, rect.w, before))
+        .child(strip(app, panel, rect.w, before).instant_changes())
 }
 
 /// The tabs of `panel` in `room` points, of which the first stands `before` points from the edge,

@@ -212,6 +212,8 @@ pub struct Settings {
     pub spacing: f32,
     /// Whether anything moves.
     pub animations: bool,
+    /// Whether what opens, closes and changes place glides, where anything moves.
+    pub smooth_animations: bool,
     /// Whether pointing at something says what it is.
     pub tooltips: bool,
     /// Every other row on a ground of its own.
@@ -351,6 +353,7 @@ impl Default for Settings {
             asset_cache_mb: 256,
             spacing: 1.0,
             animations: true,
+            smooth_animations: false,
             tooltips: true,
             alt_rows: false,
             inactive_opacity: 0.85,

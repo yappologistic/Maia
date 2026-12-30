@@ -301,7 +301,11 @@ impl<'a> Menu<'a> {
                 .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx));
             self.beside_edge(row)
         });
-        let list = rune::col().w_full().role("menu").label(self.label.clone());
+        let list = rune::col()
+            .w_full()
+            .instant_changes()
+            .role("menu")
+            .label(self.label.clone());
         let list = rune::col()
             .key(format!("{}/lines", self.key))
             .w_full()
@@ -309,7 +313,8 @@ impl<'a> Menu<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(list.children(lines));
-        let top = self.top.take().map(|top| self.beside_edge(top));
+        let top = self.top.take();
+        let top = top.map(|top| self.beside_edge(top).instant_changes());
         let menu = rune::col()
             .key(self.key)
             .w(self.width)
@@ -392,7 +397,9 @@ impl<'a> Menu<'a> {
             row = row.role("menuitemcheckbox").checked(on);
         }
         // Before what is at the edge, which stays where it is as the pointer passes.
-        let pinned = entry.pinned.filter(|is| *is || is_marked);
+        // That those at the top are pinned is plain, and in the manner of Windows not said.
+        let is_quiet = self.look.is_windows();
+        let pinned = entry.pinned.filter(|is| is_marked || (*is && !is_quiet));
         row = row.children(pinned.map(|is| self.pin(place, is, Rc::clone(pin))));
         row = row.children(self.ends(entry));
         if entry.more {

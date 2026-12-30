@@ -10,6 +10,7 @@ mod marks;
 mod past;
 mod shown;
 mod tree;
+mod trip;
 
 use std::collections::HashSet;
 use std::io::{self, ErrorKind};
@@ -50,6 +51,7 @@ use marks::InTree;
 pub use past::{Moment, Past};
 use tree::Deep;
 pub use tree::MOST_OPEN;
+use trip::Trip;
 
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
@@ -240,6 +242,8 @@ pub struct Tab {
     coming: Option<Coming>,
     /// Since when it is on the way to a place, with the list of the last one still in sight.
     way: Option<Instant>,
+    /// From where the list came that is there.
+    pub trip: Trip,
     /// Something `view` depends on has changed.
     stale: bool,
     /// The filter has, and `view` is not of it yet.
@@ -325,6 +329,7 @@ impl Tab {
             building: None,
             coming: None,
             way: None,
+            trip: Trip::default(),
             stale: false,
             sifts: false,
             built: Instant::now(),
@@ -477,7 +482,7 @@ impl Tab {
     }
 
     fn settle_at(&mut self, to: Moment, rules: &Rules, shop: &Workshop) {
-        self.set_out();
+        self.set_out(&to.path);
         self.path.clone_from(&to.path);
         // The keyboard goes with the list, which is what goes there.
         self.stand = match (self.stand, &self.page) {

@@ -154,11 +154,11 @@ impl<'a> Finder<'a> {
             .role("dialog")
             .label(self.label)
             .modal_tx(true, close)
-            .children(title)
-            .child(field)
-            .children(bar)
-            .children(body)
-            .children(foot);
+            .children(title.map(El::instant_changes))
+            .child(field.instant_changes())
+            .children(bar.map(El::instant_changes))
+            .children(body.map(El::instant_changes))
+            .children(foot.map(El::instant_changes));
         stand(look, &self.key, panel)
     }
 }
