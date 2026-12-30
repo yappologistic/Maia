@@ -5,6 +5,7 @@ use std::path::Path;
 
 use maia_base::can;
 use maia_config::Command;
+use maia_config::settings::MiddleClick;
 use maia_desktop::appearance::Scheme;
 use maia_fs::look::{GroupBy, SortKey};
 use rune::PointerButton;
@@ -613,4 +614,80 @@ fn another_panel_with_the_keyboard_keeps_no_view_of_the_drives() {
     stage.app().tab_mut().sort_by(SortKey::Type, Some(true));
     stage.rest();
     assert_eq!(kept(&mut stage), SortKey::Type);
+}
+
+/// The drives have a view for themselves, whether it is kept or not. What is opened from there has
+/// the one that the person has elsewhere, now and when the window opens again.
+#[test]
+fn what_is_opened_beside_the_drives_has_not_their_view() {
+    if !can::MOUNT {
+        return;
+    }
+    for is_kept in [false, true] {
+        let mut stage = as_cards();
+        let own = stage.app().tab().lent().cloned().unwrap();
+        if is_kept {
+            stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+            stage.rest();
+        }
+        let id = stage.app().panels.active();
+        let has_own = |stage: &mut Stage, way: &str| {
+            let tab = stage.app().tab();
+            assert_eq!(
+                (&tab.settings, tab.own_view()),
+                (&own, &own),
+                "{way}, {is_kept}"
+            );
+        };
+
+        stage.app().settings.middle_click = MiddleClick::OpenInNewTab;
+        stage.press_with(&stage.item("System"), PointerButton::Middle);
+        let panel = stage.app().panels.now_mut();
+        let front = panel.front();
+        let is_new = |tab: &crate::tab::Tab| tab.path == Path::new("/");
+        let new = panel.tabs().iter().position(is_new).unwrap();
+        panel.show(new);
+        has_own(&mut stage, "the middle button");
+        stage.app().panels.now_mut().show(front);
+
+        let home = Moment::new(stage.path(""));
+        stage.app().new_tab(id, home.clone(), true);
+        has_own(&mut stage, "a new tab");
+        to_drives(&mut stage);
+        stage
+            .app()
+            .new_tab(id, Moment::new(place::COMPUTER.into()), true);
+        assert_ne!(stage.app().tab().settings, own);
+        stage.app().go(id, home.clone());
+        has_own(&mut stage, "a tab on the drives, and on");
+
+        to_drives(&mut stage);
+        stage.run(Command::SplitRight);
+        assert!(place::is_computer(&stage.app().tab().path));
+        assert_ne!(stage.app().tab().settings, own);
+        let right = stage.app().panels.active();
+        assert_ne!(right, id);
+        stage.app().go(right, home);
+        has_own(&mut stage, "a split, and on");
+    }
+}
+
+/// It is ordered by days, which a tab made from it took along.
+#[test]
+fn what_is_opened_beside_the_timeline_has_not_its_view() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let own = stage.app().tab().settings.clone();
+    stage.run(Command::Timeline);
+    assert_ne!(stage.app().tab().settings, own);
+    let (id, home) = (stage.app().panels.active(), Moment::new(stage.path("")));
+    stage.app().new_tab(id, home.clone(), true);
+    assert_eq!(stage.app().tab().settings, own);
+    stage.run(Command::Timeline);
+    stage.app().split(id, home, crate::panels::Edge::Right);
+    assert_eq!(stage.app().tab().settings, own);
+    // Nor has it the cards of the drives.
+    let mut stage = as_cards();
+    let size = stage.app().tab().own_view().zoom;
+    stage.run(Command::Timeline);
+    assert_eq!(stage.app().tab().settings.zoom, size);
 }

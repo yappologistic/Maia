@@ -267,7 +267,7 @@ impl App {
     pub fn view_of(&self, to: &Moment, id: Id) -> Option<(ViewSettings, Option<SaveScope>)> {
         match &to.smart {
             Some(smart) if smart.id == maia_fs::smart::TIMELINE => {
-                let now = self.tab_of(id).map(|tab| tab.settings.clone());
+                let now = self.tab_of(id).map(|tab| tab.own_view().clone());
                 let view = maia_fs::smart::timeline_view(now.unwrap_or_default());
                 Some((view, None))
             }
@@ -336,6 +336,14 @@ impl App {
         self.rewatch();
     }
 
+    /// The view of a new tab beside the one in front of the panel `id`, before it goes anywhere:
+    /// never one that a place has for itself, which the new tab would take along for good.
+    fn settings_beside(&self, id: Id) -> ViewSettings {
+        let tab = self.tab_of(id);
+        tab.map(|tab| tab.view_elsewhere().clone())
+            .unwrap_or_default()
+    }
+
     /// Opens a tab on `to` in the panel `id`.
     pub fn new_tab(&mut self, id: Id, to: Moment, show: bool) {
         let to = self.past_the_bins(to);
@@ -344,10 +352,7 @@ impl App {
         }
         let number = self.number();
         let view = self.view_of(&to, id);
-        let settings = match self.tab_of(id) {
-            Some(tab) if view.is_none() && tab.scope.is_none() => tab.settings.clone(),
-            _ => self.saved.view_for(&to.path).0,
-        };
+        let settings = self.settings_beside(id);
         let mut tab = Tab::new(
             number,
             settings,
@@ -396,10 +401,7 @@ impl App {
         }
         let (tab, panel) = (self.number(), self.number());
         let view = self.view_of(&to, id);
-        let settings = self
-            .tab_of(id)
-            .map(|tab| tab.settings.clone())
-            .unwrap_or_default();
+        let settings = self.settings_beside(id);
         let mut tab = Tab::new(
             tab,
             settings,

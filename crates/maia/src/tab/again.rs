@@ -96,6 +96,12 @@ impl Tab {
         free.unwrap_or(&self.settings)
     }
 
+    /// The view that it has in a place without one of its own, and that a tab made beside it has
+    /// there: the Timeline, too, has its look for itself.
+    pub fn view_elsewhere(&self) -> &ViewSettings {
+        self.free.as_ref().unwrap_or(&self.settings)
+    }
+
     /// The view that it goes back to elsewhere, while it has one that was lent to it.
     pub fn lent(&self) -> Option<&ViewSettings> {
         self.free.as_ref()
