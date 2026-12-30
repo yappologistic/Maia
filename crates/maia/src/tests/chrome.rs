@@ -195,6 +195,16 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
             stage.rest();
             stage.go(&folder.to_string_lossy());
         }
+        // Whether folders are added up depends on the disk, and how long the words are on that.
+        stage.app().settings.folder_sizes = false;
+        stage.app().settings_changed();
+        // What was asked for before that still comes.
+        stage.rest();
+        for inside in std::fs::read_dir(stage.path("harbor")).unwrap() {
+            let inside = inside.unwrap().path();
+            stage.app().engines.totals.forget(&inside);
+        }
+        stage.rest();
         let id = stage.app().panels.active();
         stage.comes_to("the branch is there", |stage| {
             !keys(stage, "branch/").is_empty()
@@ -203,7 +213,10 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
         stage.rest();
         assert_eq!(!keys(&stage, "transfers").is_empty(), has_jobs);
         let whole = said(&stage);
-        assert!(whole.len() > 1, "{whole:?}");
+        assert!(
+            whole.len() == 3 && whole[1].0.ends_with(" in files"),
+            "{whole:?}"
+        );
         let mut fewest = whole.len();
         for wide in (420..=1300).rev().step_by(20) {
             let wide = f32::from(u16::try_from(wide).unwrap());
