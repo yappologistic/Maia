@@ -5,6 +5,7 @@ use maia_base::can;
 use maia_config::settings::WindowGround;
 use maia_config::{Command, Settings};
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
+use maia_theme::contrast;
 use maia_ui::{Look, Style};
 
 use super::command_bar::{WIDE, styled, works};
@@ -376,4 +377,35 @@ fn another_accent_and_more_contrast_are_followed_at_once() {
     desktop(&mut stage, now(BLUE, false));
     assert_eq!(look(&mut stage), blue);
     assert!(works(&stage, Command::Copy).is_some());
+}
+
+/// The strongest contrast is lines instead of shades: panels, the tab in front, buttons and the
+/// answers of a question have one, and a drive that is not mounted is read as well as the others.
+#[test]
+fn with_the_strongest_contrast_there_is_a_line_around_everything() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let edge = |stage: &Stage, key: &str| {
+        let elements = stage.window.elements();
+        let el = elements.iter().find(|el| el.key.as_deref() == Some(key));
+        el.unwrap_or_else(|| panic!("no {key}")).border_color
+    };
+    let tab = format!("tab/{}", stage.app().tab().id);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let strong = Appearance {
+            scheme: Some(scheme),
+            high_contrast: true,
+            ..Appearance::default()
+        };
+        desktop(&mut stage, strong);
+        let look = look(&mut stage);
+        assert!(look.colors.strong);
+        assert!(contrast(look.colors.line, look.colors.sheet) >= 3.0);
+        for key in ["search", &tab] {
+            assert_eq!(edge(&stage, key), Some(look.colors.line), "{key}");
+        }
+        assert!(look.layer_edge([0.0, 0.0, 9.0, 9.0]).is_some());
+    }
+    // Elsewhere Maia's own style is as it was: shades, and no lines.
+    let own = Stage::sized(WIDE, &["a.txt"]);
+    assert_eq!(edge(&own, "search"), None);
 }

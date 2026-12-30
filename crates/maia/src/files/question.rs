@@ -339,7 +339,7 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
                 .child(line(label, style::LABEL, c.ink))
                 .child(words(what, style::META, ink)),
         );
-    look.answers(row, Some(c.field))
+    look.outlined(look.answers(row, Some(c.field)))
         .on_press(move |app: &mut App, tx: &mut Tx| {
             // The next question comes where this one was, under the second press of a double click.
             let is_read = app

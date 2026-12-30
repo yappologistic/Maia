@@ -324,7 +324,7 @@ impl Shown<'_> {
         body = if look.is_windows() {
             self.standing(body)
         } else if self.is_front {
-            body.fill(c.sheet)
+            look.outlined(body.fill(c.sheet))
                 .shadow(1.0, 3.0, c.shadow.alpha(c.shadow.a * 0.35))
         } else {
             body.hover_fill(c.hover)
