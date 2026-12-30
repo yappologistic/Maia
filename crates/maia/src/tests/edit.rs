@@ -160,6 +160,8 @@ fn a_change_that_is_not_saved_is_asked_about() {
     stage.click("edit/yes");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
     assert!(stage.app().over.dialog.is_none());
+    // Where a file is written in two steps, the list may be without it for a moment.
+    stage.wait_until(|stage| stage.chosen() == ["notes.txt"]);
     stage.press("shift f4");
     stage.press("ctrl home");
     stage.write("y");
