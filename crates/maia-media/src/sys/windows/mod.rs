@@ -20,7 +20,7 @@ pub(crate) fn fonts(_: &Path, _: &Path) -> Option<PathBuf> {
 pub(crate) fn icon(asked: &SystemIcon, side: u32) -> Option<Pixels> {
     let of = match asked {
         SystemIcon::Folder => icons::Of::Folder,
-        SystemIcon::Place(path) => icons::Of::Place(path.clone()),
+        SystemIcon::Place(known) => icons::Of::Place(*known),
         SystemIcon::Kind(end) => icons::Of::Kind(end.clone()),
         SystemIcon::Computer => icons::Of::Computer,
         SystemIcon::Bin => icons::Of::Bin,

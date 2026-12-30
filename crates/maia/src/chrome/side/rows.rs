@@ -70,7 +70,7 @@ pub(super) fn row(app: &App, spot: &Spot<'_>, here: bool, wide: f32) -> El {
         About::Mark(_, mark) => bookmark(app, spot, *mark, here),
         About::Timeline => Dress {
             help: "Files changed in the last month, anywhere in your home folder".into(),
-            ..Dress::new(sign(look, &icons::CLOCK, here))
+            ..Dress::new(place_sign(app, &spot.goal, &icons::CLOCK, here))
         },
         About::Drive(volume) => drive(app, volume, here, wide),
         About::Share(place) => share(app, place, here),
@@ -315,6 +315,7 @@ fn out<'a>(look: &'a Look, address: &str, does: String) -> IconButton<'a> {
 fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
     let own = match goal {
         Goal::Path(path) => app.place_sign(path, icon, SIGN),
+        Goal::Timeline => app.timeline_sign(SIGN),
         _ => None,
     };
     own.unwrap_or_else(|| sign(&app.look, icon, here))

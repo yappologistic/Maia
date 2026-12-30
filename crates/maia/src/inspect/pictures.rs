@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use maia_base::paths::Known;
 use maia_base::{Wake, can};
 use maia_desktop::mime::{Catalogue, Shape};
 use maia_fs::kind::Kind;
@@ -87,6 +88,8 @@ const FAR_SIDE: u32 = 512;
 struct Names {
     generic: GenericNames,
     special: Vec<(PathBuf, &'static str)>,
+    /// Where the person has the folders that everybody has.
+    known: Vec<(PathBuf, Known)>,
     theme: Option<String>,
 }
 
@@ -205,13 +208,8 @@ impl Pictures {
     /// there.
     fn icon_of_system(&self, item: &Item<'_>, path: &Path, size: f32) -> Option<Pixels> {
         if item.is_folder() {
-            let mut special = self.names.iter().flat_map(|names| &names.special);
-            let icon = if special.any(|(known, _)| known == path) {
-                SystemIcon::Place(path.to_owned())
-            } else {
-                SystemIcon::Folder
-            };
-            return self.system_icon(&icon, size);
+            let place = self.known_at(path).map(SystemIcon::Place);
+            return self.system_icon(&place.unwrap_or(SystemIcon::Folder), size);
         }
         let name = item.text();
         let end = name.rsplit_once('.').map_or("", |(_, end)| end);
@@ -223,6 +221,12 @@ impl Pictures {
         // What brings its own shows that of its kind until it is there.
         own.flatten()
             .or_else(|| self.system_icon(&SystemIcon::Kind(end), size))
+    }
+
+    /// Which of the folders that everybody has the person has at `path`, as far as that is read.
+    pub fn known_at(&self, path: &Path) -> Option<Known> {
+        let mut known = self.names.iter().flat_map(|names| &names.known);
+        known.find(|(folder, _)| folder == path).map(|(_, it)| *it)
     }
 
     /// The icon that the system has for `asked`, `None` as long as it is not there.
@@ -464,9 +468,14 @@ impl App {
                 .chain(&folders.data_dirs)
                 .cloned()
                 .collect();
+            let known = Known::ALL.into_iter().filter_map(|known| {
+                let folder = known.of(&folders.home, &folders.config)?;
+                Some((folder, known))
+            });
             Names {
                 generic: GenericNames::read(&data),
                 special: special_folders(&folders.home, &folders.config, trash),
+                known: known.collect(),
                 theme: configured_theme(&tools, &folders.config),
             }
         });

@@ -18,7 +18,7 @@ pub enum SystemIcon {
     /// Any folder.
     Folder,
     /// A folder everybody has, such as the one for downloads.
-    Place(PathBuf),
+    Place(Known),
     /// Any file with this ending, without the dot and in small letters.
     Kind(String),
     /// A program or a shortcut, which bring their own, as it was at this time.

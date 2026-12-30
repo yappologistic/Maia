@@ -1,5 +1,7 @@
 //! Small pictures in lists, the panel beside them, the viewer.
 
+use std::path::Path;
+
 use maia_base::can;
 use maia_config::Command;
 use maia_fs::look::{Column, SortKey};
@@ -259,4 +261,30 @@ fn what_a_picture_offers_is_in_its_menu() {
     assert_eq!(stage.app().is_on(Command::InspectorMinimap), Some(false));
     stage.click("inspector/2/more");
     assert!(stage.shows("Fill the Preview") && stage.shows("Details"));
+}
+
+#[test]
+fn only_the_folders_that_everybody_has_are_known_by_what_they_are() {
+    use maia_base::paths::Known;
+    let mut stage = Stage::new(&["folder/"]);
+    let folders = stage.app().engines.around.folders.clone();
+    let known = Known::ALL.map(|known| (known.of(&folders.home, &folders.config), known));
+    let at = |stage: &mut Stage, path: &Path| stage.app().engines.pictures.known_at(path);
+    stage.window.update(|app, _| {
+        app.settings.system_icons = true;
+        app.settings_changed();
+    });
+    stage.wait_until(|stage| at(stage, known[0].0.as_ref().unwrap()).is_some());
+    for (path, known) in &known {
+        let path = path.as_ref().unwrap();
+        assert_eq!(at(&mut stage, path), Some(*known));
+        assert_eq!(
+            at(&mut stage, &path.join("Music")),
+            None,
+            "one of that name"
+        );
+    }
+    let own = stage.path("folder");
+    assert_eq!(at(&mut stage, &own), None);
+    assert_eq!(at(&mut stage, &folders.home), None);
 }
