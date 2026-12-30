@@ -188,16 +188,20 @@ impl Page {
 }
 
 impl Page {
-    /// Of a book, with its first page.
+    /// Of a book, with its first page, unless there is nothing on that.
     pub fn of_book(front: Front, page: markdown::Page, path: &Path) -> Self {
         Self {
-            front: Some(front),
+            front: (!front.is_empty()).then_some(front),
             ..Self::new(page, path)
         }
     }
 }
 
 impl Front {
+    fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.author.is_empty() && self.cover.is_none()
+    }
+
     fn el(&self, app: &App, wide: f32) -> El {
         let look = &app.look;
         let c = &look.colors;

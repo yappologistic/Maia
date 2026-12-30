@@ -58,3 +58,5 @@ pub const UPDATE_ON_LEAVING: bool = true;
 /// The window can be changed with the keys in the midst of a drag, which only one of the system's
 /// own outlives.
 pub const SWITCH_IN_DRAG: bool = true;
+/// The system draws the pages of office documents by itself.
+pub const DRAWS_DOCUMENTS: bool = false;

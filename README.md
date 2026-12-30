@@ -108,8 +108,8 @@ that floats it.
 ### Programs it works with
 
 Maia uses these when they are installed and works without them: `bsdtar` and `7z`
-(archives), `ffmpeg` (video, sound, music tags), poppler (PDFs), LibreOffice (Office
-documents), ImageMagick (editing and converting pictures), `exiftool` (what cameras write into
+(archives), `ffmpeg` (video, sound, music tags), poppler (PDFs), LibreOffice (the
+pages of Office documents, whose text is shown without it), ImageMagick (editing and converting pictures), `exiftool` (what cameras write into
 pictures), `git`, `gh` (the GitHub page), `gio`, `sshfs`, `rclone`, `jmtpfs` and `gphotofs`
 (servers, phones and cameras), `udisksctl` (drives), `pkexec` (administrator retries), `lp`
 (printing), `sqlite3`, `ollama` (search by meaning) and your desktop's thumbnailers.

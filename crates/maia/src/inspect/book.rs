@@ -1,4 +1,5 @@
-//! The preview of a book: its cover, and its chapters as one text.
+//! The preview of a book: its cover, and its chapters as one text. The words of an office document
+//! are shown the same way.
 
 use std::path::{Path, PathBuf};
 
@@ -40,7 +41,7 @@ impl Book {
         };
         match coming.get() {
             Answer::Waiting => return false,
-            Answer::Lost => "This book cannot be read".clone_into(&mut self.wrong),
+            Answer::Lost => "This cannot be read".clone_into(&mut self.wrong),
             Answer::Ready(Err(why)) => self.wrong.clone_from(why),
             Answer::Ready(Ok(book)) => {
                 let cover = book.cover.as_ref();

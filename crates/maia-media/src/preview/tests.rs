@@ -111,11 +111,23 @@ fn a_file_is_shown_as_what_it_is() {
         ("a.woff2", "font/woff2", "font"),
         ("a.mp4", "video/mp4", "media"),
         ("a.flac", "audio/flac", "media"),
-        ("a.docx", "x", "picture"),
+        // Without a program that draws its pages, but for a system that does.
+        (
+            "a.docx",
+            "x",
+            if can::DRAWS_DOCUMENTS {
+                "picture"
+            } else {
+                "book"
+            },
+        ),
+        ("a.doc", "x", "picture"),
     ];
     for (name, mime, wanted) in all {
         assert_eq!(kind(name, mime, true), wanted, "{name}");
     }
+    assert_eq!(kind("a.xlsx", "x", false), "book");
+    assert_eq!(kind("a.doc", "x", false), "note");
     folder.program("soffice", "exit 1");
     assert_eq!(kind("a.docx", "x", true), "pages");
     assert_eq!(kind("a.txt", "text/plain", false), "none");

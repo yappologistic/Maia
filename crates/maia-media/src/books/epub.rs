@@ -11,7 +11,7 @@ use super::{ReadMember, chapter, is_page};
 use crate::picture::{self, Picture};
 
 /// How much of a book is shown, in bytes of text. A whole novel is less.
-const MOST_TEXT: usize = 400 << 10;
+pub(super) const MOST_TEXT: usize = 400 << 10;
 /// The largest chapter that is read.
 const LARGEST_CHAPTER: usize = 4 << 20;
 /// Chapters read at most: a book of empty ones would never fill the text.
@@ -60,7 +60,7 @@ pub(crate) fn read_book(read: ReadMember<'_>, cover: u32, cancel: &Cancel) -> Re
         }
         shown.push_str(&chapter);
         if shown.len() > MOST_TEXT {
-            cut(&mut shown);
+            cut(&mut shown, "book");
             break;
         }
     }
@@ -72,15 +72,16 @@ pub(crate) fn read_book(read: ReadMember<'_>, cover: u32, cancel: &Cancel) -> Re
     })
 }
 
-/// Ends the text behind the last paragraph that fits, and says so.
-fn cut(text: &mut String) {
+/// Ends the text of a `what` behind the last paragraph that fits, and says so.
+pub(super) fn cut(text: &mut String, what: &str) {
     let fits = text.floor_char_boundary(MOST_TEXT);
     let end = text
         .get(..fits)
         .and_then(|fits| fits.rfind("\n\n"))
         .unwrap_or(fits);
     text.truncate(end);
-    text.push_str("\n\n*The rest of the book is not shown here.*\n");
+    let note = ["\n\n*The rest of the ", what, " is not shown here.*\n"];
+    text.extend(note);
 }
 
 /// Where the description of the book is, as its container says.
@@ -178,7 +179,7 @@ impl Package {
 }
 
 /// An address in the book, such as `../text/one%20two.xhtml`, as a path in its archive.
-fn inside(base: &Path, address: &str) -> PathBuf {
+pub(super) fn inside(base: &Path, address: &str) -> PathBuf {
     let address = uri::unescape(address);
     let mut path = PathBuf::new();
     for part in base.join(&*String::from_utf8_lossy(&address)).components() {
@@ -235,7 +236,7 @@ mod tests {
     #[test]
     fn a_long_book_is_cut_between_paragraphs() {
         let mut text = "ä long paragraph.\n\n".repeat(MOST_TEXT / 10);
-        cut(&mut text);
+        cut(&mut text, "book");
         assert!(text.len() < MOST_TEXT + 100);
         assert!(text.ends_with("paragraph.\n\n*The rest of the book is not shown here.*\n"));
     }

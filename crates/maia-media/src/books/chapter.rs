@@ -104,7 +104,7 @@ pub(super) fn markdown(xhtml: &str) -> String {
 
 /// Text in which Markdown finds nothing to do: no emphasis, code, link or formula, and no list
 /// at its start.
-fn escaped(text: &str) -> String {
+pub(super) fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     let (number, rest) = text.split_at(digits);
@@ -114,11 +114,18 @@ fn escaped(text: &str) -> String {
     if numbered || listed {
         out.push('\\');
     }
-    for letter in rest.chars() {
-        if matches!(
+    let mut letters = rest.chars().peekable();
+    while let Some(letter) = letters.next() {
+        // `&lt;` that somebody wrote about, and not the letter that it stands for.
+        let begins_entity = letter == '&'
+            && letters
+                .peek()
+                .is_some_and(|next| next.is_ascii_alphanumeric() || *next == '#');
+        let is_mark = matches!(
             letter,
             '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '$' | '#' | '|' | '~'
-        ) {
+        );
+        if begins_entity || is_mark {
             out.push('\\');
         }
         out.push(letter);
