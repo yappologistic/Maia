@@ -248,7 +248,7 @@ impl KeyEditor {
         rune::col()
             .w_full()
             .gap(6.0)
-            .child(line("Alias", style::LABEL, c.quiet))
+            .child(line("Alias", look.label(), c.quiet))
             .child(field)
             .children(wrong)
     }
