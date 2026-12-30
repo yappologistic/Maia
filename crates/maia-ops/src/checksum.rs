@@ -54,20 +54,41 @@ impl Kind {
     }
 }
 
-/// The digits of a pasted checksum, in lower case: "SHA256 (x.iso) = AB…", "sha256:ab…", "ab…  x.iso"
-/// and groups with spaces between them all come down to them.
+/// The digits of a pasted checksum, in lower case: "SHA256 (x.iso) = AB…", "sha256:ab…", "ab…  x.iso",
+/// and groups or lines of them all come down to them. Of several it is the one of the strongest
+/// kind. Where there is none it is all that was pasted, without the spaces.
 pub fn digits(pasted: &str) -> String {
-    let ends = |letter: char| letter.is_whitespace() || matches!(letter, ':' | '=');
-    let whole = pasted.split(ends).find(|word| Kind::of(word).is_some());
-    let digits = whole.map_or_else(
-        || {
-            let text = pasted
-                .rsplit_once(" = ")
-                .map_or(pasted, |(_, digits)| digits);
-            text.split_whitespace().collect()
-        },
-        str::to_owned,
-    );
+    let is_hex = |word: &str| word.bytes().all(|it| it.is_ascii_hexdigit());
+    // What is before the sign is a name, which can look like a checksum itself.
+    let behind = |line: &str| match line.rsplit_once(" = ") {
+        Some((_, digits)) if digits.split_whitespace().next().is_some_and(is_hex) => {
+            format!("={digits}")
+        }
+        _ => line.to_owned(),
+    };
+    let found = |text: &str| {
+        let mut best = String::new();
+        for part in text.split([':', '=']) {
+            let words: Vec<&str> = part.split_whitespace().collect();
+            for run in words.chunk_by(|a, b| is_hex(a) && is_hex(b)) {
+                let whole = run.concat();
+                for digits in run.iter().copied().chain([&*whole]) {
+                    if Kind::of(digits).is_some() && digits.len() > best.len() {
+                        digits.clone_into(&mut best);
+                    }
+                }
+            }
+        }
+        best
+    };
+    let lines: Vec<String> = pasted.lines().map(behind).collect();
+    let mut digits = found(&lines.join("\n"));
+    if digits.is_empty() {
+        digits = found(pasted);
+    }
+    if digits.is_empty() {
+        digits = pasted.split_whitespace().collect();
+    }
     digits.to_ascii_lowercase()
 }
 
@@ -146,6 +167,33 @@ mod tests {
             assert_eq!(digits(&pasted), sha);
         }
         assert_eq!(Kind::of(&digits("not a checksum")), None);
+        assert_eq!(digits(" 12 ab "), "12ab");
+        assert_eq!(digits(" "), "");
         assert_eq!(Kind::of(&"x".repeat(32)), None);
+    }
+
+    #[test]
+    fn the_strongest_of_several_is_taken_and_none_in_halves() {
+        let [(_, md5), (_, sha1), (_, sha), (_, long)] = ABC;
+        let (half, rest) = long.split_at(64);
+        for (pasted, expected) in [
+            (format!("MD5: {md5} SHA-256: {sha}"), sha),
+            (format!("SHA-256: {sha}\nMD5: {md5}"), sha),
+            (format!("SHA1 (x) = {sha1}\nMD5 (x) = {md5}"), sha1),
+            // What is behind the sign counts, not a name that looks like a checksum.
+            (format!("SHA1 ({sha} x.iso) = {sha1}"), sha1),
+            (format!("SHA1 (a {sha} b) = {sha1}"), sha1),
+            (format!("{half}\n{rest}"), long),
+            (format!("{half}\n{rest}  x.iso"), long),
+            (format!("SHA512 (x.iso) = {half}\n    {rest}"), long),
+            // Two of the same kind are not one of another.
+            (format!("SHA256 (x) = {sha}\nSHA256 (y) = {half}"), sha),
+            (format!("{sha}  x.iso\n{half}  y.iso"), sha),
+            // A file can have a name of such letters.
+            (format!("{sha}  cafe"), sha),
+            (format!("{sha}  a = beef"), sha),
+        ] {
+            assert_eq!(digits(&pasted), expected, "{pasted}");
+        }
     }
 }
