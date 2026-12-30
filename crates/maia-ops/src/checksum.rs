@@ -65,33 +65,41 @@ pub fn digits(pasted: &str) -> String {
     let lines: Vec<String> = pasted.lines().map(without_name).collect();
     let mut found = Found::default();
     let mut run = Run::default();
-    // What was said last of what follows.
-    let mut named = None;
+    // What was said last of what follows, and whether anything followed it yet.
+    let (mut named, mut is_used) = (None, false);
     for line in &lines {
-        let mut had_one = false;
+        let mut of_line = None;
         for word in line.split_whitespace() {
             if word.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 if run.words.is_empty() {
                     run.named = named;
                 }
                 run.words.push(word);
-                if Kind::of(word).is_some() {
-                    named = None;
-                    had_one = true;
+                if word.len() >= GROUP {
+                    is_used = true;
+                    of_line = Some(named);
                 }
-            } else {
-                found.add(&std::mem::take(&mut run));
-                named = name(word).or(named);
+                continue;
+            }
+            found.add(&std::mem::take(&mut run));
+            if let Some(name) = name(word) {
+                // After several names nobody can tell which of them a checksum is.
+                let is_clear = is_used || named.is_none_or(|known| known == name);
+                named = Some(name.filter(|_| is_clear));
+                is_used = false;
             }
         }
-        if had_one {
-            // What came after it was the name of its file.
-            named = None;
+        if let Some(of_line) = of_line {
+            // What came after the last one was the name of its file.
+            (named, is_used) = (of_line, true);
         }
     }
     found.add(&run);
     found.strongest().unwrap_or(pasted)
 }
+
+/// From so many digits on a word is one of a checksum, or a group of one.
+const GROUP: usize = 8;
 
 /// What a checksum is said to be: a kind that is known here, or `None` for any other.
 type Named = Option<Kind>;
@@ -110,20 +118,22 @@ struct Found(Vec<String>);
 impl Found {
     /// Adds what is certain to be a checksum in `run`.
     fn add(&mut self, run: &Run<'_>) {
-        let is_it = |digits: &str| {
-            let kind = Kind::of(digits);
-            kind.is_some() && run.named.is_none_or(|named| named == kind)
-        };
         let words = &run.words;
-        let whole = words.iter().filter(|word| Kind::of(word).is_some());
-        if run.named.is_none() && whole.count() > 1 {
-            // The lines of one, or one each of several files.
-            return;
-        }
-        let known = self.0.len();
-        let certain = words.iter().filter(|word| is_it(word));
-        self.0.extend(certain.map(|word| (*word).to_owned()));
-        if self.0.len() > known {
+        let longest = words.iter().map(|word| word.len()).max();
+        let mut whole = words.iter().filter(|word| Kind::of(word).is_some());
+        if let Some(named) = run.named {
+            let known = self.0.len();
+            let named = whole.filter(|word| Kind::of(word) == named);
+            self.0.extend(named.map(|word| (*word).to_owned()));
+            if self.0.len() > known {
+                return;
+            }
+        } else if let Some(one) = whole.next() {
+            // Several are the lines of one, or one each of several files, and one that is not the
+            // longest can be the end of another.
+            if whole.next().is_none() && Some(one.len()) == longest {
+                self.0.push((*one).to_owned());
+            }
             return;
         }
         // One in lines or groups: all are as long as the first, and the last may be shorter.
@@ -132,7 +142,9 @@ impl Found {
         };
         let is_even = others.iter().all(|word| word.len() == first.len());
         let digits = words.concat();
-        if is_even && last.len() <= first.len() && is_it(&digits) {
+        let kind = Kind::of(&digits);
+        let is_it = kind.is_some() && run.named.is_none_or(|named| named == kind);
+        if is_it && is_even && last.len() <= first.len() {
             self.0.push(digits);
         }
     }
@@ -176,7 +188,8 @@ fn name(word: &str) -> Option<Named> {
         // They have as many digits as others.
         (
             "md" | "sha" | "blake" | "blakeb" | "blakes" | "b" | "ripemd" | "rmd" | "whirlpool"
-            | "sm" | "streebog" | "gost" | "keccak" | "skein" | "shake" | "tiger",
+            | "sm" | "xxh" | "xxhash" | "streebog" | "gost" | "keccak" | "skein" | "shake"
+            | "tiger",
             _,
         ) => Some(None),
         _ => None,
@@ -309,6 +322,11 @@ mod tests {
             ),
             (format!("SHA256 (blake3) = {sha}"), sha),
             (format!("{sha}  blake3.tar.gz"), sha),
+            (format!("BLAKE3: {}\nSHA256: {sha}", lines(sha, 8)), sha),
+            (
+                format!("SHA256 and BLAKE3:\n{half}  x\n{rest}  x\nMD5: {md5}"),
+                md5,
+            ),
         ] {
             assert_eq!(digits(&pasted), expected, "{pasted}");
         }
@@ -319,6 +337,10 @@ mod tests {
     fn what_can_be_read_in_two_ways_is_no_checksum() {
         let [(_, md5), (_, sha1), (_, sha), (_, long)] = ABC;
         let (half, rest) = long.split_at(64);
+        let broken = |at| {
+            let (first, last) = long.split_at(at);
+            format!("{first}\n{last}")
+        };
         for pasted in [
             format!("{md5}\n{}", md5.replace('9', "8")),
             format!("{md5} {sha1}"),
@@ -331,6 +353,16 @@ mod tests {
             format!("BLAKE2b-512 (x) = {long}"),
             format!("RIPEMD-160: {sha1}"),
             format!("SHA3-256\n{sha}"),
+            format!("SHA3-256:\n{half}  x.iso\n{sha}  y.iso"),
+            format!("XXH128 (x) = {md5}"),
+            // The end of a SHA-512.
+            broken(96),
+            broken(88),
+            // Which is which is not said.
+            format!("| SHA256 | BLAKE3 |\n| --- | --- |\n| {sha} | {half} |"),
+            format!("SHA256 and SHA3-256:\n{sha}  x.iso\n{half}  x.iso"),
+            format!("SHA3-256 and SHA256:\n{sha}  x.iso\n{half}  x.iso"),
+            format!("SHA256, BLAKE3: {sha}"),
         ] {
             let digits = digits(&pasted);
             assert!(
