@@ -118,8 +118,19 @@ fn advance(letter: char) -> f32 {
     }
 }
 
-/// The room in which the last folder of the path of `panel` is said whole.
-pub(super) fn least(app: &App, panel: &Panel) -> f32 {
+/// The room in which the last folder of the path of `panel` is said whole, with the box around it
+/// where there is one.
+pub(super) fn least_with_box(app: &App, panel: &Panel) -> f32 {
+    let around = if app.look.is_windows() {
+        2.0 * WITHIN
+    } else {
+        0.0
+    };
+    least(app, panel) + around
+}
+
+/// The same for the path alone.
+fn least(app: &App, panel: &Panel) -> f32 {
     let steps = steps_of(app, panel);
     let above = if steps.len() > 1 { DOTS } else { SIGN };
     steps.last().map_or(0.0, width) + above + REST

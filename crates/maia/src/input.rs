@@ -4,7 +4,7 @@ mod list;
 mod wheel;
 
 use maia_config::Command;
-use maia_config::keys::Chord;
+use maia_config::keys::{Chord, Input};
 use maia_config::settings::CharKeyAction;
 use rune::{Key, KeyEvent, Mods, PointerButton, PointerEvent, Tx};
 
@@ -48,7 +48,7 @@ pub fn button(app: &mut App, button: PointerButton, tx: &mut Tx) -> bool {
     let Some(chord) = keys::of_mouse(button, tx.mods()) else {
         return false;
     };
-    app.press_chord(chord, tx, false)
+    app.press_chord(chord, tx)
 }
 
 /// Whether `key` is one that goes from one thing to another. Others are pressed beside the pointer
@@ -176,20 +176,39 @@ impl App {
         if is_letter && !in_field && types {
             return self.typed(event, tx);
         }
-        self.press_chord(chord, tx, true) || !in_field && self.typed(event, tx)
+        self.press_chord(chord, tx) || !in_field && self.typed(event, tx)
     }
 
-    /// Does what `chord` means after the ones before it, pressed on the keyboard when `by_key`.
-    /// False when that is nothing.
-    fn press_chord(&mut self, chord: Chord, tx: &mut Tx, by_key: bool) -> bool {
+    /// Does what `chord` means after the ones before it. False when that is nothing.
+    fn press_chord(&mut self, chord: Chord, tx: &mut Tx) -> bool {
         match self.input.pressed.press(&self.keymap, chord, tx.clock()) {
-            // A command that is chosen by its name opens the first item at once.
-            Meaning::Run(Command::Activate) if by_key && self.first_was_hidden() => {}
-            Meaning::Run(command) => self.run(command, tx),
+            Meaning::Run(command) => self.run_of(chord, command, tx),
             Meaning::Start => {}
             Meaning::Nothing => return false,
         }
         true
+    }
+
+    /// Runs the command that the keys so far are for, once no other has followed for a while.
+    /// True when there was one.
+    pub fn poll_pressed(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let last = self.input.pressed.so_far().last().copied();
+        let command = self.input.pressed.alone(clock);
+        let Some((chord, command)) = last.zip(command) else {
+            return false;
+        };
+        self.run_of(chord, command, tx);
+        true
+    }
+
+    /// Runs `command`, which `chord` stands for. A key shows first which item it opens, where that
+    /// was not to be seen. A button of the mouse does not, nor a command chosen by its name.
+    fn run_of(&mut self, chord: Chord, command: Command, tx: &mut Tx) {
+        let by_key = matches!(chord.input, Input::Key(_));
+        if command == Command::Activate && by_key && self.first_was_hidden() {
+            return;
+        }
+        self.run(command, tx);
     }
 
     /// A key in a field: what the list or the window still takes of it.

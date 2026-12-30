@@ -6,7 +6,7 @@ use maia_ui::{IconButton, TextField, icons};
 use rune::{El, Icon, Tx};
 
 use super::commands::{has_commands, tools_high};
-use super::path::{crumbs, least};
+use super::path::{crumbs, least_with_box};
 use crate::app::App;
 use crate::find::{filter_buttons, filter_note, filter_spans};
 use crate::frame::Rect;
@@ -60,7 +60,8 @@ struct Asks {
     view: bool,
     beside: bool,
     refresh: bool,
-    /// The filter is as wide at rest as in use, so that the box beside it does not move.
+    /// The filter is as wide at rest as in use, so that the box beside it does not move, unless
+    /// the path needs that room.
     steady: bool,
 }
 
@@ -91,7 +92,8 @@ impl Fit {
         let ways = fit.taken() + BUTTON + AROUND;
         let has_room = !is_narrow && wide - ways - FILTER >= least;
         if is_list && (filters || has_room) {
-            fit.filter = Some(match (wide > 700.0, asks.steady, filters) {
+            let steady = asks.steady && (filters || wide - ways - ENDS >= least);
+            fit.filter = Some(match (wide > 700.0, steady, filters) {
                 (true, true, _) => ENDS,
                 (true, false, true) => USED,
                 _ => FILTER,
@@ -136,10 +138,10 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         refresh: look.is_windows(),
         steady: look.is_windows(),
     };
-    let fit = Fit::new(rect.w, least(app, panel), asks);
-    let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     // Loose words end where they end, but the end of a box is seen.
     let spare = if look.is_windows() { LEFT_OVER } else { 0.0 };
+    let fit = Fit::new(rect.w, least_with_box(app, panel) - spare, asks);
+    let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
     let up = || way(Command::Up, &icons::ARROW_UP);
     let refresh = || bar_button(app, id, Command::Refresh, &icons::REFRESH_CW).el();

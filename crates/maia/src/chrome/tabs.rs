@@ -67,7 +67,7 @@ impl Widths {
         if each >= ROOMY || free < 2.0 {
             return Self {
                 front: each.max(least),
-                others: each,
+                others: each.max(least),
                 scroll: each < least,
             };
         }
@@ -617,6 +617,9 @@ mod tests {
         };
         assert_eq!(seen(1, 900.0)[0], 240.0);
         assert_eq!(seen(40, 900.0), [100.0, 100.0]);
+        // The only one with a name is not always the one in front: that may be pinned.
+        let it = Widths::new(1, 1, 160.0, limits(&look));
+        assert_eq!((it.others, it.scroll), (it.front, true));
         assert_eq!(limits(&Look::new(look.colors)), OWN);
     }
 

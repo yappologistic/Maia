@@ -1,7 +1,7 @@
 //! What the style of Windows changes inside the window: the lists, the cards of the options, menus
 //! and what stands in them. Maia's own style has none of it.
 
-use maia_config::Command;
+use maia_config::{Command, Keymap};
 use maia_desktop::appearance::Scheme;
 
 use super::Stage;
@@ -113,6 +113,21 @@ fn a_key_opens_nothing_that_is_not_shown_in_the_manner_of_windows() {
         assert_eq!(tab.open.contains(&inside.join("a")), into == inside);
     }
     stage.run(Command::ViewDetails);
+    // A key that others may follow does so late, and shows it first as well.
+    let own = [("activate", "Enter"), ("refresh", "Enter, H")];
+    let own = own.map(|(command, keys)| (command.to_owned(), vec![keys.to_owned()]));
+    let before = std::mem::replace(&mut stage.app().keymap, Keymap::new(&own.into()));
+    go(&mut stage);
+    for is_open in [false, true] {
+        stage.press("enter");
+        assert_ne!(stage.app().input.pressed.so_far(), []);
+        for _ in 0..8 {
+            stage.window.frame(0.1);
+        }
+        stage.rest();
+        assert_eq!(stage.app().tab().path != inside, is_open);
+    }
+    stage.app().keymap = before;
     // A command that is chosen by its name opens it, with the pointer too.
     go(&mut stage);
     stage.run(Command::Palette);

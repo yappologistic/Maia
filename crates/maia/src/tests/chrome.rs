@@ -6,6 +6,7 @@ use maia_desktop::appearance::Scheme;
 
 use super::Stage;
 use super::command_bar::{WIDE, styled};
+use crate::chrome;
 use crate::git::demo;
 use crate::list::Mode;
 use crate::scenes::manner::put_on;
@@ -248,4 +249,58 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
         }
         assert_eq!(fewest, 1, "a narrow window has no room for all");
     }
+}
+
+#[test]
+fn nothing_beside_the_path_takes_the_room_that_it_needs() {
+    // Refresh comes at some width of the first, and the filter at one of the second.
+    for (has_bar, name, widths) in [
+        (true, "ffffffffff", (790..850_u16).step_by(1)),
+        (
+            false,
+            "a folder with a name as long as they are",
+            (950..1150).step_by(5),
+        ),
+    ] {
+        let mut stage = styled(WIDE, &[&format!("{name}/a.txt")]);
+        stage.app().settings.command_bar = has_bar;
+        stage.go(name);
+        let id = stage.app().panels.active();
+        let (mut with, mut without) = (0, 0);
+        for wide in widths {
+            stage.window.set_viewport((f32::from(wide), 600.0), 1.0);
+            stage.rest();
+            let has = |key: &str| !keys(&stage, key).is_empty();
+            // Where the last folder is cut, there is no room to press after it.
+            let is_whole = has(&format!("type-path/{id}"));
+            let has_more = has(&format!("{id}/refresh")) || has(&chrome::filter_key(id));
+            assert!(is_whole || !has_more, "{has_bar} {wide}");
+            *(if has_more { &mut with } else { &mut without }) += 1;
+        }
+        assert!(with > 0 && without > 0, "{with} {without}");
+    }
+}
+
+#[test]
+fn the_shelf_stays_in_a_low_sidebar() {
+    let files = ["1", "2", "3", "4", "5", "6"];
+    let mut stage = styled(WIDE, &files);
+    let all = files.map(|name| stage.path(name)).to_vec();
+    stage.app().put_on_shelf(all);
+    let (mut with, mut without) = (0, 0);
+    for high in (320..700_u16).step_by(10) {
+        stage.window.set_viewport((WIDE.0, f32::from(high)), 1.0);
+        stage.rest();
+        let [_, side, _, side_high] = stage.rect("side");
+        let [_, shelf, _, shelf_high] = stage.rect("shelf");
+        if keys(&stage, "side-options").is_empty() {
+            without += 1;
+            continue;
+        }
+        with += 1;
+        assert!(shelf >= side, "{high}: {shelf} {side}");
+        let [_, options, _, _] = stage.rect("side-options");
+        assert!(shelf + shelf_high <= options && options < side + side_high);
+    }
+    assert!(with > 0 && without > 0, "{with} {without}");
 }

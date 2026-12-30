@@ -18,7 +18,7 @@ pub const FILTER: &str = "side-filter";
 const FIELD: f32 = 42.0;
 
 /// The room that the way to Options takes at the foot, and the least height of a sidebar that has
-/// it.
+/// it. The shelf and the field are not to give way to it.
 const FOOT: f32 = 42.0;
 const LEAST: f32 = 220.0;
 /// The empty room after the last row.
@@ -26,10 +26,11 @@ const END: f32 = 12.0;
 
 /// The sidebar in `rect`.
 pub fn side(app: &App, rect: Rect) -> El {
-    let options = (app.look.is_windows() && rect.h >= LEAST).then(|| options(app));
-    let foot = if options.is_some() { FOOT } else { 0.0 };
     let field = filter(app);
     let taken = if field.is_some() { FIELD } else { 0.0 };
+    let has_room = rect.h >= LEAST && rect.h - app.shelf_high() - taken >= FOOT;
+    let options = (app.look.is_windows() && has_room).then(|| options(app));
+    let foot = if options.is_some() { FOOT } else { 0.0 };
     let mut list = rune::col().w_full().gap(1.0).pt(4.0).pb(END);
     let parts = parts(app);
     if parts.is_empty() && app.sidebar.sieve().is_some() {

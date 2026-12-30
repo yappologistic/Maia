@@ -652,10 +652,7 @@ impl App {
         changed |= self.poll_held(tx);
         changed |= self.notices.poll(tx);
         changed |= self.poll_hints(tx);
-        if let Some(command) = self.input.pressed.alone(clock) {
-            self.run(command, tx);
-            changed = true;
-        }
+        changed |= self.poll_pressed(clock, tx);
         changed |= self.input.pressed.forget(clock);
         if let Some(due) = self.input.pressed.due() {
             tx.wake_at_key(KEYS, due);
