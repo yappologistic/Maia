@@ -247,7 +247,10 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
                 assert!(at + long <= x + w, "{wide}: beyond the edge");
             }
         }
-        assert_eq!(fewest, 1, "a narrow window has no room for all");
+        assert!(fewest < whole.len(), "a narrow window has no room for all");
+        // Beside the jobs only the first is left in most widths. Without them that is so in a few
+        // points at most, and in none where letters are a little narrower.
+        assert!(fewest == 1 || !has_jobs, "{fewest}");
     }
 }
 
