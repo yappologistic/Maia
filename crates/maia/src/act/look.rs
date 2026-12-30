@@ -122,6 +122,7 @@ impl App {
             Command::ToggleRecentsOnTop => self.change(|settings| &mut settings.recents_on_top),
             Command::ToggleReadme => self.toggle_readme(),
             Command::ToggleAnimations => self.change(|settings| &mut settings.animations),
+            Command::ToggleSmooth => self.toggle_smooth(),
             Command::ToggleRecents => self.change(|settings| &mut settings.highlight_recents),
             Command::FontBigger => self.set_font(self.settings.font_size + 1.0),
             Command::FontSmaller => self.set_font(self.settings.font_size - 1.0),
@@ -162,6 +163,7 @@ impl App {
             Command::ToggleRecentsOnTop => settings.recents_on_top,
             Command::ToggleReadme => settings.show_readme,
             Command::ToggleAnimations => settings.animations,
+            Command::ToggleSmooth => settings.animations && settings.smooth_animations,
             Command::ToggleRecents => settings.highlight_recents,
             Command::SavedView => tab.scope.is_some(),
             _ => return None,
@@ -198,6 +200,14 @@ impl App {
     pub fn change(&mut self, which: impl Fn(&mut Settings) -> &mut bool) {
         let setting = which(&mut self.settings);
         *setting = !*setting;
+        self.keep_settings();
+    }
+
+    /// Has things glide, or change at once. Where nothing moved at all, that is changed with it.
+    fn toggle_smooth(&mut self) {
+        let settings = &mut self.settings;
+        settings.smooth_animations = !(settings.animations && settings.smooth_animations);
+        settings.animations |= settings.smooth_animations;
         self.keep_settings();
     }
 
@@ -240,7 +250,9 @@ impl App {
         lines
             .rule()
             .line(Item::act("Use for Every Folder"), |app, _| {
-                app.saved.default_view = Some(app.tab().settings.clone());
+                let tab = app.panels.now_mut().tab_mut();
+                tab.view_is_for_all();
+                app.saved.default_view = Some(tab.settings.clone());
                 app.keep_saved();
                 app.notices
                     .say("Folders without a view of their own open in this one");
@@ -249,9 +261,25 @@ impl App {
     }
 
     /// Keeps the view as it is for the folder in front and whatever `scope` says, or forgets it.
+    /// The page of the drives then has the one it begins with, which is nobody's elsewhere.
     fn keep_view(&mut self, scope: Option<SaveScope>) {
+        self.view_is_for(scope);
+        self.notices.say(match scope {
+            None => "The view of this folder is not kept",
+            Some(SaveScope::ThisFolder) => "This folder keeps its view",
+            Some(SaveScope::Subfolders) => "This folder and all below it keep this view",
+        });
+    }
+
+    /// The same without a word.
+    pub fn view_is_for(&mut self, scope: Option<SaveScope>) {
+        let tab = self.tab();
+        let first = self.view_of_drives(&tab.path, tab.view_elsewhere());
         let tab = self.panels.now_mut().tab_mut();
-        tab.view_is_kept(scope);
+        match first.filter(|_| scope.is_none()) {
+            Some(first) => tab.view_is_lent(first),
+            None => tab.view_is_kept(scope),
+        }
         let path = tab.path.clone();
         if let Some(scope) = scope {
             let view = tab.settings.clone();
@@ -259,11 +287,6 @@ impl App {
         } else {
             self.saved.views.remove(&path);
         }
-        self.notices.say(match scope {
-            None => "The view of this folder is not kept",
-            Some(SaveScope::ThisFolder) => "This folder keeps its view",
-            Some(SaveScope::Subfolders) => "This folder and all below it keep this view",
-        });
         self.keep_saved();
     }
 

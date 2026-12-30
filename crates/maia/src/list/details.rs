@@ -51,7 +51,10 @@ pub(super) fn lay(view: &View, look: &Look) -> Laid {
 /// The rows of `panel` under their titles, or `nothing` that stands in their place.
 pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<El>) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    let columns = cells::shown_columns(tab, &app.engines.around.bin);
+    let mut columns = cells::shown_columns(tab, &app.engines.around.bin);
+    if look.is_windows() && !app.engines.knowledge.adds_up_in(&tab.path) {
+        cells::drop_counts(&mut columns, tab);
+    }
     let names = if tab.is_tree() && !tab.open.is_empty() {
         cells::NAMES_IN_TREE
     } else {
@@ -224,7 +227,9 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     } else {
         column.title()
     };
-    let words = line(name, style::META, if ordered { c.ink } else { c.quiet });
+    // In the manner of Windows the arrow says it by itself.
+    let is_strong = ordered && !look.is_windows();
+    let words = line(name, style::META, if is_strong { c.ink } else { c.quiet });
     let cell = rune::row()
         .key(format!("title/{column:?}"))
         .size(wide, high)
@@ -316,6 +321,12 @@ fn grips(look: &Look, panel: Id, columns: &[(Column, f32)], high: f32, is_wider:
         let mark = rune::el()
             .size(look.hair(), (high - 16.0).max(8.0))
             .fill(c.line);
+        // In the manner of Windows they are seen where the pointer is.
+        let mark = if look.is_windows() && column != Column::Name {
+            mark.group_opacity(0.0, 1.0)
+        } else {
+            mark
+        };
         if column == Column::Name {
             // Names have what is left, and an end that can be seen where nothing else marks it.
             if is_wider {
@@ -365,7 +376,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
-    let dim = tab.is_faint(id) || app.is_cut(tab, id);
+    let is_pale = super::is_pale(app, tab, id) && !look.is_windows();
     let inks = c.inks(chosen);
     let cells = columns.iter().map(|&(column, width)| {
         if column == Column::Name {
@@ -420,9 +431,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     if active && app.marks_cursor(tab, id) {
         body = super::at_keyboard(look, body);
     }
-    if dim {
-        body = body.opacity(0.5);
-    }
+    let body = super::pale(body, is_pale);
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
     let row = rune::row().h(high).w_full().px(EDGE).py(apart);

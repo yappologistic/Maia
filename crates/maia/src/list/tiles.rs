@@ -8,8 +8,8 @@ use maia_ui::{Look, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
 use super::{
-    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
-    sign_of, tells_what_is_seen,
+    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cards, cells, handled, heading, item_key,
+    keeps_place, sign_of, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::inspect::hand;
@@ -35,12 +35,26 @@ fn detail(size: f32) -> f32 {
     if size >= 88.0 { LINE } else { 0.0 }
 }
 
-pub(super) fn lay(view: &View, look: &Look, size: f32, room: [f32; 2]) -> Laid {
+pub(super) fn lay(tab: &Tab, look: &Look, size: f32, room: [f32; 2]) -> Laid {
+    let view: &View = &tab.view;
     let inner = (room[0] - EDGE * 2.0).max(1.0);
-    let [least, high] = tile(size);
+    let are_cards = cards::are_there(look, tab);
+    let [least, high] = if are_cards {
+        cards::cell(size)
+    } else {
+        tile(size)
+    };
     let across = (inner / least).floor().max(1.0) as usize;
-    let wide = inner / across as f32;
-    let gap = (6.0 * look.room).round();
+    let wide = if are_cards {
+        least.min(inner)
+    } else {
+        inner / across as f32
+    };
+    let gap = if are_cards {
+        cards::APART
+    } else {
+        (6.0 * look.room).round()
+    };
     let sizes = Sizes {
         wide,
         high: high + gap,
@@ -57,7 +71,7 @@ pub(super) fn lay(view: &View, look: &Look, size: f32, room: [f32; 2]) -> Laid {
 
 pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
     let (tab, id) = (panel.tab(), panel.id);
-    let laid = Arc::new(lay(&tab.view, &app.look, size, room));
+    let laid = Arc::new(lay(tab, &app.look, size, room));
     let (tab_id, count) = (tab.id, laid.flow.lines());
     let (view, build) = (Arc::clone(&tab.view), Arc::clone(&laid));
     let (keys, highs) = (Arc::clone(&laid), Arc::clone(&laid));
@@ -113,10 +127,15 @@ pub fn sign_at(tab: &Tab, look: &Look, id: u32, room: [f32; 2]) -> Option<([f32;
     let Mode::Tiles(size) = tab.mode() else {
         return None;
     };
-    let laid = lay(&tab.view, look, size, room);
+    let laid = lay(tab, look, size, room);
     let (down, across) = laid.flow.corner(tab.view.place(id)?)?;
-    let left = EDGE + across + (laid.sizes.wide - size) / 2.0;
-    let top = (down - f64::from(tab.scroll)) as f32 + EDGE + INSIDE;
+    let [aside, below] = if cards::are_there(look, tab) {
+        cards::sign_in(size)
+    } else {
+        [(laid.sizes.wide - size) / 2.0, INSIDE]
+    };
+    let left = EDGE + across + aside;
+    let top = (down - f64::from(tab.scroll)) as f32 + EDGE + below;
     Some(([left, top], size))
 }
 
@@ -131,14 +150,26 @@ fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
                 .h(high)
                 .w_full()
                 .children(items.iter().map(|id| {
-                    rune::col()
-                        .w(laid.sizes.wide)
-                        .items_center()
-                        .child(one(app, panel, *id, size))
+                    rune::col().w(laid.sizes.wide).items_center().child(one(
+                        app,
+                        panel,
+                        *id,
+                        [size, laid.sizes.wide],
+                    ))
                 }))
         }
         None => rune::el(),
     }
+}
+
+/// Letters that a line of a small tile has room for at least.
+const SHORT: usize = 12;
+
+/// Whether the last word of a name is one that a line has room for with its ending: it goes to the
+/// next line whole then, and not the ending by itself.
+fn ends_in_a_word(name: &str) -> bool {
+    let word = name.rsplit_once(' ').map(|(_, word)| word);
+    word.is_some_and(|word| word.chars().count() <= SHORT)
 }
 
 /// Lets a name go on in the next line before its ending, so that it is not broken inside of it.
@@ -156,8 +187,12 @@ fn in_two((mut name, mut places): (String, Vec<usize>)) -> (String, Vec<usize>) 
     (name, places)
 }
 
-fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
+/// The item `id` with a picture of `size`, in a cell that is `room` wide.
+fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     let (look, tab) = (&app.look, panel.tab());
+    if cards::are_there(look, tab) {
+        return cards::one(app, panel, id, [size, room]);
+    }
     let [wide, high] = tile(size);
     let Some(item) = tab.item(id) else {
         return rune::el().size(wide, high);
@@ -167,7 +202,12 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     let inks = c.inks(chosen);
     let font = style::META.lh(LINE);
     let bar = app.meter_of_drive(tab, id);
-    let (name, places) = in_two(super::name_found(app, tab, &item));
+    let found = super::name_found(app, tab, &item);
+    let (name, places) = if look.is_windows() && ends_in_a_word(&found.0) {
+        found
+    } else {
+        in_two(found)
+    };
     let name = maia_ui::found(&name, &places, font, inks)
         .wrap_anywhere()
         .max_lines(if bar.is_some() { 1 } else { 2 })
@@ -194,7 +234,7 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
             .align(Align::Center)
             .w_full()
     });
-    let picture = sign_of(app, tab, id, &item, size);
+    let picture = super::pale_sign(app, tab, id, sign_of(app, tab, id, &item, size));
     let body = rune::col()
         .key(item_key(tab, id))
         .size(wide, high)
@@ -234,6 +274,19 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_last_word_keeps_its_ending() {
+        assert!(ends_in_a_word("Holiday plan.docx"));
+        assert!(
+            !ends_in_a_word("Holiday-plan.docx"),
+            "there is one word only"
+        );
+        assert!(
+            !ends_in_a_word("The Understanding.docx"),
+            "it is too long for a line"
+        );
+    }
 
     #[test]
     fn a_name_may_go_on_before_its_ending() {

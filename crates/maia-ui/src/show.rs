@@ -219,6 +219,32 @@ pub fn meter(look: &Look, share: f32, color: Color) -> El {
         )
 }
 
+/// How far something is that goes on, from 0 to 1. In the manner of Windows the way that is still
+/// to go is a thin line.
+pub fn progress(look: &Look, share: f32, color: Color) -> El {
+    if !look.is_windows() {
+        return meter(look, share, color);
+    }
+    let high = look.seen(3.0);
+    let way = rune::el()
+        .w_full()
+        .h(look.hair())
+        .fill(look.colors.ink.alpha(0.45));
+    let done = rune::el()
+        .key("done")
+        .pin(Some(0.0), Some(0.0), None, None)
+        .h(high)
+        .w_frac(share.clamp(0.0, 1.0))
+        .radius(look.corner(high / 2.0))
+        .fill(color);
+    rune::col()
+        .w_full()
+        .h(high)
+        .justify_center()
+        .child(way)
+        .child(done)
+}
+
 /// What stands where there is nothing: a sign, what is so, why, and what can be done.
 pub fn empty(
     look: &Look,

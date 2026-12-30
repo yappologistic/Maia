@@ -50,7 +50,7 @@ impl Left {
 pub(crate) fn tab(tab: &Tab) -> session::Tab {
     session::Tab {
         path: tab.path.clone(),
-        view: tab.settings.clone(),
+        view: tab.own_view().clone(),
         flatten: tab.flat && tab.smart.is_none(),
         smart: tab.smart.as_ref().map(|smart| smart.id),
         pinned: tab.pinned,
@@ -63,7 +63,7 @@ fn is_tab(tab: &Tab, known: &session::Tab) -> bool {
         && tab.pinned == known.pinned
         && (tab.flat && tab.smart.is_none()) == known.flatten
         && tab.smart.as_ref().map(|smart| smart.id) == known.smart
-        && tab.settings == known.view
+        && *tab.own_view() == known.view
 }
 
 impl App {

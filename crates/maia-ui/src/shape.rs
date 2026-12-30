@@ -94,6 +94,18 @@ impl Look {
         }
     }
 
+    /// What is said beside something in few words: counts, room, the heading of a part.
+    pub fn caption(&self) -> TextStyle {
+        if self.is_windows() {
+            TextStyle {
+                size: 12.0 / SCALE,
+                ..style::META.lh(16.0 / SCALE)
+            }
+        } else {
+            style::META
+        }
+    }
+
     /// What is pressed or chosen.
     pub fn label(&self) -> TextStyle {
         if self.is_windows() {
@@ -169,11 +181,12 @@ impl Look {
     }
 
     /// `el`, a button or a field to press, with the line around it: a little darker below, as
-    /// if light fell on it.
+    /// if light fell on it. Maia's own style has one only where the strongest contrast is wanted, for
+    /// a shade alone tells little there.
     pub fn standing(&self, el: El) -> El {
         let c = &self.colors;
         if !self.is_windows() {
-            return el;
+            return self.outlined(el);
         }
         let (around, below) = if c.dark {
             (c.ink.alpha(0.09), c.ink.alpha(0.055))
@@ -181,6 +194,15 @@ impl Look {
             (c.ink.alpha(0.08), c.ink.alpha(0.2))
         };
         lit(el, around, below)
+    }
+
+    /// `el` with a line around it where the strongest contrast is wanted, and as it is elsewhere.
+    pub fn outlined(&self, el: El) -> El {
+        if self.colors.strong {
+            el.border(1.0, self.colors.line)
+        } else {
+            el
+        }
     }
 
     /// The same for one in the accent or another strong colour.
@@ -194,10 +216,10 @@ impl Look {
 
     /// The soft line around a panel of the window, given by its left and top, its width and its
     /// height: it lies on the ground as a layer. A tab can lie over the line, since it is an
-    /// element of its own.
+    /// element of its own. Maia's own style has it for the strongest contrast alone.
     pub fn layer_edge(&self, [x, y, w, h]: [f32; 4]) -> Option<El> {
-        self.is_windows().then(|| {
-            rune::el()
+        (self.is_windows() || self.colors.strong).then(|| {
+            self.moves(rune::el())
                 .pin(Some(x - 1.0), Some(y - 1.0), None, None)
                 .size(w + 2.0, h + 2.0)
                 .radius(self.corner(style::SHEET) + 1.0)

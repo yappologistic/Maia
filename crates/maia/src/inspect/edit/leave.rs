@@ -244,7 +244,7 @@ impl App {
             let Some(editing) = show.and_then(|show| show.as_a_mut::<Editing>()) else {
                 continue;
             };
-            changed |= editing.take_saved(self, serial);
+            changed |= editing.take_saved(self, id, serial);
             let asks = self.over.dialog.is_none() && !editing.is_saving();
             if !editing.is_unsaved() && !editing.is_saving() {
                 changed = true;
@@ -301,12 +301,12 @@ impl App {
         }
     }
 
-    /// Takes in the saves that are done. True when what was typed meanwhile is saved now.
+    /// Takes in the saves that are done while Maia closes, where nothing has to stay chosen. True when what was typed meanwhile is saved now.
     pub(crate) fn take_saves(&mut self) -> bool {
         let saving: Vec<_> = self.edits_that(Editing::is_saving).collect();
         for (serial, _) in &saving {
             self.with_edit(*serial, |editing, app| {
-                editing.take_saved(app, *serial);
+                editing.take_answer(app, *serial);
             });
         }
         self.edits_that(Editing::is_saving).next().is_some()

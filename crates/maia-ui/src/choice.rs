@@ -124,8 +124,8 @@ pub fn switch<S: 'static>(
     whole
         .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
         .child(track)
-        .child(knob)
-        .children(grown)
+        .child(look.turns(knob.key("knob")))
+        .children(grown.map(|grown| look.turns(grown.key("grown"))))
 }
 
 /// One of a few, all of them in sight.
@@ -244,7 +244,7 @@ impl<'a> Segments<'a> {
         if look.is_windows() {
             return look.standing(look.answers(one, Some(look.raised_choice())));
         }
-        look.answers(one, Some(ground))
+        look.outlined(look.answers(one, Some(ground)))
             .shadow(1.0, 2.0, c.shadow.alpha(0.2))
     }
 }

@@ -1,8 +1,10 @@
+use std::cell::Cell;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::fixture::Fixture;
 use crate::job::{Outcome, Task};
+use crate::rename::{Batch, Case, Edit, Fields, Problem, Rules};
 use crate::undo::Stack;
 
 fn rename(f: &Fixture, plan: &[(&str, &str)]) -> Outcome {
@@ -118,6 +120,56 @@ fn a_name_can_change_only_its_large_and_small_letters() {
     assert_eq!(f.trash.list().len(), 0);
 }
 
+/// Numbers that move up by one, while the letters before them get small.
+#[test]
+fn a_name_that_is_given_up_is_waited_for_however_it_is_written() {
+    let f = Fixture::new("rename-alike");
+    let other = Fixture::caseless("rename-alike");
+    let disks = [
+        Some((&f, f.root())),
+        other.as_ref().map(|(f, at)| (f, &**at)),
+    ];
+    for (f, at) in disks.into_iter().flatten() {
+        let go = |plan: &[(&str, &str)]| {
+            let plan = plan.iter().map(|(from, to)| (at.join(from), (*to).into()));
+            f.run(Task::Rename(plan.collect()))
+        };
+        let there = || {
+            let inside = std::fs::read_dir(at).unwrap().flatten();
+            let text = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+            let mut there: Vec<_> = inside
+                .map(|entry| (entry.file_name().into_string().unwrap(), text(entry.path())))
+                .collect();
+            there.sort();
+            there
+        };
+        let is = |expected: [(&str, &str); 3]| {
+            let expected = expected.map(|(name, text)| (name.to_owned(), text.to_owned()));
+            assert_eq!(there(), expected);
+        };
+        for name in ["IMG1", "IMG2", "IMG3"] {
+            std::fs::write(at.join(name), name).unwrap();
+        }
+        let outcome = go(&[("IMG1", "img2"), ("IMG2", "img3"), ("IMG3", "img4")]);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        is([("img2", "IMG1"), ("img3", "IMG2"), ("img4", "IMG3")]);
+        // And round.
+        let outcome = go(&[("img2", "Img3"), ("img3", "Img2")]);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        is([("Img2", "IMG2"), ("Img3", "IMG1"), ("img4", "IMG3")]);
+    }
+    // Who wants the very name comes before who wants one like it.
+    f.write("x", "x");
+    f.write("y", "y");
+    f.write("z", "z");
+    let known = f.path("Y").exists();
+    let outcome = rename(&f, &[("x", "Y"), ("y", "z"), ("z", "y")]);
+    if !known {
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!([f.read("Y"), f.read("z"), f.read("y")], ["x", "y", "z"]);
+    }
+}
+
 #[test]
 fn letters_that_a_disk_takes_for_one_can_change_into_each_other() {
     // The disk itself takes them for one on a Mac: also those that are written with an accent of
@@ -149,4 +201,149 @@ fn letters_that_a_disk_takes_for_one_can_change_into_each_other() {
             std::fs::remove_file(at.join(to)).unwrap();
         }
     }
+}
+
+/// As for what was found by a search, where only the disk can say what is there.
+#[test]
+fn a_name_that_only_the_file_itself_has_is_not_taken() {
+    let f = Fixture::new("rename-itself");
+    let other = Fixture::caseless("rename-itself");
+    let disks = [
+        Some((&f, f.root())),
+        other.as_ref().map(|(f, at)| (f, &**at)),
+    ];
+    for (f, at) in disks.into_iter().flatten() {
+        let problems = |names: &[&str], case| {
+            let mut batch = Batch::new(names.iter().map(|name| (at.join(name), false)));
+            let rules = Rules {
+                case: Some(case),
+                ..Rules::default()
+            };
+            batch.set_rules(rules, &|path| path.symlink_metadata().is_ok());
+            let problems = batch.rows().iter().map(|row| row.problem);
+            problems.collect::<Vec<_>>()
+        };
+        std::fs::write(at.join("photo"), "x").unwrap();
+        std::fs::write(at.join("Beach"), "x").unwrap();
+        assert_eq!(problems(&["photo", "Beach"], Case::Upper), [None, None]);
+        // Where the two are two, the other one is in the way.
+        if f.root() == at && !at.join("BEACH").exists() {
+            std::fs::write(at.join("BEACH"), "x").unwrap();
+            let found = problems(&["photo", "Beach"], Case::Upper);
+            assert_eq!(found, [None, Some(Problem::Taken)]);
+        }
+    }
+}
+
+#[test]
+fn a_name_like_the_one_of_another_file_is_not_waited_for() {
+    let f = Fixture::new("rename-apart");
+    for name in ["b", "c"] {
+        f.write(name, name);
+    }
+    if f.path("C").exists() {
+        return;
+    }
+    f.write("C", "somebody else's");
+    let before = f.tree();
+    // "C" is not the name of "c" here, so neither can go, and neither gets a name nobody chose.
+    let outcome = rename(&f, &[("b", "C"), ("c", "b")]);
+    assert_eq!(outcome.problems.len(), 2, "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+    assert!(outcome.record.is_none());
+    // The one that can go does.
+    let outcome = rename(&f, &[("c", "B"), ("b", "C")]);
+    assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+    assert_eq!(f.tree(), ["B: c", "C: somebody else's", "b: b"]);
+    let mut stack = Stack::default();
+    stack.record(outcome.record.unwrap());
+    assert!(f.undo(&mut stack).is_ok());
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
+fn a_name_is_free_only_when_its_file_gets_another_one() {
+    let f = Fixture::new("rename-kept");
+    let other = Fixture::caseless("rename-kept");
+    let disks = [
+        Some((&f, f.root())),
+        other.as_ref().map(|(f, at)| (f, &**at)),
+    ];
+    for (f, at) in disks.into_iter().flatten() {
+        let [first, second] = ["x1", "b"].map(|name| at.join(name));
+        std::fs::write(&second, "b").unwrap();
+        let is_one = at.join("B").exists();
+        // By what the disk says, and by a list of the folder, which knows no other letters.
+        let by_disk = |path: &Path| path.symlink_metadata().is_ok();
+        let by_list = |path: &Path| path == first || path == second;
+        for (wanted, kept) in [("B", "b"), ("b", "B"), ("B", "c"), ("b", "c")] {
+            for path in [&first, &second] {
+                std::fs::write(path, "x").unwrap();
+            }
+            let is_free = !is_one || kept == "c";
+            let mut names = Fields::new([&first, &second].map(|path| (path.clone(), false)));
+            for taken in [&by_disk as &dyn Fn(&Path) -> bool, &by_list] {
+                names.edit(Edit::SelectAll);
+                names.paste(&format!("{wanted}\n{kept}")).unwrap();
+                let expected = (!is_free).then_some(Problem::Taken);
+                assert_eq!(names.problems(taken), [expected, None], "{wanted}, {kept}");
+            }
+            // The job says the same.
+            let outcome = f.run(Task::Rename(names.plan()));
+            assert_eq!(outcome.is_ok(), is_free, "{:?}", outcome.problems);
+            for entry in std::fs::read_dir(at).unwrap().flatten() {
+                std::fs::remove_file(entry.path()).unwrap();
+            }
+        }
+    }
+}
+
+/// The dialog asks for every row, each time the rules change, on the thread that draws.
+#[test]
+fn what_the_disk_said_about_two_names_is_not_asked_again() {
+    let Some((_f, at)) = Fixture::caseless("rename-asked") else {
+        return;
+    };
+    let paths = ["photo", "beach"].map(|name| at.join(name));
+    for path in &paths {
+        std::fs::write(path, "x").unwrap();
+    }
+    let asked = Cell::new(0);
+    let taken = |path: &Path| {
+        asked.set(asked.get() + 1);
+        path.symlink_metadata().is_ok()
+    };
+    let mut batch = Batch::new(paths.iter().map(|path| (path.clone(), false)));
+    let mut problems = |case| {
+        let rules = Rules {
+            case,
+            ..Rules::default()
+        };
+        batch.set_rules(rules, &taken);
+        let problems = batch.rows().iter().map(|row| row.problem);
+        problems.collect::<Vec<_>>()
+    };
+    assert_eq!(problems(Some(Case::Upper)), [None, None]);
+    assert_eq!(asked.get(), 2);
+    assert_eq!(problems(None), [None, None]);
+    assert_eq!(problems(Some(Case::Upper)), [None, None]);
+    assert_eq!(asked.get(), 2);
+}
+
+/// Two names of one file, which the job does not take for one name in other letters.
+#[test]
+fn another_name_of_the_same_file_is_taken() {
+    let f = Fixture::new("rename-linked");
+    f.write("photo", "x");
+    if std::fs::hard_link(f.path("photo"), f.path("PHOTO")).is_err() {
+        // The disk has it already, or has no second names.
+        return;
+    }
+    let mut names = Fields::new([(f.path("photo"), false)]);
+    names.edit(Edit::SelectAll);
+    names.paste("PHOTO").unwrap();
+    let taken = |path: &Path| path.symlink_metadata().is_ok();
+    assert_eq!(names.problems(&taken), [Some(Problem::Taken)]);
+    assert_eq!(f.run(Task::Rename(names.plan())).problems.len(), 1);
+    assert_eq!(f.tree(), ["PHOTO: x", "photo: x"]);
 }

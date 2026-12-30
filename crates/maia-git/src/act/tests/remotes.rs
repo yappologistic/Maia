@@ -116,6 +116,19 @@ fn a_remote_branch_is_followed_by_a_new_one() {
 }
 
 #[test]
+fn a_remote_with_a_slash_in_its_name_gives_none_of_it_to_the_branch() {
+    let (at, other) = with_remote();
+    at.git_in(&other, &["checkout", "-qb", "topic/x"]);
+    at.git_in(&other, &["push", "-q", "-u", "origin", "topic/x"]);
+    at.git(&["remote", "rename", "origin", "my/fork"]);
+    does(&at, &Op::Fetch);
+    assert_eq!(
+        does(&at, &Op::Track("my/fork/topic/x".into())),
+        "Switched to topic/x"
+    );
+}
+
+#[test]
 fn where_there_is_nothing_to_sync_with_it_is_said() {
     let at = Fixture::new();
     at.commit("a.txt", "a\n", "Start");

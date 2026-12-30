@@ -10,6 +10,7 @@ mod marks;
 mod past;
 mod shown;
 mod tree;
+mod trip;
 
 use std::collections::HashSet;
 use std::io::{self, ErrorKind};
@@ -50,6 +51,7 @@ use marks::InTree;
 pub use past::{Moment, Past};
 use tree::Deep;
 pub use tree::MOST_OPEN;
+use trip::Trip;
 
 /// Lists up to this long are worked out at once. That takes less than a millisecond, and nothing
 /// of the last place is seen in between.
@@ -181,6 +183,8 @@ pub struct Tab {
     pub scope: Option<SaveScope>,
     /// The view of folders without a saved one, while a saved one is shown.
     free: Option<ViewSettings>,
+    /// The view as it was when it was last asked whether somebody changed it.
+    worn: Option<ViewSettings>,
     /// The way here.
     pub past: Past,
     /// What the smart folder looks for, to put the best match first.
@@ -240,6 +244,8 @@ pub struct Tab {
     coming: Option<Coming>,
     /// Since when it is on the way to a place, with the list of the last one still in sight.
     way: Option<Instant>,
+    /// From where the list came that is there.
+    pub trip: Trip,
     /// Something `view` depends on has changed.
     stale: bool,
     /// The filter has, and `view` is not of it yet.
@@ -295,6 +301,7 @@ impl Tab {
             settings,
             scope: None,
             free: None,
+            worn: None,
             past: Past::default(),
             filter: TextEdit::default(),
             wanted: Arc::default(),
@@ -325,6 +332,7 @@ impl Tab {
             building: None,
             coming: None,
             way: None,
+            trip: Trip::default(),
             stale: false,
             sifts: false,
             built: Instant::now(),
@@ -477,7 +485,7 @@ impl Tab {
     }
 
     fn settle_at(&mut self, to: Moment, rules: &Rules, shop: &Workshop) {
-        self.set_out();
+        self.set_out(&to.path);
         self.path.clone_from(&to.path);
         // The keyboard goes with the list, which is what goes there.
         self.stand = match (self.stand, &self.page) {
@@ -555,13 +563,7 @@ impl Tab {
         }
         self.reading = Reading::Gather(Gather::folder(self.path.clone(), shop.wake.clone()));
         if self.is_tree() {
-            for below in self
-                .open
-                .iter()
-                .filter_map(|open| open.strip_prefix(&self.path).ok())
-            {
-                self.branches.read(&self.path, below.to_owned());
-            }
+            self.read_open();
         }
     }
 
@@ -645,6 +647,7 @@ impl Tab {
     pub fn poll(&mut self, rules: &Rules, shop: &Workshop) -> bool {
         self.take_read(shop);
         self.take_again(rules, shop);
+        self.open_again();
         self.take_branches();
         let mut changed = self.poll_inside(rules, shop) | self.leave_behind();
         if let Some(building) = &self.building

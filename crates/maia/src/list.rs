@@ -4,6 +4,7 @@
 pub mod band;
 mod bars;
 pub mod boxes;
+mod cards;
 mod cells;
 mod details;
 mod flow;
@@ -130,7 +131,7 @@ pub fn lay(tab: &Tab, look: &Look, room: [f32; 2]) -> Laid {
     let view = &tab.view;
     match tab.mode() {
         Mode::Names => names::lay(view, look, room),
-        Mode::Tiles(size) => tiles::lay(view, look, size, room),
+        Mode::Tiles(size) => tiles::lay(tab, look, size, room),
         Mode::Details | Mode::Tree | Mode::Columns | Mode::Stack => details::lay(view, look),
     }
 }
@@ -178,10 +179,27 @@ impl Keys {
         }
     }
 
-    /// The key of the item `id`.
+    /// The key of the item `id`. A list that has changed asks for those of all its items at once.
     pub fn key(self, id: u32) -> String {
-        format!("i{}.{:x}-{id}", self.tab, self.folder)
+        let mut key = String::with_capacity(24);
+        key.push('i');
+        push_number(&mut key, self.tab, 10);
+        key.push('.');
+        push_number(&mut key, self.folder, 16);
+        key.push('-');
+        push_number(&mut key, id.into(), 10);
+        key
     }
+}
+
+/// Puts `number` behind `text`: the way with `write!` takes twice as long.
+fn push_number(text: &mut String, number: u64, base: u32) {
+    let above = number / u64::from(base);
+    if above > 0 {
+        push_number(text, above, base);
+    }
+    let digit = u32::try_from(number % u64::from(base)).unwrap_or_default();
+    text.extend(char::from_digit(digit, base));
 }
 
 /// The key of the item `id` in the list of `tab`.
@@ -345,23 +363,45 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
         el
     };
     let el = crate::files::lands_on_item(app, tab, id, item, el);
-    if tab.is_faint(id) || app.is_cut(tab, id) {
-        el.opacity(0.5)
-    } else {
-        el
-    }
+    pale(el, is_pale(app, tab, id) && !look.is_windows())
+}
+
+/// Whether the item `id` is paler than the others: it is hidden, was cut, or is not quite there.
+pub fn is_pale(app: &App, tab: &Tab, id: u32) -> bool {
+    tab.is_faint(id) || app.is_cut(tab, id)
+}
+
+/// `el` as it is while it `is` pale.
+pub fn pale(el: El, is: bool) -> El {
+    if is { el.opacity(0.5) } else { el }
+}
+
+/// The `sign` of the item `id`. In the manner of Windows it alone is pale when the item is: the
+/// name can be read, and it is seen whether the item is chosen and where the keyboard is.
+pub fn pale_sign(app: &App, tab: &Tab, id: u32, sign: El) -> El {
+    let is = app.look.is_windows() && is_pale(app, tab, id);
+    pale(sign, is)
 }
 
 /// `el`, an item that is chosen, on its ground, in a list that has the keyboard when it is `active`.
 /// In the manner of Windows it answers to the pointer as the others do.
 fn on_chosen(look: &Look, el: El, active: bool) -> El {
     let c = &look.colors;
-    let share = if active { 1.0 } else { 0.6 };
-    let el = el.fill(c.selected.alpha(c.selected.a * share));
     if look.is_windows() {
-        el.hover_fill(touched(c))
+        el.fill(chosen_ground(c, active)).hover_fill(touched(c))
     } else {
-        el
+        let share = if active { 1.0 } else { 0.6 };
+        el.fill(c.selected.alpha(c.selected.a * share))
+    }
+}
+
+/// The ground of a chosen item in the manner of Windows. In a list without the keyboard it is
+/// weaker, and still more than that of an item with the pointer on it.
+fn chosen_ground(c: &maia_theme::Colors, active: bool) -> Color {
+    if active {
+        c.selected
+    } else {
+        maia_theme::between(c.sheet, c.selected, 0.82)
     }
 }
 
@@ -515,6 +555,29 @@ mod tests {
                 let got = maia_theme::contrast(ink, ground);
                 assert!(got >= 4.5, "{id}: {got:.2}");
             }
+        }
+    }
+
+    #[test]
+    fn each_state_of_an_item_differs_from_the_next() {
+        for id in [maia_theme::OF_WINDOWS.0, maia_theme::OF_WINDOWS.1] {
+            let c = maia_theme::by_id(id).colors();
+            let grounds = [
+                c.sheet,
+                maia_theme::between(c.sheet, c.ink.alpha(1.0), c.hover.a),
+                chosen_ground(&c, false),
+                chosen_ground(&c, true),
+                touched(&c),
+            ];
+            for pair in grounds.windows(2) {
+                let away = |ground: &Color| maia_theme::contrast(*ground, c.sheet);
+                let apart = maia_theme::contrast(pair[0], pair[1]);
+                assert!(away(&pair[0]) < away(&pair[1]), "{id}: {pair:?}");
+                assert!(apart > 1.035, "{id}: {apart:.3} {pair:?}");
+            }
+            // These two are on neighbours all the time.
+            let apart = maia_theme::contrast(grounds[1], grounds[3]);
+            assert!(apart > 1.08, "{id}: {apart:.3}");
         }
     }
 

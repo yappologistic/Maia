@@ -18,7 +18,7 @@ use crate::keys;
 use lines::Act;
 
 pub use draw::{hung, popup};
-pub use lines::Lines;
+pub use lines::{Lines, OWN};
 
 /// Seconds that a menu beside a line stays open while the pointer goes sideways over others: it is
 /// on its way to that menu.

@@ -1,6 +1,7 @@
 //! How a tab's list is shown: its filter, order, groups, columns and tree, and the working out
 //! of the list from them.
 
+use std::mem::discriminant;
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
@@ -182,6 +183,9 @@ impl Tab {
         self.settings.zoom = zoom.clamp(0.0, 1.0);
         self.settings.column_view = false;
         self.settings.stack_view = false;
+        if discriminant(&self.mode()) != discriminant(&was) {
+            self.trip.turn();
+        }
         if self.mode().is_rows() != was.is_rows() || self.is_tree() || was == Mode::Tree {
             self.refresh();
         }

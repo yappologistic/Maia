@@ -476,3 +476,18 @@ fn a_tab_that_the_pointer_left_is_not_pointed_at_when_it_was_pressed_before() {
     stage.hover("side-options", 0.1);
     assert_eq!(pointed(&mut stage), None);
 }
+
+#[test]
+fn the_foot_of_the_style_has_words_and_no_ring_of_colours() {
+    let files = ["a.txt", "b.png", "c.mp3"];
+    let ring = |stage: &Stage| !keys(stage, "kinds").is_empty();
+    assert!(ring(&Stage::sized(WIDE, &files)));
+    let mut stage = styled(WIDE, &files);
+    assert!(!ring(&stage));
+    // What it said is told by the words.
+    let words = format!("said/{}", stage.app().panels.active());
+    let elements = stage.window.elements();
+    let told = elements.iter().find(|el| el.key.as_ref() == Some(&words));
+    let help = told.and_then(|el| el.help.clone());
+    assert!(help.is_some_and(|help| help.contains('%')));
+}

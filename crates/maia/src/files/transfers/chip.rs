@@ -2,7 +2,7 @@
 
 use maia_base::say::count;
 use maia_ops::{Job, Phase, summary};
-use maia_ui::{icons, line, meter, style};
+use maia_ui::{icons, line, progress, style};
 use rune::{El, Tx};
 
 use super::{panel, seen};
@@ -40,7 +40,7 @@ fn state(app: &App, narrow: bool) -> Option<(El, String, String)> {
         let jobs = count(jobs.len(), "job", "jobs");
         let bar = rune::row()
             .w(36.0)
-            .child(meter(&app.look, part, c.accent))
+            .child(progress(&app.look, part, c.accent))
             .a11y_hidden();
         let words = if narrow {
             percent.clone()

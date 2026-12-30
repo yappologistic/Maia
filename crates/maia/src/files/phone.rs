@@ -13,7 +13,7 @@ use maia_base::work::Cancel;
 use maia_desktop::phone::{Cleaner, Item, Offer, SPAN, Sharing, Status, qr};
 use maia_ops::scrub;
 use maia_ui::{
-    Button, Dialog as Sheet, Look, icons, line, meter, mono, spinner, style, switch, words,
+    Button, Dialog as Sheet, Look, icons, line, mono, progress, spinner, style, switch, words,
 };
 use rune::{Color, Cx, El, ImageFilter, Pixels, Tx, WakeKey};
 
@@ -300,7 +300,7 @@ impl Dialog for Phone {
                 .grow(1.0)
                 .gap(12.0)
                 .items_center()
-                .child(rune::row().w(160.0).child(meter(look, share, c.accent)))
+                .child(rune::row().w(160.0).child(progress(look, share, c.accent)))
                 .child(line(format!("{words} left"), style::META, c.quiet))
         });
         let stop = if matches!(self.status.address, Some(Err(_))) {

@@ -1,10 +1,13 @@
 //! Why a name can't be used.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use maia_base::names::{Unfit, unfit};
+
+use super::apply::is_one_file;
+use crate::place::{Place, folded};
 
 /// Whether something is at a path. The listing on screen can tell for its folder without the
 /// disk; for others `fs::symlink_metadata` does. The renaming itself never trusts it: it takes a
@@ -56,16 +59,62 @@ impl Problem {
     }
 }
 
+/// What the disk said about files and other names for them, kept for as long as names are being
+/// made: this is asked for on the thread that draws, after every key.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Seen(HashMap<(PathBuf, OsString), bool>);
+
+impl Seen {
+    /// Whether it was seen that `name` leads to the file at `path` too.
+    fn knows(&self, path: &Path, name: &OsStr) -> bool {
+        self.0.get(&(path.to_path_buf(), name.to_os_string())) == Some(&true)
+    }
+
+    /// Whether `name` leads to the file at `path` too, as the renaming sees it. `last` is where the
+    /// last one was asked for, so that a folder is opened once for all that are in it.
+    fn is_one(&mut self, path: &Path, name: &OsStr, last: &mut Option<Place>) -> bool {
+        let key = (path.to_path_buf(), name.to_os_string());
+        *self.0.entry(key).or_insert_with(|| {
+            let (Some(folder), Some(old)) = (path.parent(), path.file_name()) else {
+                return false;
+            };
+            let known = last.take().filter(|last| last.folder_path() == folder);
+            let source = known.map_or_else(|| Place::new(path), |last| Ok(last.beside(old)));
+            let Ok(source) = source else {
+                return false;
+            };
+            let is_one = is_one_file(&source, &source.beside(name));
+            *last = Some(source);
+            is_one
+        })
+    }
+}
+
 /// What is wrong with each new name, if anything. A name that another one gives up is free.
-pub(super) fn problems(plan: &[(&Path, OsString)], taken: &Taken<'_>) -> Vec<Option<Problem>> {
+pub(super) fn problems(
+    plan: &[(&Path, OsString)],
+    taken: &Taken<'_>,
+    seen: &mut Seen,
+) -> Vec<Option<Problem>> {
     let folder = |path: &Path| path.parent().unwrap_or(Path::new("")).to_path_buf();
     let mut folders: HashMap<PathBuf, HashMap<&OsStr, usize>> = HashMap::new();
     for (path, name) in plan {
         let names = folders.entry(folder(path)).or_default();
         *names.entry(name).or_default() += 1;
     }
-    let renamed: HashSet<&Path> = plan.iter().map(|(path, _)| *path).collect();
-    let problem = |(path, name): &(&Path, OsString)| {
+    let by_path: HashMap<&Path, usize> = plan
+        .iter()
+        .enumerate()
+        .map(|(index, (path, _))| (*path, index))
+        .collect();
+    // Some disks have a file also under its name in other letters.
+    let by_alike: HashMap<_, usize> = plan
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (path, _))| Some(((folder(path), folded(path.file_name()?)), index)))
+        .collect();
+    let mut last = None;
+    let problem = |(index, (path, name)): (usize, &(&Path, OsString))| {
         if let Some(problem) = in_itself(name) {
             return Some(problem);
         }
@@ -75,9 +124,23 @@ pub(super) fn problems(plan: &[(&Path, OsString)], taken: &Taken<'_>) -> Vec<Opt
             return Some(Problem::Twin);
         }
         let to = path.with_file_name(name);
-        (!renamed.contains(&*to) && taken(&to)).then_some(Problem::Taken)
+        let exact = by_path.get(&*to).copied();
+        let holder = exact.or_else(|| by_alike.get(&(folder(path), folded(name))).copied());
+        let is_taken = match holder.and_then(|at| Some((at, plan.get(at)?))) {
+            // One that only gets other letters has the name still, where those are one name.
+            Some((at, (old, new))) if at != index && folded(new) == folded(name) => {
+                let other = if exact.is_some() { new } else { name };
+                seen.is_one(old, other, &mut last) || exact.is_none() && taken(&to)
+            }
+            Some((_, (old, _))) => {
+                let is_known = || exact.is_some() || seen.knows(old, name);
+                !is_known() && taken(&to) && !seen.is_one(old, name, &mut last)
+            }
+            None => taken(&to),
+        };
+        is_taken.then_some(Problem::Taken)
     };
-    plan.iter().map(problem).collect()
+    plan.iter().enumerate().map(problem).collect()
 }
 
 fn in_itself(name: &OsStr) -> Option<Problem> {

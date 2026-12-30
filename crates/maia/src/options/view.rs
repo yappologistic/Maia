@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use maia_config::Command;
 use maia_ui::{
-    Dialog as Sheet, IconButton, Look, OnCard, Segments, Select, Slider, TextField, empty, found,
-    icons, key_caps, line, rail, style, switch, words,
+    Dialog as Sheet, IconButton, Look, OnCard, RAIL, Segments, Select, Slider, TextField, empty,
+    found, icons, key_caps, line, rail, style, switch, words,
 };
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx};
 
@@ -30,9 +30,15 @@ const HEAD: f32 = 40.0;
 const CARD: f32 = 68.0;
 const APART: f32 = 4.0;
 const SIGN: f32 = 20.0;
-/// The height of the title of a part, and the room beside a page of cards.
+/// The height of the title of a part on a page.
 const TITLE: f32 = 44.0;
-const BESIDE: f32 = 20.0;
+/// How wide the side of a page is at least and at most, and its cards at most. Longer lines are not
+/// read well.
+const NAV: [f32; 2] = [196.0, 260.0];
+const WIDEST: f32 = 930.0;
+/// The room beside the cards, where what is beside the parts is as wide as the other.
+const BESIDE: f32 = 36.0;
+const ROOMY: f32 = 560.0;
 /// The most lines that an explanation has. The style of Windows has more for a small window.
 const LINES: usize = 3;
 /// Letters of all the names of a choice up to which they stand side by side.
@@ -52,14 +58,105 @@ pub fn control_of(at: usize) -> String {
     format!("options/set/{at}")
 }
 
-/// All of it.
+/// All of it: over the window, or in the manner of Windows in its place, as a page.
 pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
+    if app.look.is_windows() {
+        return page(it, app, cx);
+    }
     let look = &app.look;
     let (wide, _) = cx.window_size();
     let whole = SIZE[0].min(wide - 48.0);
     let named = wide >= NARROW;
     let room = whole - if named { 169.0 } else { 49.0 };
-    let find = TextField::new(look, FIND, &it.find, "Search options")
+    let find = find(it, look).w((whole - 170.0).clamp(120.0, 260.0));
+    let [with, without] = RAIL;
+    let side = side(it, look, named, if named { with } else { without });
+    let middle = rune::row()
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(side)
+        .child(list(it, app, room, 8.0));
+    Sheet::new(look, "options", "Options")
+        .width(SIZE[0])
+        .height(SIZE[1])
+        .flush()
+        .head([find])
+        .body([maia_ui::hairline(look), middle])
+        .el(Options::leave)
+}
+
+/// The same as a page that fills the window: the way back is where a window has its name, the parts
+/// and what finds an option are at the side, and the cards have a width that can be read.
+fn page(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let (wide, high) = cx.window_size();
+    let insets = cx.chrome_insets();
+    let named = wide >= NARROW;
+    let [_, signs] = RAIL;
+    let nav = if named {
+        (wide * 0.28).clamp(NAV[0], NAV[1])
+    } else {
+        signs
+    };
+    let beside = if wide - nav >= ROOMY { BESIDE } else { 8.0 };
+    let room = (wide - nav - 2.0 * beside).min(WIDEST);
+    let back = IconButton::new(look, "options/close", &icons::ARROW_LEFT, "Back")
+        .keys(vec!["Esc".into()])
+        .on_press(Options::leave)
+        .el();
+    let bar = rune::row()
+        .w_full()
+        .h(style::BAR)
+        .pl(insets.leading + style::GAP + 4.0)
+        .pr(insets.trailing + style::GAP)
+        .gap(10.0)
+        .items_center()
+        .window_drag()
+        .child(back)
+        .child(line("Options", style::META, c.ink));
+    let find = find(it, look).w_full();
+    let (at_side, over) = if named {
+        (Some(rune::row().w_full().px(8.0).pt(6.0).child(find)), None)
+    } else {
+        let find = rune::row().w_full().px(8.0).pb(8.0).child(find);
+        (None, Some(find))
+    };
+    let side = rune::col()
+        .w(nav)
+        .h_full()
+        .children(at_side)
+        .child(side(it, look, named, nav).shrink().min_h(0.0));
+    let content = rune::col()
+        .h_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .children(over)
+        .child(list(it, app, room, beside));
+    let body = rune::row()
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(side)
+        .child(content);
+    rune::col()
+        .key("options")
+        .role("dialog")
+        .label("Options")
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(wide, high)
+        .fill(c.desk)
+        .modal_tx(false, Options::leave)
+        .child(bar)
+        .child(body)
+}
+
+/// The field that finds an option.
+fn find(it: &Options, look: &Look) -> El {
+    TextField::new(look, FIND, &it.find, "Search options")
         .icon(&icons::SEARCH)
         .first()
         .el(
@@ -73,7 +170,11 @@ pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
             },
             |_: &mut App, _: &mut Tx| {},
         )
-        .w((whole - 170.0).clamp(120.0, 260.0));
+}
+
+/// The parts of Options in a rail that is `wide` points wide, with their names where they are to be
+/// `named`.
+fn side(it: &Options, look: &Look, named: bool, wide: f32) -> El {
     let parts = Part::ALL.into_iter().map(|part| {
         maia_ui::Part {
             key: format!("options/part/{}", part.name()),
@@ -93,54 +194,22 @@ pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
             });
         })
     });
-    let side = rail(
-        look,
-        "options/parts",
-        "Parts of Options",
-        named,
-        parts.collect(),
-    );
-    let middle = rune::row()
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(side)
-        .child(list(it, app, room));
-    let line = (!look.is_windows()).then(|| maia_ui::hairline(look));
-    Sheet::new(look, "options", "Options")
-        .width(SIZE[0])
-        .height(SIZE[1])
-        .flush()
-        .paged()
-        .head([find])
-        .body(line.into_iter().chain([middle]))
-        .el(Options::leave)
+    let parts = parts.collect();
+    rail(look, "options/parts", "Parts of Options", wide, parts)
 }
 
-fn list(it: &Options, app: &App, room: f32) -> El {
+/// What is listed, `room` points wide and at least `beside` from the edges.
+fn list(it: &Options, app: &App, room: f32, beside: f32) -> El {
     let look = &app.look;
-    let is_paged = look.is_windows();
-    // On a page of its own each part says what it is.
-    let title = (is_paged && !it.searches()).then(|| {
-        rune::row()
-            .h(TITLE)
-            .items_center()
-            .child(line(it.part.name(), look.page_title(), look.colors.ink).role("heading"))
-    });
     let list = rune::col()
         .key(LIST)
         .h_full()
         .grow(1.0)
         .min_w(0.0)
         .shrink()
-        .px(if is_paged && room >= STACKED {
-            BESIDE
-        } else {
-            8.0
-        })
+        .px(beside)
         .pt(4.0)
-        .pb(if is_paged { BESIDE } else { 12.0 })
+        .pb(if look.is_windows() { 24.0 } else { 12.0 })
         .scroll(ScrollSpec::default())
         .scroll_margin(12.0);
     if it.lines.is_empty() {
@@ -153,6 +222,24 @@ fn list(it: &Options, app: &App, room: f32) -> El {
         );
         return list.center().child(none);
     }
+    let (list, lines) = (list, lines(it, app, room));
+    if !look.is_windows() {
+        return list.children(lines);
+    }
+    // On a page of its own each part says what it is.
+    let title = (!it.searches()).then(|| {
+        rune::row()
+            .h(TITLE)
+            .items_center()
+            .child(line(it.part.name(), look.page_title(), look.colors.ink).role("heading"))
+    });
+    // In the middle of a window that is wider than anybody reads.
+    let column = rune::col().w(room).shrink_by(0.0);
+    list.items_center()
+        .child(column.children(title).children(lines))
+}
+
+fn lines(it: &Options, app: &App, room: f32) -> Vec<El> {
     // Every command there is: only those in sight are made.
     if it.part == Part::Keys && !it.searches() {
         let rows = rune::col()
@@ -180,10 +267,10 @@ fn list(it: &Options, app: &App, room: f32) -> El {
                     _ => KEYS,
                 })
             });
-        return list.children(title).child(rows);
+        return vec![rows];
     }
-    let lines = (0..it.lines.len()).map(|at| one(it, app, at, room));
-    list.children(title).children(lines)
+    let lines = 0..it.lines.len();
+    lines.map(|at| one(it, app, at, room)).collect()
 }
 
 /// The line at `nth`.

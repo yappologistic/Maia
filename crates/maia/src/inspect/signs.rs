@@ -201,7 +201,8 @@ impl App {
         } else if is_folder {
             Some(SystemIcon::Folder)
         } else {
-            hue.map(|_| SystemIcon::Place(path.to_owned()))
+            let known = self.engines.pictures.known_at(path);
+            known.map(SystemIcon::Place)
         };
         if let Some(own) = own.and_then(|own| self.system_sign(&own, size)) {
             return Some(own);
@@ -209,13 +210,27 @@ impl App {
         if is_folder {
             return Some(folder_sign(look, size, None, None).a11y_hidden());
         }
+        if self.has_system_signs() && icon.name == icons::HOUSE.name {
+            return Some(signs::house(&look.colors, size));
+        }
         hue.map(|hue| rune::icon(icon, size).color(look.colors.either(hue)))
+    }
+
+    /// What stands for the Timeline beside places with icons of the system, which has none for it.
+    pub fn timeline_sign(&self, size: f32) -> Option<El> {
+        let is_beside = self.look.is_windows() && self.has_system_signs();
+        is_beside.then(|| signs::clock(&self.look.colors, size))
+    }
+
+    /// Whether places have the icons of the system.
+    fn has_system_signs(&self) -> bool {
+        can::OWN_LOOK && self.settings.system_icons
     }
 
     /// The icon that the system has for `asked`, where those are wanted and it is there.
     fn system_sign(&self, asked: &SystemIcon, size: f32) -> Option<El> {
         let pictures = &self.engines.pictures;
-        let on = can::OWN_LOOK && self.settings.system_icons;
+        let on = self.has_system_signs();
         let room = icon_room(&self.look, size);
         let icon = on.then(|| pictures.system_icon(asked, room)).flatten()?;
         Some(icon_in(&icon, size, room, pictures.density()).a11y_hidden())

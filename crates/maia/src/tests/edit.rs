@@ -160,6 +160,8 @@ fn a_change_that_is_not_saved_is_asked_about() {
     stage.click("edit/yes");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
     assert!(stage.app().over.dialog.is_none());
+    // Where a file is written in two steps, the list may be without it for a moment.
+    stage.wait_until(|stage| stage.chosen() == ["notes.txt"]);
     stage.press("shift f4");
     stage.press("ctrl home");
     stage.write("y");
@@ -167,6 +169,91 @@ fn a_change_that_is_not_saved_is_asked_about() {
     stage.click("edit/no");
     assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
     assert_eq!(text(&mut stage), "");
+}
+
+/// Some systems write a file in two steps, and a list that is read between them does not have it.
+#[test]
+fn a_file_that_is_saved_stays_chosen_though_a_list_did_not_have_it() {
+    for is_open in [true, false] {
+        let mut stage = editing();
+        stage.press("ctrl home");
+        stage.write("x");
+        if is_open {
+            stage.press("escape");
+        } else {
+            stage.run(Command::ToggleInspector);
+        }
+        let (file, aside) = (stage.path("notes.txt"), stage.path(".aside"));
+        std::fs::rename(&file, &aside).unwrap();
+        stage.run(Command::Refresh);
+        std::fs::rename(&aside, &file).unwrap();
+        stage.run(Command::Refresh);
+        assert_eq!(stage.chosen(), [""; 0]);
+        stage.click("edit/yes");
+        assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+        assert_eq!(stage.app().panels.now().inspector, is_open);
+        assert_eq!(
+            stage.chosen(),
+            ["notes.txt"],
+            "with the preview open: {is_open}"
+        );
+    }
+}
+
+/// What the person let go of is not to be chosen again by a save, or the next command would be about
+/// it: [`Command::Trash`], for one.
+#[test]
+fn a_file_that_was_let_go_of_is_not_chosen_when_it_is_saved() {
+    type Way = fn(&mut Stage);
+    let ways: [(&str, Way); 4] = [
+        ("elsewhere and back", |stage| {
+            stage.go("folder");
+            stage.run(Command::Back);
+            stage.run(Command::SelectNone);
+        }),
+        ("a band over nothing", |stage| {
+            let [x, y, ..] = stage.rect(&stage.item("notes.txt"));
+            stage.carry((x + 40.0, y + 250.0), (x + 120.0, y + 330.0));
+        }),
+        ("a filter that hides it", |stage| {
+            stage.app().tab_mut().set_filter("folder");
+            stage.rest();
+            stage.app().tab_mut().set_filter("");
+        }),
+        ("the box for all of them", |stage| {
+            stage.app().tab_mut().set_filter("notes");
+            stage.rest();
+            let all = stage.called("checkbox", "Select all");
+            stage.click(&all);
+            stage.app().tab_mut().set_filter("");
+        }),
+    ];
+    for (name, lets_go) in ways {
+        for is_open in [true, false] {
+            let mut stage = editing();
+            let id = stage.app().panels.active();
+            stage.press("ctrl home");
+            stage.write("x");
+            lets_go(&mut stage);
+            stage.rest();
+            assert!(!stage.chosen().contains(&"notes.txt".to_owned()), "{name}");
+            if is_open {
+                stage.window.update(|app, _| app.stop_editing(id));
+            } else {
+                stage
+                    .window
+                    .update(|app, tx| app.run(Command::ToggleInspector, tx));
+            }
+            stage.rest();
+            stage.click("edit/yes");
+            assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n", "{name}");
+            let chosen = stage.chosen();
+            assert!(
+                !chosen.contains(&"notes.txt".to_owned()),
+                "{name}, {is_open}: {chosen:?}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -155,6 +155,42 @@ fn folders_come_first_and_numbers_count() {
     assert_eq!(lines(&ask), all);
 }
 
+/// By name: a chosen order, and one the other way round, go by what was asked for.
+#[test]
+fn drives_with_letters_are_in_the_order_of_their_letters() {
+    let mut listing = Listing::new(Path::new("maia:computer"));
+    let mut builder = Builder::top();
+    for (name, path, size) in [
+        ("Temp (D:)", r"D:\", 3),
+        ("Windows (C:)", r"C:\", 2),
+        ("Attic", r"\\far\attic", 0),
+        ("Films (a:)", "a:", 1),
+        ("Backup", "/run/media/backup", 0),
+    ] {
+        builder.placed(
+            name,
+            path.into(),
+            &About::made_up(true, size, Some(size as i64)),
+        );
+    }
+    listing.push(builder.finish());
+    let ask = Ask { listing, ..ask() };
+    let by = |key, desc| {
+        let mut ask = ask.clone();
+        ask.settings.sort = key;
+        ask.settings.desc = desc;
+        lines(&ask)
+    };
+    let mut order = ["Films (a:)", "Windows (C:)", "Temp (D:)", "Attic", "Backup"];
+    assert_eq!(by(SortKey::Name, false), order);
+    order.reverse();
+    assert_eq!(by(SortKey::Name, true), order);
+    assert_eq!(
+        by(SortKey::Modified, true)[..2],
+        ["Temp (D:)", "Windows (C:)"]
+    );
+}
+
 #[test]
 fn every_order_goes_both_ways() {
     assert_eq!(

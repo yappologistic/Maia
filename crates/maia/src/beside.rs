@@ -1,7 +1,7 @@
 //! The body of a panel: its list with what belongs to it, what stands beside that, and the line
 //! between the two.
 
-use maia_ui::{Look, style};
+use maia_ui::{Look, Whence, style};
 use rune::{Cursor, Drag, El, Phase, Tx};
 
 use crate::app::App;
@@ -48,17 +48,25 @@ pub fn body(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
     let body = rune::el()
         .size(room.w, room.h)
         .child(listed(app, panel, list).key("listed"));
+    let look = &app.look;
+    // What glides in from the edge or back there is not to be seen beyond it.
+    let body = if look.smooth {
+        body.clip_soft(0.0)
+    } else {
+        body
+    };
     let Some(Beside { el, line, .. }) = beside else {
         return body;
     };
-    let from = if line.beside {
-        [list[0], 0.0]
+    let (from, side, far) = if line.beside {
+        ([list[0], 0.0], Whence::Right, room.w - list[0])
     } else {
-        [0.0, list[1]]
+        ([0.0, list[1]], Whence::Below, room.h - list[1])
     };
     let at = rune::el().pin(Some(from[0]), Some(from[1]), None, None);
-    body.child(at.key("beside").child(el))
-        .child(line.el(&app.look, room))
+    let at = look.slides(at.key("beside"), side, far);
+    let line = look.slides(line.el(look, room), side, far);
+    body.child(at.child(el.instant_changes())).child(line)
 }
 
 /// The list of `panel` with its README and its foot, in `size`.
@@ -66,9 +74,10 @@ fn listed(app: &App, panel: &Panel, size: [f32; 2]) -> El {
     let room = [size[0], (size[1] - style::FOOT).max(0.0)];
     let (readme, high) = inspect::readme(app, panel, room).unzip();
     let list = [room[0], room[1] - high.unwrap_or(0.0)];
+    let trip = panel.tab().trip.shown();
     rune::col()
         .size(size[0], size[1])
-        .child(list::list(app, panel, list))
+        .child(app.look.arrives(list::list(app, panel, list), trip))
         .children(readme)
         .child(chrome::foot(app, panel, size[0]))
 }

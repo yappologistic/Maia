@@ -103,6 +103,25 @@ impl Tab {
         self.refresh();
     }
 
+    /// Reads the folders that are open in the list.
+    pub(super) fn read_open(&mut self) {
+        self.again.branches = true;
+        for open in self.open.iter() {
+            if let Ok(below) = open.strip_prefix(&self.path) {
+                self.branches.read(&self.path, below.to_owned());
+            }
+        }
+    }
+
+    /// Reads them once it is a tree again: in the other views nobody was told what changed in them.
+    pub(super) fn open_again(&mut self) {
+        let is_tree = self.is_tree();
+        let were_followed = std::mem::replace(&mut self.again.branches, is_tree);
+        if is_tree && !were_followed {
+            self.read_open();
+        }
+    }
+
     /// Folds `path` and everything below it.
     pub fn fold_all(&mut self, path: &Path) {
         self.deep.stop();
@@ -239,6 +258,7 @@ impl Tab {
         } else if let Some(restore) = self.restore.take() {
             self.choose_again(&restore);
         }
+        self.choose_awaited();
         self.stale = true;
     }
 }

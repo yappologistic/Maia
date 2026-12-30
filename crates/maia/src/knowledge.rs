@@ -77,6 +77,11 @@ impl Knowledge {
         lock(&self.settings).sizes_on(drive)
     }
 
+    /// The same for the folders in the one at `path`.
+    pub fn adds_up_in(&self, path: &std::path::Path) -> bool {
+        lock(&self.settings).sizes_on(self.drives.of(path))
+    }
+
     /// What is in the folder at `path`, if it is known: it is not worked out for this. Where it is
     /// not worked out again after a change, what was known before counts for nothing.
     pub fn total_by_now(&self, path: &std::path::Path) -> Option<Total> {

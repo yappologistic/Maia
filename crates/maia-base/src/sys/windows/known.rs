@@ -10,6 +10,7 @@ use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures,
     FOLDERID_Public, FOLDERID_Templates, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
 };
+use windows::core::GUID;
 
 use crate::paths::{self, Known};
 
@@ -22,7 +23,21 @@ pub(crate) fn folder(known: Known, home: &Path, _: &Path) -> Option<PathBuf> {
     if home != paths::home() {
         return None;
     }
-    let id = match known {
+    // SAFETY: the number of the folder lives through the call, which answers with a text of its
+    // own that ends in a nul.
+    let answer = unsafe { SHGetKnownFolderPath(id(known), KF_FLAG_DEFAULT, None) }.ok()?;
+    // SAFETY: as above; it is read before it is given back, which is ours to do, once.
+    let path = unsafe {
+        let path = OsString::from_wide(answer.as_wide());
+        CoTaskMemFree(Some(answer.as_ptr().cast()));
+        path
+    };
+    Some(path.into())
+}
+
+/// The number that Windows has for `known`.
+pub(super) fn id(known: Known) -> &'static GUID {
+    match known {
         Known::Desktop => &FOLDERID_Desktop,
         Known::Downloads => &FOLDERID_Downloads,
         Known::Documents => &FOLDERID_Documents,
@@ -31,15 +46,5 @@ pub(crate) fn folder(known: Known, home: &Path, _: &Path) -> Option<PathBuf> {
         Known::Videos => &FOLDERID_Videos,
         Known::Templates => &FOLDERID_Templates,
         Known::Public => &FOLDERID_Public,
-    };
-    // SAFETY: the number of the folder lives through the call, which answers with a text of its
-    // own that ends in a nul.
-    let answer = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }.ok()?;
-    // SAFETY: as above; it is read before it is given back, which is ours to do, once.
-    let path = unsafe {
-        let path = OsString::from_wide(answer.as_wide());
-        CoTaskMemFree(Some(answer.as_ptr().cast()));
-        path
-    };
-    Some(path.into())
+    }
 }

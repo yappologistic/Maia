@@ -16,6 +16,7 @@ mod files;
 mod finder;
 mod look;
 mod menu;
+mod motion;
 mod rail;
 mod shape;
 mod show;
@@ -32,10 +33,11 @@ pub use files::{FileSign, Paper, drive_sign, file_sign, folder_sign};
 pub use finder::{Finder, hint};
 pub use look::{Inks, Look};
 pub use menu::{Entry, Item, Menu, Sign};
-pub use rail::{Part, rail};
+pub use motion::Whence;
+pub use rail::{Part, RAIL, rail};
 pub use shape::Style;
 pub use show::{
     badge, chevron, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter,
-    mono, notice, spinner, words,
+    mono, notice, progress, spinner, words,
 };
 pub use slider::Slider;

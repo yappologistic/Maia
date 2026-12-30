@@ -5,7 +5,7 @@
 //! gets its real name only once it is whole (see [`landing`](crate::landing)). Should it fail or
 //! be cancelled, everything it made is taken away again and nothing else.
 
-mod check;
+pub(crate) mod check;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -19,12 +19,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use maia_base::files::Attributes;
-use maia_base::folder::{About, Folder, Id, Kind, Names};
+use maia_base::folder::{About, Folder, Id, Kind, Names, answers_by_file};
 use maia_base::names;
 use maia_base::work::lock;
 use maia_base::{can, say};
 
-use check::Written;
+use check::{Answers, Reached, Written};
 
 use crate::archive::free;
 use crate::crew::{More, share};
@@ -109,6 +109,8 @@ pub(crate) struct Copied {
     pub(crate) parts: Vec<Part>,
     /// Something could not be copied and was left out, and said so. The rest is there.
     pub(crate) partial: bool,
+    /// The disks it was written to. A folder that is merged into can have others mounted in it.
+    pub(crate) reached: Vec<Reached>,
 }
 
 /// Copies pieces for one job.
@@ -124,6 +126,11 @@ pub(crate) struct Copier<'a> {
     /// Have the disk take each file before it counts as copied: a network disk says only then
     /// that it is full.
     settle_each: bool,
+    /// The disks written to so far, each with the folder that was the first there: where whole disks
+    /// are waited for it is held open, one for each however many are copied into.
+    disks: Mutex<Vec<Reached>>,
+    /// See [`unflushed`](Self::unflushed).
+    unflushed: Mutex<Answers>,
 }
 
 /// Where the copy of a folder is made.
@@ -143,6 +150,7 @@ struct Item {
     made: Mutex<Vec<(PathBuf, PathBuf)>>,
     parts: Mutex<Vec<Part>>,
     written: Mutex<Vec<Written>>,
+    reached: Mutex<Vec<Reached>>,
     /// The folder it is copied into, so that it is known again.
     top: OnceLock<Id>,
     /// The folders a merge made, likewise. Held while one is made, so that another one that the
@@ -162,9 +170,11 @@ impl Item {
 #[derive(Debug)]
 struct Open {
     from: Folder,
-    to: Folder,
     from_path: PathBuf,
-    to_path: PathBuf,
+    /// The places in the copy.
+    to: Place,
+    /// See [`Side::settles`].
+    settles: bool,
     about: About,
     names: Vec<(OsString, Kind)>,
     /// The folder was there before.
@@ -188,6 +198,8 @@ pub(crate) struct Side<'a> {
     pub(crate) folder: &'a Folder,
     pub(crate) name: &'a OsStr,
     pub(crate) path: &'a Path,
+    /// Its disk is to take each file that is put here before that counts as copied.
+    settles: bool,
 }
 
 /// One file to copy, for the system.
@@ -223,6 +235,8 @@ impl<'a> Copier<'a> {
             ways: Ways::default(),
             // Where that cannot be had for a whole disk at once, once all is copied.
             settle_each: !can::FLUSH && (check || purpose == Purpose::Move),
+            disks: Mutex::default(),
+            unflushed: Mutex::default(),
         }
     }
 
@@ -233,6 +247,12 @@ impl<'a> Copier<'a> {
 
     /// For a destination that says of each file by itself whether it took it.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
+        // One of this computer that is waited for after each file takes them one after the other.
+        // Several at once only have each other wait, and all of it takes longer. One on a network
+        // can be waited for several times at once.
+        if self.settle_each && !on {
+            self.threads = 1;
+        }
         self.settle_each |= on;
         self
     }
@@ -301,10 +321,15 @@ impl<'a> Copier<'a> {
             folder: place.folder(),
             name: place.name(),
             path: place.folder_path(),
+            settles: false,
         };
-        let (from, to) = (side(&piece.from), side(&piece.to));
+        let (from, mut to) = (side(&piece.from), side(&piece.to));
         self.state.check()?;
         let what = piece.what.map_or_else(|| what(from), Ok)?;
+        // What goes into a folder that is there may be on another disk than the folder itself.
+        if !(piece.merge && is_folder(to)) {
+            to.settles = self.reach(&piece.to, true, item);
+        }
         if what == Kind::Folder {
             return self.folder(from, to, piece.merge, item, more);
         }
@@ -312,6 +337,34 @@ impl<'a> Copier<'a> {
             lock(&item.made).push((from.full(), to.full()));
         }
         Ok(())
+    }
+
+    /// Notes that `item` will write to the disk that the folder of `at` is on, and says whether
+    /// that is to take each file by itself. The folder can be `held` open until the original goes.
+    fn reach(&self, at: &Place, held: bool, item: &Item) -> bool {
+        let disk = at.folder().id().ok().map(|id| id.disk);
+        let mut disks = lock(&self.disks);
+        let known = disks.iter().find(|it| disk.is_some() && it.disk == disk);
+        let mut one = known.cloned().unwrap_or_else(|| {
+            let one = Reached {
+                disk,
+                // Elsewhere one that is open would only be in the way: it could not be replaced.
+                at: can::FLUSH.then(|| at.clone()),
+                by_file: answers_by_file(at.folder_path()),
+            };
+            if disk.is_some() {
+                disks.push(one.clone());
+            }
+            one
+        });
+        drop(disks);
+        one.at = one.at.or_else(|| held.then(|| at.clone()));
+        let by_file = one.by_file;
+        let mut reached = lock(&item.reached);
+        if disk.is_none() || reached.iter().all(|it| it.disk != disk) {
+            reached.push(one);
+        }
+        by_file
     }
 
     /// Does something with one name of a folder, unless the piece has failed by now.
@@ -332,11 +385,13 @@ impl<'a> Copier<'a> {
             folder: &folder.from,
             name,
             path: &folder.from_path,
+            settles: false,
         };
         let to = Side {
-            folder: &folder.to,
+            folder: folder.to.folder(),
             name,
-            path: &folder.to_path,
+            path: folder.to.folder_path(),
+            settles: folder.settles,
         };
         if let Err(error) = self.state.check().and_then(|()| work(from, to)) {
             item.fail(Failure::at(from.full(), error));
@@ -425,17 +480,25 @@ impl<'a> Copier<'a> {
             path: to_path,
             merging,
         } = self.new_folder(from, to, merge, item)?;
-        let target = to.folder.enter(&name)?;
+        let target = Place::within(to.folder.enter(&name)?, &to_path);
         if item.top.get().is_none() {
-            let _ = item.top.set(target.id()?);
+            let _ = item.top.set(target.folder().id()?);
         }
+        let settles = if merging {
+            self.reach(&target, false, item)
+        } else if lock(&item.reached).is_empty() {
+            // It was there a moment ago.
+            return Err(io::ErrorKind::NotFound.into());
+        } else {
+            to.settles
+        };
         let names = self.names(&source, from, item);
         let folder = Arc::new(Open {
             left: AtomicUsize::new(names.len() + 1),
             from: source,
-            to: target,
             from_path: from.full(),
-            to_path,
+            to: target,
+            settles,
             about,
             names,
             merging,
@@ -469,7 +532,12 @@ impl<'a> Copier<'a> {
             // A folder that was there keeps its own dates and permissions.
             return;
         }
-        let done = copying::finish_folder(&folder.from, &folder.to, &folder.about, self.purpose);
+        let done = copying::finish_folder(
+            &folder.from,
+            folder.to.folder(),
+            &folder.about,
+            self.purpose,
+        );
         if let Err(error) = done {
             item.fail(Failure::at(&folder.from_path, error));
         }
@@ -565,7 +633,7 @@ impl<'a> Copier<'a> {
             return Err(io::Error::other("it changed into something else"));
         }
         // What is replaced where there is no trash is deleted, and this is all there is then.
-        let settle = self.settle_each || !self.state.told().is_empty();
+        let settle = self.settle_each || to.settles || !self.state.told().is_empty();
         #[cfg(test)]
         lock(&tests::COPIED).push((from.full(), settle));
         let written = copying::file(&Order {
@@ -599,6 +667,7 @@ fn end(item: Item, piece: &Piece) -> Result<Copied, Failure> {
             made,
             parts,
             partial: item.partial.into_inner(),
+            reached: item.reached.into_inner().unwrap_or_default(),
         });
     };
     let ours = made.iter().map(|(_, to)| to);
@@ -633,6 +702,10 @@ fn hand_on<'i>(folder: &Arc<Open>, item: &'i Item, more: &More<'_, Errand<'i>>) 
 /// A link is copied as the link it is, with its date.
 fn link(from: Side<'_>, to: Side<'_>) -> io::Result<()> {
     from.folder.copy_link(from.name, to.folder, to.name)
+}
+
+fn is_folder(at: Side<'_>) -> bool {
+    what(at).is_ok_and(|what| what == Kind::Folder)
 }
 
 fn what(at: Side<'_>) -> io::Result<Kind> {

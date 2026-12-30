@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::say;
 use maia_find::meaning::{Hit, MODEL, Phase, is_picture, terms};
-use maia_ui::{Button, Inks, Kind, Look, icons, line, meter, spinner, style, words};
+use maia_ui::{Button, Inks, Kind, Look, icons, line, progress, spinner, style, words};
 use rune::{Color, El, Span, Tx};
 
 use super::{Everywhere, Line};
@@ -268,7 +268,7 @@ fn fetching(look: &Look, text: String, done: u64, total: u64) -> El {
         .grow(1.0)
         .gap(6.0)
         .child(line(text, style::META, look.colors.quiet))
-        .child(meter(look, share, look.colors.accent))
+        .child(progress(look, share, look.colors.accent))
 }
 
 /// A file or folder: its sign, its name and where it is.

@@ -3,7 +3,9 @@
 use maia_base::command_key;
 use maia_config::Command;
 use maia_config::commands::Category;
-use maia_ui::{IconButton, Inks, Part, badge, found, hairline, icons, key_caps, line, rail, style};
+use maia_ui::{
+    IconButton, Inks, Part, RAIL, badge, found, hairline, icons, key_caps, line, rail, style,
+};
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
 use super::signs::{of_category, sign};
@@ -380,11 +382,12 @@ impl Finds for Commands {
                 .preserve_focus_on_press(true)
                 .on_press(move |app: &mut App, _: &mut Tx| Self::pull(app, shelf))
         });
+        let [with, without] = RAIL;
         Some(rail(
             &app.look,
             "palette/shelves",
             "Categories",
-            wide,
+            if wide { with } else { without },
             parts.collect(),
         ))
     }

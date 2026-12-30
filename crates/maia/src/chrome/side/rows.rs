@@ -70,7 +70,7 @@ pub(super) fn row(app: &App, spot: &Spot<'_>, here: bool, wide: f32) -> El {
         About::Mark(_, mark) => bookmark(app, spot, *mark, here),
         About::Timeline => Dress {
             help: "Files changed in the last month, anywhere in your home folder".into(),
-            ..Dress::new(sign(look, &icons::CLOCK, here))
+            ..Dress::new(place_sign(app, &spot.goal, &icons::CLOCK, here))
         },
         About::Drive(volume) => drive(app, volume, here, wide),
         About::Share(place) => share(app, place, here),
@@ -107,6 +107,8 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         inks.name = c.quiet;
     }
     let words = named(look, spot, inks, here, dress.end).children(dress.second);
+    let mark = look.accent_bar().filter(|_| here);
+    let mark = mark.map(|mark| look.follows(mark, "side"));
     let mut row = rune::row()
         .key(spot.key.clone())
         .h((high * look.room).round())
@@ -118,7 +120,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         .hover_group()
         .role("link")
         .label(spot.name.clone())
-        .children(look.accent_bar().filter(|_| here))
+        .children(mark)
         .child(dress.sign)
         .child(words);
     if here {
@@ -250,7 +252,13 @@ fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
 /// How full a drive is, as a bar and in words.
 fn fullness(look: &Look, volume: &Volume, wide: f32) -> Option<El> {
     let room = volume.room?;
-    let bar = room_meter(look, room, look.colors.accent)?;
+    // Beside so many rows of places it is quiet until a drive is full.
+    let (fine, high) = if look.is_windows() {
+        (look.colors.faint, 3.0)
+    } else {
+        (look.colors.accent, 4.0)
+    };
+    let bar = room_meter(look, room, fine)?.h(high);
     let [_, free] = room.map(say::size);
     let free = if wide < WORDY {
         free
@@ -309,6 +317,7 @@ fn out<'a>(look: &'a Look, address: &str, does: String) -> IconButton<'a> {
 fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
     let own = match goal {
         Goal::Path(path) => app.place_sign(path, icon, SIGN),
+        Goal::Timeline => app.timeline_sign(SIGN),
         _ => None,
     };
     own.unwrap_or_else(|| sign(&app.look, icon, here))
@@ -325,7 +334,12 @@ fn ink(look: &Look, here: bool) -> Color {
 }
 
 fn small(look: &Look, words: String) -> El {
-    line(words, style::SMALL, look.colors.quiet)
+    let font = if look.is_windows() {
+        look.caption()
+    } else {
+        style::SMALL
+    };
+    line(words, font, look.colors.quiet)
 }
 
 /// Something is done with it.

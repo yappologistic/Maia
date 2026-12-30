@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::*;
 
 /// Every key that opens, closes or moves something.
-const KEYS: &str = "down, end, home, shift end, ctrl a, escape, ctrl shift 5, right, end, \
+pub(super) const KEYS: &str = "down, end, home, shift end, ctrl a, escape, ctrl shift 5, right, end, \
     ctrl shift 1, ctrl i, down, ctrl i, ctrl t, ctrl w, ctrl p, a, escape, ctrl shift p, down, \
     escape, ctrl b, ctrl b, f1, escape, f2, escape, enter, alt up, ctrl j, ctrl j";
 
@@ -29,7 +29,7 @@ fn nothing_goes_on_moving_after_a_key_or_under_the_pointer() {
 /// What takes more than two steps to its place or its look within a quarter of a second. What has
 /// to be read first takes one or two, what glides ten. Bars that show how far a list is come and
 /// go by themselves, and so does the ring of what takes long.
-fn gliding(stage: &mut Stage) -> Vec<String> {
+pub(super) fn gliding(stage: &mut Stage) -> Vec<String> {
     let mut last = HashMap::new();
     let mut steps: HashMap<String, usize> = HashMap::new();
     for _ in 0..15 {

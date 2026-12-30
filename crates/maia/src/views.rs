@@ -36,6 +36,14 @@ impl Views {
         self.strips.values().flat_map(Strip::folders)
     }
 
+    /// The folders of [`Views::watched`] are watched from now on, and no others are: those that come
+    /// back are read again.
+    pub fn rewatched(&mut self, rules: &Rules, shop: &Workshop) {
+        for strip in self.strips.values_mut() {
+            strip.rewatched(rules, shop);
+        }
+    }
+
     /// Something in `folder` has changed.
     pub fn changed(&mut self, folder: &Path, rules: &Rules, shop: &Workshop) {
         for strip in self.strips.values_mut() {

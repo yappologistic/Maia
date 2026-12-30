@@ -109,6 +109,33 @@ fn a_view_is_kept_for_a_folder_for_all_below_it_or_for_every_one() {
     assert_eq!(usual.map(|view| view.zoom), Some(large));
 }
 
+/// Also when it was chosen in a folder with a view of its own.
+#[test]
+fn a_view_for_every_folder_is_that_of_this_tab_a_new_one_and_a_split() {
+    let mut stage = Stage::new(&["one/a.txt", "two/b.txt"]);
+    stage.go("one");
+    stage.run(Command::ViewLarge);
+    stage.run(Command::SavedView);
+    stage.click(&stage.called("menuitemcheckbox", "For This Folder"));
+    stage.run(Command::ViewXL);
+    let chosen = stage.app().tab().settings.clone();
+    stage.run(Command::SavedView);
+    stage.click(&stage.called("menuitem", "Use for Every Folder"));
+    let id = stage.app().panels.active();
+    let two = Moment::new(stage.path("two"));
+    stage.app().new_tab(id, two.clone(), true);
+    assert_eq!(stage.app().tab().settings, chosen, "a new tab");
+    stage.app().panels.now_mut().show(0);
+    assert_eq!(stage.window.state.tab().path, stage.path("one"));
+    stage
+        .app()
+        .split(id, two.clone(), crate::panels::Edge::Right);
+    assert_eq!(stage.app().tab().settings, chosen, "a split");
+    stage.app().panels.focus(id);
+    stage.app().go(id, two);
+    assert_eq!(stage.app().tab().settings, chosen, "this tab");
+}
+
 #[test]
 fn the_shown_folder_opens_in_a_tab_when_nothing_is_chosen() {
     let mut stage = Stage::new(&["Work/a.txt"]);

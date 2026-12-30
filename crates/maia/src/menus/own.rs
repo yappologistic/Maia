@@ -11,7 +11,7 @@ use maia_ui::{Item, icons};
 use super::chosen::{Chosen, extension};
 use crate::app::App;
 use crate::ask::Ask;
-use crate::popup::Lines;
+use crate::popup::{self, Lines};
 
 impl App {
     /// Adds the actions for what is chosen, or for the folder itself: in the menu when there is
@@ -46,7 +46,7 @@ impl App {
         for action in &own {
             let run = (*action).clone();
             let item = Item::act(action.name.trim()).signed(&icons::WRENCH);
-            let known = format!("custom:{}", action.name);
+            let known = format!("{}{}", popup::OWN, action.name);
             let into = if own.len() == 1 {
                 &mut *lines
             } else {

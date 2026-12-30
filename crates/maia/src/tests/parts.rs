@@ -1,6 +1,7 @@
 //! What the style of Windows changes inside the window: the lists, the cards of the options, menus
 //! and what stands in them. Maia's own style has none of it.
 
+use maia_config::settings::CustomAction;
 use maia_config::{Command, Keymap};
 use maia_desktop::appearance::Scheme;
 
@@ -48,6 +49,42 @@ fn where_the_keyboard_is_shows_in_the_manner_of_windows_once_it_is_used() {
     let mut own = Stage::sized(WIDE, &FILES);
     own.select(&["one.txt", "three.txt"]);
     assert!(is_marked(&mut own));
+}
+
+/// How much is seen of the letters of the name of the item called `name`, in what they are too.
+fn is_seen(stage: &Stage, name: &str) -> f32 {
+    let line = stage.item(name);
+    let elements = stage.window.elements();
+    let mut of_it = elements.iter().filter(|el| el.path.contains(&line));
+    // A name may be broken before its ending.
+    let is_name = |text: &str| text.replace('\u{200b}', "") == name;
+    let words = of_it.find(|el| el.text.as_deref().is_some_and(is_name));
+    words.expect("it is drawn").opacity
+}
+
+#[test]
+fn a_file_that_was_cut_can_be_read_and_is_chosen_in_the_manner_of_windows() {
+    for list in [Command::ViewDetails, Command::ViewLarge] {
+        let mut stage = styled(WIDE, &FILES);
+        stage.run(list);
+        stage.select(&["one.txt"]);
+        stage.strike("ctrl x");
+        stage.rest();
+        assert!(is_seen(&stage, "one.txt") > 0.99, "{list:?}");
+        let line = stage.item("one.txt");
+        let elements = stage.window.elements();
+        let mut of_it = elements.iter().filter(|el| el.path.contains(&line));
+        assert!(
+            of_it.any(|el| el.opacity > 0.0 && el.opacity < 0.6),
+            "{list:?}: its sign is pale"
+        );
+    }
+
+    let mut own = Stage::sized(WIDE, &FILES);
+    own.select(&["one.txt"]);
+    own.strike("ctrl x");
+    own.rest();
+    assert!(is_seen(&own, "one.txt") < 0.6);
 }
 
 /// The middle of the sign of the item called `name`, right before the name.
@@ -237,7 +274,7 @@ fn a_menu_beside_a_menu_lies_over_its_edge_in_the_manner_of_windows() {
     let aside = |mut stage: Stage| {
         stage.select(&["one.txt"]);
         stage.run(Command::ContextMenu);
-        stage.click(&stage.called("menuitem", "Copy As"));
+        stage.click(&stage.called("menuitem", "Compress"));
         let menus: Vec<[f32; 4]> = {
             let elements = stage.window.elements();
             let menus = elements
@@ -293,4 +330,117 @@ fn the_facts_of_a_file_are_a_part_with_a_heading_in_the_manner_of_windows() {
     );
     assert_eq!((windows.0, own.0), (true, false));
     assert!(windows.1 > own.1 + 20.0, "{windows:?} {own:?}");
+}
+
+#[test]
+fn the_menu_of_a_file_is_short_in_the_manner_of_windows() {
+    let mut stage = styled(WIDE, &["a.txt", "b.txt"]);
+    stage.right_click(&stage.item("a.txt"));
+    let lines = stage.labels("menuitem");
+    assert!(lines.len() <= 11, "{lines:?}");
+    assert_eq!(lines.last().map(String::as_str), Some("More"));
+    // What stands no longer in it is found as before.
+    for (typed, line) in [
+        ("copy to", "Copy To…"),
+        ("delete perm", "Delete Permanently"),
+        ("shelf", "Add To Shelf"),
+        ("relative", "Relative Path"),
+        ("pin to", "Pin To Top"),
+    ] {
+        stage.write(typed);
+        let found = stage.labels("menuitem");
+        assert!(
+            found.iter().any(|label| label.starts_with(line)),
+            "{found:?}"
+        );
+        stage.press("escape");
+    }
+}
+
+#[test]
+fn counts_of_what_is_in_folders_have_no_columns_where_nobody_counts() {
+    let mut stage = styled((1700.0, 900.0), &["in/a.txt"]);
+    let counts = |stage: &mut Stage, on: bool| {
+        stage.app().settings.folder_sizes = on;
+        stage.app().keep_settings();
+        stage.rest();
+        stage.shows("Folders") && stage.shows("Files")
+    };
+    assert!(!counts(&mut stage, false));
+    // Who orders the list by them wants to see them.
+    stage
+        .app()
+        .tab_mut()
+        .sort_by(maia_fs::look::SortKey::Files, None);
+    assert!(counts(&mut stage, false));
+}
+
+#[test]
+fn the_menu_of_a_folder_is_short_in_the_manner_of_windows() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    stage.app().settings.custom_actions = vec![CustomAction {
+        name: "Count Lines".into(),
+        command: "true".into(),
+        background: true,
+        ..CustomAction::default()
+    }];
+    let menu = |stage: &mut Stage| {
+        stage.window.update(|app, tx| app.menu_at(None, tx));
+        stage.rest();
+        stage.labels("menuitem")
+    };
+    let first = ["View", "Sort By", "Group By", "New", "Paste"];
+    let last = ["Open Terminal Here", "Count Lines", "Properties", "More"];
+    let lines = menu(&mut stage);
+    assert_eq!(lines, [&first[..], &last].concat(), "nothing to undo");
+    // What stands no longer in it is found as before.
+    for (typed, line) in [
+        ("new folder", "New Folder"),
+        ("new file", "New File"),
+        ("select all", "Select All"),
+        ("date mod", "Date Modified"),
+        ("refresh", "Refresh"),
+        ("saved view", "Saved View Settings"),
+        ("duplicates", "Find Duplicates…"),
+        ("space", "Show Space Used"),
+        ("tidy", "Tidy Folder…"),
+        ("bookmark", "Add Bookmark"),
+    ] {
+        stage.write(typed);
+        let found = [stage.labels("menuitem"), stage.labels("menuitemcheckbox")].concat();
+        assert!(
+            found.iter().any(|label| label.starts_with(line)),
+            "{found:?}"
+        );
+        stage.press("escape");
+    }
+    stage.press("escape");
+    // What a person put at the top stands there, and what can be taken back can be.
+    stage.app().saved.pinned_ctx = vec!["refresh".into()];
+    let file = stage.path("a.txt");
+    stage.app().tab_mut().choose_path(&file);
+    stage.rest();
+    stage.run(Command::Duplicate);
+    stage.comes_to("a copy is there", |stage| {
+        stage.app().jobs.stack.next_undo().is_some()
+    });
+    let lines = menu(&mut stage);
+    assert!(lines[0].starts_with("Refresh"), "{lines:?}");
+    assert!(lines.contains(&"Undo".into()), "{lines:?}");
+}
+
+#[test]
+fn actions_of_the_person_stay_in_the_short_menu_however_many_there_are() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let action = |name: &str| CustomAction {
+        name: name.into(),
+        command: "true".into(),
+        background: true,
+        ..CustomAction::default()
+    };
+    stage.app().settings.custom_actions = ["One", "Two"].map(action).into();
+    stage.window.update(|app, tx| app.menu_at(None, tx));
+    stage.rest();
+    let lines = stage.labels("menuitem");
+    assert!(lines.contains(&"Actions".into()), "{lines:?}");
 }

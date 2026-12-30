@@ -5,13 +5,18 @@ use std::path::Path;
 
 use maia_base::can;
 use maia_config::Command;
+use maia_config::settings::MiddleClick;
+use maia_desktop::appearance::Scheme;
 use maia_fs::look::{GroupBy, SortKey};
 use rune::PointerButton;
 
 use super::Stage;
 use crate::app::App;
+use crate::list::Mode;
 use crate::place;
 use crate::scenes::made_up;
+use crate::scenes::manner::put_on;
+use crate::tab::Moment;
 
 /// What udisks answers here: it writes down what it was asked, and `lsblk` says it is so.
 const UDISKS: &str = r#"D=$(dirname "$0"); S="$D/../home/"Mounted/stick; echo "$*" >> "$D/asked"
@@ -450,4 +455,291 @@ fn a_drive_at_a_place_everyone_has_stands_in_the_sidebar_once() {
     // The page of drives has it.
     stage.run(Command::Computer);
     assert_eq!(stage.names(), ["home", "System"]);
+}
+
+fn to_drives(stage: &mut Stage) {
+    let id = stage.app().panels.active();
+    stage.app().go(id, Moment::new(place::COMPUTER.into()));
+    stage.rest();
+}
+
+/// The page of the drives in the manner of Windows.
+fn as_cards() -> Stage {
+    let mut stage = stage();
+    put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
+    stage.go("");
+    to_drives(&mut stage);
+    stage
+}
+
+#[test]
+fn in_the_manner_of_windows_drives_are_cards_with_their_room() {
+    let mut stage = as_cards();
+    let has_columns = |stage: &mut Stage| stage.app().tab().mode() == Mode::Details;
+    assert!(!has_columns(&mut stage));
+    assert!(stage.shows("1.0 GB free of 30.0 GB"));
+    let card = stage.rect(&stage.item("Trip to Norway"));
+    assert!(card[2] > card[3] * 2.0, "{card:?}");
+    // Other folders are as they were.
+    stage.go("");
+    assert!(has_columns(&mut stage));
+}
+
+#[test]
+fn who_wants_the_drives_otherwise_keeps_them_so() {
+    let mut stage = as_cards();
+    assert!(stage.app().tab().scope.is_none());
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    stage.rest();
+    stage.go("");
+    to_drives(&mut stage);
+    assert_eq!(stage.app().tab().settings.sort, SortKey::Usage);
+    assert!(stage.shows("1.0 GB free of 30.0 GB"));
+    stage.app().set_zoom(0.0);
+    stage.rest();
+    stage.go("");
+    to_drives(&mut stage);
+    assert_eq!(stage.app().tab().mode(), Mode::Details);
+}
+
+#[test]
+fn the_view_of_the_drives_is_not_that_of_the_next_window() {
+    let mut stage = as_cards();
+    let zoom = stage.app().tab().settings.zoom;
+    let left = stage.app().tab().own_view().zoom;
+    assert!(zoom > left, "{zoom} {left}");
+}
+
+/// It says in words that it is not mounted, and those must be read.
+#[test]
+fn a_drive_that_is_not_mounted_is_not_faint_with_the_strongest_contrast() {
+    if !can::MOUNT {
+        return;
+    }
+    let mut stage = stage();
+    let faint = |stage: &mut Stage| {
+        let app = stage.app();
+        let tab = app.tab();
+        let all = tab.view.items.iter();
+        all.filter(|id| app.is_cut(tab, **id)).count()
+    };
+    assert_eq!(faint(&mut stage), 2);
+    let strong = maia_theme::by_id("HighContrastLight").colors();
+    std::rc::Rc::make_mut(&mut stage.app().look).colors = strong;
+    assert_eq!(faint(&mut stage), 0);
+}
+
+/// Each of them would take the view that the other kept for a choice, and write its own.
+#[test]
+fn two_windows_on_the_drives_come_to_rest() {
+    let mut stage = as_cards();
+    let folder = stage.folder.path().to_owned();
+    let around = stage.app().engines.around.clone();
+    let mut other = App::open(around, &[place::COMPUTER.into()]);
+    put_on(&mut other, Scheme::Light, [0.0, 0.47, 0.83]);
+    let id = other.panels.active();
+    other.go(id, Moment::new(folder));
+    other.go(id, Moment::new(place::COMPUTER.into()));
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    other.tab_mut().sort_by(SortKey::Size, Some(true));
+    other.poll_view_of_drives();
+    stage.rest();
+    let kept = |app: &App| {
+        let view = app.saved.views.get(Path::new(place::COMPUTER));
+        view.map(|kept| kept.view.sort)
+    };
+    let mut now = 0.0;
+    let mut turn = |stage: &mut Stage, other: &mut App| {
+        now += 1.0;
+        // What a watch says when the other has written.
+        for app in [stage.app(), &mut *other] {
+            app.kept_elsewhere();
+        }
+        other.poll_keep(now);
+        other.poll_view_of_drives();
+        stage.window.frame(0.1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        [kept(stage.app()), kept(other)]
+    };
+    // Until each has taken in what the other wrote.
+    let mut last = turn(&mut stage, &mut other);
+    for _ in 0..2_000 {
+        if last[0].is_some() && last[0] == last[1] {
+            break;
+        }
+        last = turn(&mut stage, &mut other);
+    }
+    assert_eq!(last[0], last[1], "each has heard of the other");
+    for _ in 0..400 {
+        assert_eq!(turn(&mut stage, &mut other), last, "nobody chose anything");
+    }
+    // Each has the page as it was.
+    assert_eq!(stage.app().tab().settings.sort, SortKey::Usage);
+    assert_eq!(other.tab().settings.sort, SortKey::Size);
+}
+
+#[test]
+fn another_panel_with_the_keyboard_keeps_no_view_of_the_drives() {
+    let mut stage = as_cards();
+    stage.run(Command::SplitRight);
+    let right = stage.app().panels.active();
+    stage.app().go(right, Moment::new(place::COMPUTER.into()));
+    stage.rest();
+    let left = stage.app().panels.other().unwrap();
+    // Both have one of their own, the right one the newer.
+    stage.app().panels.focus(left);
+    stage.app().tab_mut().sort_by(SortKey::Size, Some(true));
+    stage.rest();
+    stage.app().panels.focus(right);
+    stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+    stage.rest();
+    let kept = |stage: &mut Stage| {
+        let views = &stage.app().saved.views;
+        views
+            .get(Path::new(place::COMPUTER))
+            .cloned()
+            .unwrap()
+            .view
+            .sort
+    };
+    assert_eq!(kept(&mut stage), SortKey::Usage);
+    stage.app().panels.focus(left);
+    stage.rest();
+    assert_eq!(
+        kept(&mut stage),
+        SortKey::Usage,
+        "nobody chose the older one"
+    );
+    // What is chosen there is kept.
+    stage.app().tab_mut().sort_by(SortKey::Type, Some(true));
+    stage.rest();
+    assert_eq!(kept(&mut stage), SortKey::Type);
+}
+
+/// The drives have a view for themselves, whether it is kept or not. What is opened from there has
+/// the one that the person has elsewhere, now and when the window opens again.
+#[test]
+fn what_is_opened_beside_the_drives_has_not_their_view() {
+    if !can::MOUNT {
+        return;
+    }
+    for is_kept in [false, true] {
+        let mut stage = as_cards();
+        let own = stage.app().tab().lent().cloned().unwrap();
+        if is_kept {
+            stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+            stage.rest();
+        }
+        let id = stage.app().panels.active();
+        let has_own = |stage: &mut Stage, way: &str| {
+            let tab = stage.app().tab();
+            assert_eq!(
+                (&tab.settings, tab.own_view()),
+                (&own, &own),
+                "{way}, {is_kept}"
+            );
+        };
+
+        // A drive whose folder is one of these.
+        let films = stage.path("films");
+        fs::create_dir(&films).unwrap();
+        let mounts = stage.app().engines.around.kernel.mounts.clone();
+        let line = format!("61 1 0:71 / {} rw - nfs4 nas:/films rw\n", films.display());
+        let all = fs::read_to_string(&mounts).unwrap() + &line;
+        fs::write(&mounts, all).unwrap();
+        stage.app().engines.devices.look_again();
+        stage.comes_to("it is listed", |stage| {
+            stage.names().contains(&"films".into())
+        });
+        stage.app().settings.middle_click = MiddleClick::OpenInNewTab;
+        stage.press_with(&stage.item("films"), PointerButton::Middle);
+        let panel = stage.app().panels.now_mut();
+        let front = panel.front();
+        let is_new = |tab: &crate::tab::Tab| tab.path == films;
+        let new = panel.tabs().iter().position(is_new).unwrap();
+        panel.show(new);
+        has_own(&mut stage, "the middle button");
+        stage.app().panels.now_mut().show(front);
+
+        let home = Moment::new(stage.path(""));
+        stage.app().new_tab(id, home.clone(), true);
+        has_own(&mut stage, "a new tab");
+        to_drives(&mut stage);
+        stage
+            .app()
+            .new_tab(id, Moment::new(place::COMPUTER.into()), true);
+        assert_ne!(stage.app().tab().settings, own);
+        stage.app().go(id, home.clone());
+        has_own(&mut stage, "a tab on the drives, and on");
+
+        to_drives(&mut stage);
+        stage.run(Command::SplitRight);
+        assert!(place::is_computer(&stage.app().tab().path));
+        assert_ne!(stage.app().tab().settings, own);
+        let right = stage.app().panels.active();
+        assert_ne!(right, id);
+        stage.app().go(right, home);
+        has_own(&mut stage, "a split, and on");
+    }
+}
+
+/// It is ordered by days, which a tab made from it took along.
+#[test]
+fn what_is_opened_beside_the_timeline_has_not_its_view() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let own = stage.app().tab().settings.clone();
+    stage.run(Command::Timeline);
+    assert_ne!(stage.app().tab().settings, own);
+    let (id, home) = (stage.app().panels.active(), Moment::new(stage.path("")));
+    stage.app().new_tab(id, home.clone(), true);
+    assert_eq!(stage.app().tab().settings, own);
+    stage.run(Command::Timeline);
+    stage.app().split(id, home, crate::panels::Edge::Right);
+    assert_eq!(stage.app().tab().settings, own);
+    // Nor has it the cards of the drives.
+    let mut stage = as_cards();
+    let size = stage.app().tab().own_view().zoom;
+    stage.run(Command::Timeline);
+    assert_eq!(stage.app().tab().settings.zoom, size);
+}
+
+/// The sort and the size of the view of the tab in front.
+fn view(stage: &mut Stage) -> (SortKey, f32) {
+    let view = &stage.app().tab().settings;
+    (view.sort, view.zoom)
+}
+
+#[test]
+fn drives_whose_view_is_kept_nowhere_are_cards_again_and_other_folders_as_before() {
+    for is_kept in [false, true] {
+        let mut stage = as_cards();
+        let cards = view(&mut stage);
+        stage.go("");
+        let folder = view(&mut stage);
+        assert_ne!(folder, cards);
+        to_drives(&mut stage);
+        if is_kept {
+            stage.app().tab_mut().sort_by(SortKey::Usage, Some(true));
+            stage.app().set_zoom(0.0);
+            stage.rest();
+            assert!(!stage.app().saved.views.is_empty());
+        }
+        stage.run(Command::SavedView);
+        stage.click(&stage.called("menuitemcheckbox", "Nowhere"));
+        stage.rest();
+        assert!(stage.app().saved.views.is_empty(), "{is_kept}");
+        assert_eq!(view(&mut stage), cards, "{is_kept}");
+        stage.go("");
+        assert_eq!(view(&mut stage), folder, "{is_kept}");
+    }
+}
+
+#[test]
+fn the_drives_are_not_in_days_after_the_timeline() {
+    let mut stage = as_cards();
+    let own = stage.app().tab().settings.clone();
+    stage.run(Command::Timeline);
+    assert_eq!(stage.app().tab().settings.group, GroupBy::Modified);
+    to_drives(&mut stage);
+    assert_eq!(stage.app().tab().settings, own);
 }

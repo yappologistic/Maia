@@ -14,7 +14,7 @@ use maia_fs::smart::SmartFolder;
 use maia_ui::{Look, icons};
 use rune::{Icon, Tx, WakeKey};
 
-use crate::dress::{Signs, dress};
+use crate::dress::{Calm, Signs, dress};
 use crate::engines::{Engines, Surroundings};
 use crate::find::Kept;
 use crate::frame::Frame;
@@ -124,6 +124,8 @@ pub struct App {
     pub ground: Ground,
     /// What else of the desktop's choices the look follows.
     pub(crate) told: Told,
+    /// Whether the system asks for less movement.
+    pub(crate) calm: Calm,
     /// Whether the desktop is dark.
     pub dark: bool,
     /// What was known of files at the last frame.
@@ -167,6 +169,7 @@ impl App {
             signs: Signs::default(),
             ground: Ground::default(),
             told: Told::default(),
+            calm: Calm::default(),
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
             terminal: Terminal::new(
@@ -264,12 +267,15 @@ impl App {
     pub fn view_of(&self, to: &Moment, id: Id) -> Option<(ViewSettings, Option<SaveScope>)> {
         match &to.smart {
             Some(smart) if smart.id == maia_fs::smart::TIMELINE => {
-                let now = self.tab_of(id).map(|tab| tab.settings.clone());
+                let now = self.tab_of(id).map(|tab| tab.own_view().clone());
                 let view = maia_fs::smart::timeline_view(now.unwrap_or_default());
                 Some((view, None))
             }
             Some(_) => None,
-            None => self.saved.saved_view_for(&to.path),
+            None => self.saved.saved_view_for(&to.path).or_else(|| {
+                let now = self.tab_of(id)?.view_elsewhere();
+                Some((self.view_of_drives(&to.path, now)?, None))
+            }),
         }
     }
 
@@ -330,6 +336,14 @@ impl App {
         self.rewatch();
     }
 
+    /// The view of a new tab beside the one in front of the panel `id`, before it goes anywhere:
+    /// never one that a place has for itself, which the new tab would take along for good.
+    fn settings_beside(&self, id: Id) -> ViewSettings {
+        let tab = self.tab_of(id);
+        tab.map(|tab| tab.view_elsewhere().clone())
+            .unwrap_or_default()
+    }
+
     /// Opens a tab on `to` in the panel `id`.
     pub fn new_tab(&mut self, id: Id, to: Moment, show: bool) {
         let to = self.past_the_bins(to);
@@ -338,10 +352,7 @@ impl App {
         }
         let number = self.number();
         let view = self.view_of(&to, id);
-        let settings = match self.tab_of(id) {
-            Some(tab) if view.is_none() && tab.scope.is_none() => tab.settings.clone(),
-            _ => self.saved.view_for(&to.path).0,
-        };
+        let settings = self.settings_beside(id);
         let mut tab = Tab::new(
             number,
             settings,
@@ -390,10 +401,7 @@ impl App {
         }
         let (tab, panel) = (self.number(), self.number());
         let view = self.view_of(&to, id);
-        let settings = self
-            .tab_of(id)
-            .map(|tab| tab.settings.clone())
-            .unwrap_or_default();
+        let settings = self.settings_beside(id);
         let mut tab = Tab::new(
             tab,
             settings,
@@ -435,10 +443,10 @@ impl App {
                     Moment::found,
                 );
                 // The Timeline had its look when it was left.
-                let view = to
-                    .smart
-                    .is_none()
-                    .then(|| self.saved.saved_view_for(&to.path));
+                let view = to.smart.is_none().then(|| {
+                    let kept = self.saved.saved_view_for(&to.path);
+                    kept.or_else(|| Some((self.view_of_drives(&to.path, &old.view)?, None)))
+                });
                 let view = view.flatten();
                 tab.go(to, view, &self.rules, &self.engines.shop);
                 tab.put_back();
@@ -588,6 +596,7 @@ impl App {
             .chain([self.engines.around.state.clone()])
             .collect();
         self.engines.watch.set(&wanted);
+        self.views.rewatched(&self.rules, &self.engines.shop);
         for panel in self.panels.iter_mut() {
             let front = panel.front();
             for (at, tab) in panel.tabs_mut().iter_mut().enumerate() {
@@ -621,8 +630,9 @@ impl App {
         if let Some(due) = due {
             tx.wake_after_key(LISTS, due);
         }
-        if new {
-            // A list is there or it is not: rows do not fly in.
+        if new && !self.look.smooth {
+            // A list is there or it is not: rows do not fly in. Where parts of the window glide,
+            // the lists are told so by themselves.
             tx.instant();
         }
         changed |= self.poll_pictures(tx.scale());
@@ -635,8 +645,10 @@ impl App {
         changed |= self.poll_files(tx);
         changed |= self.poll_band(seconds, tx);
         changed |= self.poll_appearance();
+        changed |= self.poll_calm();
         changed |= self.poll_ground(tx);
         self.poll_font(tx);
+        self.poll_view_of_drives();
         changed |= self.poll_signs();
         changed |= self.poll_launched();
         changed |= self.poll_terminal(clock, tx);

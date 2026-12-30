@@ -1,7 +1,7 @@
 //! Keys and what they are bound to, as written in the settings: `Ctrl+Shift+P`, `Alt+Left`,
 //! `Mouse4`, or several after each other: `Ctrl+K, Ctrl+T`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use crate::commands::Command;
@@ -251,13 +251,21 @@ pub struct Keymap(Vec<(Command, Vec<Binding>)>);
 
 impl Keymap {
     /// The keys each command comes with, and `chosen` ones, by command, in place of those. What
-    /// cannot be read there is passed over.
+    /// cannot be read there is passed over. Keys that were chosen for one command are not those
+    /// another comes with: a version that is newer than the choice may have given them to it.
     pub fn new(chosen: &BTreeMap<String, Vec<String>>) -> Self {
+        let taken: HashSet<Binding> = Command::ALL
+            .iter()
+            .filter_map(|command| chosen.get(command.info().id))
+            .flat_map(|keys| keys.iter().filter_map(|text| parse(text)))
+            .collect();
         let keys = Command::ALL.iter().map(|&command| {
             let info = command.info();
-            let bindings = match chosen.get(info.id) {
-                Some(chosen) => chosen.iter().filter_map(|text| parse(text)).collect(),
-                None => info.keys.iter().filter_map(|text| parse(text)).collect(),
+            let bindings = if let Some(chosen) = chosen.get(info.id) {
+                chosen.iter().filter_map(|text| parse(text)).collect()
+            } else {
+                let own = info.keys.iter().filter_map(|text| parse(text));
+                own.filter(|keys| !taken.contains(keys)).collect()
             };
             (command, bindings)
         });
@@ -361,6 +369,26 @@ mod tests {
             Some(Command::Cut)
         );
         assert_eq!(keys.owner(&parse("Ctrl+X").unwrap(), Command::Cut), None);
+    }
+
+    #[test]
+    fn keys_that_were_chosen_are_not_lost_to_a_command_that_comes_with_them() {
+        // The one that comes with them stands before the other, and behind it.
+        for (id, command) in [("quit", Command::Quit), ("copy", Command::Copy)] {
+            let theirs = Command::ALL.iter().copied().find(|other| {
+                let is_before = (*other as usize) < command as usize;
+                *other != command && !other.info().keys.is_empty() && is_before == (id == "quit")
+            });
+            let theirs = theirs.unwrap();
+            let keys = theirs.info().keys[0].to_owned();
+            let map = Keymap::new(&BTreeMap::from([(id.to_owned(), vec![keys.clone()])]));
+            let binding = parse(&keys).unwrap();
+            assert_eq!(map.find(&binding), Match::Command(command), "{keys}");
+            assert!(
+                !map.bindings(theirs).contains(&binding),
+                "{theirs:?} shows {keys}"
+            );
+        }
     }
 
     #[test]

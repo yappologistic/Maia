@@ -449,6 +449,8 @@ mod tests {
 
     #[test]
     fn what_is_asked_to_end_can_clean_up() {
+        /// By then it has begun, on a computer that has much to do as well.
+        const LATEST: Duration = Duration::from_mins(1);
         if !is_without_console("sys::system::process::tests::what_is_asked_to_end_can_clean_up") {
             return;
         }
@@ -471,13 +473,18 @@ mod tests {
                 .args(["-NoProfile", "-Command", &script])
                 .cancel(&ours)
                 .gently(Duration::from_secs(20))
+                // Longer than it is waited for below, or it would be ended while it begins.
+                .timeout(LATEST * 2)
                 .run();
             tx.send(ran).unwrap();
         };
         crate::work::start("test", run);
         let begun = Instant::now();
         while !ready.exists() {
-            assert!(begun.elapsed() < Duration::from_secs(60), "it never began");
+            if let Ok(ran) = answer.try_recv() {
+                panic!("it was over before it began: {ran:?}");
+            }
+            assert!(begun.elapsed() < LATEST, "it never began");
             std::thread::sleep(Duration::from_millis(20));
         }
         cancel.cancel();

@@ -2,7 +2,7 @@
 //! the items, and those are others in another reading. So the old reading stays with the old list,
 //! and both go at once: until then a click is for the item that is drawn there.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,7 @@ use maia_fs::view::View;
 
 use crate::find::Inside;
 
-use super::{AT_ONCE, Choice, Glance, Moment, Reading, Tab};
+use super::{AT_ONCE, Glance, Moment, Reading, Tab};
 
 /// How long the list of the place before stays in sight at most. Most folders are read long before,
 /// and nothing flashes on the way; after it the files of one place would stand under the name of
@@ -88,7 +88,8 @@ impl Tab {
     }
 
     /// Goes to another place. Nothing in the list that is there still is chosen any more.
-    pub(super) fn set_out(&mut self) {
+    pub(super) fn set_out(&mut self, to: &Path) {
+        self.trip.begin(&self.path, to);
         self.trips += 1;
         self.way.get_or_insert_with(Instant::now);
         self.choice.clear();
@@ -136,7 +137,8 @@ impl Tab {
         self.listing = listing;
         self.reads += 1;
         if self.way.take().is_some() {
-            self.choice = Choice::default();
+            self.trip.arrive();
+            self.choice.leave();
             self.choice.start_at_first(begins);
         }
     }

@@ -6,6 +6,8 @@ use maia_fs::look::SortKey;
 use maia_testkit::TempFolder;
 use std::fs;
 
+mod written;
+
 struct Bench {
     dir: TempFolder,
     rules: Rules,

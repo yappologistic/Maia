@@ -248,7 +248,7 @@ impl KeyEditor {
         rune::col()
             .w_full()
             .gap(6.0)
-            .child(line("Alias", style::LABEL, c.quiet))
+            .child(line("Alias", look.label(), c.quiet))
             .child(field)
             .children(wrong)
     }
@@ -273,15 +273,11 @@ impl KeyEditor {
         let look = &app.look;
         let words = format!("{} already runs “{}”.", write(keys), other.info().title);
         let command = self.command;
-        let choice = move |takes: bool| {
-            let keys = keys.clone();
-            move |app: &mut App, _: &mut Tx| {
-                if takes {
-                    app.unbind(other, &keys);
-                }
-                app.bind(command, &keys);
-                Self::turn(app, State::Shows);
-            }
+        let keys = keys.clone();
+        let take = move |app: &mut App, _: &mut Tx| {
+            app.unbind(other, &keys);
+            app.bind(command, &keys);
+            Self::turn(app, State::Shows);
         };
         vec![
             notice(look, &icons::KEYBOARD, look.colors.warn, words),
@@ -290,12 +286,7 @@ impl KeyEditor {
                 .child(
                     Button::new(look, "keys/replace", "Use Them Here Instead")
                         .kind(Kind::Main)
-                        .on_press(choice(true))
-                        .el(),
-                )
-                .child(
-                    Button::new(look, "keys/both", "Use for Both")
-                        .on_press(choice(false))
+                        .on_press(take)
                         .el(),
                 )
                 .child(

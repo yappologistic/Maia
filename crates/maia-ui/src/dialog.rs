@@ -1,6 +1,6 @@
 //! What is asked and shown over the window.
 
-use rune::{Color, El, Icon, ScrollSpec, Tx};
+use rune::{El, Icon, ScrollSpec, Tx};
 
 use crate::button::IconButton;
 use crate::icons;
@@ -10,8 +10,7 @@ use crate::style;
 
 /// A layer over the whole window that keeps the hand off what is below.
 pub fn scrim(look: &Look, key: impl Into<String>) -> El {
-    rune::col()
-        .key(key.into())
+    look.darkens(rune::col().key(key.into()))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .items_center()
         .fill(look.smoke())
@@ -41,6 +40,7 @@ const LONG: f32 = 600.0;
 /// place of another starts where that one did.
 pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
+    let panel = look.grows(panel);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
     scrim(look, format!("{key}/scrim"))
         .px(16.0)
@@ -49,9 +49,10 @@ pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
         .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
-/// The same in the middle of the window, on this `ground`, as dialogs of Windows are.
-fn stand_in_middle(look: &Look, key: &str, panel: El, ground: Color) -> El {
-    let panel = look.float(panel, style::SHEET).fill(ground).clip_soft(0.0);
+/// The same in the middle of the window, as dialogs of Windows are.
+fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
+    let panel = look.float(panel, style::SHEET).clip_soft(0.0);
+    let panel = look.grows(panel);
     scrim(look, format!("{key}/scrim"))
         .padding(16.0)
         .justify_center()
@@ -69,7 +70,6 @@ pub struct Dialog<'a> {
     height: Option<f32>,
     alert: bool,
     flush: bool,
-    paged: bool,
     head: Vec<El>,
     body: Vec<El>,
     foot: Vec<El>,
@@ -88,7 +88,6 @@ impl<'a> Dialog<'a> {
             height: None,
             alert: false,
             flush: false,
-            paged: false,
             head: Vec::new(),
             body: Vec::new(),
             foot: Vec::new(),
@@ -146,14 +145,6 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// It has pages of cards that say what they are. In the manner of Windows it has the ground of
-    /// a window for them, and a small title.
-    #[must_use]
-    pub fn paged(mut self) -> Self {
-        self.paged = true;
-        self
-    }
-
     /// Buttons beside the title.
     #[must_use]
     pub fn head(mut self, buttons: impl IntoIterator<Item = El>) -> Self {
@@ -183,8 +174,7 @@ impl<'a> Dialog<'a> {
         let about =
             (!self.about.is_empty()).then(|| words(self.about, style::TEXT, c.quiet).max_lines(3));
         // A question is read to its end. What fills its sheet has counted on one line.
-        let paged = self.paged && look.is_windows();
-        let title = if paged { style::SECTION } else { look.title() };
+        let title = look.title();
         let name = if self.flush {
             line(self.title.clone(), title, c.ink)
         } else {
@@ -214,7 +204,7 @@ impl<'a> Dialog<'a> {
                 sign
             }
         });
-        let is_roomy = look.is_windows() && !paged && !self.flush;
+        let is_roomy = look.is_windows() && !self.flush;
         let empty = self.body.is_empty();
         let head = if is_roomy {
             // The button at the corner is as far from both edges, and gives the title no room.
@@ -246,17 +236,16 @@ impl<'a> Dialog<'a> {
             .modal_tx(!self.alert, move |state: &mut S, tx: &mut Tx| {
                 dismiss(state, tx);
             })
-            .child(head)
-            .children(body(look, self.body, self.flush))
-            .children(foot(look, self.foot, self.width, self.flush));
+            .child(head.instant_changes())
+            .children(body(look, self.body, self.flush).map(El::instant_changes))
+            .children(foot(look, self.foot, self.width, self.flush).map(El::instant_changes));
         panel = match self.height {
             Some(height) => panel.h(height),
             None if self.flush => panel.max_h(LONG),
             None => panel,
         };
         if look.is_windows() {
-            let ground = if paged { c.desk } else { c.raised };
-            stand_in_middle(look, &self.key, panel, ground)
+            stand_in_middle(look, &self.key, panel)
         } else {
             stand(look, &self.key, panel)
         }
@@ -358,6 +347,8 @@ fn main_first(mut buttons: Vec<El>) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
+    use rune::Color;
+
     use super::*;
     use crate::shape::Style;
 

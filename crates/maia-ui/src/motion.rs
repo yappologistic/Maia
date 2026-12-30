@@ -1,0 +1,241 @@
+//! What glides when "Smooth animations" is on: how far, for how long and along which curve.
+//!
+//! All times and curves are here, and nothing else moves by itself. Each function gives back its
+//! element as it was where [`Look::smooth`] is off. The window as a whole changes at once
+//! (`instant_changes`); what glides says so with `animated_changes`, and what is in it is told
+//! to change at once again. So a thing moves as one, and nothing moves that was not meant to.
+//!
+//! What a person does never waits for any of it. Rune takes what is leaving out of the way of the
+//! pointer and the keyboard when it is told to go, and only draws it a little longer. The times
+//! are those that Windows gives: 83 ms to fade, 167 ms to open, 250 ms for what crosses the window.
+
+use rune::{Anim, Beat, Curve, Easing, El, Sequence, Transition};
+
+use crate::look::Look;
+
+/// Seconds for a change of colour, such as the ground under the pointer.
+const FADES: f32 = 0.083;
+/// Seconds for something that opens.
+const OPENS: f32 = 0.167;
+/// Seconds for something that closes. Nobody waits for it, so it is quicker.
+const CLOSES: f32 = 0.1;
+/// Seconds for something that stays and has another place now.
+const MOVES: f32 = 0.2;
+
+/// Something comes: fast at first, and slowly into its place.
+const ARRIVES: Easing = Easing::cubic(0.0, 0.0, 0.0, 1.0);
+
+/// Points that a menu comes from the side it hangs on.
+const DROP: f32 = 10.0;
+/// The size a dialog begins with, as a share of its own.
+const SMALL: f32 = 0.96;
+/// How strong what a folder shows is at once. It can be read from the first frame on.
+const SEEN: f32 = 0.5;
+/// Points that it comes from.
+const STEP: f32 = 18.0;
+
+/// Where something comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whence {
+    /// Its left side.
+    Left,
+    /// Its right side.
+    Right,
+    /// Over it.
+    Above,
+    /// Under it.
+    Below,
+}
+
+impl Whence {
+    /// So many points to that side.
+    fn points(self, far: f32) -> [f32; 2] {
+        match self {
+            Self::Left => [-far, 0.0],
+            Self::Right => [far, 0.0],
+            Self::Above => [0.0, -far],
+            Self::Below => [0.0, far],
+        }
+    }
+}
+
+fn opening() -> Curve {
+    Curve::tween(OPENS, ARRIVES)
+}
+
+fn closing() -> Curve {
+    Curve::tween(CLOSES, Easing::LINEAR)
+}
+
+fn fading() -> Curve {
+    Curve::tween(FADES, Easing::LINEAR)
+}
+
+/// Large parts of the window go together, so all of them have the same.
+fn moving() -> Curve {
+    Curve::tween(MOVES, ARRIVES)
+}
+
+/// The same place in two lists of steps, for one to follow the other: Rune plays a list again when
+/// it is told another one.
+macro_rules! comes_from {
+    ($x:expr, $y:expr) => {
+        [
+            &[
+                Beat::new(0.0).opacity(SEEN).translate($x, $y),
+                Beat::new(OPENS as f64).easing(ARRIVES),
+            ],
+            &[
+                Beat::new(0.0).opacity(SEEN).translate($x, $y),
+                Beat::new(OPENS as f64).easing(ARRIVES),
+                Beat::new(OPENS as f64 + 0.001),
+            ],
+        ]
+    };
+}
+
+const FROM_LEFT: [&[Beat]; 2] = comes_from!(-STEP, 0.0);
+const FROM_RIGHT: [&[Beat]; 2] = comes_from!(STEP, 0.0);
+const FROM_ABOVE: [&[Beat]; 2] = comes_from!(0.0, -STEP);
+const FROM_BELOW: [&[Beat]; 2] = comes_from!(0.0, STEP);
+
+impl Look {
+    /// The window, in which all changes at once but for what is given to the others here.
+    pub fn window(&self, el: El) -> El {
+        let ground = if self.smooth {
+            Anim::from(fading())
+        } else {
+            Anim::INSTANT
+        };
+        el.instant_changes()
+            .motion(rune::Spring::NONE)
+            .hover_motion_within(ground, ground)
+    }
+
+    /// `el`, a menu that hangs somewhere and comes `from` there.
+    pub fn drops(&self, el: El, from: Whence) -> El {
+        if !self.smooth {
+            return el;
+        }
+        let [x, y] = from.points(DROP);
+        let comes = Transition::offset(x, y).combined(Transition::opacity());
+        el.animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .transition(Transition::asymmetric(comes, Transition::opacity()))
+            .transition_motion(opening(), closing())
+            .transition_opacity_motion(fading(), closing())
+    }
+
+    /// `el`, which holds what closes with it: it fades when it goes, and comes at once.
+    pub fn goes(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        el.animated_changes()
+            .transition(Transition::opacity())
+            .transition_motion(Anim::INSTANT, closing())
+    }
+
+    /// `el`, what lies over the window behind a dialog.
+    pub(crate) fn darkens(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        el.animated_changes()
+            .transition(Transition::opacity())
+            .transition_motion(fading(), closing())
+    }
+
+    /// `el`, a dialog, which grows a little as it comes.
+    pub(crate) fn grows(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        let comes = Transition::scale(SMALL).combined(Transition::opacity());
+        el.animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .transition(Transition::asymmetric(comes, Transition::opacity()))
+            .transition_motion(opening(), closing())
+            .transition_opacity_motion(fading(), closing())
+    }
+
+    /// `el`, whose own place is another one now and then: it goes there. What is in it lies as it
+    /// will at the end from the start.
+    pub fn moves(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        // One more of them is there at once, in the place that the others make for it.
+        el.animated_changes()
+            .frame_motion(moving())
+            .transition(Transition::none())
+    }
+
+    /// The same for `el`, a part at the edge of the window that comes `from` there and goes back,
+    /// `far` points.
+    pub fn slides(&self, el: El, from: Whence, far: f32) -> El {
+        if !self.smooth {
+            return el;
+        }
+        let [x, y] = from.points(far);
+        self.moves(el)
+            .transition(Transition::offset(x, y).fade_last(0.01))
+            .transition_motion(moving(), moving())
+    }
+
+    /// `el`, the mark at the one that is chosen among the parts of `whole`: from the one that was
+    /// it goes to the next.
+    pub fn follows(&self, el: El, whole: &str) -> El {
+        if !self.smooth {
+            return el;
+        }
+        // With a key, or the sign beside it is taken for the one that was there before.
+        el.key("mark")
+            .animated_changes()
+            .transition(Transition::none())
+            .matched(format!("mark/{whole}"))
+            .matched_in_place()
+            .matched_motion(opening())
+    }
+
+    /// `el`, a small part of something that is pressed, which goes from one side of it to the
+    /// other.
+    pub(crate) fn turns(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        // Among lines that come and go what is in one stands still without `animate_layout`.
+        el.animated_changes()
+            .animate_layout()
+            .frame_motion(opening())
+            .transition(Transition::none())
+    }
+
+    /// `el`, one of a few cards that nobody asked for: it comes `from` there once and fades when
+    /// it goes, and the others make room for it and close up after it.
+    pub fn comes_by_itself(&self, el: El, from: Whence) -> El {
+        if !self.smooth {
+            return el;
+        }
+        self.moves(self.arrives(el, Some((from, 0))))
+            .transition(Transition::opacity())
+            .transition_motion(Anim::INSTANT, closing())
+    }
+
+    /// `el`, which came into sight for the `times`th time, `from` there. It begins anew when
+    /// `times` is another number, and stands still with none.
+    pub fn arrives(&self, el: El, times: Option<(Whence, u32)>) -> El {
+        let Some((from, times)) = times.filter(|_| self.smooth) else {
+            return el;
+        };
+        let steps = match from {
+            Whence::Left => FROM_LEFT,
+            Whence::Right => FROM_RIGHT,
+            Whence::Above => FROM_ABOVE,
+            Whence::Below => FROM_BELOW,
+        };
+        let [one, other] = steps;
+        let steps = if times % 2 == 0 { one } else { other };
+        el.sequence(Sequence::new(steps).release())
+    }
+}

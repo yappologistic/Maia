@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use maia_fs::listing::Item;
+use maia_fs::marks::Marks;
 use maia_ui::{Look, check_in_line};
 use rune::{Drag, El, Phase, Tx};
 
@@ -57,7 +58,7 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
     let choose = move |app: &mut App, _: &mut Tx| {
         if let Some(tab) = app.tab_of_mut(panel) {
             if chosen == count {
-                tab.choice.marks.clear();
+                tab.choice.choose(Marks::new());
             } else {
                 tab.choose_all();
             }

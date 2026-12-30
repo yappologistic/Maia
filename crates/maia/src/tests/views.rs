@@ -171,6 +171,19 @@ fn columns_follow_what_happens_in_their_folders() {
 }
 
 #[test]
+fn a_column_that_comes_back_shows_what_happened_meanwhile() {
+    let mut stage = stage();
+    stage.press("down");
+    assert_eq!(column(&stage, "Music"), ["song.txt"]);
+    stage.press("down");
+    assert!(column(&stage, "Music").is_empty(), "nobody looks at it");
+    std::fs::rename(stage.path("Music/song.txt"), stage.path("Music/air.txt")).unwrap();
+    stage.press("up");
+    stage.rest();
+    assert_eq!(column(&stage, "Music"), ["air.txt"]);
+}
+
+#[test]
 fn the_stack_goes_one_at_a_time() {
     let mut stage = Stage::new(&[
         "a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt", "g.txt", "h.txt", "i.txt", "j.txt",
@@ -355,6 +368,21 @@ fn a_day_of_the_calendar_chooses_its_pictures() {
     stage.press("escape");
     assert_eq!(stage.window.state.is_on(Command::ViewCalendar), Some(false));
     assert_eq!(stage.chosen(), ["d.jpg"]);
+}
+
+/// The next command is about the day, and not about what was chosen before.
+#[test]
+fn a_day_without_pictures_lets_go_of_one_that_is_saved() {
+    let mut stage = three_days();
+    let file = stage.path("a.jpg");
+    stage.app().tab_mut().choose_path(&file);
+    let since = stage.app().tab().acts();
+    let date = maia_media::calendar::Date::new(2024, 5, 3).unwrap();
+    stage.click(&format!("day/{}", date.day()));
+    stage.press("right");
+    assert_eq!(stage.chosen(), [""; 0]);
+    stage.app().tab_mut().stays_chosen(&file, since);
+    assert_eq!(stage.chosen(), [""; 0]);
 }
 
 #[test]

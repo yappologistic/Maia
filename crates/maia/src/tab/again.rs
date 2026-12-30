@@ -29,6 +29,8 @@ pub(super) struct Again {
     asked: Option<Receiver<Option<PathBuf>>>,
     /// Whether the tab was out of sight: nobody told it what changed in its folder meanwhile.
     unwatched: bool,
+    /// Whether the folders that are open in the tree are followed: only while it is one.
+    pub(super) branches: bool,
 }
 
 impl Again {
@@ -74,6 +76,35 @@ impl Tab {
             }
             self.scope = None;
         }
+        self.worn = Some(self.settings.clone());
+    }
+
+    /// Whether its view was changed since it came here or this was asked last: what came along or
+    /// was lent is no change, nor is what was kept for this place meanwhile.
+    pub fn view_was_changed(&mut self) -> bool {
+        let is_other = self.worn.as_ref() != Some(&self.settings);
+        if is_other {
+            self.worn = Some(self.settings.clone());
+        }
+        is_other
+    }
+
+    /// The view that it has where no folder has one of its own, which is what is left of it when the
+    /// window closes: a folder brings its own again.
+    pub fn own_view(&self) -> &ViewSettings {
+        let free = self.free.as_ref().filter(|_| self.smart.is_none());
+        free.unwrap_or(&self.settings)
+    }
+
+    /// The view that it has in a place without one of its own, and that a tab made beside it has
+    /// there: the Timeline, too, has its look for itself.
+    pub fn view_elsewhere(&self) -> &ViewSettings {
+        self.free.as_ref().unwrap_or(&self.settings)
+    }
+
+    /// The view that it goes back to elsewhere, while it has one that was lent to it.
+    pub fn lent(&self) -> Option<&ViewSettings> {
+        self.free.as_ref()
     }
 
     /// The view it has now was kept for this place and as much as `scope` says, or forgotten.
@@ -85,6 +116,22 @@ impl Tab {
             self.free = None;
         }
         self.scope = scope;
+    }
+
+    /// The place lends it `view`, and keeps none for it.
+    pub fn view_is_lent(&mut self, view: ViewSettings) {
+        self.free.get_or_insert_with(|| self.settings.clone());
+        self.scope = None;
+        self.worn = Some(view.clone());
+        self.settings = view;
+        self.refresh();
+    }
+
+    /// The view it has now is chosen for every place without one of its own.
+    pub fn view_is_for_all(&mut self) {
+        if let Some(free) = &mut self.free {
+            free.clone_from(&self.settings);
+        }
     }
 
     // Below the folder.

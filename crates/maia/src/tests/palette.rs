@@ -138,6 +138,8 @@ fn keys_are_heard_and_taken_over() {
     stage.press("f2");
     stage.press("enter");
     assert!(stage.shows("F2 already runs “Rename”."));
+    // Only one of the two would run, so nobody is told that both can have them.
+    assert!(!stage.shows("Use for Both"));
     let here = stage.called("button", "Use Them Here Instead");
     stage.click(&here);
     let more = [new[0].clone(), "F2".to_owned()];

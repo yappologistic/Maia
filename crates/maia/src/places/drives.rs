@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use maia_desktop::drives::{Act, Drive, Encryption, IN_USE, WRONG_PASSPHRASE};
 use rune::Tx;
 
+use super::computer::as_cards;
 use super::format::Format;
 use super::in_use::InUse;
 use super::unlock::Unlock;
@@ -187,10 +188,13 @@ impl App {
         self.engines.totals.stop();
         let computer = Path::new(place::COMPUTER);
         let view = self.saved.saved_view_for(computer);
+        let are_cards = self.look.is_windows();
         for tab in self.panels.iter_mut().flat_map(Panel::tabs_mut) {
             if folders.iter().any(|folder| tab.path.starts_with(folder)) {
                 let to = Moment::new(computer.into());
-                tab.go(to, view.clone(), &self.rules, &self.engines.shop);
+                let cards = || are_cards.then(|| (as_cards(tab.view_elsewhere()), None));
+                let view = view.clone().or_else(cards);
+                tab.go(to, view, &self.rules, &self.engines.shop);
             }
         }
         self.rewatch();

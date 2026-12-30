@@ -31,6 +31,12 @@ pub(crate) const UNFLUSHED: &str = "unflushed";
 /// A folder on a disk that says once that a write failed, as Linux does, and then that all is well.
 pub(crate) const UNFLUSHED_ONCE: &str = "unflushed once";
 
+/// A folder on a disk that is there when it is waited for the first time, and not after that.
+pub(crate) const UNFLUSHED_LATER: &str = "unflushed later";
+
+/// The numbers of disks that do not take what is written to them.
+pub(crate) static PULLED_OUT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
 /// Every file that was copied, and whether its copy was to be on the disk before it counts.
 pub(crate) static COPIED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
 
@@ -235,4 +241,19 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
     for name in ["from", "to"] {
         remove::ours(&f.place(name)).unwrap();
     }
+}
+
+#[test]
+fn a_disk_that_is_waited_for_after_each_file_gets_them_one_by_one() {
+    let state = state();
+    let threads = |purpose, check, network| {
+        let copier = Copier::new(&state, purpose, check, 4);
+        copier.settle_each(network).threads
+    };
+    let waited_for = if can::FLUSH { 4 } else { 1 };
+    assert_eq!(threads(Purpose::Move, false, false), waited_for);
+    assert_eq!(threads(Purpose::Copy, true, false), waited_for);
+    // Nobody waits here, and there one can wait for several at once.
+    assert_eq!(threads(Purpose::Copy, false, false), 4);
+    assert_eq!(threads(Purpose::Move, false, true), 4);
 }
