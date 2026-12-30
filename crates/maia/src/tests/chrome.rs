@@ -269,11 +269,21 @@ fn first(stage: &Stage) -> [f32; 4] {
 fn a_long_branch_leaves_the_words_and_the_jobs_their_room() {
     for is_windows in [false, true] {
         let mut stage = at_the_foot(is_windows, true);
+        let ahead = |stage: &Stage| {
+            let elements = stage.window.elements();
+            let count = elements
+                .iter()
+                .find(|el| el.text.as_deref() == Some("\u{2191}1"));
+            count.map(|el| el.rect[2])
+        };
+        let whole = ahead(&stage).unwrap();
         for wide in (420..=1300).rev().step_by(20) {
             as_wide(&mut stage, wide);
             let words = first(&stage);
             assert!(words[2] > 24.0, "{is_windows} {wide}: {words:?}");
             assert!(ends_within(&stage, "transfers"), "{is_windows} {wide}");
+            let is_whole = ahead(&stage).is_none_or(|it| it > whole - 0.6);
+            assert!(is_whole, "{is_windows} {wide}: how many commits to push");
         }
     }
 }

@@ -126,8 +126,12 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
                 .shrink()
                 .min_w(0.0),
         )
-        .children(stopped.map(|what| line(what, style::META, c.warn)))
-        .children((!counts.is_empty()).then(|| line(counts.clone(), style::META, c.ink)));
+        // The name gives way, not what is to be done.
+        .children(stopped.map(|what| line(what, style::META, c.warn).shrink_by(0.0)))
+        .children(
+            (!counts.is_empty())
+                .then(|| line(counts.clone(), style::META, c.ink).shrink_by(0.0)),
+        );
     let said = [Some(shown.as_str()), stopped, Some(counts.as_str())];
     let said: Vec<&str> = said
         .into_iter()
