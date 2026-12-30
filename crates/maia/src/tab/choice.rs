@@ -194,7 +194,8 @@ impl Choice {
             Reach::One => self.only(id),
             Reach::Run => self.run_to(view, id, false),
             Reach::Keep => {
-                self.acts += 1;
+                // Where nothing is chosen, the next command is about this one now.
+                self.acts += u64::from(self.marks.is_empty());
                 self.cursor = Some(id);
                 self.anchor = Some(id);
             }

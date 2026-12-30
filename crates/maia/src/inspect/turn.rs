@@ -553,6 +553,29 @@ mod tests {
         assert!(app.inspect.show(id).is_some_and(Show::holds_on));
     }
 
+    /// The next command would be about it.
+    #[test]
+    fn a_file_that_is_let_go_of_while_its_editor_opens_is_not_chosen_when_it_is_saved() {
+        let mut stage = Stage::new(&["notes.txt"]);
+        stage.choose("notes.txt");
+        stage.run(Command::ToggleInspector);
+        let app = stage.app();
+        let id = app.panels.active();
+        app.begin_editing(id);
+        app.tab_mut().choice.clear();
+        let end = Instant::now() + Duration::from_secs(30);
+        while !app.poll_opening() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        stage.rest();
+        stage.press("ctrl home");
+        stage.write("x");
+        stage.press("ctrl s");
+        let saved = std::fs::read_to_string(stage.path("notes.txt")).unwrap();
+        assert!(saved.starts_with('x'), "{saved:?}");
+        assert_eq!(stage.chosen(), [""; 0]);
+    }
+
     /// However long the disk takes for it.
     #[test]
     fn the_preview_comes_back_after_an_edit() {

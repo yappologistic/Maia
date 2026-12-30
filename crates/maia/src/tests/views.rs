@@ -370,6 +370,21 @@ fn a_day_of_the_calendar_chooses_its_pictures() {
     assert_eq!(stage.chosen(), ["d.jpg"]);
 }
 
+/// The next command is about the day, and not about what was chosen before.
+#[test]
+fn a_day_without_pictures_lets_go_of_one_that_is_saved() {
+    let mut stage = three_days();
+    let file = stage.path("a.jpg");
+    stage.app().tab_mut().choose_path(&file);
+    let since = stage.app().tab().acts();
+    let date = maia_media::calendar::Date::new(2024, 5, 3).unwrap();
+    stage.click(&format!("day/{}", date.day()));
+    stage.press("right");
+    assert_eq!(stage.chosen(), [""; 0]);
+    stage.app().tab_mut().stays_chosen(&file, since);
+    assert_eq!(stage.chosen(), [""; 0]);
+}
+
 #[test]
 fn without_pictures_there_is_no_calendar() {
     let mut stage = Stage::new(&["notes.txt"]);

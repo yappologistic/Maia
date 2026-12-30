@@ -48,6 +48,27 @@ fn a_file_that_is_back_before_it_is_said_to_be_written_is_chosen() {
     }
 }
 
+/// It is still the one that is chosen, wherever the keyboard goes.
+#[test]
+fn a_file_stays_chosen_when_only_the_keyboard_goes_on_before_it_is_written() {
+    let bench = Bench::new(&["a", "b"]);
+    let (a, aside) = (bench.path("a"), bench.path(".aside"));
+    let mut tab = bench.tab();
+    tab.choose_path(&a);
+    let since = tab.acts();
+    let view = Arc::clone(&tab.view);
+    assert!(tab.choice.go(&view, Step::Last, Reach::Keep));
+    assert_eq!(chosen(&tab), ["a"]);
+    fs::rename(&a, &aside).unwrap();
+    tab.read(&bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    tab.stays_chosen(&a, since);
+    fs::rename(&aside, &a).unwrap();
+    tab.read(&bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(chosen(&tab), ["a"]);
+}
+
 /// The same in a folder that is open in a tree, which is read by itself.
 #[test]
 fn a_file_in_an_open_folder_that_is_back_is_chosen() {

@@ -587,7 +587,10 @@ impl App {
                 // Another file may have come in its place meanwhile.
                 let shown = self.inspect.now(id).map(|now| &now.subject.path);
                 if shown.is_some_and(|path| path == edit.path()) {
-                    let since = self.tab_of(id).map(Tab::acts);
+                    // Who let go of it while it was opened does not want it chosen.
+                    let tab = self.tab_of(id);
+                    let tab = tab.filter(|tab| tab.targets() == [edit.path()]);
+                    let since = tab.map(Tab::acts);
                     self.show_instead(id, Box::new(Editing::new(edit, text, since)));
                     self.stay_with_show(id);
                     self.inspect.focus = Some(id);
