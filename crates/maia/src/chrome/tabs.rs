@@ -259,7 +259,11 @@ impl Shown<'_> {
     /// Its title, and the folder it is in where another has the same.
     fn name(&self, title: String) -> El {
         let c = &self.app.look.colors;
-        let ink = if self.is_front { c.ink } else { c.quiet };
+        let ink = if self.is_front {
+            self.app.title_ink()
+        } else {
+            c.quiet
+        };
         let within = told_apart(self.app, self.panel, self.tab);
         // It gives way before the name does.
         let within = within

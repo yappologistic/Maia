@@ -93,6 +93,17 @@ impl App {
         self.ground.front = front;
     }
 
+    /// The ink of the name of what the window shows, and of the system's own buttons. In the manner
+    /// of Windows it is quieter while another window has the keyboard.
+    pub fn title_ink(&self) -> Color {
+        let c = &self.look.colors;
+        if self.ground.front || !self.look.is_windows() {
+            c.ink
+        } else {
+            c.quiet
+        }
+    }
+
     /// Asks for what is set, and takes in what the system has made of it.
     pub(crate) fn poll_ground(&mut self, tx: &mut Tx) -> bool {
         let wanted = material(self.settings.window_ground);

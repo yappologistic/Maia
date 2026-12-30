@@ -113,3 +113,22 @@ fn options_say_when_the_system_has_nothing_to_let_through() {
         !stage.shows("Solid for now: the system can't do it here, or transparency is turned off.")
     );
 }
+
+#[test]
+fn the_title_is_quieter_while_another_window_has_the_keyboard() {
+    let quieter = |mut stage: Stage| {
+        let before = stage.app().title_ink();
+        stage.window.window_focus(false);
+        stage.rest();
+        let is_quiet = stage.app().title_ink() == stage.app().look.colors.quiet;
+        stage.window.window_focus(true);
+        stage.rest();
+        assert_eq!(stage.app().title_ink(), before);
+        is_quiet
+    };
+    assert!(quieter(super::command_bar::styled(
+        (1000.0, 700.0),
+        &["a.txt"]
+    )));
+    assert!(!quieter(Stage::new(&["a.txt"])), "Maia's own stays");
+}
