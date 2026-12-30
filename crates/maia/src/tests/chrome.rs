@@ -186,7 +186,18 @@ fn said(stage: &Stage) -> Vec<(String, [f32; 2])> {
 #[test]
 fn no_words_at_the_foot_are_cut_but_the_first() {
     for has_jobs in [false, true] {
-        let mut stage = Stage::harbor(demo::changed);
+        // The branch has so long a name that the words lose their room in many widths, not in a few
+        // that depend on how wide the letters of a system are.
+        let mut stage = Stage::harbor(|root, tools| {
+            demo::changed(root, tools)?;
+            demo::git(
+                tools,
+                root,
+                &["branch", "-m", "lamps-for-the-long-pier"],
+                "",
+            )
+            .map(drop)
+        });
         put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
         if has_jobs {
             let folder = stage.path("harbor");
@@ -230,6 +241,7 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
                 assert_eq!(part.0, all.0, "{wide}");
                 let is_whole = part.1[1] > all.1[1] - 0.6;
                 assert!(is_whole || at == 0 && now.len() == 1, "{wide}: {now:?}");
+                assert!(part.1[1] > 10.0, "{wide}: nothing is left of {now:?}");
             }
             // Nor does anything else lie over them.
             let (_, [x, w]) = now.last().unwrap();
@@ -247,10 +259,7 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
                 assert!(at + long <= x + w, "{wide}: beyond the edge");
             }
         }
-        assert!(fewest < whole.len(), "a narrow window has no room for all");
-        // Beside the jobs only the first is left in most widths. Without them that is so in a few
-        // points at most, and in none where letters are a little narrower.
-        assert!(fewest == 1 || !has_jobs, "{fewest}");
+        assert_eq!(fewest, 1, "a narrow window has no room for all");
     }
 }
 

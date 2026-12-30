@@ -21,6 +21,10 @@ use crate::tab::Tab;
 /// A panel less wide than this has no room for more than words.
 const NARROW: f32 = 420.0;
 
+/// Points it needs for the two ways to look at a list to be there beside the jobs: a branch with a
+/// long name leaves too little for the words otherwise, or none.
+const BESIDE_JOBS: f32 = 560.0;
+
 /// Folders whose sizes are added up for the foot, which is written anew with every picture.
 const MANY: usize = 200;
 
@@ -48,7 +52,8 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     // All jobs are told at the corner of the window.
     let corner = app.panels.tree.leaves().last() == Some(&panel.id);
     let jobs = corner.then(|| files::chip(app, wide < NARROW)).flatten();
-    let views = (look.is_windows() && wide >= NARROW).then(|| views(app, panel));
+    let least = if jobs.is_some() { BESIDE_JOBS } else { NARROW };
+    let views = (look.is_windows() && wide >= least).then(|| views(app, panel));
     let end = match (&jobs, &views) {
         (Some(_), _) => 8.0,
         // The last sign is below those at the end of the bars above.
