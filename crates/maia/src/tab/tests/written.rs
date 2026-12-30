@@ -40,3 +40,26 @@ fn a_file_that_is_back_before_it_is_said_to_be_written_is_chosen() {
         assert_eq!(tab.choice.marks.len(), left.len(), "{does}");
     }
 }
+
+/// The same in a folder that is open in a tree, which is read by itself.
+#[test]
+fn a_file_in_an_open_folder_that_is_back_is_chosen() {
+    let bench = Bench::new(&["a/x", "a/y", "b"]);
+    let (x, aside) = (bench.path("a/x"), bench.path("a/.aside"));
+    let mut tab = bench.tab();
+    tab.settings.zoom = 0.1;
+    tab.unfold(&bench.path("a"), true);
+    bench.settle(&mut tab);
+    tab.choose_path(&x);
+    let since = tab.acts();
+    fs::rename(&x, &aside).unwrap();
+    tab.changed(&bench.path("a"), &bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "y", "b"]);
+    tab.stays_chosen(&x, since);
+    fs::rename(&aside, &x).unwrap();
+    tab.changed(&bench.path("a"), &bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "x", "y", "b"]);
+    assert_eq!(chosen(&tab), ["x"]);
+}

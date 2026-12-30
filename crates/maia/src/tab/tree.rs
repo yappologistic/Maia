@@ -258,6 +258,7 @@ impl Tab {
         } else if let Some(restore) = self.restore.take() {
             self.choose_again(&restore);
         }
+        self.choose_awaited();
         self.stale = true;
     }
 }
