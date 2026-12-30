@@ -31,6 +31,9 @@ pub(crate) const UNFLUSHED: &str = "unflushed";
 /// A folder on a disk that says once that a write failed, as Linux does, and then that all is well.
 pub(crate) const UNFLUSHED_ONCE: &str = "unflushed once";
 
+/// A folder on a disk that is there when it is waited for the first time, and not after that.
+pub(crate) const UNFLUSHED_LATER: &str = "unflushed later";
+
 /// The numbers of disks that do not take what is written to them.
 pub(crate) static PULLED_OUT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
