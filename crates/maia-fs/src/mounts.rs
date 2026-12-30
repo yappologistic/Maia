@@ -65,6 +65,8 @@ struct Asked {
     folders: HashMap<PathBuf, (DriveKind, u64)>,
     /// Goes up when disks came or went, which has all folders asked for once more.
     round: u64,
+    /// Held once more by each that is being found out.
+    under_way: Arc<()>,
 }
 
 impl DriveKinds {
@@ -83,6 +85,10 @@ impl DriveKinds {
     /// What kind of storage `path` is on. Until that is known it counts as a network, where
     /// nothing is read unasked.
     pub fn of(&self, path: &Path) -> DriveKind {
+        self.ask(path, kind_of)
+    }
+
+    fn ask(&self, path: &Path, kind_of: fn(&Path) -> DriveKind) -> DriveKind {
         let mut asked = lock(&self.asked);
         let round = asked.round;
         let known = asked.folders.get(path).copied();
@@ -94,10 +100,20 @@ impl DriveKinds {
         }
         let kind = known.map_or(DriveKind::Network, |(kind, _)| kind);
         asked.folders.insert(path.to_path_buf(), (kind, round));
+        // It goes when the work is over, or when that never begins.
+        let under_way = Arc::clone(&asked.under_way);
         drop(asked);
         let (of, path) = (self.clone(), path.to_path_buf());
-        start("drive kind", move || of.answer(path, kind_of, round));
+        start("drive kind", move || {
+            of.answer(path, kind_of, round);
+            drop(under_way);
+        });
         kind
+    }
+
+    /// Whether all that was asked for is known.
+    pub fn is_idle(&self) -> bool {
+        Arc::strong_count(&lock(&self.asked).under_way) == 1
     }
 
     /// Finds out what kind of storage `path` is on, which was asked for in this round.
@@ -130,6 +146,25 @@ impl DriveKinds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_is_idle_once_the_kind_is_known() {
+        let drives = DriveKinds::new(Wake::none());
+        let another = drives.clone();
+        let path = Path::new("/mnt/it");
+        assert!(drives.is_idle());
+        let slowly = |_: &Path| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            DriveKind::Hdd
+        };
+        assert_eq!(drives.ask(path, slowly), DriveKind::Network);
+        assert!(!another.is_idle(), "whoever asks");
+        while !drives.is_idle() {
+            std::thread::yield_now();
+        }
+        assert_eq!(drives.ask(path, slowly), DriveKind::Hdd);
+        assert!(drives.is_idle(), "nothing is asked twice");
+    }
 
     #[test]
     fn another_disk_in_the_same_folder_has_a_kind_of_its_own() {
