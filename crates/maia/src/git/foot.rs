@@ -19,6 +19,10 @@ const LEAST: f32 = 300.0;
 /// Points it needs for the number of changes to be there as well.
 const ROOMY: f32 = 460.0;
 
+/// How little a branch gives way beside the words of the foot: only when they have done so as far as
+/// they can.
+const LAST: f32 = 0.01;
+
 /// How far a branch and its remote are apart: "↑2 ↓1", or nothing.
 pub fn apart(ahead: u32, behind: u32) -> String {
     let part = |sign: &str, count: u32| (count > 0).then(|| format!("{sign}{count}"));
@@ -115,6 +119,8 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
     let id = panel.id;
     let chip = chip(look, branch_key(id), sign)
         .max_w((wide * 0.4).min(260.0))
+        .shrink_by(LAST)
+        .min_w(0.0)
         .child(
             line(shown.clone(), style::META, c.quiet)
                 .shrink()

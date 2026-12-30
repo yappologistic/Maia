@@ -18,12 +18,16 @@ use crate::panel::Panel;
 use crate::panels::Id;
 use crate::tab::Tab;
 
-/// A panel less wide than this has no room for more than words.
+/// A panel less wide than this has no room for more than words, or, beside a job, for how much is
+/// free on the drive.
 const NARROW: f32 = 420.0;
 
-/// Points it needs for the two ways to look at a list to be there beside the jobs: a branch with a
-/// long name leaves too little for the words otherwise, or none.
+/// Points it needs for the two ways to look at a list to be there beside the jobs, with something
+/// left for the words and the branch.
 const BESIDE_JOBS: f32 = 560.0;
+
+/// What is left for the words on the left before the name of the branch gives way.
+const WORDS: f32 = 48.0;
 
 /// Folders whose sizes are added up for the foot, which is written anew with every picture.
 const MANY: usize = 200;
@@ -40,18 +44,18 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         listed(app, tab)
     };
     let busy = tab.is_busy().then(|| spinner(look, 12.0, c.quiet));
+    // All jobs are told at the corner of the window.
+    let corner = app.panels.tree.leaves().last() == Some(&panel.id);
+    let jobs = corner.then(|| files::chip(app, wide < NARROW)).flatten();
     let room = app
         .room_at(&tab.path)
-        .filter(|_| tab.is_real())
+        .filter(|_| tab.is_real() && (jobs.is_none() || wide >= NARROW))
         .map(|[_, free]| {
             let free = format!("{} free", say::size(free));
             let free = line(free, style::META, c.quiet);
             // In a row of its own it keeps its width: the words on the left give way.
             rune::row().child(free)
         });
-    // All jobs are told at the corner of the window.
-    let corner = app.panels.tree.leaves().last() == Some(&panel.id);
-    let jobs = corner.then(|| files::chip(app, wide < NARROW)).flatten();
     let least = if jobs.is_some() { BESIDE_JOBS } else { NARROW };
     let views = (look.is_windows() && wide >= least).then(|| views(app, panel));
     let end = match (&jobs, &views) {
@@ -94,9 +98,9 @@ const HIGH: f32 = 20.0;
 /// them, not dots, and one that has no room is left out whole: it goes on to a line below, which is
 /// not seen. So only the first is ever cut.
 fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
-    let part = |words: String| line(words, style::META, ink).truncate().shrink().min_w(0.0);
+    let part = |words: String| line(words, style::META, ink).truncate().shrink();
     if !look.is_windows() {
-        return part(words);
+        return part(words).min_w(WORDS);
     }
     let parts = words.split(BETWEEN).enumerate().map(|(at, words)| {
         rune::row()
@@ -106,13 +110,13 @@ fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
             .gap(8.0)
             .items_center()
             .children((at > 0).then(|| short_line(look)))
-            .child(part(words.to_owned()))
+            .child(part(words.to_owned()).min_w(0.0))
     });
     rune::row()
         .key(format!("said/{id}"))
         .h(HIGH)
         .shrink()
-        .min_w(0.0)
+        .min_w(WORDS)
         .gap(8.0)
         .flex_wrap()
         .align_content(AlignContent::Start)

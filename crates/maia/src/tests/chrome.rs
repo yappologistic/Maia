@@ -9,6 +9,7 @@ use super::command_bar::{WIDE, styled};
 use crate::chrome;
 use crate::git::demo;
 use crate::list::Mode;
+use crate::places::volumes::{On, Volume};
 use crate::scenes::manner::put_on;
 
 /// The keys of the elements on screen that have `part` in them.
@@ -183,47 +184,105 @@ fn said(stage: &Stage) -> Vec<(String, [f32; 2])> {
     seen.map(|(words, [x, _, w, _])| (words, [x, w])).collect()
 }
 
+/// The folder of a repository whose branch has so long a name that the words at the foot lose their
+/// room in many widths, not in a few that depend on how wide the letters of a system are.
+fn at_the_foot(is_windows: bool, has_jobs: bool) -> Stage {
+    let mut stage = Stage::harbor(|root, tools| {
+        demo::changed(root, tools)?;
+        let rename = ["branch", "-m", "lamps-for-the-long-pier"];
+        demo::git(tools, root, &rename, "").map(drop)
+    });
+    if is_windows {
+        put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
+    }
+    if has_jobs {
+        let folder = stage.path("harbor");
+        stage
+            .window
+            .update(|app, _| crate::files::scenes::chip(app));
+        stage.rest();
+        stage.go(&folder.to_string_lossy());
+    }
+    // Whether folders are added up depends on the disk, and how long the words are on that.
+    stage.app().settings.folder_sizes = false;
+    stage.app().settings_changed();
+    // What was asked for before that still comes.
+    stage.rest();
+    for inside in std::fs::read_dir(stage.path("harbor")).unwrap() {
+        let inside = inside.unwrap().path();
+        stage.app().engines.totals.forget(&inside);
+    }
+    stage.rest();
+    stage.comes_to("the branch is there", |stage| {
+        !keys(stage, "branch/").is_empty()
+    });
+    as_wide(&mut stage, 1500);
+    assert!(stage.shows("123 GB free"));
+    assert_eq!(!keys(&stage, "transfers").is_empty(), has_jobs);
+    stage
+}
+
+/// Gives the window this width, on a drive that says how much is free.
+fn as_wide(stage: &mut Stage, wide: u16) {
+    stage.window.set_viewport((f32::from(wide), 700.0), 1.0);
+    stage.rest();
+    let drive = Volume {
+        name: "Disk".into(),
+        path: stage.path(""),
+        room: Some([500_000_000_000, 123_000_000_000]),
+        system: "ext4".into(),
+        on: On::Disk,
+        drive: None,
+    };
+    // The next look at the places takes it away, whenever that comes.
+    stage.soon("drawn with the drive", |stage| {
+        let mut was_there = false;
+        stage.window.update(|app, _| {
+            let volumes = &mut app.sidebar.volumes;
+            was_there = volumes.iter().any(|it| it.name == drive.name);
+            *volumes = vec![drive.clone()];
+        });
+        was_there
+    });
+}
+
+/// Whether nothing at the foot goes beyond its edge, by the `last` of what is there.
+fn ends_within(stage: &Stage, last: &str) -> bool {
+    let id = stage.window.state.panels.active();
+    let [x, _, w, _] = stage.rect(&format!("foot/{id}"));
+    keys(stage, last).iter().all(|last| {
+        let [at, _, long, _] = stage.rect(last);
+        at + long <= x + w
+    })
+}
+
+/// Where the first words at the foot are.
+fn first(stage: &Stage) -> [f32; 4] {
+    let elements = stage.window.elements();
+    let begins =
+        |text: &Option<String>| text.as_ref().is_some_and(|it| it.starts_with("5 folders"));
+    let words = elements.iter().find(|el| begins(&el.text));
+    words.expect("they are there").rect
+}
+
+#[test]
+fn a_long_branch_leaves_the_words_and_the_jobs_their_room() {
+    for is_windows in [false, true] {
+        let mut stage = at_the_foot(is_windows, true);
+        for wide in (420..=1300).rev().step_by(20) {
+            as_wide(&mut stage, wide);
+            let words = first(&stage);
+            assert!(words[2] > 24.0, "{is_windows} {wide}: {words:?}");
+            assert!(ends_within(&stage, "transfers"), "{is_windows} {wide}");
+        }
+    }
+}
+
 #[test]
 fn no_words_at_the_foot_are_cut_but_the_first() {
     for has_jobs in [false, true] {
-        // The branch has so long a name that the words lose their room in many widths, not in a few
-        // that depend on how wide the letters of a system are.
-        let mut stage = Stage::harbor(|root, tools| {
-            demo::changed(root, tools)?;
-            demo::git(
-                tools,
-                root,
-                &["branch", "-m", "lamps-for-the-long-pier"],
-                "",
-            )
-            .map(drop)
-        });
-        put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
-        if has_jobs {
-            let folder = stage.path("harbor");
-            stage
-                .window
-                .update(|app, _| crate::files::scenes::chip(app));
-            stage.rest();
-            stage.go(&folder.to_string_lossy());
-        }
-        // Whether folders are added up depends on the disk, and how long the words are on that.
-        stage.app().settings.folder_sizes = false;
-        stage.app().settings_changed();
-        // What was asked for before that still comes.
-        stage.rest();
-        for inside in std::fs::read_dir(stage.path("harbor")).unwrap() {
-            let inside = inside.unwrap().path();
-            stage.app().engines.totals.forget(&inside);
-        }
-        stage.rest();
+        let mut stage = at_the_foot(true, has_jobs);
         let id = stage.app().panels.active();
-        stage.comes_to("the branch is there", |stage| {
-            !keys(stage, "branch/").is_empty()
-        });
-        stage.window.set_viewport((1500.0, 700.0), 1.0);
-        stage.rest();
-        assert_eq!(!keys(&stage, "transfers").is_empty(), has_jobs);
         let whole = said(&stage);
         assert!(
             whole.len() == 3 && whole[1].0.ends_with(" in files"),
@@ -231,9 +290,7 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
         );
         let mut fewest = whole.len();
         for wide in (420..=1300).rev().step_by(20) {
-            let wide = f32::from(u16::try_from(wide).unwrap());
-            stage.window.set_viewport((wide, 700.0), 1.0);
-            stage.rest();
+            as_wide(&mut stage, wide);
             let now = said(&stage);
             assert!(!now.is_empty(), "{wide}");
             fewest = fewest.min(now.len());
@@ -241,23 +298,14 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
                 assert_eq!(part.0, all.0, "{wide}");
                 let is_whole = part.1[1] > all.1[1] - 0.6;
                 assert!(is_whole || at == 0 && now.len() == 1, "{wide}: {now:?}");
-                assert!(part.1[1] > 10.0, "{wide}: nothing is left of {now:?}");
             }
             // Nor does anything else lie over them.
             let (_, [x, w]) = now.last().unwrap();
             if let [next] = &keys(&stage, "branch/")[..] {
                 assert!(x + w <= stage.rect(next)[0], "{wide}: {now:?}");
             }
-            let [x, _, w, _] = stage.rect(&format!("foot/{id}"));
-            let last = if has_jobs {
-                "transfers".into()
-            } else {
-                format!("{id}/foot/view_large")
-            };
-            if let [last] = &keys(&stage, &last)[..] {
-                let [at, _, long, _] = stage.rect(last);
-                assert!(at + long <= x + w, "{wide}: beyond the edge");
-            }
+            let views = format!("{id}/foot/view_large");
+            assert!(ends_within(&stage, &views), "{wide}: beyond the edge");
         }
         assert_eq!(fewest, 1, "a narrow window has no room for all");
     }
