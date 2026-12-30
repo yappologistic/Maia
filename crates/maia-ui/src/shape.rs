@@ -94,6 +94,18 @@ impl Look {
         }
     }
 
+    /// What is said beside something in few words: counts, room, the heading of a part.
+    pub fn caption(&self) -> TextStyle {
+        if self.is_windows() {
+            TextStyle {
+                size: 12.0 / SCALE,
+                ..style::META.lh(16.0 / SCALE)
+            }
+        } else {
+            style::META
+        }
+    }
+
     /// What is pressed or chosen.
     pub fn label(&self) -> TextStyle {
         if self.is_windows() {

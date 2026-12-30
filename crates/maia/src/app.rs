@@ -269,7 +269,10 @@ impl App {
                 Some((view, None))
             }
             Some(_) => None,
-            None => self.saved.saved_view_for(&to.path),
+            None => self.saved.saved_view_for(&to.path).or_else(|| {
+                let now = self.tab_of(id)?.own_view();
+                Some((self.view_of_drives(&to.path, now)?, None))
+            }),
         }
     }
 
@@ -435,10 +438,10 @@ impl App {
                     Moment::found,
                 );
                 // The Timeline had its look when it was left.
-                let view = to
-                    .smart
-                    .is_none()
-                    .then(|| self.saved.saved_view_for(&to.path));
+                let view = to.smart.is_none().then(|| {
+                    let kept = self.saved.saved_view_for(&to.path);
+                    kept.or_else(|| Some((self.view_of_drives(&to.path, &old.view)?, None)))
+                });
                 let view = view.flatten();
                 tab.go(to, view, &self.rules, &self.engines.shop);
                 tab.put_back();
@@ -637,6 +640,7 @@ impl App {
         changed |= self.poll_appearance();
         changed |= self.poll_ground(tx);
         self.poll_font(tx);
+        self.poll_view_of_drives();
         changed |= self.poll_signs();
         changed |= self.poll_launched();
         changed |= self.poll_terminal(clock, tx);
