@@ -80,7 +80,8 @@ fn searches_for_names_wake() {
     let start = |wake| crate::jump::Jump::start(&visits, at(), 0, &tools, wake);
     let has_known = |jump: &mut crate::jump::Jump| {
         jump.poll();
-        jump.rows().iter().any(|row| row.path == *known)
+        // The end is news too, and can come after the last folder.
+        jump.is_done() && jump.rows().iter().any(|row| row.path == *known)
     };
     assert!(!woken(start, has_known).poll());
 }
