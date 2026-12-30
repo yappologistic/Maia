@@ -9,7 +9,7 @@ use maia_base::folder::Names;
 
 use super::copying::{Landed, piece_for, settle};
 use super::{Target, remove_empty};
-use crate::copy::check::flush;
+use crate::copy::check::{Answers, Reached};
 use crate::copy::{Copier, Purpose};
 use crate::job::Work;
 use crate::landing::{self, Old};
@@ -19,8 +19,8 @@ use crate::remove::{self, Seen};
 /// A move to another disk whose copy is whole and in place, and whose original has still to go.
 struct Later {
     source: Place,
-    /// A place in the folder it went to.
-    to: Place,
+    /// The disks its copy is on.
+    reached: Vec<Reached>,
     landed: Landed,
     /// How it looked before copying it began.
     seen: Seen,
@@ -34,9 +34,8 @@ pub(crate) struct Mover<'a> {
     last: Option<Place>,
     /// For what goes to another disk, made when the first thing does.
     copier: Option<Copier<'a>>,
-    /// The disks that did not take all that was written to them, and what to say of it. A disk says
-    /// that only once, of whichever file it was: from then on no original goes for a copy there.
-    failed: Vec<(Option<u64>, String)>,
+    /// What the other disks said. From a failure on no original goes for a copy there.
+    answers: Answers,
 }
 
 impl<'a> Mover<'a> {
@@ -47,7 +46,7 @@ impl<'a> Mover<'a> {
             above: HashSet::new(),
             last: None,
             copier: None,
-            failed: Vec::new(),
+            answers: Answers::default(),
         }
     }
 
@@ -188,23 +187,21 @@ impl<'a> Mover<'a> {
             self.work.state.cancel_signal(),
         );
         self.work.expect_more(size);
-        let to = target.place().clone();
         let copier = self.copier.get_or_insert_with(|| {
-            let paths = [source.as_path(), to.folder_path()];
+            let paths = [source.as_path(), target.place().folder_path()];
             self.work.copier(Purpose::Move, paths.into_iter())
         });
         let seen = Seen::of(from, self.work.state);
         let (mut piece, target) = piece_for(from.clone(), target.clone());
         // The copy has to be found under its name when the original is gone, whatever happens.
         piece.to = piece.to.settled();
-        let landed = match copier.copy(&piece) {
-            Ok(copied) => settle(self.work, &piece, &target, copied),
+        let (landed, reached) = match copier.copy(&piece) {
+            Ok(mut copied) => {
+                let reached = std::mem::take(&mut copied.reached);
+                (settle(self.work, &piece, &target, copied), reached)
+            }
             Err(failure) => {
-                // It may be the last word of the disk on what came before, too.
-                if let Some(error) = copier.unflushed() {
-                    let disk = piece.to.folder().id().ok().map(|id| id.disk);
-                    self.failed.push((disk, error));
-                }
+                self.answers.heed(copier.unflushed());
                 self.work.fail(&source, &failure);
                 return false;
             }
@@ -218,7 +215,7 @@ impl<'a> Mover<'a> {
             }
             self.later.push(Later {
                 source: from.clone(),
-                to,
+                reached,
                 landed,
                 seen,
             });
@@ -248,35 +245,18 @@ impl<'a> Mover<'a> {
         self.let_go(all);
     }
 
-    /// What went wrong on `disk` before. One that does not say which it is may be any of them.
-    fn failure(&self, disk: Option<u64>) -> Option<&str> {
-        let is_it = |known: Option<u64>| known.is_none() || disk.is_none() || known == disk;
-        let failed = self.failed.iter().find(|(known, _)| is_it(*known));
-        failed.map(|(_, error)| error.as_str())
-    }
-
     /// Deletes the originals of what went to other disks, once the copies are on them and not only
     /// in memory: a write that fails late (a stick pulled out) must not find the original gone.
     ///
     /// Each disk is waited for once and not each item: a thousand photos on a stick are a
     /// thousand items.
     fn let_go(&mut self, all: Vec<Later>) {
-        // Only for these: what is copied later has to be waited for again.
-        let mut safe: Vec<u64> = Vec::new();
+        // What was copied since has to be waited for again.
+        self.answers.ask_again();
         for later in all {
-            // The first of each disk was open before anything was written there, so it is told of
-            // every write that failed.
-            let disk = later.to.folder().id().ok().map(|id| id.disk);
-            if self.failure(disk).is_none() && !disk.is_some_and(|disk| safe.contains(&disk)) {
-                self.work.state.settling();
-                match flush(&later.to) {
-                    // One that does not say which it is may be another one each time.
-                    Ok(()) => safe.extend(disk),
-                    Err(error) => self.failed.push((disk, maia_base::say::error(&error))),
-                }
-            }
             let source = later.source.path();
-            if let Some(error) = self.failure(disk) {
+            if let Some(error) = self.answers.wait(&later.reached, self.work.state) {
+                let error = maia_base::say::error(error);
                 let text = format!(
                     "the copy may not be on the disk yet, so the original was kept: {error}"
                 );

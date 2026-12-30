@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::names::{Unfit, unfit};
 
+use super::apply::is_one_file;
 use crate::place::{Place, folded};
 
 /// Whether something is at a path. The listing on screen can tell for its folder without the
@@ -69,8 +70,8 @@ impl Seen {
         self.0.get(&(path.to_path_buf(), name.to_os_string())) == Some(&true)
     }
 
-    /// Whether `name` leads to the file at `path` too. `last` is where the last one was asked for,
-    /// so that a folder is opened once for all that are in it.
+    /// Whether `name` leads to the file at `path` too, as the renaming sees it. `last` is where the
+    /// last one was asked for, so that a folder is opened once for all that are in it.
     fn is_one(&mut self, path: &Path, name: &OsStr, last: &mut Option<Place>) -> bool {
         let key = (path.to_path_buf(), name.to_os_string());
         *self.0.entry(key).or_insert_with(|| {
@@ -82,8 +83,7 @@ impl Seen {
             let Ok(source) = source else {
                 return false;
             };
-            let both = (source.look(), source.beside(name).look());
-            let is_one = matches!(both, (Ok(a), Ok(b)) if a.id == b.id);
+            let is_one = is_one_file(&source, &source.beside(name));
             *last = Some(source);
             is_one
         })

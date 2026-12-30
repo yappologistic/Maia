@@ -31,6 +31,9 @@ pub(crate) const UNFLUSHED: &str = "unflushed";
 /// A folder on a disk that says once that a write failed, as Linux does, and then that all is well.
 pub(crate) const UNFLUSHED_ONCE: &str = "unflushed once";
 
+/// The numbers of disks that do not take what is written to them.
+pub(crate) static PULLED_OUT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
 /// Every file that was copied, and whether its copy was to be on the disk before it counts.
 pub(crate) static COPIED: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
 

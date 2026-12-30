@@ -157,7 +157,7 @@ fn one(from: &Path, name: &OsString) -> io::Result<()> {
 }
 
 /// Whether both names lead to one file that has a single name.
-fn is_one_file(a: &Place, b: &Place) -> bool {
+pub(super) fn is_one_file(a: &Place, b: &Place) -> bool {
     let (Ok(a), Ok(b)) = (a.look(), b.look()) else {
         return false;
     };
