@@ -102,13 +102,17 @@ impl Tab {
     /// The file at `path`, which was chosen, has been written anew and stays chosen. Where a system
     /// needs two steps for that, a list that was read between them does not have it. When nothing is
     /// chosen by now, only [`Self::acts`] tells whether that was the list or the person: `since` is
-    /// what it said when the file was chosen.
+    /// what it said when the file was chosen. The list may have it again already, and no other one
+    /// comes then.
     pub fn stays_chosen(&mut self, path: &Path, since: (u64, u64)) {
         let before = self.held();
         let is_it = before.chosen.iter().all(|chosen| chosen == path);
         let is_let_go = before.chosen.is_empty() && self.acts() != since;
         if self.awaited.is_none() && is_it && !is_let_go {
             self.stay(vec![path.to_owned()], before, Since::Then(Instant::now()));
+            self.choose_awaited();
+            // One that a filter hides is not chosen by itself.
+            self.choice.keep_listed(&self.view);
         }
     }
 
