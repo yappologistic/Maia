@@ -329,3 +329,21 @@ fn what_the_disk_said_about_two_names_is_not_asked_again() {
     assert_eq!(problems(Some(Case::Upper)), [None, None]);
     assert_eq!(asked.get(), 2);
 }
+
+/// Two names of one file, which the job does not take for one name in other letters.
+#[test]
+fn another_name_of_the_same_file_is_taken() {
+    let f = Fixture::new("rename-linked");
+    f.write("photo", "x");
+    if std::fs::hard_link(f.path("photo"), f.path("PHOTO")).is_err() {
+        // The disk has it already, or has no second names.
+        return;
+    }
+    let mut names = Fields::new([(f.path("photo"), false)]);
+    names.edit(Edit::SelectAll);
+    names.paste("PHOTO").unwrap();
+    let taken = |path: &Path| path.symlink_metadata().is_ok();
+    assert_eq!(names.problems(&taken), [Some(Problem::Taken)]);
+    assert_eq!(f.run(Task::Rename(names.plan())).problems.len(), 1);
+    assert_eq!(f.tree(), ["PHOTO: x", "photo: x"]);
+}
