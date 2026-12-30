@@ -171,6 +171,35 @@ fn a_change_that_is_not_saved_is_asked_about() {
     assert_eq!(text(&mut stage), "");
 }
 
+/// Some systems write a file in two steps, and a list that is read between them does not have it.
+#[test]
+fn a_file_that_is_saved_stays_chosen_though_a_list_did_not_have_it() {
+    for is_open in [true, false] {
+        let mut stage = editing();
+        stage.press("ctrl home");
+        stage.write("x");
+        if is_open {
+            stage.press("escape");
+        } else {
+            stage.run(Command::ToggleInspector);
+        }
+        let (file, aside) = (stage.path("notes.txt"), stage.path(".aside"));
+        std::fs::rename(&file, &aside).unwrap();
+        stage.run(Command::Refresh);
+        std::fs::rename(&aside, &file).unwrap();
+        stage.run(Command::Refresh);
+        assert_eq!(stage.chosen(), [""; 0]);
+        stage.click("edit/yes");
+        assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
+        assert_eq!(stage.app().panels.now().inspector, is_open);
+        assert_eq!(
+            stage.chosen(),
+            ["notes.txt"],
+            "with the preview open: {is_open}"
+        );
+    }
+}
+
 #[test]
 fn the_way_back_from_an_edit_is_a_button_with_a_ground_in_the_manner_of_windows() {
     let mut stage = editing();

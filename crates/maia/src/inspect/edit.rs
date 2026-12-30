@@ -150,8 +150,22 @@ impl Editing {
         });
     }
 
-    /// Takes in how a save ended. `serial` is what questions about it know it by.
-    fn take_saved(&mut self, app: &mut App, serial: u64) -> bool {
+    /// Takes in how a save ended, and has the file stay chosen in the panel `at`, whose preview it
+    /// is or was. `serial` is what questions about it know it by.
+    fn take_saved(&mut self, app: &mut App, at: Id, serial: u64) -> bool {
+        let was_saving = self.is_saving();
+        let changed = self.take_answer(app, serial);
+        if was_saving
+            && !self.is_saving()
+            && let Some(tab) = app.tab_of_mut(at)
+            && let Some(since) = self.since
+        {
+            tab.stays_chosen(&self.path, since);
+        }
+        changed
+    }
+
+    fn take_answer(&mut self, app: &mut App, serial: u64) -> bool {
         let Some(saving) = self.saving.take() else {
             return false;
         };
@@ -491,15 +505,7 @@ impl Show for Editing {
 
     fn poll(&mut self, app: &mut App, at: Id) -> bool {
         let serial = app.inspect.now(at).map_or(0, |now| now.serial);
-        let was_saving = self.is_saving();
-        let changed = self.take_saved(app, serial);
-        if was_saving
-            && !self.is_saving()
-            && let Some(tab) = app.tab_of_mut(at)
-            && let Some(since) = self.since
-        {
-            tab.stays_chosen(&self.path, since);
-        }
+        let changed = self.take_saved(app, at, serial);
         // Once: each time lets go of what is being read, and it would never come.
         if self.is_over && !self.is_saving() && !std::mem::replace(&mut self.has_left, true) {
             app.inspect_again(at);
