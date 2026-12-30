@@ -90,3 +90,34 @@ fn opening_everything_ends_with_escape_and_after_so_many_folders() {
     assert_eq!(stage.app().tab().open.len(), MOST_OPEN);
     assert!(stage.shows("only 5,000 folders opened"));
 }
+
+#[test]
+fn what_changed_below_an_open_folder_in_another_view_is_there_in_the_tree() {
+    let mut stage = deep();
+    let a = stage.item("a");
+    stage.click(&a);
+    stage.press("right");
+    assert_eq!(rows(&stage), ["a", "x", "y", "b", "e.txt"]);
+    for other in [Command::ViewList, Command::ViewColumns, Command::ViewStack] {
+        stage.run(other);
+        fs::rename(stage.path("a/y"), stage.path("a/z")).unwrap();
+        // Something beside it too: then the folder itself is read again meanwhile.
+        fs::write(stage.path("f.txt"), "").unwrap();
+        stage.comes_to("the new file", |stage| {
+            let tab = stage.app().tab();
+            tab.view.all.files == 2 && !tab.is_behind()
+        });
+        stage.run(Command::ViewTree);
+        stage.rest();
+        assert_eq!(
+            rows(&stage),
+            ["a", "x", "z", "b", "e.txt", "f.txt"],
+            "{other:?}"
+        );
+        fs::rename(stage.path("a/z"), stage.path("a/y")).unwrap();
+        fs::remove_file(stage.path("f.txt")).unwrap();
+        stage.comes_to("what it was", |stage| {
+            rows(stage) == ["a", "x", "y", "b", "e.txt"]
+        });
+    }
+}

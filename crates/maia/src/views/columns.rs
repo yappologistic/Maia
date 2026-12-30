@@ -98,6 +98,19 @@ impl Strip {
         self.way.iter().chain(&self.ahead)
     }
 
+    /// Only [`Strip::folders`] are watched from now on. One that was kept without being shown is
+    /// read again when it is.
+    pub(super) fn rewatched(&mut self, rules: &Rules, shop: &Workshop) {
+        for side in &mut self.sides {
+            let path = &side.tab.path;
+            if self.way.contains(path) || self.ahead.as_ref() == Some(path) {
+                side.tab.in_sight(rules, shop);
+            } else {
+                side.tab.leave_sight();
+            }
+        }
+    }
+
     pub(super) fn changed(&mut self, folder: &Path, rules: &Rules, shop: &Workshop) {
         for side in &mut self.sides {
             side.tab.changed(folder, rules, shop);

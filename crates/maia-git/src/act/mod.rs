@@ -311,7 +311,7 @@ pub fn run(
         } => commit::commit(git, change, summary, body, *amend),
         Op::Switch(name) => branch::switch(change, name),
         Op::Create(name) => branch::create(git, change, name, None, true),
-        Op::Track(name) => branch::track(change, name),
+        Op::Track(name) => branch::track(git, change, name),
         Op::Checkout(at) => branch::checkout(change, at),
         Op::Branch { name, at, switch } => branch::create(git, change, name, Some(at), *switch),
         Op::RenameBranch { from, to } => branch::rename(git, change, from, to),

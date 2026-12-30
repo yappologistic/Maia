@@ -178,10 +178,27 @@ impl Keys {
         }
     }
 
-    /// The key of the item `id`.
+    /// The key of the item `id`. A list that has changed asks for those of all its items at once.
     pub fn key(self, id: u32) -> String {
-        format!("i{}.{:x}-{id}", self.tab, self.folder)
+        let mut key = String::with_capacity(24);
+        key.push('i');
+        push_number(&mut key, self.tab, 10);
+        key.push('.');
+        push_number(&mut key, self.folder, 16);
+        key.push('-');
+        push_number(&mut key, id.into(), 10);
+        key
     }
+}
+
+/// Puts `number` behind `text`: the way with `write!` takes twice as long.
+fn push_number(text: &mut String, number: u64, base: u32) {
+    let above = number / u64::from(base);
+    if above > 0 {
+        push_number(text, above, base);
+    }
+    let digit = u32::try_from(number % u64::from(base)).unwrap_or_default();
+    text.extend(char::from_digit(digit, base));
 }
 
 /// The key of the item `id` in the list of `tab`.

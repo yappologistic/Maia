@@ -588,6 +588,7 @@ impl App {
             .chain([self.engines.around.state.clone()])
             .collect();
         self.engines.watch.set(&wanted);
+        self.views.rewatched(&self.rules, &self.engines.shop);
         for panel in self.panels.iter_mut() {
             let front = panel.front();
             for (at, tab) in panel.tabs_mut().iter_mut().enumerate() {
