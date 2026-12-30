@@ -308,6 +308,7 @@ fn no_words_at_the_foot_are_cut_but_the_first() {
                 assert_eq!(part.0, all.0, "{wide}");
                 let is_whole = part.1[1] > all.1[1] - 0.6;
                 assert!(is_whole || at == 0 && now.len() == 1, "{wide}: {now:?}");
+                assert!(part.1[1] > 24.0, "{wide}: nothing is left of {now:?}");
             }
             // Nor does anything else lie over them.
             let (_, [x, w]) = now.last().unwrap();
