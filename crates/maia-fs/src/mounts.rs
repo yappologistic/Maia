@@ -145,24 +145,33 @@ impl DriveKinds {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use super::*;
 
     #[test]
     fn it_is_idle_once_the_kind_is_known() {
+        /// The disk answers once this is let go.
+        static SILENCE: Mutex<()> = Mutex::new(());
         let drives = DriveKinds::new(Wake::none());
         let another = drives.clone();
         let path = Path::new("/mnt/it");
         assert!(drives.is_idle());
-        let slowly = |_: &Path| {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+        let when_let = |_: &Path| {
+            drop(lock(&SILENCE));
             DriveKind::Hdd
         };
-        assert_eq!(drives.ask(path, slowly), DriveKind::Network);
+        let silence = lock(&SILENCE);
+        assert_eq!(drives.ask(path, when_let), DriveKind::Network);
         assert!(!another.is_idle(), "whoever asks");
+        drop(silence);
+        let begun = Instant::now();
         while !drives.is_idle() {
-            std::thread::yield_now();
+            assert!(begun.elapsed() < Duration::from_secs(60), "it never ends");
+            thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(drives.ask(path, slowly), DriveKind::Hdd);
+        assert_eq!(drives.ask(path, when_let), DriveKind::Hdd);
         assert!(drives.is_idle(), "nothing is asked twice");
     }
 
