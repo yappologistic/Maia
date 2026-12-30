@@ -111,6 +111,15 @@ fn flush(to: &Place) -> io::Result<()> {
         return Err(io::Error::other("a write failed"));
     }
     #[cfg(test)]
+    if let Some(folder) = to
+        .path()
+        .ancestors()
+        .find(|folder| folder.ends_with(super::tests::UNFLUSHED_LATER))
+        && std::fs::create_dir(folder.join("asked")).is_err()
+    {
+        return Err(io::Error::other("it was pulled out"));
+    }
+    #[cfg(test)]
     if to
         .folder()
         .id()
