@@ -54,17 +54,20 @@ impl Kind {
     }
 }
 
-/// The digits of a pasted checksum, in lower case: "SHA256 (x.iso) = AB…", "ab…  x.iso" and groups
-/// with spaces between them all come down to them.
+/// The digits of a pasted checksum, in lower case: "SHA256 (x.iso) = AB…", "sha256:ab…", "ab…  x.iso"
+/// and groups with spaces between them all come down to them.
 pub fn digits(pasted: &str) -> String {
-    let text = pasted.trim();
-    let text = text.rsplit_once(" = ").map_or(text, |(_, digits)| digits);
-    let first = text.split_whitespace().next().unwrap_or_default();
-    let digits = if Kind::of(first).is_some() {
-        first.to_owned()
-    } else {
-        text.split_whitespace().collect()
-    };
+    let ends = |letter: char| letter.is_whitespace() || matches!(letter, ':' | '=');
+    let whole = pasted.split(ends).find(|word| Kind::of(word).is_some());
+    let digits = whole.map_or_else(
+        || {
+            let text = pasted
+                .rsplit_once(" = ")
+                .map_or(pasted, |(_, digits)| digits);
+            text.split_whitespace().collect()
+        },
+        str::to_owned,
+    );
     digits.to_ascii_lowercase()
 }
 
@@ -135,6 +138,9 @@ mod tests {
             format!("  {}  ", sha.to_uppercase()),
             format!("{sha}  ubuntu.iso"),
             format!("SHA256 (ubuntu.iso) = {sha}"),
+            format!("sha256:{sha}"),
+            format!("SHA-256: {sha}"),
+            format!("{sha}  a = b.iso"),
             groups.join(" "),
         ] {
             assert_eq!(digits(&pasted), sha);
