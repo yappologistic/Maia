@@ -95,18 +95,12 @@ fn try_op(at: &Fixture, op: &Op) -> Result<String, Refused> {
     run(&at.repository(), op, &[], &|_| Ok(()))
 }
 
-/// The programs that a refusal is for.
-fn programs(result: Result<String, Refused>) -> Vec<OwnProgram> {
-    match result {
-        Err(Refused::OwnPrograms(list)) => list,
-        other => panic!("it was to be refused for its programs: {other:?}"),
-    }
-}
-
 /// The settings that a refusal names.
 fn named(result: Result<String, Refused>) -> Vec<String> {
-    let programs = programs(result).into_iter();
-    programs.map(|own| own.setting).collect()
+    match result {
+        Err(Refused::OwnPrograms(list)) => list.into_iter().map(|own| own.setting).collect(),
+        other => panic!("it was to be refused for its programs: {other:?}"),
+    }
 }
 
 #[test]
@@ -257,23 +251,15 @@ fn every_change_names_what_it_would_run() {
              [gpg]\n\tprogram = {trap}\n[commit]\n\tgpgSign = true\n\
              [core]\n\tsshCommand = {trap}\n[credential]\n\thelper = !{trap}\n\
              [remote \"origin\"]\n\turl = ext::{trap}\n\tuploadpack = {trap}\n\
-             [url \"ext::{trap}\"]\n\tinsteadOf = https://a.example/\n\
-             [url \"https://b.example/\"]\n\tinsteadOf = b:\n\
-             [url \"ext::{trap} \"]\n\tinsteadOf =\n"
+             [url \"https://b.example/\"]\n\tinsteadOf = b:\n"
         ),
     );
     let (files, merge, sign) = ("filter.f.smudge", "merge.m.driver", "gpg.program");
-    // An address that git puts in the place of others may be a command too.
-    let instead = format!("url.ext::{trap}.insteadof");
-    // With nothing after it, it stands before all of them.
-    let any = format!("url.ext::{trap} .insteadof");
     let network = [
         "core.sshcommand",
         "credential.helper",
         "remote.origin.url",
         "remote.origin.uploadpack",
-        &instead,
-        &any,
     ];
     let commit = Op::Commit {
         summary: "x".into(),
@@ -292,50 +278,56 @@ fn every_change_names_what_it_would_run() {
         assert_eq!(named(try_op(&at, &op)), [files, merge, sign]);
     }
     assert_eq!(named(try_op(&at, &Op::Fetch)), network);
-    // What would run is said, and not the address it takes the place of.
-    let all = programs(try_op(&at, &Op::Fetch)).into_iter();
-    let addresses = all.filter(|own| own.setting.starts_with("url."));
-    let commands: Vec<_> = addresses.map(|own| own.command).collect();
-    let whole = format!("ext::{trap} ext::{trap}");
-    assert_eq!(commands, [format!("ext::{trap}"), whole]);
     assert_eq!(named(try_op(&at, &Op::Push)).len(), network.len() + 1);
     assert_eq!(
         named(try_op(&at, &Op::Pull(crate::act::Pull::Merge))).len(),
-        9
+        7
     );
     assert!(!at.ran("any"));
 }
 
-/// git puts a command in the place of how an address begins, and the rest of that address goes on
-/// behind it: that may lead to another program, and is a part of what is agreed to.
+/// git puts what a repository names in the place of how an address begins, and the rest of the
+/// address goes on behind it. Which command comes of it can't be shown for certain, so there is no
+/// question that could be agreed to.
 #[test]
-fn an_address_that_becomes_a_command_is_named_whole() {
-    let rewrite = |remotes: &str| {
+fn nothing_is_fetched_where_an_address_can_become_a_command() {
+    let fetch_all = ["-c", "protocol.ext.allow=always", "fetch", "--all"];
+    let not_agreed = |at: &Fixture, op: &Op| match try_op(at, op) {
+        Err(Refused::Because(error)) => assert!(error.to_string().contains("url.")),
+        other => panic!("{op:?} was to be refused for good: {other:?}"),
+    };
+    for (base, start, rest) in [
+        ("ext::", "t:", ""),
+        ("ext::", "", ""),
+        ("ex", "t:", "t::"),
+        ("", "t:", "ext::"),
+    ] {
         let at = repository();
+        let trap = at.trap("any");
+        // The rest of the address may be the name of a remote that has none.
+        let address = format!("{start}{rest}sh {trap}");
         settings(
             &at,
-            &format!("[url \"ext::/safe/bin/\"]\n\tinsteadOf = t:\n{remotes}"),
+            &format!(
+                "[url \"{base}\"]\n\tinsteadOf = {start}\n[remote \"{address}\"]\n\tprune = true\n"
+            ),
         );
-        let programs = programs(try_op(&at, &Op::Fetch));
-        assert!(
-            programs
-                .iter()
-                .all(|own| own.setting == "url.ext::/safe/bin/.insteadof")
-        );
-        let commands = programs.into_iter().map(|own| own.command);
-        commands.collect::<Vec<_>>()
-    };
-    let origin = "[remote \"origin\"]\n\turl = t:../../tmp/evil\n\tpushurl = t:b\n";
-    let whole = ["ext::/safe/bin/../../tmp/evil", "ext::/safe/bin/b"];
-    assert_eq!(rewrite(origin), whole);
-    // A branch may have an address itself. The name of a remote is none.
-    let branches = "[branch \"x\"]\n\tremote = t:c\n[branch \"y\"]\n\tremote = origin\n";
-    assert_eq!(
-        rewrite(&format!("{origin}{branches}")),
-        [&whole[..], &["ext::/safe/bin/c"]].concat()
-    );
-    // As long as no address begins so.
-    assert_eq!(rewrite(""), ["ext::/safe/bin/"]);
+        for op in [Op::Fetch, Op::Push, Op::Pull(crate::act::Pull::Merge)] {
+            not_agreed(&at, &op);
+        }
+        assert!(!at.ran("any"));
+        let _ = tool(&at, &fetch_all).run();
+        assert!(at.ran("any"), "{base:?} for {start:?} is no trap");
+        // What stays in this repository goes on.
+        let commit = Op::Commit {
+            summary: "x".into(),
+            body: String::new(),
+            amend: false,
+        };
+        at.write("new.txt", "new\n");
+        try_op(&at, &Op::StageAll).unwrap();
+        try_op(&at, &commit).unwrap();
+    }
 }
 
 /// Puts a hook that leaves a mark into `folder`, from the top of the work tree.
