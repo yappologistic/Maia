@@ -12,14 +12,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use maia_base::can;
 use maia_base::mounts::{self, Mount};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_ops::Trash;
 use maia_ui::{Item as Line, icons, line, style};
 use rune::{
-    Drag, DragItem, DragPayload, DropFeedback, El, Mods, PayloadDragOutcome, Phase, Pick, Picked,
-    PointerButton, PointerEvent, Tx, WakeKey,
+    Drag, DragItem, DragOperation, DragPayload, DropFeedback, El, Mods, PayloadDragOutcome, Phase,
+    Pick, Picked, PointerButton, PointerEvent, Tx, WakeKey,
 };
 
 use super::bring::Way;
@@ -37,6 +38,9 @@ use crate::tab::Tab;
 /// How long files are held over a tab before it comes to the front.
 const SPRING: Duration = Duration::from_millis(600);
 const SPRINGS: WakeKey = WakeKey::new(21);
+/// How long after the end of a drag the drop may be heard of that ended it. Files that come later are
+/// another program's, even if they are the same.
+const LATE: Duration = Duration::from_secs(1);
 /// Points the pointer moves with the right button down before it carries something.
 const SLACK: f32 = 6.0;
 /// Points from where it was picked up within which nothing is let go: that was a click that slipped.
@@ -87,6 +91,8 @@ pub struct Carry {
     own: bool,
     /// It is one, and known to be a folder.
     is_folder: bool,
+    /// They were picked up in this window, and other programs can have them.
+    goes_out: bool,
     /// Where they were picked up, when that was in this window.
     from: Option<[f32; 2]>,
     mounts: Vec<Mount>,
@@ -96,6 +102,8 @@ pub struct Carry {
     since: Instant,
     /// Where the pointer is, when it is the right button that carries them.
     right: Option<[f32; 2]>,
+    /// When the drag of the system ended that they left the window with.
+    ended: Option<Instant>,
 }
 
 /// A press of the right button on an item, which may become a drag.
@@ -111,12 +119,14 @@ impl Carry {
             paths,
             own,
             is_folder: false,
+            goes_out: false,
             from: None,
             bin: app.engines.around.bin.clone(),
             mounts: mounts::all(),
             over: None,
             since: Instant::now(),
             right: None,
+            ended: None,
         }
     }
 
@@ -124,6 +134,7 @@ impl Carry {
     fn picked_up(app: &App, carried: &Carried) -> Self {
         Self {
             is_folder: carried.is_folder,
+            goes_out: carried.is_real,
             ..Self::new(app, carried.paths.as_slice().into(), true)
         }
     }
@@ -225,7 +236,8 @@ pub fn lands(app: &App, el: El, target: Target) -> El {
             app.carry_over(&moved, true, tx.drag_mods(), tx);
         })
         .drop_feedback(move |app: &App, info| {
-            let Some(carry) = &app.files.carry else {
+            let away = || app.files.away.as_ref().filter(|_| app.is_own(info.paths()));
+            let Some(carry) = app.files.carry.as_ref().or_else(away) else {
                 return DropFeedback::copy();
             };
             if !takes(&feed, info.paths()) {
@@ -295,28 +307,41 @@ pub fn carries_what(el: El, what: impl Fn(&App) -> Option<Carried> + 'static) ->
                 let carry = Carry::picked_up(app, carried);
                 let from = app.input.pointed;
                 app.files.carry = Some(Carry { from, ..carry });
+                app.files.away = None;
             }
         })
         .on_payload_drag_end(|app: &mut App, outcome, _: &mut Tx| {
             let carry = app.files.carry.take();
             // Known again when it comes back into the window.
             if outcome == PayloadDragOutcome::HandedOff {
-                app.files.away = carry.map(|carry| carry.paths);
+                app.files.away = carry.map(|carry| Carry {
+                    over: None,
+                    ..carry
+                });
             }
         })
         .drag_out(move |app: &App| {
             let carried = out(app)?;
-            carried.is_real.then(|| {
-                carried
-                    .paths
-                    .into_iter()
-                    .fold(DragItem::new().allow_move(), DragItem::file)
-            })
+            carried.is_real.then(|| of_system(&carried.paths))
         })
         .on_drag_end(|app: &mut App, _, _: &mut Tx| {
-            app.files.away = None;
             app.files.carry = None;
+            if let Some(away) = &mut app.files.away {
+                away.ended = Some(Instant::now());
+            }
         })
+}
+
+/// `paths` as the drag of the system has them, for other programs. Where that begins before they
+/// have left the window, this window takes them back, with all that can be done to them here.
+fn of_system(paths: &[PathBuf]) -> DragItem {
+    let item = DragItem::new().allow_move();
+    let item = if can::SWITCH_IN_DRAG {
+        item.allow(DragOperation::Link).within_app()
+    } else {
+        item
+    };
+    paths.iter().fold(item, DragItem::file)
 }
 
 #[cfg(any(test, feature = "pictures"))]
@@ -458,9 +483,12 @@ impl App {
         }
     }
 
-    /// Whether `paths` left this window to come back.
+    /// Whether `paths` left this window to come back. Their drag may have just ended: when they are
+    /// let go in this window, that is heard of before the drop.
     fn is_own(&self, paths: &[PathBuf]) -> bool {
-        self.files.away.as_deref() == Some(paths)
+        self.files.away.as_ref().is_some_and(|away| {
+            *away.paths == *paths && away.ended.is_none_or(|ended| ended.elapsed() < LATE)
+        })
     }
 
     /// What is carried is over `target`, or is not any longer.
@@ -488,10 +516,16 @@ impl App {
     }
 
     /// Shift and Control say anew what will be done with what is carried. False when nothing is.
-    pub fn keys_held(&mut self, mods: Mods) -> bool {
+    pub fn keys_held(&mut self, mods: Mods, tx: &mut Tx) -> bool {
         let Some(carry) = &mut self.files.carry else {
             return false;
         };
+        // Alt+Tab may come next. The pointer need not leave this window for that, which may fill the
+        // screen, and our own drag ends when another one comes to the front.
+        if can::SWITCH_IN_DRAG && (mods.alt || mods.logo) && carry.goes_out && carry.right.is_none()
+        {
+            tx.handoff_drag_out(of_system(&carry.paths));
+        }
         if let Some(mut over) = carry.over.take() {
             over.way = over.target.folder().and_then(|it| carry.way(it, mods));
             carry.over = Some(over);
