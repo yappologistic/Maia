@@ -219,7 +219,7 @@ struct Shown<'a> {
     panel: &'a Panel,
     tab: &'a Tab,
     is_front: bool,
-    /// Whether a line stands between it and the one after it.
+    /// Whether a line stands after it.
     is_parted: bool,
     width: f32,
 }
@@ -423,10 +423,11 @@ fn outlines(is_right: bool) -> [Vec<[f32; 2]>; 2] {
 }
 
 /// Whether a line parts the tab at `at` from the one after it: not beside the one in front, which
-/// has edges, nor beside the one `pointed` at, which has a ground.
-fn is_parted(at: usize, count: usize, front: usize, pointed: Option<usize>) -> bool {
+/// has edges, nor beside the one `pointed` at, which has a ground. The last one has a line too:
+/// without it nobody sees where it ends, and the button after it seems to stand far from the tabs.
+fn is_parted(at: usize, front: usize, pointed: Option<usize>) -> bool {
     let beside = |other: usize| other == at || other == at + 1;
-    at + 1 < count && !beside(front) && !pointed.is_some_and(beside)
+    !beside(front) && !pointed.is_some_and(beside)
 }
 
 /// The tab at `at` in `panel`, and what the pointer does with it.
@@ -442,7 +443,7 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
         panel,
         tab,
         is_front: panel.front() == at,
-        is_parted: is_parted(at, panel.tabs().len(), panel.front(), pointed),
+        is_parted: is_parted(at, panel.front(), pointed),
         width: widths.of(panel, at),
     };
     let held = Held {
@@ -567,11 +568,11 @@ mod tests {
     fn no_line_stands_beside_the_tab_in_front_or_the_one_under_the_pointer() {
         let lines = |front, pointed| -> Vec<usize> {
             let all = 0..6;
-            all.filter(|at| is_parted(*at, 6, front, pointed)).collect()
+            all.filter(|at| is_parted(*at, front, pointed)).collect()
         };
-        assert_eq!(lines(0, None), [1, 2, 3, 4], "nor after the last one");
-        assert_eq!(lines(2, None), [0, 3, 4]);
-        assert_eq!(lines(0, Some(3)), [1, 4]);
+        assert_eq!(lines(0, None), [1, 2, 3, 4, 5], "after the last one too");
+        assert_eq!(lines(2, None), [0, 3, 4, 5]);
+        assert_eq!(lines(0, Some(3)), [1, 4, 5]);
         assert_eq!(lines(5, Some(5)), [0, 1, 2, 3]);
     }
 
