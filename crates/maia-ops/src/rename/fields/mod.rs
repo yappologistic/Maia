@@ -14,7 +14,7 @@ use maia_base::time;
 
 pub use self::field::Field;
 use super::Case;
-use super::problem::{Problem, Taken, problems};
+use super::problem::{Problem, Seen, Taken, problems};
 
 /// One key's worth of editing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +93,7 @@ pub struct Fields {
     part: Part,
     /// What is wrong with them, until one changes.
     problems: Option<Vec<Option<Problem>>>,
+    seen: Seen,
 }
 
 impl Fields {
@@ -106,6 +107,7 @@ impl Fields {
             all: fields.collect(),
             part: Part::Stem,
             problems: None,
+            seen: Seen::default(),
         }
     }
 
@@ -258,10 +260,10 @@ impl Fields {
     /// What is wrong with each name, if anything. Worked out once after each change, so it can
     /// be asked for on every frame.
     pub fn problems(&mut self, taken: &Taken<'_>) -> &[Option<Problem>] {
-        let fields = &self.all;
+        let (fields, seen) = (&self.all, &mut self.seen);
         self.problems.get_or_insert_with(|| {
             let named = fields.iter().map(|field| (field.path(), field.name()));
-            problems(&named.collect::<Vec<_>>(), taken)
+            problems(&named.collect::<Vec<_>>(), taken, seen)
         })
     }
 
