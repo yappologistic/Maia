@@ -340,6 +340,17 @@ impl Shown<'_> {
     fn standing(&self, body: El) -> El {
         let look = &self.app.look;
         let c = &look.colors;
+        let (panel, tab) = (self.panel.id, self.tab.id);
+        // The one in front hears of it too: it may have been pointed at before it came there.
+        let body = body.on_hover_change(move |app: &mut App, is_on: bool, _: &mut Tx| {
+            if let Some(panel) = app.panels.get_mut(panel) {
+                if is_on {
+                    panel.pointed = Some(tab);
+                } else if panel.pointed == Some(tab) {
+                    panel.pointed = None;
+                }
+            }
+        });
         if self.is_front {
             let corner = look.corner(style::TAB);
             return body
@@ -356,20 +367,10 @@ impl Shown<'_> {
                 .fill(c.line)
                 .inert()
         });
-        let (panel, tab) = (self.panel.id, self.tab.id);
         body.mb(ABOVE)
             .hover_fill(c.hover)
             .press_fill(c.press)
             .children(part)
-            .on_hover_change(move |app: &mut App, is_on: bool, _: &mut Tx| {
-                if let Some(panel) = app.panels.get_mut(panel) {
-                    if is_on {
-                        panel.pointed = Some(tab);
-                    } else if panel.pointed == Some(tab) {
-                        panel.pointed = None;
-                    }
-                }
-            })
     }
 }
 

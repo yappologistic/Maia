@@ -307,3 +307,21 @@ fn the_shelf_stays_in_a_low_sidebar() {
     }
     assert!(with > 0 && without > 0, "{with} {without}");
 }
+
+/// Lines part the tabs that nothing else parts. One that was pointed at and then pressed is not
+/// pointed at any more once the pointer has left.
+#[test]
+fn a_tab_that_the_pointer_left_is_not_pointed_at_when_it_was_pressed_before() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    for _ in 0..3 {
+        stage.run(Command::NewTab);
+    }
+    let key = format!("tab/{}", stage.app().tab().id);
+    stage.run(Command::PrevTab);
+    stage.hover(&key, 0.1);
+    let pointed = |stage: &mut Stage| stage.app().panels.now().pointed;
+    assert!(pointed(&mut stage).is_some());
+    stage.click(&key);
+    stage.hover("side-options", 0.1);
+    assert_eq!(pointed(&mut stage), None);
+}
