@@ -20,8 +20,11 @@ const LEAST: f32 = 300.0;
 const ROOMY: f32 = 460.0;
 
 /// How little a branch gives way beside the words of the foot: only when they have done so as far as
-/// they can.
-const LAST: f32 = 0.01;
+/// they can. What it loses before is less than the quarter of a point that puts dots into a name.
+const LAST: f32 = 0.0001;
+
+/// How much sooner the name of a branch gives way than the word for what has stopped there.
+const FIRST: f32 = 1000.0;
 
 /// How far a branch and its remote are apart: "↑2 ↓1", or nothing.
 pub fn apart(ahead: u32, behind: u32) -> String {
@@ -123,14 +126,12 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
         .min_w(0.0)
         .child(
             line(shown.clone(), style::META, c.quiet)
-                .shrink()
+                .shrink_by(FIRST)
                 .min_w(0.0),
         )
-        // The name gives way, not what is to be done.
-        .children(stopped.map(|what| line(what, style::META, c.warn).shrink_by(0.0)))
+        .children(stopped.map(|what| line(what, style::META, c.warn).shrink().min_w(0.0)))
         .children(
-            (!counts.is_empty())
-                .then(|| line(counts.clone(), style::META, c.ink).shrink_by(0.0)),
+            (!counts.is_empty()).then(|| line(counts.clone(), style::META, c.ink).shrink_by(0.0)),
         );
     let said = [Some(shown.as_str()), stopped, Some(counts.as_str())];
     let said: Vec<&str> = said

@@ -187,11 +187,16 @@ fn said(stage: &Stage) -> Vec<(String, [f32; 2])> {
 /// The folder of a repository whose branch has so long a name that the words at the foot lose their
 /// room in many widths, not in a few that depend on how wide the letters of a system are.
 fn at_the_foot(is_windows: bool, has_jobs: bool) -> Stage {
-    let mut stage = Stage::harbor(|root, tools| {
+    let stage = Stage::harbor(|root, tools| {
         demo::changed(root, tools)?;
         let rename = ["branch", "-m", "lamps-for-the-long-pier"];
         demo::git(tools, root, &rename, "").map(drop)
     });
+    at_the_foot_of(stage, is_windows, has_jobs)
+}
+
+/// The same with the repository that `stage` shows.
+fn at_the_foot_of(mut stage: Stage, is_windows: bool, has_jobs: bool) -> Stage {
     if is_windows {
         put_on(stage.app(), Scheme::Light, [0.0, 0.47, 0.83]);
     }
@@ -286,6 +291,84 @@ fn a_long_branch_leaves_the_words_and_the_jobs_their_room() {
             assert!(is_whole, "{is_windows} {wide}: how many commits to push");
         }
     }
+}
+
+/// What is said on the branch at the foot, and where each of it is.
+fn on_the_branch(stage: &Stage) -> Vec<(String, [f32; 4])> {
+    let elements = stage.window.elements();
+    let texts = elements.iter().filter(|el| el.path.contains("branch%2F"));
+    texts
+        .filter_map(|el| Some((el.text.clone()?, el.rect)))
+        .collect()
+}
+
+#[test]
+fn the_name_of_a_short_branch_is_whole_while_the_words_can_give_way() {
+    for is_windows in [false, true] {
+        let mut stage = at_the_foot_of(Stage::harbor(demo::changed), is_windows, false);
+        let whole = on_the_branch(&stage);
+        assert_eq!(whole[0].0, "main");
+        let mut least = f32::MAX;
+        for wide in (500..=1000).rev().step_by(10) {
+            as_wide(&mut stage, wide);
+            let now = on_the_branch(&stage);
+            if now.is_empty() {
+                break; // A panel that narrow has none.
+            }
+            let words = first(&stage)[2];
+            least = least.min(words);
+            // With a quarter of a point less it is cut on a fine screen.
+            let is_whole = now[0].1[2] > whole[0].1[2] - 0.2;
+            let has_given_way = words < 48.5;
+            assert!(is_whole || has_given_way, "{is_windows} {wide}: {now:?}");
+        }
+        assert!(least < 120.0, "the words had room in all widths: {least}");
+    }
+}
+
+#[test]
+fn what_stopped_stays_on_the_branch_at_the_foot() {
+    for (is_windows, has_jobs) in [(false, false), (false, true), (true, false), (true, true)] {
+        let stage = Stage::harbor(|root, tools| {
+            demo::changed(root, tools)?;
+            let head = demo::git(tools, root, &["rev-parse", "HEAD"], "")?;
+            std::fs::write(root.join(".git/CHERRY_PICK_HEAD"), head)
+        });
+        let mut stage = at_the_foot_of(stage, is_windows, has_jobs);
+        assert_eq!(on_the_branch(&stage).len(), 3, "a name, a word and a count");
+        let whole = on_the_branch(&stage)[1].1[2];
+        let mut least = whole;
+        for wide in (500..=1000).rev().step_by(10) {
+            as_wide(&mut stage, wide);
+            let Some(chip) = keys(&stage, "branch/").pop() else {
+                break; // A panel that narrow has none.
+            };
+            let [x, _, w, _] = stage.rect(&chip);
+            let now = on_the_branch(&stage);
+            least = least.min(now[1].1[2]);
+            for (said, [at, _, long, _]) in now {
+                let is_in = at >= x && at + long <= x + w - 5.9;
+                assert!(is_in, "{is_windows} {has_jobs} {wide}: {said}");
+            }
+        }
+        assert!(least < whole, "it had room in all widths");
+    }
+}
+
+/// So the sign that a folder is read stands beside them, and at the edge where there are none.
+#[test]
+fn few_words_at_the_foot_take_no_more_room_than_they_need() {
+    let own = Stage::sized(WIDE, &[]);
+    let elements = own.window.elements();
+    let empty = elements
+        .iter()
+        .filter(|el| el.text.as_deref() == Some("Empty"));
+    let empty = empty.map(|el| el.rect[2]).fold(0.0, f32::max);
+    assert!(empty > 20.0 && empty < 44.0, "{empty}");
+    let mut windows = styled(WIDE, &[]);
+    let id = windows.app().panels.active();
+    let [_, _, wide, _] = windows.rect(&format!("said/{id}"));
+    assert!(wide > 20.0 && wide < 44.0, "{wide}");
 }
 
 #[test]

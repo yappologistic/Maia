@@ -29,6 +29,10 @@ const BESIDE_JOBS: f32 = 560.0;
 /// What is left for the words on the left before the name of the branch gives way.
 const WORDS: f32 = 48.0;
 
+/// Words of fewer letters, as "Empty" or none while a folder is read, are no wider than that. They
+/// keep the width they have, so what follows them stays beside them.
+const FEW: usize = 10;
+
 /// Folders whose sizes are added up for the foot, which is written anew with every picture.
 const MANY: usize = 200;
 
@@ -99,8 +103,16 @@ const HIGH: f32 = 20.0;
 /// not seen. So only the first is ever cut.
 fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
     let part = |words: String| line(words, style::META, ink).truncate().shrink();
+    let is_short = words.chars().count() < FEW;
+    let least = |el: El| {
+        if is_short {
+            el.shrink_by(0.0)
+        } else {
+            el.shrink().min_w(WORDS)
+        }
+    };
     if !look.is_windows() {
-        return part(words).min_w(WORDS);
+        return least(part(words));
     }
     let parts = words.split(BETWEEN).enumerate().map(|(at, words)| {
         rune::row()
@@ -112,11 +124,9 @@ fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
             .children((at > 0).then(|| short_line(look)))
             .child(part(words.to_owned()).min_w(0.0))
     });
-    rune::row()
+    least(rune::row())
         .key(format!("said/{id}"))
         .h(HIGH)
-        .shrink()
-        .min_w(WORDS)
         .gap(8.0)
         .flex_wrap()
         .align_content(AlignContent::Start)
