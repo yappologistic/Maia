@@ -640,11 +640,22 @@ fn what_is_opened_beside_the_drives_has_not_their_view() {
             );
         };
 
+        // A drive whose folder is one of these.
+        let films = stage.path("films");
+        fs::create_dir(&films).unwrap();
+        let mounts = stage.app().engines.around.kernel.mounts.clone();
+        let line = format!("61 1 0:71 / {} rw - nfs4 nas:/films rw\n", films.display());
+        let all = fs::read_to_string(&mounts).unwrap() + &line;
+        fs::write(&mounts, all).unwrap();
+        stage.app().engines.devices.look_again();
+        stage.comes_to("it is listed", |stage| {
+            stage.names().contains(&"films".into())
+        });
         stage.app().settings.middle_click = MiddleClick::OpenInNewTab;
-        stage.press_with(&stage.item("System"), PointerButton::Middle);
+        stage.press_with(&stage.item("films"), PointerButton::Middle);
         let panel = stage.app().panels.now_mut();
         let front = panel.front();
-        let is_new = |tab: &crate::tab::Tab| tab.path == Path::new("/");
+        let is_new = |tab: &crate::tab::Tab| tab.path == films;
         let new = panel.tabs().iter().position(is_new).unwrap();
         panel.show(new);
         has_own(&mut stage, "the middle button");
@@ -721,4 +732,14 @@ fn drives_whose_view_is_kept_nowhere_are_cards_again_and_other_folders_as_before
         stage.go("");
         assert_eq!(view(&mut stage), folder, "{is_kept}");
     }
+}
+
+#[test]
+fn the_drives_are_not_in_days_after_the_timeline() {
+    let mut stage = as_cards();
+    let own = stage.app().tab().settings.clone();
+    stage.run(Command::Timeline);
+    assert_eq!(stage.app().tab().settings.group, GroupBy::Modified);
+    to_drives(&mut stage);
+    assert_eq!(stage.app().tab().settings, own);
 }

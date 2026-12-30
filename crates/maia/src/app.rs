@@ -273,7 +273,7 @@ impl App {
             }
             Some(_) => None,
             None => self.saved.saved_view_for(&to.path).or_else(|| {
-                let now = self.tab_of(id)?.own_view();
+                let now = self.tab_of(id)?.view_elsewhere();
                 Some((self.view_of_drives(&to.path, now)?, None))
             }),
         }

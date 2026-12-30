@@ -192,7 +192,7 @@ impl App {
         for tab in self.panels.iter_mut().flat_map(Panel::tabs_mut) {
             if folders.iter().any(|folder| tab.path.starts_with(folder)) {
                 let to = Moment::new(computer.into());
-                let cards = || are_cards.then(|| (as_cards(tab.own_view()), None));
+                let cards = || are_cards.then(|| (as_cards(tab.view_elsewhere()), None));
                 let view = view.clone().or_else(cards);
                 tab.go(to, view, &self.rules, &self.engines.shop);
             }
