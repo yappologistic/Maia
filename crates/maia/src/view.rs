@@ -82,6 +82,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             app.viewer_room(size).unwrap_or(frame.files),
             size,
         ))
+        .children(app.page_beneath().map(|page| page.view(app, cx)))
         // Nothing under a dialog hears of a press while it is open.
         .children(app.over.dialog.as_ref().map(|dialog| {
             let dialog = dialog.view(app, cx);

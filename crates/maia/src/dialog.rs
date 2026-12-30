@@ -4,6 +4,7 @@
 use std::any::Any;
 use std::collections::VecDeque;
 
+use maia_ui::Look;
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
@@ -36,6 +37,12 @@ pub trait Dialog: Any {
     /// `letter` was typed while no field has the keyboard, as after a press of a button. A dialog
     /// that finds things takes it into the field for that. True when it did.
     fn typed(&mut self, _app: &mut App, _letter: &str, _tx: &mut Tx) -> bool {
+        false
+    }
+
+    /// Whether it is drawn as a page that fills the window. A page stays in sight under a dialog
+    /// that is opened from it.
+    fn is_page(&self, _look: &Look) -> bool {
         false
     }
 
@@ -121,10 +128,18 @@ impl App {
         dialog.downcast_mut()
     }
 
-    /// The same, to draw it.
+    /// The same, to draw it: also when it is a page under the one that is open.
     pub fn dialog_ref<T: Dialog>(&self) -> Option<&T> {
-        let dialog: &dyn Any = self.over.dialog.as_deref()?;
-        dialog.downcast_ref()
+        let open = self.over.dialog.as_deref().into_iter();
+        let mut drawn = open.chain(self.page_beneath());
+        drawn.find_map(|dialog| (dialog as &dyn Any).downcast_ref())
+    }
+
+    /// The page that the dialog that is open was opened from.
+    pub fn page_beneath(&self) -> Option<&dyn Dialog> {
+        self.over.dialog.as_ref()?;
+        let under = self.over.beneath.all.last()?.as_ref();
+        under.is_page(&self.look).then_some(under)
     }
 
     /// What is typed in a field of the dialog that is open. A field that is on its way out still
