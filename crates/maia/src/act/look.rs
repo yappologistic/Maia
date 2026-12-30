@@ -250,7 +250,9 @@ impl App {
         lines
             .rule()
             .line(Item::act("Use for Every Folder"), |app, _| {
-                app.saved.default_view = Some(app.tab().settings.clone());
+                let tab = app.panels.now_mut().tab_mut();
+                tab.view_is_for_all();
+                app.saved.default_view = Some(tab.settings.clone());
                 app.keep_saved();
                 app.notices
                     .say("Folders without a view of their own open in this one");

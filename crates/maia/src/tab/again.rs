@@ -118,6 +118,13 @@ impl Tab {
         self.scope = scope;
     }
 
+    /// The view it has now is chosen for every place without one of its own.
+    pub fn view_is_for_all(&mut self) {
+        if let Some(free) = &mut self.free {
+            free.clone_from(&self.settings);
+        }
+    }
+
     // Below the folder.
 
     /// Walks below the folder for everything in it, or for what the smart folder looks for.
