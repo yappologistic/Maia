@@ -50,6 +50,42 @@ fn where_the_keyboard_is_shows_in_the_manner_of_windows_once_it_is_used() {
     assert!(is_marked(&mut own));
 }
 
+/// How much is seen of the letters of the name of the item called `name`, in what they are too.
+fn is_seen(stage: &Stage, name: &str) -> f32 {
+    let line = stage.item(name);
+    let elements = stage.window.elements();
+    let mut of_it = elements.iter().filter(|el| el.path.contains(&line));
+    // A name may be broken before its ending.
+    let is_name = |text: &str| text.replace('\u{200b}', "") == name;
+    let words = of_it.find(|el| el.text.as_deref().is_some_and(is_name));
+    words.expect("it is drawn").opacity
+}
+
+#[test]
+fn a_file_that_was_cut_can_be_read_and_is_chosen_in_the_manner_of_windows() {
+    for list in [Command::ViewDetails, Command::ViewLarge] {
+        let mut stage = styled(WIDE, &FILES);
+        stage.run(list);
+        stage.select(&["one.txt"]);
+        stage.strike("ctrl x");
+        stage.rest();
+        assert!(is_seen(&stage, "one.txt") > 0.99, "{list:?}");
+        let line = stage.item("one.txt");
+        let elements = stage.window.elements();
+        let mut of_it = elements.iter().filter(|el| el.path.contains(&line));
+        assert!(
+            of_it.any(|el| el.opacity > 0.0 && el.opacity < 0.6),
+            "{list:?}: its sign is pale"
+        );
+    }
+
+    let mut own = Stage::sized(WIDE, &FILES);
+    own.select(&["one.txt"]);
+    own.strike("ctrl x");
+    own.rest();
+    assert!(is_seen(&own, "one.txt") < 0.6);
+}
+
 /// The middle of the sign of the item called `name`, right before the name.
 fn sign_of(stage: &Stage, name: &str) -> (f32, f32) {
     let line = stage.item(name);

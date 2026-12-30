@@ -376,7 +376,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
-    let dim = tab.is_faint(id) || app.is_cut(tab, id);
+    let is_pale = super::is_pale(app, tab, id) && !look.is_windows();
     let inks = c.inks(chosen);
     let cells = columns.iter().map(|&(column, width)| {
         if column == Column::Name {
@@ -431,9 +431,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     if active && app.marks_cursor(tab, id) {
         body = super::at_keyboard(look, body);
     }
-    if dim {
-        body = body.opacity(0.5);
-    }
+    let body = super::pale(body, is_pale);
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
     let row = rune::row().h(high).w_full().px(EDGE).py(apart);

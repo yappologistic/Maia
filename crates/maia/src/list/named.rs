@@ -60,7 +60,7 @@ pub fn named(
     high: f32,
     inks: Inks,
 ) -> El {
-    let sign = sign_of(app, tab, id, item, ROW);
+    let sign = super::pale_sign(app, tab, id, sign_of(app, tab, id, item, ROW));
     let (mark, sign) = if boxes::has(app, tab) {
         let (mark, sign) = boxes::with_sign(app, panel, tab, (id, item), sign, high);
         (Some(mark), sign)

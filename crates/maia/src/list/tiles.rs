@@ -234,7 +234,7 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
             .align(Align::Center)
             .w_full()
     });
-    let picture = sign_of(app, tab, id, &item, size);
+    let picture = super::pale_sign(app, tab, id, sign_of(app, tab, id, &item, size));
     let body = rune::col()
         .key(item_key(tab, id))
         .size(wide, high)

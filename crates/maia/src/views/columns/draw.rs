@@ -290,7 +290,7 @@ fn side_row(
         return rune::el().h(high);
     };
     let (look, c) = (&app.look, &app.look.colors);
-    let sign = sign_of(app, side, id, &item, ROW);
+    let sign = list::pale_sign(app, side, id, sign_of(app, side, id, &item, ROW));
     let name = marked_name(app, side, (id, &item), Some(sign), high, c.inks(false));
     let folder = item.is_folder();
     let body = rune::row()
@@ -315,11 +315,8 @@ fn side_row(
     } else {
         body.hover_fill(c.hover)
     };
-    let body = if side.is_faint(id) || app.is_cut(side, id) {
-        body.opacity(0.5)
-    } else {
-        body
-    };
+    let is_pale = list::is_pale(app, side, id) && !look.is_windows();
+    let body = list::pale(body, is_pale);
     let body = pressed(body, panel, &path, folder);
     let body = files::lands_on_item(app, side, id, &item, body);
     rune::row()

@@ -65,7 +65,12 @@ pub(super) fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> 
         .hover_group_pointer()
         .fill(c.raised)
         .border(look.hair(), c.line)
-        .child(sign_of(app, tab, id, &item, size))
+        .child(super::pale_sign(
+            app,
+            tab,
+            id,
+            sign_of(app, tab, id, &item, size),
+        ))
         .child(beside);
     let body = dressed(app, panel, id, &item, body).label(label);
     let body = if is_chosen {
