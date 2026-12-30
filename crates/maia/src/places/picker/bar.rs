@@ -223,7 +223,7 @@ fn chooser(
                 .min_w(0.0),
         )
         .child(rune::icon(&icons::CHEVRON_UP, 14.0).color(c.quiet));
-    look.answers(row, Some(c.field))
+    look.outlined(look.answers(row, Some(c.field)))
         .on_press(move |app: &mut App, tx: &mut Tx| app.pick_choices(opens, at, tx))
 }
 

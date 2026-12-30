@@ -1,6 +1,7 @@
 //! What the style of Windows changes inside the window: the lists, the cards of the options, menus
 //! and what stands in them. Maia's own style has none of it.
 
+use maia_config::settings::CustomAction;
 use maia_config::{Command, Keymap};
 use maia_desktop::appearance::Scheme;
 
@@ -336,4 +337,58 @@ fn counts_of_what_is_in_folders_have_no_columns_where_nobody_counts() {
         .tab_mut()
         .sort_by(maia_fs::look::SortKey::Files, None);
     assert!(counts(&mut stage, false));
+}
+
+#[test]
+fn the_menu_of_a_folder_is_short_in_the_manner_of_windows() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    stage.app().settings.custom_actions = vec![CustomAction {
+        name: "Count Lines".into(),
+        command: "true".into(),
+        background: true,
+        ..CustomAction::default()
+    }];
+    let menu = |stage: &mut Stage| {
+        stage.window.update(|app, tx| app.menu_at(None, tx));
+        stage.rest();
+        stage.labels("menuitem")
+    };
+    let first = ["View", "Sort By", "Group By", "New", "Paste"];
+    let last = ["Open Terminal Here", "Count Lines", "Properties", "More"];
+    let lines = menu(&mut stage);
+    assert_eq!(lines, [&first[..], &last].concat(), "nothing to undo");
+    // What stands no longer in it is found as before.
+    for (typed, line) in [
+        ("new folder", "New Folder"),
+        ("new file", "New File"),
+        ("select all", "Select All"),
+        ("date mod", "Date Modified"),
+        ("refresh", "Refresh"),
+        ("saved view", "Saved View Settings"),
+        ("duplicates", "Find Duplicates…"),
+        ("space", "Show Space Used"),
+        ("tidy", "Tidy Folder…"),
+        ("bookmark", "Add Bookmark"),
+    ] {
+        stage.write(typed);
+        let found = [stage.labels("menuitem"), stage.labels("menuitemcheckbox")].concat();
+        assert!(
+            found.iter().any(|label| label.starts_with(line)),
+            "{found:?}"
+        );
+        stage.press("escape");
+    }
+    stage.press("escape");
+    // What a person put at the top stands there, and what can be taken back can be.
+    stage.app().saved.pinned_ctx = vec!["refresh".into()];
+    let file = stage.path("a.txt");
+    stage.app().tab_mut().choose_path(&file);
+    stage.rest();
+    stage.run(Command::Duplicate);
+    stage.comes_to("a copy is there", |stage| {
+        stage.app().jobs.stack.next_undo().is_some()
+    });
+    let lines = menu(&mut stage);
+    assert!(lines[0].starts_with("Refresh"), "{lines:?}");
+    assert!(lines.contains(&"Undo".into()), "{lines:?}");
 }

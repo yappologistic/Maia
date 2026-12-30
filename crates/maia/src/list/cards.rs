@@ -2,7 +2,7 @@
 //! is and what is left on it.
 
 use maia_ui::{Look, line, style};
-use rune::El;
+use rune::{Color, El};
 
 use super::{dressed, handled, item_key, name_found, sign_of};
 use crate::app::App;
@@ -31,6 +31,17 @@ pub(super) fn cell(size: f32) -> [f32; 2] {
 pub(super) fn sign_in(size: f32) -> [f32; 2] {
     let above = (size.max(HIGH) - size) / 2.0;
     [APART / 2.0 + INSIDE, INSIDE + above]
+}
+
+/// The line around a card. Its ground is lighter than that of the list, and what is chosen is too:
+/// the accent tells the two apart, or a grey while the keyboard is elsewhere.
+fn edge(look: &Look, is_chosen: bool, has_keys: bool) -> Color {
+    let c = &look.colors;
+    match (is_chosen, has_keys) {
+        (true, true) => c.accent,
+        (true, false) => c.faint,
+        (false, _) => c.line,
+    }
 }
 
 /// The card of the item `id` with a sign of `size`, in a cell that is `room` wide.
@@ -64,7 +75,10 @@ pub(super) fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> 
         .items_center()
         .hover_group_pointer()
         .fill(c.raised)
-        .border(look.hair(), c.line)
+        .border(
+            look.hair(),
+            edge(look, is_chosen, app.list_has_keys(panel.id)),
+        )
         .child(sign_of(app, tab, id, &item, size))
         .child(beside);
     let body = dressed(app, panel, id, &item, body).label(label);
@@ -74,4 +88,31 @@ pub(super) fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> 
         body.hover_fill(maia_theme::between(c.raised, c.ink, 0.04))
     };
     handled(panel.id, id, body, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_theme::{OF_WINDOWS, contrast};
+    use maia_ui::Style;
+
+    use super::*;
+
+    #[test]
+    fn a_chosen_card_can_be_told_from_the_others() {
+        for id in [OF_WINDOWS.0, OF_WINDOWS.1] {
+            let look = Look {
+                style: Style::Windows,
+                ..Look::new(maia_theme::by_id(id).colors())
+            };
+            let c = look.colors;
+            for has_keys in [true, false] {
+                let edge = edge(&look, true, has_keys);
+                for ground in [c.sheet, c.raised] {
+                    let drawn = ground.mix(edge.alpha(1.0), edge.a);
+                    let seen = contrast(drawn, ground);
+                    assert!(seen >= 3.0, "{id}, {has_keys}: {seen:.2}");
+                }
+            }
+        }
+    }
 }
