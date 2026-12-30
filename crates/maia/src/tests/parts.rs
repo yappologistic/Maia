@@ -428,3 +428,19 @@ fn the_menu_of_a_folder_is_short_in_the_manner_of_windows() {
     assert!(lines[0].starts_with("Refresh"), "{lines:?}");
     assert!(lines.contains(&"Undo".into()), "{lines:?}");
 }
+
+#[test]
+fn actions_of_the_person_stay_in_the_short_menu_however_many_there_are() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let action = |name: &str| CustomAction {
+        name: name.into(),
+        command: "true".into(),
+        background: true,
+        ..CustomAction::default()
+    };
+    stage.app().settings.custom_actions = ["One", "Two"].map(action).into();
+    stage.window.update(|app, tx| app.menu_at(None, tx));
+    stage.rest();
+    let lines = stage.labels("menuitem");
+    assert!(lines.contains(&"Actions".into()), "{lines:?}");
+}

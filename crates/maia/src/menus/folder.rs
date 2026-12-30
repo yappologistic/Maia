@@ -39,7 +39,7 @@ const ORDERS: [(Command, &str); 10] = [
 
 /// What stands in the menu itself in the manner of Windows, by what it is called. The rest is
 /// behind "More", as in the menu of a file.
-const SHORT: [&str; 10] = [
+const SHORT: [&str; 11] = [
     "View",
     "Sort By",
     "Group By",
@@ -48,6 +48,7 @@ const SHORT: [&str; 10] = [
     "Undo",
     "Open Terminal Here",
     "Extract Here",
+    "Actions",
     "Connect To Server…",
     "Properties",
 ];
