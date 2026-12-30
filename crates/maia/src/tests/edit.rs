@@ -170,6 +170,25 @@ fn a_change_that_is_not_saved_is_asked_about() {
 }
 
 #[test]
+fn the_way_back_from_an_edit_is_a_button_with_a_ground_in_the_manner_of_windows() {
+    let mut stage = editing();
+    let scheme = maia_desktop::appearance::Scheme::Light;
+    crate::scenes::manner::put_on(stage.app(), scheme, [0.0, 0.47, 0.83]);
+    stage.press("ctrl home");
+    stage.write("x");
+    stage.press("escape");
+    let ground = |key: &str| {
+        let elements = stage.window.elements();
+        let mut buttons = elements.iter();
+        buttons
+            .find(|el| el.key.as_deref() == Some(key))
+            .unwrap()
+            .fill
+    };
+    assert_eq!(ground("edit/back"), ground("edit/no"));
+}
+
+#[test]
 fn a_file_that_something_else_wrote_is_not_lost() {
     let mut stage = editing();
     stage.press("ctrl home");

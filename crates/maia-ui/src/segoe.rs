@@ -33,6 +33,7 @@ const SIGNS: &[(&Icon, char)] = &[
     (&icons::CHEVRON_UP, '\u{e70e}'),
     (&icons::CIRCLE_ALERT, '\u{e783}'),
     (&icons::CIRCLE_CHECK, '\u{e930}'),
+    (&icons::CIRCLE_PLUS, '\u{ecc8}'),
     (&icons::CIRCLE_QUESTION_MARK, '\u{e9ce}'),
     (&icons::CIRCLE_X, '\u{ea39}'),
     (&icons::CLIPBOARD_PASTE, '\u{e77f}'),

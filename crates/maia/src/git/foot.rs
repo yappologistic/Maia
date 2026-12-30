@@ -19,6 +19,13 @@ const LEAST: f32 = 300.0;
 /// Points it needs for the number of changes to be there as well.
 const ROOMY: f32 = 460.0;
 
+/// How little a branch gives way beside the words of the foot: only when they have done so as far as
+/// they can. What it loses before is less than the quarter of a point that puts dots into a name.
+const LAST: f32 = 0.0001;
+
+/// How much sooner the name of a branch gives way than the word for what has stopped there.
+const FIRST: f32 = 1000.0;
+
 /// How far a branch and its remote are apart: "↑2 ↓1", or nothing.
 pub fn apart(ahead: u32, behind: u32) -> String {
     let part = |sign: &str, count: u32| (count > 0).then(|| format!("{sign}{count}"));
@@ -115,13 +122,17 @@ pub fn branch(app: &App, panel: &Panel, wide: f32) -> Option<El> {
     let id = panel.id;
     let chip = chip(look, branch_key(id), sign)
         .max_w((wide * 0.4).min(260.0))
+        .shrink_by(LAST)
+        .min_w(0.0)
         .child(
             line(shown.clone(), style::META, c.quiet)
-                .shrink()
+                .shrink_by(FIRST)
                 .min_w(0.0),
         )
-        .children(stopped.map(|what| line(what, style::META, c.warn)))
-        .children((!counts.is_empty()).then(|| line(counts.clone(), style::META, c.ink)));
+        .children(stopped.map(|what| line(what, style::META, c.warn).shrink().min_w(0.0)))
+        .children(
+            (!counts.is_empty()).then(|| line(counts.clone(), style::META, c.ink).shrink_by(0.0)),
+        );
     let said = [Some(shown.as_str()), stopped, Some(counts.as_str())];
     let said: Vec<&str> = said
         .into_iter()

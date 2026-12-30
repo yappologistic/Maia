@@ -82,6 +82,7 @@ icons! {
     CIRCLE = r#"<circle cx="12" cy="12" r="10"/>"#;
     CIRCLE_ALERT = r#"<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>"#;
     CIRCLE_CHECK = r#"<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>"#;
+    CIRCLE_PLUS = r#"<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/>"#;
     CIRCLE_QUESTION_MARK = r#"<circle cx="12" cy="12" r="10"/><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/><path d="M12 17h.01"/>"#;
     CIRCLE_X = r#"<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>"#;
     CLIPBOARD_COPY = r#"<path d="m15 11-3 3 3 3"/><path d="M16 4h2a2 2 0 0 1 2 2v4"/><path d="M20 14h-8"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><rect x="8" y="2" width="8" height="4" rx="1"/>"#;

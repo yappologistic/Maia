@@ -98,7 +98,9 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             if wide < WIDE + SEARCHED + 24.0 {
                 menu.anchored_fit(line, Side::Bottom, Align::End, 2.0)
             } else {
-                menu.anchored_fit(line, Side::Right, Align::Start, 3.0)
+                // Over the edge of the one it belongs to a little, in the manner of Windows.
+                let apart = if app.look.is_windows() { -1.0 } else { 3.0 };
+                menu.anchored_fit(line, Side::Right, Align::Start, apart)
                     .mt(-Menu::RISE)
             }
         });

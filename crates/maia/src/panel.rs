@@ -26,6 +26,8 @@ pub struct Panel {
     pub ribbon: Ribbon,
     /// How wide its tabs stay while the pointer closes some.
     pub held: Option<Held>,
+    /// The tab under the pointer, where the style has to know: no line stands beside it.
+    pub pointed: Option<u64>,
     /// The tab that the strip was last scrolled to.
     pub revealed: Option<Revealed>,
     tabs: Vec<Tab>,
@@ -45,6 +47,7 @@ impl Panel {
             kinds: Kinds::default(),
             ribbon: Ribbon::default(),
             held: None,
+            pointed: None,
             revealed: None,
             tabs: vec![tab],
             front: 0,

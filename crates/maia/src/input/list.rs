@@ -56,6 +56,9 @@ impl App {
     /// Left and Right in the tree: a folder opens, then the keyboard goes into it; it closes,
     /// then the keyboard goes to the folder it is in. With Shift all below it opens or closes.
     fn tree_key(&mut self, open: bool, all: bool) -> bool {
+        if self.first_was_hidden() {
+            return true;
+        }
         let id = self.panels.active();
         let tab = self.tab();
         let Some(at) = tab.at() else {

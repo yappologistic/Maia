@@ -22,6 +22,8 @@ pub(crate) fn icon(asked: &SystemIcon, side: u32) -> Option<Pixels> {
         SystemIcon::Folder => icons::Of::Folder,
         SystemIcon::Place(path) => icons::Of::Place(path.clone()),
         SystemIcon::Kind(end) => icons::Of::Kind(end.clone()),
+        SystemIcon::Computer => icons::Of::Computer,
+        SystemIcon::Bin => icons::Of::Bin,
         SystemIcon::Own(path, _) => icons::Of::Own(path.clone()),
         SystemIcon::Drive(drive) => icons::Of::Drive(match drive {
             DriveIcon::Fixed => icons::Drive::Fixed,

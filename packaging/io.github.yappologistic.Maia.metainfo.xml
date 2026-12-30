@@ -26,6 +26,13 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.3" date="2026-12-30">
+      <description>
+        <p>On Windows the whole window can be in the manner of Windows 11, with one switch. Undo and
+        Redo take the right version of a file however fast they follow each other, and what can be
+        made again is told from your projects with more care.</p>
+      </description>
+    </release>
     <release version="0.8.2" date="2026-12-29">
       <description>
         <p>On Windows the Recycle Bin opens in Maia, programs can show you a file in it, and Maia

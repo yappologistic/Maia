@@ -86,7 +86,7 @@ pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
             tab_id,
             tab.version,
             app.learned,
-            app.input.presses.asked,
+            (app.input.presses.asked, app.input.by_keys),
             laid.sizes.across,
         ))
         .virtual_row_heights(move |_: &App, at| highs.flow.line_height(at));

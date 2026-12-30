@@ -25,7 +25,7 @@ mod sys;
 
 pub use button::{Button, IconButton, Kind};
 pub use card::OnCard;
-pub use choice::{LISTS, Segments, Select, check, switch};
+pub use choice::{LISTS, Segments, Select, check, check_in_line, switch};
 pub use dialog::{Dialog, scrim};
 pub use field::{TextField, secret_field, text_area, to_be_replaced};
 pub use files::{FileSign, Paper, drive_sign, file_sign, folder_sign};

@@ -19,6 +19,7 @@ use crate::engines::Surroundings;
 
 mod astray;
 mod bars;
+mod chrome;
 mod command_bar;
 mod commands;
 mod drives;
@@ -42,6 +43,7 @@ mod odd;
 mod options;
 mod palette;
 mod panels;
+mod parts;
 mod places;
 mod rest;
 mod servers;

@@ -1,8 +1,10 @@
 //! The tabs of a panel.
 
+use std::f32::consts::FRAC_PI_2;
+
 use maia_config::Command;
 use maia_ui::{IconButton, Look, icons, line, spinner, style};
-use rune::{Color, Drag, El, Phase, Tx};
+use rune::{Color, Drag, El, Phase, Shape, Tx};
 
 use crate::app::App;
 use crate::files;
@@ -11,18 +13,21 @@ use crate::keys;
 use crate::panel::Panel;
 use crate::tab::Tab;
 
-/// The width of a tab where there is room, the least it is drawn at, and that of a pinned one.
-const WIDE: f32 = 190.0;
-const LEAST: f32 = 72.0;
+/// The least a tab is drawn at and its width where there is room, and that of a pinned one.
+const OWN: [f32; 2] = [72.0, 190.0];
 const PINNED: f32 = 38.0;
 const HIGH: f32 = 30.0;
 /// The most a tab in front is high in the manner of Windows, where it reaches down to its panel,
 /// and what the others and the buttons beside them stay above that.
 const JOINED: f32 = 35.0;
-const ABOVE: f32 = 3.0;
+pub(super) const ABOVE: f32 = 3.0;
+/// The curves in which the one in front goes over into its panel there.
+const CURVE: f32 = 6.0;
 /// Between two tabs, and a button after them with the room before it.
 const GAP: f32 = 2.0;
 const BUTTON: f32 = 32.0;
+/// How large its sign is.
+const SIGN: f32 = 14.0;
 /// A tab narrower than this has its cross only while it is in front, and all the room for its
 /// name else.
 const ROOMY: f32 = 140.0;
@@ -41,27 +46,39 @@ pub struct Widths {
     scroll: bool,
 }
 
+/// The least and the most that a tab with a name is wide. In the manner of Windows they are a
+/// little wider, as those of its own programs are.
+fn limits(look: &Look) -> [f32; 2] {
+    if look.is_windows() {
+        [look.seen(100.0), look.seen(240.0)]
+    } else {
+        OWN
+    }
+}
+
 impl Widths {
-    /// Those of `free` tabs that are not pinned beside `pins` that are, in `room` points.
-    fn new(free: usize, pins: usize, room: f32) -> Self {
+    /// Those of `free` tabs that are not pinned beside `pins` that are, in `room` points. None is
+    /// less than the first of `limits` wide, nor more than the second.
+    fn new(free: usize, pins: usize, room: f32, limits: [f32; 2]) -> Self {
+        let [least, most] = limits;
         let (free, pins) = (free.max(1) as f32, pins as f32);
         let room = room - BUTTON - pins * (PINNED + GAP) - free * GAP;
-        let each = (room / free).min(WIDE);
+        let each = (room / free).min(most);
         if each >= ROOMY || free < 2.0 {
             return Self {
-                front: each.max(LEAST),
-                others: each,
-                scroll: each < LEAST,
+                front: each.max(least),
+                others: each.max(least),
+                scroll: each < least,
             };
         }
         let others = free - 1.0;
-        let spare = room - LEAST * others;
-        let front = (room * FRONT).min(READ).min(spare).max(each).max(LEAST);
+        let spare = room - least * others;
+        let front = (room * FRONT).min(READ).min(spare).max(each).max(least);
         let each = (room - front) / others;
         Self {
             front,
-            others: each.max(LEAST),
-            scroll: each < LEAST - 0.1,
+            others: each.max(least),
+            scroll: each < least - 0.1,
         }
     }
 
@@ -89,10 +106,10 @@ pub struct Revealed(u64, usize, f32);
 
 /// The tabs of `panel` at `rect`.
 pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
-    // One that stands on its panel leaves the round corner of that free.
+    // One that stands on its panel leaves the round corner of that free, with its own curve.
     let look = &app.look;
-    let before = if look.is_windows() {
-        look.corner(style::SHEET)
+    let before = if look.is_windows() && look.round {
+        look.corner(style::SHEET) + CURVE
     } else {
         0.0
     };
@@ -101,7 +118,6 @@ pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
         .pin(Some(rect.x), Some(rect.y), None, None)
         .h(rect.h)
         .max_w(rect.w)
-        .pl(before)
         .items_center()
         .on_secondary_press({
             let id = panel.id;
@@ -115,17 +131,24 @@ pub fn strip_at(app: &App, panel: &Panel, rect: Rect) -> El {
                 }
             }
         })
-        .child(strip(app, panel, rect.w - before))
+        .child(strip(app, panel, rect.w, before))
 }
 
-/// The tabs of `panel` in `room` points, the button for another, and one for the list of all
-/// tabs where not all of them are to be seen.
-fn strip(app: &App, panel: &Panel, room: f32) -> El {
+/// The tabs of `panel` in `room` points, of which the first stands `before` points from the edge,
+/// the button for another, and one for the list of all tabs where not all of them are to be seen.
+fn strip(app: &App, panel: &Panel, room: f32, before: f32) -> El {
     let look = &app.look;
+    let is_windows = look.is_windows();
+    // The curve of the last tab, which is a little wider than the gap before the button.
+    let after = if is_windows { CURVE } else { 0.0 };
+    let room = room - before - after;
     let count = panel.tabs().len();
     let pins = panel.tabs().iter().filter(|tab| tab.pinned).count();
     let held = panel.held.filter(|held| count < held.count);
-    let widths = held.map_or_else(|| Widths::new(count - pins, pins, room), |held| held.widths);
+    let widths = held.map_or_else(
+        || Widths::new(count - pins, pins, room, limits(look)),
+        |held| held.widths,
+    );
     let id = panel.id;
     let tabs = (0..count).map(|at| tab(app, panel, at, widths));
     let all = widths.scroll.then(|| {
@@ -152,7 +175,6 @@ fn strip(app: &App, panel: &Panel, room: f32) -> El {
             app.run(Command::NewTab, tx);
         })
         .el();
-    let is_windows = look.is_windows();
     let beside = |button: El| {
         if is_windows {
             button.mb(ABOVE + 1.0)
@@ -171,7 +193,9 @@ fn strip(app: &App, panel: &Panel, room: f32) -> El {
         .children(tabs);
     let whole = rune::row().w_full().gap(4.0);
     let (list, whole) = if is_windows {
-        (list.h_full().items_end(), whole.h_full().items_end())
+        // The curves are within what scrolls, which would cut them off.
+        let list = list.h_full().items_end().pl(before).pr(after);
+        (list, whole.h_full().items_end())
     } else {
         (list, whole.items_center())
     };
@@ -196,8 +220,8 @@ struct Shown<'a> {
     panel: &'a Panel,
     tab: &'a Tab,
     is_front: bool,
-    /// Whether the one after it is.
-    before_front: bool,
+    /// Whether a line stands between it and the one after it.
+    is_parted: bool,
     width: f32,
 }
 
@@ -224,7 +248,12 @@ impl Shown<'_> {
         if let Some(share) = work.flatten() {
             return super::kinds::share(look, share);
         }
-        rune::icon(app.icon_of(tab), 14.0).color(sign_ink(look, self.is_front))
+        let icon = app.icon_of(tab);
+        // A page and what a search fills stand on a folder that they are not.
+        let is_place = tab.smart.is_none() && !tab.hides_list();
+        let own = is_place.then(|| app.place_sign(&tab.path, icon, SIGN));
+        own.flatten()
+            .unwrap_or_else(|| rune::icon(icon, SIGN).color(sign_ink(look, self.is_front)))
     }
 
     /// Its title, and the folder it is in where another has the same.
@@ -242,8 +271,18 @@ impl Shown<'_> {
             .min_w(0.0)
             .gap(6.0)
             .items_center()
-            .child(line(title, self.app.look.label(), ink).shrink().min_w(0.0))
+            .child(self.title(title, ink))
             .children(within)
+    }
+
+    fn title(&self, title: String, ink: Color) -> El {
+        let look = &self.app.look;
+        let title = line(title, look.label(), ink);
+        if look.is_windows() {
+            title.truncate_fade()
+        } else {
+            title.shrink().min_w(0.0)
+        }
     }
 
     /// The tab, with `close` at its end.
@@ -301,23 +340,90 @@ impl Shown<'_> {
     fn standing(&self, body: El) -> El {
         let look = &self.app.look;
         let c = &look.colors;
+        let (panel, tab) = (self.panel.id, self.tab.id);
+        // The one in front hears of it too: it may have been pointed at before it came there.
+        let body = body.on_hover_change(move |app: &mut App, is_on: bool, _: &mut Tx| {
+            if let Some(panel) = app.panels.get_mut(panel) {
+                if is_on {
+                    panel.pointed = Some(tab);
+                } else if panel.pointed == Some(tab) {
+                    panel.pointed = None;
+                }
+            }
+        });
         if self.is_front {
             let corner = look.corner(style::TAB);
             return body
                 .h(JOINED)
                 .corners([corner, corner, 0.0, 0.0])
                 .fill(c.sheet)
-                .border_sides([1.0, 1.0, 0.0, 1.0], c.line);
+                .border_sides([1.0, 1.0, 0.0, 1.0], c.line)
+                .children(curves(look));
         }
-        let part = (!self.before_front).then(|| {
+        let part = self.is_parted.then(|| {
             rune::el()
                 .pin(None, Some((HIGH - 14.0) / 2.0), Some(-1.5), None)
                 .size(look.hair(), 14.0)
                 .fill(c.line)
                 .inert()
         });
-        body.mb(ABOVE).hover_fill(c.hover).children(part)
+        body.mb(ABOVE)
+            .hover_fill(c.hover)
+            .press_fill(c.press)
+            .children(part)
     }
+}
+
+/// The two curves at the feet of the tab in front, in which its sides go over into the edge of the
+/// panel below: a sheet that is one with it. There are none where corners are straight.
+fn curves(look: &Look) -> impl Iterator<Item = El> {
+    let c = &look.colors;
+    let (sheet, edge) = (c.sheet, c.line);
+    let sides = look.round.then_some([false, true]);
+    sides.into_iter().flatten().map(move |is_right| {
+        let curve = rune::el()
+            .size(CURVE + 1.0, CURVE)
+            .shape(curve(is_right, sheet, edge))
+            .inert()
+            .a11y_hidden();
+        if is_right {
+            curve.pin(None, None, Some(-CURVE), Some(0.0))
+        } else {
+            curve.pin(Some(-CURVE), None, None, Some(0.0))
+        }
+    })
+}
+
+/// One of them, drawn over the last of the side of the tab, which is straight.
+fn curve(is_right: bool, sheet: Color, edge: Color) -> Shape {
+    let [ground, line] = outlines(is_right);
+    Shape::new().fill(ground, sheet).fill(line, edge)
+}
+
+/// The outline of what is one with the panel in such a curve, and of the line along it. The line
+/// is one point thick, as those it joins.
+fn outlines(is_right: bool) -> [Vec<[f32; 2]>; 2] {
+    /// Corners of the quarter of a circle.
+    const STEPS: u8 = 8;
+    let wide = CURVE + 1.0;
+    let at = |[x, y]: [f32; 2]| [if is_right { wide - x } else { x }, y];
+    let arc = |radius: f32| -> Vec<[f32; 2]> {
+        let turns = (0..=STEPS).map(|step| f32::from(step) / f32::from(STEPS) * FRAC_PI_2);
+        let points = turns.map(|turn| [1.0 + radius * turn.cos(), radius * turn.sin()]);
+        points.chain([[0.0, radius]]).map(at).collect()
+    };
+    let (inner, outer) = (arc(CURVE - 1.0), arc(CURVE));
+    let corners = [[0.0, CURVE], [wide, CURVE], [wide, 0.0]].map(at);
+    let ground = inner.iter().copied().chain(corners).collect();
+    let line = inner.into_iter().chain(outer.into_iter().rev()).collect();
+    [ground, line]
+}
+
+/// Whether a line parts the tab at `at` from the one after it: not beside the one in front, which
+/// has edges, nor beside the one `pointed` at, which has a ground.
+fn is_parted(at: usize, count: usize, front: usize, pointed: Option<usize>) -> bool {
+    let beside = |other: usize| other == at || other == at + 1;
+    at + 1 < count && !beside(front) && !pointed.is_some_and(beside)
 }
 
 /// The tab at `at` in `panel`, and what the pointer does with it.
@@ -326,12 +432,14 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
         return rune::el();
     };
     let (id, tab_id) = (panel.id, tab.id);
+    let pointed = panel.pointed;
+    let pointed = pointed.and_then(|id| panel.tabs().iter().position(|tab| tab.id == id));
     let shown = Shown {
         app,
         panel,
         tab,
         is_front: panel.front() == at,
-        before_front: panel.front() == at + 1,
+        is_parted: is_parted(at, panel.tabs().len(), panel.front(), pointed),
         width: widths.of(panel, at),
     };
     let held = Held {
@@ -453,22 +561,72 @@ mod tests {
     }
 
     #[test]
+    fn no_line_stands_beside_the_tab_in_front_or_the_one_under_the_pointer() {
+        let lines = |front, pointed| -> Vec<usize> {
+            let all = 0..6;
+            all.filter(|at| is_parted(*at, 6, front, pointed)).collect()
+        };
+        assert_eq!(lines(0, None), [1, 2, 3, 4], "nor after the last one");
+        assert_eq!(lines(2, None), [0, 3, 4]);
+        assert_eq!(lines(0, Some(3)), [1, 4]);
+        assert_eq!(lines(5, Some(5)), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn the_feet_of_the_tab_in_front_join_its_side_and_the_edge_of_the_panel() {
+        for (is_right, side, panel) in [(false, CURVE, 0.0), (true, 0.0, CURVE + 1.0)] {
+            let [ground, line] = outlines(is_right);
+            let has = |points: &[[f32; 2]], x: f32, y: f32| {
+                let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+                points.iter().any(|at| near(at[0], x) && near(at[1], y))
+            };
+            // The side of the tab is the point beside its edge, the line of the panel the last one
+            // above it.
+            for x in [side, side + 1.0] {
+                assert!(has(&line, x, 0.0), "{line:?}");
+            }
+            for y in [CURVE - 1.0, CURVE] {
+                assert!(has(&line, panel, y), "{line:?}");
+                assert!(has(&ground, panel, y), "{ground:?}");
+            }
+        }
+    }
+
+    #[test]
     fn tabs_shrink_together_until_they_scroll() {
-        let one = Widths::new(1, 0, 900.0);
-        assert_eq!((one.front, one.scroll), (WIDE, false));
+        let one = Widths::new(1, 0, 900.0, OWN);
+        assert_eq!((one.front, one.scroll), (OWN[1], false));
         for free in 2..40_u8 {
-            let it = Widths::new(free.into(), 1, 900.0);
-            assert!(it.front >= it.others && it.others >= LEAST, "{it:?}");
+            let it = Widths::new(free.into(), 1, 900.0, OWN);
+            assert!(it.front >= it.others && it.others >= OWN[0], "{it:?}");
             let others = f32::from(free - 1) * (it.others + GAP);
             let all = it.front + GAP + others + PINNED + GAP + BUTTON;
             assert_eq!(all > 900.5, it.scroll, "{free}: {it:?}");
         }
-        assert!(Widths::new(40, 0, 900.0).scroll);
+        assert!(Widths::new(40, 0, 900.0, OWN).scroll);
+    }
+
+    #[test]
+    fn tabs_of_the_style_are_between_100_and_240_points_as_they_are_seen() {
+        let look = Look {
+            style: Style::Windows,
+            ..Look::new(maia_theme::by_id(OF_WINDOWS.0).colors())
+        };
+        let seen = |free, room| {
+            let it = Widths::new(free, 0, room, limits(&look));
+            [it.front, it.others].map(|wide| (wide * look.style.scale()).round())
+        };
+        assert_eq!(seen(1, 900.0)[0], 240.0);
+        assert_eq!(seen(40, 900.0), [100.0, 100.0]);
+        // The only one with a name is not always the one in front: that may be pinned.
+        let it = Widths::new(1, 1, 160.0, limits(&look));
+        assert_eq!((it.others, it.scroll), (it.front, true));
+        assert_eq!(limits(&Look::new(look.colors)), OWN);
     }
 
     #[test]
     fn the_tab_in_front_is_read_among_many() {
-        let it = Widths::new(9, 0, 900.0);
+        let it = Widths::new(9, 0, 900.0, OWN);
         assert!(
             !it.scroll && it.front > 130.0 && it.others < ROOMY,
             "{it:?}"

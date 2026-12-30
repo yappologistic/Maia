@@ -368,7 +368,7 @@ impl Dialog for Taken {
                 .body(std::iter::once(sides).chain(Self::naming(look, edit)))
                 .foot([
                     Button::new(look, "taken/back", "Back")
-                        .kind(Kind::Plain)
+                        .kind(Kind::beside(look))
                         .on_press(|app: &mut App, _: &mut Tx| app.name_clash(false))
                         .el(),
                     Button::new(look, "taken/use", "Use This Name")
@@ -386,7 +386,7 @@ impl Dialog for Taken {
                 .body([sides, choices].into_iter().chain(others))
                 .foot([
                     Button::new(look, "taken/stop", "Stop the Job")
-                        .kind(Kind::Plain)
+                        .kind(Kind::beside(look))
                         .on_press(|app: &mut App, _: &mut Tx| app.stop_clash())
                         .el(),
                     rune::spacer(),

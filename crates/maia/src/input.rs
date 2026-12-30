@@ -4,7 +4,7 @@ mod list;
 mod wheel;
 
 use maia_config::Command;
-use maia_config::keys::Chord;
+use maia_config::keys::{Chord, Input};
 use maia_config::settings::CharKeyAction;
 use rune::{Key, KeyEvent, Mods, PointerButton, PointerEvent, Tx};
 
@@ -14,10 +14,12 @@ pub use wheel::wheel;
 use crate::app::App;
 use crate::chrome;
 use crate::keys::{self, Meaning, Pressed};
+use crate::tab::Tab;
 
 /// Hears of every press of a button: notes where the pointer is, for a menu to open there.
 pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
     app.input.pointed = Some([at.window_x, at.window_y]);
+    app.input.by_keys = false;
     app.input.early = None;
     app.hold_no_keys();
 }
@@ -29,9 +31,13 @@ pub fn key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
         app.input.early = None;
     }
     let in_field = tx.text_focused();
-    app.key_over_all(event, tx)
+    let is_taken = app
+        .key_over_all(event, tx)
         .or_else(|| app.key_in_part(event, in_field, tx))
-        .unwrap_or_else(|| app.key_of_command(event, in_field, tx))
+        .unwrap_or_else(|| app.key_of_command(event, in_field, tx));
+    // Only now: what the key does goes by what was seen when it was pressed.
+    app.input.by_keys |= moves(&event.key);
+    is_taken
 }
 
 /// A button of the mouse that nothing under the pointer had a use for. True when a command has it.
@@ -45,7 +51,49 @@ pub fn button(app: &mut App, button: PointerButton, tx: &mut Tx) -> bool {
     app.press_chord(chord, tx)
 }
 
+/// Whether `key` is one that goes from one thing to another. Others are pressed beside the pointer
+/// too, as those that copy.
+fn moves(key: &Key) -> bool {
+    matches!(
+        key,
+        Key::Up
+            | Key::Down
+            | Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End
+            | Key::PageUp
+            | Key::PageDown
+            | Key::Tab
+    )
+}
+
 impl App {
+    /// Whether the item `id` of `tab` is marked as the one the keyboard is at, while the list has
+    /// the keyboard. In the manner of Windows a press of the pointer takes the mark away, but not
+    /// from an item that the next key is for without being chosen: one that the pointer let go, and
+    /// the first that a filter found.
+    pub fn marks_cursor(&self, tab: &Tab, id: u32) -> bool {
+        let is_let_go = || tab.choice.cursor == Some(id) && !tab.choice.marks.has(id);
+        let is_seen = self.input.by_keys
+            || !self.look.is_windows()
+            || is_let_go()
+            || !tab.filter.text.is_empty();
+        is_seen && tab.choice.shows_cursor(&tab.view, id)
+    }
+
+    /// Whether nothing shows yet that the keyboard is at the first item of the list in front. It is
+    /// shown from now on, for the key that would have opened it. Explorer opens nothing either
+    /// where nothing is chosen.
+    pub fn first_was_hidden(&mut self) -> bool {
+        let tab = self.tab();
+        // One that stands in front of the others is seen without a mark.
+        let first = tab.first().filter(|_| tab.in_front().is_none());
+        let is_hidden = first.is_some_and(|first| !self.marks_cursor(tab, first));
+        self.input.by_keys |= is_hidden;
+        is_hidden
+    }
+
     /// A key for what goes before everything else: the letters over what can be pressed, a menu,
     /// and a key that is held.
     fn key_over_all(&mut self, event: &KeyEvent, tx: &mut Tx) -> Option<bool> {
@@ -134,11 +182,33 @@ impl App {
     /// Does what `chord` means after the ones before it. False when that is nothing.
     fn press_chord(&mut self, chord: Chord, tx: &mut Tx) -> bool {
         match self.input.pressed.press(&self.keymap, chord, tx.clock()) {
-            Meaning::Run(command) => self.run(command, tx),
+            Meaning::Run(command) => self.run_of(chord, command, tx),
             Meaning::Start => {}
             Meaning::Nothing => return false,
         }
         true
+    }
+
+    /// Runs the command that the keys so far are for, once no other has followed for a while.
+    /// True when there was one.
+    pub fn poll_pressed(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let last = self.input.pressed.so_far().last().copied();
+        let command = self.input.pressed.alone(clock);
+        let Some((chord, command)) = last.zip(command) else {
+            return false;
+        };
+        self.run_of(chord, command, tx);
+        true
+    }
+
+    /// Runs `command`, which `chord` stands for. A key shows first which item it opens, where that
+    /// was not to be seen. A button of the mouse does not, nor a command chosen by its name.
+    fn run_of(&mut self, chord: Chord, command: Command, tx: &mut Tx) {
+        let by_key = matches!(chord.input, Input::Key(_));
+        if command == Command::Activate && by_key && self.first_was_hidden() {
+            return;
+        }
+        self.run(command, tx);
     }
 
     /// A key in a field: what the list or the window still takes of it.

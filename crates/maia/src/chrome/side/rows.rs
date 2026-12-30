@@ -25,6 +25,8 @@ const ROW: f32 = 30.0;
 const TALL: f32 = 44.0;
 /// What is between two rows.
 const GAP: f32 = 1.0;
+/// How large the sign of a row is.
+const SIGN: f32 = 16.0;
 /// A sidebar narrower than this says "203 GB" where others say "203 GB free".
 const WORDY: f32 = 200.0;
 
@@ -63,7 +65,7 @@ pub(super) fn row(app: &App, spot: &Spot<'_>, here: bool, wide: f32) -> El {
                 Goal::Path(path) if !place::is_drawn(path) => app.short(path),
                 _ => String::new(),
             },
-            ..Dress::new(sign(look, icon, here))
+            ..Dress::new(place_sign(app, &spot.goal, icon, here))
         },
         About::Mark(_, mark) => bookmark(app, spot, *mark, here),
         About::Timeline => Dress {
@@ -189,6 +191,10 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
         Mark::Folder => app.icon_of_path(path),
         Mark::Gone => &icons::FOLDER_X,
     };
+    // A colour that a person gave a folder says more than the one of its kind.
+    let own = (label.is_none() && mark == Mark::Folder)
+        .then(|| app.place_sign(path, icon, SIGN))
+        .flatten();
     let ink = label.unwrap_or_else(|| ink(look, here));
     let where_it_is = app.short(path);
     Dress {
@@ -198,7 +204,7 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
         } else {
             where_it_is
         },
-        ..Dress::new(rune::icon(icon, 16.0).color(ink))
+        ..Dress::new(own.unwrap_or_else(|| rune::icon(icon, SIGN).color(ink)))
     }
 }
 
@@ -226,6 +232,8 @@ fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
     } else {
         Some(small(look, about.clone()).truncate())
     };
+    let own = volume.system_icon().filter(|_| look.is_windows());
+    let own = own.and_then(|drive| app.system_drive(drive, SIGN));
     Dress {
         faint: !volume.is_mounted(),
         second,
@@ -235,7 +243,7 @@ fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
             .as_ref()
             .and_then(|drive| exit(app, drive, &volume.name)),
         help: volume.help(),
-        ..Dress::new(sign(look, volume.icon(), here))
+        ..Dress::new(own.unwrap_or_else(|| sign(look, volume.icon(), here)))
     }
 }
 
@@ -296,9 +304,19 @@ fn out<'a>(look: &'a Look, address: &str, does: String) -> IconButton<'a> {
     IconButton::new(look, format!("out/{address}"), &icons::EJECT, does).size(24.0)
 }
 
+/// The sign of a place everyone has, or of a folder gone to lately: in the manner of Windows with
+/// colours that stay when one is `here`.
+fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
+    let own = match goal {
+        Goal::Path(path) => app.place_sign(path, icon, SIGN),
+        _ => None,
+    };
+    own.unwrap_or_else(|| sign(&app.look, icon, here))
+}
+
 /// The sign of a row, lit when one is `here`.
 fn sign(look: &Look, icon: &'static Icon, here: bool) -> El {
-    rune::icon(icon, 16.0).color(ink(look, here))
+    rune::icon(icon, SIGN).color(ink(look, here))
 }
 
 fn ink(look: &Look, here: bool) -> Color {

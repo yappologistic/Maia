@@ -3,6 +3,7 @@
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_ui::{FileSign, icons};
+use rune::Icon;
 
 macro_rules! signs {
     ($($name:ident = $icon:ident, $light:literal, $dark:literal;)*) => {
@@ -28,6 +29,17 @@ signs! {
     OTHER = FILE, 0x6d7280, 0xa3a9b6;
 }
 
+/// The colours of the places whose files are of all kinds.
+const HOME: [u32; 2] = [0xb0561a, 0xf0a878];
+const DESKTOP: [u32; 2] = [0x1a73a8, 0x74c0ee];
+const DOWNLOADS: [u32; 2] = [0x127a72, 0x5ec8bc];
+/// Those of what is of one kind are nearly those of its files, and a little stronger: they are seen
+/// on what is behind the window too.
+const DOCUMENTS: [u32; 2] = [0x2f6bd8, 0x8fb8fa];
+const VIDEOS: [u32; 2] = [0x8a4bd0, 0xc3a5f4];
+const MUSIC: [u32; 2] = [0xb03470, 0xf49cc2];
+const PICTURES: [u32; 2] = [0x1a7a4a, 0x62c894];
+
 /// The sign of a file of this kind. Folders are drawn as folders instead.
 pub fn of_kind(kind: Kind) -> &'static FileSign {
     match kind {
@@ -49,10 +61,69 @@ pub fn of_kind(kind: Kind) -> &'static FileSign {
     }
 }
 
+/// The colours of a place everyone has, by its sign: on a light ground and on a dark one. They go
+/// with those of the files that are kept there. None for what is no folder.
+pub fn of_place(icon: &Icon) -> Option<[u32; 2]> {
+    let hues = [
+        (&icons::HOUSE, HOME),
+        (&icons::APP_WINDOW, DESKTOP),
+        (&icons::DOWNLOAD, DOWNLOADS),
+        (&icons::FILE_TEXT, DOCUMENTS),
+        (&icons::MUSIC, MUSIC),
+        (&icons::IMAGE, PICTURES),
+        (&icons::FILM, VIDEOS),
+    ];
+    let mut known = hues
+        .into_iter()
+        .filter(|(known, _)| known.name == icon.name);
+    known.next().map(|(_, hue)| hue)
+}
+
 /// The end of a file's name as a large sign has room for it.
 pub fn word(item: &Item<'_>) -> Option<String> {
     let extension = std::str::from_utf8(item.extension()).ok()?;
     (1..=5)
         .contains(&extension.chars().count())
         .then(|| extension.to_uppercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_theme::{Behind, OF_WINDOWS, contrast};
+    use rune::Color;
+
+    use super::*;
+
+    #[test]
+    fn the_colours_of_places_can_be_seen_on_the_window_and_on_mica() {
+        let places = [
+            &icons::HOUSE,
+            &icons::APP_WINDOW,
+            &icons::DOWNLOAD,
+            &icons::FILE_TEXT,
+            &icons::MUSIC,
+            &icons::IMAGE,
+            &icons::FILM,
+        ];
+        for (id, ends) in [
+            (OF_WINDOWS.0, [0xb0b0b0, 0xffffff]),
+            (OF_WINDOWS.1, [0x000000, 0x505050]),
+        ] {
+            let c = maia_theme::by_id(id).over(Behind::Material, 0.0);
+            for icon in places {
+                let color = c.either(of_place(icon).unwrap());
+                for behind in ends {
+                    let ground = Color::srgb(behind).mix(c.ground.alpha(1.0), c.ground.a);
+                    // The place one is at has a ground of its own.
+                    let chosen = ground.mix(c.hover.alpha(1.0), c.hover.a);
+                    for ground in [ground, chosen, c.sheet] {
+                        let seen = contrast(color, ground);
+                        assert!(seen >= 3.0, "{id} {} {seen:.2}", icon.name);
+                    }
+                }
+            }
+        }
+        // The trash and the computer are no folders of a person.
+        assert!(of_place(&icons::TRASH_2).is_none() && of_place(&icons::MONITOR).is_none());
+    }
 }

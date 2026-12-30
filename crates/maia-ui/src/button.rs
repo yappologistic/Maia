@@ -21,6 +21,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// That of a button at the foot of a dialog which is no more than a way out: it has no ground,
+    /// but in the manner of Windows, where all of them are alike.
+    pub fn beside(look: &Look) -> Self {
+        if look.is_windows() {
+            Self::Quiet
+        } else {
+            Self::Plain
+        }
+    }
+
     fn paint(self, look: &Look) -> (Option<Color>, Color) {
         let c = &look.colors;
         match self {

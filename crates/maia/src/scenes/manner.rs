@@ -2,11 +2,12 @@
 //! up, and Maia's own letters stand in for those of the system.
 
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
+use maia_fs::kind::Kind;
 
 use super::Scene;
 use crate::app::App;
 use crate::manner;
-use crate::tab::Moment;
+use crate::tab::{Moment, Reach, Step};
 
 /// The usual accent of Windows, and one that is hard to write on.
 const BLUE: [f32; 3] = [0.0, 0.47, 0.83];
@@ -25,6 +26,25 @@ pub(super) const ALL: &[Scene] = &[
     ("windows-tabs-dark", |app| {
         put_on(app, Scheme::Dark, BLUE);
         tabs(app);
+    }),
+    // After the keyboard went on without what is chosen.
+    ("windows-keys", |app| {
+        light(app, "details");
+        app.input.by_keys = true;
+        app.tab_mut().step(Step::By(2), Reach::Keep);
+    }),
+    ("windows-keys-dark", |app| {
+        dark(app, "details");
+        app.input.by_keys = true;
+        app.tab_mut().step(Step::By(2), Reach::Keep);
+    }),
+    ("windows-facts", |app| {
+        put_on(app, Scheme::Light, BLUE);
+        facts(app, "Pictures", "Lake view.jpg");
+    }),
+    ("windows-facts-dark", |app| {
+        put_on(app, Scheme::Dark, BLUE);
+        facts(app, "Pictures", "Lake view.jpg");
     }),
     ("windows-split", |app| light(app, "split")),
     ("windows-split-dark", |app| dark(app, "split")),
@@ -110,6 +130,16 @@ fn tabs(app: &mut App) {
     for name in ["Pictures", "Music", "Downloads"] {
         app.new_tab(id, Moment::new(home.join(name)), name == "Music");
     }
+    app.settle();
+}
+
+/// The preview of the file `name` in the folder `folder`, with what is known about it.
+fn facts(app: &mut App, folder: &str, name: &str) {
+    super::go(app, folder);
+    app.saved.facts.insert(Kind::Picture, true);
+    let path = app.engines.around.folders.home.join(folder).join(name);
+    app.tab_mut().choose_path(&path);
+    app.panels.now_mut().inspector = true;
     app.settle();
 }
 

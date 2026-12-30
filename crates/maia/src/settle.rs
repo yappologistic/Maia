@@ -14,7 +14,7 @@ const WHILE: Duration = Duration::from_millis(5);
 /// What is waited for, and whether it is there.
 type Part = (&'static str, fn(&mut App) -> bool);
 
-const PARTS: [Part; 10] = [
+const PARTS: [Part; 11] = [
     ("the lists of tabs", |app| {
         let mut tabs = app.panels.iter().map(Panel::tab);
         !tabs.any(|tab| tab.is_busy() || tab.is_behind())
@@ -24,6 +24,8 @@ const PARTS: [Part; 10] = [
         app.engines.devices.is_known()
     }),
     ("small pictures", |app| app.engines.pictures.is_idle()),
+    // Folders are added up once it is known what they are on.
+    ("the kinds of drives", |app| app.engines.drives.is_idle()),
     ("the sizes of folders", |app| app.engines.totals.is_idle()),
     ("git", |app| !app.git.is_busy()),
     ("the pages", App::pages_rest),

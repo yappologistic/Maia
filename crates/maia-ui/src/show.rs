@@ -88,6 +88,11 @@ pub fn live_text(words: impl Into<String>, font: TextStyle, color: Color) -> El 
 
 /// A line between two regions, as wide as what it is in.
 pub fn hairline(look: &Look) -> El {
+    if look.is_windows() {
+        // As many whole dots thick wherever it falls: lines above each other that differ by one
+        // are seen to.
+        return rune::rule(look.hair(), look.colors.line).w_full();
+    }
     rune::el().w_full().h(look.hair()).fill(look.colors.line)
 }
 

@@ -38,6 +38,9 @@ pub struct Input {
     pub presses: Presses,
     /// Where the pointer was pressed, until a key is.
     pub pointed: Option<[f32; 2]>,
+    /// Whether the keyboard has moved through the window since the pointer was last pressed, or
+    /// was shown where it is.
+    pub by_keys: bool,
     /// Return that waits for an answer.
     pub early: Option<Early>,
     /// Letters typed over the list.

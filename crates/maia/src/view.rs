@@ -23,6 +23,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // it is not missed does so by a value of its own.
     cx.reduced_motion(true);
     cx.focus_ring(2.0, 1.0, look.ring());
+    if let Some(help) = look.help_look() {
+        cx.help_look(help);
+    }
     let size = cx.window_size();
     let frame = app.frame(size);
     let ground = app.ground(cx.window_backdrop(), &app.engines.bell.wake());

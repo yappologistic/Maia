@@ -14,15 +14,24 @@ pub fn scrim(look: &Look, key: impl Into<String>) -> El {
         .key(key.into())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .items_center()
-        .fill(look.colors.shade)
+        .fill(look.smoke())
 }
 
 /// From the top of the window to whatever opens over it, as a share of its height, and at most.
 const ABOVE: f32 = 0.1;
 const ABOVE_MOST: f32 = 104.0;
 
+/// The room at the edges of a dialog in the manner of Windows, as it is seen.
+const ROOM: f32 = 24.0;
 /// The least width of a button in a foot, in the manner of Windows.
 const BUTTON: f32 = 88.0;
+/// A dialog of Windows up to this wide has buttons that share its foot: in a wider one they would
+/// be too long.
+const SHARED: f32 = 540.0;
+/// As many buttons share it. More are only as wide as they have to be.
+const SHARING: usize = 3;
+/// About as wide as a letter of what a button says.
+const LETTER: f32 = 7.5;
 
 /// The most a dialog takes for a list, however long that is.
 const LONG: f32 = 600.0;
@@ -189,7 +198,7 @@ impl<'a> Dialog<'a> {
         let title = rune::col()
             .grow(1.0)
             .min_w(0.0)
-            .gap(if look.is_windows() { 10.0 } else { 1.0 })
+            .gap(if look.is_windows() { 8.0 } else { 1.0 })
             .child(name.role("heading"))
             .children(about);
         let shut = IconButton::new(look, format!("{}/close", self.key), &icons::X, "Close")
@@ -205,17 +214,30 @@ impl<'a> Dialog<'a> {
                 sign
             }
         });
-        let head = head
-            .w_full()
-            .pl(20.0)
-            .pr(12.0)
-            .pt(14.0)
-            .pb(if self.body.is_empty() { 16.0 } else { 10.0 })
-            .gap(10.0)
-            .children(sign)
-            .child(title)
-            .children(self.head)
-            .child(shut);
+        let is_roomy = look.is_windows() && !paged && !self.flush;
+        let empty = self.body.is_empty();
+        let head = if is_roomy {
+            // The button at the corner is as far from both edges, and gives the title no room.
+            let room = look.seen(ROOM);
+            let shut = shut.mt(-look.seen(8.0)).mr(-look.seen(8.0));
+            head.px(room)
+                .pt(room)
+                .pb(if empty { room } else { look.seen(12.0) })
+                .children(sign)
+                .child(title)
+                .children(self.head)
+                .child(shut)
+        } else {
+            head.pl(20.0)
+                .pr(12.0)
+                .pt(14.0)
+                .pb(if empty { 16.0 } else { 10.0 })
+                .children(sign)
+                .child(title)
+                .children(self.head)
+                .child(shut)
+        };
+        let head = head.w_full().gap(10.0);
         let mut panel = rune::col()
             .key(self.key.clone())
             .w(self.width)
@@ -225,8 +247,8 @@ impl<'a> Dialog<'a> {
                 dismiss(state, tx);
             })
             .child(head)
-            .children(body(self.body, self.flush))
-            .children(foot(look, self.foot));
+            .children(body(look, self.body, self.flush))
+            .children(foot(look, self.foot, self.width, self.flush));
         panel = match self.height {
             Some(height) => panel.h(height),
             None if self.flush => panel.max_h(LONG),
@@ -243,17 +265,22 @@ impl<'a> Dialog<'a> {
 
 /// What is between the head and the foot. It goes to the edges when it is `flush`, and has room
 /// around it and moves under the pointer's wheel otherwise.
-fn body(parts: Vec<El>, flush: bool) -> Option<El> {
+fn body(look: &Look, parts: Vec<El>, flush: bool) -> Option<El> {
     let body = rune::col().w_full().shrink().min_h(0.0);
     if flush {
         return Some(body.grow(1.0).children(parts));
     }
+    let [beside, below] = if look.is_windows() {
+        [look.seen(ROOM); 2]
+    } else {
+        [20.0, 16.0]
+    };
     let inside = rune::col()
         .w_full()
-        .px(20.0)
+        .px(beside)
         // Room for the ring around a field that has the keyboard.
         .pt(2.0)
-        .pb(16.0)
+        .pb(below)
         .gap(12.0);
     (!parts.is_empty()).then(|| {
         body.scroll(ScrollSpec::default())
@@ -262,33 +289,146 @@ fn body(parts: Vec<El>, flush: bool) -> Option<El> {
 }
 
 /// The buttons at the end, under a line.
-fn foot(look: &Look, buttons: Vec<El>) -> Option<El> {
-    let row = rune::row()
-        .w_full()
-        .flex_wrap()
-        .px(16.0)
-        .py(12.0)
-        .gap(8.0)
-        .items_center()
-        .justify_end();
-    (!buttons.is_empty()).then(|| {
-        // In the manner of Windows the buttons are about as wide as each other, on a ground of
-        // their own.
-        let row = if look.is_windows() {
-            let round = look.corner(style::SHEET);
-            let buttons = buttons.into_iter().map(|part| {
-                // Every button has a label. What parts them has none, nor have words beside them.
-                match part.label_ref() {
-                    Some(_) => part.min_w(BUTTON),
-                    None => part,
-                }
-            });
-            row.children(buttons)
-                .fill(look.colors.desk)
-                .corners([0.0, 0.0, round, round])
-        } else {
-            row.children(buttons)
+fn foot(look: &Look, buttons: Vec<El>, wide: f32, flush: bool) -> Option<El> {
+    if buttons.is_empty() {
+        return None;
+    }
+    let row = rune::row().w_full().gap(8.0).items_center();
+    let row = if look.is_windows() {
+        // Below what goes to the edges it does nearly so too.
+        let room = look.seen(if flush { 16.0 } else { ROOM });
+        windows_foot(look, row, buttons, [wide, room])
+    } else {
+        row.flex_wrap()
+            .px(16.0)
+            .py(12.0)
+            .justify_end()
+            .children(buttons)
+    };
+    Some(rune::col().w_full().child(hairline(look)).child(row))
+}
+
+/// `row` with `parts` in the manner of Windows, on a ground of their own: the main button first and
+/// the one that does nothing last. Where there is nothing but a few buttons they share the whole
+/// width, and one by itself has the right half of it. Else they are at the end.
+fn windows_foot(look: &Look, row: El, parts: Vec<El>, [wide, room]: [f32; 2]) -> El {
+    let round = look.corner(style::SHEET);
+    let row = row
+        .fill(look.colors.desk)
+        .corners([0.0, 0.0, round, round])
+        .px(room);
+    // Every button has a label. What only parts them has none, and holds nothing.
+    let is_button = |part: &El| part.label_ref().is_some();
+    let is_gap = |part: &El| !is_button(part) && part.text.is_none() && part.children.is_empty();
+    let count = parts.iter().filter(|part| is_button(part)).count();
+    let share = (wide - 2.0 * room) / count.max(2) as f32 - 8.0;
+    let has_room = |part: &El| {
+        let letters = part.label_ref().map_or(0, |label| label.chars().count());
+        letters as f32 * LETTER + 24.0 <= share
+    };
+    let is_shared = wide <= SHARED
+        && count <= SHARING
+        && parts
+            .iter()
+            .all(|part| is_gap(part) || is_button(part) && has_room(part));
+    if is_shared {
+        let buttons = parts.into_iter().filter(is_button).collect();
+        let half = (count == 1).then(rune::spacer);
+        let buttons = main_first(buttons).into_iter();
+        let buttons = buttons.map(|part| part.w(0.0).grow(1.0));
+        return row.py(room).children(half).children(buttons);
+    }
+    let mut before = parts;
+    let last = before.iter().rposition(|part| !is_button(part));
+    let buttons = main_first(before.split_off(last.map_or(0, |last| last + 1)));
+    let buttons = buttons.into_iter().map(|part| part.min_w(BUTTON));
+    row.flex_wrap()
+        .py(look.seen(16.0))
+        .justify_end()
+        .children(before)
+        .children(buttons)
+}
+
+/// `buttons`, whose last is the main one, in the order of Windows.
+fn main_first(mut buttons: Vec<El>) -> Vec<El> {
+    buttons.reverse();
+    buttons.sort_by_key(|part| matches!(part.label_ref(), Some("Cancel" | "Close" | "Back")));
+    buttons
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shape::Style;
+
+    fn look(style: Style) -> Look {
+        Look {
+            style,
+            ..Look::new(maia_theme::by_id("Day").colors())
+        }
+    }
+
+    fn button(name: &str) -> El {
+        rune::row().role("button").label(name)
+    }
+
+    /// What the buttons of a foot say, from the left; nothing for what is none.
+    fn said(foot: &El) -> Vec<Option<&str>> {
+        foot.children.iter().map(El::label_ref).collect()
+    }
+
+    fn laid(style: Style, parts: Vec<El>, wide: f32) -> El {
+        let mut foot = foot(&look(style), parts, wide, false).expect("there are buttons");
+        foot.children.pop().expect("they are in a row")
+    }
+
+    #[test]
+    fn the_main_button_is_first_on_windows_and_the_way_out_last() {
+        let parts = || vec![button("Cancel"), button("Don't Save"), button("Save")];
+        let names = |style| {
+            let row = laid(style, parts(), 440.0);
+            said(&row)
+                .into_iter()
+                .flatten()
+                .map(str::to_owned)
+                .collect()
         };
-        rune::col().w_full().child(hairline(look)).child(row)
-    })
+        let own: Vec<String> = names(Style::Own);
+        assert_eq!(own, ["Cancel", "Don't Save", "Save"]);
+        let windows: Vec<String> = names(Style::Windows);
+        assert_eq!(windows, ["Save", "Don't Save", "Cancel"]);
+    }
+
+    #[test]
+    fn one_button_has_the_half_at_the_right_and_nothing_is_lost_beside_words() {
+        let alone = laid(Style::Windows, vec![button("Close")], 440.0);
+        assert_eq!(said(&alone), [None, Some("Close")]);
+        let words = rune::text("3 of 4");
+        let beside = laid(
+            Style::Windows,
+            vec![words, button("Cancel"), button("Go")],
+            440.0,
+        );
+        assert_eq!(said(&beside), [None, Some("Go"), Some("Cancel")]);
+        let many = ["a", "b", "c", "d"].map(button).to_vec();
+        assert_eq!(laid(Style::Windows, many, 440.0).children.len(), 4);
+        // Too long to share the width, they are as wide as what they say.
+        let long = vec![button("Cancel"), button("Quit Without Saving Anything")];
+        let long = laid(Style::Windows, long, 300.0);
+        assert_eq!(
+            said(&long),
+            [Some("Quit Without Saving Anything"), Some("Cancel")]
+        );
+    }
+
+    #[test]
+    fn the_smoke_of_windows_is_as_light_in_the_dark() {
+        for dark in ["Day", "Night"] {
+            let colors = maia_theme::by_id(dark).colors();
+            let mut look = Look::new(colors);
+            assert_eq!(look.smoke(), colors.shade);
+            look.style = Style::Windows;
+            assert_eq!(look.smoke(), Color::BLACK.alpha(0.3));
+        }
+    }
 }

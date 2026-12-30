@@ -5,17 +5,33 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use maia_base::say;
-use maia_ui::{key_caps, line, spinner, style};
-use rune::El;
+use maia_config::Command;
+use maia_ui::{IconButton, Look, icons, key_caps, line, spinner, style};
+use rune::{AlignContent, Color, El, Tx};
 
 use super::kinds;
 use crate::app::App;
 use crate::files;
+use crate::keys;
+use crate::list::Mode;
 use crate::panel::Panel;
+use crate::panels::Id;
 use crate::tab::Tab;
 
-/// A panel less wide than this has no room for more than words.
+/// A panel less wide than this has no room for more than words, or, beside a job, for how much is
+/// free on the drive.
 const NARROW: f32 = 420.0;
+
+/// Points it needs for the two ways to look at a list to be there beside the jobs, with something
+/// left for the words and the branch.
+const BESIDE_JOBS: f32 = 560.0;
+
+/// What is left for the words on the left before the name of the branch gives way.
+const WORDS: f32 = 48.0;
+
+/// Words of fewer letters, as "Empty" or none while a folder is read, are no wider than that. They
+/// keep the width they have, so what follows them stays beside them.
+const FEW: usize = 10;
 
 /// Folders whose sizes are added up for the foot, which is written anew with every picture.
 const MANY: usize = 200;
@@ -32,18 +48,26 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         listed(app, tab)
     };
     let busy = tab.is_busy().then(|| spinner(look, 12.0, c.quiet));
-    let room = app
-        .room_at(&tab.path)
-        .filter(|_| tab.is_real())
-        .map(|[_, free]| {
-            let free = line(format!("{} free", say::size(free)), style::META, c.quiet);
-            // In a row of its own it keeps its width: the words on the left give way.
-            rune::row().child(free)
-        });
     // All jobs are told at the corner of the window.
     let corner = app.panels.tree.leaves().last() == Some(&panel.id);
     let jobs = corner.then(|| files::chip(app, wide < NARROW)).flatten();
-    let end = if jobs.is_some() { 8.0 } else { 16.0 };
+    let room = app
+        .room_at(&tab.path)
+        .filter(|_| tab.is_real() && (jobs.is_none() || wide >= NARROW))
+        .map(|[_, free]| {
+            let free = format!("{} free", say::size(free));
+            let free = line(free, style::META, c.quiet);
+            // In a row of its own it keeps its width: the words on the left give way.
+            rune::row().child(free)
+        });
+    let least = if jobs.is_some() { BESIDE_JOBS } else { NARROW };
+    let views = (look.is_windows() && wide >= least).then(|| views(app, panel));
+    let end = match (&jobs, &views) {
+        (Some(_), _) => 8.0,
+        // The last sign is below those at the end of the bars above.
+        (None, Some(_)) => 10.0,
+        (None, None) => 16.0,
+    };
     let waiting = (panel.id == app.panels.active())
         .then(|| waiting(app))
         .flatten();
@@ -58,15 +82,92 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .items_center()
         .role("status")
         .children(ring)
-        .child(
-            waiting.unwrap_or_else(|| line(left, style::META, ink).truncate().shrink().min_w(0.0)),
-        )
+        .child(waiting.unwrap_or_else(|| said(look, panel.id, left, ink)))
         .children(busy)
         .child(rune::el().grow(1.0))
         .children(crate::git::foot_branch(app, panel, wide))
         .children(crate::git::foot_changes(app, panel, wide))
         .children(room)
+        .children(views)
         .children(jobs)
+}
+
+/// What is between two things that are said in one line.
+const BETWEEN: &str = " · ";
+
+/// How high a line of words is there.
+const HIGH: f32 = 20.0;
+
+/// The `words` on the left of the foot of the panel `id`. In the manner of Windows short lines part
+/// them, not dots, and one that has no room is left out whole: it goes on to a line below, which is
+/// not seen. So only the first is ever cut.
+fn said(look: &Look, id: Id, words: String, ink: Color) -> El {
+    let part = |words: String| line(words, style::META, ink).truncate().shrink();
+    let is_short = words.chars().count() < FEW;
+    let least = |el: El| {
+        if is_short {
+            el.shrink_by(0.0)
+        } else {
+            el.shrink().min_w(WORDS)
+        }
+    };
+    if !look.is_windows() {
+        return least(part(words));
+    }
+    let parts = words.split(BETWEEN).enumerate().map(|(at, words)| {
+        rune::row()
+            .h(HIGH)
+            .shrink()
+            .min_w(0.0)
+            .gap(8.0)
+            .items_center()
+            .children((at > 0).then(|| short_line(look)))
+            .child(part(words.to_owned()).min_w(0.0))
+    });
+    least(rune::row())
+        .key(format!("said/{id}"))
+        .h(HIGH)
+        .gap(8.0)
+        .flex_wrap()
+        .align_content(AlignContent::Start)
+        .clip_rounded(0.0)
+        .children(parts)
+}
+
+fn short_line(look: &Look) -> El {
+    let line = rune::el().size(look.hair(), look.seen(12.0));
+    line.fill(look.colors.line).a11y_hidden()
+}
+
+/// Two small buttons for the two ways to look at a list that are changed between most, of which
+/// the one that holds is lit.
+fn views(app: &App, panel: &Panel) -> El {
+    let (look, id, mode) = (&app.look, panel.id, panel.tab().mode());
+    let all = [
+        (Command::ViewDetails, &icons::LIST, mode == Mode::Details),
+        (
+            Command::ViewLarge,
+            &icons::LAYOUT_GRID,
+            matches!(mode, Mode::Tiles(_)),
+        ),
+    ];
+    let buttons = all.map(|(command, icon, is_on)| {
+        let about = command.info();
+        IconButton::new(look, format!("{id}/foot/{}", about.id), icon, about.title)
+            .keys(keys::caps(&app.keymap, command))
+            .size(24.0)
+            .on(is_on)
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.panels.focus(id);
+                app.run(command, tx);
+            })
+            .el()
+    });
+    rune::row()
+        .ml(4.0)
+        .gap(2.0)
+        .items_center()
+        .children(buttons)
 }
 
 /// The keys pressed so far of a command that has several, which stand here until the next.
@@ -117,7 +218,7 @@ fn chosen(app: &App, tab: &Tab) -> String {
         .as_ref()
         .map(|all| all.iter().filter(|path| !within(path)));
     if let Some(size) = taken(app, size, tops) {
-        words.push_str(" · ");
+        words.push_str(BETWEEN);
         words.push_str(&size);
     }
     words
@@ -184,7 +285,7 @@ fn listed(app: &App, tab: &Tab) -> String {
         words = format!("{words} of the first {most} items");
     }
     let mut add = |more: String| {
-        words.push_str(" · ");
+        words.push_str(BETWEEN);
         words.push_str(&more);
     };
     let folders = folders(tab);

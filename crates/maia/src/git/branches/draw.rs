@@ -264,6 +264,11 @@ impl BranchMenu {
             .gap(2.0)
             .items_center();
         if let Some(question) = self.question(look) {
+            let foot = if look.is_windows() {
+                foot.gap(8.0)
+            } else {
+                foot
+            };
             return foot.padding(12.0).children(question);
         }
         let to = |key: &str, name: &str, icon, command| {

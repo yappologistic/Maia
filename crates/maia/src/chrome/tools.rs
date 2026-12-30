@@ -6,7 +6,7 @@ use maia_ui::{IconButton, TextField, icons};
 use rune::{El, Icon, Tx};
 
 use super::commands::{has_commands, tools_high};
-use super::path::{crumbs, least};
+use super::path::{crumbs, least_with_box};
 use crate::app::App;
 use crate::find::{filter_buttons, filter_note, filter_spans};
 use crate::frame::Rect;
@@ -25,7 +25,7 @@ const ENDS: f32 = 240.0;
 /// A bar narrower than this has the filter or the way back, and not both.
 const NARROW: f32 = 520.0;
 /// One narrower than this leaves out what the menu and the keys have as well.
-const TIGHT: f32 = 380.0;
+pub(super) const TIGHT: f32 = 380.0;
 /// One narrower than this has only the way back, the filter and the menu beside the path.
 pub const TINY: f32 = 280.0;
 /// A button with the gap after it, what the bar has besides its buttons, filter and path, and
@@ -33,6 +33,8 @@ pub const TINY: f32 = 280.0;
 const BUTTON: f32 = 30.0;
 const EDGES: f32 = 28.0;
 const AROUND: f32 = 10.0;
+/// What is left over of that, which the box around a path takes too.
+const LEFT_OVER: f32 = 4.0;
 
 /// What a bar has room for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,26 +43,44 @@ struct Fit {
     path: Option<f32>,
     forward: bool,
     up: bool,
+    refresh: bool,
     /// The filter as wide as this. With none it is a button.
     filter: Option<f32>,
     view: bool,
     beside: bool,
 }
 
+/// What a bar is asked to have. A page shows no list to filter, to look at in another way or to
+/// preview, and a bar has the buttons for the last two only where nothing else has them.
+#[derive(Clone, Copy, Debug)]
+struct Asks {
+    is_list: bool,
+    /// The filter is in use.
+    filters: bool,
+    view: bool,
+    beside: bool,
+    refresh: bool,
+    /// The filter is as wide at rest as in use, so that the box beside it does not move, unless
+    /// the path needs that room.
+    steady: bool,
+}
+
 impl Fit {
-    /// The parts of a bar that is `wide`, whose path wants `least` for its last folder. A page
-    /// shows no list to filter, to look at in another way or to preview, and the list has the
-    /// button for the second of these only where nothing else has it.
-    fn new(wide: f32, least: f32, [is_list, has_view]: [bool; 2], filters: bool) -> Self {
+    /// The parts of a bar that is `wide`, whose path wants `least` for its last folder.
+    fn new(wide: f32, least: f32, asks: Asks) -> Self {
+        let Asks {
+            is_list, filters, ..
+        } = asks;
         let (is_narrow, is_roomy) = (wide < NARROW, wide >= TIGHT);
         let is_tiny = wide < TINY;
         let mut fit = Self {
             path: None,
             forward: is_roomy,
             up: !is_tiny,
+            refresh: false,
             filter: None,
-            view: has_view && !is_tiny,
-            beside: is_list && is_roomy,
+            view: asks.view && !is_tiny,
+            beside: asks.beside && is_roomy,
         };
         if is_list && filters && is_narrow {
             // Nobody types and goes back at once.
@@ -72,10 +92,11 @@ impl Fit {
         let ways = fit.taken() + BUTTON + AROUND;
         let has_room = !is_narrow && wide - ways - FILTER >= least;
         if is_list && (filters || has_room) {
-            fit.filter = Some(if filters && wide > 700.0 {
-                USED
-            } else {
-                FILTER
+            let steady = asks.steady && (filters || wide - ways - ENDS >= least);
+            fit.filter = Some(match (wide > 700.0, steady, filters) {
+                (true, true, _) => ENDS,
+                (true, false, true) => USED,
+                _ => FILTER,
             });
         }
         let filter = match fit.filter {
@@ -83,14 +104,20 @@ impl Fit {
             None if is_list => BUTTON,
             None => 0.0,
         };
-        let left = wide - ways - filter;
+        let mut left = wide - ways - filter;
+        // It is the first to go where there is little room.
+        let is_folded = is_list && fit.filter.is_none();
+        if asks.refresh && !is_narrow && !is_folded && left - BUTTON >= least {
+            fit.refresh = true;
+            left -= BUTTON;
+        }
         fit.path = Some(left.max(80.0));
         fit
     }
 
     /// What the menu and those buttons take that may be left out.
     fn taken(&self) -> f32 {
-        let shown = [self.forward, self.up, self.view, self.beside];
+        let shown = [self.forward, self.up, self.refresh, self.view, self.beside];
         let shown = shown.into_iter().filter(|is| *is);
         shown.fold(EDGES + BUTTON, |sum, _| sum + BUTTON)
     }
@@ -101,23 +128,29 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
-    // The command bar has the button of the views, too.
-    let has_view = is_list && !has_commands(app, panel, rect);
-    let fit = Fit::new(rect.w, least(app, panel), [is_list, has_view], filters);
+    // What concerns the view is in the command bar where that is there.
+    let is_view_here = is_list && !has_commands(app, panel, rect);
+    let asks = Asks {
+        is_list,
+        filters,
+        view: is_view_here,
+        beside: is_view_here,
+        refresh: look.is_windows(),
+        steady: look.is_windows(),
+    };
+    // Loose words end where they end, but the end of a box is seen.
+    let spare = if look.is_windows() { LEFT_OVER } else { 0.0 };
+    let fit = Fit::new(rect.w, least_with_box(app, panel) - spare, asks);
     let way = |command: Command, icon: &'static Icon| way(app, id, command, icon);
     let forward = || way(Command::Forward, &icons::ARROW_RIGHT);
     let up = || way(Command::Up, &icons::ARROW_UP);
+    let refresh = || bar_button(app, id, Command::Refresh, &icons::REFRESH_CW).el();
     let filter = is_list.then(|| {
         fit.filter.map_or_else(
             || bar_button(app, id, Command::FocusFilter, &icons::LIST_FILTER).el(),
             |wide| filter(app, panel, wide, filters),
         )
     });
-    let beside = || {
-        bar_button(app, id, Command::ToggleInspector, &icons::PANEL_RIGHT)
-            .on(panel.inspector)
-            .el()
-    };
     let key = format!("{id}/more");
     let is_open = says_open(app, &key);
     let more = IconButton::new(look, key, &icons::ELLIPSIS, "Menu")
@@ -136,20 +169,29 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .children(fit.path.map(|_| way(Command::Back, &icons::ARROW_LEFT)))
         .children(fit.forward.then(forward))
         .children(fit.up.then(up))
+        .children(fit.refresh.then(refresh))
         .children(
             fit.path
-                .map(|room| rune::row().mx(4.0).child(crumbs(app, panel, room))),
+                .map(|room| rune::row().mx(4.0).child(crumbs(app, panel, room + spare))),
         )
         .child(rune::el().grow(1.0))
         .children(filter.map(|filter| filter.mr(6.0)))
         .children(fit.view.then(|| view_button(app, panel)))
-        .children(fit.beside.then(beside))
+        .children(fit.beside.then(|| beside_button(app, panel)))
         .child(more)
         .children(filter_note(app, panel).filter(|_| is_list))
 }
 
 fn is_filtered(tab: &Tab) -> bool {
     !tab.filter.text.is_empty() || tab.searches_contents()
+}
+
+/// The button for the preview beside the list of `panel`.
+pub(super) fn beside_button(app: &App, panel: &Panel) -> El {
+    let command = Command::ToggleInspector;
+    bar_button(app, panel.id, command, &icons::PANEL_RIGHT)
+        .on(panel.inspector)
+        .el()
 }
 
 /// The button that shows how the list of `panel` is drawn and opens the menu of its views.
@@ -290,33 +332,90 @@ mod tests {
         fit.taken() + back + fit.path.unwrap_or_default() + fit.filter.unwrap_or(filter)
     }
 
+    /// A bar over a list, which has the buttons for the view or leaves them to another.
+    fn asks(view: bool, filters: bool) -> Asks {
+        Asks {
+            is_list: true,
+            filters,
+            view,
+            beside: view,
+            refresh: false,
+            steady: false,
+        }
+    }
+
+    #[test]
+    fn a_box_stays_as_it_is_when_the_filter_beside_it_is_used() {
+        for wide in [720.0, 900.0, 1400.0] {
+            let [rest, used] = [false, true].map(|filters| {
+                let asks = Asks {
+                    steady: true,
+                    refresh: true,
+                    ..asks(false, filters)
+                };
+                Fit::new(wide, 130.0, asks)
+            });
+            assert_eq!(rest, used, "{wide}");
+            assert!(rest.filter.is_some_and(|wide| wide >= ENDS));
+        }
+    }
+
+    #[test]
+    fn refresh_is_the_first_to_go_and_takes_no_room_that_the_path_needs() {
+        let with = |wide: f32, least: f32, filters: bool| {
+            let asks = Asks {
+                refresh: true,
+                ..asks(false, filters)
+            };
+            Fit::new(wide, least, asks)
+        };
+        let wide = with(900.0, 130.0, false);
+        assert!(wide.refresh && wide.forward && wide.up && wide.filter.is_some());
+        for (wide, least) in [(500.0, 130.0), (600.0, 260.0), (900.0, 640.0)] {
+            let fit = with(wide, least, false);
+            assert!(!fit.refresh && fit.up, "{wide}: {fit:?}");
+        }
+        for wide in (240..1200).step_by(10) {
+            let wide = f32::from(u16::try_from(wide).unwrap());
+            let fit = with(wide, 220.0, false);
+            assert!(!fit.refresh || fit.path.unwrap() >= 220.0, "{fit:?}");
+        }
+    }
+
     #[test]
     fn all_that_is_on_a_bar_fits_in_it() {
         for wide in (240..1600).step_by(20) {
             let wide = f32::from(u16::try_from(wide).unwrap());
-            for (is_list, has_view, filters) in [
-                (true, true, false),
-                (true, true, true),
-                (true, false, false),
-                (true, false, true),
-                (false, false, false),
+            for asks in [
+                asks(true, false),
+                asks(true, true),
+                asks(false, false),
+                asks(false, true),
+                Asks {
+                    is_list: false,
+                    ..asks(false, false)
+                },
             ] {
-                let fit = Fit::new(wide, 130.0, [is_list, has_view], filters);
-                assert!(total(fit, is_list) <= wide + 0.1, "{wide}: {fit:?}");
+                for refresh in [false, true] {
+                    let asks = Asks { refresh, ..asks };
+                    let fit = Fit::new(wide, 130.0, asks);
+                    assert!(total(fit, asks.is_list) <= wide + 0.1, "{wide}: {fit:?}");
+                    assert!(refresh || !fit.refresh);
+                }
             }
         }
     }
 
     #[test]
     fn a_narrow_bar_has_the_path_or_the_field() {
-        let fit = Fit::new(480.0, 130.0, [true; 2], false);
+        let fit = Fit::new(480.0, 130.0, asks(true, false));
         assert!(fit.path.is_some() && fit.filter.is_none() && fit.up);
-        let fit = Fit::new(480.0, 130.0, [true; 2], true);
+        let fit = Fit::new(480.0, 130.0, asks(true, true));
         assert!(fit.path.is_none() && fit.filter.is_some() && !fit.up);
         // The name of the folder is worth more than an empty field, and less than one in use.
-        let fit = Fit::new(600.0, 400.0, [true; 2], false);
+        let fit = Fit::new(600.0, 400.0, asks(true, false));
         assert!(fit.path.is_some() && fit.filter.is_none());
-        let fit = Fit::new(600.0, 400.0, [true; 2], true);
+        let fit = Fit::new(600.0, 400.0, asks(true, true));
         assert!(fit.path.is_some() && fit.filter == Some(FILTER));
     }
 
@@ -324,7 +423,11 @@ mod tests {
     fn a_button_that_is_elsewhere_leaves_its_room_to_the_path() {
         for wide in [480.0, 700.0, 1200.0] {
             let [with, without] = [true, false].map(|has_view| {
-                let fit = Fit::new(wide, 130.0, [true, has_view], false);
+                let asks = Asks {
+                    view: has_view,
+                    ..asks(true, false)
+                };
+                let fit = Fit::new(wide, 130.0, asks);
                 assert_eq!(fit.view, has_view);
                 fit.path.unwrap() + fit.filter.unwrap_or(BUTTON)
             });
