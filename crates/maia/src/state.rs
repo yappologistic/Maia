@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use rune::TextEdit;
 
@@ -38,6 +39,8 @@ pub struct Input {
     pub presses: Presses,
     /// Where the pointer was pressed, until a key is.
     pub pointed: Option<[f32; 2]>,
+    /// When the button for a second panel was last pressed.
+    pub split: Option<Instant>,
     /// Whether the keyboard has moved through the window since the pointer was last pressed, or
     /// was shown where it is.
     pub by_keys: bool,

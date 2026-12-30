@@ -18,6 +18,7 @@ const SIGNS: &[(&str, &Icon)] = &[
     ("Fonts of Windows", &icons::TYPE),
     ("Size of everything", &icons::ZOOM_IN),
     ("Spacing", &icons::GROUP),
+    ("Button for a second panel", &icons::COLUMNS_2),
     ("Round corners", &icons::SQUARE),
     ("Button outlines", &icons::LAYOUT_DASHBOARD),
     ("Striped rows", &icons::LIST),

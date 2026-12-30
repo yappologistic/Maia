@@ -125,6 +125,19 @@ const OWN: &[Scene] = &[
         app.settle();
         app.set_zoom(STOPS[3]);
     }),
+    ("split-button", |app| {
+        app.settings.split_button = true;
+        go(app, "Documents");
+    }),
+    ("split-button-dark", |app| {
+        app.settings.split_button = true;
+        app.desktop_is(true);
+        go(app, "Documents");
+        let id = app.panels.active();
+        let home = app.engines.around.folders.home.clone();
+        app.split(id, Moment::new(home.join("Pictures")), Edge::Right);
+        app.settle();
+    }),
     ("flat", |app| {
         go(app, "Projects");
         let (rules, shop) = (app.rules.clone(), app.engines.shop.clone());

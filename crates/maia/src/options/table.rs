@@ -387,6 +387,7 @@ pub static ALL: &[Opt] = &[
     own_look(opt(Part::Look, "Text", "Fonts of Windows", "Segoe UI for words and Cascadia Mono for code, where no other font is named.", "segoe system typeface", switch!(system_fonts))),
     opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow together.", "font zoom scale", number!(font_size, [9.0, 24.0], 0.5, points, true)),
     opt(Part::Look, "Layout", "Spacing", "From compact to roomy.", "density", number!(spacing, [0.8, 1.6], 0.05, share)),
+    opt(Part::Look, "Layout", "Button for a second panel", "Beside the menu of the panel. It splits the window, and closes the second panel again.", "split right dual pane columns two", switch!(split_button)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),
     opt(Part::Look, "Layout", "Button outlines", "Buttons show their edges before they are pointed at.", "rectangular window", switch!(rect_buttons)),
     opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", switch!(alt_rows)),
