@@ -34,7 +34,7 @@ pub struct Over {
 pub struct Input {
     /// The keys pressed of one that takes several.
     pub pressed: Pressed,
-    /// The tags of Click By Letters while they are shown, and what is pressed by them.
+    /// The tags of Click by Letters while they are shown, and what is pressed by them.
     pub hints: Option<Hints>,
     pub presses: Presses,
     /// Where the pointer was pressed, until a key is.

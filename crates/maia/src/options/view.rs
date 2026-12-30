@@ -441,6 +441,12 @@ fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
 fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
     let (look, settings) = (&app.look, &app.settings);
     let live = opt.is_live(settings);
+    // One that waits for another says for which.
+    let waits = (!live).then(|| opt.waits_for()).flatten();
+    let waits = waits.map(|of| {
+        let of = format!("Depends on “{}”", of.title);
+        words(of, style::META, look.colors.quiet)
+    });
     let is_changed = live && !opt.is_usual(settings);
     let typed = Typed::new(&it.find.text);
     let text = rune::col()
@@ -448,7 +454,8 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
         .min_w(0.0)
         .shrink()
         .child(titled(&app.look, &typed, at, opt, is_changed))
-        .children(explained(it, app, opt));
+        .children(explained(it, app, opt))
+        .children(waits);
     let stacks = room < STACKED
         && !matches!(
             opt.deed,

@@ -15,6 +15,7 @@ use super::hints::{conditions, mistake, read};
 use super::rows;
 use crate::app::App;
 use crate::dialog::{Dialog, News};
+use crate::palette::sign;
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::popup::Lines;
@@ -134,8 +135,8 @@ impl Edit {
         let wrong = wrong.map(|wrong| words(wrong, style::META, c.danger).role("alert"));
         rune::col()
             .w_full()
-            .gap(5.0)
-            .child(maia_ui::line(label, style::HEAD, c.quiet))
+            .gap(6.0)
+            .child(maia_ui::line(label, look.label(), c.ink))
             .child(field)
             .children(wrong)
     }
@@ -420,9 +421,12 @@ fn open_lines(id: u64) -> Lines {
         }
     };
     lines
-        .line(Item::act("Open").signed(&icons::EXTERNAL_LINK), open(false))
         .line(
-            Item::act("Open In New Tab").signed(&icons::PLUS),
+            Item::act("Open").signed(sign(Command::Activate)),
+            open(false),
+        )
+        .line(
+            Item::act("Open in New Tab").signed(&icons::PLUS),
             open(true),
         );
     lines

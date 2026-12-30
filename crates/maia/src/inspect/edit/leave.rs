@@ -6,6 +6,7 @@ use rune::{Cx, El, Tx};
 
 use super::Editing;
 use crate::app::App;
+use crate::ask::meant;
 use crate::dialog::Dialog;
 use crate::inspect::turn::Inspector;
 use crate::panels::Id;
@@ -66,23 +67,28 @@ impl Dialog for Question {
             Asks::Save(Doubt::Changed, _) => ("Load Again", "Save Over It"),
             Asks::Save(..) => ("Cancel", "Save Anyway"),
         };
-        let is_plain = matches!(self.asks, Asks::Leave);
+        // Each of the two loses something then: the newer file, or what was typed.
+        let loses = matches!(self.asks, Asks::Save(Doubt::Changed, _));
+        let has_way_back = matches!(self.asks, Asks::Leave) || loses;
         let button = |key: &str, label: &str, kind, says_yes: bool| {
             Button::new(look, key, label)
                 .kind(kind)
                 .on_press(move |app: &mut App, _: &mut Tx| app.answer_edit(says_yes))
                 .el()
         };
-        let back = self.can_return && is_plain;
+        let back = self.can_return && has_way_back;
         let back = back.then(|| {
-            Button::new(look, "edit/back", "Cancel")
-                .kind(Kind::beside(look))
+            let back = Button::new(look, "edit/back", "Cancel")
                 .on_press(|app: &mut App, _: &mut Tx| app.go_back_to_edit())
-                .el()
+                .el();
+            meant(back, loses)
         });
+        // Whether to save anyway is asked when the disk has answered, maybe while one types on.
+        let leaves = matches!(self.asks, Asks::Leave);
+        let kind = if loses { Kind::Danger } else { Kind::Main };
         let foot = back.into_iter().chain([
-            button("edit/no", no, Kind::Quiet, false),
-            button("edit/yes", yes, Kind::Main, true),
+            meant(button("edit/no", no, Kind::Quiet, false), !leaves && !loses),
+            meant(button("edit/yes", yes, kind, true), leaves),
         ]);
         Sheet::new(look, "edit", title)
             .icon(&icons::PENCIL)
@@ -108,7 +114,6 @@ impl Dialog for Quit {
             .alert()
             .foot([
                 Button::new(look, "quit/back", "Cancel")
-                    .kind(Kind::beside(look))
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
                     .el(),
                 Button::new(look, "quit/no", "Quit Without Saving")
@@ -124,7 +129,8 @@ impl Dialog for Quit {
                         app.close_dialog();
                         app.save_all_edits();
                     })
-                    .el(),
+                    .el()
+                    .autofocus(),
             ])
             .el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }

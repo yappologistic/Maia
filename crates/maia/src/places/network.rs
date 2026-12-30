@@ -138,7 +138,7 @@ impl App {
                 }
                 match opened.advice {
                     Some(advice) => self.notices.say(advice),
-                    None => self.notices.say(format!("Connected to {name}")),
+                    None => self.notices.done(format!("Connected to {name}")),
                 }
                 if self.waits(&to) {
                     self.land_at(&to, opened.folder);
@@ -186,7 +186,7 @@ impl App {
                 app.engines.devices.look_again();
                 let name = &place.name;
                 match result {
-                    Ok(()) => app.notices.say(format!("Disconnected {name}")),
+                    Ok(()) => app.notices.done(format!("Disconnected {name}")),
                     Err(why) => app
                         .notices
                         .complain(format!("Couldn’t disconnect {name}: {why}")),
@@ -219,7 +219,7 @@ impl App {
             let item = Item::act("Copy Address").signed(&icons::CLIPBOARD_COPY);
             lines.line(item, move |app, tx| {
                 tx.copy(address.clone());
-                app.notices.say("Copied");
+                app.notices.done("Copied");
             });
         }
     }

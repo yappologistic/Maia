@@ -2,7 +2,9 @@
 
 use maia_git::changed::ChangedFile;
 use maia_git::work::List;
-use maia_ui::{Button, IconButton, Kind, Look, check, chevron, empty, icons, line, spinner, style};
+use maia_ui::{
+    Button, IconButton, Kind, Look, check_in_line, chevron, empty, icons, line, spinner, style,
+};
 use rune::{El, ScrollSpec, Tx};
 
 use super::deeds::Deed;
@@ -219,7 +221,7 @@ fn tick(look: &Look, id: Id, (list, at): (List, usize), name: &str) -> El {
         .radius(look.corner(style::CONTROL))
         .role("checkbox")
         .checked(is_staged)
-        .child(check(look, is_staged, false));
+        .child(check_in_line(look, is_staged, false));
     let tick = look.told(tick, &format!("{verb} {name}"), &["Space".into()]);
     look.answers(tick, None)
         .on_press(move |app: &mut App| app.do_with_changes(id, Deed::Move(list, at)))

@@ -1,4 +1,4 @@
-//! Paste From Earlier: what was copied or cut before the last time, to be pasted again. It is
+//! Paste from Earlier: what was copied or cut before the last time, to be pasted again. It is
 //! remembered while the window is open and no longer.
 
 #[cfg(test)]
@@ -151,7 +151,7 @@ impl Finds for Earlier {
     }
 
     fn title(&self) -> Option<String> {
-        Some("Paste From Earlier".into())
+        Some("Paste from Earlier".into())
     }
 
     fn icon(&self) -> &'static Icon {

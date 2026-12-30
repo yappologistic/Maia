@@ -437,11 +437,12 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
     let c = &look.colors;
     let label = group.label.clone();
     let sign = chevron(!group.closed);
-    // In the manner of Windows its words begin where the signs of the items do.
+    // In the manner of Windows its words begin where the signs of the items do, and in Maia's own
+    // where their names do.
     let aside = if look.is_windows() {
         look.seen(boxes::ASIDE) - 13.0 - 6.0
     } else {
-        0.0
+        7.0
     };
     let fold = {
         let label = label.clone();

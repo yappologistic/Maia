@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 
 use rune::{Color, El, TextStyle};
 
+use crate::dots::Dots;
 use crate::look::Look;
 use crate::style;
 
@@ -214,16 +215,25 @@ impl Look {
         lit(el, Color::WHITE.alpha(0.08), Color::BLACK.alpha(below))
     }
 
+    /// The colour of the line around a panel and the tab that stands on it: that of a line on the
+    /// panel. The line itself lets light through, and would be one colour beside the panel, where
+    /// the window shines through, and another one at the tab.
+    pub fn edge(&self) -> Color {
+        maia_theme::seen(self.colors.line, self.colors.sheet)
+    }
+
     /// The soft line around a panel of the window, given by its left and top, its width and its
     /// height: it lies on the ground as a layer. A tab can lie over the line, since it is an
-    /// element of its own. Maia's own style has it for the strongest contrast alone.
-    pub fn layer_edge(&self, [x, y, w, h]: [f32; 4]) -> Option<El> {
+    /// element of its own. It touches the panel at every scale of the screen, whose `dots` these
+    /// are. Maia's own style has it for the strongest contrast alone.
+    pub fn layer_edge(&self, rect: [f32; 4], dots: Dots) -> Option<El> {
         (self.is_windows() || self.colors.strong).then(|| {
+            let [left, top, wide, high] = around(rect, dots);
             self.moves(rune::el())
-                .pin(Some(x - 1.0), Some(y - 1.0), None, None)
-                .size(w + 2.0, h + 2.0)
-                .radius(self.corner(style::SHEET) + 1.0)
-                .border(1.0, self.colors.line)
+                .pin(Some(left), Some(top), None, None)
+                .size(wide, high)
+                .radius(self.corner(style::SHEET) + dots.points(dots.line()))
+                .border(1.0, self.edge())
                 .inert()
                 .a11y_hidden()
         })
@@ -238,30 +248,30 @@ impl Look {
 
     /// `field`, a frame to type in. While the element `input` in it has the keyboard, it has a
     /// ring or, in the manner of Windows, a line in the accent below.
-    pub(crate) fn typing(&self, field: El, input: &str, wrong: bool) -> El {
+    pub(crate) fn typing(&self, field: El, input: &str, wrong: bool, ground: Color) -> El {
         let c = &self.colors;
         let own = |usual: Color| if wrong { c.danger } else { usual };
         let field = field.radius(self.corner(style::CONTROL));
         if !self.is_windows() {
             return field
-                .fill(c.field)
+                .fill(ground)
                 .border(1.0, own(c.line))
                 .focus_within_ring(2.0, -1.0, own(c.accent));
         }
         let below = own(self.field_foot());
-        // A ring as thick as the line is high fills it.
+        // A ring that is wide enough fills the line. It lies on the one that is there else, so
+        // it is not cut off where the border begins. Its ends stop where the corners turn up.
+        let corner = self.corner(style::CONTROL);
+        let end = corner * 0.5;
         let line = rune::el()
-            .pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .h(2.0)
+            .pin(Some(end), None, Some(end), Some(0.0))
+            .h(self.seen(2.0))
             .focus_ring_for(input, 1.0, -1.0, own(c.accent))
             .focus_ring_always()
             .focus_ring_radius(0.0)
             .inert()
             .a11y_hidden();
-        let corner = self.corner(style::CONTROL);
-        lit(field.fill(self.standard()), own(c.ink.alpha(0.08)), below)
-            .clip_rounded(corner)
-            .child(line)
+        lit(field.fill(ground), own(c.ink.alpha(0.08)), below).child(line)
     }
 
     /// The ground of a field, for what is in one and has a ground of its own under the pointer.
@@ -269,11 +279,22 @@ impl Look {
         self.standard()
     }
 
-    /// `el` in the box of a field, for a path that is pressed and not typed in there: it stands
-    /// beside fields and looks like them.
-    pub fn like_field(&self, el: El) -> El {
+    /// The ground of a field in the bar at the top or in the sidebar. The window itself is below
+    /// it there: what shines through that shines through the field, which would else be a hole.
+    pub fn field_on_window(&self) -> Color {
         let c = &self.colors;
-        let el = el.radius(self.corner(style::CONTROL)).fill(self.standard());
+        match (c.ground.a < 1.0 && self.is_windows(), c.dark) {
+            (false, _) => self.standard(),
+            (true, true) => c.ink.alpha(0.07),
+            (true, false) => c.raised.alpha(0.6),
+        }
+    }
+
+    /// `el` in the box of a field with this `ground`, for what is pressed and not typed in there:
+    /// it stands beside fields and looks like them.
+    pub fn like_field(&self, el: El, ground: Color) -> El {
+        let c = &self.colors;
+        let el = el.radius(self.corner(style::CONTROL)).fill(ground);
         if self.is_windows() {
             lit(el, c.ink.alpha(0.08), self.field_foot())
         } else {
@@ -291,6 +312,14 @@ impl Look {
 /// `el` with a line `around` it that is `below` at its lower edge.
 fn lit(el: El, around: Color, below: Color) -> El {
     el.border_linear_gradient(1.0, PI, [(0.0, around), (0.9, around), (1.0, below)])
+}
+
+/// The left, top, width and height of a line that touches what is at `[x, y, w, h]` from outside.
+fn around([x, y, w, h]: [f32; 4], dots: Dots) -> [f32; 4] {
+    let line = dots.line();
+    let [left, top] = [x, y].map(|from| dots.at(from) - line);
+    let [right, foot] = [x + w, y + h].map(|to| dots.at(to) + line);
+    [left, top, right - left, foot - top].map(|it| dots.points(it))
 }
 
 #[cfg(test)]
@@ -382,5 +411,43 @@ mod tests {
         assert_eq!((own.title(), own.label()), (style::TITLE, style::LABEL));
         assert!(own.accent_bar().is_none() && windows.accent_bar().is_some());
         assert_eq!(windows.ring(), c.ink);
+    }
+
+    #[test]
+    fn the_line_around_a_panel_touches_it_at_every_scale_of_the_screen() {
+        for density in [
+            1.0, 1.0769, 1.25, 1.346, 1.5, 1.615, 1.75, 1.885, 2.0, 2.154, 3.0,
+        ] {
+            let dots = Dots::new(density);
+            for from in [42.0, 208.0, 243.5, 311.3] {
+                let [left, top, wide, high] = around([from, from, 400.0, 300.0], dots);
+                // Where Rune draws the edges, and the inside of a line as thick as it draws it.
+                let [first, last] = [left, left + wide].map(|it| dots.at(it));
+                assert_eq!(first + dots.line(), dots.at(from), "{density} {from}");
+                assert_eq!(
+                    last - dots.line(),
+                    dots.at(from + 400.0),
+                    "{density} {from}"
+                );
+                let [first, last] = [top, top + high].map(|it| dots.at(it));
+                assert_eq!(first + dots.line(), dots.at(from), "{density} {from}");
+                assert_eq!(
+                    last - dots.line(),
+                    dots.at(from + 300.0),
+                    "{density} {from}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_field_on_the_window_lets_through_what_the_window_does() {
+        for id in [maia_theme::OF_WINDOWS.0, maia_theme::OF_WINDOWS.1] {
+            let theme = maia_theme::by_id(id);
+            let solid = Look::new(theme.colors());
+            assert!(solid.field_on_window().a > 0.99, "{id}");
+            let clear = Look::new(theme.over(maia_theme::Behind::Material, 0.0));
+            assert!(clear.field_on_window().a < 0.99, "{id}");
+        }
     }
 }

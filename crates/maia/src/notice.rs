@@ -22,9 +22,11 @@ const WIDE: f32 = 440.0;
 /// How much it matters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
-    /// It was done.
+    /// Something worth to know.
     #[default]
     Plain,
+    /// What was asked for is done.
+    Done,
     /// Something did not work.
     Wrong,
 }
@@ -79,6 +81,11 @@ impl Notices {
         self.add(words.into(), Tone::Plain, None);
     }
 
+    /// Says that something was done.
+    pub fn done(&mut self, words: impl Into<String>) {
+        self.add(words.into(), Tone::Done, None);
+    }
+
     /// Says what did not work.
     pub fn complain(&mut self, words: impl Into<String>) {
         self.complaints += 1;
@@ -88,6 +95,11 @@ impl Notices {
     /// How often it was said that something did not work.
     pub fn complaints(&self) -> u64 {
         self.complaints
+    }
+
+    /// Says that something was done and offers `command` for it.
+    pub fn done_with(&mut self, words: impl Into<String>, label: &str, command: Command) {
+        self.add(words.into(), Tone::Done, Some((label.to_owned(), command)));
     }
 
     /// Says `words` and offers `command` on a button that says `label`.
@@ -269,7 +281,7 @@ fn card(app: &App, notice: &Notice) -> El {
     let row = row.children(button).child(close).children(left);
     let row = look.float(row, style::MENU);
     match notice.tone {
-        Tone::Plain => row,
+        Tone::Plain | Tone::Done => row,
         Tone::Wrong => row.fill(wrong_ground(c)),
     }
 }
@@ -298,8 +310,9 @@ fn sign(look: &Look, tone: Tone) -> Option<El> {
             c.accent_text,
             rune::text("i").font(TextStyle::new(11.0, 800.0).lh(14.0)),
         ),
+        (true, Tone::Done) => filled(c.good, rune::icon(&icons::CHECK, 11.0)),
         (true, Tone::Wrong) => filled(c.danger, rune::icon(&icons::X, 10.0)),
-        (false, Tone::Plain) => None,
+        (false, Tone::Plain | Tone::Done) => None,
         (false, Tone::Wrong) => Some(dot(c.danger, 8.0)),
     }
 }

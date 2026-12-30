@@ -55,7 +55,7 @@ impl Dialog for Confirm {
             .width(440.0)
             .alert()
             .foot([
-                cancel(app, "confirm"),
+                cancel(app, "confirm").autofocus(),
                 Button::new(look, "confirm/yes", self.label)
                     .kind(Kind::Danger)
                     .on_press(|app: &mut App, _: &mut Tx| {
@@ -89,7 +89,8 @@ impl Dialog for Said {
             .foot([Button::new(look, "said/ok", "Close")
                 .kind(Kind::Main)
                 .on_press(close)
-                .el()])
+                .el()
+                .autofocus()])
             .el(close)
     }
 }
@@ -235,7 +236,8 @@ impl Dialog for Refusal {
                     .map(|one| program(app, self.0.repository.root(), one))
                     .chain(more),
             )
-            .foot(std::iter::once(cancel(app, "refusal")).chain(buttons))
+            // It comes when git has answered, maybe while something else is typed.
+            .foot(std::iter::once(cancel(app, "refusal").autofocus()).chain(buttons))
             .el(close)
     }
 }

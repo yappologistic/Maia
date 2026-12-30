@@ -31,12 +31,10 @@ impl App {
             let own = name.to_owned();
             let title = format!("Replace the layout “{name}”?");
             let about = "There is one with that name already.";
-            self.show(Ask::new(&icons::LAYOUT_GRID, title, about).answer(
-                "Replace",
-                move |app, _| {
-                    app.keep_layout(own.clone());
-                },
-            ));
+            let ask = Ask::new(&icons::LAYOUT_GRID, title, about).danger();
+            self.show(ask.answer("Replace", move |app, _| {
+                app.keep_layout(own.clone());
+            }));
             return Ok(());
         }
         if self.saved.layouts.len() >= MOST {

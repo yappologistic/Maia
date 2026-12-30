@@ -191,10 +191,15 @@ fn in_words(changes: Counts) -> String {
 
 /// `words` with a ground under the parts that a search found.
 fn hits(look: &Look, words: &str, marks: Vec<std::ops::Range<usize>>) -> El {
-    let ground = look.colors.accent.alpha(0.24);
+    let c = &look.colors;
+    let ground = c.accent.alpha(if c.dark { 0.34 } else { 0.22 });
     let spans: Vec<Span> = marks
         .into_iter()
-        .map(|part| Span::new(part.start, part.end).bg(ground, 1.0))
+        .map(|part| {
+            Span::new(part.start, part.end)
+                .bg(ground, 2.0)
+                .weight(650.0)
+        })
         .collect();
     rune::rich(words.to_owned(), spans)
 }

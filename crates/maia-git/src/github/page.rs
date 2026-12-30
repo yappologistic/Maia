@@ -61,7 +61,10 @@ impl Trouble {
                 "Sign in to GitHub with gh auth login",
                 "then come back here.",
             ],
-            Self::Unreachable => ["GitHub couldn't be reached", "Refresh (F5) to try again."],
+            Self::Unreachable => [
+                "GitHub couldn't be reached",
+                "Check the connection, then try again.",
+            ],
         }
     }
 }

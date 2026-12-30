@@ -255,7 +255,7 @@ fn in_the_trash_the_bar_has_what_can_be_done_there() {
         assert_eq!(works(&stage, command), Some(false), "nothing is chosen");
     }
     assert_eq!(works(&stage, Command::EmptyTrash), Some(true));
-    stage.called("button", "Delete Permanently");
+    stage.called("button", "Delete Permanently…");
     stage.called("button", Command::EmptyTrash.info().title);
     let one = stage.names()[0].clone();
     stage.select(&[&one]);

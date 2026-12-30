@@ -240,7 +240,7 @@ fn copies(look: &Look, key: &str, shown: &str, what: &str, whole: String) -> El 
         .label(format!("{what}: {shown}"))
         .on_press(move |app: &mut App, tx: &mut Tx| {
             tx.copy(whole.clone());
-            app.notices.say("Copied");
+            app.notices.done("Copied");
         })
 }
 

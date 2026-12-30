@@ -8,7 +8,7 @@ use maia_base::can;
 use maia_config::Settings;
 use maia_desktop::appearance::{Scheme, Watch};
 use maia_theme::{Behind, Theme};
-use maia_ui::{Look, segoe};
+use maia_ui::{Dots, Look, segoe};
 use rune::Tx;
 
 use crate::app::App;
@@ -169,9 +169,35 @@ impl App {
 
     /// How much larger than usual the window is drawn.
     pub fn zoom(&self) -> f32 {
-        // The size of the font as people set it: 12 is as drawn.
-        (self.settings.font_size / 12.0).clamp(0.6, 2.5) * self.look.style.scale()
+        let of_system = if can::OWN_LOOK {
+            self.text_scale.get()
+        } else {
+            1.0
+        };
+        enlarged(self.settings.font_size, of_system) * self.look.style.scale()
     }
+
+    /// How much larger the person has the text of all programs in the settings of the system. The
+    /// view alone is told.
+    pub fn heed_text_scale(&self, scale: f32) {
+        self.text_scale.set(scale);
+    }
+
+    /// The dots of the screen. What the window is enlarged by is in them.
+    pub fn dots(&self) -> Dots {
+        Dots::new(self.engines.pictures.density())
+    }
+}
+
+/// How large the window is with a font of `size`, as people set it, and text that is `of_system`
+/// as large as usual in all programs. 12 is as drawn.
+fn enlarged(size: f32, of_system: f32) -> f32 {
+    let of_system = if of_system.is_finite() {
+        of_system.max(1.0)
+    } else {
+        1.0
+    };
+    (size / 12.0 * of_system).clamp(0.6, 2.5)
 }
 
 fn theme(settings: &Settings, dark: bool) -> &'static Theme {
@@ -209,6 +235,21 @@ fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>, t
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn larger_text_of_the_system_enlarges_the_window_as_far_as_it_can_be_used() {
+        for (size, of_system, seen) in [
+            (12.0, 1.0, 1.0),
+            (12.0, 1.5, 1.5),
+            (15.0, 1.2, 1.5),
+            (24.0, 2.25, 2.5),
+            (12.0, 0.0, 1.0),
+            (12.0, f32::NAN, 1.0),
+        ] {
+            let is = enlarged(size, of_system);
+            assert!((is - seen).abs() < 0.001, "{size} and {of_system}: {is}");
+        }
+    }
 
     #[test]
     fn a_font_is_one_name_whatever_is_written() {

@@ -456,7 +456,7 @@ pub fn between(from: Color, to: Color, share: f32) -> Color {
 
 /// What is seen where `over`, which lets some light through, lies on `ground`. It is mixed as the
 /// screen does it, which is not by light.
-fn seen(over: Color, ground: Color) -> Color {
+pub fn seen(over: Color, ground: Color) -> Color {
     let (over_parts, under) = (over.premul_srgb(1.0), ground.premul_srgb(1.0));
     let mixed =
         |over_part: f32, under: f32| ((over_part + under * (1.0 - over.a)) * 255.0).round() as u8;

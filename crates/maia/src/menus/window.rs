@@ -133,8 +133,8 @@ impl App {
         more.retain(|command| !self.saved.quick.iter().any(|id| id == command.info().id));
         lines
             .rule()
-            .more("Show As", Some(&icons::LAYOUT_GRID), self.show_as())
-            .more("Order By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
+            .more("View", Some(&icons::LAYOUT_GRID), self.show_as())
+            .more("Sort By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
             .more("Group By", Some(&icons::GROUP), self.groups())
             .more("What Is Listed", Some(&icons::LIST_FILTER), which)
             .rule()
@@ -218,11 +218,11 @@ impl App {
         let tab = path.clone();
         lines
             .line(
-                Item::act("Open In New Tab").signed(&icons::PLUS),
+                Item::act("Open in New Tab").signed(&icons::PLUS),
                 move |app, _| app.new_tab(id, Moment::new(tab.clone()), true),
             )
             .line(
-                Item::act("Open In New Window").signed(&icons::APP_WINDOW),
+                Item::act("Open in New Window").signed(&icons::APP_WINDOW),
                 move |app, _| app.window_on(std::slice::from_ref(&path)),
             )
             .rule()

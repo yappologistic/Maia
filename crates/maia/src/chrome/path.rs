@@ -187,7 +187,7 @@ pub(super) fn crumbs(app: &App, panel: &Panel, room: f32) -> El {
         .size(room, style::HIGH)
         .px(WITHIN)
         .items_center();
-    look.like_field(field).child(path)
+    look.like_field(field, look.field_ground()).child(path)
 }
 
 /// The path of `panel` as folders to press.
@@ -324,7 +324,10 @@ fn plain(app: &App, panel: &Panel, room: f32) -> El {
         .child(text.shrink());
     let own = path.clone();
     let row = if look.is_windows() {
-        look.answers(look.like_field(row), Some(look.field_ground()))
+        look.answers(
+            look.like_field(row, look.field_ground()),
+            Some(look.field_ground()),
+        )
     } else {
         look.answers(row, None)
     };

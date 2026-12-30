@@ -71,6 +71,13 @@ fn when_both_sides_moved_on_the_person_chooses() {
     tap(&mut stage, "pull");
     let both = "This branch and its remote have both moved on";
     until(&mut stage, |stage| stage.shows(both));
+    // It comes when git has answered. An Enter that was meant for something else changes nothing.
+    let before = head(&stage);
+    stage.press("enter");
+    assert!(!stage.shows(both));
+    assert_eq!(head(&stage), before);
+    tap(&mut stage, "pull");
+    until(&mut stage, |stage| stage.shows(both));
     stage.click("refusal/rebase");
     until(&mut stage, |stage| {
         stage.git(&["log", "-1", "--format=%s", "HEAD~1"]) == "Add buoy.txt"

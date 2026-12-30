@@ -1,4 +1,4 @@
-//! Click By Letters: everything that can be pressed gets a tag, and typing a tag presses it.
+//! Click by Letters: everything that can be pressed gets a tag, and typing a tag presses it.
 //!
 //! What is tagged is read from the window as it was drawn, so every button, row and menu is
 //! reached without knowing of this. How one is pressed is only known to its element, which is

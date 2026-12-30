@@ -10,7 +10,9 @@ use maia_base::work::{Cancel, CancelOnDrop};
 use maia_base::{say, time};
 use maia_find::dupes::{Checked, Duplicates, check as compare};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check, icons, line, meter, spinner, style};
+use maia_ui::{
+    Button, Dialog as Sheet, Inks, Kind, check_in_line, icons, line, meter, spinner, style,
+};
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
 use super::ask::{self, Ask};
@@ -375,7 +377,7 @@ fn one(app: &App, at: usize) -> El {
     row(look, ONE, here)
         .role("checkbox")
         .checked(on)
-        .child(check(look, on, false))
+        .child(check_in_line(look, on, false))
         .child(sign(look, &copy.path, false, 16.0))
         .child(
             line(below, style::TEXT, ink)

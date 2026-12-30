@@ -2,10 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use maia_config::Command;
 use maia_ui::{Item, icons};
 use rune::{Icon, Tx};
 
 use crate::app::App;
+use crate::palette::sign;
 use crate::popup::Lines;
 
 /// A line of a menu with a sign. `off` when there is nothing it could do now.
@@ -23,7 +25,7 @@ pub fn lead_to(lines: &mut Lines, path: &Path, is_gone: bool) {
     let (open, seen) = (path.to_owned(), path.to_owned());
     lines
         .line(
-            act("Open", &icons::EXTERNAL_LINK, is_gone),
+            act("Open", sign(Command::Activate), is_gone),
             move |app: &mut App, _: &mut Tx| app.open_files(vec![open.clone()]),
         )
         .line(
@@ -42,7 +44,7 @@ pub fn tell_of(lines: &mut Lines, path: PathBuf) {
         )
         .rule()
         .line(
-            act("Copy Path", &icons::LINK, false),
+            act("Copy Path", sign(Command::CopyPathRaw), false),
             move |app: &mut App, tx: &mut Tx| {
                 app.copy_path(&path, false, tx);
             },

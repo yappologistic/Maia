@@ -78,7 +78,8 @@ impl Dialog for Unlock {
             look,
             Self::FIELD,
             &self.typed,
-            "Passphrase",
+            ["Passphrase"; 2],
+            self.wrong.is_some(),
             |app: &mut App| secret_in(app, |it: &mut Self| &mut it.typed),
             |app: &mut App, _: &mut Tx| Self::go(app),
         );

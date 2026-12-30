@@ -214,8 +214,7 @@ impl App {
             return false;
         }
         running.asked = waits;
-        self.notices
-            .offer(words, "Show Transfers", Command::Transfers);
+        self.notices.offer(words, "Show Jobs", Command::Transfers);
         true
     }
 
@@ -288,8 +287,8 @@ impl App {
             self.notices.say(remarked("Cancelled".into()));
         } else if let Some(done) = done {
             match offer {
-                Some((label, command)) => self.notices.offer(done, label, command),
-                None => self.notices.say(done),
+                Some((label, command)) => self.notices.done_with(done, label, command),
+                None => self.notices.done(done),
             }
         }
     }

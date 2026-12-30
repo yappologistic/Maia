@@ -1,5 +1,6 @@
 //! What the window knows, and what happens when something of it changes.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -126,6 +127,8 @@ pub struct App {
     pub(crate) told: Told,
     /// Whether the system asks for less movement.
     pub(crate) calm: Calm,
+    /// How much larger the text of all programs is, as the view was told last.
+    pub(crate) text_scale: Cell<f32>,
     /// Whether the desktop is dark.
     pub dark: bool,
     /// What was known of files at the last frame.
@@ -170,6 +173,7 @@ impl App {
             ground: Ground::default(),
             told: Told::default(),
             calm: Calm::default(),
+            text_scale: Cell::new(1.0),
             keep: Keep::new(files, session.clone(), places.is_empty()),
             placed: Placed::default(),
             terminal: Terminal::new(

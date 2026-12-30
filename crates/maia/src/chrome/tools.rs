@@ -10,7 +10,7 @@ use rune::{El, Icon, Tx};
 use super::commands::{has_commands, tools_high};
 use super::path::{crumbs, least_with_box};
 use crate::app::App;
-use crate::find::{filter_buttons, filter_note, filter_spans};
+use crate::find::{filter_buttons, filter_spans};
 use crate::frame::Rect;
 use crate::keys;
 use crate::list::Mode;
@@ -199,7 +199,6 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
                 .map(|command| split_button(app, id, command)),
         )
         .child(more)
-        .children(filter_note(app, panel).filter(|_| is_list))
 }
 
 fn is_filtered(tab: &Tab) -> bool {

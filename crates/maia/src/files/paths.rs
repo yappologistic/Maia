@@ -132,7 +132,7 @@ impl App {
     pub fn copy_words(&mut self, words: String, said: &str, tx: &mut Tx) {
         self.files.copies += 1;
         tx.copy(words);
-        self.notices.say(format!("Copied {said}"));
+        self.notices.done(format!("Copied {said}"));
     }
 }
 

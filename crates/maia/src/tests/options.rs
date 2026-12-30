@@ -441,7 +441,7 @@ fn letters_go_to_the_search_after_a_press_of_the_pointer_too() {
     stage.run(Command::Options);
     stage.click("options/part/Keys");
     stage.write(maia_base::bin!());
-    assert!(stage.shows(concat!("Move To ", maia_base::bin!())) && !stage.shows("Go To"));
+    assert!(stage.shows(concat!("Move to ", maia_base::bin!())) && !stage.shows("Go To"));
     stage.press("escape");
     stage.run(Command::ChooseTheme);
     let light = stage.called("radio", "Light");

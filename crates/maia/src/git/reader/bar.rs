@@ -161,7 +161,7 @@ impl App {
     /// Puts the name of a commit in the clipboard.
     pub(in crate::git) fn copy_hash(&mut self, hash: &str, tx: &mut Tx) {
         tx.copy(hash.to_owned());
-        self.notices.say(format!("Copied {}", short(hash)));
+        self.notices.done(format!("Copied {}", short(hash)));
     }
 
     /// Shows every change side by side, or in one column, from now on.

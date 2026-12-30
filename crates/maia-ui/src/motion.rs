@@ -20,10 +20,12 @@ const OPENS: f32 = 0.167;
 /// Seconds for something that closes. Nobody waits for it, so it is quicker.
 const CLOSES: f32 = 0.1;
 /// Seconds for something that stays and has another place now.
-const MOVES: f32 = 0.2;
+const MOVES: f32 = 0.25;
 
 /// Something comes: fast at first, and slowly into its place.
 const ARRIVES: Easing = Easing::cubic(0.0, 0.0, 0.0, 1.0);
+/// Something goes to another place: it sets out at once, and slowly comes to rest.
+const GOES: Easing = Easing::cubic(0.55, 0.55, 0.0, 1.0);
 
 /// Points that a menu comes from the side it hangs on.
 const DROP: f32 = 10.0;
@@ -73,7 +75,7 @@ fn fading() -> Curve {
 
 /// Large parts of the window go together, so all of them have the same.
 fn moving() -> Curve {
-    Curve::tween(MOVES, ARRIVES)
+    Curve::tween(MOVES, GOES)
 }
 
 /// The same place in two lists of steps, for one to follow the other: Rune plays a list again when

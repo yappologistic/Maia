@@ -12,7 +12,7 @@ use maia_base::{bin, the_bin};
 use maia_base::{say, time};
 use maia_find::builds::{Found, News as Heard, Scan, is_still};
 use maia_ops::Task;
-use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check, icons, line, spinner, style};
+use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check_in_line, icons, line, spinner, style};
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
 use super::ask::{self, Ask};
@@ -464,7 +464,7 @@ fn one(app: &App, at: usize) -> El {
     row(look, TWO, here)
         .role("checkbox")
         .checked(on)
-        .child(check(look, on, false))
+        .child(check_in_line(look, on, false))
         .child(two(
             line(below, style::TEXT, ink).truncate_middle(),
             line(about, style::META, faint).truncate(),

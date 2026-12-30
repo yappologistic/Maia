@@ -89,7 +89,7 @@ impl App {
         self.later(
             move || action::run(&launcher, &own.command, own.terminal, &folder, &files),
             move |app, ran, _| match ran {
-                Ok(()) => app.notices.say(format!("Ran “{name}”")),
+                Ok(()) => app.notices.done(format!("Ran “{name}”")),
                 Err(why) => app.notices.complain(format!("“{name}” failed: {why}")),
             },
         );

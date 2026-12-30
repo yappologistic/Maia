@@ -226,7 +226,7 @@ impl App {
                 Err((None, why)) => {
                     let why = why.unwrap_or_else(|| "it is not there any more".into());
                     let what = name(&asked);
-                    app.notices.complain(format!("Cannot open {what}: {why}"));
+                    app.notices.complain(format!("Couldn't open {what}: {why}"));
                 }
             },
         );

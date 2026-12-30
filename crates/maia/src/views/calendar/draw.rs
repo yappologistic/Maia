@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::dialog::News;
 use crate::panels::Id;
 
-const HEADER: f32 = 52.0;
+const HEADER: f32 = style::TOOLS;
 /// The line with the names of the days, and the room below the days.
 const NAMES: f32 = 24.0;
 const EDGE: f32 = 16.0;
@@ -80,7 +80,6 @@ impl Days {
             .children((wide >= 380.0).then(|| {
                 line(said, style::META, c.quiet)
                     .ml(8.0)
-                    .mt(3.0)
                     .truncate()
                     .shrink()
                     .min_w(0.0)

@@ -72,6 +72,13 @@ impl Ask {
     }
 }
 
+/// `button`, which has the keyboard first when it `is` the one that is meant. Return does what is
+/// meant, but never what cannot be made good again: there it is the way out. Without one, the
+/// keyboard is at the button in the corner, and Return closes a question as if it were answered.
+pub fn meant(button: El, is: bool) -> El {
+    if is { button.autofocus() } else { button }
+}
+
 impl Dialog for Ask {
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
@@ -85,21 +92,12 @@ impl Dialog for Ask {
                     deed(app, tx);
                 })
                 .el();
-            // Return does what is meant, but never what cannot be made good again.
-            if at == last && self.kind != Kind::Danger {
-                button.autofocus()
-            } else {
-                button
-            }
+            meant(button, at == last && self.kind != Kind::Danger)
         });
         let no = Button::new(look, "ask/no", "Cancel")
             .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
             .el();
-        let no = if self.kind == Kind::Danger {
-            no.autofocus()
-        } else {
-            no
-        };
+        let no = meant(no, self.kind == Kind::Danger);
         let listed = (self.paths.len() > 1).then(|| names(look, &self.paths, SEEN));
         Sheet::new(look, "ask", self.title.clone())
             .icon(self.icon)

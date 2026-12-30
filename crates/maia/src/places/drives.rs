@@ -214,7 +214,7 @@ impl App {
                 self.stop_asking(&drive, &act);
                 match folder.zip(to) {
                     Some((folder, to)) if self.waits(&to) => self.land_at(&to, folder),
-                    _ => self.notices.say(worked(&act, &drive)),
+                    _ => self.notices.done(worked(&act, &drive)),
                 }
             }
             Err(why) => {

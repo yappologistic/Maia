@@ -141,6 +141,7 @@ fn filter(app: &App) -> Option<El> {
     let field = TextField::new(look, FILTER, edit, "Filter the sidebar")
         .hint("Filter")
         .icon(&icons::SEARCH)
+        .on_window()
         .end([close])
         .el(
             |app: &mut App| {

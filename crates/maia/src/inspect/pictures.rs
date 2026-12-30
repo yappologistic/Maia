@@ -411,7 +411,9 @@ impl App {
     /// is to be drawn anew.
     pub fn poll_pictures(&mut self, density: f32) -> bool {
         let pictures = &mut self.engines.pictures;
-        let changed = pictures.poll();
+        let mut changed = pictures.poll();
+        // Lines and icons are drawn for the dots of the screen.
+        changed |= pictures.density.to_bits() != density.to_bits();
         pictures.density = density;
         let front: Vec<(Id, u64)> = self
             .panels

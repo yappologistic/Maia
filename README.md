@@ -123,7 +123,7 @@ maia [PATH...]    # maia --help lists the options
 Start typing to filter the folder you are in. The filter also takes conditions:
 `size>100M`, `modified<7d` (and `created`, `accessed`), `tag:red`, `type:pictures`,
 `ext:jpg,png`, `owner:root`, `*.rs`, `/^IMG_\d+/`, a `"quoted phrase"`. `a | b` (or
-`OR`) is either, `-draft` (or `NOT`) leaves out, and parentheses group. Save As Smart
+`OR`) is either, `-draft` (or `NOT`) leaves out, and parentheses group. Save as Smart
 Folder keeps the whole filter in the sidebar. Every command is in the palette,
 Ctrl+Shift+P, with its hotkey, and every hotkey can be changed there. Some to start
 with:
@@ -142,13 +142,14 @@ with:
 | Only what git marks as changed | Ctrl+Shift+G |
 | Recent git projects | Ctrl+Alt+P |
 | Rename, several at once | F2 |
-| Copy a path, quoted (right-click for it plain) | Ctrl+Shift+C |
+| Copy a path for a shell (right-click for it plain) | Ctrl+Shift+C |
 | The menu of what is chosen | Menu, Shift+F10 |
 | Undo, and its history | Ctrl+Z, Ctrl+Alt+Z |
 | Click anything by its letters | Ctrl+J |
 | Options | Ctrl+, |
 
-On a Mac, Command stands where Ctrl does here.
+On a Mac, Command stands where Ctrl does here. On Windows, F5 refreshes and F6 goes to the next
+panel; what they do elsewhere, copying and moving to the other panel, has Alt+F5 and Alt+F6.
 
 The first start shows a short tour, and the first start after an update shows what is
 new; both are in the palette too. Opening a folder from another app while Maia runs

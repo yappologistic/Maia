@@ -3,7 +3,7 @@
 use maia_base::say;
 use maia_fs::fuzzy::Needle;
 use maia_fs::view::types;
-use maia_ui::{Button, check, icons, line, style};
+use maia_ui::{Button, check_in_line, icons, line, style};
 use rune::{El, Icon, KeyEvent, Tx};
 
 use super::rows;
@@ -127,7 +127,7 @@ impl Finds for Types {
             .shrink();
         let count = say::number(*count as u64);
         let label = format!("{}, {count}", self.id(at));
-        let parts = std::iter::once(check(look, on, false))
+        let parts = std::iter::once(check_in_line(look, on, false))
             .chain(sign)
             .chain([name, line(count, style::META, inks.more)]);
         Row {

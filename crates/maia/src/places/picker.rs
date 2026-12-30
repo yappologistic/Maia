@@ -377,7 +377,8 @@ impl Dialog for Replace {
             .foot([
                 Button::new(look, "replace/no", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el(),
+                    .el()
+                    .autofocus(),
                 Button::new(look, "replace/yes", "Replace")
                     .kind(Kind::Danger)
                     .on_press(|app: &mut App, tx: &mut Tx| {

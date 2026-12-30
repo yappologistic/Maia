@@ -206,11 +206,12 @@ impl Compress {
             look,
             PASSWORD,
             &self.password,
-            "None",
+            ["Password", "None"],
+            false,
             |app: &mut App| secret_in(app, |it: &mut Self| &mut it.password),
             |app: &mut App, tx: &mut Tx| app.compress_now(tx),
         );
-        labelled(look, "Password", SIDE, field.label("Password"))
+        labelled(look, "Password", SIDE, field)
     }
 }
 
@@ -287,7 +288,8 @@ impl Compress {
                 look,
                 AGAIN,
                 &self.again,
-                "The same again",
+                ["Password again", "The same again"],
+                false,
                 |app: &mut App| secret_in(app, |it: &mut Self| &mut it.again),
                 |app: &mut App, tx: &mut Tx| app.compress_now(tx),
             );

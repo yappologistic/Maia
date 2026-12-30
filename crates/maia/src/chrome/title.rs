@@ -52,12 +52,13 @@ pub fn title(app: &App, cx: &mut Cx<App>, frame: &Frame) -> El {
     let lists = frame
         .side
         .map_or(start + 38.0, |side| side.w.max(start + 38.0));
-    // In one line with the tabs, and its sign with those of the sidebar below it.
-    let (is_windows, high) = (look.is_windows(), style::HIGH);
-    let (start, top, high) = if is_windows {
-        (start + 4.0, style::BAR - ABOVE - high, high)
+    // Its sign is in line with those of the sidebar below it, and the field with the names there.
+    let start = start + 4.0;
+    // In the manner of Windows it is in one line with the tabs.
+    let (top, high) = if look.is_windows() {
+        (style::BAR - ABOVE - style::HIGH, style::HIGH)
     } else {
-        (start, 0.0, style::BAR)
+        (0.0, style::BAR)
     };
     let toggle = IconButton::new(look, "toggle-side", &icons::PANEL_LEFT, "Sidebar")
         .keys(keys::caps(&app.keymap, Command::ToggleSidebar))
@@ -74,7 +75,7 @@ pub fn title(app: &App, cx: &mut Cx<App>, frame: &Frame) -> El {
         .pin(Some(start), Some(top), None, None)
         .size((lists - start - 8.0).max(30.0), high)
         .items_center()
-        .gap(6.0)
+        .gap(4.0)
         .child(toggle)
         .children(frame.side.is_some().then(|| field.grow(1.0)));
     let top = frame.strips.iter().filter(|(_, rect)| rect.y <= 0.0);
@@ -101,15 +102,14 @@ fn search(app: &App, look: &Look) -> El {
     let c = &look.colors;
     let row = rune::row()
         .key("search")
-        .h(if look.is_windows() { style::HIGH } else { 28.0 })
+        .h(style::HIGH)
         .shrink()
         .min_w(0.0)
         .px(9.0)
         .gap(7.0)
         .items_center()
-        .radius(look.corner(style::CONTROL))
         .role("button")
-        .child(rune::icon(&icons::SEARCH, 14.0).color(c.quiet))
+        .child(rune::icon(&icons::SEARCH, 15.0).color(c.quiet))
         .child(
             line("Go to…", style::TEXT, c.quiet)
                 .truncate()
@@ -118,6 +118,12 @@ fn search(app: &App, look: &Look) -> El {
         );
     let keys = keys::caps(&app.keymap, Command::GoTo);
     let row = look.told(row, "Go to a place or run a command", &keys);
-    look.standing(look.answers(row, Some(c.sheet)))
-        .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::GoTo, tx))
+    let row = if look.is_windows() {
+        let ground = look.field_on_window();
+        look.answers(look.like_field(row, ground), Some(ground))
+    } else {
+        let corner = look.corner(style::CONTROL);
+        look.standing(look.answers(row.radius(corner), Some(c.sheet)))
+    };
+    row.on_press(|app: &mut App, tx: &mut Tx| app.run(Command::GoTo, tx))
 }

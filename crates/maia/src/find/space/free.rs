@@ -2,7 +2,7 @@
 
 use maia_base::say;
 use maia_find::free_up::{FreeUp, Part, Row, Section, reach};
-use maia_ui::{Button, Inks, Kind, Look, check, icons, line, live_text, spinner, style};
+use maia_ui::{Button, Inks, Kind, Look, check_in_line, icons, line, live_text, spinner, style};
 use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 
 use super::{LIST, SpaceUsed, on};
@@ -281,7 +281,7 @@ impl Drawn<'_> {
             .tab_index(-1)
             .no_focus_ring()
             .on_press(on(self.id, move |page, _, _| page.choose(at)))
-            .child(check(self.look, on_it, some))
+            .child(check_in_line(self.look, on_it, some))
     }
 
     /// What it is over what is to be known of it.

@@ -177,6 +177,13 @@ impl Opt {
         self.under.is_none_or(|under| under(settings))
     }
 
+    /// The option it depends on: the last before it that depends on none.
+    pub fn waits_for(&'static self) -> Option<&'static Self> {
+        self.under?;
+        let at = ALL.iter().position(|opt| std::ptr::eq(opt, self))?;
+        ALL.iter().take(at).rev().find(|opt| opt.under.is_none())
+    }
+
     /// Whether it is as Maia came.
     pub fn is_usual(&self, now: &Settings) -> bool {
         let usual = Settings::default();
@@ -495,3 +502,40 @@ pub static ALL: &[Opt] = &[
     opt(Part::System, "Settings", "The file they are in", "Everything here and a little more, to change by hand.", "config json", Deed::Own(Own::File)),
     opt(Part::System, "Settings", "Start afresh", "Puts every option and key back to how it came.", "reset defaults", Deed::Own(Own::Reset)),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The name comes from the order of the table. Were a line moved, people would be told to turn
+    /// on something that has nothing to do with it.
+    #[test]
+    fn what_an_option_waits_for_does_decide_over_it() {
+        for opt in ALL {
+            let (Some(under), Some(named)) = (opt.under, opt.waits_for()) else {
+                assert!(opt.under.is_none(), "{} says nothing", opt.title);
+                continue;
+            };
+            let mut seen = [false; 2];
+            let mut look = |set: &dyn Fn(&mut Settings)| {
+                let mut settings = Settings::default();
+                set(&mut settings);
+                seen[usize::from(under(&settings))] = true;
+            };
+            match &named.deed {
+                Deed::Switch(_, set) => {
+                    for on in [false, true] {
+                        look(&|it| set(it, on));
+                    }
+                }
+                Deed::Choice(ways, _, set) => {
+                    for way in 0..ways.len() {
+                        look(&|it| set(it, way));
+                    }
+                }
+                _ => panic!("{} is no switch and no choice", named.title),
+            }
+            assert_eq!(seen, [true; 2], "{} by {}", opt.title, named.title);
+        }
+    }
+}

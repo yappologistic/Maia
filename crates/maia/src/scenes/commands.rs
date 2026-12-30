@@ -349,7 +349,7 @@ fn notices(app: &mut App) {
         "Couldn't mount the drive: wrong fs type, bad option, bad superblock on /dev/sdb1, missing \
          codepage or helper program, or other error",
     );
-    app.notices.say("Copied the path");
+    app.notices.done("Copied the path");
     app.notices
-        .offer("Moved 3 items to the trash", "Undo", Command::Undo);
+        .done_with("Moved 3 items to the trash", "Undo", Command::Undo);
 }
