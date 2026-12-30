@@ -83,7 +83,7 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             // As high as the menu is with all its lines, however few of them are found: what is
             // typed must not move it.
             let whole = rune::col()
-                .h(height(popup))
+                .h(height(popup, &app.look))
                 .max_h(high - EDGE * 2.0)
                 .child(menu.shrink().min_h(0.0));
             match hook {
@@ -125,9 +125,11 @@ pub fn hung(cx: &Cx<App>, el: El, key: &str, side: Side) -> El {
 }
 
 /// The height of the first menu before anything is typed.
-fn height(popup: &Popup) -> f32 {
+fn height(popup: &Popup, look: &Look) -> f32 {
     let whole = &popup.whole;
     let field = (whole.searched || whole.sized).then_some(FIELD);
+    let line = (whole.searched && look.is_windows()).then_some(look.hair());
+    let field = field.map(|field| field - line.unwrap_or_default());
     let signs = (!whole.bar.is_empty()).then_some(SIGNS);
     popup.high + field.unwrap_or_default() + signs.unwrap_or_default()
 }
@@ -215,7 +217,8 @@ fn top(app: &App, popup: &Popup) -> El {
     rune::col()
         .w_full()
         .child(field)
-        .child(Menu::top_rule(look))
+        // In the manner of Windows there are fewer lines: a field is seen to be one without.
+        .children((!look.is_windows()).then(|| Menu::top_rule(look)))
         .children(signs.map(|signs| {
             rune::col()
                 .w_full()

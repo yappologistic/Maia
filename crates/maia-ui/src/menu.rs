@@ -397,7 +397,9 @@ impl<'a> Menu<'a> {
             row = row.role("menuitemcheckbox").checked(on);
         }
         // Before what is at the edge, which stays where it is as the pointer passes.
-        let pinned = entry.pinned.filter(|is| *is || is_marked);
+        // That those at the top are pinned is plain, and in the manner of Windows not said.
+        let is_quiet = self.look.is_windows();
+        let pinned = entry.pinned.filter(|is| is_marked || (*is && !is_quiet));
         row = row.children(pinned.map(|is| self.pin(place, is, Rc::clone(pin))));
         row = row.children(self.ends(entry));
         if entry.more {

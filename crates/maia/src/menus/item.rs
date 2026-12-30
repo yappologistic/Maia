@@ -58,6 +58,25 @@ const CONVERT: [(Command, &str); 12] = [
     (Command::SplitPdf, "Split Into Pages"),
 ];
 
+/// What stands in the menu itself in the manner of Windows, by what it is called. The rest is
+/// behind "More", as it is there.
+const SHORT: [&str; 14] = [
+    "Open",
+    "Open With",
+    "Open In",
+    "Open Link Target Location",
+    "Open Terminal Here",
+    "Actions",
+    "Paste Into Folder",
+    "Copy Path",
+    "Batch Rename…",
+    "Extract Here",
+    "Compress",
+    "Tags",
+    "Send",
+    "Properties",
+];
+
 /// The path as it is stands in the menu itself.
 const COPY_AS: [(Command, &str); 6] = [
     (Command::CopyName, "Name"),
@@ -105,7 +124,12 @@ impl App {
                     ],
                 );
             }
-            Where::Folder | Where::Page => self.file_lines(&mut lines, &chosen),
+            Where::Folder | Where::Page => {
+                self.file_lines(&mut lines, &chosen);
+                if self.look.is_windows() {
+                    return lines.tucked(|name| SHORT.contains(&name));
+                }
+            }
         }
         lines
     }

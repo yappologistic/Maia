@@ -237,7 +237,7 @@ fn a_menu_beside_a_menu_lies_over_its_edge_in_the_manner_of_windows() {
     let aside = |mut stage: Stage| {
         stage.select(&["one.txt"]);
         stage.run(Command::ContextMenu);
-        stage.click(&stage.called("menuitem", "Copy As"));
+        stage.click(&stage.called("menuitem", "Compress"));
         let menus: Vec<[f32; 4]> = {
             let elements = stage.window.elements();
             let menus = elements
@@ -293,4 +293,29 @@ fn the_facts_of_a_file_are_a_part_with_a_heading_in_the_manner_of_windows() {
     );
     assert_eq!((windows.0, own.0), (true, false));
     assert!(windows.1 > own.1 + 20.0, "{windows:?} {own:?}");
+}
+
+#[test]
+fn the_menu_of_a_file_is_short_in_the_manner_of_windows() {
+    let mut stage = styled(WIDE, &["a.txt", "b.txt"]);
+    stage.right_click(&stage.item("a.txt"));
+    let lines = stage.labels("menuitem");
+    assert!(lines.len() <= 11, "{lines:?}");
+    assert_eq!(lines.last().map(String::as_str), Some("More"));
+    // What stands no longer in it is found as before.
+    for (typed, line) in [
+        ("copy to", "Copy To…"),
+        ("delete perm", "Delete Permanently"),
+        ("shelf", "Add To Shelf"),
+        ("relative", "Relative Path"),
+        ("pin to", "Pin To Top"),
+    ] {
+        stage.write(typed);
+        let found = stage.labels("menuitem");
+        assert!(
+            found.iter().any(|label| label.starts_with(line)),
+            "{found:?}"
+        );
+        stage.press("escape");
+    }
 }
