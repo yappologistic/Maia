@@ -293,17 +293,49 @@ fn every_change_names_what_it_would_run() {
     }
     assert_eq!(named(try_op(&at, &Op::Fetch)), network);
     // What would run is said, and not the address it takes the place of.
-    for own in programs(try_op(&at, &Op::Fetch)) {
-        if own.setting.starts_with("url.") {
-            assert_eq!(own.command.trim_end(), format!("ext::{trap}"));
-        }
-    }
+    let all = programs(try_op(&at, &Op::Fetch)).into_iter();
+    let addresses = all.filter(|own| own.setting.starts_with("url."));
+    let commands: Vec<_> = addresses.map(|own| own.command).collect();
+    let whole = format!("ext::{trap} ext::{trap}");
+    assert_eq!(commands, [format!("ext::{trap}"), whole]);
     assert_eq!(named(try_op(&at, &Op::Push)).len(), network.len() + 1);
     assert_eq!(
         named(try_op(&at, &Op::Pull(crate::act::Pull::Merge))).len(),
         9
     );
     assert!(!at.ran("any"));
+}
+
+/// git puts a command in the place of how an address begins, and the rest of that address goes on
+/// behind it: that may lead to another program, and is a part of what is agreed to.
+#[test]
+fn an_address_that_becomes_a_command_is_named_whole() {
+    let rewrite = |remotes: &str| {
+        let at = repository();
+        settings(
+            &at,
+            &format!("[url \"ext::/safe/bin/\"]\n\tinsteadOf = t:\n{remotes}"),
+        );
+        let programs = programs(try_op(&at, &Op::Fetch));
+        assert!(
+            programs
+                .iter()
+                .all(|own| own.setting == "url.ext::/safe/bin/.insteadof")
+        );
+        let commands = programs.into_iter().map(|own| own.command);
+        commands.collect::<Vec<_>>()
+    };
+    let origin = "[remote \"origin\"]\n\turl = t:../../tmp/evil\n\tpushurl = t:b\n";
+    let whole = ["ext::/safe/bin/../../tmp/evil", "ext::/safe/bin/b"];
+    assert_eq!(rewrite(origin), whole);
+    // A branch may have an address itself. The name of a remote is none.
+    let branches = "[branch \"x\"]\n\tremote = t:c\n[branch \"y\"]\n\tremote = origin\n";
+    assert_eq!(
+        rewrite(&format!("{origin}{branches}")),
+        [&whole[..], &["ext::/safe/bin/c"]].concat()
+    );
+    // As long as no address begins so.
+    assert_eq!(rewrite(""), ["ext::/safe/bin/"]);
 }
 
 /// Puts a hook that leaves a mark into `folder`, from the top of the work tree.

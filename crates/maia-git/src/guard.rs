@@ -261,19 +261,51 @@ impl Settings {
     /// Every program the repository's own settings name.
     pub(crate) fn programs(&self) -> Vec<OwnProgram> {
         let own = self.own().filter_map(|setting| {
-            let command = match setting.parts() {
-                (b"url", instead, _) => instead,
-                _ => &setting.value,
+            let runs = setting.runs()?;
+            let commands = match setting.parts() {
+                (b"url", instead, _) => self.addresses_from(instead, &setting.value),
+                _ => vec![setting.value.clone()],
             };
-            Some(OwnProgram {
-                runs: setting.runs()?,
+            Some(commands.into_iter().map(move |command| OwnProgram {
+                runs,
                 setting: String::from_utf8_lossy(&setting.name).into_owned(),
-                command: String::from_utf8_lossy(command).into_owned(),
+                command: String::from_utf8_lossy(&command).into_owned(),
                 submodule: None,
                 versions: Versions::default(),
-            })
+            }))
         });
-        own.collect()
+        own.flatten().collect()
+    }
+
+    /// What git makes of the addresses here that begin with `start`, when it puts `instead` in the
+    /// place of that: the rest goes on behind it, and may make another command of it. Only
+    /// `instead` while no address begins so.
+    fn addresses_from(&self, instead: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
+        let is_remote = |name: &[u8]| {
+            let mut all = self.list.iter().map(Setting::parts);
+            all.any(|parts| matches!(parts, (b"remote", it, b"url") if it == name))
+        };
+        let mut found: Vec<Vec<u8>> = Vec::new();
+        for setting in &self.list {
+            let is_address = match setting.parts() {
+                (b"remote", _, b"url" | b"pushurl") => true,
+                // The name of a remote, or an address.
+                (b"branch", _, b"remote" | b"pushremote") | (b"remote", b"", b"pushdefault") => {
+                    !is_remote(&setting.value)
+                }
+                _ => false,
+            };
+            if is_address && let Some(rest) = setting.value.strip_prefix(start) {
+                let whole = [instead, rest].concat();
+                if !found.contains(&whole) {
+                    found.push(whole);
+                }
+            }
+        }
+        if found.is_empty() {
+            found.push(instead.to_vec());
+        }
+        found
     }
 
     /// What to set over the settings so that no filter of the repository's own runs, nor any
