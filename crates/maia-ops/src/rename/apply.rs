@@ -10,7 +10,7 @@ use maia_base::work::lock;
 
 use crate::job::Work;
 use crate::landing;
-use crate::place::{Place, valid};
+use crate::place::{Place, folded, valid};
 
 /// Those from `start` on that wait for each other, as each wants the name of the next in `nexts`,
 /// and whether the last wants that of the first. None that were `looked_at` before.
@@ -54,10 +54,22 @@ pub(crate) fn run(work: &Work<'_>, plan: &[(PathBuf, OsString)]) -> Vec<(PathBuf
         .enumerate()
         .map(|(index, (from, _))| (from.as_path(), index))
         .collect();
-    let nexts: Vec<Option<usize>> = targets
-        .iter()
-        .map(|target| by_source.get(target.as_path()).copied())
+    let next = |target: &PathBuf| by_source.get(target.as_path()).copied();
+    let mut nexts: Vec<Option<usize>> = targets.iter().map(next).collect();
+    // On some disks "B" is the name of "b". On the others nothing is lost by waiting for that too,
+    // unless somebody wants the very name.
+    let alike = |path: &Path| Some((path.parent()?.to_owned(), folded(path.file_name()?)));
+    let sources = plan.iter().enumerate();
+    let by_alike: HashMap<_, usize> = sources
+        .filter_map(|(index, (from, _))| Some((alike(from)?, index)))
         .collect();
+    let mut wanted: HashSet<usize> = nexts.iter().copied().flatten().collect();
+    for (next, target) in nexts.iter_mut().zip(&targets) {
+        if next.is_none() {
+            let other = alike(target).and_then(|target| by_alike.get(&target).copied());
+            *next = other.filter(|&other| wanted.insert(other));
+        }
+    }
     let mut looked_at = vec![false; plan.len()];
     let mut done = vec![false; plan.len()];
     let mut missed: HashSet<&Path> = HashSet::new();

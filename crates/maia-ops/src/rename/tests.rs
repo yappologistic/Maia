@@ -118,6 +118,56 @@ fn a_name_can_change_only_its_large_and_small_letters() {
     assert_eq!(f.trash.list().len(), 0);
 }
 
+/// Numbers that move up by one, while the letters before them get small.
+#[test]
+fn a_name_that_is_given_up_is_waited_for_however_it_is_written() {
+    let f = Fixture::new("rename-alike");
+    let other = Fixture::caseless("rename-alike");
+    let disks = [
+        Some((&f, f.root())),
+        other.as_ref().map(|(f, at)| (f, &**at)),
+    ];
+    for (f, at) in disks.into_iter().flatten() {
+        let go = |plan: &[(&str, &str)]| {
+            let plan = plan.iter().map(|(from, to)| (at.join(from), (*to).into()));
+            f.run(Task::Rename(plan.collect()))
+        };
+        let there = || {
+            let inside = std::fs::read_dir(at).unwrap().flatten();
+            let text = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+            let mut there: Vec<_> = inside
+                .map(|entry| (entry.file_name().into_string().unwrap(), text(entry.path())))
+                .collect();
+            there.sort();
+            there
+        };
+        let is = |expected: [(&str, &str); 3]| {
+            let expected = expected.map(|(name, text)| (name.to_owned(), text.to_owned()));
+            assert_eq!(there(), expected);
+        };
+        for name in ["IMG1", "IMG2", "IMG3"] {
+            std::fs::write(at.join(name), name).unwrap();
+        }
+        let outcome = go(&[("IMG1", "img2"), ("IMG2", "img3"), ("IMG3", "img4")]);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        is([("img2", "IMG1"), ("img3", "IMG2"), ("img4", "IMG3")]);
+        // And round.
+        let outcome = go(&[("img2", "Img3"), ("img3", "Img2")]);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        is([("Img2", "IMG2"), ("Img3", "IMG1"), ("img4", "IMG3")]);
+    }
+    // Who wants the very name comes before who wants one like it.
+    f.write("x", "x");
+    f.write("y", "y");
+    f.write("z", "z");
+    let known = f.path("Y").exists();
+    let outcome = rename(&f, &[("x", "Y"), ("y", "z"), ("z", "y")]);
+    if !known {
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!([f.read("Y"), f.read("z"), f.read("y")], ["x", "y", "z"]);
+    }
+}
+
 #[test]
 fn letters_that_a_disk_takes_for_one_can_change_into_each_other() {
     // The disk itself takes them for one on a Mac: also those that are written with an accent of
