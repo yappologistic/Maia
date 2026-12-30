@@ -11,11 +11,11 @@ use maia_testkit::{NO_TEXT, has, link, no_text, pipe};
 
 use super::*;
 use crate::copy::tests::{
-    COPIED, SPOILED, STUCK, UNFLUSHED, UNFLUSHED_ONCE, UNREADABLE, VANISHING,
+    COPIED, PULLED_OUT, SPOILED, STUCK, UNFLUSHED, UNFLUSHED_ONCE, UNREADABLE, VANISHING,
 };
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
-use crate::fixture::{Fixture, REFUSED, read, tree, until, write};
+use crate::fixture::{Disk, Fixture, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
@@ -525,6 +525,85 @@ fn a_write_that_failed_before_a_copy_was_read_back_keeps_all_originals_too() {
     for name in ["one.txt", "two.txt"] {
         assert_eq!(f.read(name), name);
     }
+}
+
+/// A folder that is there already can be another disk than the one it is in.
+#[test]
+fn the_disk_that_a_merge_wrote_to_is_the_one_that_is_waited_for() {
+    let f = Fixture::new("merged-mount");
+    let outer = f.folder("into");
+    let Some(_outer) = Disk::small(&outer, 1024) else {
+        return;
+    };
+    let inner = outer.join("box/disk");
+    fs::create_dir_all(&inner).unwrap();
+    let Some(_inner) = Disk::small(&inner, 1024) else {
+        return;
+    };
+    let number = |at: &Path| Place::new(&at.join("x")).unwrap().folder().id().unwrap();
+    let [outer_number, inner_number] = [&outer, &inner].map(|at| number(at).disk);
+    let run = |check| {
+        f.write("box/disk/a.txt", "a");
+        let task = Task::Move(all(copying(&f, &["box"], "into"), Conflict::Merge));
+        f.engine.start(task, check).wait()
+    };
+    for check in [false, true] {
+        lock(&PULLED_OUT).push(inner_number);
+        let outcome = run(check);
+        lock(&PULLED_OUT).retain(|disk| *disk != inner_number);
+        assert_eq!(f.read("box/disk/a.txt"), "a", "{}", texts(&outcome));
+        assert_eq!(outcome.problems.len(), 1, "{}", texts(&outcome));
+        let _ = fs::remove_file(inner.join("a.txt"));
+        let outcome = run(check);
+        assert!(outcome.is_ok(), "{}", texts(&outcome));
+        assert!(!f.path("box").exists());
+        assert_eq!(read(&inner.join("a.txt")), "a");
+        fs::remove_file(inner.join("a.txt")).unwrap();
+    }
+    // Into the mounted folder itself, the disk it is in has nothing to do with it.
+    f.write("disk/a.txt", "a");
+    lock(&PULLED_OUT).push(outer_number);
+    let task = all(copying(&f, &["disk"], "into/box"), Conflict::Merge);
+    let outcome = f.run(Task::Move(task));
+    lock(&PULLED_OUT).retain(|disk| *disk != outer_number);
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert!(!f.path("disk").exists());
+}
+
+/// A program that is a disk, or one on the network, says of each file by itself that it has it.
+#[test]
+fn a_disk_that_answers_by_file_is_asked_so_wherever_it_is() {
+    let Some((f, disk)) = Fixture::caseless("merged-by-file") else {
+        return;
+    };
+    let was_asked = |from: &Path| {
+        let copied = lock(&COPIED);
+        copied.iter().rfind(|(path, _)| path == from).unwrap().1
+    };
+    // Mounted at a folder that is merged into.
+    let from = f.path("disk/a.txt");
+    for task in [Task::Copy, Task::Move] {
+        f.write("disk/a.txt", "a");
+        let into = Transfer::new(vec![f.path("disk")], disk.parent().unwrap());
+        let outcome = f.run(task(all(into, Conflict::Merge)));
+        assert!(outcome.is_ok(), "{}", texts(&outcome));
+        assert!(was_asked(&from));
+        fs::remove_file(disk.join("a.txt")).unwrap();
+    }
+    // Nor is what the first thing goes to all there is. A move is taken back from its end.
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    let two = disk.join("two.txt");
+    fs::write(&two, "two").unwrap();
+    let sources = vec![two.clone(), f.write("one.txt", "one")];
+    let mut stack = crate::undo::Stack::default();
+    f.done(Task::Move(Transfer::new(sources, &far)), &mut stack);
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert_eq!([f.read("one.txt"), read(&two)], ["one", "two"]);
+    assert!(!was_asked(&far.join("one.txt")));
+    assert!(was_asked(&far.join("two.txt")));
 }
 
 type Way = fn(Transfer) -> Task;
