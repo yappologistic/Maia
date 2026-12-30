@@ -141,6 +141,16 @@ fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {
     }
 }
 
+/// Letters that a line of a small tile has room for at least.
+const SHORT: usize = 12;
+
+/// Whether the last word of a name is one that a line has room for with its ending: it goes to the
+/// next line whole then, and not the ending by itself.
+fn ends_in_a_word(name: &str) -> bool {
+    let word = name.rsplit_once(' ').map(|(_, word)| word);
+    word.is_some_and(|word| word.chars().count() <= SHORT)
+}
+
 /// Lets a name go on in the next line before its ending, so that it is not broken inside of it.
 /// `places` are letters of the name.
 fn in_two((mut name, mut places): (String, Vec<usize>)) -> (String, Vec<usize>) {
@@ -167,7 +177,12 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
     let inks = c.inks(chosen);
     let font = style::META.lh(LINE);
     let bar = app.meter_of_drive(tab, id);
-    let (name, places) = in_two(super::name_found(app, tab, &item));
+    let found = super::name_found(app, tab, &item);
+    let (name, places) = if look.is_windows() && ends_in_a_word(&found.0) {
+        found
+    } else {
+        in_two(found)
+    };
     let name = maia_ui::found(&name, &places, font, inks)
         .wrap_anywhere()
         .max_lines(if bar.is_some() { 1 } else { 2 })
@@ -234,6 +249,19 @@ fn one(app: &App, panel: &Panel, id: u32, size: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_last_word_keeps_its_ending() {
+        assert!(ends_in_a_word("Holiday plan.docx"));
+        assert!(
+            !ends_in_a_word("Holiday-plan.docx"),
+            "there is one word only"
+        );
+        assert!(
+            !ends_in_a_word("The Understanding.docx"),
+            "it is too long for a line"
+        );
+    }
 
     #[test]
     fn a_name_may_go_on_before_its_ending() {
