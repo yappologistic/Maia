@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use maia_base::names::{Unfit, unfit};
 
+use crate::place::{Place, folded};
+
 /// Whether something is at a path. The listing on screen can tell for its folder without the
 /// disk; for others `fs::symlink_metadata` does. The renaming itself never trusts it: it takes a
 /// name only when it is free at that moment.
@@ -65,6 +67,11 @@ pub(super) fn problems(plan: &[(&Path, OsString)], taken: &Taken<'_>) -> Vec<Opt
         *names.entry(name).or_default() += 1;
     }
     let renamed: HashSet<&Path> = plan.iter().map(|(path, _)| *path).collect();
+    let alike = |path: &Path| Some((folder(path), folded(path.file_name()?)));
+    let by_alike: HashMap<_, &Path> = plan
+        .iter()
+        .filter_map(|(path, _)| Some((alike(path)?, *path)))
+        .collect();
     let problem = |(path, name): &(&Path, OsString)| {
         if let Some(problem) = in_itself(name) {
             return Some(problem);
@@ -75,9 +82,21 @@ pub(super) fn problems(plan: &[(&Path, OsString)], taken: &Taken<'_>) -> Vec<Opt
             return Some(Problem::Twin);
         }
         let to = path.with_file_name(name);
-        (!renamed.contains(&*to) && taken(&to)).then_some(Problem::Taken)
+        // Some disks have a file also under its name in other letters.
+        let given_up = || {
+            let source = by_alike.get(&alike(&to)?)?;
+            Some(is_one(source, &to))
+        };
+        let is_taken = !renamed.contains(&*to) && taken(&to) && given_up() != Some(true);
+        is_taken.then_some(Problem::Taken)
     };
     plan.iter().map(problem).collect()
+}
+
+/// Whether both paths lead to the same file; a link is one itself.
+fn is_one(a: &Path, b: &Path) -> bool {
+    let id = |path: &Path| Place::new(path)?.look().map(|about| about.id);
+    matches!((id(a), id(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn in_itself(name: &OsStr) -> Option<Problem> {

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use crate::fixture::Fixture;
 use crate::job::{Outcome, Task};
+use crate::rename::{Batch, Case, Problem, Rules};
 use crate::undo::Stack;
 
 fn rename(f: &Fixture, plan: &[(&str, &str)]) -> Outcome {
@@ -197,6 +198,38 @@ fn letters_that_a_disk_takes_for_one_can_change_into_each_other() {
             let inside: Vec<OsString> = inside.map(|entry| entry.file_name()).collect();
             assert_eq!(inside, [OsString::from(to)]);
             std::fs::remove_file(at.join(to)).unwrap();
+        }
+    }
+}
+
+/// As for what was found by a search, where only the disk can say what is there.
+#[test]
+fn a_name_that_only_the_file_itself_has_is_not_taken() {
+    let f = Fixture::new("rename-itself");
+    let other = Fixture::caseless("rename-itself");
+    let disks = [
+        Some((&f, f.root())),
+        other.as_ref().map(|(f, at)| (f, &**at)),
+    ];
+    for (f, at) in disks.into_iter().flatten() {
+        let problems = |names: &[&str], case| {
+            let mut batch = Batch::new(names.iter().map(|name| (at.join(name), false)));
+            let rules = Rules {
+                case: Some(case),
+                ..Rules::default()
+            };
+            batch.set_rules(rules, &|path| path.symlink_metadata().is_ok());
+            let problems = batch.rows().iter().map(|row| row.problem);
+            problems.collect::<Vec<_>>()
+        };
+        std::fs::write(at.join("photo"), "x").unwrap();
+        std::fs::write(at.join("Beach"), "x").unwrap();
+        assert_eq!(problems(&["photo", "Beach"], Case::Upper), [None, None]);
+        // Where the two are two, the other one is in the way.
+        if f.root() == at && !at.join("BEACH").exists() {
+            std::fs::write(at.join("BEACH"), "x").unwrap();
+            let found = problems(&["photo", "Beach"], Case::Upper);
+            assert_eq!(found, [None, Some(Problem::Taken)]);
         }
     }
 }
