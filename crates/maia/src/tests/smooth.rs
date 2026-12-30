@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use maia_config::Command;
 
 use super::command_bar::{WIDE, styled};
+use super::instant::gliding;
 use super::{FRAME, Stage};
 use crate::list::STOPS;
 
@@ -185,7 +186,7 @@ fn nothing_glides_when_the_system_asks_for_less_movement() {
     assert!(!stage.app().look.smooth);
     for key in ["ctrl b", "ctrl b", "ctrl t", "ctrl w", "f1", "escape"] {
         stage.strike(key);
-        assert!(!glides(&mut stage, ""), "after {key}");
+        assert_eq!(gliding(&mut stage), [""; 0], "after {key}");
         stage.rest();
     }
     stage.window.set_system_reduced_motion(false);
