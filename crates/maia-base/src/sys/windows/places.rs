@@ -69,9 +69,7 @@ pub(crate) fn needed() -> Vec<PathBuf> {
         "swapfile.sys",
         "Users\\Default",
     ];
-    let mut drive = folder("SystemDrive", "C:".into()).into_os_string();
-    drive.push(r"\");
-    let drive = PathBuf::from(drive);
+    let drive = top_of_drive(env::var_os("SystemDrive"));
     let windows = folder("SystemRoot", drive.join("Windows"));
     let mut all: Vec<PathBuf> = AT_THE_TOP.map(|name| drive.join(name)).to_vec();
     all.extend(["System32", "SysWOW64", "WinSxS"].map(|name| windows.join(name)));
@@ -211,6 +209,17 @@ pub(crate) fn expand(text: &str) -> OsString {
     out
 }
 
+/// The top of the disk the system is on, which it names without a line at the end: `D:`.
+fn top_of_drive(named: Option<OsString>) -> PathBuf {
+    let named = named.and_then(|named| named.into_string().ok());
+    let mut drive = named
+        .map(|named| named.trim_end_matches(is_separator).to_owned())
+        .filter(|named| named.len() == 2 && begins_drive(named))
+        .unwrap_or("C:".into());
+    drive.push('\\');
+    drive.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +258,17 @@ mod tests {
         assert!(!leads(r"\\NAS\share\y", r"\\nas\share\x"));
         assert!(!leads(r"C:\work", r"D:\x") && !leads(r"\\nas\share", r"C:\x"));
         assert!(!leads(r"C:\work", r"\\?\C:\x") && !leads(r"C:\work", r"a\b"));
+    }
+
+    #[test]
+    fn the_disk_of_the_system_is_where_it_says() {
+        let top = |named: &str| top_of_drive(Some(named.into()));
+        assert_eq!(top("D:"), Path::new(r"D:\"));
+        assert_eq!(top(r"e:\"), Path::new(r"e:\"));
+        for unclear in ["", "D", r"\Windows", r"D:\Windows"] {
+            assert_eq!(top(unclear), Path::new(r"C:\"), "{unclear}");
+        }
+        assert_eq!(top_of_drive(None), Path::new(r"C:\"));
     }
 
     #[test]

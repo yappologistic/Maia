@@ -92,11 +92,11 @@ fn the_shells_go_along_with_the_panel() {
 fn wait_in(shells: &mut Shells, folder: &Path, before: u64) -> u64 {
     let pty = shells.shown().unwrap().pty();
     let asks = |screen: &mut Screen| {
-        screen.prompts() > before && !screen.before_cursor().trim().is_empty()
+        screen.marked() > Some(before) && !screen.before_cursor().trim().is_empty()
     };
     let is_in = || pty.is_idle() && pty.folder().as_deref() == Some(folder) && pty.screen(asks);
     assert!(comes(is_in), "not in {}\n{}", folder.display(), state(pty));
-    pty.screen(|screen| screen.prompts())
+    pty.screen(|screen| screen.marked().unwrap_or(0))
 }
 
 fn goes_along(program: Program) {

@@ -12,6 +12,7 @@ use crate::copy::tests::STUCK;
 use crate::fixture::{Fixture, over, until};
 use crate::transfer::Transfer;
 use crate::trash::{Item, NoTrash};
+use crate::undo::Stack;
 
 fn copy(f: &Fixture, name: &str, into: &str) -> Job {
     let into = f.folder(into);
@@ -63,6 +64,47 @@ fn jobs_on_one_disk_take_turns() {
     first.cancel();
     assert!(over(&second).is_ok());
     assert_eq!(f.engine.running(), [0; 0]);
+}
+
+/// The lists wait for what came of it, and nothing could be taken back any more.
+#[test]
+fn an_undo_that_is_cancelled_while_it_waits_can_be_asked_for_again() {
+    let f = Fixture::new("undo-waits");
+    let Some(far) = f.other_disk() else {
+        return;
+    };
+    f.write("a.txt", "a");
+    f.write(STUCK, "x");
+    let mut stack = Stack::default();
+    let away = Transfer::new(vec![f.path("a.txt")], far);
+    f.done(Task::Move(away), &mut stack);
+    for again in [false, true] {
+        let first = copy(&f, STUCK, "out");
+        until("the first to hold the disk", || {
+            f.engine.running() == [first.id]
+        });
+        // However often.
+        for _ in 0..3 {
+            let next = if again { stack.redo() } else { stack.undo() };
+            let job = f.engine.start(Task::Undo(next.unwrap()), false);
+            waits_for(&job, &format!("Copying {STUCK}"));
+            job.cancel();
+            let outcome = over(&job);
+            assert!(outcome.cancelled);
+            stack.record(outcome.record.expect("a record"));
+            assert!(stack.has_rest(again), "several steps end here");
+        }
+        first.cancel();
+        over(&first);
+        let outcome = if again {
+            f.redo(&mut stack)
+        } else {
+            f.undo(&mut stack)
+        };
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.path("a.txt").exists(), !again);
+        assert!(!stack.has_rest(again));
+    }
 }
 
 #[test]
@@ -267,7 +309,7 @@ fn new_things_get_a_free_name_and_are_taken_back() {
     let f = Fixture::new("create");
     f.write("New folder/x", "x");
     f.write("target.txt", "t");
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let root = f.root().to_path_buf();
     let made = f.done(
         Task::NewFolder(root.clone(), "New folder".into()),
@@ -321,7 +363,7 @@ fn what_is_restored_goes_back_to_the_trash_with_undo() {
     assert_eq!(refused.problems.len(), 1);
     assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("new", 1));
 
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let over = f.run(Task::RestoreOver(item));
     assert!(over.is_ok());
     assert_eq!((f.read("a").as_str(), f.trash.list().len()), ("old", 1));
@@ -343,7 +385,7 @@ fn trashed_deleted_and_restored() {
     for name in ["a", "b", "c"] {
         f.write(name, name);
     }
-    let mut stack = crate::undo::Stack::default();
+    let mut stack = Stack::default();
     let some = vec![f.path("a"), f.path("missing"), f.path("b")];
     let outcome = f.run(Task::Trash(some));
     assert_eq!(outcome.problems.len(), 1);
@@ -399,4 +441,147 @@ fn what_took_the_place_of_what_was_asked_about_is_not_deleted() {
     }
     assert_eq!(f.tree(), ["a: another"]);
     assert_eq!(fs::read_to_string(&items[0].file).unwrap(), "another");
+}
+
+/// As in a tree in which a folder is open and all rows down to one in it are chosen.
+#[test]
+fn what_is_in_a_folder_that_goes_too_goes_with_it() {
+    let f = Fixture::new("with-it");
+    let paths = ["box", "box/a.txt", "box/in", "box/in/b.txt"].map(|name| f.path(name));
+    let moved = |into: &Path| Task::Move(Transfer::new(paths.to_vec(), into));
+    let gone = |task: &dyn Fn() -> Task| {
+        f.write("box/a.txt", "a");
+        f.write("box/in/b.txt", "b");
+        let outcome = f.run(task());
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert!(!f.path("box").exists());
+    };
+    let arrived = |into: &Path| {
+        assert_eq!(fs::read(into.join("box/in/b.txt")).unwrap(), b"b");
+        // And not a second time beside it.
+        assert_eq!(fs::read_dir(into).unwrap().count(), 1);
+    };
+    gone(&|| Task::Trash(paths.to_vec()));
+    gone(&|| Task::Delete(Meant::all(paths.clone())));
+    let into = f.folder("to");
+    gone(&|| moved(&into));
+    arrived(&into);
+    if let Some(far) = f.other_disk() {
+        let into = far.join("to");
+        fs::create_dir(&into).unwrap();
+        gone(&|| moved(&into));
+        arrived(&into);
+    }
+}
+
+#[test]
+fn what_is_in_a_folder_that_stays_goes_by_itself() {
+    let f = Fixture::new("without-it");
+    f.write("box/a.txt", "a");
+    let paths = [f.path("box"), f.path("box/a.txt")];
+    let mut transfer = Transfer::new(paths.to_vec(), f.folder("to"));
+    f.folder("to/box");
+    transfer.decided.insert(f.path("box"), Conflict::Skip);
+    assert!(f.run(Task::Move(transfer)).is_ok());
+    assert_eq!(f.tree(), ["box/", "to/", "to/a.txt: a", "to/box/"]);
+}
+
+/// Only the link goes, and not the folder it leads to.
+#[test]
+fn what_is_behind_a_link_that_goes_does_not_count_as_gone() {
+    let f = Fixture::new("behind");
+    f.write("box/a.txt", "a");
+    if !maia_testkit::link(f.path("box"), &f.path("link")) {
+        return;
+    }
+    let paths = vec![f.path("link"), f.path("link/a.txt")];
+    let outcome = f.run(Task::Trash(paths));
+    assert_eq!(outcome.problems.len(), 1);
+    assert_eq!(f.tree(), ["box/", "box/a.txt: a"]);
+}
+
+#[test]
+fn undo_of_a_name_leaves_another_folder_that_took_it_alone() {
+    let f = Fixture::new("rename-taken");
+    f.write("box/a.txt", "a");
+    let plan = vec![
+        (f.path("box"), "bag".into()),
+        (f.path("box/a.txt"), "b.txt".into()),
+    ];
+    let mut stack = Stack::default();
+    f.done(Task::Rename(plan), &mut stack);
+    f.write("box/b.txt", "somebody else's");
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 2, "{:?}", outcome.problems);
+    let as_it_was = ["bag/", "bag/b.txt: a", "box/", "box/b.txt: somebody else's"];
+    assert_eq!(f.tree(), as_it_was);
+}
+
+#[test]
+fn undo_of_swapped_names_leaves_another_folder_alone_too() {
+    let f = Fixture::new("rename-taken-swap");
+    f.write("box/a", "1");
+    f.write("box/b", "2");
+    let plan = vec![
+        (f.path("box/a"), "b".into()),
+        (f.path("box/b"), "a".into()),
+        (f.path("box"), "bag".into()),
+    ];
+    let before = f.tree();
+    let mut stack = Stack::default();
+    f.done(Task::Rename(plan), &mut stack);
+    // One of the two is not there, so that nothing is in the way of the other.
+    f.write("box/a", "somebody else's");
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 3, "{:?}", outcome.problems);
+    let as_it_was = [
+        "bag/",
+        "bag/a: 2",
+        "bag/b: 1",
+        "box/",
+        "box/a: somebody else's",
+    ];
+    assert_eq!(f.tree(), as_it_was);
+    // It can still be taken back once that folder is gone.
+    fs::remove_dir_all(f.path("box")).unwrap();
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
+fn what_was_renamed_is_told_by_the_path_it_has_in_the_end() {
+    let f = Fixture::new("rename-made");
+    f.write("box/in/a.txt", "a");
+    f.write("c.txt", "c");
+    let plan = vec![
+        (f.path("box/in/a.txt"), "b.txt".into()),
+        (f.path("box"), "bag".into()),
+        (f.path("c.txt"), "d.txt".into()),
+        (f.path("box/in"), "out".into()),
+    ];
+    let outcome = f.run(Task::Rename(plan));
+    let made = ["bag", "d.txt", "bag/out", "bag/out/b.txt"];
+    assert_eq!(outcome.made, made.map(|name| f.path(name)));
+}
+
+#[test]
+fn a_folder_and_what_is_in_it_are_renamed_at_once() {
+    let f = Fixture::new("rename-both");
+    f.write("box/a.txt", "a");
+    let before = f.tree();
+    let plan = vec![
+        (f.path("box"), "bag".into()),
+        (f.path("box/a.txt"), "b.txt".into()),
+    ];
+    let mut stack = Stack::default();
+    f.done(Task::Rename(plan), &mut stack);
+    for _ in 0..2 {
+        assert_eq!(f.tree(), ["bag/", "bag/b.txt: a"]);
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
 }

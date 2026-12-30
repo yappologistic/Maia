@@ -375,6 +375,17 @@ fn wrapped_rows_are_full() {
     assert_eq!(rows(&t)[..3], ["abcd", "efgh", ""]);
 }
 
+/// A line that ends in a wide character is as wide as both halves of it: one column less, and
+/// the character goes to the next row.
+#[test]
+fn a_wide_character_at_the_end_of_a_line_is_not_lost() {
+    let mut t = terminal(10, 3, "abcdefgh漢\r\n$ ");
+    t.screen.resize(size(9, 3));
+    assert_eq!(rows(&t), ["abcdefgh", "漢", "$"]);
+    t.screen.resize(size(10, 3));
+    assert_eq!(rows(&t), ["abcdefgh漢", "$", ""]);
+}
+
 /// Colours, links and marks survive the way into the history, another width and back.
 #[test]
 fn wrapping_keeps_how_text_looks() {
@@ -488,6 +499,18 @@ fn only_our_own_prompt_asks_for_certain() {
     t.feed(b"\x1b]133;A;aid=other\x07");
     assert!(!t.screen.is_asked_by_ours());
     assert_eq!(t.screen.command_sent(), 2);
+}
+
+/// `reset` gives the terminal a fresh start, but its next prompt is still a new one.
+#[test]
+fn a_reset_does_not_uncount_the_prompts() {
+    let mut t = terminal(20, 2, "\x1b]133;A\x07$ \r\n\x1b]133;A\x07$ ");
+    let sent = t.screen.command_sent();
+    t.feed(b"reset\r\n\x1bc\x1b]133;A\x07$ ");
+    assert!(t.screen.marked() > Some(sent));
+    // The next shell may be one that marks none.
+    t.feed(b"exec sh\r\n\x1bc$ ");
+    assert_eq!(t.screen.marked(), None);
 }
 
 /// Who types faster than the shell sends the next command before it asks for one.

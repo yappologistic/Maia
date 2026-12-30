@@ -108,7 +108,9 @@ impl Block {
 
     pub(crate) fn push(&mut self, row: &Row) {
         let cells = row.said();
-        self.widest = self.widest.max(cells.len());
+        // A wide character at the end is there without its right half.
+        let half = cells.last().is_some_and(|cell| cell.columns() == 2);
+        self.widest = self.widest.max(cells.len() + usize::from(half));
         if row.is_plain() {
             self.text
                 .extend(cells.iter().map(|cell| cell.character as u8));

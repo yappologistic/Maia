@@ -331,6 +331,32 @@ pub(crate) mod tests {
         assert!(back.is_ok(), "{:?}", back.problems);
         assert_eq!(f.tree(), before);
 
+        // A folder with what is in it, before and after that.
+        let names = ["bag/in/a.txt", "bag/b.txt", "sack/in/a.txt", "sack/b.txt"];
+        for name in names {
+            f.write(name, name);
+        }
+        let before = f.tree();
+        let all = [
+            "bag",
+            "bag/b.txt",
+            "bag/in",
+            "sack/b.txt",
+            "sack/in",
+            "sack",
+        ];
+        let all = all.map(|name| f.path(name)).to_vec();
+        let mut stack = Stack::default();
+        let thrown = engine.start(Task::Trash(all), false).wait();
+        assert!(thrown.is_ok(), "{:?}", thrown.problems);
+        assert_eq!(f.tree(), ["box/", "box/two.txt: two", "one.txt: one"]);
+        stack.record(thrown.record.unwrap());
+        let undo = Task::Undo(stack.undo().unwrap());
+        let back = engine.start(undo, false).wait();
+        assert!(back.is_ok(), "{:?}", back.problems);
+        // Nor did another name of one of them come along.
+        assert_eq!(f.tree(), before);
+
         // One that a newer file took the place of goes back to its own name.
         let aside = f.write(".one.txt.old", "old");
         let item = trash.put_named(&aside, &paths[0]).unwrap();

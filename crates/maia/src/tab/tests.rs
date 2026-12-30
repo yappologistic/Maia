@@ -412,6 +412,23 @@ fn what_is_chosen_in_a_tree_that_is_read_again_stays_chosen() {
 }
 
 #[test]
+fn a_tree_goes_on_when_a_folder_that_is_open_in_it_went() {
+    let bench = Bench::new(&["a/x", "b/in", "c"]);
+    let mut tab = bench.tab();
+    tab.settings.zoom = 0.1;
+    for folder in ["a", "b"] {
+        tab.unfold(&bench.path(folder), true);
+        bench.settle(&mut tab);
+    }
+    tab.choose_path(&bench.path("a/x"));
+    fs::remove_dir_all(bench.path("b")).unwrap();
+    tab.changed(&bench.path(""), &bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["a", "x", "c"]);
+    assert_eq!(chosen(&tab), ["x"]);
+}
+
+#[test]
 fn what_was_removed_leaves_at_once() {
     let bench = Bench::new(&["a", "b/in", "c"]);
     let mut tab = bench.tab();
@@ -735,4 +752,23 @@ fn letters_lead_to_the_next_name_that_begins_with_them() {
         tab.jump_to(typed);
         assert_eq!(chosen(&tab), [there], "{typed}");
     }
+}
+
+#[test]
+fn what_is_chosen_while_everything_below_is_found_stays_chosen() {
+    let bench = Bench::new(&["a.txt", "b.txt", "sub/c.txt"]);
+    let mut tab = bench.tab();
+    tab.choose_path(&bench.path("a.txt"));
+    tab.flip_flat(&bench.rules, &bench.shop);
+    let mut found = Builder::top();
+    found.item(b"a.txt", &About::made_up(false, 1, None));
+    found.item(b"b.txt", &About::made_up(false, 1, None));
+    tab.listing.push(found.finish());
+    tab.stale = true;
+    tab.built = Instant::now().checked_sub(Duration::from_secs(9)).unwrap();
+    assert!(tab.build(&bench.rules, &bench.shop));
+    let id = tab.listing.find([bench.path("b.txt").as_path()])[0];
+    tab.choice.only(id);
+    bench.settle(&mut tab);
+    assert_eq!(chosen(&tab), ["b.txt"]);
 }

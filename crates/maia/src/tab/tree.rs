@@ -246,7 +246,8 @@ impl Tab {
 /// One that cannot be read shows as empty.
 fn whole_or_empty(below: &Path, read: io::Result<Batch>) -> Batch {
     read.unwrap_or_else(|_| {
-        let mut nothing = Builder::top();
+        // Of this folder alone: one that is of the place too would say that nothing is in that.
+        let mut nothing = Builder::default();
         nothing.folder(below, false);
         nothing.finish()
     })

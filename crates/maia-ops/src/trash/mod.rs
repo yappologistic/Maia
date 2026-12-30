@@ -6,6 +6,7 @@ mod index;
 mod missing;
 #[cfg(test)]
 pub(crate) mod tests;
+mod went;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,10 +15,11 @@ use maia_base::the_bin;
 
 use crate::place::Place;
 use crate::remove;
-pub(crate) use crate::sys::trash::{AT_ONCE, Throwing};
-use crate::sys::trash::{Bins, Kept};
+pub(crate) use crate::sys::trash::AT_ONCE;
+use crate::sys::trash::{self as system, Bins, Kept};
 pub(crate) use index::{Index, real};
 pub use missing::NoTrash;
+use went::Went;
 
 /// Something in the trash.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,23 +41,57 @@ pub(crate) fn gone() -> io::Error {
 
 /// Every trash of one person, one for each disk. Clones are the same.
 #[derive(Clone, Debug)]
-pub struct Trash(Bins);
+pub struct Trash {
+    bins: Bins,
+    went: Went,
+}
+
+/// Puts things in the trash.
+pub(crate) struct Throwing<'a> {
+    into: system::Throwing<'a>,
+    went: &'a Went,
+}
+
+impl Throwing<'_> {
+    /// As [`Trash::put`].
+    pub(crate) fn put(&mut self, path: &Path) -> io::Result<Item> {
+        let item = self.into.put(path)?;
+        self.went.note(&item);
+        Ok(item)
+    }
+
+    /// The same with several, [`AT_ONCE`] at most, and an answer for each.
+    pub(crate) fn put_all(&mut self, paths: &[impl AsRef<Path>]) -> Vec<io::Result<Item>> {
+        let thrown = self.into.put_all(paths);
+        for item in thrown.iter().flatten() {
+            self.went.note(item);
+        }
+        thrown
+    }
+}
 
 impl Trash {
     /// The person's own.
     pub fn system() -> Self {
-        Self(Bins::system())
+        Self::of(Bins::system())
     }
 
     /// A trash at `home` for everything but what is below one of `disks`, which are treated as
     /// disks of their own. For tests, which must not touch the person's.
     pub fn at(home: &Path, disks: &[PathBuf]) -> Self {
-        Self(Bins::at(home, disks, &[]))
+        Self::of(Bins::at(home, disks, &[]))
     }
 
     /// The same, for tests, where what is below one of `disks` is on a disk that can have none.
     pub fn missing_at(home: &Path, disks: &[PathBuf]) -> Self {
-        Self(Bins::at(home, disks, disks))
+        Self::of(Bins::at(home, disks, disks))
+    }
+
+    fn of(bins: Bins) -> Self {
+        Self {
+            bins,
+            went: Went::default(),
+        }
     }
 
     /// Puts `path` in the trash. A link goes itself, not what it points to; those on the way to
@@ -78,54 +114,60 @@ impl Trash {
 
     /// Puts what is at `at` in the trash; it was called `original` until a moment ago.
     pub(crate) fn put_as(&self, at: &Place, original: Option<&Path>) -> io::Result<Item> {
-        self.0.put_as(at, original)
+        let item = self.bins.put_as(at, original)?;
+        self.went.note(&item);
+        Ok(item)
     }
 
     /// For putting many things in the trash one after the other.
     pub(crate) fn throwing(&self) -> Throwing<'_> {
-        self.0.throwing()
+        Throwing {
+            into: self.bins.throwing(),
+            went: &self.went,
+        }
     }
 
     /// Lets go of what is held open for the next thing to throw away: a disk on which something
     /// is open cannot be unmounted. A job that uses it meanwhile keeps it until its end.
     pub(crate) fn let_go(&self) {
-        self.0.let_go();
+        self.bins.let_go();
     }
 
     /// Where the person's trash is seen: the folder with its things or, where
     /// [`TRASH`](maia_base::can::TRASH) says that it can't be listed, what stands for it. The system
     /// shows that.
     pub fn front(&self) -> PathBuf {
-        self.0.front()
+        self.bins.front()
     }
 
     /// The folder with the things of a trash that `path` is in, or is. Told by the names alone.
     pub fn around<'a>(&self, path: &'a Path) -> Option<&'a Path> {
-        path.ancestors().find(|above| self.0.has_things_in(above))
+        path.ancestors()
+            .find(|above| self.bins.has_things_in(above))
     }
 
     /// Whether `path` stands for the trashes of all disks together. There is no such folder: what it
     /// shows is read from [`folders`](Self::folders), and things there have other names than they
     /// had.
     pub fn is_gathered(&self, path: &Path) -> bool {
-        self.0.is_gathered(path)
+        self.bins.is_gathered(path)
     }
 
     /// The place that shows what is in the trash folder `path`, where that is another than itself.
     pub fn gathered_for(&self, path: &Path) -> Option<PathBuf> {
         let front = self.front();
-        (path != front && self.is_gathered(&front) && self.0.is_trash(path)).then_some(front)
+        (path != front && self.is_gathered(&front) && self.bins.is_trash(path)).then_some(front)
     }
 
     /// Whether `path` is a trash or in one, by the names alone. Things go there by being thrown
     /// away, which keeps where they came from.
     pub fn holds(&self, path: &Path) -> bool {
-        path.ancestors().any(|above| self.0.is_trash(above))
+        path.ancestors().any(|above| self.bins.is_trash(above))
     }
 
     /// The trash folders there are, the one for the disk of the home folder first.
     pub fn folders(&self) -> Vec<PathBuf> {
-        self.0.folders()
+        self.bins.folders()
     }
 
     /// Everything in every trash. It reads a small file for each: for a worker.
@@ -133,19 +175,19 @@ impl Trash {
         let folders = self.folders();
         folders
             .iter()
-            .flat_map(|folder| self.0.list_in(folder))
+            .flat_map(|folder| self.bins.list_in(folder))
             .collect()
     }
 
     /// What is in the trash that has its things in `folder`, which [`around`](Self::around) tells.
     pub fn list_around(&self, folder: &Path) -> Vec<Item> {
-        self.0.list_around(folder)
+        self.bins.list_around(folder)
     }
 
     /// `item` as it lies in the trash, and what the trash knows of it. An error when it left:
     /// something thrown away since may have its name there.
     pub(crate) fn find(&self, item: &Item) -> io::Result<Kept> {
-        match self.0.find(&item.file) {
+        match self.bins.find(&item.file) {
             Ok((kept, deleted)) if deleted == item.deleted => Ok(kept),
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Err(gone()),
@@ -193,15 +235,11 @@ impl Trash {
 
     /// Has the system look at its trash again, once things were taken out of it here.
     pub(crate) fn tell(&self) {
-        self.0.tell();
+        self.bins.tell();
     }
 
     /// The trash by where things were, for looking up many.
     pub(crate) fn index(&self) -> Index {
-        let mut index = Index::default();
-        for item in self.list() {
-            index.add(item);
-        }
-        index
+        Index::new(self.list(), &self.went)
     }
 }

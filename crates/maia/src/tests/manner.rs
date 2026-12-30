@@ -7,8 +7,8 @@ use maia_config::{Command, Settings};
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_ui::{Look, Style};
 
-use super::Stage;
 use super::command_bar::{WIDE, styled, works};
+use super::{FRAME, Stage};
 use crate::app::App;
 use crate::manner;
 use crate::options::Options;
@@ -330,6 +330,25 @@ fn the_buttons_of_a_foot_stand_beside_each_other_as_long_as_they_have_room() {
     assert_eq!(no[1], yes[1], "{no:?} {yes:?}");
     // They are still as wide as buttons of Windows are.
     assert!(no[2] >= 88.0 - 0.1, "{no:?}");
+}
+
+#[test]
+fn a_theme_that_is_pointed_at_moves_nothing() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    stage.run(Command::ChooseTheme);
+    stage.write("high contrast");
+    // Without the style everything would have another size, and the card be somewhere else.
+    let card = stage.rect("themes/HighContrastDark");
+    assert!(!look(&mut stage).colors.strong);
+    let [x, y, _, high] = card;
+    for along in [3.0, 9.0, 27.0] {
+        stage.window.pointer_move(x + along, y + high / 2.0);
+        for _ in 0..30 {
+            stage.window.frame(FRAME);
+            assert!(look(&mut stage).colors.strong, "{along}");
+            assert_eq!(stage.rect("themes/HighContrastDark"), card);
+        }
+    }
 }
 
 #[test]

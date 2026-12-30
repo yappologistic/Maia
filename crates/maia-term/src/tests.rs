@@ -68,9 +68,9 @@ fn state(pty: &Pty) -> String {
     let known = pty.screen(|screen| {
         let cursor = screen.view().cursor;
         format!(
-            "is asked: {}, prompts: {}, folder: {:?}, cursor: {cursor:?}, before it: {:?}",
+            "is asked: {}, prompts: {:?}, folder: {:?}, cursor: {cursor:?}, before it: {:?}",
             screen.is_asked_by_ours(),
-            screen.prompts(),
+            screen.marked(),
             screen.folder(),
             screen.before_cursor(),
         )

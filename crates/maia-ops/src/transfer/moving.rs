@@ -1,8 +1,9 @@
 //! Moves one thing after the other to where it goes: a rename where the disk is the same, else a
 //! copy whose original goes only once the copy is on the other disk.
 
+use std::collections::HashSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use maia_base::folder::Names;
 
@@ -27,9 +28,14 @@ struct Later {
 pub(crate) struct Mover<'a> {
     work: &'a Work<'a>,
     later: Vec<Later>,
+    /// The folders that the originals of those are in, at any depth.
+    above: HashSet<PathBuf>,
     last: Option<Place>,
     /// For what goes to another disk, made when the first thing does.
     copier: Option<Copier<'a>>,
+    /// The disks that did not take all that was written to them, and what to say of it. A disk says
+    /// that only once, of whichever file it was: from then on no original goes for a copy there.
+    failed: Vec<(Option<u64>, String)>,
 }
 
 impl<'a> Mover<'a> {
@@ -37,14 +43,16 @@ impl<'a> Mover<'a> {
         Self {
             work,
             later: Vec::new(),
+            above: HashSet::new(),
             last: None,
             copier: None,
+            failed: Vec::new(),
         }
     }
 
     /// Moves `source` to `target`, and notes what came of it. Nothing is final before
-    /// [`finish`](Self::finish).
-    pub(crate) fn go(&mut self, source: &Path, target: &Target) {
+    /// [`finish`](Self::finish). Says whether all of it is where it goes.
+    pub(crate) fn go(&mut self, source: &Path, target: &Target) -> bool {
         self.work.state.current_path(source);
         let from = match &self.last {
             Some(last) => last.near(source),
@@ -52,18 +60,24 @@ impl<'a> Mover<'a> {
         };
         let moved = from.and_then(|from| {
             self.last = Some(from.clone());
+            self.finish_below(&from.path());
             match self.rename(&from, target) {
                 Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-                    self.far(&from, target);
-                    Ok(())
+                    Ok(self.far(&from, target))
                 }
-                other => other.map(|landed| landed.write_down(self.work)),
+                other => other.map(|landed| {
+                    let whole = landed.whole;
+                    landed.write_down(self.work);
+                    whole
+                }),
             }
         });
-        if let Err(error) = moved {
+        let whole = moved.unwrap_or_else(|error| {
             self.work.state.problem(source, &error);
-        }
+            false
+        });
         self.work.state.item_done();
+        whole
     }
 
     fn rename(&self, from: &Place, target: &Target) -> io::Result<Landed> {
@@ -165,8 +179,8 @@ impl<'a> Mover<'a> {
         Ok(landed)
     }
 
-    /// Copies to another disk. The original goes at the end.
-    fn far(&mut self, from: &Place, target: &Target) {
+    /// Copies to another disk, and says whether all of it is there. The original goes at the end.
+    fn far(&mut self, from: &Place, target: &Target) -> bool {
         let source = from.path();
         let size = crate::measure::size_of(
             std::slice::from_ref(&source),
@@ -184,9 +198,18 @@ impl<'a> Mover<'a> {
         piece.to = piece.to.settled();
         let landed = match copier.copy(&piece) {
             Ok(copied) => settle(self.work, &piece, &target, copied),
-            Err(failure) => return self.work.fail(&source, &failure),
+            Err(failure) => {
+                self.work.fail(&source, &failure);
+                return false;
+            }
         };
-        if landed.whole {
+        let whole = landed.whole;
+        if whole {
+            for folder in source.ancestors().skip(1) {
+                if !self.above.insert(folder.to_path_buf()) {
+                    break;
+                }
+            }
             self.later.push(Later {
                 source: from.clone(),
                 to,
@@ -198,6 +221,32 @@ impl<'a> Mover<'a> {
             self.work.state.problem(&source, &error);
             landed.leave_both(self.work);
         }
+        whole
+    }
+
+    /// Finishes what went out of the folder at `path`, which is about to go itself: else it would
+    /// go once more with that, and the folder would change while it is on its way.
+    fn finish_below(&mut self, path: &Path) {
+        if self.above.contains(path) {
+            let all = std::mem::take(&mut self.later);
+            let is_below = |later: &Later| later.source.path().starts_with(path);
+            let (below, others) = all.into_iter().partition(is_below);
+            self.later = others;
+            self.let_go(below);
+        }
+    }
+
+    /// Finishes all.
+    pub(crate) fn finish(mut self) {
+        let all = std::mem::take(&mut self.later);
+        self.let_go(all);
+    }
+
+    /// What went wrong on `disk` before. One that does not say which it is may be any of them.
+    fn failure(&self, disk: Option<u64>) -> Option<&str> {
+        let is_it = |known: Option<u64>| known.is_none() || disk.is_none() || known == disk;
+        let failed = self.failed.iter().find(|(known, _)| is_it(*known));
+        failed.map(|(_, error)| error.as_str())
     }
 
     /// Deletes the originals of what went to other disks, once the copies are on them and not only
@@ -205,31 +254,26 @@ impl<'a> Mover<'a> {
     ///
     /// Each disk is waited for once and not each item: a thousand photos on a stick are a
     /// thousand items.
-    pub(crate) fn finish(self) {
-        let mut flushed: Vec<(Option<u64>, Result<(), String>)> = Vec::new();
-        for later in self.later {
+    fn let_go(&mut self, all: Vec<Later>) {
+        // Only for these: what is copied later has to be waited for again.
+        let mut safe: Vec<u64> = Vec::new();
+        for later in all {
             // The first of each disk was open before anything was written there, so it is told of
             // every write that failed.
             let disk = later.to.folder().id().ok().map(|id| id.disk);
-            // One that does not say which it is may be another one each time.
-            let known = flushed
-                .iter()
-                .find(|(known, _)| disk.is_some() && *known == disk);
-            let safe = if let Some((_, safe)) = known {
-                safe.clone()
-            } else {
+            if self.failure(disk).is_none() && !disk.is_some_and(|disk| safe.contains(&disk)) {
                 self.work.state.settling();
-                let safe = flush(&later.to).map_err(|error| {
-                    let error = maia_base::say::error(&error);
-                    format!(
-                        "the copy may not be on the disk yet, so the original was kept: {error}"
-                    )
-                });
-                flushed.push((disk, safe.clone()));
-                safe
-            };
+                match flush(&later.to) {
+                    // One that does not say which it is may be another one each time.
+                    Ok(()) => safe.extend(disk),
+                    Err(error) => self.failed.push((disk, maia_base::say::error(&error))),
+                }
+            }
             let source = later.source.path();
-            if let Err(text) = safe {
+            if let Some(error) = self.failure(disk) {
+                let text = format!(
+                    "the copy may not be on the disk yet, so the original was kept: {error}"
+                );
                 self.work.state.problem(&source, &io::Error::other(text));
                 later.landed.leave_both(self.work);
                 continue;
@@ -254,6 +298,15 @@ fn flush(to: &Place) -> io::Result<()> {
         .any(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED))
     {
         return Err(io::Error::other("it was pulled out"));
+    }
+    #[cfg(test)]
+    if let Some(folder) = to
+        .path()
+        .ancestors()
+        .find(|folder| folder.ends_with(crate::copy::tests::UNFLUSHED_ONCE))
+        && std::fs::create_dir(folder.join("told")).is_ok()
+    {
+        return Err(io::Error::other("a write failed"));
     }
     to.folder().flush()
 }

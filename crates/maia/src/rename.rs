@@ -11,7 +11,7 @@ use rune::{El, TextEdit, Tx};
 use crate::app::App;
 use crate::files::to_be_typed;
 use crate::panel::Panel;
-use crate::tab::Tab;
+use crate::tab::{Glance, Tab};
 
 /// The key of the field.
 pub const FIELD: &str = "rename";
@@ -108,6 +108,24 @@ impl App {
         self.tab_mut().choose_when_read(&[new]);
     }
 
+    /// Whether what is renamed was the item `id` and has another number now that its folder was read
+    /// again. The field is a new one then, and the person has not gone anywhere.
+    fn rename_moved(&mut self, id: u32) -> bool {
+        let Some(rename) = &self.underway.rename else {
+            return false;
+        };
+        let mut tabs = self.panels.iter_mut().flat_map(Panel::tabs_mut);
+        let Some(tab) = tabs.find(|tab| tab.id == rename.tab) else {
+            return false;
+        };
+        let now = tab.listing.find([rename.path.as_path()]).first().copied();
+        let has_moved = now.is_some_and(|now| now != id && tab.view.has(now));
+        if has_moved && tab.choice.cursor == now {
+            tab.glance = Some(Glance::Cursor);
+        }
+        has_moved
+    }
+
     /// Leaves the name as it was.
     pub fn rename_never(&mut self, tx: &mut Tx) {
         self.underway.rename = None;
@@ -136,16 +154,21 @@ impl App {
                 },
                 Self::rename_done,
             );
-        let field = field
-            .h(26.0)
-            .grow(1.0)
-            .on_focus_within_change(|app: &mut Self, within, tx| {
-                // Going elsewhere takes the name, as in every other file manager.
-                if !within && app.underway.rename.is_some() {
-                    app.rename_done(tx);
-                    app.underway.rename = None;
-                }
-            });
+        let field =
+            field
+                .h(26.0)
+                .grow(1.0)
+                .on_focus_within_change(move |app: &mut Self, within, tx| {
+                    if !within && app.rename_moved(id) {
+                        tx.focus_when_shown(FIELD, false);
+                        return;
+                    }
+                    // Going elsewhere takes the name, as in every other file manager.
+                    if !within && app.underway.rename.is_some() {
+                        app.rename_done(tx);
+                        app.underway.rename = None;
+                    }
+                });
         Some(match &rename.wrong {
             Some(why) => field.help(why.as_str()),
             None => field,

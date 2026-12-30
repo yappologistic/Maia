@@ -73,6 +73,12 @@ impl OwnProgram {
         let id = |own: &Self| (own.runs, own.setting.clone(), own.submodule.clone());
         id(self) == id(other) && self.command == other.command
     }
+
+    /// Whether it is no program, but goes in the place of how an address begins and can make a
+    /// command of it. Which one depends on every address, so nobody can be asked about it.
+    pub(crate) fn is_put_into_addresses(&self) -> bool {
+        self.setting.starts_with("url.")
+    }
 }
 
 /// One setting. Its name is as git writes it: lower case but for the part between the dots.
@@ -100,10 +106,12 @@ impl Setting {
     /// When git would run what this names; `None` when it names no program, or one that is
     /// always off here.
     fn runs(&self) -> Option<Runs> {
-        if self.value.is_empty() {
+        let parts = self.parts();
+        // What an address begins with may be nothing: then git changes every one.
+        if self.value.is_empty() && parts.0 != b"url" {
             return None;
         }
-        match self.parts() {
+        match parts {
             // git-lfs is a filter most people have, and it reads more programs from here.
             (b"filter", _, b"clean" | b"smudge" | b"process")
             | (b"lfs", _, b"clean" | b"smudge" | b"path") => Some(Runs::OnFiles),
@@ -121,6 +129,10 @@ impl Setting {
             // An `ext::` address is a command. git refuses those unless it is told otherwise,
             // which the person's own settings may do.
             (b"remote", _, b"url" | b"pushurl") => value.starts_with(b"ext::"),
+            // This goes in the place of how an address begins, and may bring only a part of `ext::`.
+            (b"url", instead, b"insteadof" | b"pushinsteadof") => {
+                instead.starts_with(b"ext::") || b"ext::".starts_with(instead)
+            }
             (b"protocol", _, b"allow") => value != b"never",
             (b"submodule", _, b"update") => value.starts_with(b"!"),
             // One word is a helper that is installed here, such as `store`; the rest is a command.

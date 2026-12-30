@@ -9,7 +9,7 @@ use maia_base::work::Cancel;
 
 use super::palette::{palette, sort_number};
 use crate::answers::{Answers, Kept, Reader, stamp};
-use crate::thumbnail::Maker;
+use crate::thumbnail::{Maker, is_its_fault};
 use crate::{photo_tools, picture};
 
 /// Threads that read pictures for this, beside those that make thumbnails for the screen.
@@ -95,7 +95,9 @@ impl Reader for Numbers {
         }
         let number = picture.map(|picture| sort_number(&palette(&picture.pixels)));
         let written = number.map_or("-".to_owned(), |number| number.to_string());
-        self.kept.put(path, stamp, written);
+        if number.is_some() || is_its_fault(path) {
+            self.kept.put(path, stamp, written);
+        }
         Some(number)
     }
 }

@@ -532,7 +532,7 @@ impl Tab {
         self.trouble = None;
         (self.more, self.walked) = (false, None);
         self.archive = None;
-        self.again = Again::default();
+        self.again = self.again.anew();
         (self.late, self.rests) = (false, None);
         self.branches = Branches::new(shop.wake.clone());
         if place::is_drawn(&self.path) {

@@ -374,7 +374,10 @@ impl App {
 
     /// Keeps `tabs` to open them again.
     pub fn note_closed(&mut self, tabs: impl IntoIterator<Item = Tab>) {
-        self.closed.extend(tabs);
+        self.closed.extend(tabs.into_iter().map(|mut tab| {
+            tab.leave_sight();
+            tab
+        }));
         let over = self.closed.len().saturating_sub(CLOSED);
         self.closed.drain(..over);
     }
@@ -568,7 +571,8 @@ impl App {
 
     // What the engines found.
 
-    /// Watches the folders that are on screen now.
+    /// Watches the folders that are on screen now. Those of tabs that came to the front are read
+    /// again: nobody was told what happened in them.
     pub fn rewatch(&mut self) {
         let wanted: HashSet<PathBuf> = self
             .panels
@@ -584,6 +588,16 @@ impl App {
             .chain([self.engines.around.state.clone()])
             .collect();
         self.engines.watch.set(&wanted);
+        for panel in self.panels.iter_mut() {
+            let front = panel.front();
+            for (at, tab) in panel.tabs_mut().iter_mut().enumerate() {
+                if at == front {
+                    tab.in_sight(&self.rules, &self.engines.shop);
+                } else {
+                    tab.leave_sight();
+                }
+            }
+        }
     }
 
     /// Asks every engine for what is new. True when something on screen has changed.

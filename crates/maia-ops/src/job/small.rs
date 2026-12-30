@@ -1,6 +1,7 @@
 //! The jobs that need few words: links, empty files and folders, what is pasted, the trash and
 //! deleting, permissions, and what an administrator does.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
@@ -40,6 +41,59 @@ pub(super) fn each_of<T>(
     done
 }
 
+/// Folders that went with all that was in them. In a tree a folder can be chosen and also what is
+/// in it, which is then not missing but has gone along.
+#[derive(Default)]
+pub(crate) struct Along(HashSet<PathBuf>);
+
+impl Along {
+    /// Notes that the folder at `path` went. Not for a link to one: what is behind it stays.
+    pub(crate) fn add(&mut self, path: &Path) {
+        self.0.insert(path.to_path_buf());
+    }
+
+    /// Whether `path` was in one of them and nothing is there now.
+    pub(crate) fn has(&self, path: &Path) -> bool {
+        self.holds(path) && gone(path)
+    }
+
+    /// Whether `path` was in one of them.
+    pub(crate) fn holds(&self, path: &Path) -> bool {
+        !self.0.is_empty() && path.ancestors().skip(1).any(|above| self.0.contains(above))
+    }
+}
+
+/// Whether there is a folder at `path` itself, and not a link to one.
+pub(crate) fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|about| about.is_dir())
+}
+
+/// `paths` in their order, in parts of `most` at most, none with a folder and something in it.
+/// Windows does all of a part in one go, for which the folder of each file in it is held: such a
+/// folder would be in use by ourselves, and stay.
+fn parts(paths: &[PathBuf], most: usize) -> Vec<&[PathBuf]> {
+    let mut parts = Vec::new();
+    let mut rest = paths;
+    while !rest.is_empty() {
+        let (mut here, mut above) = (HashSet::new(), HashSet::new());
+        let mut count = 0;
+        for path in rest.iter().take(most) {
+            let folders = || path.ancestors().skip(1);
+            if above.contains(path.as_path()) || folders().any(|folder| here.contains(folder)) {
+                break;
+            }
+            here.insert(path.as_path());
+            above.extend(folders());
+            count += 1;
+        }
+        // The first always fits.
+        let (part, after) = rest.split_at(count.max(1));
+        parts.push(part);
+        rest = after;
+    }
+    parts
+}
+
 /// Puts `paths` in the trash, and gives those that went.
 pub(crate) fn throw_away(
     work: &Work<'_>,
@@ -47,7 +101,8 @@ pub(crate) fn throw_away(
     paths: &[PathBuf],
 ) -> Vec<PathBuf> {
     let mut done = Vec::new();
-    for some in paths.chunks(AT_ONCE) {
+    let mut along = Along::default();
+    for some in parts(paths, AT_ONCE) {
         let Some(first) = some.first() else { break };
         if work.state.stop() {
             break;
@@ -55,7 +110,13 @@ pub(crate) fn throw_away(
         work.state.current_path(first);
         for (path, thrown) in some.iter().zip(throwing.put_all(some)) {
             match thrown {
-                Ok(_) => done.push(path.clone()),
+                Ok(item) => {
+                    if is_folder(&item.file) {
+                        along.add(path);
+                    }
+                    done.push(path.clone());
+                }
+                Err(_) if along.has(path) => {}
                 Err(error) => work.state.problem(path, &error),
             }
             work.state.item_done();
@@ -67,7 +128,10 @@ pub(crate) fn throw_away(
 /// Puts `items` back from the trash, `over` what has their place by now or else beside it.
 pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
     let back = |item: &Item| restore_one(work, item, over);
-    let done = each_of(work, items, |item| &item.original, back);
+    // A folder before what left it earlier, which would otherwise make one in its place.
+    let mut outer_first = items.to_vec();
+    outer_first.sort_by_key(|item| item.original.components().count());
+    let done = each_of(work, &outer_first, |item| &item.original, back);
     work.trash.tell();
     let mut ledger = lock(&work.state.ledger);
     // The trash shows them no more.
@@ -112,19 +176,30 @@ pub(super) fn delete(work: &Work<'_>, things: &[Meant]) {
     work.state
         .files
         .set_total(crate::measure::size_of(things, work.state.cancel_signal()).files);
+    let mut along = Along::default();
     for thing in things {
         if work.state.stop() {
             break;
         }
         let path = thing.path();
         work.state.current_path(path);
+        if along.has(path) {
+            work.state.item_done();
+            continue;
+        }
+        let is_folder = is_folder(path);
         let gone = thing
             .check()
             .and_then(|()| Place::new(path))
             .map_err(|error| crate::copy::Failure::at(path, error))
             .and_then(|place| remove::everything(&place, work.state));
         match gone {
-            Ok(()) => lock(&work.state.ledger).gone.push(path.to_path_buf()),
+            Ok(()) => {
+                if is_folder {
+                    along.add(path);
+                }
+                lock(&work.state.ledger).gone.push(path.to_path_buf());
+            }
             Err(failure) => work.fail(path, &failure),
         }
         work.state.item_done();
@@ -263,4 +338,42 @@ fn finish_new(work: &Work<'_>, wanted: &Path, made: io::Result<Place>) {
         Err(error) => work.state.problem(wanted, &error),
     }
     work.state.item_done();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_and_what_is_in_it_are_in_two_parts() {
+        let split = |names: &[&str], most| -> Vec<Vec<String>> {
+            let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+            let text = |path: &PathBuf| path.display().to_string();
+            let parts = parts(&paths, most);
+            parts
+                .iter()
+                .map(|part| part.iter().map(text).collect())
+                .collect()
+        };
+        assert_eq!(
+            split(&["/a", "/b", "/c"], 2),
+            [vec!["/a", "/b"], vec!["/c"]]
+        );
+        // The folder first, as in a tree, and last, as in a list of what was found.
+        assert_eq!(
+            split(&["/x", "/box", "/box/in/a", "/box/b", "/y"], 9),
+            [vec!["/x", "/box"], vec!["/box/in/a", "/box/b", "/y"]]
+        );
+        assert_eq!(
+            split(&["/box/in/a", "/x", "/box", "/y"], 9),
+            [vec!["/box/in/a", "/x"], vec!["/box", "/y"]]
+        );
+        // One part has forgotten the one before it, and a name that only begins alike is another.
+        assert_eq!(
+            split(&["/box", "/box/a", "/box", "/box/a"], 9),
+            [["/box"], ["/box/a"], ["/box"], ["/box/a"]]
+        );
+        assert_eq!(split(&["/box", "/box 2/a", "/bo"], 9).len(), 1);
+        assert_eq!(split(&[], 9).len(), 0);
+    }
 }

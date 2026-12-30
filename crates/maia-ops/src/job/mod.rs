@@ -39,7 +39,7 @@ pub(crate) use words::counted;
 pub use words::{Label, Verb, amount, named, summary, time_left};
 
 use queue::Queue;
-pub(crate) use small::throw_away;
+pub(crate) use small::{Along, is_folder, throw_away};
 use state::State;
 
 /// Does what changes files. One for the whole window; clones share the line of waiting jobs.
@@ -106,7 +106,7 @@ impl Engine {
         if start("job", move || engine.run(&running, check)).is_none() {
             let error = std::io::Error::other("the system has no thread to give");
             job.state.problem(Path::new(&job.label.what), &error);
-            job.end(Outcome::default());
+            job.end(job.task.not_begun());
         }
         job
     }
@@ -115,7 +115,7 @@ impl Engine {
         // Should the work panic, the job still ends, and gives up its turn.
         let mut ending = Ending {
             job,
-            outcome: Outcome::default(),
+            outcome: job.task.not_begun(),
         };
         let disks = job.task.disks();
         let turn = if disks.is_empty() {

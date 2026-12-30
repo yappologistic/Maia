@@ -129,6 +129,8 @@ pub struct Screen {
     folder: Option<PathBuf>,
     /// How many prompts for a new command the shell marked.
     prompts: u64,
+    /// Whether it marked one since the screen was reset: another shell may be there since.
+    marks: bool,
     /// The lasting number of the row with the last of them, when no command was sent since and it
     /// was one of a shell that was started here and asked to mark them.
     asked: Option<u64>,
@@ -167,6 +169,7 @@ impl Screen {
             title: String::new(),
             folder: None,
             prompts: 0,
+            marks: false,
             asked: None,
             replies: Vec::new(),
             scrolled: 0,
@@ -200,9 +203,10 @@ impl Screen {
         self.folder.as_deref()
     }
 
-    /// How many prompts for a new command the shell marked; 0 for one that does not mark them.
-    pub(crate) fn prompts(&self) -> u64 {
-        self.prompts
+    /// How many prompts for a new command the shell marked; `None` for one that does not mark
+    /// them, as far as is known.
+    pub(crate) fn marked(&self) -> Option<u64> {
+        self.marks.then_some(self.prompts)
     }
 
     /// A command was sent to the shell, so it asks for none until its next prompt. How many it
@@ -404,13 +408,14 @@ impl Screen {
         }
     }
 
-    /// Everything as it was at the start, but for the history.
+    /// Everything as it was at the start, but for the history and what is counted.
     fn reset(&mut self) {
         self.show_alternate(false);
         let fresh = Self::new(self.size());
         let old = std::mem::replace(self, fresh);
         self.history = old.history;
         self.changes = old.changes;
+        self.prompts = old.prompts;
         self.replies = old.replies;
         self.drawn = old.drawn;
     }

@@ -116,6 +116,28 @@ fn a_thumbnailer_that_fails_is_not_asked_again_until_the_file_changes() {
     assert!(runs(&folder) >= 3);
 }
 
+/// As with a stick that is pulled out meanwhile and is there again later.
+#[test]
+fn a_file_that_was_gone_for_a_moment_has_not_failed() {
+    let folder = Folder::new();
+    let made = encode_png(&plain(300, 300, GREEN), &[]).unwrap();
+    let made = folder.file("made.png", made);
+    let away = folder.join("away");
+    let script = format!(
+        "[ -e {0} ] || {{ mv \"$1\" {0}; exit 1; }}; cp {1} \"$2\"",
+        shell(&away),
+        shell(&made)
+    );
+    film_thumbnailer(&folder, &script);
+    let film = folder.file("film.mp4", "film");
+    let changed = modified(&film);
+    let make = || maker(&folder).make(&film, changed, 128, &Cancel::new());
+    assert_eq!(make(), None);
+    assert!(away.exists());
+    fs::copy(&away, &film).unwrap();
+    assert!(make().is_some());
+}
+
 #[test]
 fn a_photo_goes_to_the_quicker_program_for_its_size() {
     let folder = Folder::new();

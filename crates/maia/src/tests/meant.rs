@@ -133,3 +133,22 @@ fn a_question_about_a_file_is_not_about_another_of_its_name() {
     });
     assert_eq!(std::fs::read(stage.path("a.txt")).unwrap(), b"b.txt");
 }
+
+#[test]
+fn a_name_is_typed_to_its_end_while_files_come() {
+    for size in [(1000.0, 700.0), (420.0, 320.0)] {
+        let mut stage = Stage::sized(size, &["a/x", "band/x", "night/x", "Sub/x", "b.txt"]);
+        stage.run(Command::NewFolder);
+        stage.press("b");
+        for at in 0..12 {
+            std::fs::write(stage.path(&format!("came{at}.txt")), "").unwrap();
+            stage.rest();
+            let typed = stage.app().underway.rename.as_ref();
+            let typed = typed.map(|rename| rename.edit.text.clone());
+            assert_eq!(typed.as_deref(), Some("b"), "{size:?} {at}");
+        }
+        stage.write("ox");
+        stage.press("enter");
+        assert!(stage.path("box").is_dir());
+    }
+}

@@ -8,6 +8,7 @@ use maia_fs::look::SaveScope;
 
 use super::Stage;
 use crate::app::App;
+use crate::tab::Moment;
 
 fn tabs(stage: &mut Stage) -> Vec<Vec<String>> {
     let app = stage.app();
@@ -393,4 +394,24 @@ fn keys_go_to_the_panel_in_which_a_band_chose_something() {
     stage.carry((x, y + 200.0), (x + 20.0, y));
     assert_eq!(stage.app().panels.active(), left);
     assert_eq!(stage.chosen(), ["b.txt"]);
+}
+
+#[test]
+fn a_tab_that_comes_to_the_front_lists_what_changed_meanwhile() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "sub/c.txt"]);
+    let (id, sub) = (stage.app().panels.active(), stage.path("sub"));
+    stage.app().new_tab(id, Moment::new(sub), true);
+    stage.rest();
+    std::fs::remove_file(stage.path("a.txt")).unwrap();
+    std::fs::write(stage.path("new.txt"), "").unwrap();
+    stage.rest();
+    stage.run(Command::NextTab);
+    assert_eq!(stage.names(), ["sub", "b.txt", "new.txt"]);
+    // One that was closed and is opened again does too.
+    stage.press("ctrl w");
+    assert_eq!(stage.names(), ["c.txt"]);
+    std::fs::remove_file(stage.path("b.txt")).unwrap();
+    stage.rest();
+    stage.press("ctrl shift t");
+    assert_eq!(stage.names(), ["sub", "new.txt"]);
 }

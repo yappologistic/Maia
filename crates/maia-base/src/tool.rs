@@ -46,6 +46,12 @@ pub fn leave() {
     }
 }
 
+/// Whether Maia ends. A program that gave no answer then says nothing about what it was asked, so
+/// that is not to be remembered.
+pub fn is_leaving() -> bool {
+    LEAVES.load(Ordering::SeqCst)
+}
+
 /// Counts a program for as long as it runs.
 struct Run;
 

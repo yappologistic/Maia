@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use maia_base::names::shown;
 use maia_base::tool::{Answer, Tool};
 
 pub(crate) use beginning::beginning;
@@ -125,6 +126,8 @@ impl Git {
     /// git for a change that would run programs of the kinds in `may_run` and the hooks called
     /// `hooks`. Refused when the repository's own settings name such programs, or it has such
     /// hooks, and `agreed` does not hold every one of them, with their files as they are now.
+    /// Refused for good when it would reach a remote and those settings can make commands of
+    /// addresses.
     pub(crate) fn change(
         &self,
         may_run: &[Runs],
@@ -140,6 +143,14 @@ impl Git {
             own.extend(programs_below(&self.repository)?);
         }
         own.retain(|own| may_run.contains(&own.runs) || network && own.runs == Runs::OnNetwork);
+        if let Some(own) = own.iter().find(|own| own.is_put_into_addresses()) {
+            let why = format!(
+                "Its own setting “{}” can turn the address of a remote into a command, so Maia \
+                 doesn't reach its remotes",
+                shown(&own.setting)
+            );
+            return Err(odd(why).into());
+        }
         if may_run.contains(&Runs::OnGoingOn) {
             own.extend(crate::act::next_steps(&self.repository)?);
         }

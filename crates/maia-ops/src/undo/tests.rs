@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
@@ -8,7 +8,7 @@ use maia_fs::tags;
 use super::keep::Keeper;
 use super::stack::MOST;
 use super::*;
-use crate::fixture::{Fixture, read, until, write};
+use crate::fixture::{Fixture, read, tree, until, write};
 use crate::job::Task;
 use crate::job::clash::Conflict;
 use crate::transfer::Transfer;
@@ -222,6 +222,80 @@ fn a_new_change_ends_redo_and_one_goes_at_a_time() {
         Kind::Rename(vec![("/a".into(), "/b".into())]),
     ));
     assert!(stack.next_redo().is_none());
+}
+
+/// Nothing came of it, or only a part, while something else was done.
+#[test]
+fn what_is_put_back_goes_below_what_is_newer() {
+    let f = Fixture::new("put-back");
+    let labels = |stack: &Stack| -> Vec<String> {
+        let label = |row: Row| format!("{}{}", if row.undone { "un" } else { "" }, row.label);
+        rows(stack).into_iter().map(label).collect()
+    };
+    let made = |name: &str| {
+        new(
+            name,
+            Kind::Created(vec![f.write(name, name), f.path("gone")]),
+        )
+    };
+    let part = Change {
+        label: "old".into(),
+        kind: Kind::Created(vec![f.path("gone")]),
+    };
+    for record in [
+        Record::Untried,
+        Record::Undone(None),
+        Record::Undone(Some(part)),
+    ] {
+        let _ = fs::remove_file(f.root().parent().unwrap().join("undo.json"));
+        let mut stack = Stack::default();
+        let mut keeper = kept(&f, &mut stack);
+        stack.record(made("oldest"));
+        stack.record(made("old"));
+        assert!(stack.undo().is_some());
+        stack.record(made("new"));
+        stack.record(made("newest"));
+        stack.record(record.clone());
+        let mut expected = vec!["newest", "new", "old", "oldest"];
+        if matches!(record, Record::Undone(Some(_))) {
+            expected.insert(0, "unold");
+        }
+        assert_eq!(labels(&stack), expected, "{record:?}");
+        assert!(!stack.has_rest(false), "the next one is another change");
+        // Other windows and the next run have them in the same order.
+        keeper.finish(&mut stack);
+        let mut next = Stack::default();
+        kept(&f, &mut next);
+        expected.retain(|label| *label != "unold");
+        assert_eq!(labels(&next), expected, "{record:?}");
+    }
+}
+
+#[test]
+fn what_waits_to_be_done_again_is_not_once_something_new_was_done() {
+    let kind = || Kind::Created(vec!["/x".into(), "/y".into()]);
+    let change = |label: &str| Change {
+        label: label.into(),
+        kind: kind(),
+    };
+    let new = [
+        Record::New(change("new")),
+        Record::Renewed(Some(change("new")), Made::new()),
+    ];
+    for new in new {
+        for end in [Record::Untried, Record::Redone(None)] {
+            let mut stack = Stack::default();
+            stack.record(Record::New(change("old")));
+            let undoing = stack.undo().unwrap();
+            stack.record(Record::Undone(Some(undoing.change)));
+            assert!(stack.redo().is_some());
+            stack.record(new.clone());
+            stack.record(end);
+            assert!(!stack.is_under_way() && stack.next_redo().is_none());
+            assert!(!stack.has_rest(true));
+            assert_eq!(rows(&stack).len(), 1);
+        }
+    }
 }
 
 #[test]
@@ -454,4 +528,166 @@ fn done_again_only_what_was_replaced_the_first_time_is_replaced() {
         f.tree(),
         ["b: new b", "to/", "to/a: new a", "to/b: someone else's"]
     );
+}
+
+/// By our clock. That of a disk goes in steps, and all of this fits in one or two.
+#[test]
+fn the_versions_of_a_file_are_told_apart_however_fast_undo_goes() {
+    let f = Fixture::new("fast");
+    versions_are_told_apart(&f, &f.path("pic"));
+    if let Some((f, disk)) = Fixture::slow_clock("fast-steps") {
+        versions_are_told_apart(&f, &disk.join("pic"));
+    }
+}
+
+fn versions_are_told_apart(f: &Fixture, pic: &Path) {
+    let mut stack = Stack::default();
+    write(pic, "0");
+    for turn in 1..5 {
+        f.trash.put(pic).unwrap();
+        write(pic, &turn.to_string());
+        stack.record(new("Rotate", Kind::Replaced(vec![pic.to_owned()])));
+    }
+    for _ in 0..10 {
+        for turn in (0..4).rev() {
+            assert!(f.undo(&mut stack).is_ok());
+            assert_eq!(read(pic), turn.to_string(), "undone");
+        }
+        for turn in 1..5 {
+            assert!(f.redo(&mut stack).is_ok());
+            assert_eq!(read(pic), turn.to_string(), "done again");
+        }
+    }
+}
+/// A list can show a folder and what is in it, as one with what was found does.
+#[test]
+fn what_left_a_folder_that_went_too_goes_back_into_it() {
+    let f = Fixture::new("inside-out");
+    for name in ["box/a.txt", "box/b.txt"] {
+        f.write(name, name);
+    }
+    f.folder("to");
+    let before = f.tree();
+    let paths = vec![f.path("box/a.txt"), f.path("box")];
+    let names = vec![
+        (f.path("box/a.txt"), "c.txt".into()),
+        (f.path("box"), "bag".into()),
+    ];
+    for task in [
+        Task::Trash(paths.clone()),
+        Task::Move(Transfer::new(paths, f.path("to"))),
+        Task::Rename(names),
+    ] {
+        let mut stack = Stack::default();
+        f.done(task, &mut stack);
+        let after = f.tree();
+        for _ in 0..2 {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), before);
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), after);
+        }
+        assert!(f.undo(&mut stack).is_ok());
+    }
+}
+
+/// A copy can bring a folder and then something more into it.
+#[test]
+fn a_copy_and_what_came_into_it_are_taken_back() {
+    let f = Fixture::new("copied-into");
+    f.write("one/box/a.txt", "one");
+    f.write("two/box/a.txt", "two");
+    f.folder("to");
+    let before = f.tree();
+    let mut both = Transfer::new(vec![f.path("one/box"), f.path("two/box")], f.path("to"));
+    both.otherwise = Conflict::Merge;
+    let mut stack = Stack::default();
+    f.done(Task::Copy(both), &mut stack);
+    let after = f.tree();
+    assert!(
+        after.contains(&"to/box/a (1).txt: two".to_owned()),
+        "{after:?}"
+    );
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+    let outcome = f.redo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), after);
+}
+
+#[test]
+fn a_folder_comes_back_before_what_left_it_earlier() {
+    let f = Fixture::new("inner-first");
+    f.write("box/a.txt", "a");
+    f.write("box/b.txt", "b");
+    assert!(f.run(Task::Trash(vec![f.path("box/a.txt")])).is_ok());
+    assert!(f.run(Task::Trash(vec![f.path("box")])).is_ok());
+    let mut items = f.trash.list();
+    items.sort_by_key(|item| std::cmp::Reverse(item.original.clone()));
+    let outcome = f.run(Task::Restore(items));
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), ["box/", "box/a.txt: a", "box/b.txt: b"]);
+}
+
+/// As in a list of what was found, where a file can come before the folder it is in. Another disk
+/// makes no difference to what comes of it.
+#[test]
+fn a_file_and_then_its_folder_move_to_another_disk_as_on_one() {
+    let f = Fixture::new("then-its-folder");
+    let mut places = vec![f.folder("to")];
+    places.extend(f.other_disk().map(|far| far.join("to")));
+    for to in places {
+        fs::create_dir_all(&to).unwrap();
+        f.write("box/a.txt", "a");
+        f.write("box/b.txt", "b");
+        f.write("box/in/c.txt", "c");
+        f.write("d.txt", "d");
+        let before = f.tree();
+        let names = ["box/in/c.txt", "d.txt", "box/a.txt", "box"];
+        let sources = names.map(|name| f.path(name)).to_vec();
+        let mut stack = Stack::default();
+        f.done(Task::Move(Transfer::new(sources, &to)), &mut stack);
+        for _ in 0..2 {
+            assert!(!f.path("box").exists() && !f.path("d.txt").exists());
+            let there = [
+                "a.txt: a",
+                "box/",
+                "box/b.txt: b",
+                "box/in/",
+                "c.txt: c",
+                "d.txt: d",
+            ];
+            assert_eq!(tree(&to), there);
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(f.tree(), before);
+            assert_eq!(tree(&to), [""; 0]);
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        }
+    }
+}
+
+#[test]
+fn two_folders_that_became_one_on_another_disk_come_back_as_two() {
+    let f = Fixture::new("two-far");
+    let Some(far) = f.other_disk() else {
+        return;
+    };
+    f.write("one/box/a.txt", "a");
+    f.write("two/box/b.txt", "b");
+    let before = f.tree();
+    let sources = vec![f.path("one/box"), f.path("two/box")];
+    let mut both = Transfer::new(sources, far.join("to"));
+    fs::create_dir(far.join("to")).unwrap();
+    both.otherwise = Conflict::Merge;
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    let outcome = f.undo(&mut stack);
+    assert_eq!(f.tree(), before, "{:?}", outcome.problems);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert!(!far.join("to/box").exists());
 }

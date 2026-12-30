@@ -250,7 +250,8 @@ fn every_change_names_what_it_would_run() {
             "[filter \"f\"]\n\tsmudge = {trap}\n[merge \"m\"]\n\tdriver = {trap}\n\
              [gpg]\n\tprogram = {trap}\n[commit]\n\tgpgSign = true\n\
              [core]\n\tsshCommand = {trap}\n[credential]\n\thelper = !{trap}\n\
-             [remote \"origin\"]\n\turl = ext::{trap}\n\tuploadpack = {trap}\n"
+             [remote \"origin\"]\n\turl = ext::{trap}\n\tuploadpack = {trap}\n\
+             [url \"https://b.example/\"]\n\tinsteadOf = b:\n"
         ),
     );
     let (files, merge, sign) = ("filter.f.smudge", "merge.m.driver", "gpg.program");
@@ -283,6 +284,50 @@ fn every_change_names_what_it_would_run() {
         7
     );
     assert!(!at.ran("any"));
+}
+
+/// git puts what a repository names in the place of how an address begins, and the rest of the
+/// address goes on behind it. Which command comes of it can't be shown for certain, so there is no
+/// question that could be agreed to.
+#[test]
+fn nothing_is_fetched_where_an_address_can_become_a_command() {
+    let fetch_all = ["-c", "protocol.ext.allow=always", "fetch", "--all"];
+    let not_agreed = |at: &Fixture, op: &Op| match try_op(at, op) {
+        Err(Refused::Because(error)) => assert!(error.to_string().contains("url.")),
+        other => panic!("{op:?} was to be refused for good: {other:?}"),
+    };
+    for (base, start, rest) in [
+        ("ext::", "t:", ""),
+        ("ext::", "", ""),
+        ("ex", "t:", "t::"),
+        ("", "t:", "ext::"),
+    ] {
+        let at = repository();
+        let trap = at.trap("any");
+        // The rest of the address may be the name of a remote that has none.
+        let address = format!("{start}{rest}sh {trap}");
+        settings(
+            &at,
+            &format!(
+                "[url \"{base}\"]\n\tinsteadOf = {start}\n[remote \"{address}\"]\n\tprune = true\n"
+            ),
+        );
+        for op in [Op::Fetch, Op::Push, Op::Pull(crate::act::Pull::Merge)] {
+            not_agreed(&at, &op);
+        }
+        assert!(!at.ran("any"));
+        let _ = tool(&at, &fetch_all).run();
+        assert!(at.ran("any"), "{base:?} for {start:?} is no trap");
+        // What stays in this repository goes on.
+        let commit = Op::Commit {
+            summary: "x".into(),
+            body: String::new(),
+            amend: false,
+        };
+        at.write("new.txt", "new\n");
+        try_op(&at, &Op::StageAll).unwrap();
+        try_op(&at, &commit).unwrap();
+    }
 }
 
 /// Puts a hook that leaves a mark into `folder`, from the top of the work tree.
