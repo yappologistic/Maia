@@ -236,3 +236,18 @@ fn names_that_are_not_text_and_deep_folders_are_copied() {
         remove::ours(&f.place(name)).unwrap();
     }
 }
+
+#[test]
+fn a_disk_that_is_waited_for_after_each_file_gets_them_one_by_one() {
+    let state = state();
+    let threads = |purpose, check, network| {
+        let copier = Copier::new(&state, purpose, check, 4);
+        copier.settle_each(network).threads
+    };
+    let waited_for = if can::FLUSH { 4 } else { 1 };
+    assert_eq!(threads(Purpose::Move, false, false), waited_for);
+    assert_eq!(threads(Purpose::Copy, true, false), waited_for);
+    // Nobody waits here, and there one can wait for several at once.
+    assert_eq!(threads(Purpose::Copy, false, false), 4);
+    assert_eq!(threads(Purpose::Move, false, true), 4);
+}

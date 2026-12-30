@@ -236,6 +236,12 @@ impl<'a> Copier<'a> {
 
     /// For a destination that says of each file by itself whether it took it.
     pub(crate) fn settle_each(mut self, on: bool) -> Self {
+        // One of this computer that is waited for after each file takes them one after the other.
+        // Several at once only have each other wait, and all of it takes longer. One on a network
+        // can be waited for several times at once.
+        if self.settle_each && !on {
+            self.threads = 1;
+        }
         self.settle_each |= on;
         self
     }
