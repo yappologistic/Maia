@@ -36,9 +36,11 @@ pub(super) fn entries(text: &str) -> Vec<Entry> {
         let mut value = value.trim().to_owned();
         let quotes = ["\"\"\"", "'''"].into_iter().find(|q| value.starts_with(q));
         if let Some(quotes) = quotes {
-            while value.matches(quotes).count() < 2
+            let mut found = value.matches(quotes).count();
+            while found < 2
                 && let Some(more) = lines.next()
             {
+                found += more.matches(quotes).count();
                 value.push('\n');
                 value.push_str(more);
             }
