@@ -539,7 +539,17 @@ fn what_went_wrong_with_folders_is_said_where_they_were_turned_on() {
     }
     let mut stage = at(Step::Ready);
     let about = "Also when another program";
-    assert!(stage.shows(about));
+    // What stands in the way is said instead, as soon as that was read: a test is no installed Maia.
+    stage.comes_to("how it stands", |stage| {
+        let setup = &stage.app().setup;
+        setup.is_ready() && setup.known.is_some()
+    });
+    for lacks in [None, Some("It has to be installed for that")] {
+        stage.app().setup.known.as_mut().unwrap().desktop.no_folders = lacks;
+        stage.rest();
+        assert_eq!(stage.shows(about), lacks.is_none(), "{lacks:?}");
+        assert!(lacks.is_none_or(|lacks| stage.shows(lacks)));
+    }
     // Nothing can be given to a program that is not known.
     stage.app().engines.around.program = None;
     stage.window.update(|app, _| app.open_folders_here(true));

@@ -189,18 +189,25 @@ fn half_a_name_is_never_taken_because_a_file_came() {
     }
 }
 
-/// Puts files before the others in a list that others change, until the item of `name` has another
-/// number than before.
+/// The item with the number `id`, whatever order the disk lists them in.
+fn numbered(stage: &mut Stage, id: u32) -> String {
+    let path = stage.app().tab().path_of(id).unwrap();
+    path.file_name().unwrap().to_str().unwrap().to_owned()
+}
+
+/// Another program takes away the item that was listed first, and all behind it have other numbers
+/// than before. Few enough are listed that each is in sight: Rune lets go of what is no longer drawn.
 fn renumber(stage: &mut Stage, name: &str) {
     let before = stage.item(name);
-    for at in 0..40 {
-        std::fs::write(stage.path(&format!("0 came{at}.txt")), "").unwrap();
-        stage.rest();
-        if stage.item(name) != before {
-            return;
-        }
+    let first = numbered(stage, 0);
+    let first = stage.path(&first);
+    if first.is_dir() {
+        std::fs::remove_dir_all(first).unwrap();
+    } else {
+        std::fs::remove_file(first).unwrap();
     }
-    panic!("{name} keeps its number");
+    stage.comes_to("it has another number", |stage| stage.item(name) != before);
+    assert!(stage.window.find(&before).is_some(), "it is another's now");
 }
 
 /// The point at the name of an item, where a drag of it begins.
@@ -210,29 +217,29 @@ fn grip(stage: &Stage, name: &str) -> (f32, f32) {
 
 #[test]
 fn a_file_that_is_held_is_the_one_that_is_carried() {
-    let names: Vec<String> = (0..30).map(|n| format!("file{n:02}.txt")).collect();
-    let mut files: Vec<&str> = names.iter().map(String::as_str).collect();
-    files.push("into/");
+    let names: Vec<String> = (0..12).map(|n| format!("file{n:02}.txt")).collect();
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut stage = Stage::new(&files);
-    let from = grip(&stage, "file07.txt");
+    let held = numbered(&mut stage, 5);
+    let from = grip(&stage, &held);
     stage.window.pointer_move(from.0, from.1);
     stage.window.pointer_down(from.0, from.1);
     stage.window.frame(super::FRAME);
-    assert_eq!(stage.chosen(), ["file07.txt"]);
-    renumber(&mut stage, "file07.txt");
+    assert_eq!(stage.chosen(), [held.as_str()]);
+    renumber(&mut stage, &held);
     stage.window.pointer_move(from.0 + 40.0, from.1);
     stage.window.frame(super::FRAME);
     let carried = stage.app().carried_now().unwrap_or_default();
-    assert_eq!(carried, [stage.path("file07.txt")]);
+    assert_eq!(carried, [stage.path(&held)]);
     stage.window.pointer_up(from.0 + 40.0, from.1);
     stage.rest();
-    assert_eq!(stage.chosen(), ["file07.txt"]);
+    assert_eq!(stage.chosen(), [held.as_str()]);
 }
 
 /// Also when the folder is read again while the button is down.
 #[test]
 fn what_is_pressed_is_what_opens() {
-    let folders: Vec<String> = (0..30).map(|n| format!("dir{n:02}/in{n:02}.txt")).collect();
+    let folders: Vec<String> = (0..12).map(|n| format!("dir{n:02}/in{n:02}.txt")).collect();
     let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
     for view in [
         Command::ViewDetails,
@@ -243,7 +250,8 @@ fn what_is_pressed_is_what_opens() {
             let mut stage = Stage::new(&folders);
             stage.app().settings.middle_click = MiddleClick::OpenInNewTab;
             stage.run(view);
-            let (x, y) = grip(&stage, "dir07");
+            let held = numbered(&mut stage, 5);
+            let (x, y) = grip(&stage, &held);
             stage.window.pointer_move(x, y);
             if button == PointerButton::Primary {
                 stage.window.pointer_down(x, y);
@@ -252,14 +260,14 @@ fn what_is_pressed_is_what_opens() {
             stage.window.button_down(x, y, button);
             // The window hears of the press with its next frame.
             stage.window.frame(super::FRAME);
-            renumber(&mut stage, "dir07");
+            renumber(&mut stage, &held);
             stage.window.button_up(x, y, button);
             stage.rest();
             let is_new = button == PointerButton::Middle;
             let app = stage.app();
             let tabs = app.panels.now().tabs();
             let shown: Vec<PathBuf> = tabs.iter().map(|tab| tab.path.clone()).collect();
-            let meant = stage.path("dir07");
+            let meant = stage.path(&held);
             assert!(shown.contains(&meant), "{view:?} {button:?}: {shown:?}");
             assert_eq!(shown.len(), 1 + usize::from(is_new), "{view:?} {button:?}");
         }
