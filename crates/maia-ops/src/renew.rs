@@ -24,6 +24,9 @@ pub struct Version {
     changed: (i64, i64),
     size: u64,
     number: u64,
+    /// Written only where it is one, as not every version knows it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_folder: bool,
 }
 
 impl Version {
@@ -31,8 +34,9 @@ impl Version {
         About::at(path).map(|about| Self::from(&about))
     }
 
-    /// Whether what is `now` there is still this, whatever its name. A file that somebody wrote to is
-    /// not; what is in a folder comes and goes.
+    /// Whether what is `now` there is still this. A file that somebody wrote to is not. What is in a
+    /// folder comes and goes, and one that was on another disk meanwhile is a new one, so of a
+    /// folder no more is asked than that it is one.
     pub(crate) fn is_still(&self, now: &About) -> bool {
         // Billionths that a disk, or the server it is on, may round a date down to when it is asked
         // again later.
@@ -50,9 +54,8 @@ impl Version {
             |(seconds, rest): (i64, i64)| i128::from(seconds) * 1_000_000_000 + i128::from(rest);
         let (was, is) = (whole(self.modified), whole(there.modified));
         let is_as_old = UNITS.iter().any(|unit| was - was.rem_euclid(*unit) == is);
-        if now.is_folder() {
-            // Some disks number all they have anew each time they are plugged in.
-            return self.number == there.number || is_as_old;
+        if self.is_folder || there.is_folder {
+            return self.is_folder == there.is_folder;
         }
         self.size == there.size && is_as_old
     }
@@ -72,6 +75,7 @@ impl From<&About> for Version {
             size: about.size,
             // Some disks have numbers of twice the length.
             number: (number >> 64) as u64 ^ number as u64,
+            is_folder: about.is_folder(),
         }
     }
 }

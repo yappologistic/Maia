@@ -972,3 +972,38 @@ fn a_folder_that_tidying_made_makes_way_for_the_file_of_that_name() {
         },
     );
 }
+
+/// It is a new folder there each time, with another date once something left it.
+#[test]
+fn a_folder_that_was_on_another_disk_meanwhile_is_still_the_one() {
+    let f = Fixture::new("still-the-one");
+    let Some(far) = f.other_disk() else {
+        return;
+    };
+    f.write("box/a.txt", "a");
+    f.write("box/b.txt", "b");
+    let mut stack = Stack::default();
+    f.done(Task::Trash(vec![f.path("box/a.txt")]), &mut stack);
+    f.done(
+        Task::Move(Transfer::new(vec![f.path("box")], far)),
+        &mut stack,
+    );
+    f.done(Task::Trash(vec![far.join("box")]), &mut stack);
+    for _ in 0..2 {
+        for _ in 0..3 {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        }
+        assert_eq!(f.tree(), ["box/", "box/a.txt: a", "box/b.txt: b"]);
+        for _ in 0..3 {
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        }
+    }
+    // A file is no folder, whoever put it there.
+    assert!(f.undo(&mut stack).is_ok());
+    fs::rename(far.join("box"), far.join("away")).unwrap();
+    write(&far.join("box"), "a day of work");
+    assert!(!f.redo(&mut stack).is_ok());
+    assert_eq!(read(&far.join("box")), "a day of work");
+}

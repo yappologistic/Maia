@@ -559,7 +559,11 @@ fn meddle(paths: &[PathBuf], outside: &Path, number: u32, dice: &mut Dice) -> Me
                 if maia_base::files::rename_new(path, &free).is_err() {
                     continue;
                 }
-                maia_testkit::link(outside.join("folder"), path);
+                // The folder it was in may have gone just now.
+                #[cfg(unix)]
+                let _ = std::os::unix::fs::symlink(outside.join("folder"), path);
+                #[cfg(windows)]
+                let _ = std::os::windows::fs::symlink_dir(outside.join("folder"), path);
                 "put a link at"
             }
             _ => continue,
