@@ -354,6 +354,34 @@ fn return_in_the_name_saves_in_the_folder_shown() {
 }
 
 #[test]
+fn a_folder_is_made_with_the_button_and_saved_in() {
+    let save = Pick {
+        current_name: "draft.txt".into(),
+        ..pick(Mode::Save)
+    };
+    let mut stage = asking(save, &["in/"]);
+    let button = stage.called("button", "New Folder");
+    stage.click(&button);
+    stage.comes_to("its name is asked for", |stage| {
+        stage.app().underway.rename.is_some()
+    });
+    stage.write("Lamps");
+    stage.press("enter");
+    stage.comes_to("it has its name", |stage| stage.is("Lamps"));
+    // Return was for the name of the folder, and the one of the file is as it was.
+    assert!(answer(&stage).is_none());
+    let picking = stage.window.state.picking.as_ref();
+    assert_eq!(name(picking.unwrap()).text, "draft.txt");
+    let folder = stage.item("Lamps");
+    stage.double_click(stage.at(&folder));
+    assert_eq!(stage.here(), stage.path("Lamps"));
+    stage.click("pick/go");
+    let (_, folder) = answer(&stage).unwrap();
+    assert_eq!(folder.as_deref(), Some(stage.path("Lamps").as_path()));
+    assert_eq!(answered(&stage).1, ["draft.txt"]);
+}
+
+#[test]
 fn the_answer_is_written_when_the_window_goes() {
     let mut stage = asking(pick(Mode::Open), &["a.txt"]);
     let (to, memory) = (stage.path("answer"), stage.path("folder"));

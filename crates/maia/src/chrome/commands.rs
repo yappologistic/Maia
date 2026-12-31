@@ -128,7 +128,7 @@ fn is_taken_by(app: &mut App, id: Id) -> bool {
 }
 
 /// Does `command` in the panel `id`, for what is chosen there.
-fn press(app: &mut App, id: Id, command: Command, tx: &mut Tx) {
+pub(super) fn press(app: &mut App, id: Id, command: Command, tx: &mut Tx) {
     // The second press of a double click would be for what comes after what the first took away. A
     // key that is held does not go on either.
     if tx.press_clicks() < 2 && is_taken_by(app, id) {

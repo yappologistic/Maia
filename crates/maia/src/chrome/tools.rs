@@ -7,13 +7,14 @@ use maia_fs::look::SaveScope;
 use maia_ui::{IconButton, TextField, icons};
 use rune::{El, Icon, Tx};
 
-use super::commands::{has_commands, tools_high};
+use super::commands::{has_commands, press, tools_high};
 use super::path::{crumbs, least_with_box};
 use crate::app::App;
 use crate::find::{filter_buttons, filter_spans};
 use crate::frame::Rect;
 use crate::keys;
 use crate::list::Mode;
+use crate::menus::Where;
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::tab::Tab;
@@ -50,18 +51,21 @@ struct Fit {
     refresh: bool,
     /// The filter as wide as this. With none it is a button.
     filter: Option<f32>,
+    make: bool,
     view: bool,
     beside: bool,
     split: bool,
 }
 
-/// What a bar is asked to have. A page shows no list to filter, to look at in another way or to
-/// preview, and a bar has the buttons for the last two only where nothing else has them.
+/// What a bar is asked to have. A page shows no list to filter, to make a folder in, to look at in
+/// another way or to preview, and a bar has the buttons for the last three only where nothing else
+/// has them.
 #[derive(Clone, Copy, Debug)]
 struct Asks {
     is_list: bool,
     /// The filter is in use.
     filters: bool,
+    make: bool,
     view: bool,
     beside: bool,
     split: bool,
@@ -85,6 +89,8 @@ impl Fit {
             up: !is_tiny,
             refresh: false,
             filter: None,
+            // It leaves the path as much as the narrowest bar with the button for the preview does.
+            make: asks.make && wide >= TIGHT + BUTTON,
             // The one that closes the panel stays longer, and in the menu are more views.
             view: asks.view && !is_tiny && !(asks.split && wide < TINY + BUTTON),
             beside: asks.beside && is_roomy,
@@ -130,6 +136,7 @@ impl Fit {
             self.forward,
             self.up,
             self.refresh,
+            self.make,
             self.view,
             self.beside,
             self.split,
@@ -145,11 +152,12 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
     let split = split_command(app, id);
-    // What concerns the view is in the command bar where that is there.
+    // What concerns the view and what is new is in the command bar where that is there.
     let is_view_here = is_list && !has_commands(app, panel, rect);
     let asks = Asks {
         is_list,
         filters,
+        make: is_view_here,
         view: is_view_here,
         beside: is_view_here,
         split: split.is_some(),
@@ -194,6 +202,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         )
         .child(rune::el().grow(1.0))
         .children(filter.map(|filter| filter.mr(6.0)))
+        .children(fit.make.then(|| make_button(app, panel)))
         .children(fit.view.then(|| view_button(app, panel)))
         .children(fit.beside.then(|| beside_button(app, panel)))
         .children(
@@ -206,6 +215,17 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
 
 fn is_filtered(tab: &Tab) -> bool {
     !tab.filter.text.is_empty() || tab.searches_contents()
+}
+
+/// The button that makes a folder in the one that `panel` shows.
+fn make_button(app: &App, panel: &Panel) -> El {
+    let (id, command) = (panel.id, Command::NewFolder);
+    // The menu of the trash does not have it either.
+    let is_trash = app.place_of(panel.tab()) == Where::Trash;
+    bar_button(app, id, command, &icons::FOLDER_PLUS)
+        .off(is_trash || !app.can_in(id, command))
+        .on_press(move |app: &mut App, tx: &mut Tx| press(app, id, command, tx))
+        .el()
 }
 
 /// The button for the preview beside the list of `panel`.
@@ -395,6 +415,7 @@ mod tests {
         Asks {
             is_list: true,
             filters,
+            make: false,
             view,
             beside: view,
             split: false,
@@ -455,18 +476,46 @@ mod tests {
                     ..asks(false, false)
                 },
             ] {
-                for (refresh, split) in [(false, false), (true, false), (false, true), (true, true)]
-                {
+                for on in 0..8 {
+                    let [split, refresh, make] = [1, 2, 4].map(|bit| on & bit != 0);
                     let asks = Asks {
+                        make,
                         split,
                         refresh,
                         ..asks
                     };
                     let fit = Fit::new(wide, 130.0, asks);
                     assert!(total(fit, asks.is_list) <= wide + 0.1, "{wide}: {fit:?}");
-                    assert!(refresh || !fit.refresh);
+                    assert!((refresh || !fit.refresh) && (make || !fit.make));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn no_other_button_goes_for_that_of_a_folder_and_the_path_keeps_its_room() {
+        for split in [false, true] {
+            let fit = |wide: f32, make: bool| {
+                let asks = Asks {
+                    make,
+                    split,
+                    ..asks(true, false)
+                };
+                Fit::new(wide, 130.0, asks)
+            };
+            // The field beside a path leaves it 130 here.
+            let least = fit(TIGHT, false).path.unwrap().min(130.0);
+            for wide in (210..1600).step_by(10) {
+                let wide = f32::from(u16::try_from(wide).unwrap());
+                let (with, without) = (fit(wide, true), fit(wide, false));
+                let others = |fit: Fit| (fit.forward, fit.up, fit.view, fit.beside, fit.split);
+                assert_eq!(others(with), others(without), "{wide}");
+                assert!(
+                    !with.make || with.path.unwrap() >= least,
+                    "{wide}: {with:?}"
+                );
+            }
+            assert!(!fit(TIGHT, true).make && fit(TIGHT + BUTTON, true).make);
         }
     }
 

@@ -3,6 +3,9 @@
 use maia_config::Command;
 
 use super::Stage;
+use super::command_bar::styled;
+use crate::panels::Id;
+use crate::tab::Moment;
 
 /// What is said once the pointer rests on what is called `label`.
 fn help(stage: &Stage, label: &str) -> String {
@@ -192,4 +195,183 @@ fn tabs_with_one_name_say_where_they_are() {
     assert!(stage.shows("lamp") && stage.shows("boat"));
     stage.run(Command::CloseOtherTabs);
     assert!(!stage.shows("lamp"));
+}
+
+/// The button for a folder in the panel `id`: whether it can be pressed. `None` where there is none.
+fn makes(stage: &Stage, id: Id) -> Option<bool> {
+    let key = format!("{id}/new_folder");
+    let elements = stage.window.elements();
+    let mut shown = elements.iter().filter(|el| !el.exiting);
+    let button = shown.find(|el| el.key.as_ref() == Some(&key))?;
+    assert_eq!(
+        (button.role, button.label.as_deref()),
+        ("button", Some("New Folder"))
+    );
+    Some(!button.disabled)
+}
+
+fn shows_in(stage: &mut Stage, id: Id, path: std::path::PathBuf) {
+    stage.app().go(id, Moment::new(path));
+    stage.rest();
+}
+
+#[test]
+fn a_button_makes_a_folder_in_its_own_panel_and_asks_for_the_name() {
+    let mut stage = Stage::sized((1400.0, 700.0), &["l/a.txt", "r/b.txt"]);
+    let left = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let right = stage.app().panels.active();
+    for (id, name) in [(left, "l"), (right, "r")] {
+        let folder = stage.path(name);
+        shows_in(&mut stage, id, folder);
+    }
+    assert_eq!(stage.app().panels.active(), right);
+    // It tells its key like the others.
+    let keys = crate::keys::caps(&stage.app().keymap, Command::NewFolder);
+    assert!(help(&stage, "New Folder").contains(keys.last().unwrap()));
+
+    // Whoever presses twice wants one folder.
+    let at = stage.at(&format!("{left}/new_folder"));
+    stage.double_click(at);
+    stage.comes_to("its name is asked for", |stage| {
+        let rename = stage.app().underway.rename.as_ref();
+        rename.is_some_and(|it| it.path.ends_with("l/New folder"))
+    });
+    assert_eq!(stage.app().panels.active(), left);
+    stage.write("Lamps");
+    stage.press("enter");
+    stage.comes_to("it has its name", |stage| stage.is("l/Lamps"));
+    let made = |name: &str| std::fs::read_dir(stage.path(name)).unwrap().count();
+    assert_eq!((made("l"), made("r")), (2, 1));
+}
+
+#[test]
+fn the_button_for_a_folder_is_off_where_none_can_be_made() {
+    let mut stage = Stage::new(&["in/one.txt", "a.txt"]);
+    let id = stage.app().panels.active();
+    assert_eq!(makes(&stage, id), Some(true));
+    shows_in(&mut stage, id, crate::place::COMPUTER.into());
+    assert_eq!(makes(&stage, id), Some(false), "the computer");
+    stage.click(&format!("{id}/new_folder"));
+    assert!(stage.app().underway.rename.is_none());
+
+    if maia_base::can::TRASH {
+        let bin = stage.app().engines.around.bin.front();
+        shows_in(&mut stage, id, bin);
+        assert_eq!(makes(&stage, id), Some(false), "the trash");
+    }
+    let smart = maia_fs::smart::SmartFolder {
+        name: "Texts".into(),
+        root: stage.path("in"),
+        query: "one".into(),
+        ..Default::default()
+    };
+    stage.app().keep_smart(smart);
+    stage.sees("one.txt");
+    assert_eq!(makes(&stage, id), Some(false), "what was looked for");
+    stage.run(Command::Home);
+    assert_eq!(makes(&stage, id), Some(true));
+    // A page in place of the list has no buttons for a list.
+    stage.run(Command::SpaceUsed);
+    assert_eq!(makes(&stage, id), None);
+}
+
+#[test]
+fn there_is_one_button_for_what_is_new() {
+    let mut stage = styled((1000.0, 700.0), &["a.txt"]);
+    let id = stage.app().panels.active();
+    assert!(stage.shows("New"), "the command bar has it");
+    assert_eq!(makes(&stage, id), None);
+    stage.app().settings.command_bar = false;
+    stage.app().settings_changed();
+    stage.rest();
+    assert!(!stage.shows("New"));
+    assert_eq!(makes(&stage, id), Some(true));
+}
+
+/// What of the bar of the panel `id` can be pressed: its key, and where it is from left to right.
+fn on_bar(stage: &Stage, id: Id) -> Vec<(String, [f32; 4], [f32; 4])> {
+    let elements = stage.window.elements();
+    let bar = format!("tools/{id}");
+    let is_in = |el: &rune::ElementInfo| {
+        let mut up = el.parent;
+        while let Some(at) = up {
+            if elements[at].key.as_ref() == Some(&bar) {
+                return true;
+            }
+            up = elements[at].parent;
+        }
+        false
+    };
+    let pressed = elements
+        .iter()
+        .filter(|el| !el.exiting && el.role == "button" && is_in(el));
+    let told = pressed.map(|el| (el.key.clone().unwrap_or_default(), el.rect, el.visible));
+    let mut told: Vec<_> = told.collect();
+    told.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    told
+}
+
+#[test]
+fn all_on_the_bar_has_its_room_with_the_button_for_a_folder() {
+    let long = "The plans for the garden behind the house";
+    let file = format!("{long}/a.txt");
+    let mut seen = [0, 0];
+    for (is_styled, side, splits, wide) in [false, true]
+        .into_iter()
+        .flat_map(|style| [true, false].map(|side| (style, side)))
+        .flat_map(|(style, side)| [0, 1, 2].map(|splits| (style, side, splits)))
+        .flat_map(|(style, side, splits)| {
+            let sizes = [420.0, 640.0, 700.0, 860.0, 1000.0, 1180.0, 1600.0];
+            sizes.map(|wide| (style, side, splits, wide))
+        })
+    {
+        let size = (wide, 320.0);
+        let mut stage = if is_styled {
+            styled(size, &[&file])
+        } else {
+            Stage::sized(size, &[&file])
+        };
+        stage.app().settings.split_button = splits == 1;
+        if !side {
+            stage.run(Command::ToggleSidebar);
+        }
+        stage.go(long);
+        for _ in 0..splits {
+            stage.run(Command::SplitRight);
+        }
+        for id in stage.app().panels.tree.leaves() {
+            let what = format!("styled {is_styled}, side {side}, {splits} splits, {wide}");
+            let all = on_bar(&stage, id);
+            let has = |command: &str| {
+                all.iter()
+                    .any(|(key, ..)| key == &format!("{id}/{command}"))
+            };
+            let [_, _, room, _] = stage.rect(&format!("panel/{id}"));
+            if room < 180.0 {
+                // Not even the way back, the filter and the menu have room there.
+                assert!(!has("new_folder"), "{what}");
+                continue;
+            }
+            assert!(has("more"), "{what}");
+            for (key, rect, visible) in &all {
+                let is_whole = (0..4).all(|at| (rect[at] - visible[at]).abs() <= 1.0);
+                assert!(is_whole, "{what}: {key} at {rect:?} is seen at {visible:?}");
+            }
+            for pair in all.windows(2) {
+                let [(left, a, _), (right, b, _)] = pair else {
+                    continue;
+                };
+                assert!(a[0] + a[2] <= b[0] + 0.5, "{what}: {left} is over {right}");
+            }
+            // It goes before the others do, which were there first.
+            let makes = has("new_folder");
+            assert!(!makes || has("view") && has("toggle_inspector"), "{what}");
+            seen[usize::from(makes)] += 1;
+        }
+    }
+    assert!(
+        seen.iter().all(|times| *times > 5),
+        "with and without: {seen:?}"
+    );
 }
