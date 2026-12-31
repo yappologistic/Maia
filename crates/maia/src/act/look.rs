@@ -14,6 +14,7 @@ use crate::early::Early;
 use crate::list::{Mode, STOPS};
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::size;
 use crate::tab::Glance;
 
 /// The size a command sets.
@@ -124,8 +125,8 @@ impl App {
             Command::ToggleAnimations => self.change(|settings| &mut settings.animations),
             Command::ToggleSmooth => self.toggle_smooth(),
             Command::ToggleRecents => self.change(|settings| &mut settings.highlight_recents),
-            Command::FontBigger => self.set_font(self.settings.font_size + 1.0),
-            Command::FontSmaller => self.set_font(self.settings.font_size - 1.0),
+            Command::FontBigger => self.set_font(size::next(self.settings.font_size, true)),
+            Command::FontSmaller => self.set_font(size::next(self.settings.font_size, false)),
             Command::GroupCollapseAll => self.fold_all(true),
             Command::GroupExpandAll => self.fold_all(false),
             Command::SavedView => self.ask_view(tx),
@@ -219,7 +220,7 @@ impl App {
     }
 
     fn set_font(&mut self, size: f32) {
-        self.settings.font_size = size.clamp(8.0, 24.0);
+        self.settings.font_size = size;
         self.keep_settings();
     }
 

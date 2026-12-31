@@ -18,7 +18,7 @@ use maia_ops::Task;
 use maia_ui::{Button, IconButton, Kind, Look, Segments, hairline, icons, line, style};
 use rune::{El, Icon, Key, KeyEvent, Tx, WakeKey};
 
-use super::ask::{self, Ask};
+use super::ask::{self, Ask, Return};
 use super::rows::{self, status, step};
 use crate::app::App;
 use crate::dialog::News;
@@ -165,7 +165,15 @@ impl SpaceUsed {
     }
 
     /// Asks before the checked items go to the trash, or before what is chosen is freed.
-    fn ask(&mut self, now: f64) -> News {
+    fn ask(&mut self, id: Id, tx: &mut Tx) -> News {
+        let news = self.ask_at(tx.clock());
+        if let Some(ask) = &self.ask {
+            ask.comes_up(&page_key(id), tx);
+        }
+        news
+    }
+
+    fn ask_at(&mut self, now: f64) -> News {
         if self.shown == Shown::FreeUp {
             let Some(free) = self.free.as_ref().filter(|free| free.is_ready()) else {
                 return News::None;
@@ -365,11 +373,16 @@ impl SpaceUsed {
         let parts = if let Some(ask) = &self.ask {
             ask::foot(
                 look,
-                &format!("{id}/space"),
+                &page_key(id),
                 ask,
                 wide < NARROW,
-                on(id, |page, app, _| page.go(app)),
-                on(id, |page, _, _| {
+                // The keyboard goes back to the page.
+                on(id, move |page, app, tx| {
+                    tx.focus_in(page_key(id), LIST, false);
+                    page.go(app)
+                }),
+                on(id, move |page, _, tx| {
+                    tx.focus_in(page_key(id), LIST, false);
                     page.ask = None;
                     News::Some
                 }),
@@ -391,7 +404,7 @@ impl SpaceUsed {
             )
             .kind(Kind::Main)
             .off(count == 0)
-            .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
+            .on_press(on(id, move |page, _, tx| page.ask(id, tx)))
             .el();
             let mut parts = vec![status(look, self.told())];
             // What goes on is first in the manner of Windows.
@@ -464,14 +477,17 @@ impl SpaceUsed {
         }
         if rows::is_return(event, tx) {
             return match &self.ask {
-                Some(ask) if ask.is_unread(tx) => News::Some,
-                Some(_) => self.go(app),
+                Some(ask) => match ask.on_return(tx) {
+                    Return::Unread => News::Some,
+                    Return::Yes => self.go(app),
+                    Return::No => ask::close(&mut self.ask),
+                },
                 None => self.enter(at),
             };
         }
         match &event.key {
             Key::Backspace => self.up(app),
-            Key::Delete => self.ask(tx.clock()),
+            Key::Delete => self.ask(app.panels.active(), tx),
             Key::Text(letter) if letter.eq_ignore_ascii_case("s") && plain(event) => {
                 self.sort(!self.space.is_by_change())
             }
@@ -517,9 +533,14 @@ impl SpaceUsed {
                 page.toggle(0);
                 page.toggle(1);
             }
-            page.ask(0.0)
+            page.ask_at(0.0)
         });
     }
+}
+
+/// The key of the page in the panel `id`, which those of its buttons begin with.
+fn page_key(id: Id) -> String {
+    format!("{id}/space")
 }
 
 fn plain(event: &KeyEvent) -> bool {
@@ -538,6 +559,10 @@ impl Page for SpaceUsed {
         &icons::CHART_PIE
     }
 
+    fn asks(&self) -> bool {
+        self.ask.is_some()
+    }
+
     fn view(&self, app: &App, panel: &Panel, room: [f32; 2]) -> El {
         let id = panel.id;
         let inside = [
@@ -550,7 +575,7 @@ impl Page for SpaceUsed {
             Shown::FreeUp => self.free_view(app, id, inside),
         };
         rune::col()
-            .key(format!("{id}/space"))
+            .key(page_key(id))
             .size(room[0], room[1])
             .child(self.header(app, id, room[0]))
             .child(hairline(&app.look))
@@ -563,9 +588,11 @@ impl Page for SpaceUsed {
             return News::None;
         }
         if event.key == Key::Escape && self.ask.take().is_some() {
+            tx.focus_in(page_key(app.panels.active()), LIST, false);
             return News::Some;
         }
-        if event.key == Key::Tab && !event.mods.cmd {
+        // While something is asked, Tab goes from one answer to the other.
+        if event.key == Key::Tab && !event.mods.cmd && self.ask.is_none() {
             let at = ALL.iter().position(|shown| *shown == self.shown);
             let step = if event.mods.shift { 2 } else { 1 };
             let next = ALL.get((at.unwrap_or(0) + step) % 3);

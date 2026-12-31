@@ -11,6 +11,7 @@ use maia_ui::icons;
 use rune::Icon;
 
 use crate::manner;
+use crate::size;
 
 /// A part of Options.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -413,7 +414,7 @@ pub static ALL: &[Opt] = &[
     only(can::MATERIALS || can::BLUR, below(|now| ground_at(now) > 0, opt(Part::Look, "Theme", "Colour over it", "How much of the theme's colour lies over what comes through.", "transparency opacity tint", number!(window_colour, [LEAST, 1.0], 0.05, share)))),
     opt(Part::Look, "Text", "Font", "A font that is installed. Empty for the one Maia comes with.", "typeface family", text!(font_family, "Built in")),
     on_windows(opt(Part::Look, "Text", "Fonts of Windows", "Segoe UI for words and Cascadia Mono for code, where no other font is named.", "segoe system typeface", switch!(system_fonts))),
-    opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow together.", "font zoom scale", number!(font_size, [9.0, 24.0], 0.5, points, true)),
+    opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow and shrink together.", "font zoom scale percent smaller larger", number!(font_size, size::ENDS, size::STEP, size::says, true)),
     opt(Part::Look, "Layout", "Spacing", "From compact to roomy.", "density", number!(spacing, [0.8, 1.6], 0.05, share)),
     opt(Part::Look, "Layout", "Button for a second panel", "Beside the menu of the panel. It splits the window, and closes the second panel again.", "split right dual pane columns two", switch!(split_button)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),

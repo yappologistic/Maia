@@ -13,6 +13,8 @@ use crate::single::Door;
 
 /// What the option for opening folders changes, for the person.
 pub const FOLDERS: &str = folders::ABOUT;
+/// The same in a few words.
+pub const FOLDERS_SHORT: &str = folders::SHORT;
 
 /// What is said to who asks for the rest.
 const INSTALLER: &str = "The installer of Maia does this on this system";
@@ -29,9 +31,9 @@ impl Joined {
         _: &Folders,
         _: &Session,
         catalogue: Arc<Catalogue>,
-        _: &Path,
+        data: &Path,
     ) -> Option<Self> {
-        folders::Opening::new(program, catalogue.tools().clone()).map(Self)
+        folders::Opening::new(program, catalogue.tools().clone(), data).map(Self)
     }
 
     /// How Maia stands now.

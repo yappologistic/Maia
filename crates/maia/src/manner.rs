@@ -39,7 +39,8 @@ impl Told {
     }
 
     /// `theme` in the accent of the desktop, when it is one that takes it. Who has the strongest
-    /// contrast of the desktop on gets Maia's own theme for that in its place.
+    /// contrast of the desktop on gets that of macOS with macOS's own contrast, and in place of that
+    /// of Windows Maia's own theme for it.
     pub fn dress(self, theme: &Theme) -> Theme {
         if self.strong && theme.is_of(OF_WINDOWS) {
             let strongest = if theme.is_dark() {
@@ -49,7 +50,12 @@ impl Told {
             };
             return maia_theme::by_id(strongest).clone();
         }
-        theme.with_accent(self.accent)
+        let theme = theme.with_accent(self.accent);
+        if self.strong && theme.is_of(OF_MAC) {
+            theme.stronger()
+        } else {
+            theme
+        }
     }
 
     /// The style that the parts have with `settings` in these `colors`. That of Windows gives way

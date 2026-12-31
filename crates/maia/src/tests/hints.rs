@@ -65,7 +65,7 @@ fn letters_press_what_they_are_on() {
 #[test]
 fn a_tag_is_on_what_it_presses_whatever_the_size_of_the_font() {
     let mut stage = Stage::new(&["Work/", "a.txt", "b.txt"]);
-    for font in [12.0, 18.0, 9.0] {
+    for font in [12.0, 18.0, 8.4] {
         stage.app().settings.font_size = font;
         stage.app().settings_changed();
         stage.rest();

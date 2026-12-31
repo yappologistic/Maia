@@ -33,7 +33,8 @@ enum Manner {
     Own(bool),
     /// That of Windows, dark or not.
     Windows(bool),
-    /// The strongest contrast, where what is chosen has a ground as loud as the letters.
+    /// The strongest contrast, where what is chosen has a ground as loud as the letters, and the
+    /// smallest size.
     Strong(&'static str),
 }
 
@@ -77,6 +78,8 @@ fn drawn(name: &str, scene: fn(&mut App), (manner, size): Way) -> Stage {
             let app = stage.app();
             theme.clone_into(&mut app.settings.theme);
             app.settings.follow_system_theme = false;
+            // Drawn as small as it can be, which has nothing to do with the contrast.
+            app.settings.font_size = crate::size::ENDS[0];
             app.look = Rc::new(crate::dress::dress(&app.settings, true));
         }
     }

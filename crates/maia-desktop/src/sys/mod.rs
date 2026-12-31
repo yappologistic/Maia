@@ -7,13 +7,16 @@
 
 #[cfg(not(target_os = "macos"))]
 mod downloads;
+// What is only text and order is tested on every system.
+#[cfg(any(target_os = "macos", test))]
+#[path = "macos/finder.rs"]
+mod finder;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "linux"))]
 mod native;
-// What is only text and order is tested on every system.
 #[cfg(any(windows, test))]
 #[path = "windows/openers.rs"]
 mod openers;

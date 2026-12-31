@@ -11,9 +11,9 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
   administrator, but for trying again what was refused, on Linux and Windows, when you choose that yourself. Even
   then Maia does not get the rights: the system asks you, and does that one thing.
 - **It puts itself nowhere but its folder.** It registers no file types, adds nothing to Explorer or Finder,
-  and leaves `PATH` and the default programs alone. On Linux and Windows it opens folders for other programs
-  once you turn that on, and gives back what was there before. [What that means on Windows](#folders-in-maia-on-windows)
-  is below.
+  and leaves `PATH` and the default programs alone. The one exception is macOS, where *Open With* lists Maia for
+  folders. It opens folders for other programs once you turn that on, and gives back what was there before. What
+  that means [on Windows](#folders-in-maia-on-windows) and [on macOS](#folders-in-maia-on-macos) is below.
 - **Deleting is the system's Recycle Bin or Trash.** Where a file cannot go there, on a network share for
   example, Maia says so and leaves it where it is. Deleting for good is a command of its own that asks.
 - **The system's own folders are not touched**: Maia refuses to delete, move or rename them, the top of a
@@ -112,6 +112,38 @@ double click until one of these is done.
 
 Turn it off before you install a Maia older than 0.8.1 over this one: the uninstaller of those knows nothing of it.
 
+## Folders in Maia on macOS
+
+Off until you turn it on, in Options > System > *Open folders in Maia* or with
+`/Applications/Maia.app/Contents/MacOS/maia --set-default`. macOS has two settings for it, and lets a program have
+them to a different degree:
+
+| | macOS 13 to 15 | macOS 26 |
+| --- | --- | --- |
+| *Show in Finder* of other programs, and `open -R`: Maia opens the folder and chooses the files | yes | yes |
+| Folders that other programs open, and `open` in a terminal | yes | no, macOS refuses it to every program and opens Finder |
+| Dropping a folder on Maia's icon in the Dock, and *Open With* in Finder | always | always |
+
+The same switch or `--unset-default` gives them back. Finder is still there, and nothing of it is replaced or
+stopped: the desktop, its own windows and its icon in the Dock work as before. A few programs ask Finder by its
+name to show a file, and that stays so.
+
+macOS does not say whether a program wants a folder opened or shown. Maia opens it then, and chooses only files
+and what macOS shows as one thing, such as an application.
+
+It is written for you alone, without an administrator:
+
+- `NSFileViewer` among the settings for all programs (`defaults read -g NSFileViewer`) names the application that
+  shows files. Without it that is Finder.
+- Launch Services has the application for the kind `public.folder`.
+
+What was there before is kept in `finder.json` beside Maia's other data until it goes back. What another program
+has put there since stays, and an application that is no longer there is not named again: Finder is.
+
+Maia has to be in the Applications folder, or another that it stays in, to turn it on. When you put Maia in the
+Trash without turning it off, macOS uses Finder again by itself. To take the settings away by hand, put Maia in the
+Trash and run `defaults delete -g NSFileViewer` in Terminal.
+
 ## Where its files are
 
 | | Windows | macOS | Linux |
@@ -142,7 +174,7 @@ well on a system is not on screen there:
 | Shares, phones and cameras | those Windows shows as drives or paths | those macOS has mounted | opened by Maia |
 | Erasing a disk, previous versions from snapshots | no | no | yes |
 | Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |
-| Opening folders for other programs | when you turn it on | no | when you turn it on |
+| Opening folders for other programs | when you turn it on | when you turn it on; from macOS 26 on only the files that other programs show in Finder | when you turn it on |
 | A window that lets something through | Mica, Mica Alt and Acrylic, on Windows 11 from 22H2 on | no | blurred, on a Wayland desktop that can do it |
 | Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | no | icons, from the theme of the desktop |
 | The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | no | no |
