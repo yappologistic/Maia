@@ -24,9 +24,7 @@ fn read(
     path: &Path,
     tell: impl Fn(Vec<(PathBuf, Total)>),
 ) -> Option<InArchive> {
-    let archive = path
-        .ancestors()
-        .find(|above| is_archive(above) && above.is_file())?;
+    let archive = archive_at(path)?;
     let below = path.strip_prefix(archive).ok()?;
     let listing = match archives.list(archive, &Cancel::new()) {
         Ok(listing) => listing,
@@ -44,6 +42,18 @@ fn read(
     let totals = totals.map(|(folder, total)| (path.join(folder), total));
     tell(totals.collect());
     Some(Ok((archive.into(), batch(&listing, below))))
+}
+
+/// The archive that is on the way to `path`, or is it. The disk is asked only about what is called
+/// like one.
+fn archive_at(path: &Path) -> Option<&Path> {
+    let mut on_the_way = path.ancestors();
+    on_the_way.find(|above| is_archive(above) && above.is_file())
+}
+
+/// Whether `path` is in an archive, so that no program finds it.
+pub fn is_packed(path: &Path) -> bool {
+    path.parent().and_then(archive_at).is_some()
 }
 
 /// What is in each folder that is directly in `below`, by its name.

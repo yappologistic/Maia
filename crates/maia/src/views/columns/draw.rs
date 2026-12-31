@@ -343,14 +343,14 @@ fn pressed(el: El, panel: Id, path: &Path, folder: bool) -> El {
             }
             match app.choose_beside(panel, &again) {
                 Some(id) => app.item_opened(panel, id, tx),
-                None => app.open_ahead(panel, &again, folder),
+                None => app.open_ahead(panel, &again, folder, tx),
             }
         })
-        .on_middle_press(move |app: &mut App, _: &mut Tx| {
+        .on_middle_press(move |app: &mut App, tx: &mut Tx| {
             if folder {
                 app.open_aside(panel, aside.clone());
             } else {
-                app.open_files(vec![aside.clone()]);
+                app.open_or_pick(aside.clone(), tx);
             }
         })
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
@@ -386,16 +386,16 @@ impl App {
         if let Some(id) = self.choose_beside(panel, path) {
             self.item_pressed(panel, id, tx);
         } else if self.is_second_ahead(path) && tx.press_clicks() == 1 {
-            self.open_ahead(panel, path, folder);
+            self.open_ahead(panel, path, folder, tx);
         }
     }
 
     /// Opens what is at `path` while the list it is in is still read.
-    fn open_ahead(&mut self, panel: Id, path: &Path, folder: bool) {
+    fn open_ahead(&mut self, panel: Id, path: &Path, folder: bool, tx: &mut Tx) {
         if folder {
             self.go(panel, Moment::new(path.to_path_buf()));
         } else {
-            self.open_files(vec![path.to_path_buf()]);
+            self.open_or_pick(path.to_path_buf(), tx);
         }
     }
 }

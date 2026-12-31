@@ -336,7 +336,7 @@ impl App {
             if !tab.choice.marks.has(first) {
                 tab.choice.only(first);
             }
-            self.open_items(id, &[first], tx);
+            self.item_activated(id, first, tx);
         }
     }
 }

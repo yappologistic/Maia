@@ -254,7 +254,14 @@ impl Places {
     }
 
     /// What was chosen: somewhere to go, a file to open, the folder that was asked for.
-    fn take(&mut self, app: &mut App, path: PathBuf, folder: Option<bool>, how: How) -> News {
+    fn take(
+        &mut self,
+        app: &mut App,
+        path: PathBuf,
+        folder: Option<bool>,
+        how: How,
+        tx: &mut Tx,
+    ) -> News {
         if let Some(pick) = &self.pick {
             let refuses = Arc::clone(&pick.refuses);
             self.look_at(app, path, move |path| refuses(path), Self::picked);
@@ -267,8 +274,8 @@ impl Places {
                 app,
                 path,
                 about,
-                move |it, app, path, folder, _| match folder {
-                    Ok(folder) => it.take(app, path, Some(folder), how),
+                move |it, app, path, folder, tx| match folder {
+                    Ok(folder) => it.take(app, path, Some(folder), how, tx),
                     Err(error) => {
                         it.refused = say::error(&error);
                         News::Some
@@ -278,7 +285,7 @@ impl Places {
             return News::Some;
         };
         if !folder && how == How::Here {
-            app.open_files(vec![path]);
+            app.open_or_pick(path, tx);
             return News::Close;
         }
         app.show_found(path, folder, how)
@@ -526,7 +533,7 @@ impl Finds for Places {
         self.look(app);
     }
 
-    fn choose(&mut self, app: &mut App, at: usize, how: How, _: &mut Tx) -> News {
+    fn choose(&mut self, app: &mut App, at: usize, how: How, tx: &mut Tx) -> News {
         if let Some(Line::Head(name, ..)) = self.lines.get(at) {
             let key = fold_key(name);
             let folded = &mut app.saved.collapsed_groups;
@@ -546,10 +553,10 @@ impl Finds for Places {
             return News::None;
         };
         let (path, folder) = (spot.path.clone(), spot.folder);
-        self.take(app, path, Some(folder), how)
+        self.take(app, path, Some(folder), how, tx)
     }
 
-    fn key(&mut self, app: &mut App, at: Option<usize>, event: &KeyEvent, _: &mut Tx) -> News {
+    fn key(&mut self, app: &mut App, at: Option<usize>, event: &KeyEvent, tx: &mut Tx) -> News {
         let mods = event.mods;
         match &event.key {
             Key::Tab if !mods.shift => {
@@ -579,7 +586,7 @@ impl Finds for Places {
             // Nothing in the list: what is typed may be there all the same.
             Key::Enter if at.is_none() && self.is_path() => {
                 let path = app.expand(&self.text);
-                return self.take(app, path, None, How::of(mods));
+                return self.take(app, path, None, How::of(mods), tx);
             }
             _ => return News::None,
         }

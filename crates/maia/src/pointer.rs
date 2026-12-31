@@ -260,8 +260,8 @@ impl App {
     }
 
     /// Opens an item, or answers with it when that is what the window is there for.
-    fn item_activated(&mut self, panel: Id, id: u32, tx: &mut Tx) {
-        if !self.pick_open(id, tx) {
+    pub(crate) fn item_activated(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        if !self.pick_open(panel, id, tx) {
             self.open_items(panel, &[id], tx);
         }
     }
@@ -284,7 +284,7 @@ impl App {
         } else if folder {
             self.open_aside(panel, path);
         } else {
-            self.open_items(panel, &[id], tx);
+            self.item_activated(panel, id, tx);
         }
     }
 

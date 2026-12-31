@@ -5,7 +5,7 @@ mod bar;
 
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_base::names::shown;
@@ -19,6 +19,9 @@ use rune::{Cx, El, TextEdit, Tx};
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::engines::Surroundings;
+use crate::finder::How;
+use crate::inside;
+use crate::panels::Id;
 use crate::tab::{Moment, Tab};
 
 #[cfg(test)]
@@ -255,14 +258,48 @@ impl App {
         self.pick_with(&chosen, tx, Picker::enter)
     }
 
-    /// The item `id` of the tab in front was opened with the pointer. False as before.
-    pub fn pick_open(&mut self, id: u32, tx: &mut Tx) -> bool {
-        let tab = self.tab();
+    /// The item `id` was opened in `panel`, with the pointer or as what its filter found first.
+    /// False as before.
+    pub fn pick_open(&mut self, panel: Id, id: u32, tx: &mut Tx) -> bool {
+        let Some(tab) = self.tab_of(panel) else {
+            return false;
+        };
         let Some(item) = item(tab, id) else {
             return false;
         };
         let chosen = Chosen::of(tab);
         self.pick_with(&chosen, tx, |picker, shown| picker.activate(&item, shown))
+    }
+
+    /// Opens the file at `path`, which was found beside the list, or answers with it when that is
+    /// what the window is there for. Where a file is no answer its folder is shown.
+    pub fn open_or_pick(&mut self, path: PathBuf, tx: &mut Tx) {
+        let Some(picking) = &self.picking else {
+            return self.open_files(vec![path]);
+        };
+        if picking.picker.pick().mode == Mode::Save {
+            // Whoever does not want it written over goes on from where it is.
+            self.show_found(path.clone(), false, How::Here);
+        }
+        let item = Item {
+            path: path.clone(),
+            folder: false,
+        };
+        let chosen = Chosen {
+            folder: path.parent().map(Path::to_path_buf),
+            in_archive: inside::is_packed(&path),
+            selected: Vec::new(),
+            cursor: None,
+        };
+        let mut is_answer = true;
+        self.pick_with(&chosen, tx, |picker, shown| {
+            let step = picker.activate(&item, shown);
+            is_answer = step != Some(Step::Stay);
+            step
+        });
+        if !is_answer {
+            self.show_found(path, false, How::Here);
+        }
     }
 
     fn pick_with(
