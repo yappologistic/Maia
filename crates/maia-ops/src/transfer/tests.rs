@@ -1416,3 +1416,29 @@ fn what_goes_where_something_left_for_another_disk_does_not_meet_it_under_anothe
         ("first".into(), "second".into())
     );
 }
+
+#[test]
+fn what_was_in_a_folder_is_not_taken_from_half_of_another_in_its_place() {
+    let f = Fixture::new("half-in-place");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    write(&far.join("photos/notes.txt"), "far");
+    write(&far.join("photos/a.jpg"), "a");
+    if !pipe(&far.join("photos/pipe")) {
+        return;
+    }
+    f.write("photos/notes.txt", "near");
+    f.write("photos/keep.txt", "keep");
+    let sources = vec![far.join("photos"), f.path("photos/notes.txt")];
+    let mut both = Transfer::new(sources, f.root());
+    both.otherwise = Conflict::Replace;
+    let outcome = f.run(Task::Move(both));
+    assert!(
+        texts(&outcome).contains("the folder it was in was replaced"),
+        "{}",
+        texts(&outcome)
+    );
+    assert_eq!(f.read("photos/notes.txt"), "far");
+    assert!(!f.path("notes.txt").exists());
+}

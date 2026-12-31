@@ -137,13 +137,14 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
             Decided::Skip | Decided::Same(..) => work.state.item_done(),
             Decided::Go(_, target) => {
                 let is_folder = is_folder(source);
-                if mover.go(source, &target) {
-                    if let Target::Over(place) = &target {
-                        replaced.add(place.path());
-                    }
-                    if is_folder {
-                        along.add(source);
-                    }
+                if mover.go(source, &target) && is_folder {
+                    along.add(source);
+                }
+                // Also when only some of it came: what was there is in the trash all the same.
+                if let Target::Over(place) = &target
+                    && work.state.is_fresh(&place.path())
+                {
+                    replaced.add(place.path());
                 }
             }
         }
