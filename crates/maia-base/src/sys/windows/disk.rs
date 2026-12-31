@@ -411,6 +411,31 @@ mod tests {
     }
 
     #[test]
+    fn any_name_comes_back_from_its_bytes_and_any_path_from_its_address() {
+        maia_testkit::cases(500, |dice| {
+            let name = wide::tests::any_name(dice);
+            let bytes = name.as_encoded_bytes();
+            assert_eq!(super::name(bytes.to_vec()), name);
+            assert_eq!(borrowed(bytes), Some(name.as_os_str()));
+            let path = Path::new(r"C:\")
+                .join(&name)
+                .join(wide::tests::any_name(dice));
+            assert_eq!(
+                crate::uri::to_path(&crate::uri::from_path(&path)),
+                Some(path)
+            );
+            // What is no name is not taken for one, and nothing breaks.
+            let bytes = dice.bytes(12);
+            let made = super::name(bytes.clone());
+            let is_name = made.as_encoded_bytes() == bytes;
+            assert_eq!(
+                borrowed(&bytes).map(OsStr::to_owned),
+                is_name.then_some(made)
+            );
+        });
+    }
+
+    #[test]
     fn bytes_that_are_no_name_are_not_taken_for_one() {
         // A letter of another alphabet, and one letter in two halves.
         for bytes in [&b"a\xe9b"[..], b"\xed\xa0\xbc\xed\xbc\x8a", b"\xed\xa0"] {
