@@ -35,6 +35,8 @@ pub const TINY: f32 = 280.0;
 const BUTTON: f32 = 30.0;
 const EDGES: f32 = 28.0;
 const AROUND: f32 = 10.0;
+/// The least room for a path.
+const PATH: f32 = 48.0;
 /// What is left over of that, which the box around a path takes too.
 const LEFT_OVER: f32 = 4.0;
 
@@ -86,8 +88,8 @@ impl Fit {
             // The one that closes the panel stays longer, and in the menu are more views.
             view: asks.view && !is_tiny && !(asks.split && wide < TINY + BUTTON),
             beside: asks.beside && is_roomy,
-            // The menu closes the panel too, so it is the one that has to be there.
-            split: asks.split && wide >= TINY - BUTTON,
+            // Where not both have room the menu stays: the panel can be closed in it too.
+            split: asks.split && wide >= EDGES + 4.0 * BUTTON + AROUND + PATH,
         };
         if is_list && filters && is_narrow {
             // Nobody types and goes back at once.
@@ -118,7 +120,7 @@ impl Fit {
             fit.refresh = true;
             left -= BUTTON;
         }
-        fit.path = Some(left.max(80.0));
+        fit.path = Some(left.max(PATH));
         fit
     }
 
