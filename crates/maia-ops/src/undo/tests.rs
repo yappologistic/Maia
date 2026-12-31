@@ -759,6 +759,13 @@ fn what_took_the_place_of_the_folder_it_was_in_goes_back_into_it() {
     let mut out = Transfer::new(vec![f.path("photos/photos")], f.root());
     out.otherwise = Conflict::Replace;
     let mut stack = Stack::default();
+    if cfg!(windows) {
+        // A folder that is worked in is held there, and so is the one that would have to go.
+        let outcome = f.run(Task::Move(out));
+        assert!(!outcome.is_ok() && outcome.record.is_none());
+        assert_eq!(f.tree(), before);
+        return;
+    }
     f.done(Task::Move(out), &mut stack);
     for _ in 0..2 {
         assert_eq!(f.tree(), ["photos/", "photos/a.jpg: a"]);

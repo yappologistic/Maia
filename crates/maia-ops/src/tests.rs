@@ -43,18 +43,22 @@ fn short(mut bytes: Vec<u8>) -> Vec<u8> {
 /// Adds all that is below `folder`, links not followed.
 fn look(folder: &Path, found: &mut Tree) {
     for entry in fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        let about = fs::symlink_metadata(&path).unwrap();
-        let thing = if about.is_dir() {
-            look(&path, found);
-            Thing::Folder(mode(&about))
-        } else if about.is_symlink() {
-            Thing::Link(fs::read_link(&path).unwrap())
-        } else {
-            Thing::File(short(fs::read(&path).unwrap()), about.modified().unwrap())
-        };
-        found.insert(path, thing);
+        look_at(entry.unwrap().path(), found);
     }
+}
+
+/// Adds what is at `path`, with all that is below it.
+fn look_at(path: PathBuf, found: &mut Tree) {
+    let about = fs::symlink_metadata(&path).unwrap();
+    let thing = if about.is_dir() {
+        look(&path, found);
+        Thing::Folder(mode(&about))
+    } else if about.is_symlink() {
+        Thing::Link(fs::read_link(&path).unwrap())
+    } else {
+        Thing::File(short(fs::read(&path).unwrap()), about.modified().unwrap())
+    };
+    found.insert(path, thing);
 }
 
 /// What may be done with it, where files have that.
@@ -155,14 +159,13 @@ impl World {
         tree
     }
 
-    /// Everything that there is somewhere.
+    /// Everything that there is somewhere. What lies in the trash and not in its list is as good as
+    /// lost, however the system keeps its trash.
     fn there(&self) -> BTreeSet<Vec<u8>> {
         let mut tree = self.tree();
         look(&self.outside, &mut tree);
-        for folder in self.f.trash.folders() {
-            if folder.join("files").exists() {
-                look(&folder.join("files"), &mut tree);
-            }
+        for item in self.f.trash.list() {
+            look_at(item.file, &mut tree);
         }
         precious(&tree)
     }
@@ -338,7 +341,7 @@ impl World {
             let is_left = is_part(name.as_encoded_bytes());
             assert!(!is_left, "left behind: {}", path.display());
         }
-        // What is in the trash and not in its list is as good as lost.
+        // Not even an empty file, or a folder.
         let trash = &self.f.trash;
         for folder in trash.folders() {
             let lies = fs::read_dir(folder.join("files")).map_or(0, Iterator::count);
@@ -684,7 +687,9 @@ fn killed_in_a_move_to_another_disk_every_file_is_somewhere() {
         ended.set(ended.get() + usize::from(was_killed));
         // Whole, and not only the beginning.
         let mut there = BTreeSet::new();
-        let bins = f.trash.folders().into_iter().map(|bin| bin.join("files"));
+        // Where a system keeps what is in its trash: in a folder of that, or in the trash itself.
+        let bins = f.trash.folders().into_iter();
+        let bins = bins.flat_map(|bin| [bin.join("files"), bin]);
         for folder in bins.chain([f.root().to_path_buf(), far]) {
             for entry in fs::read_dir(folder).into_iter().flatten() {
                 let path = entry.unwrap().path();

@@ -159,7 +159,10 @@ impl Bins {
 
     /// Whether `folder` is a trash.
     pub(crate) fn is_trash(&self, folder: &Path) -> bool {
-        folder == self.front() || self.notes.are_on(folder)
+        let is_of_test = |own: &Arc<Folders>| own.disks.iter().any(|disk| bin_on(disk) == folder);
+        folder == self.front()
+            || self.notes.are_on(folder)
+            || self.folders.as_ref().is_some_and(is_of_test)
     }
 
     /// The trash folders there are.
