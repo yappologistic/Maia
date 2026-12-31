@@ -540,6 +540,15 @@ impl App {
         let side = self.sidebar.open.then_some(self.sidebar.width);
         let under = self.terminal.is_open().then_some(self.terminal.height);
         let (wide, high) = size;
+        if self.look.is_mac() {
+            let foot = self.picking.as_ref().map_or(0.0, |_| picker::HIGH);
+            let has_tabs = |id| {
+                let panel = self.panels.get(id);
+                panel.is_some_and(|panel| panel.tabs().len() > 1)
+            };
+            let size = (wide, (high - foot).max(0.0));
+            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs);
+        }
         // The answer to a question for a file stands below everything.
         if self.picking.is_none() {
             return Frame::new(size, side, under, &self.panels.tree);
