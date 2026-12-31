@@ -731,6 +731,8 @@ fn what_is_new_leads_to_the_tour_the_keys_and_the_option_it_speaks_of() {
     let mut stage = Stage::new(&["a.txt"]);
     stage.run(Command::WhatsNew);
     let option = "Look for updates every day";
+    let spoken_of = VERSIONS.iter().position(|it| it.number == "0.8.6");
+    stage.click(&format!("news/version/{}", spoken_of.unwrap()));
     press(
         &mut stage,
         "button",

@@ -132,7 +132,86 @@ impl Line {
 }
 
 /// All that is told of.
-pub static VERSIONS: [Version; 7] = [
+pub static VERSIONS: [Version; 8] = [
+    Version {
+        number: "0.8.7",
+        date: "31 December 2026",
+        words: "Questions wait for their turn, and archives come out whole.",
+        first: &[
+            First {
+                on: On::All,
+                name: "You see that Enter is Cancel",
+                about: "Where something would be lost for good, Enter deletes nothing. The button it presses has a ring around it now.",
+                picture: Picture::Sign(&icons::SHIELD),
+                go: None,
+            },
+            First {
+                on: On::All,
+                name: "A button for a new folder",
+                about: "It is above the list, beside the filter. In the style of Windows it is under New.",
+                picture: Picture::Sign(&icons::FOLDER_PLUS),
+                go: None,
+            },
+            First {
+                on: On::Linux,
+                name: "The file you look for is the one you get",
+                about: "When another program asks for a file, Enter in Go To or in the filter hands it over. Before, it was opened.",
+                picture: Picture::Sign(&icons::FILE_TEXT),
+                go: None,
+            },
+        ],
+        groups: &[
+            Group {
+                name: "Your files",
+                lines: &[
+                    only(
+                        On::Mac,
+                        &icons::TRIANGLE_ALERT,
+                        "Did you copy or move files to another disk with 0.8.0 to 0.8.5? Please read what is told of 0.8.6 here",
+                    ),
+                    line(
+                        &icons::FILE_ARCHIVE,
+                        "A .gz with something after its end is unpacked whole. Before, its last part could be missing",
+                    ),
+                    line(
+                        &icons::LOCK,
+                        "When unpacking needs a password while another question is open, Maia asks for it afterwards. Before, the job failed",
+                    ),
+                    line(
+                        &icons::SHIELD,
+                        "A second click or key press no longer answers a question that has only just come up",
+                    ),
+                    line(
+                        &icons::PENCIL,
+                        "A new name is given and chosen in the tab where you typed it, also when you go to another one",
+                    ),
+                    only(
+                        On::Windows,
+                        &icons::FILES,
+                        "A file and what is in a folder of the same name can be taken out of an archive together",
+                    ),
+                    only(
+                        On::Mac,
+                        &icons::FILES,
+                        "A file and what is in a folder of the same name can be taken out of an archive together",
+                    ),
+                ],
+            },
+            Group {
+                name: "In the window",
+                lines: &[
+                    line(
+                        &icons::APP_WINDOW,
+                        "Maia does not close by itself while a job waits for your answer",
+                    ),
+                    line(
+                        &icons::IMAGE,
+                        "A thumbnail that could not be made is tried again after an hour, or at once with Refresh",
+                    ),
+                ],
+            },
+        ],
+    },
     Version {
         number: "0.8.6",
         date: "31 December 2026",
@@ -604,16 +683,27 @@ mod tests {
 
     #[test]
     fn the_copies_full_of_zeros_come_first_on_a_mac_and_are_told_of_nowhere_else() {
+        let mut all = VERSIONS.iter();
+        let version = all.find(|it| it.number == "0.8.6").unwrap();
         let told = |system| {
-            let first = VERSIONS[0].first.iter().filter(|one| one.on.is_on(system));
+            let first = version.first.iter().filter(|one| one.on.is_on(system));
             let first = first.map(|one| one.about);
-            let lines = VERSIONS[0].groups.iter().flat_map(|group| group.lines);
+            let lines = version.groups.iter().flat_map(|group| group.lines);
             let lines = lines.filter(|line| line.on.is_on(system));
             let all: Vec<_> = first.chain(lines.map(|line| line.words)).collect();
             all.iter().position(|words| words.contains("zeros"))
         };
         assert_eq!(told(On::Mac), Some(0));
         assert_eq!([told(On::Windows), told(On::Linux)], [None, None]);
+        // Who comes from before that one sees the newest first, and is sent there.
+        let sent = |system| {
+            let mut lines = VERSIONS[0].groups.iter().flat_map(|group| group.lines);
+            lines.any(|line| line.on.is_on(system) && line.words.contains("0.8.6"))
+        };
+        assert_eq!(
+            [On::Mac, On::Windows, On::Linux].map(sent),
+            [true, false, false]
+        );
     }
 
     #[test]

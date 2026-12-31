@@ -26,6 +26,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.7" date="2026-12-31">
+      <description>
+        <p>A .gz file with something after its end is unpacked whole, questions of jobs wait for
+        their turn and are not answered by accident, and where something would be lost you see that
+        Enter is Cancel. There is a button for a new folder, and a file that is looked for in the
+        window of another program is handed over to it.</p>
+      </description>
+    </release>
     <release version="0.8.6" date="2026-12-31">
       <description>
         <p>Files that macOS keeps compressed are copied to another disk with their contents, a file

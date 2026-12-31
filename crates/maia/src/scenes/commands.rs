@@ -320,13 +320,14 @@ pub(super) const ALL: &[Scene] = &[
         app.desktop_is(true);
         news(app, 0);
     }),
-    ("cmd-news-085", |app| news(app, 1)),
-    ("cmd-news-084", |app| news(app, 2)),
-    ("cmd-news-083", |app| news(app, 3)),
-    ("cmd-news-082", |app| news(app, 4)),
-    ("cmd-news-081", |app| news(app, 5)),
-    ("cmd-news-080", |app| news(app, 6)),
-    ("cmd-notice-updated", |app| app.say_updated("0.8.6")),
+    ("cmd-news-086", |app| news(app, 1)),
+    ("cmd-news-085", |app| news(app, 2)),
+    ("cmd-news-084", |app| news(app, 3)),
+    ("cmd-news-083", |app| news(app, 4)),
+    ("cmd-news-082", |app| news(app, 5)),
+    ("cmd-news-081", |app| news(app, 6)),
+    ("cmd-news-080", |app| news(app, 7)),
+    ("cmd-notice-updated", |app| app.say_updated("0.8.7")),
     ("cmd-about", |app| {
         app.soon(|app, tx| app.run(Command::About, tx));
     }),
