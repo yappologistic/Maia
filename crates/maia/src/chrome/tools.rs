@@ -83,10 +83,11 @@ impl Fit {
             up: !is_tiny,
             refresh: false,
             filter: None,
-            // There is always one that closes the panel, and in the menu are more views.
+            // The one that closes the panel stays longer, and in the menu are more views.
             view: asks.view && !is_tiny && !(asks.split && wide < TINY + BUTTON),
             beside: asks.beside && is_roomy,
-            split: asks.split,
+            // The menu closes the panel too, so it is the one that has to be there.
+            split: asks.split && wide >= TINY - BUTTON,
         };
         if is_list && filters && is_narrow {
             // Nobody types and goes back at once.
@@ -440,7 +441,7 @@ mod tests {
 
     #[test]
     fn all_that_is_on_a_bar_fits_in_it() {
-        for wide in (240..1600).step_by(20) {
+        for wide in (210..1600).step_by(10) {
             let wide = f32::from(u16::try_from(wide).unwrap());
             for asks in [
                 asks(true, false),
