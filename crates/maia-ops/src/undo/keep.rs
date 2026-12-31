@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use maia_base::files::{Loaded, Stamp, load_json, turn, write_whole};
+use maia_base::files::{LARGEST_OWN, Loaded, Stamp, load_json, turn, write_whole};
 use maia_base::work::{lock, start};
 use maia_base::{Wake, paths, time};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,8 @@ const OLDEST: i64 = 30 * 86_400;
 /// The paths the changes kept may name together. Moving a whole tree shown flat names hundreds of
 /// thousands, and the file would take seconds to read back.
 const MOST_PATHS: usize = 100_000;
+/// How long the file may be. A longer one is not read to its end, and all of it would be lost.
+const MOST_BYTES: usize = LARGEST_OWN as usize - (1 << 20);
 /// How many changes are known as taken back. Windows look at the file whenever it is written, so
 /// none is ever far behind.
 const MOST_GONE: usize = 1_000;
@@ -39,13 +41,6 @@ struct Saved {
     undo: Vec<serde_json::Value>,
     redo: Vec<serde_json::Value>,
     /// Those that some window took out of the lists, the newest last.
-    gone: Vec<u64>,
-}
-
-#[derive(Serialize)]
-struct Written {
-    undo: Vec<serde_json::Value>,
-    redo: Vec<serde_json::Value>,
     gone: Vec<u64>,
 }
 
@@ -265,7 +260,7 @@ fn write(path: &Path, mine: Lists, gone: &[u64]) -> io::Result<(Stamp, HashSet<u
     };
     let undo = list(mine.0, there.undo);
     let redo = list(mine.1, there.redo);
-    write_whole(path, &encode(&undo, &redo, all_gone))?;
+    write_whole(path, &encode(&undo, &redo, &all_gone, MOST_BYTES))?;
     Ok((Stamp::of(path), news))
 }
 
@@ -296,24 +291,30 @@ fn among(
     all
 }
 
-/// The text of the file: the newest changes that fit. One that names a path which is not text
-/// cannot be written as JSON, and stays in this run.
-fn encode(undo: &VecDeque<Entry>, redo: &VecDeque<Entry>, gone: Vec<u64>) -> Vec<u8> {
+/// The text of the file, of `most` bytes at most: the newest changes that fit. One that names a path
+/// which is not text cannot be written as JSON, and stays in this run.
+pub(super) fn encode(
+    undo: &VecDeque<Entry>,
+    redo: &VecDeque<Entry>,
+    gone: &[u64],
+    most: usize,
+) -> Vec<u8> {
     let oldest = time::now() - OLDEST;
-    let mut room = MOST_PATHS;
+    let gone = serde_json::to_string(gone).unwrap_or_else(|_| "[]".to_owned());
+    let mut paths = MOST_PATHS;
+    let mut used = gone.len() + r#"{"undo":[],"redo":[],"gone":}"#.len();
     let mut list = |entries: &VecDeque<Entry>| {
         let mut lines = Vec::new();
         for entry in entries.iter().rev().take(MOST) {
             let (change, at) = (&entry.change, time::seconds(entry.at));
             // Not how each was left as well: a change is not to be forgotten for that.
-            let Some(left) = room.checked_sub(change.kind.paths()) else {
+            let Some(left) = paths.checked_sub(change.kind.paths()) else {
                 break;
             };
             if at < oldest {
                 break;
             }
-            room = left;
-            let line = Line {
+            let mut line = Line {
                 id: Some(entry.id),
                 at,
                 label: change.label.clone(),
@@ -321,17 +322,23 @@ fn encode(undo: &VecDeque<Entry>, redo: &VecDeque<Entry>, gone: Vec<u64>) -> Vec
                 made: entry.made.clone(),
                 left: change.left.clone(),
             };
-            lines.extend(serde_json::to_value(line));
+            let mut text = serde_json::to_string(&line).unwrap_or_default();
+            // How each was left takes more than half of it, and leaves the other half to older ones.
+            if used + text.len() > most / 2 && !line.left.is_empty() {
+                line.left.clear();
+                text = serde_json::to_string(&line).unwrap_or_default();
+            }
+            if text.is_empty() || used + text.len() >= most {
+                continue;
+            }
+            (paths, used) = (left, used + text.len() + 1);
+            lines.push(text);
         }
         lines.reverse();
-        lines
+        lines.join(",")
     };
-    let written = Written {
-        undo: list(undo),
-        redo: list(redo),
-        gone,
-    };
-    serde_json::to_vec(&written).unwrap_or_default()
+    let (undo, redo) = (list(undo), list(redo));
+    format!(r#"{{"undo":[{undo}],"redo":[{redo}],"gone":{gone}}}"#).into_bytes()
 }
 
 /// The change that the file has as `value`; `None` when it cannot be understood.

@@ -1,13 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
 use maia_fs::tags;
 use maia_testkit::{Dice, cases};
 
-use super::keep::Keeper;
-use super::stack::MOST;
+use super::keep::{Keeper, encode};
+use super::stack::{Entry, MOST};
 use super::*;
 use crate::fixture::{Fixture, has_mode, read, set_mode, tree, until, write};
 use crate::job::Task;
@@ -952,6 +953,49 @@ fn a_large_copy_and_what_was_before_it_outlast_a_restart() {
     assert_eq!(labels, ["Copy", "Older"]);
     // What they looked like is not forgotten either.
     assert_eq!(stack.next_undo().unwrap().left.len(), 60_000);
+}
+
+#[test]
+fn the_file_of_the_lists_is_never_longer_than_what_is_read() {
+    let f = Fixture::new("long-paths");
+    let version = Version::of(&f.write("a.txt", "a")).unwrap();
+    let entry = |label: &str, count: usize| {
+        let long = f.path(&"long/".repeat(50));
+        let made: Vec<PathBuf> = (0..count).map(|n| long.join(n.to_string())).collect();
+        let change = Change {
+            label: label.into(),
+            left: made.iter().map(|path| (path.clone(), version)).collect(),
+            kind: Kind::Copied(made, Vec::new()),
+        };
+        Entry::new(change, SystemTime::now())
+    };
+    let undo = [("oldest", 9), ("older", 9), ("large", 400), ("newest", 9)];
+    let undo = undo.map(|(label, count)| entry(label, count)).into();
+    let redo = [entry("undone", 9)].into();
+    // The changes that are kept of both lists, and those of which it is known how each was left.
+    let kept = |most: usize| {
+        let bytes = encode(&undo, &redo, &[u64::MAX; 9], most);
+        assert!(bytes.len() <= most, "{} of {most}", bytes.len());
+        let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(saved["gone"].as_array().unwrap().len(), 9);
+        let lines = ["undo", "redo"].map(|list| saved[list].as_array().unwrap().clone());
+        let labels = |with: bool| {
+            let lines = lines.iter().flatten();
+            let lines = lines.filter(|line| !with || line.get("left").is_some());
+            let labels = lines.map(|line| line["label"].as_str().unwrap());
+            labels.collect::<Vec<_>>().join(" ")
+        };
+        (labels(false), labels(true))
+    };
+    let all = "oldest older large newest undone";
+    let whole = encode(&undo, &redo, &[], usize::MAX).len();
+    assert_eq!(kept(whole * 3), (all.into(), all.into()));
+    let but_large = "oldest older newest undone".to_owned();
+    assert_eq!(kept(whole), (all.into(), but_large.clone()));
+    assert_eq!(kept(whole / 4), (but_large.clone(), but_large));
+    for most in (300..whole).step_by(997) {
+        kept(most);
+    }
 }
 
 /// Undo and Redo of it, each twice, and all is as it was each time.
