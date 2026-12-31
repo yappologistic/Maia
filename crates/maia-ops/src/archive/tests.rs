@@ -897,12 +897,9 @@ fn what_follows_a_compressed_file_costs_nothing_of_it() {
         for (pressed, inside) in [(one, &bytes), (two, &twice)] {
             for more in [&b""[..], &[0], &[0; 512], &[0; 9000], b"signed", &[0x1f]] {
                 fs::write(&archive, [&pressed, more].concat()).unwrap();
-                let read = none.archives().read(
-                    &archive,
-                    Path::new("sound.bin"),
-                    4 << 20,
-                    &Cancel::new(),
-                );
+                let read =
+                    none.archives()
+                        .read(&archive, Path::new("sound.bin"), 4 << 20, &Cancel::new());
                 assert!(read.unwrap() == *inside, "{length} and {} more", more.len());
             }
         }
@@ -937,7 +934,11 @@ fn what_follows_a_packed_tar_costs_nothing_of_it() {
     went_well(&f.run(extract_from(&archive, &[], &out)), "unpacked");
     for path in paths {
         let there = out.join("all").join(path.file_name().unwrap());
-        assert!(fs::read(there).unwrap() == fs::read(&path).unwrap(), "{}", path.display());
+        assert!(
+            fs::read(there).unwrap() == fs::read(&path).unwrap(),
+            "{}",
+            path.display()
+        );
     }
 }
 
@@ -949,7 +950,11 @@ fn a_length_that_cannot_be_true_is_not_told() {
     let archive = f.path("sound.bin.gz");
     let bytes: Vec<u8> = (0..50_000_u32).map(|at| ((at * at) >> 7) as u8).collect();
     let pressed = rune_deflate::compress_gzip(&bytes, 6);
-    for (more, told) in [(&b""[..], Some(50_000)), (&[0; 512], None), (b"signed", None)] {
+    for (more, told) in [
+        (&b""[..], Some(50_000)),
+        (&[0; 512], None),
+        (b"signed", None),
+    ] {
         fs::write(&archive, [&pressed, more].concat()).unwrap();
         let listing = none.archives().list(&archive, &Cancel::new()).unwrap();
         assert_eq!(listing.all().first().unwrap().size, told);
@@ -1418,7 +1423,16 @@ fn an_archive_with_names_alike_loses_none_on_a_disk_without_case() {
                     1,
                 ),
                 (&["box/a", "box/A"], &["A".to_owned(), "a".to_owned()], 1),
-            ] {
+                // Of a folder only what is in it, beside a file that is called as the folder is.
+                (
+                    &["box/c", "box/C/in"],
+                    &["C/in".to_owned(), "c".to_owned()],
+                    0,
+                ),
+            ]
+            .into_iter()
+            .filter(|(paths, ..)| name != "y.7z" || !paths.contains(&"box/c"))
+            {
                 fs::create_dir(&into).unwrap();
                 let outcome = f.run(extract_from(&archive, paths, &into));
                 let case = format!("{name} {paths:?} {:?}", tree(&into));

@@ -248,17 +248,21 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
         Some(work.archives.list(archive, state.cancel_signal())?)
     };
     let wanted = listing.as_deref().filter(|_| !paths.is_empty());
+    let all_of = match wanted {
+        Some(listing) if caseless => alike::with_folders(listing, paths),
+        _ => paths.to_vec(),
+    };
     unpack(
         &packed,
         state,
-        wanted.map(|listing| (paths, listing)),
+        wanted.map(|listing| (&*all_of, listing)),
         &folder,
     )?;
     let mut renamed = HashMap::new();
     if let Some(listing) = listing.as_deref().filter(|_| caseless) {
         let wanted = (listing, (!paths.is_empty()).then_some(paths));
         renamed = alike::set_right(&packed, state, wanted, &folder, &stage)?;
-        for path in renamed.keys() {
+        for path in renamed.keys().filter(|path| alike::is_told(path, paths)) {
             state.remark(&archive.join(path), Note::Renamed);
         }
     }
@@ -269,7 +273,7 @@ fn extract_all(work: &Work<'_>, archive: &Path, paths: &[PathBuf], into: &Path) 
             |one| (one.clone(), all.join(one)),
         )]
     } else {
-        let at = |path: &PathBuf| (path.clone(), all.join(renamed.get(path).unwrap_or(path)));
+        let at = |path: &PathBuf| (path.clone(), all.join(alike::place_of(path, &renamed)));
         paths.iter().map(at).collect()
     };
     let mut landed = HashSet::new();
