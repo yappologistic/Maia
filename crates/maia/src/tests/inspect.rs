@@ -197,6 +197,25 @@ fn a_compressed_file_with_something_after_it_is_shown() {
     stage.sees("words to be seen");
 }
 
+/// The length at its end may be that of its last part only, or a lie.
+#[test]
+fn a_compressed_file_that_is_larger_than_it_says_is_not_unpacked() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let lines = (0..4000_u32).map(|at| format!("{}\n", at.wrapping_mul(2_654_435_761)));
+    stage.put("last", lines.collect::<String>().as_bytes());
+    stage.put("large.txt", &vec![b' '; 17 << 20]);
+    if !stage.lend(&["gzip"]) {
+        return;
+    }
+    assert!(stage.done_by("gzip", &["last", "large.txt"]));
+    let mut pressed = std::fs::read(stage.path("large.txt.gz")).unwrap();
+    pressed.extend(std::fs::read(stage.path("last.gz")).unwrap());
+    stage.put("large.txt.gz", &pressed);
+    stage.select(&["large.txt.gz"]);
+    stage.run(Command::ToggleInspector);
+    stage.sees("Too large to unpack for a preview");
+}
+
 #[test]
 fn space_opens_the_preview_of_what_the_keyboard_is_at() {
     let mut stage = Stage::new(&["inside/one.txt", "inside/two/", "inside/.secret"]);

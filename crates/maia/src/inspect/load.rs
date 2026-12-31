@@ -233,22 +233,8 @@ impl Loader {
     fn alone(&self, archive: &Path, cancel: &Cancel) -> Result<PathBuf, Option<String>> {
         let listing = self.archives.list(archive, cancel);
         let listing = listing.map_err(|error| Some(say::error(&error)))?;
-        let item = listing.all().first().ok_or(None)?;
-        if item.size.is_none() {
-            // Nobody knows how large it is before it was undone once, as far as is wanted.
-            let read = self
-                .archives
-                .read(archive, &item.path, MOST_ALONE as usize, cancel);
-            read.map_err(|error| match error.kind() {
-                std::io::ErrorKind::FileTooLarge => TOO_LARGE.to_owned(),
-                _ => say::error(&error),
-            })?;
-            let opened = self
-                .archives
-                .copy_to_open(archive, &item.path, &self.unpacked, cancel);
-            return opened.map_err(|error| Some(say::error(&error)));
-        }
-        self.unpack_from(archive, &item.path, MOST_ALONE, cancel)
+        let member = listing.all().first().ok_or(None)?.path.clone();
+        self.unpack_from(archive, &member, MOST_ALONE, cancel)
     }
 
     fn unpack_from(
@@ -266,8 +252,18 @@ impl Loader {
         };
         let listing = self.archives.list(archive, cancel).map_err(said)?;
         let size = listing.get(member).and_then(|item| item.size);
-        if size.is_none_or(|size| size > most) {
+        let is_single = is_single(archive);
+        if size.map_or(!is_single, |size| size > most) {
             return Err(Some(TOO_LARGE.into()));
+        }
+        if is_single {
+            // What one of these says of its size may be wrong, or nothing. It is undone once, as far
+            // as is wanted, before anything goes to the disk.
+            let read = self.archives.read(archive, member, most as usize, cancel);
+            read.map_err(|error| match error.kind() {
+                std::io::ErrorKind::FileTooLarge => Some(TOO_LARGE.into()),
+                _ => said(error),
+            })?;
         }
         self.archives
             .copy_to_open(archive, member, &self.unpacked, cancel)
