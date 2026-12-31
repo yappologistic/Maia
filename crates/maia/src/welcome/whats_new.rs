@@ -413,15 +413,15 @@ impl Dialog for WhatsNew {
             .min_w(0.0)
             .min_h(0.0)
             .scroll(ScrollSpec::default())
+            // In a small window they would leave no room for what is told.
+            .children((!is_wide).then(|| self.versions(look, false).shrink_by(0.0)))
             .child(told);
         let body = if is_wide {
             rune::row()
                 .child(self.versions(look, true))
                 .child(told.h_full())
         } else {
-            rune::col()
-                .child(self.versions(look, false))
-                .child(told.w_full())
+            rune::col().child(told.w_full())
         };
         let corner = look.corner(style::SHEET);
         let sheet = rune::col()
@@ -513,8 +513,9 @@ fn foot(look: &Look, wide: f32, pad: f32) -> El {
         .pr(pad)
         .gap(8.0)
         .items_center()
-        .child(tour)
-        .child(keys)
+        // What only leads on makes way for what closes it.
+        .children((wide >= 280.0).then_some(tour))
+        .children((wide >= 380.0).then_some(keys))
         .child(rune::spacer())
         .child(done)
 }

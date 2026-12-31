@@ -144,11 +144,15 @@ pub fn extras(app: &App) -> El {
     let known = app.setup.known.as_ref();
     let folders = can::OPEN_FOLDERS.then(|| {
         let lacks = known.and_then(|known| known.desktop.no_folders);
+        // What is said at the foot of the window is under the tour now.
+        let failed = app.setup.no_folders.as_deref();
         turned(
             app,
             [
                 "Open folders in Maia",
-                lacks.unwrap_or("Also when another program or the desktop opens one"),
+                failed
+                    .or(lacks)
+                    .unwrap_or("Also when another program or the desktop opens one"),
             ],
             known.is_some_and(|known| known.desktop.default),
             known.is_none() || lacks.is_some() || !app.setup.is_ready(),

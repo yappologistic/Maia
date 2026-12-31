@@ -347,26 +347,96 @@ fn escape_closes_what_is_open_there_first_and_then_the_tour() {
     assert!(!stage.shows("in the command palette shows it again"));
 }
 
+/// Nobody does anything for so long.
+fn wait(stage: &mut Stage, seconds: f64) {
+    for _ in 0..(seconds * 10.0) as usize {
+        stage.window.frame(0.1);
+    }
+}
+
+const SHOWN: &str = "This is how it goes";
+
 #[test]
-fn who_waits_is_shown_how_it_goes_until_a_key_is_pressed_or_it_was_shown_a_few_times() {
-    let shown = "This is how it goes";
+fn who_waits_is_shown_how_it_goes_a_few_times() {
     let mut stage = at(Step::Try);
-    assert!(!stage.shows(shown));
-    let wait = |stage: &mut Stage, seconds: f64| {
-        for _ in 0..(seconds * 10.0) as usize {
-            stage.window.frame(0.1);
-        }
-    };
+    assert!(!stage.shows(SHOWN));
     wait(&mut stage, 6.0);
-    assert!(stage.shows(shown));
-    stage.press("down");
-    assert!(!stage.shows(shown));
-    wait(&mut stage, 6.0);
-    assert!(stage.shows(shown));
+    assert!(stage.shows(SHOWN));
     assert_eq!(done(&mut stage), [false; 4], "a film does nothing for them");
     wait(&mut stage, 40.0);
-    assert!(!stage.shows(shown));
+    assert!(!stage.shows(SHOWN));
     assert!(!stage.window.animating(), "nothing goes on by itself then");
+}
+
+#[test]
+fn who_has_begun_is_not_shown_how_it_goes() {
+    for key in ["down", "ctrl shift s", "escape"] {
+        let mut stage = at(Step::Try);
+        wait(&mut stage, 6.0);
+        assert!(stage.shows(SHOWN));
+        stage.press(key);
+        assert!(!stage.shows(SHOWN), "{key} ends it");
+        assert!(is_open(&mut stage), "{key} ends nothing else");
+        wait(&mut stage, 30.0);
+        assert!(!stage.shows(SHOWN), "{key}: what they did stays in sight");
+    }
+    let mut stage = at(Step::Try);
+    stage.click("tour/task/3");
+    wait(&mut stage, 30.0);
+    assert!(!stage.shows(SHOWN) && stage.shows("lake.jpg"));
+}
+
+#[test]
+fn escape_ends_what_is_shown_wherever_the_keyboard_is() {
+    let mut stage = at(Step::Try);
+    stage.press("tab");
+    assert_ne!(focused(&stage), PLAY);
+    wait(&mut stage, 6.0);
+    assert!(stage.shows(SHOWN));
+    stage.press("escape");
+    assert!(is_open(&mut stage) && !stage.shows(SHOWN));
+    stage.press("escape");
+    assert!(!is_open(&mut stage));
+}
+
+#[test]
+fn what_is_shown_ends_as_soon_as_the_hand_moves_or_presses() {
+    let mut stage = at(Step::Try);
+    let [x, y, w, h] = stage.rect(PLAY);
+    let (mut x, y) = (x + w * 0.5, y + h * 0.8);
+    // The hand moves for a long time, which is no waiting.
+    for _ in 0..100 {
+        x += 0.5;
+        stage.window.pointer_move(x, y);
+        stage.window.frame(0.1);
+        assert!(!stage.shows(SHOWN));
+    }
+    // Being there does not end it. A move does, and so does a press without one.
+    wait(&mut stage, 7.0);
+    assert!(stage.shows(SHOWN));
+    stage.window.pointer_move(x + 3.0, y);
+    stage.window.frame(0.01);
+    assert!(!stage.shows(SHOWN));
+    wait(&mut stage, 7.0);
+    assert!(stage.shows(SHOWN));
+    stage.window.pointer_down(x + 3.0, y);
+    stage.window.frame(0.01);
+    assert!(!stage.shows(SHOWN));
+    stage.window.pointer_up(x + 3.0, y);
+    wait(&mut stage, 30.0);
+    assert!(!stage.shows(SHOWN));
+}
+
+#[test]
+fn a_second_press_does_nothing_in_the_folder_that_the_first_opened() {
+    let mut stage = at(Step::Try);
+    let settings = &mut stage.app().settings;
+    (settings.single_click, settings.single_click_folders_only) = (true, true);
+    stage.rest();
+    let camera = stage.at("little/0/0");
+    stage.double_click(camera);
+    assert!(stage.shows("beach.jpg") && !stage.shows("lake.jpg"));
+    assert!(!stage.shows("opens"), "nothing in it is opened");
 }
 
 #[test]
@@ -460,41 +530,125 @@ fn what_there_is_more_to_find_shows_its_film_when_it_is_chosen() {
     assert!(stage.shows("lake.jpg") && !stage.shows("readme.md"));
 }
 
+const WINDOWS: [(f32, f32); 6] = [
+    (420.0, 320.0),
+    (500.0, 400.0),
+    (700.0, 500.0),
+    (900.0, 560.0),
+    (1100.0, 720.0),
+    (1920.0, 1080.0),
+];
+/// Sizes of text, from the least to the most.
+const TEXTS: [f32; 5] = [9.0, 12.0, 16.0, 18.0, 24.0];
+
+/// `inner` lies within `outer`, each with its left, top, width and height.
+fn holds(outer: [f32; 4], inner: [f32; 4]) -> bool {
+    (0..2).all(|at| {
+        inner[at] >= outer[at] && inner[at] + inner[at + 2] <= outer[at] + outer[at + 2] + 0.01
+    })
+}
+
 #[test]
 fn every_step_fits_every_window() {
-    let sizes = [
-        (420.0, 320.0),
-        (700.0, 500.0),
-        (900.0, 560.0),
-        (1100.0, 720.0),
-        (1920.0, 1080.0),
-    ];
-    for size in sizes {
-        let mut stage = at_in(size, Step::Welcome);
+    for (size, text) in WINDOWS
+        .into_iter()
+        .flat_map(|size| TEXTS.map(|text| (size, text)))
+    {
+        let mut stage = Stage::sized(size, &["a.txt"]);
+        stage.app().settings.font_size = text;
+        stage.run(Command::Welcome);
         let mut next = None;
         for step in Step::ALL {
-            let [x, y, w, h] = stage.rect("tour/next");
-            assert!(x + w <= size.0 && y + h <= size.1, "{step:?} {size:?}");
-            // The way on stays where it is, whatever stands on it.
-            if step != Step::Welcome {
-                let right = (x + w, y);
-                assert_eq!(*next.get_or_insert(right), right, "{step:?} {size:?}");
+            let at = format!("{step:?} {size:?} text {text}");
+            let window = stage.rect("tour");
+            let on = stage.rect("tour/next");
+            if step == Step::Welcome {
+                // What there is of it can be scrolled to in the smallest.
+                assert!(on[0] >= 0.0 && on[0] + on[2] <= window[2], "{at}: {on:?}");
+            } else {
+                assert!(holds(window, on), "{at}: {on:?} in {window:?}");
+                assert!(holds(window, stage.rect("tour/back")), "{at}");
+                // The way on stays where it is, whatever stands on it.
+                let right = [on[0] + on[2], on[1]];
+                let was = *next.get_or_insert(right);
+                assert!((0..2).all(|to| (was[to] - right[to]).abs() < 0.01), "{at}");
+            }
+            if step != Step::Ready {
+                assert!(holds(window, stage.rect("tour/skip")), "{at}");
             }
             // From here on all four things with their keys are in sight at once.
-            if step == Step::Try && size.0 >= 700.0 {
+            let is_usual = size.0 >= 700.0 && text <= 12.0;
+            if step == Step::Try && is_usual {
                 for task in 0..TASKS.len() {
                     let [_, y, _, h] = stage.rect(&format!("tour/task/{task}"));
-                    assert!(y + h <= stage.rect("tour/next")[1], "{task} {size:?}");
+                    assert!(y + h <= on[1], "{task} {at}");
                 }
             }
-            if step == Step::Look && size.0 >= 700.0 {
+            if step == Step::Look && is_usual {
                 let [_, y, _, h] = stage.rect("tour/theme/5");
-                assert!(y + h <= stage.rect("tour/next")[1], "{size:?}");
+                assert!(y + h <= on[1], "{at}");
             }
-            stage.click("tour/next");
+            if step == Step::Welcome {
+                stage.press("enter");
+            } else {
+                stage.click("tour/next");
+            }
         }
         assert!(!is_open(&mut stage));
     }
+}
+
+#[test]
+fn what_is_new_can_be_closed_in_every_window() {
+    for size in WINDOWS {
+        for text in TEXTS {
+            let mut stage = Stage::sized(size, &["a.txt"]);
+            stage.app().settings.font_size = text;
+            stage.run(Command::WhatsNew);
+            let (window, done) = (stage.rect("news"), stage.rect("news/done"));
+            let at = format!("{size:?} text {text}: {done:?} in {window:?}");
+            assert!(holds(window, done), "{at}");
+            // There is something of it to read, and nothing of that is under the buttons.
+            let [_, y, _, h] = stage.rect("news/scrolls");
+            assert!(h >= 48.0 && y + h <= done[1], "{at}: {y} {h}");
+            stage.click("news/done");
+            assert!(!tells_news(&mut stage));
+        }
+    }
+}
+
+#[test]
+fn what_went_wrong_with_folders_is_said_where_they_were_turned_on() {
+    if !can::OPEN_FOLDERS {
+        return;
+    }
+    let mut stage = at(Step::Ready);
+    let about = "Also when another program";
+    assert!(stage.shows(about));
+    // Nothing can be given to a program that is not known.
+    stage.app().engines.around.program = None;
+    stage.window.update(|app, _| app.open_folders_here(true));
+    stage.comes_to("the answer", |stage| stage.app().setup.is_ready());
+    let all = stage.window.elements();
+    let said = "Couldn't change the default file manager";
+    let is_in_tour = |el: &&rune::ElementInfo| {
+        el.path.contains("tour/at/4") || el.path.contains("tour%2Fat%2F4")
+    };
+    let mut here = all
+        .iter()
+        .filter(is_in_tour)
+        .filter_map(|el| el.text.as_ref());
+    assert!(here.any(|it| it.contains(said)));
+    assert!(!stage.shows(about));
+}
+
+#[test]
+fn a_folder_that_is_found_stands_with_its_way_as_the_system_writes_it() {
+    let mut stage = at(Step::Try);
+    stage.press("ctrl p");
+    stage.write("holi");
+    let way = format!("~{}Pictures", std::path::MAIN_SEPARATOR);
+    assert!(stage.shows(&way));
 }
 
 #[test]
@@ -597,6 +751,14 @@ fn an_update_is_told_of_once_and_leads_to_what_is_new() {
 
     let mut stage = started(VERSION);
     assert_eq!(said(&mut stage), 0);
+}
+
+#[test]
+fn a_start_like_any_other_opens_and_says_nothing() {
+    let mut stage = started(VERSION);
+    assert!(!is_open(&mut stage) && !tells_news(&mut stage));
+    assert_eq!(stage.app().notices.all(), []);
+    assert_eq!(stage.app().saved.seen_version, VERSION);
 }
 
 #[test]

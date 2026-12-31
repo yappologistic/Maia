@@ -24,6 +24,9 @@ use crate::tab::Moment;
 /// The side of Maia's own sign in pixels, as it comes.
 const MARK: u32 = 256;
 
+/// What is said when folders could not be given to Maia, or back.
+const FOLDERS: &str = "Couldn't change the default file manager";
+
 /// How Maia stands to this computer. Reading it asks the disk and the bus.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
@@ -48,6 +51,8 @@ pub struct Setup {
     pub mark: Option<Pixels>,
     /// Whether this window said that Maia is updated.
     pub said_updated: bool,
+    /// Why folders were not given to Maia, or back, when that was tried last.
+    pub no_folders: Option<String>,
 }
 
 impl Setup {
@@ -125,6 +130,7 @@ impl App {
             return;
         }
         self.setup.busy = true;
+        self.setup.no_folders = None;
         let (around, catalogue) = self.own();
         self.write_then(
             "Setting up Maia".to_owned(),
@@ -142,7 +148,11 @@ impl App {
                 app.setup.known = known;
                 match went {
                     Ok(words) => app.notices.say(words),
-                    Err(words) => app.notices.complain(format!("{failed}: {words}")),
+                    Err(words) => {
+                        let words = format!("{failed}: {words}");
+                        app.setup.no_folders = (failed == FOLDERS).then(|| words.clone());
+                        app.notices.complain(words);
+                    }
                 }
             },
         );
@@ -150,9 +160,7 @@ impl App {
 
     /// Has folders open in Maia, or in what opened them before.
     pub fn open_folders_here(&mut self, on: bool) {
-        self.set_up("Couldn't change the default file manager", move |maia| {
-            maia.open_folders(on)
-        });
+        self.set_up(FOLDERS, move |maia| maia.open_folders(on));
     }
 
     /// Has Maia ask which file to open or save for other programs, or gives that back.
