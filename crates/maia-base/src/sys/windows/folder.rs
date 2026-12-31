@@ -512,7 +512,7 @@ pub(crate) fn about_at(path: &Path) -> io::Result<About> {
     let mut options = OpenOptions::new();
     options.access_mode(FILE_READ_ATTRIBUTES.0);
     options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
-    about(&options.open(path)?)
+    about(&options.open(wide::whole(path)?)?)
 }
 
 fn kind(attributes: FILE_FLAGS_AND_ATTRIBUTES, tag: u32) -> Kind {
@@ -736,6 +736,11 @@ pub(crate) fn name(bytes: &[u8]) -> &OsStr {
     // SAFETY: the only caller gives back whole names as `spell` made them: the bytes of an
     // `OsString`, or plain ASCII, which is one too.
     unsafe { OsStr::from_encoded_bytes_unchecked(bytes) }
+}
+
+/// What keeps a program out of a folder here is not told from its rights.
+pub(crate) fn kept_out(_: &io::Error) -> Option<&'static str> {
+    None
 }
 
 /// What is moved is flushed file by file on every disk.

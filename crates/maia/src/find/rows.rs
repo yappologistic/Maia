@@ -43,6 +43,12 @@ pub fn step(at: &mut usize, count: usize, event: &KeyEvent, empty: bool) -> bool
     true
 }
 
+/// `folder`, the words behind a name in a row that say where it is. They give way before the name
+/// loses a letter, however long they are, and are still seen to be there.
+pub fn behind_name(folder: El) -> El {
+    folder.shrink_by(1000.0).min_w(48.0)
+}
+
 /// Whether a key is for the list: a button that has the focus keeps its own.
 pub fn is_free(tx: &Tx) -> bool {
     let on_list = |key: &str| key.contains("/list") || key.contains("/row/");

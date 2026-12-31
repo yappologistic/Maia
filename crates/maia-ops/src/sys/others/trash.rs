@@ -72,8 +72,9 @@ impl Bins {
     /// Puts what is at `at` in the trash; it was called `original` until a moment ago.
     pub(crate) fn put_as(&self, at: &Place, original: Option<&Path>) -> io::Result<Item> {
         at.look()?.may_go()?;
+        let path = path_to(at)?;
         let Some(original) = original else {
-            return self.put(&real_of(&at.path()), None);
+            return self.put(&path, None);
         };
         let original = real_of(original);
         // The system shows it by the name that it has now, which is one of ours and hidden. It
@@ -159,7 +160,10 @@ impl Bins {
 
     /// Whether `folder` is a trash.
     pub(crate) fn is_trash(&self, folder: &Path) -> bool {
-        folder == self.front() || self.notes.are_on(folder)
+        let is_of_test = |own: &Arc<Folders>| own.disks.iter().any(|disk| bin_on(disk) == folder);
+        folder == self.front()
+            || self.notes.are_on(folder)
+            || self.folders.as_ref().is_some_and(is_of_test)
     }
 
     /// The trash folders there are.
@@ -197,6 +201,24 @@ impl Bins {
         };
         Ok((kept, noted.deleted))
     }
+}
+
+/// The path of what is at `place`, for the system, which takes nothing else. The folder may be
+/// somewhere else since it was opened, and what is there now is not what is meant.
+fn path_to(place: &Place) -> io::Result<PathBuf> {
+    let path = real_of(&place.path());
+    let here = place.look()?;
+    let there = Place::new(&path).and_then(|at| at.look());
+    // Some disks give a file another number each time it is looked at.
+    let is_it = there.is_ok_and(|there| {
+        there.id == here.id
+            || (there.kind, there.size, there.modified) == (here.kind, here.size, here.modified)
+    });
+    if is_it {
+        return Ok(path);
+    }
+    let text = "it was left alone, as the folder it is in was moved or replaced meanwhile";
+    Err(io::Error::other(text))
 }
 
 /// The trash of a test on the disk whose highest folder is `disk`.
@@ -368,6 +390,35 @@ pub(crate) mod tests {
         let item = trash.put(&paths[0]).unwrap();
         trash.purge(&item).unwrap();
         assert!(trash.list().iter().all(|one| one.file != item.file));
+    }
+
+    #[test]
+    fn nothing_else_is_thrown_away_when_the_folder_is_somewhere_else_by_now() {
+        if cfg!(windows) {
+            // A folder that is held stays where it is there.
+            return;
+        }
+        let f = Fixture::new("elsewhere-by-now");
+        f.write("box/a.txt", "meant");
+        let at = f.place("box/a.txt");
+        std::fs::rename(f.path("box"), f.path("moved")).unwrap();
+        for other in [None, Some("another")] {
+            if let Some(other) = other {
+                f.write("box/a.txt", other);
+                f.write("box/a (1).txt", other);
+            }
+            let before = f.tree();
+            for original in [None, Some(f.path("old.txt")), Some(f.path("a.txt"))] {
+                let put = f.trash.put_as(&at, original.as_deref());
+                assert!(put.unwrap_err().to_string().contains("left alone"));
+                assert_eq!(f.tree(), before, "{original:?}");
+            }
+        }
+        assert_eq!(f.trash.list().len(), 0);
+        std::fs::remove_dir_all(f.path("box")).unwrap();
+        std::fs::rename(f.path("moved"), f.path("box")).unwrap();
+        f.trash.put_as(&at, None).unwrap();
+        assert_eq!(f.tree(), ["box/"]);
     }
 
     /// Where the trash is on the disk with the highest folder `top`.

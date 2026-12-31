@@ -233,8 +233,12 @@ impl App {
         }
         let id = self.panels.active();
         if places.is_empty() {
-            let home = self.engines.around.folders.home.clone();
-            return self.go(id, Moment::new(home));
+            let to = match &self.settings.startup {
+                Startup::Computer => place::COMPUTER.into(),
+                Startup::Custom(path) => path.clone(),
+                _ => self.engines.around.folders.home.clone(),
+            };
+            return self.go(id, Moment::new(to));
         }
         self.open_places(id, places);
     }
@@ -666,7 +670,8 @@ impl App {
         changed |= self.poll_dialog(tx);
         changed |= self.poll_early(tx);
         changed |= self.poll_held(tx);
-        changed |= self.notices.poll(tx);
+        changed |= self.poll_daily(tx);
+        changed |= self.notices.poll(self.is_covered(), self.is_asking(), tx);
         changed |= self.poll_hints(tx);
         changed |= self.poll_pressed(clock, tx);
         changed |= self.input.pressed.forget(clock);

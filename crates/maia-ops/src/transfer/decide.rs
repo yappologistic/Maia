@@ -1,6 +1,7 @@
 //! What to do with each thing a transfer brings: where it goes, and what to do when its name is
 //! taken there, as decided before, answered now or answered for all.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use crate::compare::newer;
 use crate::job::Work;
 use crate::job::clash::{Clash, Conflict, fitting};
 use crate::job::outcome::Note;
-use crate::place::{Place, valid};
+use crate::place::{Place, folded_path, is_inside, valid};
 use crate::trash::NoTrash;
 
 /// What was decided.
@@ -205,4 +206,45 @@ impl<'a> Decider<'a> {
 
 fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// What a move replaced. What was in a folder that is in the trash by now is not looked for in the
+/// one that has its place: that would be another file.
+#[derive(Default)]
+pub(super) struct Replaced<'a> {
+    /// By their [`folded_path`].
+    places: HashMap<PathBuf, Vec<PathBuf>>,
+    /// The folder of the last source, and whether what was in it is out of reach.
+    last: Option<(&'a Path, bool)>,
+}
+
+impl<'a> Replaced<'a> {
+    pub(super) fn add(&mut self, place: PathBuf) {
+        let alike = self.places.entry(folded_path(&place)).or_default();
+        alike.push(place);
+    }
+
+    /// An error when `source` went to the trash with the folder it was in. That one is still held as
+    /// long as all sources are from it.
+    pub(super) fn look(&mut self, source: &'a Path) -> io::Result<()> {
+        let folder = source.parent().unwrap_or(source);
+        let is_gone = match self.last {
+            Some((last, is_gone)) if last == folder => is_gone,
+            _ => self.has(folder),
+        };
+        self.last = Some((folder, is_gone));
+        if is_gone {
+            let text = "the folder it was in was replaced before its turn came";
+            return Err(io::Error::other(text));
+        }
+        Ok(())
+    }
+
+    fn has(&self, folder: &Path) -> bool {
+        !self.places.is_empty()
+            && (folded_path(folder).ancestors())
+                .filter_map(|at| self.places.get(at))
+                .flatten()
+                .any(|place| is_inside(folder, place))
+    }
 }

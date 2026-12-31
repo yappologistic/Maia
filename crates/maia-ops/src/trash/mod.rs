@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use maia_base::the_bin;
 
+use crate::landing::{self, Old};
 use crate::place::Place;
 use crate::remove;
 pub(crate) use crate::sys::trash::AT_ONCE;
@@ -206,10 +207,28 @@ impl Trash {
         if let Some(folder) = to.parent() {
             std::fs::create_dir_all(folder)?;
         }
+        let times = index::times(&self.went, item);
         kept.at.move_to(&Place::new(to)?)?;
         // It is back; what is left of what the trash knew only points at nothing.
         let _ = kept.forget();
+        self.went.left(item, times, &real(to));
         Ok(())
+    }
+
+    /// Has `item` change places with what is at its own, which goes to the trash.
+    pub(crate) fn exchange(&self, item: &Item, path: &Path) -> io::Result<()> {
+        let (kept, target) = (self.find(item)?, Place::new(path)?);
+        let times = index::times(&self.went, item);
+        let old = landing::over(&kept.at, &target, self, &NoTrash::default())?;
+        // It has left the trash, whose new entry is the other version.
+        let _ = kept.forget();
+        self.went.left(item, times, &real(path));
+        match old {
+            Old::Trashed(_) => Ok(()),
+            Old::Gone | Old::Ours | Old::None => Err(io::Error::other(
+                "it is back, but the newer one could not be kept",
+            )),
+        }
     }
 
     /// Deletes `item` for good.

@@ -12,8 +12,12 @@ const NOTICES: WakeKey = WakeKey::new(3);
 /// Seconds one stays, and one that offers something.
 const SHORT: f64 = 4.0;
 const LONG: f64 = 9.0;
+/// The same for one that nobody waits for, since it is about nothing that was just done.
+const LONGER: f64 = 30.0;
 /// Kept on screen at once.
 const MOST: usize = 3;
+/// Kept until they can be read.
+const WAITING: usize = 6;
 /// Files narrower than this leave it the whole window.
 const ROOM: f32 = 400.0;
 /// The width of each in the manner of Windows, where there is room.
@@ -44,6 +48,8 @@ pub struct Notice {
     pub offer: Option<(String, Command)>,
     /// The program it says is missing, when Maia knows how that is installed.
     pub missing: Option<&'static str>,
+    /// It came by itself, and stays for whoever looks up only later.
+    uncalled: bool,
     /// When it goes, on the window's clock; not known until it is on screen.
     until: Option<f64>,
 }
@@ -56,7 +62,9 @@ impl Notice {
 
     /// Seconds it stays when nobody holds it.
     fn stays(&self) -> f64 {
-        if self.offers() || self.tone == Tone::Wrong {
+        if self.uncalled {
+            LONGER
+        } else if self.offers() || self.tone == Tone::Wrong {
             LONG
         } else {
             SHORT
@@ -73,6 +81,10 @@ pub struct Notices {
     complaints: u64,
     /// The one the pointer is on, which stays as long as it is.
     held: Option<u64>,
+    /// Whether a page is over them, where nobody can read them.
+    covered: bool,
+    /// Whether something else is open, which has to be answered first.
+    asked: bool,
 }
 
 impl Notices {
@@ -107,7 +119,23 @@ impl Notices {
         self.add(words.into(), Tone::Plain, Some((label.to_owned(), command)));
     }
 
+    /// The same for something that comes at a moment the person did not choose.
+    pub fn offer_uncalled(&mut self, words: impl Into<String>, label: &str, command: Command) {
+        let offer = Some((label.to_owned(), command));
+        self.push(words.into(), Tone::Plain, offer, true);
+    }
+
     fn add(&mut self, words: String, tone: Tone, offer: Option<(String, Command)>) {
+        self.push(words, tone, offer, false);
+    }
+
+    fn push(
+        &mut self,
+        words: String,
+        tone: Tone,
+        offer: Option<(String, Command)>,
+        uncalled: bool,
+    ) {
         // The same thing twice in a row is said once, for longer.
         self.list.retain(|notice| notice.words != words);
         self.last += 1;
@@ -122,10 +150,22 @@ impl Notices {
             words,
             tone,
             offer,
+            uncalled,
             until: None,
         });
-        if self.list.len() > MOST {
-            self.list.remove(0);
+        let most = if self.covered { WAITING } else { MOST };
+        if self.list.len() > most {
+            // What did not work stays before all else, and what nobody saw before what could be
+            // read. Of what is alike the oldest goes.
+            let weighs = |notice: &Notice| match (notice.tone, notice.until) {
+                (Tone::Plain | Tone::Done, Some(_)) => 0,
+                _ if notice.uncalled => 1,
+                (Tone::Wrong, Some(_)) => 2,
+                (Tone::Plain | Tone::Done, None) => 3,
+                (Tone::Wrong, None) => 4,
+            };
+            let least = (0..self.list.len()).min_by_key(|at| self.list.get(*at).map(weighs));
+            self.list.remove(least.unwrap_or(0));
         }
     }
 
@@ -153,13 +193,26 @@ impl Notices {
         self.held = is_on.then_some(id);
     }
 
-    /// What is on screen, the newest last.
+    /// What is on screen, the newest last. Older ones that nobody could read yet come after them.
     pub fn all(&self) -> &[Notice] {
-        &self.list
+        self.list.get(self.waiting()..).unwrap_or_default()
     }
 
-    /// Takes away those whose time has come, and asks to be called again for the next.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+    /// How many wait for room.
+    fn waiting(&self) -> usize {
+        self.list.len().saturating_sub(MOST)
+    }
+
+    /// Whether the time of `notice` does not run now.
+    fn waits(&self, notice: &Notice) -> bool {
+        self.covered || self.held == Some(notice.id) || self.asked && notice.uncalled
+    }
+
+    /// Takes away those whose time has come, and asks to be called again for the next. While a
+    /// page `covers` them they wait, and have all their time after it. While something else
+    /// `asks` for an answer, only those wait that came by themselves.
+    pub fn poll(&mut self, covers: bool, asks: bool, tx: &mut Tx) -> bool {
+        (self.covered, self.asked) = (covers, asks);
         let gone = self.age(tx.clock());
         if let Some(next) = self
             .list
@@ -178,15 +231,22 @@ impl Notices {
 
     fn age(&mut self, now: f64) -> bool {
         let before = self.list.len();
-        for notice in &mut self.list {
-            if self.held == Some(notice.id) {
+        let mut list = std::mem::take(&mut self.list);
+        for notice in &mut list {
+            if self.waits(notice) {
                 notice.until = None;
-            } else {
+            }
+        }
+        list.retain(|notice| notice.until.is_none_or(|until| until > now));
+        self.list = list;
+        let waiting = self.waiting();
+        let mut list = std::mem::take(&mut self.list);
+        for notice in list.iter_mut().skip(waiting) {
+            if !self.waits(notice) {
                 notice.until.get_or_insert(now + notice.stays());
             }
         }
-        self.list
-            .retain(|notice| notice.until.is_none_or(|until| until > now));
+        self.list = list;
         self.list.len() != before
     }
 }
@@ -263,7 +323,7 @@ fn card(app: &App, notice: &Notice) -> El {
                 .shrink(),
         );
     // One that offers something says how long there is to take it.
-    let is_held = app.notices.held == Some(id);
+    let is_held = app.notices.waits(notice);
     let left = (button.is_some() && !look.still).then(|| time_left(look, notice, is_held));
     if !look.is_windows() {
         return look.float(row.children(button).children(left), style::MENU);
@@ -386,6 +446,17 @@ mod tests {
     }
 
     #[test]
+    fn what_is_said_under_a_page_waits_until_it_can_be_read() {
+        let mut notices = Notices::default();
+        notices.say("Done");
+        notices.covered = true;
+        assert!(!notices.age(0.0) && !notices.age(LONGER));
+        notices.covered = false;
+        assert!(!notices.age(LONGER) && !notices.age(LONGER + SHORT - 0.1));
+        assert!(notices.age(LONGER + SHORT));
+    }
+
+    #[test]
     fn saying_it_again_does_not_pile_up() {
         let mut notices = Notices::default();
         for _ in 0..5 {
@@ -399,5 +470,96 @@ mod tests {
         let id = notices.all()[0].id;
         notices.close(id);
         assert_eq!(notices.all().len(), MOST - 1);
+    }
+
+    /// The words of what is on screen, and of what still waits for its turn.
+    fn told(notices: &Notices) -> [Vec<&str>; 2] {
+        let shown = notices.all().iter().map(|it| it.words.as_str());
+        let waits = &notices.list[..notices.list.len() - notices.all().len()];
+        let waits = waits.iter().map(|it| it.words.as_str());
+        [shown.collect(), waits.collect()]
+    }
+
+    #[test]
+    fn what_nobody_could_read_yet_is_not_pushed_out() {
+        let mut notices = Notices::default();
+        notices.offer_uncalled("Updated", "What’s New", Command::WhatsNew);
+        notices.covered = true;
+        notices.say("one");
+        notices.say("two");
+        notices.complain("It did not work");
+        notices.age(0.0);
+        // The page is closed, and something is done before there was time to read.
+        notices.covered = false;
+        notices.age(10.0);
+        let [shown, waits] = told(&notices);
+        assert_eq!(
+            (shown, waits),
+            (vec!["one", "two", "It did not work"], vec!["Updated"])
+        );
+        notices.say("Copied");
+        notices.age(11.0);
+        let [shown, waits] = told(&notices);
+        assert_eq!(
+            (shown, waits),
+            (vec!["two", "It did not work", "Copied"], vec!["Updated"])
+        );
+        // It comes when there is room, and has all its time from then on.
+        let comes = 10.0 + SHORT;
+        notices.age(comes);
+        assert_eq!(told(&notices)[0], ["Updated", "It did not work", "Copied"]);
+        notices.age(comes + LONGER - 0.1);
+        assert_eq!(told(&notices)[0], ["Updated"]);
+        assert!(notices.age(comes + LONGER));
+    }
+
+    #[test]
+    fn a_complaint_stays_before_what_came_by_itself() {
+        let mut notices = Notices::default();
+        notices.complain("It did not work");
+        for it in 0..9 {
+            notices.offer_uncalled(it.to_string(), "Show", Command::WhatsNew);
+        }
+        assert_eq!(told(&notices)[0], ["It did not work", "7", "8"]);
+    }
+
+    #[test]
+    fn a_complaint_that_was_seen_goes_after_what_weighs_less() {
+        let mut notices = Notices::default();
+        notices.complain("It did not work");
+        notices.say("one");
+        notices.say("two");
+        notices.age(0.0);
+        notices.say("three");
+        assert_eq!(told(&notices)[0], ["It did not work", "two", "three"]);
+
+        // Where only complaints were seen, what came by itself makes way.
+        let mut notices = Notices {
+            asked: true,
+            ..Notices::default()
+        };
+        notices.complain("It did not work");
+        notices.complain("Nor did this");
+        notices.offer_uncalled("Updated", "What’s New", Command::WhatsNew);
+        notices.age(0.0);
+        notices.complain("Nor this");
+        assert_eq!(
+            told(&notices)[0],
+            ["It did not work", "Nor did this", "Nor this"]
+        );
+    }
+
+    #[test]
+    fn what_came_by_itself_waits_until_a_question_is_answered() {
+        let mut notices = Notices::default();
+        notices.offer_uncalled("Updated", "What’s New", Command::WhatsNew);
+        notices.say("Copied");
+        notices.asked = true;
+        notices.age(0.0);
+        notices.age(LONGER * 2.0);
+        assert_eq!(told(&notices)[0], ["Updated"]);
+        notices.asked = false;
+        assert!(!notices.age(LONGER * 2.0));
+        assert!(notices.age(LONGER * 3.0));
     }
 }

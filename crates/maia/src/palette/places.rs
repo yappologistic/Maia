@@ -499,9 +499,8 @@ impl Finds for Places {
         if !spot.within.is_empty() {
             let within = line(spot.within.clone(), style::META, inks.more)
                 .truncate_head()
-                .shrink_by(4.0)
                 .a11y_hidden();
-            parts.push(within);
+            parts.push(rows::behind_name(within));
         }
         let mut label = spot.name.clone();
         if let Some(room) = spot.room

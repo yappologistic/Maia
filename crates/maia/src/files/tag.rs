@@ -297,6 +297,7 @@ impl App {
                 self.changed(Record::New(Change {
                     label: it.label,
                     kind: Kind::Tagged(files),
+                    left: Vec::new(),
                 }));
             }
             if let Some((path, why)) = failed.first() {

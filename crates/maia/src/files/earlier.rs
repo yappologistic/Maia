@@ -86,6 +86,16 @@ impl App {
             .retain(|set| !(set.cut && set.paths == paths));
     }
 
+    /// What was copied or cut here and `is_it`, and whether it was cut.
+    pub fn copied_here(
+        &self,
+        is_it: impl Fn(&[PathBuf], bool) -> bool,
+    ) -> Option<(Vec<PathBuf>, bool)> {
+        let mut sets = self.files.copied.iter();
+        let set = sets.find(|set| is_it(&set.paths, set.cut))?;
+        Some((set.paths.clone(), set.cut))
+    }
+
     /// Whether anything was copied that can be pasted again.
     pub fn has_earlier(&self) -> bool {
         !self.files.copied.is_empty()
@@ -168,7 +178,7 @@ impl Finds for Earlier {
 
     fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
         let inks = shown.inks;
-        let look = &app.look;
+        let look = &app.look.in_row(shown.marked);
         let Some(set) = self.sets.get(at) else {
             return Row::new("", Vec::new());
         };

@@ -1,4 +1,5 @@
-//! Updates from the project's releases, only when the person asks.
+//! Updates from the project's releases. Whether there is a newer one can be asked at any time;
+//! getting it and putting it in place is for the person to say.
 //!
 //! A check reads what the latest release is. An update downloads its build, compares it with
 //! every checksum the release has for it, tries whether it runs, and puts it where the
@@ -12,6 +13,7 @@ pub(crate) mod release;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -180,6 +182,31 @@ impl Updater {
         });
     }
 
+    /// The same for a moment that the person did not choose: when there is no answer, all is as it was
+    /// before. What is returned says, no later than the state does, whether there was one. `None` while
+    /// an update is on its way or ready, when nothing is asked.
+    pub fn look(&self) -> Option<Receiver<bool>> {
+        let before = self.state();
+        if matches!(
+            before,
+            State::Checking | State::Downloading(_) | State::Installing(_) | State::Ready(_)
+        ) {
+            return None;
+        }
+        let (tell, told) = mpsc::channel();
+        self.begin(State::Checking, move |updater| {
+            let answer = updater.latest();
+            // Nobody may be there any more to hear it.
+            let _ = tell.send(answer.is_ok());
+            // That there is no build for this system yet is an answer, but no news.
+            let news = answer.ok();
+            news.filter(|state| !matches!(state, State::Failed(_)))
+                .unwrap_or(before)
+        });
+        Some(told)
+    }
+
+    /// What GitHub says. An error when it says nothing, or nothing that can be read.
     fn latest(&self) -> Result<State, String> {
         let address = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
         let answer = (self.fetch)(&address, None)?;
@@ -191,7 +218,7 @@ impl Updater {
                 State::Failed("The latest release has no build for this system".into())
             }
             Some(_) => State::Latest,
-            None => State::Failed("The answer about the latest release makes no sense".into()),
+            None => return Err("The answer about the latest release makes no sense".into()),
         })
     }
 

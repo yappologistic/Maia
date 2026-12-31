@@ -192,6 +192,8 @@ fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::UI::Shell::CommandLineToArgvW;
 
     #[test]
     fn a_program_beside_what_is_opened_is_not_taken_for_it() {
@@ -209,6 +211,35 @@ mod tests {
         assert_eq!(meant(&at.join("notes")), None);
         assert_eq!(meant(Path::new(r"C:\")).unwrap(), r"C:\");
         std::fs::remove_dir_all(at).unwrap();
+    }
+
+    /// The arguments in `line` after the first, as programs of Windows take it apart.
+    fn read_back(line: &OsStr) -> Vec<OsString> {
+        let line = HSTRING::from(line);
+        let mut count = 0;
+        // SAFETY: the line lives through the call. What comes back is `count` texts that end in a
+        // nul, in one block, which is given back once.
+        unsafe {
+            let all = CommandLineToArgvW(&line, &raw mut count);
+            let texts = (1..count as usize).map(|at| (*all.add(at)).to_hstring().to_os_string());
+            let texts = texts.collect();
+            LocalFree(Some(HLOCAL(all.cast())));
+            texts
+        }
+    }
+
+    #[test]
+    fn whatever_the_arguments_are_a_program_reads_the_same() {
+        maia_testkit::cases(500, |dice| {
+            let mut arguments = dice.several(5, |dice| dice.text(8));
+            arguments.push(r"C:\a b\".repeat(dice.below(3)));
+            let mut line = OsString::from("x.exe");
+            for argument in &arguments {
+                push_quoted(&mut line, OsStr::new(argument)).unwrap();
+            }
+            let arguments: Vec<OsString> = arguments.into_iter().map(Into::into).collect();
+            assert_eq!(read_back(&line), arguments);
+        });
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use maia_base::folder::{About, Folder};
-use maia_base::names::{PART, Unfit, from_bytes, unfit};
+use maia_base::names::{PART, Unfit, from_bytes, text, unfit};
 
 /// How much of a name its part keeps. A name has 255 bytes at most, and the rest is needed for
 /// what tells parts apart.
@@ -156,13 +156,50 @@ pub(crate) fn valid(name: &OsStr) -> io::Result<&OsStr> {
     }
 }
 
-/// `name` as a disk that knows no case compares it: capital and small letters are the same, and
-/// dots and spaces at the end count for nothing. Close to what each of them does.
+/// `name` as a disk that knows no case compares it: capital and small letters are the same, so are
+/// both ways to write a letter on macOS, and dots and spaces at the end count for nothing. Close
+/// to what each of them does.
 pub(crate) fn folded(name: &OsStr) -> String {
-    let name = name.to_string_lossy();
+    let name = text(name.as_encoded_bytes());
     let name = name.trim_end_matches(['.', ' ']);
     let large = name.chars().flat_map(char::to_uppercase);
     large.flat_map(char::to_lowercase).collect()
+}
+
+/// `path` with each name [`folded`]. Two that are the same then may still be two things: this tells
+/// what could be one, for whoever loses nothing by taking them for one.
+pub(crate) fn folded_path(path: &Path) -> PathBuf {
+    path.iter().map(folded).collect()
+}
+
+/// Whether `path` is in what is at `folder`, by whatever spelling the disk takes for that one.
+pub(crate) fn is_inside(path: &Path, folder: &Path) -> bool {
+    let id = |at: &Path| Some(Place::new(at).ok()?.look().ok()?.id);
+    let is_it = |above: &Path| {
+        above == folder
+            || folded_path(above) == folded_path(folder)
+                && id(above).is_some_and(|above| id(folder) == Some(above))
+    };
+    path.ancestors().any(is_it)
+}
+
+/// Whether what is at `path` is also found by the other letters, large for small: its disk takes
+/// them for the same. The last name with letters says so, as the folders above may be on another
+/// disk or, on Windows, be set otherwise.
+pub(crate) fn has_no_case(path: &Path) -> bool {
+    let id = |at: &Path| About::at(at).ok().map(|about| about.id);
+    let Some(here) = id(path) else {
+        return false;
+    };
+    let other = path.ancestors().find_map(|at| {
+        let name = at.file_name()?.to_str()?;
+        let (large, small) = (name.to_uppercase(), name.to_lowercase());
+        let other = if name == large { small } else { large };
+        (other != name).then(|| (at, at.with_file_name(other)))
+    });
+    other.is_some_and(|(at, other)| {
+        id(at).is_some_and(|this| this.disk == here.disk && id(&other) == Some(this))
+    })
 }
 
 /// Whether something is at `path` that has another name in its folder: the disk takes both for
@@ -203,7 +240,7 @@ fn start_of(name: &[u8], most: usize) -> &[u8] {
 pub(crate) mod tests {
     use std::sync::Mutex;
 
-    use maia_base::names::is_part;
+    use maia_base::names::{composed, is_part};
 
     use super::*;
 
@@ -229,5 +266,16 @@ pub(crate) mod tests {
             assert!(bytes.starts_with(".\u{e9}\u{e9}".as_bytes()) && is_part(bytes));
             assert!(bytes.len() < 250, "{}", bytes.len());
         }
+    }
+
+    #[test]
+    fn names_that_a_disk_takes_for_one_are_alike() {
+        let alike = |one: &str, other: &str| folded(one.as_ref()) == folded(other.as_ref());
+        assert!(alike("\u{c9}t\u{e9}.txt", "\u{e9}T\u{c9}.txt. "));
+        assert!(!alike("a", "b"));
+        // An accent of its own, as the Finder and older disks write it.
+        let is_one = alike("\u{e9}t\u{e9}", "e\u{301}te\u{301}");
+        let is_one_here = *composed("e\u{301}".as_bytes()) == *"\u{e9}".as_bytes();
+        assert_eq!(is_one, is_one_here);
     }
 }

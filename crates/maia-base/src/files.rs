@@ -14,7 +14,7 @@ use crate::names::PART;
 use crate::sys::{cloud, disk};
 
 /// The largest file of ours that is read back. They are a few hundred kilobytes at most.
-const LARGEST_OWN: u64 = 64 << 20;
+pub const LARGEST_OWN: u64 = 64 << 20;
 
 /// `path` opened for reading when it is a plain file (links are followed), else `None`.
 ///

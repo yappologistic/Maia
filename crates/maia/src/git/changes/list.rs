@@ -180,9 +180,10 @@ impl Changes {
             .at
             .as_ref()
             .is_some_and(|(l, path)| *l == list && *path == file.path);
+        let on_row = &look.in_row(is_at && has_keys);
         let name = file.shown();
-        let discard = (list == List::Unstaged).then(|| discard(look, id, at, &name));
-        let numbers = file.lines.map(|lines| counts(look, lines));
+        let discard = (list == List::Unstaged).then(|| discard(on_row, id, at, &name));
+        let numbers = file.lines.map(|lines| counts(on_row, lines));
         let row = rune::row()
             .key(format!("git/{id}/changed/{}/{at}", list as usize))
             .w_full()
@@ -194,10 +195,10 @@ impl Changes {
             .radius(look.corner(style::CONTROL))
             .hover_group()
             .label(in_words(file))
-            .child(tick(look, id, (list, at), &name))
-            .child(letter(look, file.change, &file.explained()))
-            .child(kind(look, &file.path))
-            .child(file_name(look, file, true, width.max(360.0)))
+            .child(tick(on_row, id, (list, at), &name))
+            .child(letter(on_row, file.change, &file.explained()))
+            .child(kind(on_row, &file.path))
+            .child(file_name(on_row, file, true, width.max(360.0)))
             .child(rune::el().grow(1.0))
             .children(discard)
             .children(numbers.into_iter().flatten());

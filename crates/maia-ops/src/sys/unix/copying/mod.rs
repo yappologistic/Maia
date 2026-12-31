@@ -42,14 +42,9 @@ fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Option<u64
         None
     } else {
         let mut hash = order.keys.map(BuildHasher::build_hasher);
-        content::copy(
-            source,
-            target,
-            about,
-            order.ways,
-            order.state,
-            hash.as_mut(),
-        )?;
+        let hashing = hash.as_mut();
+        let reached = content::copy(source, target, about, order.ways, order.state, hashing)?;
+        order.is_all(reached)?;
         hash.map(|hash| hash.finish())
     };
     // First of all, while the new file is still open to us alone.
@@ -57,6 +52,7 @@ fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Option<u64
     rights(target.as_fd(), about, order.purpose)?;
     let dates = FileTimes::new().set_accessed(about.accessed);
     let _ = target.set_times(dates.set_modified(about.modified));
+    system::made_when(target.as_fd(), about);
     if order.settle {
         target.sync_data()?;
     }
@@ -74,6 +70,7 @@ pub(crate) fn finish_folder(
     to.copy_attributes(from, purpose.attributes());
     let done = rights(to.as_fd(), about, purpose);
     let _ = to.set_dates(about);
+    system::made_when(to.as_fd(), about);
     done
 }
 

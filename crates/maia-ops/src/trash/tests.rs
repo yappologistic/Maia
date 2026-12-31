@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime};
 use maia_base::time;
 use maia_testkit::link;
 
+use super::went::Went;
 use super::*;
 use crate::fixture::{Fixture, read};
 
@@ -116,4 +117,30 @@ fn a_link_goes_itself_and_names_of_any_kind_fit() {
     }
     let items = f.trash.list();
     assert_eq!(items.iter().filter(|item| item.original == long).count(), 2);
+}
+
+#[test]
+fn what_gets_the_name_in_the_trash_of_what_left_it_keeps_the_time_it_went() {
+    let f = Fixture::new("same-name");
+    let item = |file: PathBuf| Item {
+        file,
+        original: f.path("a"),
+        deleted: Some(1),
+    };
+    let went = Went::default();
+    // As on macOS: the two change places, and what comes has the name there of what goes.
+    let old = item(f.write("in the trash", "old"));
+    went.note(&old);
+    let times = went.times(&old).unwrap();
+    let back = f.path("a");
+    fs::rename(&old.file, &back).unwrap();
+    let new = item(f.write("in the trash", "new"));
+    went.note(&new);
+    went.left(&old, times, &back);
+    assert_eq!(went.times(&new).map(|times| times.len()), Some(1));
+    // And what left takes its times along when it goes again.
+    fs::remove_file(&new.file).unwrap();
+    fs::rename(&back, &old.file).unwrap();
+    went.note(&old);
+    assert_eq!(went.times(&old).map(|times| times.len()), Some(2));
 }

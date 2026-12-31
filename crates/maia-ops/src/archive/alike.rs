@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::gather;
-use super::listing::Listing;
+use super::listing::{Listing, Within};
 use super::unpack::{Packed, found, unpack};
 use crate::job::state::State;
 use crate::landing;
@@ -23,9 +23,9 @@ const MOST: usize = 16;
 /// is the two alone: what is in the folder comes with it.
 pub(super) fn groups(listing: &Listing, wanted: Option<&[PathBuf]>) -> Vec<Vec<PathBuf>> {
     let mut known: HashMap<Vec<String>, Vec<(&Path, bool)>> = HashMap::new();
+    let wanted = wanted.map(Within::new);
     for item in listing.all() {
-        let is_wanted = |wanted: &[PathBuf]| wanted.iter().any(|path| item.path.starts_with(path));
-        if wanted.is_none_or(is_wanted) {
+        if wanted.as_ref().is_none_or(|wanted| wanted.has(&item.path)) {
             let key = item.path.iter().map(folded).collect();
             known
                 .entry(key)
@@ -34,21 +34,19 @@ pub(super) fn groups(listing: &Listing, wanted: Option<&[PathBuf]>) -> Vec<Vec<P
         }
     }
     let lost = |all: &&Vec<(&Path, bool)>| all.len() > 1 && all.iter().any(|(_, folder)| !folder);
-    let mut groups: Vec<Vec<PathBuf>> = known
-        .values()
-        .filter(lost)
-        .map(|all| all.iter().map(|(path, _)| path.to_path_buf()).collect())
-        .collect();
+    let mut groups: Vec<&Vec<(&Path, bool)>> = known.values().filter(lost).collect();
     // Those further out first.
-    groups.sort_by_key(|all| all.first().map(|path| (path.iter().count(), path.clone())));
-    let mut outer: Vec<Vec<PathBuf>> = Vec::new();
-    for all in groups {
-        let inside = |path: &PathBuf| outer.iter().flatten().any(|above| path.starts_with(above));
-        if !all.iter().any(inside) {
-            outer.push(all);
+    groups.sort_by_cached_key(|all| all.first().map(|(path, _)| (path.iter().count(), *path)));
+    let mut outer = Within::default();
+    groups.retain(|all| {
+        let is_outer = !all.iter().any(|(path, _)| outer.has(path));
+        if is_outer {
+            all.iter().for_each(|(path, _)| outer.add(path));
         }
-    }
-    outer
+        is_outer
+    });
+    let paths = |all: &Vec<(&Path, bool)>| all.iter().map(|(path, _)| path.to_path_buf()).collect();
+    groups.into_iter().map(paths).collect()
 }
 
 /// Does after unpacking into `into` what the disk could not, with `stage` for what is on its way.

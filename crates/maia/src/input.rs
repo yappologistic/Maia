@@ -14,11 +14,21 @@ pub use wheel::wheel;
 use crate::app::App;
 use crate::chrome;
 use crate::keys::{self, Meaning, Pressed};
+use crate::pointer::Clicks;
 use crate::tab::Tab;
 
 /// Hears of every press of a button: notes where the pointer is, for a menu to open there.
-pub fn pointed(app: &mut App, _: PointerButton, at: PointerEvent, _: &mut Tx) {
-    app.input.pointed = Some([at.window_x, at.window_y]);
+pub fn pointed(app: &mut App, button: PointerButton, at: PointerEvent, tx: &mut Tx) {
+    let point = [at.window_x, at.window_y];
+    app.input.pointed = Some(point);
+    if button == PointerButton::Primary {
+        let interval = tx.double_click_interval();
+        app.input
+            .clicks
+            .down((tx.clock(), point), interval, at.touch());
+    } else {
+        app.input.clicks = Clicks::default();
+    }
     app.input.by_keys = false;
     app.input.early = None;
     app.hold_no_keys();

@@ -4,6 +4,8 @@
 //! [`read`] gives out what it shows.
 
 pub(crate) mod control;
+#[cfg(test)]
+mod hostile;
 pub(crate) mod read;
 mod resize;
 #[cfg(test)]

@@ -3,7 +3,7 @@
 //! Such a file can be larger than any list may be long. So it scrolls by itself, and only the
 //! rows in sight are ever made.
 
-use std::cell::Cell;
+use std::cell::{Cell, LazyCell};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -248,12 +248,16 @@ impl Bytes {
         }
         if let Some((places, length)) = found {
             let current = self.hunt.as_ref().and_then(Hunt::line);
+            let [here, other] = [true, false].map(|is| LazyCell::new(move || c.under_found(is)));
             for &at in places {
-                let strength = if current == Some(at) { 0.6 } else { 0.26 };
-                mark(at..at + length, c.warn.alpha(strength));
+                let is = current == Some(at);
+                let ink = if is { *here } else { *other };
+                mark(at..at + length, ink);
             }
         }
         let [numbers, texts] = marks;
+        // On the ground of what was found the quiet ink is lost.
+        let ink = if texts.is_empty() { c.quiet } else { c.ink };
         let text = |text: String, ink| rune::text(text).font(letters.font).color(ink).nowrap();
         let wide = Self::column(across).saturating_sub(1) as f32 * letters.wide;
         rune::row()
@@ -268,7 +272,7 @@ impl Bytes {
                     .text_highlights(numbers)
                     .w(wide + GAP),
             )
-            .child(text(readable(&read), c.quiet).text_highlights(texts))
+            .child(text(readable(&read), ink).text_highlights(texts))
     }
 
     fn scroll_bar(&self, app: &App, at: Place) -> Option<El> {

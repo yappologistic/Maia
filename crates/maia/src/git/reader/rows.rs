@@ -344,6 +344,7 @@ impl Reader {
         let id = place.id;
         let is_open = self.is_open(at);
         let is_at = place.has_keys && self.at == at;
+        let on_row = &look.in_row(is_at);
         let in_tree = self.tree.is_some() && self.is_by_folder;
         let numbers = file.lines.filter(|_| !self.is_coming(at));
         let row = rune::row()
@@ -359,13 +360,13 @@ impl Reader {
             .role("button")
             .expanded(is_open)
             .label(in_words(file))
-            .child(rune::icon(chevron(is_open), 14.0).color(c.quiet))
-            .child(letter(look, file.change, &file.explained()))
-            .child(kind(look, &file.path))
-            .child(file_name(look, file, !in_tree, place.room[0]))
+            .child(rune::icon(chevron(is_open), 14.0).color(on_row.colors.quiet))
+            .child(letter(on_row, file.change, &file.explained()))
+            .child(kind(on_row, &file.path))
+            .child(file_name(on_row, file, !in_tree, place.room[0]))
             .child(rune::el().grow(1.0))
-            .children(numbers.into_iter().flat_map(|lines| counts(look, lines)))
-            .child(self.end_of_file(look, id, at, file));
+            .children(numbers.into_iter().flat_map(|lines| counts(on_row, lines)))
+            .child(self.end_of_file(on_row, id, at, file));
         let row = look
             .answers(row, is_at.then_some(c.selected))
             .on_press(with_reader(id, move |reader| reader.toggle(at)))

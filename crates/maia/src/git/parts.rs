@@ -87,14 +87,16 @@ pub fn kind(look: &Look, path: &Path) -> El {
 
 /// "M" on a ground of its colour, and what it means.
 pub fn letter(look: &Look, change: Change, told: &str) -> El {
+    const TINT: f32 = 0.13;
     let sign = sign_of_change(look, change);
+    let ink = look.colors.on_own_tint(sign.color, TINT);
     let badge = rune::row()
         .size(18.0, 18.0)
         .center()
         .radius(look.corner(style::TINY))
-        .fill(sign.color.alpha(0.13))
+        .fill(sign.color.alpha(TINT))
         .role("img")
-        .child(line(sign.letter, style::HEAD, sign.color).a11y_hidden());
+        .child(line(sign.letter, style::HEAD, ink).a11y_hidden());
     look.told(badge, told, &[])
 }
 

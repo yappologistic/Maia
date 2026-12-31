@@ -241,13 +241,10 @@ impl Tab {
             return;
         }
         let now = self.moment();
-        let mut moved = false;
         let mut listing = self.newest().clone();
-        for (below, batch) in read {
-            self.reads += 1;
-            // Numbers of items change when a folder was known already.
-            moved |= listing.replace(&below, batch);
-        }
+        self.reads += read.len() as u64;
+        // Numbers of items change when a folder was known already.
+        let moved = listing.replace(&read);
         if self.is_coming() || moved && self.comes_later(&listing) {
             return self.bring(listing, now);
         }

@@ -90,6 +90,11 @@ impl App {
         }
     }
 
+    /// Whether the system wants less movement.
+    pub fn is_calm(&self) -> bool {
+        self.calm.heeded
+    }
+
     /// Lets nothing glide any more once the system asks for that, or again.
     pub(crate) fn poll_calm(&mut self) -> bool {
         let asks = self.calm.asked.get();

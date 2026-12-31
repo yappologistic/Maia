@@ -14,7 +14,7 @@ use maia_base::work::start;
 use rustix::io::Errno;
 use rustix::mount::{MountFlags, mount};
 
-use crate::fixture::REFUSED;
+use crate::fixture::{BROKEN_OFF, NO_HOLE, REFUSED, TELLS_CASE};
 use crate::place::folded;
 
 const FOLDER: u32 = 0o040_000;
@@ -40,6 +40,8 @@ struct Node {
     mode: u32,
     bytes: Vec<u8>,
     inside: Vec<(Vec<u8>, u64)>,
+    /// Whether "a" and "A" are two names in it, as Windows lets a folder have it.
+    tells_case: bool,
     written: (u64, u32),
     changed: (u64, u32),
 }
@@ -104,6 +106,7 @@ impl Nodes {
             mode,
             bytes: Vec::new(),
             inside: Vec::new(),
+            tells_case: false,
             written: now(),
             changed: now(),
         };
@@ -118,10 +121,12 @@ impl Nodes {
     /// Where in the folder `name` is, by any spelling.
     fn find(&mut self, folder: u64, name: &[u8]) -> Option<usize> {
         let wanted = folded(OsStr::from_bytes(name));
-        let inside = &self.node(folder).inside;
-        inside
-            .iter()
-            .position(|(known, _)| folded(OsStr::from_bytes(known)) == wanted)
+        let Node {
+            inside, tells_case, ..
+        } = self.node(folder);
+        inside.iter().position(|(known, _)| {
+            known == name || !*tells_case && folded(OsStr::from_bytes(known)) == wanted
+        })
     }
 
     fn touch(&mut self, id: u64) {
@@ -133,10 +138,11 @@ impl Nodes {
         let node = self.node(id);
         let size = node.bytes.len() as u64;
         let (written, changed) = (node.written, node.changed);
+        let is_hole = node.bytes.starts_with(NO_HOLE.as_bytes());
         let wide = [
             id,
             size,
-            size.div_ceil(512),
+            if is_hole { 0 } else { size.div_ceil(512) },
             written.0,
             written.0,
             changed.0,
@@ -163,6 +169,7 @@ impl Nodes {
             return Err(Errno::EXIST);
         }
         let id = self.make(mode);
+        self.node(id).tells_case = name == TELLS_CASE.as_bytes();
         self.node(folder).inside.push((name.to_vec(), id));
         self.touch(folder);
         Ok(id)
@@ -181,7 +188,8 @@ impl Nodes {
                 // The names stay where they are, spelled as they were.
                 let other = std::mem::replace(&mut self.node(to).inside[target].1, id);
                 self.node(from).inside[source].1 = other;
-                self.touch(other);
+                // Another name changes a file, but not what is in it.
+                self.node(other).changed = now();
             }
             (_, target) => {
                 if let Some(target) = target.filter(|&at| self.all[&to].inside[at].1 != id) {
@@ -256,7 +264,12 @@ impl Nodes {
             15 => {
                 let (at, size) = (number(body, 8, 8) as usize, number(body, 16, 4) as usize);
                 let bytes = &self.node(id).bytes;
-                let end = bytes.len().min(at + size);
+                let there = if bytes.starts_with(BROKEN_OFF.as_bytes()) {
+                    bytes.len().min(4096)
+                } else {
+                    bytes.len()
+                };
+                let end = there.min(at + size);
                 bytes[at.min(end)..end].to_vec()
             }
             16 => {
@@ -297,6 +310,8 @@ impl Nodes {
                 };
                 [self.entry(made), open].concat()
             }
+            // Where there is something: nowhere.
+            46 if self.node(id).bytes.starts_with(NO_HOLE.as_bytes()) => return Err(Errno::NXIO),
             _ => return Err(Errno::NOSYS),
         })
     }

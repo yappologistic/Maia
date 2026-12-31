@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use maia_base::files::{Attributes, copy_attributes, may_write, open_plain};
 use maia_base::folder::About;
+use maia_base::paths;
 use serde::{Deserialize, Serialize};
 
 use crate::job::state::State;
@@ -24,11 +25,40 @@ pub struct Version {
     changed: (i64, i64),
     size: u64,
     number: u64,
+    /// Written only where it is one, as not every version knows it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_folder: bool,
 }
 
 impl Version {
     pub(crate) fn of(path: &Path) -> io::Result<Self> {
         About::at(path).map(|about| Self::from(&about))
+    }
+
+    /// Whether what is `now` there is still this. A file that somebody wrote to is not. What is in a
+    /// folder comes and goes, and one that was on another disk meanwhile is a new one, so of a
+    /// folder no more is asked than that it is one.
+    pub(crate) fn is_still(&self, now: &About) -> bool {
+        // Billionths that a disk, or the server it is on, may round a date down to when it is asked
+        // again later.
+        const UNITS: [i128; 7] = [
+            1,
+            100,
+            1_000,
+            1_000_000,
+            10_000_000,
+            1_000_000_000,
+            2_000_000_000,
+        ];
+        let there = Self::from(now);
+        let whole =
+            |(seconds, rest): (i64, i64)| i128::from(seconds) * 1_000_000_000 + i128::from(rest);
+        let (was, is) = (whole(self.modified), whole(there.modified));
+        let is_as_old = UNITS.iter().any(|unit| was - was.rem_euclid(*unit) == is);
+        if self.is_folder || there.is_folder {
+            return self.is_folder == there.is_folder;
+        }
+        self.size == there.size && is_as_old
     }
 
     /// Whether both have the same in them. A new name changes a file, but not what is in it.
@@ -46,6 +76,7 @@ impl From<&About> for Version {
             size: about.size,
             // Some disks have numbers of twice the length.
             number: (number >> 64) as u64 ^ number as u64,
+            is_folder: about.is_folder(),
         }
     }
 }
@@ -74,7 +105,8 @@ pub(crate) struct Renewal {
 impl Renewal {
     /// What a link leads to is changed, and the link stays one.
     pub(crate) fn of(path: &Path) -> io::Result<Self> {
-        let real = path.canonicalize()?;
+        // One that would lead to another file is refused: that one would be written over.
+        let real = paths::whole(path)?.canonicalize()?;
         check(&real)?;
         let old = open_plain(&real).ok_or_else(|| io::Error::other("it can't be read"))?;
         Ok(Self {
@@ -161,4 +193,29 @@ fn check(path: &Path) -> io::Result<()> {
         return Err(refused("is read-only"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::Fixture;
+
+    /// Windows leaves the dot out of such a path, and what is beside it would be written over.
+    #[test]
+    fn what_is_renewed_is_never_the_one_beside_it() {
+        let f = Fixture::new("renew-dot");
+        let beside = f.write("Smith et al/a.jpg", "other");
+        let whole = f.root().canonicalize().unwrap().join("Smith et al.");
+        // Windows can be had to make it, and other systems do so anyway.
+        if fs::create_dir(&whole).is_err() {
+            return;
+        }
+        fs::write(whole.join("a.jpg"), "this").unwrap();
+        let asked = f.root().join("Smith et al.").join("a.jpg");
+        if let Ok(found) = Renewal::of(&asked) {
+            assert_eq!(fs::read(found.path()).unwrap(), b"this");
+        }
+        assert!(Renewal::of(&beside).is_ok());
+        fs::remove_dir_all(whole).unwrap();
+    }
 }

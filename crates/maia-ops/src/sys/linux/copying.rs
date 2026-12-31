@@ -3,7 +3,9 @@
 
 use std::fs::File;
 use std::io;
+use std::os::fd::BorrowedFd;
 
+use maia_base::folder::About;
 use rustix::fs::{copy_file_range, ioctl_ficlone};
 use rustix::io::Errno;
 
@@ -31,3 +33,12 @@ pub(crate) fn range(from: &File, to: &File, at: u64, most: usize) -> rustix::io:
     let (mut read, mut write) = (at, at);
     copy_file_range(from, Some(&mut read), to, Some(&mut write), most)
 }
+
+/// Whether a file that takes less room than it is long has holes in it, which the system then finds.
+/// Of one that a disk squeezed it finds none.
+pub(crate) fn can_have_holes(_: &File) -> bool {
+    true
+}
+
+/// Nobody but the disk says when a file was made here.
+pub(crate) fn made_when(_: BorrowedFd<'_>, _: &About) {}

@@ -110,6 +110,7 @@ impl App {
         self.input.early = None;
         self.over.beneath.is_new = true;
         self.over.dialog = Some(dialog);
+        self.tab_mut().choose_no_other();
     }
 
     /// Opens `dialog`, or once the one that is open is closed: for what was asked for a while ago
@@ -140,6 +141,17 @@ impl App {
         self.over.dialog.as_ref()?;
         let mut under = self.over.beneath.all.iter().rev().map(AsRef::as_ref);
         under.find(|under| under.is_page(&self.look))
+    }
+
+    /// Whether a page fills the window, so that nothing under it is seen.
+    pub(crate) fn is_covered(&self) -> bool {
+        let open = self.over.dialog.as_deref();
+        open.is_some_and(|open| open.is_page(&self.look)) || self.page_beneath().is_some()
+    }
+
+    /// Whether a dialog is open.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.over.dialog.is_some()
     }
 
     /// What is typed in a field of the dialog that is open. A field that is on its way out still

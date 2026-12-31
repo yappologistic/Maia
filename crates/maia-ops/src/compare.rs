@@ -4,8 +4,8 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
-use std::ffi::OsString;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use maia_base::folder::{About, Folder, Names};
+use maia_base::names::{borrowed, composed};
 use maia_base::work::{Cancel, lock, threads};
 
 use crate::crew::share;
@@ -64,7 +65,11 @@ pub struct Entry<'a> {
 pub fn marks(ours: &[Entry<'_>], theirs: &[Entry<'_>]) -> Vec<Option<Mark>> {
     let by_name: HashMap<&[u8], &Entry<'_>> =
         theirs.iter().map(|entry| (entry.name, entry)).collect();
-    let mark = |entry: &Entry<'_>| match by_name.get(entry.name) {
+    let twins = twins(
+        ours.iter().map(|it| it.name),
+        theirs.iter().map(|it| it.name),
+    );
+    let mark = |entry: &Entry<'_>| match by_name.get(twins.get(entry.name).unwrap_or(&entry.name)) {
         Some(other) if other.folder == entry.folder => {
             if entry.folder {
                 None
@@ -77,6 +82,27 @@ pub fn marks(ours: &[Entry<'_>], theirs: &[Entry<'_>]) -> Vec<Option<Mark>> {
         _ => Some(Mark::Only),
     };
     ours.iter().map(mark).collect()
+}
+
+/// For names that only one side has, the one of `there` that is the same as one of `here` and only
+/// written in another way: macOS takes both for one, and its older disks have every accent as a sign
+/// of its own. One that has more than one like it gets none.
+fn twins<'a>(
+    here: impl Iterator<Item = &'a [u8]>,
+    there: impl Iterator<Item = &'a [u8]>,
+) -> HashMap<&'a [u8], &'a [u8]> {
+    let here: HashSet<&[u8]> = here.filter(|name| !name.is_ascii()).collect();
+    let there: HashSet<&[u8]> = there.filter(|name| !name.is_ascii()).collect();
+    let mut alike: HashMap<_, [Vec<&[u8]>; 2]> = HashMap::new();
+    for name in here.symmetric_difference(&there) {
+        let [ours, theirs] = alike.entry(composed(name)).or_default();
+        if here.contains(name) { ours } else { theirs }.push(name);
+    }
+    let twins = alike.into_values().filter_map(|names| match names {
+        [here, there] if here.len() == 1 && there.len() == 1 => here.into_iter().zip(there).next(),
+        _ => None,
+    });
+    twins.collect()
 }
 
 /// Whether one of the two folders holds the other, links followed. A sync of a folder into one
@@ -121,7 +147,7 @@ impl Plan {
 }
 
 /// Plans to bring what is in the folder `from` into the folder `to`. Nothing is planned when one
-/// is inside the other. `None` when it was cancelled: half a plan is not one.
+/// is inside the other. What a system keeps for itself at the top of a disk is left out. `None` when it was cancelled: half a plan is not one.
 pub fn plan(from: &Path, to: &Path, cancel: &Cancel) -> Option<Plan> {
     if one_inside_other(from, to) {
         return Some(Plan::default());
@@ -129,7 +155,6 @@ pub fn plan(from: &Path, to: &Path, cancel: &Cancel) -> Option<Plan> {
     let found = Mutex::new(Plan::default());
     let first = vec![Pair {
         above: None,
-        name: PathBuf::new(),
         from: from.to_path_buf(),
         to: to.to_path_buf(),
     }];
@@ -168,7 +193,6 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
     let different = AtomicBool::new(false);
     let first = vec![Pair {
         above: None,
-        name: PathBuf::new(),
         from: a.to_path_buf(),
         to: b.to_path_buf(),
     }];
@@ -181,8 +205,10 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
         };
         let mut below = Vec::new();
         let mut same = here.entries.len() == there.entries.len();
+        let twins = here.twins(&there);
         for (name, about) in &here.entries {
-            let Some(other) = there.entries.get(name).filter(|_| same) else {
+            let its = twins.get(&**name).copied().unwrap_or(name);
+            let Some(other) = there.entries.get(its).filter(|_| same) else {
                 same = false;
                 break;
             };
@@ -192,9 +218,8 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
                 let above = (Arc::clone(&here.folder), Arc::clone(&there.folder));
                 below.push(Pair {
                     above: Some(above),
-                    name: name.into(),
                     from: pair.from.join(name),
-                    to: pair.to.join(name),
+                    to: pair.to.join(its),
                 });
             } else {
                 let (one, two) = (Some(about.modified), Some(other.modified));
@@ -210,11 +235,30 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
     (!cancel.is_cancelled()).then(|| different.into_inner())
 }
 
+/// Whether `name` is one that a system gives to something of its own at the top of a disk: the trash
+/// of that disk and its like. A stick has been in many a computer, so those of all systems count.
+/// With them a sync would bring back what was thrown away, or try to throw the trash into itself.
+fn is_of_a_disk(name: &OsStr) -> bool {
+    const THEIRS: [&str; 9] = [
+        "$RECYCLE.BIN",
+        "System Volume Information",
+        ".Trash",
+        ".Trashes",
+        ".Spotlight-V100",
+        ".fseventsd",
+        ".DocumentRevisions-V100",
+        ".TemporaryItems",
+        "lost+found",
+    ];
+    let of_one_person = name.as_encoded_bytes().strip_prefix(b".Trash-");
+    of_one_person.is_some_and(|number| number.iter().all(u8::is_ascii_digit))
+        || THEIRS.iter().any(|it| name.eq_ignore_ascii_case(it))
+}
+
 /// Two folders of one name still to be compared.
 struct Pair {
     /// The folders they are in, open; none for the first pair, which goes by its paths.
     above: Option<(Arc<Folder>, Arc<Folder>)>,
-    name: PathBuf,
     from: PathBuf,
     to: PathBuf,
 }
@@ -229,7 +273,7 @@ impl Pair {
     fn open(&self, unreadable: impl Fn(PathBuf)) -> Option<(Side, Side)> {
         let read = |above: Option<&Arc<Folder>>, path: &Path| {
             let folder = match above {
-                Some(above) => above.enter(self.name.as_os_str()),
+                Some(above) => above.enter(path.file_name().unwrap_or_default()),
                 // The person chose these two, by a link or not.
                 None => Folder::open(path, true),
             };
@@ -245,17 +289,21 @@ impl Pair {
     fn plan(&self, here: &Side, there: &Side) -> (Plan, Vec<Self>) {
         let mut plan = Plan::default();
         let mut below = Vec::new();
+        let is_left_out = |name: &OsStr| self.above.is_none() && is_of_a_disk(name);
+        let twins = here.twins(there);
         for (name, about) in &here.entries {
-            let name = Path::new(name);
-            let both = || (self.from.join(name), self.to.join(name));
-            match there.entries.get(name.as_os_str()) {
+            if is_left_out(name) {
+                continue;
+            }
+            let its = twins.get(&**name).copied().unwrap_or(name);
+            let both = || (self.from.join(name), self.to.join(its));
+            match there.entries.get(its) {
                 None => plan.copy.push(both()),
                 Some(other) if about.is_folder() && other.is_folder() => {
                     let (from, to) = both();
                     let above = (Arc::clone(&here.folder), Arc::clone(&there.folder));
                     below.push(Self {
                         above: Some(above),
-                        name: name.to_path_buf(),
                         from,
                         to,
                     });
@@ -272,8 +320,12 @@ impl Pair {
                 Some(_) => {}
             }
         }
+        let known: HashSet<&OsStr> = twins.into_values().collect();
         let extra = there.entries.keys();
-        let extra = extra.filter(|name| !here.entries.contains_key(*name));
+        let extra = extra.filter(|name| {
+            let is_here = here.entries.contains_key(*name) || known.contains(name.as_os_str());
+            !is_here && !is_left_out(name)
+        });
         plan.extra.extend(extra.map(|name| self.to.join(name)));
         (plan, below)
     }
@@ -294,6 +346,15 @@ impl Side {
             folder: Arc::new(folder),
             entries,
         })
+    }
+
+    /// See [`twins`].
+    fn twins<'a>(&'a self, there: &'a Self) -> HashMap<&'a OsStr, &'a OsStr> {
+        let names = |side: &'a Self| side.entries.keys().map(|name| name.as_encoded_bytes());
+        let twins = twins(names(self), names(there)).into_iter();
+        twins
+            .filter_map(|(here, there)| borrowed(here).zip(borrowed(there)))
+            .collect()
     }
 }
 

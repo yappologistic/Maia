@@ -1,7 +1,6 @@
 //! The line at the foot of a panel: what is in the folder, what is chosen, and the room left.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use maia_base::say;
@@ -200,35 +199,9 @@ fn chosen(app: &App, tab: &Tab) -> String {
     let marks = &tab.choice.marks;
     let of = say::number(tab.view.items.len() as u64);
     let mut words = format!("{} of {of} selected", say::number(marks.len() as u64));
-    let items = marks.iter().filter_map(|id| Some((id, tab.item(id)?)));
-    let (mut folders, mut files) = (Vec::new(), Vec::new());
-    for (id, item) in items {
-        if item.is_folder() {
-            folders.push(id);
-        } else {
-            files.push((id, item.size()));
-        }
-    }
-    let is_few = folders.len() <= MANY;
-    let folders: Option<HashSet<PathBuf>> = is_few.then(|| {
-        folders
-            .into_iter()
-            .filter_map(|id| tab.path_of(id))
-            .collect()
-    });
-    // In a tree a file can be chosen with the folder that it is in, and counts once.
-    let within = |path: &Path| {
-        let folders = folders.as_ref().filter(|it| !it.is_empty());
-        folders.is_some_and(|it| path.ancestors().skip(1).any(|above| it.contains(above)))
-    };
-    if !tab.open.is_empty() {
-        files.retain(|(id, _)| !tab.path_of(*id).is_some_and(|path| within(&path)));
-    }
-    let size = files.iter().map(|(_, size)| size).sum();
-    let tops = folders
-        .as_ref()
-        .map(|all| all.iter().filter(|path| !within(path)));
-    if let Some(size) = taken(app, size, tops) {
+    let added = tab.added(MANY);
+    let folders = added.folders.as_ref().map(|all| all.iter());
+    if let Some(size) = taken(app, added.files, folders) {
         words.push_str(BETWEEN);
         words.push_str(&size);
     }
@@ -284,7 +257,8 @@ fn listed(app: &App, tab: &Tab) -> String {
         parts.push(say::count(shown.files, "file", "files"));
     }
     if all.folders + all.files == 0 && tab.view.hidden == 0 {
-        return if tab.is_busy() {
+        // What is in a folder that cannot be read is not known.
+        return if tab.is_busy() || tab.trouble.is_some() {
             String::new()
         } else {
             "Empty".into()

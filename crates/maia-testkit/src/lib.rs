@@ -6,6 +6,8 @@
     reason = "a test that cannot have what it needs has to stop there"
 )]
 
+mod cases;
+mod damage;
 mod needs;
 mod sys;
 
@@ -13,6 +15,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+pub use cases::{Dice, cases};
 pub use needs::{
     ADMINISTRATOR, JUNCTIONS, MARKS, MOUNTING, NO_TEXT, PIPES, SIGNALS, TAGS, found, has, needs,
     needs_one,

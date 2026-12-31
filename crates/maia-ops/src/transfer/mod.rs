@@ -20,7 +20,7 @@ use crate::job::{Along, Work, is_folder, throw_away};
 use crate::place::Place;
 use crate::trash::AT_ONCE;
 use copying::{Copying, Found};
-use decide::{Decided, Decider};
+use decide::{Decided, Decider, Replaced};
 pub(crate) use moving::Mover;
 
 /// Things to copy or move into a folder.
@@ -115,12 +115,19 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
     };
     let mut mover = Mover::new(work);
     let mut along = Along::default();
+    let mut before = HashSet::new();
+    let mut replaced = Replaced::default();
     for (index, source) in transfer.sources.iter().enumerate() {
         if work.state.stop() {
             break;
         }
-        // From another disk it is still there, until all has arrived.
-        if along.holds(source) {
+        // From another disk it is still there, until all has arrived. Named twice it goes once.
+        if along.holds(source) || !before.insert(source) {
+            work.state.item_done();
+            continue;
+        }
+        if let Err(error) = replaced.look(source) {
+            work.state.problem(source, &error);
             work.state.item_done();
             continue;
         }
@@ -132,6 +139,12 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
                 let is_folder = is_folder(source);
                 if mover.go(source, &target) && is_folder {
                     along.add(source);
+                }
+                // Also when only some of it came: what was there is in the trash all the same.
+                if let Target::Over(place) = &target
+                    && work.state.is_fresh(&place.path())
+                {
+                    replaced.add(place.path());
                 }
             }
         }
@@ -148,7 +161,8 @@ pub(crate) fn sort(work: &Work<'_>, moves: &[(PathBuf, PathBuf)]) {
             break;
         }
         let name = source.file_name().unwrap_or_default();
-        let target = make_folders(folder, &mut made).and_then(|()| Place::new(&folder.join(name)));
+        let target = make_folders(folder, &mut made, |at| std::fs::create_dir(at))
+            .and_then(|()| Place::new(&folder.join(name)));
         match target {
             Ok(place) if source.parent() == Some(folder) => drop(place),
             Ok(place) => {
@@ -161,21 +175,32 @@ pub(crate) fn sort(work: &Work<'_>, moves: &[(PathBuf, PathBuf)]) {
     }
     mover.finish();
     // Those nothing went into after all are taken away again.
-    let empty = made
-        .iter()
-        .rev()
-        .filter(|folder| std::fs::remove_dir(folder).is_ok());
-    let empty: Vec<PathBuf> = empty.cloned().collect();
+    let empty = take_empty(&made);
     made.retain(|folder| !empty.contains(folder));
     lock(&work.state.ledger).folders = made;
 }
 
-/// Makes `folder` and those above it that are missing, and adds them to `made`, outermost first.
-pub(crate) fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
+/// Takes those of `folders` away, each before what is in it, that have nothing in them. Gives those
+/// back in the same order.
+pub(crate) fn take_empty(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let inner_first = folders.iter().rev();
+    let gone = inner_first.filter(|folder| std::fs::remove_dir(folder).is_ok());
+    let mut gone: Vec<PathBuf> = gone.cloned().collect();
+    gone.reverse();
+    gone
+}
+
+/// Makes `folder` and those above it that are missing with `make`, and adds them to `made`,
+/// outermost first.
+pub(crate) fn make_folders(
+    folder: &Path,
+    made: &mut Vec<PathBuf>,
+    make: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let missing = |at: &&Path| !at.exists();
     let mut missing: Vec<&Path> = folder.ancestors().take_while(missing).collect();
     while let Some(folder) = missing.pop() {
-        match std::fs::create_dir(folder) {
+        match make(folder) {
             Ok(()) => made.push(folder.to_path_buf()),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && folder.is_dir() => {}
             Err(error) => return Err(error),

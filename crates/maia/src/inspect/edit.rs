@@ -36,6 +36,8 @@ pub(super) use held::Held;
 
 /// The height of the row with what comes in place of what is found.
 const ROW: f32 = 40.0;
+/// One narrower than this has only room for the buttons in the line below the text.
+const WORDY: f32 = 240.0;
 
 /// How a save ended: the file, whether it worked, and what went to the trash if something did.
 struct Saved {
@@ -200,6 +202,7 @@ impl Editing {
                     app.changed(Record::New(Change {
                         label: format!("Edit {name}"),
                         kind: Did::Replaced(vec![was]),
+                        left: Vec::new(),
                     }));
                 }
                 // What was typed since is not in the file.
@@ -432,7 +435,9 @@ impl Show for Editing {
         let id = at.panel;
         let is_changed = self.is_saving() || self.is_unsaved();
         let words = if is_changed { "Not saved" } else { "Saved" };
-        let words = line(words, style::META, c.quiet).role("status");
+        // Where there is no room for the words beside the buttons the dot says it.
+        let has_room = at.size[0] >= WORDY;
+        let told = has_room.then(|| line(words, style::META, c.quiet));
         let mark = is_changed.then(|| dot(c.warn, 8.0));
         let close = Button::new(look, at.key("stop"), "Done")
             .kind(Kind::Plain)
@@ -455,8 +460,10 @@ impl Show for Editing {
                 .grow(1.0)
                 .gap(6.0)
                 .items_center()
+                .role("status")
+                .label(words)
                 .children(mark)
-                .child(words),
+                .children(told),
             close,
             save,
         ]

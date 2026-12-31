@@ -124,6 +124,10 @@ pub enum Startup {
     LastSession,
     /// The home folder.
     Home,
+    /// The drives.
+    Computer,
+    /// A folder.
+    Custom(PathBuf),
     /// A saved layout.
     Layout(String),
 }
@@ -321,6 +325,8 @@ pub struct Settings {
     pub new_tab: NewTabShows,
     /// Whether the pictures of authors are fetched from GitHub. It is never asked otherwise.
     pub github_pictures: bool,
+    /// Whether GitHub is asked once a day if there is a newer Maia. Nothing is installed by that.
+    pub check_updates: bool,
     /// The editor files open in at a line; empty for the one found.
     pub editor: String,
     /// How files that git ignores are listed.
@@ -409,6 +415,7 @@ impl Default for Settings {
             startup: Startup::LastSession,
             new_tab: NewTabShows::Current,
             github_pictures: false,
+            check_updates: true,
             editor: String::new(),
             git_ignored: IgnoredFiles::Dim,
             trash_days: 0,
@@ -445,6 +452,9 @@ impl Shared for Settings {
     fn writable(mut self) -> Self {
         if matches!(&self.new_tab, NewTabShows::Custom(path) if path.to_str().is_none()) {
             self.new_tab = NewTabShows::default();
+        }
+        if matches!(&self.startup, Startup::Custom(path) if path.to_str().is_none()) {
+            self.startup = Startup::default();
         }
         self
     }

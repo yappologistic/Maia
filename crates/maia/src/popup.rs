@@ -251,6 +251,7 @@ impl App {
             tx.focus_when_shown(draw::field_key(id), false);
         }
         self.over.popup = Some(popup);
+        self.tab_mut().choose_no_other();
     }
 
     /// Whether a menu is open under the element `key`.

@@ -177,7 +177,11 @@ impl App {
         let out = out.and_then(Tab::in_front);
         match (&self.views.stacks.press, out, item) {
             // Where the first was beside them as well, nothing is chosen any more.
-            (Press::Second, Some(out), _) => self.item_opened(panel, out, tx),
+            (Press::Second, Some(out), _) => {
+                // The card that is out is known by its number of now, whatever was pressed before.
+                self.input.down = None;
+                self.item_opened(panel, out, tx);
+            }
             (_, _, Some(item)) => self.item_pressed(panel, item, tx),
             _ => self.blank_pressed(panel, tx),
         }

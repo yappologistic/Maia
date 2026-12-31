@@ -7,7 +7,7 @@ so that a crash or a full disk leaves the old one as it was.
 | File | What is in it |
 | --- | --- |
 | `~/.config/maia/config.json` | the settings, custom actions and changed keys |
-| `~/.local/share/maia/userdata.json` | what Maia remembers: bookmarks, recent files and the folders gone to most, views of folders, layouts, marks, tags, smart folders, addresses of servers without a password, and what was starred, pinned or folded |
+| `~/.local/share/maia/userdata.json` | what Maia remembers: bookmarks, recent files and the folders gone to most, views of folders, layouts, marks, tags, smart folders, addresses of servers without a password, what was starred, pinned or folded, and when GitHub last answered whether there is a newer version |
 | `~/.local/share/maia/space-history` | how full each disk was, a line a day, for the chart of its month |
 | `~/.local/share/maia/space-readings` | the sizes of folders when they were last added up, to say what grew since |
 | `~/.local/state/maia/session.json` | the last window: its panels and tabs, its size and place, the sidebar, the height of the terminal, and how much of a panel a page beside the list takes |

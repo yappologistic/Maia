@@ -22,4 +22,6 @@ pub mod tree;
 pub mod wrap;
 
 #[cfg(test)]
+mod hostile;
+#[cfg(test)]
 mod testing;

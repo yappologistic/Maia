@@ -62,7 +62,9 @@ thread_local! {
 }
 
 /// Copies `from` into the empty `to`. `about` is `from`'s. With `hash`, every byte goes through
-/// it, those of holes as the zeros they read as.
+/// it, read from where the disk says that there are holes too: a check must not rest on that.
+///
+/// Gives how far it came. Short of `about`'s length that is not all of it.
 pub(crate) fn copy(
     from: &File,
     to: &File,
@@ -70,7 +72,7 @@ pub(crate) fn copy(
     ways: &Ways,
     state: &State,
     hash: Option<&mut DefaultHasher>,
-) -> io::Result<()> {
+) -> io::Result<u64> {
     let length = about.size;
     let mut run = Run {
         from,
@@ -80,11 +82,17 @@ pub(crate) fn copy(
         hash,
     };
     // Less than its length needs: some of it is holes.
-    if about.used < length {
-        run.around_holes(length)
+    let reached = if about.used < length && system::can_have_holes(from) {
+        run.around_holes(length)?
     } else {
-        run.from(0, length)
+        run.from(0, length)?
+    };
+    if reached < length && from.metadata()?.len() < length {
+        return Err(io::Error::other(
+            "it became shorter while it was being copied",
+        ));
     }
+    Ok(reached)
 }
 
 struct Run<'a> {
@@ -97,16 +105,17 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// Copies from `at` to the end of the file, wherever that is by now: some files only tell
-    /// their length by being read, and others grow.
-    fn from(&mut self, at: u64, length: u64) -> io::Result<()> {
+    /// their length by being read, and others grow. Says where that was.
+    fn from(&mut self, at: u64, length: u64) -> io::Result<u64> {
         if self.hash.is_none() && length > SMALL && self.ways.kernel.load(Ordering::Relaxed) {
             return self.in_kernel(at, u64::MAX, length);
         }
-        self.through_buffer(at, u64::MAX, length)
+        self.through_buffer(at, u64::MAX, length, false)
     }
 
-    /// Copies `at..end` inside the kernel, going on through a buffer where it will not.
-    fn in_kernel(&mut self, mut at: u64, end: u64, length: u64) -> io::Result<()> {
+    /// Copies `at..end` inside the kernel, going on through a buffer where it will not. Says how
+    /// far that was.
+    fn in_kernel(&mut self, mut at: u64, end: u64, length: u64) -> io::Result<u64> {
         let begin = at;
         while at < end {
             self.state.check()?;
@@ -114,8 +123,8 @@ impl Run<'_> {
             match system::range(self.from, self.to, at, ask) {
                 // Nothing at the very start: the file does not say its length, or the kernel
                 // does not know how. The buffer finds out.
-                Ok(0) if at == begin => return self.through_buffer(at, end, length),
-                Ok(0) => return Ok(()),
+                Ok(0) if at == begin => return self.through_buffer(at, end, length, false),
+                Ok(0) => return Ok(at),
                 Ok(n) => {
                     at += n as u64;
                     self.state.add_bytes(n as u64);
@@ -130,18 +139,25 @@ impl Run<'_> {
                     | Errno::BADF,
                 ) => {
                     self.ways.never_in_kernel();
-                    return self.through_buffer(at, end, length);
+                    return self.through_buffer(at, end, length, false);
                 }
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok(())
+        Ok(at)
     }
 
-    /// Copies `at..end`, or to the end of the file.
-    fn through_buffer(&mut self, mut at: u64, end: u64, length: u64) -> io::Result<()> {
+    /// Copies `at..end`, or to the end of the file, which it says is at `length`. Of a `hole` only
+    /// what is no zeros is written. Says how far that was.
+    fn through_buffer(
+        &mut self,
+        mut at: u64,
+        end: u64,
+        length: u64,
+        hole: bool,
+    ) -> io::Result<u64> {
         // A small file is read whole at once, with a byte of room to see that it ends there.
-        let size = usize::try_from(length.saturating_add(1))
+        let size = usize::try_from(length.saturating_sub(at).saturating_add(1))
             .unwrap_or(BUFFER)
             .clamp(4 << 10, BUFFER);
         BYTES.with_borrow_mut(|bytes| {
@@ -159,7 +175,9 @@ impl Run<'_> {
                     Err(error) => return Err(error),
                 };
                 let read = bytes.get(..n).unwrap_or_default();
-                self.to.write_all_at(read, at)?;
+                if !hole || read.iter().any(|&byte| byte != 0) {
+                    self.to.write_all_at(read, at)?;
+                }
                 if let Some(hash) = &mut self.hash {
                     hash.write(read);
                 }
@@ -170,12 +188,12 @@ impl Run<'_> {
                     break;
                 }
             }
-            Ok(())
+            Ok(at)
         })
     }
 
     /// Copies only what is there of a file with holes, and makes it as long.
-    fn around_holes(&mut self, length: u64) -> io::Result<()> {
+    fn around_holes(&mut self, length: u64) -> io::Result<u64> {
         let mut at = 0;
         while at < length {
             let start = match seek(self.from, SeekFrom::Data(at)) {
@@ -184,7 +202,14 @@ impl Run<'_> {
                 Err(Errno::NXIO) => length,
                 Err(_) => at,
             };
-            self.hole(start - at)?;
+            if self.hash.is_none() {
+                self.pass(start - at);
+            } else {
+                let reached = self.through_buffer(at, start, start, true)?;
+                if reached < start {
+                    return Ok(reached);
+                }
+            }
             if start >= length {
                 break;
             }
@@ -192,41 +217,32 @@ impl Run<'_> {
                 Ok(end) if end > start => end.min(length),
                 _ => length,
             };
-            if self.hash.is_none() && self.ways.kernel.load(Ordering::Relaxed) {
-                self.in_kernel(start, end, end - start)?;
+            let reached = if self.hash.is_none() && self.ways.kernel.load(Ordering::Relaxed) {
+                self.in_kernel(start, end, end)?
             } else {
-                self.through_buffer(start, end, end - start)?;
+                self.through_buffer(start, end, end, false)?
+            };
+            // What is missing would read as zeros in the copy, which nobody ever wrote.
+            if reached < end {
+                return Ok(reached);
             }
             at = end;
         }
-        // What was cut off meanwhile would read as zeros in the copy, which nobody ever wrote.
-        if self.from.metadata()?.len() < length {
-            return Err(io::Error::other(
-                "it became shorter while it was being copied",
-            ));
+        // Cut off where there was a hole, which nobody read.
+        let now = self.from.metadata()?.len();
+        if now < length {
+            return Ok(now);
         }
-        Ok(ftruncate(self.to, length)?)
+        ftruncate(self.to, length)?;
+        Ok(length)
     }
 
-    /// Goes past a hole: nothing is written, and the hash gets the zeros that will be read.
-    fn hole(&mut self, mut length: u64) -> io::Result<()> {
-        if let Some(hash) = &mut self.hash {
-            let zeros = [0_u8; 16 << 10];
-            let mut left = length;
-            while left > 0 {
-                let n = left.min(zeros.len() as u64);
-                hash.write(zeros.get(..n as usize).unwrap_or_default());
-                left -= n;
-                if left.is_multiple_of(AT_ONCE) {
-                    self.state.check()?;
-                }
-            }
-        }
+    /// Counts a hole as done, of which nothing is written.
+    fn pass(&self, mut length: u64) {
         while length > 0 {
             let n = length.min(AT_ONCE);
             self.state.add_bytes(n);
             length -= n;
         }
-        Ok(())
     }
 }

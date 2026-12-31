@@ -1,6 +1,8 @@
 //! Maia on this computer: installing it, having it open folders and answer for files, its updates
 //! and the file its settings are in.
 
+mod daily;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -22,6 +24,9 @@ use crate::tab::Moment;
 /// The side of Maia's own sign in pixels, as it comes.
 const MARK: u32 = 256;
 
+/// What is said when folders could not be given to Maia, or back.
+const FOLDERS: &str = "Couldn't change the default file manager";
+
 /// How Maia stands to this computer. Reading it asks the disk and the bus.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
@@ -41,8 +46,13 @@ pub struct Setup {
     /// Whether something is being read or changed.
     busy: bool,
     pub(crate) updater: Option<Updater>,
+    daily: daily::Daily,
     /// Maia's own sign, once it was read for something that shows it.
     pub mark: Option<Pixels>,
+    /// Whether this window said that Maia is updated.
+    pub said_updated: bool,
+    /// Why folders were not given to Maia, or back, when that was tried last.
+    pub no_folders: Option<String>,
 }
 
 impl Setup {
@@ -120,6 +130,7 @@ impl App {
             return;
         }
         self.setup.busy = true;
+        self.setup.no_folders = None;
         let (around, catalogue) = self.own();
         self.write_then(
             "Setting up Maia".to_owned(),
@@ -137,7 +148,11 @@ impl App {
                 app.setup.known = known;
                 match went {
                     Ok(words) => app.notices.say(words),
-                    Err(words) => app.notices.complain(format!("{failed}: {words}")),
+                    Err(words) => {
+                        let words = format!("{failed}: {words}");
+                        app.setup.no_folders = (failed == FOLDERS).then(|| words.clone());
+                        app.notices.complain(words);
+                    }
                 }
             },
         );
@@ -145,9 +160,7 @@ impl App {
 
     /// Has folders open in Maia, or in what opened them before.
     pub fn open_folders_here(&mut self, on: bool) {
-        self.set_up("Couldn't change the default file manager", move |maia| {
-            maia.open_folders(on)
-        });
+        self.set_up(FOLDERS, move |maia| maia.open_folders(on));
     }
 
     /// Has Maia ask which file to open or save for other programs, or gives that back.
@@ -157,7 +170,7 @@ impl App {
         });
     }
 
-    /// The one that looks for updates, which nothing starts before it is asked for.
+    /// The one that looks for updates. It is made when it is first asked for one.
     pub(crate) fn updater(&mut self) -> Option<Updater> {
         if self.setup.updater.is_none() {
             let around = &self.engines.around;
@@ -207,7 +220,7 @@ impl App {
 
     fn take_outcome(&mut self, went: Option<Went>) {
         match went {
-            Some(Went::Well(number)) => self.notices.say(format!("Maia is updated to {number}")),
+            Some(Went::Well(number)) => self.say_updated(&number),
             Some(Went::Badly(why)) => self.notices.complain(why),
             Some(Went::Waits) => {
                 self.notices
@@ -246,6 +259,7 @@ impl App {
                 }
                 self.show_options(Part::System, tx);
             }
+            Command::UpdateMaia => self.update_maia(tx),
             Command::OpenConfig => {
                 let (file, settings) = (self.settings_file(), self.settings.clone());
                 let folder = self.engines.around.config.clone();

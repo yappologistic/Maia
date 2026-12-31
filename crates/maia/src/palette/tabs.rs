@@ -120,12 +120,10 @@ impl Finds for Tabs {
         };
         let here = one.tab == app.tab().id;
         let name = rows::found(&one.title, typed, style::TEXT, inks).shrink();
-        let within = line(one.within.clone(), style::META, inks.more)
-            .truncate_head()
-            .shrink_by(4.0);
+        let within = line(one.within.clone(), style::META, inks.more).truncate_head();
         let sign = rune::icon(one.icon, 16.0).color(if here { inks.found } else { inks.more });
         let label = format!("{}, {}", one.title, one.within);
-        Row::new(label, vec![sign, name, within])
+        Row::new(label, vec![sign, name, rows::behind_name(within)])
     }
 
     fn typed(&mut self, app: &mut App, text: &str) {

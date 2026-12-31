@@ -67,8 +67,8 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
     })
 }
 
-/// How many milliseconds are waited for a folder that cannot be moved or a file that cannot be
-/// replaced. Whoever looks at new files, as programs against viruses do, keeps them and the folder
+/// How many milliseconds are waited for a file or folder that cannot be moved, or a file that cannot
+/// be replaced. Whoever looks at new files, as programs against viruses do, keeps them and the folder
 /// they are in where they are for a moment.
 const WAITS: [u64; 5] = [5, 15, 40, 80, 160];
 
@@ -83,7 +83,9 @@ pub(super) fn rename_settled(from: &Path, to: &Path) -> io::Result<()> {
 
 /// `flags` never say that something may be written over, or copied to another disk.
 fn rename(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
-    let is_kept = |error: &io::Error| is_held(error) && from.is_dir();
+    // Of a file, that access is denied says that this person may not. Of a folder it may also say
+    // that something in it is open.
+    let is_kept = |error: &io::Error| is_in_use(error) || is_held(error) && from.is_dir();
     match move_new(from, to, flags) {
         Err(error) if is_kept(&error) => {}
         done => return done,
@@ -94,7 +96,8 @@ fn rename(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
 
 /// Gives the file at `from` the name `to`, over what has it.
 pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
-    until_free(is_held, || std::fs::rename(from, to))
+    let (from, to) = (wide::whole(from)?, wide::whole(to)?);
+    until_free(is_held, || std::fs::rename(&from, &to))
 }
 
 /// Does it again for as long as it fails because somebody has the file or folder.
@@ -148,6 +151,11 @@ pub(crate) fn whole(path: &Path) -> io::Result<PathBuf> {
     })
 }
 
+/// `path` for the calls of the standard library, which find what has this very name by it.
+pub(crate) fn itself(path: &Path) -> io::Result<PathBuf> {
+    wide::whole(path)
+}
+
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
     let real = wide::whole(path)?.canonicalize()?;
     Ok(wide::plain(&real))
@@ -156,7 +164,8 @@ pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
 /// The system has a call for exactly this. It moves over all that is not the content: rights,
 /// attributes, streams and the time the file was made.
 pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
-    if std::fs::symlink_metadata(aside).is_ok() {
+    let is_there = |path: &Path| Ok::<_, io::Error>(wide::whole(path)?.symlink_metadata().is_ok());
+    if is_there(aside)? {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     let (new_name, old_name, aside_name) = (wide::path(new)?, wide::path(old)?, wide::path(aside)?);
@@ -175,7 +184,7 @@ pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()>
     let Err(error) = replaced else { return Ok(()) };
     let error = wide::error(&error);
     // It may stop half way, with the old one at its other name.
-    if std::fs::symlink_metadata(old).is_err() && std::fs::symlink_metadata(aside).is_ok() {
+    if !is_there(old)? && is_there(aside)? {
         rename_new(aside, old)?;
     }
     Err(error)
@@ -267,6 +276,9 @@ fn is_device(name: &str) -> bool {
 
 /// Whether this person may write to the file at `path`, or make files in the folder there.
 pub(crate) fn may_write(path: &Path) -> bool {
+    let Ok(path) = wide::whole(path) else {
+        return false;
+    };
     // Asked by opening it for that, which changes nothing. No other question tells: who may do
     // what depends on more than the file.
     let mut options = OpenOptions::new();
@@ -399,6 +411,31 @@ mod tests {
     }
 
     #[test]
+    fn any_name_comes_back_from_its_bytes_and_any_path_from_its_address() {
+        maia_testkit::cases(500, |dice| {
+            let name = wide::tests::any_name(dice);
+            let bytes = name.as_encoded_bytes();
+            assert_eq!(super::name(bytes.to_vec()), name);
+            assert_eq!(borrowed(bytes), Some(name.as_os_str()));
+            let path = Path::new(r"C:\")
+                .join(&name)
+                .join(wide::tests::any_name(dice));
+            assert_eq!(
+                crate::uri::to_path(&crate::uri::from_path(&path)),
+                Some(path)
+            );
+            // What is no name is not taken for one, and nothing breaks.
+            let bytes = dice.bytes(12);
+            let made = super::name(bytes.clone());
+            let is_name = made.as_encoded_bytes() == bytes;
+            assert_eq!(
+                borrowed(&bytes).map(OsStr::to_owned),
+                is_name.then_some(made)
+            );
+        });
+    }
+
+    #[test]
     fn bytes_that_are_no_name_are_not_taken_for_one() {
         // A letter of another alphabet, and one letter in two halves.
         for bytes in [&b"a\xe9b"[..], b"\xed\xa0\xbc\xed\xbc\x8a", b"\xed\xa0"] {
@@ -456,7 +493,34 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_somebody_looks_at_is_replaced_a_moment_later() {
+    fn a_file_or_folder_with_a_dot_at_its_end_is_itself_in_every_call() {
+        let top = maia_testkit::TempFolder::new();
+        let folder = top.path().join("Smith et al.");
+        let whole = |path: &Path| wide::whole(path).unwrap();
+        std::fs::create_dir(whole(&folder)).unwrap();
+        for at in [top.path(), &folder] {
+            let (new, old, aside) = (at.join("new"), at.join("old."), at.join("aside "));
+            let write = |path: &Path, text: &str| std::fs::write(whole(path), text).unwrap();
+            let read = |path: &Path| std::fs::read_to_string(whole(path)).unwrap();
+            write(&new, "new");
+            write(&old, "old");
+            assert!(may_write(at) && may_write(&old));
+            rename_over(&new, &old).unwrap();
+            assert_eq!(read(&old), "new");
+            write(&new, "newer");
+            write(&aside, "mine");
+            let taken = take_place(&new, &old, &aside).unwrap_err();
+            assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!((read(&old), read(&aside)), ("new".into(), "mine".into()));
+            let id = crate::folder::About::at(&old).unwrap().id;
+            let file = File::open(whole(&old)).unwrap();
+            assert_eq!(crate::folder::About::of(&file).unwrap().id, id);
+        }
+        assert!(watch::Watcher::new().unwrap().add(&folder).is_ok());
+    }
+
+    #[test]
+    fn a_file_that_somebody_looks_at_is_replaced_and_renamed_a_moment_later() {
         let folder = std::env::temp_dir().join(format!("maia-over-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (new, old) = (folder.join("new"), folder.join("old"));
@@ -473,6 +537,16 @@ mod tests {
             rename_over(&new, &old).unwrap();
         });
         assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        let looks = OpenOptions::new().read(true).share_mode(1).open(&old);
+        let looks = looks.unwrap();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                drop(looks);
+            });
+            rename_new(&old, &new).unwrap();
+        });
+        assert_eq!(std::fs::read(&new).unwrap(), b"new");
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use maia_base::files::Attributes;
-use maia_base::folder::{About, Folder, Id, Kind, Names, answers_by_file};
+use maia_base::folder::{About, Folder, Id, Kind, Medium, Names, answers_by_file};
 use maia_base::names;
 use maia_base::work::lock;
 use maia_base::{can, say};
@@ -30,9 +30,11 @@ use crate::archive::free;
 use crate::crew::{More, share};
 use crate::job::outcome::{Note, worded};
 use crate::job::state::State;
+use crate::permissions::numbers;
 use crate::place::{Place, part_name};
 use crate::remove;
 use crate::sys::copying::{self, Ways};
+use crate::undo::Emptied;
 
 /// Files handed to a thread at a time: enough that taking them costs nothing beside copying.
 const BATCH: usize = 16;
@@ -107,6 +109,8 @@ pub(crate) struct Copied {
     pub(crate) made: Vec<(PathBuf, PathBuf)>,
     /// What still has to replace something, in a merge.
     pub(crate) parts: Vec<Part>,
+    /// The folders of a move that became one with a folder that was there.
+    pub(crate) merged: Vec<Emptied>,
     /// Something could not be copied and was left out, and said so. The rest is there.
     pub(crate) partial: bool,
     /// The disks it was written to. A folder that is merged into can have others mounted in it.
@@ -149,6 +153,7 @@ struct Item {
     partial: AtomicBool,
     made: Mutex<Vec<(PathBuf, PathBuf)>>,
     parts: Mutex<Vec<Part>>,
+    merged: Mutex<Vec<Emptied>>,
     written: Mutex<Vec<Written>>,
     reached: Mutex<Vec<Reached>>,
     /// The folder it is copied into, so that it is known again.
@@ -204,6 +209,8 @@ pub(crate) struct Side<'a> {
 
 /// One file to copy, for the system.
 pub(crate) struct Order<'a> {
+    /// The folder of the original.
+    pub(crate) from: &'a Folder,
     /// Nothing may be there.
     pub(crate) to: Side<'a>,
     /// The original, open.
@@ -216,6 +223,21 @@ pub(crate) struct Order<'a> {
     pub(crate) keys: Option<&'a RandomState>,
     /// Have the disk take it before it counts as copied.
     pub(crate) settle: bool,
+}
+
+impl Order<'_> {
+    /// An error when the original ended at `reached` and says that it is longer: a disk that fails,
+    /// or a server that is gone, can say so by an end that comes too early. Neither the original
+    /// may go for such a copy, nor may anybody take that for whole.
+    pub(crate) fn is_all(&self, reached: u64) -> io::Result<()> {
+        let length = self.about.size;
+        // The length of a file of the system itself means nothing.
+        if reached >= length || self.from.medium().is_ok_and(|it| it == Medium::System) {
+            return Ok(());
+        }
+        let text = format!("only {reached} of its {length} bytes could be read");
+        Err(io::Error::new(io::ErrorKind::UnexpectedEof, text))
+    }
 }
 
 impl Side<'_> {
@@ -484,6 +506,9 @@ impl<'a> Copier<'a> {
         if item.top.get().is_none() {
             let _ = item.top.set(target.folder().id()?);
         }
+        if merging && self.purpose == Purpose::Move {
+            lock(&item.merged).push((from.full(), about.rights.map(numbers)));
+        }
         let settles = if merging {
             self.reach(&target, false, item)
         } else if lock(&item.reached).is_empty() {
@@ -637,6 +662,7 @@ impl<'a> Copier<'a> {
         #[cfg(test)]
         lock(&tests::COPIED).push((from.full(), settle));
         let written = copying::file(&Order {
+            from: from.folder,
             to,
             source: &source,
             about: &about,
@@ -666,6 +692,7 @@ fn end(item: Item, piece: &Piece) -> Result<Copied, Failure> {
         return Ok(Copied {
             made,
             parts,
+            merged: item.merged.into_inner().unwrap_or_default(),
             partial: item.partial.into_inner(),
             reached: item.reached.into_inner().unwrap_or_default(),
         });

@@ -177,3 +177,63 @@ fn what_may_not_be_read_is_not_taken_for_empty() {
     assert!(plan.extra.is_empty() && plan.update.is_empty(), "{plan:?}");
     assert_eq!(plan.copy.len(), 1);
 }
+
+#[test]
+fn what_a_system_keeps_at_the_top_of_a_disk_is_no_part_of_a_sync() {
+    let f = Fixture::new("disk-tops");
+    f.write("stick/$RECYCLE.BIN/S-1/gone.txt", "gone");
+    f.write("stick/.Trash-1000/files/gone.txt", "gone");
+    f.write("stick/a.txt", "a");
+    // Lower down it is anybody's.
+    f.write("stick/copy/.Trash-1000/b.txt", "b");
+    f.folder("here");
+    let (here, stick) = (f.path("here"), f.path("stick"));
+    let taken = plan(&stick, &here, &Cancel::new()).unwrap();
+    let names = ["a.txt", "copy"];
+    assert_eq!(taken.copy, names.map(|at| (stick.join(at), here.join(at))));
+    let mirrored = plan(&here, &stick, &Cancel::new()).unwrap();
+    assert_eq!(mirrored.extra, names.map(|at| stick.join(at)));
+}
+
+/// As between the disk of a Mac and an older one for its copies, which writes each accent as a sign
+/// of its own. Taken for two names, everything with one would be copied and thrown away each time.
+#[test]
+fn a_name_written_in_two_ways_is_one_where_the_system_has_it_so() {
+    let is_one = cfg!(target_os = "macos");
+    let f = Fixture::new("two-ways");
+    let (joined, apart) = ("\u{e9}t\u{e9}", "e\u{301}te\u{301}");
+    let at = SystemTime::now() - Duration::from_secs(3600);
+    for (side, name) in [("a", joined), ("b", apart)] {
+        for file in ["photo", name] {
+            f.write(&format!("{side}/{name}/{file}"), "text");
+            dated(&f, &format!("{side}/{name}/{file}"), at);
+        }
+    }
+    let cancel = Cancel::new();
+    let look = || plan(&f.path("a"), &f.path("b"), &cancel).unwrap();
+    assert_eq!(look() == Plan::default(), is_one, "{:?}", look());
+    let is_other = differs(&f.path("a"), &f.path("b"), &cancel);
+    assert_eq!(is_other, Some(!is_one));
+    let entry = |name| Entry {
+        name,
+        folder: false,
+        size: 1,
+        modified: moment(0),
+    };
+    let marked = marks(&[entry(joined.as_bytes())], &[entry(apart.as_bytes())]);
+    assert_eq!(marked, [(!is_one).then_some(Mark::Only)]);
+    // Two of a kind on one side: nobody can say which is meant.
+    let both = [entry(joined.as_bytes()), entry(apart.as_bytes())];
+    let half = "e\u{301}t\u{e9}".as_bytes();
+    assert_eq!(marks(&both, &[entry(half)]), [Some(Mark::Only); 2]);
+    assert_eq!(marks(&both, &both), [None; 2]);
+    if is_one {
+        // What is newer goes where the old one is, and nothing is only there.
+        f.write(&format!("a/{joined}/{joined}"), "changed");
+        let there = f.path(&format!("b/{apart}/{apart}"));
+        let plan = look();
+        assert_eq!(plan.update.len(), 1, "{plan:?}");
+        assert_eq!(plan.update[0].1, there);
+        assert!(plan.extra.is_empty() && plan.copy.is_empty());
+    }
+}

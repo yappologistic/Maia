@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::files::writable;
-use crate::sys::internet;
+use crate::sys::{disk, internet};
 
 /// The mark of one file, to be given to others.
 #[derive(Debug)]
@@ -31,7 +31,7 @@ impl Mark {
     /// they lead to gets it. `go_on` is asked before each one. A disk that keeps no such marks is
     /// no error: nothing from the internet has one there.
     pub fn give(&self, path: &Path, go_on: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
-        let mut left: Vec<PathBuf> = vec![path.to_path_buf()];
+        let mut left: Vec<PathBuf> = vec![disk::itself(path)?];
         while let Some(path) = left.pop() {
             go_on()?;
             let about = fs::symlink_metadata(&path)?;
@@ -101,5 +101,27 @@ mod tests {
         let ends = || Err(io::ErrorKind::Interrupted.into());
         assert!(mark.give(&at("all"), &ends).is_err());
         fs::set_permissions(&fixed, writable(&after.permissions())).unwrap();
+    }
+
+    /// As folders from other systems are called, "Smith et al." among them. Asked by its plain path
+    /// Windows leaves the dot out, and says that there is no such folder or gives the one beside it.
+    #[test]
+    fn a_name_that_ends_in_a_dot_keeps_nothing_from_its_mark() {
+        let folder = maia_testkit::TempFolder::new();
+        let from = folder.path().join("from.zip");
+        fs::write(&from, "zip").unwrap();
+        let within = folder.path().join("Smith et al.");
+        let there = disk::itself(&within).unwrap();
+        fs::create_dir(&there).unwrap();
+        fs::write(there.join("setup.exe"), "program").unwrap();
+        fs::write(there.join("notes."), "text").unwrap();
+        let is_marked = maia_testkit::from_the_internet(&from);
+        let mark = Mark::of(&from).unwrap();
+        assert_eq!(mark.is_some(), is_marked);
+        let Some(mark) = mark else { return };
+        mark.give(folder.path(), &|| Ok(())).unwrap();
+        for name in ["setup.exe", "notes."] {
+            assert!(Mark::of(&within.join(name)).unwrap().is_some(), "{name}");
+        }
     }
 }

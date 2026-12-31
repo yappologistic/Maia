@@ -201,7 +201,7 @@ fn lists(base: &[Value], mine: &[Value], theirs: &[Value]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::NewTabShows;
+    use crate::settings::{NewTabShows, Startup};
     use crate::{Saved, Settings};
     use std::path::PathBuf;
 
@@ -312,7 +312,8 @@ mod tests {
         let folder = &empty("strange");
         let strange = maia_base::names::from_bytes(b"/\xed\xa0\x80".to_vec());
         let mut mine = Settings::default();
-        mine.new_tab = NewTabShows::Custom(strange.into());
+        mine.new_tab = NewTabShows::Custom(strange.clone().into());
+        mine.startup = Startup::Custom(strange.into());
         mine.show_hidden = true;
         let known = Known::<Settings>::load(folder);
         known.write(folder, &mine, |all| all).unwrap();

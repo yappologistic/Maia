@@ -181,11 +181,11 @@ pub fn disc(look: &Look, picture: Option<&Pixels>, who: (&str, &str), size: f32)
         size: (size * 0.4).round().max(8.0),
         ..style::HEAD.lh(size)
     };
-    disc.fill(own.alpha(if look.colors.dark { 0.28 } else { 0.16 }))
-        .child(
-            rune::text(people::initials(name))
-                .font(font)
-                .color(own)
-                .nowrap(),
-        )
+    let tint = if look.colors.dark { 0.28 } else { 0.16 };
+    disc.fill(own.alpha(tint)).child(
+        rune::text(people::initials(name))
+            .font(font)
+            .color(look.colors.on_own_tint(own, tint))
+            .nowrap(),
+    )
 }

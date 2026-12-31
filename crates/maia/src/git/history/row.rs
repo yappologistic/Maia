@@ -22,6 +22,7 @@ pub const HIGH: f32 = 48.0;
 
 impl History {
     pub(super) fn row(&self, app: &App, id: Id, row: usize, width: f32, has_keys: bool) -> El {
+        let on_row = app.look.in_row(self.at == row && has_keys);
         let look = &app.look;
         if self.is_changes(row) {
             return self.changes_row(app, id, row, has_keys);
@@ -50,8 +51,8 @@ impl History {
             .w_full()
             .gap(6.0)
             .items_center()
-            .children(pills(look, &refs, most))
-            .child(self.subject(look, commit));
+            .children(pills(&on_row, &refs, most))
+            .child(self.subject(&on_row, commit));
         let told = format!(
             "{}, by {}, {}, {}",
             commit.subject(),
@@ -69,7 +70,7 @@ impl History {
                     .min_w(0.0)
                     .gap(2.0)
                     .child(first)
-                    .child(self.second(app, commit)),
+                    .child(self.second(app, &on_row, commit)),
             );
         let is_marked = self
             .marked
@@ -99,7 +100,7 @@ impl History {
 
     fn changes_row(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {
         let look = &app.look;
-        let c = &look.colors;
+        let c = look.in_row(self.at == row && has_keys).colors;
         let many = in_words(self.changes);
         self.frame(app, id, row, has_keys)
             .label(format!("Uncommitted changes, {many}"))
@@ -136,8 +137,7 @@ impl History {
             .min_w(0.0)
     }
 
-    fn second(&self, app: &App, commit: Commit<'_>) -> El {
-        let look = &app.look;
+    fn second(&self, app: &App, look: &Look, commit: Commit<'_>) -> El {
         let c = &look.colors;
         let query = self.browser.query();
         let who = (commit.email(), commit.author());

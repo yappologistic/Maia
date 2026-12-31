@@ -128,4 +128,25 @@ mod tests {
         assert_eq!(list("a;b\\;c; ;d;"), ["a", "b;c", "d"]);
         assert_eq!(list(";"), [] as [String; 0]);
     }
+
+    #[test]
+    fn whatever_the_file_says_only_what_is_set_changes() {
+        const LINES: [&str; 14] = [
+            "[a]", " [a] ", "[b]", "[a", "[]", "x=1", " x = 2", "x", "=", "#x=3", "y=2;", "[a]=x",
+            "", "x=y=z",
+        ];
+        maia_testkit::cases(500, |dice| {
+            let text = dice.several(9, |dice| *dice.one_of(&LINES)).join("\n");
+            let others = |text: &str| -> Vec<String> {
+                let lines = entries(text).filter(|(group, key, _)| (*group, *key) != ("a", "x"));
+                lines.map(|line| format!("{line:?}")).collect()
+            };
+            for value in [Some("v;"), None] {
+                let now = set(&text, "a", "x", value);
+                assert_eq!(get(&now, "a", "x"), value, "of {text:?}");
+                assert_eq!(others(&now), others(&text), "of {text:?}");
+                assert_eq!(set(&now, "a", "x", value), now, "twice of {text:?}");
+            }
+        });
+    }
 }

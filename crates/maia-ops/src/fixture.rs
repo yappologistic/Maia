@@ -30,6 +30,12 @@ use crate::undo::{Record, Stack};
 /// What a file has in it that the disk without case takes and then, when asked, did not keep, as
 /// a full server does.
 pub(crate) const REFUSED: &str = "refused";
+/// What a file begins with that such a disk gives only the first of, while it says that there is more.
+pub(crate) const BROKEN_OFF: &str = "broken off";
+/// What one begins with of which it says that all of it is a hole.
+pub(crate) const NO_HOLE: &str = "no hole";
+/// The name of a folder that takes "a" and "A" for two on such a disk.
+pub(crate) const TELLS_CASE: &str = "tells case";
 
 pub(crate) struct Fixture {
     root: PathBuf,
@@ -80,6 +86,21 @@ impl Fixture {
     /// cannot be mounted.
     pub(crate) fn caseless(name: &str) -> Option<(Self, PathBuf)> {
         Self::with_disk(name, Disk::caseless)
+    }
+
+    /// One that is on such a disk itself, with its `far` as ever.
+    pub(crate) fn on_caseless(name: &str) -> Option<Self> {
+        let (mut f, at) = Self::caseless(name)?;
+        let disks: Vec<PathBuf> = f.far.iter().chain([&at]).cloned().collect();
+        f.trash = Trash::at(&f.root.with_file_name("Trash"), &disks);
+        f.engine = Engine::new(f.trash.clone(), Tools::system(), Wake::none());
+        f.root = at;
+        Some(f)
+    }
+
+    /// Whether [`root`](Self::root) is that disk.
+    pub(crate) fn is_caseless(&self) -> bool {
+        self.disk.is_some()
     }
 
     /// The same with a disk whose clock goes in steps.

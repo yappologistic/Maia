@@ -5,7 +5,7 @@ use std::fs::Metadata;
 use std::io;
 use std::path::Path;
 
-use super::streams;
+use super::{streams, wide};
 
 const NAME: &str = "Zone.Identifier";
 /// It is a few lines, two addresses among them.
@@ -16,7 +16,8 @@ pub(crate) struct Mark(Vec<u8>);
 
 pub(crate) fn mark_of(file: &Path) -> io::Result<Option<Mark>> {
     // A link has streams of its own.
-    let file = file.canonicalize().unwrap_or_else(|_| file.into());
+    let file = wide::whole(file)?;
+    let file = file.canonicalize().unwrap_or(file);
     Ok(streams::read(&file, NAME, LONGEST)?.map(Mark))
 }
 

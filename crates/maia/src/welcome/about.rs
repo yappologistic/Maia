@@ -4,7 +4,7 @@ use maia_config::Command;
 use maia_ui::{Button, Dialog as Sheet, line, style, words};
 use rune::{Align, Cx, El, Tx};
 
-use super::drawn::mark;
+use super::parts::mark;
 use crate::app::App;
 use crate::dialog::Dialog;
 use crate::start::VERSION;

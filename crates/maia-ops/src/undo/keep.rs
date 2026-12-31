@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use maia_base::files::{Loaded, Stamp, load_json, turn, write_whole};
+use maia_base::files::{LARGEST_OWN, Loaded, Stamp, load_json, turn, write_whole};
 use maia_base::work::{lock, start};
 use maia_base::{Wake, paths, time};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,8 @@ const OLDEST: i64 = 30 * 86_400;
 /// The paths the changes kept may name together. Moving a whole tree shown flat names hundreds of
 /// thousands, and the file would take seconds to read back.
 const MOST_PATHS: usize = 100_000;
+/// How long the file may be. A longer one is not read to its end, and all of it would be lost.
+const MOST_BYTES: usize = LARGEST_OWN as usize - (1 << 20);
 /// How many changes are known as taken back. Windows look at the file whenever it is written, so
 /// none is ever far behind.
 const MOST_GONE: usize = 1_000;
@@ -42,13 +44,6 @@ struct Saved {
     gone: Vec<u64>,
 }
 
-#[derive(Serialize)]
-struct Written {
-    undo: Vec<serde_json::Value>,
-    redo: Vec<serde_json::Value>,
-    gone: Vec<u64>,
-}
-
 /// One change in it, and when it was made in seconds since 1970.
 #[derive(Serialize, Deserialize)]
 struct Line {
@@ -61,6 +56,9 @@ struct Line {
     /// Left out where it says nothing, and not known to every version.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     made: Made,
+    /// Likewise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Made,
 }
 
 type Lists = (VecDeque<Entry>, VecDeque<Entry>);
@@ -262,7 +260,7 @@ fn write(path: &Path, mine: Lists, gone: &[u64]) -> io::Result<(Stamp, HashSet<u
     };
     let undo = list(mine.0, there.undo);
     let redo = list(mine.1, there.redo);
-    write_whole(path, &encode(&undo, &redo, all_gone))?;
+    write_whole(path, &encode(&undo, &redo, &all_gone, MOST_BYTES))?;
     Ok((Stamp::of(path), news))
 }
 
@@ -293,40 +291,58 @@ fn among(
     all
 }
 
-/// The text of the file: the newest changes that fit. One that names a path which is not text
-/// cannot be written as JSON, and stays in this run.
-fn encode(undo: &VecDeque<Entry>, redo: &VecDeque<Entry>, gone: Vec<u64>) -> Vec<u8> {
+/// The text of the file, of `most` bytes at most: the newest changes that fit. One that names a path
+/// which is not text cannot be written as JSON, and stays in this run.
+pub(super) fn encode(
+    undo: &VecDeque<Entry>,
+    redo: &VecDeque<Entry>,
+    gone: &[u64],
+    most: usize,
+) -> Vec<u8> {
     let oldest = time::now() - OLDEST;
-    let mut room = MOST_PATHS;
+    let gone = serde_json::to_string(gone).unwrap_or_else(|_| "[]".to_owned());
+    let mut paths = MOST_PATHS;
+    let mut used = gone.len() + r#"{"undo":[],"redo":[],"gone":}"#.len();
     let mut list = |entries: &VecDeque<Entry>| {
         let mut lines = Vec::new();
         for entry in entries.iter().rev().take(MOST) {
             let (change, at) = (&entry.change, time::seconds(entry.at));
-            let Some(left) = room.checked_sub(change.kind.paths()) else {
+            // Not how each was left as well: a change is not to be forgotten for that.
+            let Some(left) = paths.checked_sub(change.kind.paths()) else {
                 break;
             };
             if at < oldest {
                 break;
             }
-            room = left;
-            let line = Line {
+            let mut line = Line {
                 id: Some(entry.id),
                 at,
                 label: change.label.clone(),
                 kind: change.kind.clone(),
                 made: entry.made.clone(),
+                left: change.left.clone(),
             };
-            lines.extend(serde_json::to_value(line));
+            let mut text = serde_json::to_string(&line).unwrap_or_default();
+            // How each was left leaves half of what is free to older ones.
+            if text.len() > most.saturating_sub(used) / 2 && !line.left.is_empty() {
+                line.left.clear();
+                text = serde_json::to_string(&line).unwrap_or_default();
+            }
+            if text.is_empty() {
+                continue;
+            }
+            // Undo of an older one could take what this one brought for what that one was about.
+            if used + text.len() >= most {
+                break;
+            }
+            (paths, used) = (left, used + text.len() + 1);
+            lines.push(text);
         }
         lines.reverse();
-        lines
+        lines.join(",")
     };
-    let written = Written {
-        undo: list(undo),
-        redo: list(redo),
-        gone,
-    };
-    serde_json::to_vec(&written).unwrap_or_default()
+    let (undo, redo) = (list(undo), list(redo));
+    format!(r#"{{"undo":[{undo}],"redo":[{redo}],"gone":{gone}}}"#).into_bytes()
 }
 
 /// The change that the file has as `value`; `None` when it cannot be understood.
@@ -343,6 +359,7 @@ fn entry(value: serde_json::Value) -> Option<Entry> {
     let change = Change {
         label: line.label,
         kind: line.kind,
+        left: line.left,
     };
     // The file has whole seconds, and what the change put in the trash went there within the last
     // of them.
@@ -394,7 +411,13 @@ fn alive(kind: &Kind, undo: bool, trash: &Index) -> bool {
             let mut now = pairs.iter().map(|(from, to)| if undo { to } else { from });
             now.any(here)
         }
-        Kind::Created(paths) | Kind::Copied(paths, _) => made(paths, undo),
+        Kind::Merged(pairs, _, folders) => {
+            let mut now = pairs.iter().map(|(from, to)| if undo { to } else { from });
+            now.any(here) || folders.iter().any(|(path, _)| here(path) != undo)
+        }
+        Kind::Created(paths) | Kind::Copied(paths, _) | Kind::Restored(paths, ..) => {
+            made(paths, undo)
+        }
         Kind::Synced(paths, _, removed) => made(paths, undo) || made(removed, !undo),
         Kind::Trashed(paths) => made(paths, !undo),
         Kind::Replaced(paths) => paths.iter().any(|path| here(path) && trash.has(path)),

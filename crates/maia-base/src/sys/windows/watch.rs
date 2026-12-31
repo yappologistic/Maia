@@ -243,7 +243,7 @@ fn open(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .access_mode(FILE_LIST_DIRECTORY.0)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED).0)
-        .open(path)
+        .open(wide::whole(path)?)
 }
 
 impl Shared {

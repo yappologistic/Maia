@@ -52,3 +52,6 @@ pub use job::{
 pub use measure::{Size, size_of};
 pub use transfer::Transfer;
 pub use trash::{Item, NoTrash, Trash};
+
+#[cfg(test)]
+mod tests;

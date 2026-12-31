@@ -150,6 +150,9 @@ pub(crate) fn keys_at_end(look: &Look, keys: &[String]) -> El {
     line(keys.join(TOGETHER), style::META, look.colors.quiet).a11y_hidden()
 }
 
+/// How much of its colour is in the ground of a badge.
+const TINT: f32 = 0.13;
+
 /// A few letters or a number on a ground of its own.
 pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
     rune::row()
@@ -157,11 +160,11 @@ pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
         .px(6.0)
         .center()
         .radius(look.corner(9.0))
-        .fill(ink.alpha(0.13))
+        .fill(ink.alpha(TINT))
         .child(
             rune::text(words.into())
                 .font(style::SMALL)
-                .color(ink)
+                .color(look.colors.on_own_tint(ink, TINT))
                 .nowrap(),
         )
 }

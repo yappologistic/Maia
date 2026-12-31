@@ -48,7 +48,7 @@ impl Reader {
         let when = format!(
             "{} \u{b7} {}",
             people::ago(told.time, now),
-            time::format(told.time, "%-d %b %Y %H:%M")
+            time::format(told.time, "%-d %b %Y, %H:%M")
         );
         let who = (told.email.as_str(), told.author.as_str());
         let faces = &app.git.faces;

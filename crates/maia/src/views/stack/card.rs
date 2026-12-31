@@ -89,8 +89,8 @@ impl Card<'_> {
                 }
             })
             .on_press(move |app: &mut App, tx: &mut Tx| app.card_pressed(panel, Some(id), tx))
-            .on_middle_press(move |app: &mut App, tx: &mut Tx| app.item_middle(panel, id, tx))
             .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.item_menu(panel, id, tx));
+        let card = crate::pointer::opens_aside(card, panel, id);
         let card = crate::files::carries(tab.cards.moves(id, card), panel, id);
         crate::files::lands_on_item(app, tab, id, item, card)
     }

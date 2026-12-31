@@ -19,9 +19,11 @@ use super::{Work, name_of, small};
 use crate::administrator::Errand;
 use crate::convert::{self, Conversion};
 use crate::picture;
+use crate::place::Place;
+use crate::renew::Version;
 use crate::transfer::{self, Transfer};
 use crate::trash::Item;
-use crate::undo::{self, Change, Kind, Record, Undoing};
+use crate::undo::{self, Change, Kind, Made, Record, Undoing};
 use crate::{archive, music, permissions, rename};
 
 /// Something that changes files.
@@ -271,9 +273,10 @@ impl Task {
             }
             Self::ChangeArchive { archive, .. } => disks_of([archive.as_path()]),
             Self::Undo(undoing) => match &undoing.change.kind {
-                Kind::Move(pairs) | Kind::MovedOver(pairs, _) | Kind::Sorted(pairs, _) => {
-                    far(pairs, !undoing.again)
-                }
+                Kind::Move(pairs)
+                | Kind::MovedOver(pairs, _)
+                | Kind::Merged(pairs, ..)
+                | Kind::Sorted(pairs, _) => far(pairs, !undoing.again),
                 _ => Vec::new(),
             },
             _ => Vec::new(),
@@ -383,6 +386,7 @@ impl Task {
     fn undone(&self, work: &Work<'_>, undoing: &Undoing) -> Outcome {
         let done = undo::run(work, undoing).map(|kind| Change {
             label: undoing.change.label.clone(),
+            left: left(&kind, !undoing.again),
             kind,
         });
         let mut outcome = self.outcome(&lock(&work.state.ledger));
@@ -404,7 +408,8 @@ impl Task {
             }
             changed.came(to);
         }
-        for path in &ledger.gone {
+        let emptied = ledger.emptied.iter().map(|(path, _)| path);
+        for path in ledger.gone.iter().chain(emptied) {
             changed.went(path);
         }
         let came = ledger.restored.iter().chain(&ledger.left_both);
@@ -421,6 +426,11 @@ impl Task {
         let change = self.kind(ledger).filter(|kind| kind.count() > 0);
         let change = change.map(|kind| Change {
             label: self.label().change(),
+            left: if ledger.left.is_empty() {
+                left(&kind, false)
+            } else {
+                ledger.left.clone()
+            },
             kind,
         });
         let renewed = &ledger.renewed;
@@ -455,6 +465,9 @@ impl Task {
         Some(match self {
             Self::Copy(_) | Self::PutBack { .. } if over => Kind::Copied(made(), replaced()),
             Self::Picture(edit) if edit.is_in_place() => Kind::Replaced(replaced()),
+            Self::Restore(_) | Self::RestoreOver(_) if !ledger.folders.is_empty() => {
+                Kind::Restored(ledger.restored.clone(), replaced(), ledger.folders.clone())
+            }
             Self::Restore(_) => Kind::Created(ledger.restored.clone()),
             Self::RestoreOver(_) => Kind::Copied(ledger.restored.clone(), replaced()),
             Self::Copy(_)
@@ -468,6 +481,9 @@ impl Task {
             | Self::Picture(_)
             | Self::Convert(_) => Kind::Created(made()),
             Self::ChangeArchive { .. } | Self::MusicTags { .. } => Kind::Replaced(replaced()),
+            Self::Move(_) if !ledger.emptied.is_empty() => {
+                Kind::Merged(pairs(), replaced(), ledger.emptied.clone())
+            }
             Self::Move(_) if over => Kind::MovedOver(pairs(), replaced()),
             Self::Move(_) => Kind::Move(pairs()),
             Self::Rename(_) => Kind::Rename(pairs()),
@@ -481,6 +497,24 @@ impl Task {
             }
         })
     }
+}
+
+/// How what goes to the trash when `kind` is taken back, or done `again`, is now; a link itself.
+fn left(kind: &Kind, again: bool) -> Made {
+    let mut last: Option<Place> = None;
+    let mut left = Made::new();
+    for path in kind.thrown(again) {
+        let place = match &last {
+            Some(last) => last.near(path),
+            None => Place::new(path),
+        };
+        let Ok(place) = place else { continue };
+        if let Ok(about) = place.look() {
+            left.push((path.clone(), Version::from(&about)));
+        }
+        last = Some(place);
+    }
+    left
 }
 
 /// Where all that went by `pairs`, one after the other, is in the end: a folder that got another

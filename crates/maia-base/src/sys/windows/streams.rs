@@ -10,6 +10,10 @@ use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES,
 };
 
+use super::wide;
+
+/// Its path. `file` is whole, or the stream would be that of another file where its name ends in a
+/// dot.
 fn stream(file: &Path, name: &str) -> PathBuf {
     let mut stream = OsString::from(file);
     stream.push(":");
@@ -32,7 +36,7 @@ pub fn read(file: &Path, name: &str, most: u64) -> io::Result<Option<Vec<u8>>> {
     if file.file_name().is_none() {
         return Ok(None);
     }
-    let stream = match File::open(stream(file, name)) {
+    let stream = match File::open(stream(&wide::whole(file)?, name)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound || has_none(&error) => {
             return Ok(None);
         }
@@ -49,6 +53,7 @@ pub fn write(file: &Path, name: &str, content: &[u8]) -> io::Result<bool> {
     if file.file_name().is_none() {
         return Ok(false);
     }
+    let file = &wide::whole(file)?;
     // Held open, so that the stream is not taken for a new file should this one go meanwhile.
     let mut options = OpenOptions::new();
     let options = options

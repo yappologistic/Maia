@@ -20,10 +20,9 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::palette::{Rank, Typed};
 use keys::KeyEditor;
-use table::{ALL, Deed, Opt, Own, listed};
+use table::{Deed, Opt, Own, listed};
 
-pub use table::Part;
-pub use themes::small as sample;
+pub use table::{ALL, Part};
 
 /// Wakes it to take what was typed for an option.
 const WAKE: WakeKey = WakeKey::new(34);
@@ -90,7 +89,6 @@ impl Options {
     }
 
     /// The same with `text` typed.
-    #[cfg(any(test, feature = "pictures"))]
     pub fn finding(app: &App, text: &str) -> Self {
         let mut it = Self::new(app, Part::Look);
         it.find = TextEdit::new(text);
