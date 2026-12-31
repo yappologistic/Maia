@@ -1,8 +1,12 @@
 //! What only the system here does for a copy: files that share their bytes.
 
-use std::fs::File;
+use std::fs::{File, FileTimes};
 use std::io;
+use std::os::fd::BorrowedFd;
+use std::os::macos::fs::FileTimesExt;
+use std::time::SystemTime;
 
+use maia_base::folder::About;
 use rustix::fs::{CloneFlags, fclonefileat, fstat};
 use rustix::io::Errno;
 
@@ -42,6 +46,17 @@ pub(crate) fn can_have_holes(file: &File) -> bool {
     fstat(file).is_ok_and(|about| about.st_flags & SQUEEZED == 0)
 }
 
+/// Gives a copy the day on which the original was made, as the Finder does: of a photo that is when
+/// it was taken. It comes after the other dates, for one that is older takes this one along.
+pub(crate) fn made_when(copy: BorrowedFd<'_>, about: &About) {
+    // A disk that keeps no such day gives the first one there is.
+    let made = about.created.filter(|&made| made > SystemTime::UNIX_EPOCH);
+    if let (Some(made), Ok(copy)) = (made, copy.try_clone_to_owned()) {
+        // Another disk may have no room for it, as for the other dates.
+        let _ = File::from(copy).set_times(FileTimes::new().set_created(made));
+    }
+}
+
 /// There is no copying inside the kernel but the sharing above.
 pub(crate) fn range(_: &File, _: &File, _: u64, _: usize) -> rustix::io::Result<usize> {
     Err(Errno::NOSYS)
@@ -49,11 +64,13 @@ pub(crate) fn range(_: &File, _: &File, _: u64, _: usize) -> rustix::io::Result<
 
 #[cfg(test)]
 mod tests {
-    use maia_base::folder::About;
+    use std::fs;
+    use std::time::Duration;
+
     use maia_base::tool::Tools;
 
     use super::*;
-    use crate::copy::tests::state;
+    use crate::copy::tests::{copy_one, state};
     use crate::copy::{Copier, Piece, Purpose};
     use crate::fixture::Fixture;
     use crate::job::Task;
@@ -110,6 +127,39 @@ mod tests {
             };
             copier.copy(&piece).unwrap();
             assert!(f.read(&name) == text, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_copy_was_made_when_the_original_was() {
+        let f = Fixture::new("made-when");
+        let (photo, album) = (f.write("album/photo.jpg", "x"), f.path("album"));
+        let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        // One is older than its last change, the other came from elsewhere with an older one.
+        for (path, made, changed) in [
+            (&photo, 1_000_000_000, 1_100_000_000),
+            (&album, 1_200_000_000, 1_100_000_000),
+        ] {
+            let times = FileTimes::new().set_modified(at(changed));
+            let file = File::open(path).unwrap();
+            file.set_times(times).unwrap();
+            file.set_times(FileTimes::new().set_created(at(made)))
+                .unwrap();
+        }
+        let days = |path: &std::path::Path| {
+            let about = fs::metadata(path).unwrap();
+            (about.created().unwrap(), about.modified().unwrap())
+        };
+        copy_one(&f, "album", "same disk", Purpose::Copy).unwrap();
+        let mut copies = vec![f.path("same disk")];
+        if let Some(far) = f.other_disk() {
+            let transfer = Transfer::new(vec![album.clone()], far.clone());
+            assert!(f.run(Task::Copy(transfer)).is_ok());
+            copies.push(far.join("album"));
+        }
+        for copy in copies {
+            assert_eq!(days(&copy), days(&album), "{}", copy.display());
+            assert_eq!(days(&copy.join("photo.jpg")), days(&photo));
         }
     }
 }

@@ -110,7 +110,7 @@ impl Folder {
     }
 
     /// Whether a new file under `name` is told from the one before it by its number and the day it
-    /// was made. No system here has one take over that day from another.
+    /// was made. No system here gives one the day of another by itself.
     pub fn tells_apart(&self, _: &OsStr) -> bool {
         true
     }
