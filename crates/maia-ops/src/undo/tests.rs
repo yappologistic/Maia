@@ -991,8 +991,12 @@ fn the_file_of_the_lists_is_never_longer_than_what_is_read() {
     let whole = encode(&undo, &redo, &[], usize::MAX).len();
     assert_eq!(kept(whole * 3), (all.into(), all.into()));
     let but_large = "oldest older newest undone".to_owned();
-    assert_eq!(kept(whole), (all.into(), but_large.clone()));
-    assert_eq!(kept(whole / 4), (but_large.clone(), but_large));
+    assert_eq!(kept(whole), (all.into(), but_large));
+    // A large one that leaves room enough costs the older ones nothing.
+    assert_eq!(kept(whole * 19 / 10), (all.into(), all.into()));
+    // Undo of one before the gap could take the wrong files.
+    let after_large = "newest undone".to_owned();
+    assert_eq!(kept(whole / 4), (after_large.clone(), after_large));
     for most in (300..whole).step_by(997) {
         kept(most);
     }
@@ -1456,4 +1460,97 @@ fn folders_of_two_disks_that_became_one_are_two_again() {
         let outcome = f.redo(&mut stack);
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
+}
+
+/// Moves `sources` into the folder of the fixture, each with its answer, and takes that back and
+/// does it again.
+fn all_up(f: &Fixture, sources: &[(PathBuf, Conflict)]) {
+    let paths = sources.iter().map(|(path, _)| path.clone()).collect();
+    let mut up = Transfer::new(paths, f.root());
+    up.decided = sources.iter().cloned().collect();
+    goes_both_ways(f, Task::Move(up));
+}
+
+#[test]
+fn two_folders_that_differ_only_in_case_are_two() {
+    let f = Fixture::new("two-by-case");
+    f.write("trip", "a file");
+    if f.path("Trip").exists() {
+        return;
+    }
+    for name in ["Trip/trip", "Trip/Trip", "Trip/z"] {
+        f.write(name, name);
+    }
+    let sources = ["Trip/trip", "Trip/Trip"].map(|name| (f.path(name), Conflict::Replace));
+    all_up(&f, &sources);
+}
+
+#[test]
+fn what_came_under_another_spelling_is_not_replaced() {
+    let Some((f, disk)) = without_case("came-otherwise") else {
+        return;
+    };
+    for name in ["trip/old.txt", "x/Trip/f.txt", "y/trip/f.txt"] {
+        write(&disk.join(name), name);
+    }
+    let before = told_without_case(&disk);
+    let sources = vec![disk.join("x/Trip"), disk.join("y/trip")];
+    let mut both = Transfer::new(sources, &disk);
+    both.decided = [
+        (disk.join("x/Trip"), Conflict::Replace),
+        (disk.join("y/trip"), Conflict::Merge),
+    ]
+    .into();
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    let after = told_without_case(&disk);
+    assert_eq!(read(&disk.join("trip/f.txt")), "x/Trip/f.txt");
+    assert_eq!(read(&disk.join("trip/f (1).txt")), "y/trip/f.txt");
+    for _ in 0..2 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(told_without_case(&disk), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(told_without_case(&disk), after);
+    }
+}
+
+#[test]
+fn a_replaced_folder_is_back_before_the_empty_one_that_was_in_it() {
+    let f = Fixture::new("empty-in-replaced");
+    f.write("photos/a.jpg", "a");
+    f.folder("photos/photos");
+    f.write("new/photos/b.jpg", "b");
+    let sources = [
+        (f.path("photos/photos"), Conflict::Merge),
+        (f.path("new/photos"), Conflict::Replace),
+    ];
+    all_up(&f, &sources);
+}
+
+#[test]
+fn a_folder_that_came_and_then_became_one_with_another_leaves_the_place() {
+    let f = Fixture::new("came-and-merged");
+    f.write("c/c", "a file");
+    f.write("new/c/c/c", "far down");
+    let sources = [
+        (f.path("new/c"), Conflict::Merge),
+        (f.path("c/c"), Conflict::Merge),
+    ];
+    all_up(&f, &sources);
+}
+
+#[test]
+fn an_empty_folder_moves_again_though_a_later_one_became_one_with_another() {
+    let f = Fixture::new("empty-moves");
+    f.folder("z/m/k");
+    f.folder("m/k");
+    f.write("new/z/m/k/f.txt", "f");
+    let sources = [
+        (f.path("z/m/k"), Conflict::KeepBoth),
+        (f.path("new/z"), Conflict::Merge),
+        (f.path("z/m"), Conflict::Merge),
+    ];
+    all_up(&f, &sources);
 }

@@ -323,13 +323,17 @@ pub(super) fn encode(
                 left: change.left.clone(),
             };
             let mut text = serde_json::to_string(&line).unwrap_or_default();
-            // How each was left takes more than half of it, and leaves the other half to older ones.
-            if used + text.len() > most / 2 && !line.left.is_empty() {
+            // How each was left leaves half of what is free to older ones.
+            if text.len() > most.saturating_sub(used) / 2 && !line.left.is_empty() {
                 line.left.clear();
                 text = serde_json::to_string(&line).unwrap_or_default();
             }
-            if text.is_empty() || used + text.len() >= most {
+            if text.is_empty() {
                 continue;
+            }
+            // Undo of an older one could take what this one brought for what that one was about.
+            if used + text.len() >= most {
+                break;
             }
             (paths, used) = (left, used + text.len() + 1);
             lines.push(text);

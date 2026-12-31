@@ -17,7 +17,7 @@ use super::{Emptied, Kind, Pairs, Undoing};
 use crate::job::{Work, is_folder, throw_away};
 use crate::landing;
 use crate::permissions::{self, Permitted, numbers};
-use crate::place::{Place, folded_path, is_inside};
+use crate::place::{Place, folded_path, has_no_case, is_inside};
 use crate::rename;
 use crate::renew::Version;
 use crate::transfer::{Mover, Target, make_folders, take_empty};
@@ -76,9 +76,19 @@ impl Hand<'_> {
                     ..Parting::default()
                 };
                 let (back, mut there) = self.place_back(pairs, replaced, &mut parting);
+                // A folder that an empty one was in has to be there before that.
+                let above: HashSet<&Path> = (folders.iter())
+                    .flat_map(|(path, _)| path.ancestors().skip(1))
+                    .collect();
+                let mut late = without(replaced, &there);
+                let is_first = |path: &mut PathBuf| {
+                    above.contains(path.as_path()) && path.symlink_metadata().is_err()
+                };
+                let first: Vec<PathBuf> = late.extract_if(.., is_first).collect();
+                there.extend(self.bring_back(&first));
                 let mut parted = self.part(&folders, parting);
                 parted.extend(own);
-                there.extend(self.bring_back(&without(replaced, &there)));
+                there.extend(self.bring_back(&late));
                 Kind::Merged(back, there, parted)
             }
             Kind::Sorted(pairs, folders) => {
@@ -575,8 +585,10 @@ fn as_if_before(pairs: &Pairs, replaced: &HashSet<&PathBuf>) -> Pairs {
         if replaced.contains(to) {
             let place = folded_path(to);
             let is_below = |from: &Path| {
-                let from = folded_path(from);
-                from != place && from.starts_with(&place)
+                let path = folded_path(from);
+                path != place
+                    && path.starts_with(&place)
+                    && (from.starts_with(to) || has_no_case(to))
             };
             if is_below(from) {
                 together = later.iter().take_while(|(from, _)| is_below(from)).count();
