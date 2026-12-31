@@ -47,7 +47,7 @@ pub enum Files {
 
 /// `paths` in every form that others read.
 pub fn offer(paths: &[PathBuf], cut: bool) -> ClipboardOffer {
-    let list: Vec<String> = paths.iter().map(|path| uri::from_path(path)).collect();
+    let list = addresses(paths);
     let text: Vec<String> = paths
         .iter()
         .map(|path| path.display().to_string())
@@ -57,6 +57,10 @@ pub fn offer(paths: &[PathBuf], cut: bool) -> ClipboardOffer {
         .mime(GNOME, gnome(&list, cut).into_bytes())
         .mime(LIST, (list.join("\r\n") + "\r\n").into_bytes())
         .mime(KDE_CUT, if cut { b"1".to_vec() } else { b"0".to_vec() })
+}
+
+fn addresses(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|path| uri::from_path(path)).collect()
 }
 
 fn gnome(list: &[String], cut: bool) -> String {
@@ -72,6 +76,10 @@ fn read_gnome(text: &str) -> Option<Files> {
         _ => return None,
     };
     let paths = files(lines);
+    some(paths, cut)
+}
+
+fn some(paths: Vec<PathBuf>, cut: bool) -> Option<Files> {
     (!paths.is_empty()).then_some(Files::Some { paths, cut })
 }
 
@@ -100,9 +108,17 @@ type Found = Rc<dyn Fn(&mut App, Files)>;
 fn next(tx: &mut Tx, mut forms: Vec<&'static str>, found: Found) {
     let Some(form) = forms.pop() else { return };
     tx.read_clipboard_format(form, move |app: &mut App, bytes: Option<Vec<u8>>, tx| {
-        let read = bytes
-            .filter(|bytes| !bytes.is_empty())
-            .and_then(|bytes| take(form, bytes));
+        let bytes = bytes.filter(|bytes| !bytes.is_empty());
+        let read = bytes.and_then(|bytes| {
+            // What was copied in this window needs no address: that of a share of Windows is not
+            // followed, as it may come from anybody.
+            let is_it = |paths: &[PathBuf], cut| gnome(&addresses(paths), cut).as_bytes() == bytes;
+            let here = (form == GNOME).then(|| app.copied_here(is_it)).flatten();
+            match here {
+                Some((paths, cut)) => some(paths, cut),
+                None => take(form, &bytes),
+            }
+        });
         match read {
             Some(files) => found(app, files),
             None if forms.is_empty() => found(app, Files::None),
@@ -111,16 +127,13 @@ fn next(tx: &mut Tx, mut forms: Vec<&'static str>, found: Found) {
     });
 }
 
-fn take(form: &str, bytes: Vec<u8>) -> Option<Files> {
+fn take(form: &str, bytes: &[u8]) -> Option<Files> {
     match form {
-        GNOME => read_gnome(&String::from_utf8_lossy(&bytes)),
-        LIST => {
-            let paths = files(String::from_utf8_lossy(&bytes).lines());
-            (!paths.is_empty()).then_some(Files::Some { paths, cut: false })
-        }
+        GNOME => read_gnome(&String::from_utf8_lossy(bytes)),
+        LIST => some(files(String::from_utf8_lossy(bytes).lines()), false),
         _ => Some(Files::Bytes {
             kind: form.to_owned(),
-            bytes,
+            bytes: bytes.to_owned(),
         }),
     }
 }
@@ -150,11 +163,11 @@ mod tests {
             "# from a browser\r\n{}\r\nhttps://example.com/b\r\n",
             uri::from_path(&a)
         );
-        let Some(Files::Some { paths, cut }) = take(LIST, list.into_bytes()) else {
+        let Some(Files::Some { paths, cut }) = take(LIST, list.as_bytes()) else {
             panic!("no files")
         };
         assert!(!cut);
         assert_eq!(paths, [a]);
-        assert!(take(LIST, b"https://example.com/".to_vec()).is_none());
+        assert!(take(LIST, b"https://example.com/").is_none());
     }
 }

@@ -413,3 +413,26 @@ fn a_folder_that_is_copied_and_pasted_at_once_stands_twice() {
     stage.run(Command::Paste);
     stage.comes_to("one in the other", |stage| stage.is("to/in/b.txt"));
 }
+
+/// A share of Windows has the name of another computer in its address, and such an address is not
+/// followed when it comes from elsewhere. What stands for one here is a path that is no whole one.
+#[test]
+fn what_was_copied_here_is_pasted_whatever_its_address() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let far = vec![PathBuf::from("nas/photos/a.jpg")];
+    let address = maia_base::uri::from_path(&far[0]);
+    assert_eq!(maia_base::uri::to_path(&address), None);
+    stage.app().note_copied(&far, false);
+    stage.board.set_offer(crate::clipboard::offer(&far, false));
+    stage.run(Command::Paste);
+    // It was looked for, and no text file was made of its path.
+    stage.sees("a.jpg");
+    let there = std::fs::read_dir(stage.path("")).unwrap();
+    assert_eq!(there.count(), 1);
+    // Copied by somebody else, it is not even looked for.
+    let mut stage = Stage::new(&["a.txt"]);
+    let of_others = rune::ClipboardOffer::new().mime("text/uri-list", address);
+    stage.board.set_offer(of_others);
+    stage.run(Command::Paste);
+    stage.sees("There is nothing to paste");
+}
