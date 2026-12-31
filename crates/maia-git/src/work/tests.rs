@@ -341,3 +341,15 @@ fn a_new_file_says_nothing_of_line_ends_that_git_converts() {
     let diff = diff_of(&at, "new.txt", List::Unstaged).diff;
     assert_eq!(diff.text(0), "one\u{240d}");
 }
+
+#[test]
+fn an_answer_that_came_to_harm_brings_nothing_down() {
+    let told = b"# branch.oid 0123\0# branch.head main\x001 MM N... 100644 100644 100644 1 2 a b\0\
+                 2 R. N... 100644 100644 100644 1 2 R100 new\0old\0? fresh\0\
+                 u UU N... 100644 100644 100644 100644 1 2 3 both\0";
+    maia_testkit::cases(300, |dice| {
+        let work = Work::parse(&dice.damaged(told));
+        assert!(work.in_conflict() <= work.unstaged.len());
+        work.summary();
+    });
+}

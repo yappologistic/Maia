@@ -157,6 +157,7 @@ mod tests {
     use super::*;
     use crate::paths;
     use crate::testing::Fixture;
+    use maia_testkit::cases;
 
     #[test]
     fn every_line_has_its_commit() {
@@ -222,5 +223,21 @@ mod tests {
         assert!(parse(format!("{hash} 1 0\n").as_bytes()).is_none());
         assert!(parse(format!("{hash}\n").as_bytes()).is_none());
         assert_eq!(parse(b"author x\nnonsense\n\n"), Some(Blame::default()));
+    }
+
+    #[test]
+    fn an_answer_that_came_to_harm_brings_nothing_down() {
+        let at = Fixture::new();
+        at.commit("a.txt", "one\ntwo\nthree\n", "First");
+        at.commit("a.txt", "one\nTWO\nthree\n", "Second");
+        let out = at.git(&["blame", "--incremental", "a.txt"]);
+        let more = at.git(&["blame", "--porcelain", "a.txt"]);
+        cases(300, |dice| {
+            let told = if dice.once_in(2) { &out } else { &more };
+            if let Some(blame) = parse(&dice.damaged(told.as_bytes())) {
+                // Every line that is counted has its commit.
+                assert!((0..blame.len()).all(|line| blame.line(line).is_some()));
+            }
+        });
     }
 }

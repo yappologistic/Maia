@@ -585,3 +585,33 @@ fn an_application_on_the_bus_is_asked_there() {
     asked.unwrap().join().unwrap();
     assert!(calls(&programs).is_empty(), "and not started a second time");
 }
+
+#[test]
+fn an_entry_that_came_to_harm_runs_nothing_it_does_not_name() {
+    let session = Session {
+        languages: vec!["de".into()],
+        ..Session::bare()
+    };
+    let entry = "[Desktop Entry]\nType=Application\nName=Zed\nName[de]=Zett\nIcon=z\n\
+                 Exec=\"/opt/a b/zed\" --x=%f %U %i %c %k %% %% \\\\ '\nMimeType=text/plain;a/b;\n\
+                 Terminal=false\nOnlyShowIn=KDE;\nPath=/tmp\n";
+    let files = ["/tmp/a b", "/tmp/-rf", "/tmp/%f"].map(|file| Target::File(file.into()));
+    maia_testkit::cases(400, |dice| {
+        let text = String::from_utf8_lossy(&dice.damaged(entry.as_bytes())).into_owned();
+        let Some(Entry::Application(application)) = Entry::parse(&text, "z.desktop", &session)
+        else {
+            return;
+        };
+        for count in [0, 1, 3] {
+            for command in commands(&application, &files[..count]) {
+                // The program is what the entry says, never one of the files.
+                let program = command.first().unwrap().to_string_lossy().into_owned();
+                let has_code = application.exec.trim_start().starts_with(['%', '"']);
+                assert!(
+                    has_code || !program.starts_with("/tmp/"),
+                    "{text:?} runs {program:?}"
+                );
+            }
+        }
+    });
+}

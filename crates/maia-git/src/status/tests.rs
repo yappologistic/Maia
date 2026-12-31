@@ -286,3 +286,17 @@ fn letters_in_pieces_have_marks_too() {
     at.git(&["add", "-A"]);
     assert_eq!(read_at(&at).mark(&path), Some(Mark::Staged));
 }
+
+#[test]
+fn an_answer_that_came_to_harm_brings_nothing_down() {
+    let at = Fixture::new();
+    let repository = at.repository();
+    let told = b"## main...origin/main [ahead 3, behind 1]\0 M a.txt\0R  new\0old\0?? sub/\0\
+                 UU sub/both\0!! target/\0A  sub/inner/x\0";
+    maia_testkit::cases(300, |dice| {
+        let status = Status::parse(repository.clone(), dice.damaged(told));
+        for name in ["a.txt", "sub", "sub/inner", "target/x", "gone", ""] {
+            status.mark(&at.root().join(name));
+        }
+    });
+}
