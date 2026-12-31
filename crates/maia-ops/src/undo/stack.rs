@@ -112,20 +112,16 @@ impl Stack {
             }
             Record::Renewed(Some(change), made) => {
                 let entry = entry(change);
+                let new: HashSet<&PathBuf> = match &entry.change.kind {
+                    Kind::Replaced(paths) => paths.iter().collect(),
+                    _ => HashSet::new(),
+                };
+                let is_new = |(path, _): &(PathBuf, Version)| new.contains(path);
+                let (made, carried) = made.into_iter().partition(is_new);
+                self.carry_on(carried);
                 self.add_new(Entry { made, ..entry });
             }
-            Record::Renewed(None, made) => {
-                if let Some(newest) = self.undo.back_mut() {
-                    // Not what another window knows of it any more.
-                    let old = std::mem::replace(&mut newest.id, fresh_id());
-                    self.gone.push(old);
-                    newest.made = made;
-                    let newer = self.under_way.iter_mut().flat_map(|it| &mut it.newer);
-                    newer
-                        .filter(|id| **id == old)
-                        .for_each(|id| *id = newest.id);
-                }
-            }
+            Record::Renewed(None, made) => self.carry_on(made),
             Record::Untried => {
                 if let Some(was) = self.under_way.take() {
                     // Other windows know the old number as one that is gone.
@@ -147,6 +143,26 @@ impl Stack {
                 }
             }
         }
+    }
+
+    /// Files that the last change of them made were made anew from that: it is what goes back to
+    /// what they were at first, and has to know them as they are now.
+    fn carry_on(&mut self, made: Made) {
+        let paths: HashSet<&PathBuf> = made.iter().map(|(path, _)| path).collect();
+        let is_theirs = |entry: &&mut Entry| match &entry.change.kind {
+            Kind::Replaced(all) => all.iter().any(|path| paths.contains(path)),
+            _ => false,
+        };
+        let Some(entry) = self.undo.iter_mut().rev().find(is_theirs) else {
+            return;
+        };
+        // Not what another window knows of it any more.
+        let old = std::mem::replace(&mut entry.id, fresh_id());
+        self.gone.push(old);
+        entry.made.retain(|(path, _)| !paths.contains(path));
+        entry.made.extend(made);
+        let newer = self.under_way.iter_mut().flat_map(|it| &mut it.newer);
+        newer.filter(|id| **id == old).for_each(|id| *id = entry.id);
     }
 
     /// Adds something that was done now, after which nothing can be done again.
