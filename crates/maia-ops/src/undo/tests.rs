@@ -1130,3 +1130,27 @@ fn a_folder_that_tidying_made_makes_way_for_a_file_of_another_spelling() {
         assert_eq!(told_without_case(&disk), after);
     }
 }
+
+#[test]
+fn what_went_into_a_folder_that_was_replaced_then_comes_out_of_it_again() {
+    let f = Fixture::new("into-the-replaced");
+    for name in ["box/A/note", "A/note", "A/keep", "other/A"] {
+        f.write(name, name);
+    }
+    let sources = vec![f.path("box/A"), f.path("other/A")];
+    let mut task = Transfer::new(sources, f.root());
+    task.otherwise = Conflict::Replace;
+    task.decided.insert(f.path("box/A"), Conflict::Merge);
+    let before = f.tree();
+    let mut stack = Stack::default();
+    assert!(f.done(Task::Move(task), &mut stack).is_ok());
+    let after = f.tree();
+    for _ in 0..2 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), after);
+    }
+}
