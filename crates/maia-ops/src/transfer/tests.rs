@@ -1313,3 +1313,17 @@ fn what_a_disk_that_is_a_program_did_not_keep_stays_where_it_was() {
         assert_eq!(read(&disk.join("good.txt")), "good");
     }
 }
+
+#[test]
+fn what_is_named_twice_goes_once() {
+    let f = Fixture::new("twice");
+    let mut places = vec![f.folder("to")];
+    places.extend(f.other_disk().cloned());
+    for to in places {
+        let path = f.write("a.txt", "a");
+        let twice = Transfer::new(vec![path.clone(), path], &to);
+        let outcome = f.run(Task::Move(twice));
+        assert!(outcome.is_ok(), "{}", texts(&outcome));
+        assert_eq!(tree(&to), ["a.txt: a"]);
+    }
+}

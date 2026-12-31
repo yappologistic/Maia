@@ -115,12 +115,13 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
     };
     let mut mover = Mover::new(work);
     let mut along = Along::default();
+    let mut before = HashSet::new();
     for (index, source) in transfer.sources.iter().enumerate() {
         if work.state.stop() {
             break;
         }
-        // From another disk it is still there, until all has arrived.
-        if along.holds(source) {
+        // From another disk it is still there, until all has arrived. Named twice it goes once.
+        if along.holds(source) || !before.insert(source) {
             work.state.item_done();
             continue;
         }
