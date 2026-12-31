@@ -244,7 +244,8 @@ impl World {
                 // Known limit too: something in the place of a folder that comes from another disk.
                 // That is written down when it is there for good, which is after the other went, and
                 // Undo then says that the place is taken.
-                let real = into.canonicalize().unwrap();
+                let mut real = trash::real(&into.join("it"));
+                real.pop();
                 let is_far = |it: &Path| self.tops.get(1).is_some_and(|far| it.starts_with(far));
                 some.retain(|one| {
                     let replaced = |it: &PathBuf| {
