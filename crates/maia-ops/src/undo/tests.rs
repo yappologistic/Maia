@@ -991,8 +991,12 @@ fn the_file_of_the_lists_is_never_longer_than_what_is_read() {
     let whole = encode(&undo, &redo, &[], usize::MAX).len();
     assert_eq!(kept(whole * 3), (all.into(), all.into()));
     let but_large = "oldest older newest undone".to_owned();
-    assert_eq!(kept(whole), (all.into(), but_large.clone()));
-    assert_eq!(kept(whole / 4), (but_large.clone(), but_large));
+    assert_eq!(kept(whole), (all.into(), but_large));
+    // A large one that leaves room enough costs the older ones nothing.
+    assert_eq!(kept(whole * 19 / 10), (all.into(), all.into()));
+    // Undo of one before the gap could take the wrong files.
+    let after_large = "newest undone".to_owned();
+    assert_eq!(kept(whole / 4), (after_large.clone(), after_large));
     for most in (300..whole).step_by(997) {
         kept(most);
     }
