@@ -123,6 +123,18 @@ fn a_choice_opens_its_list_and_a_layout_can_be_the_start() {
     press(&mut stage, "option", "Layout: Desk");
     assert_eq!(stage.app().settings.startup, Startup::Layout("Desk".into()));
 
+    press(&mut stage, "combobox", "A first window shows: Layout: Desk");
+    press(&mut stage, "option", "A folder…");
+    let work = stage.path("Work");
+    stage.write(&format!("{}/", work.display()));
+    stage.press("enter");
+    stage.rest();
+    assert_eq!(stage.app().settings.startup, Startup::Custom(work.clone()));
+    press(&mut stage, "combobox", "A first window shows: Work");
+    assert!(stage.shows("Layout: Desk") && stage.shows("A folder…"));
+    press(&mut stage, "option", "The drives");
+    assert_eq!(stage.app().settings.startup, Startup::Computer);
+
     finding(&mut stage, "new tab shows");
     press(
         &mut stage,
@@ -130,7 +142,6 @@ fn a_choice_opens_its_list_and_a_layout_can_be_the_start() {
         "A new tab shows: The folder of this one",
     );
     press(&mut stage, "option", "A folder…");
-    let work = stage.path("Work");
     stage.write(&format!("{}/", work.display()));
     stage.press("enter");
     stage.rest();

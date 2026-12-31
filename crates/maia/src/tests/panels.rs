@@ -1,6 +1,6 @@
 //! Tabs between panels, more windows, and the view a folder keeps.
 
-use std::path::is_separator;
+use std::path::{Path, is_separator};
 
 use maia_config::Command;
 use maia_config::settings::Startup;
@@ -172,7 +172,7 @@ fn windows_are_opened_for_what_is_chosen() {
         std::fs::remove_file(&out).unwrap();
         text.trim().trim_end_matches(is_separator).to_owned()
     };
-    let of = |path: &std::path::Path| {
+    let of = |path: &Path| {
         format!("--window\n{}", path.display())
             .trim_end_matches(is_separator)
             .to_owned()
@@ -378,6 +378,41 @@ fn a_layout_brings_the_size_of_the_window_back() {
         App::open(around, &[])
     });
     assert_eq!(stage.app().placed.size(), narrow);
+}
+
+#[test]
+fn a_first_window_shows_the_place_that_was_chosen_for_it() {
+    // Whatever the last one did, and unless it is asked for a place.
+    let begun = |chosen: fn(&Path) -> Startup, asked: Option<&'static str>| {
+        let mut stage = Stage::with(
+            (1000.0, 700.0),
+            &["Work/", "Last/", "Asked/"],
+            |around, home| {
+                let mut first = App::open(around.clone(), &[]);
+                first.go(first.panels.active(), Moment::new(home.join("Last")));
+                first.settings.startup = chosen(&home);
+                first.keep_settings();
+                first.finish();
+                let asked: Vec<_> = asked.iter().map(|name| home.join(name)).collect();
+                App::open(around, &asked)
+            },
+        );
+        stage.rest();
+        assert_eq!(stage.app().panels.now().tabs().len(), 1);
+        let home = stage.path("");
+        let at = stage.app().tab().path.clone();
+        at.strip_prefix(&home).map_or(at.clone(), Path::to_path_buf)
+    };
+    let work = |home: &Path| Startup::Custom(home.join("Work"));
+    assert_eq!(begun(work, None), Path::new("Work"));
+    assert_eq!(begun(work, Some("Asked")), Path::new("Asked"));
+    let drives = begun(|_| Startup::Computer, None);
+    assert_eq!(drives, Path::new(crate::place::COMPUTER));
+    let last = begun(|_| Startup::LastSession, None);
+    assert_eq!(last, Path::new("Last"));
+    // For one that is gone, the nearest that is there.
+    let gone = begun(|home| Startup::Custom(home.join("Gone")), None);
+    assert_eq!(gone, Path::new(""));
 }
 
 #[test]

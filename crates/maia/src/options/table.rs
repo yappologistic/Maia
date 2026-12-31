@@ -490,7 +490,7 @@ pub static ALL: &[Opt] = &[
     ])),
     opt(Part::Git, "GitHub", "Pictures of authors", "Asks GitHub for them by their address. Off, they have their letters.", "avatars", switch!(github_pictures)),
 
-    opt(Part::System, "Starting", "A first window shows", "", "startup session layout", Deed::Own(Own::Startup)),
+    opt(Part::System, "Starting", "A first window shows", "", "startup session layout home computer folder", Deed::Own(Own::Startup)),
     opt(Part::System, "Starting", "A new tab shows", "", "home computer folder", Deed::Own(Own::NewTab)),
     opt(Part::System, "Starting", "Use the open window", "Starting Maia again opens a tab in it.", "single instance reuse", switch!(single_instance)),
     only(can::OPEN_FOLDERS, opt(Part::System, "The desktop", "Open folders in Maia", join::FOLDERS, "default file manager explorer", Deed::Own(Own::Default))),
