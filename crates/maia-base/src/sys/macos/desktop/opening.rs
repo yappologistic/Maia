@@ -15,10 +15,6 @@ use super::{url_of, workspace};
 
 /// The kind that a folder is of.
 pub const FOLDER: &str = "public.folder";
-/// The kind that the top of a drive is of.
-pub const VOLUME: &str = "public.volume";
-/// What the Finder is called here.
-pub const FINDER: &str = "com.apple.finder";
 
 /// Where macOS looks for the application that shows files, among the settings for all programs.
 const VIEWER: &str = "NSFileViewer";
@@ -179,7 +175,7 @@ mod tests {
     fn what_is_set_can_be_read() {
         // Nothing is written: these are the settings of whoever runs the tests.
         assert!(opener(FOLDER).is_some());
-        assert!(is_installed(FINDER));
+        assert!(is_installed("com.apple.finder"));
         assert!(!is_installed("io.github.yappologistic.no-such-program"));
         assert_ne!(viewer().as_deref(), Some(""));
     }
