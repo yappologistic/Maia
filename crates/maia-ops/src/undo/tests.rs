@@ -1524,3 +1524,29 @@ fn a_replaced_folder_is_back_before_the_empty_one_that_was_in_it() {
     ];
     all_up(&f, &sources);
 }
+
+#[test]
+fn a_folder_that_came_and_then_became_one_with_another_leaves_the_place() {
+    let f = Fixture::new("came-and-merged");
+    f.write("c/c", "a file");
+    f.write("new/c/c/c", "far down");
+    let sources = [
+        (f.path("new/c"), Conflict::Merge),
+        (f.path("c/c"), Conflict::Merge),
+    ];
+    all_up(&f, &sources);
+}
+
+#[test]
+fn an_empty_folder_moves_again_though_a_later_one_became_one_with_another() {
+    let f = Fixture::new("empty-moves");
+    f.folder("z/m/k");
+    f.folder("m/k");
+    f.write("new/z/m/k/f.txt", "f");
+    let sources = [
+        (f.path("z/m/k"), Conflict::KeepBoth),
+        (f.path("new/z"), Conflict::Merge),
+        (f.path("z/m"), Conflict::Merge),
+    ];
+    all_up(&f, &sources);
+}
