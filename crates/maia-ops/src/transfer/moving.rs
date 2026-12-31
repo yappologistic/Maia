@@ -141,17 +141,17 @@ impl<'a> Mover<'a> {
             let mut names = Names::default();
             let opened = from.enter().and_then(|inside| {
                 names.read(inside.folder())?;
-                Ok((inside, to.enter()?))
+                let rights = inside.folder().about()?.rights;
+                Ok((inside, to.enter()?, rights))
             });
-            let (inside_from, inside_to) = match opened {
-                Ok(both) => both,
+            let (inside_from, inside_to, rights) = match opened {
+                Ok(opened) => opened,
                 Err(error) => {
                     self.work.state.problem(&from.path(), &error);
                     landed.whole = false;
                     continue;
                 }
             };
-            let rights = inside_from.folder().about()?.rights;
             empty.push((from, rights.map(numbers)));
             for index in 0..names.len() {
                 if self.work.state.stop() {
