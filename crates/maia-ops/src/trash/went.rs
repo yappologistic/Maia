@@ -75,7 +75,12 @@ impl Went {
     pub(super) fn left(&self, item: &Item, times: Vec<Moment>, path: &Path) {
         let it = Meant::now(path.to_path_buf());
         let mut known = lock(&self.0);
-        known.there.remove(&item.file);
+        // What it changed places with may have gone meanwhile, and have its name there.
+        let last = |times: &[Moment]| times.last().map(|went| went.at);
+        let is_its = |there: &Vec<Moment>| last(there) == last(&times);
+        if known.there.get(&item.file).is_some_and(is_its) {
+            known.there.remove(&item.file);
+        }
         if known.left.len() >= MOST {
             known.left.clear();
         }
