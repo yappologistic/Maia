@@ -766,7 +766,12 @@ fn what_took_the_place_of_the_folder_it_was_in_goes_back_into_it() {
     if cfg!(windows) {
         // A folder that is worked in is held there, and so is the one that would have to go.
         let outcome = f.run(Task::Move(out));
-        assert!(!outcome.is_ok() && outcome.record.is_none());
+        assert!(
+            outcome.problems[0]
+                .to_string()
+                .contains("the folder it is in")
+        );
+        assert!(outcome.record.is_none());
         assert_eq!(f.tree(), before);
         return;
     }

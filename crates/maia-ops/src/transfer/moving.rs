@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::files::is_in_use;
 use maia_base::folder::Names;
 
 use super::copying::{Landed, piece_for, settle};
@@ -12,6 +13,7 @@ use super::{Target, remove_empty};
 use crate::copy::check::{Answers, Reached};
 use crate::copy::{Copier, Purpose};
 use crate::job::Work;
+use crate::job::outcome::worded;
 use crate::landing::{self, Old};
 use crate::permissions::numbers;
 use crate::place::Place;
@@ -98,7 +100,17 @@ impl<'a> Mover<'a> {
             Target::Over(place) | Target::Mirror(place) => {
                 // The two change places, and what was there goes to the trash from where the
                 // new one came from.
-                let (to, old) = landing::over_older(from, place, &from.path(), self.work)?;
+                let gone = landing::over_older(from, place, &from.path(), self.work);
+                let (to, old) = gone.map_err(|error| {
+                    // Where a folder that is worked in is held, that is by us and no other program.
+                    let is_inside = is_in_use(&error) && from.path().starts_with(place.path());
+                    let text = "it can't take the place of the folder it is in";
+                    if is_inside {
+                        worded(&error, text.to_owned())
+                    } else {
+                        error
+                    }
+                })?;
                 if let Old::Trashed(_) = old {
                     landed.replaced.push(to.path());
                 }
