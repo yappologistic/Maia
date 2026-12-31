@@ -1,5 +1,6 @@
 //! The menus that are open, drawn over the window.
 
+use maia_config::Command;
 use maia_ui::{IconButton, Look, Menu, Slider, TextField, Whence, icons, line, style};
 use rune::{Align, Cx, El, Side, Tx};
 
@@ -130,7 +131,13 @@ fn height(popup: &Popup, look: &Look) -> f32 {
     let field = (whole.searched || whole.sized).then_some(FIELD);
     let line = (whole.searched && look.is_windows()).then_some(look.hair());
     let field = field.map(|field| field - line.unwrap_or_default());
-    let signs = (!whole.bar.is_empty()).then_some(SIGNS);
+    // As in the menus of Windows, each has its name under it there.
+    let words = if look.is_windows() {
+        IconButton::WORD
+    } else {
+        0.0
+    };
+    let signs = (!whole.bar.is_empty()).then_some(SIGNS + words);
     popup.high + field.unwrap_or_default() + signs.unwrap_or_default()
 }
 
@@ -233,9 +240,15 @@ fn one_sign(look: &Look, popup: &Popup, at: usize, sign: &Sign) -> El {
     let c = &look.colors;
     let key = format!("menu/{}/{}", popup.id, sign.command.info().id);
     let here = popup.sign == Some(at);
-    let button = IconButton::new(look, key, sign.icon, sign.label.clone())
+    // The whole name of that has no room under its sign. What is read there is also said.
+    let (word, label) = match sign.command {
+        Command::Trash if look.is_windows() => ("Delete", format!("Delete: {}", sign.label)),
+        _ => (sign.label.as_str(), sign.label.clone()),
+    };
+    let button = IconButton::new(look, key, sign.icon, label)
         .keys(sign.keys.clone())
         .size(32.0)
+        .word(look.is_windows().then(|| word.to_owned()))
         .off(sign.off)
         .on_press(move |app: &mut App, tx: &mut Tx| app.menu_sign(at, tx))
         .el();

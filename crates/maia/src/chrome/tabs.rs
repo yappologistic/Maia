@@ -3,7 +3,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use maia_config::Command;
-use maia_ui::{IconButton, Look, icons, line, spinner, style};
+use maia_ui::{Dots, IconButton, Look, icons, line, spinner, style};
 use rune::{Color, Drag, El, Phase, Shape, Tx};
 
 use crate::app::App;
@@ -360,8 +360,8 @@ impl Shown<'_> {
                 .h(JOINED)
                 .corners([corner, corner, 0.0, 0.0])
                 .fill(c.sheet)
-                .border_sides([1.0, 1.0, 0.0, 1.0], c.line)
-                .children(curves(look));
+                .border_sides([1.0, 1.0, 0.0, 1.0], look.edge())
+                .children(curves(look, self.app.dots()));
         }
         let part = self.is_parted.then(|| {
             rune::el()
@@ -379,47 +379,71 @@ impl Shown<'_> {
 
 /// The two curves at the feet of the tab in front, in which its sides go over into the edge of the
 /// panel below: a sheet that is one with it. There are none where corners are straight.
-fn curves(look: &Look) -> impl Iterator<Item = El> {
-    let c = &look.colors;
-    let (sheet, edge) = (c.sheet, c.line);
+fn curves(look: &Look, dots: Dots) -> impl Iterator<Item = El> {
+    let (sheet, edge) = (look.colors.sheet, look.edge());
+    let foot = Foot::new(dots);
     let sides = look.round.then_some([false, true]);
     sides.into_iter().flatten().map(move |is_right| {
+        let [ground, line] = foot.outlines(is_right);
+        let ground = ground.into_iter().map(|at| at.map(|it| dots.points(it)));
+        let line = line.into_iter().map(|at| at.map(|it| dots.points(it)));
+        let shape = Shape::new()
+            .fill(ground.collect::<Vec<_>>(), sheet)
+            .fill(line.collect::<Vec<_>>(), edge);
+        let out = dots.points(foot.curve);
         let curve = rune::el()
-            .size(CURVE + 1.0, CURVE)
-            .shape(curve(is_right, sheet, edge))
+            .size(dots.points(foot.wide()), out)
+            .shape(shape)
             .inert()
             .a11y_hidden();
         if is_right {
-            curve.pin(None, None, Some(-CURVE), Some(0.0))
+            curve.pin(None, None, Some(-out), Some(0.0))
         } else {
-            curve.pin(Some(-CURVE), None, None, Some(0.0))
+            curve.pin(Some(-out), None, None, Some(0.0))
         }
     })
 }
 
-/// One of them, drawn over the last of the side of the tab, which is straight.
-fn curve(is_right: bool, sheet: Color, edge: Color) -> Shape {
-    let [ground, line] = outlines(is_right);
-    Shape::new().fill(ground, sheet).fill(line, edge)
+/// One of them in dots of the screen, drawn over the last of the side of the tab, which is
+/// straight. The lines it joins are whole dots thick, and so it meets them.
+#[derive(Clone, Copy, Debug)]
+struct Foot {
+    /// How far it reaches out from the tab, and up from its end.
+    curve: f32,
+    /// How thick the lines are.
+    line: f32,
 }
 
-/// The outline of what is one with the panel in such a curve, and of the line along it. The line
-/// is one point thick, as those it joins.
-fn outlines(is_right: bool) -> [Vec<[f32; 2]>; 2] {
-    /// Corners of the quarter of a circle.
-    const STEPS: u8 = 8;
-    let wide = CURVE + 1.0;
-    let at = |[x, y]: [f32; 2]| [if is_right { wide - x } else { x }, y];
-    let arc = |radius: f32| -> Vec<[f32; 2]> {
-        let turns = (0..=STEPS).map(|step| f32::from(step) / f32::from(STEPS) * FRAC_PI_2);
-        let points = turns.map(|turn| [1.0 + radius * turn.cos(), radius * turn.sin()]);
-        points.chain([[0.0, radius]]).map(at).collect()
-    };
-    let (inner, outer) = (arc(CURVE - 1.0), arc(CURVE));
-    let corners = [[0.0, CURVE], [wide, CURVE], [wide, 0.0]].map(at);
-    let ground = inner.iter().copied().chain(corners).collect();
-    let line = inner.into_iter().chain(outer.into_iter().rev()).collect();
-    [ground, line]
+impl Foot {
+    fn new(dots: Dots) -> Self {
+        Self {
+            curve: dots.at(CURVE),
+            line: dots.line(),
+        }
+    }
+
+    fn wide(self) -> f32 {
+        self.curve + self.line
+    }
+
+    /// The outline of what is one with the panel in such a curve, and of the line along it.
+    fn outlines(self, is_right: bool) -> [Vec<[f32; 2]>; 2] {
+        /// Corners of the quarter of a circle.
+        const STEPS: u8 = 8;
+        let Self { curve, line } = self;
+        let wide = self.wide();
+        let at = |[x, y]: [f32; 2]| [if is_right { wide - x } else { x }, y];
+        let arc = |radius: f32| -> Vec<[f32; 2]> {
+            let turns = (0..=STEPS).map(|step| f32::from(step) / f32::from(STEPS) * FRAC_PI_2);
+            let points = turns.map(|turn| [line + radius * turn.cos(), radius * turn.sin()]);
+            points.chain([[0.0, radius]]).map(at).collect()
+        };
+        let (inner, outer) = (arc(curve - line), arc(curve));
+        let corners = [[0.0, curve], [wide, curve], [wide, 0.0]].map(at);
+        let ground = inner.iter().copied().chain(corners).collect();
+        let line = inner.into_iter().chain(outer.into_iter().rev()).collect();
+        [ground, line]
+    }
 }
 
 /// Whether a line parts the tab at `at` from the one after it: not beside the one in front, which
@@ -578,20 +602,25 @@ mod tests {
 
     #[test]
     fn the_feet_of_the_tab_in_front_join_its_side_and_the_edge_of_the_panel() {
-        for (is_right, side, panel) in [(false, CURVE, 0.0), (true, 0.0, CURVE + 1.0)] {
-            let [ground, line] = outlines(is_right);
-            let has = |points: &[[f32; 2]], x: f32, y: f32| {
-                let near = |a: f32, b: f32| (a - b).abs() < 0.01;
-                points.iter().any(|at| near(at[0], x) && near(at[1], y))
-            };
-            // The side of the tab is the point beside its edge, the line of the panel the last one
-            // above it.
-            for x in [side, side + 1.0] {
-                assert!(has(&line, x, 0.0), "{line:?}");
-            }
-            for y in [CURVE - 1.0, CURVE] {
-                assert!(has(&line, panel, y), "{line:?}");
-                assert!(has(&ground, panel, y), "{ground:?}");
+        for density in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+            let foot = Foot::new(Dots::new(density));
+            let Foot { curve, line } = foot;
+            assert!(curve.fract() == 0.0 && line.fract() == 0.0, "{foot:?}");
+            for (is_right, side, panel) in [(false, curve, 0.0), (true, 0.0, curve + line)] {
+                let [ground, along] = foot.outlines(is_right);
+                let has = |points: &[[f32; 2]], x: f32, y: f32| {
+                    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+                    points.iter().any(|at| near(at[0], x) && near(at[1], y))
+                };
+                // The side of the tab is the dots beside its edge, the line of the panel the last
+                // ones above it.
+                for x in [side, side + line] {
+                    assert!(has(&along, x, 0.0), "{along:?}");
+                }
+                for y in [curve - line, curve] {
+                    assert!(has(&along, panel, y), "{along:?}");
+                    assert!(has(&ground, panel, y), "{ground:?}");
+                }
             }
         }
     }

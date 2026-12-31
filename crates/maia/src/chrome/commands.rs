@@ -196,9 +196,11 @@ impl Named {
     fn el(self, look: &Look) -> El {
         let c = &look.colors;
         let ink = if self.main { c.accent_text } else { c.ink };
+        // Signs are drawn for this size, and sharp at no other near it.
+        let side = look.seen(16.0);
         let mut sign = rune::el()
-            .size(16.0, 16.0)
-            .child(rune::icon(self.icon, 16.0).color(ink));
+            .size(side, side)
+            .child(rune::icon(self.icon, side).color(ink));
         if self.dotted {
             let dot = dot(c.accent, 6.0);
             sign = sign.child(dot.pin(None, Some(-2.0), Some(-3.0), None));

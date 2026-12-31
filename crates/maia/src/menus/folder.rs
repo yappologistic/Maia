@@ -49,7 +49,7 @@ const SHORT: [&str; 11] = [
     "Open Terminal Here",
     "Extract Here",
     "Actions",
-    "Connect To Server…",
+    "Connect to Server…",
     "Properties",
 ];
 
@@ -76,8 +76,8 @@ impl App {
         lines
             .rule()
             .offer_all(self, &[Command::SelectAll])
-            .more("Show As", Some(&icons::LAYOUT_GRID), self.show_as())
-            .more("Order By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
+            .more("View", Some(&icons::LAYOUT_GRID), self.show_as())
+            .more("Sort By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
             .more("Group By", Some(&icons::GROUP), self.groups());
         self.other_lines(&mut lines);
         lines
@@ -226,9 +226,9 @@ impl App {
     /// What it is called to list everything below: in a tree the folders open where they are.
     fn name_of_all(&self) -> &'static str {
         if self.tab().is_tree() {
-            "Open Everything Below"
+            "Expand All Folders"
         } else {
-            "What Is in Folders Too"
+            "Include Subfolders"
         }
     }
 
@@ -261,7 +261,7 @@ impl App {
                 continue;
             }
             let title = command.info().title;
-            let name = title.strip_prefix("Group By ").unwrap_or("None");
+            let name = title.strip_prefix("Group by ").unwrap_or("None");
             lines.named(self, command, None, name);
             if command == Command::GroupNone {
                 lines.rule();
@@ -286,7 +286,7 @@ impl App {
         let group = if grouped { "Grouped By" } else { "Group By" };
         lines
             .rule()
-            .more("Order By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
+            .more("Sort By", Some(&icons::ARROW_DOWN_A_Z), self.orders())
             .more(group, Some(&icons::GROUP), self.groups())
             .rule()
             .named(

@@ -32,7 +32,7 @@ use crate::panels::Id;
 const LIST: &str = "space/list";
 /// Wakes the page to put the list in order after sizes came in.
 const ORDER: WakeKey = WakeKey::new(103);
-const HEADER: f32 = 52.0;
+const HEADER: f32 = style::TOOLS;
 const FOOT: f32 = 50.0;
 /// The same while it asks and is too narrow for the question beside its buttons.
 const ASKS: f32 = 112.0;
@@ -384,19 +384,24 @@ impl SpaceUsed {
                     .on_press(on(id, |page, app, _| page.show_in_list(app)))
                     .el()
             });
+            let trash = Button::new(
+                look,
+                format!("{id}/space-trash"),
+                concat!("Move to ", bin!()),
+            )
+            .kind(Kind::Main)
+            .off(count == 0)
+            .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
+            .el();
             let mut parts = vec![status(look, self.told())];
-            parts.extend(show);
-            parts.push(
-                Button::new(
-                    look,
-                    format!("{id}/space-trash"),
-                    concat!("Move to ", bin!()),
-                )
-                .kind(Kind::Main)
-                .off(count == 0)
-                .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
-                .el(),
-            );
+            // What goes on is first in the manner of Windows.
+            if look.is_windows() {
+                parts.push(trash);
+                parts.extend(show);
+            } else {
+                parts.extend(show);
+                parts.push(trash);
+            }
             parts
         };
         rune::col().w_full().child(hairline(look)).child(

@@ -26,6 +26,13 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.5" date="2026-12-31">
+      <description>
+        <p>The terminal shows decorated prompts as they are meant, office documents show their
+        text on every system, and files can be carried to another program with Alt+Tab on Windows.
+        Names, buttons and questions are the same everywhere, and Maia has a new icon.</p>
+      </description>
+    </release>
     <release version="0.8.4" date="2026-12-30">
       <description>
         <p>The style of Windows 11 is finer in every part, movements can be smooth if you want them,

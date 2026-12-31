@@ -47,7 +47,6 @@ pub use common::{
     NEW_FILE, choose_next_part, name as name_of, names, on_clipboard, sign, to_be_typed, what,
 };
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use maia_config::Command;
 use maia_ops::archive::Format;
@@ -72,7 +71,7 @@ pub struct Files {
     /// Files being dragged.
     carry: Option<carry::Carry>,
     /// Those that were dragged out of the window and may come back.
-    away: Option<Arc<[PathBuf]>>,
+    away: Option<carry::Carry>,
     /// A press of the right button that may become a drag.
     held: Option<carry::Held>,
     /// Tags on their way to files.

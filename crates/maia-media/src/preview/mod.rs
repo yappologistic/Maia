@@ -12,14 +12,14 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use maia_base::Wake;
 use maia_base::names::extension_at;
 use maia_base::tool::Tools;
+use maia_base::{Wake, can};
 
 pub use later::{Answer, Later};
 pub use pages::{Document, Page, Pages, Shown, page_side};
 
-use crate::books::{self, Archive, Book};
+use crate::books::{self, Archive, Book, office as words};
 use crate::font::{self, Sheet};
 use crate::media::{self, Pdf, Player, Probe};
 use crate::{office, photo_tools};
@@ -61,7 +61,7 @@ pub enum Preview {
     Picture,
     /// A document or a comic, page by page.
     Pages(Pages),
-    /// A book's text, or why it cannot be read.
+    /// The text of a book or of an office document, or why it cannot be read.
     Book(Later<Result<Book, String>>),
     /// A font's names and samples, or why it cannot be read.
     Font(Later<Result<Sheet, String>>),
@@ -91,6 +91,7 @@ impl Preview {
                 books::read_book(&read, COVER_SIDE, cancel)
             })));
         }
+        let archive = means.archive.clone();
         if font::is_font(end) {
             let fonts = means.fonts.clone();
             let read = move |_: &_| font::read(&path, scale, fonts.as_deref());
@@ -105,6 +106,16 @@ impl Preview {
             let document = Document::Office(path, means.documents.clone());
             return Some(Self::Pages(Pages::new(document, tools, wake)));
         }
+        // One small picture of the first page says less than all the words, but for a system that
+        // draws the page as it is.
+        let has_picture = subject.has_thumbnail && can::DRAWS_DOCUMENTS;
+        if let Some(archive) = archive.filter(|_| words::has_words(end) && !has_picture) {
+            let end = end.to_owned();
+            return Some(Self::Book(Later::new(wake, move |cancel| {
+                let read = |member: &Path, most| archive.read(&path, member, most);
+                words::read_words(&read, &end, cancel)
+            })));
+        }
         let plays = ["video/", "audio/"]
             .iter()
             .any(|kind| subject.mime.starts_with(kind));
@@ -114,7 +125,8 @@ impl Preview {
         if subject.has_thumbnail {
             return Some(Self::Picture);
         }
-        photo_tools::missing(end).map(Self::Note)
+        let missing = photo_tools::missing(end).or_else(|| words::missing(end));
+        missing.map(Self::Note)
     }
 }
 

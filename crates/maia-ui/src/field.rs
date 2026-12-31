@@ -44,6 +44,7 @@ pub struct TextField<'a> {
     first: bool,
     large: bool,
     narrow: bool,
+    on_window: bool,
 }
 
 impl<'a> TextField<'a> {
@@ -72,6 +73,7 @@ impl<'a> TextField<'a> {
             first: false,
             large: false,
             narrow: false,
+            on_window: false,
         }
     }
 
@@ -128,6 +130,13 @@ impl<'a> TextField<'a> {
     #[must_use]
     pub fn large(mut self) -> Self {
         self.large = true;
+        self
+    }
+
+    /// It stands in the sidebar, where the window can let through what is behind it.
+    #[must_use]
+    pub fn on_window(mut self) -> Self {
+        self.on_window = true;
         self
     }
 
@@ -208,7 +217,12 @@ impl<'a> TextField<'a> {
         if self.bare {
             field
         } else {
-            framed(look, field, &self.key, self.wrong)
+            let ground = if self.on_window {
+                look.field_on_window()
+            } else {
+                look.field_ground()
+            };
+            look.typing(field.pl(9.0).pr(5.0), &self.key, self.wrong, ground)
         }
     }
 
@@ -270,12 +284,14 @@ pub fn text_area<S: 'static>(
     framed(look, field, key, false)
 }
 
-/// A field for a password. What is typed shows as dots and is wiped from memory afterwards.
+/// A field for a password. What is typed shows as dots and is wiped from memory afterwards. It is
+/// read out as `label`, says `hint` while it is empty, and is marked while it is `wrong`.
 pub fn secret_field<S: 'static>(
     look: &Look,
     key: &str,
     secret: &SecretInput,
-    label: &str,
+    [label, hint]: [&str; 2],
+    wrong: bool,
     edit: impl for<'e> Fn(&'e mut S) -> &'e mut SecretInput + 'static,
     done: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
@@ -289,8 +305,8 @@ pub fn secret_field<S: 'static>(
         .h(style::HIGH)
         .min_w(0.0)
         .items_center()
-        .child(typed(look, input, label));
-    framed(look, field, key, false)
+        .child(typed(look, input, hint));
+    framed(look, field, key, wrong)
 }
 
 /// `input` as every field has it: `hint` while it is empty, and all the room there is.
@@ -309,5 +325,5 @@ fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
 
 /// `field` around the element `input`, which is typed in.
 fn framed(look: &Look, field: El, input: &str, wrong: bool) -> El {
-    look.typing(field.pl(9.0).pr(5.0), input, wrong)
+    look.typing(field.pl(9.0).pr(5.0), input, wrong, look.field_ground())
 }

@@ -6,7 +6,7 @@ use maia_config::settings::WindowGround;
 use maia_config::{Command, Settings};
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_theme::contrast;
-use maia_ui::{Look, Style};
+use maia_ui::{Dots, Look, Style};
 
 use super::command_bar::{WIDE, styled, works};
 use super::{FRAME, Stage};
@@ -403,7 +403,8 @@ fn with_the_strongest_contrast_there_is_a_line_around_everything() {
         for key in ["search", &tab] {
             assert_eq!(edge(&stage, key), Some(look.colors.line), "{key}");
         }
-        assert!(look.layer_edge([0.0, 0.0, 9.0, 9.0]).is_some());
+        let edge = look.layer_edge([0.0, 0.0, 9.0, 9.0], Dots::new(1.0));
+        assert!(edge.is_some());
     }
     // Elsewhere Maia's own style is as it was: shades, and no lines.
     let own = Stage::sized(WIDE, &["a.txt"]);

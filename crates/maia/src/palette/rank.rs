@@ -212,10 +212,10 @@ mod tests {
 
     #[test]
     fn words_fit_in_any_order_and_starts_of_words_run_together() {
-        let names = ["Toggle Hidden Files", "Go To Home", "Total"];
+        let names = ["Toggle Hidden Files", "Go to Home", "Total"];
         assert_eq!(best("files hid", &names), ["Toggle Hidden Files"]);
         assert_eq!(best("tohi", &names), ["Toggle Hidden Files"]);
-        assert_eq!(best("goho", &names), ["Go To Home"]);
+        assert_eq!(best("goho", &names), ["Go to Home"]);
         // Scattered letters are not enough.
         assert_eq!(best("tgf", &names), [""; 0]);
         assert_eq!(best("oal", &names), [""; 0]);

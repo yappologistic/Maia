@@ -8,6 +8,7 @@ use rune::Tx;
 
 use crate::app::App;
 use crate::find;
+use crate::palette::sign;
 use crate::panels::Edge;
 use crate::place;
 use crate::popup::Lines;
@@ -53,14 +54,14 @@ impl App {
             move |app: &mut Self, _: &mut Tx| app.go_to_goal(&goal, open)
         };
         lines.line(
-            Item::act("Open").signed(&icons::EXTERNAL_LINK),
+            Item::act("Open").signed(sign(Command::Activate)),
             open(Open::Here),
         );
         if self.is_shown_by_system(&path) {
             return;
         }
         lines.line(
-            Item::act("Open In New Tab").signed(&icons::PLUS),
+            Item::act("Open in New Tab").signed(&icons::PLUS),
             open(Open::Apart),
         );
         for (name, icon, edge) in [
@@ -79,7 +80,7 @@ impl App {
         }
         let window = path.clone();
         lines.line(
-            Item::act("Open In New Window").signed(&icons::APP_WINDOW),
+            Item::act("Open in New Window").signed(&icons::APP_WINDOW),
             move |app, _| app.window_on(std::slice::from_ref(&window)),
         );
         if place::is_drawn(&path) || self.engines.around.bin.is_gathered(&path) {

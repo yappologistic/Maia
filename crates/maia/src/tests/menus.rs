@@ -66,8 +66,9 @@ fn the_keyboard_goes_into_menus_and_out_again() {
     let id = stage.app().panels.active();
     stage.window.update(|app, tx| app.view_menu(id, tx));
     stage.rest();
-    // A letter goes to the line that begins with it.
-    stage.press("o");
+    // A letter goes to the line that begins with it, and again to the next: Stack, Sort By.
+    stage.press("s");
+    stage.press("s");
     assert!(!has(&stage, "Date Created"));
     stage.press("right");
     assert!(has(&stage, "Date Created"));
@@ -83,7 +84,8 @@ fn the_keyboard_goes_into_menus_and_out_again() {
     );
     stage.window.update(|app, tx| app.view_menu(id, tx));
     stage.rest();
-    stage.press("o");
+    stage.press("s");
+    stage.press("s");
     stage.press("enter");
     stage.press("escape");
     assert!(
@@ -100,7 +102,7 @@ fn a_menu_in_the_menu_opens_under_the_pointer() {
     let id = stage.app().panels.active();
     stage.window.update(|app, tx| app.view_menu(id, tx));
     stage.rest();
-    let order = stage.called("menuitem", "Order By");
+    let order = stage.called("menuitem", "Sort By");
     stage.hover(&order, 0.0);
     assert!(has(&stage, "Date Created"), "at once");
     let size = stage.called("menuitemcheckbox", "Size");
@@ -173,7 +175,7 @@ fn the_row_of_signs_is_reached_with_the_keyboard() {
 #[test]
 fn a_folder_is_offered_only_what_there_is_to_bring() {
     let mut stage = Stage::new(&["a.txt", "Work/"]);
-    let lines = ["Paste From Earlier…", "Move Shelf Here", "Copy Shelf Here"];
+    let lines = ["Paste from Earlier…", "Move Shelf Here", "Copy Shelf Here"];
     let menu_of_work = |stage: &mut Stage| {
         stage.go("Work");
         stage.run(Command::ContextMenu);
@@ -196,7 +198,7 @@ fn a_folder_is_offered_only_what_there_is_to_bring() {
 fn a_folder_has_a_menu_of_its_own() {
     let mut stage = Stage::new(&["a.txt", "d/"]);
     stage.run(Command::ContextMenu);
-    for line in ["New Folder", "Show As", "Order By", "Group By", "Refresh"] {
+    for line in ["New Folder", "View", "Sort By", "Group By", "Refresh"] {
         assert!(has(&stage, line), "{line}");
     }
     assert!(!has(&stage, "Compress"));
@@ -340,7 +342,7 @@ fn a_menu_moves_up_to_show_all_of_it_and_stays_there_while_it_is_searched() {
     let mut stage = Stage::sized((1000.0, 760.0), &["a.txt", "b.txt"]);
     let side = stage.called("link", bin!());
     stage.right_click(&side);
-    assert_eq!(has(&stage, concat!("Empty ", bin!())), can::TRASH);
+    assert_eq!(has(&stage, concat!("Empty ", bin!(), "…")), can::TRASH);
     let [left, top, ..] = place(&stage);
     assert!(
         left > 20.0 && top > 100.0,
@@ -412,7 +414,7 @@ fn pictures_can_be_looked_at_when_nothing_can_change_them() {
         stage.click(&picture);
         assert!(has(&stage, "View Pictures") && has(&stage, "View Calendar"));
         // Nothing here changes an SVG, and few desktops show one behind everything.
-        for line in ["Set As Wallpaper", "Rotate Left"] {
+        for line in ["Set as Wallpaper", "Rotate Left"] {
             assert_eq!(has(&stage, line), name == "a.png", "{line} of {name}");
         }
         stage.press("escape");

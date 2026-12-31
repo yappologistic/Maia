@@ -274,6 +274,8 @@ pub struct Settings {
     pub thumbnails: ThumbMode,
     /// Whether they fill their square instead of fitting in it.
     pub thumb_fill: bool,
+    /// A button beside the menu of a panel that opens a second one and closes it again.
+    pub split_button: bool,
     /// Whether copies are read back and compared.
     pub check_copies: bool,
     /// Whether lists scroll past their end.
@@ -368,6 +370,7 @@ impl Default for Settings {
             recents_store: RecentsStore::Persistent,
             share_without_place: false,
             show_readme: true,
+            split_button: false,
             readme_height: 0.0,
             folder_sizes: true,
             sizes_ssd: true,

@@ -15,6 +15,8 @@ pub(super) enum Piece<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Tag<'a> {
     pub(super) name: &'a str,
+    /// The same with its prefix.
+    pub(super) written: &'a str,
     attributes: &'a str,
     /// `</p>`
     pub(super) closes: bool,
@@ -90,6 +92,7 @@ fn tag(inside: &str) -> Tag<'_> {
     let (name, attributes) = inside.split_at(end);
     Tag {
         name: without_prefix(name),
+        written: name,
         attributes,
         closes,
         empty,
@@ -101,6 +104,16 @@ fn without_prefix(name: &str) -> &str {
 }
 
 impl Tag<'_> {
+    /// Which other part it speaks of, in an office document: its `r:id`, beside which there may be
+    /// an `id` of its own.
+    pub(super) fn relation(&self) -> Option<String> {
+        let attributes = self.attributes.split_once(":id").map(|(_, after)| after)?;
+        let rest = attributes.trim_start().strip_prefix('=')?.trim_start();
+        let quote = rest.chars().next().filter(|it| matches!(it, '"' | '\''))?;
+        let (value, _) = rest.strip_prefix(quote)?.split_once(quote)?;
+        Some(plain(value).into_owned())
+    }
+
     /// The value of an attribute, its entities read, whatever namespace it is of.
     pub(super) fn attribute(&self, wanted: &str) -> Option<String> {
         let mut rest = self.attributes;

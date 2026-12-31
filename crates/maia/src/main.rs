@@ -157,7 +157,7 @@ fn dressed(app: Window<App>) -> Window<App> {
         .titlebar(chrome::titlebar())
         .on_key_capture(input::key)
         .on_modifiers(|app, mods, tx| {
-            if !app.keys_held(mods) {
+            if !app.keys_held(mods, tx) {
                 terminal::held(app, mods, tx);
             }
         })

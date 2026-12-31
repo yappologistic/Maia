@@ -10,6 +10,7 @@ use rune::{Cx, El, Tx};
 
 use super::common::{name, names};
 use crate::app::App;
+use crate::ask::meant;
 use crate::dialog::Dialog;
 
 /// The names that are listed. The rest are counted.
@@ -95,28 +96,28 @@ impl Dialog for Ask {
             _ => Kind::Main,
         };
         let listed = (paths.len() > 1).then(|| names(look, &paths, SEEN));
+        let no = Button::new(look, "administrator/no", "Cancel")
+            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el();
+        let yes = Button::new(look, "administrator/yes", verb)
+            .kind(kind)
+            .on_press(|app: &mut App, _: &mut Tx| {
+                let errand = app.dialog_as::<Self>().map(|it| it.errand.clone());
+                app.close_dialog();
+                if let Some(errand) = errand {
+                    let done = Task::Administrator(errand.clone()).label().done();
+                    app.start(Task::Administrator(errand), Some(done));
+                }
+            })
+            .el();
         Sheet::new(look, "administrator", title)
             .icon(&icons::SHIELD)
             .about(about)
             .width(440.0)
             .alert()
             .body(listed)
-            .foot([
-                Button::new(look, "administrator/no", "Cancel")
-                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el(),
-                Button::new(look, "administrator/yes", verb)
-                    .kind(kind)
-                    .on_press(|app: &mut App, _: &mut Tx| {
-                        let errand = app.dialog_as::<Self>().map(|it| it.errand.clone());
-                        app.close_dialog();
-                        if let Some(errand) = errand {
-                            let done = Task::Administrator(errand.clone()).label().done();
-                            app.start(Task::Administrator(errand), Some(done));
-                        }
-                    })
-                    .el(),
-            ])
+            // It comes a moment after it was asked for, and Undo takes none of it back.
+            .foot([meant(no, true), yes])
             .el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 }

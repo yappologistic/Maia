@@ -13,6 +13,7 @@ use crate::dialog::Dialog;
 use crate::git::menus::{act, danger};
 use crate::git::naming::{At, Named, short};
 use crate::git::page::{history_mut, history_of};
+use crate::git::questions::Confirm;
 use crate::git::reader::Told;
 use crate::panels::Id;
 use crate::popup::{Hook, Lines};
@@ -63,7 +64,8 @@ impl Dialog for Reset {
             .foot([
                 Button::new(look, "reset/no", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el(),
+                    .el()
+                    .autofocus(),
                 button("files", "Discard Changes", Kind::Danger, Op::ResetFiles),
                 button("branch", "Keep Changes", Kind::Main, Op::ResetBranch),
             ])
@@ -242,10 +244,17 @@ impl About {
     fn tag_line(&self, lines: &mut Lines, name: String) {
         let repository = self.repository.clone();
         lines.line(
-            danger(format!("Delete Tag {name}"), &icons::TRASH_2, false),
+            danger(format!("Delete Tag {name}\u{2026}"), &icons::TRASH_2, false),
             move |app: &mut App, _: &mut Tx| {
-                let title = format!("Couldn't delete {name}");
-                app.change_repository(&repository, Op::DeleteTag(name.clone()), title);
+                app.show(Confirm {
+                    repository: repository.clone(),
+                    question: format!("Delete the tag {name}?"),
+                    about: "Its commit stays, but Maia can't bring the tag back.".into(),
+                    label: "Delete",
+                    icon: &icons::TAG,
+                    op: Op::DeleteTag(name.clone()),
+                    title: format!("Couldn't delete {name}"),
+                });
             },
         );
     }

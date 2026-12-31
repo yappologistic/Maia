@@ -136,6 +136,7 @@ well on a system is not on screen there:
 | Looking into the trash, putting back any item, emptying it | in Maia, for the bins of all your drives together | the Trash of macOS opens | in Maia |
 | Undo of deleting | yes | yes | yes |
 | Owner and permissions of a file | in the dialog of Windows, which *Properties of Windows* opens | yes | yes |
+| Keys | F5 reads the folder again and F6 goes to the next panel; copying and moving to the other panel have Alt+F5 and Alt+F6 | Command instead of Ctrl; F5 and F6 copy and move to the other panel | F5 and F6 copy and move to the other panel |
 | Trying again as the administrator | yes, where Windows asks for one | no | yes |
 | Drives that are not mounted, and locked ones | Windows mounts and unlocks them | macOS mounts and unlocks them | mounted and unlocked in Maia |
 | Shares, phones and cameras | those Windows shows as drives or paths | those macOS has mounted | opened by Maia |

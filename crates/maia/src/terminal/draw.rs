@@ -3,28 +3,40 @@
 
 use std::sync::Arc;
 
+use maia_config::Settings;
 use maia_term::{
     Colour, CursorShape, Line, Looks, Paint, Palette, Rgb, Size, Span as Cells, Style,
 };
 use maia_theme::{contrast, readable};
 use maia_ui::style;
-use rune::{Color, El, ImePurpose, Span, TextDecoration, TextStyle, memo, rich};
+use rune::{Color, El, Family, ImePurpose, Span, TextDecoration, TextStyle, memo, rich};
 
-use super::Terminal;
+use super::{Terminal, signs};
 use crate::app::App;
+use crate::inspect::paper::code_family;
 
-/// How wide a character of the font is, and how high its lines are, for each point of its size.
-/// Lines are not higher than that, so that frames made of characters are closed.
-const WIDE: f32 = 0.6;
+/// How high a line is for each point of the size of the font. It is not higher than that, so that
+/// frames made of characters are closed.
 const HIGH: f32 = 1.32;
 
 /// The room round the text.
 pub const PAD: [f32; 2] = [12.0, 8.0];
 
-/// How large a cell is with a font of `size`.
-pub fn cell(size: f32) -> [f32; 2] {
-    let size = size.clamp(8.0, 32.0);
-    [size * WIDE, (size * HIGH).floor()]
+/// The font of the terminal: that of code, as it is set.
+pub fn font(settings: &Settings) -> TextStyle {
+    let size = settings.inspector_font_size.clamp(8.0, 32.0);
+    TextStyle {
+        size,
+        ..style::CODE.lh((size * HIGH).floor())
+    }
+    .family(code_family(settings))
+}
+
+/// How large a cell is with `font`, whose letters are all as wide.
+pub fn cell(font: TextStyle) -> [f32; 2] {
+    // Many at once, as one alone is rounded.
+    let wide = rune::text::measure("0000000000000000", &[], font, None).0 / 16.0;
+    [wide.max(1.0), font.line_height]
 }
 
 /// The cells that fit into `room`.
@@ -130,22 +142,20 @@ struct Brush {
     palette: Palette,
     colors: maia_theme::Colors,
     font: TextStyle,
+    /// The font for pictures that prompts print.
+    signs: Option<Family>,
     cell: [f32; 2],
 }
 
 impl Brush {
     fn new(app: &App) -> Self {
-        let size = app.settings.inspector_font_size.clamp(8.0, 32.0);
-        let cell = cell(size);
-        let font = TextStyle {
-            size,
-            ..style::CODE.lh(cell[1])
-        };
+        let font = font(&app.settings);
         Self {
             palette: palette(&app.look.colors),
             colors: app.look.colors,
             font,
-            cell,
+            signs: app.terminal.signs.family,
+            cell: cell(font),
         }
     }
 
@@ -188,10 +198,30 @@ impl Brush {
         let least = match style.ink {
             _ if style.looks.has(Looks::DIM) => 2.0,
             Colour::Default => 4.5,
+            // The words of a prompt, on a ground of their own: a grey that is meant to be black.
+            _ if style.paper != Colour::Default => 4.5,
             _ => 3.0,
         };
         let on_dark = contrast(paper, Color::WHITE) > contrast(paper, Color::BLACK);
         readable(ink, &[paper], least, on_dark)
+    }
+
+    /// `letters`, of which the first says what they are, in the middle of `place`, their cells.
+    fn letters(&self, place: El, letters: String, bold: bool, ink: Color) -> El {
+        let first = letters.chars().next();
+        if let Some(shape) = first.and_then(|it| signs::shape(it, self.cell, ink)) {
+            return place.shape(shape);
+        }
+        let mut font = self.font;
+        if bold {
+            font.weight = 700.0;
+        }
+        if let Some(family) = self.signs.filter(|_| first.is_some_and(signs::needs_font)) {
+            font = font.family(family);
+        }
+        place
+            .center()
+            .child(rune::text(letters).font(font).nowrap().color(ink))
     }
 
     fn row(&self, line: &Line, marks: &[(Mark, usize, usize)]) -> El {
@@ -216,15 +246,9 @@ impl Brush {
                 .chain(own.marks.iter().copied())
                 .collect();
             let bold = own.style.looks.has(Looks::BOLD);
-            let font = TextStyle {
-                weight: if bold { 700.0 } else { self.font.weight },
-                ..self.font
-            };
             let ink = self.ink(own.style, &letters);
-            let text = rune::text(letters).font(font).nowrap().color(ink);
-            self.at(own.column.into(), own.columns.into())
-                .center()
-                .child(text)
+            let place = self.at(own.column.into(), own.columns.into());
+            self.letters(place, letters, bold, ink)
         }))
     }
 
@@ -298,6 +322,8 @@ pub fn rows(app: &App) -> Vec<El> {
         c.accent,
         c.code.keyword,
         brush.font.size.to_bits(),
+        brush.cell.map(f32::to_bits),
+        (brush.font.family, brush.signs),
     );
     let mut rows = Vec::with_capacity(view.lines.len() + 1);
     let numbered = &terminal.numbered.lines;
@@ -369,16 +395,13 @@ fn cursor_mark(
         return place;
     }
     match shape {
-        CursorShape::Block => place
-            .fill(c.accent)
-            .radius(1.0)
-            .center()
-            .children(under.map(|it| {
-                rune::text(it.to_string())
-                    .font(brush.font)
-                    .nowrap()
-                    .color(c.on_accent)
-            })),
+        CursorShape::Block => {
+            let place = place.fill(c.accent).radius(1.0);
+            match under {
+                Some(it) => brush.letters(place, it.to_string(), false, c.on_accent),
+                None => place,
+            }
+        }
         CursorShape::Bar => place.child(
             rune::el()
                 .fill(c.accent)
@@ -420,8 +443,7 @@ mod tests {
 
     #[test]
     fn a_pane_holds_whole_cells() {
-        let one = cell(10.0);
-        assert_eq!(one, [6.0, 13.0]);
+        let one = [6.0, 13.0];
         let size = fits([504.0, 73.0], one);
         assert_eq!((size.columns, size.rows), (80, 5));
         let none = fits([0.0, 0.0], one);
@@ -436,7 +458,8 @@ mod tests {
                 palette: palette(&colors),
                 colors,
                 font: style::CODE,
-                cell: cell(13.0),
+                signs: None,
+                cell: [8.0, 17.0],
             };
             let numbers = || (0..=u8::MAX).map(Colour::Palette);
             for own in numbers().chain([Colour::Default]) {
@@ -450,7 +473,8 @@ mod tests {
                     let ground = brush.palette.paint(style).paper;
                     let ground = ground.map_or(colors.sheet, color);
                     let seen = contrast(brush.ink(style, "a"), ground);
-                    let least = if style.ink == Colour::Default {
+                    let is_plain = style.ink == Colour::Default;
+                    let least = if is_plain || style.paper != Colour::Default {
                         4.5
                     } else {
                         3.0

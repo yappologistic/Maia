@@ -642,6 +642,9 @@ Section "Maia"
   ${EndIf}
   Delete "$INSTDIR\maia.old"
   CreateShortcut "$SMPROGRAMS\Maia.lnk" "$INSTDIR\maia.exe"
+  ; SHCNE_ASSOCCHANGED: Explorer keeps the icon of a file by its path, and would go on showing that
+  ; of the Maia that was here.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
   WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "${VERSION}"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2

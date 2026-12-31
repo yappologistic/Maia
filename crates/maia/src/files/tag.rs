@@ -302,10 +302,10 @@ impl App {
             if let Some((path, why)) = failed.first() {
                 let more = failed.len() - 1;
                 let more = (more > 0).then(|| format!(", and {more} more"));
-                let words = format!("Cannot tag {}: {why}", name(path));
+                let words = format!("Couldn't tag {}: {why}", name(path));
                 self.notices.complain(words + &more.unwrap_or_default());
             } else if is_changed {
-                self.notices.offer(it.done, "Undo", Command::Undo);
+                self.notices.done_with(it.done, "Undo", Command::Undo);
             } else {
                 self.notices.say("That is so already");
             }

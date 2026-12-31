@@ -4,7 +4,7 @@ use maia_base::names::shown;
 use maia_base::say;
 use maia_find::growth;
 use maia_find::space::{Item, Key as Piece, percent};
-use maia_ui::{Button, Inks, Kind, Look, check, dot, icons, line, spinner, style};
+use maia_ui::{Button, Inks, Kind, Look, check_in_line, dot, icons, line, spinner, style};
 use rune::{Color, El, Tx};
 
 use super::ring::shade;
@@ -182,7 +182,7 @@ fn boxed(look: &Look, id: Id, at: usize, name: &str, is_checked: bool) -> El {
         .tab_index(-1)
         .no_focus_ring()
         .on_press(on(id, move |page, _, _| page.toggle(at)))
-        .child(check(look, is_checked, false))
+        .child(check_in_line(look, is_checked, false))
 }
 
 /// How much an item changed since the earlier count.

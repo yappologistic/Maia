@@ -442,3 +442,56 @@ fn a_tab_that_comes_to_the_front_lists_what_changed_meanwhile() {
     stage.press("ctrl shift t");
     assert_eq!(stage.names(), ["sub", "new.txt"]);
 }
+
+#[test]
+fn one_button_opens_a_second_panel_and_closes_it_in_the_same_place() {
+    let mut stage = two_tabs();
+    let button = |stage: &Stage, command: &str| {
+        let elements = stage.window.elements();
+        let shown = elements.iter().filter(|el| !el.exiting);
+        let keys = shown.filter_map(|el| el.key.clone());
+        keys.filter(|key| key.ends_with(command))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(button(&stage, "/split_right"), [""; 0], "nobody asked");
+    stage.app().settings.split_button = true;
+    stage.rest();
+    let [split] = &button(&stage, "/split_right")[..] else {
+        panic!("a panel that is alone has it");
+    };
+    let at = stage.at(split);
+    let press = |stage: &mut Stage| {
+        stage.app().input.split = None;
+        stage.window.pointer_move(at.0, at.1);
+        stage.window.pointer_down(at.0, at.1);
+        stage.window.pointer_up(at.0, at.1);
+        stage.rest();
+    };
+    press(&mut stage);
+    assert_eq!(tabs(&mut stage), [vec!["one", "two"], vec!["two"]]);
+    assert_eq!(button(&stage, "/split_right"), [""; 0]);
+    assert_eq!(button(&stage, "/close_panel").len(), 1, "only the second");
+    press(&mut stage);
+    assert_eq!(tabs(&mut stage), [["one", "two"]]);
+    assert_eq!(button(&stage, "/split_right").len(), 1);
+
+    // Whoever presses twice means one thing.
+    press(&mut stage);
+    stage.window.pointer_down(at.0, at.1);
+    stage.window.pointer_up(at.0, at.1);
+    stage.rest();
+    assert_eq!(stage.app().panels.count(), 2);
+}
+
+#[test]
+fn a_narrow_panel_can_still_be_closed_with_the_button() {
+    let mut stage = Stage::sized((700.0, 500.0), &["a.txt"]);
+    stage.app().settings.split_button = true;
+    stage.run(Command::SplitRight);
+    let id = stage.app().panels.active();
+    let [_, _, wide, _] = stage.rect(&format!("panel/{id}"));
+    assert!(wide < 310.0, "{wide}");
+    let close = format!("{id}/close_panel");
+    stage.click(&close);
+    assert_eq!(stage.app().panels.count(), 1);
+}

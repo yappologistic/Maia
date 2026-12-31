@@ -86,7 +86,14 @@ pub fn fit(
         others.map(|(_, width)| width.max(LEAST)).sum()
     };
     let tight = names * TIGHT;
-    let steps = GIVE_WAY.map(|column| (column, names)).into_iter();
+    // How full a drive is says how large it is too. Of a folder it is a bar without a figure.
+    let is_said_twice = columns.iter().any(|(column, _)| *column == Column::Usage)
+        && columns.iter().all(|(column, _)| DRIVES.contains(column));
+    let size = is_said_twice.then_some((Column::Size, names));
+    let steps = GIVE_WAY
+        .map(|column| (column, names))
+        .into_iter()
+        .chain(size);
     for (going, least) in steps.chain([(Column::Modified, tight)]) {
         if others(&columns) + least > wide && !stays(going) {
             columns.retain(|(column, _)| *column != going);
@@ -158,7 +165,7 @@ pub(super) fn head(look: &Look) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use Column::{Files, Modified, Name, Size, Type};
+    use Column::{Files, Modified, Name, Size, Type, Usage};
 
     use super::*;
 
@@ -194,6 +201,18 @@ mod tests {
             [(Name, 230.0), (Files, 70.0), (Size, 90.0)]
         );
         assert_eq!(at(200.0, None), [(Name, NAMES * TIGHT), (Size, 90.0)]);
+    }
+
+    #[test]
+    fn the_size_of_a_drive_gives_way_to_how_full_it_is_but_not_that_of_a_folder() {
+        let drives = columns(&[(Name, 320.0), (Size, 150.0), (Usage, 200.0)]);
+        assert_eq!(
+            fit(drives, 500.0, NAMES, |_| false),
+            [(Name, 300.0), (Usage, 200.0)]
+        );
+        let files = columns(&[(Name, 320.0), (Modified, 90.0), (Size, 90.0), (Usage, 90.0)]);
+        let left = fit(files, 400.0, NAMES, |_| false);
+        assert_eq!(left, [(Name, 220.0), (Size, 90.0), (Usage, 90.0)]);
     }
 
     #[test]

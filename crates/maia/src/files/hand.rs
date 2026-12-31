@@ -117,7 +117,7 @@ impl App {
             let shown = launcher.show_in_system(&path);
             shown
                 .err()
-                .map(|why| format!("Cannot show {}: {why}", name(&path)))
+                .map(|why| format!("Couldn't show {}: {why}", name(&path)))
         }));
     }
 
@@ -143,7 +143,7 @@ impl App {
             let shown = launcher.system_properties(&paths);
             shown
                 .err()
-                .map(|why| format!("Cannot show the properties: {why}"))
+                .map(|why| format!("Couldn't show the properties: {why}"))
         }));
     }
 
@@ -163,7 +163,7 @@ impl App {
             let by = by.unwrap_or_default();
             opened
                 .err()
-                .map(|why| format!("Cannot open {}{by}: {why}", name(&path)))
+                .map(|why| format!("Couldn't open {}{by}: {why}", name(&path)))
         }));
     }
 

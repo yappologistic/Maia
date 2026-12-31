@@ -228,12 +228,15 @@ impl<'a> Dialog<'a> {
                 .child(shut)
         };
         let head = head.w_full().gap(10.0);
+        // A press beside one that is answered with buttons does nothing: what was typed and chosen
+        // in it would be gone.
+        let is_answered = self.alert || !self.foot.is_empty();
         let mut panel = rune::col()
             .key(self.key.clone())
             .w(self.width)
             .role(if self.alert { "alertdialog" } else { "dialog" })
             .label(self.title)
-            .modal_tx(!self.alert, move |state: &mut S, tx: &mut Tx| {
+            .modal_tx(!is_answered, move |state: &mut S, tx: &mut Tx| {
                 dismiss(state, tx);
             })
             .child(head.instant_changes())
@@ -288,8 +291,9 @@ fn foot(look: &Look, buttons: Vec<El>, wide: f32, flush: bool) -> Option<El> {
         let room = look.seen(if flush { 16.0 } else { ROOM });
         windows_foot(look, row, buttons, [wide, room])
     } else {
+        // The last button ends where what is above it does.
         row.flex_wrap()
-            .px(16.0)
+            .px(if flush { 16.0 } else { 20.0 })
             .py(12.0)
             .justify_end()
             .children(buttons)

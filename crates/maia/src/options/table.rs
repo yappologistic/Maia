@@ -177,6 +177,13 @@ impl Opt {
         self.under.is_none_or(|under| under(settings))
     }
 
+    /// The option it depends on: the last before it that depends on none.
+    pub fn waits_for(&'static self) -> Option<&'static Self> {
+        self.under?;
+        let at = ALL.iter().position(|opt| std::ptr::eq(opt, self))?;
+        ALL.iter().take(at).rev().find(|opt| opt.under.is_none())
+    }
+
     /// Whether it is as Maia came.
     pub fn is_usual(&self, now: &Settings) -> bool {
         let usual = Settings::default();
@@ -387,6 +394,7 @@ pub static ALL: &[Opt] = &[
     own_look(opt(Part::Look, "Text", "Fonts of Windows", "Segoe UI for words and Cascadia Mono for code, where no other font is named.", "segoe system typeface", switch!(system_fonts))),
     opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow together.", "font zoom scale", number!(font_size, [9.0, 24.0], 0.5, points, true)),
     opt(Part::Look, "Layout", "Spacing", "From compact to roomy.", "density", number!(spacing, [0.8, 1.6], 0.05, share)),
+    opt(Part::Look, "Layout", "Button for a second panel", "Beside the menu of the panel. It splits the window, and closes the second panel again.", "split right dual pane columns two", switch!(split_button)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),
     opt(Part::Look, "Layout", "Button outlines", "Buttons show their edges before they are pointed at.", "rectangular window", switch!(rect_buttons)),
     opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", switch!(alt_rows)),
@@ -494,3 +502,40 @@ pub static ALL: &[Opt] = &[
     opt(Part::System, "Settings", "The file they are in", "Everything here and a little more, to change by hand.", "config json", Deed::Own(Own::File)),
     opt(Part::System, "Settings", "Start afresh", "Puts every option and key back to how it came.", "reset defaults", Deed::Own(Own::Reset)),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The name comes from the order of the table. Were a line moved, people would be told to turn
+    /// on something that has nothing to do with it.
+    #[test]
+    fn what_an_option_waits_for_does_decide_over_it() {
+        for opt in ALL {
+            let (Some(under), Some(named)) = (opt.under, opt.waits_for()) else {
+                assert!(opt.under.is_none(), "{} says nothing", opt.title);
+                continue;
+            };
+            let mut seen = [false; 2];
+            let mut look = |set: &dyn Fn(&mut Settings)| {
+                let mut settings = Settings::default();
+                set(&mut settings);
+                seen[usize::from(under(&settings))] = true;
+            };
+            match &named.deed {
+                Deed::Switch(_, set) => {
+                    for on in [false, true] {
+                        look(&|it| set(it, on));
+                    }
+                }
+                Deed::Choice(ways, _, set) => {
+                    for way in 0..ways.len() {
+                        look(&|it| set(it, way));
+                    }
+                }
+                _ => panic!("{} is no switch and no choice", named.title),
+            }
+            assert_eq!(seen, [true; 2], "{} by {}", opt.title, named.title);
+        }
+    }
+}

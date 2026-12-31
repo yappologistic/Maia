@@ -36,7 +36,7 @@ pub fn sign(command: Command) -> &'static Icon {
         C::CloseTab | C::CloseAllTabs | C::ClosePanel | C::CloseTerminal => &icons::X,
         C::PinTab | C::PinToTop => &icons::PIN,
         C::ReopenTab | C::UndoHistory | C::PreviousVersions | C::GitHistory => &icons::HISTORY,
-        C::DuplicateTab | C::Copy | C::CopyPathRaw => &icons::COPY,
+        C::DuplicateTab | C::Copy => &icons::COPY,
         C::TabSearch
         | C::SearchEverywhere
         | C::GitSearch
@@ -72,7 +72,9 @@ pub fn sign(command: Command) -> &'static Icon {
         C::Properties | C::About => &icons::INFO,
         C::Cut => &icons::SCISSORS,
         C::Paste | C::PasteEarlier => &icons::CLIPBOARD_PASTE,
-        C::CopyPath | C::CopyName | C::CopyPathRelative | C::CopyPathLine => &icons::CLIPBOARD_COPY,
+        C::CopyPath | C::CopyPathRaw | C::CopyName | C::CopyPathRelative | C::CopyPathLine => {
+            &icons::CLIPBOARD_COPY
+        }
         C::CopyCodeBlocks => &icons::FILE_CODE,
         C::CopyWebLink | C::OpenWebLink | C::GitHubProfile => &icons::GLOBE,
         C::Email => &icons::MAIL,

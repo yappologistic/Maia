@@ -1,12 +1,13 @@
 //! The window, drawn from what it knows.
 
-use maia_ui::{LISTS, Look, style};
+use maia_ui::{Dots, LISTS, Look, style};
 use rune::{Cursor, Cx, Drag, El, Phase, Tx};
 
 use crate::app::App;
 use crate::beside::body;
 use crate::chrome;
 use crate::files;
+use crate::find::filter_note;
 use crate::frame::{Divider, Frame, Rect};
 use crate::notice;
 use crate::panel::Panel;
@@ -18,6 +19,7 @@ use crate::terminal;
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let look = &app.look;
     app.engines.pictures.textures.begin();
+    app.heed_text_scale(cx.system_text_scale());
     cx.zoom(app.zoom());
     // Scrolling to something and all that changes its place is there at once. What moves so that
     // it is not missed does so by a value of its own.
@@ -40,7 +42,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
         .on_any_press(crate::input::pointed)
-        .children(edges(look, &frame))
+        .children(edges(look, &frame, app.dots()))
         .child(chrome::title(app, cx, &frame));
     if let Some(rect) = frame.side {
         window = window.child(chrome::side(app, rect));
@@ -97,10 +99,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 
 /// The lines around the panels and the terminal, where the style has them. They lie under the
 /// tabs, since the one in front goes over the line into its panel.
-fn edges<'a>(look: &'a Look, frame: &'a Frame) -> impl Iterator<Item = El> + 'a {
+fn edges<'a>(look: &'a Look, frame: &'a Frame, dots: Dots) -> impl Iterator<Item = El> + 'a {
     let panels = frame.panels.iter().map(|(_, rect)| *rect);
     let sheets = panels.chain(frame.terminal);
-    sheets.filter_map(|Rect { x, y, w, h }| look.layer_edge([x, y, w, h]))
+    sheets.filter_map(move |Rect { x, y, w, h }| look.layer_edge([x, y, w, h], dots))
 }
 
 /// Nothing to see: last in the window and drawn first. What lies over what, and so who gets a
@@ -123,6 +125,8 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
     let id = panel.id;
     let top = chrome::head_high(app, panel, rect);
     let faint = many && app.panels.active() != id;
+    let note = (!panel.tab().hides_list()).then(|| filter_note(app, panel));
+    let note = note.flatten();
     look.moves(rune::col().key(format!("panel/{id}")))
         .role("region")
         .label(app.title_of(panel.tab()))
@@ -150,6 +154,8 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
                 .child(rune::el().w_full().h(look.hair()).fill(c.line)),
         )
         .child(body(app, panel, rect, top).instant_changes())
+        // It hangs over the list, and so it is drawn after that.
+        .children(note)
 }
 
 /// The room between two panels, which moves the line between them.

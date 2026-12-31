@@ -154,16 +154,21 @@ impl Connect {
             "smb://server/share, sftp://name@host, ftp://host",
             |it| &mut it.address,
         );
+        // Not once the server has asked for them.
+        let hint = if self.about.is_empty() {
+            "Optional"
+        } else {
+            ""
+        };
         let mut parts = vec![address];
         if !self.guest {
-            let user = text(Self::USER, "User name", &self.user, "Optional", |it| {
-                &mut it.user
-            });
+            let user = text(Self::USER, "User name", &self.user, hint, |it| &mut it.user);
             let password = secret_field(
                 look,
                 "connect/password",
                 &self.password,
-                "Optional",
+                ["Password", hint],
+                false,
                 |app: &mut App| secret_in(app, |it: &mut Self| &mut it.password),
                 |app: &mut App, _: &mut Tx| Self::go(app),
             );

@@ -1,5 +1,7 @@
 //! The bar of a panel: the way back, its path, its filter and how it is shown.
 
+use std::time::{Duration, Instant};
+
 use maia_config::Command;
 use maia_fs::look::SaveScope;
 use maia_ui::{IconButton, TextField, icons};
@@ -8,7 +10,7 @@ use rune::{El, Icon, Tx};
 use super::commands::{has_commands, tools_high};
 use super::path::{crumbs, least_with_box};
 use crate::app::App;
-use crate::find::{filter_buttons, filter_note, filter_spans};
+use crate::find::{filter_buttons, filter_spans};
 use crate::frame::Rect;
 use crate::keys;
 use crate::list::Mode;
@@ -48,6 +50,7 @@ struct Fit {
     filter: Option<f32>,
     view: bool,
     beside: bool,
+    split: bool,
 }
 
 /// What a bar is asked to have. A page shows no list to filter, to look at in another way or to
@@ -59,6 +62,7 @@ struct Asks {
     filters: bool,
     view: bool,
     beside: bool,
+    split: bool,
     refresh: bool,
     /// The filter is as wide at rest as in use, so that the box beside it does not move, unless
     /// the path needs that room.
@@ -79,8 +83,10 @@ impl Fit {
             up: !is_tiny,
             refresh: false,
             filter: None,
-            view: asks.view && !is_tiny,
+            // There is always one that closes the panel, and in the menu are more views.
+            view: asks.view && !is_tiny && !(asks.split && wide < TINY + BUTTON),
             beside: asks.beside && is_roomy,
+            split: asks.split,
         };
         if is_list && filters && is_narrow {
             // Nobody types and goes back at once.
@@ -117,7 +123,14 @@ impl Fit {
 
     /// What the menu and those buttons take that may be left out.
     fn taken(&self) -> f32 {
-        let shown = [self.forward, self.up, self.refresh, self.view, self.beside];
+        let shown = [
+            self.forward,
+            self.up,
+            self.refresh,
+            self.view,
+            self.beside,
+            self.split,
+        ];
         let shown = shown.into_iter().filter(|is| *is);
         shown.fold(EDGES + BUTTON, |sum, _| sum + BUTTON)
     }
@@ -128,6 +141,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
+    let split = split_command(app, id);
     // What concerns the view is in the command bar where that is there.
     let is_view_here = is_list && !has_commands(app, panel, rect);
     let asks = Asks {
@@ -135,6 +149,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         filters,
         view: is_view_here,
         beside: is_view_here,
+        split: split.is_some(),
         refresh: look.is_windows(),
         steady: look.is_windows(),
     };
@@ -178,8 +193,12 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .children(filter.map(|filter| filter.mr(6.0)))
         .children(fit.view.then(|| view_button(app, panel)))
         .children(fit.beside.then(|| beside_button(app, panel)))
+        .children(
+            split
+                .filter(|_| fit.split)
+                .map(|command| split_button(app, id, command)),
+        )
         .child(more)
-        .children(filter_note(app, panel).filter(|_| is_list))
 }
 
 fn is_filtered(tab: &Tab) -> bool {
@@ -191,6 +210,42 @@ pub(super) fn beside_button(app: &App, panel: &Panel) -> El {
     let command = Command::ToggleInspector;
     bar_button(app, panel.id, command, &icons::PANEL_RIGHT)
         .on(panel.inspector)
+        .el()
+}
+
+/// What the button for a second panel does in the panel `id`, where there is one. The first panel
+/// opens another as long as it is alone, and the others close themselves. What closes the second is
+/// then where the pointer has just opened it.
+fn split_command(app: &App, id: Id) -> Option<Command> {
+    if !app.settings.split_button {
+        None
+    } else if app.panels.count() == 1 {
+        Some(Command::SplitRight)
+    } else {
+        (!app.panels.is_first(id)).then_some(Command::ClosePanel)
+    }
+}
+
+/// The button for `command`, which is one of [`split_command`]'s.
+fn split_button(app: &App, id: Id, command: Command) -> El {
+    let info = command.info();
+    let key = format!("{id}/{}", info.id);
+    // Its name is what is on or off, and its help what a press does.
+    IconButton::new(&app.look, key, &icons::COLUMNS_2, "Second panel")
+        .help(info.title)
+        .keys(keys::caps(&app.keymap, command))
+        .on(command == Command::ClosePanel)
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            // Another such button comes under the pointer. The second press of a double click is
+            // not for that one.
+            let now = Instant::now();
+            let before = app.input.split.replace(now);
+            let pause = Duration::from_secs_f64(tx.double_click_interval());
+            if before.is_none_or(|before| now - before > pause) {
+                app.panels.focus(id);
+                app.run(command, tx);
+            }
+        })
         .el()
 }
 
@@ -339,6 +394,7 @@ mod tests {
             filters,
             view,
             beside: view,
+            split: false,
             refresh: false,
             steady: false,
         }
@@ -396,8 +452,13 @@ mod tests {
                     ..asks(false, false)
                 },
             ] {
-                for refresh in [false, true] {
-                    let asks = Asks { refresh, ..asks };
+                for (refresh, split) in [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    let asks = Asks {
+                        split,
+                        refresh,
+                        ..asks
+                    };
                     let fit = Fit::new(wide, 130.0, asks);
                     assert!(total(fit, asks.is_list) <= wide + 0.1, "{wide}: {fit:?}");
                     assert!(refresh || !fit.refresh);

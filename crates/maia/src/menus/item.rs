@@ -17,8 +17,8 @@ const PROGRAMS: usize = 12;
 
 const OPEN_IN: [(Command, &str); 4] = [
     (Command::OpenInNewTab, "New Tab"),
-    (Command::OpenInRightSplit, "Right Split"),
-    (Command::OpenInBottomSplit, "Bottom Split"),
+    (Command::OpenInRightSplit, "Panel to the Right"),
+    (Command::OpenInBottomSplit, "Panel Below"),
     (Command::OpenInNewWindow, "New Window"),
 ];
 
@@ -54,8 +54,8 @@ const CONVERT: [(Command, &str); 12] = [
     (Command::ConvertMp4, "MP4"),
     (Command::ConvertWebm, "WebM"),
     (Command::ConvertSoundMp3, "Sound Only (MP3)"),
-    (Command::MergePdfs, "Merge Into One PDF…"),
-    (Command::SplitPdf, "Split Into Pages"),
+    (Command::MergePdfs, "Merge into One PDF…"),
+    (Command::SplitPdf, "Split into Pages"),
 ];
 
 /// What stands in the menu itself in the manner of Windows, by what it is called. The rest is
@@ -67,7 +67,7 @@ const SHORT: [&str; 14] = [
     "Open Link Target Location",
     "Open Terminal Here",
     "Actions",
-    "Paste Into Folder",
+    "Paste into Folder",
     "Copy Path",
     "Batch Rename…",
     "Extract Here",
@@ -82,7 +82,7 @@ const COPY_AS: [(Command, &str); 6] = [
     (Command::CopyName, "Name"),
     (Command::CopyPath, "Path for a Shell"),
     (Command::CopyPathRelative, "Relative Path"),
-    (Command::CopyPathLine, "Path With Line"),
+    (Command::CopyPathLine, "Path with Line"),
     (Command::CopyCodeBlocks, "Code Blocks"),
     (Command::CopyWebLink, "Web Link"),
 ];
@@ -107,7 +107,7 @@ impl App {
                     .rule()
                     .offer_all(
                         self,
-                        &[Command::CopyTo, Command::ExtractHere, Command::CopyPath],
+                        &[Command::CopyTo, Command::ExtractHere, Command::CopyPathRaw],
                     );
             }
             Where::Trash => {
@@ -118,7 +118,7 @@ impl App {
                         Command::RestoreTrash,
                         Command::Activate,
                         Command::CopyTo,
-                        Command::CopyPath,
+                        Command::CopyPathRaw,
                         Command::DeletePermanent,
                         Command::Properties,
                     ],
@@ -207,7 +207,7 @@ impl App {
     fn bring_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
         let paste = Command::Paste;
         if chosen.one().is_some_and(maia_fs::listing::Item::is_folder) && self.can(paste) {
-            lines.named(self, paste, Some(sign(paste)), "Paste Into Folder");
+            lines.named(self, paste, Some(sign(paste)), "Paste into Folder");
         }
         lines.offer_all(
             self,
@@ -228,9 +228,9 @@ impl App {
         }
         self.share_lines(lines);
         let (icon, name) = if self.is_pinned_to_top() {
-            (&icons::PIN_OFF, "Unpin From Top")
+            (&icons::PIN_OFF, "Unpin from Top")
         } else {
-            (&icons::PIN, "Pin To Top")
+            (&icons::PIN, "Pin to Top")
         };
         let mut more = Lines::new();
         more.offer_all(

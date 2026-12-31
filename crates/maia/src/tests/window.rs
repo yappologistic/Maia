@@ -98,6 +98,16 @@ fn wrong_with(name: &str, scene: fn(&mut App)) -> String {
         if texts < 8 {
             writeln!(wrong, "{name} {size:?}: only {texts} words").unwrap();
         }
+        // Return does what a question means, or nothing. At the button in the corner it would close
+        // the question as if it were answered.
+        let asks = elements
+            .iter()
+            .any(|el| el.role == "alertdialog" && !el.exiting);
+        let focused = elements.iter().find(|el| el.focused);
+        let at = focused.and_then(|el| el.key.as_deref()).unwrap_or_default();
+        if asks && at.ends_with("/close") {
+            writeln!(wrong, "{name} {size:?}: the keyboard begins at {at}").unwrap();
+        }
         for issue in stage.window.a11y_audit() {
             let on = issue.key.unwrap_or_default();
             // A line of code is as high as code is, and keys go through the lines too.

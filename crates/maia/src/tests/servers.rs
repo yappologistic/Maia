@@ -47,6 +47,22 @@ impl Stage {
     }
 }
 
+/// A press beside a menu closes it. One beside a form that is filled in would throw away what was
+/// typed, so it does nothing there, and the button at the corner and Escape still close it.
+#[test]
+fn a_press_beside_a_form_leaves_what_was_typed() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
+    let mut stage = stage();
+    stage.run(Command::ConnectServer);
+    stage.types("connect/address", NAS);
+    stage.double_click((4.0, 4.0));
+    assert!(stage.app().over.dialog.is_some() && stage.shows(NAS));
+    stage.press("escape");
+    assert!(stage.app().over.dialog.is_none());
+}
+
 #[test]
 fn a_server_is_asked_for_and_opened() {
     if !can::NETWORK_PLACES {

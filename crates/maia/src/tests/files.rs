@@ -273,6 +273,33 @@ fn deleting_as_administrator_says_first_that_it_is_for_good() {
     assert!(stage.is("a.txt") && !stage.shows("as administrator?"));
 }
 
+/// The question comes a moment later, and nothing takes back what the administrator did.
+#[test]
+fn enter_does_nothing_as_administrator_and_runs_no_program() {
+    fn focused(stage: &Stage) -> String {
+        let all = stage.window.elements().into_iter();
+        all.filter(|el| el.focused)
+            .filter_map(|el| el.key)
+            .collect()
+    }
+    let mut stage = Stage::new(&["a.txt"]);
+    let (from, to) = (stage.path("a.txt"), stage.path("b.txt"));
+    let errand = Errand::Rename(from.clone(), to);
+    stage.app().ask_administrator(errand);
+    stage.rest();
+    stage.sees("Rename “a.txt” as administrator?");
+    assert!(focused(&stage).ends_with("administrator/no"));
+    stage.press("enter");
+    assert!(!stage.shows("as administrator?") && stage.is("a.txt"));
+
+    stage.app().ask_run(&from);
+    stage.rest();
+    stage.sees("Run “a.txt”?");
+    assert!(focused(&stage).ends_with("ask/no"));
+    stage.press("enter");
+    assert!(!stage.shows("Run “a.txt”?") && stage.window.state.notices.all().is_empty());
+}
+
 #[test]
 fn what_is_copied_can_be_pasted_beside_itself() {
     let mut stage = Stage::new(&["a.txt", "into/"]);

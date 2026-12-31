@@ -281,6 +281,11 @@ impl Panels {
         true
     }
 
+    /// Whether the panel `id` is the first from the left and from the top.
+    pub fn is_first(&self, id: Id) -> bool {
+        self.tree.leaves().first() == Some(&id)
+    }
+
     /// Closes the panel `id`, unless it is the only one.
     pub fn close(&mut self, id: Id) -> Option<Panel> {
         let leaves = self.tree.leaves();

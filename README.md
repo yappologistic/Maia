@@ -1,17 +1,48 @@
+<div align="center">
+
+<img src="assets/maia.png" alt="" width="136" height="136">
+
 # Maia
 
-A fast, keyboard-first file manager for Linux, Windows and macOS, written in Rust with
-[Rune](https://github.com/anomalyco/rune). One file of about 27 MB with split panels, tabs,
-live filtering, previews, git and background file operations. It opens in about a tenth of a second and
-stands still, drawing nothing, while nothing changes.
+**A fast file manager for Linux, Windows and macOS that keeps your hands on the keys.**
 
-![A project's files beside its git history](docs/images/home.webp)
+[Download](#install) &nbsp;·&nbsp; [What it does](#what-it-does) &nbsp;·&nbsp; [Keys](#keys) &nbsp;·&nbsp; [Your files](#what-it-does-with-your-files) &nbsp;·&nbsp; [Docs](docs/platforms.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.webp">
+  <img src="docs/images/window-light.webp" alt="Two panels side by side: a list of documents and a folder of pictures">
+</picture>
+
+<br>
+
+</div>
+
+Split panels, tabs, live filtering, previews, git, a terminal and file operations in the background, in one
+program of about 27 MB. It opens in about a tenth of a second and stands still, drawing nothing, while nothing
+changes. Written in Rust with [Rune](https://github.com/anomalyco/rune).
 
 <p align="center">
   <a href="https://buymeacoffee.com/e_gurl">
-    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Support Maia on Buy Me a Coffee" width="217" height="60">
+    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Support Maia on Buy Me a Coffee" width="174" height="48">
   </a>
 </p>
+
+## A look inside
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/preview.webp" alt="A picture beside the list of its folder"><br><b>See it without opening it.</b> Pictures, PDFs, code, office documents, archives and more.</td>
+    <td width="50%"><img src="docs/images/history.webp" alt="The files of a project beside its git history"><br><b>Git beside your files.</b> History, branches, and changes to stage and commit.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/terminal.webp" alt="A terminal with a coloured prompt under the files"><br><b>A terminal that follows you.</b> It goes where the panel above it goes.</td>
+    <td><img src="docs/images/palette.webp" alt="The palette with the commands that match two letters"><br><b>Every command, a few letters away.</b> With its key, which you can change.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/stack.webp" alt="The pictures of a folder as a stack of cards"><br><b>Folders your way.</b> A table, a tree, columns, icons, or a stack of cards.</td>
+    <td><img src="docs/images/windows-menu.webp" alt="The menu of a folder in the Windows style"><br><b>At home on Windows.</b> A style of its own there, if you want it.</td>
+  </tr>
+</table>
 
 ## What it does
 
@@ -33,31 +64,10 @@ stands still, drawing nothing, while nothing changes.
 Some of it differs from system to system: films and music do not play beside the list on Windows, for example, and
 drives are formatted on Linux only. [docs/platforms.md](docs/platforms.md#what-differs) has the whole table.
 
-![Six windows in the light theme: a project's tree, a picture, the palette, a menu, git changes and the space used](docs/images/windows.webp)
-
-## New in 0.8
-
-Maia is written anew. Every command of 0.7 is there, with its name and key, and your settings, bookmarks, tags and
-layouts are read as they are.
-
-- **Windows and macOS** besides Linux, each with an installer of its own.
-- **Faster**: on one computer without a graphics card, the first picture came after 101 ms and not 283, the palette after
-  57 ms and not 837, and a filtered list 15 ms after the key and not 556. It uses less memory, too. The program itself
-  has grown, from 7 MB to 27.
-- **A new look**, with the themes Day and Night, a deeper stack, and menus you can type in.
-- **Safer**: a move to another disk is checked before the original goes, what is replaced goes to the trash, the system's own
-  folders are refused, and programs that open a file for a preview are locked in where the system can do that.
-- **Nothing in the way**: git history, changes and the README of a folder stand beside your files and not over them,
-  and the space used is a page in a tab.
-
-[docs/files.md](docs/files.md#coming-from-07-and-going-back) says how to go back to 0.7.
-
-![The stack: the pictures of a folder as cards, one in front](docs/images/stack.webp)
-
 ## Install
 
-The [latest release](https://github.com/yappologistic/Maia/releases/latest) has these, each for x86_64
-and ARM64:
+Take the file for your system from the [latest release](https://github.com/yappologistic/Maia/releases/latest).
+Each is there for x86_64 and ARM64:
 
 | | File | How |
 |---|---|---|
@@ -80,6 +90,9 @@ Linux needs a Wayland or X11 desktop and glibc 2.35 or newer (Ubuntu 22.04, Debi
 later). Maia draws with Vulkan there, and by itself where there is none, such as in a virtual machine or
 over a remote desktop.
 
+<details>
+<summary><b>Build it yourself</b></summary>
+
 To build it yourself you need [rustup](https://rustup.rs), which fetches the right Rust, and a C
 linker (on Windows the Build Tools for Visual Studio, on macOS `xcode-select --install`):
 
@@ -89,7 +102,10 @@ cd Maia
 cargo build --release
 ```
 
-### On Linux
+</details>
+
+<details>
+<summary><b>More for Linux</b>: opening folders in Maia, and the Open and Save dialog of other programs</summary>
 
 `./target/release/maia --install` puts Maia in `~/.local/bin` and your app launcher, and `--uninstall` takes
 it out again. To have other apps open folders in Maia, turn on
@@ -105,14 +121,39 @@ xdg-desktop-portal older than 1.20.1 finds Maia only when it came from the .deb 
 The dialog's window class is `io.github.yappologistic.Maia.Picker`, for a window rule
 that floats it.
 
-### Programs it works with
+</details>
+
+<details>
+<summary><b>Programs it works with</b></summary>
 
 Maia uses these when they are installed and works without them: `bsdtar` and `7z`
-(archives), `ffmpeg` (video, sound, music tags), poppler (PDFs), LibreOffice (Office
-documents), ImageMagick (editing and converting pictures), `exiftool` (what cameras write into
+(archives), `ffmpeg` (video, sound, music tags), poppler (PDFs), LibreOffice (the
+pages of Office documents, whose text is shown without it), ImageMagick (editing and converting pictures), `exiftool` (what cameras write into
 pictures), `git`, `gh` (the GitHub page), `gio`, `sshfs`, `rclone`, `jmtpfs` and `gphotofs`
 (servers, phones and cameras), `udisksctl` (drives), `pkexec` (administrator retries), `lp`
 (printing), `sqlite3`, `ollama` (search by meaning) and your desktop's thumbnailers.
+
+</details>
+
+<details>
+<summary><b>New in 0.8</b>, and coming from 0.7</summary>
+
+Maia is written anew. Every command of 0.7 is there, with its name and key, and your settings, bookmarks, tags and
+layouts are read as they are.
+
+- **Windows and macOS** besides Linux, each with an installer of its own.
+- **Faster**: on one computer without a graphics card, the first picture came after 101 ms and not 283, the palette after
+  57 ms and not 837, and a filtered list 15 ms after the key and not 556. It uses less memory, too. The program itself
+  has grown, from 7 MB to 27.
+- **A new look**, with the themes Day and Night, a deeper stack, and menus you can type in.
+- **Safer**: a move to another disk is checked before the original goes, what is replaced goes to the trash, the system's own
+  folders are refused, and programs that open a file for a preview are locked in where the system can do that.
+- **Nothing in the way**: git history, changes and the README of a folder stand beside your files and not over them,
+  and the space used is a page in a tab.
+
+[docs/files.md](docs/files.md#coming-from-07-and-going-back) says how to go back to 0.7.
+
+</details>
 
 ## Use
 
@@ -123,10 +164,11 @@ maia [PATH...]    # maia --help lists the options
 Start typing to filter the folder you are in. The filter also takes conditions:
 `size>100M`, `modified<7d` (and `created`, `accessed`), `tag:red`, `type:pictures`,
 `ext:jpg,png`, `owner:root`, `*.rs`, `/^IMG_\d+/`, a `"quoted phrase"`. `a | b` (or
-`OR`) is either, `-draft` (or `NOT`) leaves out, and parentheses group. Save As Smart
+`OR`) is either, `-draft` (or `NOT`) leaves out, and parentheses group. Save as Smart
 Folder keeps the whole filter in the sidebar. Every command is in the palette,
-Ctrl+Shift+P, with its hotkey, and every hotkey can be changed there. Some to start
-with:
+Ctrl+Shift+P, with its hotkey, and every hotkey can be changed there.
+
+### Keys
 
 | Action | Keys |
 |---|---|
@@ -142,13 +184,14 @@ with:
 | Only what git marks as changed | Ctrl+Shift+G |
 | Recent git projects | Ctrl+Alt+P |
 | Rename, several at once | F2 |
-| Copy a path, quoted (right-click for it plain) | Ctrl+Shift+C |
+| Copy a path for a shell (right-click for it plain) | Ctrl+Shift+C |
 | The menu of what is chosen | Menu, Shift+F10 |
 | Undo, and its history | Ctrl+Z, Ctrl+Alt+Z |
 | Click anything by its letters | Ctrl+J |
 | Options | Ctrl+, |
 
-On a Mac, Command stands where Ctrl does here.
+On a Mac, Command stands where Ctrl does here. On Windows, F5 refreshes and F6 goes to the next
+panel; what they do elsewhere, copying and moving to the other panel, has Alt+F5 and Alt+F6.
 
 The first start shows a short tour, and the first start after an update shows what is
 new; both are in the palette too. Opening a folder from another app while Maia runs
@@ -208,4 +251,5 @@ GPL-3.0-or-later. See [LICENSE](LICENSE). The interface icons are [Lucide](https
 ISC license, and the fonts Google Sans Flex and JetBrains Mono, under the SIL Open Font License. They keep
 their own licenses, in `assets/`, and so do the Rust crates Maia is built from:
 [assets/THIRD-PARTY-NOTICES.txt](assets/THIRD-PARTY-NOTICES.txt) lists each with its license text
-(`tools/notices.py` writes it).
+(`tools/notices.py` writes it). Maia's own icon, the cat in a folder, was made for
+Maia and has its license.

@@ -174,13 +174,22 @@ fn files_of_other_programs_are_copied_unless_told_otherwise() {
     assert!(stage.is("into/y.txt") && !other.join("y.txt").exists());
 }
 
+/// Lets go at `into` what the system carries for this window, which allows all that is done here.
+fn drop_own(stage: &mut Stage, path: PathBuf, into: (f32, f32)) {
+    let all = of_system(&[]).operations();
+    stage
+        .window
+        .drop_files_with(vec![path], Some(into), Mods::default(), all, None);
+}
+
 #[test]
 fn what_left_the_window_and_comes_back_is_moved_as_if_it_never_had() {
     let mut stage = stage();
     let path = stage.path("a.txt");
-    stage.app().files.away = Some([path.clone()].into());
+    let away = Carry::new(stage.app(), [path.clone()].into(), true);
+    stage.app().files.away = Some(away);
     let into = stage.at(&stage.item("into"));
-    stage.window.drop_files(vec![path], Some(into));
+    drop_own(&mut stage, path, into);
     settle(&mut stage);
     assert!(stage.is("into/a.txt") && !stage.is("a.txt"));
 }
@@ -358,4 +367,70 @@ fn nothing_is_copied_into_the_trash() {
     assert!(stage.is("a.txt") && stage.shows(concat!("Not into ", the_bin!())));
     drag(&mut stage, "a.txt", &place);
     assert!(!stage.is("a.txt"));
+}
+
+/// Our own drag ends with the change to another window, for which the pointer need not leave this
+/// one. The system's does not.
+#[test]
+fn what_is_carried_goes_to_the_system_before_the_window_can_be_changed() {
+    for held in [Mods::SHIFT, Mods::ALT, Mods::LOGO] {
+        let mut stage = stage();
+        stage.window.set_os_drag(true);
+        let (x, y) = grip(&stage, "a.txt");
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.frame(0.02);
+        stage.window.pointer_move(x + 60.0, y + 60.0);
+        stage.window.frame(0.02);
+        assert!(stage.app().files.carry.is_some());
+        stage.window.update(|app: &mut App, tx| {
+            app.keys_held(held, tx);
+        });
+        let gone = stage.window.take_drag_out().map(|gone| gone.item);
+        let wanted =
+            (can::SWITCH_IN_DRAG && held != Mods::SHIFT).then(|| of_system(&[stage.path("a.txt")]));
+        // Or no drop in this window would work any longer.
+        assert!(gone.as_ref().is_none_or(DragItem::drops_within_app));
+        assert_eq!(gone, wanted, "{held:?}");
+        stage.window.frame(0.02);
+        // They are known again when they come back.
+        assert_eq!(stage.app().files.away.is_some(), wanted.is_some());
+        assert_eq!(stage.app().files.carry.is_none(), wanted.is_some());
+    }
+}
+
+/// Windows says that the drag is over before this window hears what was let go in it.
+#[test]
+fn what_the_system_carried_is_moved_when_it_ends_in_this_window() {
+    for late in [false, true] {
+        let mut stage = stage();
+        stage.window.set_os_drag(true);
+        let (x, y) = grip(&stage, "a.txt");
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.frame(0.02);
+        stage.window.pointer_move(x + 60.0, y + 60.0);
+        stage.window.frame(0.02);
+        let item = of_system(&[stage.path("a.txt")]);
+        stage
+            .window
+            .update(|_: &mut App, tx| tx.handoff_drag_out(item));
+        let gone = stage.window.take_drag_out().unwrap();
+        stage.window.frame(0.02);
+        let ends = stage.window.drag_end_sink();
+        ends.borrow_mut()
+            .push((gone.path, rune::DragOutcome::Moved));
+        stage.window.frame(0.02);
+        if late {
+            // Much later another program brings the same file.
+            let away = stage.app().files.away.as_mut().unwrap();
+            away.ended = away.ended.and_then(|ended| ended.checked_sub(LATE));
+        }
+        let into = stage.at(&stage.item("into"));
+        let path = stage.path("a.txt");
+        drop_own(&mut stage, path, into);
+        settle(&mut stage);
+        assert!(stage.is("into/a.txt"));
+        assert_eq!(stage.is("a.txt"), late);
+    }
 }

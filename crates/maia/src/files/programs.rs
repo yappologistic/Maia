@@ -340,7 +340,7 @@ impl App {
                 Ok(()) => app.notices.say(format!("{name} opens {kind} from now on")),
                 Err(why) => app
                     .notices
-                    .complain(format!("Cannot have {name} open {kind}: {why}")),
+                    .complain(format!("Couldn't choose {name} for {kind}: {why}")),
             },
         );
     }
@@ -367,7 +367,8 @@ impl App {
         let launcher = Arc::clone(&self.engines.launcher);
         self.launching.push(self.engines.errand(move || {
             let ran = action::run(&launcher, &whole, false, &folder, &files);
-            ran.err().map(|why| format!("Cannot run {command}: {why}"))
+            ran.err()
+                .map(|why| format!("Couldn't run {command}: {why}"))
         }));
     }
 
@@ -380,8 +381,10 @@ impl App {
             move |app: &mut Self, _: &mut Tx| app.run_it(program.clone(), in_terminal)
         };
         let (file, other) = (program.to_path_buf(), program.to_path_buf());
+        // Return has opened it, and a second one does not run it: what has run has run.
         let ask = Ask::new(&icons::TERMINAL, title, about)
             .wide()
+            .danger()
             .answer("Open With…", move |app, _| {
                 app.open_these_with(vec![other.clone()]);
             })
@@ -446,7 +449,7 @@ impl App {
                 launcher.run_program(&program, &[])
             };
             let named = name(&program);
-            ran.err().map(|why| format!("Cannot run {named}: {why}"))
+            ran.err().map(|why| format!("Couldn't run {named}: {why}"))
         }));
     }
 }

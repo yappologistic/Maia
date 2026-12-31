@@ -14,6 +14,13 @@ rune.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 rune = { workspace = true, features = ["dbus", "x11"] }
 
+# Rune draws the buttons of the window there. Without this feature the one that closes it is a letter
+# of the font and not a sign. That of `rune` with the same name would bring much more along.
+# Tests and pictures (`tooling`) have the sign either way: only a build without them shows a loss.
+# `Tx::open_path` and its like say `Ok` with it and do nothing: Maia opens files by itself.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rune-el = { workspace = true, features = ["desktop-shell"] }
+
 # Without the first nothing is drawn; the second is how the fonts of the system are spaced.
 [target.'cfg(target_os = "macos")'.dependencies]
 rune = { workspace = true, features = ["metal-backend", "aat"] }

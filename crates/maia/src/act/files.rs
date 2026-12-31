@@ -106,7 +106,7 @@ impl App {
         let Some(paths) = self.targets_to(if cut { "cut" } else { "copy" }) else {
             return;
         };
-        self.notices.say(on_clipboard(&paths, cut));
+        self.notices.done(on_clipboard(&paths, cut));
         self.note_copied(&paths, cut);
         self.files.copies += 1;
         tx.copy_formats(clipboard::offer(&paths, cut));

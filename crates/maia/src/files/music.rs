@@ -230,7 +230,7 @@ impl App {
         let reading = self.engines.long_errand(move || {
             let all = music::read_all(&read, &tools, &stop);
             let each = all.into_iter().zip(&read).map(|(tags, path)| {
-                tags.map_err(|why| format!("Cannot read the tags of {}: {why}", name(path)))
+                tags.map_err(|why| format!("Couldn't read the tags of {}: {why}", name(path)))
             });
             each.collect()
         });

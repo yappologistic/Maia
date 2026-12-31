@@ -3,7 +3,7 @@
 use rune::{Color, El, Icon, IntoPressHandler, TxHandler};
 
 use crate::look::Look;
-use crate::show::{dot, keys_at_end, spinner};
+use crate::show::{dot, keys_at_end, line, spinner};
 use crate::style;
 
 /// How much a button asks for attention.
@@ -21,16 +21,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// That of a button at the foot of a dialog which is no more than a way out: it has no ground,
-    /// but in the manner of Windows, where all of them are alike.
-    pub fn beside(look: &Look) -> Self {
-        if look.is_windows() {
-            Self::Quiet
-        } else {
-            Self::Plain
-        }
-    }
-
     fn paint(self, look: &Look) -> (Option<Color>, Color) {
         let c = &look.colors;
         match self {
@@ -207,11 +197,15 @@ pub struct IconButton<'a> {
     dotted: bool,
     off: bool,
     size: f32,
+    word: Option<String>,
     ink: Option<Color>,
     press: Option<TxHandler>,
 }
 
 impl<'a> IconButton<'a> {
+    /// How much higher one with its name under the sign is.
+    pub const WORD: f32 = 14.0;
+
     /// A button with `icon` that does what `label` says. `key` is its own in the window.
     pub fn new(
         look: &'a Look,
@@ -231,6 +225,7 @@ impl<'a> IconButton<'a> {
             dotted: false,
             off: false,
             size: 28.0,
+            word: None,
             ink: None,
             press: None,
         }
@@ -285,6 +280,14 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    /// A word under the sign, for which it is higher by [`Self::WORD`] and as much wider as it
+    /// takes.
+    #[must_use]
+    pub fn word(mut self, word: Option<String>) -> Self {
+        self.word = word;
+        self
+    }
+
     /// The colour of its sign.
     #[must_use]
     pub fn ink(mut self, ink: Color) -> Self {
@@ -308,14 +311,34 @@ impl<'a> IconButton<'a> {
             .ink
             .unwrap_or(if lit { c.accent_text } else { c.quiet });
         let sign = (self.size * 0.58).round().clamp(12.0, 18.0);
-        let mut button = rune::row()
+        let sign = if look.is_windows() && sign >= 15.0 {
+            // Those of the system are drawn for this size.
+            look.seen(16.0)
+        } else {
+            sign
+        };
+        let is_named = self.word.is_some();
+        let word = self.word.map(|word| {
+            let ink = if self.off { c.quiet } else { c.ink };
+            line(word, style::SMALL, ink).a11y_hidden()
+        });
+        let button = if is_named {
+            rune::col()
+                .h(self.size + Self::WORD)
+                .min_w(self.size)
+                .px(5.0)
+                .gap(3.0)
+        } else {
+            rune::row().size(self.size, self.size)
+        };
+        let mut button = button
             .key(self.key)
-            .size(self.size, self.size)
             .center()
             .radius(look.corner(style::CONTROL.min(self.size * 0.3)))
             .role("button")
             .disabled(self.off)
             .child(rune::icon(self.icon, sign).color(ink))
+            .children(word)
             .children(
                 self.dotted
                     .then(|| dot(c.accent, 6.0).pin(None, Some(3.0), Some(3.0), None)),

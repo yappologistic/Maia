@@ -76,7 +76,7 @@ fn the_editor_opens_what_is_chosen_at_the_line_that_was_found() {
     stage.select(&["a.txt"]);
     stage.run(Command::OpenInEditor);
     assert!(
-        stage.shows("Cannot open a.txt"),
+        stage.shows("Couldn't open a.txt"),
         "{:?}",
         stage.app().notices.all()
     );

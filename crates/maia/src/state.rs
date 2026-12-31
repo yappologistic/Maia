@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use rune::TextEdit;
 
@@ -33,11 +34,13 @@ pub struct Over {
 pub struct Input {
     /// The keys pressed of one that takes several.
     pub pressed: Pressed,
-    /// The tags of Click By Letters while they are shown, and what is pressed by them.
+    /// The tags of Click by Letters while they are shown, and what is pressed by them.
     pub hints: Option<Hints>,
     pub presses: Presses,
     /// Where the pointer was pressed, until a key is.
     pub pointed: Option<[f32; 2]>,
+    /// When the button for a second panel was last pressed.
+    pub split: Option<Instant>,
     /// Whether the keyboard has moved through the window since the pointer was last pressed, or
     /// was shown where it is.
     pub by_keys: bool,

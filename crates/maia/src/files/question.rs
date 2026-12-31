@@ -30,6 +30,9 @@ const NAME: &str = "taken/name";
 const SIGN: f32 = 40.0;
 /// The side of the pictures, which stand beside each other.
 const PICTURE: f32 = 150.0;
+/// The same in a window lower than this: the answers are what has to be seen.
+const SMALL_PICTURE: f32 = 72.0;
+const LOW: f32 = 640.0;
 
 /// What is known of one of the two.
 #[derive(Clone, Copy, Debug)]
@@ -186,7 +189,7 @@ impl Taken {
     }
 
     /// The two that have the name. Their pictures are beside each other, to be compared.
-    fn sides(&self, app: &App) -> El {
+    fn sides(&self, app: &App, side: f32) -> El {
         let sides = if self.is_pictured() {
             rune::row().gap(12.0)
         } else {
@@ -194,12 +197,12 @@ impl Taken {
         };
         sides
             .w_full()
-            .child(self.side(app, "Coming from", &self.clash.from, 0))
-            .child(self.side(app, "Now in", &self.clash.there, 1))
+            .child(self.side(app, "Coming from", &self.clash.from, 0, side))
+            .child(self.side(app, "Now in", &self.clash.there, 1, side))
     }
 
     /// One of the two: its sign, where it is, and what tells it from the other.
-    fn side(&self, app: &App, label: &str, path: &Path, at: usize) -> El {
+    fn side(&self, app: &App, label: &str, path: &Path, at: usize, picture: f32) -> El {
         let look = &app.look;
         let c = &look.colors;
         let this = self.seen.sides.get(at).copied().flatten();
@@ -247,14 +250,14 @@ impl Taken {
                 .child(sign())
                 .child(told.grow(1.0).shrink());
         }
-        let picture = this.and_then(|side| app.picture_of(path, side.modified, PICTURE));
+        let seen = this.and_then(|side| app.picture_of(path, side.modified, picture));
         let ground = rune::row()
             .w_full()
-            .h(PICTURE + 16.0)
+            .h(picture + 16.0)
             .center()
             .radius(look.corner(style::CONTROL))
             .fill(c.field)
-            .child(picture.unwrap_or_else(sign));
+            .child(seen.unwrap_or_else(sign));
         rune::col()
             .grow(1.0)
             .flex_basis(0.0)
@@ -268,6 +271,7 @@ impl Taken {
     fn naming(look: &Look, edit: &TextEdit) -> Vec<El> {
         let wrong = wrong_name(&edit.text);
         let field = TextField::new(look, NAME, edit, "New name")
+            .first()
             .wrong(wrong.is_some())
             .el(
                 |app: &mut App| app.field_in(|it: &mut Self| it.name.get_or_insert_default()),
@@ -352,13 +356,14 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
 }
 
 impl Dialog for Taken {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let clash = &self.clash;
         let title = format!("“{}” is already there", clash.name());
         let running = app.jobs.running.iter().find(|it| it.job.id == self.job);
         let doing = running.map(|it| it.job.label.doing()).unwrap_or_default();
-        let sides = self.sides(app);
+        let is_low = cx.window_size().1 < LOW;
+        let sides = self.sides(app, if is_low { SMALL_PICTURE } else { PICTURE });
         let sheet = Sheet::new(look, "taken", title)
             .about(doing)
             .width(500.0)
@@ -368,7 +373,6 @@ impl Dialog for Taken {
                 .body(std::iter::once(sides).chain(Self::naming(look, edit)))
                 .foot([
                     Button::new(look, "taken/back", "Back")
-                        .kind(Kind::beside(look))
                         .on_press(|app: &mut App, _: &mut Tx| app.name_clash(false))
                         .el(),
                     Button::new(look, "taken/use", "Use This Name")
@@ -386,7 +390,6 @@ impl Dialog for Taken {
                 .body([sides, choices].into_iter().chain(others))
                 .foot([
                     Button::new(look, "taken/stop", "Stop the Job")
-                        .kind(Kind::beside(look))
                         .on_press(|app: &mut App, _: &mut Tx| app.stop_clash())
                         .el(),
                     rune::spacer(),

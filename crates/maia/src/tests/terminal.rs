@@ -312,9 +312,14 @@ fn lines_that_would_be_taken_one_by_one_are_asked_about() {
     it.terminal_shows("one\none");
     pastes(&mut it, "two\nthree\n");
     assert!(it.shows("Paste 2 lines?"));
+    // Enter comes by habit after a paste, and may not run what nobody has read.
+    for key in ["enter", "escape"] {
+        it.press(key);
+        assert!(it.terminal_has_keys(), "and one types on after {key}");
+        assert!(!it.app().terminal_text().contains("two"), "{key}");
+        pastes(&mut it, "two\nthree\n");
+    }
     it.press("escape");
-    assert!(it.terminal_has_keys(), "and one types on");
-    assert!(!it.app().terminal_text().contains("two"));
     pastes(&mut it, &format!("two{}three\n", "\n".repeat(50)));
     assert!(it.shows("two\nthree"), "nothing is out of sight");
     it.press("escape");
@@ -407,6 +412,21 @@ fn an_edge_that_is_dragged_leaves_the_keyboard_where_it_is() {
         it.drag((x, y), (x + 20.0, y - 20.0));
         assert!(it.terminal_has_keys(), "{edge}");
     }
+}
+
+/// Columns are as wide as the letters of the font that is set. Were they not, the cursor would
+/// stand further from what is typed with each letter.
+#[test]
+fn columns_are_as_wide_as_the_letters_of_the_font_of_code() {
+    let mut it = Stage::new(&[]);
+    let own = it.app().terminal_cell();
+    it.app().settings.inspector_font = "Google Sans Flex".into();
+    let other = it.app().terminal_cell();
+    let font = rune::TextStyle::new(it.app().settings.inspector_font_size, 400.0)
+        .family(rune::Family::try_intern("Google Sans Flex").unwrap());
+    let ten = rune::text::measure("0000000000", &[], font, None).0;
+    assert!((other[0] * 10.0 - ten).abs() < 1.0, "{other:?} {ten}");
+    assert!((other[0] - own[0]).abs() > 0.05, "{own:?} {other:?}");
 }
 
 #[test]

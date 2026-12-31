@@ -38,7 +38,8 @@ impl Dialog for Remove {
             .foot([
                 Button::new(look, "tag-remove/no", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el(),
+                    .el()
+                    .autofocus(),
                 Button::new(look, "tag-remove/yes", "Remove")
                     .kind(Kind::Danger)
                     .on_press(super::rows::on(|it: &mut Self, app, _| {

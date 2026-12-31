@@ -135,7 +135,7 @@ impl Sum {
                     .size(24.0)
                     .on_press(move |app: &mut App, tx: &mut Tx| {
                         tx.copy(whole.clone());
-                        app.notices.say("Copied the checksum");
+                        app.notices.done("Copied the checksum");
                     })
                     .el();
                 let row = rune::row()

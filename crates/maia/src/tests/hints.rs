@@ -1,4 +1,4 @@
-//! Click By Letters, over everything there is to press.
+//! Click by Letters, over everything there is to press.
 
 use maia_config::Command;
 

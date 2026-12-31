@@ -1,4 +1,4 @@
-//! Linux and Windows: the keys in the list of the commands are theirs.
+//! Linux: the keys in the list of the commands are theirs.
 
 use crate::Command;
 

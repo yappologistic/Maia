@@ -6,6 +6,7 @@
 
 mod chapter;
 mod epub;
+pub(crate) mod office;
 #[cfg(test)]
 mod tests;
 mod xml;

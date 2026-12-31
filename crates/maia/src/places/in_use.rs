@@ -112,7 +112,8 @@ impl Dialog for InUse {
                         None => {}
                     }
                 })
-                .el(),
+                .el()
+                .autofocus(),
         ])
         .el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }

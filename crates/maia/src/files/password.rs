@@ -91,15 +91,17 @@ impl Dialog for Password {
 
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
+        let is_wrong = self.is_wrong && self.typed.is_empty();
         let field = secret_field(
             look,
             FIELD,
             &self.typed,
-            "Password",
+            ["Password"; 2],
+            is_wrong,
             |app: &mut App| secret_in(app, |it: &mut Self| &mut it.typed),
             |app: &mut App, tx: &mut Tx| app.unlock(tx),
         );
-        let wrong = (self.is_wrong && self.typed.is_empty()).then(|| {
+        let wrong = is_wrong.then(|| {
             words(
                 "That was not the password. Try again.",
                 style::TEXT,

@@ -79,7 +79,9 @@ impl Dialog for Lines {
                         app.close_dialog();
                         app.type_in_terminal(tx);
                     })
-                    .el(),
+                    .el()
+                    // Enter is what follows a paste by habit, and what has run has run.
+                    .autofocus(),
                 Button::new(look, "paste/yes", "Paste")
                     .kind(Kind::Main)
                     .on_press(|app: &mut App, tx: &mut Tx| {

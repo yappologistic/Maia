@@ -230,7 +230,13 @@ fn a_commit_is_picked_reverted_tagged_and_branched_from() {
         let all = stage.window.elements();
         all.iter().any(|el| el.text.as_deref() == Some("stable"))
     });
+    // It is asked about first, and Return alone does not delete it.
     from_menu(&mut stage, "Delete Tag stable");
+    stage.press("enter");
+    assert!(!stage.shows("Delete the tag stable?"));
+    assert!(stage.git(&["tag"]).starts_with("stable"));
+    from_menu(&mut stage, "Delete Tag stable");
+    stage.click("confirm/yes");
     until(&mut stage, |stage| stage.git(&["tag"]) == "v0.1.0\nv0.2.0");
     from_menu(&mut stage, "Create Branch Here");
     stage.write("old");
@@ -247,6 +253,12 @@ fn a_commit_is_checked_out_and_the_branch_put_back_to_it() {
     go_down_to(&mut stage, "Paint the sign for the night");
     from_menu(&mut stage, "Reset main");
     assert!(stage.shows("Reset main to"));
+    // The second Enter of somebody in a hurry moves nothing.
+    let before = head(&stage);
+    stage.press("enter");
+    assert!(!stage.shows("Reset main to"));
+    assert_eq!(head(&stage), before);
+    from_menu(&mut stage, "Reset main");
     stage.click("reset/branch");
     until(&mut stage, |stage| {
         head(stage) == "Paint the sign for the night"
@@ -410,7 +422,7 @@ fn the_keyboard_stays_at_its_commit_when_the_history_is_read_again() {
         all.iter().any(|el| el.text.as_deref() == Some("far-down"))
     });
     stage.press("menu");
-    assert!(offers(&stage, "Delete Tag far-down"));
+    assert!(offers(&stage, "Delete Tag far-down\u{2026}"));
     stage.press("escape");
     // One that is gone is not waited for.
     stage.press("home");

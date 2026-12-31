@@ -220,7 +220,7 @@ impl App {
             self.files.steps = None;
             let changes = say::count(steps.all, "change", "changes");
             let done = if steps.again { "Redid" } else { "Undid" };
-            self.notices.say(format!("{done} {changes}"));
+            self.notices.done(format!("{done} {changes}"));
             return true;
         }
         steps.left -= 1;

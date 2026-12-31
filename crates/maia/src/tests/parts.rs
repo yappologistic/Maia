@@ -342,10 +342,10 @@ fn the_menu_of_a_file_is_short_in_the_manner_of_windows() {
     // What stands no longer in it is found as before.
     for (typed, line) in [
         ("copy to", "Copy To…"),
-        ("delete perm", "Delete Permanently"),
-        ("shelf", "Add To Shelf"),
+        ("delete perm", "Delete Permanently…"),
+        ("shelf", "Add to Shelf"),
         ("relative", "Relative Path"),
-        ("pin to", "Pin To Top"),
+        ("pin to", "Pin to Top"),
     ] {
         stage.write(typed);
         let found = stage.labels("menuitem");

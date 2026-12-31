@@ -87,6 +87,22 @@ pub fn bar(app: &App, picking: &Picking, size: (f32, f32)) -> El {
             .child(title(look, picker))
             .children(said)
     };
+    let no = Button::new(look, "pick/cancel", "Cancel")
+        .on_press(|app: &mut App, tx: &mut Tx| app.pick_nothing(tx))
+        .el()
+        .w(80.0);
+    let go = Button::new(look, "pick/go", label)
+        .kind(Kind::Main)
+        .off(!can)
+        .on_press(|app: &mut App, tx: &mut Tx| app.pick_go(tx))
+        .el()
+        .w(answer);
+    // What goes on is first in the manner of Windows, and the way out last.
+    let answers = if look.is_windows() {
+        [go, no]
+    } else {
+        [no, go]
+    };
     rune::row()
         .key("pick")
         .role("group")
@@ -99,20 +115,7 @@ pub fn bar(app: &App, picking: &Picking, size: (f32, f32)) -> El {
         .child(left.grow(1.0).shrink().min_w(0.0))
         .children(more)
         .children(parts)
-        .child(
-            Button::new(look, "pick/cancel", "Cancel")
-                .on_press(|app: &mut App, tx: &mut Tx| app.pick_nothing(tx))
-                .el()
-                .w(80.0),
-        )
-        .child(
-            Button::new(look, "pick/go", label)
-                .kind(Kind::Main)
-                .off(!can)
-                .on_press(|app: &mut App, tx: &mut Tx| app.pick_go(tx))
-                .el()
-                .w(answer),
-        )
+        .children(answers)
 }
 
 /// What can be chosen besides files, as much of it as there is `room` for: the filter, then
@@ -141,7 +144,7 @@ fn choices(look: &Look, picker: &Picker, mut room: Room, top: f32) -> (Vec<El>, 
         let on = picker.chosen().get(at).map_or("", String::as_str);
         let words = answer_of(question, on);
         let wide = if question.options.is_empty() {
-            (width(&question.label) + 34.0).min(240.0)
+            (width(&question.label) + 44.0).min(240.0)
         } else {
             (width(&question.label) + width(&words) + 44.0).clamp(80.0, 260.0)
         };
@@ -223,7 +226,8 @@ fn chooser(
                 .min_w(0.0),
         )
         .child(rune::icon(&icons::CHEVRON_UP, 14.0).color(c.quiet));
-    look.outlined(look.answers(row, Some(c.field)))
+    let ground = look.field_ground();
+    look.answers(look.like_field(row, ground), Some(ground))
         .on_press(move |app: &mut App, tx: &mut Tx| app.pick_choices(opens, at, tx))
 }
 

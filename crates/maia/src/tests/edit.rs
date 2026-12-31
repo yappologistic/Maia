@@ -257,7 +257,7 @@ fn a_file_that_was_let_go_of_is_not_chosen_when_it_is_saved() {
 }
 
 #[test]
-fn the_way_back_from_an_edit_is_a_button_with_a_ground_in_the_manner_of_windows() {
+fn the_way_back_from_an_edit_is_a_button_with_a_ground() {
     let mut stage = editing();
     let scheme = maia_desktop::appearance::Scheme::Light;
     crate::scenes::manner::put_on(stage.app(), scheme, [0.0, 0.47, 0.83]);
@@ -273,6 +273,23 @@ fn the_way_back_from_an_edit_is_a_button_with_a_ground_in_the_manner_of_windows(
             .fill
     };
     assert_eq!(ground("edit/back"), ground("edit/no"));
+}
+
+/// Whether to save anyway is asked while one types on, and the Enter of a new line is no answer.
+#[test]
+fn enter_does_not_save_a_file_whose_other_names_keep_the_old_text() {
+    let mut stage = editing();
+    std::fs::hard_link(stage.path("notes.txt"), stage.path("other.txt")).unwrap();
+    stage.press("ctrl home");
+    stage.write("x");
+    stage.press("ctrl s");
+    assert!(stage.shows("Save Anyway"));
+    stage.press("enter");
+    assert!(!stage.shows("Save Anyway"));
+    assert_eq!(on_disk(&stage), "one lamp\ntwo lamps\n");
+    stage.press("ctrl s");
+    stage.click("edit/yes");
+    assert_eq!(on_disk(&stage), "xone lamp\ntwo lamps\n");
 }
 
 #[test]

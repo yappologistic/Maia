@@ -55,3 +55,8 @@ pub const OWN_LOOK: bool = false;
 pub const SYSTEM_PROPERTIES: bool = false;
 /// The newer version is put in place only when Maia has closed.
 pub const UPDATE_ON_LEAVING: bool = false;
+/// The window can be changed with the keys in the midst of a drag, which only one of the system's
+/// own outlives.
+pub const SWITCH_IN_DRAG: bool = false;
+/// The system draws the pages of office documents by itself.
+pub const DRAWS_DOCUMENTS: bool = false;

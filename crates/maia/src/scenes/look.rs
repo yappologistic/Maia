@@ -82,6 +82,11 @@ pub(super) const ALL: &[Scene] = &[
         app.settings.source_views.markdown = true;
         at(app, "lamp.md", PAGE.as_bytes());
     }),
+    ("look-words", |app| look_at(app, "Documents", "trip.docx")),
+    ("look-words-dark", |app| {
+        app.desktop_is(true);
+        look_at(app, "Documents", "money.xlsx");
+    }),
     ("look-tree", |app| at(app, "lamps.json", TREE.as_bytes())),
     ("look-tree-dark", |app| {
         app.desktop_is(true);
