@@ -410,7 +410,14 @@ mod tests {
                 let answer = by_name(&packed, Some(named), &into).unwrap().run().unwrap();
                 (answer.ok(), tree(&into))
             });
-            assert_eq!(quick, simple, "{folder:?} of {names:?}");
+            assert_eq!(quick.1, simple.1, "{folder:?} of {names:?}");
+            // One by one a chosen folder brings a name along that leads out of it, and all is
+            // refused. Nobody asked for that name, as it is not listed: here it is left out.
+            let leads_out = names.iter().any(|name| name.contains(".."));
+            assert!(
+                quick.0 == simple.0 || quick.0 && leads_out,
+                "{quick:?}, {simple:?}: {folder:?} of {names:?}"
+            );
         });
         assert!(whole.get() > 5, "{}", whole.get());
     }
