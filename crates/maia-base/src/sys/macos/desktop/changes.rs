@@ -14,13 +14,19 @@ use objc2_foundation::NSString;
 use super::workspace;
 
 /// What other programs send, System Settings first of all.
-const FROM_OTHERS: [&str; 3] = [
+const FROM_OTHERS: [&str; 4] = [
     "AppleInterfaceThemeChangedNotification",
     "AppleColorPreferencesChangedNotification",
+    "AppleAquaColorVariantChanged",
     "AppleSideBarDefaultIconSizeChanged",
 ];
-/// Sent within this program once the colours of the system are the new ones.
-const FROM_HERE: &str = "NSSystemColorsDidChangeNotification";
+/// Sent within this program: once the colours of the system are the new ones, and when it comes to
+/// the front. Whoever changed a setting comes back from another program, so a look then makes good
+/// what nobody sent word of.
+const FROM_HERE: [&str; 2] = [
+    "NSSystemColorsDidChangeNotification",
+    "NSApplicationDidBecomeActiveNotification",
+];
 /// Sent by the workspace: contrast and transparency.
 const FROM_WORKSPACE: &str = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";
 /// Has word of others delivered at once. It would wait until this program is in front otherwise.
@@ -112,9 +118,10 @@ fn listen() -> Option<()> {
                 suspensionBehavior: AT_ONCE
             ];
         }
-        for (center, name) in [(own, FROM_HERE), (desk, FROM_WORKSPACE)] {
+        let here = FROM_HERE.map(|name| (&own, name));
+        for (center, name) in here.into_iter().chain([(&desk, FROM_WORKSPACE)]) {
             let _: () = msg_send![
-                &*center,
+                &**center,
                 addObserver: &*observer,
                 selector: told,
                 name: &*NSString::from_str(name),
