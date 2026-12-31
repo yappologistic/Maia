@@ -20,7 +20,7 @@ use super::laying::Laying;
 use super::listing::{Item, Listing, Within, inside};
 use super::make::{Making, Packing};
 use super::names::{PRESSED, Pressed, ends_in};
-use super::pour::{CHUNK, Counted, Gunzip, Press, damaged, told};
+use super::pour::{CHUNK, Counted, Gunzip, Press, damaged, stopped, told};
 use super::programs::{Lock, complaint, missing, presser};
 use super::tar::{self, BLOCK, Entry, Kind, Reader};
 use super::unpack::Packed;
@@ -100,7 +100,7 @@ fn with_tar<T>(
             through(&mut BufReader::with_capacity(CHUNK, file))
         }
         Around::Gzip => {
-            let file = Gunzip::new(counted(File::open(packed.archive)?));
+            let file = Gunzip::new(File::open(packed.archive)?, state)?;
             through(&mut BufReader::with_capacity(CHUNK, file))
         }
         Around::Other(pressed) => {
@@ -116,7 +116,10 @@ fn with_tar<T>(
             )
         }
     };
-    done.map_err(told)
+    let done = done.map_err(|error| stopped(state, error))?;
+    // Of one that was cancelled nothing is right, as it may have ended too soon.
+    state.check()?;
+    Ok(done)
 }
 
 /// Runs `program` and does `work` with the other end of its pipe. When the program ends too soon,

@@ -233,8 +233,22 @@ impl Loader {
     fn alone(&self, archive: &Path, cancel: &Cancel) -> Result<PathBuf, Option<String>> {
         let listing = self.archives.list(archive, cancel);
         let listing = listing.map_err(|error| Some(say::error(&error)))?;
-        let member = listing.all().first().ok_or(None)?.path.clone();
-        self.unpack_from(archive, &member, MOST_ALONE, cancel)
+        let item = listing.all().first().ok_or(None)?;
+        if item.size.is_none() {
+            // Nobody knows how large it is before it was undone once, as far as is wanted.
+            let read = self
+                .archives
+                .read(archive, &item.path, MOST_ALONE as usize, cancel);
+            read.map_err(|error| match error.kind() {
+                std::io::ErrorKind::FileTooLarge => TOO_LARGE.to_owned(),
+                _ => say::error(&error),
+            })?;
+            let opened = self
+                .archives
+                .copy_to_open(archive, &item.path, &self.unpacked, cancel);
+            return opened.map_err(|error| Some(say::error(&error)));
+        }
+        self.unpack_from(archive, &item.path, MOST_ALONE, cancel)
     }
 
     fn unpack_from(

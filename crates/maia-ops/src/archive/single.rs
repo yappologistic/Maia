@@ -1,5 +1,5 @@
 //! One compressed file without a tar inside, which is shown as an archive of it: "server.log.gz".
-//! Programs undo the compression. Where there is none for a .gz, as on Windows, it is undone here.
+//! Programs undo the compression, except that of a .gz where there is no `bsdcat`, which is undone here.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -13,7 +13,7 @@ use maia_base::work::Cancel;
 use maia_base::{Sockets, Wake};
 
 use super::names::{PRESSED, Pressed, ends, stem};
-use super::pour::{Counted, Gunzip, Room, pour, told};
+use super::pour::{Gunzip, Room, pour, stopped};
 use super::programs::{complaint, missing, seven};
 use super::{Item, Listing, answer_or, run};
 use crate::job::program::Program;
@@ -46,9 +46,10 @@ pub(super) fn program(
     Ok((tool, file))
 }
 
-/// Whether it is undone here: a .gz, where nothing else does it.
+/// Whether it is undone here: a .gz without `bsdcat`. The `gzip` of some systems says of a file with
+/// something after it only that it failed, as it does of one that is damaged.
 fn is_own(tools: &Tools, pressed: Option<&Pressed>) -> bool {
-    pressed.is_some_and(is_gzip) && !["bsdcat", "gzip"].iter().any(|name| tools.have(name))
+    pressed.is_some_and(is_gzip) && !tools.have("bsdcat")
 }
 
 fn is_gzip(pressed: &Pressed) -> bool {
@@ -69,8 +70,8 @@ fn undo(
     each: impl FnMut(u64) -> io::Result<()>,
 ) -> io::Result<u64> {
     let file = File::open(archive)?;
-    let mut from = Gunzip::new(Counted { file, state });
-    pour(state, &mut from, to, each).map_err(told)
+    let mut from = Gunzip::new(file, state)?;
+    pour(state, &mut from, to, each).map_err(|error| stopped(state, error))
 }
 
 /// The one file that is in `archive`.
@@ -82,7 +83,8 @@ pub(super) fn list(tools: &Tools, archive: &Path, cancel: &Cancel) -> io::Result
         // It ends with its length, of which four bytes are kept.
         let mut length = [0; 4];
         read_exact_at(&File::open(archive)?, &mut length, about.len() - 4)?;
-        (about.len() < 4 << 30).then_some(u64::from(u32::from_le_bytes(length)))
+        let length = u64::from(u32::from_le_bytes(length));
+        can_be(length, about.len()).then_some(length)
     } else if is_own(tools, pressed) {
         // Too short to be one, which is said.
         let state = State::cancelled_by(Wake::none(), cancel);
@@ -99,6 +101,18 @@ pub(super) fn list(tools: &Tools, archive: &Path, cancel: &Cancel) -> io::Result
         same_as: None,
         dot: false,
     }]))
+}
+
+/// Whether so many bytes can be `pressed` to that. Often they cannot when it takes more than four
+/// bytes to say how many they are, or when something else is at the end of the file.
+fn can_be(length: u64, pressed: u64) -> bool {
+    /// How much smaller the best of all cases gets.
+    const MOST: u64 = 1032;
+    /// What there is around it: how it begins, with the name of the file, and how it ends.
+    const AROUND: u64 = 300;
+    // What cannot be made smaller gets a little larger.
+    let least = pressed - pressed / 1000;
+    length.saturating_add(AROUND) >= least && length <= pressed.saturating_mul(MOST)
 }
 
 /// How much a program writes, without keeping it. `None` when that takes long.

@@ -178,6 +178,25 @@ impl Stage {
     }
 }
 
+/// The length at its end is that of something else then.
+#[test]
+fn a_compressed_file_with_something_after_it_is_shown() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let lines =
+        (0..900_u32).map(|at| format!("words to be seen {}\n", at.wrapping_mul(2_654_435_761)));
+    stage.put("notes.txt", lines.collect::<String>().as_bytes());
+    if !stage.lend(&["gzip"]) {
+        return;
+    }
+    assert!(stage.done_by("gzip", &["notes.txt"]));
+    let mut pressed = std::fs::read(stage.path("notes.txt.gz")).unwrap();
+    pressed.extend([0; 512]);
+    stage.put("notes.txt.gz", &pressed);
+    stage.select(&["notes.txt.gz"]);
+    stage.run(Command::ToggleInspector);
+    stage.sees("words to be seen");
+}
+
 #[test]
 fn space_opens_the_preview_of_what_the_keyboard_is_at() {
     let mut stage = Stage::new(&["inside/one.txt", "inside/two/", "inside/.secret"]);
