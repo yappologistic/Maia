@@ -1,0 +1,227 @@
+//! A piece of glass: its kind, its shape and what is being done to it.
+
+use rune::{Color, El, Shadow};
+
+use crate::Environment;
+
+/// What the glass is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kind {
+    Regular,
+    Clear,
+    Tinted(Color),
+}
+
+/// The outline of a piece of glass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// Round at both ends, as high as the element is.
+    Capsule,
+    /// Corners of these radii in points: top left, top right, bottom right, bottom left.
+    Corners([f32; 4]),
+}
+
+/// What is being done to a piece of glass.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    /// Nothing.
+    #[default]
+    Rest,
+    /// The pointer is over it.
+    Hovered,
+    /// It is held down.
+    Pressed,
+}
+
+/// Pieces of glass that belong together. They take one look at what is behind them, which costs
+/// less than one each, and those that come close to each other flow into one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
+pub struct Group {
+    number: u8,
+    spacing: f32,
+}
+
+impl Group {
+    /// The group with this `number`, which no other group in the window has at the same time.
+    pub const fn new(number: u8) -> Self {
+        Self {
+            number,
+            spacing: 0.0,
+        }
+    }
+
+    /// Pieces nearer to each other than `points` begin to flow into one.
+    pub const fn spacing(self, points: f32) -> Self {
+        Self {
+            spacing: points,
+            ..self
+        }
+    }
+
+    /// `el` as the element that all pieces of the group are in. It says so itself: the pieces name
+    /// the group with [`Glass::within`].
+    pub fn around(self, el: El, _around: Environment) -> El {
+        el
+    }
+}
+
+/// The colours that can be read on a piece of glass, whatever is behind it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ink {
+    /// Text and signs.
+    pub primary: Color,
+    /// What is said beside them.
+    pub secondary: Color,
+}
+
+/// A piece of glass that has not been put on an element yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
+pub struct Glass {
+    kind: Kind,
+    shape: Shape,
+    state: State,
+    group: Option<Group>,
+    shadow: bool,
+}
+
+impl Glass {
+    const fn of(kind: Kind) -> Self {
+        Self {
+            kind,
+            shape: Shape::Capsule,
+            state: State::Rest,
+            group: None,
+            shadow: true,
+        }
+    }
+
+    /// The glass that bars, menus, sidebars and buttons are made of.
+    pub const fn regular() -> Self {
+        Self::of(Kind::Regular)
+    }
+
+    /// Glass that lets more through, for controls over pictures and films.
+    pub const fn clear() -> Self {
+        Self::of(Kind::Clear)
+    }
+
+    /// Glass in `color`, for the one button of several that matters most.
+    pub const fn tinted(color: Color) -> Self {
+        Self::of(Kind::Tinted(color))
+    }
+
+    /// Round at both ends, which it is unless something else is said.
+    pub const fn capsule(self) -> Self {
+        Self {
+            shape: Shape::Capsule,
+            ..self
+        }
+    }
+
+    /// With four corners of `points`.
+    pub const fn radius(self, points: f32) -> Self {
+        self.corners([points; 4])
+    }
+
+    /// With corners of these radii in points: top left, top right, bottom right, bottom left.
+    pub const fn corners(self, points: [f32; 4]) -> Self {
+        Self {
+            shape: Shape::Corners(points),
+            ..self
+        }
+    }
+
+    /// As it looks while `state` lasts.
+    pub const fn state(self, state: State) -> Self {
+        Self { state, ..self }
+    }
+
+    /// As one of the pieces of `group`.
+    pub const fn within(self, group: Group) -> Self {
+        Self {
+            group: Some(group),
+            ..self
+        }
+    }
+
+    /// Without the shadow it throws on what is behind it.
+    pub const fn without_shadow(self) -> Self {
+        Self {
+            shadow: false,
+            ..self
+        }
+    }
+
+    /// The colours that can be read on it.
+    pub fn ink(&self, around: Environment) -> Ink {
+        let light = match self.kind {
+            Kind::Tinted(color) => color.luminance() < READS_BLACK,
+            Kind::Regular | Kind::Clear => around.dark,
+        };
+        let ink = if light { grey(255) } else { grey(0) };
+        Ink {
+            primary: ink.alpha(0.85),
+            secondary: ink.alpha(if around.increase_contrast { 0.75 } else { 0.6 }),
+        }
+    }
+
+    /// `el` with this glass as its ground. Everything else about `el` stays as it is.
+    pub fn on(&self, el: El, around: Environment) -> El {
+        self.solid(self.shaped(el), around)
+    }
+
+    fn shaped(&self, el: El) -> El {
+        match self.shape {
+            Shape::Capsule => el.radius(HALF),
+            Shape::Corners(points) => el.corners(points).continuous_corners(),
+        }
+    }
+
+    /// The glass as one colour, for where nothing may be seen through it.
+    fn solid(&self, el: El, around: Environment) -> El {
+        let ground = match self.kind {
+            Kind::Tinted(color) => color,
+            Kind::Regular | Kind::Clear => grey(if around.dark { 20 } else { 250 }),
+        };
+        let over = |share: f32| {
+            let ink = if around.dark { grey(255) } else { grey(0) };
+            ground.mix_premul(ink, share)
+        };
+        let fill = match self.state {
+            State::Rest => ground,
+            State::Hovered => over(0.05),
+            State::Pressed => over(0.12),
+        };
+        let line = if around.increase_contrast {
+            self.ink(around).primary
+        } else if around.dark {
+            grey(255).alpha(0.12)
+        } else {
+            grey(0).alpha(0.05)
+        };
+        let el = el.fill(fill).border(1.0, line);
+        if self.shadow {
+            el.box_shadow(Shadow::core_animation(0.0, 2.0, 8.0, grey(0).alpha(0.1)))
+        } else {
+            el
+        }
+    }
+}
+
+/// More than half of any element, which is as round as its ends can be.
+const HALF: f32 = 9999.0;
+/// Black is easier to read than white on what is brighter than this.
+const READS_BLACK: f32 = 0.183;
+
+/// A grey, from black at 0 to white at 255 as the screen counts.
+fn grey(byte: u8) -> Color {
+    let part = rune::color::srgb_decode(f32::from(byte) / 255.0);
+    Color {
+        r: part,
+        g: part,
+        b: part,
+        a: 1.0,
+    }
+}

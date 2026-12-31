@@ -19,6 +19,7 @@ maia-desktop = { path = "crates/maia-desktop" }
 maia-find = { path = "crates/maia-find" }
 maia-fs = { path = "crates/maia-fs" }
 maia-git = { path = "crates/maia-git" }
+maia-glass = { path = "crates/maia-glass" }
 maia-media = { path = "crates/maia-media" }
 maia-ops = { path = "crates/maia-ops" }
 maia-term = { path = "crates/maia-term" }
