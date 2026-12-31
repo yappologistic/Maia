@@ -84,6 +84,23 @@ fn while_it_is_off_nothing_is_different_whatever_the_desktop_says() {
     assert!((stage.app().zoom() - zoom).abs() < 0.001);
 }
 
+#[test]
+fn more_contrast_keeps_the_theme_of_macos_and_makes_it_stronger() {
+    let (light, dark) = maia_theme::OF_MAC;
+    for theme in [light, dark].map(maia_theme::by_id) {
+        let dressed = |high_contrast| {
+            let now = Appearance {
+                accent: Some(YELLOW),
+                high_contrast,
+                ..Appearance::default()
+            };
+            manner::Told::of(&now).dress(theme)
+        };
+        assert!(!dressed(false).is_strong() && dressed(true).is_strong());
+        assert_eq!(dressed(true).id, theme.id);
+    }
+}
+
 /// The next start of Maia, on what is in its files.
 fn restart(stage: &mut Stage) {
     let around = stage.app().engines.around.clone();

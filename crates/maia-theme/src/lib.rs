@@ -5,6 +5,7 @@
 
 mod accent;
 mod chosen;
+mod mac;
 mod table;
 
 use rune_core::Color;
@@ -189,7 +190,7 @@ impl Theme {
 
     /// Whether it is made for the strongest contrast.
     pub fn is_strong(&self) -> bool {
-        self.id.starts_with("HighContrast")
+        self.strong || self.id.starts_with("HighContrast")
     }
 
     /// Its colours for the parts of the window.
@@ -219,6 +220,9 @@ impl Theme {
             border,
             danger,
         ] = self.colors.map(Color::srgb);
+        if self.is_of(OF_MAC) {
+            return self.colors_of_mac(accent, behind);
+        }
         let (dark, strong) = (self.is_dark(), self.is_strong());
         let share = |light: f32, night: f32| if dark { night } else { light };
         let desk = if strong {
@@ -303,6 +307,8 @@ impl Theme {
                 readable(accent, &[selected], READABLE, light)
             },
             accent: readable(accent, &grounds, VISIBLE, dark),
+            tint: readable(accent, &grounds, VISIBLE, dark),
+            on_tint: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
             accent_text: written(accent),
             on_accent: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
             ink,
@@ -369,6 +375,11 @@ pub struct Colors {
     pub found_on_selected: Color,
     /// What is on, what the keyboard is at, how far something is.
     pub accent: Color,
+    /// The same where it is a whole ground: a button, a switch that is on, how far something is. It
+    /// is nearer to what was chosen than `accent`, which has to be seen as a thin line too.
+    pub tint: Color,
+    /// Text and signs on that.
+    pub on_tint: Color,
     /// Text in the accent.
     pub accent_text: Color,
     /// Text on the accent.
