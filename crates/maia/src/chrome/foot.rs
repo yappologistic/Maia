@@ -257,7 +257,8 @@ fn listed(app: &App, tab: &Tab) -> String {
         parts.push(say::count(shown.files, "file", "files"));
     }
     if all.folders + all.files == 0 && tab.view.hidden == 0 {
-        return if tab.is_busy() {
+        // What is in a folder that cannot be read is not known.
+        return if tab.is_busy() || tab.trouble.is_some() {
             String::new()
         } else {
             "Empty".into()

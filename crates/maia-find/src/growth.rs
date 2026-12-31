@@ -53,9 +53,9 @@ impl Reading {
             .fold(0, |sum, &size| sum.saturating_add(size))
     }
 
-    /// The day in few letters: "Oct 18".
+    /// The day in few letters: "18 Oct".
     pub fn label(&self) -> String {
-        time::format(self.at, "%b %-d")
+        time::format(self.at, "%-d %b")
     }
 }
 

@@ -184,7 +184,7 @@ impl Grid {
                             weight: 600.0,
                             ..font
                         })
-                        .color(c.ink)
+                        .color(c.inks(is_in).name)
                         .align(if self.table.is_numeric(column) {
                             Align::End
                         } else {
@@ -238,7 +238,7 @@ impl Grid {
                 .child(
                     rune::text(shown.clone())
                         .font(letters.font)
-                        .color(c.ink)
+                        .color(c.inks(is_in).name)
                         .align(if numeric { Align::End } else { Align::Start })
                         .truncate()
                         .w_full(),
@@ -266,7 +266,7 @@ impl Grid {
             .child(
                 rune::text((row + 1).to_string())
                     .font(letters.smaller(0.9))
-                    .color(c.faint)
+                    .color(c.inks(is_row).off)
                     .align(Align::End)
                     .w_full(),
             );

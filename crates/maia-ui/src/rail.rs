@@ -63,7 +63,7 @@ impl Part {
         let name = if self.on { look.label() } else { style::TEXT };
         row.label(self.name.clone())
             .child(line(self.name, name, ink).grow(1.0).min_w(0.0))
-            .child(line(self.end, style::SMALL, c.faint).a11y_hidden())
+            .child(line(self.end, style::SMALL, c.quiet).a11y_hidden())
     }
 }
 

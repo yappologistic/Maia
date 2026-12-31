@@ -363,24 +363,34 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
         el
     };
     let el = crate::files::lands_on_item(app, tab, id, item, el);
-    pale(el, is_pale(app, tab, id) && !look.is_windows())
+    pale_whole(app, tab, id, el)
 }
 
 /// Whether the item `id` is paler than the others: it is hidden, was cut, or is not quite there.
-pub fn is_pale(app: &App, tab: &Tab, id: u32) -> bool {
+fn is_pale(app: &App, tab: &Tab, id: u32) -> bool {
     tab.is_faint(id) || app.is_cut(tab, id)
 }
 
 /// `el` as it is while it `is` pale.
-pub fn pale(el: El, is: bool) -> El {
+fn pale(el: El, is: bool) -> El {
     if is { el.opacity(0.5) } else { el }
 }
 
-/// The `sign` of the item `id`. In the manner of Windows it alone is pale when the item is: the
-/// name can be read, and it is seen whether the item is chosen and where the keyboard is.
+/// Whether only the sign of a pale item is pale. In the manner of Windows it is: the name can be
+/// read, and it is seen whether the item is chosen and where the keyboard is. So is that of a drive
+/// that is locked or not mounted, since what it is called and why it is pale have to be read.
+fn has_pale_sign(app: &App, tab: &Tab) -> bool {
+    app.look.is_windows() || tab.shows_drives()
+}
+
+/// `el`, all that is shown of the item `id`, as it is while the item is pale.
+pub fn pale_whole(app: &App, tab: &Tab, id: u32, el: El) -> El {
+    pale(el, !has_pale_sign(app, tab) && is_pale(app, tab, id))
+}
+
+/// The `sign` of the item `id`, where it alone is pale when the item is.
 pub fn pale_sign(app: &App, tab: &Tab, id: u32, sign: El) -> El {
-    let is = app.look.is_windows() && is_pale(app, tab, id);
-    pale(sign, is)
+    pale(sign, has_pale_sign(app, tab) && is_pale(app, tab, id))
 }
 
 /// `el`, an item that is chosen, on its ground, in a list that has the keyboard when it is `active`.

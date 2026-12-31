@@ -99,9 +99,7 @@ impl Finds for Quick {
         let parts = vec![
             sign(look, path, false, 16.0),
             rows::found(&name, typed, style::TEXT, inks).shrink(),
-            line(folder, style::META, inks.more)
-                .truncate_middle()
-                .shrink_by(4.0),
+            rows::behind_name(line(folder, style::META, inks.more).truncate_middle()),
         ];
         Row::new(label, parts)
     }

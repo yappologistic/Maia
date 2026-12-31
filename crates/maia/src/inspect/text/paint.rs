@@ -165,7 +165,7 @@ fn said(c: &Colors, piece: &Piece<'_>) -> Paint {
 }
 
 fn tint(c: &Colors, part: Range<usize>, is_current: bool) -> TextHighlight {
-    let color = c.warn.alpha(if is_current { 0.55 } else { 0.24 });
+    let color = c.under_found(is_current);
     let mut hit = TextHighlight::new(part, color);
     hit.pad = 0.0;
     hit.radius = 2.0;

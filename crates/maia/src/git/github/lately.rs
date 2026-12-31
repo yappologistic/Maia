@@ -34,11 +34,11 @@ pub fn item(
     width: f32,
 ) -> El {
     let look = &app.look;
-    let c = &look.colors;
     let Some(item) = profile.items.get(at) else {
         return rune::el();
     };
     let is_at = page.at == Some(at);
+    let c = look.in_row(is_at && has_keys).colors;
     let (sign, ink) = match item.kind {
         ItemKind::Commit => (&icons::GIT_COMMIT_HORIZONTAL, c.quiet),
         ItemKind::Release => (&icons::TAG, c.good),

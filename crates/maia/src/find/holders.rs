@@ -256,7 +256,7 @@ fn one(app: &App, at: usize) -> El {
         (None, port) => port.as_ref().and_then(|port| port.owner.as_ref()),
     };
     let owner = owner.filter(|_| !mine);
-    let owner = owner.map(|name| maia_ui::badge(look, name.clone(), faint));
+    let owner = owner.map(|name| maia_ui::badge(&look.in_row(here), name.clone(), faint));
     let number = port.as_ref().map(|port| {
         rune::row()
             .w(56.0)

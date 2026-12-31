@@ -371,6 +371,21 @@ fn few_words_at_the_foot_take_no_more_room_than_they_need() {
     assert!(wide > 20.0 && wide < 44.0, "{wide}");
 }
 
+/// Whether there is anything in it is not known.
+#[test]
+fn the_foot_does_not_call_a_folder_empty_that_is_not_there() {
+    let mut stage = Stage::sized(WIDE, &["a.txt"]);
+    let scenes = crate::scenes::ALL.iter();
+    let (_, away) = scenes
+        .copied()
+        .find(|(name, _)| *name == "list-away")
+        .unwrap();
+    stage.window.update(|app, _| away(app));
+    stage.rest();
+    assert!(stage.shows("This folder is not there"));
+    assert!(!stage.shows("Empty"));
+}
+
 #[test]
 fn no_words_at_the_foot_are_cut_but_the_first() {
     for has_jobs in [false, true] {

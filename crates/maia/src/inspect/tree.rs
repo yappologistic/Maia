@@ -83,7 +83,11 @@ impl Values {
         let span = |(bytes, part): &(Range<usize>, Part)| {
             ColorSpan::new(bytes.start as u32, bytes.end as u32, color_of(*part, c))
         };
-        let spans: Vec<ColorSpan> = about.parts.iter().map(span).collect();
+        let is_picked = self.picked == Some(node);
+        let inks = c.inks(is_picked);
+        // No colour of code can be read on the loud ground of the strongest contrast.
+        let parts = about.parts.iter().filter(|_| !(is_picked && c.strong));
+        let spans: Vec<ColorSpan> = parts.map(span).collect();
         let sign = about.is_open.map(chevron);
         let fold = move |app: &mut App, _: &mut Tx| {
             if let Some(values) = app.inspect.show_as::<Self>(id) {
@@ -93,17 +97,16 @@ impl Values {
         let sign = rune::row()
             .size(SIGN, letters.high)
             .center()
-            .children(sign.map(|sign| rune::icon(sign, 12.0).color(c.faint)));
+            .children(sign.map(|sign| rune::icon(sign, 12.0).color(inks.off)));
         let sign = if about.is_open.is_some() {
             sign.on_press(fold).tab_index(-1).a11y_hidden()
         } else {
             sign
         };
-        let is_picked = self.picked == Some(node);
         let words = rune::text(about.text.clone())
             .key("t")
             .font(letters.font)
-            .color(c.ink)
+            .color(inks.name)
             .nowrap()
             .selectable(true)
             .color_spans_shared(std::rc::Rc::from(spans));

@@ -323,7 +323,12 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
     } else {
         row
     };
-    if on { row.fill(c.selected) } else { row }
+    // On that ground the switches and fields of the row would be lost with the strongest contrast.
+    match (on, c.strong) {
+        (true, true) => row.border(2.0, c.cursor),
+        (true, false) => row.fill(c.selected),
+        _ => row,
+    }
 }
 
 /// Whether a card ends between the lines `above` and `below` of `it`. Every option has one of its
