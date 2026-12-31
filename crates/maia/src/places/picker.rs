@@ -269,6 +269,10 @@ impl App {
             return false;
         };
         let chosen = Chosen::of(tab);
+        if self.picking.is_some() {
+            // The button answers from the panel in front.
+            self.panels.focus(panel);
+        }
         self.pick_with(&chosen, tx, |picker, shown| picker.activate(&item, shown))
     }
 
@@ -278,7 +282,7 @@ impl App {
         let Some(picking) = &self.picking else {
             return self.open_files(vec![path]);
         };
-        // The button answers from the panel in front.
+        // As above.
         self.panels.focus(panel);
         if picking.picker.pick().mode == Mode::Save {
             // Whoever does not want it written over goes on from where it is.

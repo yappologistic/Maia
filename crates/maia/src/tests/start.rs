@@ -225,6 +225,33 @@ fn a_file_is_picked_from_the_panel_that_was_filtered() {
     assert_eq!(folder.as_ref(), Some(&stage.path("in")));
 }
 
+#[test]
+fn a_file_that_the_filter_of_the_other_panel_found_is_saved_there() {
+    let mut stage = asking(pick(Mode::Save), &["a.txt", "in/x.txt", "in/y.txt"]);
+    let first = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let second = stage.app().panels.active();
+    let within = crate::tab::Moment::new(stage.path("in"));
+    stage.window.update(|app, _| app.go(second, within));
+    stage.comes_to("the folder", |stage| stage.names() == ["x.txt", "y.txt"]);
+    stage.run(Command::FocusFilter);
+    stage.write("y");
+    stage.rest();
+    stage.app().panels.focus(first);
+    stage.rest();
+    stage.click(&crate::chrome::filter_key(second));
+    stage.press("enter");
+    stage.sees("“y.txt” is already there");
+    // Who says no and presses the button means the same file.
+    stage.press("escape");
+    stage.click("pick/go");
+    assert!(answer(&stage).is_none() && stage.shows("“y.txt” is already there"));
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    let picked = maia_base::uri::to_path(picked);
+    assert_eq!(picked, Some(stage.path("in/y.txt")));
+}
+
 /// A file is no answer there: its folder is shown, and what is there is not written over unasked.
 #[test]
 fn a_file_that_is_typed_in_go_to_is_no_folder_and_is_not_written_over() {
