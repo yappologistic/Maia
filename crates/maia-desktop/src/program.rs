@@ -18,6 +18,12 @@ pub fn show_properties(files: &[PathBuf]) -> io::Result<()> {
     sys::program::properties(files)
 }
 
+/// Whether the folder at `path` is one that the system shows to people as one thing, as macOS does
+/// with applications. It asks the disk.
+pub fn is_package(path: &Path) -> bool {
+    sys::program::is_package(path)
+}
+
 /// The program that runs, and how to start it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {

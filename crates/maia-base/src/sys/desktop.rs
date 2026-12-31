@@ -47,4 +47,7 @@ pub struct Look {
     /// Windows may let through what is behind them. The person, a battery that runs low or a
     /// remote session can be against it.
     pub translucent: bool,
+    /// How large the signs in sidebars are: 0 is the usual size, -1 a smaller and 1 a larger one.
+    /// Only macOS has a setting for it.
+    pub sidebar: i8,
 }

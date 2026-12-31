@@ -55,6 +55,26 @@ fn a_later_launch_opens_tabs_in_the_window() {
 }
 
 #[test]
+fn an_event_of_the_system_opens_folders_and_chooses_files() {
+    let mut stage = Stage::new(&["a/x.txt", "a/y.txt", "b/"]);
+    let named = |stage: &mut Stage, names: &[&str]| {
+        let paths = names.iter().map(|name| stage.path(name)).collect();
+        stage.window.update(|app, _| app.asked_by_event(paths));
+        stage.arrive();
+    };
+    named(&mut stage, &["b"]);
+    assert_eq!((stage.tabs().len(), stage.here()), (2, stage.path("b")));
+    named(&mut stage, &["a/y.txt"]);
+    assert_eq!((stage.tabs().len(), stage.here()), (3, stage.path("a")));
+    assert_eq!(stage.chosen(), ["y.txt"]);
+    // What is on screen already is taken for the next ones.
+    named(&mut stage, &["b"]);
+    named(&mut stage, &["a/x.txt", "a/y.txt"]);
+    assert_eq!((stage.tabs().len(), stage.here()), (3, stage.path("a")));
+    assert_eq!(stage.chosen(), ["x.txt", "y.txt"]);
+}
+
+#[test]
 fn show_in_folder_takes_the_tab_that_is_there() {
     let mut stage = Stage::new(&["a/x.txt", "a/y.txt", "a/z.txt"]);
     let both = vec![stage.path("a/x.txt"), stage.path("a/z.txt")];

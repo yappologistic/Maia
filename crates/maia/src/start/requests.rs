@@ -11,6 +11,7 @@ use maia_base::names;
 use maia_base::say;
 use maia_config::Command;
 use maia_desktop::join::{self, Showing};
+use maia_desktop::program::is_package;
 use maia_desktop::single::{Ask, Door, Listener, Request};
 use rune::{AppHandle, Tx};
 
@@ -133,6 +134,27 @@ fn look(ask: Ask) -> Found {
     }
 }
 
+/// Looks at what the system says in an event that it wants opened. A program that only wants a file
+/// shown asks with the same event, so a file is chosen in its folder, and so is a folder that people
+/// know as one thing.
+fn look_opened(paths: Vec<PathBuf>) -> Found {
+    let (there, gone): (Vec<_>, Vec<_>) =
+        (paths.into_iter()).partition(|path| path.symlink_metadata().is_ok());
+    let (tabs, more) = gathered(there.into_iter().map(|path| match path.parent() {
+        Some(folder) if is_package(&path) => Moment::at(folder.into(), path),
+        _ => shown(&path),
+    }));
+    let gone = gone
+        .iter()
+        .map(|path| format!("Couldn't open {}: it is not there", names::shown(path)));
+    Found {
+        tabs,
+        again: true,
+        properties: false,
+        wrong: gone.chain(more).collect(),
+    }
+}
+
 impl App {
     /// Opens the door to later launches, when this window has their `listener`, and to other
     /// programs. Brings what is installed in step besides.
@@ -158,14 +180,26 @@ impl App {
     /// Does what `request` asks, once it is known what is at its paths.
     pub fn take_request(&mut self, request: Request) {
         let Request { ask, token } = request;
-        let looking = self.engines.long_errand(move || look(ask));
-        self.requests.looking.push(looking);
+        self.look_at(move || look(ask));
         if let Some(window) = self.requests.window.get() {
             match token {
                 Some(token) => window.activate(token),
                 None => window.focus(),
             }
         }
+    }
+
+    /// Shows what the system says in an event that it wants opened.
+    pub fn asked_by_event(&mut self, paths: Vec<PathBuf>) {
+        self.look_at(move || look_opened(paths));
+        if let Some(window) = self.requests.window.get() {
+            window.focus();
+        }
+    }
+
+    fn look_at(&mut self, look: impl FnOnce() -> Found + Send + 'static) {
+        let looking = self.engines.long_errand(look);
+        self.requests.looking.push(looking);
     }
 
     /// Tells the system which folders this window shows, when they are others than before or
@@ -297,6 +331,33 @@ mod tests {
         assert_eq!((found.tabs.len(), found.wrong.len()), (1, 1));
         assert_eq!(look(Ask::Show(vec!["/nowhere/x".into()])).wrong.len(), 1);
         assert_eq!(look(Ask::Focus), Found::default());
+    }
+
+    #[test]
+    fn what_an_event_names_is_opened_or_chosen() {
+        let dir = maia_testkit::TempFolder::new();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::create_dir(at("folder")).unwrap();
+        for file in ["a", "b", "folder/c"] {
+            std::fs::write(at(file), "").unwrap();
+        }
+        let named = ["a", "folder", "gone", "b", "folder/c"].map(at);
+        let found = look_opened(named.to_vec());
+        let mut both = Moment::at(dir.path().into(), at("a"));
+        both.chosen.push(at("b"));
+        let expected = [
+            both,
+            Moment::new(at("folder")),
+            Moment::at(at("folder"), at("folder/c")),
+        ];
+        assert_eq!(found.tabs, expected);
+        // A tab that shows the folder already is taken.
+        assert!(found.again && !found.properties);
+        assert_eq!(found.wrong.len(), 1);
+        assert_eq!(
+            look_opened(vec!["/".into()]).tabs,
+            [Moment::new("/".into())]
+        );
     }
 
     #[test]
