@@ -330,6 +330,7 @@ impl App {
             .first()
             .and_then(|path| path.parent())
             .map(Path::to_path_buf);
+        let is_covered = self.over.popup.is_some() || self.over.dialog.is_some();
         let tabs = self
             .panels
             .iter_mut()
@@ -338,6 +339,10 @@ impl App {
             return;
         };
         if folder.as_deref() != Some(tab.path.as_path()) || tab.smart.is_some() {
+            return;
+        }
+        // Whoever has a menu open chose what it is about, and sees it by the menu alone.
+        if is_covered {
             return;
         }
         // A copy may take an hour. The next Delete is for what is chosen now, not for its copies.
