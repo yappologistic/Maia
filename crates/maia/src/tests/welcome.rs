@@ -134,9 +134,9 @@ fn what_the_tour_sets_is_what_options_sets() {
     let mut stage = at(Step::Look);
     press(&mut stage, "radio", "Graphite");
     assert_eq!(stage.app().settings.theme, "Graphite");
-    press(&mut stage, "radio", "Roomy");
+    press(&mut stage, "radio", "120 %");
     let set = &stage.app().settings;
-    assert!((set.spacing - 1.25).abs() < 0.001 && (set.font_size - 14.0).abs() < 0.001);
+    assert!((set.spacing - 1.25).abs() < 0.001 && (set.font_size - 14.4).abs() < 0.001);
     press(&mut stage, "button", "All Themes…");
     assert!(!stage.labels("radio").is_empty() || !stage.labels("option").is_empty());
     stage.press("escape");

@@ -13,6 +13,7 @@ use rune::Tx;
 
 use crate::app::App;
 use crate::manner::{self, Told};
+use crate::size;
 
 /// The fonts for words and for code that come with Maia.
 pub const FAMILIES: (&str, &str) = ("Google Sans Flex", "JetBrains Mono");
@@ -195,14 +196,14 @@ impl App {
 }
 
 /// How large the window is with a font of `size`, as people set it, and text that is `of_system`
-/// as large as usual in all programs. 12 is as drawn.
+/// as large as usual in all programs.
 fn enlarged(size: f32, of_system: f32) -> f32 {
     let of_system = if of_system.is_finite() {
         of_system.max(1.0)
     } else {
         1.0
     };
-    (size / 12.0 * of_system).clamp(0.6, 2.5)
+    (size::share(size) * of_system).clamp(0.6, 2.5)
 }
 
 fn theme(settings: &Settings, dark: bool) -> &'static Theme {
