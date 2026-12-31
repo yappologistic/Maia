@@ -16,7 +16,7 @@ use crate::copy::tests::{
 };
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
-use crate::fixture::{Disk, Fixture, REFUSED, read, tree, until, write};
+use crate::fixture::{BROKEN_OFF, Disk, Fixture, NO_HOLE, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
@@ -1331,4 +1331,43 @@ fn what_is_named_twice_goes_once() {
         assert!(outcome.is_ok(), "{}", texts(&outcome));
         assert_eq!(tree(&to), ["a.txt: a"]);
     }
+}
+
+/// A disk about to die, or a server that is gone, can say so by an end that comes too early.
+#[test]
+fn a_file_that_ends_before_its_length_is_no_copy_and_stays() {
+    let Some((f, disk)) = Fixture::caseless("broken-off") else {
+        return;
+    };
+    // One that is read at once, and one that the kernel copies.
+    for times in [2_000, 40_000] {
+        let text = BROKEN_OFF.repeat(times);
+        let from = disk.join("film");
+        fs::write(&from, &text).unwrap();
+        for (task, check) in [
+            (Task::Copy as Way, false),
+            (Task::Copy, true),
+            (Task::Move, false),
+        ] {
+            let transfer = Transfer::new(vec![from.clone()], f.root());
+            let outcome = f.engine.start(task(transfer), check).wait();
+            assert_eq!(outcome.problems.len(), 1, "{}", texts(&outcome));
+            assert_eq!(f.tree(), [""; 0]);
+            assert_eq!(fs::metadata(&from).unwrap().len(), text.len() as u64);
+        }
+    }
+}
+
+/// The copy and what it is held against must not both rest on what the disk says of holes.
+#[test]
+fn a_check_does_not_believe_in_holes() {
+    let Some((f, disk)) = Fixture::caseless("no-hole") else {
+        return;
+    };
+    let text = NO_HOLE.repeat(40_000);
+    fs::write(disk.join("film"), &text).unwrap();
+    let transfer = Transfer::new(vec![disk.join("film")], f.root());
+    let outcome = f.engine.start(Task::Copy(transfer), true).wait();
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert!(f.read("film") == text, "it has zeros in it");
 }

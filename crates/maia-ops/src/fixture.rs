@@ -30,6 +30,10 @@ use crate::undo::{Record, Stack};
 /// What a file has in it that the disk without case takes and then, when asked, did not keep, as
 /// a full server does.
 pub(crate) const REFUSED: &str = "refused";
+/// What a file begins with that such a disk gives only the first of, while it says that there is more.
+pub(crate) const BROKEN_OFF: &str = "broken off";
+/// What one begins with of which it says that all of it is a hole.
+pub(crate) const NO_HOLE: &str = "no hole";
 
 pub(crate) struct Fixture {
     root: PathBuf,

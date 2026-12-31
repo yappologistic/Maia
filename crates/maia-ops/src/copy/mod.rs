@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use maia_base::files::Attributes;
-use maia_base::folder::{About, Folder, Id, Kind, Names, answers_by_file};
+use maia_base::folder::{About, Folder, Id, Kind, Medium, Names, answers_by_file};
 use maia_base::names;
 use maia_base::work::lock;
 use maia_base::{can, say};
@@ -209,6 +209,8 @@ pub(crate) struct Side<'a> {
 
 /// One file to copy, for the system.
 pub(crate) struct Order<'a> {
+    /// The folder of the original.
+    pub(crate) from: &'a Folder,
     /// Nothing may be there.
     pub(crate) to: Side<'a>,
     /// The original, open.
@@ -221,6 +223,21 @@ pub(crate) struct Order<'a> {
     pub(crate) keys: Option<&'a RandomState>,
     /// Have the disk take it before it counts as copied.
     pub(crate) settle: bool,
+}
+
+impl Order<'_> {
+    /// An error when the original ended at `reached` and says that it is longer: a disk that fails,
+    /// or a server that is gone, can say so by an end that comes too early. Neither the original
+    /// may go for such a copy, nor may anybody take that for whole.
+    pub(crate) fn is_all(&self, reached: u64) -> io::Result<()> {
+        let length = self.about.size;
+        // The length of a file of the system itself means nothing.
+        if reached >= length || self.from.medium().is_ok_and(|it| it == Medium::System) {
+            return Ok(());
+        }
+        let text = format!("only {reached} of its {length} bytes could be read");
+        Err(io::Error::new(io::ErrorKind::UnexpectedEof, text))
+    }
 }
 
 impl Side<'_> {
@@ -645,6 +662,7 @@ impl<'a> Copier<'a> {
         #[cfg(test)]
         lock(&tests::COPIED).push((from.full(), settle));
         let written = copying::file(&Order {
+            from: from.folder,
             to,
             source: &source,
             about: &about,
