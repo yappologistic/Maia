@@ -3,6 +3,7 @@
 
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_fs::kind::Kind;
+use maia_ui::Style;
 
 use super::Scene;
 use crate::app::App;
@@ -114,7 +115,7 @@ fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {
 }
 
 fn put_on_like(app: &mut App, desktop: Appearance) {
-    manner::play(true);
+    manner::play(Some(Style::Windows));
     app.engines.appearance = Some(Watch::stand_in(desktop));
     // The pictures are as light or dark as that desktop, whatever the settings here say.
     app.settings.follow_system_theme = true;

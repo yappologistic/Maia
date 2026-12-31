@@ -1,4 +1,4 @@
-//! The shapes of the parts: Maia's own, or those in the manner of Windows 11.
+//! The shapes of the parts: Maia's own, or those in the manner of Windows 11 or of macOS.
 //!
 //! A part asks here for what differs, and never which system it runs on. With [`Style::Own`]
 //! every answer is what Maia always had, so nothing changes where nobody asked for the other.
@@ -19,6 +19,8 @@ pub enum Style {
     Own,
     /// That of Windows 11.
     Windows,
+    /// That of macOS 26.
+    Mac,
 }
 
 impl Style {
@@ -27,7 +29,8 @@ impl Style {
     /// grows together.
     pub const fn scale(self) -> f32 {
         match self {
-            Self::Own => 1.0,
+            // Text that is read is 13 points high on macOS too.
+            Self::Own | Self::Mac => 1.0,
             Self::Windows => SCALE,
         }
     }
@@ -47,6 +50,11 @@ impl Look {
     /// Whether the parts are drawn in the manner of Windows 11.
     pub fn is_windows(&self) -> bool {
         self.style == Style::Windows
+    }
+
+    /// Whether the parts are drawn in the manner of macOS.
+    pub fn is_mac(&self) -> bool {
+        self.style == Style::Mac
     }
 
     /// How thick a line between two parts is. All of the window is drawn larger in the manner of

@@ -266,7 +266,18 @@ pub struct Settings {
     pub system_signs: bool,
     /// The parts in the manner of Windows 11. It is turned by [`Settings::set_windows_style`].
     pub windows_style: bool,
-    /// The bar with what can be done to files, in that manner.
+    /// The window in the manner of macOS. What it wears then is in the four settings below, and
+    /// those for every other look stay as they are, so turning it off needs nothing to go back to.
+    pub mac_style: bool,
+    /// The theme in that manner. Empty for the pair that goes with it.
+    pub mac_theme: String,
+    /// Files, folders and drives with the icons of macOS, in that manner.
+    pub mac_icons: bool,
+    /// The fonts of macOS, in that manner.
+    pub mac_fonts: bool,
+    /// The signs on buttons that programs of macOS have, in that manner.
+    pub mac_signs: bool,
+    /// The bar with what can be done to files, in the manner of Windows 11.
     pub command_bar: bool,
     /// What was chosen before that manner was, to go back to.
     pub before_windows: Option<Before>,
@@ -387,6 +398,11 @@ impl Default for Settings {
             system_fonts: false,
             system_signs: false,
             windows_style: false,
+            mac_style: false,
+            mac_theme: String::new(),
+            mac_icons: true,
+            mac_fonts: true,
+            mac_signs: true,
             command_bar: true,
             before_windows: None,
             compact_lists: false,

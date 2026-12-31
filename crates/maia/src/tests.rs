@@ -157,7 +157,7 @@ impl Stage {
         open: impl FnOnce(Surroundings, PathBuf) -> App,
     ) -> Self {
         // Another test on this thread may have played such a system.
-        crate::manner::play(false);
+        crate::manner::play(None);
         let folder = TempFolder::new();
         let at = |name: &str| folder.path().join(name);
         for name in [

@@ -8,7 +8,7 @@ use maia_base::can;
 use maia_config::Settings;
 use maia_desktop::appearance::{Scheme, Watch};
 use maia_theme::{Behind, Theme};
-use maia_ui::{Dots, Look, segoe};
+use maia_ui::{Dots, Look, Style, segoe};
 use rune::Tx;
 
 use crate::app::App;
@@ -161,7 +161,7 @@ impl App {
             return false;
         };
         let told = Told::of(&now);
-        let is_followed = self.settings.windows_style || self.theme().takes_accent();
+        let is_followed = manner::worn(&self.settings) != Style::Own || self.theme().takes_accent();
         let is_new = std::mem::replace(&mut self.told, told) != told && is_followed;
         if self.desktop_is(now.scheme == Some(Scheme::Dark)) {
             return true;
@@ -207,9 +207,9 @@ fn enlarged(size: f32, of_system: f32) -> f32 {
 
 fn theme(settings: &Settings, dark: bool) -> &'static Theme {
     let theme = if settings.follow_system_theme {
-        maia_theme::following(&settings.theme, dark)
+        maia_theme::following(manner::chosen(settings), dark)
     } else {
-        maia_theme::by_id(&settings.theme)
+        maia_theme::by_id(manner::chosen(settings))
     };
     manner::theme(theme)
 }

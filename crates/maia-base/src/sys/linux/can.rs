@@ -51,6 +51,10 @@ pub const LOOKING_SIGNS_IN: bool = false;
 /// The system has icons for files, a font and signs for buttons that its own programs wear, and
 /// that Maia can wear too.
 pub const OWN_LOOK: bool = false;
+/// Maia can take on the look of Windows 11.
+pub const WINDOWS_STYLE: bool = false;
+/// Maia can take on the look of macOS.
+pub const MAC_STYLE: bool = false;
 /// The system has a dialog of its own that says who may do what with a file.
 pub const SYSTEM_PROPERTIES: bool = false;
 /// The newer version is put in place only when Maia has closed.

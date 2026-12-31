@@ -64,7 +64,7 @@ fn drawn(name: &str, scene: fn(&mut App), (manner, size): Way) -> Stage {
     } else {
         Stage::sized(size, FILES)
     };
-    crate::manner::play(false);
+    crate::manner::play(None);
     match manner {
         Own(dark) => {
             stage.app().desktop_is(dark);

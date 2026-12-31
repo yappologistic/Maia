@@ -55,9 +55,10 @@ impl Shades {
 
 /// The themes that can be chosen here, each with its place in [`THEMES`].
 fn listed() -> impl Iterator<Item = (usize, &'static Theme)> {
-    let is_had = manner::is_had();
-    let all = THEMES.iter().enumerate();
-    all.filter(move |(_, theme)| is_had || !theme.takes_accent())
+    THEMES
+        .iter()
+        .enumerate()
+        .filter(|(_, theme)| manner::is_offered(theme))
 }
 
 /// Whether a theme is called as `typed`, not only described so.
@@ -481,7 +482,7 @@ impl Dialog for Themes {
 impl App {
     /// Has the window in `theme` from now on.
     pub fn keep_theme(&mut self, theme: &Theme) {
-        theme.id.clone_into(&mut self.settings.theme);
+        manner::choose(&mut self.settings, theme);
         // One that the desktop would turn into its other half at once is not what was chosen.
         if self.settings.follow_system_theme && theme.is_dark() != self.dark {
             self.settings.follow_system_theme = false;

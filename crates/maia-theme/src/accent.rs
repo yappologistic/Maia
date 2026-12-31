@@ -1,5 +1,5 @@
-//! The pair of themes that goes with Windows 11. It is written down like every other, but its
-//! accent is the one that somebody chose for the whole desktop, whatever that is.
+//! The pairs of themes that go with Windows 11 and with macOS. They are written down like every
+//! other, but their accent is the one that somebody chose for the whole desktop, whatever that is.
 
 use rune_core::Color;
 
@@ -7,6 +7,8 @@ use crate::table::Theme;
 
 /// The light one and the dark one, by their names in the settings.
 pub const OF_WINDOWS: (&str, &str) = ("WindowsLight", "WindowsDark");
+/// The same for macOS.
+pub const OF_MAC: (&str, &str) = ("MacLight", "MacDark");
 
 /// How far the accent is moved towards the ink of a theme, as a share of the way from black to
 /// white: a dark window has a lighter one, and a light window one that is a little darker.
@@ -17,9 +19,14 @@ const DARKER: f32 = 0.06;
 const BRIGHT: f32 = 0.82;
 
 impl Theme {
-    /// Whether it is one of the two that take the accent of the desktop.
+    /// Whether it is one of those that take the accent of the desktop.
     pub fn takes_accent(&self) -> bool {
-        self.id == OF_WINDOWS.0 || self.id == OF_WINDOWS.1
+        self.is_of(OF_WINDOWS) || self.is_of(OF_MAC)
+    }
+
+    /// Whether it is one of this `pair`.
+    pub fn is_of(&self, pair: (&str, &str)) -> bool {
+        self.id == pair.0 || self.id == pair.1
     }
 
     /// The same theme in the accent of the desktop, each part of it from 0 to 1. A theme that has

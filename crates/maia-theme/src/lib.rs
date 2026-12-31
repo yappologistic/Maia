@@ -9,7 +9,7 @@ mod table;
 
 use rune_core::Color;
 
-pub use accent::OF_WINDOWS;
+pub use accent::{OF_MAC, OF_WINDOWS};
 pub use table::{Shade, THEMES, Theme};
 
 /// The contrast text has to have, as WCAG AA asks for it.

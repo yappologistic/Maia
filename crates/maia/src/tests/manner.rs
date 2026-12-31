@@ -64,7 +64,7 @@ fn while_it_is_off_nothing_is_different_whatever_the_desktop_says() {
     assert_eq!(own.style, Style::Own);
     // Where it can be had, and where it cannot.
     for has in [true, false] {
-        manner::play(has);
+        manner::play(has.then_some(Style::Windows));
         for high_contrast in [false, true] {
             desktop(
                 &mut stage,
@@ -102,7 +102,7 @@ fn switch(stage: &mut Stage) {
 
 #[test]
 fn settings_from_a_system_that_has_it_are_as_if_it_were_off_on_one_that_has_not() {
-    if can::OWN_LOOK {
+    if can::WINDOWS_STYLE {
         return;
     }
     let mut stage = Stage::new(&["a.txt"]);
@@ -158,7 +158,7 @@ fn settings_from_a_system_that_has_it_are_as_if_it_were_off_on_one_that_has_not(
 fn a_choice_on_a_system_without_it_stays_when_it_has_been_written() {
     type Choice = (&'static str, fn(&mut Settings));
 
-    if can::OWN_LOOK {
+    if can::WINDOWS_STYLE {
         return;
     }
     // Each is what the style sets as well.
@@ -208,7 +208,7 @@ fn a_choice_on_a_system_without_it_stays_when_it_has_been_written() {
 
 #[test]
 fn a_theme_of_the_style_that_is_not_there_is_not_named() {
-    if can::OWN_LOOK {
+    if can::WINDOWS_STYLE {
         return;
     }
     // As a file says that somebody wrote by hand, without what was there before.
@@ -226,7 +226,7 @@ fn a_theme_of_the_style_that_is_not_there_is_not_named() {
 #[test]
 fn the_switch_gives_back_what_was_there_also_after_a_restart() {
     let mut stage = Stage::new(&["a.txt"]);
-    manner::play(true);
+    manner::play(Some(Style::Windows));
     let settings = &mut stage.app().settings;
     settings.theme = "Nord".into();
     settings.font_family = "Inter".into();
@@ -262,7 +262,7 @@ fn what_is_chosen_while_it_is_on_stays_when_it_is_turned_off() {
     settings.follow_system_theme = true;
     settings.window_ground = WindowGround::Solid;
     let before = settings.clone();
-    manner::play(true);
+    manner::play(Some(Style::Windows));
     let now = |high_contrast| Appearance {
         scheme: Some(Scheme::Dark),
         accent: Some(BLUE),
@@ -303,8 +303,8 @@ fn what_is_chosen_while_it_is_on_stays_when_it_is_turned_off() {
 fn the_switch_and_the_themes_are_only_shown_where_they_belong() {
     let mut stage = Stage::new(&["a.txt"]);
     for has in [true, false] {
-        manner::play(has);
-        let has = has || can::OWN_LOOK;
+        manner::play(has.then_some(Style::Windows));
+        let has = has || can::WINDOWS_STYLE;
         finding(&mut stage, "windows style");
         assert_eq!(stage.shows("Shapes, colours, icons and font"), has);
         stage.press("escape");

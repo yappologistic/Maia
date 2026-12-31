@@ -270,7 +270,7 @@ fn theme(app: &App, own: Own, at: usize) -> El {
     let (theme, colors) = if app.look.is_windows() {
         (app.theme(), app.look.colors)
     } else {
-        let theme = manner::theme(maia_theme::by_id(&app.settings.theme));
+        let theme = manner::theme(maia_theme::by_id(manner::chosen(&app.settings)));
         (theme, theme.colors())
     };
     let of = [colors.accent, colors.code.string, colors.code.number];

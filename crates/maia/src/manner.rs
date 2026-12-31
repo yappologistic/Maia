@@ -1,6 +1,12 @@
-//! The manner of Windows 11: where it can be had, and what belongs to it.
+//! The manners of Windows 11 and of macOS: where each can be had, and what belongs to it.
 //!
-//! It is one switch in Options. Turning it on chooses a theme, a ground for the window, the
+//! Each is one switch in Options, on the system it comes from and nowhere else.
+//!
+//! That of macOS has settings of its own for what it wears, the ones called `mac_`, and leaves
+//! those for every other look alone. So nothing has to be remembered while it is on, and a file of
+//! settings that goes from one computer to another says the same on both.
+//!
+//! That of Windows came first and takes the settings that all looks share. Turning it on chooses a theme, a ground for the window, the
 //! icons, the fonts and the signs of the system, and remembers what was there, which comes back when
 //! it is turned off; see [`Settings::set_windows_style`]. Settings that come from a system with the
 //! style to one without are read as if it were off, and go on saying what they said. The shapes are
@@ -9,7 +15,7 @@
 use maia_base::can;
 use maia_config::Settings;
 use maia_desktop::appearance::Appearance;
-use maia_theme::{Colors, OF_WINDOWS, Theme};
+use maia_theme::{Colors, OF_MAC, OF_WINDOWS, Theme};
 use maia_ui::Style;
 
 /// Maia's own themes of the strongest contrast, the light one and the dark one.
@@ -35,7 +41,7 @@ impl Told {
     /// `theme` in the accent of the desktop, when it is one that takes it. Who has the strongest
     /// contrast of the desktop on gets Maia's own theme for that in its place.
     pub fn dress(self, theme: &Theme) -> Theme {
-        if self.strong && theme.takes_accent() {
+        if self.strong && theme.is_of(OF_WINDOWS) {
             let strongest = if theme.is_dark() {
                 STRONGEST.1
             } else {
@@ -46,31 +52,97 @@ impl Told {
         theme.with_accent(self.accent)
     }
 
-    /// The style that the parts have with `settings` in these `colors`.
+    /// The style that the parts have with `settings` in these `colors`. That of Windows gives way
+    /// to the strongest contrast, which has a way of its own there; that of macOS has one itself.
     pub fn style(self, settings: &Settings, colors: &Colors) -> Style {
-        if settings.windows_style && is_had() && !colors.strong && !self.strong {
-            Style::Windows
-        } else {
-            Style::Own
+        match worn(settings) {
+            Style::Windows if colors.strong || self.strong => Style::Own,
+            style => style,
         }
     }
 }
 
-/// Whether this system has such a look, for Maia to take on.
-pub fn is_had() -> bool {
-    can::OWN_LOOK || is_played()
-}
-
-/// `theme`, or a plain one in the same shade where it belongs to this style and there is none.
-pub fn theme(theme: &'static Theme) -> &'static Theme {
-    if theme.takes_accent() && !is_had() {
-        maia_theme::following("", theme.is_dark())
+/// The style that this system has besides Maia's own.
+fn had() -> Option<Style> {
+    if let Some(style) = played() {
+        Some(style)
+    } else if can::WINDOWS_STYLE {
+        Some(Style::Windows)
+    } else if can::MAC_STYLE {
+        Some(Style::Mac)
     } else {
-        theme
+        None
     }
 }
 
-/// Turns it on or off in `settings`: the switch in Options.
+/// Whether this system has such a look, for Maia to take on.
+pub fn is_had(style: Style) -> bool {
+    had() == Some(style)
+}
+
+/// The style that `settings` ask for, where it can be had.
+pub fn worn(settings: &Settings) -> Style {
+    match had() {
+        Some(Style::Windows) if settings.windows_style => Style::Windows,
+        Some(Style::Mac) if settings.mac_style => Style::Mac,
+        _ => Style::Own,
+    }
+}
+
+/// Whether `theme` can be chosen here: one that belongs to a style can where that is.
+pub fn is_offered(theme: &Theme) -> bool {
+    (is_had(Style::Windows) || !theme.is_of(OF_WINDOWS))
+        && (is_had(Style::Mac) || !theme.is_of(OF_MAC))
+}
+
+/// The name of the theme that `settings` say for the style that is worn.
+pub fn chosen(settings: &Settings) -> &str {
+    if worn(settings) != Style::Mac {
+        &settings.theme
+    } else if settings.mac_theme.is_empty() {
+        OF_MAC.0
+    } else {
+        &settings.mac_theme
+    }
+}
+
+/// Has `settings` say `theme`, for the style that is worn and no other.
+pub fn choose(settings: &mut Settings, theme: &Theme) {
+    let own = if worn(settings) == Style::Mac {
+        &mut settings.mac_theme
+    } else {
+        &mut settings.theme
+    };
+    theme.id.clone_into(own);
+}
+
+/// Whether the theme of the style that is worn is the one that Maia came with.
+pub fn is_usual(settings: &Settings) -> bool {
+    let mut usual = settings.clone();
+    back_to_the_usual(&mut usual);
+    maia_theme::by_id(chosen(settings)).id == maia_theme::by_id(chosen(&usual)).id
+}
+
+/// Has `settings` say the theme that Maia came with, for the style that is worn.
+pub fn back_to_the_usual(settings: &mut Settings) {
+    let usual = Settings::default();
+    if worn(settings) == Style::Mac {
+        settings.mac_theme = usual.mac_theme;
+    } else {
+        settings.theme = usual.theme;
+    }
+}
+
+/// `theme`, or a plain one in the same shade where it belongs to a style that is not here.
+pub fn theme(theme: &'static Theme) -> &'static Theme {
+    if is_offered(theme) {
+        theme
+    } else {
+        maia_theme::following("", theme.is_dark())
+    }
+}
+
+/// Turns that of Windows on or off in `settings`: the switch in Options.
 pub fn turn(settings: &mut Settings, on: bool) {
     let theme = given(settings);
     settings.set_windows_style(on, theme);
@@ -88,7 +160,7 @@ fn given(settings: &Settings) -> &'static str {
 
 /// What a file of `settings` says on this system: it may come from one that has the style.
 pub fn read(settings: &Settings) -> Settings {
-    if is_had() {
+    if is_had(Style::Windows) {
         settings.clone()
     } else {
         settings.without_windows(given(settings))
@@ -97,38 +169,41 @@ pub fn read(settings: &Settings) -> Settings {
 
 /// What is written for `settings`, which [`read`] made of `file` and a person has changed since.
 pub fn written(settings: &Settings, file: &Settings) -> Settings {
-    if is_had() {
+    if is_had(Style::Windows) {
         settings.clone()
     } else {
         settings.with_windows_of(file, given(file))
     }
 }
 
-/// Whether a test or a picture plays a system that has it. No release does.
+/// The style of the system that a test or a picture plays. No release does.
 #[cfg(not(any(test, feature = "pictures")))]
-const fn is_played() -> bool {
-    false
+const fn played() -> Option<Style> {
+    None
 }
 
 #[cfg(any(test, feature = "pictures"))]
-use played::is_played;
+pub use play::play;
 #[cfg(any(test, feature = "pictures"))]
-pub use played::play;
+use play::played;
 
 #[cfg(any(test, feature = "pictures"))]
-mod played {
+mod play {
     use std::cell::Cell;
 
+    use maia_ui::Style;
+
     thread_local! {
-        static PLAYED: Cell<bool> = const { Cell::new(false) };
+        static PLAYED: Cell<Option<Style>> = const { Cell::new(None) };
     }
 
-    pub(super) fn is_played() -> bool {
+    pub(super) fn played() -> Option<Style> {
         PLAYED.get()
     }
 
-    /// Has the thread that draws take this system for one with such a look, or no longer.
-    pub fn play(on: bool) {
-        PLAYED.set(on);
+    /// Has the thread that draws take this system for one that has `style`, or again for what
+    /// it is.
+    pub fn play(style: Option<Style>) {
+        PLAYED.set(style);
     }
 }
