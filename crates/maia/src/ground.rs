@@ -80,6 +80,10 @@ impl App {
     /// is told what the system has granted.
     pub fn ground(&self, there: WindowBackdrop, wake: &Wake) -> Color {
         let c = &self.look.colors;
+        if self.look.is_mac() {
+            // The lists reach below the sidebar, which floats over them.
+            return c.sheet;
+        }
         if self.ground.there.replace(there.is_active()) != there.is_active() {
             wake.wake();
         }

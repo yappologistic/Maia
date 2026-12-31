@@ -336,6 +336,8 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
+    // In the style of macOS a tile shows it at its picture and its name; see `tiles`.
+    let is_mac_tile = look.is_mac() && matches!(tab.mode(), Mode::Tiles(_));
     let el = el
         .radius(look.corner(style::CONTROL))
         .role("option")
@@ -351,7 +353,10 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     // Beside a name, and not at the edge of a picture. A ticked box says it by itself.
     let is_line = matches!(tab.mode(), Mode::Names | Mode::Columns);
     let has_bar = is_line && !boxes::is_ticked(app, tab, id);
-    let el = if chosen {
+    let el = if is_mac_tile || look.is_mac() && !chosen {
+        // Nothing there answers to a pointer that only passes.
+        el
+    } else if chosen {
         let el = on_chosen(look, el, active);
         el.children(chosen_bar(look, active).filter(|_| has_bar))
     } else {
@@ -408,28 +413,20 @@ fn on_chosen(look: &Look, el: El, active: bool) -> El {
 }
 
 /// The ground of a chosen item in the style of macOS: the accent in a list that has the keyboard,
-/// dark enough for white letters, and a grey in others.
+/// and a grey in others.
 fn mac_chosen(c: &maia_theme::Colors, active: bool) -> Color {
     if active {
-        maia_theme::between(c.accent, Color::BLACK, 0.2)
+        c.selected
     } else {
-        maia_theme::between(c.sheet, c.ink, 0.14)
+        c.ink.alpha(if c.dark { 0.21 } else { 0.16 })
     }
 }
 
 /// The colours of what is written of an item that `is_chosen` in a list that has the keyboard when
 /// it is `active`.
 pub fn inks_of(look: &Look, is_chosen: bool, active: bool) -> Inks {
-    match (look.is_mac(), is_chosen, active) {
-        (false, ..) => look.colors.inks(is_chosen),
-        (true, true, true) => Inks {
-            name: Color::WHITE,
-            found: Color::WHITE,
-            more: Color::WHITE.alpha(0.9),
-            off: Color::WHITE.alpha(0.75),
-        },
-        (true, ..) => look.colors.inks(false),
-    }
+    // What is chosen elsewhere is on a grey there, which the usual inks are read on.
+    look.colors.inks(is_chosen && (active || !look.is_mac()))
 }
 
 /// The ground of a chosen item in the manner of Windows. In a list without the keyboard it is

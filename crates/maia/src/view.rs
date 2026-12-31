@@ -48,7 +48,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     if lead.is_none() {
         window = window.child(chrome::title(app, cx, &frame));
     }
-    if let Some(rect) = frame.side {
+    if let Some(rect) = frame.side.filter(|_| lead.is_none()) {
         window = window.child(chrome::side(app, rect));
     }
     let many = frame.panels.len() > 1;
@@ -63,6 +63,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         if let Some(shown) = app.panels.get(*id) {
             window = window.child(panel(app, shown, *rect, many, lead));
         }
+    }
+    // In the style of macOS it floats over them.
+    if let Some(rect) = frame.side.filter(|_| lead.is_some()) {
+        window = window.child(chrome::side(app, rect));
     }
     let shelf = if frame.side.is_none() {
         files::loose_shelf(app)

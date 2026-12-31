@@ -218,6 +218,14 @@ fn titles(
 /// the manner of Windows a small one above them in the middle.
 fn order_sign(look: &Look, is_down: bool) -> El {
     let c = &look.colors;
+    if look.is_mac() {
+        let sign = if is_down {
+            &icons::CHEVRON_DOWN
+        } else {
+            &icons::CHEVRON_UP
+        };
+        return rune::icon(sign, 12.0).color(c.quiet);
+    }
     if !look.is_windows() {
         let sign = if is_down {
             &icons::ARROW_DOWN
@@ -297,7 +305,12 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     let cell = if column.is_number() {
         cell.justify_end().children(arrow).child(words)
     } else {
-        cell.child(words).children(arrow).children(types)
+        // In the style of macOS the arrow is at the far end.
+        let far = (look.is_mac() && arrow.is_some()).then(|| rune::el().grow(1.0));
+        cell.child(words)
+            .children(far)
+            .children(arrow)
+            .children(types)
     };
     let Some(key) = column.sort_key() else {
         return cell;

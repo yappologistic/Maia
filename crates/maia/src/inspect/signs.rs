@@ -46,18 +46,27 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
             .flatten()
             .map(|icon| icon_in(&icon, size, room, pictures.density()))
     };
+    let on_accent = size <= ROW && is_on_accent(app, tab, id);
     let sign = if item.is_folder() {
         let tint = app.engines.tags.leading(&path);
         let tint = tint.and_then(|tag| label_color(look, &tag));
         // A folder that was given a colour shows it, which no icon of a theme can.
         match themed().filter(|_| tint.is_none()) {
             Some(icon) => icon,
-            None => folder_sign(look, size, tint, folder_icon(app, tab, &path)),
+            // The usual one is in the accent, and would not be seen on it.
+            None => {
+                let tint = tint.or(on_accent.then_some(look.colors.on_selected));
+                folder_sign(look, size, tint, folder_icon(app, tab, &path))
+            }
         }
     } else {
         match small_picture(app, tab, item, &path, size) {
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
             _ => themed().unwrap_or_else(|| {
+                if on_accent {
+                    let sign = rune::icon(signs::of_kind(item.kind()).icon, size);
+                    return sign.color(look.colors.on_selected);
+                }
                 file_sign(look, signs::of_kind(item.kind()), size, signs::word(item))
             }),
         }
@@ -69,6 +78,15 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     };
     // What it says is in the name and the type.
     sign.a11y_hidden()
+}
+
+/// Whether the item `id` lies on the accent, on which the colours of the kinds are not seen: what is
+/// chosen does in the style of macOS, in the list that has the keyboard.
+fn is_on_accent(app: &App, tab: &Tab, id: u32) -> bool {
+    app.look.is_mac()
+        && tab.choice.marks.has(id)
+        && app.tab().id == tab.id
+        && app.list_has_keys(app.panels.active())
 }
 
 /// The small picture of an item for a square of `size` points, as far as it is there: also of a

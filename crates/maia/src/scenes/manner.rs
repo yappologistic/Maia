@@ -96,6 +96,10 @@ pub(super) const ALL: &[Scene] = &[
 fn mac(app: &mut App, scheme: Scheme, scene: &str) {
     put_on_like(app, desktop(scheme, MAC_BLUE), Style::Mac);
     play(app, scene);
+    if scene == "tiles" {
+        app.tab_mut().step(Step::By(1), Reach::One);
+        app.tab_mut().step(Step::By(1), Reach::Run);
+    }
 }
 
 fn light(app: &mut App, scene: &str) {
