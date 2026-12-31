@@ -46,6 +46,7 @@ mod panels;
 mod parts;
 mod places;
 mod rest;
+mod seen;
 mod servers;
 mod side;
 mod smooth;
