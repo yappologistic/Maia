@@ -4,10 +4,12 @@
 //!
 //! Nothing here changes which application opens what.
 
+mod changes;
 mod drives;
 mod look;
 mod programs;
 
+pub use changes::Changes;
 pub use drives::{letters, volumes};
 pub use look::{look, set_wallpaper};
 pub use programs::programs_for;

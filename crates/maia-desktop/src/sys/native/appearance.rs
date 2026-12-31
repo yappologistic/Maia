@@ -1,18 +1,14 @@
-use std::time::Duration;
-
 use maia_base::Wake;
-use maia_base::own::desktop::look;
+use maia_base::own::desktop::{Changes, look};
 
-use crate::appearance::{Appearance, Scheme, Watch};
+use crate::appearance::{Appearance, Scheme, Sidebar, Watch};
 use crate::place::Folders;
-
-/// How often the settings are looked at. It costs some microseconds.
-const BETWEEN: Duration = Duration::from_secs(1);
 
 /// Tells `watch` what is set, now and whenever it changes, for as long as somebody has it.
 pub(crate) fn follow(watch: &Watch, _: Option<String>, _: &Folders, wake: &Wake) {
+    let mut changes = Changes::default();
     while watch.put(now(), wake) {
-        std::thread::sleep(BETWEEN);
+        changes.wait();
     }
 }
 
@@ -24,5 +20,10 @@ fn now() -> Appearance {
         accent: now.accent,
         high_contrast: now.high_contrast,
         translucent: now.translucent,
+        sidebar: match now.sidebar {
+            ..0 => Sidebar::Small,
+            0 => Sidebar::Medium,
+            1.. => Sidebar::Large,
+        },
     }
 }

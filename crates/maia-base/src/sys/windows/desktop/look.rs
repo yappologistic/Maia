@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
@@ -34,6 +35,21 @@ pub fn look() -> Look {
         translucent: number(THEMES, w!("EnableTransparency")) != Some(0)
             && !saves_battery()
             && !is_remote(),
+        sidebar: 0,
+    }
+}
+
+/// When it may be set to look another way.
+#[derive(Debug, Default)]
+pub struct Changes(());
+
+impl Changes {
+    /// How often the settings are looked at. It costs some microseconds.
+    const BETWEEN: Duration = Duration::from_secs(1);
+
+    /// Blocks until it is worth it to look again.
+    pub fn wait(&mut self) {
+        std::thread::sleep(Self::BETWEEN);
     }
 }
 
