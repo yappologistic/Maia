@@ -1273,6 +1273,20 @@ fn what_replaced_something_from_another_disk_and_went_on_comes_back() {
 }
 
 #[test]
+fn two_of_one_name_that_came_back_one_over_the_other_go_again() {
+    let f = Fixture::new("two-over");
+    let mut stack = Stack::default();
+    for text in ["one", "two"] {
+        f.write("a.txt", text);
+        f.done(Task::Trash(vec![f.path("a.txt")]), &mut stack);
+    }
+    f.write("a.txt", "three");
+    let items = f.trash.list();
+    assert_eq!(items.len(), 2);
+    goes_both_ways(&f, Task::RestoreOver(items));
+}
+
+#[test]
 fn folders_of_two_disks_that_became_one_are_two_again() {
     let f = Fixture::new("two-disks");
     let Some(far) = f.other_disk().cloned() else {

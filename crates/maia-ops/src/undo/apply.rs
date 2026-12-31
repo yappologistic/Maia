@@ -410,13 +410,29 @@ impl Hand<'_> {
         back
     }
 
-    /// Has each change places with its version in the trash.
+    /// Has each change places with its version in the trash: those that came to one place one after
+    /// the other too, the last first when that is taken back.
     fn swap(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
-        let swapped = self.each(paths, |hand, path| {
-            hand.is_ours(path)?;
+        let mut paths = paths.to_vec();
+        if !self.undoing.again {
+            paths.reverse();
+        }
+        // By their folded path. What is there after the first time is by us.
+        let mut turned: HashMap<PathBuf, PathBuf> = HashMap::new();
+        let mut swapped = self.each(&paths, |hand, path| {
+            let place = folded_path(path);
+            let is_again = (turned.get(&place)).is_some_and(|before| is_inside(path, before));
+            if !is_again {
+                hand.is_ours(path)?;
+            }
             let item = hand.find(path)?;
-            hand.work.trash.exchange(&item, path)
+            hand.work.trash.exchange(&item, path)?;
+            turned.insert(place, path.to_path_buf());
+            Ok(())
         });
+        if !self.undoing.again {
+            swapped.reverse();
+        }
         let mut ledger = lock(&self.work.state.ledger);
         ledger.restored.extend(swapped.iter().cloned());
         swapped
