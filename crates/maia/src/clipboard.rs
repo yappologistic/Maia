@@ -178,9 +178,16 @@ fn cut_or_copied(
 }
 
 fn take(form: &str, bytes: &[u8]) -> Option<Files> {
+    let text = String::from_utf8_lossy(bytes);
+    // Files that cannot be reached are nothing to paste. The text beside them is only their path.
+    let far = || {
+        let mut all = named(text.lines());
+        all.any(|line| line.starts_with("file:"))
+            .then_some(Files::None)
+    };
     match form {
-        GNOME => read_gnome(&String::from_utf8_lossy(bytes)),
-        LIST => some(files(String::from_utf8_lossy(bytes).lines()), false),
+        GNOME => read_gnome(&text).or_else(far),
+        LIST => some(files(text.lines()), false).or_else(far),
         _ => Some(Files::Bytes {
             kind: form.to_owned(),
             bytes: bytes.to_owned(),
