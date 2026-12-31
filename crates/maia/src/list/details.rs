@@ -16,6 +16,7 @@ use super::{
     tells_what_is_seen,
 };
 use crate::app::App;
+use crate::manner;
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::tab::Tab;
@@ -421,7 +422,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             .children(super::chosen_bar(look, active).filter(|_| has_bar))
     } else {
         let body = body.radius(look.corner(style::CONTROL)).hover_fill(c.hover);
-        if app.settings.alt_rows && row % 2 == 1 {
+        if manner::has_stripes(&app.settings) && row % 2 == 1 {
             body.fill(c.stripe)
         } else {
             body

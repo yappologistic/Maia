@@ -10,6 +10,7 @@ use super::table::Opt;
 /// The options that have one, by their titles.
 const SIGNS: &[(&str, &Icon)] = &[
     ("Windows style", &icons::LAYERS),
+    ("macOS style", &icons::LAYERS),
     ("Colour theme", &icons::PALETTE),
     ("Follow the desktop", &icons::MOON),
     ("Theme colours in code", &icons::CODE),

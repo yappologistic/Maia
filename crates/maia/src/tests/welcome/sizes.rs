@@ -11,7 +11,7 @@ const WINDOWS: [(f32, f32); 6] = [
     (1920.0, 1080.0),
 ];
 /// Sizes of text, from the least to the most.
-const TEXTS: [f32; 5] = [9.0, 12.0, 16.0, 18.0, 24.0];
+const TEXTS: [f32; 5] = [8.4, 12.0, 16.0, 18.0, 24.0];
 
 /// `inner` lies within `outer`, each with its left, top, width and height.
 fn holds(outer: [f32; 4], inner: [f32; 4]) -> bool {

@@ -15,7 +15,7 @@ use maia_ui::{
 };
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
-use super::ask::{self, Ask};
+use super::ask::{self, Ask, Return};
 use super::name_of;
 use super::rows::{self, ONE, nothing, row, rows_alone, status, step};
 use crate::app::App;
@@ -264,8 +264,11 @@ impl Dialog for Sheets {
         }
         if rows::is_return(event, tx) {
             return match &self.ask {
-                Some(ask) if ask.is_unread(tx) => News::Some,
-                Some(_) => self.go(app),
+                Some(ask) => match ask.on_return(tx) {
+                    Return::Unread => News::Some,
+                    Return::Yes => self.go(app),
+                    Return::No => ask::close(&mut self.ask),
+                },
                 None => self.ask(tx.clock()),
             };
         }

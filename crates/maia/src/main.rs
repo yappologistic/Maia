@@ -61,6 +61,7 @@ mod settle;
 mod setup;
 mod sidebar;
 mod signs;
+mod size;
 mod start;
 mod state;
 mod sys;

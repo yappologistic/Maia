@@ -484,8 +484,8 @@ impl App {
     pub fn keep_theme(&mut self, theme: &Theme) {
         manner::choose(&mut self.settings, theme);
         // One that the desktop would turn into its other half at once is not what was chosen.
-        if self.settings.follow_system_theme && theme.is_dark() != self.dark {
-            self.settings.follow_system_theme = false;
+        if manner::follows_desktop(&self.settings) && theme.is_dark() != self.dark {
+            manner::follow_desktop(&mut self.settings, false);
             self.notices.say(format!(
                 "{} stays {}, whatever the desktop is",
                 theme.name,

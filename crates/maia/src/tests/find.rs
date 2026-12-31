@@ -30,6 +30,16 @@ fn confirm(stage: &mut Stage) {
     stage.press("enter");
 }
 
+/// Says yes to a question about what nothing brings back, where Return is Cancel.
+fn confirm_for_good(stage: &mut Stage, key: &str) {
+    stage.pause();
+    assert!(
+        stage.is_ringed(&format!("{key}/no")),
+        "Cancel has the keyboard"
+    );
+    stage.click(&format!("{key}/yes"));
+}
+
 #[test]
 fn everything_is_found_by_name_and_shown_where_it_is() {
     let mut stage = Stage::new(&["Documents/letters/harbor.txt", "Music/"]);

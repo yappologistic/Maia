@@ -32,6 +32,42 @@ impl Ask {
     pub fn is_unread(&self, tx: &Tx) -> bool {
         tx.clock() - self.since < UNREAD
     }
+
+    /// Gives the keyboard to the way out of the question at the foot of `key` when that is what
+    /// Return presses. To be called when the question comes up.
+    pub fn comes_up(&self, key: &str, tx: &mut Tx) {
+        if self.for_good {
+            tx.focus(no_key(key), true);
+        }
+    }
+
+    /// What Return means while the question is there and none of its buttons has the keyboard.
+    /// Where nothing brings back what is lost, it is the way out.
+    pub fn on_return(&self, tx: &Tx) -> Return {
+        if self.is_unread(tx) {
+            Return::Unread
+        } else if self.for_good {
+            Return::No
+        } else {
+            Return::Yes
+        }
+    }
+}
+
+/// What Return means to a question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Return {
+    /// Nothing: nobody can have read the question yet.
+    Unread,
+    /// Go on.
+    Yes,
+    /// Leave everything as it is.
+    No,
+}
+
+/// The key of the way out of the question at the foot of `key`.
+fn no_key(key: &str) -> String {
+    format!("{key}/no")
 }
 
 /// Closes a sheet, or only takes back what it asks.
@@ -65,13 +101,19 @@ pub fn foot(
         .gap(1.0)
         .child(words(&*ask.words, style::LABEL, c.ink))
         .children(about);
-    let no = Button::new(look, format!("{key}/no"), "Cancel")
+    let no = Button::new(look, no_key(key), "Cancel")
         .on_press(once_read(since, no))
         .el();
     let yes = Button::new(look, format!("{key}/yes"), ask.yes)
         .kind(kind)
         .on_press(once_read(since, yes))
         .el();
+    // Which button has the keyboard is seen from the start: the red one stands out more.
+    let [no, yes] = if ask.for_good {
+        [no, yes].map(El::focus_ring_always)
+    } else {
+        [no, yes]
+    };
     // What goes on is first in the manner of Windows, and the way out last.
     let [one, other] = if look.is_windows() {
         [yes, no]
