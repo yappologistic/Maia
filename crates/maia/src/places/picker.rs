@@ -272,15 +272,17 @@ impl App {
         self.pick_with(&chosen, tx, |picker, shown| picker.activate(&item, shown))
     }
 
-    /// Opens the file at `path`, which was found beside the list, or answers with it when that is
-    /// what the window is there for. Where a file is no answer its folder is shown.
-    pub fn open_or_pick(&mut self, path: PathBuf, tx: &mut Tx) {
+    /// Opens the file at `path`, which was found beside the list of `panel`, or answers with it when
+    /// that is what the window is there for. Where a file is no answer that panel shows its folder.
+    pub fn open_or_pick(&mut self, panel: Id, path: PathBuf, tx: &mut Tx) {
         let Some(picking) = &self.picking else {
             return self.open_files(vec![path]);
         };
+        // The button answers from the panel in front.
+        self.panels.focus(panel);
         if picking.picker.pick().mode == Mode::Save {
             // Whoever does not want it written over goes on from where it is.
-            self.show_found(path.clone(), false, How::Here);
+            self.show_found_in(panel, path.clone(), false, How::Here);
         }
         let item = Item {
             path: path.clone(),
@@ -299,7 +301,7 @@ impl App {
             step
         });
         if !is_answer {
-            self.show_found(path, false, How::Here);
+            self.show_found_in(panel, path, false, How::Here);
         }
     }
 

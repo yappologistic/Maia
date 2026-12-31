@@ -141,7 +141,7 @@ pub static VERSIONS: [Version; 8] = [
             First {
                 on: On::All,
                 name: "You see that Enter is Cancel",
-                about: "In most questions about deleting for good or replacing, Cancel has a ring now. In Clean Build Folders and Free Up Space, Enter still deletes.",
+                about: "In most questions that warn, Cancel has a ring now. In Clean Build Folders and Free Up Space, Enter still deletes.",
                 picture: Picture::Sign(&icons::SHIELD),
                 go: None,
             },
@@ -206,7 +206,7 @@ pub static VERSIONS: [Version; 8] = [
                     ),
                     line(
                         &icons::IMAGE,
-                        "A thumbnail that could not be made is tried again after an hour, or at once with Refresh",
+                        "A thumbnail that could not be made is tried again when you come back to it after an hour, or at once with Refresh",
                     ),
                 ],
             },

@@ -285,7 +285,7 @@ impl Places {
             return News::Some;
         };
         if !folder && how == How::Here {
-            app.open_or_pick(path, tx);
+            app.open_or_pick(app.panels.active(), path, tx);
             return News::Close;
         }
         app.show_found(path, folder, how)

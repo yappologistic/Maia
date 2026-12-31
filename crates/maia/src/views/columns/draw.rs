@@ -350,7 +350,7 @@ fn pressed(el: El, panel: Id, path: &Path, folder: bool) -> El {
             if folder {
                 app.open_aside(panel, aside.clone());
             } else {
-                app.open_or_pick(aside.clone(), tx);
+                app.open_or_pick(panel, aside.clone(), tx);
             }
         })
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
@@ -395,7 +395,7 @@ impl App {
         if folder {
             self.go(panel, Moment::new(path.to_path_buf()));
         } else {
-            self.open_or_pick(path.to_path_buf(), tx);
+            self.open_or_pick(panel, path.to_path_buf(), tx);
         }
     }
 }

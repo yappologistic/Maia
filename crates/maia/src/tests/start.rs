@@ -254,6 +254,35 @@ fn a_file_that_is_typed_in_go_to_is_no_folder_and_is_not_written_over() {
     assert!(answer(&stage).is_none() && stage.shows("“letter.txt” is already there"));
 }
 
+/// The way of a panel that is not in front can be used too, and only that panel goes anywhere.
+#[test]
+fn a_file_that_is_there_already_is_shown_in_the_panel_it_was_looked_for_in() {
+    let mut stage = asking(pick(Mode::Save), &["a.txt", "in/letter.txt"]);
+    let first = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let second = stage.app().panels.active();
+    stage.app().panels.focus(first);
+    let folder = stage.path("in");
+    stage
+        .window
+        .update(|app, _| app.look_below(second, "way".into(), &folder, None));
+    stage.sees("letter.txt");
+    stage.press("enter");
+    stage.rest();
+    assert!(stage.shows("“letter.txt” is already there"));
+    let mut shown = |panel| stage.app().tab_of(panel).unwrap().path.clone();
+    let (before, after) = (shown(first), shown(second));
+    assert_eq!((before, after), (stage.path(""), folder));
+    // Who says no goes on in that folder, also with the button.
+    stage.press("escape");
+    stage.click("pick/go");
+    assert!(answer(&stage).is_none() && stage.shows("“letter.txt” is already there"));
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    let picked = maia_base::uri::to_path(picked);
+    assert_eq!(picked, Some(stage.path("in/letter.txt")));
+}
+
 /// No program finds it by such a path.
 #[test]
 fn a_file_in_an_archive_is_not_handed_over_from_a_column() {

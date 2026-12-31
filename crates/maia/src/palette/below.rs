@@ -171,7 +171,7 @@ impl Finds for Below {
         if folder {
             return app.go_as(self.panel, Moment::new(path), how);
         }
-        app.open_or_pick(path, tx);
+        app.open_or_pick(self.panel, path, tx);
         News::Close
     }
 
