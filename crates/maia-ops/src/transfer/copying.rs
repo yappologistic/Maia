@@ -15,7 +15,8 @@ use crate::job::Work;
 use crate::landing::{self, Old};
 use crate::place::{Place, folded};
 use crate::remove;
-use crate::undo::Emptied;
+use crate::renew::Version;
+use crate::undo::{Emptied, Made};
 
 /// Files up to this size are gathered. A larger one keeps the disk busy by itself.
 const SMALL: u64 = 1 << 20;
@@ -112,7 +113,8 @@ impl<'a> Copying<'a> {
         let source = piece.from.path();
         match copied {
             Ok(copied) => {
-                let landed = settle(self.work, piece, target, copied);
+                let mut landed = settle(self.work, piece, target, copied);
+                lock(&self.work.state.ledger).left.append(&mut landed.left);
                 landed.write_down(self.work);
             }
             Err(failure) => self.work.fail(&source, &failure),
@@ -145,6 +147,8 @@ pub(super) fn piece_for(from: Place, target: Target) -> (Piece, Target) {
 pub(super) struct Landed {
     /// From where to where.
     pub(super) pairs: Vec<(PathBuf, PathBuf)>,
+    /// How each looked where it went to.
+    pub(super) left: Made,
     pub(super) replaced: Vec<PathBuf>,
     /// The folders that became one with another, and go.
     pub(super) emptied: Vec<Emptied>,
@@ -177,6 +181,9 @@ impl Landed {
         match put {
             Ok(place) => {
                 work.state.came(&place.path());
+                if let Ok(about) = place.look() {
+                    self.left.push((place.path(), Version::from(&about)));
+                }
                 self.pairs.push((from, place.path()));
             }
             Err(error) => {
@@ -190,9 +197,16 @@ impl Landed {
     /// Writes down what was copied into a folder that was there, and puts what waits beside older
     /// files in their places.
     fn merge(&mut self, work: &Work<'_>, folder: &Place, copied: Copied) {
+        let mut last = None;
         for (_, made) in &copied.made {
             work.state.came(made);
+            if let Ok(found) = Found::at(made, &mut last) {
+                let version = Version::from(&found.about);
+                self.left.push((made.clone(), version));
+            }
         }
+        // Nothing is to be held that what follows may replace.
+        drop(last);
         for part in copied.parts {
             let at = folder.near(&part.now);
             match at.and_then(|at| at.near(&part.to).map(|to| (at, to))) {

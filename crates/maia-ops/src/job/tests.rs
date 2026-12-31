@@ -277,6 +277,36 @@ fn a_job_asks_about_taken_names_when_it_comes_to_them() {
 }
 
 #[test]
+fn a_copy_that_somebody_works_on_while_others_follow_is_not_taken_away() {
+    let f = Fixture::new("at-work-already");
+    f.write("src/a.txt", "a");
+    f.write("src/box/b.txt", "b");
+    f.write("src/z.txt", "z");
+    f.write("out/box/old.txt", "old");
+    f.write("out/z.txt", "old");
+    let sources = ["src/a.txt", "src/box", "src/z.txt"].map(|name| f.path(name));
+    let mut copy = Transfer::new(sources.into(), f.path("out"));
+    copy.otherwise = Conflict::Ask;
+    copy.decided = [(f.path("src/box"), Conflict::Merge)].into();
+    let job = f.engine.start(Task::Copy(copy), false);
+    asked(&job, "z.txt");
+    f.write("out/a.txt", "a day of work");
+    f.write("out/box/b.txt", "another day");
+    job.answer(Answer {
+        conflict: Conflict::KeepBoth,
+        for_all: false,
+    });
+    let mut stack = Stack::default();
+    stack.record(over(&job).record.unwrap());
+
+    let outcome = f.undo(&mut stack);
+    assert_eq!(outcome.problems.len(), 2, "{:?}", outcome.problems);
+    assert_eq!(f.read("out/a.txt"), "a day of work");
+    assert_eq!(f.read("out/box/b.txt"), "another day");
+    assert!(!f.path("out/z (1).txt").exists());
+}
+
+#[test]
 fn an_answer_that_comes_late_answers_nothing() {
     let state = State::new(Wake::none());
     state.answer(Answer {

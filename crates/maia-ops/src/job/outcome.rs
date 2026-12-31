@@ -255,6 +255,8 @@ pub(crate) struct Ledger {
     pub(crate) more_remarks: usize,
     /// From where to where.
     pub(crate) pairs: Vec<(PathBuf, PathBuf)>,
+    /// How copies looked when they came there. Somebody may work on them while others follow.
+    pub(crate) left: Made,
     /// What those replaced, now in the trash.
     pub(crate) replaced: Vec<PathBuf>,
     /// Folders whose things all went into another, so that they went too.
