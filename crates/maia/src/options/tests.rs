@@ -3,9 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use maia_config::{Command, Settings};
+use maia_ui::Style;
 
 use super::own;
 use super::table::{ALL, Deed, Own, Part, listed};
+use crate::manner;
 use crate::tests::styled;
 
 /// Settings that are set elsewhere: by dragging, or in the editor of a command's keys.
@@ -44,6 +46,38 @@ const OF_THE_STYLE: [&str; 7] = [
     "windows_style",
 ];
 
+/// The options that have a setting of their own while the window is in the style of macOS.
+const OF_MACOS: [(&str, &str); 4] = [
+    ("Colour theme", "mac_theme"),
+    ("Follow the desktop", "mac_follow_system_theme"),
+    ("Striped rows", "mac_alt_rows"),
+    ("Selection boxes", "mac_selection_boxes"),
+];
+
+#[test]
+fn the_style_of_macos_has_its_own_setting_behind_some_options() {
+    manner::play(Some(Style::Mac));
+    let mut start = Settings::default();
+    start.mac_style = true;
+    for (title, own) in OF_MACOS {
+        let opt = ALL.iter().find(|opt| opt.title == title).unwrap();
+        assert!(opt.is_usual(&start), "{title} begins as it comes");
+        let mut now = start.clone();
+        match &opt.deed {
+            Deed::Switch(get, set) => set(&mut now, !get(&start)),
+            Deed::Own(Own::Theme) => manner::choose(&mut now, maia_theme::by_id("Night")),
+            _ => panic!("{title} is neither a switch nor the theme"),
+        }
+        let (was, is) = (written(&start), written(&now));
+        let changed: Vec<_> = was.keys().filter(|name| was[*name] != is[*name]).collect();
+        assert_eq!(changed, [own], "{title}");
+        assert!(!opt.is_usual(&now), "{title}");
+        opt.put_back(&mut now);
+        assert_eq!(now, start, "{title}");
+    }
+    manner::play(None);
+}
+
 #[test]
 fn every_setting_has_an_option() {
     let usual = written(&Settings::default());
@@ -64,21 +98,7 @@ fn every_setting_has_an_option() {
             }
             Deed::Number(it) => (it.set)(&mut now, it.ends[1]),
             Deed::Text(_, _, set) => set(&mut now, "typed".into()),
-            Deed::Own(Own::Theme) => {
-                // With the style of macOS on it is the theme of that alone.
-                crate::manner::play(Some(maia_ui::Style::Mac));
-                let mut on = Settings::default();
-                on.mac_style = true;
-                let before = written(&on);
-                crate::manner::choose(&mut on, maia_theme::by_id("Night"));
-                let mut after = written(&on);
-                let own = after.insert("mac_theme".into(), before["mac_theme"].clone());
-                assert_eq!(own.as_deref(), Some("    mac_theme: \"Night\","));
-                assert_eq!(after, before);
-                crate::manner::play(None);
-                reached.insert("mac_theme");
-                now.theme = "Night".into();
-            }
+            Deed::Own(Own::Theme) => now.theme = "Night".into(),
             Deed::Own(Own::Startup) => now.startup = maia_config::settings::Startup::Home,
             Deed::Own(Own::NewTab) => now.new_tab = maia_config::settings::NewTabShows::Home,
             Deed::Own(Own::Editor) => now.editor = "vi".into(),
@@ -108,6 +128,7 @@ fn every_setting_has_an_option() {
             assert_eq!(written(&now), usual, "{}", opt.title);
         }
     }
+    reached.extend(OF_MACOS.map(|(_, own)| own));
     let all: BTreeSet<&str> = usual.keys().map(String::as_str).collect();
     let missing: Vec<&&str> = all.difference(&reached).collect();
     assert!(missing.is_empty(), "no option for {missing:?}");

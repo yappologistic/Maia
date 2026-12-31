@@ -46,6 +46,11 @@ What changes how a file is written:
   counts on both systems, and the style stays on where it can be had.
 - A Maia that does not know the two leaves them in the file, and one that does not know the themes
   `WindowsLight` and `WindowsDark` shows its usual one.
+- `mac_style` in `config.json` turns the style of macOS on, and what it wears is in settings of its own:
+  `mac_theme` (empty for the light and dark theme that belong to it), `mac_follow_system_theme`,
+  `mac_alt_rows`, `mac_selection_boxes`, `mac_icons`, `mac_fonts` and `mac_signs`. While it is on, the same
+  options are read from and written to those. The settings of every other look stay as they are, so the
+  file can go to Windows or Linux and back. A Maia that does not know them leaves them in the file.
 - The first start of 0.8 leaves `config.json` as it was beside the new one, as
   `config.json.before-0.8.0`. It is never written again and may be deleted.
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.

@@ -188,9 +188,17 @@ impl Opt {
         ALL.iter().take(at).rev().find(|opt| opt.under.is_none())
     }
 
+    /// The settings that Maia came with, in the style that `now` has: the manner of macOS has some
+    /// of its own that begin otherwise. What turns that manner on and off begins with it off.
+    fn usual(&self, now: &Settings) -> Settings {
+        let mut usual = Settings::default();
+        usual.mac_style = now.mac_style && self.here != Here::Mac;
+        usual
+    }
+
     /// Whether it is as Maia came.
     pub fn is_usual(&self, now: &Settings) -> bool {
-        let usual = Settings::default();
+        let usual = self.usual(now);
         match &self.deed {
             Deed::Switch(get, _) => get(now) == get(&usual),
             Deed::Choice(_, get, _) => get(now) == get(&usual),
@@ -206,7 +214,7 @@ impl Opt {
 
     /// Puts it back to how it came.
     pub fn put_back(&self, now: &mut Settings) {
-        let usual = Settings::default();
+        let usual = self.usual(now);
         match &self.deed {
             Deed::Switch(get, set) => set(now, get(&usual)),
             Deed::Choice(_, get, set) => set(now, get(&usual)),
@@ -396,7 +404,7 @@ pub static ALL: &[Opt] = &[
     on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Fonts of macOS", "San Francisco for words and SF Mono for code, where no other font is named.", "san francisco system typeface sf", switch!(mac_fonts)))),
     on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Buttons as on macOS", "The signs on buttons that programs of macOS have.", "sf symbols system icons", switch!(mac_signs)))),
     opt(Part::Look, "Theme", "Colour theme", "The colours of the window.", "color scheme dark light", Deed::Own(Own::Theme)),
-    opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", switch!(follow_system_theme)),
+    opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", Deed::Switch(manner::follows_desktop, manner::follow_desktop)),
     opt(Part::Look, "Theme", "Theme colours in code", "Previews of code take their colours from the theme.", "syntax highlight color", switch!(syntax_theme)),
     only(can::MATERIALS || can::BLUR, opt(Part::Look, "Theme", "Window background", GROUND, "mica acrylic transparency translucent blur material", Deed::Choice(
         GROUND_NAMES,
@@ -411,7 +419,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::Look, "Layout", "Button for a second panel", "Beside the menu of the panel. It splits the window, and closes the second panel again.", "split right dual pane columns two", switch!(split_button)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),
     opt(Part::Look, "Layout", "Button outlines", "Buttons show their edges before they are pointed at.", "rectangular window", switch!(rect_buttons)),
-    opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", switch!(alt_rows)),
+    opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", Deed::Switch(manner::has_stripes, manner::set_stripes)),
     opt(Part::Look, "Layout", "Panels without the keyboard", "How strong they are drawn beside the one you are in.", "inactive opacity dim", number!(inactive_opacity, [0.4, 1.0], 0.05, share)),
     opt(Part::Look, "Layout", "Animations", "Things move to where they go.", "motion", switch!(animations)),
     below(|now| now.animations, opt(Part::Look, "Layout", "Smooth animations", "Menus, dialogs, panels and lists glide in place of changing at once.", "motion transition fade slide", switch!(smooth_animations))),
@@ -427,7 +435,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::Files, "List", "System files", "Backups (*~, *.bak), sockets and devices.", "show", switch!(show_system)),
     opt(Part::Files, "List", "File extensions", "Names with what comes after the last dot.", "show", switch!(show_ext)),
     opt(Part::Files, "List", "Folders first", "Before the files, whatever the order.", "sort", switch!(folders_first)),
-    opt(Part::Files, "List", "Selection boxes", "A box to tick at the start of each item.", "checkbox", switch!(selection_boxes)),
+    opt(Part::Files, "List", "Selection boxes", "A box to tick at the start of each item.", "checkbox", Deed::Switch(manner::has_boxes, manner::set_boxes)),
     opt(Part::Files, "List", "README of a folder", "Shown below its files.", "markdown", switch!(show_readme)),
     opt(Part::Files, "List", "Dates", "Empty says “Yesterday 09:04”. Or a pattern like %Y-%m-%d %H:%M.", "date format time", text!(date_format, "Yesterday 09:04")),
     opt(Part::Files, "Folder sizes", "Add up folders", "What is in a folder counts as its size.", "calculate size", switch!(folder_sizes)),

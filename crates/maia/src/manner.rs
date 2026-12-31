@@ -6,9 +6,9 @@
 //! those for every other look alone. So nothing has to be remembered while it is on, and a file of
 //! settings that goes from one computer to another says the same on both.
 //!
-//! That of Windows came first and takes the settings that all looks share. Turning it on chooses a theme, a ground for the window, the
-//! icons, the fonts and the signs of the system, and remembers what was there, which comes back when
-//! it is turned off; see [`Settings::set_windows_style`]. Settings that come from a system with the
+//! That of Windows came first and takes the settings that all looks share. Turning it on chooses a
+//! theme, a ground for the window, the icons, the fonts and the signs of the system, and remembers
+//! what was there, which comes back when it is turned off; see [`Settings::set_windows_style`]. Settings that come from a system with the
 //! style to one without are read as if it were off, and go on saying what they said. The shapes are
 //! drawn by the shared parts, which ask the look.
 
@@ -109,6 +109,54 @@ pub fn chosen(settings: &Settings) -> &str {
         OF_MAC.0
     } else {
         &settings.mac_theme
+    }
+}
+
+/// Whether the window is light or dark as the desktop is, in the style that is worn.
+pub fn follows_desktop(settings: &Settings) -> bool {
+    match worn(settings) {
+        Style::Mac => settings.mac_follow_system_theme,
+        _ => settings.follow_system_theme,
+    }
+}
+
+/// Sets [`follows_desktop`] for the style that is worn.
+pub fn follow_desktop(settings: &mut Settings, on: bool) {
+    match worn(settings) {
+        Style::Mac => settings.mac_follow_system_theme = on,
+        _ => settings.follow_system_theme = on,
+    }
+}
+
+/// Whether every other row has a ground of its own, in the style that is worn.
+pub fn has_stripes(settings: &Settings) -> bool {
+    match worn(settings) {
+        Style::Mac => settings.mac_alt_rows,
+        _ => settings.alt_rows,
+    }
+}
+
+/// Sets [`has_stripes`] for the style that is worn.
+pub fn set_stripes(settings: &mut Settings, on: bool) {
+    match worn(settings) {
+        Style::Mac => settings.mac_alt_rows = on,
+        _ => settings.alt_rows = on,
+    }
+}
+
+/// Whether items have boxes to choose them by, in the style that is worn.
+pub fn has_boxes(settings: &Settings) -> bool {
+    match worn(settings) {
+        Style::Mac => settings.mac_selection_boxes,
+        _ => settings.selection_boxes,
+    }
+}
+
+/// Sets [`has_boxes`] for the style that is worn.
+pub fn set_boxes(settings: &mut Settings, on: bool) {
+    match worn(settings) {
+        Style::Mac => settings.mac_selection_boxes = on,
+        _ => settings.selection_boxes = on,
     }
 }
 
