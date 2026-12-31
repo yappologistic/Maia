@@ -1,6 +1,7 @@
 //! What is done is done to what the person saw and chose, not to what took its place.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use maia_config::Command;
 use maia_config::settings::MiddleClick;
@@ -197,6 +198,8 @@ fn numbered(stage: &mut Stage, id: u32) -> String {
 
 /// Another program takes away the item that was listed first, and all behind it have other numbers
 /// than before. Few enough are listed that each is in sight: Rune lets go of what is no longer drawn.
+/// The clock of the window stands still until that is seen, which takes some computers long: a button
+/// that is held for half a second presses nothing twice.
 fn renumber(stage: &mut Stage, name: &str) {
     let before = stage.item(name);
     let first = numbered(stage, 0);
@@ -206,7 +209,12 @@ fn renumber(stage: &mut Stage, name: &str) {
     } else {
         std::fs::remove_file(first).unwrap();
     }
-    stage.comes_to("it has another number", |stage| stage.item(name) != before);
+    let begun = Instant::now();
+    while stage.item(name) == before {
+        assert!(begun.elapsed().as_secs() < 30, "it keeps its number");
+        stage.window.frame(0.0);
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert!(stage.window.find(&before).is_some(), "it is another's now");
 }
 
