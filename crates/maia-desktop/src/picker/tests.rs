@@ -221,6 +221,55 @@ fn saving_asks_before_it_replaces() {
     );
 }
 
+/// A tree shows what is in the folders below as well, under the same names.
+#[test]
+fn saving_over_a_file_of_a_folder_below_means_that_one() {
+    let here = place("picker-save-below");
+    put(&here.join("inner.txt"), "above");
+    let below = here.join("sub/inner.txt");
+    let inner = item(&below, false);
+    let mut picker = picker(Pick {
+        mode: Mode::Save,
+        ..Pick::default()
+    });
+    let one = std::slice::from_ref(&inner);
+    let marked = Shown {
+        selected: one,
+        ..at(&here)
+    };
+    let under = Shown {
+        cursor: Some(&inner),
+        ..at(&here)
+    };
+    let asked = |step: Option<Step>| match step {
+        Some(Step::AskReplace {
+            message, answer, ..
+        }) => {
+            assert_eq!(message, "“inner.txt” is already there, in “sub”");
+            answer.addresses
+        }
+        other => panic!("{other:?}"),
+    };
+    let meant = [uri::from_path(&below)];
+    assert_eq!(asked(picker.activate(&inner, &at(&here))), meant);
+    assert_eq!(asked(picker.enter(&marked)), meant);
+    assert_eq!(asked(picker.enter(&under)), meant);
+    picker.select(Some(&inner));
+    assert_eq!(asked(Some(picker.go(&marked))), meant);
+    // Another name, or nothing chosen any more, is for the folder shown.
+    picker.name = "other.txt".into();
+    assert_eq!(picked(picker.go(&marked)), [here.join("other.txt")]);
+    picker.name = "inner.txt".into();
+    let Step::AskReplace {
+        message, answer, ..
+    } = picker.go(&at(&here))
+    else {
+        panic!("it is taken");
+    };
+    assert_eq!(message, "“inner.txt” is already there");
+    assert_eq!(answer.addresses, [uri::from_path(&here.join("inner.txt"))]);
+}
+
 #[test]
 fn an_application_cannot_choose_the_folder() {
     let into = Path::new("/home/u/Pictures");

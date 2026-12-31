@@ -364,8 +364,17 @@ impl Picker {
         }
     }
 
-    /// Saves under the name in the field, in the folder shown or at a path typed there. The
-    /// name of a folder goes into it; one that is taken asks first.
+    /// The file that is chosen, while the field has its name as it was put there. A tree or a flat
+    /// list has files of the folders below too, and their names alone would mean others.
+    fn meant<'a>(&self, shown: &Shown<'a>) -> Option<&'a Path> {
+        let [one] = shown.selected else { return None };
+        let name = one.path.file_name()?.to_string_lossy();
+        let is_it = self.named_from.as_ref() == Some(&one.path) && name == self.name.as_str();
+        is_it.then_some(&one.path)
+    }
+
+    /// Saves over the file that is chosen, or under the name in the field, in the folder shown or
+    /// at a path typed there. The name of a folder goes into it; one that is taken asks first.
     fn save(&self, shown: &Shown<'_>) -> Step {
         let name = self.name.trim();
         if name.is_empty() {
@@ -374,7 +383,10 @@ impl Picker {
         let path = match (name.strip_prefix("~/"), shown.folder) {
             (Some(rest), _) => self.home.join(rest),
             (None, _) if Path::new(name).is_absolute() => name.into(),
-            (None, Some(folder)) => folder.join(name),
+            (None, Some(folder)) => match self.meant(shown) {
+                Some(file) => file.to_owned(),
+                None => folder.join(name),
+            },
             (None, None) => {
                 return Step::Say("Choose a folder on this computer to save in".into());
             }
@@ -395,8 +407,12 @@ impl Picker {
         }
         let answer = self.answer([&path]);
         if is_there(&path) {
+            let mut message = format!("“{}” is already there", words(&path));
+            if shown.folder.is_some_and(|shown| shown != folder) {
+                message = format!("{message}, in “{}”", words(&folder));
+            }
             Step::AskReplace {
-                message: format!("“{}” is already there", words(&path)),
+                message,
                 answer,
                 folder,
             }
@@ -428,7 +444,11 @@ impl Picker {
             }
             Mode::Save => match targets {
                 [one] if one.folder => return None,
-                [one] => self.take_name(one),
+                [one] => {
+                    self.take_name(one);
+                    let selected = targets;
+                    return Some(self.go(&Shown { selected, ..*shown }));
+                }
                 _ => {}
             },
         }

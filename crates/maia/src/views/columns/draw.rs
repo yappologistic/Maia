@@ -12,6 +12,7 @@ use rune::{Align, Current, El, ScrollPos, ScrollSpec, Tx};
 use super::{Strip, column_key, strip_key};
 use crate::app::App;
 use crate::files::{self, Target};
+use crate::finder::How;
 use crate::inspect::{ROW, sign_of};
 use crate::list::named::{marked_name, named};
 use crate::list::{self, Keys, Nothing, band, item_key};
@@ -393,7 +394,7 @@ impl App {
     /// Opens what is at `path` while the list it is in is still read.
     fn open_ahead(&mut self, panel: Id, path: &Path, folder: bool, tx: &mut Tx) {
         if folder {
-            self.go(panel, Moment::new(path.to_path_buf()));
+            self.go_as(panel, Moment::new(path.to_path_buf()), How::Here);
         } else {
             self.open_or_pick(panel, path.to_path_buf(), tx);
         }

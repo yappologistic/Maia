@@ -653,7 +653,13 @@ impl App {
     /// Goes `to` a place in the panel `id`, for a finder that found it.
     pub fn go_as(&mut self, id: Id, to: Moment, how: How) -> News {
         match how {
-            How::Here => self.go(id, to),
+            How::Here => {
+                if self.picking.is_some() {
+                    // The button answers from the panel in front.
+                    self.panels.focus(id);
+                }
+                self.go(id, to);
+            }
             How::Aside | How::Behind => self.new_tab(id, to, how == How::Aside),
         }
         if how == How::Behind {

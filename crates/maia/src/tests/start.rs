@@ -252,6 +252,53 @@ fn a_file_that_the_filter_of_the_other_panel_found_is_saved_there() {
     assert_eq!(picked, Some(stage.path("in/y.txt")));
 }
 
+#[test]
+fn saving_over_a_file_of_a_flat_list_means_that_one() {
+    let mut stage = asking(pick(Mode::Save), &["in/letter.txt", "letter.txt"]);
+    stage.run(Command::ToggleFlatten);
+    stage.comes_to("the flat list", |stage| stage.names().len() == 2);
+    let below = stage.path("in/letter.txt");
+    let found = stage.app().tab().listing.find([below.as_path()]);
+    let row = found.first().copied().expect("it is listed");
+    let row = crate::list::item_key(stage.app().tab(), row);
+    stage.click(&row);
+    stage.window.click("pick/go");
+    stage.sees("“letter.txt” is already there, in “in”");
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    assert_eq!(maia_base::uri::to_path(picked), Some(below));
+}
+
+/// The folder at the foot of the window is that of the panel in front.
+#[test]
+fn a_folder_in_the_path_of_the_other_panel_is_the_one_saved_in() {
+    for way in ["the path", "the list below it"] {
+        let mut stage = asking(pick(Mode::Save), &["a.txt", "in/deep/b.txt"]);
+        let first = stage.app().panels.active();
+        stage.run(Command::SplitRight);
+        let second = stage.app().panels.active();
+        let within = crate::tab::Moment::new(stage.path("in/deep"));
+        stage.window.update(|app, _| app.go(second, within));
+        stage.comes_to("the folder", |stage| stage.names() == ["b.txt"]);
+        stage.app().panels.focus(first);
+        stage.rest();
+        let to = stage.path("in");
+        if way == "the path" {
+            stage.click(&format!("crumb/{}", to.display()));
+        } else {
+            let above = stage.path("");
+            stage
+                .window
+                .update(|app, _| app.look_below(second, "way".into(), &above, None));
+            stage.sees("a.txt");
+            stage.press("enter");
+        }
+        stage.rest();
+        assert_eq!(stage.app().panels.active(), second, "{way}");
+        assert_eq!(stage.here(), to, "{way}");
+    }
+}
+
 /// A file is no answer there: its folder is shown, and what is there is not written over unasked.
 #[test]
 fn a_file_that_is_typed_in_go_to_is_no_folder_and_is_not_written_over() {
