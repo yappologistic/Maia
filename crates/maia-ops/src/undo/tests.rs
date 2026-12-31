@@ -1355,6 +1355,23 @@ fn what_came_to_one_place_after_another_had_gone_on_replaced_nothing() {
         // The folder that they are in is held there.
         return;
     }
+    if cfg!(target_os = "macos") {
+        // The system is given a path, and that of what is in a folder in the Trash is another by
+        // now: the one that would replace something stays, and that too.
+        let before = f.tree();
+        let outcome = f.run(Task::Move(round));
+        let problems = &outcome.problems;
+        assert!(
+            problems.len() == 1 && problems[0].text.contains("left alone"),
+            "{problems:?}"
+        );
+        assert_eq!(f.tree(), ["a (1): b in b", "b: a"]);
+        let mut stack = Stack::default();
+        stack.record(outcome.record.unwrap());
+        assert!(f.undo(&mut stack).is_ok());
+        assert_eq!(f.tree(), before);
+        return;
+    }
     goes_both_ways(&f, Task::Move(round));
 }
 
