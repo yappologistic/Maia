@@ -1,0 +1,26 @@
+//! Glass in the manner of macOS 26, drawn on Rune: a surface that bends, blurs and tints what is
+//! behind it.
+//!
+//! The crate knows nothing of Maia. Whoever wants glass says what kind and shape it has, and puts
+//! it on an element:
+//!
+//! ```
+//! use maia_glass::{Environment, Glass};
+//!
+//! let around = Environment { dark: true, ..Environment::default() };
+//! let glass = Glass::regular().capsule();
+//! let ink = glass.ink(around).primary;
+//! let button = glass.on(rune::text("Open").color(ink), around);
+//! # let _ = button;
+//! ```
+//!
+//! The element keeps its place, its size, its children and what it does when pressed. Only its
+//! ground is glass. Everything that depends on the settings of the system is in [`Environment`].
+
+mod environment;
+mod glass;
+mod scroll_edge;
+
+pub use environment::Environment;
+pub use glass::{Glass, Group, Ink, Shape, State};
+pub use scroll_edge::{ScrollEdge, Side};
