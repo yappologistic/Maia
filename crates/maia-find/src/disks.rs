@@ -202,10 +202,10 @@ pub fn change_text((days, bytes): (i64, i64)) -> String {
     format!("{sign}{size} in {days}")
 }
 
-/// The day of a bar or an axis as it is written: "Oct 18".
+/// The day of a bar or an axis as it is written: "18 Oct".
 pub fn day_text(day: i64) -> String {
     // The middle of it, which is that day in every time zone but the oddest.
-    time::format(day * 86_400 + 43_200, "%b %-d")
+    time::format(day * 86_400 + 43_200, "%-d %b")
 }
 
 #[cfg(test)]
@@ -328,6 +328,7 @@ mod tests {
             change_text((1, -gb)),
             format!("−{} in 1 day", say::size(GB))
         );
-        assert_eq!(day_text(0), time::format(43_200, "%b %-d"));
+        // As in the lists, where the day comes first.
+        assert!(day_text(0).starts_with("1 "), "{}", day_text(0));
     }
 }
