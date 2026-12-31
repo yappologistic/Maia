@@ -724,3 +724,50 @@ impl Little {
 fn moved(at: usize, steps: isize, count: usize) -> usize {
     at.saturating_add_signed(steps).min(count.saturating_sub(1))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chosen(it: &Little) -> &str {
+        it.chosen().map_or("", |item| item.name.as_str())
+    }
+
+    #[test]
+    fn what_is_chosen_stays_so_when_others_come_and_go_before_it() {
+        let mut it = Little::new("Pictures").on("lake.jpg");
+        it.run(Command::ToggleHidden);
+        assert_eq!(chosen(&it), "lake.jpg");
+        // Also in the panel that something is copied into.
+        it.run(Command::SplitRight);
+        assert_eq!(it.run(Command::CopyToOther), Some(Done::Copied));
+        it.active = 0;
+        assert_eq!(chosen(&it), "lake.jpg");
+        it.run(Command::Undo);
+        assert_eq!(chosen(&it), "lake.jpg");
+    }
+
+    #[test]
+    fn each_folder_is_in_one_that_is_there_and_all_that_changed_comes_back() {
+        for (name, above, items) in TREE {
+            let lists = |above| {
+                let mut all = TREE.iter().filter(|(folder, _, _)| folder == above);
+                all.any(|(_, _, items)| items.iter().any(|(it, _)| *it == format!("{name}/")))
+            };
+            assert!(above.is_empty() || lists(above), "{name}");
+            for item in items.iter().filter_map(|(name, _)| name.strip_suffix('/')) {
+                assert!(known(item).is_some(), "{item}");
+            }
+        }
+        let mut it = Little::new("Camera");
+        let was = it.folders.clone();
+        for command in [Command::Duplicate, Command::CompressZip, Command::Trash] {
+            it.run(command);
+            assert_ne!(it.folders, was);
+        }
+        for _ in 0..3 {
+            it.run(Command::Undo);
+        }
+        assert_eq!(it.folders, was);
+    }
+}
