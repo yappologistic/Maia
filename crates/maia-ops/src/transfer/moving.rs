@@ -104,7 +104,8 @@ impl<'a> Mover<'a> {
                 let gone = landing::over_older(from, place, &from.path(), self.work);
                 let (to, old) = gone.map_err(|error| {
                     // Where a folder that is worked in is held, that is by us and no other program.
-                    let is_inside = is_in_use(&error) && from.path().starts_with(place.path());
+                    let is_inside = is_in_use(&error)
+                        && folded_path(&from.path()).starts_with(folded_path(&place.path()));
                     let text = "it can't take the place of the folder it is in";
                     if is_inside {
                         worded(&error, text.to_owned())
@@ -259,7 +260,12 @@ impl<'a> Mover<'a> {
             }
         }
         // Windows keeps a folder that is held.
-        let is_below = |last: &Place| last.folder_path().starts_with(path);
+        let is_below = |last: &Place| {
+            let held = last.folder_path();
+            // Nearly always it is not as deep, and nothing has to be folded.
+            held.components().count() >= path.components().count()
+                && folded_path(held).starts_with(folded_path(path))
+        };
         if self.last.as_ref().is_some_and(is_below) {
             self.last = None;
         }

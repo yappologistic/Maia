@@ -1076,10 +1076,19 @@ fn a_folder_replaced_under_another_spelling_is_there_before_what_goes_back_into_
             write(&disk.join(name), name);
         }
         let before = told_without_case(&disk);
+        let is_inside = sources.contains(&"Box/box");
         let sources = sources.iter().map(|name| disk.join(name)).collect();
         let mut stack = Stack::default();
         let mut task = Transfer::new(sources, disk.clone());
         task.otherwise = Conflict::Replace;
+        if cfg!(windows) && is_inside {
+            // The folder that is worked in is held there, and would have to go.
+            let outcome = f.run(Task::Move(task));
+            let why = outcome.problems[0].to_string();
+            assert!(why.contains("the folder it is in"), "{why}");
+            assert!(disk.join("Box/box/new").exists() && disk.join("Box/keep").exists());
+            continue;
+        }
         let outcome = f.done(Task::Move(task), &mut stack);
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
         let after = told_without_case(&disk);
