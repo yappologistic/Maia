@@ -48,7 +48,7 @@ fn one_click_opens_folders_only_where_that_is_chosen() {
     let file = stage.item("a.txt");
     stage.click(&file);
     assert_eq!(stage.chosen(), ["a.txt"]);
-    assert!(opened(&mut stage, &out).is_empty());
+    assert_eq!(opened(&mut stage, &out), Vec::<String>::new());
     let folder = stage.item("inner");
     stage.click(&folder);
     assert_eq!(stage.names(), ["deep.txt"]);

@@ -159,7 +159,7 @@ impl Practice {
 
     /// The hand is over it at `clock`: what was shown goes away, and waits as long as before.
     pub fn stir(&mut self, clock: f64) -> bool {
-        self.due = Some(clock + PATIENCE).filter(|_| !self.has_begun);
+        self.due = (!self.has_begun).then_some(clock + PATIENCE);
         self.film.take().is_some()
     }
 
