@@ -47,7 +47,6 @@ fn ring() {
 define_class!(
     // SAFETY: NSObject has no rules for those that are made of it, and this one has nothing to drop.
     #[unsafe(super(NSObject))]
-    #[name = "MaiaLookObserver"]
     struct Observer;
 
     impl Observer {
