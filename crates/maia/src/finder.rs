@@ -682,7 +682,7 @@ pub fn heading(app: &App, name: &str, count: usize) -> Row {
     let c = &app.look.colors;
     let parts = vec![
         line(name.to_owned(), style::HEAD, c.quiet).pt(8.0),
-        line(count.to_string(), style::SMALL, c.faint).pt(8.0),
+        line(count.to_string(), style::SMALL, c.quiet).pt(8.0),
     ];
     Row::new(name, parts)
 }
@@ -693,7 +693,7 @@ pub fn folding(app: &App, name: &str, count: usize, open: bool) -> Row {
     let parts = vec![
         rune::icon(chevron(open), 12.0).color(c.faint),
         line(name.to_owned(), style::HEAD, c.quiet).ml(-5.0),
-        line(count.to_string(), style::SMALL, c.faint).a11y_hidden(),
+        line(count.to_string(), style::SMALL, c.quiet).a11y_hidden(),
     ];
     Row {
         open: Some(open),

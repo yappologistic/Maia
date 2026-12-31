@@ -315,8 +315,7 @@ fn side_row(
     } else {
         body.hover_fill(c.hover)
     };
-    let is_pale = list::is_pale(app, side, id) && !look.is_windows();
-    let body = list::pale(body, is_pale);
+    let body = list::pale_whole(app, side, id, body);
     let body = pressed(body, panel, &path, folder);
     let body = files::lands_on_item(app, side, id, &item, body);
     rune::row()

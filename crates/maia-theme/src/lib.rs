@@ -27,6 +27,8 @@ pub const LEAST_OVER_MATERIAL: f32 = 0.4;
 pub const LEAST_OVER_DESKTOP: f32 = 0.75;
 /// Colours nearer to each other than this are taken for the same.
 const ALIKE: f32 = 0.07;
+/// Two inks nearer to each other than this cannot be told apart, even beside each other.
+const UNSEEN: f32 = 0.03;
 
 /// The theme called `id`. An empty or unknown name is the plain light one.
 pub fn by_id(id: &str) -> &'static Theme {
@@ -89,6 +91,40 @@ impl Colors {
     /// One of two colours: the first is for light grounds, the other for dark ones.
     pub fn either(&self, [light, dark]: [u32; 2]) -> Color {
         Color::srgb(if self.dark { dark } else { light })
+    }
+
+    /// `ink` for words that stand on a ground of its own colour, of which that lets all but `share`
+    /// through: moved as little as it takes to be read there, on a sheet, on a dialog and, where
+    /// that can be had as well, in a chosen row.
+    pub fn on_own_tint(&self, ink: Color, share: f32) -> Color {
+        // A little more than has to be: the row may stand on a ground that is mixed once more.
+        let least = READABLE + 0.05;
+        let tinted = |ground| seen(ink.alpha(share), ground);
+        let pointed_at = seen(self.hover, self.sheet);
+        let usual = [self.desk, self.sheet, self.raised, pointed_at].map(tinted);
+        let ink = readable(ink, &usual, least, self.dark);
+        let chosen = tinted(self.selected);
+        let there = readable(ink, &[chosen], least, self.dark);
+        if contrast(there, chosen) >= least {
+            there
+        } else {
+            ink
+        }
+    }
+
+    /// What lies under letters that a search found, twice as strong under the ones it is at: as
+    /// strong as it can be there with the letters still read.
+    pub fn under_found(&self, is_current: bool) -> Color {
+        let shares = (0..=55_u8).rev().map(|share| f32::from(share) / 100.0);
+        let is_read =
+            |share: &f32| contrast(self.ink, seen(self.warn.alpha(*share), self.sheet)) >= READABLE;
+        let share = shares.into_iter().find(is_read).unwrap_or_default();
+        let share = if is_current {
+            share
+        } else {
+            (share * 0.5).min(0.24)
+        };
+        self.warn.alpha(share)
     }
 
     /// Colours for the parts of a whole that lie side by side, from the most important on: the
@@ -196,8 +232,20 @@ impl Theme {
             grounds.extend(behind.ends(dark).map(|end| seen(ground, end)));
         }
         let ink = readable(ink, &grounds, READABLE, dark);
-        let quiet = readable(quiet, &grounds, READABLE, dark);
         let selected = apart(selected, &[list], ink, STANDS_OUT);
+        let written = |own: Color| {
+            let ink = readable(own, &grounds, READABLE, dark);
+            // Pages write with the same colours in the row that is chosen. Where a step nobody
+            // sees is all that is missing there, it is taken.
+            let there = readable(ink, &[selected], READABLE, dark);
+            let is_near = difference(ink, there) <= UNSEEN;
+            if is_near && contrast(there, selected) >= READABLE {
+                there
+            } else {
+                ink
+            }
+        };
+        let quiet = written(quiet);
         // Fields stand on lists and in dialogs, and are seen on both.
         let nearest = if contrast(list, ink) < contrast(raised, ink) {
             list
@@ -254,7 +302,7 @@ impl Theme {
                 readable(accent, &[selected], READABLE, light)
             },
             accent: readable(accent, &grounds, VISIBLE, dark),
-            accent_text: readable(accent, &grounds, READABLE, dark),
+            accent_text: written(accent),
             on_accent: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
             ink,
             quiet,
@@ -265,9 +313,9 @@ impl Theme {
             } else {
                 ink.alpha(share(0.16, 0.18))
             },
-            danger: readable(danger, &grounds, READABLE, dark),
-            warn: readable(warn, &grounds, READABLE, dark),
-            good: readable(good, &grounds, READABLE, dark),
+            danger: written(danger),
+            warn: written(warn),
+            good: written(good),
             shade: Color::BLACK.alpha(share(0.22, 0.45)),
             shadow: Color::BLACK.alpha(if strong { 0.0 } else { share(0.14, 0.5) }),
             code: Code::from(self.code, &[list, desk], dark),
@@ -591,6 +639,33 @@ mod tests {
                 read("string", code.string, c.sheet, READABLE);
             }
             assert_eq!(c.sheet.luminance() < 0.2, theme.is_dark(), "{}", theme.id);
+        }
+    }
+
+    #[test]
+    fn words_on_a_ground_of_their_own_colour_can_be_read_in_every_theme() {
+        for theme in &THEMES {
+            let c = theme.colors();
+            for own in [c.accent_text, c.good, c.warn, c.danger, c.quiet, c.accent] {
+                for share in [0.13, 0.16, 0.28] {
+                    let ink = c.on_own_tint(own, share);
+                    for ground in [c.desk, c.sheet, c.raised] {
+                        let got = contrast(ink, seen(own.alpha(share), ground));
+                        assert!(got >= READABLE, "{}: {got:.2}", theme.id);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_was_found_can_be_read_and_seen_in_every_theme() {
+        for theme in &THEMES {
+            let c = theme.colors();
+            let [here, others] = [true, false].map(|at| seen(c.under_found(at), c.sheet));
+            assert!(contrast(c.ink, here) >= READABLE, "{}", theme.id);
+            assert!(contrast(here, c.sheet) >= MARKED, "{}", theme.id);
+            assert!(difference(here, others) > UNSEEN, "{}", theme.id);
         }
     }
 

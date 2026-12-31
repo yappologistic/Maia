@@ -376,7 +376,6 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
-    let is_pale = super::is_pale(app, tab, id) && !look.is_windows();
     let inks = c.inks(chosen);
     let cells = columns.iter().map(|&(column, width)| {
         if column == Column::Name {
@@ -431,7 +430,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     if active && app.marks_cursor(tab, id) {
         body = super::at_keyboard(look, body);
     }
-    let body = super::pale(body, is_pale);
+    let body = super::pale_whole(app, tab, id, body);
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
     let row = rune::row().h(high).w_full().px(EDGE).py(apart);
@@ -458,7 +457,6 @@ fn names(
     inks: maia_ui::Inks,
 ) -> El {
     let (look, tab) = (&app.look, panel.tab());
-    let c = &look.colors;
     let high = look.row();
     let opens = tab.is_tree().then(|| arrow(app, panel, id, item, high));
     let below = if tab.is_tree() {
@@ -469,7 +467,7 @@ fn names(
     let within = (!tab.is_tree() && item.depth() > 0).then(|| {
         // The sign keeps it apart from a name that has spaces in it.
         let folder = format!("› {}", shown(item.folder()));
-        line(folder, style::META, c.faint)
+        line(folder, style::META, inks.more)
             .truncate_head()
             .shrink()
             .min_w(0.0)
