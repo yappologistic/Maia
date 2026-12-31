@@ -1289,6 +1289,27 @@ fn two_of_one_name_that_came_back_one_over_the_other_go_again() {
     goes_both_ways(&f, Task::RestoreOver(items));
 }
 
+#[test]
+fn what_came_to_one_place_after_another_had_gone_on_replaced_nothing() {
+    let f = Fixture::new("one-after-another");
+    f.write("a", "a");
+    f.write("b/a", "a in b");
+    f.write("b/b", "b in b");
+    let sources = ["b/b", "b/a", "b", "a"].map(|name| f.path(name));
+    let mut round = Transfer::new(sources.into(), f.root());
+    round.otherwise = Conflict::Replace;
+    round.decided = [
+        (f.path("b"), Conflict::Rename("a".into())),
+        (f.path("a"), Conflict::Rename("b".into())),
+    ]
+    .into();
+    if cfg!(windows) {
+        // The folder that they are in is held there.
+        return;
+    }
+    goes_both_ways(&f, Task::Move(round));
+}
+
 /// Files and folders in `folder`, all of a few names, `depth` folders deep at most.
 fn alike(folder: &Path, depth: usize, all: &mut Vec<PathBuf>, dice: &mut Dice) {
     for name in ["a", "b", "c"] {
