@@ -35,7 +35,8 @@ pub fn ground(look: &Look) -> rune::Color {
 }
 
 /// Whether something is done: a ring, and then a check that draws itself.
-pub fn done(look: &Look, is: bool) -> El {
+pub fn done(app: &App, is: bool) -> El {
+    let look = &app.look;
     let c = &look.colors;
     let ring = rune::row()
         .key(if is { "done" } else { "open" })
@@ -48,7 +49,12 @@ pub fn done(look: &Look, is: bool) -> El {
         return ring.border(1.5, c.faint);
     }
     let check = rune::icon(&icons::CHECK, 13.0).color(c.on_accent);
-    ring.fill(c.accent).child(look.draws(check, 13.0))
+    let check = if app.is_still() {
+        check
+    } else {
+        look.draws(check, 13.0)
+    };
+    ring.fill(c.accent).child(check)
 }
 
 /// `text` as the heading of a step or of a page.

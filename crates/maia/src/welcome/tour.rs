@@ -161,6 +161,12 @@ impl Tour {
         News::Some
     }
 
+    /// Whether the ink is to move.
+    #[cfg(test)]
+    pub fn ink_moves(&self) -> bool {
+        self.ink.moves()
+    }
+
     /// What of the things to do is done.
     #[cfg(test)]
     pub fn done(&self) -> [bool; 4] {
@@ -353,8 +359,7 @@ impl Tour {
     fn hero(&self, app: &App, room: [f32; 2], is_wide: bool) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let density = app.engines.pictures.density() * app.zoom();
-        let ink = self.ink.over(look, room, density);
+        let ink = self.ink.over(app, room);
         let begin = Button::new(look, NEXT, "Get started")
             .kind(Kind::Main)
             .on_press(Self::go(true))
@@ -435,10 +440,8 @@ impl Tour {
             self.film.el(app, room, false)
         };
         let ink = (self.step == Step::Try && self.practice.is_all_done()).then(|| {
-            let density = app.engines.pictures.density() * app.zoom();
-            self.ink
-                .over(look, [wide, high], density)
-                .pin(Some(0.0), Some(0.0), None, None)
+            let ink = self.ink.over(app, [wide, high]);
+            ink.pin(Some(0.0), Some(0.0), None, None)
         });
         rune::col()
             .size(wide, high)

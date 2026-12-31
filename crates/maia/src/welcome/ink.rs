@@ -9,7 +9,7 @@ use std::time::Duration;
 use maia_base::work::{lock, start};
 use rune::{El, ImageFilter, Pixels};
 
-use maia_ui::Look;
+use crate::app::App;
 
 /// The side of a dot with the gap after it, and that gap, in pixels of the screen.
 const DOT: f32 = 7.0;
@@ -61,9 +61,11 @@ impl Ink {
         it
     }
 
-    /// The ink over `room`, on a screen with `density` pixels to a point.
-    pub fn over(&self, look: &Look, room: [f32; 2], density: f32) -> El {
-        let density = density.max(0.1);
+    /// The ink over `room`.
+    pub fn over(&self, app: &App, room: [f32; 2]) -> El {
+        let look = &app.look;
+        // Pixels of the screen to a point.
+        let density = (app.engines.pictures.density() * app.zoom()).max(0.1);
         // Over a very large sheet the dots are larger, by whole points of the screen.
         let long = room[0].max(room[1]) * density;
         let side = DOT.max((long / MOST as f32).ceil()) / density;
@@ -71,7 +73,7 @@ impl Ink {
         self.want(Some(Sheet {
             across,
             down,
-            moves: !look.still,
+            moves: !app.is_still(),
         }));
         let layer = || {
             rune::el()
@@ -93,6 +95,12 @@ impl Ink {
     /// Nobody looks at it.
     pub fn rest(&self) {
         self.want(None);
+    }
+
+    /// Whether it is wanted and is to move.
+    #[cfg(test)]
+    pub fn moves(&self) -> bool {
+        lock(&self.shared.0).sheet.is_some_and(|sheet| sheet.moves)
     }
 
     fn want(&self, sheet: Option<Sheet>) {

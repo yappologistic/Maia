@@ -342,28 +342,83 @@ fn who_waits_is_shown_how_it_goes_until_a_key_is_pressed_or_it_was_shown_a_few_t
 }
 
 #[test]
+fn a_step_comes_from_the_side_one_goes_to_and_a_check_draws_itself() {
+    let mut stage = at(Step::Look);
+    let left = |stage: &Stage, step: &str| stage.rect(step)[0];
+    let rests = left(&stage, "tour/at/1");
+    stage.window.click("tour/next");
+    stage.window.frame(0.05);
+    assert!(left(&stage, "tour/at/2") > rests);
+    stage.rest();
+    assert!((left(&stage, "tour/at/2") - rests).abs() < 0.01);
+    stage.window.click("tour/back");
+    stage.window.frame(0.05);
+    assert!(left(&stage, "tour/at/1") < rests);
+    stage.rest();
+    assert!((left(&stage, "tour/at/1") - rests).abs() < 0.01);
+
+    let mut stage = at(Step::Try);
+    let moving = |stage: &Stage| {
+        let all = stage.window.elements();
+        all.iter().filter_map(|el| el.loop_phase).reduce(f64::min)
+    };
+    stage.window.click("tour/task/3");
+    stage.window.frame(0.05);
+    let begun = moving(&stage);
+    assert!(begun.is_some_and(|phase| phase < 1.0), "{begun:?}");
+    for _ in 0..20 {
+        stage.window.frame(0.05);
+    }
+    let drawn = moving(&stage);
+    assert!(drawn.is_none_or(|phase| phase >= 1.0), "{drawn:?}");
+}
+
+/// Whether the window stays as it is for ten seconds, with nothing under way in it.
+fn is_still(stage: &mut Stage) -> bool {
+    let seen = |stage: &Stage| -> Vec<_> {
+        let all = stage.window.elements();
+        let all = all
+            .iter()
+            .map(|el| format!("{} {:?} {:?}", el.path, el.text, el.rect));
+        all.collect()
+    };
+    let was = seen(stage);
+    for _ in 0..100 {
+        stage.window.frame(0.1);
+    }
+    seen(stage) == was && !stage.window.animating()
+}
+
+#[test]
 fn nothing_moves_by_itself_when_nothing_is_to_move() {
-    for step in 0..5 {
+    for is_system in [false, true] {
         let mut stage = Stage::sized((1100.0, 720.0), &["a.txt"]);
-        stage.app().settings.animations = false;
-        stage.app().settings_changed();
+        if is_system {
+            stage.window.set_system_reduced_motion(true);
+        } else {
+            stage.app().settings.animations = false;
+            stage.app().settings_changed();
+        }
+        stage.rest();
         stage.run(Command::Welcome);
-        for _ in 0..step {
-            stage.click("tour/next");
+        for step in Step::ALL {
+            assert!(is_still(&mut stage), "{step:?}, the system {is_system}");
+            let tour = stage.app().dialog_ref::<Tour>().unwrap();
+            assert!(!tour.ink_moves(), "the ink, the system {is_system}");
+            if step == Step::Try {
+                stage.click("tour/task/3");
+                assert!(done(&mut stage)[3]);
+                let all = stage.window.elements();
+                let mut moving = all.iter().filter(|el| el.loop_phase.is_some());
+                assert!(moving.next().is_none(), "the check, the system {is_system}");
+            }
+            stage.window.click("tour/next");
+            stage.window.frame(0.01);
+            if step != Step::Ready {
+                assert!(!stage.window.animating(), "after {step:?}, {is_system}");
+            }
+            stage.rest();
         }
-        let texts = |stage: &Stage| -> Vec<_> {
-            let all = stage.window.elements();
-            let seen = all
-                .iter()
-                .map(|el| (el.path.clone(), el.text.clone(), el.rect));
-            seen.map(|it| format!("{it:?}")).collect()
-        };
-        let was = texts(&stage);
-        for _ in 0..100 {
-            stage.window.frame(0.1);
-        }
-        assert_eq!(texts(&stage), was, "step {step}");
-        assert!(!stage.window.animating(), "step {step}");
     }
 }
 

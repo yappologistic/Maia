@@ -453,7 +453,7 @@ impl Practice {
             .role("checkbox")
             .checked(done)
             .label(format!("{}. {}", task.name, task.about))
-            .child(parts::done(look, done))
+            .child(parts::done(app, done))
             .child(said);
         let row = look.answers(row, None);
         row.on_press(move |app: &mut App, tx: &mut Tx| {
