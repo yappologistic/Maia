@@ -226,6 +226,11 @@ pub static VERSIONS: [Version; 7] = [
                     )
                     .go(Go::Option("A first window shows")),
                     line(
+                        &icons::FILE_TEXT,
+                        "Two clicks open a file also where one click opens only folders",
+                    )
+                    .go(Go::Option("One click opens")),
+                    line(
                         &icons::EYE,
                         "Small and coloured words are easier to read, and in high contrast so is what is chosen",
                     ),
