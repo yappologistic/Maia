@@ -236,31 +236,7 @@ impl World {
                 });
                 Task::Copy(transfer(some, into, dice))
             }
-            5..11 => {
-                // Known limit: a folder that becomes one with another and then one around it. Done
-                // again, an empty one stays.
-                let around = some.clone();
-                some.retain(|one| {
-                    let is_in = |it: &PathBuf| it != one && one.starts_with(it);
-                    !one.is_dir() || !around.iter().any(is_in)
-                });
-                // Known limit too: something from another disk in the place of another of them. It
-                // is written down too late, and Undo then says that it has no place.
-                let mut real = trash::real(&into.join("it"));
-                real.pop();
-                let told = |it: &Path| told_apart(it, self.alike.as_deref());
-                let is_far = |it: &Path| self.tops.get(1).is_some_and(|far| it.starts_with(far));
-                some.retain(|one| {
-                    let replaced = |it: &PathBuf| {
-                        let place = real.join(it.file_name().unwrap_or_default());
-                        let is_below = |it: &Path| told(it).starts_with(told(&place));
-                        let is_late = is_far(it) != is_far(&real);
-                        is_late && told(&place) != told(one) && it != one && is_below(one)
-                    };
-                    !around.iter().any(replaced)
-                });
-                Task::Move(transfer(some, into, dice))
-            }
+            5..11 => Task::Move(transfer(some, into, dice)),
             11..14 => {
                 some.sort();
                 some.dedup();

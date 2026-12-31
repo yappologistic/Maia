@@ -66,12 +66,18 @@ impl Hand<'_> {
                 Kind::MovedOver(back, there)
             }
             Kind::Merged(pairs, replaced, folders) => {
+                // One that came with the same change, in the place of what was there, has gone back
+                // by then, and what was there needs the place.
+                let came: HashSet<&PathBuf> = replaced.iter().collect();
+                let has_come = |(path, _): &Emptied| came.contains(path);
+                let (own, folders): (Vec<_>, Vec<_>) = folders.iter().cloned().partition(has_come);
                 let mut parting = Parting {
                     folders: folders.iter().map(|(path, _)| path.clone()).collect(),
                     ..Parting::default()
                 };
                 let (back, mut there) = self.place_back(pairs, replaced, &mut parting);
-                let parted = self.part(folders, parting);
+                let mut parted = self.part(&folders, parting);
+                parted.extend(own);
                 there.extend(self.bring_back(&without(replaced, &there)));
                 Kind::Merged(back, there, parted)
             }
@@ -120,8 +126,25 @@ impl Hand<'_> {
                 Kind::MovedOver(done, replaced)
             }
             Kind::Merged(pairs, replaced, folders) => {
-                let (done, replaced) = self.place(pairs, replaced);
-                Kind::Merged(done, replaced, self.merge(folders))
+                // Each at the latest when something takes its place, or takes the folder it is in
+                // along.
+                let mut parting = Parting::default();
+                let ends = pairs.iter().flat_map(|(from, to)| [from, to]);
+                let ends: HashSet<PathBuf> = ends.map(|path| folded_path(path)).collect();
+                let mut outer_first: Vec<_> = folders.iter().map(|(path, _)| path).collect();
+                outer_first.sort_by_key(|path| path.components().count());
+                for folder in outer_first {
+                    let place = folded_path(folder);
+                    for at in place.ancestors().filter(|at| ends.contains(*at)) {
+                        let inside = parting.leaving.entry(at.to_path_buf()).or_default();
+                        inside.push(folder.clone());
+                    }
+                }
+                let (done, replaced) = self.place_in(pairs, replaced, &mut parting);
+                let is_gone = |(path, _): &Emptied| parting.went.contains(path);
+                let (mut gone, rest): (Vec<_>, Vec<_>) = folders.iter().cloned().partition(is_gone);
+                gone.extend(self.merge(&rest));
+                Kind::Merged(done, replaced, gone)
             }
             Kind::Sorted(pairs, folders) => {
                 // Each when something goes into it: until then a file may have its name.
@@ -213,10 +236,13 @@ impl Hand<'_> {
         // Before which of them something has to be there: what left it or went into it before it was
         // replaced. A disk may take two spellings for one. Where it does not, one more comes back in its turn.
         let (mut breaks, mut into) = (Vec::new(), HashSet::new());
+        // What came to one place later found it free: the first had gone on.
+        let mut came = HashSet::new();
         for (at, (from, to)) in pairs.iter().enumerate() {
             let (inside, over) = (folded_path(from), folded_path(to));
             let is_needed = inside.starts_with(&over) || into.contains(&over);
-            if is_needed && replaced.contains(to) {
+            let is_first = came.insert(to);
+            if is_needed && is_first && replaced.contains(to) {
                 breaks.push(at);
             }
             for path in [inside, over] {
@@ -276,12 +302,16 @@ impl Hand<'_> {
                 break;
             }
             mover.make_way(to);
-            if !folders.leaving.is_empty()
-                && let Some(alike) = folders.leaving.get(&folded_path(to))
-            {
-                mover.finish_below(to);
-                place = None;
-                folders.left.extend(self.take_empty(alike));
+            for at in [from, to] {
+                // What goes from there itself may be another than the one meant.
+                let inside = folders.leaving_at(at, at == to);
+                if !inside.is_empty() {
+                    mover.finish_below(at);
+                    place = None;
+                    let gone = self.take_empty(&inside);
+                    folders.went.extend(gone.iter().cloned());
+                    folders.left.extend(gone);
+                }
             }
             // Its folder may have gone since, when a merge or a tidying emptied it.
             let folder = to.parent().map_or(Ok(()), |at| folders.make(at));
@@ -500,13 +530,26 @@ struct Parting {
     folders: HashSet<PathBuf>,
     /// Those made by now, and folders above them, each before what is in it.
     made: Vec<PathBuf>,
-    /// Those that go when nothing is in them any more, at the latest when something wants their
-    /// place, by their [`folded_path`], and those that went for that.
+    /// Those that go when nothing is in them any more, at the latest when something goes to or from
+    /// a path that is the key here, a [`folded_path`]; and those that went for that.
     leaving: HashMap<PathBuf, Vec<PathBuf>>,
     left: Vec<PathBuf>,
+    went: HashSet<PathBuf>,
 }
 
 impl Parting {
+    /// Those leaving that are in the way of what goes from or to `path`, or would go along.
+    fn leaving_at(&self, path: &Path, itself: bool) -> Vec<PathBuf> {
+        if self.leaving.is_empty() {
+            return Vec::new();
+        }
+        let there = self.leaving.get(&folded_path(path)).into_iter().flatten();
+        there
+            .filter(|folder| (itself || *folder != path) && !self.went.contains(*folder))
+            .cloned()
+            .collect()
+    }
+
     /// Sees to it that there is a folder at `path`.
     fn make(&mut self, path: &Path) -> io::Result<()> {
         make_folders(path, &mut self.made, |at| {

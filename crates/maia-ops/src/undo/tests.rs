@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
 use maia_fs::tags;
+use maia_testkit::{Dice, cases};
 
 use super::keep::Keeper;
 use super::stack::MOST;
@@ -734,6 +735,7 @@ fn folders_that_became_one_come_back_empty_ones_too_and_as_private_as_they_were(
         write(&to.join("box/keys/b.txt"), "b");
         f.folder("box/empty");
         set_mode(&f.path("box/keys"), 0o700);
+        set_mode(&f.path("box/empty"), 0o755);
         let states = |f: &Fixture| (f.tree(), tree(&to));
         let before = states(&f);
         let mut merged = Transfer::new(vec![f.path("box")], &to);
@@ -747,6 +749,7 @@ fn folders_that_became_one_come_back_empty_ones_too_and_as_private_as_they_were(
             assert!(outcome.is_ok(), "{:?}", outcome.problems);
             assert_eq!(states(&f), before);
             assert!(has_mode(&f.path("box/keys"), 0o700));
+            assert!(has_mode(&f.path("box/empty"), 0o755));
             let outcome = f.redo(&mut stack);
             assert!(outcome.is_ok(), "{:?}", outcome.problems);
             assert_eq!(states(&f), after);
@@ -1284,6 +1287,83 @@ fn two_of_one_name_that_came_back_one_over_the_other_go_again() {
     let items = f.trash.list();
     assert_eq!(items.len(), 2);
     goes_both_ways(&f, Task::RestoreOver(items));
+}
+
+/// Files and folders in `folder`, all of a few names, `depth` folders deep at most.
+fn alike(folder: &Path, depth: usize, all: &mut Vec<PathBuf>, dice: &mut Dice) {
+    for name in ["a", "b", "c"] {
+        let path = folder.join(name);
+        match dice.below(4) {
+            0 => continue,
+            1 => write(&path, &format!("this was {}", all.len())),
+            _ if depth == 0 => write(&path, &format!("this was {}", all.len())),
+            _ => {
+                fs::create_dir(&path).unwrap();
+                alike(&path, depth - 1, all, dice);
+            }
+        }
+        all.push(path);
+    }
+}
+
+#[test]
+fn what_moves_in_the_way_of_each_other_goes_back() {
+    cases(100, |dice| {
+        let f = Fixture::new("alike");
+        let mut tops = vec![f.root().to_path_buf()];
+        tops.extend(f.far.clone().filter(|_| dice.once_in(2)));
+        let mut all = Vec::new();
+        for top in &tops {
+            alike(top, 2, &mut all, dice);
+        }
+        if all.is_empty() {
+            return;
+        }
+        let folders = all.iter().filter(|path| path.is_dir());
+        let folders: Vec<PathBuf> = folders.chain(&tops).cloned().collect();
+        let into = dice.one_of(&folders).clone();
+        let mut sources = Vec::new();
+        for _ in 0..=1 + dice.below(4) {
+            let one = dice.one_of(&all);
+            if !into.starts_with(one) {
+                sources.push(one.clone());
+            }
+        }
+        let mostly = dice.one_of(&[Conflict::Merge, Conflict::Replace]).clone();
+        let mut task = Transfer::new(sources.clone(), into);
+        for one in sources {
+            let answer = match dice.below(6) {
+                0 => Conflict::KeepBoth,
+                1 => Conflict::Rename((*dice.one_of(&["a", "b", "d"])).into()),
+                2 => Conflict::Replace,
+                _ => mostly.clone(),
+            };
+            task.decided.insert(one, answer);
+        }
+        // Without the trash of the other disk.
+        let ours = |name: &String| name.starts_with(['a', 'b', 'c', 'd']);
+        let look = || {
+            let trees = tops.iter().map(|top| tree(top));
+            let trees = trees.map(|tree| tree.into_iter().filter(ours).collect());
+            trees.collect::<Vec<Vec<String>>>()
+        };
+        let (before, mut stack) = (look(), Stack::default());
+        let said = format!("{task:?}");
+        let Some(record) = f.run(Task::Move(task)).record else {
+            return;
+        };
+        stack.record(record);
+        let after = look();
+        for _ in 0..2 {
+            let what = format!("{said}\n{:?}", stack.next_undo());
+            let outcome = f.undo(&mut stack);
+            assert_eq!(look(), before, "{what}\n{:?}", outcome.problems);
+            assert!(outcome.is_ok(), "{what}\n{:?}", outcome.problems);
+            let outcome = f.redo(&mut stack);
+            assert_eq!(look(), after, "{what}\n{:?}", outcome.problems);
+            assert!(outcome.is_ok(), "{what}\n{:?}", outcome.problems);
+        }
+    });
 }
 
 #[test]
