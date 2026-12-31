@@ -2,11 +2,12 @@
 //! look. A desktop of freedesktop.org is spoken to over D-Bus and by its files, so Linux has none
 //! of this.
 //!
-//! Nothing here changes which application opens what.
+//! Which application opens what is changed only by [`opening`], for folders.
 
 mod changes;
 mod drives;
 mod look;
+pub mod opening;
 mod programs;
 
 pub use changes::Changes;

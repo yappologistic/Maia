@@ -2,6 +2,7 @@
 
 use maia_base::can;
 use maia_config::settings::ThumbMode;
+use maia_desktop::join;
 use maia_ui::{Button, Kind, style};
 use rune::{El, Tx};
 
@@ -150,9 +151,7 @@ pub fn extras(app: &App) -> El {
             app,
             [
                 "Open folders in Maia",
-                failed
-                    .or(lacks)
-                    .unwrap_or("Also when another program or the desktop opens one"),
+                failed.or(lacks).unwrap_or(join::FOLDERS_SHORT),
             ],
             known.is_some_and(|known| known.desktop.default),
             known.is_none() || lacks.is_some() || !app.setup.is_ready(),
