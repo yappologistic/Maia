@@ -23,7 +23,6 @@ use keys::KeyEditor;
 use table::{ALL, Deed, Opt, Own, listed};
 
 pub use table::Part;
-pub use themes::small as sample;
 
 /// Wakes it to take what was typed for an option.
 const WAKE: WakeKey = WakeKey::new(34);
@@ -90,7 +89,6 @@ impl Options {
     }
 
     /// The same with `text` typed.
-    #[cfg(any(test, feature = "pictures"))]
     pub fn finding(app: &App, text: &str) -> Self {
         let mut it = Self::new(app, Part::Look);
         it.find = TextEdit::new(text);

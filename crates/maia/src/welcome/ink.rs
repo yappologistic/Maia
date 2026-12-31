@@ -63,7 +63,10 @@ impl Ink {
 
     /// The ink over `room`, on a screen with `density` pixels to a point.
     pub fn over(&self, look: &Look, room: [f32; 2], density: f32) -> El {
-        let side = DOT / density.max(0.1);
+        let density = density.max(0.1);
+        // Over a very large sheet the dots are larger, by whole points of the screen.
+        let long = room[0].max(room[1]) * density;
+        let side = DOT.max((long / MOST as f32).ceil()) / density;
         let [across, down] = room.map(|long| (long / side).ceil().clamp(1.0, MOST as f32) as u32);
         self.want(Some(Sheet {
             across,

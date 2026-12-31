@@ -79,6 +79,8 @@ pub struct Notices {
     complaints: u64,
     /// The one the pointer is on, which stays as long as it is.
     held: Option<u64>,
+    /// Whether a page is over them, where nobody can read them.
+    covered: bool,
 }
 
 impl Notices {
@@ -173,8 +175,10 @@ impl Notices {
         &self.list
     }
 
-    /// Takes away those whose time has come, and asks to be called again for the next.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+    /// Takes away those whose time has come, and asks to be called again for the next. While a
+    /// page `covers` them they wait, and have all their time after it.
+    pub fn poll(&mut self, covers: bool, tx: &mut Tx) -> bool {
+        self.covered = covers;
         let gone = self.age(tx.clock());
         if let Some(next) = self
             .list
@@ -194,7 +198,7 @@ impl Notices {
     fn age(&mut self, now: f64) -> bool {
         let before = self.list.len();
         for notice in &mut self.list {
-            if self.held == Some(notice.id) {
+            if self.covered || self.held == Some(notice.id) {
                 notice.until = None;
             } else {
                 notice.until.get_or_insert(now + notice.stays());
@@ -398,6 +402,17 @@ mod tests {
         assert!(!notices.age(LONG * 5.0));
         assert!(!notices.age(LONG * 6.0 - 0.1));
         assert!(notices.age(LONG * 6.0));
+    }
+
+    #[test]
+    fn what_is_said_under_a_page_waits_until_it_can_be_read() {
+        let mut notices = Notices::default();
+        notices.say("Done");
+        notices.covered = true;
+        assert!(!notices.age(0.0) && !notices.age(LONGER));
+        notices.covered = false;
+        assert!(!notices.age(LONGER) && !notices.age(LONGER + SHORT - 0.1));
+        assert!(notices.age(LONGER + SHORT));
     }
 
     #[test]

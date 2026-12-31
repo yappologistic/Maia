@@ -46,6 +46,8 @@ pub struct Setup {
     daily: daily::Daily,
     /// Maia's own sign, once it was read for something that shows it.
     pub mark: Option<Pixels>,
+    /// Whether this window said that Maia is updated.
+    pub said_updated: bool,
 }
 
 impl Setup {
@@ -210,7 +212,7 @@ impl App {
 
     fn take_outcome(&mut self, went: Option<Went>) {
         match went {
-            Some(Went::Well(number)) => self.notices.say(format!("Maia is updated to {number}")),
+            Some(Went::Well(number)) => self.say_updated(&number),
             Some(Went::Badly(why)) => self.notices.complain(why),
             Some(Went::Waits) => {
                 self.notices

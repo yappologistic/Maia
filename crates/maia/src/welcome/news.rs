@@ -1,0 +1,591 @@
+//! What each version brought, the newest first. A new version is a new entry at the top.
+//!
+//! It is read by who uses Maia and not by who makes it: what is there now, in a sentence.
+
+use maia_base::can;
+use maia_config::Command;
+use maia_ui::icons;
+use rune::Icon;
+
+use super::films::{self, Film};
+
+/// A version.
+pub struct Version {
+    pub number: &'static str,
+    pub date: &'static str,
+    /// What it is about, in a sentence.
+    pub words: &'static str,
+    /// Two or three things that stand out.
+    pub first: &'static [First],
+    pub groups: &'static [Group],
+}
+
+/// Something that stands out, with a picture.
+pub struct First {
+    pub on: On,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub picture: Picture,
+    pub go: Option<Go>,
+}
+
+/// What is seen of it.
+#[derive(Clone, Copy)]
+pub enum Picture {
+    /// The small window at work.
+    Film(&'static Film),
+    /// Maia's own sign.
+    Mark,
+    /// How long something took and takes now: the times, and the second as a share of the first.
+    Faster([&'static str; 2], f32),
+    /// A move that went wrong, and the original that stays.
+    Stays,
+    /// What Maia says when there is a newer one.
+    Newer,
+    /// Only a sign.
+    Sign(&'static Icon),
+}
+
+/// Lines that belong together.
+pub struct Group {
+    pub name: &'static str,
+    pub lines: &'static [Line],
+}
+
+/// Something new, in a sentence.
+pub struct Line {
+    pub on: On,
+    pub icon: &'static Icon,
+    pub words: &'static str,
+    pub go: Option<Go>,
+}
+
+/// Where one can try it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Go {
+    Run(Command),
+    /// The option called so.
+    Option(&'static str),
+}
+
+/// The systems that something is new on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    All,
+    Windows,
+    Mac,
+    Linux,
+}
+
+/// The one this is, by something that only it can.
+const HERE: On = if can::SYSTEM_PROPERTIES {
+    On::Windows
+} else if can::MENU_BAR {
+    On::Mac
+} else {
+    On::Linux
+};
+
+impl On {
+    /// Whether it is new on the system that this is.
+    pub fn is_here(self) -> bool {
+        self.is_on(HERE)
+    }
+
+    fn is_on(self, system: Self) -> bool {
+        self == Self::All || self == system
+    }
+}
+
+const fn line(icon: &'static Icon, words: &'static str) -> Line {
+    Line {
+        on: On::All,
+        icon,
+        words,
+        go: None,
+    }
+}
+
+const fn only(on: On, icon: &'static Icon, words: &'static str) -> Line {
+    Line {
+        on,
+        icon,
+        words,
+        go: None,
+    }
+}
+
+impl Line {
+    const fn go(mut self, go: Go) -> Self {
+        self.go = Some(go);
+        self
+    }
+}
+
+/// All that is told of.
+pub static VERSIONS: [Version; 7] = [
+    Version {
+        number: "0.8.6",
+        date: "31 December 2026",
+        words: "About keeping your files safe, and about not waiting for them.",
+        first: &[
+            First {
+                on: On::All,
+                name: "Files are safer",
+                about: "A file that ends too early while it is moved, from a failing disk or a share that drops, is an error now. The original stays.",
+                picture: Picture::Stays,
+                go: None,
+            },
+            First {
+                on: On::All,
+                name: "Much faster with many files",
+                about: "Throwing away 100,000 files from one list, as measured on Linux.",
+                picture: Picture::Faster(["15 to 25 seconds", "Under 1 second"], 0.04),
+                go: None,
+            },
+            First {
+                on: On::All,
+                name: "Maia says when there is a newer one",
+                about: "It asks GitHub once a day and installs nothing by itself. Nothing about you or your files is sent.",
+                picture: Picture::Newer,
+                go: Some(Go::Option("Look for updates every day")),
+            },
+        ],
+        groups: &[
+            Group {
+                name: "Your files",
+                lines: &[
+                    only(
+                        On::Mac,
+                        &icons::SHIELD,
+                        "Files that macOS keeps compressed reach another disk with their contents. From 0.8.0 to 0.8.5 the copy could be all zeros: if you moved files to another disk with one of those, open a few and check",
+                    ),
+                    only(
+                        On::Windows,
+                        &icons::SHIELD,
+                        "In a folder whose name ends in a dot, changing song tags or photo details no longer changes a file in the folder beside it",
+                    ),
+                    line(
+                        &icons::UNDO_2,
+                        "Undo looks whether a file is still the one it put there, and refuses if it is another",
+                    ),
+                    line(
+                        &icons::PENCIL,
+                        "A name you are typing, a drag or an open menu stays with its file when the folder changes meanwhile",
+                    ),
+                    line(
+                        &icons::TRASH_2,
+                        "Of two versions of a file that was thrown away, the one that could not go back stays listed",
+                    ),
+                ],
+            },
+            Group {
+                name: "Faster",
+                lines: &[
+                    line(
+                        &icons::ROTATE_CCW,
+                        "Putting back 5,000 files that were thrown away: 0.6 seconds, was 5.6",
+                    ),
+                    line(
+                        &icons::FILE_ARCHIVE,
+                        "Unpacking 20,000 chosen files from an archive: about one second, was nine",
+                    ),
+                    line(
+                        &icons::LIST,
+                        "With a million files chosen the window stays smooth",
+                    ),
+                ],
+            },
+            Group {
+                name: "In the window",
+                lines: &[
+                    line(
+                        &icons::ROCKET,
+                        "The welcome tour is new, with a small window to try the keys in",
+                    )
+                    .go(Go::Run(Command::Welcome)),
+                    line(
+                        &icons::EYE,
+                        "Small and coloured words are easier to read, and in high contrast so is what is chosen",
+                    ),
+                    line(
+                        &icons::APP_WINDOW,
+                        "Buttons stay whole in a small window",
+                    ),
+                    only(
+                        On::Windows,
+                        &icons::SCISSORS,
+                        "What you cut in Explorer is moved when you paste it in Maia, no longer copied",
+                    ),
+                    only(
+                        On::Windows,
+                        &icons::COPY,
+                        "Copy and paste work in a folder opened as \\\\server\\share",
+                    ),
+                ],
+            },
+        ],
+    },
+    Version {
+        number: "0.8.5",
+        date: "31 December 2026",
+        words: "A new icon, prompts as they are meant, and one name for each thing.",
+        first: &[
+            First {
+                on: On::All,
+                name: "A new icon",
+                about: "A cat that looks out of a glass folder.",
+                picture: Picture::Mark,
+                go: None,
+            },
+            First {
+                on: On::All,
+                name: "Office documents show their text",
+                about: "On every system and without another program: docx, xlsx, pptx, odt, ods and odp.",
+                picture: Picture::Sign(&icons::FILE_TEXT),
+                go: None,
+            },
+            First {
+                on: On::All,
+                name: "A button for a second panel",
+                about: "It opens one beside the first, and closes it again.",
+                picture: Picture::Film(&films::BESIDE),
+                go: Some(Go::Option("Button for a second panel")),
+            },
+        ],
+        groups: &[
+            Group {
+                name: "Terminal",
+                lines: &[
+                    line(
+                        &icons::SQUARE_TERMINAL,
+                        "Arrows, round ends and small pictures in prompts are drawn as they should be",
+                    )
+                    .go(Go::Run(Command::TerminalPanel)),
+                    line(
+                        &icons::CODE,
+                        "The font you set for code is used in the terminal too",
+                    ),
+                ],
+            },
+            Group {
+                name: "Everywhere",
+                lines: &[
+                    only(
+                        On::Windows,
+                        &icons::KEYBOARD,
+                        "F5 refreshes and F6 goes to the next panel. Copy and move to the other panel are Alt+F5 and Alt+F6",
+                    ),
+                    only(
+                        On::Windows,
+                        &icons::APP_WINDOW,
+                        "Files you drag go to another program with Alt+Tab",
+                    ),
+                    line(
+                        &icons::SEARCH,
+                        "Every command has one name in menus, buttons and the palette",
+                    )
+                    .go(Go::Run(Command::Palette)),
+                    line(
+                        &icons::SHIELD,
+                        "Enter in a question does what is meant, but never what cannot be made good again",
+                    ),
+                ],
+            },
+        ],
+    },
+    Version {
+        number: "0.8.4",
+        date: "30 December 2026",
+        words: "Smoother if you like, and safer between disks.",
+        first: &[
+            First {
+                on: On::All,
+                name: "Smooth animations",
+                about: "Menus, dialogs, folders and scrolling glide. Off until you turn them on, and a click never waits for them.",
+                picture: Picture::Sign(&icons::SPARKLES),
+                go: Some(Go::Option("Smooth animations")),
+            },
+            First {
+                on: On::Windows,
+                name: "The Windows style is finer",
+                about: "Options is a page of its own, Computer shows drives as cards, and menus are short.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Run(Command::Computer)),
+            },
+        ],
+        groups: &[
+            Group {
+                name: "Your files",
+                lines: &[
+                    line(
+                        &icons::HARD_DRIVE,
+                        "After a move the originals wait until the other disk really has the copies",
+                    ),
+                    line(
+                        &icons::PENCIL,
+                        "Renaming many files at once gets names right that differ only in capital letters",
+                    )
+                    .go(Go::Run(Command::BatchRename)),
+                    only(
+                        On::Windows,
+                        &icons::ZAP,
+                        "Folders with many small files move to another drive about five times as fast",
+                    ),
+                ],
+            },
+            Group {
+                name: "Everywhere",
+                lines: &[
+                    line(
+                        &icons::KEYBOARD,
+                        "Keys you chose yourself win over those that Maia comes with",
+                    ),
+                    line(
+                        &icons::EYE,
+                        "High contrast has clear edges around panels, tabs and buttons",
+                    ),
+                ],
+            },
+        ],
+    },
+    Version {
+        number: "0.8.3",
+        date: "30 December 2026",
+        words: "More than twenty faults are mended.",
+        first: &[
+            First {
+                on: On::Windows,
+                name: "Windows style",
+                about: "The whole window in the manner of Windows 11. Off until you turn it on.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Option("Windows style")),
+            },
+            First {
+                on: On::All,
+                name: "Undo and Redo keep up",
+                about: "They take the right version of a file, however fast they follow each other.",
+                picture: Picture::Film(&films::UNDO),
+                go: None,
+            },
+        ],
+        groups: &[
+            Group {
+                name: "Your files",
+                lines: &[
+                    line(
+                        &icons::SHIELD,
+                        "Clean Build Folders and Free Up Space no longer take a whole project for something that can be made again",
+                    ),
+                    line(
+                        &icons::PENCIL,
+                        "A folder and what is in it can be renamed in one go",
+                    ),
+                ],
+            },
+            Group {
+                name: "Everywhere",
+                lines: &[
+                    line(
+                        &icons::COLUMNS_2,
+                        "A tab you come back to shows what changed in its folder meanwhile",
+                    ),
+                    line(
+                        &icons::GIT_BRANCH,
+                        "Maia does not fetch or push where a repository would turn an address into a command, and says so",
+                    ),
+                ],
+            },
+        ],
+    },
+    Version {
+        number: "0.8.2",
+        date: "29 December 2026",
+        words: "More of what Explorer does, and folders that never rest.",
+        first: &[First {
+            on: On::Windows,
+            name: "The Recycle Bin opens in Maia",
+            about: "What you threw away on all drives in one list, to look at, put back or delete for good.",
+            picture: Picture::Sign(&icons::TRASH_2),
+            go: None,
+        }],
+        groups: &[
+            Group {
+                name: "On Windows",
+                lines: &[
+                    only(
+                        On::Windows,
+                        &icons::DOWNLOAD,
+                        "Maia updates itself when you ask it to, and the version before goes back if the new one does not start",
+                    )
+                    .go(Go::Run(Command::CheckUpdates)),
+                    only(
+                        On::Windows,
+                        &icons::SHIELD,
+                        "Try again as administrator, when Windows refuses something",
+                    ),
+                    only(
+                        On::Windows,
+                        &icons::SPARKLES,
+                        "Mica and Acrylic behind the window, on Windows 11",
+                    )
+                    .go(Go::Option("Window background")),
+                ],
+            },
+            Group {
+                name: "Everywhere",
+                lines: &[
+                    only(
+                        On::Linux,
+                        &icons::SPARKLES,
+                        "A blurred desktop behind the window, where the desktop can do that",
+                    )
+                    .go(Go::Option("Window background")),
+                    line(
+                        &icons::FOLDER_OPEN,
+                        "A folder in which something changes all the time is read to its end",
+                    ),
+                    line(
+                        &icons::SHIELD,
+                        "Damaged settings are kept in a copy as they were",
+                    ),
+                ],
+            },
+        ],
+    },
+    Version {
+        number: "0.8.1",
+        date: "28 December 2026",
+        words: "Folders can open in Maia, and go back safely.",
+        first: &[First {
+            on: On::Windows,
+            name: "Folders open in Maia",
+            about: "Those you double-click, drives and Win+E. Off until you turn it on, and Explorer is there again when you turn it off.",
+            picture: Picture::Sign(&icons::FOLDER_OPEN),
+            go: Some(Go::Option("Open folders in Maia")),
+        }],
+        groups: &[Group {
+            name: "Safer",
+            lines: &[
+                only(
+                    On::Mac,
+                    &icons::COPY,
+                    "Documents, Pictures, Desktop and the like can be copied",
+                ),
+                only(
+                    On::Linux,
+                    &icons::FOLDER_OPEN,
+                    "Turning Maia off for folders gives the lists of default programs back as they were",
+                ),
+                only(
+                    On::Windows,
+                    &icons::ZAP,
+                    "Copying many small files is about four times as fast",
+                ),
+                line(
+                    &icons::SHIELD,
+                    "Where a disk has no trash, the new file is safely there before the old one is deleted",
+                ),
+                line(
+                    &icons::PENCIL,
+                    "A name can be changed from É to é where the disk takes both for the same",
+                ),
+            ],
+        }],
+    },
+    Version {
+        number: "0.8.0",
+        date: "26 December 2026",
+        words: "The whole window is new, and so is all that works behind it.",
+        first: &[
+            First {
+                on: On::All,
+                name: "Menus that you can type in",
+                about: "Open the menu of a file and type a few letters of what you want.",
+                picture: Picture::Film(&films::MENU),
+                go: None,
+            },
+            First {
+                on: On::All,
+                name: "Everything can be found",
+                about: "Commands, options, tabs, marks and layouts are found by typing.",
+                picture: Picture::Film(&films::PALETTE),
+                go: Some(Go::Run(Command::Palette)),
+            },
+        ],
+        groups: &[Group {
+            name: "Everywhere",
+            lines: &[
+                line(
+                    &icons::PALETTE,
+                    "Themes show the whole window as you go through them",
+                )
+                .go(Go::Run(Command::ChooseTheme)),
+                line(
+                    &icons::ROTATE_CCW,
+                    "Each option goes back to how it came with one press",
+                )
+                .go(Go::Run(Command::Options)),
+                line(
+                    &icons::EYE,
+                    "Screen readers can read the window and press what is in it",
+                ),
+            ],
+        }],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::table::ALL as OPTIONS;
+    use crate::start::VERSION;
+    use crate::welcome::version;
+
+    fn goes() -> impl Iterator<Item = (On, Go)> {
+        VERSIONS.iter().flat_map(|it| {
+            let first = it.first.iter().map(|one| (one.on, one.go));
+            let lines = it.groups.iter().flat_map(|group| group.lines);
+            let lines = lines.map(|line| (line.on, line.go));
+            first.chain(lines).filter_map(|(on, go)| Some((on, go?)))
+        })
+    }
+
+    #[test]
+    fn versions_descend_from_this_one() {
+        let numbers: Vec<_> = VERSIONS.iter().map(|it| version(it.number)).collect();
+        assert!(numbers.is_sorted_by(|newer, older| newer > older));
+        assert!(numbers[0] <= version(VERSION), "none is told of early");
+    }
+
+    #[test]
+    fn each_version_brought_something_to_every_system() {
+        for it in &VERSIONS {
+            assert!(it.first.len() <= 3, "{}: not all can stand out", it.number);
+            for system in [On::Windows, On::Mac, On::Linux] {
+                let mut lines = it.groups.iter().flat_map(|group| group.lines);
+                assert!(
+                    lines.any(|line| line.on.is_on(system)),
+                    "{} on {system:?}",
+                    it.number
+                );
+            }
+            for words in it.first.iter().map(|one| one.about).chain([it.words]) {
+                assert!(words.ends_with('.'), "{words}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_can_be_tried_is_there() {
+        for (on, go) in goes() {
+            match go {
+                Go::Run(command) => assert!(!on.is_here() || command.is_here(), "{command:?}"),
+                Go::Option(name) => {
+                    let mut all = OPTIONS.iter();
+                    assert!(all.any(|opt| opt.title == name), "no option {name}");
+                }
+            }
+        }
+    }
+}

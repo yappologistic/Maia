@@ -1,519 +1,425 @@
-//! What the films of the tour show.
-
-use std::path::{Path, PathBuf};
+//! Short films of Maia at work. A film is a list of what somebody does in the small window, and it
+//! is done there as a person would do it, so a film shows nothing that is not so.
 
 use maia_config::Command;
-use maia_ui::{dot, icons, key_caps, line, style};
-use rune::{Color, Easing, El, LoopSpec};
+use maia_ui::{icons, key_caps, line, style};
+use rune::{El, Icon};
 
-use super::film::{CAMERA, Film, HOME, Ink, Row, Scene, row};
-use crate::files::sign;
+use super::drawn::Shown;
+use super::little::Little;
+use crate::app::App;
 use crate::keys::caps;
-use crate::palette::sign as sign_of;
 
-/// Go To: a few letters, and there one is.
-pub const GO_TO: Film = Film {
-    acts: &[1.2, 0.6, 0.4, 1.6, 2.6],
-    tells: 3,
-    draw: |it| {
-        let folder = |name, within| {
-            let look = &it.app.look;
-            // Between folders is what this system has there.
-            let within: PathBuf = Path::new(within).components().collect();
-            let end = line(within.to_string_lossy(), style::META, look.colors.quiet);
-            (sign(look, Path::new(name), true, 16.0), name, end)
+/// How often a film is played before it rests.
+const ROUNDS: usize = 3;
+/// How long its end can be looked at.
+const END: f64 = 2.8;
+
+/// Something that is done in a film.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// The keys of a command.
+    Run(Command),
+    /// A letter.
+    Type(&'static str),
+    /// Enter, for what was found.
+    Take,
+    /// The pointer goes to an item.
+    Point(&'static str),
+    /// A press there, which chooses it.
+    Press,
+    /// A press there, which opens it.
+    Open,
+    /// The button is let go.
+    Release,
+}
+
+/// Something to look at.
+#[derive(Debug)]
+pub struct Film {
+    pub start: fn() -> Little,
+    /// What is done, each after so many seconds.
+    pub acts: &'static [(f64, Act)],
+    /// After how many of them the most is told, for a window in which nothing moves.
+    pub tells: usize,
+}
+
+/// A film that is being played.
+#[derive(Debug)]
+pub struct Player {
+    film: &'static Film,
+    /// How many acts are done.
+    at: usize,
+    /// How often it was played to its end.
+    rounds: usize,
+    /// When the next act comes, on the clock of the window.
+    due: Option<f64>,
+    pub now: Little,
+    hand: Option<(&'static str, bool)>,
+    /// The command whose keys were pressed last.
+    pressed: Option<Command>,
+}
+
+impl Player {
+    /// `film` from its beginning.
+    pub fn new(film: &'static Film) -> Self {
+        Self {
+            film,
+            at: 0,
+            rounds: 0,
+            due: None,
+            now: (film.start)(),
+            hand: None,
+            pressed: None,
+        }
+    }
+
+    /// `film` after so many acts, where it stays.
+    pub fn at(film: &'static Film, acts: usize) -> Self {
+        let mut it = Self::new(film);
+        it.wind(acts);
+        it.rounds = ROUNDS;
+        it
+    }
+
+    /// The same, not at its end: it goes on, but not before long.
+    #[cfg(any(test, feature = "pictures"))]
+    pub fn paused(film: &'static Film, acts: usize) -> Self {
+        let mut it = Self::at(film, acts);
+        (it.rounds, it.due) = (0, Some(f64::from(u32::MAX)));
+        it
+    }
+
+    /// The same when nothing moves.
+    pub fn still(film: &'static Film) -> Self {
+        Self::at(film, film.tells)
+    }
+
+    pub fn shows(&self, film: &'static Film) -> bool {
+        std::ptr::eq(self.film, film)
+    }
+
+    /// Whether it has come to rest.
+    pub fn is_over(&self) -> bool {
+        self.rounds >= ROUNDS
+    }
+
+    /// When it goes on by itself.
+    pub fn due(&self) -> Option<f64> {
+        self.due.filter(|_| !self.is_over())
+    }
+
+    fn wind(&mut self, acts: usize) {
+        let hidden = self.now.hidden;
+        self.now = (self.film.start)();
+        self.now.show_hidden(self.now.hidden || hidden);
+        (self.at, self.hand, self.pressed) = (0, None, None);
+        while self.at < acts && self.act() {}
+    }
+
+    /// Does what comes next. False at the end.
+    fn act(&mut self) -> bool {
+        let Some((_, act)) = self.film.acts.get(self.at) else {
+            return false;
         };
-        let (typed, found) = match it.act {
-            1 => ("", Vec::new()),
-            2 => (
-                "h",
-                vec![
-                    folder("Home", "~"),
-                    folder("Holiday photos", "~/Pictures"),
-                    folder("House", "~/Documents"),
-                ],
-            ),
-            3 => (
-                "ho",
-                vec![
-                    folder("Holiday photos", "~/Pictures"),
-                    folder("House", "~/Documents"),
-                    folder("Home", "~"),
-                ],
-            ),
-            4 => {
-                let list = it.panel("Holiday photos", &CAMERA);
-                return it.plays(2, [list], None, Some(Command::Activate));
+        self.at += 1;
+        match *act {
+            Act::Run(command) => {
+                self.pressed = Some(command);
+                self.now.run(command);
             }
-            _ => return it.plays(0, [it.panel("Home", &HOME)], None, None),
+            Act::Type(letters) => self.now.write(letters),
+            Act::Take => {
+                let at = self.now.over.as_ref().map_or(0, |over| over.at);
+                self.now.take(at);
+            }
+            Act::Point(name) => self.hand = Some((name, false)),
+            Act::Press | Act::Open => {
+                if let Some((name, presses)) = &mut self.hand {
+                    *presses = true;
+                    self.now = self.now.clone().on(name);
+                }
+                if *act == Act::Open {
+                    self.now.run(Command::Activate);
+                }
+            }
+            Act::Release => {
+                if let Some((_, presses)) = &mut self.hand {
+                    *presses = false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Goes on when it is time; true when there is something else to see. It rests where the most
+    /// is told.
+    pub fn go_on(&mut self, still: bool, clock: f64) -> bool {
+        if self.is_over() || self.film.acts.is_empty() {
+            return false;
+        }
+        if still {
+            self.rounds = ROUNDS;
+            self.wind(self.film.tells);
+            return true;
+        }
+        let wait = |at: usize| self.film.acts.get(at).map_or(END, |(wait, _)| *wait);
+        let due = *self.due.get_or_insert(clock + wait(self.at));
+        if clock < due {
+            return false;
+        }
+        if !self.act() {
+            self.rounds += 1;
+            self.wind(if self.is_over() { self.film.tells } else { 0 });
+        }
+        let wait = self.film.acts.get(self.at).map_or(END, |(wait, _)| *wait);
+        self.due = Some(clock + wait);
+        true
+    }
+
+    /// The small window in `room`, and at its foot what is pressed as it happens. That hangs
+    /// over the lower edge where nothing `is_under` it.
+    pub fn el(&self, app: &App, room: [f32; 2], is_under: bool) -> El {
+        let row = |name: &str| {
+            let panel = self.now.panel()?;
+            let items = self.now.items(panel);
+            items.iter().position(|item| item.name == name)
         };
-        let over = it.finds(typed, found);
-        it.plays(
-            0,
-            [it.panel("Home", &HOME)],
-            Some(over),
-            Some(Command::GoTo),
-        )
+        let pointer = self
+            .hand
+            .and_then(|(name, presses)| Some((row(name)?, presses)));
+        let shown = Shown {
+            app,
+            it: &self.now,
+            room,
+            pointer,
+            is_live: false,
+        };
+        rune::el()
+            .size(room[0], room[1])
+            .child(shown.el())
+            .children(self.pressed.map(|command| told(app, command, is_under)))
+    }
+}
+
+/// The keys of `command` with its name, at the lower edge of what they are pressed in.
+fn told(app: &App, command: Command, is_under: bool) -> El {
+    let look = &app.look;
+    let keys = caps(&app.keymap, command);
+    let keys = (!keys.is_empty()).then(|| key_caps(look, &keys));
+    let row = rune::row()
+        .h(34.0)
+        .px(12.0)
+        .gap(10.0)
+        .items_center()
+        .children(keys)
+        .child(line(command.info().title, style::LABEL, look.colors.ink));
+    rune::row()
+        .key(format!("film/{command:?}"))
+        .pin(Some(0.0), None, Some(0.0), Some(if is_under { 12.0 } else { -17.0 }))
+        .justify_center()
+        .inert()
+        .a11y_hidden()
+        .child(look.float(row, style::MENU))
+}
+
+/// A project with its code beside it: all the colours of a theme at once.
+pub static LOOK: Film = Film {
+    start: || {
+        let mut it = Little::new("lamp").on("main.rs");
+        it.inside = true;
+        it
     },
+    acts: &[],
+    tells: 0,
 };
 
-const PICTURES: [Row; 4] = [
-    row("Camera/", "5 items"),
-    row("Holiday photos/", "42 items"),
-    row("Wallpapers/", "18 items"),
-    row("scan.pdf", "640 KB"),
-];
+fn home() -> Little {
+    Little::new("Home")
+}
 
-/// The folder of pictures with the first one in it chosen.
-fn camera_chosen(it: &Scene<'_>) -> El {
-    let mut rows = PICTURES;
-    rows[0] = rows[0].chosen();
-    it.panel("Pictures", &rows)
+/// A folder and a picture, opened with two clicks each.
+pub static TWO_CLICKS: Film = Film {
+    start: home,
+    acts: &[
+        (0.8, Act::Point("Pictures")),
+        (0.7, Act::Press),
+        (0.18, Act::Release),
+        (0.18, Act::Open),
+        (0.3, Act::Release),
+        (1.0, Act::Point("lake.jpg")),
+        (0.7, Act::Press),
+        (0.3, Act::Release),
+    ],
+    tells: 2,
+};
+
+/// The same with one.
+pub static ONE_CLICK: Film = Film {
+    start: home,
+    acts: &[
+        (0.8, Act::Point("Pictures")),
+        (0.7, Act::Open),
+        (0.3, Act::Release),
+        (1.0, Act::Point("lake.jpg")),
+        (0.7, Act::Open),
+        (0.3, Act::Release),
+    ],
+    tells: 5,
+};
+
+/// The same where one is enough for folders only.
+pub static ONE_FOR_FOLDERS: Film = Film {
+    start: home,
+    acts: &[
+        (0.8, Act::Point("Pictures")),
+        (0.7, Act::Open),
+        (0.3, Act::Release),
+        (1.0, Act::Point("lake.jpg")),
+        (0.7, Act::Press),
+        (0.3, Act::Release),
+    ],
+    tells: 5,
+};
+
+/// Go To: a few letters, and there one is.
+pub static GO_TO: Film = Film {
+    start: home,
+    acts: &[
+        (1.0, Act::Run(Command::GoTo)),
+        (0.8, Act::Type("h")),
+        (0.3, Act::Type("o")),
+        (0.3, Act::Type("l")),
+        (1.1, Act::Take),
+    ],
+    tells: 3,
+};
+
+fn pictures() -> Little {
+    Little::new("Pictures").on("lake.jpg")
 }
 
 /// The palette: a command by its name.
-pub const PALETTE: Film = Film {
-    acts: &[1.2, 0.6, 0.4, 1.6, 2.6],
+pub static PALETTE: Film = Film {
+    start: pictures,
+    acts: &[
+        (1.0, Act::Run(Command::Palette)),
+        (0.8, Act::Type("d")),
+        (0.3, Act::Type("u")),
+        (0.3, Act::Type("p")),
+        (1.1, Act::Take),
+    ],
     tells: 3,
-    draw: |it| {
-        let command = |command: Command| {
-            let look = &it.app.look;
-            let sign = rune::icon(sign_of(command), 15.0).color(look.colors.quiet);
-            let end = key_caps(look, &caps(&it.app.keymap, command));
-            (sign, command.info().title, end)
-        };
-        let (typed, found) = match it.act {
-            1 => ("", Vec::new()),
-            2 => (
-                "c",
-                vec![
-                    command(Command::Copy),
-                    command(Command::Cut),
-                    command(Command::CompressZip),
-                ],
-            ),
-            3 => (
-                "com",
-                vec![
-                    command(Command::CompressZip),
-                    command(Command::CompareFiles),
-                ],
-            ),
-            4 => {
-                let [camera, holidays, wallpapers, scan] = PICTURES;
-                let packed = row("Camera.zip", "19 MB").chosen();
-                let after = [camera, holidays, wallpapers, packed, scan];
-                let says = it.says("Compressed Camera", true);
-                return it.plays(2, [it.panel("Pictures", &after)], Some(says), None);
-            }
-            _ => return it.plays(2, [camera_chosen(it)], None, None),
-        };
-        let over = it.finds(typed, found);
-        let list = camera_chosen(it);
-        it.plays(2, [list], Some(over), Some(Command::Palette))
-    },
 };
 
-/// Two folders beside each other: one copy there, and back again.
-pub const BESIDE: Film = Film {
-    acts: &[1.2, 1.4, 2.6, 2.0],
+/// Two folders beside each other, and one copy across.
+pub static BESIDE: Film = Film {
+    start: || Little::new("Camera"),
+    acts: &[
+        (1.0, Act::Run(Command::SplitRight)),
+        (1.6, Act::Run(Command::CopyToOther)),
+    ],
     tells: 2,
-    draw: |it| {
-        let [mut left, mut right] = [CAMERA.to_vec(), Vec::from(TRIP)];
-        if let Some(first) = left.first_mut() {
-            *first = first.chosen();
-        }
-        if it.act == 0 {
-            return it.plays(2, [it.panel("Camera", &left)], None, None);
-        }
-        let (says, pressed) = match it.act {
-            1 => (None, Command::SplitRight),
-            2 => {
-                right.insert(1, row("beach.jpg", "4.1 MB").chosen());
-                (
-                    Some(it.says("Copied beach.jpg", true)),
-                    Command::CopyToOther,
-                )
-            }
-            _ => (None, Command::Undo),
-        };
-        let both = [it.panel("Camera", &left), it.panel("Norway", &right)];
-        it.plays(2, both, says, Some(pressed))
-    },
 };
-
-const TRIP: [Row; 3] = [
-    row("Day one/", "31 items"),
-    row("ferry.jpg", "2.7 MB"),
-    row("route.md", "3 KB"),
-];
 
 /// What is in a file, beside the list.
-pub const INSIDE: Film = Film {
-    acts: &[2.2, 2.2, 2.2, 2.2],
+pub static INSIDE: Film = Film {
+    start: || Little::new("Norway").on("ferry.jpg"),
+    acts: &[
+        (1.0, Act::Run(Command::ToggleInspector)),
+        (1.8, Act::Point("route.md")),
+        (0.5, Act::Press),
+        (0.3, Act::Release),
+        (1.6, Act::Point("costs.csv")),
+        (0.5, Act::Press),
+        (0.3, Act::Release),
+    ],
     tells: 1,
-    draw: |it| {
-        let mut rows = [
-            row("route.md", "3 KB"),
-            row("ferry.jpg", "2.7 MB"),
-            row("costs.csv", "840 B"),
-            row("lamp.rs", "1.6 KB"),
-            row("Day one/", "31 items"),
-        ];
-        if let Some(on) = rows.get_mut(it.act) {
-            *on = on.chosen();
-        }
-        let inside = match it.act {
-            0 => it.document(),
-            1 => it.picture(),
-            2 => it.table(),
-            _ => it.code(),
-        };
-        let name = rows.get(it.act).map_or("", |row| row.name);
-        let inside = it.sheet(name).child(inside);
-        let pressed = (it.act == 0).then_some(Command::ToggleInspector);
-        it.plays(2, [it.panel("Norway", &rows), inside], None, pressed)
-    },
 };
 
-impl Scene<'_> {
-    /// Text of so many points, as a line that nobody has to read.
-    fn text(&self, wide: f32, ink: Color) -> El {
-        rune::el()
-            .size(wide, 5.0)
-            .radius(self.app.look.corner(2.5))
-            .fill(ink)
-    }
-
-    fn document(&self) -> El {
-        let c = &self.app.look.colors;
-        let lines = |of: [f32; 3]| of.map(|wide| self.text(wide, c.faint));
-        rune::col()
-            .padding(14.0)
-            .gap(9.0)
-            .child(line("Our route", style::TITLE, c.ink))
-            .children(lines([170.0, 150.0, 90.0]))
-            .child(line("Day one", style::SECTION, c.ink).mt(6.0))
-            .children(lines([160.0, 172.0, 120.0]))
-            .children(["Tickets", "Tent"].map(|what| {
-                rune::row()
-                    .gap(8.0)
-                    .items_center()
-                    .child(dot(c.accent, 5.0))
-                    .child(line(what, style::META, c.ink))
-            }))
-    }
-
-    /// A ferry on the sea, in three colours of the theme.
-    fn picture(&self) -> El {
-        let look = &self.app.look;
-        let c = &look.colors;
-        let sky = c.accent.mix(c.sheet, 0.72);
-        let sea = c.accent.mix(c.desk, 0.25);
-        let scene = rune::el()
-            .w_full()
-            .h(150.0)
-            .radius(look.corner(style::CONTROL))
-            .clip_rounded(look.corner(style::CONTROL))
-            .fill(sky)
-            .shape_with(move |[wide, high], _| {
-                let hill = [
-                    [0.0, high * 0.62],
-                    [wide * 0.24, high * 0.3],
-                    [wide * 0.42, high * 0.5],
-                    [wide * 0.66, high * 0.22],
-                    [wide, high * 0.6],
-                    [wide, high],
-                    [0.0, high],
-                ];
-                let water = [
-                    [0.0, high * 0.66],
-                    [wide, high * 0.66],
-                    [wide, high],
-                    [0.0, high],
-                ];
-                let boat = [
-                    [wide * 0.34, high * 0.7],
-                    [wide * 0.62, high * 0.7],
-                    [wide * 0.57, high * 0.8],
-                    [wide * 0.38, high * 0.8],
-                ];
-                let cabin = [
-                    [wide * 0.41, high * 0.61],
-                    [wide * 0.54, high * 0.61],
-                    [wide * 0.54, high * 0.7],
-                    [wide * 0.41, high * 0.7],
-                ];
-                rune::Shape::new()
-                    .fill(hill, sky.mix(sea, 0.45))
-                    .fill(water, sea)
-                    .fill(boat, Color::WHITE)
-                    .fill(cabin, Color::WHITE.alpha(0.85))
-            });
-        let told = ["4032 × 3024", "Taken 12 June"].map(|what| line(what, style::META, c.quiet));
-        rune::col()
-            .w_full()
-            .padding(12.0)
-            .gap(6.0)
-            .child(scene.mb(6.0))
-            .children(told)
-    }
-
-    fn table(&self) -> El {
-        let c = &self.app.look.colors;
-        let rows = [
-            ("What", "Euro"),
-            ("Ferry", "184"),
-            ("Tent", "96"),
-            ("Food", "212"),
-            ("Fuel", "140"),
-        ];
-        let rows = rows.into_iter().enumerate().map(|(at, (what, cost))| {
-            let ink = if at == 0 { c.quiet } else { c.ink };
-            let row = rune::row()
-                .w_full()
-                .h(28.0)
-                .px(12.0)
-                .items_center()
-                .child(line(what, style::META, ink).grow(1.0))
-                .child(line(cost, style::META, ink));
-            if at % 2 == 1 { row.fill(c.hover) } else { row }
-        });
-        rune::col().w_full().py(6.0).children(rows)
-    }
-
-    fn code(&self) -> El {
-        let c = &self.app.look.colors;
-        let code = &c.code;
-        let lines: [(f32, &[(&str, Color)]); 6] = [
-            (
-                0.0,
-                &[
-                    ("fn ", code.keyword),
-                    ("turn", code.function),
-                    ("(on) {", c.ink),
-                ],
-            ),
-            (1.0, &[("if ", code.keyword), ("on {", c.ink)]),
-            (
-                2.0,
-                &[
-                    ("glow", code.function),
-                    ("(", c.ink),
-                    ("0.8", code.number),
-                    (")", c.ink),
-                ],
-            ),
-            (1.0, &[("}", c.ink)]),
-            (
-                1.0,
-                &[
-                    ("say", code.function),
-                    ("(", c.ink),
-                    ("\"lamp\"", code.string),
-                    (")", c.ink),
-                ],
-            ),
-            (0.0, &[("}", c.ink)]),
-        ];
-        let lines = lines.map(|(deep, parts)| {
-            rune::row().h(20.0).pl(deep * 14.0).items_center().children(
-                parts
-                    .iter()
-                    .map(|(text, ink)| line(*text, style::CODE, *ink)),
-            )
-        });
-        rune::col().padding(14.0).children(lines)
-    }
-}
-
-/// Git: what is new and changed, what was done, and only what changed.
-pub const GIT: Film = Film {
-    acts: &[2.2, 3.0, 2.6],
+/// A repository, and what is in the files that changed.
+pub static GIT: Film = Film {
+    start: || {
+        let mut it = Little::new("lamp").on("main.rs");
+        it.inside = true;
+        it
+    },
+    acts: &[
+        (1.4, Act::Point("src")),
+        (0.7, Act::Open),
+        (0.3, Act::Release),
+        (1.8, Act::Run(Command::Up)),
+    ],
     tells: 0,
-    draw: |it| {
-        let all = [
-            row("src/", "2 changed").told(Ink::Changed),
-            row("docs/", ""),
-            row("lamp.rs", "New").told(Ink::New),
-            row("main.rs", "Changed").told(Ink::Changed),
-            row("readme.md", ""),
-        ];
-        let list = match it.act {
-            1 => it.history(),
-            2 => {
-                let changed: Vec<Row> =
-                    all.into_iter().filter(|row| !row.note.is_empty()).collect();
-                it.panel("lamp", &changed)
-            }
-            _ => it.panel("lamp", &all),
-        };
-        let pressed = match it.act {
-            1 => Some(Command::GitHistory),
-            2 => Some(Command::OnlyChanged),
-            _ => None,
-        };
-        let c = &it.app.look.colors;
-        let foot = rune::row()
-            .pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .h(30.0)
-            .px(12.0)
-            .gap(7.0)
-            .items_center()
-            .child(rune::icon(&icons::GIT_BRANCH, 13.0).color(c.quiet))
-            .child(line("main", style::META, c.ink))
-            .child(line("2 to push", style::META, c.quiet));
-        it.plays(4, [list.child(foot)], None, pressed)
-    },
 };
-
-impl Scene<'_> {
-    fn history(&self) -> El {
-        let look = &self.app.look;
-        let c = &look.colors;
-        let all = [
-            ("Let the lamp glow", "2 hours ago", true),
-            ("Say when it is on", "Yesterday", true),
-            ("Merge the switch", "Monday", false),
-            ("A switch for the wall", "Monday", false),
-            ("Begin", "3 March", false),
-        ];
-        let rows = all.into_iter().enumerate().map(|(at, (what, when, mine))| {
-            let ink = if mine { c.accent } else { c.faint };
-            let rail = |on: bool| {
-                rune::el()
-                    .w(2.0)
-                    .grow(1.0)
-                    .fill(if on { c.line } else { Color::TRANSPARENT })
-            };
-            let graph = rune::col()
-                .w(16.0)
-                .h_full()
-                .items_center()
-                .child(rail(at > 0))
-                .child(dot(ink, 9.0))
-                .child(rail(at < 4));
-            rune::row()
-                .w_full()
-                .h(36.0)
-                .px(12.0)
-                .gap(10.0)
-                .items_center()
-                .child(graph)
-                .child(line(what, style::TEXT, c.ink).grow(1.0))
-                .child(line(when, style::META, c.quiet))
-        });
-        self.sheet("History")
-            .child(rune::col().w_full().py(6.0).children(rows))
-    }
-}
 
 /// A menu that is typed in.
-pub const MENU: Film = Film {
-    acts: &[1.2, 1.6, 2.2],
-    tells: 2,
-    draw: |it| {
-        let list = camera_chosen(it);
-        let (typed, commands): (_, &[Command]) = match it.act {
-            0 => return it.plays(2, [list], None, None),
-            1 => (
-                "",
-                &[
-                    Command::Activate,
-                    Command::Cut,
-                    Command::Copy,
-                    Command::Rename,
-                    Command::CopyPath,
-                    Command::CompressZip,
-                    Command::Trash,
-                ],
-            ),
-            _ => (
-                "co",
-                &[Command::Copy, Command::CopyPath, Command::CompressZip],
-            ),
-        };
-        let look = &it.app.look;
-        let c = &look.colors;
-        let field = (!typed.is_empty()).then(|| {
-            rune::row()
-                .h(30.0)
-                .px(8.0)
-                .gap(8.0)
-                .items_center()
-                .child(rune::icon(&icons::SEARCH, 13.0).color(c.quiet))
-                .child(line(typed, style::TEXT, c.ink))
-                .child(rune::el().size(1.5, 16.0).ml(-7.0).fill(c.accent))
-        });
-        let rows = commands.iter().enumerate().map(|(at, command)| {
-            let row = rune::row()
-                .w_full()
-                .h(28.0)
-                .px(8.0)
-                .gap(10.0)
-                .items_center()
-                .radius(look.corner(style::CONTROL))
-                .child(rune::icon(sign_of(*command), 14.0).color(c.quiet))
-                .child(it.name(command.info().title, typed))
-                .child(key_caps(look, &caps(&it.app.keymap, *command)));
-            if at == 0 { row.fill(c.hover) } else { row }
-        });
-        let menu = rune::col()
-            .w(250.0)
-            .padding(5.0)
-            .children(field)
-            .children(rows);
-        let menu = rune::el()
-            .pin(Some(250.0), Some(76.0), None, None)
-            .child(look.float(menu, style::MENU));
-        it.plays(2, [list], Some(menu), Some(Command::ContextMenu))
-    },
+pub static MENU: Film = Film {
+    start: pictures,
+    acts: &[
+        (1.0, Act::Run(Command::ContextMenu)),
+        (1.4, Act::Type("c")),
+        (0.3, Act::Type("o")),
+        (0.3, Act::Type("m")),
+        (1.2, Act::Take),
+    ],
+    tells: 4,
 };
 
-/// How long each act of [`click`] is on screen.
-pub const CLICKS: &[f64] = &[1.0, 0.35, 0.35, 1.8];
+/// A second tab, and a second panel beside it.
+pub static TABS: Film = Film {
+    start: home,
+    acts: &[
+        (1.0, Act::Run(Command::NewTab)),
+        (1.0, Act::Point("Music")),
+        (0.5, Act::Open),
+        (0.3, Act::Release),
+        (1.3, Act::Run(Command::SplitRight)),
+    ],
+    tells: 5,
+};
 
-/// A folder being opened, with one click or with `two`, in a card `high` points high.
-pub fn click(it: &Scene<'_>, two: bool, high: f32) -> El {
-    let look = &it.app.look;
-    let c = &look.colors;
-    let opened = it.act >= if two { 3 } else { 2 };
-    let rows: &[Row] = if opened { &CAMERA[..3] } else { &HOME[..3] };
-    let chosen = two && matches!(it.act, 1 | 2);
-    let rows = rows.iter().enumerate().map(|(at, row)| {
-        let row = if chosen && at == 1 {
-            row.chosen()
-        } else {
-            *row
-        };
-        it.row(&row)
-    });
-    let presses = it.act == 1 || (two && it.act == 2);
-    let ring = presses.then(|| {
-        rune::el()
-            .pin(Some(-11.0), Some(-11.0), None, None)
-            .size(26.0, 26.0)
-            .radius(13.0)
-            .border(2.0, c.accent)
-    });
-    let pointer = rune::el()
-        .key("pointer")
-        .pin(Some(104.0), Some(72.0), None, None)
-        .children(ring)
-        .child(rune::icon(&icons::MOUSE_POINTER_2, 18.0).color(c.ink));
-    // It comes from the side in the first act. The way is told in its own size.
-    let comes = LoopSpec::slide(0.6, [4.8, 2.4], [0.0, 0.0])
-        .easing(Easing::EASE_OUT)
-        .essential(true);
-    let pointer = if it.act == 0 && !look.still {
-        pointer.looping(comes).loop_times(1)
-    } else {
-        pointer
-    };
-    rune::col()
-        .h(high)
-        .padding(10.0)
-        .justify_center()
-        .children(rows)
-        .child(pointer)
+/// Something thrown away, and back again.
+pub static UNDO: Film = Film {
+    start: pictures,
+    acts: &[
+        (1.2, Act::Run(Command::Trash)),
+        (1.8, Act::Run(Command::Undo)),
+    ],
+    tells: 1,
+};
+
+/// Something more to find, by its sign.
+pub struct More {
+    pub icon: &'static Icon,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub film: &'static Film,
 }
+
+pub static MORE: [More; 4] = [
+    More {
+        icon: &icons::GIT_BRANCH,
+        name: "Git where your files are",
+        about: "What is new and what changed stands in the list",
+        film: &GIT,
+    },
+    More {
+        icon: &icons::ELLIPSIS,
+        name: "Menus you can type in",
+        about: "Open one and type what you want",
+        film: &MENU,
+    },
+    More {
+        icon: &icons::COLUMNS_2,
+        name: "Tabs and layouts",
+        about: "Arrange panels, and keep that as a layout",
+        film: &TABS,
+    },
+    More {
+        icon: &icons::UNDO_2,
+        name: "Undo for files",
+        about: "Also for what was moved, renamed or thrown away",
+        film: &UNDO,
+    },
+];

@@ -9,7 +9,7 @@
 //! pointer and the keyboard when it is told to go, and only draws it a little longer. The times
 //! are those that Windows gives: 83 ms to fade, 167 ms to open, 250 ms for what crosses the window.
 
-use rune::{Anim, Beat, Curve, Easing, El, Sequence, Transition};
+use rune::{Anim, Beat, Curve, Easing, El, LoopSpec, Sequence, Transition};
 
 use crate::look::Look;
 
@@ -35,6 +35,13 @@ const SMALL: f32 = 0.96;
 const SEEN: f32 = 0.5;
 /// Points that it comes from.
 const STEP: f32 = 18.0;
+
+/// Seconds for a page of the tour, which comes from further, and for the check at what is done
+/// there.
+const TURNS: f32 = 0.25;
+const DRAWS: f32 = 0.3;
+/// Points that a page comes from.
+const LEAF: f32 = 36.0;
 
 /// Where something comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +102,15 @@ macro_rules! comes_from {
         ]
     };
 }
+
+const TURNED: &[Beat] = &[
+    Beat::new(0.0).opacity(0.0).translate(LEAF, 0.0),
+    Beat::new(TURNS as f64).easing(ARRIVES),
+];
+const TURNED_BACK: &[Beat] = &[
+    Beat::new(0.0).opacity(0.0).translate(-LEAF, 0.0),
+    Beat::new(TURNS as f64).easing(ARRIVES),
+];
 
 const FROM_LEFT: [&[Beat]; 2] = comes_from!(-STEP, 0.0);
 const FROM_RIGHT: [&[Beat]; 2] = comes_from!(STEP, 0.0);
@@ -239,5 +255,40 @@ impl Look {
         let [one, other] = steps;
         let steps = if times % 2 == 0 { one } else { other };
         el.sequence(Sequence::new(steps).release())
+    }
+
+    /// `el`, a page of the tour that is turned to, `from` there. The tour is looked at and not
+    /// worked in, so this and [`draws`](Self::draws) ask only whether anything moves at all.
+    pub fn turns_to(&self, el: El, from: Option<Whence>) -> El {
+        let Some(from) = from.filter(|_| !self.still) else {
+            return el;
+        };
+        let steps = match from {
+            Whence::Left | Whence::Above => TURNED_BACK,
+            Whence::Right | Whence::Below => TURNED,
+        };
+        let turns = LoopSpec::sequence(Sequence::new(steps).release());
+        el.looping(turns.essential(true))
+    }
+
+    /// `el`, a sign `wide` points wide that is drawn from its left to its right as it comes.
+    pub fn draws(&self, el: El, wide: f32) -> El {
+        if self.still {
+            return el;
+        }
+        // What is seen of it grows: the window over it comes from the left, and the sign in that
+        // goes the other way and so stands still.
+        let from = |x: f32| {
+            LoopSpec::slide(DRAWS.into(), [x, 0.0], [0.0, 0.0])
+                .easing(ARRIVES)
+                .essential(true)
+        };
+        let inner = rune::el().size(wide, wide).child(el);
+        rune::el()
+            .size(wide, wide)
+            .clip_soft(0.0)
+            .looping(from(-1.0))
+            .loop_times(1)
+            .child(inner.looping(from(1.0)).loop_times(1))
     }
 }

@@ -143,6 +143,12 @@ impl App {
         under.find(|under| under.is_page(&self.look))
     }
 
+    /// Whether a page fills the window, so that nothing under it is seen.
+    pub(crate) fn is_covered(&self) -> bool {
+        let open = self.over.dialog.as_deref();
+        open.is_some_and(|open| open.is_page(&self.look)) || self.page_beneath().is_some()
+    }
+
     /// What is typed in a field of the dialog that is open. A field that is on its way out still
     /// asks, and gets one that nobody sees.
     pub fn field_in<T: Dialog>(

@@ -1,12 +1,14 @@
 //! Menus, the palette, going to a place and the keys of commands.
 
-use maia_config::Command;
+use std::rc::Rc;
+
+use maia_config::{Command, Settings};
 
 use super::{Scene, go};
 use crate::app::App;
 use crate::options::{Options, Part};
 use crate::tab::{Moment, Reach, Step};
-use crate::welcome::{Pages, Welcome};
+use crate::welcome::{Step as TourStep, Tour, WhatsNew};
 
 pub(super) const ALL: &[Scene] = &[
     ("cmd-menu", |app| {
@@ -261,38 +263,68 @@ pub(super) const ALL: &[Scene] = &[
         app.settings.custom_actions.clear();
         app.soon(|app, tx| app.run(Command::CustomActions, tx));
     }),
-    ("cmd-tour", |app| tour(app, Pages::Tour, 0, 0)),
-    ("cmd-tour-look", |app| tour(app, Pages::Tour, 1, 0)),
-    ("cmd-tour-size", |app| tour(app, Pages::Tour, 2, 0)),
-    ("cmd-tour-clicks", |app| {
-        app.settings.single_click = true;
-        tour(app, Pages::Tour, 3, 2);
-    }),
-    ("cmd-tour-seen", |app| tour(app, Pages::Tour, 4, 0)),
-    ("cmd-tour-extras", |app| tour(app, Pages::Tour, 5, 0)),
-    ("cmd-tour-goto", |app| tour(app, Pages::Tour, 6, 3)),
-    ("cmd-tour-palette", |app| tour(app, Pages::Tour, 7, 3)),
-    ("cmd-tour-beside", |app| tour(app, Pages::Tour, 8, 2)),
-    ("cmd-tour-inside", |app| tour(app, Pages::Tour, 9, 1)),
-    ("cmd-tour-git", |app| tour(app, Pages::Tour, 10, 0)),
-    ("cmd-tour-arrived", |app| tour(app, Pages::Tour, 6, 4)),
-    ("cmd-tour-packed", |app| tour(app, Pages::Tour, 7, 4)),
-    ("cmd-tour-code", |app| tour(app, Pages::Tour, 9, 3)),
-    ("cmd-tour-history", |app| tour(app, Pages::Tour, 10, 1)),
-    ("cmd-tour-first-dark", |app| {
-        app.desktop_is(true);
-        tour(app, Pages::Tour, 0, 0);
-    }),
+    ("cmd-tour", |app| tour(app, TourStep::Welcome)),
     ("cmd-tour-dark", |app| {
         app.desktop_is(true);
-        tour(app, Pages::Tour, 2, 0);
+        tour(app, TourStep::Welcome);
     }),
-    ("cmd-news", |app| {
+    ("cmd-tour-look", |app| tour(app, TourStep::Look)),
+    ("cmd-tour-look-dark", |app| {
         app.desktop_is(true);
-        tour(app, Pages::News, 1, 2);
+        tour(app, TourStep::Look);
     }),
-    ("cmd-news-first", |app| tour(app, Pages::News, 0, 0)),
-    ("cmd-news-also", |app| tour(app, Pages::News, 3, 0)),
+    ("cmd-tour-large", |app| {
+        set(app, |to| (to.font_size, to.spacing) = (16.0, 1.25));
+        tour(app, TourStep::Look);
+    }),
+    ("cmd-tour-behave", |app| tour(app, TourStep::Behave)),
+    ("cmd-tour-behave-one", |app| {
+        set(app, |to| (to.single_click, to.show_hidden) = (true, true));
+        tour(app, TourStep::Behave);
+    }),
+    ("cmd-tour-try", |app| tour(app, TourStep::Try)),
+    ("cmd-tour-try-goto", |app| {
+        tried(app, &[Command::GoTo], "ho");
+    }),
+    ("cmd-tour-try-palette", |app| {
+        tried(app, &[Command::ToggleInspector, Command::Palette], "");
+    }),
+    ("cmd-tour-try-none", |app| tried(app, &[Command::GoTo], "qq")),
+    ("cmd-tour-try-beside", |app| {
+        tried(app, &[Command::SplitRight, Command::CopyToOther], "");
+    }),
+    ("cmd-tour-try-shown", |app| {
+        tour(app, TourStep::Try);
+        app.soon(|app, _| {
+            app.in_dialog(|it: &mut Tour, _| it.show_how(3));
+        });
+    }),
+    ("cmd-tour-try-done", |app| {
+        set(app, |to| to.animations = false);
+        tour(app, TourStep::Try);
+        app.soon(|app, _| {
+            app.in_dialog(|it: &mut Tour, _| it.all_done());
+        });
+    }),
+    ("cmd-tour-ready", |app| tour(app, TourStep::Ready)),
+    ("cmd-tour-ready-menu", |app| more(app, 1)),
+    ("cmd-tour-ready-tabs", |app| {
+        app.desktop_is(true);
+        more(app, 2);
+    }),
+    ("cmd-tour-ready-undo", |app| more(app, 3)),
+    ("cmd-news", |app| news(app, 0)),
+    ("cmd-news-dark", |app| {
+        app.desktop_is(true);
+        news(app, 0);
+    }),
+    ("cmd-news-085", |app| news(app, 1)),
+    ("cmd-news-084", |app| news(app, 2)),
+    ("cmd-news-083", |app| news(app, 3)),
+    ("cmd-news-082", |app| news(app, 4)),
+    ("cmd-news-081", |app| news(app, 5)),
+    ("cmd-news-080", |app| news(app, 6)),
+    ("cmd-notice-updated", |app| app.say_updated("0.8.6")),
     ("cmd-about", |app| {
         app.soon(|app, tx| app.run(Command::About, tx));
     }),
@@ -340,11 +372,44 @@ fn options(app: &mut App, part: Part) {
     app.soon(|app, tx| app.run(Command::Options, tx));
 }
 
-/// The page `at` of `pages`, at the act `act` of its film.
-fn tour(app: &mut App, pages: Pages, at: usize, act: usize) {
+/// Changes settings for this picture alone: they are not written down.
+fn set(app: &mut App, change: impl FnOnce(&mut Settings)) {
+    change(&mut app.settings);
+    app.look = Rc::new(app.dressed(app.theme()));
+}
+
+/// The tour at `step`.
+fn tour(app: &mut App, step: TourStep) {
     app.look_at_mark();
     app.look_at_setup();
-    app.soon(move |app, _| app.show(Welcome::at(pages, at, act)));
+    app.soon(move |app, _| {
+        let tour = Tour::at(step, app);
+        app.show(tour);
+    });
+}
+
+/// Its last step, with one of the things more to find.
+fn more(app: &mut App, at: usize) {
+    app.look_at_setup();
+    app.soon(move |app, _| {
+        let tour = Tour::at_more(at, app);
+        app.show(tour);
+    });
+}
+
+/// The step to try things in, after these commands and with this typed.
+fn tried(app: &mut App, commands: &'static [Command], typed: &'static str) {
+    // A check that draws itself is not there at first.
+    set(app, |to| to.animations = false);
+    tour(app, TourStep::Try);
+    app.soon(move |app, _| {
+        app.in_dialog(|it: &mut Tour, _| it.tried(commands, typed));
+    });
+}
+
+fn news(app: &mut App, at: usize) {
+    app.look_at_mark();
+    app.soon(move |app, _| app.show(WhatsNew::at(at)));
 }
 
 /// One of each kind of thing that is said at the foot.
