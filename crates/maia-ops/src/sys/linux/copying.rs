@@ -31,3 +31,9 @@ pub(crate) fn range(from: &File, to: &File, at: u64, most: usize) -> rustix::io:
     let (mut read, mut write) = (at, at);
     copy_file_range(from, Some(&mut read), to, Some(&mut write), most)
 }
+
+/// Whether a file that takes less room than it is long has holes in it, which the system then finds.
+/// Of one that a disk squeezed it finds none.
+pub(crate) fn can_have_holes(_: &File) -> bool {
+    true
+}

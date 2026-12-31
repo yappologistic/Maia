@@ -33,6 +33,15 @@ fn is_locked(file: &File) -> bool {
     fstat(file).is_ok_and(|about| about.st_flags & LOCKS != 0)
 }
 
+/// Whether a file that takes less room than it is long has holes in it, which the system then finds.
+/// Of one that it keeps squeezed, as those of applications often are, what it says of holes is about
+/// the bytes on the disk, where such a file has none.
+pub(crate) fn can_have_holes(file: &File) -> bool {
+    // `UF_COMPRESSED`
+    const SQUEEZED: u32 = 0x20;
+    fstat(file).is_ok_and(|about| about.st_flags & SQUEEZED == 0)
+}
+
 /// There is no copying inside the kernel but the sharing above.
 pub(crate) fn range(_: &File, _: &File, _: u64, _: usize) -> rustix::io::Result<usize> {
     Err(Errno::NOSYS)
@@ -40,8 +49,12 @@ pub(crate) fn range(_: &File, _: &File, _: u64, _: usize) -> rustix::io::Result<
 
 #[cfg(test)]
 mod tests {
+    use maia_base::folder::About;
     use maia_base::tool::Tools;
 
+    use super::*;
+    use crate::copy::tests::state;
+    use crate::copy::{Copier, Piece, Purpose};
     use crate::fixture::Fixture;
     use crate::job::Task;
     use crate::transfer::Transfer;
@@ -68,5 +81,35 @@ mod tests {
         assert!(f.undo(&mut stack).is_ok());
         let left = ["Documents/", "Documents/letter.txt: dear", "to/"];
         assert_eq!(f.tree(), left);
+    }
+
+    /// Applications from the store and from installers are full of such files.
+    #[test]
+    fn a_file_that_the_system_keeps_squeezed_is_copied_whole() {
+        let f = Fixture::new("squeezed");
+        let lines = (0..200_000).map(|number| format!("line {number}\n"));
+        let text: String = lines.collect();
+        let plain = f.write("plain", &text);
+        let ditto = Tools::system().tool("ditto").unwrap();
+        let ditto = ditto.arg("--hfsCompression").arg(plain);
+        let answer = ditto.arg(f.path("squeezed")).run().unwrap();
+        assert!(answer.ok(), "{}", answer.complaint);
+        let source = File::open(f.path("squeezed")).unwrap();
+        assert!(!can_have_holes(&source), "nothing to test with");
+        assert!(About::of(&source).unwrap().used < text.len() as u64);
+        for check in [false, true] {
+            let name = format!("copy {check}");
+            let state = state();
+            let copier = Copier::new(&state, Purpose::Move, check, 1);
+            copier.never_share();
+            let piece = Piece {
+                from: f.place("squeezed"),
+                what: None,
+                to: f.place(&name),
+                merge: false,
+            };
+            copier.copy(&piece).unwrap();
+            assert!(f.read(&name) == text, "{name}");
+        }
     }
 }

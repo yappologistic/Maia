@@ -80,7 +80,7 @@ pub(crate) fn copy(
         hash,
     };
     // Less than its length needs: some of it is holes.
-    if about.used < length {
+    if about.used < length && system::can_have_holes(from) {
         run.around_holes(length)
     } else {
         run.from(0, length)
