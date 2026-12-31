@@ -75,6 +75,7 @@ impl Player {
     }
 
     /// `film` after so many acts, where it stays.
+    #[cfg(any(test, feature = "pictures"))]
     pub fn at(film: &'static Film, acts: usize) -> Self {
         let mut it = Self::new(film);
         it.wind(acts);
@@ -91,6 +92,7 @@ impl Player {
     }
 
     /// The same when nothing moves.
+    #[cfg(any(test, feature = "pictures"))]
     pub fn still(film: &'static Film) -> Self {
         Self::at(film, film.tells)
     }

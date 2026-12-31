@@ -177,8 +177,10 @@ impl Shown<'_> {
         let has_keys = at == self.it.active;
         let back = rune::row()
             .key(format!("little/{at}/back"))
-            .size(18.0, 22.0)
+            .size(24.0, 24.0)
             .center()
+            .role("button")
+            .label("Back")
             .child(rune::icon(&icons::CHEVRON_LEFT, 13.0).color(c.quiet));
         let ink = if has_keys { c.ink } else { c.quiet };
         let before = panel.tabs.iter().map(|name| {
@@ -471,10 +473,11 @@ impl Shown<'_> {
         let look = &self.app.look;
         let c = &look.colors;
         let undo = can_undo.then(|| {
-            let undo =
-                rune::row()
-                    .key("little/undo")
-                    .child(line("Undo", style::LABEL, c.accent_text));
+            let undo = rune::row()
+                .key("little/undo")
+                .h(24.0)
+                .items_center()
+                .child(line("Undo", style::LABEL, c.accent_text));
             self.hit(undo, Hit::Undo)
         });
         let row = rune::row()

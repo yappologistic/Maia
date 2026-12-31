@@ -312,6 +312,30 @@ fn a_press_opens_there_as_it_does_in_the_real_window() {
 }
 
 #[test]
+fn it_is_said_whether_the_small_window_has_the_keys() {
+    let (has, has_not) = ("Your keys work here", "Press the small window");
+    // As one comes to it, with nothing pressed yet.
+    let mut stage = Stage::sized((1100.0, 720.0), &["a.txt"]);
+    stage.window.update(|app, _| {
+        app.soon(|app, tx| {
+            app.show(Tour::at(Step::Try, app));
+            tx.focus_when_shown(Step::Try.first(), false);
+        });
+    });
+    for _ in 0..5 {
+        stage.window.frame(0.0);
+        assert!(stage.shows(has) && !stage.shows(has_not));
+    }
+    assert_eq!(focused(&stage), PLAY);
+    assert!(stage.shows(has) && !stage.shows(has_not));
+    stage.press("tab");
+    assert_ne!(focused(&stage), PLAY);
+    assert!(stage.shows(has_not) && !stage.shows(has));
+    stage.click(PLAY);
+    assert!(stage.shows(has) && !stage.shows(has_not));
+}
+
+#[test]
 fn escape_closes_what_is_open_there_first_and_then_the_tour() {
     let mut stage = at(Step::Try);
     stage.press("ctrl p");

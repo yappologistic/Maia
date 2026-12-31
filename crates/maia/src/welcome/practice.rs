@@ -378,6 +378,12 @@ impl Practice {
             .focus_ring_always()
             .role("application")
             .label("A small Maia to try the keys in")
+            .on_focus_within_change(|app: &mut App, has_keys, _: &mut Tx| {
+                app.in_dialog(|it: &mut Tour, _| {
+                    it.practice.has_keys = has_keys;
+                    News::Some
+                });
+            })
             .on_hover_change(|app: &mut App, is_over, _: &mut Tx| {
                 if is_over {
                     app.in_dialog(|it: &mut Tour, _| News::when(it.practice.wake()));
@@ -407,7 +413,19 @@ impl Practice {
         } else {
             "Press the small window, and your keys work in it"
         };
-        live_text(words, style::TEXT, app.look.colors.quiet)
+        let look = &app.look;
+        let said = rune::row()
+            .h(24.0)
+            .px(10.0)
+            .items_center()
+            .radius(look.corner(12.0))
+            .child(live_text(words, style::TEXT, look.colors.quiet));
+        // On a ground of its own where there is ink, which goes around it then.
+        if self.is_all_done() {
+            said.fill(parts::ground(look))
+        } else {
+            said
+        }
     }
 
     /// The things to do, each `wide`.
@@ -431,7 +449,7 @@ impl Practice {
             let mut row = rune::row().mt(5.0).gap(6.0).items_center().flex_wrap();
             for (at, keys) in keys.iter().enumerate() {
                 if at > 0 {
-                    row = row.child(line("then", style::META, c.quiet));
+                    row = row.child(line("then", style::META, c.quiet).a11y_hidden());
                 }
                 row = row.child(key_caps(look, keys));
             }

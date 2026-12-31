@@ -270,7 +270,7 @@ impl Tour {
                     .size(if is_at { 18.0 } else { 6.0 }, 6.0)
                     .radius(look.corner(3.0))
                     .fill(if is_at { c.accent } else { c.faint });
-                look.answers(tab.h(24.0).px(5.0), None).child(dot)
+                look.answers(tab.h(24.0).min_w(24.0), None).child(dot)
             };
             tab.on_press(move |app: &mut App, tx: &mut Tx| {
                 app.in_dialog(|it: &mut Self, app| {
@@ -281,6 +281,7 @@ impl Tour {
         });
         rune::row()
             .gap(if by_name { 4.0 } else { 0.0 })
+            .ml(if by_name { 0.0 } else { -5.0 })
             .items_center()
             .role("tablist")
             .label(format!(
@@ -624,6 +625,8 @@ fn scrolls(el: El) -> El {
     rune::col()
         .key(SCROLLS)
         .scroll(ScrollSpec::default())
+        // There is more where it ends in the middle of a line.
+        .scroll_edge_fade(24.0)
         .child(el.shrink_by(0.0))
 }
 
@@ -715,9 +718,7 @@ impl Dialog for Tour {
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
         let (still, clock) = (app.is_still(), tx.clock());
         if self.step == Step::Try {
-            let has_keys = tx.focus_within(PLAY);
-            let went = std::mem::replace(&mut self.practice.has_keys, has_keys) != has_keys;
-            let went = self.practice.go_on(still, clock) || went;
+            let went = self.practice.go_on(still, clock);
             if let Some(due) = self.practice.next() {
                 tx.wake_at_key(ACTS, due);
             }
