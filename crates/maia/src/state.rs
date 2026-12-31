@@ -14,7 +14,7 @@ use crate::input::Typing;
 use crate::keys::Pressed;
 use crate::list::band::Band;
 use crate::panels::Id;
-use crate::pointer::Down;
+use crate::pointer::{Clicks, Down};
 use crate::popup::{Hook, Popup};
 use crate::rename::Rename;
 
@@ -42,8 +42,8 @@ pub struct Input {
     pub pointed: Option<[f32; 2]>,
     /// The item of a list that the button went down on last.
     pub down: Option<Down>,
-    /// When one click opened a folder last, on the clock of the window.
-    pub opened: Option<f64>,
+    /// Which clicks on items belong together.
+    pub clicks: Clicks,
     /// When the button for a second panel was last pressed.
     pub split: Option<Instant>,
     /// Whether the keyboard has moved through the window since the pointer was last pressed, or

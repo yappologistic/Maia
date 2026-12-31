@@ -555,6 +555,11 @@ fn what_went_wrong_with_folders_is_said_where_they_were_turned_on() {
         .filter_map(|el| el.text.as_ref());
     assert!(here.any(|it| it.contains(said)));
     assert!(!stage.shows(about));
+    // Whoever takes the tour again has not tried it yet.
+    stage.press("escape");
+    stage.run(Command::Welcome);
+    press(&mut stage, "tab", "Ready");
+    assert!(stage.shows(about));
 }
 
 #[test]

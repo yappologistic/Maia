@@ -121,13 +121,21 @@ impl Notices {
 
     /// The same for something that comes at a moment the person did not choose.
     pub fn offer_uncalled(&mut self, words: impl Into<String>, label: &str, command: Command) {
-        self.offer(words, label, command);
-        if let Some(notice) = self.list.last_mut() {
-            notice.uncalled = true;
-        }
+        let offer = Some((label.to_owned(), command));
+        self.push(words.into(), Tone::Plain, offer, true);
     }
 
     fn add(&mut self, words: String, tone: Tone, offer: Option<(String, Command)>) {
+        self.push(words, tone, offer, false);
+    }
+
+    fn push(
+        &mut self,
+        words: String,
+        tone: Tone,
+        offer: Option<(String, Command)>,
+        uncalled: bool,
+    ) {
         // The same thing twice in a row is said once, for longer.
         self.list.retain(|notice| notice.words != words);
         self.last += 1;
@@ -142,19 +150,22 @@ impl Notices {
             words,
             tone,
             offer,
-            uncalled: false,
+            uncalled,
             until: None,
         });
         let most = if self.covered { WAITING } else { MOST };
         if self.list.len() > most {
-            // One that could be read makes way before one that nobody saw, and what did not work
-            // stays before all else.
-            let seen = |notice: &Notice| notice.until.is_some();
-            let of_less = |notice: &Notice| notice.tone != Tone::Wrong;
-            let list = &self.list;
-            let out = list.iter().position(seen);
-            let out = out.or_else(|| list.iter().position(of_less));
-            self.list.remove(out.unwrap_or(0));
+            // What did not work stays before all else, and what nobody saw before what could be
+            // read. Of what is alike the oldest goes.
+            let weighs = |notice: &Notice| match (notice.tone, notice.until) {
+                (Tone::Plain | Tone::Done, Some(_)) => 0,
+                _ if notice.uncalled => 1,
+                (Tone::Wrong, Some(_)) => 2,
+                (Tone::Plain | Tone::Done, None) => 3,
+                (Tone::Wrong, None) => 4,
+            };
+            let least = (0..self.list.len()).min_by_key(|at| self.list.get(*at).map(weighs));
+            self.list.remove(least.unwrap_or(0));
         }
     }
 
@@ -510,6 +521,32 @@ mod tests {
             notices.offer_uncalled(it.to_string(), "Show", Command::WhatsNew);
         }
         assert_eq!(told(&notices)[0], ["It did not work", "7", "8"]);
+    }
+
+    #[test]
+    fn a_complaint_that_was_seen_goes_after_what_weighs_less() {
+        let mut notices = Notices::default();
+        notices.complain("It did not work");
+        notices.say("one");
+        notices.say("two");
+        notices.age(0.0);
+        notices.say("three");
+        assert_eq!(told(&notices)[0], ["It did not work", "two", "three"]);
+
+        // Where only complaints were seen, what came by itself makes way.
+        let mut notices = Notices {
+            asked: true,
+            ..Notices::default()
+        };
+        notices.complain("It did not work");
+        notices.complain("Nor did this");
+        notices.offer_uncalled("Updated", "What’s New", Command::WhatsNew);
+        notices.age(0.0);
+        notices.complain("Nor this");
+        assert_eq!(
+            told(&notices)[0],
+            ["It did not work", "Nor did this", "Nor this"]
+        );
     }
 
     #[test]

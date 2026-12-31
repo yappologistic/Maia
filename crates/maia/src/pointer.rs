@@ -1,6 +1,6 @@
 //! What the pointer does to the items of a list.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maia_config::settings::MiddleClick;
@@ -28,6 +28,78 @@ pub struct Down {
     panel: Id,
     id: u32,
     path: PathBuf,
+}
+
+/// How far apart two clicks can be that are one thing, in points.
+const SLIP: f32 = 4.0;
+
+/// Which clicks on items belong together. Rune counts those on one element, but the first of two can
+/// open a folder or bring another list, and then the second is on another element.
+#[derive(Debug, Default)]
+pub struct Clicks {
+    /// When and where the button went down, until something comes of it.
+    down: Option<(f64, [f32; 2])>,
+    /// The last click, when another can follow.
+    first: Option<Click>,
+    /// The one before, when the button is down for the second of two.
+    before: Option<Click>,
+    /// Whether it is known what the click is that was made now.
+    is_known: bool,
+}
+
+/// A click on an item.
+#[derive(Debug)]
+struct Click {
+    /// When and where the button went down.
+    at: (f64, [f32; 2]),
+    path: PathBuf,
+    /// Whether that opened it.
+    opened: bool,
+}
+
+/// What a click is.
+enum Count {
+    First,
+    /// The second of two on the same item, which the first did not open.
+    Second,
+    /// The second of two, the first of which opened something: it does nothing.
+    Spent,
+}
+
+impl Clicks {
+    /// The button goes down `at` a time and place. Two are one thing within `interval` seconds.
+    pub fn down(&mut self, at: (f64, [f32; 2]), interval: f64) {
+        // More than one part of the window can tell of the same.
+        if self.down == Some(at) {
+            return;
+        }
+        let (now, [x, y]) = at;
+        let first = self.first.take();
+        self.before = first.filter(|first| {
+            let (then, [was_x, was_y]) = first.at;
+            now - then <= interval && (x - was_x).hypot(y - was_y) <= SLIP
+        });
+        (self.down, self.is_known) = (Some(at), false);
+    }
+
+    /// The button came up on the item at `path`, which one click `opens`. `None` when nobody told
+    /// that it went down, as of a finger.
+    fn count(&mut self, path: &Path, opens: bool) -> Option<Count> {
+        let at = self.down.take();
+        self.is_known = at.is_some();
+        let at = at?;
+        match self.before.take() {
+            Some(before) if before.opened => return Some(Count::Spent),
+            Some(before) if before.path == path && !opens => return Some(Count::Second),
+            _ => {}
+        }
+        self.first = Some(Click {
+            at,
+            path: path.to_path_buf(),
+            opened: opens,
+        });
+        Some(Count::First)
+    }
 }
 
 /// `el`, the item `id`, which the wheel opens elsewhere.
@@ -58,13 +130,6 @@ impl App {
     fn item_held(&mut self, panel: Id, id: u32) {
         let path = self.tab_of(panel).and_then(|tab| tab.path_of(id));
         self.input.down = path.map(|path| Down { panel, id, path });
-    }
-
-    /// Whether this can be the second of two clicks, the first of which opened a folder. What
-    /// came under the hand with that was not meant.
-    fn is_second(&self, tx: &Tx) -> bool {
-        let opened = self.input.opened;
-        opened.is_some_and(|at| tx.clock() - at < tx.double_click_interval())
     }
 
     /// Whether one click opens the item `id`.
@@ -135,24 +200,48 @@ impl App {
             return;
         };
         tab.choice.only(id);
-        let folder = tab.item(id).is_some_and(|item| item.is_folder());
-        // The first of two clicks has opened it, or the folder that this is in. A key is no click.
+        let Some(path) = tab.path_of(id) else { return };
+        let opens = self.opens_with_one(panel, id);
+        // A key is no click.
         let clicks = tx.press_clicks();
-        let is_first = clicks == 0 || clicks == 1 && !self.is_second(tx);
-        if self.opens_with_one(panel, id) && is_first {
-            self.input.opened = (folder && clicks == 1).then(|| tx.clock());
+        let count = if clicks == 0 {
+            Some(Count::First)
+        } else {
+            self.input.clicks.count(&path, opens)
+        };
+        let is_meant = match count {
+            Some(Count::First) => opens,
+            Some(Count::Second) => true,
+            Some(Count::Spent) => false,
+            None => opens && clicks < 2,
+        };
+        if is_meant {
             self.item_activated(panel, id, tx);
         }
     }
 
-    /// An item was pressed twice.
+    /// A click on the item at `path`, which is chosen once its list is read: whether it is the
+    /// second of two there.
+    pub fn is_second_ahead(&mut self, path: &Path) -> bool {
+        matches!(self.input.clicks.count(path, false), Some(Count::Second))
+    }
+
+    /// Whether it was seen to already what comes of the second of two clicks.
+    pub fn is_counted(&self) -> bool {
+        self.input.clicks.is_known
+    }
+
+    /// An item was pressed twice, by the count of Rune or of the stack.
     pub fn item_opened(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         let mods = tx.mods();
+        let clicks = &self.input.clicks;
+        let is_spent = clicks.before.as_ref().is_some_and(|before| before.opened);
         if !mods.shift
             && !mods.cmd
+            && !self.is_counted()
+            && !is_spent
             && let Some(id) = self.still(panel, id)
             && !self.opens_with_one(panel, id)
-            && !self.is_second(tx)
         {
             self.item_activated(panel, id, tx);
         }
