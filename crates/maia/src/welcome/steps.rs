@@ -7,6 +7,7 @@ use rune::{El, Tx};
 
 use super::parts::{self, kept, one_of, turned};
 use crate::app::App;
+use crate::manner;
 use crate::options::themes::Themes;
 
 /// Sizes of text and the room between rows that go together.
@@ -51,8 +52,8 @@ pub fn looks(app: &App, room: f32) -> El {
             "Follow the desktop",
             "Light or dark as the desktop is, now and when it changes",
         ],
-        set.follow_system_theme,
-        |settings, on| settings.follow_system_theme = on,
+        manner::follows_desktop(set),
+        manner::follow_desktop,
     );
     let moves = kept(
         app,

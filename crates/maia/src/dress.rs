@@ -206,7 +206,7 @@ fn enlarged(size: f32, of_system: f32) -> f32 {
 }
 
 fn theme(settings: &Settings, dark: bool) -> &'static Theme {
-    let theme = if settings.follow_system_theme {
+    let theme = if manner::follows_desktop(settings) {
         maia_theme::following(manner::chosen(settings), dark)
     } else {
         maia_theme::by_id(manner::chosen(settings))

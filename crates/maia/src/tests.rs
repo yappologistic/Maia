@@ -37,6 +37,7 @@ mod inspect;
 mod instant;
 mod kept;
 mod lists;
+mod mac;
 mod manner;
 mod marks;
 mod meant;
