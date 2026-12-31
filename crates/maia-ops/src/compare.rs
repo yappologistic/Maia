@@ -5,7 +5,7 @@
 mod tests;
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,7 +121,7 @@ impl Plan {
 }
 
 /// Plans to bring what is in the folder `from` into the folder `to`. Nothing is planned when one
-/// is inside the other. `None` when it was cancelled: half a plan is not one.
+/// is inside the other. What a system keeps for itself at the top of a disk is left out. `None` when it was cancelled: half a plan is not one.
 pub fn plan(from: &Path, to: &Path, cancel: &Cancel) -> Option<Plan> {
     if one_inside_other(from, to) {
         return Some(Plan::default());
@@ -210,6 +210,26 @@ pub fn differs(a: &Path, b: &Path, cancel: &Cancel) -> Option<bool> {
     (!cancel.is_cancelled()).then(|| different.into_inner())
 }
 
+/// Whether `name` is one that a system gives to something of its own at the top of a disk: the trash
+/// of that disk and its like. A stick has been in many a computer, so those of all systems count.
+/// With them a sync would bring back what was thrown away, or try to throw the trash into itself.
+fn is_of_a_disk(name: &OsStr) -> bool {
+    const THEIRS: [&str; 9] = [
+        "$RECYCLE.BIN",
+        "System Volume Information",
+        ".Trash",
+        ".Trashes",
+        ".Spotlight-V100",
+        ".fseventsd",
+        ".DocumentRevisions-V100",
+        ".TemporaryItems",
+        "lost+found",
+    ];
+    let of_one_person = name.as_encoded_bytes().strip_prefix(b".Trash-");
+    of_one_person.is_some_and(|number| number.iter().all(u8::is_ascii_digit))
+        || THEIRS.iter().any(|it| name.eq_ignore_ascii_case(it))
+}
+
 /// Two folders of one name still to be compared.
 struct Pair {
     /// The folders they are in, open; none for the first pair, which goes by its paths.
@@ -245,7 +265,11 @@ impl Pair {
     fn plan(&self, here: &Side, there: &Side) -> (Plan, Vec<Self>) {
         let mut plan = Plan::default();
         let mut below = Vec::new();
+        let is_left_out = |name: &OsStr| self.above.is_none() && is_of_a_disk(name);
         for (name, about) in &here.entries {
+            if is_left_out(name) {
+                continue;
+            }
             let name = Path::new(name);
             let both = || (self.from.join(name), self.to.join(name));
             match there.entries.get(name.as_os_str()) {
@@ -273,7 +297,7 @@ impl Pair {
             }
         }
         let extra = there.entries.keys();
-        let extra = extra.filter(|name| !here.entries.contains_key(*name));
+        let extra = extra.filter(|name| !here.entries.contains_key(*name) && !is_left_out(name));
         plan.extra.extend(extra.map(|name| self.to.join(name)));
         (plan, below)
     }
