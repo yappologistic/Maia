@@ -336,13 +336,14 @@ fn pressed(el: El, panel: Id, path: &Path, folder: bool) -> El {
         path.into(),
     );
     let el = el
-        .on_press(move |app: &mut App, tx: &mut Tx| app.side_pressed(panel, &press, tx))
+        .on_press(move |app: &mut App, tx: &mut Tx| app.side_pressed(panel, &press, folder, tx))
         .on_double_press(move |app: &mut App, tx: &mut Tx| {
-            // The first press made it one of the list, which may still be read.
+            if app.is_counted() {
+                return;
+            }
             match app.choose_beside(panel, &again) {
                 Some(id) => app.item_opened(panel, id, tx),
-                None if folder => app.go(panel, Moment::new(again.clone())),
-                None => app.open_files(vec![again.clone()]),
+                None => app.open_ahead(panel, &again, folder),
             }
         })
         .on_middle_press(move |app: &mut App, _: &mut Tx| {
@@ -375,11 +376,22 @@ impl App {
         tab.listing.find([path]).first().copied()
     }
 
-    fn side_pressed(&mut self, panel: Id, path: &Path, tx: &mut Tx) {
+    fn side_pressed(&mut self, panel: Id, path: &Path, folder: bool, tx: &mut Tx) {
         tx.blur();
         self.input.down = None;
         if let Some(id) = self.choose_beside(panel, path) {
             self.item_pressed(panel, id, tx);
+        } else if self.is_second_ahead(path) {
+            self.open_ahead(panel, path, folder);
+        }
+    }
+
+    /// Opens what is at `path` while the list it is in is still read.
+    fn open_ahead(&mut self, panel: Id, path: &Path, folder: bool) {
+        if folder {
+            self.go(panel, Moment::new(path.to_path_buf()));
+        } else {
+            self.open_files(vec![path.to_path_buf()]);
         }
     }
 }
