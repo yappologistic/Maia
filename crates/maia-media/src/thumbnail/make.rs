@@ -4,11 +4,11 @@
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use maia_base::tool::{self, NOWHERE, Tools};
-use maia_base::work::Cancel;
+use maia_base::work::{Cancel, lock};
 use maia_base::{Sockets, files};
 
 use super::cache::{Cache, LARGEST, Subject};
@@ -60,6 +60,8 @@ pub struct Maker {
     cache: Cache,
     scratch: Scratch,
     thumbnailers: OnceLock<Thumbnailers>,
+    /// Failures that were noted before this are tried again.
+    since: Mutex<SystemTime>,
 }
 
 /// A thumbnail that was just made.
@@ -89,8 +91,19 @@ impl Maker {
             cache: Cache::new(sources.shared.clone()),
             scratch: Scratch::new(sources.scratch.clone()),
             thumbnailers: OnceLock::new(),
+            since: Mutex::new(SystemTime::UNIX_EPOCH),
             sources,
         }
+    }
+
+    /// What failed until now is tried again when it is asked for.
+    pub(super) fn try_again(&self) {
+        *lock(&self.since) = SystemTime::now();
+    }
+
+    /// Not locked for longer than it is read: the thread that draws sets it.
+    fn since(&self) -> SystemTime {
+        *lock(&self.since)
     }
 
     /// The desktop's thumbnailers, read when they are first needed.
@@ -177,7 +190,7 @@ impl Maker {
             picture::load(subject.path, side)?
         } else if picture::is_drawing(&end) {
             picture::load_drawing(subject.path, side)?
-        } else if self.cache.has_failed(subject) {
+        } else if self.cache.has_failed(subject, self.since()) {
             return None;
         } else {
             let made = self.by_program(subject.path, &end, side, cancel);

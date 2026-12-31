@@ -101,6 +101,7 @@ impl App {
             tab.read(&rules, &shop);
         }
         self.sidebar.look(&self.engines);
+        self.engines.pictures.thumbnails.try_again();
     }
 
     /// The folders that are chosen, `most` at most. For files it is the folder they are in, once,
