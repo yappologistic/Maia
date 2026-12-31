@@ -5,6 +5,7 @@ use maia_ui::{Button, Dialog as Sheet, Kind, icons, mono};
 use rune::{Cx, El, Tx};
 
 use crate::app::App;
+use crate::ask::warns;
 use crate::dialog::Dialog;
 
 /// Lines that are shown of what waits to be pasted.
@@ -67,34 +68,31 @@ impl Dialog for Lines {
         if self.count > SHOWN {
             shown.push("\u{2026}");
         }
-        Sheet::new(look, "paste", format!("Paste {lines}?"))
+        let sheet = Sheet::new(look, "paste", format!("Paste {lines}?"))
             .icon(&icons::TERMINAL)
             .about("Each is taken as if you had typed it and pressed Enter, so a shell runs it at once.")
             .width(520.0)
             .alert()
-            .body([mono(look, shown.join("\n")).wrap_anywhere()])
-            .foot([
-                Button::new(look, "paste/no", "Cancel")
-                    .on_press(|app: &mut App, tx: &mut Tx| {
-                        app.close_dialog();
-                        app.type_in_terminal(tx);
-                    })
-                    .el()
-                    // Enter is what follows a paste by habit, and what has run has run.
-                    .autofocus(),
-                Button::new(look, "paste/yes", "Paste")
-                    .kind(Kind::Main)
-                    .on_press(|app: &mut App, tx: &mut Tx| {
-                        let text = app.dialog_as::<Self>().map(|it| it.text.clone());
-                        app.close_dialog();
-                        app.type_lines(&text.unwrap_or_default(), tx);
-                        app.type_in_terminal(tx);
-                    })
-                    .el(),
-            ])
-            .el(|app: &mut App, tx: &mut Tx| {
+            .body([mono(look, shown.join("\n")).wrap_anywhere()]);
+        let no = Button::new(look, "paste/no", "Cancel")
+            .on_press(|app: &mut App, tx: &mut Tx| {
                 app.close_dialog();
                 app.type_in_terminal(tx);
             })
+            .el();
+        let yes = Button::new(look, "paste/yes", "Paste")
+            .kind(Kind::Main)
+            .on_press(|app: &mut App, tx: &mut Tx| {
+                let text = app.dialog_as::<Self>().map(|it| it.text.clone());
+                app.close_dialog();
+                app.type_lines(&text.unwrap_or_default(), tx);
+                app.type_in_terminal(tx);
+            })
+            .el();
+        // Enter is what follows a paste by habit, and what has run has run.
+        warns(look, sheet, no, [yes]).el(|app: &mut App, tx: &mut Tx| {
+            app.close_dialog();
+            app.type_in_terminal(tx);
+        })
     }
 }

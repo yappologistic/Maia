@@ -38,6 +38,11 @@ pub const ALL: &[Scene] = &[
     ("files-password", password),
     ("files-compress", compress),
     ("files-ask", ask),
+    ("files-delete", delete),
+    ("files-delete-dark", |app| {
+        app.desktop_is(true);
+        delete(app);
+    }),
     ("files-print", print),
     ("files-phone", phone),
     ("files-phone-wrong", phone_wrong),
@@ -323,6 +328,14 @@ pub fn ask(app: &mut App) {
             .answer("Replace", |_, _| {})
             .answer("Keep Both", |_, _| {}),
     );
+}
+
+/// Whether a file is deleted for good.
+fn delete(app: &mut App) {
+    go(app, "Documents");
+    let file = app.tab().path.join("letter.txt");
+    app.ask_delete(vec![file]);
+    app.settle();
 }
 
 /// The folder with a few files in it that scenes share, in front.

@@ -330,7 +330,8 @@ fn saving_asks_before_it_writes_over() {
     assert!(!typed(&stage), "the name of the file that was chosen");
     stage.click("pick/go");
     assert!(stage.shows("is already there") && answer(&stage).is_none());
-    stage.click("replace/no");
+    assert!(stage.is_ringed("replace/no"));
+    stage.press("enter");
     assert!(answer(&stage).is_none());
     stage.click("pick/go");
     stage.window.click("replace/yes");

@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use maia_ui::{Button, Dialog as Sheet, Kind, TextField, style, to_be_replaced, words};
+use maia_base::can;
+use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, hint, style, to_be_replaced, words};
 use rune::{Cx, El, Icon, TextEdit, Tx};
 
 use crate::app::App;
@@ -94,6 +95,40 @@ pub fn meant(button: El, is: bool) -> El {
     if is { button.autofocus() } else { button }
 }
 
+/// `sheet` with the buttons of a question that warns: `no` is the way out and has the keyboard
+/// first. Which button has it is seen from the start, however the question came up: another one
+/// stands out more, and who trusts in that wonders what Return did. When there is one other answer,
+/// the keys that lead to it are named, where Tab leads to buttons.
+pub fn warns<'a>(
+    look: &'a Look,
+    sheet: Sheet<'a>,
+    no: El,
+    answers: impl IntoIterator<Item = El>,
+) -> Sheet<'a> {
+    let answers: Vec<El> = answers.into_iter().collect();
+    let keys = match answers.as_slice() {
+        [one] if can::TAB_TO_BUTTONS => one.label_ref().map(|label| keys_to(look, label)),
+        _ => None,
+    };
+    let buttons = std::iter::once(no.autofocus()).chain(answers);
+    sheet.hint(keys).foot(buttons.map(El::focus_ring_always))
+}
+
+/// How the keyboard gets from the way out to the button `label` beside it, and presses it.
+fn keys_to(look: &Look, label: &str) -> El {
+    // In the manner of Windows that one is before the way out.
+    let there: &[&str] = if look.is_windows() {
+        &["Shift", "Tab"]
+    } else {
+        &["Tab"]
+    };
+    rune::row()
+        .gap(6.0)
+        .a11y_hidden()
+        .child(hint(look, there, "then"))
+        .child(hint(look, &["Enter"], label).shrink().min_w(0.0))
+}
+
 impl Dialog for Ask {
     fn holds_a_job(&self) -> bool {
         self.holds_a_job
@@ -101,6 +136,7 @@ impl Dialog for Ask {
 
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
+        let warns_of_loss = self.kind == Kind::Danger;
         let last = self.answers.len().saturating_sub(1);
         let answers = self.answers.iter().enumerate().map(|(at, (label, deed))| {
             let deed = Rc::clone(deed);
@@ -114,21 +150,24 @@ impl Dialog for Ask {
                     deed(app, tx);
                 })
                 .el();
-            meant(button, at == last && self.kind != Kind::Danger)
+            meant(button, at == last && !warns_of_loss)
         });
         let no = Button::new(look, "ask/no", "Cancel")
             .on_press(App::give_up_dialog)
             .el();
-        let no = meant(no, self.kind == Kind::Danger);
         let listed = (self.paths.len() > 1).then(|| names(look, &self.paths, SEEN));
-        Sheet::new(look, format!("ask#{}", self.number), self.title.clone())
+        let sheet = Sheet::new(look, format!("ask#{}", self.number), self.title.clone())
             .icon(self.icon)
             .about(self.about.clone())
             .width(self.width)
             .alert()
-            .body(listed)
-            .foot(std::iter::once(no).chain(answers))
-            .el(App::give_up_dialog)
+            .body(listed);
+        let sheet = if warns_of_loss {
+            warns(look, sheet, no, answers)
+        } else {
+            sheet.foot(std::iter::once(no).chain(answers))
+        };
+        sheet.el(App::give_up_dialog)
     }
 }
 

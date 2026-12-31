@@ -11,6 +11,7 @@ use maia_ui::{Button, Dialog as Sheet, Kind, icons, line, mono, style, words};
 use rune::{Cx, El, Icon, Tx};
 
 use crate::app::App;
+use crate::ask::warns;
 use crate::dialog::Dialog;
 use crate::git::branches::BranchMenu;
 use crate::git::naming::short;
@@ -49,27 +50,24 @@ fn close(app: &mut App, _: &mut Tx) {
 impl Dialog for Confirm {
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
-        Sheet::new(look, "confirm", self.question.clone())
+        let sheet = Sheet::new(look, "confirm", self.question.clone())
             .icon(self.icon)
             .about(self.about.clone())
             .width(440.0)
-            .alert()
-            .foot([
-                cancel(app, "confirm").autofocus(),
-                Button::new(look, "confirm/yes", self.label)
-                    .kind(Kind::Danger)
-                    .on_press(|app: &mut App, _: &mut Tx| {
-                        let Some(it) = app.dialog_as::<Self>() else {
-                            return;
-                        };
-                        let (repository, op) = (it.repository.clone(), it.op.clone());
-                        let title = it.title.clone();
-                        app.close_dialog();
-                        app.change_repository(&repository, op, title);
-                    })
-                    .el(),
-            ])
-            .el(close)
+            .alert();
+        let yes = Button::new(look, "confirm/yes", self.label)
+            .kind(Kind::Danger)
+            .on_press(|app: &mut App, _: &mut Tx| {
+                let Some(it) = app.dialog_as::<Self>() else {
+                    return;
+                };
+                let (repository, op) = (it.repository.clone(), it.op.clone());
+                let title = it.title.clone();
+                app.close_dialog();
+                app.change_repository(&repository, op, title);
+            })
+            .el();
+        warns(look, sheet, cancel(app, "confirm"), [yes]).el(close)
     }
 }
 
@@ -220,7 +218,7 @@ impl Dialog for Refusal {
                 .on_press(move |app: &mut App, _: &mut Tx| app.go_on_with(op.clone()))
                 .el()
         });
-        Sheet::new(look, "refusal", title)
+        let sheet = Sheet::new(look, "refusal", title)
             .icon(if programs.is_empty() {
                 &icons::GIT_BRANCH
             } else {
@@ -235,10 +233,9 @@ impl Dialog for Refusal {
                     .take(MOST_NAMED)
                     .map(|one| program(app, self.0.repository.root(), one))
                     .chain(more),
-            )
-            // It comes when git has answered, maybe while something else is typed.
-            .foot(std::iter::once(cancel(app, "refusal").autofocus()).chain(buttons))
-            .el(close)
+            );
+        // It comes when git has answered, maybe while something else is typed.
+        warns(look, sheet, cancel(app, "refusal"), buttons).el(close)
     }
 }
 

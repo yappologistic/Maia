@@ -17,6 +17,7 @@ use maia_ui::{Button, Dialog as Sheet, Kind};
 use rune::{Cx, El, TextEdit, Tx};
 
 use crate::app::App;
+use crate::ask::warns;
 use crate::dialog::Dialog;
 use crate::engines::Surroundings;
 use crate::finder::How;
@@ -407,26 +408,23 @@ struct Replace {
 impl Dialog for Replace {
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
-        Sheet::new(look, "replace", self.message.clone())
+        let sheet = Sheet::new(look, "replace", self.message.clone())
             .about("Replacing overwrites what is in it.")
             .width(420.0)
-            .alert()
-            .foot([
-                Button::new(look, "replace/no", "Cancel")
-                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el()
-                    .autofocus(),
-                Button::new(look, "replace/yes", "Replace")
-                    .kind(Kind::Danger)
-                    .on_press(|app: &mut App, tx: &mut Tx| {
-                        let answer = app.dialog_as::<Self>().and_then(|it| it.answer.take());
-                        app.close_dialog();
-                        if let Some((answer, folder)) = answer {
-                            app.pick_step(Step::Close(answer, Some(folder)), tx);
-                        }
-                    })
-                    .el(),
-            ])
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .alert();
+        let no = Button::new(look, "replace/no", "Cancel")
+            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el();
+        let yes = Button::new(look, "replace/yes", "Replace")
+            .kind(Kind::Danger)
+            .on_press(|app: &mut App, tx: &mut Tx| {
+                let answer = app.dialog_as::<Self>().and_then(|it| it.answer.take());
+                app.close_dialog();
+                if let Some((answer, folder)) = answer {
+                    app.pick_step(Step::Close(answer, Some(folder)), tx);
+                }
+            })
+            .el();
+        warns(look, sheet, no, [yes]).el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 }

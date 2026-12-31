@@ -90,6 +90,14 @@ impl Dialog for Question {
             meant(button("edit/no", no, Kind::Quiet, false), !leaves && !loses),
             meant(button("edit/yes", yes, kind, true), leaves),
         ]);
+        // Where Return is not the button that stands out, it is seen which one it is.
+        let foot = foot.map(|button| {
+            if leaves {
+                button
+            } else {
+                button.focus_ring_always()
+            }
+        });
         Sheet::new(look, "edit", title)
             .icon(&icons::PENCIL)
             .about(about)

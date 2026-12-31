@@ -17,6 +17,7 @@ use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use crate::app::App;
 use crate::engines::Surroundings;
 
+mod asks;
 mod astray;
 mod bars;
 mod chrome;
@@ -500,6 +501,20 @@ impl Stage {
             !el.exiting && el.key.as_ref().is_some_and(is_it)
         });
         el.unwrap_or_else(|| panic!("no {key}")).rect
+    }
+
+    /// Whether the ring of what has the keyboard is drawn around this.
+    pub fn is_ringed(&self, key: &str) -> bool {
+        // What is drawn is as large as on the screen.
+        let zoom = self.window.state.zoom();
+        let [x, y, w, h] = self.rect(key).map(|points| points * zoom);
+        let mut drawn = self.window.instances().iter();
+        drawn.any(|it| {
+            let [left, top, wide, high] = it.rect;
+            let beside = [x - left, y - top, left + wide - x - w, top + high - y - h];
+            let is_around = beside.iter().all(|room| (1.0..5.0).contains(room));
+            is_around && it.fill[3] < 0.01 && it.border[3] > 0.5
+        })
     }
 
     /// Where the element `key` is, in the window.
