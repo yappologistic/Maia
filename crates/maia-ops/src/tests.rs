@@ -22,7 +22,7 @@ use crate::fixture::{Fixture, over, set_mode};
 use crate::place::folded;
 use crate::undo::{Record, Stack};
 use crate::{
-    Answer, Conflict, Engine, Job, Outcome, Phase, Task, Transfer, Trash, archive, compare,
+    Answer, Conflict, Engine, Job, Outcome, Phase, Task, Transfer, Trash, archive, compare, trash,
 };
 
 /// What one thing in a tree is.
@@ -215,7 +215,9 @@ impl World {
             // With others beside it, what is in what would only be known by asking the disk.
             *one = Self::by_a_link(std::mem::take(one), &tree, dice);
         }
-        if some.iter().any(|one| into.starts_with(one)) {
+        let mut on_the_way = into.ancestors().map(trash::real);
+        let is_on_the_way = |link: PathBuf| some.iter().any(|one| trash::real(one) == link);
+        if some.iter().any(|one| into.starts_with(one)) || on_the_way.any(is_on_the_way) {
             // The way there would go along with what is moved.
             into = real;
         }
@@ -330,7 +332,8 @@ impl World {
             std::thread::sleep(Duration::from_micros(dice.below(900) as u64));
             job.cancel();
         }
-        let outcome = finished(&job, dice);
+        finish(std::slice::from_ref(&job), dice);
+        let outcome = over(&job);
         let problems = outcome.problems.iter().map(|it| format!("    {it}"));
         self.said.extend(problems);
         outcome
@@ -389,17 +392,20 @@ impl Drop for World {
     }
 }
 
-fn finished(job: &Job, dice: &mut Dice) -> Outcome {
-    while !job.is_finished() {
-        if let Phase::Asking(_) = job.progress().phase {
-            job.answer(Answer {
-                conflict: conflict(dice),
-                for_all: dice.once_in(3),
-            });
+/// Answers whatever any of `jobs` asks until all are at their end. One that stands in line waits for
+/// the answer to another too.
+fn finish(jobs: &[Job], dice: &mut Dice) {
+    while !jobs.iter().all(Job::is_finished) {
+        for job in jobs {
+            if let Phase::Asking(_) = job.progress().phase {
+                job.answer(Answer {
+                    conflict: conflict(dice),
+                    for_all: dice.once_in(3),
+                });
+            }
         }
         std::thread::sleep(Duration::from_micros(50));
     }
-    over(job)
 }
 
 /// Names of which many meet, and some that are odd.
@@ -634,8 +640,9 @@ fn nothing_is_lost_whoever_else_is_at_work() {
             if let Some(first) = jobs.first().filter(|_| dice.once_in(5)) {
                 first.cancel();
             }
+            finish(&jobs, dice);
             for job in &jobs {
-                let outcome = finished(job, dice);
+                let outcome = over(job);
                 let problems = outcome.problems.iter().map(|it| format!("    {it}"));
                 world.said.extend(problems);
                 if let Some(record) = outcome.record {
