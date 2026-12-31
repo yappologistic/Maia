@@ -7,6 +7,7 @@ use rune::{El, Key, KeyEvent, Tx};
 
 use crate::app::App;
 use crate::dialog::News;
+use crate::find::rows;
 use crate::finder::{self, Finder, Finds, How, Row, Shown};
 use crate::keys;
 use crate::place;
@@ -197,9 +198,7 @@ impl Finds for Marks {
             // Letters are not all as wide.
             rune::row().w(24.0).child(key_caps(look, &[letter])),
             line(name, style::TEXT, ink).shrink(),
-            line(more, style::META, inks.more)
-                .truncate_head()
-                .shrink_by(4.0),
+            rows::behind_name(line(more, style::META, inks.more).truncate_head()),
             rune::spacer(),
             forget,
         ];
