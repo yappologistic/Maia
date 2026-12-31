@@ -23,7 +23,9 @@ pub fn pointed(app: &mut App, button: PointerButton, at: PointerEvent, tx: &mut 
     app.input.pointed = Some(point);
     if button == PointerButton::Primary {
         let interval = tx.double_click_interval();
-        app.input.clicks.down((tx.clock(), point), interval);
+        app.input
+            .clicks
+            .down((tx.clock(), point), interval, at.touch());
     } else {
         app.input.clicks = Clicks::default();
     }

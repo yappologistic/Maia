@@ -30,8 +30,10 @@ pub struct Down {
     path: PathBuf,
 }
 
-/// How far apart two clicks can be that are one thing, in points.
+/// How far apart two clicks can be that are one thing, in points, across and down.
 const SLIP: f32 = 4.0;
+/// The same for a finger, as the bird flies. Both are what Rune goes by.
+const FINGER_SLIP: f32 = 40.0;
 
 /// Which clicks on items belong together. Rune counts those on one element, but the first of two can
 /// open a folder or bring another list, and then the second is on another element.
@@ -67,8 +69,9 @@ enum Count {
 }
 
 impl Clicks {
-    /// The button goes down `at` a time and place. Two are one thing within `interval` seconds.
-    pub fn down(&mut self, at: (f64, [f32; 2]), interval: f64) {
+    /// The button, or a finger, goes down `at` a time and place. Two are one thing within `interval`
+    /// seconds.
+    pub fn down(&mut self, at: (f64, [f32; 2]), interval: f64, finger: bool) {
         // More than one part of the window can tell of the same.
         if self.down == Some(at) {
             return;
@@ -77,13 +80,27 @@ impl Clicks {
         let first = self.first.take();
         self.before = first.filter(|first| {
             let (then, [was_x, was_y]) = first.at;
-            now - then <= interval && (x - was_x).hypot(y - was_y) <= SLIP
+            let (across, down) = ((x - was_x).abs(), (y - was_y).abs());
+            let is_near = if finger {
+                across.hypot(down) <= FINGER_SLIP
+            } else {
+                across <= SLIP && down <= SLIP
+            };
+            now - then <= interval && is_near
         });
         (self.down, self.is_spent) = (Some(at), false);
     }
 
+    /// Whether the click that is made now is the second of two, the first of which opened something.
+    pub fn is_spent(&mut self) -> bool {
+        if self.before.as_ref().is_some_and(|before| before.opened) {
+            (self.down, self.before, self.is_spent) = (None, None, true);
+        }
+        self.is_spent
+    }
+
     /// The button came up on the item at `path`, which one click `opens`. `None` when nobody told
-    /// that it went down, as of a finger.
+    /// that it went down.
     fn count(&mut self, path: &Path, opens: bool) -> Option<Count> {
         self.is_spent = false;
         let at = self.down.take()?;
@@ -234,7 +251,7 @@ impl App {
         let mods = tx.mods();
         if !mods.shift
             && !mods.cmd
-            && !self.input.clicks.is_spent
+            && !self.input.clicks.is_spent()
             && let Some(id) = self.still(panel, id)
             && !self.opens_with_one(panel, id)
         {
@@ -343,5 +360,39 @@ impl App {
                 && tab
                     .path_of(id)
                     .is_some_and(|path| self.underway.cut.contains(&path))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the second of two clicks, `apart` from the first, does nothing when that opened
+    /// something.
+    fn is_one_thing(apart: [f32; 2], after: f64, finger: bool) -> bool {
+        let mut clicks = Clicks::default();
+        clicks.down((1.0, [50.0, 50.0]), 0.5, finger);
+        assert!(matches!(
+            clicks.count(Path::new("/a"), true),
+            Some(Count::First)
+        ));
+        let place = [50.0 + apart[0], 50.0 + apart[1]];
+        clicks.down((1.0 + after, place), 0.5, finger);
+        clicks.is_spent()
+    }
+
+    #[test]
+    fn a_finger_comes_down_further_off_than_the_mouse() {
+        for (apart, by_mouse, by_finger) in [
+            ([0.0, 0.0], true, true),
+            ([4.0, 4.0], true, true),
+            ([5.0, 0.0], false, true),
+            ([30.0, 20.0], false, true),
+            ([0.0, 41.0], false, false),
+        ] {
+            assert_eq!(is_one_thing(apart, 0.3, false), by_mouse, "{apart:?}");
+            assert_eq!(is_one_thing(apart, 0.3, true), by_finger, "{apart:?}");
+            assert!(!is_one_thing(apart, 0.6, true), "{apart:?}");
+        }
     }
 }

@@ -144,17 +144,27 @@ fn the_second_of_two_clicks_does_nothing_in_the_folder_that_the_first_opened() {
     // Quick ones, and slow ones of which the second is held down for longer.
     for second in [[0.15, 0.2], [0.42, 0.62]] {
         for way in [(true, true), (true, false)] {
-            let mut stage = begun(way);
-            stage.go("many");
-            let folder = stage.item("in");
-            let at = stage.at(&folder);
-            let mut hand = Hand { stage, now: 0.0 };
-            hand.press(at, [0.0, 0.05]);
-            hand.press(at, second);
-            let mut stage = hand.stage;
-            stage.rest();
-            assert_eq!(here(&mut stage), "in", "{second:?} {way:?}");
-            assert_eq!(stage.chosen(), ["a"], "it was under the hand");
+            for view in [Command::ViewDetails, Command::ViewColumns] {
+                let mut stage = begun(way);
+                stage.run(view);
+                stage.go("many");
+                let folder = stage.item("in");
+                let at = stage.at(&folder);
+                let mut hand = Hand { stage, now: 0.0 };
+                hand.press(at, [0.0, 0.05]);
+                hand.press(at, second);
+                let mut stage = hand.stage;
+                stage.rest();
+                let what = format!("{view:?} {second:?} {way:?}");
+                assert_eq!(here(&mut stage), "in", "{what}");
+                // What came under the hand is chosen, and with columns that is beside the list.
+                let under: &[&str] = if view == Command::ViewColumns {
+                    &[]
+                } else {
+                    &["a"]
+                };
+                assert_eq!(stage.chosen(), under, "{what}");
+            }
         }
     }
 }

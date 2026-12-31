@@ -337,12 +337,15 @@ fn pressed(el: El, panel: Id, path: &Path, folder: bool) -> El {
     );
     let el = el
         .on_press(move |app: &mut App, tx: &mut Tx| app.side_pressed(panel, &press, folder, tx))
-        .on_double_press(
-            move |app: &mut App, tx: &mut Tx| match app.choose_beside(panel, &again) {
+        .on_double_press(move |app: &mut App, tx: &mut Tx| {
+            if app.input.clicks.is_spent() {
+                return;
+            }
+            match app.choose_beside(panel, &again) {
                 Some(id) => app.item_opened(panel, id, tx),
                 None => app.open_ahead(panel, &again, folder),
-            },
-        )
+            }
+        })
         .on_middle_press(move |app: &mut App, _: &mut Tx| {
             if folder {
                 app.open_aside(panel, aside.clone());
@@ -376,6 +379,10 @@ impl App {
     fn side_pressed(&mut self, panel: Id, path: &Path, folder: bool, tx: &mut Tx) {
         tx.blur();
         self.input.down = None;
+        // The first of two went into a folder, and that stands beside its list now.
+        if tx.press_clicks() > 0 && self.input.clicks.is_spent() {
+            return;
+        }
         if let Some(id) = self.choose_beside(panel, path) {
             self.item_pressed(panel, id, tx);
         } else if self.is_second_ahead(path) && tx.press_clicks() == 1 {
