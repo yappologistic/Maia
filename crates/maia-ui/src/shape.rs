@@ -444,10 +444,18 @@ mod tests {
     fn a_field_on_the_window_lets_through_what_the_window_does() {
         for id in [maia_theme::OF_WINDOWS.0, maia_theme::OF_WINDOWS.1] {
             let theme = maia_theme::by_id(id);
-            let solid = Look::new(theme.colors());
-            assert!(solid.field_on_window().a > 0.99, "{id}");
-            let clear = Look::new(theme.over(maia_theme::Behind::Material, 0.0));
-            assert!(clear.field_on_window().a < 0.99, "{id}");
+            let field = |style: Style, colors: maia_theme::Colors| {
+                let look = Look {
+                    style,
+                    ..Look::new(colors)
+                };
+                look.field_on_window()
+            };
+            let clear = || theme.over(maia_theme::Behind::Material, 0.0);
+            assert!(field(Style::Windows, theme.colors()).a > 0.99, "{id}");
+            assert!(field(Style::Windows, clear()).a < 0.99, "{id}");
+            // Maia's own style has the ground there that its fields have everywhere.
+            assert_eq!(field(Style::default(), clear()), clear().field, "{id}");
         }
     }
 }
