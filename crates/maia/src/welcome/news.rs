@@ -141,7 +141,7 @@ pub static VERSIONS: [Version; 8] = [
             First {
                 on: On::All,
                 name: "You see that Enter is Cancel",
-                about: "Where something would be lost for good, Enter deletes nothing. The button it presses has a ring around it now.",
+                about: "In most questions about deleting for good or replacing, Cancel has a ring now. In Clean Build Folders and Free Up Space, Enter still deletes.",
                 picture: Picture::Sign(&icons::SHIELD),
                 go: None,
             },
@@ -179,7 +179,7 @@ pub static VERSIONS: [Version; 8] = [
                     ),
                     line(
                         &icons::SHIELD,
-                        "A second click or key press no longer answers a question that has only just come up",
+                        "A second click or key press no longer answers the question of a job that has only just come up",
                     ),
                     line(
                         &icons::PENCIL,
@@ -393,7 +393,7 @@ pub static VERSIONS: [Version; 8] = [
                     .go(Go::Run(Command::Palette)),
                     line(
                         &icons::SHIELD,
-                        "Enter in a question does what is meant, but never what cannot be made good again",
+                        "Enter in a question does what is meant, and in most that warn it is Cancel",
                     ),
                 ],
             },
