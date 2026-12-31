@@ -43,9 +43,17 @@ pub(crate) fn file(order: &Order<'_>) -> io::Result<Option<u64>> {
         Ok(())
     })?;
     let moved = order.purpose == Purpose::Move;
-    let finished = to
-        .folder
-        .finish_file(to.name, (source, about), moved, order.settle);
+    let is_all = if counted < about.size {
+        // It is told of each step, and not in so many words that the last one was the end.
+        let there = to.folder.size(to.name);
+        there.and_then(|(there, _)| order.is_all(there))
+    } else {
+        Ok(())
+    };
+    let finished = is_all.and_then(|()| {
+        to.folder
+            .finish_file(to.name, (source, about), moved, order.settle)
+    });
     if let Err(error) = finished {
         // A file that may never reach the disk looks like one that did.
         let _ = to.folder.remove_file(to.name);

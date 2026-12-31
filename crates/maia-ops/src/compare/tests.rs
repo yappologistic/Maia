@@ -178,6 +178,23 @@ fn what_may_not_be_read_is_not_taken_for_empty() {
     assert_eq!(plan.copy.len(), 1);
 }
 
+#[test]
+fn what_a_system_keeps_at_the_top_of_a_disk_is_no_part_of_a_sync() {
+    let f = Fixture::new("disk-tops");
+    f.write("stick/$RECYCLE.BIN/S-1/gone.txt", "gone");
+    f.write("stick/.Trash-1000/files/gone.txt", "gone");
+    f.write("stick/a.txt", "a");
+    // Lower down it is anybody's.
+    f.write("stick/copy/.Trash-1000/b.txt", "b");
+    f.folder("here");
+    let (here, stick) = (f.path("here"), f.path("stick"));
+    let taken = plan(&stick, &here, &Cancel::new()).unwrap();
+    let names = ["a.txt", "copy"];
+    assert_eq!(taken.copy, names.map(|at| (stick.join(at), here.join(at))));
+    let mirrored = plan(&here, &stick, &Cancel::new()).unwrap();
+    assert_eq!(mirrored.extra, names.map(|at| stick.join(at)));
+}
+
 /// As between the disk of a Mac and an older one for its copies, which writes each accent as a sign
 /// of its own. Taken for two names, everything with one would be copied and thrown away each time.
 #[test]

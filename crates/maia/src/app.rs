@@ -233,8 +233,12 @@ impl App {
         }
         let id = self.panels.active();
         if places.is_empty() {
-            let home = self.engines.around.folders.home.clone();
-            return self.go(id, Moment::new(home));
+            let to = match &self.settings.startup {
+                Startup::Computer => place::COMPUTER.into(),
+                Startup::Custom(path) => path.clone(),
+                _ => self.engines.around.folders.home.clone(),
+            };
+            return self.go(id, Moment::new(to));
         }
         self.open_places(id, places);
     }

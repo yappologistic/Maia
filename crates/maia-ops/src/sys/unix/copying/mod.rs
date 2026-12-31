@@ -42,14 +42,9 @@ fn fill(order: &Order<'_>, target: &File, shared: bool) -> io::Result<Option<u64
         None
     } else {
         let mut hash = order.keys.map(BuildHasher::build_hasher);
-        content::copy(
-            source,
-            target,
-            about,
-            order.ways,
-            order.state,
-            hash.as_mut(),
-        )?;
+        let hashing = hash.as_mut();
+        let reached = content::copy(source, target, about, order.ways, order.state, hashing)?;
+        order.is_all(reached)?;
         hash.map(|hash| hash.finish())
     };
     // First of all, while the new file is still open to us alone.

@@ -1,10 +1,11 @@
 //! Options that are more than a value: the theme, the desktop, updates, the file of the settings.
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 
 use maia_base::can;
 use maia_config::Command;
-use maia_config::settings::{NewTabShows, Startup};
+use maia_config::settings::{NewTabShows, Settings, Startup};
 use maia_desktop::join::Standing;
 use maia_desktop::update::State;
 use maia_ui::{Button, Select, dot, line, spinner, style, switch};
@@ -302,36 +303,52 @@ fn next_step(state: &State, replaces: bool) -> (Cow<'static, str>, bool) {
     }
 }
 
+/// What the last way of a list says: it asks for a folder.
+const A_FOLDER: &str = "A folder…";
+
+/// Asks for the folder that `title` is about, and keeps it with `set`.
+fn ask_folder(app: &mut App, title: &'static str, set: fn(&mut Settings, PathBuf)) {
+    app.pick_folder_over(Pick {
+        title: title.into(),
+        yes: "Take this",
+        refuses: std::sync::Arc::new(|_| None),
+        then: Box::new(move |app, path, _| {
+            set(&mut app.settings, path);
+            app.keep_settings();
+        }),
+    });
+}
+
 fn startup(it: &Options, app: &App, at: usize) -> El {
-    let ways: Vec<Startup> = [Startup::LastSession, Startup::Home]
-        .into_iter()
-        .chain(app.saved.layouts.keys().cloned().map(Startup::Layout))
-        .collect();
     let now = &app.settings.startup;
+    let mut ways = vec![Startup::LastSession, Startup::Home, Startup::Computer];
+    if matches!(now, Startup::Custom(_)) {
+        ways.push(now.clone());
+    }
+    ways.extend(app.saved.layouts.keys().cloned().map(Startup::Layout));
     let names = ways.iter().map(|way| match way {
         Startup::LastSession => "What the last one did".to_owned(),
         Startup::Home => "The home folder".to_owned(),
+        Startup::Computer => "The drives".to_owned(),
+        Startup::Custom(path) => place::name(path),
         Startup::Layout(name) => format!("Layout: {name}"),
     });
-    let names: Vec<String> = names.collect();
+    let names: Vec<String> = names.chain([A_FOLDER.to_owned()]).collect();
     let place = ways.iter().position(|way| way == now);
+    let title = "A first window shows";
     let set = move |app: &mut App, to: usize, _: &mut Tx| {
-        if let Some(way) = ways.get(to) {
-            app.settings.startup = way.clone();
-            app.keep_settings();
-        }
+        let Some(way) = ways.get(to) else {
+            return ask_folder(app, title, |settings, path| {
+                settings.startup = Startup::Custom(path);
+            });
+        };
+        app.settings.startup = way.clone();
+        app.keep_settings();
     };
-    // With no layout there are two ways, but their names are long.
-    Select::new(
-        &app.look,
-        control_of(at),
-        "A first window shows",
-        names,
-        place,
-    )
-    .open(it.open == Some(at))
-    .width(190.0)
-    .el(shows(at), set)
+    Select::new(&app.look, control_of(at), title, names, place)
+        .open(it.open == Some(at))
+        .width(190.0)
+        .el(shows(at), set)
 }
 
 fn new_tab(it: &Options, app: &App, at: usize) -> El {
@@ -350,25 +367,19 @@ fn new_tab(it: &Options, app: &App, at: usize) -> El {
         NewTabShows::Computer => "The drives".to_owned(),
         NewTabShows::Custom(path) => place::name(path),
     });
-    let names: Vec<String> = names.chain(["A folder…".to_owned()]).collect();
+    let names: Vec<String> = names.chain([A_FOLDER.to_owned()]).collect();
     let place = ways.iter().position(|way| *way == now);
+    let title = "A new tab shows";
     let set = move |app: &mut App, to: usize, _: &mut Tx| {
-        if let Some(way) = ways.get(to) {
-            app.settings.new_tab = way.clone();
-            app.keep_settings();
-            return;
-        }
-        app.pick_folder_over(Pick {
-            title: "A new tab shows".into(),
-            yes: "Take this",
-            refuses: std::sync::Arc::new(|_| None),
-            then: Box::new(|app, path, _| {
-                app.settings.new_tab = NewTabShows::Custom(path);
-                app.keep_settings();
-            }),
-        });
+        let Some(way) = ways.get(to) else {
+            return ask_folder(app, title, |settings, path| {
+                settings.new_tab = NewTabShows::Custom(path);
+            });
+        };
+        app.settings.new_tab = way.clone();
+        app.keep_settings();
     };
-    Select::new(&app.look, control_of(at), "A new tab shows", names, place)
+    Select::new(&app.look, control_of(at), title, names, place)
         .open(it.open == Some(at))
         .width(190.0)
         .el(shows(at), set)

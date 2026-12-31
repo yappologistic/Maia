@@ -205,6 +205,7 @@ impl Stack {
         let change = Arc::new(Change {
             label: entry.change.label.clone(),
             kind,
+            left: entry.change.left.clone(),
         });
         let rest = Entry {
             id: fresh_id(),
@@ -239,8 +240,11 @@ impl Stack {
         self.gone.push(entry.id);
         self.untried = None;
         self.generation += 1;
+        let mut change = Change::clone(&entry.change);
+        // Of two for one file the last counts: they may have been turned once more since.
+        change.left.extend(entry.made.iter().cloned());
         let undoing = Undoing {
-            change: Change::clone(&entry.change),
+            change,
             at: entry.at,
             again,
         };

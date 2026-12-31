@@ -14,7 +14,7 @@ use maia_base::work::start;
 use rustix::io::Errno;
 use rustix::mount::{MountFlags, mount};
 
-use crate::fixture::REFUSED;
+use crate::fixture::{BROKEN_OFF, NO_HOLE, REFUSED};
 use crate::place::folded;
 
 const FOLDER: u32 = 0o040_000;
@@ -133,10 +133,11 @@ impl Nodes {
         let node = self.node(id);
         let size = node.bytes.len() as u64;
         let (written, changed) = (node.written, node.changed);
+        let is_hole = node.bytes.starts_with(NO_HOLE.as_bytes());
         let wide = [
             id,
             size,
-            size.div_ceil(512),
+            if is_hole { 0 } else { size.div_ceil(512) },
             written.0,
             written.0,
             changed.0,
@@ -256,7 +257,12 @@ impl Nodes {
             15 => {
                 let (at, size) = (number(body, 8, 8) as usize, number(body, 16, 4) as usize);
                 let bytes = &self.node(id).bytes;
-                let end = bytes.len().min(at + size);
+                let there = if bytes.starts_with(BROKEN_OFF.as_bytes()) {
+                    bytes.len().min(4096)
+                } else {
+                    bytes.len()
+                };
+                let end = there.min(at + size);
                 bytes[at.min(end)..end].to_vec()
             }
             16 => {
@@ -297,6 +303,8 @@ impl Nodes {
                 };
                 [self.entry(made), open].concat()
             }
+            // Where there is something: nowhere.
+            46 if self.node(id).bytes.starts_with(NO_HOLE.as_bytes()) => return Err(Errno::NXIO),
             _ => return Err(Errno::NOSYS),
         })
     }

@@ -16,13 +16,13 @@ use crate::copy::tests::{
 };
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
-use crate::fixture::{Disk, Fixture, REFUSED, read, tree, until, write};
+use crate::fixture::{BROKEN_OFF, Disk, Fixture, NO_HOLE, REFUSED, read, tree, until, write};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
 use crate::trash::tests::FULL;
-use crate::undo::{Kind, Record};
+use crate::undo::{Change, Kind, Record, Undoing};
 
 fn copying(f: &Fixture, names: &[&str], into: &str) -> Transfer {
     let sources = names.iter().map(|name| f.path(name)).collect();
@@ -323,7 +323,12 @@ fn a_merge_replaces_only_after_everything_is_copied() {
     let outcome = f.done(Task::Move(transfer), &mut stack);
     assert_eq!(tree(&into), expected);
     assert!(!f.path("from/dst").exists());
-    assert!(matches!(kind(&outcome), Kind::MovedOver(..)));
+    let Kind::Merged(_, replaced, emptied) = kind(&outcome) else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(replaced.len(), 3);
+    let emptied: Vec<_> = emptied.iter().map(|(path, _)| path).collect();
+    assert!(emptied.contains(&&f.path("from/dst")), "{emptied:?}");
     assert!(f.undo(&mut stack).is_ok());
     assert_eq!(f.tree(), before);
 }
@@ -1312,4 +1317,102 @@ fn what_a_disk_that_is_a_program_did_not_keep_stays_where_it_was() {
         assert!(!disk.join("full.txt").exists());
         assert_eq!(read(&disk.join("good.txt")), "good");
     }
+}
+
+#[test]
+fn what_is_named_twice_goes_once() {
+    let f = Fixture::new("twice");
+    let mut places = vec![f.folder("to")];
+    places.extend(f.other_disk().cloned());
+    for to in places {
+        let path = f.write("a.txt", "a");
+        let twice = Transfer::new(vec![path.clone(), path], &to);
+        let outcome = f.run(Task::Move(twice));
+        assert!(outcome.is_ok(), "{}", texts(&outcome));
+        assert_eq!(tree(&to), ["a.txt: a"]);
+    }
+}
+
+/// A disk about to die, or a server that is gone, can say so by an end that comes too early.
+#[test]
+fn a_file_that_ends_before_its_length_is_no_copy_and_stays() {
+    let Some((f, disk)) = Fixture::caseless("broken-off") else {
+        return;
+    };
+    // One that is read at once, and one that the kernel copies.
+    for times in [2_000, 40_000] {
+        let text = BROKEN_OFF.repeat(times);
+        let from = disk.join("film");
+        fs::write(&from, &text).unwrap();
+        for (task, check) in [
+            (Task::Copy as Way, false),
+            (Task::Copy, true),
+            (Task::Move, false),
+        ] {
+            let transfer = Transfer::new(vec![from.clone()], f.root());
+            let outcome = f.engine.start(task(transfer), check).wait();
+            assert_eq!(outcome.problems.len(), 1, "{}", texts(&outcome));
+            assert_eq!(f.tree(), [""; 0]);
+            assert_eq!(fs::metadata(&from).unwrap().len(), text.len() as u64);
+        }
+    }
+}
+
+/// The copy and what it is held against must not both rest on what the disk says of holes.
+#[test]
+fn a_check_does_not_believe_in_holes() {
+    let Some((f, disk)) = Fixture::caseless("no-hole") else {
+        return;
+    };
+    let text = NO_HOLE.repeat(40_000);
+    fs::write(disk.join("film"), &text).unwrap();
+    let transfer = Transfer::new(vec![disk.join("film")], f.root());
+    let outcome = f.engine.start(Task::Copy(transfer), true).wait();
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert!(f.read("film") == text, "it has zeros in it");
+}
+
+#[test]
+fn a_folder_does_not_go_into_itself_under_another_spelling() {
+    let Some((f, disk)) = Fixture::caseless("itself-alike") else {
+        return;
+    };
+    write(&disk.join("Box/in/a"), "a");
+    let before = tree(&disk);
+    for task in [Task::Copy, Task::Move] {
+        let outcome = f.run(task(Transfer::new(
+            vec![disk.join("Box")],
+            disk.join("box/in"),
+        )));
+        assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+        assert_eq!(tree(&disk), before);
+    }
+}
+
+#[test]
+fn what_goes_where_something_left_for_another_disk_does_not_meet_it_under_another_spelling() {
+    let Some((f, disk)) = Fixture::caseless("way-alike") else {
+        return;
+    };
+    write(&disk.join("Note"), "first");
+    write(&f.path("note"), "second");
+    let pairs = vec![
+        (disk.join("Note"), f.path("gone")),
+        (f.path("note"), disk.join("note")),
+    ];
+    let change = Change {
+        label: "Move 2 items".into(),
+        kind: Kind::Move(pairs),
+        left: Vec::new(),
+    };
+    let outcome = f.run(Task::Undo(Undoing {
+        change,
+        at: SystemTime::now(),
+        again: true,
+    }));
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert_eq!(
+        (f.read("gone"), read(&disk.join("note"))),
+        ("first".into(), "second".into())
+    );
 }

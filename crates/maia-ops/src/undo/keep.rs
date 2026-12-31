@@ -61,6 +61,9 @@ struct Line {
     /// Left out where it says nothing, and not known to every version.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     made: Made,
+    /// Likewise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Made,
 }
 
 type Lists = (VecDeque<Entry>, VecDeque<Entry>);
@@ -302,7 +305,7 @@ fn encode(undo: &VecDeque<Entry>, redo: &VecDeque<Entry>, gone: Vec<u64>) -> Vec
         let mut lines = Vec::new();
         for entry in entries.iter().rev().take(MOST) {
             let (change, at) = (&entry.change, time::seconds(entry.at));
-            let Some(left) = room.checked_sub(change.kind.paths()) else {
+            let Some(left) = room.checked_sub(change.kind.paths() + change.left.len()) else {
                 break;
             };
             if at < oldest {
@@ -315,6 +318,7 @@ fn encode(undo: &VecDeque<Entry>, redo: &VecDeque<Entry>, gone: Vec<u64>) -> Vec
                 label: change.label.clone(),
                 kind: change.kind.clone(),
                 made: entry.made.clone(),
+                left: change.left.clone(),
             };
             lines.extend(serde_json::to_value(line));
         }
@@ -343,6 +347,7 @@ fn entry(value: serde_json::Value) -> Option<Entry> {
     let change = Change {
         label: line.label,
         kind: line.kind,
+        left: line.left,
     };
     // The file has whole seconds, and what the change put in the trash went there within the last
     // of them.
@@ -394,7 +399,13 @@ fn alive(kind: &Kind, undo: bool, trash: &Index) -> bool {
             let mut now = pairs.iter().map(|(from, to)| if undo { to } else { from });
             now.any(here)
         }
-        Kind::Created(paths) | Kind::Copied(paths, _) => made(paths, undo),
+        Kind::Merged(pairs, _, folders) => {
+            let mut now = pairs.iter().map(|(from, to)| if undo { to } else { from });
+            now.any(here) || folders.iter().any(|(path, _)| here(path) != undo)
+        }
+        Kind::Created(paths) | Kind::Copied(paths, _) | Kind::Restored(paths, ..) => {
+            made(paths, undo)
+        }
         Kind::Synced(paths, _, removed) => made(paths, undo) || made(removed, !undo),
         Kind::Trashed(paths) => made(paths, !undo),
         Kind::Replaced(paths) => paths.iter().any(|path| here(path) && trash.has(path)),

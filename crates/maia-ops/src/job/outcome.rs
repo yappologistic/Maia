@@ -10,7 +10,7 @@ use maia_base::{say, the_bin};
 
 use crate::permissions::Permitted;
 use crate::trash::NoTrash;
-use crate::undo::{Made, Record};
+use crate::undo::{Emptied, Made, Record};
 
 /// The problems, and the remarks, kept word for word. Of a folder of a million unreadable files
 /// nobody reads more.
@@ -257,6 +257,8 @@ pub(crate) struct Ledger {
     pub(crate) pairs: Vec<(PathBuf, PathBuf)>,
     /// What those replaced, now in the trash.
     pub(crate) replaced: Vec<PathBuf>,
+    /// Folders whose things all went into another, so that they went too.
+    pub(crate) emptied: Vec<Emptied>,
     /// Folders made for them, outermost first.
     pub(crate) folders: Vec<PathBuf>,
     /// No longer where it was, and not in `pairs`.

@@ -202,6 +202,7 @@ impl Editing {
                     app.changed(Record::New(Change {
                         label: format!("Edit {name}"),
                         kind: Did::Replaced(vec![was]),
+                        left: Vec::new(),
                     }));
                 }
                 // What was typed since is not in the file.

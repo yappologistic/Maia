@@ -380,6 +380,31 @@ fn what_is_restored_goes_back_to_the_trash_with_undo() {
 }
 
 #[test]
+fn a_folder_made_for_what_is_restored_is_not_in_the_way_of_the_real_one() {
+    let f = Fixture::new("made-for-it");
+    f.write("box/a", "a");
+    f.write("box/b", "b");
+    let before = f.tree();
+    let mut stack = Stack::default();
+    f.done(Task::Trash(vec![f.path("box/a")]), &mut stack);
+    f.done(Task::Trash(vec![f.path("box")]), &mut stack);
+    let is_a = |item: &Item| item.original.ends_with("a");
+    let a = f.trash.list().into_iter().filter(is_a).collect();
+    f.done(Task::Restore(a), &mut stack);
+    for _ in 0..3 {
+        assert_eq!(f.tree(), ["box/", "box/a: a"]);
+        assert!(f.undo(&mut stack).is_ok());
+        assert_eq!(f.tree(), [""; 0]);
+        assert!(f.redo(&mut stack).is_ok());
+    }
+    for _ in 0..3 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
 fn of_two_versions_the_one_that_could_not_go_back_is_still_in_the_trash() {
     let f = Fixture::new("versions");
     for text in ["first", "second"] {
@@ -598,4 +623,39 @@ fn a_folder_and_what_is_in_it_are_renamed_at_once() {
         let outcome = f.redo(&mut stack);
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
+}
+
+/// As somebody does who wants another's files to go: the folder makes way for a link while the job
+/// is under way.
+#[test]
+fn what_is_behind_a_folder_that_became_a_link_does_not_go_to_the_trash() {
+    let f = Fixture::new("became-a-link");
+    let first = f.write("here/first.txt", "first");
+    let meant = f.write("box/a.txt", "meant");
+    let stays = f.write("other/a.txt", "of somebody else");
+    let state = State::new(Wake::none());
+    state.pause(true);
+    let engine = f.engine.clone();
+    let job = Job {
+        id: 1,
+        label: Label::new(Verb::Move, "it"),
+        task: Arc::new(Task::Trash(vec![first.clone(), meant])),
+        state: Arc::new(state),
+        outcome: Arc::default(),
+        queue: Arc::default(),
+    };
+    let running = job.clone();
+    start("test", move || engine.run(&running, false)).unwrap();
+    until("it to stand still", || {
+        job.progress().phase == Phase::Paused
+    });
+    fs::rename(f.path("box"), f.path("away")).unwrap();
+    let (other, at) = (f.path("other"), f.path("box"));
+    assert!(maia_testkit::link(&other, &at) || maia_testkit::junction(&other, &at));
+    job.resume();
+    let outcome = over(&job);
+    assert!(stays.exists() && !first.exists());
+    let said = outcome.problems.iter().map(ToString::to_string);
+    let said = said.collect::<String>();
+    assert!(said.contains("leads elsewhere now"), "{said}");
 }

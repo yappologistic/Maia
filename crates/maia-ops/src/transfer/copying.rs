@@ -15,6 +15,7 @@ use crate::job::Work;
 use crate::landing::{self, Old};
 use crate::place::{Place, folded};
 use crate::remove;
+use crate::undo::Emptied;
 
 /// Files up to this size are gathered. A larger one keeps the disk busy by itself.
 const SMALL: u64 = 1 << 20;
@@ -145,6 +146,8 @@ pub(super) struct Landed {
     /// From where to where.
     pub(super) pairs: Vec<(PathBuf, PathBuf)>,
     pub(super) replaced: Vec<PathBuf>,
+    /// The folders that became one with another, and go.
+    pub(super) emptied: Vec<Emptied>,
     /// Everything is where it should be, and nothing was left out.
     pub(super) whole: bool,
 }
@@ -205,12 +208,14 @@ impl Landed {
             }
         }
         self.pairs.extend(copied.made);
+        self.emptied.extend(copied.merged);
     }
 
     pub(super) fn write_down(self, work: &Work<'_>) {
         let mut ledger = lock(&work.state.ledger);
         ledger.pairs.extend(self.pairs);
         ledger.replaced.extend(self.replaced);
+        ledger.emptied.extend(self.emptied);
     }
 
     /// The originals are not to go, or could not: both are there now. The copies are shown, and

@@ -124,6 +124,10 @@ pub enum Startup {
     LastSession,
     /// The home folder.
     Home,
+    /// The drives.
+    Computer,
+    /// A folder.
+    Custom(PathBuf),
     /// A saved layout.
     Layout(String),
 }
@@ -448,6 +452,9 @@ impl Shared for Settings {
     fn writable(mut self) -> Self {
         if matches!(&self.new_tab, NewTabShows::Custom(path) if path.to_str().is_none()) {
             self.new_tab = NewTabShows::default();
+        }
+        if matches!(&self.startup, Startup::Custom(path) if path.to_str().is_none()) {
+            self.startup = Startup::default();
         }
         self
     }
