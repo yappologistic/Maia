@@ -749,3 +749,23 @@ fn folders_that_became_one_come_back_empty_ones_too_and_as_private_as_they_were(
         }
     }
 }
+
+#[test]
+fn what_took_the_place_of_the_folder_it_was_in_goes_back_into_it() {
+    let f = Fixture::new("own-folder");
+    f.write("photos/photos/a.jpg", "a");
+    f.write("photos/notes.txt", "notes");
+    let before = f.tree();
+    let mut out = Transfer::new(vec![f.path("photos/photos")], f.root());
+    out.otherwise = Conflict::Replace;
+    let mut stack = Stack::default();
+    f.done(Task::Move(out), &mut stack);
+    for _ in 0..2 {
+        assert_eq!(f.tree(), ["photos/", "photos/a.jpg: a"]);
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+}

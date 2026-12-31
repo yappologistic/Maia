@@ -15,6 +15,7 @@ use maia_fs::tags;
 
 use super::{Emptied, Kind, Pairs, Undoing};
 use crate::job::{Work, is_folder, throw_away};
+use crate::landing;
 use crate::permissions::{self, Permitted, numbers};
 use crate::place::Place;
 use crate::rename;
@@ -53,18 +54,22 @@ impl Hand<'_> {
             Kind::Rename(pairs) => Kind::Rename(turned(&self.rename(&turned(pairs)))),
             Kind::Move(pairs) => Kind::Move(turned(&self.place(&turned(pairs), &[]).0)),
             Kind::MovedOver(pairs, replaced) => {
-                let back = turned(&self.place(&turned(pairs), &[]).0);
+                let (pairs, mut there) = self.back_inside(pairs, replaced);
+                let back = turned(&self.place(&turned(&pairs), &[]).0);
                 // What was there before comes back, now that its place is free.
-                Kind::MovedOver(back, self.bring_back(replaced))
+                there.extend(self.bring_back(&without(replaced, &there)));
+                Kind::MovedOver(back, there)
             }
             Kind::Merged(pairs, replaced, folders) => {
                 let mut parting = Parting {
                     folders: folders.iter().map(|(path, _)| path.clone()).collect(),
                     made: Vec::new(),
                 };
-                let back = turned(&self.place_in(&turned(pairs), &[], &mut parting).0);
+                let (pairs, mut there) = self.back_inside(pairs, replaced);
+                let back = turned(&self.place_in(&turned(&pairs), &[], &mut parting).0);
                 let parted = self.part(folders, parting);
-                Kind::Merged(back, self.bring_back(replaced), parted)
+                there.extend(self.bring_back(&without(replaced, &there)));
+                Kind::Merged(back, there, parted)
             }
             Kind::Sorted(pairs, folders) => {
                 let back = turned(&self.place(&turned(pairs), &[]).0);
@@ -227,6 +232,38 @@ impl Hand<'_> {
         mover.finish();
         let ledger = lock(&self.work.state.ledger);
         (ledger.pairs.clone(), ledger.replaced.clone())
+    }
+
+    /// Puts back what took the place of the very folder it was in: that has to be there again first.
+    /// Gives back the other pairs, and which folders are there.
+    fn back_inside(&mut self, pairs: &Pairs, replaced: &[PathBuf]) -> (Pairs, Vec<PathBuf>) {
+        let mut there = Vec::new();
+        let mut rest = pairs.clone();
+        rest.retain(|(from, to)| {
+            if !from.starts_with(to) || !replaced.contains(to) || self.work.state.stop() {
+                return true;
+            }
+            match self.one_inside(from, to) {
+                Ok(()) => there.push(to.clone()),
+                Err(error) => self.work.state.problem(to, &error),
+            }
+            self.work.state.item_done();
+            false
+        });
+        (rest, there)
+    }
+
+    fn one_inside(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        let (item, at) = (self.find(to)?, Place::new(to)?);
+        let aside = at.part_for(at.name());
+        at.move_to(&aside)?;
+        let back = self.work.trash.restore(&item);
+        back.and_then(|()| aside.move_to(&Place::new(from)?))
+            .map_err(|error| landing::back(&aside, &at, error))?;
+        let mut ledger = lock(&self.work.state.ledger);
+        ledger.pairs.push((to.to_path_buf(), from.to_path_buf()));
+        ledger.restored.push(to.to_path_buf());
+        Ok(())
     }
 
     /// Makes the folders that are not there yet, and gives all of them the rights they had, now that
