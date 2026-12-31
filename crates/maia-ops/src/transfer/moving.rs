@@ -253,6 +253,11 @@ impl<'a> Mover<'a> {
         if self.above.contains(path) {
             self.finish_those(|source| source.starts_with(path));
         }
+        // Windows keeps a folder that is held.
+        let is_below = |last: &Place| last.folder_path().starts_with(path);
+        if self.last.as_ref().is_some_and(is_below) {
+            self.last = None;
+        }
     }
 
     /// Finishes what went from `path`, or from a folder above it that went whole: something else is

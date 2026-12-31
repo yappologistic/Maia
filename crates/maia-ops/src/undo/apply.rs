@@ -258,6 +258,7 @@ impl Hand<'_> {
             mover.make_way(to);
             if folders.leaving.contains(to) {
                 mover.finish_below(to);
+                place = None;
                 folders
                     .left
                     .extend(self.take_empty(std::slice::from_ref(to)));
