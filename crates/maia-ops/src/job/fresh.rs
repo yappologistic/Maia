@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
 
-use crate::place::{folded, is_spelled_otherwise};
+use crate::place::{folded, has_no_case, is_spelled_otherwise};
 
 /// Two numbers for each path that something came to.
 #[derive(Debug, Default)]
@@ -26,8 +26,9 @@ impl Fresh {
         path.ancestors().any(|at| {
             self.paths.contains(&self.hash.hash_one(at.as_os_str()))
                 || self.folded.contains(&self.folded(at))
-                    // Any part of it may be what differs.
-                    && at.ancestors().any(is_spelled_otherwise)
+                    // Any part of it may be what differs. What replaced something has the spelling
+                    // of that.
+                    && (at.ancestors().any(is_spelled_otherwise) || has_no_case(at))
         })
     }
 

@@ -17,7 +17,7 @@ use super::{Emptied, Kind, Pairs, Undoing};
 use crate::job::{Work, is_folder, throw_away};
 use crate::landing;
 use crate::permissions::{self, Permitted, numbers};
-use crate::place::{Place, folded_path, is_inside};
+use crate::place::{Place, folded_path, has_no_case, is_inside};
 use crate::rename;
 use crate::renew::Version;
 use crate::transfer::{Mover, Target, make_folders, take_empty};
@@ -575,8 +575,10 @@ fn as_if_before(pairs: &Pairs, replaced: &HashSet<&PathBuf>) -> Pairs {
         if replaced.contains(to) {
             let place = folded_path(to);
             let is_below = |from: &Path| {
-                let from = folded_path(from);
-                from != place && from.starts_with(&place)
+                let path = folded_path(from);
+                path != place
+                    && path.starts_with(&place)
+                    && (from.starts_with(to) || has_no_case(to))
             };
             if is_below(from) {
                 together = later.iter().take_while(|(from, _)| is_below(from)).count();

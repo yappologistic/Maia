@@ -1457,3 +1457,57 @@ fn folders_of_two_disks_that_became_one_are_two_again() {
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
 }
+
+/// Moves `sources` into the folder of the fixture, each with its answer, and takes that back and
+/// does it again.
+fn all_up(f: &Fixture, sources: &[(PathBuf, Conflict)]) {
+    let paths = sources.iter().map(|(path, _)| path.clone()).collect();
+    let mut up = Transfer::new(paths, f.root());
+    up.decided = sources.iter().cloned().collect();
+    goes_both_ways(f, Task::Move(up));
+}
+
+#[test]
+fn two_folders_that_differ_only_in_case_are_two() {
+    let f = Fixture::new("two-by-case");
+    f.write("trip", "a file");
+    if f.path("Trip").exists() {
+        return;
+    }
+    for name in ["Trip/trip", "Trip/Trip", "Trip/z"] {
+        f.write(name, name);
+    }
+    let sources = ["Trip/trip", "Trip/Trip"].map(|name| (f.path(name), Conflict::Replace));
+    all_up(&f, &sources);
+}
+
+#[test]
+fn what_came_under_another_spelling_is_not_replaced() {
+    let Some((f, disk)) = without_case("came-otherwise") else {
+        return;
+    };
+    for name in ["trip/old.txt", "x/Trip/f.txt", "y/trip/f.txt"] {
+        write(&disk.join(name), name);
+    }
+    let before = told_without_case(&disk);
+    let sources = vec![disk.join("x/Trip"), disk.join("y/trip")];
+    let mut both = Transfer::new(sources, &disk);
+    both.decided = [
+        (disk.join("x/Trip"), Conflict::Replace),
+        (disk.join("y/trip"), Conflict::Merge),
+    ]
+    .into();
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    let after = told_without_case(&disk);
+    assert_eq!(read(&disk.join("trip/f.txt")), "x/Trip/f.txt");
+    assert_eq!(read(&disk.join("trip/f (1).txt")), "y/trip/f.txt");
+    for _ in 0..2 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(told_without_case(&disk), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(told_without_case(&disk), after);
+    }
+}

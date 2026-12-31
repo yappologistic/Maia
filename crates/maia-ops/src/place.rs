@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use maia_base::folder::{About, Folder};
+use maia_base::folder::{About, Folder, Id};
 use maia_base::names::{PART, Unfit, from_bytes, text, unfit};
 
 /// How much of a name its part keeps. A name has 255 bytes at most, and the rest is needed for
@@ -181,6 +181,28 @@ pub(crate) fn is_inside(path: &Path, folder: &Path) -> bool {
                 && id(above).is_some_and(|above| id(folder) == Some(above))
     };
     path.ancestors().any(is_it)
+}
+
+/// Whether the disk that `path` is on, or would be, takes large and small letters for the same: a
+/// folder on the way there is also found by the other ones.
+pub(crate) fn has_no_case(path: &Path) -> bool {
+    let id = |at: &Path| About::at(at).ok().map(|about| about.id);
+    let Some(here) = path.ancestors().find_map(id) else {
+        return false;
+    };
+    path.ancestors().any(|at| {
+        let Some(name) = at.file_name().and_then(OsStr::to_str) else {
+            return false;
+        };
+        let (large, small) = (name.to_uppercase(), name.to_lowercase());
+        let other = if name == large { small } else { large };
+        // A folder above may be on a disk of another kind.
+        let is_here = |it: &Id| it.disk == here.disk;
+        other != name
+            && id(at)
+                .filter(is_here)
+                .is_some_and(|this| id(&at.with_file_name(other)) == Some(this))
+    })
 }
 
 /// Whether something is at `path` that has another name in its folder: the disk takes both for
