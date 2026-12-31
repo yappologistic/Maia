@@ -244,10 +244,8 @@ impl World {
                     let is_in = |it: &PathBuf| it != one && one.starts_with(it);
                     !one.is_dir() || !around.iter().any(is_in)
                 });
-                // Known limit too: something in the place of another of them, when that comes from
-                // another disk or was in that very folder. The first is written down too late, and
-                // with the second the old folder is still held when the next is taken from it. Undo
-                // then says that it has no place.
+                // Known limit too: something from another disk in the place of another of them. It
+                // is written down too late, and Undo then says that it has no place.
                 let mut real = trash::real(&into.join("it"));
                 real.pop();
                 let told = |it: &Path| told_apart(it, self.alike.as_deref());
@@ -256,7 +254,7 @@ impl World {
                     let replaced = |it: &PathBuf| {
                         let place = real.join(it.file_name().unwrap_or_default());
                         let is_below = |it: &Path| told(it).starts_with(told(&place));
-                        let is_late = is_far(it) != is_far(&real) || is_below(it);
+                        let is_late = is_far(it) != is_far(&real);
                         is_late && told(&place) != told(one) && it != one && is_below(one)
                     };
                     !around.iter().any(replaced)

@@ -172,6 +172,17 @@ pub(crate) fn folded_path(path: &Path) -> PathBuf {
     path.iter().map(folded).collect()
 }
 
+/// Whether `path` is in what is at `folder`, by whatever spelling the disk takes for that one.
+pub(crate) fn is_inside(path: &Path, folder: &Path) -> bool {
+    let id = |at: &Path| Some(Place::new(at).ok()?.look().ok()?.id);
+    let is_it = |above: &Path| {
+        above == folder
+            || folded_path(above) == folded_path(folder)
+                && id(above).is_some_and(|above| id(folder) == Some(above))
+    };
+    path.ancestors().any(is_it)
+}
+
 /// Whether something is at `path` that has another name in its folder: the disk takes both for
 /// one.
 pub(crate) fn is_spelled_otherwise(path: &Path) -> bool {

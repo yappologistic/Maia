@@ -17,7 +17,7 @@ use super::{Emptied, Kind, Pairs, Undoing};
 use crate::job::{Work, is_folder, throw_away};
 use crate::landing;
 use crate::permissions::{self, Permitted, numbers};
-use crate::place::{Place, folded_path};
+use crate::place::{Place, folded_path, is_inside};
 use crate::rename;
 use crate::renew::Version;
 use crate::transfer::{Mover, Target, make_folders, take_empty};
@@ -209,6 +209,7 @@ impl Hand<'_> {
         folders: &mut Parting,
     ) -> (Pairs, Vec<PathBuf>) {
         let replaced: HashSet<&PathBuf> = replaced.iter().collect();
+        let pairs = &as_if_before(pairs, &replaced);
         // Before which of them something has to be there: what left it or went into it before it was
         // replaced. A disk may take two spellings for one. Where it does not, one more comes back in its turn.
         let (mut breaks, mut into) = (Vec::new(), HashSet::new());
@@ -503,15 +504,31 @@ impl Parting {
     }
 }
 
-/// Whether `path` is in what is at `folder`, by whatever spelling the disk takes for that one.
-fn is_inside(path: &Path, folder: &Path) -> bool {
-    let id = |at: &Path| Some(Place::new(at).ok()?.look().ok()?.id);
-    let is_it = |above: &Path| {
-        above == folder
-            || folded_path(above) == folded_path(folder)
-                && id(above).is_some_and(|above| id(folder) == Some(above))
-    };
-    path.ancestors().any(is_it)
+/// The pairs as if what left a folder together with the one of `replaced` that took its place had
+/// left it before that. Each of them came out of the old one, which was still held, and has to go
+/// back into that one.
+fn as_if_before(pairs: &Pairs, replaced: &HashSet<&PathBuf>) -> Pairs {
+    let mut sorted = Vec::with_capacity(pairs.len());
+    let mut rest = pairs.as_slice();
+    while let Some((first, later)) = rest.split_first() {
+        let (from, to) = first;
+        let mut together = 0;
+        if replaced.contains(to) {
+            let place = folded_path(to);
+            let is_below = |from: &Path| {
+                let from = folded_path(from);
+                from != place && from.starts_with(&place)
+            };
+            if is_below(from) {
+                together = later.iter().take_while(|(from, _)| is_below(from)).count();
+            }
+        }
+        let (old, others) = later.split_at(together);
+        sorted.extend_from_slice(old);
+        sorted.push(first.clone());
+        rest = others;
+    }
+    sorted
 }
 
 /// The way back: each from where it went, and the last first.

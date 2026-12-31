@@ -1051,6 +1051,54 @@ fn what_took_the_place_of_its_folder_and_went_on_comes_back() {
     goes_both_ways(&f, Task::Move(on));
 }
 
+/// Things that move out of a folder together with the one that takes its place.
+fn out_of_what_goes(f: &Fixture, sources: &[&str]) -> Task {
+    f.write("photos/photos/a.jpg", "a");
+    f.write("photos/photos/notes.txt", "of the new one");
+    f.write("photos/notes.txt", "notes");
+    f.write("photos/more/b.txt", "b");
+    f.write("photos/other.txt", "other");
+    f.write("else/c.txt", "c");
+    f.write("more/d.txt", "d");
+    let sources = sources.iter().map(|source| f.path(source)).collect();
+    let mut out = Transfer::new(sources, f.root());
+    out.otherwise = Conflict::Replace;
+    out.decided = [(f.path("photos/more"), Conflict::Merge)].into();
+    Task::Move(out)
+}
+
+#[test]
+fn what_left_a_folder_whose_place_was_taken_goes_back_into_that_one() {
+    let f = Fixture::new("left-the-old");
+    let task = out_of_what_goes(&f, &["photos/photos", "photos/notes.txt", "photos/more"]);
+    if cfg!(windows) {
+        // The folder that they are in is held there.
+        return;
+    }
+    goes_both_ways(&f, task);
+    assert_eq!(f.read("notes.txt"), "notes");
+}
+
+#[test]
+fn what_was_in_a_folder_is_not_taken_from_the_one_in_its_place() {
+    let f = Fixture::new("not-the-new");
+    let task = out_of_what_goes(&f, &["photos/photos", "else/c.txt", "photos/notes.txt"]);
+    if cfg!(windows) {
+        return;
+    }
+    let before = f.tree();
+    let mut stack = Stack::default();
+    let outcome = f.run(task);
+    assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+    assert_eq!(outcome.problems[0].path, f.path("photos/notes.txt"));
+    assert_eq!(f.read("photos/notes.txt"), "of the new one");
+    assert!(!f.path("notes.txt").exists());
+    stack.record(outcome.record.unwrap());
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
+}
+
 #[test]
 fn a_link_is_what_was_made_and_not_what_it_leads_to() {
     let f = Fixture::new("made-a-link");
