@@ -2,8 +2,10 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use maia_base::names;
+use maia_fs::view::View;
 use maia_ops::Task;
 use maia_ui::TextField;
 use rune::{El, TextEdit, Tx};
@@ -108,9 +110,10 @@ impl App {
         self.tab_mut().choose_when_read(&[new]);
     }
 
-    /// Whether what is renamed was the item `id` and has another number now that its folder was read
-    /// again. The field is a new one then, and the person has not gone anywhere.
-    fn rename_moved(&mut self, id: u32) -> bool {
+    /// Whether what is renamed was drawn in the list `before` and is in another one now that its
+    /// folder was read again. The field is a new one then, in another row of the pictures or of an
+    /// item with another number, and the person has not gone anywhere.
+    fn rename_moved(&mut self, before: &Arc<View>) -> bool {
         let Some(rename) = &self.underway.rename else {
             return false;
         };
@@ -119,7 +122,8 @@ impl App {
             return false;
         };
         let now = tab.listing.find([rename.path.as_path()]).first().copied();
-        let has_moved = now.is_some_and(|now| now != id && tab.view.has(now));
+        let is_new = !Arc::ptr_eq(&tab.view, before);
+        let has_moved = is_new && now.is_some_and(|now| tab.view.has(now));
         if has_moved && tab.choice.cursor == now {
             tab.glance = Some(Glance::Cursor);
         }
@@ -154,12 +158,13 @@ impl App {
                 },
                 Self::rename_done,
             );
+        let drawn = Arc::clone(&tab.view);
         let field =
             field
                 .h(26.0)
                 .grow(1.0)
                 .on_focus_within_change(move |app: &mut Self, within, tx| {
-                    if !within && app.rename_moved(id) {
+                    if !within && app.rename_moved(&drawn) {
                         tx.focus_when_shown(FIELD, false);
                         return;
                     }

@@ -152,3 +152,35 @@ fn a_name_is_typed_to_its_end_while_files_come() {
         assert!(stage.path("box").is_dir());
     }
 }
+
+#[test]
+fn half_a_name_is_never_taken_because_a_file_came() {
+    for view in [
+        Command::ViewDetails,
+        Command::ViewTree,
+        Command::ViewList,
+        Command::ViewMedium,
+        Command::ViewLarge,
+        Command::ViewColumns,
+        Command::ViewStack,
+    ] {
+        let mut stage = Stage::new(&["b.txt", "m.txt", "z.txt"]);
+        stage.run(view);
+        stage.select(&["m.txt"]);
+        stage.run(Command::Rename);
+        for at in 0..12 {
+            stage.write("w");
+            std::fs::write(stage.path(&format!("0 came{at}.txt")), "").unwrap();
+            stage.rest();
+            assert!(stage.is("m.txt"), "{view:?} takes it after {at}");
+        }
+        // Whoever goes elsewhere means it.
+        stage.window.pointer_move(600.0, 690.0);
+        stage.window.pointer_down(600.0, 690.0);
+        stage.window.pointer_up(600.0, 690.0);
+        stage.rest();
+        let name = format!("{}.txt", "w".repeat(12));
+        stage.comes_to("it has its name", |stage| stage.is(&name));
+        assert!(!stage.is("m.txt"), "{view:?}");
+    }
+}
