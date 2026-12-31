@@ -19,6 +19,10 @@ use rune::Tx;
 use crate::app::App;
 use crate::start::VERSION;
 use about::About;
+#[cfg(test)]
+pub use news::VERSIONS;
+#[cfg(test)]
+pub use practice::{PLAY, TASKS};
 pub use tour::{Step, Tour};
 pub use whats_new::WhatsNew;
 
@@ -80,7 +84,7 @@ impl App {
         self.look_at_mark();
         self.look_at_setup();
         self.show(Tour::new(uncalled));
-        tx.focus_when_shown(tour::NEXT, false);
+        tx.focus_when_shown(Step::Welcome.first(), false);
     }
 
     fn show_news(&mut self, tx: &mut Tx) {
@@ -150,9 +154,6 @@ mod tests {
         assert_eq!(Greeting::due(false, "99.0.0"), Greeting::None);
         assert_eq!(version("v1.2.3-rc1"), [1, 2, 3]);
         assert_eq!(version("nonsense"), [0, 0, 0]);
-        assert!(
-            version(TOLD) < version(VERSION),
-            "a notice is due after it"
-        );
+        assert!(version(TOLD) < version(VERSION), "a notice is due after it");
     }
 }

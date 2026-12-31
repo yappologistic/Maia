@@ -38,8 +38,8 @@ pub enum Picture {
     Mark,
     /// How long something took and takes now: the times, and the second as a share of the first.
     Faster([&'static str; 2], f32),
-    /// A move that went wrong, and the original that stays.
-    Stays,
+    /// A file that is not as it was, and one that is, each with what is said of it.
+    Files([[&'static str; 2]; 2]),
     /// What Maia says when there is a newer one.
     Newer,
     /// Only a sign.
@@ -68,6 +68,9 @@ pub enum Go {
     Option(&'static str),
 }
 
+/// It stands out where nothing weighs more.
+const EARLY: &str = "A file that ends too early while it is moved, from a failing disk or a share that drops, is an error now. The original stays.";
+
 /// The systems that something is new on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum On {
@@ -75,6 +78,8 @@ pub enum On {
     Windows,
     Mac,
     Linux,
+    /// Windows and Linux.
+    NotMac,
 }
 
 /// The one this is, by something that only it can.
@@ -93,7 +98,11 @@ impl On {
     }
 
     fn is_on(self, system: Self) -> bool {
-        self == Self::All || self == system
+        match self {
+            Self::All => true,
+            Self::NotMac => system != Self::Mac,
+            one => one == system,
+        }
     }
 }
 
@@ -130,10 +139,17 @@ pub static VERSIONS: [Version; 7] = [
         words: "About keeping your files safe, and about not waiting for them.",
         first: &[
             First {
-                on: On::All,
+                on: On::Mac,
+                name: "Look at files you copied or moved to another disk",
+                about: "From 0.8.0 to 0.8.5 the copy of a file that macOS keeps compressed could hold only zeros, and a move then deleted the original. That is mended. Open a few that you moved with one of those, and check.",
+                picture: Picture::Files([["0.8.0 to 0.8.5", "Could be zeros"], ["Now", "As it was"]]),
+                go: None,
+            },
+            First {
+                on: On::NotMac,
                 name: "Files are safer",
-                about: "A file that ends too early while it is moved, from a failing disk or a share that drops, is an error now. The original stays.",
-                picture: Picture::Stays,
+                about: EARLY,
+                picture: Picture::Files([["The copy", "Ended early"], ["The original", "Still there"]]),
                 go: None,
             },
             First {
@@ -155,11 +171,7 @@ pub static VERSIONS: [Version; 7] = [
             Group {
                 name: "Your files",
                 lines: &[
-                    only(
-                        On::Mac,
-                        &icons::SHIELD,
-                        "Files that macOS keeps compressed reach another disk with their contents. From 0.8.0 to 0.8.5 the copy could be all zeros: if you moved files to another disk with one of those, open a few and check",
-                    ),
+                    only(On::Mac, &icons::SHIELD, EARLY),
                     only(
                         On::Windows,
                         &icons::SHIELD,
@@ -325,8 +337,7 @@ pub static VERSIONS: [Version; 7] = [
                     line(
                         &icons::PENCIL,
                         "Renaming many files at once gets names right that differ only in capital letters",
-                    )
-                    .go(Go::Run(Command::BatchRename)),
+                    ),
                     only(
                         On::Windows,
                         &icons::ZAP,
@@ -538,7 +549,7 @@ pub static VERSIONS: [Version; 7] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::options::table::ALL as OPTIONS;
+    use crate::options::ALL as OPTIONS;
     use crate::start::VERSION;
     use crate::welcome::version;
 
@@ -561,8 +572,9 @@ mod tests {
     #[test]
     fn each_version_brought_something_to_every_system() {
         for it in &VERSIONS {
-            assert!(it.first.len() <= 3, "{}: not all can stand out", it.number);
             for system in [On::Windows, On::Mac, On::Linux] {
+                let first = it.first.iter().filter(|one| one.on.is_on(system));
+                assert!(first.count() <= 3, "{}: not all can stand out", it.number);
                 let mut lines = it.groups.iter().flat_map(|group| group.lines);
                 assert!(
                     lines.any(|line| line.on.is_on(system)),
@@ -573,6 +585,41 @@ mod tests {
             for words in it.first.iter().map(|one| one.about).chain([it.words]) {
                 assert!(words.ends_with('.'), "{words}");
             }
+        }
+    }
+
+    #[test]
+    fn the_copies_full_of_zeros_come_first_on_a_mac_and_are_told_of_nowhere_else() {
+        let told = |system| {
+            let first = VERSIONS[0].first.iter().filter(|one| one.on.is_on(system));
+            let first = first.map(|one| one.about);
+            let lines = VERSIONS[0].groups.iter().flat_map(|group| group.lines);
+            let lines = lines.filter(|line| line.on.is_on(system));
+            let all: Vec<_> = first.chain(lines.map(|line| line.words)).collect();
+            all.iter().position(|words| words.contains("zeros"))
+        };
+        assert_eq!(told(On::Mac), Some(0));
+        assert_eq!([told(On::Windows), told(On::Linux)], [None, None]);
+    }
+
+    #[test]
+    fn each_date_is_that_of_the_release() {
+        let releases =
+            include_str!("../../../../packaging/io.github.yappologistic.Maia.metainfo.xml");
+        for it in &VERSIONS {
+            let at = format!("<release version=\"{}\" date=\"", it.number);
+            let (_, date) = releases.split_once(&at).expect(it.number);
+            let (date, _) = date.split_once('"').unwrap();
+            let parts: Vec<_> = date.split('-').collect();
+            let [year, month, day] = parts[..] else {
+                panic!("{date}");
+            };
+            let day = day.trim_start_matches('0');
+            let month = match month {
+                "12" => "December",
+                other => panic!("name the month {other} here"),
+            };
+            assert_eq!(it.date, format!("{day} {month} {year}"), "{}", it.number);
         }
     }
 

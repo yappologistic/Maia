@@ -193,8 +193,8 @@ Ctrl+Shift+P, with its hotkey, and every hotkey can be changed there.
 On a Mac, Command stands where Ctrl does here. On Windows, F5 refreshes and F6 goes to the next
 panel; what they do elsewhere, copying and moving to the other panel, has Alt+F5 and Alt+F6.
 
-The first start shows a short tour, and the first start after an update shows what is
-new; both are in the palette too. Opening a folder from another app while Maia runs
+The first start shows a short tour with a small window to try the keys in; no real file is touched
+there. After an update a notice leads to What's New. Both are in the palette too. Opening a folder from another app while Maia runs
 adds a tab to that window.
 
 On Linux and Windows, Options > System > Updates fetches a newer release and checks it

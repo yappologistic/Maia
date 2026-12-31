@@ -18,10 +18,13 @@ use crate::palette::{Typed, sign as sign_of};
 /// The width of its sidebar, and the least of each part beside that.
 const SIDE: f32 = 132.0;
 const PART: f32 = 168.0;
+/// In a panel narrower than this there is nothing beside the names.
+const NARROW: f32 = 190.0;
 /// Around its parts and between them.
 const GAP: f32 = 8.0;
 /// The heights of the bar over a list and of the line under one, and the room around a list.
 const HEAD: f32 = 34.0;
+const FIELD: f32 = 26.0;
 const FOOT: f32 = 28.0;
 const LIST: f32 = 6.0;
 
@@ -52,8 +55,7 @@ impl Shown<'_> {
         let look = &self.app.look;
         let c = &look.colors;
         let [wide, high] = self.room;
-        let parts = (self.it.panels.len() + usize::from(self.it.inside)) as f32;
-        let has_side = wide - SIDE - 3.0 * GAP >= PART * parts;
+        let has_side = self.has_side();
         let panels = self.it.panels.iter().enumerate();
         let panels = panels.map(|(at, panel)| self.panel(at, panel));
         let inside = self.it.inside.then(|| self.inspector());
@@ -78,6 +80,21 @@ impl Shown<'_> {
         }
     }
 
+    fn parts(&self) -> f32 {
+        (self.it.panels.len() + usize::from(self.it.inside)) as f32
+    }
+
+    /// Whether there is room for the sidebar.
+    fn has_side(&self) -> bool {
+        self.room[0] - SIDE - 3.0 * GAP >= PART * self.parts()
+    }
+
+    /// How wide a panel, or what is beside it, is.
+    fn part_width(&self) -> f32 {
+        let side = if self.has_side() { SIDE + GAP } else { 0.0 };
+        (self.room[0] - GAP - side) / self.parts() - GAP
+    }
+
     /// `el`, which a press does something at.
     fn hit(&self, el: El, hit: Hit) -> El {
         if self.is_live { answers(el, hit) } else { el }
@@ -88,14 +105,17 @@ impl Shown<'_> {
         let c = &look.colors;
         let at = self.it.panel().map_or("", |panel| panel.at);
         let within = |name: &str| at == name || (name != "Home" && way_to(at).contains(&name));
-        let inner = PLACES.iter().any(|(_, name)| *name != "Home" && within(name));
+        let inner = PLACES
+            .iter()
+            .any(|(_, name)| *name != "Home" && within(name));
+        let row_high = (look.row() - 2.0).max(20.0);
         let places = PLACES.iter().map(|(icon, name)| {
             let on = within(name) && !(inner && *name == "Home");
             let ink = if on { c.ink } else { c.quiet };
             let row = rune::row()
                 .key(format!("little/{name}"))
                 .w_full()
-                .h((look.row() - 2.0).max(20.0))
+                .h(row_high)
                 .px(8.0)
                 .gap(8.0)
                 .items_center()
@@ -105,10 +125,12 @@ impl Shown<'_> {
             let row = if on { row.fill(look.chosen()) } else { row };
             self.hit(row, Hit::Place(name))
         });
+        let high = self.room[1] - 2.0 * GAP - FIELD - 8.0;
+        let places = places.take((high / (row_high + 1.0)).max(0.0) as usize);
         let field = rune::row()
             .key("little/field")
             .w_full()
-            .h(26.0)
+            .h(FIELD)
             .mb(8.0)
             .px(8.0)
             .gap(7.0)
@@ -179,11 +201,14 @@ impl Shown<'_> {
         };
         let head = std::iter::once(self.hit(back, Hit::Back(at)));
         let items = self.it.items(panel);
-        let first = self.first(panel);
+        let fit = self.fit(panel);
+        // The one the keyboard is at is always seen.
+        let first = (panel.cursor + 1).saturating_sub(fit);
         let rows = items
             .iter()
             .enumerate()
             .skip(first)
+            .take(fit)
             .map(|(place, item)| self.row(at, place, item, place == panel.cursor, has_keys));
         let list = rune::col()
             .w_full()
@@ -201,12 +226,16 @@ impl Shown<'_> {
             .children(way_is_lamp(panel.at).then(|| self.branch()))
     }
 
-    /// The first item that is seen, so that the one the keyboard is at always is.
-    fn first(&self, panel: &Panel) -> usize {
+    /// How many whole rows a list has room for.
+    fn fit(&self, panel: &Panel) -> usize {
         let foot = if way_is_lamp(panel.at) { FOOT } else { 0.0 };
-        let high = self.room[1] - 2.0 * GAP - HEAD - foot - 2.0 * LIST;
-        let fit = (high / self.app.look.row()).max(1.0) as usize;
-        (panel.cursor + 1).saturating_sub(fit)
+        let high = self.under_head() - foot - 2.0 * LIST;
+        (high / self.app.look.row()).max(1.0) as usize
+    }
+
+    /// The height there is under the bar of a panel.
+    fn under_head(&self) -> f32 {
+        self.room[1] - 2.0 * GAP - HEAD - self.app.look.hair()
     }
 
     /// What Git says at the foot of a repository.
@@ -233,7 +262,8 @@ impl Shown<'_> {
             State::Changed => c.warn,
         };
         let shows = !matches!(self.app.settings.thumbnails, ThumbMode::Never);
-        let is_picture = item.name.ends_with(".jpg") || item.name.ends_with(".png");
+        let end = item.name.rsplit('.').next();
+        let is_picture = matches!(end, Some("jpg" | "png"));
         let picture = if is_picture && shows {
             inside::picture(&look, &item.name, [22.0, 16.0])
         } else {
@@ -246,7 +276,11 @@ impl Shown<'_> {
         } else {
             picture
         };
-        let note = if item.is_folder && item.note.is_empty() {
+        // In a narrow panel the name is all there is room for, and what Git says of it.
+        let is_narrow = self.part_width() < NARROW;
+        let note = if is_narrow && item.state == State::Same {
+            String::new()
+        } else if item.is_folder && item.note.is_empty() {
             maia_base::say::count(self.it.count(&item.name), "item", "items")
         } else {
             item.note.to_owned()
@@ -256,13 +290,17 @@ impl Shown<'_> {
             .key(format!("little/{panel}/{at}"))
             .w_full()
             .h(look.row())
-            .px(8.0)
-            .gap(8.0)
+            .px(if is_narrow { 5.0 } else { 8.0 })
+            .gap(if is_narrow { 6.0 } else { 8.0 })
             .items_center()
             .radius(look.corner(style::CONTROL))
             .children(look.accent_bar().filter(|_| on))
             .child(picture)
-            .child(line(item.name.clone(), style::TEXT, name).grow(1.0).min_w(0.0))
+            .child(
+                line(item.name.clone(), style::TEXT, name)
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
             .child(line(note, style::META, ink));
         let row = match (is_at, has_keys) {
             (true, true) => row.fill(c.selected),
@@ -315,7 +353,11 @@ impl Shown<'_> {
                     .child(line(count, style::META, c.quiet));
                 sheet.child(all)
             }
-            Some(item) => sheet.child(inside::shown(look, &item.name)),
+            Some(item) => sheet.child(inside::shown(
+                look,
+                &item.name,
+                [self.part_width(), self.under_head()],
+            )),
             None => sheet,
         }
     }
@@ -342,22 +384,27 @@ impl Shown<'_> {
             .children((!typed).then(|| line(hint, font, c.quiet).pl(2.0)));
         let found = self.it.found();
         let none = found.is_empty().then(|| {
-            rune::row()
-                .h(32.0)
-                .px(8.0)
-                .items_center()
-                .child(line("Nothing is called that here", style::TEXT, c.quiet))
+            rune::row().h(32.0).px(8.0).items_center().child(line(
+                "Nothing is called that here",
+                style::TEXT,
+                c.quiet,
+            ))
         });
+        let [wide, high] = self.room;
+        let (field_high, row_high) = if is_menu { (32.0, 28.0) } else { (42.0, 30.0) };
+        let fit = ((high - 20.0 - field_high - 11.0) / row_high).max(1.0) as usize;
+        let first = (over.at + 1).saturating_sub(fit);
         let rows = found
             .iter()
             .enumerate()
+            .skip(first)
+            .take(fit)
             .map(|(at, one)| self.result(over, at, *one));
         let list = rune::col()
             .w_full()
             .padding(5.0)
             .children(rows)
             .children(none);
-        let [wide, high] = self.room;
         let sheet = rune::col()
             .w((wide - 32.0).min(if is_menu { 250.0 } else { 400.0 }))
             .max_h(high - 20.0)
@@ -411,7 +458,11 @@ impl Shown<'_> {
             .child(sign)
             .child(name.min_w(0.0))
             .child(end);
-        let row = if at == over.at { row.fill(c.hover) } else { row };
+        let row = if at == over.at {
+            row.fill(c.hover)
+        } else {
+            row
+        };
         self.hit(row, Hit::Found(at))
     }
 
@@ -420,9 +471,10 @@ impl Shown<'_> {
         let look = &self.app.look;
         let c = &look.colors;
         let undo = can_undo.then(|| {
-            let undo = rune::row()
-                .key("little/undo")
-                .child(line("Undo", style::LABEL, c.accent_text));
+            let undo =
+                rune::row()
+                    .key("little/undo")
+                    .child(line("Undo", style::LABEL, c.accent_text));
             self.hit(undo, Hit::Undo)
         });
         let row = rune::row()

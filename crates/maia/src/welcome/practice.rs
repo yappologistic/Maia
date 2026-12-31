@@ -3,8 +3,8 @@
 //! Nothing of the real window is touched: a key is looked up in the keymap, and the command it is
 //! for is done to the small window alone.
 
-use maia_config::settings::CharKeyAction;
 use maia_config::Command;
+use maia_config::settings::CharKeyAction;
 use maia_ui::{key_caps, line, live_text, style, words};
 use rune::{El, Key, KeyEvent, LiveRegion, Mods, Tx};
 
@@ -104,6 +104,8 @@ pub struct Practice {
     film: Option<Player>,
     /// Whether it was shown since something was done last.
     was_shown: bool,
+    /// Whether it has the keyboard, which is given to it as one comes to it.
+    pub has_keys: bool,
     /// When that begins, on the clock of the window.
     due: Option<f64>,
 }
@@ -116,6 +118,7 @@ impl Practice {
             pressed: Pressed::default(),
             film: None,
             was_shown: false,
+            has_keys: true,
             due: None,
         }
     }
@@ -290,7 +293,10 @@ impl Practice {
                 self.little.inside = false;
                 let is_file = |it: &Little| it.chosen().is_some_and(|item| !item.is_folder);
                 if !is_file(&self.little) {
-                    let count = self.little.panel().map_or(0, |it| self.little.items(it).len());
+                    let count = self
+                        .little
+                        .panel()
+                        .map_or(0, |it| self.little.items(it).len());
                     // The files stand after the folders.
                     self.little.step(isize::try_from(count).unwrap_or(0));
                 }
@@ -368,6 +374,8 @@ impl Practice {
             .size(room[0], room[1])
             .radius(look.corner(style::SHEET))
             .focusable(true)
+            .focus_ring(2.0, 3.0, look.ring())
+            .focus_ring_always()
             .role("application")
             .label("A small Maia to try the keys in")
             .on_hover_change(|app: &mut App, is_over, _: &mut Tx| {
@@ -394,23 +402,30 @@ impl Practice {
             "This is how it goes. Press a key to take over"
         } else if self.is_all_done() {
             "That is most of it. The rest works the same way"
+        } else if self.has_keys {
+            "Your keys work here. None of the files are yours"
         } else {
-            "Made-up files. Nothing here touches yours"
+            "Press the small window, and your keys work in it"
         };
         live_text(words, style::TEXT, app.look.colors.quiet)
     }
 
     /// The things to do, each `wide`.
-    pub fn tasks<'a>(&'a self, app: &'a App, wide: f32) -> impl Iterator<Item = El> {
-        TASKS.iter().zip(self.done).enumerate().map(move |(at, (task, done))| {
-            self.task(app, at, task, done).w(wide)
-        })
+    pub fn tasks(&self, app: &App, wide: f32) -> impl Iterator<Item = El> {
+        TASKS
+            .iter()
+            .zip(self.done)
+            .enumerate()
+            .map(move |(at, (task, done))| Self::task(app, at, task, done).w(wide))
     }
 
-    fn task(&self, app: &App, at: usize, task: &Task, done: bool) -> El {
+    fn task(app: &App, at: usize, task: &Task, done: bool) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let keys = task.commands.iter().map(|command| caps(&app.keymap, *command));
+        let keys = task
+            .commands
+            .iter()
+            .map(|command| caps(&app.keymap, *command));
         let keys: Vec<_> = keys.filter(|keys| !keys.is_empty()).collect();
         let keys = (!keys.is_empty()).then(|| {
             let mut row = rune::row().mt(5.0).gap(6.0).items_center().flex_wrap();
@@ -447,5 +462,31 @@ impl Practice {
                 News::Some
             });
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::welcome::films::Act;
+
+    #[test]
+    fn each_film_does_what_it_shows_how_to_do() {
+        for task in &TASKS {
+            let mut little = (task.film.start)();
+            let mut done = None;
+            for (_, act) in task.film.acts {
+                done = done.or(match act {
+                    Act::Run(command) => little.run(*command),
+                    Act::Type(letters) => {
+                        little.write(letters);
+                        None
+                    }
+                    Act::Take => little.take(0),
+                    _ => None,
+                });
+            }
+            assert_eq!(done, Some(task.done), "{}", task.name);
+        }
     }
 }

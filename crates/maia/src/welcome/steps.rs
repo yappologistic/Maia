@@ -117,8 +117,11 @@ pub fn behaves(app: &App, room: f32) -> El {
     );
     let pictures = one_of(
         app,
-        ["Small pictures in lists", "What is on them, right in the list"],
-        ["On this computer", "Everywhere", "Nowhere"],
+        [
+            "Small pictures in lists",
+            "What is on them, right in the list",
+        ],
+        ["Local drives", "Everywhere", "Never"],
         PICTURES.iter().position(|mode| *mode == set.thumbnails),
         room,
         |settings, at| {

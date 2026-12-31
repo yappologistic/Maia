@@ -289,7 +289,9 @@ pub(super) const ALL: &[Scene] = &[
     ("cmd-tour-try-palette", |app| {
         tried(app, &[Command::ToggleInspector, Command::Palette], "");
     }),
-    ("cmd-tour-try-none", |app| tried(app, &[Command::GoTo], "qq")),
+    ("cmd-tour-try-none", |app| {
+        tried(app, &[Command::GoTo], "qq");
+    }),
     ("cmd-tour-try-beside", |app| {
         tried(app, &[Command::SplitRight, Command::CopyToOther], "");
     }),
@@ -382,9 +384,10 @@ fn set(app: &mut App, change: impl FnOnce(&mut Settings)) {
 fn tour(app: &mut App, step: TourStep) {
     app.look_at_mark();
     app.look_at_setup();
-    app.soon(move |app, _| {
+    app.soon(move |app, tx| {
         let tour = Tour::at(step, app);
         app.show(tour);
+        tx.focus_when_shown(step.first(), false);
     });
 }
 

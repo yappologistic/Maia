@@ -7,6 +7,7 @@ use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, WakeKey};
 use super::films::Player;
 use super::news::{First, Go, Group, Line, Picture, VERSIONS, Version};
 use super::parts;
+use super::tour::{in_the_middle, sheet_in};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::options::{Options, Part};
@@ -21,8 +22,6 @@ const ACTS: WakeKey = WakeKey::new(6);
 const WIDE: f32 = 760.0;
 const SIDE: f32 = 176.0;
 const FOOT: f32 = 60.0;
-/// The most that is read across.
-const MOST: f32 = 880.0;
 /// The least width of a picture beside others, and of a group.
 const CARD: f32 = 210.0;
 const COLUMN: f32 = 300.0;
@@ -95,15 +94,28 @@ impl WhatsNew {
             } else {
                 tab.h(28.0).px(8.0).child(number)
             };
-            look.answers(tab, is_at.then_some(look.chosen()))
-                .on_press(move |app: &mut App, tx: &mut Tx| {
+            look.answers(tab, is_at.then_some(look.chosen())).on_press(
+                move |app: &mut App, tx: &mut Tx| {
                     app.in_dialog(|it: &mut Self, _| it.turn_to(at, tx));
-                })
+                },
+            )
         });
         let all = if beside {
-            rune::col().w(SIDE).h_full().py(28.0).pl(16.0).gap(2.0).children(all)
+            rune::col()
+                .w(SIDE)
+                .h_full()
+                .py(28.0)
+                .pl(16.0)
+                .gap(2.0)
+                .children(all)
         } else {
-            rune::row().w_full().flex_wrap().px(12.0).pt(12.0).gap(2.0).children(all)
+            rune::row()
+                .w_full()
+                .flex_wrap()
+                .px(12.0)
+                .pt(12.0)
+                .gap(2.0)
+                .children(all)
         };
         all.key(VERSIONS_KEY)
             .role("tablist")
@@ -196,9 +208,11 @@ fn card(app: &App, at: usize, one: &First, film: Option<&Player>, shape: Shape) 
 /// A film, drawn smaller than it is so that all of it fits into a card.
 fn small(film: &Player, app: &App, room: [f32; 2]) -> El {
     const SHARE: f32 = 0.6;
-    rune::el()
-        .size(room[0], room[1])
-        .child(film.el(app, room.map(|long| long / SHARE), false).scale(SHARE).origin(0.0, 0.0))
+    rune::el().size(room[0], room[1]).child(
+        film.el(app, room.map(|long| long / SHARE), false)
+            .scale(SHARE)
+            .origin(0.0, 0.0),
+    )
 }
 
 fn picture(app: &App, picture: Picture, wide: f32) -> El {
@@ -237,8 +251,8 @@ fn picture(app: &App, picture: Picture, wide: f32) -> El {
                 .child(bar("Before", before, 1.0, c.faint))
                 .child(bar("Now", now, share, c.accent))
         }
-        Picture::Stays => {
-            let file = |name, words, ink| {
+        Picture::Files([bad, good]) => {
+            let file = |[name, words]: [&'static str; 2], ink| {
                 let said = rune::col()
                     .grow(1.0)
                     .child(line(name, style::LABEL, c.ink))
@@ -257,8 +271,8 @@ fn picture(app: &App, picture: Picture, wide: f32) -> El {
             };
             rune::col()
                 .gap(12.0)
-                .child(file("The copy", "Ended early", c.danger))
-                .child(file("The original", "Still there", c.good))
+                .child(file(bad, c.danger))
+                .child(file(good, c.good))
         }
         Picture::Newer => {
             let button = rune::row()
@@ -320,6 +334,12 @@ fn group(look: &Look, number: usize, group: &Group, wide: f32) -> Option<El> {
 
 /// The button that leads to what is told of.
 fn try_it(look: &Look, key: String, what: &str, go: Go) -> El {
+    let does = match go {
+        Go::Option(_) | Go::Run(Command::Options) => "Open Options",
+        Go::Run(Command::Computer) => "Open Computer",
+        Go::Run(Command::CheckUpdates) => "Check for Updates",
+        Go::Run(_) => "Try It",
+    };
     let link = rune::row()
         .key(key)
         .h(24.0)
@@ -329,9 +349,9 @@ fn try_it(look: &Look, key: String, what: &str, go: Go) -> El {
         .items_center()
         .radius(look.corner(style::TINY))
         .role("button")
-        .label(format!("Try It: {what}"));
+        .label(format!("{does}: {what}"));
     look.answers(link, None)
-        .child(line("Try It", look.label(), look.colors.accent_text))
+        .child(line(does, look.label(), look.colors.accent_text))
         .child(rune::icon(&icons::ARROW_RIGHT, 12.0).color(look.colors.accent_text))
         .on_press(move |app: &mut App, tx: &mut Tx| match go {
             Go::Option(name) => {
@@ -356,10 +376,10 @@ impl Dialog for WhatsNew {
         let (wide, high) = cx.window_size();
         let insets = cx.chrome_insets();
         let is_wide = wide >= WIDE;
-        let sheet = [wide - 2.0 * style::GAP, high - style::BAR - style::GAP];
+        let sheet = sheet_in(wide, high);
         let side = if is_wide { SIDE } else { 0.0 };
         let pad = if is_wide { 40.0 } else { 16.0 };
-        let room = (sheet[0] - side - 2.0 * pad).min(MOST);
+        let room = sheet[0] - side - 2.0 * pad;
         let many = version.groups.iter();
         let many = many.filter(|it| it.lines.iter().any(|line| line.on.is_here()));
         let fit = (((room + 32.0) / (COLUMN + 32.0)) as usize).clamp(1, many.count().clamp(1, 2));
@@ -395,25 +415,23 @@ impl Dialog for WhatsNew {
             .scroll(ScrollSpec::default())
             .child(told);
         let body = if is_wide {
-            // Both stay together in a window that is much wider.
-            let free = sheet[0] - SIDE - MOST - 2.0 * pad;
             rune::row()
-                .px((free / 2.0).max(0.0))
                 .child(self.versions(look, true))
                 .child(told.h_full())
         } else {
-            rune::col().child(self.versions(look, false)).child(told.w_full())
+            rune::col()
+                .child(self.versions(look, false))
+                .child(told.w_full())
         };
         let corner = look.corner(style::SHEET);
         let sheet = rune::col()
             .size(sheet[0], sheet[1])
-            .mx(style::GAP)
             .radius(corner)
             .clip_rounded(corner)
             .fill(c.sheet)
             .child(body.w_full().h(sheet[1] - FOOT - look.hair()))
             .child(hairline(look))
-            .child(foot(look, wide));
+            .child(foot(look, wide, pad));
         let bar = rune::row()
             .w_full()
             .h(style::BAR)
@@ -433,7 +451,7 @@ impl Dialog for WhatsNew {
             .fill(c.desk)
             .modal_tx(false, |app: &mut App, _: &mut Tx| app.close_dialog())
             .child(bar)
-            .child(sheet)
+            .child(in_the_middle(sheet))
     }
 
     fn is_page(&self, _: &Look) -> bool {
@@ -465,7 +483,7 @@ impl Dialog for WhatsNew {
     }
 }
 
-fn foot(look: &Look, wide: f32) -> El {
+fn foot(look: &Look, wide: f32, pad: f32) -> El {
     let leads = |key: &'static str, name: &'static str| Button::new(look, key, name);
     let tour = leads("news/tour", "Take the Tour")
         .on_press(|app: &mut App, tx: &mut Tx| {
@@ -491,7 +509,8 @@ fn foot(look: &Look, wide: f32) -> El {
     rune::row()
         .w_full()
         .h(FOOT)
-        .px(16.0)
+        .pl(16.0)
+        .pr(pad)
         .gap(8.0)
         .items_center()
         .child(tour)

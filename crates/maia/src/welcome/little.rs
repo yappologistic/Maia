@@ -543,16 +543,16 @@ impl Little {
             Command::Trash => {
                 if let Some(name) = self.chosen().map(|item| item.name.clone()) {
                     self.change(|items| items.retain(|item| item.name != name));
+                    self.step(0);
                     let bin = maia_base::words::BIN;
                     self.say(format!("Moved {name} to the {bin}"), true);
-                    self.step(0);
                 }
             }
             Command::Undo => match self.before.pop() {
                 Some(before) => {
                     self.keep(|it| it.folders = before);
-                    self.say("Undone. All is as it was".into(), false);
                     self.step(0);
+                    self.say("Undone. All is as it was".into(), false);
                 }
                 None => self.say("Nothing to undo".into(), false),
             },
@@ -684,7 +684,7 @@ impl Little {
             Some((stem, end)) if !item.is_folder => (stem, format!(".{end}")),
             _ => (item.name.as_str(), String::new()),
         };
-        self.add(format!("{stem} copy{end}"), &item, "Duplicated");
+        self.add(&format!("{stem} copy{end}"), &item, "Duplicated");
     }
 
     fn compress(&mut self) {
@@ -698,11 +698,11 @@ impl Little {
             state: State::Same,
             ..item
         };
-        self.add(name, &file, "Compressed");
+        self.add(&name, &file, "Compressed");
     }
 
     /// Puts something called `name` beside what is chosen and chooses that.
-    fn add(&mut self, name: String, like: &Item, did: &str) {
+    fn add(&mut self, name: &str, like: &Item, did: &str) {
         let is_there = |items: &[&Item]| items.iter().any(|item| item.name == name);
         if self
             .panel()
@@ -712,11 +712,11 @@ impl Little {
         }
         let from = self.chosen().map(|item| item.name.clone());
         let item = Item {
-            name: name.clone(),
+            name: name.to_owned(),
             ..like.clone()
         };
         self.change(|items| items.push(item));
-        self.choose(&name);
+        self.choose(name);
         self.say(format!("{did} {}", from.unwrap_or_default()), true);
     }
 }

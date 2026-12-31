@@ -3,7 +3,7 @@
 use maia_config::settings::Settings;
 use maia_theme::{OF_WINDOWS, Theme};
 use maia_ui::{Look, Segments, icons, line, style, switch, words};
-use rune::{Align, El, Icon, Tx};
+use rune::{El, Icon, Tx};
 
 use crate::app::App;
 
@@ -122,7 +122,10 @@ pub fn themes(app: &App, room: f32) -> El {
     let count = THEMES.len();
     let fit = (((room + GAP) / (CARD + GAP)).max(1.0) as usize).min(count);
     // Rows of as many each.
-    let fit = (1..=fit).rev().find(|fit| count % fit == 0).unwrap_or(1);
+    let fit = (1..=fit)
+        .rev()
+        .find(|fit| count.is_multiple_of(*fit))
+        .unwrap_or(1);
     let wide = ((room + GAP) / fit as f32 - GAP).floor();
     let cards = (0..count).filter_map(|at| Some((at, theme(look, at)?)));
     let cards = cards.map(|(at, theme)| {
@@ -132,7 +135,14 @@ pub fn themes(app: &App, room: f32) -> El {
             .w_full()
             .padding(3.0)
             .radius(look.corner(style::MENU))
-            .border(2.0, if is_kept { c.accent } else { rune::Color::TRANSPARENT })
+            .border(
+                2.0,
+                if is_kept {
+                    c.accent
+                } else {
+                    rune::Color::TRANSPARENT
+                },
+            )
             .child(
                 small(look, theme)
                     .w_full()
@@ -141,7 +151,9 @@ pub fn themes(app: &App, room: f32) -> El {
                     .border(look.hair(), c.line),
             );
         let ink = if is_kept { c.ink } else { c.quiet };
-        let name = words(theme.name, style::META, ink).align(Align::Center);
+        // On one line in each of them.
+        let name = theme.name.trim_start_matches("Catppuccin ");
+        let name = line(name, style::META, ink);
         rune::col()
             .key(format!("tour/theme/{at}"))
             .w(wide)
@@ -151,6 +163,9 @@ pub fn themes(app: &App, room: f32) -> El {
             .label(theme.name)
             .checked(is_kept)
             .focus_selected(is_kept)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, look.ring())
+            .press_on_return()
             .radius(look.corner(style::MENU))
             .child(ring)
             .child(name)
@@ -180,10 +195,15 @@ pub fn setting(look: &Look, name: &str, about: &str, control: El, room: f32) -> 
         .child(line(name.to_owned(), look.label(), c.ink).a11y_hidden())
         .children((!about.is_empty()).then(|| words(about, style::META, c.quiet)));
     let row = if is_beside {
-        rune::row().gap(20.0).items_center().child(said).child(control)
+        rune::row()
+            .gap(20.0)
+            .items_center()
+            .child(said)
+            .child(control)
     } else {
         rune::col()
             .gap(6.0)
+            .items_start()
             .justify_center()
             .child(rune::row().w_full().child(said))
             .child(control)
@@ -226,12 +246,7 @@ pub fn turned(
 }
 
 /// The same for one that is nothing but a setting.
-pub fn kept(
-    app: &App,
-    about: [&'static str; 2],
-    is_on: bool,
-    set: fn(&mut Settings, bool),
-) -> El {
+pub fn kept(app: &App, about: [&'static str; 2], is_on: bool, set: fn(&mut Settings, bool)) -> El {
     turned(app, about, is_on, false, move |app, on| {
         set(&mut app.settings, on);
         app.keep_settings();
@@ -248,10 +263,8 @@ pub fn one_of<const N: usize>(
     set: fn(&mut Settings, usize),
 ) -> El {
     let look = &app.look;
-    let is_beside = room >= BESIDE;
     // None of them holds where something else was set in Options.
     let choice = Segments::new(look, format!("tour/{name}"), name, names, at.unwrap_or(N));
-    let choice = if is_beside { choice } else { choice.fills() };
     let choice = choice.el(move |app: &mut App, at, _: &mut Tx| {
         set(&mut app.settings, at);
         app.keep_settings();

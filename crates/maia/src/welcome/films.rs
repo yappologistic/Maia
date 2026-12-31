@@ -216,7 +216,12 @@ fn told(app: &App, command: Command, is_under: bool) -> El {
         .child(line(command.info().title, style::LABEL, look.colors.ink));
     rune::row()
         .key(format!("film/{command:?}"))
-        .pin(Some(0.0), None, Some(0.0), Some(if is_under { 12.0 } else { -17.0 }))
+        .pin(
+            Some(0.0),
+            None,
+            Some(0.0),
+            Some(if is_under { 12.0 } else { -17.0 }),
+        )
         .justify_center()
         .inert()
         .a11y_hidden()
@@ -423,3 +428,64 @@ pub static MORE: [More; 4] = [
         film: &UNDO,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all() -> impl Iterator<Item = &'static Film> {
+        let others = [
+            &LOOK,
+            &TWO_CLICKS,
+            &ONE_CLICK,
+            &ONE_FOR_FOLDERS,
+            &GO_TO,
+            &PALETTE,
+            &BESIDE,
+            &INSIDE,
+        ];
+        others.into_iter().chain(MORE.iter().map(|more| more.film))
+    }
+
+    #[test]
+    fn what_a_film_points_at_is_there() {
+        for film in all() {
+            let mut player = Player::new(film);
+            for (_, act) in film.acts {
+                if let Act::Point(name) = act {
+                    let panel = player.now.panel().unwrap();
+                    let items = player.now.items(panel);
+                    assert!(items.iter().any(|item| item.name == *name), "{name}");
+                }
+                assert!(player.act());
+            }
+            assert!(film.tells <= film.acts.len());
+        }
+    }
+
+    #[test]
+    fn a_film_plays_a_few_times_and_rests_where_the_most_is_told() {
+        for film in all().filter(|film| !film.acts.is_empty()) {
+            let mut player = Player::new(film);
+            let (mut clock, mut begins) = (0.0, 0);
+            player.go_on(false, clock);
+            while let Some(due) = player.due() {
+                clock = due;
+                begins += usize::from(player.at == 0);
+                assert!(player.go_on(false, clock));
+                assert!(clock < 60.0, "it ends");
+            }
+            assert_eq!(begins, ROUNDS);
+            assert_eq!(player.now, Player::still(film).now);
+            assert!(!player.go_on(false, clock + 100.0));
+        }
+    }
+
+    #[test]
+    fn where_nothing_moves_a_film_is_at_its_rest_at_once() {
+        let mut player = Player::new(&GO_TO);
+        assert!(player.go_on(true, 0.0));
+        assert_eq!(player.now, Player::still(&GO_TO).now);
+        assert_eq!(player.due(), None);
+    }
+}

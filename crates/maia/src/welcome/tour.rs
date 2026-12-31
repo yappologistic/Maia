@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 
 /// The button that goes on, which has the keyboard where nothing else has a use for it.
-pub(super) const NEXT: &str = "tour/next";
+const NEXT: &str = "tour/next";
 /// What there is to choose, which has keys of its own.
 const CHOICES: &str = "tour/choices";
 /// What scrolls when it is higher than the window.
@@ -33,8 +33,13 @@ const MOST: f32 = 1000.0;
 /// Between the edge of a line that can be pressed and what is in it, which stands under the
 /// heading.
 pub(super) const INSET: f32 = 10.0;
-/// What is chosen stands no wider than this.
-const LINE: f32 = 760.0;
+/// The most the sheet is wide and high. In a larger window it stands in the middle, so that all of
+/// a step, and the buttons under it, stay together.
+const SHEET: [f32; 2] = [1280.0, 860.0];
+/// From this size on the small window stands beside what is chosen, where it is not over it.
+const BESIDE: [f32; 2] = [600.0, 340.0];
+/// From this height on it stands over it.
+const OVER: f32 = 500.0;
 
 /// A step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,8 +78,18 @@ impl Step {
             }
             Self::Look => "The small window shows what you choose. All of it is in Options later.",
             Self::Behave => "Watch the small window as you choose.",
-            Self::Try => "Four things that Maia is for. Use your keys in the small window, or press a line.",
+            Self::Try => {
+                "Four things that Maia is for. Use your keys in the small window, or press a line."
+            }
             Self::Ready => "These can wait, and are in Options when you want them.",
+        }
+    }
+
+    /// What has the keyboard as one comes to it.
+    pub(crate) const fn first(self) -> &'static str {
+        match self {
+            Self::Try => PLAY,
+            _ => NEXT,
         }
     }
 
@@ -146,6 +161,12 @@ impl Tour {
         News::Some
     }
 
+    /// What of the things to do is done.
+    #[cfg(test)]
+    pub fn done(&self) -> [bool; 4] {
+        self.practice.done
+    }
+
     /// The step to try things in, as it shows how one goes after so many acts.
     #[cfg(any(test, feature = "pictures"))]
     pub fn show_how(&mut self, acts: usize) -> News {
@@ -187,8 +208,7 @@ impl Tour {
         // The step of the themes may have been left with the hand on one.
         app.try_theme(None);
         tx.scroll_to_instant(SCROLLS, 0.0, 0.0);
-        let first = if step == Step::Try { PLAY } else { NEXT };
-        tx.focus_when_shown(first, false);
+        tx.focus_when_shown(step.first(), false);
     }
 
     /// Goes on by a step, or closes after the last.
@@ -257,7 +277,11 @@ impl Tour {
             .gap(if by_name { 4.0 } else { 0.0 })
             .items_center()
             .role("tablist")
-            .label(format!("Step {} of {}", self.step.at() + 1, Step::ALL.len()))
+            .label(format!(
+                "Step {} of {}",
+                self.step.at() + 1,
+                Step::ALL.len()
+            ))
             .focus_group()
             .children(steps)
     }
@@ -395,7 +419,7 @@ impl Tour {
     /// The small window on its ground, in `room`, with `under` it.
     fn stage(&self, app: &App, [wide, high]: [f32; 2], tight: bool, under: Option<El>) -> El {
         let look = &app.look;
-        let pad = if tight { 14.0 } else { 24.0 };
+        let pad = if tight { 10.0 } else { 24.0 };
         let foot = if under.is_some() { 30.0 } else { 0.0 };
         // What is pressed hangs over its lower edge.
         let below = foot + if tight && under.is_some() { 8.0 } else { 10.0 };
@@ -460,15 +484,15 @@ impl Tour {
         let share = if self.step == Step::Look { 0.46 } else { 0.56 };
         let stage = (high * share).clamp(210.0, 600.0);
         let gap = 40.0;
-        let inner = (wide - 2.0 * PAD).min(300.0 + gap + LINE);
-        let room = inner - 300.0 - gap;
+        let room = wide - 2.0 * PAD - 300.0 - gap;
         let under = rune::row()
-            .w(inner)
+            .w_full()
+            .px(PAD)
+            .py(26.0)
             .gap(gap)
             .items_start()
             .child(rune::col().w(300.0).child(self.said(app)))
             .child(rune::col().w(room).child(self.choices(app, room)));
-        let under = rune::row().w_full().justify_center().py(26.0).child(under);
         rune::col()
             .size(wide, high)
             .child(self.stage(app, [wide, stage], false, None))
@@ -476,22 +500,49 @@ impl Tour {
     }
 
     /// The words and the choices at the left, and the small window beside them.
-    fn side_by_side(&self, app: &App, [wide, high]: [f32; 2]) -> El {
-        let side = (wide * 0.36).clamp(330.0, 440.0);
-        let inner = side - PAD - 24.0;
+    fn side_by_side(&self, app: &App, [wide, high]: [f32; 2], is_roomy: bool) -> El {
+        let side = if is_roomy {
+            (wide * 0.36).clamp(330.0, 440.0)
+        } else {
+            (wide * 0.47).min(360.0)
+        };
+        let (pad, gap) = if is_roomy { (PAD, 24.0) } else { (18.0, 14.0) };
+        let inner = side - pad - gap;
+        let said = if is_roomy {
+            self.said(app)
+        } else {
+            self.only_words(app)
+        };
         let left = rune::col()
             .w(side)
-            .pl(PAD)
-            .pr(24.0)
-            .py(PAD)
-            .gap(20.0)
-            .child(self.said(app))
+            .pl(pad)
+            .pr(gap)
+            .py(if is_roomy { pad } else { 16.0 })
+            .gap(if is_roomy { 20.0 } else { 10.0 })
+            .child(said)
             .child(self.choices(app, inner));
+        let left = scrolls(left)
+            .pin(Some(0.0), Some(0.0), None, None)
+            .size(side, high);
         let under = (self.step == Step::Try).then(|| self.practice.told(app));
-        rune::row()
-            .size(wide, high)
-            .child(scrolls(left).w(side).h_full())
-            .child(self.stage(app, [wide - side, high], false, under))
+        let stage = self.stage(app, [wide - side, high], !is_roomy, under).pin(
+            Some(side),
+            Some(0.0),
+            None,
+            None,
+        );
+        let both = rune::el().size(wide, high);
+        // One reads and tabs from the small window to what there is to do in it.
+        if self.step == Step::Try {
+            both.child(stage).child(left)
+        } else {
+            both.child(left).child(stage)
+        }
+    }
+
+    /// What the step says, where its name is in the bar already.
+    fn only_words(&self, app: &App) -> El {
+        words(self.step.words(), style::READ, app.look.colors.quiet)
     }
 
     /// All of it one below the other, where there is no room for more.
@@ -507,8 +558,7 @@ impl Tour {
                     .w_full()
                     .padding(16.0)
                     .gap(16.0)
-                    // Its name is in the bar already.
-                    .child(words(self.step.words(), style::READ, app.look.colors.quiet))
+                    .child(self.only_words(app))
                     .child(self.choices(app, inner)),
             );
         scrolls(all).size(wide, high)
@@ -539,14 +589,15 @@ impl Tour {
                 .focus_selected(is_at)
                 .child(parts::badge(look, more.icon, 32.0))
                 .child(said);
-            look.answers(row, is_at.then_some(look.chosen()))
-                .on_press(move |app: &mut App, _: &mut Tx| {
+            look.answers(row, is_at.then_some(look.chosen())).on_press(
+                move |app: &mut App, _: &mut Tx| {
                     app.in_dialog(|it: &mut Self, app| {
                         it.more = at;
                         it.film = Player::new(it.shown(app));
                         News::Some
                     });
-                })
+                },
+            )
         });
         let more = rune::col()
             .w(room + 2.0 * INSET)
@@ -573,19 +624,41 @@ fn scrolls(el: El) -> El {
         .child(el.shrink_by(0.0))
 }
 
+/// The size of the sheet in a window.
+pub(super) fn sheet_in(wide: f32, high: f32) -> [f32; 2] {
+    [
+        (wide - 2.0 * style::GAP).min(SHEET[0]),
+        (high - style::BAR - style::GAP).min(SHEET[1]),
+    ]
+}
+
+/// The sheet in what the bar leaves of the window.
+pub(super) fn in_the_middle(sheet: El) -> El {
+    rune::row()
+        .w_full()
+        .grow(1.0)
+        .pb(style::GAP)
+        .center()
+        .child(sheet)
+}
+
 impl Dialog for Tour {
     fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let (wide, high) = cx.window_size();
         let is_wide = wide >= WIDE && high >= HIGH;
-        let sheet = [wide - 2.0 * style::GAP, high - style::BAR - style::GAP];
+        let sheet = sheet_in(wide, high);
         let is_first = self.step == Step::Welcome;
         let room = [sheet[0], sheet[1] - if is_first { 0.0 } else { FOOT }];
         let step = match self.step {
             Step::Welcome => self.hero(app, room, is_wide),
-            _ if !is_wide => self.below_each_other(app, room),
-            Step::Look | Step::Behave => self.over_and_under(app, room),
-            Step::Try | Step::Ready => self.side_by_side(app, room),
+            Step::Look | Step::Behave if is_wide && room[1] >= OVER => {
+                self.over_and_under(app, room)
+            }
+            _ if room[0] >= BESIDE[0] && room[1] >= BESIDE[1] => {
+                self.side_by_side(app, room, is_wide && room[1] >= OVER)
+            }
+            _ => self.below_each_other(app, room),
         };
         let step = rune::el()
             .key(format!("tour/at/{}", self.step.at()))
@@ -595,7 +668,6 @@ impl Dialog for Tour {
         let corner = look.corner(style::SHEET);
         let sheet = rune::col()
             .size(sheet[0], sheet[1])
-            .mx(style::GAP)
             .radius(corner)
             .clip_rounded(corner)
             .fill(look.colors.sheet)
@@ -615,7 +687,7 @@ impl Dialog for Tour {
             .fill(look.colors.desk)
             .modal_tx(false, Self::close)
             .child(self.bar(app, cx, is_wide))
-            .child(sheet)
+            .child(in_the_middle(sheet))
     }
 
     fn is_page(&self, _: &Look) -> bool {
@@ -640,7 +712,9 @@ impl Dialog for Tour {
     fn poll(&mut self, app: &mut App, tx: &mut Tx) -> News {
         let (still, clock) = (app.is_still(), tx.clock());
         if self.step == Step::Try {
-            let went = self.practice.go_on(still, clock);
+            let has_keys = tx.focus_within(PLAY);
+            let went = std::mem::replace(&mut self.practice.has_keys, has_keys) != has_keys;
+            let went = self.practice.go_on(still, clock) || went;
             if let Some(due) = self.practice.next() {
                 tx.wake_at_key(ACTS, due);
             }

@@ -20,9 +20,9 @@ use crate::app::App;
 use crate::dialog::{Dialog, News};
 use crate::palette::{Rank, Typed};
 use keys::KeyEditor;
-use table::{ALL, Deed, Opt, Own, listed};
+use table::{Deed, Opt, Own, listed};
 
-pub use table::Part;
+pub use table::{ALL, Part};
 
 /// Wakes it to take what was typed for an option.
 const WAKE: WakeKey = WakeKey::new(34);

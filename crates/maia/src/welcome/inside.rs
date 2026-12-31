@@ -4,15 +4,16 @@
 use maia_ui::{Look, dot, line, style};
 use rune::{Color, El, Shape};
 
-/// What is in the file called `name`, for the pane beside the list.
-pub fn shown(look: &Look, name: &str) -> El {
+/// What is in the file called `name`, for the pane beside the list, which has this
+/// room. It ends with a whole line.
+pub fn shown(look: &Look, name: &str, [wide, high]: [f32; 2]) -> El {
     match name.rsplit('.').next().unwrap_or_default() {
-        "jpg" | "png" => whole(look, name),
-        "csv" => table(look),
-        "rs" => code(look),
+        "jpg" | "png" => whole(look, name, high),
+        "csv" => table(look, high),
+        "rs" => code(look, [wide, high]),
         "flac" => song(look),
         "zip" => said(look, "Packed. Open it to look inside"),
-        _ => text(look),
+        _ => text(look, high),
     }
 }
 
@@ -67,16 +68,26 @@ pub fn picture(look: &Look, name: &str, [wide, high]: [f32; 2]) -> El {
         })
 }
 
-fn whole(look: &Look, name: &str) -> El {
+/// The lines, each with its height, that fit into `room` one below the other.
+fn fitting(lines: impl IntoIterator<Item = (f32, El)>, mut room: f32) -> impl Iterator<Item = El> {
+    lines.into_iter().map_while(move |(high, line)| {
+        room -= high;
+        (room >= 0.0).then_some(line)
+    })
+}
+
+fn whole(look: &Look, name: &str, high: f32) -> El {
     let c = &look.colors;
-    let told = ["4032 × 3024", "Taken 12 June"].map(|what| line(what, style::META, c.quiet));
-    let view = picture(look, name, [0.0, 140.0]).w_full();
+    let told =
+        ["4032 × 3024", "Taken 12 June"].map(|what| (22.0, line(what, style::META, c.quiet)));
+    let tall = (high - 20.0).clamp(24.0, 140.0);
+    let view = picture(look, name, [0.0, tall]).w_full();
     rune::col()
         .w_full()
         .padding(10.0)
         .gap(5.0)
         .child(view.mb(5.0))
-        .children(told)
+        .children(fitting(told, high - 25.0 - tall))
 }
 
 fn said(look: &Look, words: &'static str) -> El {
@@ -94,27 +105,33 @@ fn stroke(look: &Look, share: f32) -> El {
         .fill(look.colors.faint)
 }
 
-fn text(look: &Look) -> El {
+fn text(look: &Look, high: f32) -> El {
     let c = &look.colors;
-    let lines = |of: [f32; 3]| of.map(|share| stroke(look, share));
+    let strokes = |of: [f32; 3]| of.map(|share| (14.0, stroke(look, share)));
+    let points = ["Tickets", "Tent"].map(|what| {
+        let row = rune::row()
+            .h(16.0)
+            .gap(8.0)
+            .items_center()
+            .child(dot(c.accent, 5.0))
+            .child(line(what, style::META, c.ink));
+        (25.0, row)
+    });
+    let title = (30.0, line("Our route", style::TITLE, c.ink));
+    let part = (33.0, line("Day one", style::SECTION, c.ink).mt(6.0));
+    let lines = std::iter::once(title)
+        .chain(strokes([0.92, 0.8, 0.5]))
+        .chain([part])
+        .chain(strokes([0.85, 0.94, 0.6]))
+        .chain(points);
     rune::col()
         .w_full()
         .padding(14.0)
         .gap(9.0)
-        .child(line("Our route", style::TITLE, c.ink))
-        .children(lines([0.92, 0.8, 0.5]))
-        .child(line("Day one", style::SECTION, c.ink).mt(6.0))
-        .children(lines([0.85, 0.94, 0.6]))
-        .children(["Tickets", "Tent"].map(|what| {
-            rune::row()
-                .gap(8.0)
-                .items_center()
-                .child(dot(c.accent, 5.0))
-                .child(line(what, style::META, c.ink))
-        }))
+        .children(fitting(lines, high - 19.0))
 }
 
-fn table(look: &Look) -> El {
+fn table(look: &Look, high: f32) -> El {
     let c = &look.colors;
     let rows = [
         ("What", "Euro"),
@@ -132,8 +149,9 @@ fn table(look: &Look) -> El {
             .items_center()
             .child(line(what, style::META, ink).grow(1.0))
             .child(line(cost, style::META, ink));
-        if at % 2 == 1 { row.fill(c.stripe) } else { row }
+        (28.0, if at % 2 == 1 { row.fill(c.stripe) } else { row })
     });
+    let rows = fitting(rows, high - 12.0);
     rune::col().w_full().py(6.0).children(rows)
 }
 
@@ -156,11 +174,18 @@ fn song(look: &Look) -> El {
         .w_full()
         .padding(14.0)
         .gap(12.0)
-        .child(rune::row().w_full().h(72.0).gap(2.0).items_center().children(bars))
+        .child(
+            rune::row()
+                .w_full()
+                .h(72.0)
+                .gap(2.0)
+                .items_center()
+                .children(bars),
+        )
         .child(line("1:24 of 3:40", style::META, c.quiet))
 }
 
-fn code(look: &Look) -> El {
+fn code(look: &Look, [wide, high]: [f32; 2]) -> El {
     let c = &look.colors;
     let code = &c.code;
     let lines: [(f32, &[(&str, Color)]); 9] = [
@@ -209,11 +234,12 @@ fn code(look: &Look) -> El {
         ),
     ];
     let lines = lines.map(|(deep, parts)| {
-        rune::row().h(20.0).pl(deep * 14.0).items_center().children(
-            parts
-                .iter()
-                .map(|(text, ink)| line(*text, style::CODE, *ink)),
-        )
+        let parts = parts.iter();
+        let parts = parts.map(|(text, ink)| line(*text, style::CODE, *ink).shrink_by(0.0));
+        let row = rune::row().h(20.0).pl(deep * 14.0).items_center();
+        (20.0, row.children(parts))
     });
-    rune::col().padding(14.0).children(lines)
+    let side = if wide < 190.0 { 9.0 } else { 14.0 };
+    let lines = fitting(lines, high - 28.0);
+    rune::col().px(side).py(14.0).children(lines)
 }
