@@ -32,6 +32,8 @@ pub(crate) struct Mover<'a> {
     later: Vec<Later>,
     /// The folders that the originals of those are in, at any depth.
     above: HashSet<PathBuf>,
+    /// Where those originals are.
+    waiting: HashSet<PathBuf>,
     last: Option<Place>,
     /// For what goes to another disk, made when the first thing does.
     copier: Option<Copier<'a>>,
@@ -45,6 +47,7 @@ impl<'a> Mover<'a> {
             work,
             later: Vec::new(),
             above: HashSet::new(),
+            waiting: HashSet::new(),
             last: None,
             copier: None,
             answers: Answers::default(),
@@ -217,6 +220,7 @@ impl<'a> Mover<'a> {
                     break;
                 }
             }
+            self.waiting.insert(source);
             self.later.push(Later {
                 source: from.clone(),
                 reached,
@@ -235,12 +239,25 @@ impl<'a> Mover<'a> {
     /// go once more with that, and the folder would change while it is on its way.
     fn finish_below(&mut self, path: &Path) {
         if self.above.contains(path) {
-            let all = std::mem::take(&mut self.later);
-            let is_below = |later: &Later| later.source.path().starts_with(path);
-            let (below, others) = all.into_iter().partition(is_below);
-            self.later = others;
-            self.let_go(below);
+            self.finish_those(|source| source.starts_with(path));
         }
+    }
+
+    /// Finishes what went from `path`, or from a folder above it that went whole: something else is
+    /// about to go there.
+    pub(crate) fn make_way(&mut self, path: &Path) {
+        if path.ancestors().any(|at| self.waiting.contains(at)) {
+            self.finish_those(|source| path.starts_with(source));
+        }
+    }
+
+    fn finish_those(&mut self, which: impl Fn(&Path) -> bool) {
+        let all = std::mem::take(&mut self.later);
+        let (now, others) = all
+            .into_iter()
+            .partition(|later| which(&later.source.path()));
+        self.later = others;
+        self.let_go(now);
     }
 
     /// Finishes all.

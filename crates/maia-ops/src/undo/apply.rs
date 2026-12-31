@@ -207,6 +207,7 @@ impl Hand<'_> {
             if self.work.state.stop() {
                 break;
             }
+            mover.make_way(to);
             // Its folder may have gone since, when a merge or a tidying emptied it.
             let folder = to.parent().map_or(Ok(()), |at| folders.make(at));
             let target = folder.and_then(|()| match &place {

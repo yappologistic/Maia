@@ -769,3 +769,25 @@ fn what_took_the_place_of_the_folder_it_was_in_goes_back_into_it() {
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
 }
+
+#[test]
+fn what_goes_back_to_another_disk_is_out_of_the_way_of_what_was_there() {
+    let f = Fixture::new("out-of-the-way");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    f.write("b.txt", "near");
+    write(&far.join("b.txt"), "far");
+    let before = (f.tree(), tree(&far));
+    let mut both = Transfer::new(vec![far.join("b.txt"), f.path("b.txt")], &far);
+    both.decided = [(far.join("b.txt"), Conflict::Rename("old.txt".into()))].into();
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    let after = (f.tree(), tree(&far));
+    assert_eq!(after.1, ["b.txt: near", "old.txt: far"]);
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!((f.tree(), tree(&far)), before);
+    assert!(f.redo(&mut stack).is_ok());
+    assert_eq!((f.tree(), tree(&far)), after);
+}
