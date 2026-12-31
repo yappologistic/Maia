@@ -1,5 +1,6 @@
 //! What a line looks like besides its letters: its colours, its ground and what was found in it.
 
+use std::cell::LazyCell;
 use std::ops::Range;
 
 use maia_base::text::Needle;
@@ -111,10 +112,10 @@ impl Text {
         };
         if let Some(finder) = hunt.finder() {
             let found = piece.places(finder.within(piece.bytes()));
-            let mut inks = [None; 2];
+            let [here, other] = [true, false].map(|is| LazyCell::new(move || c.under_found(is)));
             return found
                 .map(|(part, is)| {
-                    let ink = *inks[usize::from(is)].get_or_insert_with(|| c.under_found(is));
+                    let ink = if is { *here } else { *other };
                     tint(c, part, is, ink)
                 })
                 .collect();
