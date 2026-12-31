@@ -24,14 +24,22 @@ const LEAST: f32 = 220.0;
 /// The empty room after the last row.
 const END: f32 = 12.0;
 
+/// The room for the window's buttons at the top of the sidebar in the style of macOS, and the
+/// corner of the sidebar there: that of the window, less the room between the two.
+const LIGHTS: f32 = 44.0;
+const CORNER: f32 = 18.0;
+
 /// The sidebar in `rect`.
 pub fn side(app: &App, rect: Rect) -> El {
+    let is_mac = app.look.is_mac();
     let field = filter(app);
-    let taken = if field.is_some() { FIELD } else { 0.0 };
+    let lights = if is_mac { LIGHTS } else { 0.0 };
+    let taken = lights + if field.is_some() { FIELD } else { 0.0 };
     let has_room = rect.h >= LEAST && rect.h - app.shelf_high() - taken >= FOOT;
     let options = (app.look.is_windows() && has_room).then(|| options(app));
     let foot = if options.is_some() { FOOT } else { 0.0 };
-    let mut list = rune::col().w_full().gap(1.0).pt(4.0).pb(END);
+    let list = rune::col().w_full().pb(END);
+    let mut list = if is_mac { list } else { list.gap(1.0).pt(4.0) };
     let parts = parts(app);
     if parts.is_empty() && app.sidebar.sieve().is_some() {
         let c = &app.look.colors;
@@ -71,7 +79,7 @@ pub fn side(app: &App, rect: Rect) -> El {
     let scroll = rune::col()
         .key("side-list")
         .size(rect.w, high)
-        .px(8.0)
+        .px(if is_mac { rows::BESIDE } else { 8.0 })
         .scroll(ScrollSpec::default())
         .child(list);
     let grip = rune::el()
@@ -89,10 +97,29 @@ pub fn side(app: &App, rect: Rect) -> El {
         });
     let shelf = files::shelf(app, rect.w - 16.0)
         .map(|shelf| shelf.pin(Some(8.0), None, None, Some(style::GAP + foot)));
-    let parts = field.into_iter().chain([scroll]).chain(edge);
+    // The window's buttons are drawn over its head by the system.
+    let head = is_mac.then(|| {
+        rune::row()
+            .key("side-head")
+            .size(rect.w, LIGHTS)
+            .px(8.0)
+            .pb(LIGHTS - 36.0)
+            .items_center()
+            .justify_end()
+            .window_drag()
+            .child(super::mac::toggle(app))
+    });
+    let parts = head.into_iter().chain(field).chain([scroll]).chain(edge);
     let parts = parts.chain(shelf).chain(options).chain([grip]);
+    let whole = rune::col().key("side");
+    let whole = if is_mac {
+        let glass = maia_ui::glass::Glass::regular().radius(app.look.corner(CORNER));
+        glass.on(whole, super::mac::around(&app.look))
+    } else {
+        whole
+    };
     app.look
-        .slides(rune::col().key("side"), Whence::Left, rect.w)
+        .slides(whole, Whence::Left, rect.w)
         .role("navigation")
         .label("Places")
         .pin(Some(rect.x), Some(rect.y), None, None)
@@ -177,11 +204,16 @@ fn section(app: &App, part: &Part<'_>) -> El {
     let c = &look.colors;
     let (key, open) = (part.key, is_open(app, part.key));
     let count = (!open).then(|| line(part.count.to_string(), style::META, c.quiet));
+    let [high, above, around] = if look.is_mac() {
+        [19.0, 13.0, 6.0]
+    } else {
+        [26.0, 12.0, 10.0]
+    };
     let row = rune::row()
         .key(format!("section/{key}"))
-        .h(26.0)
-        .mt(12.0)
-        .px(10.0)
+        .h(high)
+        .mt(above)
+        .px(around)
         .gap(4.0)
         .items_center()
         .radius(look.corner(style::CONTROL))

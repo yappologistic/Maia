@@ -42,21 +42,26 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .on_button(crate::input::button)
         .on_wheel(crate::input::wheel)
         .on_any_press(crate::input::pointed)
-        .children(edges(look, &frame, app.dots()))
-        .child(chrome::title(app, cx, &frame));
+        .children(edges(look, &frame, app.dots()));
+    // In the style of macOS each panel has its toolbar, and the sidebar the window's buttons.
+    let lead = look.is_mac().then(|| chrome::mac_lead(app, cx));
+    if lead.is_none() {
+        window = window.child(chrome::title(app, cx, &frame));
+    }
     if let Some(rect) = frame.side {
         window = window.child(chrome::side(app, rect));
     }
     let many = frame.panels.len() > 1;
     // Tabs of the panels at the top are in the bar.
-    for (id, rect) in frame.strips.iter().filter(|(_, rect)| rect.y > 0.0) {
+    let strips = frame.strips.iter().filter(|_| lead.is_none());
+    for (id, rect) in strips.filter(|(_, rect)| rect.y > 0.0) {
         if let Some(shown) = app.panels.get(*id) {
             window = window.child(chrome::strip_at(app, shown, *rect));
         }
     }
     for (id, rect) in &frame.panels {
         if let Some(shown) = app.panels.get(*id) {
-            window = window.child(panel(app, shown, *rect, many));
+            window = window.child(panel(app, shown, *rect, many, lead));
         }
     }
     let shelf = if frame.side.is_none() {
@@ -77,6 +82,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         )
         .children(app.picking.as_ref().map(|it| picker::bar(app, it, size)))
         .children(shelf)
+        .children(lead.and_then(|_| chrome::mac_lights(app)))
         .children(app.loose_chip(&frame.panels))
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(
@@ -120,7 +126,9 @@ fn drawn_first() -> El {
         .a11y_hidden()
 }
 
-fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
+/// `panel` at `rect`, one of `many` or the only one. `lead` is what [`chrome::mac_lead`] says where
+/// the window is in the style of macOS.
+fn panel(app: &App, panel: &Panel, rect: Rect, many: bool, lead: Option<f32>) -> El {
     let look = &app.look;
     let c = &look.colors;
     let id = panel.id;
@@ -128,7 +136,14 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
     let faint = many && app.panels.active() != id;
     let note = (!panel.tab().hides_list()).then(|| filter_note(app, panel));
     let note = note.flatten();
-    look.moves(rune::col().key(format!("panel/{id}")))
+    // There it reaches to the edges of the window, whose corners are the system's.
+    let corner = if lead.is_some() {
+        0.0
+    } else {
+        look.corner(style::SHEET)
+    };
+    let whole = look
+        .moves(rune::col().key(format!("panel/{id}")))
         .role("region")
         .label(app.title_of(panel.tab()))
         .pin(Some(rect.x), Some(rect.y), None, None)
@@ -138,22 +153,27 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool) -> El {
                 panel.wide = wide;
             }
         })
-        .radius(look.corner(style::SHEET))
-        .clip_rounded(look.corner(style::SHEET))
+        .radius(corner)
+        .clip_rounded(corner)
         .fill(c.sheet)
         .opacity(if faint {
             app.settings.inactive_opacity
         } else {
             1.0
-        })
-        .child(chrome::tools(app, panel, rect).instant_changes())
-        .children(chrome::commands(app, panel, rect).map(El::instant_changes))
-        .child(
-            rune::el()
-                .w_full()
-                .h(1.0)
-                .child(rune::el().w_full().h(look.hair()).fill(c.line)),
-        )
+        });
+    let whole = match lead {
+        Some(lead) => whole.child(chrome::mac_head(app, panel, rect, lead).instant_changes()),
+        None => whole
+            .child(chrome::tools(app, panel, rect).instant_changes())
+            .children(chrome::commands(app, panel, rect).map(El::instant_changes))
+            .child(
+                rune::el()
+                    .w_full()
+                    .h(1.0)
+                    .child(rune::el().w_full().h(look.hair()).fill(c.line)),
+            ),
+    };
+    whole
         .child(body(app, panel, rect, top).instant_changes())
         // It hangs over the list, and so it is drawn after that.
         .children(note)
@@ -209,5 +229,16 @@ fn divider(app: &App, divider: &Divider) -> El {
                 tx.instant();
             }
         })
+        // Where the two are close together the line between them is all that parts them.
+        .children((gap < style::GAP).then(|| {
+            let line = rune::el().fill(c.line).inert();
+            if stacked {
+                line.pin(Some(0.0), Some((h - gap) / 2.0), Some(0.0), None)
+                    .h(gap)
+            } else {
+                line.pin(Some((w - gap) / 2.0), Some(0.0), None, Some(0.0))
+                    .w(gap)
+            }
+        }))
         .child(line.radius(2.0).fill(c.accent).group_opacity(0.0, 1.0))
 }

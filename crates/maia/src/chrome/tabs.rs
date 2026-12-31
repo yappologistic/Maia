@@ -44,6 +44,8 @@ pub struct Widths {
     others: f32,
     /// Whether there is not room for all of them, so that they scroll.
     scroll: bool,
+    /// Whether those that are pinned are narrower than the others.
+    pinned: bool,
 }
 
 /// The least and the most that a tab with a name is wide. In the manner of Windows they are a
@@ -57,6 +59,16 @@ fn limits(look: &Look) -> [f32; 2] {
 }
 
 impl Widths {
+    /// Tabs that are all as wide as each other.
+    pub(super) const fn even(each: f32) -> Self {
+        Self {
+            front: each,
+            others: each,
+            scroll: false,
+            pinned: false,
+        }
+    }
+
     /// Those of `free` tabs that are not pinned beside `pins` that are, in `room` points. None is
     /// less than the first of `limits` wide, nor more than the second.
     fn new(free: usize, pins: usize, room: f32, limits: [f32; 2]) -> Self {
@@ -69,6 +81,7 @@ impl Widths {
                 front: each.max(least),
                 others: each.max(least),
                 scroll: each < least,
+                pinned: true,
             };
         }
         let others = free - 1.0;
@@ -79,12 +92,13 @@ impl Widths {
             front,
             others: each.max(least),
             scroll: each < least - 0.1,
+            pinned: true,
         }
     }
 
     fn of(self, panel: &Panel, at: usize) -> f32 {
         match panel.tabs().get(at) {
-            Some(tab) if tab.pinned => PINNED,
+            Some(tab) if tab.pinned && self.pinned => PINNED,
             _ if at == panel.front() => self.front,
             _ => self.others,
         }
@@ -454,6 +468,12 @@ fn is_parted(at: usize, front: usize, pointed: Option<usize>) -> bool {
     !beside(front) && !pointed.is_some_and(beside)
 }
 
+/// How wide each of `count` tabs is that share `room`, and whether that is too little for all.
+pub(super) fn crowded(count: usize, room: f32) -> (f32, bool) {
+    let each = (room / count.max(1) as f32).max(OWN[0]);
+    (each, each * count as f32 > room + 0.5)
+}
+
 /// The tab at `at` in `panel`, and what the pointer does with it.
 fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
     let Some(tab) = panel.tabs().get(at) else {
@@ -474,12 +494,7 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
         widths,
         count: panel.tabs().len(),
     };
-    let shut = move |app: &mut App, _: &mut Tx| {
-        app.shut_tab(id, tab_id);
-        if let Some(panel) = app.panels.get_mut(id) {
-            panel.held = Some(held);
-        }
-    };
+    let shut = shuts(id, tab_id, held);
     let has_cross = !tab.pinned && (shown.is_front || shown.width >= ROOMY);
     let close = has_cross.then(|| {
         let key = format!("close-tab/{tab_id}");
@@ -489,9 +504,29 @@ fn tab(app: &App, panel: &Panel, at: usize, widths: Widths) -> El {
             .el()
             .group_opacity(if shown.is_front { 0.7 } else { 0.0 }, 1.0)
     });
-    shown
-        .body(close)
-        .press_on_down()
+    let body = shown.body(close);
+    played(panel, tab, widths, body)
+}
+
+/// Closes the tab `tab_id` of the panel `id`, after which the others stay as wide as they are.
+fn shuts(id: u64, tab_id: u64, held: Held) -> impl Fn(&mut App, &mut Tx) + Copy + 'static {
+    move |app: &mut App, _: &mut Tx| {
+        app.shut_tab(id, tab_id);
+        if let Some(panel) = app.panels.get_mut(id) {
+            panel.held = Some(held);
+        }
+    }
+}
+
+/// `body`, the tab `tab` of `panel`, with what the pointer does with it.
+pub(super) fn played(panel: &Panel, tab: &Tab, widths: Widths, body: El) -> El {
+    let (id, tab_id) = (panel.id, tab.id);
+    let held = Held {
+        widths,
+        count: panel.tabs().len(),
+    };
+    let shut = shuts(id, tab_id, held);
+    body.press_on_down()
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
             app.show_tab(id, tab_id, tx);

@@ -68,6 +68,10 @@ impl Look {
             // The usual there, as it is seen.
             return self.seen((32.0 * self.room).round().max(22.0));
         }
+        if self.is_mac() {
+            // As Finder has them.
+            return (20.0 * self.room).round().max(18.0);
+        }
         (28.0 * self.room).round().max(20.0)
     }
 

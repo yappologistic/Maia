@@ -397,11 +397,38 @@ pub fn pale_sign(app: &App, tab: &Tab, id: u32, sign: El) -> El {
 /// In the manner of Windows it answers to the pointer as the others do.
 fn on_chosen(look: &Look, el: El, active: bool) -> El {
     let c = &look.colors;
-    if look.is_windows() {
+    if look.is_mac() {
+        el.fill(mac_chosen(c, active))
+    } else if look.is_windows() {
         el.fill(chosen_ground(c, active)).hover_fill(touched(c))
     } else {
         let share = if active { 1.0 } else { 0.6 };
         el.fill(c.selected.alpha(c.selected.a * share))
+    }
+}
+
+/// The ground of a chosen item in the style of macOS: the accent in a list that has the keyboard,
+/// dark enough for white letters, and a grey in others.
+fn mac_chosen(c: &maia_theme::Colors, active: bool) -> Color {
+    if active {
+        maia_theme::between(c.accent, Color::BLACK, 0.2)
+    } else {
+        maia_theme::between(c.sheet, c.ink, 0.14)
+    }
+}
+
+/// The colours of what is written of an item that `is_chosen` in a list that has the keyboard when
+/// it is `active`.
+pub fn inks_of(look: &Look, is_chosen: bool, active: bool) -> Inks {
+    match (look.is_mac(), is_chosen, active) {
+        (false, ..) => look.colors.inks(is_chosen),
+        (true, true, true) => Inks {
+            name: Color::WHITE,
+            found: Color::WHITE,
+            more: Color::WHITE.alpha(0.9),
+            off: Color::WHITE.alpha(0.75),
+        },
+        (true, ..) => look.colors.inks(false),
     }
 }
 

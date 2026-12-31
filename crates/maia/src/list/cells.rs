@@ -160,6 +160,9 @@ pub(super) fn is_ordered_by(tab: &Tab, column: Column) -> bool {
 
 /// The height of the line of titles.
 pub(super) fn head(look: &Look) -> f32 {
+    if look.is_mac() {
+        return 28.0;
+    }
     (30.0 * look.room.min(1.2)).round()
 }
 

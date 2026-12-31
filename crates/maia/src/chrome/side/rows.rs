@@ -27,6 +27,26 @@ const TALL: f32 = 44.0;
 const GAP: f32 = 1.0;
 /// How large the sign of a row is.
 const SIGN: f32 = 16.0;
+/// The same in the style of macOS, as Finder has them, with its rows of the middle size: how high a
+/// row is, its corner, and what is between the sidebar's edge and the rows.
+const MAC_ROW: f32 = 32.0;
+const MAC_SIGN: f32 = 18.0;
+const MAC_CORNER: f32 = 8.0;
+pub(super) const BESIDE: f32 = 10.0;
+
+/// How large the sign of a row is in `look`.
+fn sign_size(look: &Look) -> f32 {
+    if look.is_mac() { MAC_SIGN } else { SIGN }
+}
+
+/// How high a row with one line is, and what is between two.
+fn step(look: &Look) -> [f32; 2] {
+    if look.is_mac() {
+        [(MAC_ROW * look.room).round(), 0.0]
+    } else {
+        [(ROW * look.room).round(), GAP]
+    }
+}
 /// A sidebar narrower than this says "203 GB" where others say "203 GB free".
 const WORDY: f32 = 200.0;
 
@@ -101,7 +121,11 @@ pub(super) fn row(app: &App, spot: &Spot<'_>, here: bool, wide: f32) -> El {
 fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let high = if dress.second.is_some() { TALL } else { ROW };
+    let high = if dress.second.is_some() {
+        (TALL * look.room).round()
+    } else {
+        step(look)[0]
+    };
     let mut inks = c.inks(false);
     if dress.faint {
         inks.name = c.quiet;
@@ -111,12 +135,16 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     let mark = mark.map(|mark| look.follows(mark, "side"));
     let mut row = rune::row()
         .key(spot.key.clone())
-        .h((high * look.room).round())
+        .h(high)
         .w_full()
         .px(10.0)
-        .gap(10.0)
+        .gap(if look.is_mac() { 8.0 } else { 10.0 })
         .items_center()
-        .radius(look.corner(style::CONTROL))
+        .radius(look.corner(if look.is_mac() {
+            MAC_CORNER
+        } else {
+            style::CONTROL
+        }))
         .hover_group()
         .role("link")
         .label(spot.name.clone())
@@ -135,7 +163,9 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
     // While its menu is open it is plain which row that is about.
     let popup = app.over.popup.as_ref();
     let asked = popup.is_some_and(|popup| popup.row.as_ref() == Some(&spot.key));
-    let ground = if here {
+    let ground = if here && look.is_mac() {
+        Some(c.ink.alpha(0.08))
+    } else if here {
         Some(look.chosen())
     } else {
         asked.then_some(c.hover)
@@ -145,7 +175,11 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
 
 /// The name of `spot`, with `end` at the end of its line, in a column for what is below it.
 fn named(look: &Look, spot: &Spot<'_>, inks: Inks, here: bool, end: Option<El>) -> El {
-    let font = if here { look.label() } else { style::TEXT };
+    let font = if here && !look.is_mac() {
+        look.label()
+    } else {
+        style::TEXT
+    };
     let name = found(&spot.name, &spot.lit, font, inks)
         .truncate()
         .grow(1.0)
@@ -195,7 +229,7 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
     };
     // A colour that a person gave a folder says more than the one of its kind.
     let own = (label.is_none() && mark == Mark::Folder)
-        .then(|| app.place_sign(path, icon, SIGN))
+        .then(|| app.place_sign(path, icon, sign_size(look)))
         .flatten();
     let ink = label.unwrap_or_else(|| ink(look, here));
     let where_it_is = app.short(path);
@@ -206,7 +240,7 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
         } else {
             where_it_is
         },
-        ..Dress::new(own.unwrap_or_else(|| rune::icon(icon, SIGN).color(ink)))
+        ..Dress::new(own.unwrap_or_else(|| rune::icon(icon, sign_size(look)).color(ink)))
     }
 }
 
@@ -229,7 +263,10 @@ fn tagged(app: &App, tag: &str, here: bool) -> Dress {
 fn drive(app: &App, volume: &Volume, here: bool, wide: f32) -> Dress {
     let look = &app.look;
     let about = volume.about();
-    let second = if volume.is_mounted() {
+    let second = if look.is_mac() {
+        // One line, as in Finder. How full it is stands in its help.
+        None
+    } else if volume.is_mounted() {
         fullness(look, volume, wide)
     } else {
         Some(small(look, about.clone()).truncate())
@@ -316,8 +353,8 @@ fn out<'a>(look: &'a Look, address: &str, does: String) -> IconButton<'a> {
 /// colours that stay when one is `here`.
 fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
     let own = match goal {
-        Goal::Path(path) => app.place_sign(path, icon, SIGN),
-        Goal::Timeline => app.timeline_sign(SIGN),
+        Goal::Path(path) => app.place_sign(path, icon, sign_size(&app.look)),
+        Goal::Timeline => app.timeline_sign(sign_size(&app.look)),
         _ => None,
     };
     own.unwrap_or_else(|| sign(&app.look, icon, here))
@@ -325,12 +362,17 @@ fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
 
 /// The sign of a row, lit when one is `here`.
 fn sign(look: &Look, icon: &'static Icon, here: bool) -> El {
-    rune::icon(icon, SIGN).color(ink(look, here))
+    rune::icon(icon, sign_size(look)).color(ink(look, here))
 }
 
 fn ink(look: &Look, here: bool) -> Color {
     let c = &look.colors;
-    if here { c.accent_text } else { c.quiet }
+    match (look.is_mac(), here) {
+        // Finder of macOS 26 has them all in the ink of the names.
+        (true, _) => c.ink,
+        (false, true) => c.accent_text,
+        (false, false) => c.quiet,
+    }
 }
 
 fn small(look: &Look, words: String) -> El {
@@ -351,7 +393,7 @@ fn waits(app: &App) -> El {
 /// Lets the bookmark `at` be drawn to another place among them, and shows where it would go.
 fn moves(app: &App, el: El, at: usize) -> El {
     let count = app.saved.bookmarks.len();
-    let step = (ROW * app.look.room).round() + GAP;
+    let step = step(&app.look).into_iter().sum::<f32>();
     let accent = app.look.colors.accent;
     let goes = app.sidebar.moving.filter(|it| it.changes());
     let mark = |top: Option<f32>, bottom: Option<f32>| {

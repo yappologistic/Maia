@@ -199,7 +199,14 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let inks = c.inks(chosen);
+    // In the style of macOS only the name has the ground of the accent, and so it alone is white.
+    let has_keys = app.list_has_keys(panel.id);
+    let name_inks = super::inks_of(look, chosen, has_keys);
+    let inks = if look.is_mac() {
+        c.inks(false)
+    } else {
+        c.inks(chosen)
+    };
     let font = style::META.lh(LINE);
     let bar = app.meter_of_drive(tab, id);
     let found = super::name_found(app, tab, &item);
@@ -208,7 +215,7 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     } else {
         in_two(found)
     };
-    let name = maia_ui::found(&name, &places, font, inks)
+    let name = maia_ui::found(&name, &places, font, name_inks)
         .wrap_anywhere()
         .max_lines(if bar.is_some() { 1 } else { 2 })
         .align(Align::Center)

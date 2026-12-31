@@ -1,7 +1,7 @@
 //! The body of a panel: its list with what belongs to it, what stands beside that, and the line
 //! between the two.
 
-use maia_ui::{Look, Whence, style};
+use maia_ui::{Look, Whence};
 use rune::{Cursor, Drag, El, Phase, Tx};
 
 use crate::app::App;
@@ -71,7 +71,7 @@ pub fn body(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
 
 /// The list of `panel` with its README and its foot, in `size`.
 fn listed(app: &App, panel: &Panel, size: [f32; 2]) -> El {
-    let room = [size[0], (size[1] - style::FOOT).max(0.0)];
+    let room = [size[0], (size[1] - chrome::foot_high(&app.look)).max(0.0)];
     let (readme, high) = inspect::readme(app, panel, room).unzip();
     let list = [room[0], room[1] - high.unwrap_or(0.0)];
     let trip = panel.tab().trip.shown();
