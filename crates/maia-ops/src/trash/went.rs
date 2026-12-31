@@ -14,6 +14,7 @@ use maia_base::meant::Meant;
 use maia_base::work::lock;
 
 use super::Item;
+use crate::place::folded_path;
 
 /// How many things are known. Past that it begins anew, and what is no longer known goes by what the
 /// disk says.
@@ -29,7 +30,8 @@ pub(super) struct Went(Arc<Mutex<Known>>);
 struct Known {
     /// What is in the trash, by where it is there: the times it went, the last one last.
     there: HashMap<PathBuf, Vec<Moment>>,
-    /// What left the trash, by where it went.
+    /// What left the trash, by where it went, [`folded_path`]: a folder on the way there may have come
+    /// back with another spelling. Which of those that share one is meant, the thing itself says.
     left: HashMap<PathBuf, Vec<(Meant, Vec<Moment>)>>,
 }
 
@@ -48,7 +50,8 @@ impl Went {
     pub(super) fn note(&self, item: &Item) {
         let now = SystemTime::now();
         // The disk is not looked at while others wait.
-        let before = lock(&self.0).left.remove(&item.original);
+        let original = folded_path(&item.original);
+        let before = lock(&self.0).left.remove(&original);
         let mut before = before.unwrap_or_default();
         let is_it = |(it, _): &(Meant, _)| it.check_at(&item.file).is_ok();
         let known = before.iter().position(is_it);
@@ -61,7 +64,7 @@ impl Went {
         times.drain(..times.len().saturating_sub(MOST_TIMES));
         let mut known = lock(&self.0);
         if !before.is_empty() {
-            let others = known.left.entry(item.original.clone()).or_default();
+            let others = known.left.entry(original).or_default();
             others.append(&mut before);
         }
         if known.there.len() >= MOST {
@@ -84,7 +87,7 @@ impl Went {
         if known.left.len() >= MOST {
             known.left.clear();
         }
-        let here = known.left.entry(path.to_path_buf()).or_default();
+        let here = known.left.entry(folded_path(path)).or_default();
         here.drain(..here.len().saturating_sub(MOST_TIMES));
         here.push((it, times));
     }
