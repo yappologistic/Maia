@@ -212,6 +212,59 @@ fn another_way_of_showing_a_list_comes_from_below() {
     assert!(glides(&mut stage, "body%2F"));
 }
 
+/// Whoever thinks better of it half way sees the thing turn round where it is. It does not begin
+/// again, nor is it at once where it was going to.
+#[test]
+fn what_is_called_back_half_way_turns_round_where_it_is() {
+    let mut stage = smooth(&["one/a.txt", "two/b.txt"]);
+    // The left edge of the panel, which the sidebar makes room for.
+    let edge = |stage: &Stage| {
+        let all = stage.window.elements();
+        let panel = all.iter().find(|el| {
+            let key = el.key.as_deref();
+            key.is_some_and(|key| key.starts_with("panel/"))
+        });
+        panel.map(|panel| panel.rect[0]).unwrap()
+    };
+    let glide = |stage: &mut Stage, frames: usize| {
+        let mut places = vec![edge(stage)];
+        for _ in 0..frames {
+            stage.window.frame(FRAME);
+            places.push(edge(stage));
+        }
+        places
+    };
+    let longest = |places: &[f32]| {
+        let steps = places.windows(2).map(|two| (two[0] - two[1]).abs());
+        steps.fold(0.0, f32::max)
+    };
+    let open = edge(&stage);
+    stage.strike("ctrl b");
+    let whole = glide(&mut stage, LONG);
+    let closed = edge(&stage);
+    assert!(open - closed > 100.0, "{open} {closed}");
+    stage.strike("ctrl b");
+    glide(&mut stage, LONG);
+    assert!((edge(&stage) - open).abs() < 0.01);
+    for turns_at in 1..12 {
+        stage.strike("ctrl b");
+        let there = glide(&mut stage, turns_at);
+        stage.strike("ctrl b");
+        let back = glide(&mut stage, LONG);
+        for places in [&there, &back] {
+            let step = longest(places);
+            assert!(step <= longest(&whole) + 0.5, "{turns_at}: {step} at once");
+        }
+        let turned = back.iter().fold(open, |least, at| at.min(least));
+        assert!(turned >= closed - 0.01, "{turns_at}: beyond its end");
+        assert!((edge(&stage) - open).abs() < 0.01, "{turns_at}: {back:?}");
+        assert!(
+            moving(&mut stage, 4).is_empty(),
+            "{turns_at}: it is at rest"
+        );
+    }
+}
+
 /// In how many frames the element at the end of whose path is `end`, with `part` in it, was in
 /// another place than in the one before.
 fn steps_of(stage: &mut Stage, part: &str, end: &str) -> usize {

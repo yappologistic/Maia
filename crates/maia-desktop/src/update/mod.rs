@@ -196,16 +196,17 @@ impl Updater {
         let (tell, told) = mpsc::channel();
         self.begin(State::Checking, move |updater| {
             let answer = updater.latest();
-            let news = answer
-                .ok()
-                .filter(|state| !matches!(state, State::Failed(_)));
             // Nobody may be there any more to hear it.
-            let _ = tell.send(news.is_some());
-            news.unwrap_or(before)
+            let _ = tell.send(answer.is_ok());
+            // That there is no build for this system yet is an answer, but no news.
+            let news = answer.ok();
+            news.filter(|state| !matches!(state, State::Failed(_)))
+                .unwrap_or(before)
         });
         Some(told)
     }
 
+    /// What GitHub says. An error when it says nothing, or nothing that can be read.
     fn latest(&self) -> Result<State, String> {
         let address = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
         let answer = (self.fetch)(&address, None)?;
@@ -217,7 +218,7 @@ impl Updater {
                 State::Failed("The latest release has no build for this system".into())
             }
             Some(_) => State::Latest,
-            None => State::Failed("The answer about the latest release makes no sense".into()),
+            None => return Err("The answer about the latest release makes no sense".into()),
         })
     }
 

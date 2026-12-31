@@ -178,7 +178,7 @@ impl Finds for Earlier {
 
     fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
         let inks = shown.inks;
-        let look = &app.look;
+        let look = &app.look.in_row(shown.marked);
         let Some(set) = self.sets.get(at) else {
             return Row::new("", Vec::new());
         };

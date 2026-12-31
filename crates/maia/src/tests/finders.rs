@@ -321,3 +321,23 @@ fn what_is_typed_and_confirmed_in_one_go_is_opened() {
         stage.comes_to(words, |stage| is_there(stage).as_ref() == Some(&to));
     }
 }
+
+/// The path behind it says where it is, but what was looked for is the name.
+#[test]
+fn a_short_name_is_not_cut_for_a_long_path_behind_it() {
+    let deep = "a folder with quite a long name/".repeat(6);
+    let file = format!("lamp/{deep}keeper.rs");
+    let mut stage = Stage::new(&["lamp/.git/HEAD", &file]);
+    stage.go("lamp");
+    stage.run(Command::QuickOpen);
+    stage.write("keeper");
+    stage.sees("keeper.rs");
+    let all = stage.window.elements();
+    let cut = |words: &str| {
+        let mut named = all.iter().filter_map(|el| Some((el.text.as_deref()?, el)));
+        let found = named.find(|(text, _)| text.contains(words));
+        found.map(|(_, el)| el.text_cut).unwrap()
+    };
+    assert!(cut("name/a folder"), "there is no room for all of it");
+    assert!(!cut("keeper.rs"));
+}

@@ -33,12 +33,15 @@ fn told(of: &Ref) -> String {
     }
 }
 
+/// How much of the accent is in the ground of a branch.
+const TINT: f32 = 0.14;
+
 /// One name.
 pub fn pill(look: &Look, of: &Ref) -> El {
     let c = &look.colors;
     let (ground, ink): (Option<Color>, Color) = match of.kind {
         RefKind::Head => (Some(c.accent), c.on_accent),
-        RefKind::Branch => (Some(c.accent.alpha(0.14)), c.accent_text),
+        RefKind::Branch => (Some(c.accent.alpha(TINT)), c.on_own_tint(c.accent, TINT)),
         RefKind::Remote | RefKind::Tag => (None, c.quiet),
     };
     let sign = sign(of.kind).map(|icon| rune::icon(icon, 11.0).color(ink));

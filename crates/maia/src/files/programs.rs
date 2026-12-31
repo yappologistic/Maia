@@ -185,7 +185,12 @@ impl Finds for Programs {
     }
 
     fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
-        let Shown { typed, inks, .. } = shown;
+        let Shown {
+            typed,
+            inks,
+            marked,
+            ..
+        } = shown;
         let look = &app.look;
         let sign = |icon| rune::icon(icon, 16.0).color(inks.more).a11y_hidden();
         match self.lines.get(at) {
@@ -196,7 +201,7 @@ impl Finds for Programs {
                 usual,
                 ..
             }) => {
-                let mark = usual.then(|| badge(look, "Usual", inks.more));
+                let mark = usual.then(|| badge(&look.in_row(marked), "Usual", inks.more));
                 let words = found(name, &Typed::new(typed).places(name), style::TEXT, inks);
                 let icon = match app.program_icon(icon) {
                     Some(pixels) => rune::el().size(16.0, 16.0).pixels(&pixels).a11y_hidden(),

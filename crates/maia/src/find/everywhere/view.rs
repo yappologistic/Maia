@@ -280,9 +280,7 @@ fn place(app: &App, path: &Path, folder: bool, shown: Shown<'_>) -> Row {
     let parts = vec![
         sign(&app.look, path, folder, 16.0),
         rows::found(&name, shown.typed, style::TEXT, inks).shrink(),
-        line(above, style::META, inks.more)
-            .truncate_middle()
-            .shrink_by(4.0),
+        rows::behind_name(line(above, style::META, inks.more).truncate_middle()),
     ];
     Row::new(label, parts)
 }

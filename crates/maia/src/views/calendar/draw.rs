@@ -164,7 +164,7 @@ impl Days {
             .radius(corner)
             .label(label);
         let Some(shot) = shot else {
-            let ink = if today { c.accent_text } else { c.faint };
+            let ink = if today { c.accent_text } else { c.quiet };
             return cell.role("gridcell").fill(c.stripe).child(
                 line(number.to_string(), style::SMALL, ink).pin(Some(8.0), Some(6.0), None, None),
             );

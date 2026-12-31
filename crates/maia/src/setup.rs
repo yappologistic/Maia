@@ -160,7 +160,7 @@ impl App {
         });
     }
 
-    /// The one that looks for updates, which nothing starts before it is asked for.
+    /// The one that looks for updates. It is made when it is first asked for one.
     pub(crate) fn updater(&mut self) -> Option<Updater> {
         if self.setup.updater.is_none() {
             let around = &self.engines.around;

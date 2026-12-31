@@ -540,3 +540,20 @@ fn a_cut_that_came_while_the_clipboard_was_read_moves_nothing_that_was_copied() 
     stage.rest();
     assert!(stage.is("copied.txt") && stage.is("cut.txt"));
 }
+
+#[test]
+fn a_cut_of_which_some_cannot_be_pasted_moves_nothing() {
+    let mut stage = Stage::new(&["a.txt", "to/"]);
+    let near = maia_base::uri::from_path(&stage.path("a.txt"));
+    let list = format!("{near}\r\nfile://nas/photos/b.jpg\r\n");
+    let offer = rune::ClipboardOffer::new()
+        .mime("text/uri-list", list)
+        .mime("x-test/cut-note", [2, 0, 0, 0]);
+    stage.go("to");
+    stage.board.set_offer(offer);
+    stage.run(Command::Paste);
+    stage.comes_to("a copy", |stage| stage.is("to/a.txt"));
+    stage.rest();
+    assert!(stage.is("a.txt"));
+    assert!(stage.board.read_format("text/uri-list").is_some());
+}

@@ -192,11 +192,11 @@ pub(in crate::inspect) fn bar(
     let on_enter = next.clone();
     let (back, on) = (next.clone(), next);
     let is_missing = !has_any && !app.inspect.typed(id).find.text.is_empty();
-    // Words for nothing would leave nothing of the field.
-    let shown = if is_missing && is_narrow(at) {
-        "0".to_owned()
-    } else {
-        count.clone()
+    // Whole words would leave nothing of the field.
+    let shown = match (is_narrow(at), is_missing) {
+        (true, true) => "0".to_owned(),
+        (true, false) => count.replace(" of ", "/"),
+        (false, _) => count.clone(),
     };
     let color = if is_missing { c.danger } else { c.quiet };
     let said = line(shown, style::META, color)

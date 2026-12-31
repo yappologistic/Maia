@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use maia_config::settings::MiddleClick;
-use rune::{Mods, Tx};
+use rune::{El, Mods, PointerButton, PointerEvent, Tx};
 
 use crate::app::App;
 use crate::panels::{Edge, Id};
@@ -30,17 +30,34 @@ pub struct Down {
     path: PathBuf,
 }
 
+/// `el`, the item `id`, which the wheel opens elsewhere.
+pub fn opens_aside(el: El, panel: Id, id: u32) -> El {
+    // Only this hears of the wheel going down.
+    el.on_any_press(move |app: &mut App, button, at: PointerEvent, _: &mut Tx| {
+        let is_on = (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y);
+        if button == PointerButton::Middle && is_on {
+            app.item_held(panel, id);
+        }
+    })
+    .on_middle_press(move |app: &mut App, tx: &mut Tx| app.item_middle(panel, id, tx))
+}
+
 impl App {
     /// The button went down on an item: it is chosen now, so that a drag that follows takes it.
     pub fn item_down(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         self.inspect.hands.leave();
         self.panels.focus(panel);
         tx.blur();
-        let path = self.tab_of(panel).and_then(|tab| tab.path_of(id));
-        self.input.down = path.map(|path| Down { panel, id, path });
+        self.item_held(panel, id);
         if self.settings.act_on_press {
             self.item_chosen(panel, id, tx.mods());
         }
+    }
+
+    /// A button is held on an item: what comes of it is about the file that it is now.
+    fn item_held(&mut self, panel: Id, id: u32) {
+        let path = self.tab_of(panel).and_then(|tab| tab.path_of(id));
+        self.input.down = path.map(|path| Down { panel, id, path });
     }
 
     /// The number that the item has now which had `id` when the button went down on it. Nothing when
@@ -112,7 +129,11 @@ impl App {
     /// An item was pressed twice.
     pub fn item_opened(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         let mods = tx.mods();
-        if !self.settings.single_click && !mods.shift && !mods.cmd {
+        if !self.settings.single_click
+            && !mods.shift
+            && !mods.cmd
+            && let Some(id) = self.still(panel, id)
+        {
             self.item_activated(panel, id, tx);
         }
     }
@@ -125,7 +146,10 @@ impl App {
     }
 
     /// An item was pressed with the wheel.
-    pub fn item_middle(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+    fn item_middle(&mut self, panel: Id, id: u32, tx: &mut Tx) {
+        let Some(id) = self.still(panel, id) else {
+            return;
+        };
         let Some(tab) = self.tab_of(panel) else {
             return;
         };

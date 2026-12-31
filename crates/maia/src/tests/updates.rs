@@ -115,6 +115,21 @@ fn who_has_the_latest_or_no_network_hears_nothing() {
     }
 }
 
+/// As while the files of a release are still on their way, or for good on a rare processor.
+#[test]
+fn a_release_without_a_build_for_this_system_is_the_answer_of_a_day() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let asked = github(&stage, "{\"tag_name\":\"v99.0.0\",\"assets\":[]}");
+    start(&mut stage, 1);
+    after(&mut stage, 11.0);
+    for _ in 0..3 {
+        after(&mut stage, 3_601.0);
+    }
+    assert_eq!(questions(&asked), 1);
+    assert_eq!(stage.app().setup.update(), State::Idle);
+    assert_eq!(stage.app().notices.all(), []);
+}
+
 #[test]
 fn nothing_is_asked_when_it_is_turned_off_or_new_or_the_window_only_picks_a_file() {
     let mut stage = Stage::new(&["a.txt"]);

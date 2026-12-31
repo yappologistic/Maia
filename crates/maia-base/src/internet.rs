@@ -115,10 +115,10 @@ mod tests {
         fs::create_dir(&there).unwrap();
         fs::write(there.join("setup.exe"), "program").unwrap();
         fs::write(there.join("notes."), "text").unwrap();
-        if !maia_testkit::from_the_internet(&from) {
-            return;
-        }
-        let mark = Mark::of(&from).unwrap().unwrap();
+        let is_marked = maia_testkit::from_the_internet(&from);
+        let mark = Mark::of(&from).unwrap();
+        assert_eq!(mark.is_some(), is_marked);
+        let Some(mark) = mark else { return };
         mark.give(folder.path(), &|| Ok(())).unwrap();
         for name in ["setup.exe", "notes."] {
             assert!(Mark::of(&within.join(name)).unwrap().is_some(), "{name}");
