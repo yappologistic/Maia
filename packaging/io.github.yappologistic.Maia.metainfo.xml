@@ -26,6 +26,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.6" date="2026-12-31">
+      <description>
+        <p>Files that macOS keeps compressed are copied to another disk with their contents, a file
+        that ends too early is no longer taken for whole, and Windows no longer mixes up folders
+        whose names differ by a dot at the end. Work with many thousands of files is much faster,
+        and Maia says once a day when a newer version is out.</p>
+      </description>
+    </release>
     <release version="0.8.5" date="2026-12-31">
       <description>
         <p>The terminal shows decorated prompts as they are meant, office documents show their
