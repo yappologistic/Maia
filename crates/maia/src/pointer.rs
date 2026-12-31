@@ -43,8 +43,8 @@ pub struct Clicks {
     first: Option<Click>,
     /// The one before, when the button is down for the second of two.
     before: Option<Click>,
-    /// Whether it is known what the click is that was made now.
-    is_known: bool,
+    /// Whether the click that was made now is the second of two, the first of which opened something.
+    is_spent: bool,
 }
 
 /// A click on an item.
@@ -79,17 +79,19 @@ impl Clicks {
             let (then, [was_x, was_y]) = first.at;
             now - then <= interval && (x - was_x).hypot(y - was_y) <= SLIP
         });
-        (self.down, self.is_known) = (Some(at), false);
+        (self.down, self.is_spent) = (Some(at), false);
     }
 
     /// The button came up on the item at `path`, which one click `opens`. `None` when nobody told
     /// that it went down, as of a finger.
     fn count(&mut self, path: &Path, opens: bool) -> Option<Count> {
-        let at = self.down.take();
-        self.is_known = at.is_some();
-        let at = at?;
+        self.is_spent = false;
+        let at = self.down.take()?;
         match self.before.take() {
-            Some(before) if before.opened => return Some(Count::Spent),
+            Some(before) if before.opened => {
+                self.is_spent = true;
+                return Some(Count::Spent);
+            }
             Some(before) if before.path == path && !opens => return Some(Count::Second),
             _ => {}
         }
@@ -211,7 +213,8 @@ impl App {
         };
         let is_meant = match count {
             Some(Count::First) => opens,
-            Some(Count::Second) => true,
+            // Rune tells of those that it counts as two itself.
+            Some(Count::Second) => clicks == 1,
             Some(Count::Spent) => false,
             None => opens && clicks < 2,
         };
@@ -226,20 +229,12 @@ impl App {
         matches!(self.input.clicks.count(path, false), Some(Count::Second))
     }
 
-    /// Whether it was seen to already what comes of the second of two clicks.
-    pub fn is_counted(&self) -> bool {
-        self.input.clicks.is_known
-    }
-
     /// An item was pressed twice, by the count of Rune or of the stack.
     pub fn item_opened(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         let mods = tx.mods();
-        let clicks = &self.input.clicks;
-        let is_spent = clicks.before.as_ref().is_some_and(|before| before.opened);
         if !mods.shift
             && !mods.cmd
-            && !self.is_counted()
-            && !is_spent
+            && !self.input.clicks.is_spent
             && let Some(id) = self.still(panel, id)
             && !self.opens_with_one(panel, id)
         {

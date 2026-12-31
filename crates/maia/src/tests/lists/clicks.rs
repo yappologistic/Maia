@@ -92,6 +92,17 @@ fn two_clicks_open_a_file_once_whatever_one_click_does() {
 }
 
 #[test]
+fn a_hand_that_slips_a_little_still_clicks_twice() {
+    let stage = begun((false, false));
+    let folder = stage.item("inner");
+    let (x, y) = stage.at(&folder);
+    let mut hand = Hand { stage, now: 0.0 };
+    hand.press((x, y), [0.0, 0.05]);
+    hand.press((x + 3.5, y - 3.5), [0.3, 0.35]);
+    assert_eq!(here(&mut hand.stage), "inner");
+}
+
+#[test]
 fn two_clicks_open_a_file_beside_the_list_once_too() {
     // At its name and at the end of its row. Its sign is a box once it is chosen.
     for share in [0.25, 0.9] {

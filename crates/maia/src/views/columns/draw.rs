@@ -337,15 +337,12 @@ fn pressed(el: El, panel: Id, path: &Path, folder: bool) -> El {
     );
     let el = el
         .on_press(move |app: &mut App, tx: &mut Tx| app.side_pressed(panel, &press, folder, tx))
-        .on_double_press(move |app: &mut App, tx: &mut Tx| {
-            if app.is_counted() {
-                return;
-            }
-            match app.choose_beside(panel, &again) {
+        .on_double_press(
+            move |app: &mut App, tx: &mut Tx| match app.choose_beside(panel, &again) {
                 Some(id) => app.item_opened(panel, id, tx),
                 None => app.open_ahead(panel, &again, folder),
-            }
-        })
+            },
+        )
         .on_middle_press(move |app: &mut App, _: &mut Tx| {
             if folder {
                 app.open_aside(panel, aside.clone());
@@ -381,7 +378,7 @@ impl App {
         self.input.down = None;
         if let Some(id) = self.choose_beside(panel, path) {
             self.item_pressed(panel, id, tx);
-        } else if self.is_second_ahead(path) {
+        } else if self.is_second_ahead(path) && tx.press_clicks() == 1 {
             self.open_ahead(panel, path, folder);
         }
     }
