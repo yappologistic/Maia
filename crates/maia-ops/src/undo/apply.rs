@@ -60,9 +60,7 @@ impl Hand<'_> {
             Kind::Rename(pairs) => Kind::Rename(turned(&self.rename(&turned(pairs)))),
             Kind::Move(pairs) => Kind::Move(turned(&self.place(&turned(pairs), &[]).0)),
             Kind::MovedOver(pairs, replaced) => {
-                let (pairs, mut there) = self.back_inside(pairs, replaced);
-                let (back, before) = self.place_back(&pairs, replaced, &mut Parting::default());
-                there.extend(before);
+                let (back, mut there) = self.place_back(pairs, replaced, &mut Parting::default());
                 // What was there before comes back, now that its place is free.
                 there.extend(self.bring_back(&without(replaced, &there)));
                 Kind::MovedOver(back, there)
@@ -72,9 +70,7 @@ impl Hand<'_> {
                     folders: folders.iter().map(|(path, _)| path.clone()).collect(),
                     ..Parting::default()
                 };
-                let (pairs, mut there) = self.back_inside(pairs, replaced);
-                let (back, before) = self.place_back(&pairs, replaced, &mut parting);
-                there.extend(before);
+                let (back, mut there) = self.place_back(pairs, replaced, &mut parting);
                 let parted = self.part(folders, parting);
                 there.extend(self.bring_back(&without(replaced, &there)));
                 Kind::Merged(back, there, parted)
@@ -202,8 +198,9 @@ impl Hand<'_> {
         rename::run(self.work, &plan)
     }
 
-    /// Has each of `pairs` go back, and with them those of `replaced` that something goes back into:
-    /// that has to be there again first. Gives back the pairs that went, and those.
+    /// Has each of `pairs` go back, the last first, and in their turn those of `replaced` that
+    /// something goes back into: they have to be there again first. Gives back the pairs that went,
+    /// and those.
     fn place_back(
         &mut self,
         pairs: &Pairs,
@@ -214,7 +211,8 @@ impl Hand<'_> {
         // Before which of them something has to be there: what goes back into it was done earlier.
         let (mut breaks, mut into) = (Vec::new(), HashSet::new());
         for (at, (from, to)) in pairs.iter().enumerate() {
-            if replaced.contains(to) && into.contains(to.as_path()) {
+            let is_needed = from.starts_with(to) || into.contains(to.as_path());
+            if is_needed && replaced.contains(to) {
                 breaks.push(at);
             }
             into.extend(from.ancestors().skip(1));
@@ -223,12 +221,24 @@ impl Hand<'_> {
         let mut rest = pairs.as_slice();
         for at in breaks.into_iter().rev() {
             let (before, now) = rest.split_at(at);
-            let Some((_, place)) = now.first() else {
+            let Some(((from, to), later)) = now.split_first() else {
                 continue;
             };
-            let done = self.place_in(&turned(now), &[], folders).0;
-            if done.iter().any(|(from, _)| from == place) {
-                there.extend(self.bring_back(std::slice::from_ref(place)));
+            if from.starts_with(to) {
+                self.place_in(&turned(later), &[], folders);
+                if self.work.state.stop() {
+                    break;
+                }
+                match self.one_inside(from, to) {
+                    Ok(()) => there.push(to.clone()),
+                    Err(error) => self.work.state.problem(to, &error),
+                }
+                self.work.state.item_done();
+            } else {
+                let done = self.place_in(&turned(now), &[], folders).0;
+                if done.iter().any(|(from, _)| from == to) {
+                    there.extend(self.bring_back(std::slice::from_ref(to)));
+                }
             }
             rest = before;
         }
@@ -298,24 +308,6 @@ impl Hand<'_> {
     }
 
     /// Puts back what took the place of the very folder it was in: that has to be there again first.
-    /// Gives back the other pairs, and which folders are there.
-    fn back_inside(&mut self, pairs: &Pairs, replaced: &[PathBuf]) -> (Pairs, Vec<PathBuf>) {
-        let mut there = Vec::new();
-        let mut rest = pairs.clone();
-        rest.retain(|(from, to)| {
-            if !from.starts_with(to) || !replaced.contains(to) || self.work.state.stop() {
-                return true;
-            }
-            match self.one_inside(from, to) {
-                Ok(()) => there.push(to.clone()),
-                Err(error) => self.work.state.problem(to, &error),
-            }
-            self.work.state.item_done();
-            false
-        });
-        (rest, there)
-    }
-
     fn one_inside(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         let (item, at) = (self.find(to)?, Place::new(to)?);
         let aside = at.part_for(at.name());

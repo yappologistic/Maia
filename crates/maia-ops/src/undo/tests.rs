@@ -1007,3 +1007,22 @@ fn a_folder_that_was_on_another_disk_meanwhile_is_still_the_one() {
     assert!(!f.redo(&mut stack).is_ok());
     assert_eq!(read(&far.join("box")), "a day of work");
 }
+
+#[test]
+fn what_took_the_place_of_its_folder_and_went_on_comes_back() {
+    let f = Fixture::new("went-on");
+    f.write("photos/photos", "a");
+    f.write("photos/notes.txt", "notes");
+    let sources = vec![f.path("photos/photos"), f.path("photos")];
+    let mut on = Transfer::new(sources, f.root());
+    on.decided = [
+        (f.path("photos/photos"), Conflict::Replace),
+        (f.path("photos"), Conflict::Rename("other".into())),
+    ]
+    .into();
+    if cfg!(windows) {
+        // The folder that it is in is held there.
+        return;
+    }
+    goes_both_ways(&f, Task::Move(on));
+}
