@@ -168,3 +168,36 @@ fn what_turns_text_round_is_seen() {
     assert_eq!(diff.text(0), "“a”");
     assert_eq!(diff.text(1), "a<U+202E>b<U+2066>");
 }
+
+#[test]
+fn a_patch_that_came_to_harm_brings_nothing_down() {
+    maia_testkit::cases(400, |dice| {
+        let raw = match dice.below(4) {
+            0 => dice.bytes(200),
+            _ => dice.damaged(PATCH.as_bytes()),
+        };
+        let diff = Diff::parse(raw, dice.once_in(2), true);
+        let count = diff.lines().len();
+        for at in 0..count {
+            let text = diff.text(at);
+            for part in diff.changed(at) {
+                assert!(text.get(part).is_some(), "a part of {text:?}");
+            }
+        }
+        // Side by side there is every line, once or on both sides.
+        let mut seen = vec![0; count];
+        for row in diff.sides() {
+            if let SideRow::Lines(old, new) = row {
+                let sides = old.into_iter().chain(new.filter(|new| Some(*new) != old));
+                sides.for_each(|at| seen[at] += 1);
+            }
+        }
+        assert!(seen.iter().all(|times| *times == 1), "{seen:?}");
+        for hunk in 0..diff.hunks().len() {
+            let lines = diff.hunks()[hunk].lines.clone();
+            assert!(lines.start <= lines.end && lines.end <= count);
+            diff.splits(hunk);
+            diff.patch(hunk, Direction::Stage);
+        }
+    });
+}

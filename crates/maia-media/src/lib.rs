@@ -25,6 +25,8 @@ pub mod colours;
 pub mod exif;
 pub mod facts;
 pub mod font;
+#[cfg(test)]
+mod hostile;
 pub mod icons;
 pub mod media;
 pub mod office;

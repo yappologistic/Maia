@@ -7,6 +7,7 @@
 )]
 
 mod cases;
+mod damage;
 mod needs;
 mod sys;
 

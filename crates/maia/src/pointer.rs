@@ -21,15 +21,46 @@ pub struct Carried {
     pub is_folder: bool,
 }
 
+/// The item that the button went down on. A folder that is read again gives its items new numbers,
+/// so what comes of the press asks where the file is now.
+#[derive(Debug)]
+pub struct Down {
+    panel: Id,
+    id: u32,
+    path: PathBuf,
+}
+
 impl App {
     /// The button went down on an item: it is chosen now, so that a drag that follows takes it.
     pub fn item_down(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         self.inspect.hands.leave();
         self.panels.focus(panel);
         tx.blur();
+        let path = self.tab_of(panel).and_then(|tab| tab.path_of(id));
+        self.input.down = path.map(|path| Down { panel, id, path });
         if self.settings.act_on_press {
             self.item_chosen(panel, id, tx.mods());
         }
+    }
+
+    /// The number that the item has now which had `id` when the button went down on it. Nothing when
+    /// it is gone.
+    fn still(&self, panel: Id, id: u32) -> Option<u32> {
+        let is_it = |it: &&Down| (it.panel, it.id) == (panel, id);
+        let Some((pressed, tab)) = self
+            .input
+            .down
+            .as_ref()
+            .filter(is_it)
+            .zip(self.tab_of(panel))
+        else {
+            return Some(id);
+        };
+        if tab.path_of(id).is_some_and(|path| path == pressed.path) {
+            return Some(id);
+        }
+        let found = tab.listing.find([pressed.path.as_path()]);
+        found.first().copied()
     }
 
     /// Chooses the item `id` as a click with `mods` held does.
@@ -55,6 +86,13 @@ impl App {
     /// The button came up on the item it went down on.
     pub fn item_pressed(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         let mods = tx.mods();
+        // A key and a screen reader press what is there, and nothing went down before.
+        let id = if tx.press_clicks() == 0 {
+            Some(id)
+        } else {
+            self.still(panel, id)
+        };
+        let Some(id) = id else { return };
         if !self.settings.act_on_press {
             self.item_chosen(panel, id, mods);
         }
@@ -160,6 +198,7 @@ impl App {
     /// The same, and where they come from.
     pub fn carried(&self, panel: Id, id: u32) -> Option<Carried> {
         let tab = self.tab_of(panel).filter(|tab| !tab.is_gathered)?;
+        let id = self.still(panel, id)?;
         Some(Carried {
             paths: self.carries(panel, id)?,
             is_real: tab.is_real(),

@@ -174,6 +174,12 @@ impl Tab {
         self.awaited.take_if(|awaited| !awaited.is_new);
     }
 
+    /// What was just made is not chosen any more once it comes. A menu or a dialog opens, and is
+    /// about what is chosen now.
+    pub fn choose_no_other(&mut self) {
+        self.awaited.take_if(|awaited| awaited.is_new);
+    }
+
     /// Whether something that was just made is still to be chosen.
     pub fn awaits(&self) -> bool {
         self.awaited.as_ref().is_some_and(|it| match it.since {
