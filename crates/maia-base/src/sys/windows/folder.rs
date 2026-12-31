@@ -512,7 +512,7 @@ pub(crate) fn about_at(path: &Path) -> io::Result<About> {
     let mut options = OpenOptions::new();
     options.access_mode(FILE_READ_ATTRIBUTES.0);
     options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
-    about(&options.open(path)?)
+    about(&options.open(wide::whole(path)?)?)
 }
 
 fn kind(attributes: FILE_FLAGS_AND_ATTRIBUTES, tag: u32) -> Kind {

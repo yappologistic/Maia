@@ -94,6 +94,12 @@ pub(crate) fn whole(path: &Path) -> io::Result<PathBuf> {
     std::path::absolute(path)
 }
 
+/// `path` for the calls of the standard library, which find what has this very name by it.
+#[expect(clippy::unnecessary_wraps, reason = "Windows has names that need more")]
+pub(crate) fn itself(path: &Path) -> io::Result<PathBuf> {
+    Ok(path.to_path_buf())
+}
+
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
     path.canonicalize()
 }
