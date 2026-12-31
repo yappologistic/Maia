@@ -64,7 +64,21 @@ fn every_setting_has_an_option() {
             }
             Deed::Number(it) => (it.set)(&mut now, it.ends[1]),
             Deed::Text(_, _, set) => set(&mut now, "typed".into()),
-            Deed::Own(Own::Theme) => now.theme = "Night".into(),
+            Deed::Own(Own::Theme) => {
+                // With the style of macOS on it is the theme of that alone.
+                crate::manner::play(Some(maia_ui::Style::Mac));
+                let mut on = Settings::default();
+                on.mac_style = true;
+                let before = written(&on);
+                crate::manner::choose(&mut on, maia_theme::by_id("Night"));
+                let mut after = written(&on);
+                let own = after.insert("mac_theme".into(), before["mac_theme"].clone());
+                assert_eq!(own.as_deref(), Some("    mac_theme: \"Night\","));
+                assert_eq!(after, before);
+                crate::manner::play(None);
+                reached.insert("mac_theme");
+                now.theme = "Night".into();
+            }
             Deed::Own(Own::Startup) => now.startup = maia_config::settings::Startup::Home,
             Deed::Own(Own::NewTab) => now.new_tab = maia_config::settings::NewTabShows::Home,
             Deed::Own(Own::Editor) => now.editor = "vi".into(),

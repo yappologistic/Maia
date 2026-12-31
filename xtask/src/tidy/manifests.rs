@@ -4,7 +4,7 @@ use super::lines;
 
 /// What each crate of ours may use of the others. Dependencies only point down, so that an
 /// engine never knows of the window.
-const GRAPH: [(&str, &[&str]); 15] = [
+const GRAPH: [(&str, &[&str]); 16] = [
     ("maia-base", &[]),
     ("maia-testkit", &["maia-base"]),
     ("maia-theme", &[]),
@@ -17,7 +17,8 @@ const GRAPH: [(&str, &[&str]); 15] = [
     ("maia-ops", &["maia-base", "maia-fs"]),
     ("maia-desktop", &["maia-base"]),
     ("maia-config", &["maia-base", "maia-fs"]),
-    ("maia-ui", &["maia-theme"]),
+    ("maia-glass", &[]),
+    ("maia-ui", &["maia-theme", "maia-glass"]),
     ("maia", &["*"]),
     ("xtask", &[]),
 ];
