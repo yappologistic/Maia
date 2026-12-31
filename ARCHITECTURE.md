@@ -9,6 +9,7 @@ the window. This page says what is where, what may use what, and what has to sta
 | --- | --- |
 | `maia` | the window: state, views, keys, dialogs, and the engines tied together |
 | `maia-ui` | buttons, fields, menus, dialogs, icons, type and spacing |
+| `maia-glass` | glass as macOS 26 draws it, which bends and blurs what is behind it; it knows nothing of Maia |
 | `maia-theme` | the themes, and every colour that comes from them |
 | `maia-fs` | folders: reading, sorting, grouping, filtering, watching, adding up |
 | `maia-ops` | everything that changes files, and taking it back |
@@ -24,7 +25,7 @@ the window. This page says what is where, what may use what, and what has to sta
 | `xtask` | the checks of this repository; it has no dependencies |
 
 `maia` uses all of them. The engines use `maia-base`, some of them `maia-fs`, and never another one.
-Nothing but `maia` and `maia-ui` may use Rune's window. `cargo xtask tidy` holds the order.
+Nothing but `maia`, `maia-ui` and `maia-glass` may use Rune's window. `cargo xtask tidy` holds the order.
 
 ## A frame
 
