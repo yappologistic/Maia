@@ -67,8 +67,8 @@ pub(crate) fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
     })
 }
 
-/// How many milliseconds are waited for a folder that cannot be moved or a file that cannot be
-/// replaced. Whoever looks at new files, as programs against viruses do, keeps them and the folder
+/// How many milliseconds are waited for a file or folder that cannot be moved, or a file that cannot
+/// be replaced. Whoever looks at new files, as programs against viruses do, keeps them and the folder
 /// they are in where they are for a moment.
 const WAITS: [u64; 5] = [5, 15, 40, 80, 160];
 
@@ -83,7 +83,9 @@ pub(super) fn rename_settled(from: &Path, to: &Path) -> io::Result<()> {
 
 /// `flags` never say that something may be written over, or copied to another disk.
 fn rename(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
-    let is_kept = |error: &io::Error| is_held(error) && from.is_dir();
+    // Of a file, that access is denied says that this person may not. Of a folder it may also say
+    // that something in it is open.
+    let is_kept = |error: &io::Error| is_in_use(error) || is_held(error) && from.is_dir();
     match move_new(from, to, flags) {
         Err(error) if is_kept(&error) => {}
         done => return done,
@@ -493,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_somebody_looks_at_is_replaced_a_moment_later() {
+    fn a_file_that_somebody_looks_at_is_replaced_and_renamed_a_moment_later() {
         let folder = std::env::temp_dir().join(format!("maia-over-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (new, old) = (folder.join("new"), folder.join("old"));
@@ -510,6 +512,16 @@ mod tests {
             rename_over(&new, &old).unwrap();
         });
         assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        let looks = OpenOptions::new().read(true).share_mode(1).open(&old);
+        let looks = looks.unwrap();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                drop(looks);
+            });
+            rename_new(&old, &new).unwrap();
+        });
+        assert_eq!(std::fs::read(&new).unwrap(), b"new");
         std::fs::remove_dir_all(folder).unwrap();
     }
 
