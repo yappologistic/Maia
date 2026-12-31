@@ -927,6 +927,30 @@ fn what_was_made_is_still_known_after_a_restart() {
     assert_eq!(f.read("into/a.txt"), "a day of work");
 }
 
+#[test]
+fn a_large_copy_and_what_was_before_it_outlast_a_restart() {
+    let f = Fixture::new("large-restart");
+    let mut stack = Stack::default();
+    let mut keeper = kept(&f, &mut stack);
+    stack.record(new("Older", Kind::Created(vec![f.write("older.txt", "a")])));
+    let made: Vec<PathBuf> = (0..60_000).map(|n| f.path(&format!("{n}.txt"))).collect();
+    let version = Version::of(&f.write("0.txt", "one of them")).unwrap();
+    let left = made.iter().map(|path| (path.clone(), version)).collect();
+    stack.record(Record::New(Change {
+        label: "Copy".into(),
+        kind: Kind::Copied(made, Vec::new()),
+        left,
+    }));
+    keeper.finish(&mut stack);
+
+    let mut stack = Stack::default();
+    let _keeper = kept(&f, &mut stack);
+    let labels: Vec<String> = rows(&stack).into_iter().map(|row| row.label).collect();
+    assert_eq!(labels, ["Copy", "Older"]);
+    // What they looked like is not forgotten either.
+    assert_eq!(stack.next_undo().unwrap().left.len(), 60_000);
+}
+
 /// Undo and Redo of it, each twice, and all is as it was each time.
 fn goes_both_ways(f: &Fixture, task: Task) {
     let before = f.tree();
