@@ -16,7 +16,7 @@ use crate::job::Work;
 use crate::job::outcome::worded;
 use crate::landing::{self, Old};
 use crate::permissions::numbers;
-use crate::place::Place;
+use crate::place::{Place, folded_path};
 use crate::remove::{self, Seen};
 
 /// A move to another disk whose copy is whole and in place, and whose original has still to go.
@@ -32,7 +32,8 @@ struct Later {
 pub(crate) struct Mover<'a> {
     work: &'a Work<'a>,
     later: Vec<Later>,
-    /// The folders that the originals of those are in, at any depth.
+    /// The folders that the originals of those are in, at any depth, [`folded_path`] as the next: a
+    /// disk may take two spellings for one, and to finish one too early costs only a wait.
     above: HashSet<PathBuf>,
     /// Where those originals are.
     waiting: HashSet<PathBuf>,
@@ -227,6 +228,7 @@ impl<'a> Mover<'a> {
         };
         let whole = landed.whole;
         if whole {
+            let source = folded_path(&source);
             for folder in source.ancestors().skip(1) {
                 if !self.above.insert(folder.to_path_buf()) {
                     break;
@@ -250,8 +252,11 @@ impl<'a> Mover<'a> {
     /// Finishes what went out of the folder at `path`, which is about to go itself: else it would
     /// go once more with that, and the folder would change while it is on its way.
     pub(crate) fn finish_below(&mut self, path: &Path) {
-        if self.above.contains(path) {
-            self.finish_those(|source| source.starts_with(path));
+        if !self.later.is_empty() {
+            let path = folded_path(path);
+            if self.above.contains(&path) {
+                self.finish_those(|source| source.starts_with(&path));
+            }
         }
         // Windows keeps a folder that is held.
         let is_below = |last: &Place| last.folder_path().starts_with(path);
@@ -263,6 +268,10 @@ impl<'a> Mover<'a> {
     /// Finishes what went from `path`, or from a folder above it that went whole: something else is
     /// about to go there.
     pub(crate) fn make_way(&mut self, path: &Path) {
+        if self.later.is_empty() {
+            return;
+        }
+        let path = folded_path(path);
         if path.ancestors().any(|at| self.waiting.contains(at)) {
             self.finish_those(|source| path.starts_with(source));
         }
@@ -272,7 +281,7 @@ impl<'a> Mover<'a> {
         let all = std::mem::take(&mut self.later);
         let (now, others) = all
             .into_iter()
-            .partition(|later| which(&later.source.path()));
+            .partition(|later| which(&folded_path(&later.source.path())));
         self.later = others;
         self.let_go(now);
     }

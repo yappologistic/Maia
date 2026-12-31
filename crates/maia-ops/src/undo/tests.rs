@@ -1043,3 +1043,81 @@ fn a_link_is_what_was_made_and_not_what_it_leads_to() {
     assert!(f.path("into/link").symlink_metadata().is_err());
     assert_eq!(f.read("a.txt"), "a day of work");
 }
+
+/// A folder on a disk that takes "a" and "A" for one: a made-up one, or that of the system.
+fn without_case(name: &str) -> Option<(Fixture, PathBuf)> {
+    if cfg!(target_os = "linux") {
+        return Fixture::caseless(name);
+    }
+    let f = Fixture::new(name);
+    let root = f.root().to_path_buf();
+    Some((f, root))
+}
+
+/// Everything below `disk` but its trash, with small letters only.
+fn told_without_case(disk: &Path) -> Vec<String> {
+    let lines = tree(disk).into_iter().map(|line| line.to_lowercase());
+    let mut lines: Vec<_> = lines.filter(|line| !line.starts_with(".trash")).collect();
+    lines.sort();
+    lines
+}
+
+#[test]
+fn a_folder_replaced_under_another_spelling_is_there_before_what_goes_back_into_it() {
+    for sources in [
+        ["Box/a", "from/box"].as_slice(),
+        &["Box/box"],
+        &["Box/a", "Box/box"],
+    ] {
+        let Some((f, disk)) = without_case("other-spelling") else {
+            return;
+        };
+        for name in ["Box/a", "Box/keep", "Box/box/new", "from/box/new"] {
+            write(&disk.join(name), name);
+        }
+        let before = told_without_case(&disk);
+        let sources = sources.iter().map(|name| disk.join(name)).collect();
+        let mut stack = Stack::default();
+        let mut task = Transfer::new(sources, disk.clone());
+        task.otherwise = Conflict::Replace;
+        let outcome = f.done(Task::Move(task), &mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        let after = told_without_case(&disk);
+        for _ in 0..2 {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(told_without_case(&disk), before);
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(told_without_case(&disk), after);
+        }
+    }
+}
+
+#[test]
+fn a_folder_that_tidying_made_makes_way_for_a_file_of_another_spelling() {
+    let Some((f, disk)) = without_case("tidied-spelling") else {
+        return;
+    };
+    for name in ["notes", "a.txt"] {
+        write(&disk.join(name), name);
+    }
+    let before = told_without_case(&disk);
+    let moves = [("notes", "others"), ("a.txt", "Notes")];
+    let moves = moves.map(|(from, to)| (disk.join(from), disk.join(to)));
+    let task = Task::Sort {
+        moves: moves.to_vec(),
+        what: "it".into(),
+    };
+    let mut stack = Stack::default();
+    assert!(f.done(task, &mut stack).is_ok());
+    let after = told_without_case(&disk);
+    for _ in 0..2 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(told_without_case(&disk), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(told_without_case(&disk), after);
+    }
+}

@@ -166,6 +166,12 @@ pub(crate) fn folded(name: &OsStr) -> String {
     large.flat_map(char::to_lowercase).collect()
 }
 
+/// `path` with each name [`folded`]. Two that are the same then may still be two things: this tells
+/// what could be one, for whoever loses nothing by taking them for one.
+pub(crate) fn folded_path(path: &Path) -> PathBuf {
+    path.iter().map(folded).collect()
+}
+
 /// Whether something is at `path` that has another name in its folder: the disk takes both for
 /// one.
 pub(crate) fn is_spelled_otherwise(path: &Path) -> bool {

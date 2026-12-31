@@ -17,7 +17,7 @@ use super::{Emptied, Kind, Pairs, Undoing};
 use crate::job::{Work, is_folder, throw_away};
 use crate::landing;
 use crate::permissions::{self, Permitted, numbers};
-use crate::place::Place;
+use crate::place::{Place, folded_path};
 use crate::rename;
 use crate::renew::Version;
 use crate::transfer::{Mover, Target, make_folders, take_empty};
@@ -76,10 +76,11 @@ impl Hand<'_> {
                 Kind::Merged(back, there, parted)
             }
             Kind::Sorted(pairs, folders) => {
-                let mut parting = Parting {
-                    leaving: folders.iter().cloned().collect(),
-                    ..Parting::default()
-                };
+                let mut parting = Parting::default();
+                for folder in folders {
+                    let alike = parting.leaving.entry(folded_path(folder)).or_default();
+                    alike.push(folder.clone());
+                }
                 let back = turned(&self.place_in(&turned(pairs), &[], &mut parting).0);
                 // One that something else was put into stays.
                 let gone = self.take_empty(&without(folders, &parting.left));
@@ -208,14 +209,20 @@ impl Hand<'_> {
         folders: &mut Parting,
     ) -> (Pairs, Vec<PathBuf>) {
         let replaced: HashSet<&PathBuf> = replaced.iter().collect();
-        // Before which of them something has to be there: what goes back into it was done earlier.
+        // Before which of them something has to be there: what goes back into it was done earlier. A
+        // disk may take two spellings for one. Where it does not, one more comes back in its turn.
         let (mut breaks, mut into) = (Vec::new(), HashSet::new());
         for (at, (from, to)) in pairs.iter().enumerate() {
-            let is_needed = from.starts_with(to) || into.contains(to.as_path());
+            let (inside, over) = (folded_path(from), folded_path(to));
+            let is_needed = inside.starts_with(&over) || into.contains(&over);
             if is_needed && replaced.contains(to) {
                 breaks.push(at);
             }
-            into.extend(from.ancestors().skip(1));
+            for folder in inside.ancestors().skip(1) {
+                if !into.insert(folder.to_path_buf()) {
+                    break;
+                }
+            }
         }
         let mut there = Vec::new();
         let mut rest = pairs.as_slice();
@@ -224,7 +231,7 @@ impl Hand<'_> {
             let Some(((from, to), later)) = now.split_first() else {
                 continue;
             };
-            if from.starts_with(to) {
+            if is_inside(from, to) {
                 self.place_in(&turned(later), &[], folders);
                 if self.work.state.stop() {
                     break;
@@ -266,12 +273,12 @@ impl Hand<'_> {
                 break;
             }
             mover.make_way(to);
-            if folders.leaving.contains(to) {
+            if !folders.leaving.is_empty()
+                && let Some(alike) = folders.leaving.get(&folded_path(to))
+            {
                 mover.finish_below(to);
                 place = None;
-                folders
-                    .left
-                    .extend(self.take_empty(std::slice::from_ref(to)));
+                folders.left.extend(self.take_empty(alike));
             }
             // Its folder may have gone since, when a merge or a tidying emptied it.
             let folder = to.parent().map_or(Ok(()), |at| folders.make(at));
@@ -475,8 +482,8 @@ struct Parting {
     /// Those made by now, and folders above them, each before what is in it.
     made: Vec<PathBuf>,
     /// Those that go when nothing is in them any more, at the latest when something wants their
-    /// place, and those that went for that.
-    leaving: HashSet<PathBuf>,
+    /// place, by their [`folded_path`], and those that went for that.
+    leaving: HashMap<PathBuf, Vec<PathBuf>>,
     left: Vec<PathBuf>,
 }
 
@@ -492,6 +499,17 @@ impl Parting {
             }
         })
     }
+}
+
+/// Whether `path` is in what is at `folder`, by whatever spelling the disk takes for that one.
+fn is_inside(path: &Path, folder: &Path) -> bool {
+    let id = |at: &Path| Some(Place::new(at).ok()?.look().ok()?.id);
+    let is_it = |above: &Path| {
+        above == folder
+            || folded_path(above) == folded_path(folder)
+                && id(above).is_some_and(|above| id(folder) == Some(above))
+    };
+    path.ancestors().any(is_it)
 }
 
 /// The way back: each from where it went, and the last first.

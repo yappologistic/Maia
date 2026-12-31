@@ -19,7 +19,7 @@ use maia_base::work::Cancel;
 use maia_testkit::{Dice, cases};
 
 use crate::fixture::{Fixture, over, set_mode};
-use crate::place::folded;
+use crate::place::folded_path;
 use crate::undo::{Record, Stack};
 use crate::{
     Answer, Conflict, Engine, Job, Outcome, Phase, Task, Transfer, Trash, archive, compare, trash,
@@ -251,8 +251,12 @@ impl World {
                 some.retain(|one| {
                     let replaced = |it: &PathBuf| {
                         let place = real.join(it.file_name().unwrap_or_default());
-                        let is_late = is_far(it) != is_far(&real) || it.starts_with(&place);
-                        is_late && place != *one && it != one && one.starts_with(place)
+                        let is_below = |it: &Path| told_apart(it).starts_with(told_apart(&place));
+                        let is_late = is_far(it) != is_far(&real) || is_below(it);
+                        is_late
+                            && told_apart(&place) != told_apart(one)
+                            && it != one
+                            && is_below(one)
                     };
                     !around.iter().any(replaced)
                 });
@@ -476,7 +480,7 @@ fn told_apart(path: &Path) -> PathBuf {
     if cfg!(target_os = "linux") {
         return path.to_path_buf();
     }
-    folded(path.as_os_str()).into()
+    folded_path(path)
 }
 
 fn difference(expected: &Tree, found: &Tree) -> String {

@@ -22,7 +22,7 @@ use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
 use crate::trash::Trash;
 use crate::trash::tests::FULL;
-use crate::undo::{Kind, Record};
+use crate::undo::{Change, Kind, Record, Undoing};
 
 fn copying(f: &Fixture, names: &[&str], into: &str) -> Transfer {
     let sources = names.iter().map(|name| f.path(name)).collect();
@@ -1370,4 +1370,49 @@ fn a_check_does_not_believe_in_holes() {
     let outcome = f.engine.start(Task::Copy(transfer), true).wait();
     assert!(outcome.is_ok(), "{}", texts(&outcome));
     assert!(f.read("film") == text, "it has zeros in it");
+}
+
+#[test]
+fn a_folder_does_not_go_into_itself_under_another_spelling() {
+    let Some((f, disk)) = Fixture::caseless("itself-alike") else {
+        return;
+    };
+    write(&disk.join("Box/in/a"), "a");
+    let before = tree(&disk);
+    for task in [Task::Copy, Task::Move] {
+        let outcome = f.run(task(Transfer::new(
+            vec![disk.join("Box")],
+            disk.join("box/in"),
+        )));
+        assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+        assert_eq!(tree(&disk), before);
+    }
+}
+
+#[test]
+fn what_goes_where_something_left_for_another_disk_does_not_meet_it_under_another_spelling() {
+    let Some((f, disk)) = Fixture::caseless("way-alike") else {
+        return;
+    };
+    write(&disk.join("Note"), "first");
+    write(&f.path("note"), "second");
+    let pairs = vec![
+        (disk.join("Note"), f.path("gone")),
+        (f.path("note"), disk.join("note")),
+    ];
+    let change = Change {
+        label: "Move 2 items".into(),
+        kind: Kind::Move(pairs),
+        left: Vec::new(),
+    };
+    let outcome = f.run(Task::Undo(Undoing {
+        change,
+        at: SystemTime::now(),
+        again: true,
+    }));
+    assert!(outcome.is_ok(), "{}", texts(&outcome));
+    assert_eq!(
+        (f.read("gone"), read(&disk.join("note"))),
+        ("first".into(), "second".into())
+    );
 }
