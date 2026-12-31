@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use maia_ui::{Button, Dialog as Sheet, Kind, TextField, style, to_be_replaced, words};
 use rune::{Cx, El, Icon, TextEdit, Tx};
@@ -18,6 +19,9 @@ type Deed = Rc<dyn Fn(&mut App, &mut Tx)>;
 
 /// Asks whether to go on, in one way or in several.
 pub struct Ask {
+    /// No other question has it. The next one would keep the keyboard where it was in this one,
+    /// which can be on what is not meant.
+    number: u64,
     title: String,
     about: String,
     icon: &'static Icon,
@@ -25,6 +29,8 @@ pub struct Ask {
     paths: Vec<PathBuf>,
     kind: Kind,
     width: f32,
+    /// A job waits for the answer.
+    holds_a_job: bool,
     /// What can be done, the last one the one meant. Each closes the question first.
     answers: Vec<(String, Deed)>,
 }
@@ -32,13 +38,16 @@ pub struct Ask {
 impl Ask {
     /// Asks `title`; `about` says what will happen.
     pub fn new(icon: &'static Icon, title: impl Into<String>, about: impl Into<String>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         Self {
+            number: NEXT.fetch_add(1, Ordering::Relaxed),
             title: title.into(),
             about: about.into(),
             icon,
             paths: Vec::new(),
             kind: Kind::Main,
             width: 440.0,
+            holds_a_job: false,
             answers: Vec::new(),
         }
     }
@@ -61,6 +70,12 @@ impl Ask {
         self
     }
 
+    /// A job did nothing yet, and waits for the answer.
+    pub fn of_a_job(mut self) -> Self {
+        self.holds_a_job = true;
+        self
+    }
+
     /// Adds the button `label` that does `deed`.
     pub fn answer(
         mut self,
@@ -80,6 +95,10 @@ pub fn meant(button: El, is: bool) -> El {
 }
 
 impl Dialog for Ask {
+    fn holds_a_job(&self) -> bool {
+        self.holds_a_job
+    }
+
     fn view(&self, app: &App, _: &mut Cx<App>) -> El {
         let look = &app.look;
         let last = self.answers.len().saturating_sub(1);
@@ -88,6 +107,9 @@ impl Dialog for Ask {
             let button = Button::new(look, format!("ask/{at}"), label.clone())
                 .kind(if at == last { self.kind } else { Kind::Quiet })
                 .on_press(move |app: &mut App, tx: &mut Tx| {
+                    if app.is_unread(tx) {
+                        return;
+                    }
                     app.close_dialog();
                     deed(app, tx);
                 })
@@ -95,18 +117,18 @@ impl Dialog for Ask {
             meant(button, at == last && self.kind != Kind::Danger)
         });
         let no = Button::new(look, "ask/no", "Cancel")
-            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .on_press(App::give_up_dialog)
             .el();
         let no = meant(no, self.kind == Kind::Danger);
         let listed = (self.paths.len() > 1).then(|| names(look, &self.paths, SEEN));
-        Sheet::new(look, "ask", self.title.clone())
+        Sheet::new(look, format!("ask#{}", self.number), self.title.clone())
             .icon(self.icon)
             .about(self.about.clone())
             .width(self.width)
             .alert()
             .body(listed)
             .foot(std::iter::once(no).chain(answers))
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el(App::give_up_dialog)
     }
 }
 

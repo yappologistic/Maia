@@ -235,14 +235,18 @@ impl App {
     }
 
     fn job_over(&mut self, running: &Running, mut outcome: Outcome) {
-        if let Some(locked) = outcome.locked.take_if(|_| self.over.dialog.is_none()) {
+        // Too many questions already: that it failed is told then.
+        let is_heard = self.can_ask_next();
+        if let Some(locked) = outcome.locked.take_if(|_| is_heard) {
             // It is started again with the password, so that it failed is no news.
             let after = After::job(running);
+            self.stay_to_ask();
             return self.ask_password(locked.archive, locked.wrong, after);
         }
-        if !outcome.unkept.is_empty() && self.over.dialog.is_none() {
+        if !outcome.unkept.is_empty() && is_heard {
             // It is started again once the person knows, so that nothing was done is no news.
             return self.ask_unkept(running, outcome.unkept);
+            self.stay_to_ask();
         }
         let administrator = administrator::available(&self.engines.around.tools);
         let transfers = &mut self.files.transfers;

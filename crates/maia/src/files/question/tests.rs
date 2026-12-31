@@ -2,8 +2,10 @@ use std::fs;
 
 use maia_config::Command;
 use maia_ops::{Task, Transfer};
+use maia_ui::icons;
 
 use super::*;
+use crate::ask::Ask;
 use crate::files::scenes;
 use crate::tests::Stage;
 
@@ -277,9 +279,95 @@ fn a_job_that_replaces_without_asking_asks_where_there_is_no_trash() {
         stage.wait_until(|stage| stage.shows("Restore a.txt?"));
         assert!(stage.shows(GONE_FOR_GOOD));
         assert_eq!(fs::read_to_string(stage.path("a.txt")).unwrap(), old);
+        // A press that was on its way as it came up is no answer.
+        stage.click(answer);
+        assert!(stage.shows("Restore a.txt?"));
+        assert_eq!(fs::read_to_string(stage.path("a.txt")).unwrap(), old);
+        stage.pause();
         stage.click(answer);
         stage.rest();
         let is = fs::read_to_string(stage.path("a.txt")).unwrap();
         assert_eq!(is, now, "{:?}", stage.app().notices.all());
+    }
+}
+
+/// The person is at something else when the job knows. It asks once they are done, and what they
+/// open meanwhile loses it nothing.
+#[test]
+fn a_job_that_ends_while_a_dialog_is_open_asks_after_it() {
+    let mut stage = Stage::without_trash(&["a.txt", "b.txt"]);
+    fs::write(stage.path("b.txt"), "earlier").unwrap();
+    let old = fs::read_to_string(stage.path("a.txt")).unwrap();
+    let task = Task::PutBack {
+        version: stage.path("b.txt"),
+        to: stage.path("a.txt"),
+    };
+    stage.run(Command::SaveLayout);
+    stage.window.update(|app, _| app.start(task, None));
+    stage.rest();
+    assert!(!stage.shows("Restore a.txt?"), "it takes no other's place");
+    let failed = &stage.app().files.transfers.ended;
+    assert!(failed.is_empty(), "it is to be asked, and has not failed");
+    stage.run(Command::Options);
+    assert!(!stage.shows("Restore a.txt?"));
+    stage.press("escape");
+    stage.sees("Restore a.txt?");
+    assert_eq!(fs::read_to_string(stage.path("a.txt")).unwrap(), old);
+    stage.pause();
+    stage.click("ask/0");
+    stage.rest();
+    let now = fs::read_to_string(stage.path("a.txt")).unwrap();
+    assert_eq!(now, "earlier");
+}
+
+/// It comes up where the one before it was, under the same finger. Its button is not the one that
+/// has the keyboard, and is deaf to a press that was on its way.
+#[test]
+fn a_question_that_waited_is_not_answered_with_the_one_before_it() {
+    for way in [
+        "Return twice",
+        "a click and Return",
+        "two clicks",
+        "Return later",
+    ] {
+        let mut stage = Stage::without_trash(&["a.txt", "b.txt"]);
+        let old = fs::read_to_string(stage.path("a.txt")).unwrap();
+        fs::write(stage.path("b.txt"), "earlier").unwrap();
+        let first = Ask::new(&icons::TRASH_2, "First?", "It harms nobody.");
+        let first = first.answer("Run", |_, _| {});
+        let task = Task::PutBack {
+            version: stage.path("b.txt"),
+            to: stage.path("a.txt"),
+        };
+        stage.window.update(|app, _| {
+            app.show(first);
+            app.start(task, None);
+        });
+        stage.rest();
+        assert!(stage.shows("First?"));
+        match way {
+            "a click and Return" => {
+                stage.click("ask/0");
+                stage.press("enter");
+            }
+            "two clicks" => {
+                stage.click("ask/0");
+                stage.click("ask/0");
+            }
+            _ => {
+                stage.press("enter");
+                stage.sees("Restore a.txt?");
+                if way == "Return later" {
+                    stage.pause();
+                }
+                stage.press("enter");
+            }
+        }
+        stage.rest();
+        let now = fs::read_to_string(stage.path("a.txt")).unwrap();
+        assert_eq!(now, old, "{way}");
+        // Nobody can have read it before, and nothing else says that nothing was done.
+        let is_asked = stage.shows("Restore a.txt?");
+        assert_eq!(is_asked, way != "Return later", "{way}");
     }
 }
