@@ -429,12 +429,21 @@ fn what_was_copied_here_is_pasted_whatever_its_address() {
     stage.sees("a.jpg");
     let there = std::fs::read_dir(stage.path("")).unwrap();
     assert_eq!(there.count(), 1);
-    // Copied by somebody else, it is not even looked for.
-    let mut stage = Stage::new(&["a.txt"]);
-    let of_others = rune::ClipboardOffer::new().mime("text/uri-list", address);
-    stage.board.set_offer(of_others);
-    stage.run(Command::Paste);
-    stage.sees("There is nothing to paste");
+    // Copied by somebody else, as another window of Maia, it is not even looked for, and it is not
+    // the text with its path that is pasted.
+    for offer in [
+        rune::ClipboardOffer::new()
+            .mime("text/uri-list", address)
+            .text("nas/photos/a.jpg"),
+        crate::clipboard::offer(&far, true),
+    ] {
+        let mut stage = Stage::new(&["a.txt"]);
+        stage.board.set_offer(offer);
+        stage.run(Command::Paste);
+        stage.sees("There is nothing to paste");
+        let there = std::fs::read_dir(stage.path("")).unwrap();
+        assert_eq!(there.count(), 1);
+    }
 }
 
 /// `name` on the clipboard as the file manager of Windows puts it there.

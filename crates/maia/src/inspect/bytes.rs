@@ -3,7 +3,7 @@
 //! Such a file can be larger than any list may be long. So it scrolls by itself, and only the
 //! rows in sight are ever made.
 
-use std::cell::Cell;
+use std::cell::{Cell, LazyCell};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -248,10 +248,10 @@ impl Bytes {
         }
         if let Some((places, length)) = found {
             let current = self.hunt.as_ref().and_then(Hunt::line);
-            let mut inks = [None; 2];
+            let [here, other] = [true, false].map(|is| LazyCell::new(move || c.under_found(is)));
             for &at in places {
                 let is = current == Some(at);
-                let ink = *inks[usize::from(is)].get_or_insert_with(|| c.under_found(is));
+                let ink = if is { *here } else { *other };
                 mark(at..at + length, ink);
             }
         }
