@@ -12,12 +12,11 @@ use maia_fs::tags;
 
 use super::{Kind, Pairs, Undoing};
 use crate::job::{Work, throw_away};
-use crate::landing::{self, Old};
 use crate::permissions::{self, Permitted};
 use crate::place::Place;
 use crate::rename;
 use crate::transfer::{Mover, Target, make_folders};
-use crate::trash::{Index, Item, NoTrash, gone};
+use crate::trash::{Index, Item, gone};
 
 /// Does it, and gives back as much of the change as was done.
 pub(crate) fn run(work: &Work<'_>, undoing: &Undoing) -> Option<Kind> {
@@ -229,16 +228,7 @@ impl Hand<'_> {
     fn swap(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
         let swapped = self.each(paths, |hand, path| {
             let item = hand.find(path)?;
-            let (kept, target) = (hand.work.trash.find(&item)?, Place::new(path)?);
-            let old = landing::over(&kept.at, &target, hand.work.trash, &NoTrash::default())?;
-            // It has left the trash, whose new entry is the other version.
-            let _ = kept.forget();
-            match old {
-                Old::Trashed(_) => Ok(()),
-                Old::Gone | Old::Ours | Old::None => Err(io::Error::other(
-                    "it is back, but the newer one could not be kept",
-                )),
-            }
+            hand.work.trash.exchange(&item, path)
         });
         let mut ledger = lock(&self.work.state.ledger);
         ledger.restored.extend(swapped.iter().cloned());

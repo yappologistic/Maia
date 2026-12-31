@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use maia_base::{paths, time};
 
 use super::Item;
-use super::went::Went;
+use super::went::{Moment, Went};
 use crate::place::Place;
 
 /// What the trash has, by where it was, links followed.
@@ -35,28 +35,19 @@ impl Index {
     /// later belongs to a later change. It is taken out of the index, as it is about to go.
     pub(crate) fn take_newest(&mut self, path: &Path, by: Option<SystemTime>) -> Option<Item> {
         let versions = self.items.get_mut(&real(path))?;
-        let went = &self.went;
         // Dates count seconds. Two versions thrown away in one second are told apart by when we
         // did that or, when it was not in this run, by when each was moved, which its file's change
         // time says.
-        let when = |item: &Item| went.when(item).or_else(|| moved(&item.file));
-        let in_time = |item: &Item, by: SystemTime| {
-            if let Some(went) = went.when(item) {
-                return went <= by;
-            }
-            match item.deleted.map(|at| at.cmp(&time::seconds(by))) {
-                Some(Ordering::Less) => true,
-                Some(Ordering::Greater) => false,
-                Some(Ordering::Equal) | None => when(item).is_none_or(|moved| moved <= by),
-            }
+        let last = |item: &Item| {
+            let times = times(&self.went, item).into_iter();
+            let in_time = times.filter(|went| by.is_none_or(|by| is_by(went, by)));
+            in_time.map(|went| (went.deleted, went.at)).max()
         };
-        let (at, _) = versions
+        let (_, at) = versions
             .iter()
             .enumerate()
-            .filter(|(_, item)| by.is_none_or(|by| in_time(item, by)))
-            .max_by(|(_, a), (_, b)| {
-                (a.deleted, when(a), &a.file).cmp(&(b.deleted, when(b), &b.file))
-            })?;
+            .filter_map(|(at, item)| Some(((last(item)?, &item.file), at)))
+            .max()?;
         Some(versions.swap_remove(at))
     }
 
@@ -64,6 +55,30 @@ impl Index {
         self.items
             .get(&real(path))
             .is_some_and(|versions| !versions.is_empty())
+    }
+}
+
+/// When `item` went: each time that we threw it away, or the last one as far as the disk tells.
+pub(super) fn times(went: &Went, item: &Item) -> Vec<Moment> {
+    went.times(item).unwrap_or_else(|| {
+        vec![Moment {
+            deleted: item.deleted,
+            at: moved(&item.file),
+            ours: false,
+        }]
+    })
+}
+
+/// Whether something that `went` then had gone by `by`.
+fn is_by(went: &Moment, by: SystemTime) -> bool {
+    let in_time = went.at.is_none_or(|at| at <= by);
+    if went.ours {
+        return in_time;
+    }
+    match went.deleted.map(|at| at.cmp(&time::seconds(by))) {
+        Some(Ordering::Less) => true,
+        Some(Ordering::Greater) => false,
+        Some(Ordering::Equal) | None => in_time,
     }
 }
 

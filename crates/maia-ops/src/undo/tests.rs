@@ -691,3 +691,30 @@ fn two_folders_that_became_one_on_another_disk_come_back_as_two() {
     assert!(outcome.is_ok(), "{:?}", outcome.problems);
     assert!(!far.join("to/box").exists());
 }
+
+/// It is back under another time in the trash each time, and still what the first change meant.
+#[test]
+fn what_was_put_back_and_went_again_is_found_by_the_change_before() {
+    let f = Fixture::new("went-again");
+    let path = f.write("a.txt", "first");
+    let mut stack = Stack::default();
+    f.done(Task::Trash(vec![path]), &mut stack);
+    // Another one of that name comes and goes, which is not the one that is looked for.
+    f.done(Task::NewFile(f.root().into(), "a.txt".into()), &mut stack);
+    f.undo(&mut stack);
+    let first = |item: &crate::Item| read(&item.file) == "first";
+    let items = f.trash.list().into_iter().filter(first).collect();
+    f.done(Task::Restore(items), &mut stack);
+    for _ in 0..3 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), [""; 0]);
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.read("a.txt"), "first");
+        f.redo(&mut stack);
+        assert_eq!(f.tree(), [""; 0]);
+        f.redo(&mut stack);
+        assert_eq!(f.read("a.txt"), "first");
+    }
+}
