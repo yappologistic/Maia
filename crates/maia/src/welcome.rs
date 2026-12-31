@@ -83,6 +83,7 @@ impl App {
     fn show_tour(&mut self, uncalled: bool, tx: &mut Tx) {
         self.look_at_mark();
         self.look_at_setup();
+        self.setup.no_folders = None;
         self.show(Tour::new(uncalled));
         tx.focus_when_shown(Step::Welcome.first(), false);
     }
