@@ -33,7 +33,7 @@ pub(super) enum Since {
 
 /// What a person was at in a tab: what they chose, not only came to, and what they typed to find
 /// something.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Held {
     chosen: HashSet<PathBuf>,
     filter: String,

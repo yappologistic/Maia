@@ -43,6 +43,17 @@ pub struct Began {
     held: Held,
 }
 
+impl Began {
+    /// For a job that was asked for in the tab `number`. When that is closed by now, what the job
+    /// makes is chosen nowhere.
+    pub fn for_tab(number: u64, tab: Option<&crate::tab::Tab>) -> Self {
+        Self {
+            tab: number,
+            held: tab.map(crate::tab::Tab::held).unwrap_or_default(),
+        }
+    }
+}
+
 /// What became of the last question of a job. The one it was about is not asked about by itself
 /// again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -110,10 +121,7 @@ impl App {
 
     /// What is in front of the person now, for a job that starts later.
     pub fn begins(&self) -> Began {
-        Began {
-            tab: self.tab().id,
-            held: self.tab().held(),
-        }
+        Began::for_tab(self.tab().id, Some(self.tab()))
     }
 
     /// Starts `task`, which was asked for at `began`.
@@ -239,14 +247,14 @@ impl App {
         let is_heard = self.can_ask_next();
         if let Some(locked) = outcome.locked.take_if(|_| is_heard) {
             // It is started again with the password, so that it failed is no news.
-            let after = After::job(running);
             self.stay_to_ask();
+            let after = After::job(running);
             return self.ask_password(locked.archive, locked.wrong, after);
         }
         if !outcome.unkept.is_empty() && is_heard {
             // It is started again once the person knows, so that nothing was done is no news.
-            return self.ask_unkept(running, outcome.unkept);
             self.stay_to_ask();
+            return self.ask_unkept(running, outcome.unkept);
         }
         let administrator = administrator::available(&self.engines.around.tools);
         let transfers = &mut self.files.transfers;
@@ -322,7 +330,7 @@ impl App {
     }
 
     /// The tab of this number, when it is still open.
-    fn tab_known(&mut self, tab: u64) -> Option<&mut crate::tab::Tab> {
+    pub fn tab_known(&mut self, tab: u64) -> Option<&mut crate::tab::Tab> {
         let panels = self.panels.iter_mut();
         let mut tabs = panels.flat_map(crate::panel::Panel::tabs_mut);
         tabs.find(|known| known.id == tab)

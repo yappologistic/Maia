@@ -4,7 +4,7 @@ use maia_ops::administrator::Errand;
 
 use super::*;
 use crate::files::Way;
-use crate::tab::{Reach, Step};
+use crate::tab::{Moment, Reach, Step};
 
 /// On a slow disk the list of the folder one leaves stays in sight for a while.
 #[test]
@@ -129,6 +129,69 @@ fn rename_pressed_again_chooses_the_next_part_of_the_name() {
     assert_eq!([chosen(), chosen(), chosen()], ["b", "b.txt", "txt"]);
 }
 
+/// What has another name now is chosen in the tab it was given it in, and in no other.
+#[test]
+fn a_name_that_is_taken_on_the_way_to_another_tab_is_chosen_in_its_own() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "in/x.txt"]);
+    let within = stage.path("in");
+    let panel = stage.app().panels.active();
+    stage
+        .window
+        .update(move |app, _| app.new_tab(panel, Moment::new(within), false));
+    stage.rest();
+    stage.select(&["a.txt"]);
+    stage.run(Command::Rename);
+    stage.write("c");
+    stage.run(Command::NextTab);
+    assert_eq!(stage.names(), ["x.txt"]);
+    stage.run(Command::PrevTab);
+    stage.comes_to("the new name", |stage| stage.is("c.txt"));
+    assert_eq!(stage.chosen(), ["c.txt"]);
+}
+
+#[test]
+fn a_name_that_is_taken_as_its_tab_closes_changes_nothing_in_the_one_beside_it() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.select(&["b.txt"]);
+    stage.run(Command::DuplicateTab);
+    stage.select(&["a.txt"]);
+    stage.run(Command::Rename);
+    stage.write("c");
+    stage.run(Command::CloseTab);
+    stage.comes_to("the new name", |stage| stage.names() == ["b.txt", "c.txt"]);
+    assert_eq!(stage.chosen(), ["b.txt"]);
+}
+
+/// The tab it is typed in says whether that is a name in an archive, not the one gone to.
+#[test]
+fn a_name_that_is_taken_on_the_way_into_an_archive_is_given_and_the_other_way_round() {
+    let mut stage = Stage::new(&["a.txt", "in/x.txt", "in/y.txt"]);
+    if !stage.lend(&["bsdtar", "7z"]) {
+        return;
+    }
+    assert!(stage.done_by("bsdtar", &["-a", "-cf", "all.zip", "in"]));
+    let within = stage.path("all.zip/in");
+    let panel = stage.app().panels.active();
+    stage
+        .window
+        .update(move |app, _| app.new_tab(panel, Moment::new(within), false));
+    stage.run(Command::Refresh);
+    stage.select(&["a.txt"]);
+    stage.run(Command::Rename);
+    stage.write("c");
+    stage.run(Command::NextTab);
+    stage.comes_to("the archive", |stage| stage.names() == ["x.txt", "y.txt"]);
+    assert!(stage.path("c.txt").exists() && !stage.path("a.txt").exists());
+    stage.select(&["x.txt"]);
+    stage.run(Command::Rename);
+    stage.write("z");
+    stage.run(Command::PrevTab);
+    stage.rest();
+    assert!(stage.app().files.transfers.ended.is_empty());
+    stage.run(Command::NextTab);
+    stage.comes_to("the new name", |stage| stage.names() == ["y.txt", "z.txt"]);
+}
+
 /// Going elsewhere takes the name. What was gone to stays chosen, in this list and in the other.
 #[test]
 fn a_press_elsewhere_takes_the_name_and_keeps_what_was_pressed() {
@@ -168,7 +231,7 @@ fn what_is_copied_is_named_and_told_once() {
     stage.run(Command::Copy);
     assert!(stage.shows("Copied a.txt"));
     let id = stage.app().panels.active();
-    let moment = crate::tab::Moment::new(into);
+    let moment = Moment::new(into);
     stage.window.update(move |app, _| app.go(id, moment));
     stage.rest();
     stage.run(Command::Paste);

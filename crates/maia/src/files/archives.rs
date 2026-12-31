@@ -125,11 +125,8 @@ impl App {
         .open(self, tx);
     }
 
-    /// Whether something in the archive in front is called `name` beside `path`.
-    pub fn is_taken_in_archive(&self, path: &Path, name: &str) -> bool {
-        let Some(archive) = &self.tab().archive else {
-            return false;
-        };
+    /// Whether something in `archive` is called `name` beside `path`.
+    pub fn is_taken_in_archive(&self, archive: &Path, path: &Path, name: &str) -> bool {
         let there = path.with_file_name(name);
         let listing = self.engines.archives.listed(archive);
         listing.is_some_and(|it| {
@@ -139,11 +136,8 @@ impl App {
         })
     }
 
-    /// Gives things in the archive in front other names. False when there is no archive.
-    pub fn rename_in_archive(&mut self, plan: &[(PathBuf, OsString)]) -> bool {
-        let Some(archive) = self.tab().archive.clone() else {
-            return false;
-        };
+    /// Gives things in `archive` other names.
+    pub fn rename_in_archive(&mut self, archive: PathBuf, plan: &[(PathBuf, OsString)]) {
         let pairs: Vec<(PathBuf, OsString)> = plan
             .iter()
             .filter_map(|(path, name)| {
@@ -154,7 +148,6 @@ impl App {
         if !pairs.is_empty() {
             self.change_archive(archive, Change::Rename(pairs), None);
         }
-        true
     }
 
     /// Takes everything out of the archives that are chosen, or what is chosen out of the archive

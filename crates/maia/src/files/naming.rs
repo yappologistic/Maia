@@ -346,7 +346,9 @@ impl Naming {
             .iter()
             .map(|(path, name)| path.with_file_name(name))
             .collect();
-        if !app.rename_in_archive(&plan) {
+        if let Some(archive) = app.tab().archive.clone() {
+            app.rename_in_archive(archive, &plan);
+        } else {
             let done = format!("Renamed {}", say::count(plan.len(), "item", "items"));
             app.start(Task::Rename(plan), Some(done));
         }
