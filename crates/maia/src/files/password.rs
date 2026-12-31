@@ -82,6 +82,10 @@ struct Password {
 }
 
 impl Dialog for Password {
+    fn holds_a_job(&self) -> bool {
+        matches!(self.after, Some(After::Job { .. }))
+    }
+
     fn poll(&mut self, _: &mut App, tx: &mut Tx) -> News {
         if std::mem::take(&mut self.is_new) {
             tx.focus_when_shown(FIELD, false);
@@ -119,7 +123,7 @@ impl Dialog for Password {
         .body(std::iter::once(field).chain(wrong))
         .foot([
             Button::new(look, "password/no", "Cancel")
-                .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+                .on_press(App::give_up_dialog)
                 .el(),
             Button::new(look, "password/yes", "Unlock")
                 .kind(Kind::Main)
@@ -127,7 +131,7 @@ impl Dialog for Password {
                 .on_press(|app: &mut App, tx: &mut Tx| app.unlock(tx))
                 .el(),
         ])
-        .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+        .el(App::give_up_dialog)
     }
 }
 

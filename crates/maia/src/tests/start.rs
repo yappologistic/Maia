@@ -153,6 +153,243 @@ fn enter_picks_the_first_file_and_the_button_waits_for_a_choice() {
     assert_eq!(answered(&stage).1, ["a.txt"]);
 }
 
+/// Nothing is opened in a window that asks, whichever way leads to the file.
+#[test]
+fn a_file_that_is_looked_for_is_picked() {
+    for way in ["filter", "Go To", "the way", "the wheel"] {
+        let mut stage = asking(pick(Mode::Open), &["a.txt", "in/letter.txt"]);
+        match way {
+            "filter" => {
+                stage.run(Command::FocusFilter);
+                stage.write("a.t");
+                stage.press("enter");
+            }
+            "Go To" => {
+                stage.press("ctrl p");
+                let path = stage.path("in/letter.txt");
+                stage.write(path.to_str().unwrap());
+                stage.rest();
+                stage.press("enter");
+            }
+            "the way" => {
+                let (panel, folder) = (stage.app().panels.active(), stage.path("in"));
+                stage
+                    .window
+                    .update(|app, _| app.look_below(panel, "way".into(), &folder, None));
+                stage.sees("letter.txt");
+                stage.press("enter");
+            }
+            _ => {
+                let item = stage.item("a.txt");
+                stage.middle_click(&item);
+            }
+        }
+        stage.rest();
+        let picked = match way {
+            "filter" | "the wheel" => "a.txt",
+            _ => "letter.txt",
+        };
+        assert!(answer(&stage).is_some(), "{way}");
+        assert_eq!(
+            answered(&stage),
+            (Ending::Picked, vec![picked.into()]),
+            "{way}"
+        );
+    }
+}
+
+/// The keyboard can be in the filter of a panel that is not in front.
+#[test]
+fn a_file_is_picked_from_the_panel_that_was_filtered() {
+    let mut stage = asking(
+        pick(Mode::Open),
+        &["a.txt", "b.txt", "in/x.txt", "in/y.txt"],
+    );
+    let first = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let second = stage.app().panels.active();
+    assert_ne!(first, second);
+    let within = crate::tab::Moment::new(stage.path("in"));
+    stage.window.update(|app, _| app.go(second, within));
+    stage.comes_to("the folder", |stage| stage.names() == ["x.txt", "y.txt"]);
+    stage.run(Command::FocusFilter);
+    stage.write("y");
+    stage.rest();
+    stage.app().panels.focus(first);
+    stage.rest();
+    stage.click(&crate::chrome::filter_key(second));
+    stage.press("enter");
+    let (answer, folder) = answer(&stage).expect("there is an answer");
+    let picked = maia_base::uri::to_path(&answer.addresses[0]);
+    assert_eq!(picked, Some(stage.path("in/y.txt")));
+    assert_eq!(folder.as_ref(), Some(&stage.path("in")));
+}
+
+#[test]
+fn a_file_that_the_filter_of_the_other_panel_found_is_saved_there() {
+    let mut stage = asking(pick(Mode::Save), &["a.txt", "in/x.txt", "in/y.txt"]);
+    let first = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let second = stage.app().panels.active();
+    let within = crate::tab::Moment::new(stage.path("in"));
+    stage.window.update(|app, _| app.go(second, within));
+    stage.comes_to("the folder", |stage| stage.names() == ["x.txt", "y.txt"]);
+    stage.run(Command::FocusFilter);
+    stage.write("y");
+    stage.rest();
+    stage.app().panels.focus(first);
+    stage.rest();
+    stage.click(&crate::chrome::filter_key(second));
+    stage.press("enter");
+    stage.sees("“y.txt” is already there");
+    // Who says no and presses the button means the same file.
+    stage.press("escape");
+    stage.click("pick/go");
+    assert!(answer(&stage).is_none() && stage.shows("“y.txt” is already there"));
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    let picked = maia_base::uri::to_path(picked);
+    assert_eq!(picked, Some(stage.path("in/y.txt")));
+}
+
+#[test]
+fn saving_over_a_file_of_a_flat_list_means_that_one() {
+    let mut stage = asking(pick(Mode::Save), &["in/letter.txt", "letter.txt"]);
+    stage.run(Command::ToggleFlatten);
+    stage.comes_to("the flat list", |stage| stage.names().len() == 2);
+    let below = stage.path("in/letter.txt");
+    let found = stage.app().tab().listing.find([below.as_path()]);
+    let row = found.first().copied().expect("it is listed");
+    let row = crate::list::item_key(stage.app().tab(), row);
+    stage.click(&row);
+    stage.window.click("pick/go");
+    stage.sees("“letter.txt” is already there, in “in”");
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    assert_eq!(maia_base::uri::to_path(picked), Some(below));
+}
+
+/// The folder at the foot of the window is that of the panel in front.
+#[test]
+fn a_folder_in_the_path_of_the_other_panel_is_the_one_saved_in() {
+    for way in ["the path", "the list below it"] {
+        let mut stage = asking(pick(Mode::Save), &["a.txt", "in/deep/b.txt"]);
+        let first = stage.app().panels.active();
+        stage.run(Command::SplitRight);
+        let second = stage.app().panels.active();
+        let within = crate::tab::Moment::new(stage.path("in/deep"));
+        stage.window.update(|app, _| app.go(second, within));
+        stage.comes_to("the folder", |stage| stage.names() == ["b.txt"]);
+        stage.app().panels.focus(first);
+        stage.rest();
+        let to = stage.path("in");
+        if way == "the path" {
+            stage.click(&format!("crumb/{}", to.display()));
+        } else {
+            let above = stage.path("");
+            stage
+                .window
+                .update(|app, _| app.look_below(second, "way".into(), &above, None));
+            stage.sees("a.txt");
+            stage.press("enter");
+        }
+        stage.rest();
+        assert_eq!(stage.app().panels.active(), second, "{way}");
+        assert_eq!(stage.here(), to, "{way}");
+    }
+}
+
+/// A file is no answer there: its folder is shown, and what is there is not written over unasked.
+#[test]
+fn a_file_that_is_typed_in_go_to_is_no_folder_and_is_not_written_over() {
+    let go = |stage: &mut Stage| {
+        stage.press("ctrl p");
+        let path = stage.path("in/letter.txt");
+        stage.write(path.to_str().unwrap());
+        stage.rest();
+        stage.press("enter");
+        stage.rest();
+        assert!(answer(stage).is_none());
+    };
+    let folder = Pick {
+        directory: true,
+        ..pick(Mode::Open)
+    };
+    let mut stage = asking(folder, &["in/letter.txt"]);
+    go(&mut stage);
+    assert_eq!(stage.here(), stage.path("in"));
+    let mut stage = asking(pick(Mode::Save), &["in/letter.txt"]);
+    go(&mut stage);
+    assert!(stage.shows("“letter.txt” is already there"));
+    // Who says no goes on in that folder, where the name belongs.
+    stage.press("escape");
+    assert_eq!(stage.here(), stage.path("in"));
+    stage.click("pick/go");
+    assert!(answer(&stage).is_none() && stage.shows("“letter.txt” is already there"));
+}
+
+/// The way of a panel that is not in front can be used too, and only that panel goes anywhere.
+#[test]
+fn a_file_that_is_there_already_is_shown_in_the_panel_it_was_looked_for_in() {
+    let mut stage = asking(pick(Mode::Save), &["a.txt", "in/letter.txt"]);
+    let first = stage.app().panels.active();
+    stage.run(Command::SplitRight);
+    let second = stage.app().panels.active();
+    stage.app().panels.focus(first);
+    let folder = stage.path("in");
+    stage
+        .window
+        .update(|app, _| app.look_below(second, "way".into(), &folder, None));
+    stage.sees("letter.txt");
+    stage.press("enter");
+    stage.rest();
+    assert!(stage.shows("“letter.txt” is already there"));
+    let mut shown = |panel| stage.app().tab_of(panel).unwrap().path.clone();
+    let (before, after) = (shown(first), shown(second));
+    assert_eq!((before, after), (stage.path(""), folder));
+    // Who says no goes on in that folder, also with the button.
+    stage.press("escape");
+    stage.click("pick/go");
+    assert!(answer(&stage).is_none() && stage.shows("“letter.txt” is already there"));
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    let picked = maia_base::uri::to_path(picked);
+    assert_eq!(picked, Some(stage.path("in/letter.txt")));
+}
+
+/// No program finds it by such a path.
+#[test]
+fn a_file_in_an_archive_is_not_handed_over_from_a_column() {
+    let mut stage = asking(pick(Mode::Open), &["top.txt", "in/letter.txt"]);
+    if !stage.lend(&["bsdtar", "7z"]) {
+        return;
+    }
+    let archive = stage.path("old.zip");
+    assert!(stage.done_by("7z", &["a", "old.zip", "top.txt", "in"]));
+    std::fs::remove_file(stage.path("top.txt")).unwrap();
+    stage.run(Command::Refresh);
+    stage.run(Command::ViewColumns);
+    let panel = stage.app().panels.active();
+    let within = crate::tab::Moment::new(archive.join("in"));
+    stage.window.update(|app, _| app.go(panel, within));
+    stage.comes_to("what is in it", |stage| stage.names() == ["letter.txt"]);
+    let row = stage.window.elements().into_iter().find(|el| {
+        el.role == "option"
+            && el
+                .label
+                .as_deref()
+                .is_some_and(|it| it.starts_with("top.txt"))
+    });
+    let [x, y, wide, high] = row.unwrap().rect;
+    let (x, y) = (x + wide * 0.9, y + high * 0.5);
+    stage.window.pointer_move(x, y);
+    stage.window.button_down(x, y, PointerButton::Middle);
+    stage.window.button_up(x, y, PointerButton::Middle);
+    stage.rest();
+    assert!(answer(&stage).is_none());
+    assert!(stage.shows("Files inside an archive can't be handed over"));
+}
+
 #[test]
 fn a_folder_is_picked_and_escape_picks_nothing() {
     let folder = || Pick {
@@ -196,7 +433,8 @@ fn saving_asks_before_it_writes_over() {
     assert!(!typed(&stage), "the name of the file that was chosen");
     stage.click("pick/go");
     assert!(stage.shows("is already there") && answer(&stage).is_none());
-    stage.click("replace/no");
+    assert!(stage.is_ringed("replace/no"));
+    stage.press("enter");
     assert!(answer(&stage).is_none());
     stage.click("pick/go");
     stage.window.click("replace/yes");
@@ -217,6 +455,34 @@ fn return_in_the_name_saves_in_the_folder_shown() {
     let (_, folder) = answer(&stage).unwrap();
     assert_eq!(folder.as_deref(), Some(stage.path("in").as_path()));
     assert_eq!(answered(&stage).1, ["a.txt"]);
+}
+
+#[test]
+fn a_folder_is_made_with_the_button_and_saved_in() {
+    let save = Pick {
+        current_name: "draft.txt".into(),
+        ..pick(Mode::Save)
+    };
+    let mut stage = asking(save, &["in/"]);
+    let button = stage.called("button", "New Folder");
+    stage.click(&button);
+    stage.comes_to("its name is asked for", |stage| {
+        stage.app().underway.rename.is_some()
+    });
+    stage.write("Lamps");
+    stage.press("enter");
+    stage.comes_to("it has its name", |stage| stage.is("Lamps"));
+    // Return was for the name of the folder, and the one of the file is as it was.
+    assert!(answer(&stage).is_none());
+    let picking = stage.window.state.picking.as_ref();
+    assert_eq!(name(picking.unwrap()).text, "draft.txt");
+    let folder = stage.item("Lamps");
+    stage.double_click(stage.at(&folder));
+    assert_eq!(stage.here(), stage.path("Lamps"));
+    stage.click("pick/go");
+    let (_, folder) = answer(&stage).unwrap();
+    assert_eq!(folder.as_deref(), Some(stage.path("Lamps").as_path()));
+    assert_eq!(answered(&stage).1, ["draft.txt"]);
 }
 
 #[test]

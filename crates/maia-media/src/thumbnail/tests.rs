@@ -138,6 +138,34 @@ fn a_file_that_was_gone_for_a_moment_has_not_failed() {
     assert!(make().is_some());
 }
 
+/// As when the system had too much to do, or had no codec for it yet.
+#[test]
+fn what_failed_is_made_when_it_is_asked_for_again() {
+    let folder = Folder::new();
+    let made = encode_png(&plain(300, 300, GREEN), &[]).unwrap();
+    let made = folder.file("made.png", made);
+    let ready = folder.join("ready");
+    let script = format!("[ -e {} ] && cp {} \"$2\"", shell(&ready), shell(&made));
+    film_thumbnailer(&folder, &script);
+    let film = wanted(&folder.file("film.mp4", "film").into(), 128);
+    let thumbnails = thumbnails(&folder, USUAL_BUDGET);
+    let failed = || thumbnails.failed(&film.path, film.modified).then_some(());
+    thumbnails.show(1, vec![film.clone()]);
+    wait(failed);
+    fs::write(&ready, "").unwrap();
+    // By itself it is not tried all the time.
+    thumbnails.show(1, vec![]);
+    thumbnails.show(1, vec![film.clone()]);
+    wait(|| thumbnails.is_idle().then_some(()));
+    assert_eq!((failed(), runs(&folder)), (Some(()), 1));
+    // A picture that is still open says so, and does not seem to be on its way.
+    thumbnails.let_failures_age();
+    assert!(failed().is_some());
+    thumbnails.try_again();
+    wait(|| thumbnails.get(&film.path, film.modified, 128));
+    assert!(failed().is_none());
+}
+
 #[test]
 fn a_photo_goes_to_the_quicker_program_for_its_size() {
     let folder = Folder::new();

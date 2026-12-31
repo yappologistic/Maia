@@ -42,6 +42,7 @@ use crate::app::App;
 use crate::dialog::News;
 use crate::files::name_of;
 use crate::finder::How;
+use crate::panels::Id;
 use crate::tab::{Moment, Tab};
 
 pub use contents::{Inside, found_line};
@@ -217,13 +218,18 @@ impl App {
         everywhere::open_with(self, text);
     }
 
-    /// Shows `path` in its folder, or the folder that it is.
+    /// Shows `path` in its folder, or the folder that it is, in the active panel.
     pub fn show_found(&mut self, path: PathBuf, folder: bool, how: How) -> News {
+        self.show_found_in(self.panels.active(), path, folder, how)
+    }
+
+    /// The same in `panel`.
+    pub fn show_found_in(&mut self, panel: Id, path: PathBuf, folder: bool, how: How) -> News {
         let to = match path.parent().filter(|_| !folder) {
             Some(above) => Moment::at(above.to_path_buf(), path),
             None => Moment::new(path),
         };
-        self.go_as(self.panels.active(), to, how)
+        self.go_as(panel, to, how)
     }
 
     /// A folder in a title or a sentence: `home` for the home folder, else its path.

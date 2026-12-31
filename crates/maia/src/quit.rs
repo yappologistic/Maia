@@ -85,6 +85,13 @@ impl App {
         self.quitting.complaints = self.notices.complaints();
     }
 
+    /// Does not close for now if it was only waiting for a job, which asks the person instead.
+    pub(crate) fn stay_to_ask(&mut self) {
+        if self.quitting.quits != Quits::Now {
+            self.stay();
+        }
+    }
+
     /// It does not close after all.
     pub(crate) fn stay(&mut self) {
         self.quitting.quits = Quits::No;
@@ -109,7 +116,7 @@ impl App {
         }
         // What went wrong is to be seen.
         let has_failed = self.notices.complaints() != self.quitting.complaints;
-        if has_failed || self.files.transfers.unseen != 0 {
+        if has_failed || self.files.transfers.unseen != 0 || self.has_waiting() {
             self.stay();
         } else {
             self.quitting.quits = Quits::No;
@@ -380,6 +387,79 @@ mod tests {
                 .map(|it| it.label.clone()),
             before
         );
+    }
+
+    /// A job that did nothing yet, as it has to ask, is not done.
+    #[test]
+    fn the_window_stays_when_what_it_waited_for_asks() {
+        for is_covered in [false, true] {
+            let mut stage = Stage::without_trash(&["a.txt", "b.txt"]);
+            std::fs::write(stage.path("b.txt"), "earlier").unwrap();
+            let task = Task::PutBack {
+                version: stage.path("b.txt"),
+                to: stage.path("a.txt"),
+            };
+            // What is written lasts, so the window never rests until it is done.
+            let disk = slow_disk(&mut stage);
+            let app = stage.app();
+            app.write_then("Trying".to_owned(), || (), |_, (), _| {});
+            assert_eq!(app.may_quit(), QuitResponse::Defer);
+            if is_covered {
+                // Asked for twice, it asks as well.
+                assert_eq!(app.may_quit(), QuitResponse::Defer);
+                assert!(app.over.dialog.is_some());
+            }
+            app.start(task, None);
+            let end = Instant::now() + Duration::from_secs(20);
+            while !stage.app().jobs.running.is_empty() {
+                assert!(Instant::now() < end, "the job does not end");
+                std::thread::sleep(Duration::from_millis(5));
+                stage.window.frame(0.0);
+            }
+            if is_covered {
+                let app = stage.app();
+                app.close_dialog();
+                app.wait_to_quit(Quits::WhenDone);
+            }
+            drop(disk);
+            stage.sees("Restore a.txt?");
+            assert!(stage.app().quitting.tried, "it was closed all the same");
+            assert_eq!(stage.app().quitting.quits, Quits::No);
+        }
+    }
+
+    /// Nobody has answered it by saying that the rest is waited for.
+    #[test]
+    fn the_window_stays_when_a_job_asks_under_the_question_about_closing() {
+        for is_covered in [false, true] {
+            let mut stage = Stage::without_trash(&["a.txt", "b.txt"]);
+            let (version, to) = (stage.path("b.txt"), stage.path("a.txt"));
+            stage
+                .window
+                .update(|app, _| app.start(Task::PutBack { version, to }, None));
+            stage.sees("Restore a.txt?");
+            stage.pause();
+            let disk = slow_disk(&mut stage);
+            let app = stage.app();
+            app.write_then("Trying".to_owned(), || (), |_, (), _| {});
+            assert_eq!(app.may_quit(), QuitResponse::Defer);
+            assert_eq!(app.may_quit(), QuitResponse::Defer);
+            app.close_dialog();
+            app.wait_to_quit(Quits::WhenDone);
+            if is_covered {
+                app.show_over(Ask::new(&icons::ARROW_UP_DOWN, "Something else?", ""));
+            }
+            drop(disk);
+            stage.rest();
+            assert!(stage.app().quitting.tried, "it was closed all the same");
+            assert_eq!(stage.app().quitting.quits, Quits::No);
+            if is_covered {
+                stage.app().close_dialog();
+                stage.rest();
+            }
+            assert!(stage.shows("Restore a.txt?"));
+            assert_eq!(stage.app().may_quit(), QuitResponse::Quit);
+        }
     }
 
     #[test]

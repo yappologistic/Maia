@@ -4,7 +4,7 @@ members = ["crates/*", "xtask"]
 default-members = ["crates/maia"]
 
 [workspace.package]
-version = "0.8.6"
+version = "0.8.7"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"

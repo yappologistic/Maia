@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use maia_base::{files, time};
 
@@ -93,13 +93,20 @@ impl Cache {
         self.write(subject, size_for(side).1, &picture.pixels, &more);
     }
 
-    /// Whether it is known that no thumbnail can be made of the file as it is now.
-    pub(crate) fn has_failed(&self, subject: Subject<'_>) -> bool {
+    /// Whether it was found after `since`, and not long ago, that no thumbnail can be made of the
+    /// file as it is now.
+    pub(crate) fn has_failed(&self, subject: Subject<'_>, since: SystemTime) -> bool {
         let address = address(subject.path);
-        read(&self.place(FAILED, &address), subject, &address).is_some()
+        let place = self.place(FAILED, &address);
+        let noted = fs::metadata(&place).and_then(|about| about.modified());
+        // A note from the future is from a clock that was wrong.
+        let holds = noted.is_ok_and(|noted| {
+            noted >= since && noted.elapsed().is_ok_and(|age| age < FAILURE_HOLDS)
+        });
+        holds && read(&place, subject, &address).is_some()
     }
 
-    /// Remembers that no thumbnail can be made, until the file changes.
+    /// Remembers for a while that no thumbnail can be made, unless the file changes.
     pub(crate) fn mark_failed(&self, subject: Subject<'_>) {
         if let Some(blank) = Pixels::new(1, 1, [0; 4]) {
             self.write(subject, FAILED, &blank, &[]);
@@ -125,6 +132,9 @@ impl Cache {
     }
 }
 
+/// How long a failure is believed. It can have had a reason that is gone since: a system that had
+/// too much to do, or a codec that was not there yet.
+pub(super) const FAILURE_HOLDS: Duration = Duration::from_hours(1);
 /// Where failures are kept. The standard gives every program a folder of its own for them.
 const FAILED: &str = "fail/maia";
 
@@ -201,7 +211,6 @@ pub(super) fn address_of(path: &Path) -> String {
 mod tests {
     use super::*;
     use crate::testing::{Folder, is_private, plain};
-    use std::time::Duration;
 
     #[test]
     fn addresses_are_written_as_glib_does() {
@@ -278,10 +287,41 @@ mod tests {
             path: &path,
             modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
         };
-        assert!(!cache.has_failed(at(100)));
+        let ever = SystemTime::UNIX_EPOCH;
+        assert!(!cache.has_failed(at(100), ever));
         cache.mark_failed(at(100));
-        assert!(cache.has_failed(at(100)));
-        assert!(!cache.has_failed(at(101)));
+        assert!(cache.has_failed(at(100), ever));
+        assert!(!cache.has_failed(at(101), ever));
+    }
+
+    #[test]
+    fn a_failure_is_not_believed_for_good() {
+        let folder = Folder::new();
+        let cache = Cache::new(folder.join("thumbnails"));
+        let path = folder.file("busy.mp4", "x");
+        let subject = Subject {
+            path: &path,
+            modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(100)),
+        };
+        let ever = SystemTime::UNIX_EPOCH;
+        let now = SystemTime::now();
+        cache.mark_failed(subject);
+        let note = cache.place(FAILED, &address(&path));
+        let noted = |at| {
+            let note = fs::File::options().write(true).open(&note).unwrap();
+            note.set_modified(at).unwrap();
+        };
+        let (minute, day) = (Duration::from_mins(1), Duration::from_hours(24));
+        noted(now - minute);
+        assert!(cache.has_failed(subject, ever));
+        assert!(!cache.has_failed(subject, now), "it is to be tried again");
+        noted(now - day);
+        assert!(!cache.has_failed(subject, ever));
+        noted(now + day);
+        assert!(
+            !cache.has_failed(subject, ever),
+            "of a clock that was wrong"
+        );
     }
 
     #[test]

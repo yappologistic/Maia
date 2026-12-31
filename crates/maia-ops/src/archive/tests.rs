@@ -879,6 +879,88 @@ fn a_link_in_an_archive_does_not_lead_a_move_out_of_it() {
     }
 }
 
+/// As padding after it, or the signature of who made it. Parts one after the other are one file.
+#[test]
+fn what_follows_a_compressed_file_costs_nothing_of_it() {
+    let f = Fixture::new("followed");
+    let none = Engine::new(f.trash.clone(), only(&f, &[]), Wake::none());
+    let noise = |length: u32| -> Vec<u8> {
+        let mixed = (0..length).map(|at| at.wrapping_mul(2_654_435_761) >> 24);
+        mixed.map(|it| it as u8).collect()
+    };
+    let gz = |bytes: &[u8]| rune_deflate::compress_gzip(bytes, 6);
+    let archive = f.path("sound.bin.gz");
+    for length in [0, 5, 5000, 100_000, 1_000_000] {
+        let bytes = noise(length);
+        let twice = [bytes.as_slice(), &bytes].concat();
+        let (one, two) = (gz(&bytes), [gz(&bytes), gz(&bytes)].concat());
+        for (pressed, inside) in [(one, &bytes), (two, &twice)] {
+            for more in [&b""[..], &[0], &[0; 512], &[0; 9000], b"signed", &[0x1f]] {
+                fs::write(&archive, [&pressed, more].concat()).unwrap();
+                let read =
+                    none.archives()
+                        .read(&archive, Path::new("sound.bin"), 4 << 20, &Cancel::new());
+                assert!(read.unwrap() == *inside, "{length} and {} more", more.len());
+            }
+        }
+    }
+    // The last of them, as a job.
+    let out = f.folder("out");
+    let job = none.start(extract_from(&archive, &[], &out), false);
+    went_well(&job.wait(), "one compressed file");
+    assert_eq!(fs::read(out.join("sound.bin")).unwrap().len(), 2_000_000);
+    let bytes = job.progress().bytes;
+    assert!(bytes.done <= bytes.total, "what is read twice counts once");
+}
+
+#[test]
+fn what_follows_a_packed_tar_costs_nothing_of_it() {
+    let mut f = Fixture::new("followed-tar");
+    f.engine = f.engine.clone().own();
+    let mut paths = Vec::new();
+    for number in 0..40_u32 {
+        let mixed = (0..9_000).map(|at: u32| at.wrapping_mul(number + 77_777_777) >> 24);
+        let bytes: Vec<u8> = mixed.map(|it| it as u8).collect();
+        fs::create_dir_all(f.path("in")).unwrap();
+        fs::write(f.path(&format!("in/{number:02}")), bytes).unwrap();
+        paths.push(f.path(&format!("in/{number:02}")));
+    }
+    let archive = f.path("all.tar.gz");
+    went_well(&f.run(compress_as(&paths, archive.clone(), None)), "packed");
+    let mut bytes = fs::read(&archive).unwrap();
+    bytes.extend([0; 10_240]);
+    fs::write(&archive, bytes).unwrap();
+    let out = f.folder("out");
+    went_well(&f.run(extract_from(&archive, &[], &out)), "unpacked");
+    for path in paths {
+        let there = out.join("all").join(path.file_name().unwrap());
+        assert!(
+            fs::read(there).unwrap() == fs::read(&path).unwrap(),
+            "{}",
+            path.display()
+        );
+    }
+}
+
+/// It is kept in four bytes at the end, which are those of something else when more follows.
+#[test]
+fn a_length_that_cannot_be_true_is_not_told() {
+    let f = Fixture::new("untold");
+    let none = Engine::new(f.trash.clone(), only(&f, &[]), Wake::none());
+    let archive = f.path("sound.bin.gz");
+    let bytes: Vec<u8> = (0..50_000_u32).map(|at| ((at * at) >> 7) as u8).collect();
+    let pressed = rune_deflate::compress_gzip(&bytes, 6);
+    for (more, told) in [
+        (&b""[..], Some(50_000)),
+        (&[0; 512], None),
+        (b"signed", None),
+    ] {
+        fs::write(&archive, [&pressed, more].concat()).unwrap();
+        let listing = none.archives().list(&archive, &Cancel::new()).unwrap();
+        assert_eq!(listing.all().first().unwrap().size, told);
+    }
+}
+
 #[test]
 fn one_compressed_file_is_an_archive_of_it() {
     if !needs(&["bsdtar", "7z"]) {
@@ -905,7 +987,8 @@ fn one_compressed_file_is_an_archive_of_it() {
         } else if !["bsdcat", "zstd"].iter().any(|it| Tools::system().have(it)) {
             continue;
         }
-        if ending == "gz" && Tools::system().have("gzip") {
+        if ending == "gz" {
+            // It is not asked.
             readers.push(&gzip);
         } else {
             let refused = gzip.list(&archive, &Cancel::new()).unwrap_err().to_string();
@@ -1340,7 +1423,16 @@ fn an_archive_with_names_alike_loses_none_on_a_disk_without_case() {
                     1,
                 ),
                 (&["box/a", "box/A"], &["A".to_owned(), "a".to_owned()], 1),
-            ] {
+                // Of a folder only what is in it, beside a file that is called as the folder is.
+                (
+                    &["box/c", "box/C/in"],
+                    &["C/in".to_owned(), "c".to_owned()],
+                    0,
+                ),
+            ]
+            .into_iter()
+            .filter(|(paths, ..)| name != "y.7z" || !paths.contains(&"box/c"))
+            {
                 fs::create_dir(&into).unwrap();
                 let outcome = f.run(extract_from(&archive, paths, &into));
                 let case = format!("{name} {paths:?} {:?}", tree(&into));

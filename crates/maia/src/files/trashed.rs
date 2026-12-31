@@ -211,13 +211,13 @@ impl App {
         );
     }
 
-    /// Asks whether the task of `job` is done although what it replaces is gone for good, as is
-    /// `told` with it.
+    /// Asks, after what is asked already, whether the task of `job` is done although what it
+    /// replaces is gone for good, as is `told` with it.
     pub fn ask_unkept(&mut self, job: &Running, told: NoTrash) {
         let (task, done) = (Arc::clone(&job.job.task), job.done.clone());
         let title = format!("{}?", job.job.label.change());
         let ask = Ask::new(&icons::TRASH_2, title, format!("{GONE_FOR_GOOD}."));
-        self.show(ask.danger().answer("Go On", move |app, _| {
+        self.show_next(ask.danger().of_a_job().answer("Go On", move |app, _| {
             app.start_told(Task::clone(&task), done.clone(), told.clone());
         }));
     }

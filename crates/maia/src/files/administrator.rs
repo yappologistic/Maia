@@ -10,7 +10,7 @@ use rune::{Cx, El, Tx};
 
 use super::common::{name, names};
 use crate::app::App;
-use crate::ask::meant;
+use crate::ask::warns;
 use crate::dialog::Dialog;
 
 /// The names that are listed. The rest are counted.
@@ -110,15 +110,14 @@ impl Dialog for Ask {
                 }
             })
             .el();
-        Sheet::new(look, "administrator", title)
+        let sheet = Sheet::new(look, "administrator", title)
             .icon(&icons::SHIELD)
             .about(about)
             .width(440.0)
             .alert()
-            .body(listed)
-            // It comes a moment after it was asked for, and Undo takes none of it back.
-            .foot([meant(no, true), yes])
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .body(listed);
+        // It comes a moment after it was asked for, and Undo takes none of it back.
+        warns(look, sheet, no, [yes]).el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 }
 

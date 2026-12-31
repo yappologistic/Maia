@@ -8,6 +8,7 @@ use std::time::{Instant, SystemTime};
 use maia_base::Wake;
 use maia_base::work::{Cancel, Pool, lock, threads};
 
+use super::cache::FAILURE_HOLDS;
 use super::make::{Made, Maker};
 use crate::colours::Colours;
 use crate::pixels::{Pixels, number};
@@ -114,7 +115,8 @@ struct View {
 struct Known {
     modified: Option<SystemTime>,
     made: Vec<Kept>,
-    failed: bool,
+    /// Since when it is known that none can be made.
+    failed: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -133,9 +135,14 @@ impl Kept {
 }
 
 impl Known {
+    /// Whether it failed so lately that it is not tried again.
+    fn has_failed(&self) -> bool {
+        self.failed.is_some_and(|at| at.elapsed() < FAILURE_HOLDS)
+    }
+
     fn settles(&self, wanted: &Wanted) -> bool {
         self.modified == wanted.modified
-            && (self.failed || self.made.iter().any(|kept| kept.serves(wanted.side)))
+            && (self.has_failed() || self.made.iter().any(|kept| kept.serves(wanted.side)))
     }
 }
 
@@ -194,18 +201,24 @@ impl State {
             known.made.retain(|kept| !going.contains(&kept.used));
         }
         self.files
-            .retain(|_, known| known.failed || !known.made.is_empty());
+            .retain(|_, known| known.failed.is_some() || !known.made.is_empty());
     }
 
     /// Forgets which files failed, once they are too many, but for those on show.
     fn forget_failures(&mut self) {
-        if self.files.values().filter(|known| known.failed).count() <= MOST_FAILED {
+        if self
+            .files
+            .values()
+            .filter(|known| known.failed.is_some())
+            .count()
+            <= MOST_FAILED
+        {
             return;
         }
         let shown = self.views.iter().flat_map(|view| &view.wanted);
         let shown: HashSet<&Path> = shown.map(|wanted| &*wanted.path).collect();
         self.files
-            .retain(|path, known| !known.failed || shown.contains(&**path));
+            .retain(|path, known| known.failed.is_none() || shown.contains(&**path));
     }
 
     /// While what is on show takes twice the budget by itself, no more is made: the rest keeps
@@ -263,7 +276,7 @@ impl State {
             Some((thumbnail, whole)) => {
                 let bytes = thumbnail.pixels.bytes();
                 let known = self.known(&wanted.path, wanted.modified);
-                known.failed = false;
+                known.failed = None;
                 known.made.push(Kept {
                     side: wanted.side,
                     whole,
@@ -280,7 +293,7 @@ impl State {
                 }
             }
             None => {
-                self.known(&wanted.path, wanted.modified).failed = true;
+                self.known(&wanted.path, wanted.modified).failed = Some(Instant::now());
                 self.forget_failures();
             }
         }
@@ -292,7 +305,7 @@ impl Known {
         Self {
             modified,
             made: vec![],
-            failed: false,
+            failed: None,
         }
     }
 
@@ -397,11 +410,23 @@ impl Thumbnails {
         Some(kept.thumbnail.size)
     }
 
-    /// Whether no thumbnail can be made of the file as it was at `modified`.
+    /// Tries again to make what could not be made: when the person asks for all to be read anew.
+    pub fn try_again(&self) {
+        self.shared.maker.try_again();
+        let mut state = lock(&self.shared.state);
+        for known in state.files.values_mut() {
+            known.failed = None;
+        }
+        state.files.retain(|_, known| !known.made.is_empty());
+        self.plan(&mut state);
+    }
+
+    /// Whether no thumbnail could be made of the file as it was at `modified` when it was last
+    /// tried.
     pub fn failed(&self, path: &Path, modified: Option<SystemTime>) -> bool {
         let state = lock(&self.shared.state);
         let known = state.files.get(path);
-        known.is_some_and(|known| known.failed && known.modified == modified)
+        known.is_some_and(|known| known.failed.is_some() && known.modified == modified)
     }
 
     /// Whether a file of this name can have a thumbnail.
@@ -464,6 +489,17 @@ impl Thumbnails {
                 .map(|name| name.to_string_lossy().into_owned())
         };
         state.waiting.iter().filter_map(name).collect()
+    }
+
+    /// Has all that failed have done so longer ago than it is believed.
+    pub(super) fn let_failures_age(&self) {
+        // A computer that has just been started knows no time before that.
+        let Some(long_ago) = Instant::now().checked_sub(FAILURE_HOLDS * 2) else {
+            return;
+        };
+        for known in lock(&self.shared.state).files.values_mut() {
+            known.failed = known.failed.map(|_| long_ago);
+        }
     }
 }
 

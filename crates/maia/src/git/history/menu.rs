@@ -9,6 +9,7 @@ use rune::{Cx, El, Tx};
 
 use super::History;
 use crate::app::App;
+use crate::ask::warns;
 use crate::dialog::Dialog;
 use crate::git::menus::{act, danger};
 use crate::git::naming::{At, Named, short};
@@ -55,21 +56,20 @@ impl Dialog for Reset {
                 .on_press(move |app: &mut App, _: &mut Tx| Self::go(app, op))
                 .el()
         };
-        Sheet::new(look, "reset", title)
+        let sheet = Sheet::new(look, "reset", title)
             .icon(&icons::UNDO_2)
             .about(about)
             .width(460.0)
             .alert()
-            .body([rune::col().w_full().gap(4.0).children(ways)])
-            .foot([
-                Button::new(look, "reset/no", "Cancel")
-                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el()
-                    .autofocus(),
-                button("files", "Discard Changes", Kind::Danger, Op::ResetFiles),
-                button("branch", "Keep Changes", Kind::Main, Op::ResetBranch),
-            ])
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .body([rune::col().w_full().gap(4.0).children(ways)]);
+        let no = Button::new(look, "reset/no", "Cancel")
+            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el();
+        let answers = [
+            button("files", "Discard Changes", Kind::Danger, Op::ResetFiles),
+            button("branch", "Keep Changes", Kind::Main, Op::ResetBranch),
+        ];
+        warns(look, sheet, no, answers).el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 }
 

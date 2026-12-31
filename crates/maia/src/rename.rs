@@ -12,6 +12,7 @@ use rune::{El, TextEdit, Tx};
 
 use crate::app::App;
 use crate::files::to_be_typed;
+use crate::jobs::Began;
 use crate::panel::Panel;
 use crate::tab::{Glance, Tab};
 
@@ -25,6 +26,8 @@ pub struct Rename {
     pub tab: u64,
     /// What is renamed.
     pub path: PathBuf,
+    /// The archive that is in.
+    pub archive: Option<PathBuf>,
     /// The new name so far.
     pub edit: TextEdit,
     /// Why the name cannot be taken.
@@ -70,13 +73,14 @@ impl App {
         self.underway.rename = Some(Rename {
             tab: self.tab().id,
             path,
+            archive: self.tab().archive.clone(),
             edit,
             wrong: None,
         });
         tx.focus_when_shown(FIELD, false);
     }
 
-    /// Gives the file the name that was typed.
+    /// Gives the file the name that was typed. The person may be in another tab by now.
     pub fn rename_done(&mut self, tx: &mut Tx) {
         let Some(rename) = &self.underway.rename else {
             return;
@@ -87,12 +91,13 @@ impl App {
             self.rename_never(tx);
             return;
         }
-        let (path, number) = (rename.path.clone(), rename.tab);
+        let (path, number, archive) = (rename.path.clone(), rename.tab, rename.archive.clone());
         let mut tabs = self.panels.iter().flat_map(Panel::tabs);
         let tab = tabs.find(|tab| tab.id == number);
         let wrong = tab.and_then(|tab| trouble(tab, &path, &name));
         drop(tabs);
-        let is_taken = || self.is_taken_in_archive(&path, &name);
+        let is_taken = |archive| self.is_taken_in_archive(archive, &path, &name);
+        let is_taken = || archive.as_deref().is_some_and(is_taken);
         let wrong = wrong.or_else(|| is_taken().then(|| TAKEN.to_owned()));
         if let Some(why) = wrong {
             self.notices.complain(why.clone());
@@ -104,10 +109,15 @@ impl App {
         self.rename_never(tx);
         let new = path.with_file_name(&name);
         let plan = vec![(path, OsString::from(name))];
-        if !self.rename_in_archive(&plan) {
-            self.start(Task::Rename(plan), None);
+        if let Some(archive) = archive {
+            self.rename_in_archive(archive, &plan);
+        } else {
+            let began = Began::for_tab(number, self.tab_known(number).map(|tab| &*tab));
+            self.start_from(began, Task::Rename(plan), None, false);
         }
-        self.tab_mut().choose_when_read(&[new]);
+        if let Some(tab) = self.tab_known(number) {
+            tab.choose_when_read(&[new]);
+        }
     }
 
     /// Whether what is renamed was drawn in the list `before` and is in another one now that its

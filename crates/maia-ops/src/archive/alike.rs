@@ -1,7 +1,8 @@
 //! Unpacking onto a disk that takes "a" and "A" for one name, where one of the two would be written
 //! over by the other: they are unpacked apart, and each after the first gets a number.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -20,12 +21,22 @@ const MOST: usize = 16;
 
 /// Of all in the archive, or of `wanted` and all in those, what such a disk takes for one and the
 /// same. Folders that are alike only become one, which loses nothing. Of a folder and a file it
-/// is the two alone: what is in the folder comes with it.
+/// is the two alone: what is in the folder comes with it. A folder that something wanted is in
+/// counts as well, as it is made for that.
 pub(super) fn groups(listing: &Listing, wanted: Option<&[PathBuf]>) -> Vec<Vec<PathBuf>> {
     let mut known: HashMap<Vec<String>, Vec<(&Path, bool)>> = HashMap::new();
+    let above: HashSet<&Path> = wanted
+        .into_iter()
+        .flatten()
+        .flat_map(|it| above(it))
+        .collect();
     let wanted = wanted.map(Within::new);
+    let is_wanted = |path: &Path| match &wanted {
+        Some(wanted) => wanted.has(path) || above.contains(path),
+        None => true,
+    };
     for item in listing.all() {
-        if wanted.as_ref().is_none_or(|wanted| wanted.has(&item.path)) {
+        if is_wanted(&item.path) {
             let key = item.path.iter().map(folded).collect();
             known
                 .entry(key)
@@ -47,6 +58,44 @@ pub(super) fn groups(listing: &Listing, wanted: Option<&[PathBuf]>) -> Vec<Vec<P
     });
     let paths = |all: &Vec<(&Path, bool)>| all.iter().map(|(path, _)| path.to_path_buf()).collect();
     groups.into_iter().map(paths).collect()
+}
+
+/// The folders that `path` is in.
+fn above(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors().skip(1)
+}
+
+/// `wanted`, with those folders whole that are alike with something else of it: a program puts a
+/// folder in the place of a file only when it is asked for the folder itself. What else is in it
+/// goes away with the place it is unpacked to.
+pub(super) fn with_folders(listing: &Listing, wanted: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all = wanted.to_vec();
+    let known: HashSet<&PathBuf> = wanted.iter().collect();
+    let groups = groups(listing, Some(wanted)).into_iter().flatten();
+    all.extend(groups.filter(|path| !known.contains(path)));
+    all
+}
+
+/// Whether the person is told that `path` has another name, of `wanted` or of everything when that
+/// is empty. What is wanted by itself comes to lie beside the rest of it, wherever it was, and
+/// keeps its name when nothing of that is alike.
+pub(super) fn is_told(path: &Path, wanted: &[PathBuf]) -> bool {
+    let name = |path: &Path| path.file_name().map(folded);
+    let is_wanted = |path: &Path| wanted.iter().any(|it| it == path);
+    if is_wanted(path) {
+        return wanted.iter().any(|it| it != path && name(it) == name(path));
+    }
+    wanted.is_empty() || above(path).any(is_wanted)
+}
+
+/// Where what was at `path` is in the end: it or folders it is in can have another name.
+pub(super) fn place_of(path: &Path, renamed: &HashMap<PathBuf, PathBuf>) -> PathBuf {
+    let mut parts: Vec<&OsStr> = path
+        .ancestors()
+        .filter_map(|part| renamed.get(part).map_or(part, PathBuf::as_path).file_name())
+        .collect();
+    parts.reverse();
+    parts.into_iter().collect()
 }
 
 /// Does after unpacking into `into` what the disk could not, with `stage` for what is on its way.

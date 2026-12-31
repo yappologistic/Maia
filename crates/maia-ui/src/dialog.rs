@@ -32,6 +32,9 @@ const SHARING: usize = 3;
 /// About as wide as a letter of what a button says.
 const LETTER: f32 = 7.5;
 
+/// The least room for what keys do, beside the buttons.
+const HINT: f32 = 140.0;
+
 /// The most a dialog takes for a list, however long that is.
 const LONG: f32 = 600.0;
 
@@ -72,6 +75,7 @@ pub struct Dialog<'a> {
     flush: bool,
     head: Vec<El>,
     body: Vec<El>,
+    hint: Option<El>,
     foot: Vec<El>,
 }
 
@@ -90,6 +94,7 @@ impl<'a> Dialog<'a> {
             flush: false,
             head: Vec::new(),
             body: Vec::new(),
+            hint: None,
             foot: Vec::new(),
         }
     }
@@ -159,6 +164,14 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// What keys do, beside the buttons. In the manner of Windows those have the whole foot, and it
+    /// is below the line under the title.
+    #[must_use]
+    pub fn hint(mut self, hint: Option<El>) -> Self {
+        self.hint = hint;
+        self
+    }
+
     /// The buttons at its foot, from the left. A [`rune::spacer`] parts them.
     #[must_use]
     pub fn foot(mut self, buttons: impl IntoIterator<Item = El>) -> Self {
@@ -185,12 +198,18 @@ impl<'a> Dialog<'a> {
         } else {
             rune::row().items_center()
         };
+        let (below, beside) = if look.is_windows() {
+            (self.hint, None)
+        } else {
+            (None, self.hint)
+        };
         let title = rune::col()
             .grow(1.0)
             .min_w(0.0)
             .gap(if look.is_windows() { 8.0 } else { 1.0 })
             .child(name.role("heading"))
-            .children(about);
+            .children(about)
+            .children(below);
         let shut = IconButton::new(look, format!("{}/close", self.key), &icons::X, "Close")
             .keys(vec!["Esc".into()])
             .on_press(move |state: &mut S, tx: &mut Tx| at_corner(state, tx))
@@ -231,6 +250,10 @@ impl<'a> Dialog<'a> {
         // A press beside one that is answered with buttons does nothing: what was typed and chosen
         // in it would be gone.
         let is_answered = self.alert || !self.foot.is_empty();
+        // It has the room that the buttons leave. Its end is cut before one of them goes to another
+        // line, but not its keys.
+        let beside = beside.map(|hint| hint.w(0.0).grow(1.0).min_w(HINT));
+        let buttons = beside.into_iter().chain(self.foot).collect();
         let mut panel = rune::col()
             .key(self.key.clone())
             .w(self.width)
@@ -241,7 +264,7 @@ impl<'a> Dialog<'a> {
             })
             .child(head.instant_changes())
             .children(body(look, self.body, self.flush).map(El::instant_changes))
-            .children(foot(look, self.foot, self.width, self.flush).map(El::instant_changes));
+            .children(foot(look, buttons, self.width, self.flush).map(El::instant_changes));
         panel = match self.height {
             Some(height) => panel.h(height),
             None if self.flush => panel.max_h(LONG),

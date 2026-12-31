@@ -12,6 +12,7 @@ use rune::{Cx, El, Tx};
 
 use super::smart::files;
 use crate::app::App;
+use crate::ask::warns;
 use crate::dialog::Dialog;
 use crate::panel::Panel;
 
@@ -30,26 +31,23 @@ impl Dialog for Remove {
             files(&self.paths),
             if self.paths.len() == 1 { "has" } else { "have" }
         );
-        Sheet::new(look, "tag-remove", title)
+        let sheet = Sheet::new(look, "tag-remove", title)
             .icon(&icons::TAG)
             .about(about)
             .width(420.0)
-            .alert()
-            .foot([
-                Button::new(look, "tag-remove/no", "Cancel")
-                    .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
-                    .el()
-                    .autofocus(),
-                Button::new(look, "tag-remove/yes", "Remove")
-                    .kind(Kind::Danger)
-                    .on_press(super::rows::on(|it: &mut Self, app, _| {
-                        let edit = Edit::Remove(std::mem::take(&mut it.tag));
-                        app.change_tag(edit, std::mem::take(&mut it.paths));
-                        crate::dialog::News::Close
-                    }))
-                    .el(),
-            ])
-            .el(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .alert();
+        let no = Button::new(look, "tag-remove/no", "Cancel")
+            .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
+            .el();
+        let yes = Button::new(look, "tag-remove/yes", "Remove")
+            .kind(Kind::Danger)
+            .on_press(super::rows::on(|it: &mut Self, app, _| {
+                let edit = Edit::Remove(std::mem::take(&mut it.tag));
+                app.change_tag(edit, std::mem::take(&mut it.paths));
+                crate::dialog::News::Close
+            }))
+            .el();
+        warns(look, sheet, no, [yes]).el(|app: &mut App, _: &mut Tx| app.close_dialog())
     }
 }
 

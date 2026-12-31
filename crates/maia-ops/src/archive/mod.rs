@@ -219,11 +219,12 @@ impl Archives {
         let listing = self.list(archive, cancel)?;
         let item = listing.get(path).filter(|item| !item.folder);
         let item = item.ok_or(io::ErrorKind::NotFound)?;
-        if item.size.is_some_and(|size| size > most as u64) {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
+        // What one of these says of its size may be wrong. It is stopped at `most` as well.
         if is_single(archive) {
             return single::read(&self.tools, archive, most, cancel);
+        }
+        if item.size.is_some_and(|size| size > most as u64) {
+            return Err(io::ErrorKind::FileTooLarge.into());
         }
         let password = self.password(archive);
         let password = password.as_ref();

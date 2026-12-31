@@ -9,6 +9,7 @@ use rune::{Cursor, El, Tx};
 
 use crate::app::App;
 use crate::files;
+use crate::finder::How;
 use crate::panel::Panel;
 use crate::place;
 use crate::tab::Moment;
@@ -381,7 +382,9 @@ fn crumb(look: &Look, panel: u64, name: &str, sign: Option<El>, step: &Step) -> 
                 .max_w(NAME),
         );
     look.answers(row, None)
-        .on_press(move |app: &mut App, _: &mut Tx| app.go(panel, Moment::new(to.clone())))
+        .on_press(move |app: &mut App, _: &mut Tx| {
+            app.go_as(panel, Moment::new(to.clone()), How::Here);
+        })
         .on_middle_press(move |app: &mut App, _: &mut Tx| {
             app.new_tab(panel, Moment::new(aside.clone()), false);
         })

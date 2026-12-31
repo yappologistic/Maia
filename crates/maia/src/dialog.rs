@@ -46,6 +46,12 @@ pub trait Dialog: Any {
         false
     }
 
+    /// Whether a job did nothing yet and waits for the answer. The window does not close by itself
+    /// over that.
+    fn holds_a_job(&self) -> bool {
+        false
+    }
+
     /// Whether something it shows is still on its way.
     #[cfg(test)]
     fn is_busy(&self) -> bool {
@@ -85,13 +91,34 @@ pub struct Beneath {
     next: VecDeque<Box<dyn Dialog>>,
     /// The one that is open was not drawn yet.
     is_new: bool,
+    /// Whether the one that is open came by itself.
+    came: Came,
 }
 
+/// Whether a dialog came by itself, and not because the person has just asked for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Came {
+    #[default]
+    No,
+    /// Nobody has looked at the clock yet.
+    Now,
+    /// At this time of the window's clock.
+    At(f64),
+}
+
+/// What comes by itself is answered only once it was there for this many seconds. A second press
+/// was meant for the one before it.
+const UNREAD: f64 = 1.0;
+
 impl App {
-    /// Opens `dialog` in place of all that are open.
+    /// Opens `dialog` in place of all that are open. Those that wait for their turn still do.
     pub fn show(&mut self, dialog: impl Dialog) {
         self.over.popup = None;
-        self.over.beneath = Beneath::default();
+        let next = std::mem::take(&mut self.over.beneath.next);
+        self.over.beneath = Beneath {
+            next,
+            ..Beneath::default()
+        };
         self.uncover(Box::new(dialog));
     }
 
@@ -109,6 +136,7 @@ impl App {
     fn uncover(&mut self, dialog: Box<dyn Dialog>) {
         self.input.early = None;
         self.over.beneath.is_new = true;
+        self.over.beneath.came = Came::No;
         self.over.dialog = Some(dialog);
         self.tab_mut().choose_no_other();
     }
@@ -118,9 +146,24 @@ impl App {
     pub fn show_next(&mut self, dialog: impl Dialog) {
         if self.over.dialog.is_none() {
             self.show(dialog);
-        } else if self.over.beneath.next.len() < BENEATH {
+            self.comes_up();
+        } else if self.can_ask_next() {
             self.over.beneath.next.push_back(Box::new(dialog));
         }
+    }
+
+    /// A question of a job is there without having been asked for, maybe under a press that was meant
+    /// for what was there before.
+    fn comes_up(&mut self) {
+        let open = self.over.dialog.as_ref();
+        if open.is_some_and(|open| open.holds_a_job()) {
+            self.over.beneath.came = Came::Now;
+        }
+    }
+
+    /// Whether [`show_next`](Self::show_next) has room for one more.
+    pub fn can_ask_next(&self) -> bool {
+        self.over.beneath.next.len() < BENEATH
     }
 
     /// The dialog that is open, when it is a `T`.
@@ -168,10 +211,39 @@ impl App {
         }
     }
 
+    /// Whether a job waits for an answer, also under the dialog that is open, or something else came
+    /// by itself and is not answered.
+    pub(crate) fn has_waiting(&self) -> bool {
+        let beneath = &self.over.beneath;
+        let mut asked = self.over.dialog.iter().chain(&beneath.all);
+        beneath.came != Came::No
+            || !beneath.next.is_empty()
+            || asked.any(|dialog| dialog.holds_a_job())
+    }
+
+    /// Whether the dialog that is open came by itself a moment ago.
+    pub fn is_unread(&self, tx: &Tx) -> bool {
+        match self.over.beneath.came {
+            Came::No => false,
+            Came::Now => true,
+            Came::At(came) => tx.clock() - came < UNREAD,
+        }
+    }
+
+    /// Closes the dialog that is open without an answer, unless nobody can have read it yet: what a
+    /// job asks about was not done, and nothing else says so.
+    pub fn give_up_dialog(&mut self, tx: &mut Tx) {
+        if !self.is_unread(tx) {
+            self.close_dialog();
+        }
+    }
+
     /// Closes the dialog that is open.
     pub fn close_dialog(&mut self) {
         self.input.early = None;
+        self.over.beneath.came = Came::No;
         self.over.dialog = self.over.beneath.all.pop();
+        self.comes_up();
     }
 
     /// Lets the dialog that is open work on the window, when it is a `T`.
@@ -188,6 +260,10 @@ impl App {
         if comes {
             self.over.popup = None;
             self.over.dialog = self.over.beneath.next.pop_front();
+            self.over.beneath.came = Came::Now;
+        }
+        if self.over.beneath.came == Came::Now {
+            self.over.beneath.came = Came::At(tx.clock());
         }
         let is_new = std::mem::take(&mut self.over.beneath.is_new);
         self.engines.end_errands(is_new);

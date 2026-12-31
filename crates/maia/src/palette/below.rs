@@ -163,7 +163,7 @@ impl Finds for Below {
         self.look();
     }
 
-    fn choose(&mut self, app: &mut App, at: usize, how: How, _: &mut Tx) -> News {
+    fn choose(&mut self, app: &mut App, at: usize, how: How, tx: &mut Tx) -> News {
         let Some((name, folder)) = self.one(at) else {
             return News::None;
         };
@@ -171,7 +171,7 @@ impl Finds for Below {
         if folder {
             return app.go_as(self.panel, Moment::new(path), how);
         }
-        app.open_files(vec![path]);
+        app.open_or_pick(self.panel, path, tx);
         News::Close
     }
 

@@ -252,8 +252,18 @@ impl Loader {
         };
         let listing = self.archives.list(archive, cancel).map_err(said)?;
         let size = listing.get(member).and_then(|item| item.size);
-        if size.is_none_or(|size| size > most) {
+        let is_single = is_single(archive);
+        if size.map_or(!is_single, |size| size > most) {
             return Err(Some(TOO_LARGE.into()));
+        }
+        if is_single {
+            // What one of these says of its size may be wrong, or nothing. It is undone once, as far
+            // as is wanted, before anything goes to the disk.
+            let read = self.archives.read(archive, member, most as usize, cancel);
+            read.map_err(|error| match error.kind() {
+                std::io::ErrorKind::FileTooLarge => Some(TOO_LARGE.into()),
+                _ => said(error),
+            })?;
         }
         self.archives
             .copy_to_open(archive, member, &self.unpacked, cancel)
