@@ -217,6 +217,11 @@ pub static VERSIONS: [Version; 7] = [
                     )
                     .go(Go::Run(Command::Welcome)),
                     line(
+                        &icons::HARD_DRIVE,
+                        "A first window can show the drives or a folder you choose",
+                    )
+                    .go(Go::Option("A first window shows")),
+                    line(
                         &icons::EYE,
                         "Small and coloured words are easier to read, and in high contrast so is what is chosen",
                     ),

@@ -1,9 +1,13 @@
 //! The tour, what is new, and what Maia is.
 
+use std::path::Path;
+
 use maia_base::can;
+use maia_config::settings::Startup;
 use maia_config::{Command, Keymap};
 
 use super::Stage;
+use crate::app::App;
 use crate::start::VERSION;
 use crate::welcome::{PLAY, Step, TASKS, Tour, VERSIONS, WhatsNew};
 
@@ -504,6 +508,33 @@ fn started(seen: &str) -> Stage {
 }
 
 const UPDATED: &str = "Maia is updated to";
+
+#[test]
+fn a_first_window_on_the_drives_tells_of_an_update_and_shows_the_tour_too() {
+    let mut stage = Stage::with((1100.0, 720.0), &["a.txt"], |around, _| {
+        let mut first = App::open(around.clone(), &[]);
+        first.settings.startup = Startup::Computer;
+        first.keep_settings();
+        first.saved.seen_version = "0.8.5".into();
+        first.keep_saved();
+        first.finish();
+        App::open(around, &[])
+    });
+    stage.window.update(|app, _| app.greet());
+    stage.rest();
+    let at = stage.app().tab().path.clone();
+    assert_eq!(at, Path::new(crate::place::COMPUTER));
+    assert!(stage.shows(UPDATED) && !tells_news(&mut stage));
+    press(&mut stage, "button", "What’s New");
+    assert!(tells_news(&mut stage));
+    stage.click("news/tour");
+    press(&mut stage, "tab", "Try it");
+    stage.press("space");
+    assert!(done(&mut stage)[3]);
+    stage.press("escape");
+    assert!(!is_open(&mut stage));
+    assert_eq!(stage.app().tab().path, at);
+}
 
 #[test]
 fn the_first_start_shows_the_tour_and_says_how_to_find_it_again() {
