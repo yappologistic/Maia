@@ -19,6 +19,7 @@ use super::{Work, name_of, small};
 use crate::administrator::Errand;
 use crate::convert::{self, Conversion};
 use crate::picture;
+use crate::place::Place;
 use crate::renew::Version;
 use crate::transfer::{self, Transfer};
 use crate::trash::Item;
@@ -494,10 +495,22 @@ impl Task {
     }
 }
 
-/// How what goes to the trash when `kind` is taken back, or done `again`, is now.
+/// How what goes to the trash when `kind` is taken back, or done `again`, is now; a link itself.
 fn left(kind: &Kind, again: bool) -> Made {
-    let version = |path: &PathBuf| Some((path.clone(), Version::of(path).ok()?));
-    kind.thrown(again).filter_map(version).collect()
+    let mut last: Option<Place> = None;
+    let mut left = Made::new();
+    for path in kind.thrown(again) {
+        let place = match &last {
+            Some(last) => last.near(path),
+            None => Place::new(path),
+        };
+        let Ok(place) = place else { continue };
+        if let Ok(about) = place.look() {
+            left.push((path.clone(), Version::from(&about)));
+        }
+        last = Some(place);
+    }
+    left
 }
 
 /// Where all that went by `pairs`, one after the other, is in the end: a folder that got another

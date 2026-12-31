@@ -418,7 +418,7 @@ impl Hand<'_> {
         let Some(was) = self.left.get(path) else {
             return Ok(());
         };
-        match About::at(path) {
+        match Place::new(path).and_then(|place| place.look()) {
             Ok(now) if !was.is_still(&now) => Err(io::Error::other(
                 "it was changed or replaced since then, so it was left where it is",
             )),

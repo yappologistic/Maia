@@ -1026,3 +1026,20 @@ fn what_took_the_place_of_its_folder_and_went_on_comes_back() {
     }
     goes_both_ways(&f, Task::Move(on));
 }
+
+#[test]
+fn a_link_is_what_was_made_and_not_what_it_leads_to() {
+    let f = Fixture::new("made-a-link");
+    let to = f.write("a.txt", "a");
+    if !maia_testkit::link(&to, &f.path("link")) {
+        return;
+    }
+    let mut stack = Stack::default();
+    let copy = Transfer::new(vec![f.path("link")], f.folder("into"));
+    f.done(Task::Copy(copy), &mut stack);
+    f.write("a.txt", "a day of work");
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert!(f.path("into/link").symlink_metadata().is_err());
+    assert_eq!(f.read("a.txt"), "a day of work");
+}
