@@ -926,3 +926,49 @@ fn what_was_made_is_still_known_after_a_restart() {
     assert!(!f.undo(&mut stack).is_ok());
     assert_eq!(f.read("into/a.txt"), "a day of work");
 }
+
+/// Undo and Redo of it, each twice, and all is as it was each time.
+fn goes_both_ways(f: &Fixture, task: Task) {
+    let before = f.tree();
+    let mut stack = Stack::default();
+    f.done(task, &mut stack);
+    let after = f.tree();
+    for _ in 0..2 {
+        let outcome = f.undo(&mut stack);
+        assert_eq!(f.tree(), before, "{:?}", outcome.problems);
+        assert!(outcome.is_ok() && stack.next_undo().is_none());
+        let outcome = f.redo(&mut stack);
+        assert_eq!(f.tree(), after, "{:?}", outcome.problems);
+        assert!(outcome.is_ok() && stack.next_redo().is_none());
+    }
+}
+
+#[test]
+fn what_was_in_a_folder_goes_back_into_it_after_another_took_its_place() {
+    let f = Fixture::new("into-the-old");
+    f.write("into/box/a.txt", "a");
+    f.write("into/box/b.txt", "b");
+    f.write("from/box/c.txt", "c");
+    let sources = vec![f.path("into/box/a.txt"), f.path("from/box")];
+    let mut over = Transfer::new(sources, f.path("into"));
+    over.otherwise = Conflict::Replace;
+    goes_both_ways(&f, Task::Move(over));
+}
+
+#[test]
+fn a_folder_that_tidying_made_makes_way_for_the_file_of_that_name() {
+    let f = Fixture::new("name-of-a-file");
+    f.write("notes", "no kind");
+    f.write("a.txt", "a");
+    let moves = vec![
+        (f.path("notes"), f.path("others")),
+        (f.path("a.txt"), f.path("notes")),
+    ];
+    goes_both_ways(
+        &f,
+        Task::Sort {
+            moves,
+            what: "it".into(),
+        },
+    );
+}

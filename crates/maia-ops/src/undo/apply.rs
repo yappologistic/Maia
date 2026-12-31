@@ -61,7 +61,8 @@ impl Hand<'_> {
             Kind::Move(pairs) => Kind::Move(turned(&self.place(&turned(pairs), &[]).0)),
             Kind::MovedOver(pairs, replaced) => {
                 let (pairs, mut there) = self.back_inside(pairs, replaced);
-                let back = turned(&self.place(&turned(&pairs), &[]).0);
+                let (back, before) = self.place_back(&pairs, replaced, &mut Parting::default());
+                there.extend(before);
                 // What was there before comes back, now that its place is free.
                 there.extend(self.bring_back(&without(replaced, &there)));
                 Kind::MovedOver(back, there)
@@ -69,18 +70,24 @@ impl Hand<'_> {
             Kind::Merged(pairs, replaced, folders) => {
                 let mut parting = Parting {
                     folders: folders.iter().map(|(path, _)| path.clone()).collect(),
-                    made: Vec::new(),
+                    ..Parting::default()
                 };
                 let (pairs, mut there) = self.back_inside(pairs, replaced);
-                let back = turned(&self.place_in(&turned(&pairs), &[], &mut parting).0);
+                let (back, before) = self.place_back(&pairs, replaced, &mut parting);
+                there.extend(before);
                 let parted = self.part(folders, parting);
                 there.extend(self.bring_back(&without(replaced, &there)));
                 Kind::Merged(back, there, parted)
             }
             Kind::Sorted(pairs, folders) => {
-                let back = turned(&self.place(&turned(pairs), &[]).0);
+                let mut parting = Parting {
+                    leaving: folders.iter().cloned().collect(),
+                    ..Parting::default()
+                };
+                let back = turned(&self.place_in(&turned(pairs), &[], &mut parting).0);
                 // One that something else was put into stays.
-                Kind::Sorted(back, self.take_empty(folders))
+                let gone = self.take_empty(&without(folders, &parting.left));
+                Kind::Sorted(back, joined(parting.left, &gone))
             }
             Kind::Created(paths) => Kind::Created(self.take_away(paths)),
             Kind::Copied(made, replaced) => {
@@ -120,8 +127,10 @@ impl Hand<'_> {
                 Kind::Merged(done, replaced, self.merge(folders))
             }
             Kind::Sorted(pairs, folders) => {
-                let made = self.make_all(folders);
-                Kind::Sorted(self.place(pairs, &[]).0, made)
+                // Each when something goes into it: until then a file may have its name.
+                let mut parting = Parting::default();
+                let done = self.place_in(pairs, &[], &mut parting).0;
+                Kind::Sorted(done, joined(parting.made, &self.make_all(folders)))
             }
             Kind::Created(paths) => Kind::Created(self.untrash(paths)),
             Kind::Copied(made, replaced) => {
@@ -193,6 +202,39 @@ impl Hand<'_> {
         rename::run(self.work, &plan)
     }
 
+    /// Has each of `pairs` go back, and with them those of `replaced` that something goes back into:
+    /// that has to be there again first. Gives back the pairs that went, and those.
+    fn place_back(
+        &mut self,
+        pairs: &Pairs,
+        replaced: &[PathBuf],
+        folders: &mut Parting,
+    ) -> (Pairs, Vec<PathBuf>) {
+        let replaced: HashSet<&PathBuf> = replaced.iter().collect();
+        // Before which of them something has to be there: what goes back into it was done earlier.
+        let (mut breaks, mut into) = (Vec::new(), HashSet::new());
+        for (at, (from, to)) in pairs.iter().enumerate() {
+            if replaced.contains(to) && into.contains(to.as_path()) {
+                breaks.push(at);
+            }
+            into.extend(from.ancestors().skip(1));
+        }
+        let mut there = Vec::new();
+        let mut rest = pairs.as_slice();
+        for at in breaks.into_iter().rev() {
+            let (before, now) = rest.split_at(at);
+            let Some((_, place)) = now.first() else {
+                continue;
+            };
+            let done = self.place_in(&turned(now), &[], folders).0;
+            if done.iter().any(|(from, _)| from == place) {
+                there.extend(self.bring_back(std::slice::from_ref(place)));
+            }
+            rest = before;
+        }
+        (turned(&self.place_in(&turned(rest), &[], folders).0), there)
+    }
+
     /// Moves each to exactly where it goes, to another disk too. Something in the way is refused
     /// unless it is in `over`. Gives back those that moved, and those of `over` that were replaced.
     fn place(&self, pairs: &Pairs, over: &[PathBuf]) -> (Pairs, Vec<PathBuf>) {
@@ -214,6 +256,12 @@ impl Hand<'_> {
                 break;
             }
             mover.make_way(to);
+            if folders.leaving.contains(to) {
+                mover.finish_below(to);
+                folders
+                    .left
+                    .extend(self.take_empty(std::slice::from_ref(to)));
+            }
             // Its folder may have gone since, when a merge or a tidying emptied it.
             let folder = to.parent().map_or(Ok(()), |at| folders.make(at));
             let target = folder.and_then(|()| match &place {
@@ -433,6 +481,10 @@ struct Parting {
     folders: HashSet<PathBuf>,
     /// Those made by now, and folders above them, each before what is in it.
     made: Vec<PathBuf>,
+    /// Those that go when nothing is in them any more, at the latest when something wants their
+    /// place, and those that went for that.
+    leaving: HashSet<PathBuf>,
+    left: Vec<PathBuf>,
 }
 
 impl Parting {

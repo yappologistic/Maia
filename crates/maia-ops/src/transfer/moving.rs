@@ -249,7 +249,7 @@ impl<'a> Mover<'a> {
 
     /// Finishes what went out of the folder at `path`, which is about to go itself: else it would
     /// go once more with that, and the folder would change while it is on its way.
-    fn finish_below(&mut self, path: &Path) {
+    pub(crate) fn finish_below(&mut self, path: &Path) {
         if self.above.contains(path) {
             self.finish_those(|source| source.starts_with(path));
         }

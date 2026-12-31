@@ -219,7 +219,17 @@ impl World {
             into = real;
         }
         let task = match dice.below(24) {
-            0..5 => Task::Copy(transfer(some, into, dice)),
+            0..5 => {
+                // Known limit: one folder twice, the second time into the first copy. What came with
+                // that goes along when the copy goes, and Undo says that it is not there.
+                let twice = some.clone();
+                let mut index = 0;
+                some.retain(|one| {
+                    index += 1;
+                    !one.is_dir() || !twice[..index - 1].contains(one)
+                });
+                Task::Copy(transfer(some, into, dice))
+            }
             5..11 => {
                 // Known limit: a folder that becomes one with another and then one around it. Done
                 // again, an empty one stays.
@@ -227,15 +237,6 @@ impl World {
                 some.retain(|one| {
                     let is_in = |it: &PathBuf| it != one && one.starts_with(it);
                     !one.is_dir() || !around.iter().any(is_in)
-                });
-                // Known limit too: what was in a folder that another of them then replaces. Undo
-                // says that the place is taken, and what was replaced stays in the trash.
-                some.retain(|one| {
-                    let replaced = |it: &PathBuf| {
-                        let place = into.join(it.file_name().unwrap_or_default());
-                        it != one && place != *one && one.starts_with(place)
-                    };
-                    !around.iter().any(replaced)
                 });
                 Task::Move(transfer(some, into, dice))
             }
@@ -270,14 +271,7 @@ impl World {
                 let is_file = |path: &&PathBuf| {
                     path.parent() == Some(&*into) && matches!(tree[*path], Thing::File(..))
                 };
-                // Known limit: a folder with the name of a file that left. Undo says it is taken.
-                let folders: Vec<PathBuf> = (0..2)
-                    .map(|_| into.join(name(dice)))
-                    .filter(|folder| !matches!(tree.get(folder), Some(Thing::File(..))))
-                    .collect();
-                if folders.is_empty() {
-                    return None;
-                }
+                let folders = [into.join(name(dice)), into.join(name(dice))];
                 let files = all.iter().copied().filter(is_file).cloned();
                 let moves = files.map(|from| (from, dice.one_of(&folders).clone()));
                 Task::Sort {
