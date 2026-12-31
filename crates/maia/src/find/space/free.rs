@@ -8,6 +8,7 @@ use rune::{Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx};
 use super::{LIST, SpaceUsed, on};
 use crate::app::App;
 use crate::dialog::News;
+use crate::find::ask::{self, Return};
 use crate::find::duplicates;
 use crate::find::rows::{self, row, status, step};
 use crate::panels::Id;
@@ -127,7 +128,7 @@ impl SpaceUsed {
         let go = Button::new(look, format!("{id}/space-free"), label)
             .kind(Kind::Main)
             .off(!free.is_ready())
-            .on_press(on(id, |page, _, tx| page.ask(tx.clock())))
+            .on_press(on(id, move |page, _, tx| page.ask(id, tx)))
             .el();
         busy.into_iter()
             .chain([status(look, free.status()), go])
@@ -192,20 +193,20 @@ impl SpaceUsed {
         }
         if rows::is_return(event, tx) {
             return match &self.ask {
-                Some(ask) if ask.is_unread(tx) => News::Some,
-                Some(_) => self.go(app),
+                Some(ask) => match ask.on_return(tx) {
+                    Return::Unread => News::Some,
+                    Return::Yes => self.go(app),
+                    Return::No => ask::close(&mut self.ask),
+                },
                 None => self.press(app, at),
             };
         }
         match (&event.key, row) {
             (Key::Right, Some(row)) => self.open(row, true),
             (Key::Left, Some(row)) => self.open(row, false),
-            // Pressed again it is a yes, as for Return.
-            (Key::Delete, _) => match &self.ask {
-                Some(ask) if ask.is_unread(tx) => News::Some,
-                Some(_) => self.go(app),
-                None => self.ask(tx.clock()),
-            },
+            // Pressed again it is no answer: what goes doesn't come back.
+            (Key::Delete, _) if self.ask.is_some() => News::Some,
+            (Key::Delete, _) => self.ask(app.panels.active(), tx),
             _ => News::None,
         }
     }

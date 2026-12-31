@@ -6,11 +6,13 @@ use maia_ui::{
 };
 use rune::{Color, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
-use super::ask::{self, Ask};
+use super::ask::{self, Ask, Return};
 use super::rows::{self, TWO, row, rows, rows_alone, status, step, two};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
+/// The key of the sheet, which those of its buttons begin with.
+const KEY: &str = "holders";
 const LIST: &str = "holders/list";
 const FIELD: &str = "holders/field";
 
@@ -65,7 +67,7 @@ impl Users {
     }
 
     /// Asks before the program of the row `at` is stopped, when it is one of the person's own.
-    fn ask(&mut self, at: usize, now: f64) -> News {
+    fn ask(&mut self, at: usize, tx: &mut Tx) -> News {
         self.at = at;
         let process = self.process(at).filter(|process| process.is_mine);
         let Some(process) = process.cloned() else {
@@ -75,11 +77,11 @@ impl Users {
             return News::Some;
         }
         let force = self.holders.is_stubborn(&process);
-        self.ask_about(process, force, now);
+        self.ask_about(process, force, tx);
         News::Some
     }
 
-    fn ask_about(&mut self, process: Process, force: bool, now: f64) {
+    fn ask_about(&mut self, process: Process, force: bool, tx: &mut Tx) {
         let question = Holders::question(&process, force);
         // The question first, what may be lost below it.
         let (first, about) = question
@@ -92,9 +94,15 @@ impl Users {
             about,
             yes: if force { "Force Stop" } else { "Stop" },
             for_good: true,
-            since: now,
+            since: tx.clock(),
         };
+        ask.comes_up(KEY, tx);
         self.ask = Some((process, force, ask));
+    }
+
+    /// What has the keyboard while nothing is asked.
+    fn home(&self) -> &'static str {
+        if self.ports { FIELD } else { LIST }
     }
 
     fn stop(&mut self) -> News {
@@ -127,10 +135,10 @@ impl Users {
     fn foot(&self, app: &App, narrow: bool) -> Vec<El> {
         let look = &app.look;
         if let Some((_, _, ask)) = &self.ask {
-            let home = if self.ports { FIELD } else { LIST };
+            let home = self.home();
             return ask::foot(
                 look,
-                "holders",
+                KEY,
                 ask,
                 narrow,
                 rows::on_and_back(home, |it: &mut Self, _, _| it.stop()),
@@ -170,7 +178,7 @@ impl Dialog for Users {
             (_, true) => rows(app, LIST, count, |_, _| TWO, one),
             (_, false) => rows_alone(app, LIST, count, self.at, |_, _| TWO, one),
         };
-        Sheet::new(look, "holders", self.holders.title())
+        Sheet::new(look, KEY, self.holders.title())
             .about(self.about.clone())
             .icon(&icons::PLUG)
             .width(620.0)
@@ -182,6 +190,7 @@ impl Dialog for Users {
 
     fn key(&mut self, _: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
         if event.key == Key::Escape && self.ask.take().is_some() {
+            tx.focus(self.home(), false);
             return News::Some;
         }
         let count = self.holders.count();
@@ -196,9 +205,12 @@ impl Dialog for Users {
         }
         if rows::is_return(event, tx) {
             return match &self.ask {
-                Some((.., ask)) if ask.is_unread(tx) => News::Some,
-                Some(_) => self.stop(),
-                None => self.ask(self.at, tx.clock()),
+                Some((.., ask)) => match ask.on_return(tx) {
+                    Return::Unread => News::Some,
+                    Return::Yes => self.stop(),
+                    Return::No => ask::close(&mut self.ask),
+                },
+                None => self.ask(self.at, tx),
             };
         }
         News::None
@@ -214,7 +226,7 @@ impl Dialog for Users {
         }
         self.at = self.at.min(self.holders.count().saturating_sub(1));
         if let Some(process) = self.holders.take_outlasted() {
-            self.ask_about(process, true, tx.clock());
+            self.ask_about(process, true, tx);
         }
         tx.instant();
         News::Some
@@ -277,9 +289,7 @@ fn one(app: &App, at: usize) -> El {
             it.ask = None;
             News::Some
         }))
-        .on_double_press(rows::on(move |it: &mut Users, _, tx| {
-            it.ask(at, tx.clock())
-        }))
+        .on_double_press(rows::on(move |it: &mut Users, _, tx| it.ask(at, tx)))
 }
 
 /// The button that stops `process`, or that it is being stopped.
@@ -293,9 +303,7 @@ fn stop(look: &Look, it: &Users, process: &Process, at: usize, ink: Color) -> El
         "Stop"
     };
     Button::new(look, format!("holders/stop/{at}"), label)
-        .on_press(rows::on(move |it: &mut Users, _, tx| {
-            it.ask(at, tx.clock())
-        }))
+        .on_press(rows::on(move |it: &mut Users, _, tx| it.ask(at, tx)))
         .el()
         .label(format!("{label} {}", process.name))
 }

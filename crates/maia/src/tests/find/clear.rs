@@ -71,12 +71,68 @@ fn the_builds_of_the_whole_home_folder_can_be_deleted_for_good() {
     stage.press("shift delete");
     stage.sees("for good?");
     assert!(stage.is("one/target") && stage.is("two/target"));
-    confirm(&mut stage);
+    confirm_for_good(&mut stage, "builds");
     stage.comes_to("both are gone", |stage| {
         !stage.is("one/target") && !stage.is("two/target")
     });
     assert!(stage.is("two/src/main.rs"));
     assert_eq!(stage.trashed(), 0);
+}
+
+/// Where what goes doesn't come back, Return is Cancel, and that is seen. The keyboard gets to the
+/// other button and presses it all the same, and is back in the list when the question is gone.
+#[test]
+fn return_deletes_no_builds_for_good_and_frees_no_room() {
+    for is_windows in [false, true] {
+        for (command, there, ask) in [
+            (Command::CleanBuilds, "2 folders, ", "shift delete"),
+            (Command::FreeUpSpace, "chosen of", "delete"),
+        ] {
+            let mut stage = builds();
+            if is_windows {
+                let scheme = maia_desktop::appearance::Scheme::Light;
+                crate::scenes::manner::put_on(stage.app(), scheme, [0.0, 0.47, 0.83]);
+            }
+            stage.run(command);
+            stage.sees(there);
+            if command == Command::CleanBuilds {
+                stage.press("ctrl a");
+            }
+            let page = format!("{}/space", stage.app().panels.active());
+            let key = if command == Command::CleanBuilds {
+                "builds"
+            } else {
+                &*page
+            };
+            let (yes, no) = (format!("{key}/yes"), format!("{key}/no"));
+            let what = format!("{command:?}, Windows: {is_windows}");
+            for answer in ["enter", "escape", "click"] {
+                stage.press(ask);
+                stage.pause();
+                assert!(stage.shows("?") && stage.is_ringed(&no), "{answer} {what}");
+                assert!(!stage.is_ringed(&yes), "{answer} {what}");
+                if answer == "click" {
+                    stage.click(&no);
+                } else {
+                    stage.press(answer);
+                }
+                assert!(stage.finds(&no).is_none(), "{answer} {what}");
+            }
+            // The keys that asked are no answer either.
+            stage.press(ask);
+            stage.pause();
+            stage.press(ask);
+            stage.pause();
+            assert!(stage.finds(&no).is_some(), "{what}");
+            assert!(stage.is("one/target") && stage.is("two/target"), "{what}");
+            stage.press(if is_windows { "shift tab" } else { "tab" });
+            assert!(stage.is_ringed(&yes) && !stage.is_ringed(&no), "{what}");
+            stage.press("enter");
+            stage.comes_to("both are gone", |stage| {
+                !stage.is("one/target") && !stage.is("two/target")
+            });
+        }
+    }
 }
 
 #[test]
@@ -335,7 +391,8 @@ fn room_is_freed_of_what_is_chosen_and_of_nothing_else() {
     stage.press("escape");
     assert!(stage.is("one/target") && stage.is("two/target"));
     stage.press("delete");
-    confirm(&mut stage);
+    let page = format!("{}/space", stage.app().panels.active());
+    confirm_for_good(&mut stage, &page);
     stage.comes_to("the first is gone", |stage| !stage.is("one/target"));
     stage.sees("Freed 9.0 KB");
     assert!(stage.is("two/target/debug/two") && stage.is("one/Cargo.toml"));
