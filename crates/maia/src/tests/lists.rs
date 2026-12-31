@@ -8,6 +8,7 @@ use crate::list::Mode;
 mod aside;
 mod bars;
 mod boxes;
+mod clicks;
 mod foot;
 mod ribbon;
 mod sizes;

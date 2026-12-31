@@ -230,7 +230,7 @@ pub fn setting(look: &Look, name: &str, about: &str, control: El, room: f32) -> 
 /// A setting that is on or off.
 pub fn turned(
     app: &App,
-    [name, about]: [&'static str; 2],
+    [name, about]: [&str; 2],
     is_on: bool,
     is_off: bool,
     set: impl Fn(&mut App, bool) + 'static,

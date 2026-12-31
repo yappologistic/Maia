@@ -42,6 +42,8 @@ pub struct Input {
     pub pointed: Option<[f32; 2]>,
     /// The item of a list that the button went down on last.
     pub down: Option<Down>,
+    /// When one click opened a folder last, on the clock of the window.
+    pub opened: Option<f64>,
     /// When the button for a second panel was last pressed.
     pub split: Option<Instant>,
     /// Whether the keyboard has moved through the window since the pointer was last pressed, or

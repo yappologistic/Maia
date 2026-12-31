@@ -155,7 +155,7 @@ pub static VERSIONS: [Version; 7] = [
             First {
                 on: On::All,
                 name: "Much faster with many files",
-                about: "Throwing away 100,000 files from one list, as measured on Linux.",
+                about: "Throwing away 100,000 files from one list, on Linux.",
                 picture: Picture::Faster(["15 to 25 seconds", "Under 1 second"], 0.04),
                 go: None,
             },
@@ -182,17 +182,21 @@ pub static VERSIONS: [Version; 7] = [
                         "Undo looks whether a file is still the one it put there, and refuses if it is another",
                     ),
                     line(
+                        &icons::TRASH_2,
+                        "Undo finds files in the trash after many moves, replacements and restores",
+                    ),
+                    line(
                         &icons::PENCIL,
                         "A name you are typing, a drag or an open menu stays with its file when the folder changes meanwhile",
                     ),
                     line(
-                        &icons::TRASH_2,
+                        &icons::FILES,
                         "Of two versions of a file that was thrown away, the one that could not go back stays listed",
                     ),
                 ],
             },
             Group {
-                name: "Faster",
+                name: "Faster, as measured on Linux",
                 lines: &[
                     line(
                         &icons::ROTATE_CCW,
@@ -237,7 +241,7 @@ pub static VERSIONS: [Version; 7] = [
                     only(
                         On::Windows,
                         &icons::COPY,
-                        "Copy and paste work in a folder opened as \\\\server\\share",
+                        "Copy and paste inside Maia work in a folder opened as \\\\server\\share",
                     ),
                 ],
             },
@@ -417,7 +421,7 @@ pub static VERSIONS: [Version; 7] = [
     Version {
         number: "0.8.2",
         date: "29 December 2026",
-        words: "More of what Explorer does, and folders that never rest.",
+        words: "Folders that never rest are read, and damaged settings are kept.",
         first: &[First {
             on: On::Windows,
             name: "The Recycle Bin opens in Maia",
@@ -472,7 +476,7 @@ pub static VERSIONS: [Version; 7] = [
     Version {
         number: "0.8.1",
         date: "28 December 2026",
-        words: "Folders can open in Maia, and go back safely.",
+        words: "Files are safer where a disk has no trash.",
         first: &[First {
             on: On::Windows,
             name: "Folders open in Maia",
@@ -605,6 +609,25 @@ mod tests {
         };
         assert_eq!(told(On::Mac), Some(0));
         assert_eq!([told(On::Windows), told(On::Linux)], [None, None]);
+    }
+
+    #[test]
+    fn what_a_system_does_not_have_is_not_told_of_there() {
+        for it in &VERSIONS {
+            for system in [On::Mac, On::Linux] {
+                let first = it.first.iter().filter(|one| one.on.is_on(system));
+                let lines = it.groups.iter().flat_map(|group| group.lines);
+                let lines = lines.filter(|line| line.on.is_on(system));
+                let told = first.flat_map(|one| [one.name, one.about]);
+                for words in told.chain(lines.map(|line| line.words)).chain([it.words]) {
+                    let of_windows = ["Explorer", "\\\\", "Mica", "Alt+F"];
+                    let not_theirs = of_windows.iter().any(|it| words.contains(it))
+                        // Nothing gives folders to another program on a Mac.
+                        || system == On::Mac && words.contains("open in Maia");
+                    assert!(!not_theirs, "{} on {system:?}: {words}", it.number);
+                }
+            }
+        }
     }
 
     #[test]

@@ -40,6 +40,10 @@ const SHEET: [f32; 2] = [1280.0, 860.0];
 const BESIDE: [f32; 2] = [600.0, 340.0];
 /// From this height on it stands over it.
 const OVER: f32 = 500.0;
+/// A foot narrower than this has no dots, and the bar at the top says the step alone.
+const DOTS: f32 = 360.0;
+/// In one narrower than this the last button is a single word.
+const SPARE: f32 = 260.0;
 
 /// A step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,7 +211,7 @@ impl Tour {
         self.from = Some(if is_on { Whence::Right } else { Whence::Left });
         self.step = step;
         self.film = Player::new(self.shown(app));
-        self.practice.wake();
+        self.practice.stir(tx.clock());
         if step != Step::Welcome {
             self.ink.rest();
         }
@@ -325,18 +329,22 @@ impl Tour {
         let at = format!("{} of {}", self.step.at() + 1, Step::ALL.len());
         bar.gap(8.0)
             .child(line(at, style::TEXT, c.quiet).pl(8.0))
-            .child(line(self.step.name(), look.label(), c.ink))
+            .child(line(self.step.name(), look.label(), c.ink).min_w(0.0))
             .child(end)
     }
 
     /// The buttons that turn the steps, always in the same place.
-    fn foot(&self, look: &Look, by_name: bool) -> El {
+    fn foot(&self, look: &Look, wide: f32, by_name: bool) -> El {
         let back = Button::new(look, "tour/back", "Back")
             .kind(Kind::Plain)
             .on_press(Self::go(false))
             .el();
         let next = if self.step == Step::Ready {
-            "Start using Maia"
+            if wide < SPARE {
+                "Start"
+            } else {
+                "Start using Maia"
+            }
         } else {
             "Continue"
         };
@@ -350,7 +358,7 @@ impl Tour {
             .px(if by_name { PAD } else { 14.0 })
             .gap(8.0)
             .items_center()
-            .children((!by_name).then(|| self.steps(look, false)))
+            .children((!by_name && wide >= DOTS).then(|| self.steps(look, false)))
             .child(rune::spacer())
             .child(back)
             .child(next)
@@ -409,7 +417,8 @@ impl Tour {
                 .padding(if is_low { 16.0 } else { 24.0 })
                 .gap(if is_low { 12.0 } else { 24.0 })
                 .justify_center()
-                .child(sign)
+                // The way on is worth more than the sign.
+                .children((room[1] >= 230.0).then_some(sign))
                 .child(said)
         };
         rune::el()
@@ -672,13 +681,14 @@ impl Dialog for Tour {
             .child(step);
         let step = look.turns_to(step, self.from.filter(|_| !app.is_still()));
         let corner = look.corner(style::SHEET);
+        let sheet_wide = sheet[0];
         let sheet = rune::col()
             .size(sheet[0], sheet[1])
             .radius(corner)
             .clip_rounded(corner)
             .fill(look.colors.sheet)
             .child(step)
-            .children((!is_first).then(|| self.foot(look, is_wide)));
+            .children((!is_first).then(|| self.foot(look, sheet_wide, is_wide)));
         rune::col()
             .key("tour")
             .role("dialog")
@@ -701,6 +711,10 @@ impl Dialog for Tour {
     }
 
     fn key(&mut self, app: &mut App, event: &KeyEvent, tx: &mut Tx) -> News {
+        // Escape ends only what is shown by itself, wherever the keyboard is.
+        if event.key == Key::Escape && self.practice.is_shown() {
+            return News::when(self.practice.begin());
+        }
         if tx.focus_within(PLAY) {
             return News::when(self.practice.key(app, event, tx));
         }

@@ -60,6 +60,21 @@ impl App {
         self.input.down = path.map(|path| Down { panel, id, path });
     }
 
+    /// Whether this can be the second of two clicks, the first of which opened a folder. What
+    /// came under the hand with that was not meant.
+    fn is_second(&self, tx: &Tx) -> bool {
+        let opened = self.input.opened;
+        opened.is_some_and(|at| tx.clock() - at < tx.double_click_interval())
+    }
+
+    /// Whether one click opens the item `id`.
+    fn opens_with_one(&self, panel: Id, id: u32) -> bool {
+        let item = self.tab_of(panel).and_then(|tab| tab.item(id));
+        let set = &self.settings;
+        set.single_click
+            && (!set.single_click_folders_only || item.is_some_and(|item| item.is_folder()))
+    }
+
     /// The number that the item has now which had `id` when the button went down on it. Nothing when
     /// it is gone.
     fn still(&self, panel: Id, id: u32) -> Option<u32> {
@@ -121,7 +136,11 @@ impl App {
         };
         tab.choice.only(id);
         let folder = tab.item(id).is_some_and(|item| item.is_folder());
-        if self.settings.single_click && (folder || !self.settings.single_click_folders_only) {
+        // The first of two clicks has opened it, or the folder that this is in. A key is no click.
+        let clicks = tx.press_clicks();
+        let is_first = clicks == 0 || clicks == 1 && !self.is_second(tx);
+        if self.opens_with_one(panel, id) && is_first {
+            self.input.opened = (folder && clicks == 1).then(|| tx.clock());
             self.item_activated(panel, id, tx);
         }
     }
@@ -129,10 +148,11 @@ impl App {
     /// An item was pressed twice.
     pub fn item_opened(&mut self, panel: Id, id: u32, tx: &mut Tx) {
         let mods = tx.mods();
-        if !self.settings.single_click
-            && !mods.shift
+        if !mods.shift
             && !mods.cmd
             && let Some(id) = self.still(panel, id)
+            && !self.opens_with_one(panel, id)
+            && !self.is_second(tx)
         {
             self.item_activated(panel, id, tx);
         }

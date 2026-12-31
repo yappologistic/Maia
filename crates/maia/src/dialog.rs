@@ -149,6 +149,11 @@ impl App {
         open.is_some_and(|open| open.is_page(&self.look)) || self.page_beneath().is_some()
     }
 
+    /// Whether a dialog is open.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.over.dialog.is_some()
+    }
+
     /// What is typed in a field of the dialog that is open. A field that is on its way out still
     /// asks, and gets one that nobody sees.
     pub fn field_in<T: Dialog>(

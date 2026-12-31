@@ -102,8 +102,10 @@ pub struct Practice {
     pressed: Pressed,
     /// How it goes, for who does nothing.
     film: Option<Player>,
-    /// Whether it was shown since something was done last.
-    was_shown: bool,
+    /// Whether nobody has to be shown any more: they have begun, or it was shown a few times.
+    has_begun: bool,
+    /// The item that was pressed last, and in which folder.
+    pressed_on: Option<(&'static str, String)>,
     /// Whether it has the keyboard, which is given to it as one comes to it.
     pub has_keys: bool,
     /// When that begins, on the clock of the window.
@@ -117,7 +119,8 @@ impl Practice {
             done: [false; TASKS.len()],
             pressed: Pressed::default(),
             film: None,
-            was_shown: false,
+            has_begun: false,
+            pressed_on: None,
             has_keys: true,
             due: None,
         }
@@ -144,12 +147,19 @@ impl Practice {
     #[cfg(any(test, feature = "pictures"))]
     pub fn show_at(&mut self, acts: usize) {
         self.film = TASKS.first().map(|task| Player::paused(task.film, acts));
-        self.was_shown = true;
+        self.has_begun = true;
     }
 
-    /// Somebody is at it: what was shown goes away, and does not come back for a while.
-    pub fn wake(&mut self) -> bool {
-        (self.was_shown, self.due) = (false, None);
+    /// Somebody begins: what was shown goes away, and does not come back over what they do. True
+    /// when something was shown.
+    pub fn begin(&mut self) -> bool {
+        (self.has_begun, self.due) = (true, None);
+        self.film.take().is_some()
+    }
+
+    /// The hand is over it at `clock`: what was shown goes away, and waits as long as before.
+    pub fn stir(&mut self, clock: f64) -> bool {
+        self.due = (!self.has_begun).then_some(clock + PATIENCE);
         self.film.take().is_some()
     }
 
@@ -171,7 +181,7 @@ impl Practice {
         if event.key == Key::Tab {
             return false;
         }
-        self.wake();
+        self.begin();
         if event.key == Key::Escape {
             let was = !self.pressed.so_far().is_empty();
             self.pressed = Pressed::default();
@@ -241,7 +251,7 @@ impl Practice {
     }
 
     fn press(&mut self, hit: Hit, app: &App, tx: &mut Tx) {
-        self.wake();
+        self.begin();
         tx.focus(PLAY, false);
         match hit {
             Hit::Place(name) => {
@@ -270,6 +280,16 @@ impl Practice {
             return;
         }
         let set = &app.settings;
+        let on = self.little.panels.get(panel).and_then(|panel| {
+            let items = self.little.items(panel);
+            Some((panel.at, items.get(at)?.name.clone()))
+        });
+        // The second of two is on something else where the first opened a folder.
+        let is_other = clicks == 2 && on != self.pressed_on;
+        self.pressed_on = on;
+        if is_other {
+            return;
+        }
         if clicks != 2 {
             self.little.point(panel, at);
         }
@@ -345,11 +365,11 @@ impl Practice {
         if let Some(film) = &mut self.film {
             went |= film.go_on(still, clock);
             if film.is_over() {
-                (self.film, self.was_shown) = (None, true);
+                (self.film, self.has_begun) = (None, true);
             }
             return went;
         }
-        if still || self.was_shown || self.is_all_done() || self.little.over.is_some() {
+        if still || self.has_begun || self.is_all_done() || self.little.over.is_some() {
             self.due = None;
         } else if clock >= *self.due.get_or_insert(clock + PATIENCE) {
             self.due = None;
@@ -384,9 +404,10 @@ impl Practice {
                     News::Some
                 });
             })
-            .on_hover_change(|app: &mut App, is_over, _: &mut Tx| {
-                if is_over {
-                    app.in_dialog(|it: &mut Tour, _| News::when(it.practice.wake()));
+            .on_pointer_move_local(|app: &mut App, _, tx: &mut Tx| {
+                let clock = tx.clock();
+                if !app.in_dialog(|it: &mut Tour, _| News::when(it.practice.stir(clock))) {
+                    tx.live_only();
                 }
             });
         let live = Shown {
@@ -397,7 +418,17 @@ impl Practice {
             is_live: true,
         };
         play.child(match &self.film {
-            Some(film) => film.el(app, room, true),
+            // A press is for the small window again, and only ends what is shown over it.
+            Some(film) => rune::el()
+                .size(room[0], room[1])
+                .focusable(false)
+                .a11y_hidden()
+                .on_press(|_: &mut App, _: &mut Tx| {})
+                .on_pressing_change(|app: &mut App, _, tx: &mut Tx| {
+                    tx.focus(PLAY, false);
+                    app.in_dialog(|it: &mut Tour, _| News::when(it.practice.begin()));
+                })
+                .child(film.el(app, room, true)),
             None => live.el(),
         })
     }
