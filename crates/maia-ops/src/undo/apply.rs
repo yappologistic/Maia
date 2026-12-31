@@ -76,9 +76,19 @@ impl Hand<'_> {
                     ..Parting::default()
                 };
                 let (back, mut there) = self.place_back(pairs, replaced, &mut parting);
+                // A folder that an empty one was in has to be there before that.
+                let above: HashSet<&Path> = (folders.iter())
+                    .flat_map(|(path, _)| path.ancestors().skip(1))
+                    .collect();
+                let mut late = without(replaced, &there);
+                let is_first = |path: &mut PathBuf| {
+                    above.contains(path.as_path()) && path.symlink_metadata().is_err()
+                };
+                let first: Vec<PathBuf> = late.extract_if(.., is_first).collect();
+                there.extend(self.bring_back(&first));
                 let mut parted = self.part(&folders, parting);
                 parted.extend(own);
-                there.extend(self.bring_back(&without(replaced, &there)));
+                there.extend(self.bring_back(&late));
                 Kind::Merged(back, there, parted)
             }
             Kind::Sorted(pairs, folders) => {

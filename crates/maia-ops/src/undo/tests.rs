@@ -1511,3 +1511,16 @@ fn what_came_under_another_spelling_is_not_replaced() {
         assert_eq!(told_without_case(&disk), after);
     }
 }
+
+#[test]
+fn a_replaced_folder_is_back_before_the_empty_one_that_was_in_it() {
+    let f = Fixture::new("empty-in-replaced");
+    f.write("photos/a.jpg", "a");
+    f.folder("photos/photos");
+    f.write("new/photos/b.jpg", "b");
+    let sources = [
+        (f.path("photos/photos"), Conflict::Merge),
+        (f.path("new/photos"), Conflict::Replace),
+    ];
+    all_up(&f, &sources);
+}
