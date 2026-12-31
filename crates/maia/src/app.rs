@@ -671,7 +671,7 @@ impl App {
         changed |= self.poll_early(tx);
         changed |= self.poll_held(tx);
         changed |= self.poll_daily(tx);
-        changed |= self.notices.poll(self.is_covered(), tx);
+        changed |= self.notices.poll(self.is_covered(), self.is_asking(), tx);
         changed |= self.poll_hints(tx);
         changed |= self.poll_pressed(clock, tx);
         changed |= self.input.pressed.forget(clock);
