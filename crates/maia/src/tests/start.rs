@@ -252,6 +252,14 @@ fn a_file_that_the_filter_of_the_other_panel_found_is_saved_there() {
     assert_eq!(picked, Some(stage.path("in/y.txt")));
 }
 
+/// The question about `in/letter.txt` below the folder shown, which it names from that one on.
+fn in_below(stage: &Stage) -> String {
+    let home = stage.path("in");
+    let home = home.parent().and_then(Path::file_name).unwrap();
+    let way = Path::new(home).join("in");
+    format!("“letter.txt” is already there, in “{}”", way.display())
+}
+
 #[test]
 fn saving_over_a_file_of_a_flat_list_means_that_one() {
     let mut stage = asking(pick(Mode::Save), &["in/letter.txt", "letter.txt"]);
@@ -263,7 +271,32 @@ fn saving_over_a_file_of_a_flat_list_means_that_one() {
     let row = crate::list::item_key(stage.app().tab(), row);
     stage.click(&row);
     stage.window.click("pick/go");
-    stage.sees("“letter.txt” is already there, in “in”");
+    let question = in_below(&stage);
+    stage.sees(&question);
+    stage.window.click("replace/yes");
+    let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
+    assert_eq!(maia_base::uri::to_path(picked), Some(below));
+}
+
+/// The first of what a filter finds is opened without being chosen. The button means it still when
+/// the question was answered with no.
+#[test]
+fn a_file_that_a_filter_found_in_a_flat_list_is_still_meant_after_no() {
+    let mut stage = asking(pick(Mode::Save), &["in/letter.txt", "letter.txt", "x.txt"]);
+    stage.run(Command::ToggleFlatten);
+    stage.comes_to("the flat list", |stage| stage.names().len() == 3);
+    let below = stage.path("in/letter.txt");
+    let found = stage.app().tab().listing.find([below.as_path()]);
+    let row = found.first().copied().expect("it is listed");
+    let panel = stage.app().panels.active();
+    stage
+        .window
+        .update(|app, tx| app.item_activated(panel, row, tx));
+    let question = in_below(&stage);
+    stage.sees(&question);
+    stage.press("escape");
+    stage.click("pick/go");
+    stage.sees(&question);
     stage.window.click("replace/yes");
     let picked = &answer(&stage).expect("there is an answer").0.addresses[0];
     assert_eq!(maia_base::uri::to_path(picked), Some(below));
