@@ -262,7 +262,11 @@ impl Finds for Commands {
     }
 
     fn row(&self, app: &App, at: usize, shown: Shown<'_>) -> Row {
-        let Shown { typed, inks, .. } = shown;
+        let Shown {
+            typed,
+            inks,
+            marked,
+        } = shown;
         let look = &app.look;
         let command = match self.lines.get(at) {
             Some(Line::One(command, _)) => *command,
@@ -279,7 +283,8 @@ impl Finds for Commands {
             Inks { name: ink, ..inks },
         );
         let alias = app.saved.aliases.get(info.id);
-        let alias = alias.map(|alias| badge(look, alias.clone(), inks.found).a11y_hidden());
+        let alias =
+            alias.map(|alias| badge(&look.in_row(marked), alias.clone(), inks.found).a11y_hidden());
         let on = (app.is_on(command) == Some(true))
             .then(|| rune::icon(&icons::CHECK, 14.0).color(inks.found));
         let across = !typed.is_empty() && self.shelf == Shelf::All;

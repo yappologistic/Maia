@@ -45,6 +45,17 @@ impl Look {
         }
     }
 
+    /// The same for what stands in a row, where `is_chosen` says that it has the ground of what is
+    /// selected. Only with the strongest contrast are other colours needed there.
+    pub fn in_row(&self, is_chosen: bool) -> Self {
+        let colors = if is_chosen && self.colors.strong {
+            self.colors.on_chosen()
+        } else {
+            self.colors
+        };
+        Self { colors, ..*self }
+    }
+
     /// `points`, or what the style has in their place, where corners are round, else none.
     pub fn corner(&self, points: f32) -> f32 {
         if self.round { self.shaped(points) } else { 0.0 }

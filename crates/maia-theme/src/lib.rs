@@ -4,6 +4,7 @@
 //! looks like the same app, and so that text can be read in all of them.
 
 mod accent;
+mod chosen;
 mod table;
 
 use rune_core::Color;

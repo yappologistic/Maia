@@ -40,13 +40,13 @@ impl History {
 
     fn row(&self, app: &App, at: usize, row: &Row, undone: usize) -> El {
         let look = &app.look;
-        let c = &look.colors;
         // All that goes with the one that is chosen: from now to there.
         let goes = if self.at < undone {
             at >= self.at && at < undone
         } else {
             at >= undone && at <= self.at
         };
+        let c = look.in_row(goes).colors;
         let ink = if row.undone && !goes { c.quiet } else { c.ink };
         let clock = row.clock(&app.settings.date_format);
         let line_of = rune::row()
@@ -78,9 +78,9 @@ impl History {
                 }
             });
         if goes {
-            line_of.fill(c.selected)
+            line_of.fill(look.colors.selected)
         } else {
-            line_of.hover_fill(c.hover)
+            line_of.hover_fill(look.colors.hover)
         }
     }
 
