@@ -1253,3 +1253,48 @@ fn a_folder_that_came_back_with_another_spelling_hides_nothing_from_the_changes_
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
 }
+
+#[test]
+fn what_replaced_something_from_another_disk_and_went_on_comes_back() {
+    let f = Fixture::new("far-went-on");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    write(&far.join("a.txt"), "far");
+    f.write("a.txt", "near");
+    let mut on = Transfer::new(vec![far.join("a.txt"), f.path("a.txt")], f.root());
+    on.decided = [
+        (far.join("a.txt"), Conflict::Replace),
+        (f.path("a.txt"), Conflict::Rename("other.txt".into())),
+    ]
+    .into();
+    goes_both_ways(&f, Task::Move(on));
+    assert_eq!(tree(&far), Vec::<String>::new());
+}
+
+#[test]
+fn folders_of_two_disks_that_became_one_are_two_again() {
+    let f = Fixture::new("two-disks");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    f.write("trip/a.jpg", "a");
+    write(&far.join("trip/b.jpg"), "b");
+    fs::create_dir(far.join("all")).unwrap();
+    let mut both = Transfer::new(vec![f.path("trip"), far.join("trip")], far.join("all"));
+    both.otherwise = Conflict::Merge;
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    for _ in 0..2 {
+        assert_eq!(read(&far.join("all/trip/a.jpg")), "a");
+        assert_eq!(read(&far.join("all/trip/b.jpg")), "b");
+        assert!(!f.path("trip").exists() && !far.join("trip").exists());
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), ["trip/", "trip/a.jpg: a"]);
+        assert_eq!(tree(&far.join("trip")), ["b.jpg: b"]);
+        assert_eq!(tree(&far.join("all")), Vec::<String>::new());
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+}

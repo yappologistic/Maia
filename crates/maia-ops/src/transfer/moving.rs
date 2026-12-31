@@ -21,6 +21,8 @@ use crate::remove::{self, Seen};
 
 /// A move to another disk whose copy is whole and in place, and whose original has still to go.
 struct Later {
+    /// Its number among all moves.
+    turn: usize,
     source: Place,
     /// The disks its copy is on.
     reached: Vec<Reached>,
@@ -31,6 +33,11 @@ struct Later {
 
 pub(crate) struct Mover<'a> {
     work: &'a Work<'a>,
+    /// How many moves there were.
+    turn: usize,
+    /// What came of them, by their numbers. Undo goes back in the order they were done, and not in
+    /// that in which their originals went.
+    done: Vec<(usize, Landed)>,
     later: Vec<Later>,
     /// The folders that the originals of those are in, at any depth, [`folded_path`] as the next: a
     /// disk may take two spellings for one, and to finish one too early costs only a wait.
@@ -48,6 +55,8 @@ impl<'a> Mover<'a> {
     pub(crate) fn new(work: &'a Work<'a>) -> Self {
         Self {
             work,
+            turn: 0,
+            done: Vec::new(),
             later: Vec::new(),
             above: HashSet::new(),
             waiting: HashSet::new(),
@@ -61,6 +70,7 @@ impl<'a> Mover<'a> {
     /// [`finish`](Self::finish). Says whether all of it is where it goes.
     pub(crate) fn go(&mut self, source: &Path, target: &Target) -> bool {
         self.work.state.current_path(source);
+        self.turn += 1;
         let from = match &self.last {
             Some(last) => last.near(source),
             None => Place::new(source),
@@ -74,7 +84,7 @@ impl<'a> Mover<'a> {
                 }
                 other => other.map(|landed| {
                     let whole = landed.whole;
-                    landed.write_down(self.work);
+                    self.done.push((self.turn, landed));
                     whole
                 }),
             }
@@ -237,6 +247,7 @@ impl<'a> Mover<'a> {
             }
             self.waiting.insert(source);
             self.later.push(Later {
+                turn: self.turn,
                 source: from.clone(),
                 reached,
                 landed,
@@ -292,10 +303,14 @@ impl<'a> Mover<'a> {
         self.let_go(now);
     }
 
-    /// Finishes all.
+    /// Finishes all, and writes down what was moved.
     pub(crate) fn finish(mut self) {
         let all = std::mem::take(&mut self.later);
         self.let_go(all);
+        self.done.sort_by_key(|(turn, _)| *turn);
+        for (_, landed) in self.done {
+            landed.write_down(self.work);
+        }
     }
 
     /// Deletes the originals of what went to other disks, once the copies are on them and not only
@@ -318,7 +333,7 @@ impl<'a> Mover<'a> {
                 continue;
             }
             match remove::original(&later.source, &later.seen) {
-                Ok(()) => later.landed.write_down(self.work),
+                Ok(()) => self.done.push((later.turn, later.landed)),
                 Err(failure) => {
                     self.work.fail(&source, &failure);
                     later.landed.leave_both(self.work);
