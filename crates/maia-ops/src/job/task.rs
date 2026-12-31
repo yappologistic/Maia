@@ -19,9 +19,10 @@ use super::{Work, name_of, small};
 use crate::administrator::Errand;
 use crate::convert::{self, Conversion};
 use crate::picture;
+use crate::renew::Version;
 use crate::transfer::{self, Transfer};
 use crate::trash::Item;
-use crate::undo::{self, Change, Kind, Record, Undoing};
+use crate::undo::{self, Change, Kind, Made, Record, Undoing};
 use crate::{archive, music, permissions, rename};
 
 /// Something that changes files.
@@ -384,6 +385,7 @@ impl Task {
     fn undone(&self, work: &Work<'_>, undoing: &Undoing) -> Outcome {
         let done = undo::run(work, undoing).map(|kind| Change {
             label: undoing.change.label.clone(),
+            left: left(&kind, !undoing.again),
             kind,
         });
         let mut outcome = self.outcome(&lock(&work.state.ledger));
@@ -423,6 +425,7 @@ impl Task {
         let change = self.kind(ledger).filter(|kind| kind.count() > 0);
         let change = change.map(|kind| Change {
             label: self.label().change(),
+            left: left(&kind, false),
             kind,
         });
         let renewed = &ledger.renewed;
@@ -489,6 +492,12 @@ impl Task {
             }
         })
     }
+}
+
+/// How what goes to the trash when `kind` is taken back, or done `again`, is now.
+fn left(kind: &Kind, again: bool) -> Made {
+    let version = |path: &PathBuf| Some((path.clone(), Version::of(path).ok()?));
+    kind.thrown(again).filter_map(version).collect()
 }
 
 /// Where all that went by `pairs`, one after the other, is in the end: a folder that got another

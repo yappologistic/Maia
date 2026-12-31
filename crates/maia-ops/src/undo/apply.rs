@@ -3,7 +3,7 @@
 //! said. What could be done is what the other list gets.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ use crate::landing;
 use crate::permissions::{self, Permitted, numbers};
 use crate::place::Place;
 use crate::rename;
+use crate::renew::Version;
 use crate::transfer::{Mover, Target, make_folders, take_empty};
 use crate::trash::{Index, Item, gone};
 
@@ -29,6 +30,9 @@ pub(crate) fn run(work: &Work<'_>, undoing: &Undoing) -> Option<Kind> {
     let mut hand = Hand {
         work,
         undoing,
+        left: (undoing.change.left.iter())
+            .map(|(path, version)| (path.as_path(), *version))
+            .collect(),
         trash: None,
     };
     let done = if undoing.again {
@@ -42,6 +46,8 @@ pub(crate) fn run(work: &Work<'_>, undoing: &Undoing) -> Option<Kind> {
 struct Hand<'a> {
     work: &'a Work<'a>,
     undoing: &'a Undoing,
+    /// The change's own, by path.
+    left: HashMap<&'a Path, Version>,
     /// The trash as it was at the start, read when the first thing is looked for in it.
     trash: Option<Index>,
 }
@@ -217,6 +223,13 @@ impl Hand<'_> {
             match target {
                 Ok(target) => {
                     place = Some(target.clone());
+                    if over.contains(to)
+                        && let Err(error) = self.is_ours(to)
+                    {
+                        self.work.state.problem(to, &error);
+                        self.work.state.item_done();
+                        continue;
+                    }
                     let target = if over.contains(to) && target.taken() {
                         Target::Over(target)
                     } else {
@@ -303,7 +316,16 @@ impl Hand<'_> {
     }
 
     fn trash(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
-        let gone = throw_away(self.work, &mut self.work.trash.throwing(), paths);
+        let mut ours = paths.to_vec();
+        ours.retain(|path| {
+            let is_ours = self.is_ours(path);
+            if let Err(error) = &is_ours {
+                self.work.state.problem(path, error);
+                self.work.state.item_done();
+            }
+            is_ours.is_ok()
+        });
+        let gone = throw_away(self.work, &mut self.work.trash.throwing(), &ours);
         lock(&self.work.state.ledger)
             .gone
             .extend(gone.iter().cloned());
@@ -340,12 +362,28 @@ impl Hand<'_> {
     /// Has each change places with its version in the trash.
     fn swap(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
         let swapped = self.each(paths, |hand, path| {
+            hand.is_ours(path)?;
             let item = hand.find(path)?;
             hand.work.trash.exchange(&item, path)
         });
         let mut ledger = lock(&self.work.state.ledger);
         ledger.restored.extend(swapped.iter().cloned());
         swapped
+    }
+
+    /// An error when what is at `path` is not what the change left there: somebody put something else
+    /// there, or went on working in it, and that may be nowhere else.
+    fn is_ours(&self, path: &Path) -> io::Result<()> {
+        let Some(was) = self.left.get(path) else {
+            return Ok(());
+        };
+        match About::at(path) {
+            Ok(now) if !was.is_still(&now) => Err(io::Error::other(
+                "it was changed or replaced since then, so it was left where it is",
+            )),
+            // What is not there is said by whoever wants it.
+            _ => Ok(()),
+        }
     }
 
     /// The version of `path` in the trash that belongs to this change.

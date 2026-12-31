@@ -17,6 +17,7 @@ fn new(label: &str, kind: Kind) -> Record {
     Record::New(Change {
         label: label.into(),
         kind,
+        left: Made::new(),
     })
 }
 
@@ -145,6 +146,7 @@ fn an_undo_that_was_cancelled_can_go_on() {
         let done = done.map(|kind| Change {
             label: "It".into(),
             kind,
+            left: Made::new(),
         });
         stack.record(Record::Undone(done));
         assert_eq!(stack.next_undo().map(|change| &change.kind), rest.as_ref());
@@ -241,6 +243,7 @@ fn what_is_put_back_goes_below_what_is_newer() {
     let part = Change {
         label: "old".into(),
         kind: Kind::Created(vec![f.path("gone")]),
+        left: Made::new(),
     };
     for record in [
         Record::Untried,
@@ -277,6 +280,7 @@ fn what_waits_to_be_done_again_is_not_once_something_new_was_done() {
     let change = |label: &str| Change {
         label: label.into(),
         kind: kind(),
+        left: Made::new(),
     };
     let new = [
         Record::New(change("new")),
@@ -797,4 +801,123 @@ fn what_goes_back_to_another_disk_is_out_of_the_way_of_what_was_there() {
     assert_eq!((f.tree(), tree(&far)), before);
     assert!(f.redo(&mut stack).is_ok());
     assert_eq!((f.tree(), tree(&far)), after);
+}
+
+/// Each way to make something, with what there is of it afterwards.
+fn makings(f: &Fixture) -> Vec<(Task, &'static str)> {
+    let into = f.folder("into");
+    f.write("a.txt", "a");
+    let thrown = f.write("back.txt", "back");
+    assert!(f.run(Task::Trash(vec![thrown])).is_ok());
+    let zip = Task::Compress {
+        sources: vec![f.write("in.txt", "in the archive")],
+        to: f.path("made.zip"),
+        level: crate::archive::Level::Fast,
+        password: None,
+    };
+    assert!(f.run(zip).is_ok());
+    vec![
+        (
+            Task::Copy(Transfer::new(vec![f.path("a.txt")], &into)),
+            "into/a.txt",
+        ),
+        (
+            Task::NewFile(into.clone(), "new.txt".into()),
+            "into/new.txt",
+        ),
+        (
+            Task::Extract {
+                archive: f.path("made.zip"),
+                paths: Vec::new(),
+                into,
+            },
+            "into/in.txt",
+        ),
+        (Task::Restore(f.trash.list()), "back.txt"),
+    ]
+}
+
+#[test]
+fn undo_leaves_what_was_worked_on_or_put_there_since() {
+    for replaced in [false, true] {
+        let f = Fixture::new("since");
+        for (task, made) in makings(&f) {
+            let mut stack = Stack::default();
+            f.done(task, &mut stack);
+            if replaced {
+                fs::remove_file(f.path(made)).unwrap();
+            }
+            f.write(made, "a day of work");
+            let thrown = f.trash.list().len();
+            // Tried once more, and then it is not in the way of what is older.
+            for _ in 0..2 {
+                let outcome = f.undo(&mut stack);
+                let said = outcome.problems.iter().map(ToString::to_string);
+                let said = said.collect::<String>();
+                assert!(said.contains("left where it is"), "{made}: {said}");
+                assert_eq!(f.read(made), "a day of work");
+                assert_eq!(f.trash.list().len(), thrown, "{made}");
+            }
+            assert!(stack.next_undo().is_none() && stack.next_redo().is_none());
+        }
+    }
+}
+
+#[test]
+fn undo_takes_back_what_nobody_touched_and_a_folder_with_more_in_it() {
+    let f = Fixture::new("untouched");
+    for (task, made) in makings(&f) {
+        let mut stack = Stack::default();
+        f.done(task, &mut stack);
+        for _ in 0..2 {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert!(!f.path(made).exists());
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert!(f.path(made).exists());
+        }
+    }
+    let mut stack = Stack::default();
+    f.done(Task::NewFolder(f.root().into(), "box".into()), &mut stack);
+    f.write("box/theirs.txt", "theirs");
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert!(!f.path("box").exists());
+    assert!(f.redo(&mut stack).is_ok());
+    assert_eq!(f.read("box/theirs.txt"), "theirs");
+}
+
+#[test]
+fn redo_does_not_throw_away_what_came_since() {
+    let f = Fixture::new("redo-since");
+    let gone = f.write("a.txt", "old");
+    let mut stack = Stack::default();
+    f.done(Task::Trash(vec![gone]), &mut stack);
+    assert!(f.undo(&mut stack).is_ok());
+    f.write("a.txt", "a day of work");
+    assert!(!f.redo(&mut stack).is_ok());
+    assert_eq!(f.read("a.txt"), "a day of work");
+}
+
+#[test]
+fn what_was_made_is_still_known_after_a_restart() {
+    let f = Fixture::new("known-after");
+    let mut stack = Stack::default();
+    let mut keeper = kept(&f, &mut stack);
+    let from = f.write("a.txt", "a");
+    let into = f.folder("into");
+    f.write("into/a.txt", "before");
+    let mut over = Transfer::new(vec![from], &into);
+    over.otherwise = Conflict::Replace;
+    f.done(Task::Copy(over), &mut stack);
+    f.done(Task::NewFile(into, "new.txt".into()), &mut stack);
+    keeper.finish(&mut stack);
+
+    let mut stack = Stack::default();
+    let _keeper = kept(&f, &mut stack);
+    f.write("into/a.txt", "a day of work");
+    assert!(f.undo(&mut stack).is_ok(), "nobody touched the new one");
+    assert!(!f.undo(&mut stack).is_ok());
+    assert_eq!(f.read("into/a.txt"), "a day of work");
 }

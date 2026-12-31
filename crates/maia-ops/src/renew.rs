@@ -31,6 +31,32 @@ impl Version {
         About::at(path).map(|about| Self::from(&about))
     }
 
+    /// Whether what is `now` there is still this, whatever its name. A file that somebody wrote to is
+    /// not; what is in a folder comes and goes.
+    pub(crate) fn is_still(&self, now: &About) -> bool {
+        // Billionths that a disk, or the server it is on, may round a date down to when it is asked
+        // again later.
+        const UNITS: [i128; 7] = [
+            1,
+            100,
+            1_000,
+            1_000_000,
+            10_000_000,
+            1_000_000_000,
+            2_000_000_000,
+        ];
+        let there = Self::from(now);
+        let whole =
+            |(seconds, rest): (i64, i64)| i128::from(seconds) * 1_000_000_000 + i128::from(rest);
+        let (was, is) = (whole(self.modified), whole(there.modified));
+        let is_as_old = UNITS.iter().any(|unit| was - was.rem_euclid(*unit) == is);
+        if now.is_folder() {
+            // Some disks number all they have anew each time they are plugged in.
+            return self.number == there.number || is_as_old;
+        }
+        self.size == there.size && is_as_old
+    }
+
     /// Whether both have the same in them. A new name changes a file, but not what is in it.
     fn has_text_of(&self, other: &Self) -> bool {
         (self.number, self.size, self.modified) == (other.number, other.size, other.modified)

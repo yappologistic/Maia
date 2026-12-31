@@ -55,6 +55,10 @@ pub struct Change {
     pub label: String,
     /// What it did.
     pub kind: Kind,
+    /// How it left what goes to the trash when it is turned: only that goes, and not what somebody
+    /// has put there or written to since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Made,
 }
 
 /// Things that went from one path to another.
@@ -116,6 +120,32 @@ impl Kind {
             Self::Tagged(files) => files.len(),
             Self::Permitted(files) => files.len(),
         }
+    }
+
+    /// What goes to the trash when it is taken back, or done `again`.
+    pub(crate) fn thrown(&self, again: bool) -> impl Iterator<Item = &PathBuf> {
+        let none: &[PathBuf] = &[];
+        let (one, two) = match (self, again) {
+            (
+                Self::Created(paths)
+                | Self::Copied(paths, _)
+                | Self::Restored(paths, ..)
+                | Self::Synced(paths, ..),
+                false,
+            )
+            | (
+                Self::Trashed(paths)
+                | Self::Copied(_, paths)
+                | Self::Restored(_, paths, _)
+                | Self::MovedOver(_, paths)
+                | Self::Merged(_, paths, _),
+                true,
+            )
+            | (Self::Replaced(paths), _) => (&**paths, none),
+            (Self::Synced(_, replaced, removed), true) => (&**replaced, &**removed),
+            _ => (none, none),
+        };
+        one.iter().chain(two)
     }
 
     /// How many paths it names, which is what keeping it costs.
