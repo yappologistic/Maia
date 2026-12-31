@@ -78,6 +78,14 @@ unsafe extern "C" {
     fn fsync_volume_np(file: libc::c_int, how: libc::c_int) -> libc::c_int;
 }
 
+/// macOS asks once whether a program may see the desktop, the documents and such, and never again
+/// after a no. It then refuses with another number than for the rights of a file.
+pub(crate) fn kept_out(error: &io::Error) -> Option<&'static str> {
+    (Errno::from_io_error(error) == Some(Errno::PERM)).then_some(
+        "macOS keeps Maia out of it. That is changed in System Settings > Privacy & Security",
+    )
+}
+
 pub(crate) fn flush(folder: BorrowedFd<'_>) -> io::Result<()> {
     /// Not only out of the memory of this computer but out of that of the disk too, and waited
     /// for.

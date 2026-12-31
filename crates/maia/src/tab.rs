@@ -735,7 +735,7 @@ impl Tab {
         }
         match (failed.as_ref().map(io::Error::kind), failed, whole) {
             (Some(ErrorKind::NotFound | ErrorKind::NotADirectory), ..) => self.read_archive(shop),
-            (_, Some(error), _) => self.fail(Trouble::Said(maia_base::say::error(&error))),
+            (_, Some(error), _) => self.fail(Trouble::Said(maia_base::say::unread(&error))),
             // It says itself that all is read.
             (_, None, Some(batch)) => self.put(batch),
             (_, None, None) if done => self.walked(),

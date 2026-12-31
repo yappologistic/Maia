@@ -104,6 +104,11 @@ pub(crate) fn is_away(_: BorrowedFd<'_>) -> bool {
     false
 }
 
+/// A folder has rights here, and nothing else keeps a program out.
+pub(crate) fn kept_out(_: &io::Error) -> Option<&'static str> {
+    None
+}
+
 pub(crate) fn flush(folder: BorrowedFd<'_>) -> io::Result<()> {
     Ok(syncfs(folder)?)
 }
