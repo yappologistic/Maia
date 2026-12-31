@@ -14,7 +14,7 @@ use maia_base::work::start;
 use rustix::io::Errno;
 use rustix::mount::{MountFlags, mount};
 
-use crate::fixture::{BROKEN_OFF, NO_HOLE, REFUSED};
+use crate::fixture::{BROKEN_OFF, NO_HOLE, REFUSED, TELLS_CASE};
 use crate::place::folded;
 
 const FOLDER: u32 = 0o040_000;
@@ -40,6 +40,8 @@ struct Node {
     mode: u32,
     bytes: Vec<u8>,
     inside: Vec<(Vec<u8>, u64)>,
+    /// Whether "a" and "A" are two names in it, as Windows lets a folder have it.
+    tells_case: bool,
     written: (u64, u32),
     changed: (u64, u32),
 }
@@ -104,6 +106,7 @@ impl Nodes {
             mode,
             bytes: Vec::new(),
             inside: Vec::new(),
+            tells_case: false,
             written: now(),
             changed: now(),
         };
@@ -118,10 +121,12 @@ impl Nodes {
     /// Where in the folder `name` is, by any spelling.
     fn find(&mut self, folder: u64, name: &[u8]) -> Option<usize> {
         let wanted = folded(OsStr::from_bytes(name));
-        let inside = &self.node(folder).inside;
-        inside
-            .iter()
-            .position(|(known, _)| folded(OsStr::from_bytes(known)) == wanted)
+        let Node {
+            inside, tells_case, ..
+        } = self.node(folder);
+        inside.iter().position(|(known, _)| {
+            known == name || !*tells_case && folded(OsStr::from_bytes(known)) == wanted
+        })
     }
 
     fn touch(&mut self, id: u64) {
@@ -164,6 +169,7 @@ impl Nodes {
             return Err(Errno::EXIST);
         }
         let id = self.make(mode);
+        self.node(id).tells_case = name == TELLS_CASE.as_bytes();
         self.node(folder).inside.push((name.to_vec(), id));
         self.touch(folder);
         Ok(id)

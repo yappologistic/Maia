@@ -34,6 +34,8 @@ pub(crate) const REFUSED: &str = "refused";
 pub(crate) const BROKEN_OFF: &str = "broken off";
 /// What one begins with of which it says that all of it is a hole.
 pub(crate) const NO_HOLE: &str = "no hole";
+/// The name of a folder that takes "a" and "A" for two on such a disk.
+pub(crate) const TELLS_CASE: &str = "tells case";
 
 pub(crate) struct Fixture {
     root: PathBuf,

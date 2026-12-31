@@ -16,7 +16,9 @@ use crate::copy::tests::{
 };
 #[cfg(unix)]
 use crate::copy::tests::{ELSEWHERE, FOLLOWING};
-use crate::fixture::{BROKEN_OFF, Disk, Fixture, NO_HOLE, REFUSED, read, tree, until, write};
+use crate::fixture::{
+    BROKEN_OFF, Disk, Fixture, NO_HOLE, REFUSED, TELLS_CASE, read, tree, until, write,
+};
 use crate::job::{Answer, Engine, Note, Outcome, Phase, Task};
 use crate::place::tests::was_settled;
 use crate::sys::trash::tests::on_disk;
@@ -1441,4 +1443,29 @@ fn what_was_in_a_folder_is_not_taken_from_half_of_another_in_its_place() {
     );
     assert_eq!(f.read("photos/notes.txt"), "far");
     assert!(!f.path("notes.txt").exists());
+}
+
+#[test]
+fn a_folder_that_tells_case_takes_both_names() {
+    // The disk around it does not, as where one folder of Windows is set to.
+    let Some((f, disk)) = Fixture::caseless("tells-case") else {
+        return;
+    };
+    let into = disk.join(TELLS_CASE);
+    fs::create_dir(&into).unwrap();
+    let names = ["A.txt", "a.txt"];
+    for name in names {
+        f.write(&format!("src/{name}"), name);
+    }
+    let sync = Task::Sync {
+        copies: names
+            .map(|name| (f.path("src").join(name), into.join(name)))
+            .into(),
+        remove: Vec::new(),
+    };
+    let done = f.run(sync);
+    assert!(done.is_ok(), "{:?}", done.problems);
+    for name in names {
+        assert_eq!(read(&into.join(name)), name);
+    }
 }
