@@ -738,6 +738,11 @@ pub(crate) fn name(bytes: &[u8]) -> &OsStr {
     unsafe { OsStr::from_encoded_bytes_unchecked(bytes) }
 }
 
+/// What keeps a program out of a folder here is not told from its rights.
+pub(crate) fn kept_out(_: &io::Error) -> Option<&'static str> {
+    None
+}
+
 /// What is moved is flushed file by file on every disk.
 pub(crate) fn is_a_program(_: &Path) -> bool {
     false

@@ -99,6 +99,39 @@ fn holes_stay_holes() {
     }
 }
 
+/// Whatever was written to it, also a moment ago, and wherever: what the system says of its holes
+/// may cost time, but no byte.
+#[test]
+fn a_copy_has_the_bytes_of_any_file_with_holes() {
+    let f = Fixture::new("any-holes");
+    maia_testkit::cases(100, |dice| {
+        let mut file = File::create(f.path("disk.img")).unwrap();
+        for _ in 0..dice.below(6) {
+            let at = dice.below(3 << 20) as u64;
+            file.seek(io::SeekFrom::Start(at)).unwrap();
+            let long = dice.below(100_000);
+            file.write_all(&vec![1 + (at % 200) as u8; long]).unwrap();
+        }
+        file.set_len(dice.below(4 << 20) as u64).unwrap();
+        let written = fs::read(f.path("disk.img")).unwrap();
+        let from = File::open(f.path("disk.img")).unwrap();
+        let about = About::of(&from).unwrap();
+        let ways = Ways::default();
+        if dice.once_in(2) {
+            ways.never_in_kernel();
+        }
+        let keys = RandomState::new();
+        let (mut hash, mut whole) = (keys.build_hasher(), keys.build_hasher());
+        whole.write(&written);
+        let is_hashed = dice.once_in(2);
+        let to = File::create(f.path("to")).unwrap();
+        let hashing = is_hashed.then_some(&mut hash);
+        content::copy(&from, &to, &about, &ways, &state(), hashing).unwrap();
+        assert!(fs::read(f.path("to")).unwrap() == written);
+        assert!(!is_hashed || hash.finish() == whole.finish());
+    });
+}
+
 #[test]
 fn what_is_cut_off_a_file_with_holes_does_not_become_zeros() {
     let f = Fixture::new("cut");

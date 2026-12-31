@@ -52,6 +52,12 @@ pub fn error(error: &impl ToString) -> String {
     text
 }
 
+/// Why a folder cannot be read, and where the person changes that when it is the system that keeps
+/// us out.
+pub fn unread(error: &std::io::Error) -> String {
+    crate::sys::folder::kept_out(error).map_or_else(|| self::error(error), str::to_owned)
+}
+
 /// Permission bits as `ls` writes them: "drwxr-xr-x".
 pub fn mode(mode: u32, folder: bool) -> String {
     let mut out = String::with_capacity(10);
@@ -100,6 +106,16 @@ mod tests {
         let said = error(&denied);
         assert!(!said.is_empty() && denied.to_string() == format!("{said} (os error 13)"));
         assert_eq!(error(&"plain (words)"), "plain (words)");
+    }
+
+    #[test]
+    fn whoever_the_system_keeps_out_learns_where_to_change_it() {
+        // By the rights of the folder, and by what macOS asks the person about.
+        let [rights, privacy] = [13, 1].map(std::io::Error::from_raw_os_error);
+        assert_eq!(unread(&rights), error(&rights));
+        let is_told = unread(&privacy).contains("System Settings > Privacy & Security");
+        assert_eq!(is_told, cfg!(target_os = "macos"));
+        assert!(is_told || unread(&privacy) == error(&privacy));
     }
 
     #[test]

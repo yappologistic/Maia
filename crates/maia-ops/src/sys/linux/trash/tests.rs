@@ -331,3 +331,40 @@ fn the_disk_of_a_linked_folder_is_that_of_the_folder() {
     let top = top_of(&folder);
     assert!(far.starts_with(&top), "{} is no disk", top.display());
 }
+
+/// Names here are any bytes but two, of which many end up in one trash under one name.
+#[test]
+fn whatever_it_was_called_comes_back_from_where_it_was() {
+    let f = Fixture::new("any-name");
+    f.folder("two");
+    maia_testkit::cases(100, |dice| {
+        let mut taken = Vec::new();
+        for number in 0..=dice.below(6) {
+            let mut name = if dice.once_in(3) {
+                b"photo.jpg".to_vec()
+            } else {
+                dice.bytes(255)
+            };
+            name.retain(|&byte| byte != 0 && byte != b'/');
+            let Ok(name) = valid(OsStr::from_bytes(&name)) else {
+                continue;
+            };
+            let folder = f.path(dice.one_of(&["", "two"]));
+            let path = folder.join(name);
+            if path.symlink_metadata().is_err() {
+                fs::write(&path, number.to_string()).unwrap();
+                taken.push((f.trash.put(&path).unwrap(), path, number));
+            }
+        }
+        let listed = f.trash.list();
+        assert_eq!(listed.len(), taken.len());
+        for (item, path, number) in taken {
+            assert!(!path.exists() && listed.contains(&item), "{item:?}");
+            assert_eq!(item.original, path);
+            f.trash.restore(&item).unwrap();
+            assert_eq!(read(&path), number.to_string());
+            fs::remove_file(path).unwrap();
+        }
+        assert_eq!(f.trash.list(), []);
+    });
+}

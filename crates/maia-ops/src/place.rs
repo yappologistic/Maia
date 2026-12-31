@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use maia_base::folder::{About, Folder};
-use maia_base::names::{PART, Unfit, from_bytes, unfit};
+use maia_base::names::{PART, Unfit, from_bytes, text, unfit};
 
 /// How much of a name its part keeps. A name has 255 bytes at most, and the rest is needed for
 /// what tells parts apart.
@@ -156,10 +156,11 @@ pub(crate) fn valid(name: &OsStr) -> io::Result<&OsStr> {
     }
 }
 
-/// `name` as a disk that knows no case compares it: capital and small letters are the same, and
-/// dots and spaces at the end count for nothing. Close to what each of them does.
+/// `name` as a disk that knows no case compares it: capital and small letters are the same, so are
+/// both ways to write a letter on macOS, and dots and spaces at the end count for nothing. Close
+/// to what each of them does.
 pub(crate) fn folded(name: &OsStr) -> String {
-    let name = name.to_string_lossy();
+    let name = text(name.as_encoded_bytes());
     let name = name.trim_end_matches(['.', ' ']);
     let large = name.chars().flat_map(char::to_uppercase);
     large.flat_map(char::to_lowercase).collect()
@@ -203,7 +204,7 @@ fn start_of(name: &[u8], most: usize) -> &[u8] {
 pub(crate) mod tests {
     use std::sync::Mutex;
 
-    use maia_base::names::is_part;
+    use maia_base::names::{composed, is_part};
 
     use super::*;
 
@@ -229,5 +230,16 @@ pub(crate) mod tests {
             assert!(bytes.starts_with(".\u{e9}\u{e9}".as_bytes()) && is_part(bytes));
             assert!(bytes.len() < 250, "{}", bytes.len());
         }
+    }
+
+    #[test]
+    fn names_that_a_disk_takes_for_one_are_alike() {
+        let alike = |one: &str, other: &str| folded(one.as_ref()) == folded(other.as_ref());
+        assert!(alike("\u{c9}t\u{e9}.txt", "\u{e9}T\u{c9}.txt. "));
+        assert!(!alike("a", "b"));
+        // An accent of its own, as the Finder and older disks write it.
+        let is_one = alike("\u{e9}t\u{e9}", "e\u{301}te\u{301}");
+        let is_one_here = *composed("e\u{301}".as_bytes()) == *"\u{e9}".as_bytes();
+        assert_eq!(is_one, is_one_here);
     }
 }
