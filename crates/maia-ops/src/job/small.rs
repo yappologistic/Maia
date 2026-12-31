@@ -1,13 +1,14 @@
 //! The jobs that need few words: links, empty files and folders, what is pasted, the trash and
 //! deleting, permissions, and what an administrator does.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use maia_base::meant::Meant;
+use maia_base::paths;
 use maia_base::work::lock;
 
 use super::Work;
@@ -95,6 +96,32 @@ fn parts(paths: &[PathBuf], most: usize) -> Vec<&[PathBuf]> {
     parts
 }
 
+/// Where the folders of some paths are, links followed. One of them may become a link while a job
+/// is at work, and what is behind that by then is not what anybody chose.
+struct Folders<'a>(HashMap<&'a Path, PathBuf>);
+
+impl<'a> Folders<'a> {
+    fn of(paths: &'a [PathBuf]) -> Self {
+        let mut folders = HashMap::new();
+        for folder in paths.iter().filter_map(|path| path.parent()) {
+            if !folders.contains_key(folder)
+                && let Ok(real) = paths::real(folder)
+            {
+                folders.insert(folder, real);
+            }
+        }
+        Self(folders)
+    }
+
+    /// Whether `folder` is still where it was. One that is gone is for whoever wants something from
+    /// it to complain of.
+    fn has(&self, folder: &Path) -> bool {
+        let now = paths::real(folder).ok();
+        now.zip(self.0.get(folder))
+            .is_none_or(|(now, was)| now == *was)
+    }
+}
+
 /// Puts `paths` in the trash, and gives those that went.
 pub(crate) fn throw_away(
     work: &Work<'_>,
@@ -103,13 +130,32 @@ pub(crate) fn throw_away(
 ) -> Vec<PathBuf> {
     let mut done = Vec::new();
     let mut along = Along::default();
+    let folders = Folders::of(paths);
+    // The folder looked at last, while that one is held.
+    let mut held = None;
     for some in parts(paths, AT_ONCE) {
         let Some(first) = some.first() else { break };
         if work.state.stop() {
             break;
         }
         work.state.current_path(first);
-        for (path, thrown) in some.iter().zip(throwing.put_all(some)) {
+        let there = some.iter().filter(|path| {
+            let folder = path.parent();
+            if held == folder || folder.is_none_or(|folder| folders.has(folder)) {
+                held = folder;
+                return true;
+            }
+            let text = "its folder leads elsewhere now, so it was left alone";
+            work.state.problem(path, &io::Error::other(text));
+            work.state.item_done();
+            false
+        });
+        let there: Vec<&PathBuf> = there.collect();
+        let all = throwing.put_all(&there);
+        for (path, thrown) in there.into_iter().zip(all) {
+            if AT_ONCE > 1 || thrown.is_err() {
+                held = None;
+            }
             match thrown {
                 Ok(item) => {
                     if is_folder(&item.file) {

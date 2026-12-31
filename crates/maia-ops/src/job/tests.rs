@@ -610,3 +610,38 @@ fn a_folder_and_what_is_in_it_are_renamed_at_once() {
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
 }
+
+/// As somebody does who wants another's files to go: the folder makes way for a link while the job
+/// is under way.
+#[test]
+fn what_is_behind_a_folder_that_became_a_link_does_not_go_to_the_trash() {
+    let f = Fixture::new("became-a-link");
+    let first = f.write("here/first.txt", "first");
+    let meant = f.write("box/a.txt", "meant");
+    let stays = f.write("other/a.txt", "of somebody else");
+    let state = State::new(Wake::none());
+    state.pause(true);
+    let engine = f.engine.clone();
+    let job = Job {
+        id: 1,
+        label: Label::new(Verb::Move, "it"),
+        task: Arc::new(Task::Trash(vec![first.clone(), meant])),
+        state: Arc::new(state),
+        outcome: Arc::default(),
+        queue: Arc::default(),
+    };
+    let running = job.clone();
+    start("test", move || engine.run(&running, false)).unwrap();
+    until("it to stand still", || {
+        job.progress().phase == Phase::Paused
+    });
+    fs::rename(f.path("box"), f.path("away")).unwrap();
+    let (other, at) = (f.path("other"), f.path("box"));
+    assert!(maia_testkit::link(&other, &at) || maia_testkit::junction(&other, &at));
+    job.resume();
+    let outcome = over(&job);
+    assert!(stays.exists() && !first.exists());
+    let said = outcome.problems.iter().map(ToString::to_string);
+    let said = said.collect::<String>();
+    assert!(said.contains("leads elsewhere now"), "{said}");
+}
