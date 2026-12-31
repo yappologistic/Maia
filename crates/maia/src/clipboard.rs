@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use maia_base::uri;
+use maia_base::{can, uri};
 use rune::{ClipboardOffer, Tx};
 
 use crate::app::App;
@@ -15,6 +15,13 @@ const LIST: &str = "text/uri-list";
 /// What KDE's apps read besides, to tell cut from copied.
 const KDE_CUT: &str = "application/x-kde-cutselection";
 const TEXT: &str = "text/plain;charset=utf-8";
+/// Where the system's file manager says whether what is in the list was cut. The made-up clipboard
+/// of the tests takes no name with a blank in it, so there it has another one.
+const NOTE: Option<&str> = if cfg!(test) {
+    Some("x-test/cut-note")
+} else {
+    can::CUT_NOTE
+};
 /// Pictures taken as they are, the best first.
 const PICTURES: [&str; 6] = [
     "image/png",
@@ -33,6 +40,8 @@ pub enum Files {
         paths: Vec<PathBuf>,
         /// Whether they move.
         cut: bool,
+        /// Whether it was another program that cut them. Its cut is over once they were pasted.
+        theirs: bool,
     },
     /// Something that can be put into a file.
     Bytes {
@@ -80,7 +89,15 @@ fn read_gnome(text: &str) -> Option<Files> {
 }
 
 fn some(paths: Vec<PathBuf>, cut: bool) -> Option<Files> {
-    (!paths.is_empty()).then_some(Files::Some { paths, cut })
+    let theirs = false;
+    (!paths.is_empty()).then_some(Files::Some { paths, cut, theirs })
+}
+
+/// Whether a note says plainly that files move: it is a number whose bits are what may be done, 1
+/// being to copy and 2 to move.
+fn says_move(note: &[u8]) -> bool {
+    let bits = note.first_chunk().map(|bits| u32::from_le_bytes(*bits));
+    bits.is_some_and(|bits| bits & 0b11 == 0b10)
 }
 
 /// The files among addresses; lines that begin with a # are remarks.
@@ -93,7 +110,7 @@ fn files<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<PathBuf> {
 }
 
 /// Reads the clipboard and gives `found` what is there.
-pub fn read(tx: &mut Tx, found: impl Fn(&mut App, Files) + 'static) {
+pub fn read(tx: &mut Tx, found: impl Fn(&mut App, Files, &mut Tx) + 'static) {
     // One form after another, the ones that say most first.
     let mut forms = vec![GNOME, LIST];
     forms.extend(PICTURES);
@@ -103,7 +120,7 @@ pub fn read(tx: &mut Tx, found: impl Fn(&mut App, Files) + 'static) {
 }
 
 /// Reads the last of `forms`, then the one before it when there is nothing in that.
-type Found = Rc<dyn Fn(&mut App, Files)>;
+type Found = Rc<dyn Fn(&mut App, Files, &mut Tx)>;
 
 fn next(tx: &mut Tx, mut forms: Vec<&'static str>, found: Found) {
     let Some(form) = forms.pop() else { return };
@@ -114,16 +131,44 @@ fn next(tx: &mut Tx, mut forms: Vec<&'static str>, found: Found) {
             // followed, as it may come from anybody.
             let is_it = |paths: &[PathBuf], cut| gnome(&addresses(paths), cut).as_bytes() == bytes;
             let here = (form == GNOME).then(|| app.copied_here(is_it)).flatten();
-            match here {
+            let files = match here {
                 Some((paths, cut)) => some(paths, cut),
                 None => take(form, &bytes),
-            }
+            };
+            files.map(|files| (files, bytes))
         });
-        match read {
-            Some(files) => found(app, files),
-            None if forms.is_empty() => found(app, Files::None),
-            None => next(tx, forms, found),
+        match (read, NOTE) {
+            (Some((Files::Some { paths, .. }, list)), Some(note)) if form == LIST => {
+                cut_or_copied(tx, note, paths, list, found);
+            }
+            (Some((files, _)), _) => found(app, files, tx),
+            (None, _) if forms.is_empty() => found(app, Files::None, tx),
+            (None, _) => next(tx, forms, found),
         }
+    });
+}
+
+/// Gives `found` the `paths` of the clipboard's `list`, which were cut when `note` says so.
+fn cut_or_copied(
+    tx: &mut Tx,
+    note: &'static str,
+    paths: Vec<PathBuf>,
+    list: Vec<u8>,
+    found: Found,
+) {
+    let give = move |app: &mut App, cut, tx: &mut Tx| {
+        let theirs = cut;
+        found(app, Files::Some { paths, cut, theirs }, tx);
+    };
+    tx.read_clipboard_format(note, move |app: &mut App, said: Option<Vec<u8>>, tx| {
+        if !said.is_some_and(|said| says_move(&said)) {
+            return give(app, false, tx);
+        }
+        // Something else may have come onto the clipboard since the list was read, and then it is
+        // that which was cut. What was only copied never moves.
+        tx.read_clipboard_format(LIST, move |app: &mut App, again: Option<Vec<u8>>, tx| {
+            give(app, again == Some(list), tx);
+        });
     });
 }
 
@@ -147,7 +192,10 @@ mod tests {
         let paths = ["a b", "c"].map(|name| std::env::temp_dir().join(name));
         let list = paths.each_ref().map(|path| uri::from_path(path));
         assert!(list[0].ends_with("/a%20b"));
-        let Some(Files::Some { paths: read, cut }) = read_gnome(&gnome(&list, true)) else {
+        let Some(Files::Some {
+            paths: read, cut, ..
+        }) = read_gnome(&gnome(&list, true))
+        else {
             panic!("no files");
         };
         assert!(cut);
@@ -157,13 +205,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_note_that_says_move_and_not_copy_moves() {
+        assert!(says_move(&[2, 0, 0, 0]));
+        // As the memory it is in may be longer than what was written.
+        assert!(says_move(&[2, 0, 0, 0, 9, 9, 9, 9]));
+        maia_testkit::cases(500, |dice| {
+            let note = dice.bytes(8);
+            let bits = |bit| note.len() >= 4 && note[0] & bit != 0;
+            assert_eq!(says_move(&note), bits(2) && !bits(1));
+        });
+    }
+
+    #[test]
     fn a_list_of_addresses_skips_remarks_and_what_is_no_file() {
         let a = std::env::temp_dir().join("a");
         let list = format!(
             "# from a browser\r\n{}\r\nhttps://example.com/b\r\n",
             uri::from_path(&a)
         );
-        let Some(Files::Some { paths, cut }) = take(LIST, list.as_bytes()) else {
+        let Some(Files::Some { paths, cut, .. }) = take(LIST, list.as_bytes()) else {
             panic!("no files")
         };
         assert!(!cut);

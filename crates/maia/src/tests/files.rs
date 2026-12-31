@@ -436,3 +436,107 @@ fn what_was_copied_here_is_pasted_whatever_its_address() {
     stage.run(Command::Paste);
     stage.sees("There is nothing to paste");
 }
+
+/// `name` on the clipboard as the file manager of Windows puts it there.
+fn of_another_program(stage: &Stage, name: &str, note: Option<&[u8]>) -> rune::ClipboardOffer {
+    let list = maia_base::uri::from_path(&stage.path(name));
+    let offer = rune::ClipboardOffer::new().mime("text/uri-list", list);
+    match note {
+        Some(note) => offer.mime("x-test/cut-note", note),
+        None => offer,
+    }
+}
+
+const MOVE: Option<&[u8]> = Some(&[2, 0, 0, 0]);
+
+#[test]
+fn what_another_program_cut_moves_once_and_can_be_undone() {
+    let mut stage = Stage::new(&["a.txt", "to/"]);
+    let cut = of_another_program(&stage, "a.txt", MOVE);
+    stage.board.set_offer(cut);
+    // Where it is already it stays, and it is still cut.
+    stage.run(Command::Paste);
+    stage.sees("Already in that folder");
+    stage.go("to");
+    stage.run(Command::Paste);
+    stage.comes_to("it moved", |stage| {
+        stage.is("to/a.txt") && !stage.is("a.txt")
+    });
+    // Another file of that name is none that anybody cut.
+    std::fs::write(stage.path("a.txt"), "another").unwrap();
+    stage.run(Command::Paste);
+    stage.sees("There is nothing to paste");
+    assert_eq!(std::fs::read(stage.path("a.txt")).unwrap(), b"another");
+    std::fs::remove_file(stage.path("a.txt")).unwrap();
+    stage.run(Command::Undo);
+    stage.comes_to("it is back", |stage| {
+        stage.is("a.txt") && !stage.is("to/a.txt")
+    });
+}
+
+#[test]
+fn what_another_program_cut_asks_before_it_takes_a_name() {
+    let mut stage = Stage::new(&["a.txt", "to/a.txt"]);
+    std::fs::write(stage.path("to/a.txt"), "there before").unwrap();
+    let cut = of_another_program(&stage, "a.txt", MOVE);
+    stage.go("to");
+    stage.board.set_offer(cut);
+    stage.run(Command::Paste);
+    stage.sees("Replace");
+    assert_eq!(
+        std::fs::read(stage.path("to/a.txt")).unwrap(),
+        b"there before"
+    );
+    assert!(stage.is("a.txt"));
+}
+
+#[test]
+fn without_a_plain_word_that_it_was_cut_it_is_copied() {
+    let notes: [Option<&[u8]>; 5] = [
+        None,
+        Some(&[5, 0, 0, 0]),
+        Some(&[3, 0, 0, 0]),
+        Some(&[2]),
+        Some(b""),
+    ];
+    for note in notes {
+        let mut stage = Stage::new(&["a.txt", "to/"]);
+        let copied = of_another_program(&stage, "a.txt", note);
+        stage.go("to");
+        stage.board.set_offer(copied);
+        stage.run(Command::Paste);
+        stage.comes_to("a copy", |stage| stage.is("to/a.txt"));
+        stage.rest();
+        assert!(stage.is("a.txt"), "{note:?}");
+        assert!(stage.board.read_format("text/uri-list").is_some());
+    }
+}
+
+#[test]
+fn a_cut_that_came_while_the_clipboard_was_read_moves_nothing_that_was_copied() {
+    let mut stage = Stage::new(&["copied.txt", "cut.txt", "to/"]);
+    let lists = ["copied.txt", "cut.txt"].map(|name| maia_base::uri::from_path(&stage.path(name)));
+    // Whoever reads the note does so after something else was cut.
+    let is_cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (now, later, order) = (
+        is_cut.clone(),
+        is_cut.clone(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    let list = move || Some(lists[usize::from(now.load(order))].clone().into_bytes());
+    let note = move || {
+        later.store(true, order);
+        Some(vec![2, 0, 0, 0])
+    };
+    let offer = rune::ClipboardOffer::new()
+        .mime_lazy("text/uri-list", list)
+        .mime_lazy("x-test/cut-note", note);
+    stage.go("to");
+    stage.board.set_offer(offer);
+    // The board looked at everything once as it took it.
+    is_cut.store(false, order);
+    stage.run(Command::Paste);
+    stage.comes_to("a copy", |stage| stage.is("to/copied.txt"));
+    stage.rest();
+    assert!(stage.is("copied.txt") && stage.is("cut.txt"));
+}

@@ -1,7 +1,7 @@
 //! Commands that change files, and the clipboard.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maia_base::paths::above;
 use maia_base::words::THE_BIN;
@@ -120,8 +120,11 @@ impl App {
     /// Pastes files that any app copied, else a picture or text as a file.
     fn paste(&mut self, tx: &mut Tx) {
         let place = self.paste_place();
-        clipboard::read(tx, move |app: &mut Self, found| match found {
-            Files::Some { paths, cut } => {
+        clipboard::read(tx, move |app: &mut Self, found, tx| match found {
+            Files::Some { paths, cut, theirs } => {
+                // In a bin they have other names, which only the bin knows how to give back.
+                let bin = &app.engines.around.bin;
+                let cut = cut && !(theirs && paths.iter().any(|path| bin.holds(path)));
                 if cut {
                     app.underway.cut.clear();
                     app.forget_cut(&paths);
@@ -129,6 +132,10 @@ impl App {
                 // What becomes of them is told next.
                 app.notices.take_back(&on_clipboard(&paths, cut));
                 let into = place.for_files(&paths);
+                // A cut is pasted once. The clipboard was looked at just now, so this is still it.
+                if cut && theirs && !stay(&paths, &into) {
+                    tx.copy("");
+                }
                 app.transfer(paths, into, cut, Conflict::Ask);
             }
             Files::Bytes { kind, bytes } => {
@@ -233,6 +240,11 @@ impl App {
             }),
         }
     }
+}
+
+/// Whether a move of `paths` into `into` is refused as there is nowhere to go.
+fn stay(paths: &[PathBuf], into: &Path) -> bool {
+    paths.iter().any(|path| into.starts_with(path)) || paths.iter().all(|path| above(path) == into)
 }
 
 /// Where things are pasted.
