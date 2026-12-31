@@ -184,3 +184,43 @@ fn half_a_name_is_never_taken_because_a_file_came() {
         assert!(!stage.is("m.txt"), "{view:?}");
     }
 }
+
+/// Puts files before the others in a list that others change, until the item of `name` has another
+/// number than before.
+fn renumber(stage: &mut Stage, name: &str) {
+    let before = stage.item(name);
+    for at in 0..40 {
+        std::fs::write(stage.path(&format!("0 came{at}.txt")), "").unwrap();
+        stage.rest();
+        if stage.item(name) != before {
+            return;
+        }
+    }
+    panic!("{name} keeps its number");
+}
+
+/// The point at the name of an item, where a drag of it begins.
+fn grip(stage: &Stage, name: &str) -> (f32, f32) {
+    stage.at(&format!("{}/name", stage.item(name)))
+}
+
+#[test]
+fn a_file_that_is_held_is_the_one_that_is_carried() {
+    let names: Vec<String> = (0..30).map(|n| format!("file{n:02}.txt")).collect();
+    let mut files: Vec<&str> = names.iter().map(String::as_str).collect();
+    files.push("into/");
+    let mut stage = Stage::new(&files);
+    let from = grip(&stage, "file07.txt");
+    stage.window.pointer_move(from.0, from.1);
+    stage.window.pointer_down(from.0, from.1);
+    stage.window.frame(super::FRAME);
+    assert_eq!(stage.chosen(), ["file07.txt"]);
+    renumber(&mut stage, "file07.txt");
+    stage.window.pointer_move(from.0 + 40.0, from.1);
+    stage.window.frame(super::FRAME);
+    let carried = stage.app().carried_now().unwrap_or_default();
+    assert_eq!(carried, [stage.path("file07.txt")]);
+    stage.window.pointer_up(from.0 + 40.0, from.1);
+    stage.rest();
+    assert_eq!(stage.chosen(), ["file07.txt"]);
+}

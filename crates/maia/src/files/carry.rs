@@ -109,7 +109,8 @@ pub struct Carry {
 /// A press of the right button on an item, which may become a drag.
 pub struct Held {
     panel: Id,
-    item: u32,
+    /// By its place on the disk: numbers are given anew when the folder is read again.
+    item: PathBuf,
     at: [f32; 2],
 }
 
@@ -356,6 +357,12 @@ impl App {
         });
         self.files.carry = Some(carry);
     }
+
+    /// What is carried now.
+    #[cfg(test)]
+    pub fn carried_now(&self) -> Option<Vec<PathBuf>> {
+        Some(self.files.carry.as_ref()?.paths.to_vec())
+    }
 }
 
 /// Whether anything will happen.
@@ -372,6 +379,8 @@ impl App {
                 self.files.held = None;
                 tx.elements_at(x, y, move |app: &mut Self, found, _| {
                     let item = found.iter().find_map(|it| item_with_key(it.key()?));
+                    let tab = app.tab_of(panel);
+                    let item = item.and_then(|id| tab?.path_of(id));
                     app.files.held = item.map(|item| Held {
                         panel,
                         item,
@@ -383,9 +392,12 @@ impl App {
                 if let Some(held) = &self.files.held
                     && (x - held.at[0]).hypot(y - held.at[1]) > SLACK
                 {
-                    let (panel, item) = (held.panel, held.item);
+                    let tab = self.tab_of(held.panel);
+                    let item = tab.and_then(|tab| tab.listing.find([held.item.as_path()]).pop());
                     self.files.held = None;
-                    self.pick_up(panel, item);
+                    if let Some(item) = item {
+                        self.pick_up(panel, item);
+                    }
                 }
                 let Some(carry) = &mut self.files.carry else {
                     return;
@@ -410,6 +422,7 @@ impl App {
 
     /// The right button carries the item `id`, or all that is chosen with it.
     fn pick_up(&mut self, panel: Id, id: u32) {
+        self.input.down = None;
         if let Some(tab) = self.tab_of_mut(panel)
             && !tab.choice.marks.has(id)
         {
