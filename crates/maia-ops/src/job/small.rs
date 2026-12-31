@@ -175,11 +175,15 @@ pub(crate) fn throw_away(
 /// Puts `items` back from the trash, `over` what has their place by now or else beside it.
 pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
     let mut made = Vec::new();
+    // The trash shows them no more.
+    let mut left = Vec::new();
     let back = |item: &Item| {
         if let Some(folder) = item.original.parent() {
             make_folders(folder, &mut made, |at| fs::create_dir(at))?;
         }
-        restore_one(work, item, over)
+        restore_one(work, item, over)?;
+        left.push(item.file.clone());
+        Ok(())
     };
     // A folder before what left it earlier, which would otherwise make one in its place.
     let mut outer_first = items.to_vec();
@@ -191,12 +195,7 @@ pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
     made.retain(|folder| !empty.contains(folder));
     let mut ledger = lock(&work.state.ledger);
     ledger.folders = made;
-    // The trash shows them no more.
-    ledger.gone = items
-        .iter()
-        .filter(|item| done.contains(&item.original))
-        .map(|item| item.file.clone())
-        .collect();
+    ledger.gone = left;
     ledger.restored = done;
 }
 

@@ -695,6 +695,8 @@ commands! {
         "List the network ports programs listen on, whose they are, and stop your own.", [];
     CheckUpdates, "check_updates", General, "Check for Updates",
         "Ask GitHub whether a newer Maia is out, and update from Options.", [];
+    UpdateMaia, "update_maia", General, "Update Maia",
+        "Get the newest Maia, compare it with its checksum and put it in place. Options shows how far it is.", [];
     ChooseTheme, "choose_theme", General, "Choose Theme",
         "See every colour theme side by side, with its code colours, and pick one.", [];
     MainMenu, "main_menu", General, "Main Menu",

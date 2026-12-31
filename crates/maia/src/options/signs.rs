@@ -75,6 +75,7 @@ const SIGNS: &[(&str, &Icon)] = &[
     ("Open and Save for other programs", &icons::SAVE),
     ("Code editor", &icons::PENCIL),
     ("Updates", &icons::REFRESH_CW),
+    ("Look for updates every day", &icons::BELL),
     ("Getting to know it", &icons::GRADUATION_CAP),
     ("Install", &icons::DOWNLOAD),
     ("The file they are in", &icons::FILE),

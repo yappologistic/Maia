@@ -19,6 +19,7 @@ use maia_base::work::Cancel;
 use maia_testkit::{Dice, cases};
 
 use crate::fixture::{Fixture, over, set_mode};
+use crate::place::folded;
 use crate::undo::{Record, Stack};
 use crate::{
     Answer, Conflict, Engine, Job, Outcome, Phase, Task, Transfer, Trash, archive, compare,
@@ -448,9 +449,24 @@ fn names_for(paths: &[PathBuf], dice: &mut Dice) -> Vec<(PathBuf, OsString)> {
     named.collect()
 }
 
+/// `path` as its disk tells it from others. Known limit: where a disk takes "B.txt" and "b.txt" for
+/// one, what "B.txt" replaced comes back with that name. The trash knows only that path of it.
+fn told_apart(path: &Path) -> PathBuf {
+    if cfg!(target_os = "linux") {
+        return path.to_path_buf();
+    }
+    folded(path.as_os_str()).into()
+}
+
 fn difference(expected: &Tree, found: &Tree) -> String {
     use std::fmt::Write;
 
+    let by_name = |tree: &Tree| -> Tree {
+        let things = tree.iter();
+        let things = things.map(|(path, thing)| (told_apart(path), thing.clone()));
+        things.collect()
+    };
+    let (expected, found) = (&by_name(expected), &by_name(found));
     let mut out = String::new();
     for (path, thing) in expected {
         if found.get(path) != Some(thing) {

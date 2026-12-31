@@ -110,6 +110,7 @@ impl App {
         self.input.early = None;
         self.over.beneath.is_new = true;
         self.over.dialog = Some(dialog);
+        self.tab_mut().choose_no_other();
     }
 
     /// Opens `dialog`, or once the one that is open is closed: for what was asked for a while ago

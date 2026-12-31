@@ -405,6 +405,20 @@ fn a_folder_made_for_what_is_restored_is_not_in_the_way_of_the_real_one() {
 }
 
 #[test]
+fn of_two_versions_the_one_that_could_not_go_back_is_still_in_the_trash() {
+    let f = Fixture::new("versions");
+    for text in ["first", "second"] {
+        f.write("a", text);
+        f.run(Task::Trash(vec![f.path("a")]));
+    }
+    let outcome = f.run(Task::Restore(f.trash.list()));
+    assert_eq!(outcome.problems.len(), 1, "their place is one");
+    let left = f.trash.list();
+    assert_eq!((outcome.changed.gone.len(), left.len()), (1, 1));
+    assert!(!outcome.changed.gone.contains(&left[0].file));
+}
+
+#[test]
 fn trashed_deleted_and_restored() {
     let f = Fixture::new("away");
     for name in ["a", "b", "c"] {

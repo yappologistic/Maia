@@ -188,6 +188,7 @@ fn parse_work_trees(told: &[u8], root: &Path) -> Vec<WorkTree> {
 mod tests {
     use super::*;
     use crate::testing::Fixture;
+    use maia_testkit::cases;
 
     #[test]
     fn the_menu_has_everything_there_is_to_switch_to() {
@@ -256,5 +257,20 @@ mod tests {
         let at = Fixture::new();
         assert_eq!(branches(&at.repository()).unwrap(), Branches::default());
         assert!(last_message(&at.repository()).is_err());
+    }
+
+    #[test]
+    fn answers_that_came_to_harm_bring_nothing_down() {
+        let refs = "refs/heads/main\0origin/main\0[ahead 1, behind 2]\0*\nrefs/remotes/o/x\0\0\0\n";
+        let trees = b"worktree /a\0HEAD 0123456789\0branch refs/heads/b\0\0worktree /c\0bare\0\0";
+        cases(300, |dice| {
+            let told = dice.damaged(refs.as_bytes());
+            let (local, _) = parse_refs(&String::from_utf8_lossy(&told));
+            assert!(local.len() <= told.len());
+            let told = dice.damaged("stash@{0}\u{1f}abc\u{1f}Half done\n".as_bytes());
+            parse_stashes(&String::from_utf8_lossy(&told));
+            let trees = parse_work_trees(&dice.damaged(trees), Path::new("/a"));
+            assert!(trees.iter().all(|tree| !tree.path.as_os_str().is_empty()));
+        });
     }
 }

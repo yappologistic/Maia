@@ -122,6 +122,7 @@ impl Tab {
     /// of may come back for the next command to be about.
     pub fn stay_chosen(&mut self, job: u64, written: &[PathBuf], before: &Held) {
         let chosen = &before.chosen;
+        let written: HashSet<&PathBuf> = written.iter().collect();
         let is_all = !chosen.is_empty() && chosen.iter().all(|chosen| written.contains(chosen));
         let is_free = self.awaited.as_ref().is_none_or(|it| !it.is_new);
         if is_free && is_all && self.still_holds(before) {
@@ -172,6 +173,12 @@ impl Tab {
     /// The person goes elsewhere, and what was chosen here is no longer.
     pub(super) fn let_go(&mut self) {
         self.awaited.take_if(|awaited| !awaited.is_new);
+    }
+
+    /// What was just made is not chosen any more once it comes. A menu or a dialog opens, and is
+    /// about what is chosen now.
+    pub fn choose_no_other(&mut self) {
+        self.awaited.take_if(|awaited| awaited.is_new);
     }
 
     /// Whether something that was just made is still to be chosen.

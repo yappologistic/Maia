@@ -12,6 +12,8 @@ const NOTICES: WakeKey = WakeKey::new(3);
 /// Seconds one stays, and one that offers something.
 const SHORT: f64 = 4.0;
 const LONG: f64 = 9.0;
+/// The same for one that nobody waits for, since it is about nothing that was just done.
+const LONGER: f64 = 30.0;
 /// Kept on screen at once.
 const MOST: usize = 3;
 /// Files narrower than this leave it the whole window.
@@ -44,6 +46,8 @@ pub struct Notice {
     pub offer: Option<(String, Command)>,
     /// The program it says is missing, when Maia knows how that is installed.
     pub missing: Option<&'static str>,
+    /// It came by itself, and stays for whoever looks up only later.
+    uncalled: bool,
     /// When it goes, on the window's clock; not known until it is on screen.
     until: Option<f64>,
 }
@@ -56,7 +60,9 @@ impl Notice {
 
     /// Seconds it stays when nobody holds it.
     fn stays(&self) -> f64 {
-        if self.offers() || self.tone == Tone::Wrong {
+        if self.uncalled {
+            LONGER
+        } else if self.offers() || self.tone == Tone::Wrong {
             LONG
         } else {
             SHORT
@@ -107,6 +113,14 @@ impl Notices {
         self.add(words.into(), Tone::Plain, Some((label.to_owned(), command)));
     }
 
+    /// The same for something that comes at a moment the person did not choose.
+    pub fn offer_uncalled(&mut self, words: impl Into<String>, label: &str, command: Command) {
+        self.offer(words, label, command);
+        if let Some(notice) = self.list.last_mut() {
+            notice.uncalled = true;
+        }
+    }
+
     fn add(&mut self, words: String, tone: Tone, offer: Option<(String, Command)>) {
         // The same thing twice in a row is said once, for longer.
         self.list.retain(|notice| notice.words != words);
@@ -122,6 +136,7 @@ impl Notices {
             words,
             tone,
             offer,
+            uncalled: false,
             until: None,
         });
         if self.list.len() > MOST {

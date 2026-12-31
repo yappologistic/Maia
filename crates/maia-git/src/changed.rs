@@ -207,6 +207,7 @@ fn join(files: &mut [ChangedFile], counts: &[(&[u8], Option<Lines>)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use maia_testkit::cases;
 
     #[test]
     fn files_get_their_counts_even_when_the_lists_differ() {
@@ -248,5 +249,17 @@ mod tests {
         ] {
             assert_eq!(blocks(added, removed), expected, "+{added} -{removed}");
         }
+    }
+
+    #[test]
+    fn an_answer_that_came_to_harm_brings_nothing_down() {
+        let out = b":100644 100644 1 2 M\0a.txt\0:100644 100644 1 2 R090\0old\0new\0\
+                    3\t1\ta.txt\x002\t0\t\0old\0new\0-\t-\tb.png\0";
+        cases(300, |dice| {
+            for file in parse(&dice.damaged(out)) {
+                file.explained();
+                file.lines.map(Lines::blocks);
+            }
+        });
     }
 }

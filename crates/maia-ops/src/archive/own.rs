@@ -17,7 +17,7 @@ use rune_deflate::Format;
 
 use super::along::{Along, Fate};
 use super::laying::Laying;
-use super::listing::{Item, Listing, inside};
+use super::listing::{Item, Listing, Within, inside};
 use super::make::{Making, Packing};
 use super::names::{PRESSED, Pressed, ends_in};
 use super::pour::{CHUNK, Counted, Gunzip, Press, damaged, told};
@@ -273,11 +273,9 @@ pub(super) fn unpack(
     };
     // Where one goes. Only a whole one says of a name that it is bad: nobody can ask for what is
     // not listed.
-    let place = |name: &[u8]| match (inside(name), wanted) {
-        (Some((path, _)), Some(wanted)) => {
-            let is_wanted = wanted.iter().any(|above| path.starts_with(above));
-            Ok(is_wanted.then_some(path))
-        }
+    let wanted = wanted.map(Within::new);
+    let place = |name: &[u8]| match (inside(name), &wanted) {
+        (Some((path, _)), Some(wanted)) => Ok(wanted.has(&path).then_some(path)),
         (Some((path, _)), None) => Ok(Some(path)),
         (None, None) if !is_top(name) => {
             let name = String::from_utf8_lossy(name);

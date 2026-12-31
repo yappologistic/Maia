@@ -1,7 +1,7 @@
 //! Unpacking: into a hidden folder beside where it goes, and from there under names that are
 //! free, once all of it is there. A failed or refused one leaves half a file, or one of zeros.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
@@ -96,18 +96,15 @@ pub(super) fn unpack(
         return own::unpack(packed, state, paths, into)?.map_or_else(with_seven, Ok);
     }
     let told = password.map(|password| (password, 1));
-    match work_with(program(by_name(packed, wanted, into)?), state, told) {
+    let named = wanted.map(|(paths, listing)| patterns(paths, listing));
+    match work_with(program(by_name(packed, named, into)?), state, told) {
         Err(error) if is_for_seven(&error) => with_seven(),
         done => done,
     }
 }
 
-/// `bsdtar` told to unpack that.
-fn by_name(
-    packed: &Packed<'_>,
-    wanted: Option<(&[PathBuf], &Listing)>,
-    into: &Path,
-) -> io::Result<Tool> {
+/// `bsdtar` told to unpack what the patterns fit, or everything.
+fn by_name(packed: &Packed<'_>, named: Option<Patterns>, into: &Path) -> io::Result<Tool> {
     // Whoever is asked for an administrator's rights gets no files of other people's either.
     let tool = reading(packed.tools, packed.password)?
         .args(["--no-same-owner", "--no-same-permissions", "-xvf"])
@@ -115,14 +112,63 @@ fn by_name(
         .arg("-C")
         .arg(into)
         .confined([into], Sockets::None);
-    let Some((paths, listing)) = wanted else {
+    let Some(Patterns { all, has_whole }) = named else {
         return Ok(tool);
     };
-    let patterns = paths.iter().map(|path| match listing.get(path) {
-        Some(item) => stored(item),
-        None => literal(path),
-    });
-    Names::new(patterns, 0).hand_to(tool.args(["--null", "-T"]))
+    let tool = if has_whole {
+        // What is stored under a name that is not listed would come with the rest.
+        tool.args(["..", "/*", "^.$"].iter().flat_map(|no| ["--exclude", no]))
+    } else {
+        tool
+    };
+    Names::new(all, 0).hand_to(tool.args(["--null", "-T"]))
+}
+
+/// What fits the names in an archive that are to be unpacked.
+struct Patterns {
+    all: Vec<OsString>,
+    /// One is for everything in a folder.
+    has_whole: bool,
+}
+
+/// Chosen things of one folder that are each given to `bsdtar`.
+const FEW: usize = 8;
+
+/// The patterns that fit `paths` and what is in them, with one alone for all that a folder has.
+/// `bsdtar` holds each name in the archive against each pattern: all of ten thousand photos took it
+/// two seconds one by one, and of twenty thousand nine.
+fn patterns(paths: &[PathBuf], listing: &Listing) -> Patterns {
+    let mut chosen: BTreeMap<Option<&Path>, BTreeSet<&Path>> = BTreeMap::new();
+    for path in paths {
+        chosen.entry(path.parent()).or_default().insert(path);
+    }
+    let (mut patterns, mut has_whole) = (Vec::new(), false);
+    for (folder, chosen) in chosen {
+        let all = folder.map_or(&[][..], |folder| listing.folder(folder));
+        // One stored as "./name" is another to it than "name".
+        let dot = all.first().is_some_and(|item| item.dot);
+        let is_chosen = |item: &Item| item.dot == dot && chosen.contains(&*item.path);
+        if chosen.len() > FEW && chosen.len() == all.len() && all.iter().all(is_chosen) {
+            // Not the folder itself, whose rights could be in the way of what is moved out of it.
+            let mut whole = OsString::from(if dot { "./" } else { "" });
+            if let Some(folder) = folder.filter(|folder| !folder.as_os_str().is_empty()) {
+                whole.push(literal(folder));
+                whole.push("/");
+            }
+            whole.push("?*");
+            patterns.push(whole);
+            has_whole = true;
+        } else {
+            patterns.extend(chosen.iter().map(|path| match listing.get(path) {
+                Some(item) => stored(item),
+                None => literal(path),
+            }));
+        }
+    }
+    Patterns {
+        all: patterns,
+        has_whole,
+    }
 }
 
 /// Marks all that was unpacked into `folder` as from the internet, if `archive` is. Whoever unpacks
@@ -277,5 +323,102 @@ pub(crate) fn what(archive: &Path, paths: &[PathBuf]) -> String {
         archive
     } else {
         format!("{} from {archive}", crate::job::named(paths))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::SystemTime;
+
+    use maia_testkit::{TempFolder, cases, needs};
+
+    use super::super::listing::of_bsdtar;
+    use super::super::tar::{END, Entry, Kind, header};
+    use super::*;
+    use crate::fixture::tree;
+    use crate::sys::archives;
+
+    /// Also where the archive has names that lead elsewhere, or say one thing in two ways.
+    #[test]
+    fn all_that_a_folder_has_is_what_each_of_it_would_be() {
+        // Where names are read here, none is given to it.
+        if archives::IS_OWN || !needs(&["bsdtar"]) {
+            return;
+        }
+        let tools = Tools::system();
+        let whole = Cell::new(0);
+        cases(30, |dice| {
+            let dir = TempFolder::new();
+            let archive = dir.path().join("x.tar");
+            let mut names = Vec::new();
+            let most = *dice.one_of(&["", "a/", "a/b/"]);
+            for at in 0..FEW + dice.below(8) {
+                let name = dice.one_of(&["x", "[y]*", "?", "ß", "x y"]);
+                let end = dice.one_of(&["", "", "/", "/in"]);
+                let other = *dice.one_of(&["", "a/", "a/b/"]);
+                let folder = if dice.once_in(9) { other } else { most };
+                names.push(format!("{folder}{name}{at}{end}"));
+            }
+            if dice.once_in(3) {
+                names = names.iter().map(|name| format!("./{name}")).collect();
+            }
+            for _ in 0..dice.below(3) {
+                let odd = [
+                    "./", "/x1", "/a/x1", "a/../x1", "a/./x1", "a//x1", "./a/x1", "a/",
+                ];
+                let at = dice.below(names.len());
+                names.insert(at, (*dice.one_of(&odd)).to_owned());
+            }
+            let mut tar = Vec::new();
+            for name in &names {
+                let is_folder = name.ends_with('/');
+                tar.extend(header(&Entry {
+                    path: name.clone().into(),
+                    kind: if is_folder { Kind::Folder } else { Kind::File },
+                    size: 0,
+                    modified: Some(SystemTime::UNIX_EPOCH),
+                    is_fixed: false,
+                }));
+            }
+            tar.extend(END);
+            fs::write(&archive, tar).unwrap();
+            let told = reading(&tools, None).unwrap().arg("-tvf").arg(&archive);
+            let listing = of_bsdtar(&told.run().unwrap().out, SystemTime::now());
+            let folder = Path::new(most);
+            let chosen = listing.folder(folder).iter().map(|item| item.path.clone());
+            let chosen: Vec<PathBuf> = chosen.collect();
+            let simple = Patterns {
+                all: chosen
+                    .iter()
+                    .map(|path| stored(listing.get(path).unwrap()))
+                    .collect(),
+                has_whole: false,
+            };
+            let quick = patterns(&chosen, &listing);
+            whole.set(whole.get() + usize::from(quick.has_whole));
+            assert_eq!(quick.has_whole, quick.all.len() < simple.all.len());
+            let packed = Packed {
+                tools: &tools,
+                archive: &archive,
+                password: None,
+                is_own: false,
+            };
+            let [quick, simple] = [("quick", quick), ("simple", simple)].map(|(name, named)| {
+                let into = dir.path().join(name);
+                fs::create_dir(&into).unwrap();
+                let answer = by_name(&packed, Some(named), &into).unwrap().run().unwrap();
+                (answer.ok(), tree(&into))
+            });
+            assert_eq!(quick.1, simple.1, "{folder:?} of {names:?}");
+            // One by one a chosen folder brings a name along that leads out of it, and all is
+            // refused. Nobody asked for that name, as it is not listed: here it is left out.
+            let leads_out = names.iter().any(|name| name.contains(".."));
+            assert!(
+                quick.0 == simple.0 || quick.0 && leads_out,
+                "{quick:?}, {simple:?}: {folder:?} of {names:?}"
+            );
+        });
+        assert!(whole.get() > 5, "{}", whole.get());
     }
 }

@@ -280,3 +280,22 @@ fn one_thing_is_deleted_from_a_gathered_trash_with_its_note() {
     let bin = stage.app().engines.around.bin.front();
     assert_eq!(fs::read_dir(bin).unwrap().count(), 2, "b.txt and its note");
 }
+
+#[test]
+fn what_another_program_cut_in_a_bin_stays_there() {
+    let mut stage = Stage::new(&["a.txt", "to/"]);
+    thrown(&mut stage, "a.txt");
+    stage.comes_to("it is gone", |stage| !stage.is("a.txt"));
+    let file = lies_at(&mut stage, "a.txt");
+    assert!(file.exists());
+    let offer = rune::ClipboardOffer::new()
+        .mime("text/uri-list", maia_base::uri::from_path(&file))
+        .mime("x-test/cut-note", [2, 0, 0, 0]);
+    stage.board.set_offer(offer);
+    stage.select(&["to"]);
+    stage.run(Command::Paste);
+    let copy = stage.path("to").join(file.file_name().unwrap());
+    stage.comes_to("a copy", |_| copy.exists());
+    stage.rest();
+    assert!(file.exists());
+}

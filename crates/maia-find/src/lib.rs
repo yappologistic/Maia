@@ -22,6 +22,8 @@ pub mod free_up;
 mod gather;
 pub mod growth;
 pub mod holders;
+#[cfg(test)]
+mod hostile;
 pub mod jump;
 pub mod meaning;
 pub mod names;

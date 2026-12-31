@@ -198,7 +198,9 @@ new; both are in the palette too. Opening a folder from another app while Maia r
 adds a tab to that window.
 
 On Linux and Windows, Options > System > Updates fetches a newer release and checks it
-against its checksum; `maia --update` does the same. Maia never checks on its own. On Linux it
+against its checksum; `maia --update` does the same. Once a day Maia asks GitHub whether there is a
+newer one and tells you; it installs nothing until you say so, and Options > System turns the
+asking off. On Linux it
 runs the new version once before swapping it in. An install from the .deb, .rpm or pacman package gets the new
 package through your package manager, after your password; an AppImage replaces itself. On
 Windows the setup runs once Maia is closed, and the version you had comes back when the new one
@@ -229,8 +231,9 @@ Unlock the phone and choose File transfer when it asks what the USB connection i
 - Programs that open a file for a preview or a conversion run without the network, and can change nothing
   but their own result, on Linux (5.19 and later) and macOS. Windows cannot do that for them, so Maia does not
   start them there for a preview.
-- Maia uses the network when you ask for it: checking for updates, GitHub, servers you connect to. It
-  sends nothing about you.
+- Maia uses the network when you ask for it: updates, GitHub, servers you connect to. On its own it only
+  asks GitHub once a day whether a newer version is out, which Options > System turns off. It sends nothing
+  about you.
 
 The files it keeps for itself are listed in [docs/files.md](docs/files.md).
 

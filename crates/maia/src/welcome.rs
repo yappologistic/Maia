@@ -471,6 +471,7 @@ impl App {
         }
         self.tell_of_drafts();
         self.tell_of_update();
+        self.look_every_day(first);
     }
 
     pub(super) fn run_welcome(&mut self, command: Command, tx: &mut Tx) -> bool {

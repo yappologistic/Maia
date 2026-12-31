@@ -75,6 +75,9 @@ pub struct Saved {
     pub smart: Vec<SmartFolder>,
     /// The newest version that was started.
     pub seen_version: String,
+    /// When GitHub last answered whether there is a newer version, in seconds since 1970; 0 before
+    /// that was ever thought of.
+    pub update_looked: u64,
     /// Tags known to be on some file.
     pub tags: Vec<String>,
     /// Folders things were copied and moved to, the newest first.

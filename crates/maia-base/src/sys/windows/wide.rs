@@ -125,8 +125,47 @@ pub(super) fn error(error: &windows::core::Error) -> io::Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Any name that a disk of Windows can hold, halves of letters and dots at the end too.
+    pub(crate) fn any_name(dice: &mut maia_testkit::Dice) -> OsString {
+        let odd = [0x2e, 0x20, 0x25, 0xe9, 0x301, 0xd800, 0xdc00, 0xffff, 1];
+        let mut name = dice.several(9, |dice| match dice.below(3) {
+            0 => *dice.one_of(&odd),
+            _ => u16::from(b'a') + dice.below(26) as u16,
+        });
+        if name.iter().all(|&letter| letter == 0x2e) {
+            name.push(0x61);
+        }
+        OsString::from_wide(&name)
+    }
+
+    #[test]
+    fn whatever_names_a_path_has_they_are_there_when_it_is_whole_and_plain_again() {
+        maia_testkit::cases(500, |dice| {
+            let start = *dice.one_of(&[r"C:\", r"z:\", r"\\server\share\"]);
+            let names = dice.several(6, any_name);
+            let mut path = PathBuf::from(start);
+            for name in &names {
+                path.push(name);
+            }
+            // As a path that was typed may have them.
+            let slashed = dice.once_in(2).then(|| {
+                let slashed = path.as_os_str().encode_wide().enumerate();
+                let turn = |(at, one)| if one == 0x5c && at > 2 { 0x2f } else { one };
+                PathBuf::from(OsString::from_wide(&slashed.map(turn).collect::<Vec<_>>()))
+            });
+            let whole = whole(slashed.as_ref().unwrap_or(&path)).unwrap();
+            assert!(whole.as_os_str().as_encoded_bytes().starts_with(br"\\?\"));
+            let inside = whole
+                .components()
+                .skip(2)
+                .map(|it| it.as_os_str().to_owned());
+            assert_eq!(inside.collect::<Vec<_>>(), names);
+            assert_eq!(plain(&whole), path);
+        });
+    }
 
     #[test]
     fn a_path_is_written_whole_with_every_letter_of_its_names() {

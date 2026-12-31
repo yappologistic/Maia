@@ -378,6 +378,7 @@ impl App {
 
     fn side_pressed(&mut self, panel: Id, path: &Path, tx: &mut Tx) {
         tx.blur();
+        self.input.down = None;
         if let Some(id) = self.choose_beside(panel, path) {
             self.item_pressed(panel, id, tx);
         }

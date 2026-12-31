@@ -157,6 +157,26 @@ fn what_is_chosen_before_the_disk_answers_stays_chosen() {
 }
 
 #[test]
+fn a_menu_is_about_what_it_was_opened_for() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.select(&["a.txt"]);
+    let stuck = Stuck::on(&stage.app().engines.errands);
+    stage
+        .window
+        .update(|app, tx| app.run(Command::Duplicate, tx));
+    let (x, y) = stage.at(&stage.item("a.txt"));
+    stage.window.pointer_move(x, y);
+    stage.window.secondary_down(x, y);
+    stage.window.secondary_up(x, y);
+    drop(stuck);
+    stage.rest();
+    assert!(stage.is("a (1).txt") && stage.app().over.popup.is_some());
+    assert_eq!(stage.chosen(), ["a.txt"]);
+    stage.run(Command::Trash);
+    assert!(stage.is("a (1).txt") && !stage.is("a.txt"));
+}
+
+#[test]
 fn a_share_that_does_not_answer_keeps_no_window_from_opening() {
     let size = (1000.0, 700.0);
     Stage::with(size, &["dead/", "docs/a.txt"], |around, home| {
