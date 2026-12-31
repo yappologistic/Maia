@@ -124,6 +124,38 @@ impl Listing {
     }
 }
 
+/// Paths and all that is in them. For asking about each thing in an archive, of which there may be a
+/// hundred thousand, while as many are chosen.
+#[derive(Default)]
+pub(super) struct Within<'a> {
+    paths: HashSet<&'a Path>,
+    /// The letters of the longest. Of a name of thousands of folders only the first few are looked
+    /// up then.
+    longest: usize,
+}
+
+impl<'a> Within<'a> {
+    pub(super) fn new(paths: &'a [PathBuf]) -> Self {
+        let mut all = Self::default();
+        for path in paths {
+            all.add(path);
+        }
+        all
+    }
+
+    pub(super) fn add(&mut self, path: &'a Path) {
+        self.longest = self.longest.max(path.as_os_str().len());
+        self.paths.insert(path);
+    }
+
+    /// Whether `path`, as an item has it, is one of them or in one of them.
+    pub(super) fn has(&self, path: &Path) -> bool {
+        path.ancestors()
+            .filter(|above| above.as_os_str().len() <= self.longest)
+            .any(|above| self.paths.contains(above))
+    }
+}
+
 /// A stored name as a path from the top, and whether it began with "./". `None` for one that
 /// would lead out of the archive: shown below the archive's own path, "/etc/passwd" or "../x"
 /// would name real files.
@@ -347,6 +379,31 @@ mod tests {
             parts.collect::<Vec<_>>().join("/")
         };
         items.iter().map(parts).collect()
+    }
+
+    #[test]
+    fn what_is_within_is_what_one_of_them_leads_to() {
+        maia_testkit::cases(300, |dice| {
+            let mut path = |longest: usize| {
+                let parts = 1 + dice.below(longest);
+                let parts = (0..parts).map(|_| ["a", "ab", "b", "é"][dice.below(4)]);
+                // As the person's side may have it: with a slash too many.
+                parts.collect::<Vec<_>>().join(["/", "//"][dice.below(2)])
+            };
+            let chosen: Vec<PathBuf> = (0..4).map(|_| path(3).into()).collect();
+            let within = Within::new(&chosen);
+            for _ in 0..8 {
+                let item = as_items_have_it(Path::new(&path(5)));
+                let simple = chosen.iter().any(|above| item.starts_with(above));
+                assert_eq!(
+                    within.has(&item),
+                    simple,
+                    "{} in {chosen:?}",
+                    item.display()
+                );
+            }
+        });
+        assert!(!Within::new(&[]).has(Path::new("a")));
     }
 
     #[test]

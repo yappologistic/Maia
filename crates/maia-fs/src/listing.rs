@@ -668,7 +668,8 @@ impl Listing {
     /// Marks as gone the items at `paths` and everything below them, which were removed or moved
     /// away. True when there was any.
     pub fn forget(&mut self, paths: &[PathBuf]) -> bool {
-        let below: Vec<&Path> = paths
+        // A set: many files are thrown away at once, out of as many folders.
+        let below: HashSet<&Path> = paths
             .iter()
             .filter_map(|path| path.strip_prefix(&self.root).ok())
             .collect();
@@ -680,7 +681,7 @@ impl Listing {
         for (batch, &start) in self.batches.iter().zip(&self.starts) {
             for (at, parent) in batch.parents.iter().enumerate() {
                 let path = batch.parent_path(parent);
-                if below.iter().any(|removed| path.starts_with(removed)) {
+                if path.ancestors().any(|above| below.contains(above)) {
                     let items = batch.items_of(at);
                     gone.extend(start + items.start..start + items.end);
                 }
@@ -691,23 +692,33 @@ impl Listing {
         self.gone.len() > before
     }
 
-    /// Puts what was read of the folder `below` the root in place of what was known of it. Item
-    /// numbers after it change. Returns false when it was not known, and is added then.
-    pub fn replace(&mut self, below: &Path, batch: impl Into<Arc<Batch>>) -> bool {
-        let batch = batch.into();
-        let known = self
-            .batches
-            .iter()
-            .position(|old| matches!(&*old.parents, [only] if old.parent_path(only) == below));
-        let Some(known) = known else {
-            self.push(batch);
-            return false;
-        };
-        let fresh = Self::new(&self.root);
-        self.rebuild(fresh, |at, old| {
-            Some(Arc::clone(if at == known { &batch } else { old }))
-        });
-        true
+    /// Puts what was read of folders, each named by its path below the root, in place of what was
+    /// known of them. Item numbers after them change. Those that were not known are added; returns
+    /// false when that is so of all. Many at a time: each call goes through all folders once.
+    pub fn replace(&mut self, read: &[(PathBuf, Arc<Batch>)]) -> bool {
+        // Of one that was read twice the later counts.
+        let mut new: HashMap<&Path, &Arc<Batch>> =
+            read.iter().map(|(below, new)| (&**below, new)).collect();
+        let mut known = HashMap::new();
+        for (at, old) in self.batches.iter().enumerate() {
+            if let [only] = &*old.parents
+                && let Some(new) = new.remove(old.parent_path(only))
+            {
+                known.insert(at, new);
+            }
+        }
+        if !known.is_empty() {
+            let fresh = Self::new(&self.root);
+            self.rebuild(fresh, |at, old| {
+                Some(Arc::clone(known.get(&at).copied().unwrap_or(old)))
+            });
+        }
+        for (below, _) in read {
+            if let Some(new) = new.remove(&**below) {
+                self.push(Arc::clone(new));
+            }
+        }
+        !known.is_empty()
     }
 
     /// Puts what was read of the root in place of everything but the folders below it that `keep`
@@ -781,6 +792,8 @@ impl Folders<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use maia_testkit::{Dice, cases};
+    use std::collections::BTreeSet;
 
     fn sample() -> Listing {
         let mut listing = Listing::new(Path::new("/r"));
@@ -863,10 +876,53 @@ mod tests {
         let mut builder = Builder::default();
         builder.folder(Path::new("a"), false);
         builder.item(b"new", &About::default());
-        assert!(listing.replace(Path::new("a"), builder.finish()));
+        assert!(listing.replace(&[("a".into(), builder.finish().into())]));
         assert_eq!(listing.end(), 4);
         assert_eq!(listing.path(2).unwrap(), Path::new("/r/a/new"));
         assert_eq!(listing.path(3).unwrap(), Path::new("/r/a/b/x"));
+    }
+
+    #[test]
+    fn folders_read_again_together_are_what_they_are_one_by_one() {
+        cases(300, |dice| {
+            let read = |dice: &mut Dice| {
+                let below = PathBuf::from(*dice.one_of(&["", "a", "a/a", "a/b", "b", "ab"]));
+                let mut builder = Builder::default();
+                builder.folder(&below, false);
+                for name in dice.several(4, |dice| *dice.one_of(&["a", "b", "x", "y"])) {
+                    builder.item(name.as_bytes(), &About::default());
+                }
+                (below, Arc::new(builder.finish()))
+            };
+            let mut together = Listing::new(Path::new("/r"));
+            for (_, batch) in dice.several(8, read) {
+                together.push(batch);
+            }
+            together.forget(&dice.several(3, |dice| {
+                PathBuf::from(*dice.one_of(&["/r/a/x", "/r/b", "/r/a/a/y", "/r/x"]))
+            }));
+            let mut simple = together.clone();
+            let before: Vec<PathBuf> = read_folders(&together);
+            let new = dice.several(8, read);
+            let moved = together.replace(&new);
+            assert_eq!(moved, new.iter().any(|(below, _)| before.contains(below)));
+            for one in &new {
+                simple.replace(std::slice::from_ref(one));
+            }
+            let all = |listing: &Listing| {
+                let ids = 0..listing.end();
+                ids.map(|id| listing.item(id).and(listing.path(id)))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(all(&together), all(&simple));
+            assert_eq!(read_folders(&together), read_folders(&simple));
+        });
+    }
+
+    fn read_folders(listing: &Listing) -> Vec<PathBuf> {
+        let all = listing.batches.iter();
+        all.map(|batch| batch.parent_path(&batch.parents[0]).to_path_buf())
+            .collect()
     }
 
     #[test]
@@ -883,6 +939,37 @@ mod tests {
     }
 
     #[test]
+    fn gone_is_what_is_at_or_below_a_path_and_nothing_else() {
+        cases(300, |dice| {
+            // Few names, so that folders are found inside each other and called alike.
+            let path = |dice: &mut Dice| {
+                let parts = (0..=dice.below(4)).map(|_| *dice.one_of(&["a", "ab", "b", "B"]));
+                parts.collect::<PathBuf>()
+            };
+            let mut listing = Listing::new(Path::new("/r"));
+            // Each folder is read once.
+            let folders: BTreeSet<PathBuf> = dice.several(12, path).into_iter().collect();
+            for folder in &folders {
+                let mut builder = Builder::default();
+                builder.folder(folder, false);
+                for name in dice.several(4, |dice| *dice.one_of(&["a", "ab", "b", "x"])) {
+                    builder.item(name.as_bytes(), &About::default());
+                }
+                listing.push(builder.finish());
+            }
+            let gone = dice.several(20, |dice| Path::new("/r").join(path(dice)));
+            let all: Vec<PathBuf> = (0..listing.end())
+                .filter_map(|id| listing.path(id))
+                .collect();
+            let went = |path: &PathBuf| gone.iter().any(|gone| path.starts_with(gone));
+            assert_eq!(listing.forget(&gone), all.iter().any(went));
+            for (id, path) in (0..).zip(&all) {
+                assert_eq!(listing.item(id).is_none(), went(path), "{path:?}");
+            }
+        });
+    }
+
+    #[test]
     fn what_is_gone_stays_gone_when_another_folder_is_read_again() {
         let mut listing = sample();
         listing.forget(&["/r/Photo.JPG".into(), "/r/a/b/x".into(), "/r/a/x".into()]);
@@ -891,7 +978,7 @@ mod tests {
         builder.item(b"b", &About::made_up(true, 0, None));
         builder.item(b"new", &About::default());
         builder.item(b"x", &About::default());
-        assert!(listing.replace(Path::new("a"), builder.finish()));
+        assert!(listing.replace(&[("a".into(), builder.finish().into())]));
         let left = |listing: &Listing| {
             let ids = 0..listing.end();
             let there = ids.filter(|&id| listing.item(id).is_some());

@@ -17,6 +17,7 @@ use maia_base::tool::{Tool, Tools};
 use maia_base::work;
 
 use super::alike;
+use super::listing::Within;
 use super::lock::{self, Locked};
 use super::make::{self, Level, Packing, STAGED, free, pack};
 use super::names::{ends_in, is_single};
@@ -503,11 +504,10 @@ impl Making<'_> {
             let path = path.as_os_str().as_encoded_bytes();
             !path.contains(&b'\n') && !path.contains(&b'\r')
         });
-        let gone: HashSet<&Path> = gone.iter().map(PathBuf::as_path).collect();
-        let goes = |path: &Path| path.ancestors().any(|above| gone.contains(above));
+        let gone = Within::new(gone);
         // One whose bytes are stored with a file that goes would lose them.
         let orphan = self.listing.all().iter().any(|item| {
-            item.same_as.as_ref().is_some_and(|other| goes(other)) && !goes(&item.path)
+            item.same_as.as_ref().is_some_and(|other| gone.has(other)) && !gone.has(&item.path)
         });
         // Only unpacking says that a 7z is locked when there is no 7z to look.
         let is_open = self.shape != Shape::Seven && self.locked == Locked::No;

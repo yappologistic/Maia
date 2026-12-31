@@ -1,5 +1,6 @@
 //! A tab: one place, what was read of it, how it is shown, and what is chosen in it.
 
+mod added;
 mod again;
 mod choice;
 mod chosen;

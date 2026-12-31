@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use super::*;
 use crate::places::volumes::{On, Volume};
 
@@ -110,6 +112,37 @@ fn the_foot_says_what_folders_and_files_take() {
     stage.select(&["two"]);
     stage.rest();
     assert_eq!(foot(&stage), "1 of 6 selected");
+}
+
+/// The most folders that the foot asks for: only the sum asked for last is kept.
+const AS_THE_FOOT: usize = 200;
+
+/// The foot is written with every picture, and a million files may be chosen.
+#[test]
+fn what_is_chosen_is_added_up_again_only_when_it_is_something_else() {
+    let mut stage = files();
+    stage.app().settings.folder_sizes = false;
+    stage.app().settings_changed();
+    stage.select(&["c.txt", "d.rs"]);
+    stage.rest();
+    let first = stage.app().tab().added(AS_THE_FOOT);
+    let words = foot(&stage);
+    stage.rest();
+    assert!(Rc::ptr_eq(&first, &stage.app().tab().added(AS_THE_FOOT)));
+    // One of them grows, and the choice stays the same.
+    std::fs::write(stage.path("d.rs"), "x".repeat(1000)).unwrap();
+    stage.run(Command::Refresh);
+    stage.comes_to("the new size", |stage| foot(stage) != words);
+    let grown = stage.app().tab().added(AS_THE_FOOT);
+    assert_eq!(grown.files - first.files, 1000 - "d.rs".len() as u64);
+    for (names, sum) in [
+        (&["c.txt"][..], 5),
+        (&["d.rs"], 1000),
+        (&["c.txt", "d.rs"], 1005),
+    ] {
+        stage.select(names);
+        assert_eq!(stage.app().tab().added(AS_THE_FOOT).files, sum, "{names:?}");
+    }
 }
 
 #[test]

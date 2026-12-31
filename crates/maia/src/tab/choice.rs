@@ -5,6 +5,8 @@ use std::ops::Range;
 use maia_fs::marks::Marks;
 use maia_fs::view::View;
 
+use super::added::Last;
+
 /// The items chosen in a list, by their numbers in its listing.
 #[derive(Clone, Debug, Default)]
 pub struct Choice {
@@ -23,6 +25,8 @@ pub struct Choice {
     /// goes back: with a number that was there before, something could be chosen again that the
     /// person let go of, and the next command would be about it.
     acts: u64,
+    /// The sum of them.
+    pub(super) added: Last,
 }
 
 /// How far a key moves.
