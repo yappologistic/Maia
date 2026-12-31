@@ -3,13 +3,18 @@
 
 use std::path::PathBuf;
 
-use maia_base::people;
+use maia_base::{folder, people};
 
 use crate::administrator::Errand;
 pub(crate) use crate::sys::permissions::{apply, turn};
 
 /// Mode, owner and group.
 pub type Rights = [u32; 3];
+
+/// Those of a file, as they are written down.
+pub(crate) fn numbers(rights: folder::Rights) -> Rights {
+    [rights.mode, rights.user, rights.group]
+}
 
 /// Something whose rights changed, from what they were to what they became.
 pub type Permitted = (PathBuf, Rights, Rights);

@@ -13,6 +13,7 @@ use crate::copy::check::{Answers, Reached};
 use crate::copy::{Copier, Purpose};
 use crate::job::Work;
 use crate::landing::{self, Old};
+use crate::permissions::numbers;
 use crate::place::Place;
 use crate::remove::{self, Seen};
 
@@ -133,7 +134,8 @@ impl<'a> Mover<'a> {
                     continue;
                 }
             };
-            empty.push(from);
+            let rights = inside_from.folder().about()?.rights;
+            empty.push((from, rights.map(numbers)));
             for index in 0..names.len() {
                 if self.work.state.stop() {
                     return Ok(landed);
@@ -172,9 +174,11 @@ impl<'a> Mover<'a> {
             }
         }
         // Each closed when its turn is over, so that the one it is in can go next.
-        while let Some(folder) = empty.pop() {
+        while let Some((folder, rights)) = empty.pop() {
             // One that something was left in stays, with it.
-            let _ = remove_empty(&folder);
+            if remove_empty(&folder).is_ok() {
+                landed.emptied.push((folder.path(), rights));
+            }
         }
         Ok(landed)
     }

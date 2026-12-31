@@ -2,20 +2,23 @@
 //! its Undo, left it; what is somewhere else, or has something in its way, is left alone and
 //! said. What could be done is what the other list gets.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use maia_base::files::new_private_folder;
+use maia_base::folder::About;
 use maia_base::work::lock;
 use maia_fs::tags;
 
-use super::{Kind, Pairs, Undoing};
-use crate::job::{Work, throw_away};
-use crate::permissions::{self, Permitted};
+use super::{Emptied, Kind, Pairs, Undoing};
+use crate::job::{Work, is_folder, throw_away};
+use crate::permissions::{self, Permitted, numbers};
 use crate::place::Place;
 use crate::rename;
-use crate::transfer::{Mover, Target, make_folders};
+use crate::transfer::{Mover, Target, make_folders, take_empty};
 use crate::trash::{Index, Item, gone};
 
 /// Does it, and gives back as much of the change as was done.
@@ -54,24 +57,30 @@ impl Hand<'_> {
                 // What was there before comes back, now that its place is free.
                 Kind::MovedOver(back, self.bring_back(replaced))
             }
+            Kind::Merged(pairs, replaced, folders) => {
+                let mut parting = Parting {
+                    folders: folders.iter().map(|(path, _)| path.clone()).collect(),
+                    made: Vec::new(),
+                };
+                let back = turned(&self.place_in(&turned(pairs), &[], &mut parting).0);
+                let parted = self.part(folders, parting);
+                Kind::Merged(back, self.bring_back(replaced), parted)
+            }
             Kind::Sorted(pairs, folders) => {
                 let back = turned(&self.place(&turned(pairs), &[]).0);
-                // Innermost first. One that something else was put into stays.
-                let mut gone: Vec<PathBuf> = Vec::new();
-                for folder in folders.iter().rev() {
-                    if std::fs::remove_dir(folder).is_ok() {
-                        lock(&self.work.state.ledger).gone.push(folder.clone());
-                        gone.push(folder.clone());
-                    }
-                }
-                gone.reverse();
-                Kind::Sorted(back, gone)
+                // One that something else was put into stays.
+                Kind::Sorted(back, self.take_empty(folders))
             }
             Kind::Created(paths) => Kind::Created(self.take_away(paths)),
             Kind::Copied(made, replaced) => {
                 let swapped = self.swap(replaced);
                 let gone = self.take_away(&without(made, replaced));
                 Kind::Copied(joined(gone, &swapped), swapped)
+            }
+            Kind::Restored(back, replaced, folders) => {
+                let swapped = self.swap(replaced);
+                let gone = self.take_away(&without(back, replaced));
+                Kind::Restored(joined(gone, &swapped), swapped, self.take_empty(folders))
             }
             Kind::Synced(made, replaced, removed) => {
                 let swapped = self.swap(replaced);
@@ -95,13 +104,12 @@ impl Hand<'_> {
                 let (done, replaced) = self.place(pairs, replaced);
                 Kind::MovedOver(done, replaced)
             }
+            Kind::Merged(pairs, replaced, folders) => {
+                let (done, replaced) = self.place(pairs, replaced);
+                Kind::Merged(done, replaced, self.merge(folders))
+            }
             Kind::Sorted(pairs, folders) => {
-                let mut made = Vec::new();
-                for folder in folders {
-                    if let Err(error) = make_folders(folder, &mut made) {
-                        self.work.state.problem(folder, &error);
-                    }
-                }
+                let made = self.make_all(folders);
                 Kind::Sorted(self.place(pairs, &[]).0, made)
             }
             Kind::Created(paths) => Kind::Created(self.untrash(paths)),
@@ -109,6 +117,12 @@ impl Hand<'_> {
                 let back = self.untrash(&without(made, replaced));
                 let swapped = self.swap(replaced);
                 Kind::Copied(joined(back, &swapped), swapped)
+            }
+            Kind::Restored(back, replaced, folders) => {
+                let made = self.make_all(folders);
+                let back = self.untrash(&without(back, replaced));
+                let swapped = self.swap(replaced);
+                Kind::Restored(joined(back, &swapped), swapped, made)
             }
             Kind::Synced(made, replaced, removed) => {
                 let back = self.untrash(&without(made, replaced));
@@ -120,6 +134,22 @@ impl Hand<'_> {
             Kind::Tagged(files) => Kind::Tagged(self.tag(files)),
             Kind::Permitted(files) => Kind::Permitted(self.permit(files)),
         }
+    }
+
+    fn make_all(&self, folders: &[PathBuf]) -> Vec<PathBuf> {
+        let mut made = Vec::new();
+        for folder in folders {
+            if let Err(error) = make_folders(folder, &mut made, |at| std::fs::create_dir(at)) {
+                self.work.state.problem(folder, &error);
+            }
+        }
+        made
+    }
+
+    fn take_empty(&self, folders: &[PathBuf]) -> Vec<PathBuf> {
+        let gone = take_empty(folders);
+        lock(&self.work.state.ledger).gone.extend_from_slice(&gone);
+        gone
     }
 
     /// Goes through `paths` with `one`, says what fails, and gives back those that did not.
@@ -155,6 +185,16 @@ impl Hand<'_> {
     /// Moves each to exactly where it goes, to another disk too. Something in the way is refused
     /// unless it is in `over`. Gives back those that moved, and those of `over` that were replaced.
     fn place(&self, pairs: &Pairs, over: &[PathBuf]) -> (Pairs, Vec<PathBuf>) {
+        self.place_in(pairs, over, &mut Parting::default())
+    }
+
+    /// The same, also into folders that are to be made again.
+    fn place_in(
+        &self,
+        pairs: &Pairs,
+        over: &[PathBuf],
+        folders: &mut Parting,
+    ) -> (Pairs, Vec<PathBuf>) {
         let over: HashSet<&PathBuf> = over.iter().collect();
         let mut mover = Mover::new(self.work);
         let mut place = None;
@@ -163,7 +203,7 @@ impl Hand<'_> {
                 break;
             }
             // Its folder may have gone since, when a merge or a tidying emptied it.
-            let folder = to.parent().map_or(Ok(()), std::fs::create_dir_all);
+            let folder = to.parent().map_or(Ok(()), |at| folders.make(at));
             let target = folder.and_then(|()| match &place {
                 None => Place::new(to),
                 Some(place) => Place::near(place, to),
@@ -187,6 +227,41 @@ impl Hand<'_> {
         mover.finish();
         let ledger = lock(&self.work.state.ledger);
         (ledger.pairs.clone(), ledger.replaced.clone())
+    }
+
+    /// Makes the folders that are not there yet, and gives all of them the rights they had, now that
+    /// everything is in them: they may be to read only. Gives back those that are there.
+    fn part(&self, folders: &[Emptied], mut parting: Parting) -> Vec<Emptied> {
+        let mut outer_first = folders.to_vec();
+        outer_first.sort_by_key(|(path, _)| path.components().count());
+        outer_first.retain(|(path, _)| {
+            let made = match parting.make(path) {
+                Ok(()) if !is_folder(path) => Err(io::ErrorKind::AlreadyExists.into()),
+                made => made,
+            };
+            made.inspect_err(|error| self.work.state.problem(path, error))
+                .is_ok()
+        });
+        let made: HashSet<&PathBuf> = parting.made.iter().collect();
+        let rights = |(path, was): &Emptied| {
+            let was = was.filter(|_| made.contains(path))?;
+            let now = About::at(path).ok()?.rights?;
+            Some((path.clone(), was, numbers(now)))
+        };
+        let rights: Vec<Permitted> = outer_first.iter().filter_map(rights).collect();
+        permissions::turn(&rights, false, self.work.state);
+        lock(&self.work.state.ledger).folders = parting.made;
+        outer_first
+    }
+
+    /// Takes the folders away again that nothing is left in, and gives those back.
+    fn merge(&self, folders: &[Emptied]) -> Vec<Emptied> {
+        let mut inner_first = folders.to_vec();
+        inner_first.sort_by_key(|(path, _)| Reverse(path.components().count()));
+        inner_first.retain(|(path, _)| std::fs::remove_dir(path).is_ok());
+        let gone = inner_first.iter().map(|(path, _)| path.clone());
+        lock(&self.work.state.ledger).gone.extend(gone);
+        inner_first
     }
 
     fn trash(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -273,6 +348,28 @@ impl Hand<'_> {
             .touched
             .extend(done.iter().map(|(path, ..)| path.clone()));
         done
+    }
+}
+
+/// Folders that became one with others, on the way to be two again.
+#[derive(Default)]
+struct Parting {
+    folders: HashSet<PathBuf>,
+    /// Those made by now, and folders above them, each before what is in it.
+    made: Vec<PathBuf>,
+}
+
+impl Parting {
+    /// Sees to it that there is a folder at `path`.
+    fn make(&mut self, path: &Path) -> io::Result<()> {
+        make_folders(path, &mut self.made, |at| {
+            if self.folders.contains(at) {
+                // Open to us alone, until it has the rights it had.
+                new_private_folder(at)
+            } else {
+                std::fs::create_dir(at)
+            }
+        })
     }
 }
 

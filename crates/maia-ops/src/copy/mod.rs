@@ -30,9 +30,11 @@ use crate::archive::free;
 use crate::crew::{More, share};
 use crate::job::outcome::{Note, worded};
 use crate::job::state::State;
+use crate::permissions::numbers;
 use crate::place::{Place, part_name};
 use crate::remove;
 use crate::sys::copying::{self, Ways};
+use crate::undo::Emptied;
 
 /// Files handed to a thread at a time: enough that taking them costs nothing beside copying.
 const BATCH: usize = 16;
@@ -107,6 +109,8 @@ pub(crate) struct Copied {
     pub(crate) made: Vec<(PathBuf, PathBuf)>,
     /// What still has to replace something, in a merge.
     pub(crate) parts: Vec<Part>,
+    /// The folders of a move that became one with a folder that was there.
+    pub(crate) merged: Vec<Emptied>,
     /// Something could not be copied and was left out, and said so. The rest is there.
     pub(crate) partial: bool,
     /// The disks it was written to. A folder that is merged into can have others mounted in it.
@@ -149,6 +153,7 @@ struct Item {
     partial: AtomicBool,
     made: Mutex<Vec<(PathBuf, PathBuf)>>,
     parts: Mutex<Vec<Part>>,
+    merged: Mutex<Vec<Emptied>>,
     written: Mutex<Vec<Written>>,
     reached: Mutex<Vec<Reached>>,
     /// The folder it is copied into, so that it is known again.
@@ -484,6 +489,9 @@ impl<'a> Copier<'a> {
         if item.top.get().is_none() {
             let _ = item.top.set(target.folder().id()?);
         }
+        if merging && self.purpose == Purpose::Move {
+            lock(&item.merged).push((from.full(), about.rights.map(numbers)));
+        }
         let settles = if merging {
             self.reach(&target, false, item)
         } else if lock(&item.reached).is_empty() {
@@ -666,6 +674,7 @@ fn end(item: Item, piece: &Piece) -> Result<Copied, Failure> {
         return Ok(Copied {
             made,
             parts,
+            merged: item.merged.into_inner().unwrap_or_default(),
             partial: item.partial.into_inner(),
             reached: item.reached.into_inner().unwrap_or_default(),
         });

@@ -380,6 +380,31 @@ fn what_is_restored_goes_back_to_the_trash_with_undo() {
 }
 
 #[test]
+fn a_folder_made_for_what_is_restored_is_not_in_the_way_of_the_real_one() {
+    let f = Fixture::new("made-for-it");
+    f.write("box/a", "a");
+    f.write("box/b", "b");
+    let before = f.tree();
+    let mut stack = Stack::default();
+    f.done(Task::Trash(vec![f.path("box/a")]), &mut stack);
+    f.done(Task::Trash(vec![f.path("box")]), &mut stack);
+    let is_a = |item: &Item| item.original.ends_with("a");
+    let a = f.trash.list().into_iter().filter(is_a).collect();
+    f.done(Task::Restore(a), &mut stack);
+    for _ in 0..3 {
+        assert_eq!(f.tree(), ["box/", "box/a: a"]);
+        assert!(f.undo(&mut stack).is_ok());
+        assert_eq!(f.tree(), [""; 0]);
+        assert!(f.redo(&mut stack).is_ok());
+    }
+    for _ in 0..3 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
 fn trashed_deleted_and_restored() {
     let f = Fixture::new("away");
     for name in ["a", "b", "c"] {

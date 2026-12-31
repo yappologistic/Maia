@@ -16,6 +16,7 @@ use crate::landing;
 use crate::permissions;
 use crate::place::{Place, valid};
 use crate::remove;
+use crate::transfer::{make_folders, take_empty};
 use crate::trash::{AT_ONCE, Item, Throwing};
 
 /// Goes through `things` with `one`, says what fails, and gives back the paths of the rest.
@@ -127,13 +128,23 @@ pub(crate) fn throw_away(
 
 /// Puts `items` back from the trash, `over` what has their place by now or else beside it.
 pub(super) fn restore(work: &Work<'_>, items: &[Item], over: bool) {
-    let back = |item: &Item| restore_one(work, item, over);
+    let mut made = Vec::new();
+    let back = |item: &Item| {
+        if let Some(folder) = item.original.parent() {
+            make_folders(folder, &mut made, |at| fs::create_dir(at))?;
+        }
+        restore_one(work, item, over)
+    };
     // A folder before what left it earlier, which would otherwise make one in its place.
     let mut outer_first = items.to_vec();
     outer_first.sort_by_key(|item| item.original.components().count());
     let done = each_of(work, &outer_first, |item| &item.original, back);
     work.trash.tell();
+    // Those that nothing came back into after all.
+    let empty = take_empty(&made);
+    made.retain(|folder| !empty.contains(folder));
     let mut ledger = lock(&work.state.ledger);
+    ledger.folders = made;
     // The trash shows them no more.
     ledger.gone = items
         .iter()

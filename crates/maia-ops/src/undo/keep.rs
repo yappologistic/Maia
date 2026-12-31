@@ -394,7 +394,13 @@ fn alive(kind: &Kind, undo: bool, trash: &Index) -> bool {
             let mut now = pairs.iter().map(|(from, to)| if undo { to } else { from });
             now.any(here)
         }
-        Kind::Created(paths) | Kind::Copied(paths, _) => made(paths, undo),
+        Kind::Merged(pairs, _, folders) => {
+            let mut now = pairs.iter().map(|(from, to)| if undo { to } else { from });
+            now.any(here) || folders.iter().any(|(path, _)| here(path) != undo)
+        }
+        Kind::Created(paths) | Kind::Copied(paths, _) | Kind::Restored(paths, ..) => {
+            made(paths, undo)
+        }
         Kind::Synced(paths, _, removed) => made(paths, undo) || made(removed, !undo),
         Kind::Trashed(paths) => made(paths, !undo),
         Kind::Replaced(paths) => paths.iter().any(|path| here(path) && trash.has(path)),

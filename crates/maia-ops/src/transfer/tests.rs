@@ -323,7 +323,12 @@ fn a_merge_replaces_only_after_everything_is_copied() {
     let outcome = f.done(Task::Move(transfer), &mut stack);
     assert_eq!(tree(&into), expected);
     assert!(!f.path("from/dst").exists());
-    assert!(matches!(kind(&outcome), Kind::MovedOver(..)));
+    let Kind::Merged(_, replaced, emptied) = kind(&outcome) else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(replaced.len(), 3);
+    let emptied: Vec<_> = emptied.iter().map(|(path, _)| path).collect();
+    assert!(emptied.contains(&&f.path("from/dst")), "{emptied:?}");
     assert!(f.undo(&mut stack).is_ok());
     assert_eq!(f.tree(), before);
 }

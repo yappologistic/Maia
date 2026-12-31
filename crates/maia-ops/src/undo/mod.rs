@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::permissions::Permitted;
+use crate::permissions::{Permitted, Rights};
 
 pub(crate) use apply::run;
 pub use history::{Row, rows, steps_to};
@@ -32,6 +32,22 @@ fn less<T: Clone + Eq + Hash>(all: &[T], done: &[T]) -> Vec<T> {
     rest.cloned().collect()
 }
 
+/// What is left of a move and of what it replaced.
+fn less_moved(
+    (all, over): (&Pairs, &[PathBuf]),
+    (done, replaced): (&Pairs, &[PathBuf]),
+    again: bool,
+) -> (Pairs, Vec<PathBuf>) {
+    let pairs = less(all, done);
+    let mut over = less(over, replaced);
+    if again {
+        // What did not have to be replaced this time is done.
+        let to: HashSet<&PathBuf> = pairs.iter().map(|(_, to)| to).collect();
+        over.retain(|path| to.contains(path));
+    }
+    (pairs, over)
+}
+
 /// A change that can be taken back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
@@ -43,6 +59,9 @@ pub struct Change {
 
 /// Things that went from one path to another.
 pub type Pairs = Vec<(PathBuf, PathBuf)>;
+
+/// A folder that went once all in it had moved to another, and what could be done with it.
+pub type Emptied = (PathBuf, Option<Rights>);
 
 /// What a change did, with the paths Undo needs. This is what the file has: its shape is fixed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +83,11 @@ pub enum Kind {
     Copied(Vec<PathBuf>, Vec<PathBuf>),
     /// A move, and those of its new paths where something was replaced, which is in the trash.
     MovedOver(Pairs, Vec<PathBuf>),
+    /// The same where folders became one, and those that had nothing left in them.
+    Merged(Pairs, Vec<PathBuf>, Vec<Emptied>),
+    /// Back from the trash, those among them that replaced something, and the folders that had to be
+    /// made for them, outermost first.
+    Restored(Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>),
     /// A sync: copies made, those among them that replaced something, and what went to the trash
     /// because the other side does not have it.
     Synced(Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>),
@@ -80,10 +104,14 @@ impl Kind {
             Self::Rename(pairs) | Self::Move(pairs) | Self::Sorted(pairs, _) => pairs.len(),
             // Those may be all that is left of it.
             Self::MovedOver(pairs, replaced) => pairs.len().max(replaced.len()),
+            Self::Merged(pairs, replaced, folders) => {
+                pairs.len().max(replaced.len()).max(folders.len())
+            }
             Self::Created(paths)
             | Self::Trashed(paths)
             | Self::Replaced(paths)
-            | Self::Copied(paths, _) => paths.len(),
+            | Self::Copied(paths, _)
+            | Self::Restored(paths, ..) => paths.len(),
             Self::Synced(made, _, removed) => made.len() + removed.len(),
             Self::Tagged(files) => files.len(),
             Self::Permitted(files) => files.len(),
@@ -97,7 +125,9 @@ impl Kind {
             Self::Sorted(pairs, more) | Self::MovedOver(pairs, more) => {
                 2 * pairs.len() + more.len()
             }
+            Self::Merged(pairs, over, folders) => 2 * pairs.len() + over.len() + folders.len(),
             Self::Copied(made, replaced) => made.len() + replaced.len(),
+            Self::Restored(one, two, three) => one.len() + two.len() + three.len(),
             Self::Synced(made, replaced, removed) => made.len() + replaced.len() + removed.len(),
             other => other.count(),
         }
@@ -129,17 +159,26 @@ impl Kind {
                 Self::Copied(less(all, done), less(over, swapped))
             }
             (Self::MovedOver(all, over), Self::MovedOver(done, replaced)) => {
-                let pairs = less(all, done);
-                let mut over = less(over, replaced);
-                if again {
-                    // What did not have to be replaced this time is done.
-                    let to: HashSet<&PathBuf> = pairs.iter().map(|(_, to)| to).collect();
-                    over.retain(|path| to.contains(path));
-                }
+                let (pairs, over) = less_moved((all, over), (done, replaced), again);
                 Self::MovedOver(pairs, over)
+            }
+            (Self::Merged(all, over, folders), Self::Merged(done, replaced, there)) => {
+                let (pairs, over) = less_moved((all, over), (done, replaced), again);
+                if pairs.is_empty() && over.is_empty() {
+                    // A folder that something else is in stays, as with those above.
+                    return None;
+                }
+                Self::Merged(pairs, over, less(folders, there))
             }
             (Self::Synced(all, over, gone), Self::Synced(done, swapped, back)) => {
                 Self::Synced(less(all, done), less(over, swapped), less(gone, back))
+            }
+            (Self::Restored(all, over, folders), Self::Restored(done, swapped, made)) => {
+                let back = less(all, done);
+                if back.is_empty() {
+                    return None;
+                }
+                Self::Restored(back, less(over, swapped), less(folders, made))
             }
             // Never another kind.
             _ => return None,

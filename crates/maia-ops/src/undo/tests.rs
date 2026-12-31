@@ -8,7 +8,7 @@ use maia_fs::tags;
 use super::keep::Keeper;
 use super::stack::MOST;
 use super::*;
-use crate::fixture::{Fixture, read, tree, until, write};
+use crate::fixture::{Fixture, has_mode, read, set_mode, tree, until, write};
 use crate::job::Task;
 use crate::job::clash::Conflict;
 use crate::transfer::Transfer;
@@ -716,5 +716,36 @@ fn what_was_put_back_and_went_again_is_found_by_the_change_before() {
         assert_eq!(f.tree(), [""; 0]);
         f.redo(&mut stack);
         assert_eq!(f.read("a.txt"), "first");
+    }
+}
+
+#[test]
+fn folders_that_became_one_come_back_empty_ones_too_and_as_private_as_they_were() {
+    let f = Fixture::new("merged");
+    let mut places = vec![f.folder("to")];
+    places.extend(f.other_disk().map(|far| far.join("to")));
+    for to in places {
+        fs::create_dir_all(to.join("box/empty")).unwrap();
+        f.write("box/keys/a.txt", "a");
+        write(&to.join("box/keys/b.txt"), "b");
+        f.folder("box/empty");
+        set_mode(&f.path("box/keys"), 0o700);
+        let states = |f: &Fixture| (f.tree(), tree(&to));
+        let before = states(&f);
+        let mut merged = Transfer::new(vec![f.path("box")], &to);
+        merged.otherwise = Conflict::Merge;
+        let mut stack = Stack::default();
+        f.done(Task::Move(merged), &mut stack);
+        let after = states(&f);
+        assert!(!f.path("box").exists());
+        for _ in 0..2 {
+            let outcome = f.undo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(states(&f), before);
+            assert!(has_mode(&f.path("box/keys"), 0o700));
+            let outcome = f.redo(&mut stack);
+            assert!(outcome.is_ok(), "{:?}", outcome.problems);
+            assert_eq!(states(&f), after);
+        }
     }
 }

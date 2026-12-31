@@ -271,9 +271,10 @@ impl Task {
             }
             Self::ChangeArchive { archive, .. } => disks_of([archive.as_path()]),
             Self::Undo(undoing) => match &undoing.change.kind {
-                Kind::Move(pairs) | Kind::MovedOver(pairs, _) | Kind::Sorted(pairs, _) => {
-                    far(pairs, !undoing.again)
-                }
+                Kind::Move(pairs)
+                | Kind::MovedOver(pairs, _)
+                | Kind::Merged(pairs, ..)
+                | Kind::Sorted(pairs, _) => far(pairs, !undoing.again),
                 _ => Vec::new(),
             },
             _ => Vec::new(),
@@ -404,7 +405,8 @@ impl Task {
             }
             changed.came(to);
         }
-        for path in &ledger.gone {
+        let emptied = ledger.emptied.iter().map(|(path, _)| path);
+        for path in ledger.gone.iter().chain(emptied) {
             changed.went(path);
         }
         let came = ledger.restored.iter().chain(&ledger.left_both);
@@ -455,6 +457,9 @@ impl Task {
         Some(match self {
             Self::Copy(_) | Self::PutBack { .. } if over => Kind::Copied(made(), replaced()),
             Self::Picture(edit) if edit.is_in_place() => Kind::Replaced(replaced()),
+            Self::Restore(_) | Self::RestoreOver(_) if !ledger.folders.is_empty() => {
+                Kind::Restored(ledger.restored.clone(), replaced(), ledger.folders.clone())
+            }
             Self::Restore(_) => Kind::Created(ledger.restored.clone()),
             Self::RestoreOver(_) => Kind::Copied(ledger.restored.clone(), replaced()),
             Self::Copy(_)
@@ -468,6 +473,9 @@ impl Task {
             | Self::Picture(_)
             | Self::Convert(_) => Kind::Created(made()),
             Self::ChangeArchive { .. } | Self::MusicTags { .. } => Kind::Replaced(replaced()),
+            Self::Move(_) if !ledger.emptied.is_empty() => {
+                Kind::Merged(pairs(), replaced(), ledger.emptied.clone())
+            }
             Self::Move(_) if over => Kind::MovedOver(pairs(), replaced()),
             Self::Move(_) => Kind::Move(pairs()),
             Self::Rename(_) => Kind::Rename(pairs()),
