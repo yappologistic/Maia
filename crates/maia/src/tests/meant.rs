@@ -250,6 +250,8 @@ fn what_is_pressed_is_what_opens() {
                 stage.window.pointer_up(x, y);
             }
             stage.window.button_down(x, y, button);
+            // The window hears of the press with its next frame.
+            stage.window.frame(super::FRAME);
             renumber(&mut stage, "dir07");
             stage.window.button_up(x, y, button);
             stage.rest();

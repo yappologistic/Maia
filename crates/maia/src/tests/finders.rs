@@ -338,6 +338,7 @@ fn a_short_name_is_not_cut_for_a_long_path_behind_it() {
         let found = named.find(|(text, _)| text.contains(words));
         found.map(|(_, el)| el.text_cut).unwrap()
     };
-    assert!(cut("name/a folder"), "there is no room for all of it");
+    let behind = format!("name{}a folder", std::path::MAIN_SEPARATOR);
+    assert!(cut(&behind), "there is no room for all of it");
     assert!(!cut("keeper.rs"));
 }
