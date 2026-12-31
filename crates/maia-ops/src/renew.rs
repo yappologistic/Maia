@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use maia_base::files::{Attributes, copy_attributes, may_write, open_plain};
 use maia_base::folder::About;
+use maia_base::paths;
 use serde::{Deserialize, Serialize};
 
 use crate::job::state::State;
@@ -74,7 +75,8 @@ pub(crate) struct Renewal {
 impl Renewal {
     /// What a link leads to is changed, and the link stays one.
     pub(crate) fn of(path: &Path) -> io::Result<Self> {
-        let real = path.canonicalize()?;
+        // One that would lead to another file is refused: that one would be written over.
+        let real = paths::whole(path)?.canonicalize()?;
         check(&real)?;
         let old = open_plain(&real).ok_or_else(|| io::Error::other("it can't be read"))?;
         Ok(Self {
@@ -161,4 +163,29 @@ fn check(path: &Path) -> io::Result<()> {
         return Err(refused("is read-only"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::Fixture;
+
+    /// Windows leaves the dot out of such a path, and what is beside it would be written over.
+    #[test]
+    fn what_is_renewed_is_never_the_one_beside_it() {
+        let f = Fixture::new("renew-dot");
+        let beside = f.write("Smith et al/a.jpg", "other");
+        let whole = f.root().canonicalize().unwrap().join("Smith et al.");
+        // Windows can be had to make it, and other systems do so anyway.
+        if fs::create_dir(&whole).is_err() {
+            return;
+        }
+        fs::write(whole.join("a.jpg"), "this").unwrap();
+        let asked = f.root().join("Smith et al.").join("a.jpg");
+        if let Ok(found) = Renewal::of(&asked) {
+            assert_eq!(fs::read(found.path()).unwrap(), b"this");
+        }
+        assert!(Renewal::of(&beside).is_ok());
+        fs::remove_dir_all(whole).unwrap();
+    }
 }

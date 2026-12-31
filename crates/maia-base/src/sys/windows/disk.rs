@@ -94,7 +94,8 @@ fn rename(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> io::Result<()> {
 
 /// Gives the file at `from` the name `to`, over what has it.
 pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
-    until_free(is_held, || std::fs::rename(from, to))
+    let (from, to) = (wide::whole(from)?, wide::whole(to)?);
+    until_free(is_held, || std::fs::rename(&from, &to))
 }
 
 /// Does it again for as long as it fails because somebody has the file or folder.
@@ -148,6 +149,11 @@ pub(crate) fn whole(path: &Path) -> io::Result<PathBuf> {
     })
 }
 
+/// `path` for the calls of the standard library, which find what has this very name by it.
+pub(crate) fn itself(path: &Path) -> io::Result<PathBuf> {
+    wide::whole(path)
+}
+
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
     let real = wide::whole(path)?.canonicalize()?;
     Ok(wide::plain(&real))
@@ -156,7 +162,8 @@ pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
 /// The system has a call for exactly this. It moves over all that is not the content: rights,
 /// attributes, streams and the time the file was made.
 pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
-    if std::fs::symlink_metadata(aside).is_ok() {
+    let is_there = |path: &Path| Ok::<_, io::Error>(wide::whole(path)?.symlink_metadata().is_ok());
+    if is_there(aside)? {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     let (new_name, old_name, aside_name) = (wide::path(new)?, wide::path(old)?, wide::path(aside)?);
@@ -175,7 +182,7 @@ pub(crate) fn take_place(new: &Path, old: &Path, aside: &Path) -> io::Result<()>
     let Err(error) = replaced else { return Ok(()) };
     let error = wide::error(&error);
     // It may stop half way, with the old one at its other name.
-    if std::fs::symlink_metadata(old).is_err() && std::fs::symlink_metadata(aside).is_ok() {
+    if !is_there(old)? && is_there(aside)? {
         rename_new(aside, old)?;
     }
     Err(error)
@@ -267,6 +274,9 @@ fn is_device(name: &str) -> bool {
 
 /// Whether this person may write to the file at `path`, or make files in the folder there.
 pub(crate) fn may_write(path: &Path) -> bool {
+    let Ok(path) = wide::whole(path) else {
+        return false;
+    };
     // Asked by opening it for that, which changes nothing. No other question tells: who may do
     // what depends on more than the file.
     let mut options = OpenOptions::new();
@@ -453,6 +463,33 @@ mod tests {
         assert_eq!(ends(&dotted).unwrap(), "a.");
         assert_eq!(ends(&folder.join("a")).unwrap(), "a");
         std::fs::remove_dir_all(wide::whole(&folder).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_file_or_folder_with_a_dot_at_its_end_is_itself_in_every_call() {
+        let top = maia_testkit::TempFolder::new();
+        let folder = top.path().join("Smith et al.");
+        let whole = |path: &Path| wide::whole(path).unwrap();
+        std::fs::create_dir(whole(&folder)).unwrap();
+        for at in [top.path(), &folder] {
+            let (new, old, aside) = (at.join("new"), at.join("old."), at.join("aside "));
+            let write = |path: &Path, text: &str| std::fs::write(whole(path), text).unwrap();
+            let read = |path: &Path| std::fs::read_to_string(whole(path)).unwrap();
+            write(&new, "new");
+            write(&old, "old");
+            assert!(may_write(at) && may_write(&old));
+            rename_over(&new, &old).unwrap();
+            assert_eq!(read(&old), "new");
+            write(&new, "newer");
+            write(&aside, "mine");
+            let taken = take_place(&new, &old, &aside).unwrap_err();
+            assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!((read(&old), read(&aside)), ("new".into(), "mine".into()));
+            let id = crate::folder::About::at(&old).unwrap().id;
+            let file = File::open(whole(&old)).unwrap();
+            assert_eq!(crate::folder::About::of(&file).unwrap().id, id);
+        }
+        assert!(watch::Watcher::new().unwrap().add(&folder).is_ok());
     }
 
     #[test]
