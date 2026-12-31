@@ -666,6 +666,7 @@ impl App {
         changed |= self.poll_dialog(tx);
         changed |= self.poll_early(tx);
         changed |= self.poll_held(tx);
+        changed |= self.poll_daily(tx);
         changed |= self.notices.poll(tx);
         changed |= self.poll_hints(tx);
         changed |= self.poll_pressed(clock, tx);

@@ -64,7 +64,7 @@ pub fn about<'a>(app: &'a App, opt: &'a Opt) -> (Cow<'a, str>, bool) {
 
 fn update(app: &App) -> (Cow<'static, str>, bool) {
     let words = match app.setup.update() {
-        State::Idle => format!("This is Maia {VERSION}. GitHub is asked only when you press this."),
+        State::Idle => format!("This is Maia {VERSION}."),
         State::Checking => "Asking GitHub for the latest version.".into(),
         State::Latest => format!("Maia {VERSION} is the latest."),
         State::Available(release) => {

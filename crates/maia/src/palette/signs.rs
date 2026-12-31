@@ -119,7 +119,7 @@ pub fn sign(command: Command) -> &'static Icon {
         C::InvertSelection => &icons::SHUFFLE,
         C::Palette => &icons::COMMAND,
         C::Options => &icons::SETTINGS,
-        C::CheckUpdates | C::Install => &icons::DOWNLOAD,
+        C::CheckUpdates | C::UpdateMaia | C::Install => &icons::DOWNLOAD,
         C::ChooseTheme => &icons::PALETTE,
         C::MainMenu | C::ContextMenu => &icons::ELLIPSIS,
         C::QuickMenu => &icons::ZAP,

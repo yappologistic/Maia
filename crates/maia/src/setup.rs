@@ -1,6 +1,8 @@
 //! Maia on this computer: installing it, having it open folders and answer for files, its updates
 //! and the file its settings are in.
 
+mod daily;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -41,6 +43,7 @@ pub struct Setup {
     /// Whether something is being read or changed.
     busy: bool,
     pub(crate) updater: Option<Updater>,
+    daily: daily::Daily,
     /// Maia's own sign, once it was read for something that shows it.
     pub mark: Option<Pixels>,
 }
@@ -246,6 +249,7 @@ impl App {
                 }
                 self.show_options(Part::System, tx);
             }
+            Command::UpdateMaia => self.update_maia(tx),
             Command::OpenConfig => {
                 let (file, settings) = (self.settings_file(), self.settings.clone());
                 let folder = self.engines.around.config.clone();

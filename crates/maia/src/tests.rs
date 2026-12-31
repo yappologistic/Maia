@@ -52,6 +52,7 @@ mod smooth;
 mod start;
 mod terminal;
 mod text;
+mod updates;
 mod viewer;
 mod views;
 mod waits;

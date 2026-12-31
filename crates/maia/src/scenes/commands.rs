@@ -311,6 +311,10 @@ pub(super) const ALL: &[Scene] = &[
         app.soon(|app, tx| app.run(Command::SavedView, tx));
     }),
     ("cmd-notices", notices),
+    ("cmd-notice-update", |app| {
+        app.notices
+            .offer_uncalled("Maia 9.9.9 is out", "Update", Command::UpdateMaia);
+    }),
     ("cmd-notices-dark", |app| {
         app.desktop_is(true);
         notices(app);
