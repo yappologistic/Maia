@@ -102,11 +102,13 @@ fn says_move(note: &[u8]) -> bool {
 
 /// The files among addresses; lines that begin with a # are remarks.
 fn files<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<PathBuf> {
+    named(lines).filter_map(uri::to_path).collect()
+}
+
+fn named<'a>(lines: impl Iterator<Item = &'a str>) -> impl Iterator<Item = &'a str> {
     lines
         .map(str::trim)
-        .filter(|line| !line.starts_with('#'))
-        .filter_map(uri::to_path)
-        .collect()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
 }
 
 /// Reads the clipboard and gives `found` what is there.
@@ -156,12 +158,15 @@ fn cut_or_copied(
     list: Vec<u8>,
     found: Found,
 ) {
+    // Of a cut that can only be pasted in part, as one from a share of Windows, the rest would stay
+    // behind without a word. A copy leaves everything where it is, and still cut.
+    let is_all = named(String::from_utf8_lossy(&list).lines()).count() == paths.len();
     let give = move |app: &mut App, cut, tx: &mut Tx| {
         let theirs = cut;
         found(app, Files::Some { paths, cut, theirs }, tx);
     };
     tx.read_clipboard_format(note, move |app: &mut App, said: Option<Vec<u8>>, tx| {
-        if !said.is_some_and(|said| says_move(&said)) {
+        if !is_all || !said.is_some_and(|said| says_move(&said)) {
             return give(app, false, tx);
         }
         // Something else may have come onto the clipboard since the list was read, and then it is

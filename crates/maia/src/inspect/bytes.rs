@@ -248,8 +248,11 @@ impl Bytes {
         }
         if let Some((places, length)) = found {
             let current = self.hunt.as_ref().and_then(Hunt::line);
+            let mut inks = [None; 2];
             for &at in places {
-                mark(at..at + length, c.under_found(current == Some(at)));
+                let is = current == Some(at);
+                let ink = *inks[usize::from(is)].get_or_insert_with(|| c.under_found(is));
+                mark(at..at + length, ink);
             }
         }
         let [numbers, texts] = marks;

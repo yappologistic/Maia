@@ -111,15 +111,28 @@ impl Text {
         };
         if let Some(finder) = hunt.finder() {
             let found = piece.places(finder.within(piece.bytes()));
-            return found.map(|(part, is)| tint(c, part, is)).collect();
+            let mut inks = [None; 2];
+            return found
+                .map(|(part, is)| {
+                    let ink = *inks[usize::from(is)].get_or_insert_with(|| c.under_found(is));
+                    tint(c, part, is, ink)
+                })
+                .collect();
         }
         let Some(needle) = Needle::typed(hunt.query()) else {
             return Vec::new();
         };
         let is_current = hunt.line() == Some(piece.line as u64);
-        let found = needle.find_all(piece.shown.as_bytes()).take(MOST_HITS);
+        let mut found = needle
+            .find_all(piece.shown.as_bytes())
+            .take(MOST_HITS)
+            .peekable();
+        if found.peek().is_none() {
+            return Vec::new();
+        }
+        let ink = c.under_found(is_current);
         found
-            .map(|at| tint(c, at..at + needle.len(), is_current))
+            .map(|at| tint(c, at..at + needle.len(), is_current, ink))
             .collect()
     }
 }
@@ -164,9 +177,10 @@ fn said(c: &Colors, piece: &Piece<'_>) -> Paint {
     paint
 }
 
-fn tint(c: &Colors, part: Range<usize>, is_current: bool) -> TextHighlight {
-    let color = c.under_found(is_current);
-    let mut hit = TextHighlight::new(part, color);
+/// `part` with `under`, the colour under what was found, which takes too long to be asked for with
+/// each of hundreds in a line.
+fn tint(c: &Colors, part: Range<usize>, is_current: bool, under: Color) -> TextHighlight {
+    let mut hit = TextHighlight::new(part, under);
     hit.pad = 0.0;
     hit.radius = 2.0;
     hit.vpad = 0.0;

@@ -1,6 +1,10 @@
 //! What is done is done to what the person saw and chose, not to what took its place.
 
+use std::path::PathBuf;
+
 use maia_config::Command;
+use maia_config::settings::MiddleClick;
+use rune::PointerButton;
 
 use super::Stage;
 use crate::git::demo;
@@ -223,4 +227,39 @@ fn a_file_that_is_held_is_the_one_that_is_carried() {
     stage.window.pointer_up(from.0 + 40.0, from.1);
     stage.rest();
     assert_eq!(stage.chosen(), ["file07.txt"]);
+}
+
+/// Also when the folder is read again while the button is down.
+#[test]
+fn what_is_pressed_is_what_opens() {
+    let folders: Vec<String> = (0..30).map(|n| format!("dir{n:02}/in{n:02}.txt")).collect();
+    let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
+    for view in [
+        Command::ViewDetails,
+        Command::ViewTree,
+        Command::ViewColumns,
+    ] {
+        for button in [PointerButton::Primary, PointerButton::Middle] {
+            let mut stage = Stage::new(&folders);
+            stage.app().settings.middle_click = MiddleClick::OpenInNewTab;
+            stage.run(view);
+            let (x, y) = grip(&stage, "dir07");
+            stage.window.pointer_move(x, y);
+            if button == PointerButton::Primary {
+                stage.window.pointer_down(x, y);
+                stage.window.pointer_up(x, y);
+            }
+            stage.window.button_down(x, y, button);
+            renumber(&mut stage, "dir07");
+            stage.window.button_up(x, y, button);
+            stage.rest();
+            let is_new = button == PointerButton::Middle;
+            let app = stage.app();
+            let tabs = app.panels.now().tabs();
+            let shown: Vec<PathBuf> = tabs.iter().map(|tab| tab.path.clone()).collect();
+            let meant = stage.path("dir07");
+            assert!(shown.contains(&meant), "{view:?} {button:?}: {shown:?}");
+            assert_eq!(shown.len(), 1 + usize::from(is_new), "{view:?} {button:?}");
+        }
+    }
 }

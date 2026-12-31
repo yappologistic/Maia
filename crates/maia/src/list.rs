@@ -501,8 +501,8 @@ pub fn handled(panel: Id, id: u32, el: El, drags: bool) -> El {
         })
         .on_press(move |app: &mut App, tx: &mut Tx| app.item_pressed(panel, id, tx))
         .on_double_press(move |app: &mut App, tx: &mut Tx| app.item_opened(panel, id, tx))
-        .on_middle_press(move |app: &mut App, tx: &mut Tx| app.item_middle(panel, id, tx))
         .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| app.item_menu(panel, id, tx));
+    let el = crate::pointer::opens_aside(el, panel, id);
     if drags {
         crate::files::carries(el, panel, id)
     } else {
