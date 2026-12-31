@@ -187,7 +187,7 @@ fn may_be_pale(el: &ElementInfo, colors: &Colors) -> bool {
 
 /// Words that have too little contrast to what is behind them.
 fn hard_to_read(_: &str, stage: &mut Stage) -> Vec<Fault> {
-    let colors = stage.app().look.colors.clone();
+    let colors = stage.app().look.colors;
     let all = stage.window.elements();
     let words = all.iter().filter(|el| {
         let has_words = el.text.as_ref().is_some_and(|text| !text.trim().is_empty());
