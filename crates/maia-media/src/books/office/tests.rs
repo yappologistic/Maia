@@ -437,18 +437,22 @@ fn a_table_in_a_cell_does_not_change_the_one_around_it() {
 fn what_takes_too_long_ends_and_says_so() {
     let text = "<w:p><w:t>word</w:t></w:p>".repeat(1000);
     let sheet = "<row>".to_owned() + &"<c><v>1</v></c>".repeat(1000);
-    let read = |path: &Path, _: usize| match path.to_str() {
-        Some("word/document.xml") => {
+    // Compared as paths, for Windows puts a sign of its own between the folders.
+    let read = |path: &Path, _: usize| {
+        let is = |name: &str| path == Path::new(name);
+        if is("word/document.xml") {
             // A slow drive takes nothing from the time.
             thread::sleep(Duration::from_millis(50));
             Ok(text.clone().into_bytes())
-        }
-        Some("xl/workbook.xml") => Ok(br#"<sheet name="a" r:id="a"/>"#.to_vec()),
-        Some("xl/_rels/workbook.xml.rels") => {
+        } else if is("xl/workbook.xml") {
+            Ok(br#"<sheet name="a" r:id="a"/>"#.to_vec())
+        } else if is("xl/_rels/workbook.xml.rels") {
             Ok(br#"<Relationship Id="a" Target="a.xml"/>"#.to_vec())
+        } else if is("xl/a.xml") {
+            Ok(sheet.clone().into_bytes())
+        } else {
+            Err("no".to_owned())
         }
-        Some("xl/a.xml") => Ok(sheet.clone().into_bytes()),
-        _ => Err("no".to_owned()),
     };
     let within = |extension, patience| {
         read_within(&read, extension, &Cancel::new(), patience)
