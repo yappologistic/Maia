@@ -1130,3 +1130,54 @@ fn a_folder_that_tidying_made_makes_way_for_a_file_of_another_spelling() {
         assert_eq!(told_without_case(&disk), after);
     }
 }
+
+#[test]
+fn what_went_into_a_folder_that_was_replaced_then_comes_out_of_it_again() {
+    let f = Fixture::new("into-the-replaced");
+    for name in ["box/A/note", "A/note", "A/keep", "other/A"] {
+        f.write(name, name);
+    }
+    let sources = vec![f.path("box/A"), f.path("other/A")];
+    let mut task = Transfer::new(sources, f.root());
+    task.otherwise = Conflict::Replace;
+    task.decided.insert(f.path("box/A"), Conflict::Merge);
+    let before = f.tree();
+    let mut stack = Stack::default();
+    assert!(f.done(Task::Move(task), &mut stack).is_ok());
+    let after = f.tree();
+    for _ in 0..2 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), before);
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), after);
+    }
+}
+
+/// The older one comes back with the name of the newer: the trash knows no other.
+#[test]
+fn a_folder_that_came_back_with_another_spelling_hides_nothing_from_the_changes_before() {
+    let Some((f, disk)) = without_case("came-back-alike") else {
+        return;
+    };
+    for name in ["Box/note", "Box/keep", "from/box/new"] {
+        write(&disk.join(name), name);
+    }
+    let before = told_without_case(&disk);
+    let mut stack = Stack::default();
+    f.done(Task::Trash(vec![disk.join("Box/note")]), &mut stack);
+    f.done(Task::Restore(f.trash.list()), &mut stack);
+    let mut over = Transfer::new(vec![disk.join("from/box")], disk.clone());
+    over.otherwise = Conflict::Replace;
+    f.done(Task::Move(over), &mut stack);
+    for _ in 0..3 {
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+    assert_eq!(told_without_case(&disk), before);
+    for _ in 0..3 {
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+}

@@ -86,6 +86,21 @@ impl Fixture {
         Self::with_disk(name, Disk::caseless)
     }
 
+    /// One that is on such a disk itself, with its `far` as ever.
+    pub(crate) fn on_caseless(name: &str) -> Option<Self> {
+        let (mut f, at) = Self::caseless(name)?;
+        let disks: Vec<PathBuf> = f.far.iter().chain([&at]).cloned().collect();
+        f.trash = Trash::at(&f.root.with_file_name("Trash"), &disks);
+        f.engine = Engine::new(f.trash.clone(), Tools::system(), Wake::none());
+        f.root = at;
+        Some(f)
+    }
+
+    /// Whether [`root`](Self::root) is that disk.
+    pub(crate) fn is_caseless(&self) -> bool {
+        self.disk.is_some()
+    }
+
     /// The same with a disk whose clock goes in steps.
     pub(crate) fn slow_clock(name: &str) -> Option<(Self, PathBuf)> {
         Self::with_disk(name, Disk::slow_clock)

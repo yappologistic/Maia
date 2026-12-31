@@ -86,6 +86,8 @@ struct World {
     /// The folders everything happens in.
     tops: Vec<PathBuf>,
     outside: PathBuf,
+    /// The made-up disk without case, where all is on one.
+    alike: Option<PathBuf>,
     made: u32,
     /// What some of the folders are open to.
     rights: &'static [u32],
@@ -108,6 +110,7 @@ impl World {
             f,
             tops,
             outside,
+            alike: None,
             made: 0,
             rights,
             stack: Stack::default(),
@@ -247,16 +250,14 @@ impl World {
                 // then says that it has no place.
                 let mut real = trash::real(&into.join("it"));
                 real.pop();
+                let told = |it: &Path| told_apart(it, self.alike.as_deref());
                 let is_far = |it: &Path| self.tops.get(1).is_some_and(|far| it.starts_with(far));
                 some.retain(|one| {
                     let replaced = |it: &PathBuf| {
                         let place = real.join(it.file_name().unwrap_or_default());
-                        let is_below = |it: &Path| told_apart(it).starts_with(told_apart(&place));
+                        let is_below = |it: &Path| told(it).starts_with(told(&place));
                         let is_late = is_far(it) != is_far(&real) || is_below(it);
-                        is_late
-                            && told_apart(&place) != told_apart(one)
-                            && it != one
-                            && is_below(one)
+                        is_late && told(&place) != told(one) && it != one && is_below(one)
                     };
                     !around.iter().any(replaced)
                 });
@@ -385,7 +386,10 @@ impl World {
         self.stack.record(outcome.record.clone().unwrap());
         self.check(&before);
         self.check_outside();
-        assert_eq!(difference(expected, &self.tree()), "");
+        assert_eq!(
+            difference(expected, &self.tree(), self.alike.as_deref()),
+            ""
+        );
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }
 }
@@ -475,20 +479,21 @@ fn names_for(paths: &[PathBuf], dice: &mut Dice) -> Vec<(PathBuf, OsString)> {
 }
 
 /// `path` as its disk tells it from others. Known limit: where a disk takes "B.txt" and "b.txt" for
-/// one, what "B.txt" replaced comes back with that name. The trash knows only that path of it.
-fn told_apart(path: &Path) -> PathBuf {
-    if cfg!(target_os = "linux") {
+/// one, what "B.txt" replaced comes back with that name. The trash knows only that path of it. On Linux
+/// only the made-up disk at `alike` is one.
+fn told_apart(path: &Path, alike: Option<&Path>) -> PathBuf {
+    if cfg!(target_os = "linux") && !alike.is_some_and(|disk| path.starts_with(disk)) {
         return path.to_path_buf();
     }
     folded_path(path)
 }
 
-fn difference(expected: &Tree, found: &Tree) -> String {
+fn difference(expected: &Tree, found: &Tree, alike: Option<&Path>) -> String {
     use std::fmt::Write;
 
     let by_name = |tree: &Tree| -> Tree {
         let things = tree.iter();
-        let things = things.map(|(path, thing)| (told_apart(path), thing.clone()));
+        let things = things.map(|(path, thing)| (told_apart(path, alike), thing.clone()));
         things.collect()
     };
     let (expected, found) = (&by_name(expected), &by_name(found));
@@ -510,11 +515,25 @@ fn difference(expected: &Tree, found: &Tree) -> String {
 /// what was there and Redo what was done, each time and all the way.
 #[test]
 fn everything_can_be_taken_back_and_done_again() {
-    cases(100, |dice| {
-        let f = Fixture::new("always");
+    goes_both_ways(100, || Some(Fixture::new("always")));
+}
+
+/// As most disks of macOS and Windows are.
+#[test]
+fn everything_can_be_taken_back_where_two_spellings_are_one_name() {
+    goes_both_ways(30, || Fixture::on_caseless("always-alike"));
+}
+
+/// Does things in each of the made-up trees, takes all of them back and does them again.
+fn goes_both_ways(count: u64, fixture: impl Fn() -> Option<Fixture>) {
+    cases(count, |dice| {
+        let Some(f) = fixture() else {
+            return;
+        };
         let far = f.far.clone().filter(|_| dice.once_in(2));
         // Not one to read only: no system lets its owner move that to another folder.
         let mut world = World::new(f, far, &[0o700, 0o770], dice);
+        world.alike = world.f.is_caseless().then(|| world.tops[0].clone());
         let mut trees = vec![world.tree()];
         // Most are short, as each step is done four times and looked at each time.
         let steps = if dice.once_in(8) { 6 } else { 2 };
@@ -529,7 +548,11 @@ fn everything_can_be_taken_back_and_done_again() {
             world.check_outside();
             let after = world.tree();
             let Some(record) = outcome.record else {
-                assert_eq!(difference(&before, &after), "", "but nothing to take back");
+                assert_eq!(
+                    difference(&before, &after, world.alike.as_deref()),
+                    "",
+                    "but nothing to take back"
+                );
                 continue;
             };
             assert!(matches!(record, Record::New(_)));
