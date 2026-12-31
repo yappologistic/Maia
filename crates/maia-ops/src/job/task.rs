@@ -426,7 +426,11 @@ impl Task {
         let change = self.kind(ledger).filter(|kind| kind.count() > 0);
         let change = change.map(|kind| Change {
             label: self.label().change(),
-            left: left(&kind, false),
+            left: if ledger.left.is_empty() {
+                left(&kind, false)
+            } else {
+                ledger.left.clone()
+            },
             kind,
         });
         let renewed = &ledger.renewed;

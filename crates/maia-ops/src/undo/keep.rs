@@ -305,7 +305,8 @@ fn encode(undo: &VecDeque<Entry>, redo: &VecDeque<Entry>, gone: Vec<u64>) -> Vec
         let mut lines = Vec::new();
         for entry in entries.iter().rev().take(MOST) {
             let (change, at) = (&entry.change, time::seconds(entry.at));
-            let Some(left) = room.checked_sub(change.kind.paths() + change.left.len()) else {
+            // Not how each was left as well: a change is not to be forgotten for that.
+            let Some(left) = room.checked_sub(change.kind.paths()) else {
                 break;
             };
             if at < oldest {

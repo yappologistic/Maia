@@ -20,7 +20,7 @@ use crate::job::{Along, Work, is_folder, throw_away};
 use crate::place::Place;
 use crate::trash::AT_ONCE;
 use copying::{Copying, Found};
-use decide::{Decided, Decider};
+use decide::{Decided, Decider, Replaced};
 pub(crate) use moving::Mover;
 
 /// Things to copy or move into a folder.
@@ -116,6 +116,7 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
     let mut mover = Mover::new(work);
     let mut along = Along::default();
     let mut before = HashSet::new();
+    let mut replaced = Replaced::default();
     for (index, source) in transfer.sources.iter().enumerate() {
         if work.state.stop() {
             break;
@@ -125,14 +126,24 @@ pub(crate) fn relocate(work: &Work<'_>, transfer: &Transfer) {
             work.state.item_done();
             continue;
         }
+        if let Err(error) = replaced.look(source) {
+            work.state.problem(source, &error);
+            work.state.item_done();
+            continue;
+        }
         let rest = transfer.sources.get(index + 1..).unwrap_or_default();
         match decider.decide(source, rest) {
             Decided::Cancelled => break,
             Decided::Skip | Decided::Same(..) => work.state.item_done(),
             Decided::Go(_, target) => {
                 let is_folder = is_folder(source);
-                if mover.go(source, &target) && is_folder {
-                    along.add(source);
+                if mover.go(source, &target) {
+                    if let Target::Over(place) = &target {
+                        replaced.add(place.path());
+                    }
+                    if is_folder {
+                        along.add(source);
+                    }
                 }
             }
         }

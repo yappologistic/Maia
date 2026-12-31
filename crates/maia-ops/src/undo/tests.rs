@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
 use maia_fs::tags;
+use maia_testkit::{Dice, cases};
 
 use super::keep::Keeper;
 use super::stack::MOST;
@@ -734,6 +735,7 @@ fn folders_that_became_one_come_back_empty_ones_too_and_as_private_as_they_were(
         write(&to.join("box/keys/b.txt"), "b");
         f.folder("box/empty");
         set_mode(&f.path("box/keys"), 0o700);
+        set_mode(&f.path("box/empty"), 0o755);
         let states = |f: &Fixture| (f.tree(), tree(&to));
         let before = states(&f);
         let mut merged = Transfer::new(vec![f.path("box")], &to);
@@ -747,6 +749,7 @@ fn folders_that_became_one_come_back_empty_ones_too_and_as_private_as_they_were(
             assert!(outcome.is_ok(), "{:?}", outcome.problems);
             assert_eq!(states(&f), before);
             assert!(has_mode(&f.path("box/keys"), 0o700));
+            assert!(has_mode(&f.path("box/empty"), 0o755));
             let outcome = f.redo(&mut stack);
             assert!(outcome.is_ok(), "{:?}", outcome.problems);
             assert_eq!(states(&f), after);
@@ -927,6 +930,30 @@ fn what_was_made_is_still_known_after_a_restart() {
     assert_eq!(f.read("into/a.txt"), "a day of work");
 }
 
+#[test]
+fn a_large_copy_and_what_was_before_it_outlast_a_restart() {
+    let f = Fixture::new("large-restart");
+    let mut stack = Stack::default();
+    let mut keeper = kept(&f, &mut stack);
+    stack.record(new("Older", Kind::Created(vec![f.write("older.txt", "a")])));
+    let made: Vec<PathBuf> = (0..60_000).map(|n| f.path(&format!("{n}.txt"))).collect();
+    let version = Version::of(&f.write("0.txt", "one of them")).unwrap();
+    let left = made.iter().map(|path| (path.clone(), version)).collect();
+    stack.record(Record::New(Change {
+        label: "Copy".into(),
+        kind: Kind::Copied(made, Vec::new()),
+        left,
+    }));
+    keeper.finish(&mut stack);
+
+    let mut stack = Stack::default();
+    let _keeper = kept(&f, &mut stack);
+    let labels: Vec<String> = rows(&stack).into_iter().map(|row| row.label).collect();
+    assert_eq!(labels, ["Copy", "Older"]);
+    // What they looked like is not forgotten either.
+    assert_eq!(stack.next_undo().unwrap().left.len(), 60_000);
+}
+
 /// Undo and Redo of it, each twice, and all is as it was each time.
 fn goes_both_ways(f: &Fixture, task: Task) {
     let before = f.tree();
@@ -1025,6 +1052,54 @@ fn what_took_the_place_of_its_folder_and_went_on_comes_back() {
         return;
     }
     goes_both_ways(&f, Task::Move(on));
+}
+
+/// Things that move out of a folder together with the one that takes its place.
+fn out_of_what_goes(f: &Fixture, sources: &[&str]) -> Task {
+    f.write("photos/photos/a.jpg", "a");
+    f.write("photos/photos/notes.txt", "of the new one");
+    f.write("photos/notes.txt", "notes");
+    f.write("photos/more/b.txt", "b");
+    f.write("photos/other.txt", "other");
+    f.write("else/c.txt", "c");
+    f.write("more/d.txt", "d");
+    let sources = sources.iter().map(|source| f.path(source)).collect();
+    let mut out = Transfer::new(sources, f.root());
+    out.otherwise = Conflict::Replace;
+    out.decided = [(f.path("photos/more"), Conflict::Merge)].into();
+    Task::Move(out)
+}
+
+#[test]
+fn what_left_a_folder_whose_place_was_taken_goes_back_into_that_one() {
+    let f = Fixture::new("left-the-old");
+    let task = out_of_what_goes(&f, &["photos/photos", "photos/notes.txt", "photos/more"]);
+    if cfg!(windows) {
+        // The folder that they are in is held there.
+        return;
+    }
+    goes_both_ways(&f, task);
+    assert_eq!(f.read("notes.txt"), "notes");
+}
+
+#[test]
+fn what_was_in_a_folder_is_not_taken_from_the_one_in_its_place() {
+    let f = Fixture::new("not-the-new");
+    let task = out_of_what_goes(&f, &["photos/photos", "else/c.txt", "photos/notes.txt"]);
+    if cfg!(windows) {
+        return;
+    }
+    let before = f.tree();
+    let mut stack = Stack::default();
+    let outcome = f.run(task);
+    assert_eq!(outcome.problems.len(), 1, "{:?}", outcome.problems);
+    assert_eq!(outcome.problems[0].path, f.path("photos/notes.txt"));
+    assert_eq!(f.read("photos/notes.txt"), "of the new one");
+    assert!(!f.path("notes.txt").exists());
+    stack.record(outcome.record.unwrap());
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    assert_eq!(f.tree(), before);
 }
 
 #[test]
@@ -1177,6 +1252,142 @@ fn a_folder_that_came_back_with_another_spelling_hides_nothing_from_the_changes_
     }
     assert_eq!(told_without_case(&disk), before);
     for _ in 0..3 {
+        let outcome = f.redo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    }
+}
+
+#[test]
+fn what_replaced_something_from_another_disk_and_went_on_comes_back() {
+    let f = Fixture::new("far-went-on");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    write(&far.join("a.txt"), "far");
+    f.write("a.txt", "near");
+    let mut on = Transfer::new(vec![far.join("a.txt"), f.path("a.txt")], f.root());
+    on.decided = [
+        (far.join("a.txt"), Conflict::Replace),
+        (f.path("a.txt"), Conflict::Rename("other.txt".into())),
+    ]
+    .into();
+    goes_both_ways(&f, Task::Move(on));
+    assert_eq!(tree(&far), Vec::<String>::new());
+}
+
+#[test]
+fn two_of_one_name_that_came_back_one_over_the_other_go_again() {
+    let f = Fixture::new("two-over");
+    let mut stack = Stack::default();
+    for text in ["one", "two"] {
+        f.write("a.txt", text);
+        f.done(Task::Trash(vec![f.path("a.txt")]), &mut stack);
+    }
+    f.write("a.txt", "three");
+    let items = f.trash.list();
+    assert_eq!(items.len(), 2);
+    goes_both_ways(&f, Task::RestoreOver(items));
+}
+
+/// Files and folders in `folder`, all of a few names, `depth` folders deep at most.
+fn alike(folder: &Path, depth: usize, all: &mut Vec<PathBuf>, dice: &mut Dice) {
+    for name in ["a", "b", "c"] {
+        let path = folder.join(name);
+        match dice.below(4) {
+            0 => continue,
+            1 => write(&path, &format!("this was {}", all.len())),
+            _ if depth == 0 => write(&path, &format!("this was {}", all.len())),
+            _ => {
+                fs::create_dir(&path).unwrap();
+                alike(&path, depth - 1, all, dice);
+            }
+        }
+        all.push(path);
+    }
+}
+
+#[test]
+fn what_moves_in_the_way_of_each_other_goes_back() {
+    cases(100, |dice| {
+        let f = Fixture::new("alike");
+        let mut tops = vec![f.root().to_path_buf()];
+        tops.extend(f.far.clone().filter(|_| dice.once_in(2)));
+        let mut all = Vec::new();
+        for top in &tops {
+            alike(top, 2, &mut all, dice);
+        }
+        if all.is_empty() {
+            return;
+        }
+        let folders = all.iter().filter(|path| path.is_dir());
+        let folders: Vec<PathBuf> = folders.chain(&tops).cloned().collect();
+        let into = dice.one_of(&folders).clone();
+        let mut sources = Vec::new();
+        for _ in 0..=1 + dice.below(4) {
+            let one = dice.one_of(&all);
+            if !into.starts_with(one) {
+                sources.push(one.clone());
+            }
+        }
+        let mostly = dice.one_of(&[Conflict::Merge, Conflict::Replace]).clone();
+        let mut task = Transfer::new(sources.clone(), into);
+        for one in sources {
+            let answer = match dice.below(6) {
+                0 => Conflict::KeepBoth,
+                1 => Conflict::Rename((*dice.one_of(&["a", "b", "d"])).into()),
+                2 => Conflict::Replace,
+                _ => mostly.clone(),
+            };
+            task.decided.insert(one, answer);
+        }
+        // Without the trash of the other disk.
+        let ours = |name: &String| name.starts_with(['a', 'b', 'c', 'd']);
+        let look = || {
+            let trees = tops.iter().map(|top| tree(top));
+            let trees = trees.map(|tree| tree.into_iter().filter(ours).collect());
+            trees.collect::<Vec<Vec<String>>>()
+        };
+        let (before, mut stack) = (look(), Stack::default());
+        let said = format!("{task:?}");
+        let Some(record) = f.run(Task::Move(task)).record else {
+            return;
+        };
+        stack.record(record);
+        let after = look();
+        for _ in 0..2 {
+            let what = format!("{said}\n{:?}", stack.next_undo());
+            let outcome = f.undo(&mut stack);
+            assert_eq!(look(), before, "{what}\n{:?}", outcome.problems);
+            assert!(outcome.is_ok(), "{what}\n{:?}", outcome.problems);
+            let outcome = f.redo(&mut stack);
+            assert_eq!(look(), after, "{what}\n{:?}", outcome.problems);
+            assert!(outcome.is_ok(), "{what}\n{:?}", outcome.problems);
+        }
+    });
+}
+
+#[test]
+fn folders_of_two_disks_that_became_one_are_two_again() {
+    let f = Fixture::new("two-disks");
+    let Some(far) = f.other_disk().cloned() else {
+        return;
+    };
+    f.write("trip/a.jpg", "a");
+    write(&far.join("trip/b.jpg"), "b");
+    fs::create_dir(far.join("all")).unwrap();
+    let mut both = Transfer::new(vec![f.path("trip"), far.join("trip")], far.join("all"));
+    both.otherwise = Conflict::Merge;
+    let mut stack = Stack::default();
+    f.done(Task::Move(both), &mut stack);
+    for _ in 0..2 {
+        assert_eq!(read(&far.join("all/trip/a.jpg")), "a");
+        assert_eq!(read(&far.join("all/trip/b.jpg")), "b");
+        assert!(!f.path("trip").exists() && !far.join("trip").exists());
+        let outcome = f.undo(&mut stack);
+        assert!(outcome.is_ok(), "{:?}", outcome.problems);
+        assert_eq!(f.tree(), ["trip/", "trip/a.jpg: a"]);
+        assert_eq!(tree(&far.join("trip")), ["b.jpg: b"]);
+        assert_eq!(tree(&far.join("all")), Vec::<String>::new());
         let outcome = f.redo(&mut stack);
         assert!(outcome.is_ok(), "{:?}", outcome.problems);
     }

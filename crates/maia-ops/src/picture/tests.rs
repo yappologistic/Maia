@@ -361,3 +361,57 @@ fn a_picture_turned_again_after_a_restart_is_still_ours() {
     f.undo(&mut stack);
     assert!(fs::read(&photo).unwrap() == original);
 }
+
+/// Two pictures turned together, and what they had in them before.
+fn two_turned(f: &Fixture) -> Option<(Stack, [PathBuf; 2], Vec<u8>)> {
+    let photo = photo(f)?;
+    let (original, other) = (fs::read(&photo).unwrap(), f.path("other.jpg"));
+    fs::copy(&photo, &other).unwrap();
+    let pictures = [photo, other];
+    let mut stack = Stack::default();
+    f.done(turn(&pictures, Turn::Right, Made::new()), &mut stack);
+    Some((stack, pictures, original))
+}
+
+#[test]
+fn a_picture_turned_beside_one_that_somebody_changed_goes_back_to_the_first() {
+    let f = Fixture::new("turn-two");
+    let Some((mut stack, pictures, original)) = two_turned(&f) else {
+        return;
+    };
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let theirs = b"\xff\xd8 theirs".repeat(3);
+    let shown = fs::read(&pictures[0]).unwrap();
+    fs::write(&pictures[1], [&*shown, &*theirs].concat()).unwrap();
+    let theirs = fs::read(&pictures[1]).unwrap();
+    let again = stack.just_replaced(&pictures);
+    f.done(turn(&pictures, Turn::Right, again), &mut stack);
+
+    assert!(f.undo(&mut stack).is_ok());
+    assert!(fs::read(&pictures[1]).unwrap() == theirs);
+    let outcome = f.undo(&mut stack);
+    assert!(fs::read(&pictures[0]).unwrap() == original);
+    let left: Vec<&PathBuf> = outcome.problems.iter().map(|it| &it.path).collect();
+    assert_eq!(left, [&pictures[1]], "somebody made that, and it stays");
+    assert!(fs::read(&pictures[1]).unwrap() == theirs);
+}
+
+#[test]
+fn a_picture_that_could_not_be_turned_once_is_still_known_the_next_time() {
+    let f = Fixture::new("turn-fails");
+    let Some((mut stack, pictures, original)) = two_turned(&f) else {
+        return;
+    };
+    // What comes of it when the other one can't be turned this time.
+    let again = stack.just_replaced(&pictures);
+    f.done(turn(&pictures[..1], Turn::Right, again), &mut stack);
+    let again = stack.just_replaced(&pictures);
+    f.done(turn(&pictures, Turn::Right, again), &mut stack);
+    assert_eq!(f.trash.list().len(), 2, "only the originals");
+    let outcome = f.undo(&mut stack);
+    assert!(outcome.is_ok(), "{:?}", outcome.problems);
+    for picture in &pictures {
+        assert!(fs::read(picture).unwrap() == original);
+    }
+    assert!(stack.next_undo().is_none());
+}
