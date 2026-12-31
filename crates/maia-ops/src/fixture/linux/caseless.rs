@@ -182,7 +182,8 @@ impl Nodes {
                 // The names stay where they are, spelled as they were.
                 let other = std::mem::replace(&mut self.node(to).inside[target].1, id);
                 self.node(from).inside[source].1 = other;
-                self.touch(other);
+                // Another name changes a file, but not what is in it.
+                self.node(other).changed = now();
             }
             (_, target) => {
                 if let Some(target) = target.filter(|&at| self.all[&to].inside[at].1 != id) {

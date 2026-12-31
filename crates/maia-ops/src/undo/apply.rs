@@ -200,8 +200,8 @@ impl Hand<'_> {
     }
 
     /// Has each of `pairs` go back, the last first, and in their turn those of `replaced` that
-    /// something goes back into: they have to be there again first. Gives back the pairs that went,
-    /// and those.
+    /// something goes back into or comes out of: they have to be there again first. Gives back the
+    /// pairs that went, and those.
     fn place_back(
         &mut self,
         pairs: &Pairs,
@@ -209,8 +209,8 @@ impl Hand<'_> {
         folders: &mut Parting,
     ) -> (Pairs, Vec<PathBuf>) {
         let replaced: HashSet<&PathBuf> = replaced.iter().collect();
-        // Before which of them something has to be there: what goes back into it was done earlier. A
-        // disk may take two spellings for one. Where it does not, one more comes back in its turn.
+        // Before which of them something has to be there: what left it or went into it before it was
+        // replaced. A disk may take two spellings for one. Where it does not, one more comes back in its turn.
         let (mut breaks, mut into) = (Vec::new(), HashSet::new());
         for (at, (from, to)) in pairs.iter().enumerate() {
             let (inside, over) = (folded_path(from), folded_path(to));
@@ -218,9 +218,11 @@ impl Hand<'_> {
             if is_needed && replaced.contains(to) {
                 breaks.push(at);
             }
-            for folder in inside.ancestors().skip(1) {
-                if !into.insert(folder.to_path_buf()) {
-                    break;
+            for path in [inside, over] {
+                for folder in path.ancestors().skip(1) {
+                    if !into.insert(folder.to_path_buf()) {
+                        break;
+                    }
                 }
             }
         }
