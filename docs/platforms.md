@@ -182,8 +182,8 @@ well on a system is not on screen there:
 | Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |
 | Opening folders for other programs | when you turn it on | when you turn it on; from macOS 26 on only the files that other programs show in Finder | when you turn it on |
 | A window that lets something through | Mica, Mica Alt and Acrylic, on Windows 11 from 22H2 on | no | blurred, on a Wayland desktop that can do it |
-| Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | no | icons, from the theme of the desktop |
-| The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | no | no |
+| Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | with the *macOS style* | icons, from the theme of the desktop |
+| The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | *macOS style* in Options > Appearance, with glass, and a theme in your accent colour | no |
 | Updating itself | yes, when the installer put it there; else it shows where the new version is | it shows where the new version is | yes |
 
 The window is solid until something else is chosen in Options > Appearance > *Window background*. Lists, menus and
@@ -196,6 +196,13 @@ for by the end of a name, so Windows never looks into the file. Only a program a
 a disk of this computer: a shortcut that names an icon on another computer gets a plain one, or opening a folder would
 sign the person in there. A sign that the fonts of Windows do not have stays Maia's. Which folders are Documents,
 Pictures and the like, and their icons, comes from the list Windows keeps of them; the folders are not looked at.
+
+The *macOS style* begins as Finder does where you have not chosen otherwise: folders stand among the files, their sizes
+are not added up, the disk of the system goes by its name, and the kinds of files have the words of Finder. Return gives a
+name and Command with the arrow down opens. Command with 1 to 4 shows icons, the list, columns or the stack; those keys are
+for the first four tabs otherwise. Keys that you chose yourself stay. What you choose with the style on is kept apart, so
+without it Maia looks as it did before. On macOS 26 the window then also gets an empty toolbar of the system, which shows
+nothing: macOS rounds a window more that has one. A window that fills the screen has none.
 
 Maia updates itself on Windows when you ask for it in Options. It gets the setup of the release from the page on GitHub,
 compares it with every checksum there, and asks about unsaved work and jobs as on quitting. Then it closes, and a copy of
