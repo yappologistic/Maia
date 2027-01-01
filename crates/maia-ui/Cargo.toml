@@ -38,5 +38,9 @@ glass = ["maia-glass/everywhere"]
 name = "parts"
 required-features = ["tooling"]
 
+[[test]]
+name = "signs"
+required-features = ["tooling"]
+
 [lints]
 workspace = true

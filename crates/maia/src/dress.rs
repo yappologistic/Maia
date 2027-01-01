@@ -148,21 +148,26 @@ impl App {
     /// Takes on the fonts, the signs and the dates of the system, or takes them off, as it is set.
     /// True when something is drawn anew.
     pub(crate) fn poll_worn(&mut self, tx: &mut Tx) -> bool {
+        let has_new_signs = self.poll_signs();
         self.poll_font(tx);
-        self.poll_signs() | self.poll_dates()
+        has_new_signs | self.poll_dates()
     }
 
-    /// Draws words in the font that is set.
+    /// Draws words in the font that is set. Rune copies what has not changed from one frame to the
+    /// next, and other signs are no change to it. Other fonts are, and make it draw everything anew:
+    /// so the fonts are named in another way for each style that signs are of.
     fn poll_font(&mut self, tx: &mut Tx) {
         let settings = &self.settings;
         let style = whose(settings, settings.mac_fonts, settings.system_fonts);
-        if (&self.font.0, self.font.1) != (&self.settings.font_family, style) {
-            self.font = (self.settings.font_family.clone(), style);
+        let signs = self.signs.shown;
+        if (&self.font.0, self.font.1, self.font.2) != (&self.settings.font_family, style, signs) {
+            self.font = (self.settings.font_family.clone(), style, signs);
             let code = match of_system(style) {
                 Some((_, code)) => format!("{code}, {}", FAMILIES.1),
                 None => FAMILIES.1.to_owned(),
             };
-            tx.set_font_families(families(&self.font.0, style), code);
+            let other = if signs == Style::Own { "" } else { " " };
+            tx.set_font_families(families(&self.font.0, style) + other, code);
         }
     }
 
@@ -309,6 +314,7 @@ fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>, t
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::Stage;
 
     #[test]
     fn larger_text_of_the_system_enlarges_the_window_as_far_as_it_can_be_used() {
@@ -323,6 +329,27 @@ mod tests {
             let is = enlarged(size, of_system);
             assert!((is - seen).abs() < 0.001, "{size} and {of_system}: {is}");
         }
+    }
+
+    /// `tests/signs.rs` of `maia-ui` shows why they have to.
+    #[test]
+    fn the_fonts_get_other_names_with_other_signs_and_the_old_ones_with_maias() {
+        // None of them has a counterpart, so nobody else in this program sees another sign.
+        sf::keep(vec![], maia_media::font::SIGN);
+        let mut stage = Stage::new(&["a.txt"]);
+        manner::play(Some(Style::Mac));
+        let fonts = |stage: &mut Stage, on: bool| {
+            stage.app().settings.mac_style = true;
+            stage.app().settings.mac_signs = on;
+            stage.rest();
+            stage.window.font_families().0.to_owned()
+        };
+        let maias = fonts(&mut stage, false);
+        let of_mac = fonts(&mut stage, true);
+        assert_ne!(of_mac, maias);
+        assert_eq!(of_mac.trim_end(), maias);
+        assert_eq!(fonts(&mut stage, false), maias);
+        manner::play(None);
     }
 
     #[test]

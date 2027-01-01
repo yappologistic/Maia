@@ -121,7 +121,7 @@ pub struct App {
     /// What is the same in every list.
     pub rules: Rules,
     /// The font of the person's own that words are drawn in, as the settings have it.
-    pub font: (String, Style),
+    pub font: (String, Style, Style),
     /// The signs on buttons.
     pub signs: Signs,
     /// What the window lies on.
