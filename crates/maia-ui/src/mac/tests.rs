@@ -336,3 +336,27 @@ fn a_tooltip_is_as_grey_as_that_of_macos() {
         }
     }
 }
+
+#[test]
+fn what_is_on_has_the_blue_that_macos_draws() {
+    // Boxes, switches and sliders, measured on macOS 26.
+    for (id, [usual, more]) in [
+        (OF_MAC.0, [0x0077f9, 0x003bca]),
+        (OF_MAC.1, [0x067dff, 0x297edc]),
+    ] {
+        let theme = maia_theme::by_id(id);
+        for (theme, real) in [(theme.clone(), usual), (theme.stronger(), more)] {
+            let look = Look {
+                style: Style::Mac,
+                ..Look::new(theme.colors())
+            };
+            let parts = |color: Color| color.premul_srgb(1.0).map(|part| part * 255.0);
+            for (made, real) in parts(look.mac_box())
+                .into_iter()
+                .zip(parts(Color::srgb(real)))
+            {
+                assert!((made - real).abs() <= 2.0, "{id} {made} {real}");
+            }
+        }
+    }
+}

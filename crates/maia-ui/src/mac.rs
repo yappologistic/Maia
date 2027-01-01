@@ -318,7 +318,7 @@ impl Look {
         el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
     }
 
-    /// The ground of a box and of a round button that is on.
+    /// The ground of a box, a round button and a switch that is on, and of the way a slider has come.
     pub(crate) fn mac_box(&self) -> Color {
         maia_theme::seen(self.over(BOXED), self.colors.lit)
     }
