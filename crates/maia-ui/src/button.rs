@@ -198,7 +198,7 @@ impl<'a> Button<'a> {
         match (self.press, mac) {
             (Some(press), Some(ground)) if !still => look.pushes(button, ground).on_press(press),
             (Some(press), None) if !still => look.answers(button, ground).on_press(press),
-            (_, Some(ground)) => look.mac_outlined_as(button.fill(ground.off), true),
+            (_, Some(ground)) => look.mac_outlined_as(button.fill(ground.off), ground.off, true),
             _ => {
                 let button = match ground {
                     Some(ground) => button.fill(ground),

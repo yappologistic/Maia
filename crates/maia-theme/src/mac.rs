@@ -19,6 +19,9 @@ const NEARLY: f32 = 3.0;
 /// The contrast that is worked out for text: a screen rounds colours, and it is to be as readable then.
 const DRAWN: f32 = READABLE + 0.05;
 
+/// How much of the accent lies under a line that is written in it.
+const OWN: f32 = 0.07;
+
 /// One of the colours of the system as it has it on light and on dark grounds, and on both once more
 /// where more contrast is wanted.
 struct Tone([u32; 4]);
@@ -34,6 +37,11 @@ const GLASS_ENDS: [[u32; 2]; 2] = [[0xaeaeae, 0xfafaf9], [0x0f0f0f, 0x5d5d5d]];
 pub fn ends_of_glass(dark: bool) -> [Color; 2] {
     let [light, night] = GLASS_ENDS;
     (if dark { night } else { light }).map(Color::srgb)
+}
+
+/// Large glass over the window itself, light or `dark`: what it mostly is.
+pub fn usual_glass(dark: bool) -> Color {
+    Color::srgb(if dark { 0x1a1a1a } else { 0xfafaf9 })
 }
 
 /// The grounds: the window with its lists and pages, and glass that lets nothing through, which is
@@ -210,10 +218,18 @@ impl Theme {
         let (window, glass) = (WINDOW.at(place), GLASS.at(place));
 
         let mut grounds = vec![window, glass];
+        let mut lists = vec![window];
         let mut ground = window;
         if let Some((behind, own)) = behind {
             ground = window.alpha(behind.share(own));
-            grounds.extend(behind.ends(dark).map(|end| seen(ground, end)));
+            let ends = behind.ends(dark).map(|end| seen(ground, end));
+            grounds.extend(ends);
+            if behind == Behind::Tinted && dark {
+                // The lists of a window stand on it too, with every other row lighter.
+                let stripe = over.alpha(share(STRIPE));
+                lists.extend(ends.into_iter().chain(ends.map(|end| seen(stripe, end))));
+                grounds.extend(&lists);
+            }
         }
         let written = |ink| readable(ink, &grounds, DRAWN, dark);
         let as_seen = |shares| seen(over.alpha(share(shares)), window);
@@ -227,6 +243,9 @@ impl Theme {
         let (loud, on_loud) = written_and_seen(made.plain, &grounds, dark);
         let (selected, on_selected) = written_on(made.selected);
         let ink = written(as_seen(TEXT));
+        // Words in the accent also stand on a little of it, as the heading of a change does.
+        let mut with_tint = grounds.clone();
+        with_tint.push(seen(loud.alpha(OWN), window));
         Colors {
             dark,
             strong,
@@ -240,7 +259,7 @@ impl Theme {
             press: over.alpha(share(PRESS)),
             stripe: over.alpha(share(STRIPE)),
             selected,
-            cursor: readable(made.ring, &[window], VISIBLE, dark),
+            cursor: readable(made.ring, &lists, VISIBLE, dark),
             on_selected,
             quiet_on_selected: on_selected,
             found_on_selected: on_selected,
@@ -248,7 +267,7 @@ impl Theme {
             tint,
             on_tint,
             lit: made.plain,
-            accent_text: written(made.plain),
+            accent_text: readable(made.plain, &with_tint, DRAWN, dark),
             on_accent: on_loud,
             ink,
             quiet: written(as_seen(QUIET)),
@@ -402,6 +421,8 @@ mod tests {
                 read("what is selected", ink, c.selected, READABLE);
             }
             read("selected letters", c.ink, c.marked, READABLE);
+            let own = seen(c.accent.alpha(OWN), c.sheet);
+            read("the accent on a little of it", c.accent_text, own, READABLE);
             read("what the keyboard is at", c.cursor, c.sheet, VISIBLE);
             for ground in [c.ground, c.desk, c.sheet, c.raised] {
                 for ink in [c.ink, c.quiet, c.accent_text, c.danger, c.warn, c.good] {
@@ -417,6 +438,39 @@ mod tests {
                     );
                 }
                 read("quiet on a stripe", c.quiet, seen(c.stripe, ground), 4.0);
+            }
+        }
+    }
+
+    #[test]
+    fn what_stands_on_the_ground_that_macos_tints_can_be_read_on_every_desktop() {
+        for accent in accents() {
+            for id in [OF_MAC.0, OF_MAC.1] {
+                let theme = by_id(id).with_accent(Some(accent));
+                for theme in [theme.clone(), theme.stronger()] {
+                    let c = theme.over(Behind::Tinted, 1.0);
+                    let name = format!("{id} {accent:?} strong {}", theme.is_strong());
+                    for end in Behind::Tinted.ends(c.dark) {
+                        let ground = seen(c.ground, end);
+                        assert!(near(parts(ground), parts(end), 0), "{name}: {ground:?}");
+                        let stripe = c.dark.then(|| seen(c.stripe, ground));
+                        for on in std::iter::once(ground).chain(stripe) {
+                            for (what, ink, least) in [
+                                ("ink", c.ink, READABLE),
+                                ("quiet", c.quiet, READABLE),
+                                ("the accent", c.accent_text, READABLE),
+                                ("danger", c.danger, READABLE),
+                                ("warn", c.warn, READABLE),
+                                ("good", c.good, READABLE),
+                                ("faint", c.faint, VISIBLE),
+                                ("the keyboard", c.cursor, VISIBLE),
+                            ] {
+                                let got = contrast(ink, on);
+                                assert!(got >= least, "{name}: {what} has {got:.2}");
+                            }
+                        }
+                    }
+                }
             }
         }
     }

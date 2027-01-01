@@ -1,6 +1,7 @@
 //! What there is to choose on the steps of the tour. It is what Options has, set the same way.
 
 use maia_base::can;
+use maia_config::Command;
 use maia_config::settings::ThumbMode;
 use maia_desktop::join;
 use maia_ui::{Button, Kind, style};
@@ -8,6 +9,7 @@ use rune::{El, Tx};
 
 use super::parts::{self, kept, one_of, turned};
 use crate::app::App;
+use crate::keys;
 use crate::manner;
 use crate::options::themes::Themes;
 use crate::size;
@@ -40,7 +42,8 @@ pub fn looks(app: &App, room: f32) -> El {
     });
     let size = one_of(
         app,
-        ["Size", "Of everything, and the room between rows"],
+        "Size",
+        "Of everything, and the room between rows",
         ["70 %", "80 %", "90 %", "100 %", "120 %"],
         now,
         room,
@@ -86,9 +89,17 @@ const PICTURES: [ThumbMode; 3] = [
 pub fn behaves(app: &App, room: f32) -> El {
     let look = &app.look;
     let set = &app.settings;
+    // Return gives a name in the style of macOS.
+    let opens = if look.is_mac() {
+        maia_ui::chord(&keys::caps(&app.keymap, Command::Activate).join("+"))
+    } else {
+        "Enter".to_owned()
+    };
+    let opens = format!("{opens} always opens what the keyboard is at");
     let clicks = one_of(
         app,
-        ["Opening", "Enter always opens what the keyboard is at"],
+        "Opening",
+        &opens,
         ["Two clicks", "One click"],
         Some(usize::from(set.single_click)),
         room,
@@ -122,10 +133,8 @@ pub fn behaves(app: &App, room: f32) -> El {
     );
     let pictures = one_of(
         app,
-        [
-            "Small pictures in lists",
-            "What is on them, right in the list",
-        ],
+        "Small pictures in lists",
+        "What is on them, right in the list",
         ["Local drives", "Everywhere", "Never"],
         PICTURES.iter().position(|mode| *mode == set.thumbnails),
         room,

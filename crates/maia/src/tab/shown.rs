@@ -246,13 +246,13 @@ impl Tab {
         }
     }
 
-    /// Shows `column`, or no longer.
-    pub fn toggle_column(&mut self, column: Column) {
+    /// Shows `column`, `width` points wide, or no longer.
+    pub fn toggle_column(&mut self, column: Column, width: f32) {
         let columns = &mut self.settings.columns;
         if let Some(at) = columns.iter().position(|(known, _)| *known == column) {
             columns.remove(at);
         } else {
-            columns.push((column, column.starting_width()));
+            columns.push((column, width));
         }
     }
 }

@@ -16,6 +16,8 @@ use crate::tab::Tab;
 const HIGH: f32 = 28.0;
 const AROUND: f32 = 8.0;
 const INSET: f32 = 1.0;
+/// What can be pressed to close a tab. Its sign is smaller.
+const CLOSE: f32 = 24.0;
 /// The button for another tab, and one for the list of all.
 const BUTTON: f32 = 28.0;
 const GAP: f32 = 4.0;
@@ -104,10 +106,17 @@ fn one(app: &App, panel: &Panel, tab: &Tab, is_front: bool, wide: f32) -> El {
     });
     let close = (!tab.pinned).then(|| {
         let (panel, id) = (panel.id, tab.id);
-        small(look, format!("close-tab/{id}"), &icons::X, "Close tab")
+        let button = rune::row()
+            .key(format!("close-tab/{id}"))
+            .size(CLOSE, CLOSE)
+            .center()
+            .radius(look.corner(CLOSE / 2.0))
+            .role("button")
+            .label("Close tab")
+            .child(rune::icon(&icons::X, 12.0).color(c.quiet));
+        look.answers(button, None)
             .on_press(move |app: &mut App, _: &mut Tx| app.shut_tab(panel, id))
-            .el()
-            .pin(Some(5.0), Some((high - 18.0) / 2.0), None, None)
+            .pin(Some(2.0), Some((high - CLOSE) / 2.0), None, None)
             .group_opacity(0.0, 1.0)
     });
     let body = rune::row()

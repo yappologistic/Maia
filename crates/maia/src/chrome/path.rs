@@ -376,7 +376,7 @@ fn crumb(look: &Look, panel: u64, name: &str, sign: Option<El>, step: &Step) -> 
     let ([high, around, gap], font, ink) = match look.style {
         Style::Own => ([26.0, 7.0, 6.0], look.label(), c.ink),
         Style::Windows => ([24.0, 8.0, 6.0], look.label(), c.ink),
-        Style::Mac => ([20.0, 5.0, 5.0], super::MAC_SMALL, c.quiet),
+        Style::Mac => ([24.0, 5.0, 5.0], super::MAC_SMALL, c.quiet),
     };
     let to = step.path.clone();
     let (aside, own) = (to.clone(), to.clone());
@@ -397,6 +397,8 @@ fn crumb(look: &Look, panel: u64, name: &str, sign: Option<El>, step: &Step) -> 
                 .min_w(0.0)
                 .max_w(NAME),
         );
+    // One that is cut to its sign can still be hit.
+    let row = if look.is_mac() { row.min_w(24.0) } else { row };
     look.answers(row, None)
         .on_press(move |app: &mut App, _: &mut Tx| {
             app.go_as(panel, Moment::new(to.clone()), How::Here);

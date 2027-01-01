@@ -141,7 +141,7 @@ pub static VERSIONS: [Version; 9] = [
             First {
                 on: On::Mac,
                 name: "macOS style",
-                about: "The whole window in the manner of macOS 26: glass, shapes, colours, icons and font. Off until you turn it on.",
+                about: "The whole window in the manner of macOS 26: glass, shapes, colours, icons and font. Return gives a name there, as in Finder. Off until you turn it on.",
                 picture: Picture::Sign(&icons::APP_WINDOW),
                 go: Some(Go::Option("macOS style")),
             },
@@ -196,6 +196,19 @@ pub static VERSIONS: [Version; 9] = [
                     line(
                         &icons::FOLDER,
                         "Before a file is saved over, Maia names its folder when two could be meant",
+                    ),
+                    line(
+                        &icons::FOLDER_PLUS,
+                        "A double click on the button for a new folder asks for its name too. Before, it could stay New folder",
+                    ),
+                    line(
+                        &icons::PENCIL,
+                        "A new name is given when you go to another tab, also while the folder is read again just then",
+                    ),
+                    only(
+                        On::Mac,
+                        &icons::ARROW_DOWN,
+                        "Command and the arrow up leads to the folder above, and with the arrow down it opens what is chosen",
                     ),
                     only(
                         On::Linux,

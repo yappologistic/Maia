@@ -8,13 +8,14 @@
 mod draw;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use maia_fs::look::{GroupBy, ViewSettings};
 use maia_fs::view::View;
 use rune::{ScrollPos, Tx};
 
-pub use draw::columns;
+pub use draw::{columns, lay};
 
 use crate::app::App;
 use crate::list::{self, Mode};
@@ -25,6 +26,8 @@ use crate::tab::{Moment, Reach, Rules, Step, Tab, Workshop};
 
 /// The width of a column at the usual spacing: thirty characters of a name.
 const WIDE: f32 = 236.0;
+/// The same in the style of macOS, as Finder has them at first.
+const MAC_WIDE: f32 = 245.0;
 /// Columns that are kept after they left the strip, so that going back and forth is instant. More
 /// would be read again in the time it takes to look at them.
 const SPARE: usize = 6;
@@ -239,7 +242,8 @@ fn keep_listed(tab: &mut Tab, id: u32) {
 impl App {
     /// The width of a column in a panel that is `room` wide.
     fn column_width(&self, room: f32) -> f32 {
-        (WIDE * self.look.room).round().min(room.max(60.0))
+        let wide = if self.look.is_mac() { MAC_WIDE } else { WIDE };
+        (wide * self.look.room).round().min(room.max(60.0))
     }
 
     /// Where the columns begin for `path`: at the home folder, a drive or a share, whichever is
@@ -426,6 +430,9 @@ impl App {
     /// Moves the strip of the tab `number` so that what matters is seen. True when something else
     /// than its place has changed.
     fn place_strip(&mut self, number: u64, tx: &mut Tx) -> bool {
+        let look = Rc::clone(&self.look);
+        let panel = self.panels.iter().find(|panel| panel.tab().id == number);
+        let seen = panel.map_or((0.0, 0.0), |panel| (panel.room[1], panel.under(&look)));
         let Some(strip) = self.views.strips.get_mut(&number) else {
             return false;
         };
@@ -434,10 +441,12 @@ impl App {
                 continue;
             };
             side.due = false;
-            tx.scroll_into_view_in(
+            let keys = [
                 column_key(number, &side.tab.path),
                 list::Keys::beside(number, &side.tab).key(leads),
-            );
+            ];
+            let laid = lay(&side.tab.view, &look);
+            list::glance::bring(tx, keys, (&side.tab, &laid), leads, seen);
         }
         strip.laid.0 = strip.way.len() + 1 + usize::from(strip.ahead.is_some());
         let (count, wide) = strip.laid;

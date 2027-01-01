@@ -63,10 +63,21 @@ impl App {
         if self.underway.name_next.as_ref().is_some_and(here)
             && let Some(path) = self.underway.name_next.take()
         {
+            self.underway.named_last = Some(path.clone());
             self.rename_here(path, tx);
         } else if !self.tab().awaits() {
             // Something else was chosen meanwhile, and that is no moment to ask for a name.
             self.underway.name_next = None;
+        }
+    }
+
+    /// The button that made something was pressed again at once, as by a double click. That took the
+    /// person out of the field that the first press had led to, which was not what they wanted.
+    pub fn ask_name_again(&mut self, tx: &mut Tx) {
+        let here = self.tab().cursor_path();
+        if self.underway.rename.is_none() && here.is_some() && here == self.underway.named_last {
+            self.underway.name_next = here;
+            self.poll_name_next(tx);
         }
     }
 
@@ -140,7 +151,8 @@ impl App {
         let Some(rename) = &self.underway.rename else {
             return false;
         };
-        let mut tabs = self.panels.iter_mut().flat_map(Panel::tabs_mut);
+        // Whoever goes to another tab leaves the field, whatever was read at the same time.
+        let mut tabs = self.panels.iter_mut().map(Panel::tab_mut);
         let Some(tab) = tabs.find(|tab| tab.id == rename.tab) else {
             return false;
         };

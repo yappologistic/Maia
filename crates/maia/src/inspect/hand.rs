@@ -136,13 +136,15 @@ impl App {
         let hands = &self.inspect.hands;
         let (path, shots, open) = hands.out.as_ref()?;
         let folder = hands.from.filter(|from| from.panel == panel)?;
-        let tab = self.tab_of(panel)?;
+        let panel = self.panels.get(panel)?;
+        let tab = panel.tab();
         // The list may show something else by now.
         let item = tab.item(folder.id)?;
         if tab.path_of(folder.id).as_deref() != Some(&**path) {
             return None;
         }
-        let (sign, size) = list::tiles::sign_at(tab, &self.look, folder.id, room)?;
+        let ([left, top], size) = list::tiles::sign_at(tab, &self.look, folder.id, room)?;
+        let sign = [left, top + panel.under(&self.look)];
         let pictures = &self.engines.pictures;
         let small = shots
             .iter()

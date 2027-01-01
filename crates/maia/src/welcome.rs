@@ -22,6 +22,7 @@ use crate::start::VERSION;
 use about::About;
 #[cfg(test)]
 pub use news::VERSIONS;
+pub use parts::stamp;
 #[cfg(test)]
 pub use practice::{PLAY, TASKS};
 pub use tour::{Step, Tour};
