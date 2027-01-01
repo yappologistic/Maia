@@ -6,6 +6,7 @@ use rune::{Align, El, ScrollSpec, Side, Tx};
 
 use crate::icons;
 use crate::look::Look;
+use crate::mac;
 use crate::show::line;
 use crate::style;
 
@@ -34,6 +35,17 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     let c = &look.colors;
     let sign = if some { &icons::MINUS } else { &icons::CHECK };
     let filled = on || some;
+    if look.is_mac() {
+        let (ground, sign_ink) = if filled {
+            (c.tint, c.on_tint)
+        } else {
+            (look.mac_track(), c.ink)
+        };
+        let sign = filled.then(|| rune::icon(sign, 12.0).color(sign_ink));
+        let square = rune::row().size(side, side).center();
+        let square = square.radius(look.within(mac::BOX, 0.0)).fill(ground);
+        return look.mac_outlined(square).children(sign);
+    }
     let corner = if look.is_windows() {
         look.corner(style::TINY)
     } else {
@@ -56,6 +68,9 @@ pub fn switch<S: 'static>(
     on: bool,
     set: impl Fn(&mut S, bool, &mut Tx) + 'static,
 ) -> El {
+    if look.is_mac() {
+        return mac_switch(look, key.into(), label, on, set);
+    }
     let c = &look.colors;
     let is_windows = look.is_windows();
     // That of Windows is longer, with a small knob in it.
@@ -128,6 +143,48 @@ pub fn switch<S: 'static>(
         .children(grown.map(|grown| look.turns(grown.key("grown"))))
 }
 
+/// The switch of macOS as it stands in a row of settings: its knob is longer than high.
+fn mac_switch<S: 'static>(
+    look: &Look,
+    key: String,
+    label: &str,
+    on: bool,
+    set: impl Fn(&mut S, bool, &mut Tx) + 'static,
+) -> El {
+    const TRACK: [f32; 2] = [36.0, 16.0];
+    const KNOB: [f32; 2] = [21.0, 13.0];
+    const INSET: f32 = 1.5;
+    let c = &look.colors;
+    let [width, height] = TRACK;
+    let [long, high] = KNOB;
+    // A little higher than it looks, so that it is hit.
+    let over = (mac::REGULAR - height) / 2.0;
+    let ground = if on { c.tint } else { look.mac_track() };
+    let track = rune::el()
+        .pin(Some(0.0), Some(over), None, None)
+        .size(width, height)
+        .radius(look.within(height / 2.0, 0.0))
+        .fill(ground);
+    let from = if on { width - INSET - long } else { INSET };
+    let knob = rune::el()
+        .pin(Some(from), Some(over + INSET), None, None)
+        .size(long, high)
+        .radius(look.within(height / 2.0, INSET))
+        .fill(look.mac_knob())
+        .shadow(1.0, 4.0, c.shadow.alpha(0.2));
+    let whole = rune::el()
+        .key(key)
+        .size(width, mac::REGULAR)
+        .radius(look.within(height / 2.0, 0.0))
+        .role("switch")
+        .label(label)
+        .checked(on);
+    look.takes_keys(whole)
+        .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
+        .child(look.mac_outlined(track))
+        .child(look.turns(knob.key("knob")))
+}
+
 /// One of a few, all of them in sight.
 pub struct Segments<'a> {
     look: &'a Look,
@@ -186,17 +243,28 @@ impl<'a> Segments<'a> {
             self.choice(place, name)
                 .on_press(move |state: &mut S, tx: &mut Tx| choose(state, place, tx))
         });
+        // On macOS the choice that holds is as high as all of them.
+        let (inset, ground) = if look.is_mac() {
+            (0.0, look.standard())
+        } else {
+            (Self::INSET, look.colors.field)
+        };
         let whole = rune::row()
             .key(self.key.clone())
-            .h(style::HIGH)
-            .padding(Self::INSET)
-            .gap(2.0)
+            .h(look.high())
+            .padding(inset)
+            .gap(inset)
             .radius(look.corner(style::CONTROL))
-            .fill(look.colors.field)
+            .fill(ground)
             .role("radiogroup")
             .label(self.label.clone())
             .focus_group()
             .children(choices);
+        let whole = if look.is_mac() {
+            look.outlined(whole)
+        } else {
+            whole
+        };
         if self.fills {
             whole.w_full()
         } else {
@@ -211,15 +279,23 @@ impl<'a> Segments<'a> {
         let on = place == self.at;
         let text = rune::text(name.to_owned())
             .font(look.label())
-            .color(if on { c.ink } else { c.quiet })
+            .color(match (on, look.is_mac()) {
+                (true, true) => c.on_tint,
+                (true, false) | (false, true) => c.ink,
+                (false, false) => c.quiet,
+            })
             .nowrap()
             .truncate();
         let mut one = rune::row()
             .key(format!("{}/{place}", self.key))
             .h_full()
-            .px(10.0)
+            .px(if look.is_mac() { 11.0 } else { 10.0 })
             .center()
-            .radius(look.corner(style::CONTROL - Self::INSET))
+            .radius(if look.is_mac() {
+                look.corner(style::CONTROL)
+            } else {
+                look.corner(style::CONTROL - Self::INSET)
+            })
             .role("radio")
             .checked(on)
             .focus_selected(on)
@@ -232,6 +308,14 @@ impl<'a> Segments<'a> {
         one = one.label(name.to_owned());
         if self.fills {
             one = one.grow(1.0);
+        }
+        if look.is_mac() {
+            let one = look.takes_keys(one);
+            return if on {
+                one.fill(c.tint)
+            } else {
+                one.press_fill(c.press)
+            };
         }
         if !on {
             return look.answers(one, None);
@@ -337,12 +421,13 @@ impl<'a> Select<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(list);
+        let is_mac = self.look.is_mac();
         let menu = rune::col()
             .key(format!("{}/list", self.key))
             .anchored(self.key, Side::Bottom, Align::Start, 4.0)
             .w(self.width.max(160.0))
             .max_h(320.0)
-            .padding(4.0)
+            .padding(if is_mac { 5.0 } else { 4.0 })
             .raise()
             .modal(true, move |state: &mut S| show(state, false))
             .child(list);
@@ -357,11 +442,17 @@ impl<'a> Select<'a> {
         let c = &look.colors;
         let now = self.at.and_then(|at| self.names.get(at));
         let now = now.cloned().unwrap_or_default();
+        // On macOS two arrows say that a list opens over it, and not under it.
+        let (sign, ink, beside) = if look.is_mac() {
+            (rune::icon(&icons::CHEVRONS_UP_DOWN, 13.0), c.ink, 12.0)
+        } else {
+            (rune::icon(&icons::CHEVRON_DOWN, 14.0), c.quiet, 10.0)
+        };
         let field = rune::row()
             .key(self.key.clone())
-            .h(style::HIGH)
+            .h(look.high())
             .w(self.width)
-            .pl(10.0)
+            .pl(beside)
             .pr(8.0)
             .gap(6.0)
             .items_center()
@@ -370,8 +461,45 @@ impl<'a> Select<'a> {
             .label(format!("{}: {now}", self.label))
             .expanded(self.open)
             .child(line(now, style::TEXT, c.ink).grow(1.0))
-            .child(rune::icon(&icons::CHEVRON_DOWN, 14.0).color(c.quiet));
+            .child(sign.color(ink));
+        if look.is_mac() {
+            return look.pushes(field, look.mac_control());
+        }
         look.standing(look.answers(field, Some(look.standard())))
+    }
+
+    /// The same in the manner of macOS: what the pointer or the keyboard is at has the ground of what
+    /// is selected, and the one that holds only its check.
+    fn mac_row(&self, place: usize, name: &str, on: bool) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let sign = on.then(|| {
+            let sign = rune::icon(&icons::CHECK, 12.0);
+            sign.color(c.ink).group_color(c.on_selected)
+        });
+        let words = line(name.to_owned(), look.label(), c.ink).group_color(c.on_selected);
+        let row = rune::row()
+            .key(format!("{}/{place}", self.key))
+            .w_full()
+            .h(mac::REGULAR)
+            .pl(5.0)
+            .pr(12.0)
+            .gap(3.0)
+            .items_center()
+            .radius(look.within(mac::ROW, 0.0))
+            .role("option")
+            .label(name.to_owned())
+            .checked(on)
+            .focus_selected(on)
+            .focusable(true)
+            .press_on_return()
+            .hover_group_focus()
+            .hover_fill(c.selected)
+            .press_fill(c.selected)
+            .focus_ring(2.0, -2.0, c.cursor)
+            .child(rune::row().size(12.0, 12.0).children(sign))
+            .child(words.grow(1.0));
+        if on { row.autofocus() } else { row }
     }
 
     /// The choice at `place` in the list.
@@ -379,6 +507,9 @@ impl<'a> Select<'a> {
         let look = self.look;
         let c = &look.colors;
         let on = self.at == Some(place);
+        if look.is_mac() {
+            return self.mac_row(place, name, on);
+        }
         // The bar at its edge says the same in the manner of Windows.
         let sign = if look.is_windows() {
             None

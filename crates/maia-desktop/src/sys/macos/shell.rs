@@ -10,10 +10,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use maia_base::internet;
+use maia_base::own::desktop::opening::is_package;
 use maia_base::tool::{Tool, Tools};
 
 use crate::mime::Application;
 use crate::place::Folders;
+use crate::sys::finder::FINDER;
 
 /// `open` answers when the application has the file, which a first start makes slow.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -64,8 +66,14 @@ pub(crate) fn properties(_: &Tools, _: &[PathBuf]) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Opens `path` with what is for it. A folder goes to the Finder, whoever has folders by now: that
+/// may be Maia, and what it hands on, such as the Trash, would come back to it without end.
 pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
-    say(tools.tool("open")?.arg(path))
+    let open = tools.tool("open")?;
+    if path.is_dir() && !is_package(path) {
+        return say(open.args(["-b", FINDER]).arg(path));
+    }
+    say(open.arg(path))
 }
 
 pub(crate) fn open_address(tools: &Tools, address: &str) -> io::Result<()> {
@@ -190,6 +198,27 @@ fn say(tool: Tool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{calls, folder, stand_in};
+
+    #[test]
+    fn a_folder_that_maia_has_opened_never_comes_back_to_it() {
+        let at = folder("open-folders");
+        stand_in(&at, "open", "");
+        let tools = Tools::stand_ins(&at);
+        let (plain, file) = (at.join("Trash"), at.join("a.txt"));
+        fs::create_dir(&plain).unwrap();
+        fs::write(&file, "").unwrap();
+        // Folders may open in Maia by now, so whoever is to have this one is named.
+        open(&tools, &plain).unwrap();
+        let finder = format!("open -b com.apple.finder {}", plain.display());
+        assert_eq!(calls(&at), [finder]);
+        // What is no folder for people opens as ever.
+        let application = Path::new("/System/Applications/TextEdit.app");
+        for path in [file.as_path(), application] {
+            open(&tools, path).unwrap();
+            assert_eq!(calls(&at), [format!("open {}", path.display())]);
+        }
+    }
 
     #[test]
     fn a_part_of_an_application_comes_from_it() {

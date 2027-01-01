@@ -30,5 +30,10 @@ rune = { workspace = true, features = ["metal-backend", "aat"] }
 # What tests and pictures of the window need: drawing without a display.
 tooling = ["rune/tooling"]
 
+# Every part on one page, for pictures.
+[[example]]
+name = "parts"
+required-features = ["tooling"]
+
 [lints]
 workspace = true

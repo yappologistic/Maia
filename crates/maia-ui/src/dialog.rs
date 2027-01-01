@@ -1,5 +1,7 @@
 //! What is asked and shown over the window.
 
+mod mac;
+
 use rune::{El, Icon, ScrollSpec, Tx};
 
 use crate::button::IconButton;
@@ -52,7 +54,7 @@ pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
         .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
-/// The same in the middle of the window, as dialogs of Windows are.
+/// The same in the middle of the window, as dialogs of Windows and macOS are.
 fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let panel = look.grows(panel);
@@ -68,6 +70,7 @@ pub struct Dialog<'a> {
     key: String,
     title: String,
     about: String,
+    icon: Option<&'static Icon>,
     sign: Option<El>,
     width: f32,
     height: Option<f32>,
@@ -87,6 +90,7 @@ impl<'a> Dialog<'a> {
             key: key.into(),
             title: title.into(),
             about: String::new(),
+            icon: None,
             sign: None,
             width: 460.0,
             height: None,
@@ -108,10 +112,9 @@ impl<'a> Dialog<'a> {
 
     /// A sign before the title.
     #[must_use]
-    pub fn icon(self, icon: &'static Icon) -> Self {
-        let sign = rune::icon(icon, 18.0).color(self.look.colors.quiet);
-        // In the middle of the title's line, whatever follows below it.
-        self.sign(rune::row().h(24.0).items_center().child(sign))
+    pub fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// The same drawn some other way: a picture of what the dialog is about.
@@ -183,6 +186,9 @@ impl<'a> Dialog<'a> {
     pub fn el<S: 'static>(self, close: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El {
         let look = self.look;
         let c = &look.colors;
+        if look.is_mac() && !self.flush {
+            return mac::el(self, close);
+        }
         let (dismiss, at_corner) = (close.clone(), close);
         let about =
             (!self.about.is_empty()).then(|| words(self.about, style::TEXT, c.quiet).max_lines(3));
@@ -215,7 +221,12 @@ impl<'a> Dialog<'a> {
             .on_press(move |state: &mut S, tx: &mut Tx| at_corner(state, tx))
             .el();
         // On the middle of the first line of the title.
-        let sign = self.sign.map(|sign| {
+        let icon = self.icon.map(|icon| {
+            let sign = rune::icon(icon, 18.0).color(c.quiet);
+            // In the middle of the title's line, whatever follows below it.
+            rune::row().h(24.0).items_center().child(sign)
+        });
+        let sign = self.sign.or(icon).map(|sign| {
             if look.is_windows() {
                 let high = look.title().line_height;
                 rune::row().min_h(high).items_center().child(sign)
