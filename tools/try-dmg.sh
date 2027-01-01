@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens the disk image for macOS, copies Maia out of it as a person would, starts it and checks what
+# Opens the disk image for macOS, which is for Apple silicon and Intel, copies Maia out of it as a person would, starts it and checks what
 # it is made of.
 # Usage: tools/try-dmg.sh IMAGE.DMG VERSION
 set -eu
@@ -12,6 +12,12 @@ cp -R "$work/disk/Maia.app" "$work/"
 codesign --verify --deep --strict "$work/Maia.app"
 program=$work/Maia.app/Contents/MacOS/maia
 [ "$(lipo -archs "$program" | tr ' ' '\n' | sort | tr '\n' ' ')" = "arm64 x86_64 " ]
+# The oldest macOS that each half starts on is the one that the README names.
+for processor in arm64 x86_64; do
+  oldest=$(otool -arch "$processor" -l "$program" | awk '$1 == "minos" { print $2 }')
+  [ "$oldest" = 13.0 ] || { echo "$processor needs macOS $oldest" >&2; exit 1; }
+done
+[ "$(plutil -extract LSMinimumSystemVersion raw "$work/Maia.app/Contents/Info.plist")" = 13.0 ]
 "$program" --version | grep -qx "maia $version"
 # The half for Macs with Intel, where this one can run it.
 if arch -x86_64 /usr/bin/true 2> /dev/null; then
@@ -43,4 +49,4 @@ if [ -n "${CI:-}" ]; then
     *) echo "the menus at the top of the screen are: $menus" >&2; exit 1 ;;
   esac
 fi
-echo "Maia.app runs from the disk image"
+echo "Maia.app runs from the disk image on $(uname -m)"

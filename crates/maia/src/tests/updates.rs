@@ -16,7 +16,7 @@ fn answer(version: &str) -> String {
         format!("maia-linux-{arch}.sha256"),
         format!("Maia-{version}-windows-{arch}-setup.exe"),
         format!("Maia-{version}-windows-{arch}-setup.exe.sha256"),
-        format!("Maia-{version}-macos.dmg"),
+        format!("Maia-{version}-macos-universal.dmg"),
     ];
     let below = format!("https://github.com/yappologistic/Maia/releases/download/v{version}");
     let files = files

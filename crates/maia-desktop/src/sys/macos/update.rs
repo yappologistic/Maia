@@ -49,7 +49,9 @@ const CLOSES: Duration = Duration::from_secs(30);
 impl Files {
     /// The disk image, which is one for both processors.
     fn image(&self) -> Option<&Download> {
-        self.0.iter().find(|file| file.name.ends_with("-macos.dmg"))
+        self.0
+            .iter()
+            .find(|file| file.name.ends_with("-macos-universal.dmg"))
     }
 
     /// Whether that is among them, with its sum.

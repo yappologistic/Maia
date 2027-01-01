@@ -13,7 +13,7 @@ use crate::update::Updater;
 use crate::update::release::{Found, parse};
 
 const NEW: &str = "9.9.9";
-const IMAGE: &str = "Maia-9.9.9-macos.dmg";
+const IMAGE: &str = "Maia-9.9.9-macos-universal.dmg";
 
 fn run(program: &str, arguments: &[&str]) {
     let tool = Tools::system().tool(program).unwrap().args(arguments);

@@ -73,7 +73,7 @@ Each is there for x86_64 and ARM64:
 |---|---|---|
 | **Windows** 10 (1809), 11 | `Maia-VERSION-windows-x86_64-setup.exe` | run it: it installs for you alone, without an administrator |
 | | `Maia-VERSION-windows-x86_64.zip` | unpack it anywhere and run `maia.exe` |
-| **macOS** 13 and later | `Maia-VERSION-macos.dmg` | open it and drag Maia to Applications |
+| **macOS** 13 and later, Apple silicon and Intel | `Maia-VERSION-macos-universal.dmg` | open it and drag Maia to Applications |
 | **Debian**, Ubuntu, Mint, Pop!_OS | `maia_VERSION_amd64.deb` | `sudo apt install ./maia_*.deb` |
 | **Fedora**, RHEL 10, openSUSE | `maia-VERSION-1.x86_64.rpm` | `sudo dnf install ./maia-*.rpm` |
 | **Arch**, Manjaro, EndeavourOS | `maia-VERSION-1-x86_64.pkg.tar.zst` | `sudo pacman -U maia-*.pkg.tar.zst` |
@@ -197,14 +197,15 @@ The first start shows a short tour with a small window to try the keys in; no re
 there. After an update a notice leads to What's New. Both are in the palette too. Opening a folder from another app while Maia runs
 adds a tab to that window.
 
-On Linux and Windows, Options > System > Updates fetches a newer release and checks it
+Options > System > Updates fetches a newer release and checks it
 against its checksum; `maia --update` does the same. Once a day Maia asks GitHub whether there is a
 newer one and tells you; it installs nothing until you say so, and Options > System turns the
 asking off. On Linux it
 runs the new version once before swapping it in. An install from the .deb, .rpm or pacman package gets the new
 package through your package manager, after your password; an AppImage replaces itself. On
-Windows the setup runs once Maia is closed, and the version you had comes back when the new one
-does not start. On macOS, and for the .zip of Windows, it shows where the new version is.
+Windows and macOS the new one is put in place once Maia is closed, and the version you had comes back when
+the new one does not start. For the .zip of Windows, and a Maia on a Mac that is in no folder you may write
+to, it shows where the new version is.
 
 Settings live in `~/.config/maia/config.json` on Linux; [docs/platforms.md](docs/platforms.md#where-its-files-are)
 has the folders of Windows and macOS.

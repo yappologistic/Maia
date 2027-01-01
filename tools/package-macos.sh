@@ -1,6 +1,8 @@
 #!/bin/sh
-# Packs Maia for macOS, into OUT: Maia-VERSION-macos.dmg, which holds Maia.app and a link to the
-# Applications folder to drag it on. Programs for several processors are joined into one.
+# Packs Maia for macOS, into OUT: Maia-VERSION-macos-universal.dmg, which holds Maia.app and a link to
+# the Applications folder to drag it on. The programs for Apple silicon and for Intel are joined into
+# one. An image that lacks one of them is named after the other, and neither a release nor an update
+# takes it.
 # The signature is made here and names nobody (ad hoc), so macOS asks before the first start.
 # Usage: tools/package-macos.sh VERSION OUT PROGRAM [PROGRAM]
 set -eu
@@ -14,6 +16,9 @@ app=$work/disk/Maia.app/Contents
 mkdir -p "$app/MacOS" "$app/Resources"
 lipo -create "$@" -output "$app/MacOS/maia"
 chmod 755 "$app/MacOS/maia"
+for_what=$(lipo -archs "$app/MacOS/maia")
+case " $for_what " in *" arm64 "*" x86_64 "* | *" x86_64 "*" arm64 "*) for_what=universal ;; esac
+image=Maia-$version-macos-$for_what.dmg
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 cp LICENSE "$app/Resources/LICENSE.txt"
@@ -32,5 +37,5 @@ iconutil -c icns -o "$app/Resources/maia.icns" "$work/maia.iconset"
 codesign --force --sign - "$work/disk/Maia.app"
 codesign --verify --strict "$work/disk/Maia.app"
 ln -s /Applications "$work/disk/Applications"
-hdiutil create -quiet -ov -volname Maia -srcfolder "$work/disk" -format UDZO "$out/Maia-$version-macos.dmg"
-echo "dmg: Maia-$version-macos.dmg"
+hdiutil create -quiet -ov -volname Maia -srcfolder "$work/disk" -format UDZO "$out/$image"
+echo "dmg: $image"
