@@ -77,36 +77,38 @@ struct Asks {
 impl Fit {
     /// The parts of a toolbar with `room` points between its start and its end.
     fn new(room: f32, asks: Asks) -> Self {
-        let Asks {
-            is_list,
-            filters,
-            split,
-        } = asks;
         let mut it = Self::default();
-        if is_list && filters {
+        if asks.is_list && asks.filters {
             // What is typed is worth more than all the buttons.
             it.field = Some(LEAST);
             let left = room - it.taken(asks);
             it.field = Some((LEAST + left).clamp(TOOL[0], FIELD).floor());
         }
-        // From what is missed most to what the menu has as well.
-        it = it.or(room, asks, |fit| fit.ways = true);
-        it = it.or(room, asks, |fit| fit.view = is_list);
-        it = it.or(room, asks, |fit| fit.split = split);
-        it = it.or(room, asks, |fit| fit.modes = is_list);
-        it = it.or(room, asks, |fit| fit.beside = is_list);
-        it = it.or(room, asks, |fit| fit.make = is_list);
-        if is_list && !filters {
-            it = it.or(room, asks, |fit| fit.field = Some(FIELD));
+        // From what is missed most to what the menu of views has as well.
+        let parts: [fn(&mut Self, Asks); 7] = [
+            |fit, _| fit.ways = true,
+            |fit, asks| fit.view = asks.is_list,
+            |fit, asks| fit.split = asks.split,
+            |fit, asks| fit.beside = asks.is_list,
+            |fit, asks| fit.make = asks.is_list,
+            |fit, asks| fit.modes = asks.is_list,
+            |fit, asks| {
+                if asks.is_list && !asks.filters {
+                    fit.field = Some(FIELD);
+                }
+            },
+        ];
+        for add in parts {
+            let mut with = it;
+            add(&mut with, asks);
+            // What comes after it does not take its place, even where that is smaller: it would go
+            // again when the window is made wider.
+            if with.taken(asks) > room {
+                break;
+            }
+            it = with;
         }
         it
-    }
-
-    /// The same with `more`, or as it is where that has no room.
-    fn or(self, room: f32, asks: Asks, more: impl FnOnce(&mut Self)) -> Self {
-        let mut with = self;
-        more(&mut with);
-        if with.taken(asks) <= room { with } else { self }
     }
 
     /// How many buttons are in the group with the menu, which is always there.
@@ -428,28 +430,32 @@ mod tests {
         }
     }
 
+    /// A window that is made wider takes no button away.
     #[test]
     fn a_wider_toolbar_has_no_less() {
-        let asks = Asks {
-            is_list: true,
-            filters: false,
-            split: true,
-        };
-        let count = |fit: Fit| {
-            let has = [
-                fit.ways,
-                fit.view,
-                fit.split,
-                fit.modes,
-                fit.beside,
-                fit.make,
-                fit.field.is_some(),
-            ];
-            has.into_iter().filter(|is| *is).count()
-        };
-        let counts: Vec<usize> = (0..1400_u16)
-            .map(|room| count(Fit::new(f32::from(room), asks)))
-            .collect();
-        assert_eq!(counts.last(), Some(&7), "all of it has room at last");
+        for bits in 0..8 {
+            let [is_list, filters, split] = [1, 2, 4].map(|bit| bits & bit != 0);
+            let asks = Asks {
+                is_list,
+                filters: filters && is_list,
+                split,
+            };
+            let parts = |room: u16| {
+                let fit = Fit::new(f32::from(room), asks);
+                let has = [
+                    fit.ways, fit.view, fit.split, fit.modes, fit.beside, fit.make,
+                ];
+                (has, fit.field.unwrap_or_default())
+            };
+            for room in 1..1600 {
+                let ((before, field), (now, wider)) = (parts(room - 1), parts(room));
+                let is_less = before.iter().zip(now).any(|(had, has)| *had && !has);
+                assert!(!is_less, "{asks:?} at {room}: {before:?}, {now:?}");
+                assert!(wider >= field, "{asks:?} at {room}: {field}, {wider}");
+            }
+            let all = [true, is_list, split, is_list, is_list, is_list];
+            let field = if is_list { FIELD } else { 0.0 };
+            assert_eq!(parts(1600), (all, field), "all of it has room at last");
+        }
     }
 }
