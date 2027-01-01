@@ -31,9 +31,10 @@ shot() {
 }
 
 # Presses the keys that are written as Windows has them for SendKeys ($1) and as AppleScript has them
-# ($2).
+# ($2). On a Mac another program can come forward at any time, and would get them.
 press() {
   if [ $system = macos ]; then
+    in_front || fail "it cannot be brought to the front"
     osascript -e "tell application \"System Events\" to $2"
   else
     KEYS=$1 powershell -NoProfile -Command '
