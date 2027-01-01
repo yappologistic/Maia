@@ -146,8 +146,13 @@ fn a_folder_is_there_in_the_frame_after_the_press() {
         tab.poll(&bench.rules, &bench.shop);
         tab.is_here()
     };
-    // A computer that has a lot to do may take longer once, and hardly every time.
-    assert!((0..50).any(|_| goes(&mut tab, "sub") && goes(&mut tab, "")));
+    // A computer that has a lot to do may take longer, and hardly every time. Without the wait for it
+    // no folder is ever there.
+    let begun = Instant::now();
+    while !(goes(&mut tab, "sub") && goes(&mut tab, "")) {
+        assert!(begun.elapsed() < Duration::from_secs(20), "it never is");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -549,7 +554,7 @@ fn an_archive_that_changes_while_it_is_read_is_read_once_more() {
     let mut tab = bench.tab();
     bench.go(&mut tab, "pack.zip/folder");
     tab.read(&bench.rules, &bench.shop);
-    assert!(tab.is_busy() && !tab.is_real());
+    assert!(tab.is_busy() && !tab.is_real() && !tab.is_coming_in());
     assert!(tab.watched().any(|path| *path == bench.path("pack.zip")));
     tab.changed(bench.dir.path(), &bench.rules, &bench.shop);
     assert!(tab.late, "that is not forgotten");
