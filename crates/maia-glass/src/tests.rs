@@ -260,6 +260,8 @@ fn any_piece_over_any_ground_is_painted_without_a_fault() {
         let at = [dice.whole(300) as i32 - 150, dice.whole(300) as i32 - 150];
         let all = painted(&mut painter, piece, ground.at(at));
         assert_eq!(all.len(), size[0] * size[1]);
+        let anew = painted(&mut Painter::default(), piece, ground.at(at));
+        assert_eq!(first_change(&all, &anew), None, "{piece:?}");
     }
 }
 
