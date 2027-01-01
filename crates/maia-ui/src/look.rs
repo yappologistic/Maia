@@ -313,25 +313,40 @@ impl Look {
     /// A tooltip of macOS: a plain slip with small letters.
     fn mac_help(&self) -> HelpLook {
         let c = &self.colors;
-        let ground = if c.dark {
-            maia_theme::between(c.sheet, c.ink, 0.12)
+        let (letters, [ground, ink, line, edge, shade]) = if c.dark {
+            (Color::WHITE, [0.047, 0.9, 0.137, 0.5, 0.1])
         } else {
-            maia_theme::between(c.sheet, c.ink, 0.035)
+            (Color::BLACK, [0.147, 0.7, 0.1, 0.13, 0.17])
+        };
+        let ground = maia_theme::seen(c.ink.alpha(ground), c.sheet);
+        let (ink, ring) = if c.strong {
+            (c.ink, (1.0, c.ink.alpha(0.7)))
+        } else {
+            // The light falls on its edge, in the dark and in a light window.
+            let line = maia_theme::seen(Color::WHITE.alpha(line), ground);
+            (maia_theme::seen(letters.alpha(ink), ground), (0.5, line))
         };
         HelpLook::system(c.dark)
             .fill(ground)
-            .ink(c.ink)
-            .ring(1.0, c.ink.alpha(if c.strong { 0.7 } else { 0.2 }))
-            .radius(self.corner(3.0))
+            .ink(ink)
+            .ring(ring.0, ring.1)
+            .radius(self.corner(1.0))
             .padding(6.0, 2.0)
             .font(self.caption())
             .max_width(Some(320.0))
-            .shadows([Shadow {
-                y: 3.0,
-                blur: 8.0,
-                color: c.shadow.alpha(c.shadow.a * 0.6),
-                ..Shadow::default()
-            }])
+            .shadows([
+                Shadow {
+                    spread: 0.5,
+                    color: Color::BLACK.alpha(edge),
+                    ..Shadow::default()
+                },
+                Shadow {
+                    y: 2.0,
+                    blur: 8.0,
+                    color: Color::BLACK.alpha(shade),
+                    ..Shadow::default()
+                },
+            ])
     }
 
     /// Text that says what `el` is once the pointer rests on it, and to a screen reader always.

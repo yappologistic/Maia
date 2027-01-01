@@ -318,7 +318,8 @@ fn compared(page: &Page) -> Vec<El> {
                 .on_press(none)
         };
         let x = if off { 132.0 } else { 0.0 };
-        put(x, 16.0, button("quiet").el());
+        let told = button("quiet").help("Copy the path of this item", Vec::new());
+        put(x, 16.0, told.el());
         put(x, 48.0, button("main").kind(Kind::Main).el());
         put(x, 80.0, button("danger").kind(Kind::Danger).el());
         let x = if off { 174.0 } else { 0.0 };

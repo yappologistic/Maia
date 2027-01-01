@@ -315,3 +315,24 @@ fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
         is(look.mac_outline(Color::srgb(off.0), true), off.1);
     }
 }
+
+#[test]
+fn a_tooltip_is_as_grey_as_that_of_macos() {
+    // The ground, what is written on it and its inner edge, measured on macOS 26.
+    for (id, [ground, ink, edge]) in [
+        (OF_MAC.0, [0xdfdfdf, 0x434343, 0xe2e2e2]),
+        (OF_MAC.1, [0x272727, 0xe9e9e9, 0x454545]),
+    ] {
+        let look = Look {
+            style: Style::Mac,
+            ..Look::new(maia_theme::by_id(id).colors())
+        };
+        let help = look.help_look().expect("macOS has its own");
+        let drawn = [help.fill, help.ink, help.ring.expect("an edge").1];
+        for (made, real) in drawn.into_iter().zip([ground, ink, edge]) {
+            let parts = |color: Color| color.premul_srgb(1.0)[0] * 255.0;
+            let (made, real) = (parts(made), parts(Color::srgb(real)));
+            assert!((made - real).abs() <= 3.0, "{id} {made} {real}");
+        }
+    }
+}
