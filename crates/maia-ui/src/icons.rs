@@ -49,6 +49,34 @@ pub static WINDOW_CLOSE: Icon = Icon {
     body: r#"<path d="m4 4 8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>"#,
 };
 
+macro_rules! arrows {
+    ($($name:ident = $width:literal, $path:literal;)*) => {
+        $(
+            #[expect(missing_docs, reason = "the name says where it points and how bold it is")]
+            pub static $name: Icon = Icon {
+                name: stringify!($name),
+                view: 24.0,
+                body: concat!(
+                    r#"<path fill="none" stroke="currentColor" stroke-linecap="round" "#,
+                    r#"stroke-linejoin="round" stroke-width=""#, $width, r#"" d=""#, $path,
+                    r#""/>"#
+                ),
+            };
+        )*
+    };
+}
+
+// Small arrows of the style of macOS, which has them bolder the smaller they are. They fill their
+// square as the chevrons of macOS do.
+arrows! {
+    CHEVRON_DOWN_BOLD = "2.7", "m4.6 8.1 7.4 7.8 7.4-7.8";
+    CHEVRON_DOWN_HEAVY = "3.1", "m4.7 8.2 7.3 7.6 7.3-7.6";
+    CHEVRON_DOWN_MEDIUM = "2.1", "m4.5 8.2 7.5 7.6 7.5-7.6";
+    CHEVRON_RIGHT_BOLD = "2.7", "m8.1 4.6 7.8 7.4-7.8 7.4";
+    CHEVRON_RIGHT_MEDIUM = "2.1", "m8.2 4.5 7.6 7.5-7.6 7.5";
+    CHEVRON_UP_MEDIUM = "2.1", "m4.5 15.8 7.5-7.6 7.5 7.6";
+}
+
 icons! {
     APP_WINDOW = r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/>"#;
     ARCHIVE = r#"<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>"#;

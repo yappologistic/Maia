@@ -28,9 +28,11 @@ const GAP: f32 = 1.0;
 /// How large the sign of a row is.
 const SIGN: f32 = 16.0;
 /// The same in the style of macOS, as Finder has them, with its rows of the middle size: how high a
-/// row is, its corner, and what is between the sidebar's edge and the rows.
+/// row is, the room of its sign and how large that is, its corner, and what is between the
+/// sidebar's edge and the rows.
 const MAC_ROW: f32 = 32.0;
-const MAC_SIGN: f32 = 18.0;
+const MAC_ROOM: f32 = 18.0;
+const MAC_SIGN: f32 = 20.5;
 const MAC_CORNER: f32 = 8.0;
 pub(super) const BESIDE: f32 = 10.0;
 
@@ -243,7 +245,7 @@ fn bookmark(app: &App, spot: &Spot<'_>, mark: Mark, here: bool) -> Dress {
         } else {
             where_it_is
         },
-        ..Dress::new(own.unwrap_or_else(|| rune::icon(icon, sign_size(look)).color(ink)))
+        ..Dress::new(own.unwrap_or_else(|| sign_in(look, icon, ink)))
     }
 }
 
@@ -360,6 +362,12 @@ fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
         Goal::Timeline => app.timeline_sign(sign_size(&app.look)),
         _ => None,
     };
+    // Finder has an empty page for the documents.
+    let icon = if app.look.is_mac() && icon.name == icons::FILE_TEXT.name {
+        &icons::FILE
+    } else {
+        icon
+    };
     own.unwrap_or_else(|| sign(&app.look, icon, here))
 }
 
@@ -371,7 +379,17 @@ fn sign(look: &Look, icon: &'static Icon, here: bool) -> El {
     } else {
         icon
     };
-    rune::icon(icon, sign_size(look)).color(ink(look, here))
+    sign_in(look, icon, ink(look, here))
+}
+
+fn sign_in(look: &Look, icon: &'static Icon, ink: Color) -> El {
+    let sign = rune::icon(icon, sign_size(look)).color(ink);
+    if look.is_mac() {
+        // Wide ones go beyond their room, and the words begin below each other.
+        let beyond = (MAC_ROOM - MAC_SIGN) / 2.0;
+        return sign.mx(beyond).my(beyond);
+    }
+    sign
 }
 
 fn ink(look: &Look, here: bool) -> Color {

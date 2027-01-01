@@ -254,7 +254,12 @@ fn after(app: &App, tab: &Tab, id: u32, item: &Item<'_>, quiet: Color) -> Vec<El
     after.push(rune::el().grow(1.0));
     after.extend(crate::git::at_end(look, tab, id));
     if item.is_folder() && !item.is_broken() || item.kind() == Kind::Archive {
-        after.push(rune::icon(&icons::CHEVRON_RIGHT, 13.0).color(ink));
+        let (sign, size) = if look.is_mac() {
+            (&icons::CHEVRON_RIGHT_MEDIUM, 8.5)
+        } else {
+            (&icons::CHEVRON_RIGHT, 13.0)
+        };
+        after.push(rune::icon(sign, size).color(ink));
     }
     after
 }

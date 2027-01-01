@@ -133,6 +133,9 @@ fn said_ink(look: &Look, front: Color) -> Color {
     }
 }
 
+/// How large the signs of the toolbar are, where macOS has its large ones beside text of 13 points.
+const SIGN: f32 = 20.5;
+
 /// A button of the toolbar. It has no ground of its own until the pointer is on it.
 struct Tool<'a> {
     look: &'a Look,
@@ -160,7 +163,7 @@ impl<'a> Tool<'a> {
             on: None,
             off: false,
             wide: TOOL[0],
-            sign: 20.0,
+            sign: SIGN,
             menu: false,
         }
     }
@@ -180,12 +183,12 @@ impl<'a> Tool<'a> {
         let ink = if self.off { off } else { ink };
         let arrow = self
             .menu
-            .then(|| rune::icon(&icons::CHEVRON_DOWN, 15.0).color(ink));
+            .then(|| rune::icon(&icons::CHEVRON_DOWN_HEAVY, 9.7).color(ink));
         let button = rune::row()
             .key(self.key)
             .size(self.wide, TOOL[1])
             .center()
-            .gap(0.5)
+            .gap(2.65)
             .radius(look.corner(TOOL[1] / 2.0))
             .role("button")
             .disabled(self.off)

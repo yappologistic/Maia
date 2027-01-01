@@ -24,7 +24,7 @@ pub(crate) struct Mask {
 /// macOS are as large as those of Maia.
 const SQUARE: f32 = 16.0 / 13.0;
 /// The room a sign leaves at each side of its square at least, as a part of it.
-const MARGIN: f32 = 0.02;
+const MARGIN: f32 = 0.005;
 /// How far, in dots, the outline may be from where it was found: less than anybody sees, and it
 /// leaves a tenth of the corners.
 const OFF: f32 = 0.2;
@@ -312,8 +312,8 @@ mod tests {
         // The same beside text of a tenth of the size.
         mask.text = 10.0;
         let all = numbers(&outline(&mask, 1000.0).unwrap());
-        assert!(all.iter().all(|it| (19.9..=980.1).contains(it)));
-        assert!(all.iter().any(|it| (it - 20.0).abs() < 0.2));
+        assert!(all.iter().all(|it| (4.9..=995.1).contains(it)));
+        assert!(all.iter().any(|it| (it - 5.0).abs() < 0.2));
     }
 
     #[test]

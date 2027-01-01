@@ -6,7 +6,7 @@ use maia_base::names::shown;
 use maia_fs::listing::Item;
 use maia_fs::look::Column;
 use maia_fs::view::{Row, View};
-use maia_ui::{Look, chevron, line, style};
+use maia_ui::{Look, chevron, icons, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
 use super::named::named;
@@ -518,7 +518,12 @@ fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32, ink: run
             }
         })
         .child(if look.is_mac() {
-            rune::icon(chevron(open), 17.0).color(ink)
+            let sign = if open {
+                &icons::CHEVRON_DOWN_BOLD
+            } else {
+                &icons::CHEVRON_RIGHT_BOLD
+            };
+            rune::icon(sign, 11.0).color(ink)
         } else {
             rune::icon(chevron(open), 13.0).color(look.colors.faint)
         })

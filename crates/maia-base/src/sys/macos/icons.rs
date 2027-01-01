@@ -46,8 +46,9 @@ const LARGEST: u32 = 2048;
 const MULTIPLIED_ALPHA_LAST: u32 = 1;
 /// What is drawn goes over what is there.
 const OVER: usize = 2;
-/// The weight and the size beside text that signs on buttons have.
-const REGULAR: f64 = 0.0;
+/// How bold signs can be: as fonts count it, and as `AppKit` does.
+const WEIGHTS: [(u16, f64); 4] = [(400, 0.0), (500, 0.23), (700, 0.4), (800, 0.56)];
+/// The size beside text that signs on buttons have.
 const MEDIUM: isize = 2;
 /// How large signs are drawn: the size of the text in points, and the dots to a point.
 const TEXT: f64 = 100.0;
@@ -490,14 +491,21 @@ pub struct Symbol {
     pub text: f32,
 }
 
-/// The signs called `names`, each `None` where this macOS has no such one. All of them together
-/// take a while.
-pub fn symbols(names: &[&str]) -> Vec<Option<Symbol>> {
-    let one = |name: &&str| autoreleasepool(|_| drawn_for(false, || symbol(name)));
+/// The signs called `names`, each with how bold it is as fonts count that, and each `None` where
+/// this macOS has no such one. All of them together take a while.
+pub fn symbols(names: &[(&str, u16)]) -> Vec<Option<Symbol>> {
+    let one =
+        |(name, bold): &(&str, u16)| autoreleasepool(|_| drawn_for(false, || symbol(name, *bold)));
     names.iter().map(one).collect()
 }
 
-fn symbol(name: &str) -> Option<Symbol> {
+/// What `AppKit` calls the weight that fonts call `bold`.
+fn weight(bold: u16) -> f64 {
+    let known = WEIGHTS.iter().find(|(known, _)| bold <= *known);
+    known.or(WEIGHTS.last()).map_or(0.0, |(_, weight)| *weight)
+}
+
+fn symbol(name: &str, bold: u16) -> Option<Symbol> {
     let (images, how) = (
         AnyClass::get(c"NSImage")?,
         AnyClass::get(c"NSImageSymbolConfiguration")?,
@@ -513,7 +521,7 @@ fn symbol(name: &str) -> Option<Symbol> {
         let how: Option<Retained<AnyObject>> = msg_send![
             how,
             configurationWithPointSize: TEXT,
-            weight: REGULAR,
+            weight: weight(bold),
             scale: MEDIUM
         ];
         let image: Option<Retained<AnyObject>> =
@@ -686,7 +694,7 @@ mod tests {
 
     #[test]
     fn a_sign_is_drawn_and_one_that_is_not_there_is_left_out() {
-        let signs = symbols(&["folder", "no.such.sign", "trash"]);
+        let signs = symbols(&[("folder", 400), ("no.such.sign", 400), ("trash", 400)]);
         let [Some(folder), None, Some(trash)] = &signs[..] else {
             panic!("{:?}", signs.iter().map(Option::is_some));
         };
