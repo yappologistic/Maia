@@ -653,7 +653,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         }
     };
     if active && app.marks_cursor(tab, id) {
-        body = super::at_keyboard(look, body);
+        body = super::at_keyboard(look, body, chosen);
     }
     let body = super::pale_whole(app, tab, id, body);
     let body = crate::files::lands_on_item(app, tab, id, &item, body);

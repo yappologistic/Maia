@@ -379,8 +379,8 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     } else {
         el.hover_fill(c.hover)
     };
-    let el = if active && app.marks_cursor(tab, id) {
-        at_keyboard(look, el)
+    let el = if active && !is_mac_tile && app.marks_cursor(tab, id) {
+        at_keyboard(look, el, chosen)
     } else {
         el
     };
@@ -480,10 +480,23 @@ fn chosen_bar(look: &Look, active: bool) -> Option<El> {
     }
 }
 
-/// `el`, an item, marked as the one the keyboard is at.
-fn at_keyboard(look: &Look, el: El) -> El {
+/// `el`, an item, marked as the one the keyboard is at. `on_accent` when its ground is that of
+/// what is chosen.
+fn at_keyboard(look: &Look, el: El, on_accent: bool) -> El {
     if look.is_windows() {
         el.border(look.seen(2.0), look.ring())
+    } else if look.is_mac() {
+        let ink = if on_accent {
+            look.colors.on_selected
+        } else {
+            look.colors.cursor
+        };
+        let ring = rune::el()
+            .pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0))
+            .radius(row_corner(look) - 1.0)
+            .border(1.5, ink)
+            .inert();
+        el.child(ring)
     } else {
         el.border(1.0, look.colors.cursor)
     }

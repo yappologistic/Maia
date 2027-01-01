@@ -87,6 +87,11 @@ pub(super) const ALL: &[Scene] = &[
     }),
     ("mac-tree", |app| tree(app, Scheme::Light)),
     ("mac-tree-dark", |app| tree(app, Scheme::Dark)),
+    ("mac-keys", |app| keys(app, Scheme::Light, "list-unfolded")),
+    ("mac-keys-dark", |app| {
+        keys(app, Scheme::Dark, "list-unfolded")
+    }),
+    ("mac-keys-tiles", |app| keys(app, Scheme::Light, "tiles")),
     ("mac-groups", |app| groups(app, Scheme::Light)),
     ("mac-groups-dark", |app| groups(app, Scheme::Dark)),
     ("mac-split", |app| mac(app, Scheme::Light, "split")),
@@ -124,6 +129,14 @@ fn tree(app: &mut App, scheme: Scheme) {
         app.tab_mut().step(Step::By(1), Reach::One);
     }
     app.tab_mut().step(Step::By(3), Reach::Run);
+}
+
+/// Three items chosen in the style of macOS, and the keyboard gone back to the second of them.
+fn keys(app: &mut App, scheme: Scheme, scene: &str) {
+    mac(app, scheme, scene);
+    app.tab_mut().step(Step::By(1), Reach::One);
+    app.tab_mut().step(Step::By(2), Reach::Run);
+    app.tab_mut().step(Step::By(-1), Reach::Keep);
 }
 
 /// A folder in groups, in the style of macOS.

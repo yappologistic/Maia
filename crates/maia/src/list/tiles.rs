@@ -51,6 +51,17 @@ fn inside(look: &Look) -> f32 {
     if look.is_mac() { MAC_INSIDE } else { INSIDE }
 }
 
+/// The mark of the item that the keyboard is at in the style of macOS, around the ground that its
+/// picture has when it is chosen.
+fn ring(look: &Look) -> El {
+    let side = Some(-BEYOND - 2.0);
+    rune::el()
+        .pin(side, side, side, side)
+        .radius(look.corner(CORNERS[0]) + 2.0)
+        .border(2.0, look.colors.cursor)
+        .inert()
+}
+
 /// The picture and the name of an item that `is_chosen` on their grounds, as Finder has them.
 fn on_grounds(look: &Look, [picture, name]: [El; 2], is_chosen: bool, has_keys: bool) -> [El; 2] {
     let c = &look.colors;
@@ -323,6 +334,11 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
         on_grounds(look, [picture, name], chosen, has_keys)
     } else {
         [picture, name]
+    };
+    let picture = if look.is_mac() && has_keys && app.marks_cursor(tab, id) {
+        picture.child(ring(look))
+    } else {
+        picture
     };
     let mark = boxes::at_corner(app, panel.id, tab, id, &item);
     let body = rune::col()

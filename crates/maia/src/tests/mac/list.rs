@@ -4,6 +4,7 @@ use maia_config::Command;
 
 use super::{Stage, styled};
 use crate::list::Mode;
+use crate::tab::{Reach, Step};
 
 const FILES: [&str; 7] = [
     "a/x/deep.txt",
@@ -117,4 +118,51 @@ fn rows_below_high_headings_are_where_the_keyboard_and_the_hand_look_for_them() 
         assert_eq!(stage.chosen(), [name.clone()]);
         stage.press("down");
     }
+}
+
+#[test]
+fn where_the_keyboard_is_can_always_be_seen() {
+    let mut stage = styled((900.0, 560.0), &FILES);
+    for view in [
+        Command::ViewTree,
+        Command::ViewDetails,
+        Command::ViewList,
+        Command::ViewMedium,
+        Command::ViewColumns,
+    ] {
+        stage.run(view);
+        for reach in [Reach::One, Reach::Run, Reach::Keep] {
+            // Over the folder twice: on to what is not chosen, and back to what is.
+            for step in [1, 1, 1, -1, -1, -1].map(Step::By) {
+                stage.app().tab_mut().step(step, reach);
+                stage.app().input.by_keys = true;
+                stage.rest();
+                let app = stage.app();
+                let tab = app.tab();
+                let at = tab.choice.cursor.unwrap();
+                let says = tab.choice.marks.len() == 1 && tab.choice.marks.has(at);
+                let is_marked = app.marks_cursor(tab, at);
+                let marked = tab.view.items.iter();
+                let marked = marked.filter(|id| app.marks_cursor(tab, **id)).count();
+                assert_eq!(marked, usize::from(is_marked), "nothing else is");
+                match reach {
+                    // What is chosen says it, and Finder shows nothing more.
+                    Reach::One => assert!(says && !is_marked, "{view:?}"),
+                    Reach::Run => assert!(tab.choice.marks.has(at) && !is_marked, "{view:?}"),
+                    Reach::Keep => assert!(says || is_marked, "{view:?} {step:?}"),
+                }
+            }
+        }
+    }
+    // Nothing chosen: the next key is for the item that was let go.
+    stage.run(Command::ViewTree);
+    let c = stage.item("c.txt");
+    stage.click(&c);
+    stage.hold("ctrl");
+    stage.click(&c);
+    stage.hold("");
+    assert_eq!(stage.chosen(), [""; 0]);
+    let app = stage.app();
+    let at = app.tab().choice.cursor.unwrap();
+    assert!(app.marks_cursor(app.tab(), at));
 }
