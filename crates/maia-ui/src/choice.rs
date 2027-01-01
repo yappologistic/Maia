@@ -451,7 +451,7 @@ impl<'a> Select<'a> {
             .child(list);
         rune::row()
             .child(field)
-            .portal(LISTS, self.look.float(menu, style::MENU))
+            .portal(LISTS, self.look.floats(menu, style::MENU))
     }
 
     /// What is always there: the choice that holds.

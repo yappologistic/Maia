@@ -280,6 +280,18 @@ impl Look {
         el.shadow(down, blur, Color::BLACK.alpha(of(shadow)))
     }
 
+    /// `el`, which is glass, with the thin dark line around it and the shadow of `edge`.
+    fn lifted_by(&self, el: El, edge: Edge) -> El {
+        let of = |[light, dark]: [f32; 2]| if self.colors.dark { dark } else { light };
+        let line = Shadow {
+            spread: 0.5,
+            color: Color::BLACK.alpha(of(edge.line)),
+            ..Shadow::default()
+        };
+        let shadow = Color::BLACK.alpha(of(edge.shadow));
+        el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
+    }
+
     pub(crate) fn mac_place(&self) -> Color {
         self.over(PLACE)
     }
@@ -340,18 +352,76 @@ impl Look {
     ///
     /// Where no glass is wanted it is a solid ground with an edge.
     pub fn glass_ground(&self, el: El, pane: Pane, corner: f32) -> El {
-        let c = &self.colors;
         let corner = if self.round { corner } else { 0.0 };
-        if self.glass > 0.0 && !c.strong {
-            let around = Environment {
-                dark: c.dark,
-                reduce_motion: self.still,
-                strength: self.glass,
-                ..Environment::default()
-            };
-            return Glass::regular().radius(corner).on(el, around);
+        if !self.has_glass() {
+            return self.solid_ground(el, pane, corner);
         }
-        let el = el.fill(c.raised).radius(corner).continuous_corners();
+        let glass = Glass::regular().radius(corner);
+        let edge = match pane {
+            Pane::Panel | Pane::Bar => return glass.on(el, self.around()),
+            Pane::Menu => SMALL,
+            Pane::Dialog => LARGE,
+        };
+        // What opens over the window throws the shadow of a window, and the light at the rim is
+        // that of the glass.
+        let el = glass.without_shadow().on(el, self.around());
+        self.lifted_by(el, edge)
+    }
+
+    /// Whether anything is seen through glass: not where more contrast or less transparency is
+    /// wanted.
+    pub fn has_glass(&self) -> bool {
+        self.glass > 0.0 && !self.colors.strong
+    }
+
+    /// What glass has to know of this window.
+    pub fn around(&self) -> Environment {
+        Environment {
+            dark: self.colors.dark,
+            increase_contrast: self.colors.strong,
+            reduce_transparency: self.glass <= 0.0,
+            reduce_motion: self.still,
+            strength: self.glass,
+            ..Environment::default()
+        }
+    }
+
+    /// The same look for what stands on glass over the content: whatever is behind it, a picture of
+    /// the night in a light window too, its words can be read.
+    pub(crate) fn on_glass(&self) -> Self {
+        if !self.is_mac() || !self.has_glass() {
+            return self.clone();
+        }
+        let c = &self.colors;
+        let ends = maia_theme::ends_of_glass(c.dark);
+        // As pale as macOS has it or as little stronger as it takes. It lets the glass through, so
+        // that it is paler where the glass is light.
+        let over = if c.dark { Color::WHITE } else { Color::BLACK };
+        let is_read = |ink: &Color| {
+            let on = |ground| maia_theme::contrast(maia_theme::seen(*ink, ground), ground);
+            ends.iter().all(|ground| on(*ground) >= 4.55)
+        };
+        let mut shares = (50..=100_u8).map(|share| over.alpha(f32::from(share) / 100.0));
+        let quiet = shares.find(is_read).unwrap_or(over);
+        let read = |ink| maia_theme::readable(ink, &ends, 4.55, c.dark);
+        let colors = maia_theme::Colors {
+            quiet,
+            accent_text: read(c.accent_text),
+            danger: read(c.danger),
+            warn: read(c.warn),
+            good: read(c.good),
+            ..*c
+        };
+        Self { colors, ..*self }
+    }
+
+    /// `el` on the colour that stands in for glass, with its edge and its shadow.
+    pub(crate) fn solid_ground(&self, el: El, pane: Pane, corner: f32) -> El {
+        let corner = if self.round { corner } else { 0.0 };
+        let el = el
+            .fill(self.colors.raised)
+            .radius(corner)
+            .continuous_corners();
         match pane {
             Pane::Panel | Pane::Bar => self.edged(el, PANEL),
             Pane::Menu => self.edged(el, SMALL),

@@ -326,7 +326,7 @@ fn card(app: &App, notice: &Notice) -> El {
     let is_held = app.notices.waits(notice);
     let left = (button.is_some() && !look.still).then(|| time_left(look, notice, is_held));
     if !look.is_windows() {
-        return look.float(row.children(button).children(left), style::MENU);
+        return look.floats(row.children(button).children(left), style::MENU);
     }
     let close = IconButton::new(look, format!("notice/{id}/close"), &icons::X, "Close")
         .on_press(move |app: &mut App, _: &mut Tx| app.notices.close(id))

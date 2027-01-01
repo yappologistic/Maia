@@ -73,12 +73,7 @@ pub const fn stand_in(_: &App) -> Option<El> {
 
 /// What glass has to know of this window.
 pub fn around(look: &Look) -> Environment {
-    Environment {
-        dark: look.colors.dark,
-        increase_contrast: look.colors.strong,
-        reduce_motion: look.still,
-        ..Environment::default()
-    }
+    look.around()
 }
 
 /// `el` on a piece of glass that is round at its ends, as a group of the toolbar is.

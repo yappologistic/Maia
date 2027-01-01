@@ -320,6 +320,21 @@ impl<'a> Menu<'a> {
     /// The element, without a place yet. `point` hears which line the pointer comes to, `choose`
     /// which is chosen and `pin` which is put at the top or taken from there.
     pub fn el<S: 'static>(
+        self,
+        point: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        pin: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let look = self.look.on_glass();
+        Menu {
+            look: &look,
+            ..self
+        }
+        .drawn(point, choose, pin)
+    }
+
+    /// The same, when its look is that of what it stands on.
+    fn drawn<S: 'static>(
         mut self,
         point: impl Fn(&mut S, usize, &mut Tx) + 'static,
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
@@ -383,7 +398,7 @@ impl<'a> Menu<'a> {
             .raise()
             .children(top)
             .child(list);
-        look.float(menu, style::MENU)
+        look.floats(menu, style::MENU)
     }
 
     /// `row` with the room beside it that the menu has itself, except in the manner of Windows,

@@ -47,14 +47,21 @@ pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let panel = look.grows(panel);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
-    scrim(look, format!("{key}/scrim"))
+    let behind = scrim(look, format!("{key}/scrim"));
+    // The search of macOS opens over a screen that stays as light as it was.
+    let behind = if look.is_mac() {
+        behind.fill(Color::TRANSPARENT)
+    } else {
+        behind
+    };
+    behind
         .px(16.0)
         .pb(16.0)
         .child(above)
         .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
-/// The same in the middle of the window, as dialogs of Windows and macOS are.
+/// The same in the middle of the window, as dialogs of Windows are.
 fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let panel = look.grows(panel);
