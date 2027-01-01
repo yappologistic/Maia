@@ -23,7 +23,10 @@ impl App {
     /// The keys that move through the list.
     pub(super) fn list_key(&mut self, event: &KeyEvent) -> bool {
         let mods = event.mods;
-        if mods.alt {
+        let side = matches!(event.key, Key::Left | Key::Right);
+        // On a Mac Option does what Shift does with a folder of the tree.
+        let is_deep = self.look.is_mac() && side && self.tab().mode() == Mode::Tree;
+        if mods.alt && !is_deep {
             return false;
         }
         let id = self.panels.active();
@@ -32,7 +35,7 @@ impl App {
         let (room, tab) = ([wide, high - under], panel.tab_mut());
         match (&event.key, tab.mode()) {
             (side @ (Key::Left | Key::Right), Mode::Tree) => {
-                return self.tree_key(*side == Key::Right, mods.shift);
+                return self.tree_key(*side == Key::Right, mods.shift || mods.alt);
             }
             (side @ (Key::Left | Key::Right), Mode::Columns) => {
                 self.column_step(*side == Key::Right);

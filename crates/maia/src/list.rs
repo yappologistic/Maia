@@ -9,6 +9,7 @@ mod cells;
 pub mod details;
 mod flow;
 pub mod glance;
+mod heading;
 pub mod named;
 mod names;
 mod nothing;
@@ -30,6 +31,7 @@ use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
+use heading::high as heading_high;
 pub use nothing::{Nothing, nothing};
 pub use ribbon::Ribbon;
 pub use zoom::Spot;
@@ -492,6 +494,9 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
     let Some(group) = tab.view.groups.get(at) else {
         return rune::el();
     };
+    if look.is_mac() {
+        return heading::heading(look, panel, tab, group, high);
+    }
     let c = &look.colors;
     let label = group.label.clone();
     let sign = chevron(!group.closed);

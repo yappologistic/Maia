@@ -30,6 +30,7 @@ pub(super) fn lay(view: &View, look: &Look, room: [f32; 2]) -> Laid {
         wide: high,
         high: wide,
         head: APART,
+        first: APART,
         across,
     };
     Laid {

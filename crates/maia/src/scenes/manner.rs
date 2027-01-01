@@ -3,6 +3,7 @@
 
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_fs::kind::Kind;
+use maia_fs::look::GroupBy;
 use maia_ui::Style;
 
 use super::Scene;
@@ -84,6 +85,10 @@ pub(super) const ALL: &[Scene] = &[
         mac(app, Scheme::Dark, "tiles");
         app.tab_mut().glance = Some(Glance::To(70.0));
     }),
+    ("mac-tree", |app| tree(app, Scheme::Light)),
+    ("mac-tree-dark", |app| tree(app, Scheme::Dark)),
+    ("mac-groups", |app| groups(app, Scheme::Light)),
+    ("mac-groups-dark", |app| groups(app, Scheme::Dark)),
     ("mac-split", |app| mac(app, Scheme::Light, "split")),
     ("mac-split-dark", |app| mac(app, Scheme::Dark, "split")),
     ("mac-tabs", |app| {
@@ -110,6 +115,23 @@ fn mac(app: &mut App, scheme: Scheme, scene: &str) {
         app.tab_mut().step(Step::By(1), Reach::One);
         app.tab_mut().step(Step::By(1), Reach::Run);
     }
+}
+
+/// The tree of the style of macOS with four items chosen that are below each other.
+fn tree(app: &mut App, scheme: Scheme) {
+    mac(app, scheme, "list-unfolded");
+    for _ in 0..3 {
+        app.tab_mut().step(Step::By(1), Reach::One);
+    }
+    app.tab_mut().step(Step::By(3), Reach::Run);
+}
+
+/// A folder in groups, in the style of macOS.
+fn groups(app: &mut App, scheme: Scheme) {
+    mac(app, scheme, "list-kinds");
+    app.tab_mut().group_by(GroupBy::Type);
+    app.tab_mut().step(Step::By(2), Reach::One);
+    app.settle();
 }
 
 fn light(app: &mut App, scene: &str) {

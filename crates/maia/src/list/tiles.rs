@@ -8,8 +8,8 @@ use maia_ui::{Look, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
 use super::{
-    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cards, cells, handled, heading, item_key,
-    keeps_place, sign_of, tells_what_is_seen,
+    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cards, cells, handled, heading, heading_high,
+    item_key, keeps_place, sign_of, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::inspect::hand;
@@ -130,7 +130,8 @@ pub(super) fn lay(tab: &Tab, look: &Look, size: f32, room: [f32; 2]) -> Laid {
     let sizes = Sizes {
         wide,
         high: high + gap,
-        head: look.row() + 4.0,
+        head: heading_high(look, look.row() + 4.0, false),
+        first: heading_high(look, look.row() + 4.0, true),
         across,
     };
     Laid {

@@ -54,8 +54,7 @@ fn the_slider_below_the_pictures_changes_their_size() {
     stage.carry(at(1.0), at(0.0));
     assert_eq!(size(&mut stage), 48.0);
     // By keys too, once it has the keyboard.
-    let key = slider.clone();
-    stage.window.update(|_, tx| tx.focus(key, true));
+    stage.window.update(|_, tx| tx.focus(slider, true));
     stage.press("right");
     assert!(size(&mut stage) > 48.0);
     // The button of the view that is on keeps the size.

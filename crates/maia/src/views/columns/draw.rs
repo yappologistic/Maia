@@ -35,7 +35,10 @@ const MAC_ABOVE: f32 = 6.0;
 /// How the rows of a column lie.
 pub fn lay(view: &View, look: &Look) -> Laid {
     if look.is_mac() {
-        details::lay_rows(view, row_high(look), MAC_ABOVE)
+        {
+            let high = row_high(look);
+            details::lay_rows(view, high, [high; 2], MAC_ABOVE)
+        }
     } else {
         details::lay(view, look)
     }

@@ -12,8 +12,8 @@ use rune::{Align, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 use super::named::{apart, named, sign_side};
 use super::{
-    Flow, Keys, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, item_key, keeps_place,
-    tells_what_is_seen,
+    Flow, Keys, Laid, ROW, Sizes, Ways, boxes, cells, handled, heading, heading_high, item_key,
+    keeps_place, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::manner;
@@ -30,6 +30,9 @@ const MAC_EDGE: f32 = 10.0;
 const MAC_END: f32 = 8.0;
 const MAC_ARROW: f32 = 16.0;
 pub(super) const MAC_CORNER: f32 = 7.0;
+/// Where the line between two chosen rows begins and ends, from the sides of the rows.
+const MAC_LINE_FROM: f32 = 30.0;
+const MAC_LINE_TO: f32 = 6.0;
 /// How high the line between two titles is.
 const MAC_LINE: f32 = 19.0;
 /// Between the box of the arrow that says the order and the line after it.
@@ -94,7 +97,9 @@ fn types(look: &Look) -> [rune::TextStyle; 2] {
 /// The room above and below a row that stands by itself.
 const APART_ROWS: f32 = 1.0;
 /// One level of the tree.
-pub(super) const LEVEL: f32 = 18.0;
+pub(super) fn level(look: &Look) -> f32 {
+    if look.is_mac() { 15.0 } else { 18.0 }
+}
 /// The width of the arrow that opens a folder: enough to hit it.
 pub(super) fn arrow_room(look: &Look) -> f32 {
     if look.is_mac() { MAC_ARROW } else { 24.0 }
@@ -106,17 +111,21 @@ fn above(look: &Look) -> f32 {
 }
 
 pub fn lay(view: &View, look: &Look) -> Laid {
-    lay_rows(view, look.row(), above(look))
+    let high = look.row();
+    let heads = [true, false].map(|is_first| heading_high(look, high, is_first));
+    lay_rows(view, high, heads, above(look))
 }
 
-/// The same for rows that are `high` with `above` points before the first.
-pub fn lay_rows(view: &View, high: f32, above: f32) -> Laid {
+/// The same for rows that are `high`, with the first heading and all others so high, and `above`
+/// points before the first row.
+pub fn lay_rows(view: &View, high: f32, [first, head]: [f32; 2], above: f32) -> Laid {
     /// A row is hit wherever it is, also where its columns go on beyond the panel.
     const WHOLE_ROW: f32 = 100_000.0;
     let sizes = Sizes {
         wide: WHOLE_ROW,
         high,
-        head: high,
+        head,
+        first,
         across: 1,
     };
     Laid {
@@ -165,13 +174,17 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
         8.0
     };
     let laid = Arc::new(lay(&tab.view, look));
-    let rows = tells_what_is_seen(rows(app, panel, columns, wide), id, tab.id, &laid);
+    let rows = tells_what_is_seen(rows(app, panel, columns, wide, &laid), id, tab.id, &laid);
+    let left = below[1] - above(look) - laid.flow.height() as f32;
+    let empty = (look.is_mac() && left > beyond && manner::has_stripes(&app.settings))
+        .then(|| empty_rows(look, &tab.view, laid.flow.lines(), [wide, left]));
     let list = rune::col()
         .size(below[0], below[1])
         .scroll(ScrollSpec::default())
         .pt(above(look))
-        .pb(beyond)
-        .child(rows);
+        .pb(if empty.is_some() { 0.0 } else { beyond })
+        .child(rows)
+        .children(empty);
     let (list, ways) = if is_wider {
         (list.scroll_xy(), Ways::Both)
     } else {
@@ -185,10 +198,18 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
 }
 
 /// Every row of the list, `wide` points wide; only those that are seen are made.
-fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> El {
+fn rows(
+    app: &App,
+    panel: &Panel,
+    columns: Arc<[(Column, f32)]>,
+    wide: f32,
+    laid: &Arc<Laid>,
+) -> El {
     let (tab, id, high) = (panel.tab(), panel.id, app.look.row());
     let (view, tab_id, keys) = (Arc::clone(&tab.view), tab.id, Keys::of(tab));
     let edge = Ends::of(&app.look, tab).edge;
+    let (sizes, highs) = (laid.sizes, Arc::clone(laid));
+    let of_head = move |at: usize| if at == 0 { sizes.first } else { sizes.head };
     rune::col()
         .key("rows")
         .w(wide)
@@ -208,13 +229,16 @@ fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> E
                 };
                 match panel.tab().view.row(row) {
                     Some(Row::Item(item)) => app.seek(item_row(app, panel, item, row, &columns)),
-                    Some(Row::Group(at)) => app.seek(rune::row().h(high).px(edge).child(heading(
-                        &app.look,
-                        id,
-                        panel.tab(),
-                        at,
-                        high,
-                    ))),
+                    Some(Row::Group(at)) => {
+                        let high = of_head(at);
+                        app.seek(rune::row().h(high).px(edge).child(heading(
+                            &app.look,
+                            id,
+                            panel.tab(),
+                            at,
+                            high,
+                        )))
+                    }
                     None => rune::el().h(high),
                 }
             },
@@ -226,7 +250,63 @@ fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> E
             app.input.presses.asked,
             app.input.by_keys,
         ))
-        .virtual_row_heights(move |_: &App, _| high)
+        .virtual_row_heights(move |_: &App, row| highs.flow.line_height(row))
+}
+
+/// Whether `row` of `view` is one of those with a ground. Finder begins to count below the first
+/// heading.
+fn is_striped(look: &Look, view: &View, row: usize) -> bool {
+    let is_moved = look.is_mac() && !view.groups.is_empty();
+    row % 2 == usize::from(!is_moved)
+}
+
+/// The stripes go on in the `room` below the last of so many `lines`, as in Finder.
+fn empty_rows(look: &Look, view: &View, lines: usize, room: [f32; 2]) -> El {
+    let high = look.row();
+    let count = (room[1] / high).ceil().max(0.0) as usize;
+    let stripes = (0..count)
+        .filter(|at| is_striped(look, view, lines + at))
+        .map(|at| {
+            let top = at as f32 * high;
+            rune::el()
+                .pin(Some(MAC_EDGE), Some(top), Some(MAC_EDGE), None)
+                .h(high)
+                .radius(look.corner(MAC_CORNER))
+                .continuous_corners()
+                .fill(look.colors.stripe)
+        });
+    rune::el()
+        .key("empty")
+        .size(room[0], room[1])
+        .clip_soft(0.0)
+        .inert()
+        .children(stripes)
+}
+
+/// The line between two chosen rows of the style of macOS, which begins below the name and is at
+/// the lower end of the upper one.
+fn between_chosen(look: &Look, tab: &Tab, item: &Item<'_>, row: usize, active: bool) -> Option<El> {
+    let next = tab.view.row(row.checked_add(1)?)?;
+    let is_next = matches!(next, Row::Item(id) if tab.choice.marks.has(id));
+    (look.is_mac() && is_next).then(|| {
+        let depth = if tab.is_tree() { item.depth() } else { 0 };
+        let c = &look.colors;
+        let ink = if active {
+            c.on_selected.alpha(0.1)
+        } else {
+            c.ink.alpha(0.05)
+        };
+        rune::el()
+            .pin(
+                Some(f32::from(depth) * level(look) + MAC_LINE_FROM),
+                None,
+                Some(MAC_LINE_TO),
+                Some(0.0),
+            )
+            .h(1.0)
+            .fill(ink)
+            .inert()
+    })
 }
 
 /// The line of titles: a press orders by one, a drag at its end makes it wider. When they are
@@ -310,7 +390,9 @@ fn order_sign(look: &Look, is_down: bool) -> El {
 fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]) -> El {
     let look = &app.look;
     let c = &look.colors;
-    let ordered = cells::is_ordered_by(tab, column);
+    let is_mac = look.is_mac();
+    let ordered = cells::is_ordered_by(tab, column)
+        && (!is_mac || column.sort_key() == Some(tab.settings.sort));
     // What the list is only grouped by has no order of its own to show where there is one place for
     // that.
     let is_sorted = column.sort_key() == Some(tab.settings.sort);
@@ -556,6 +638,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             body
         };
         body.children(super::chosen_bar(look, active).filter(|_| has_bar))
+            .children(between_chosen(look, tab, &item, row, active))
     } else {
         let body = if look.is_mac() {
             // Lists of macOS do not answer to a pointer that only passes.
@@ -563,7 +646,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         } else {
             body.radius(look.corner(style::CONTROL)).hover_fill(c.hover)
         };
-        if manner::has_stripes(&app.settings) && row % 2 == 1 {
+        if manner::has_stripes(&app.settings) && is_striped(look, &tab.view, row) {
             body.fill(c.stripe)
         } else {
             body
@@ -601,9 +684,11 @@ fn names(
 ) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let high = look.row();
-    let opens = tab.is_tree().then(|| arrow(app, panel, id, item, high));
+    let opens = tab
+        .is_tree()
+        .then(|| arrow(app, panel, id, item, high, inks.more));
     let below = if tab.is_tree() {
-        f32::from(item.depth()) * LEVEL + boxes::room(app, tab)
+        f32::from(item.depth()) * level(look) + boxes::room(app, tab)
     } else {
         0.0
     };
@@ -632,7 +717,7 @@ fn names(
 }
 
 /// The arrow that opens a folder in the tree, or the room of one.
-fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32) -> El {
+fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32, ink: rune::Color) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let place = rune::row().size(arrow_room(look), high).center();
     if !item.is_folder() || item.is_broken() {
@@ -642,22 +727,28 @@ fn arrow(app: &App, panel: &Panel, id: u32, item: &Item<'_>, high: f32) -> El {
         return place;
     };
     let open = tab.open.contains(&path);
-    let panel = panel.id;
+    let (panel, is_mac) = (panel.id, look.is_mac());
+    // It is hit a little beyond its room there, which is narrow.
+    let place = if is_mac {
+        place.w(MAC_ARROW + 8.0).mx(-4.0)
+    } else {
+        place
+    };
     place
         .key("arrow")
         .role("button")
         .label(if open { "Close" } else { "Open" })
         .expanded(open)
         .on_press(move |app: &mut App, tx: &mut Tx| {
-            // With Shift all that is below it goes along.
-            if tx.mods().shift {
+            // With Shift all that is below it goes along, and in Finder's way with Option.
+            if tx.mods().shift || is_mac && tx.mods().alt {
                 app.unfold_all(panel, &path, !open);
             } else {
                 app.unfold(panel, &path, !open);
             }
         })
         .child(if look.is_mac() {
-            rune::icon(chevron(open), 17.0).color(look.colors.quiet)
+            rune::icon(chevron(open), 17.0).color(ink)
         } else {
             rune::icon(chevron(open), 13.0).color(look.colors.faint)
         })
