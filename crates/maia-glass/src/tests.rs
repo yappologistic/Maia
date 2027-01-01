@@ -228,16 +228,29 @@ fn around(dark: bool) -> crate::Environment {
 #[test]
 fn ink_reads_on_glass_over_every_colour() {
     let levels = [0, 128, 255];
-    for dark in [false, true] {
-        let ink = crate::Glass::regular().ink(around(dark)).primary;
+    for (dark, wishes) in [false, true]
+        .into_iter()
+        .flat_map(|d| (0..8).map(move |w| (d, w)))
+    {
+        let around = crate::Environment {
+            active: wishes & 1 == 0,
+            ..around(dark)
+        };
+        let ink = crate::Glass::regular().ink(around).primary;
+        let look = Look {
+            active: around.active,
+            flat: wishes & 2 != 0,
+            strong: wishes & 4 != 0,
+            ..look(dark)
+        };
         for (width, height) in [(80, 72), (160, 160), (200, 200)] {
             for color in 0..27 {
                 let ground = [color / 9, color / 3 % 3, color % 3].map(|i: usize| levels[i]);
-                let glass = middle(look(dark), [width, height], ground);
+                let glass = middle(look, [width, height], ground);
                 let contrast = contrast(ink, glass);
                 assert!(
                     contrast >= 4.5,
-                    "dark {dark}, {height} high, over {ground:?}: {contrast:.2}"
+                    "{look:?}, {height} high, over {ground:?}: {contrast:.2}"
                 );
             }
         }
