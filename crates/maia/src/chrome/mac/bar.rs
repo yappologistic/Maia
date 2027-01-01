@@ -161,6 +161,7 @@ pub fn bar(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
         split: split.is_some(),
     };
     let fit = Fit::new((rect.w - used).max(0.0), asks);
+    panel.shows_views.set(fit.view);
     let ways = fit.ways.then(|| {
         let back = way(app, id, Command::Back, &icons::CHEVRON_LEFT);
         let forward = way(app, id, Command::Forward, &icons::CHEVRON_RIGHT);

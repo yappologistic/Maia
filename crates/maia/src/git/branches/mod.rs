@@ -336,13 +336,16 @@ impl App {
     }
 
     /// The key of the branch's name in the panel in front, or of what stands above it all.
-    fn branch_on_screen(&self) -> String {
+    pub(crate) fn branch_on_screen(&self) -> String {
         let id = self.panels.active();
         let has_foot = self.panels.get(id).is_some_and(foot::has_branch);
         if page_of(self, id).is_some() {
             page::branch_key(id)
         } else if has_foot {
             foot::branch_key(id)
+        } else if self.look.is_mac() {
+            // There one tab has no strip, and the menu of the toolbar is always there.
+            format!("{id}/more")
         } else {
             format!("strip/{id}")
         }

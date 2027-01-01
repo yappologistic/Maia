@@ -57,7 +57,11 @@ impl App {
     /// a page has only that.
     pub(crate) fn under_bar(&self) -> Hook {
         let panel = self.panels.now();
-        let has_view = !panel.tab().hides_list() && panel.room[0] >= TINY;
+        let has_view = if self.look.is_mac() {
+            panel.shows_views.get()
+        } else {
+            !panel.tab().hides_list() && panel.room[0] >= TINY
+        };
         let button = if has_view { "view" } else { "more" };
         Hook::Under(format!("{}/{button}", panel.id))
     }

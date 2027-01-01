@@ -1,5 +1,7 @@
 //! A panel: tabs, one of which is in front, and what is open beside its list.
 
+use std::cell::Cell;
+
 use crate::chrome::{Held, Kinds, Revealed};
 use crate::list::{Mode, Ribbon, Spot};
 use crate::notches::Notches;
@@ -31,6 +33,8 @@ pub struct Panel {
     pub pointed: Option<u64>,
     /// The tab that the strip was last scrolled to.
     pub revealed: Option<Revealed>,
+    /// Whether the toolbar of the macOS style had room for the menu of views as it was last drawn.
+    pub shows_views: Cell<bool>,
     tabs: Vec<Tab>,
     front: usize,
 }
@@ -50,6 +54,7 @@ impl Panel {
             held: None,
             pointed: None,
             revealed: None,
+            shows_views: Cell::new(false),
             tabs: vec![tab],
             front: 0,
         }

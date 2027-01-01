@@ -4,6 +4,7 @@ mod begins;
 mod behind;
 mod keys;
 mod list;
+mod opened;
 mod path;
 mod settings;
 mod tiles;
