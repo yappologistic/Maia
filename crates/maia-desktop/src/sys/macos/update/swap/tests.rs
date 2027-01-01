@@ -43,8 +43,18 @@ struct Fake {
     is_open: Cell<bool>,
     /// The version of an application cannot be read, as when the disk does not answer.
     is_silent: Cell<bool>,
+    /// A Maia that the person starts just before this step, and how often it is still found running.
+    slips_in: Cell<(&'static str, usize)>,
+    patience: Cell<Duration>,
+    other: RefCell<Option<Other>>,
     /// What a Maia that was started said of the update.
     said: RefCell<Vec<Option<Went>>>,
+}
+
+/// A Maia that the person started. The ones that are started after it leave it to its window.
+struct Other {
+    number: String,
+    looks: usize,
 }
 
 impl Fake {
@@ -57,6 +67,9 @@ impl Fake {
             is_broken: Cell::new(false),
             is_open: Cell::new(false),
             is_silent: Cell::new(false),
+            slips_in: Cell::new(("", 0)),
+            patience: Cell::new(Duration::from_millis(20)),
+            other: RefCell::default(),
             said: RefCell::default(),
         }
     }
@@ -71,6 +84,13 @@ impl Fake {
             return Err(format!("step {step} fails"));
         }
         Ok(())
+    }
+
+    /// A Maia at `app` has its window and says how the update went.
+    fn says(&self, app: &Path) {
+        let paths = [app.to_owned(), self.root.join("cache/updates")];
+        let said = self.place(&paths).outcome(&whole(app).unwrap());
+        self.said.borrow_mut().push(said);
     }
 
     fn place<'a>(&'a self, paths: &'a [PathBuf; 2]) -> Place<'a, Self> {
@@ -115,7 +135,20 @@ impl Mac for Fake {
         words(fs::read_to_string(file))
     }
 
-    fn runs(&self, _: &Path) -> bool {
+    fn runs(&self, app: &Path) -> bool {
+        // A program is found where its file is now, also when that was moved since.
+        let mut other = self.other.borrow_mut();
+        if let Some(Other { number, looks }) = &mut *other
+            && whole(app).as_ref() == Some(number)
+        {
+            *looks -= 1;
+            if *looks == 0 {
+                let of_new = other.take().filter(|it| it.number == NEW);
+                drop(other);
+                let _ = of_new.map(|_| self.says(app));
+            }
+            return true;
+        }
         self.is_open.get()
     }
 
@@ -127,9 +160,10 @@ impl Mac for Fake {
         if number == NEW && self.is_broken.get() {
             return Ok(Box::new(|| false));
         }
-        let paths = [app.to_owned(), self.root.join("cache/updates")];
-        let said = self.place(&paths).outcome(&number);
-        self.said.borrow_mut().push(said);
+        if self.other.borrow().is_some() {
+            return Ok(Box::new(|| false));
+        }
+        self.says(app);
         Ok(Box::new(|| true))
     }
 
@@ -138,10 +172,15 @@ impl Mac for Fake {
     }
 
     fn patience(&self) -> Duration {
-        Duration::from_millis(20)
+        self.patience.get()
     }
 
-    fn step(&self, _: &'static str) -> io::Result<()> {
+    fn step(&self, step: &'static str) -> io::Result<()> {
+        if self.slips_in.get().0 == step {
+            let (_, looks) = self.slips_in.take();
+            let number = whole(&installed(&self.root)[0]).unwrap();
+            *self.other.borrow_mut() = Some(Other { number, looks });
+        }
         self.come().map_err(io::Error::other)
     }
 }
@@ -235,9 +274,11 @@ fn the_new_one_is_in_place_and_says_so_and_nothing_else_is_left() {
 /// The computer stops, or Maia is ended, before any of the steps.
 #[test]
 fn whenever_it_stops_there_is_a_whole_maia_that_clears_up_and_can_be_updated() {
-    for is_broken in [false, true] {
+    for (is_broken, slips_in) in [(false, ""), (true, ""), (false, "swap")] {
         let (folder, mac) = start();
         mac.is_broken.set(is_broken);
+        mac.slips_in.set((slips_in, 2));
+        mac.patience.set(Duration::from_secs(60));
         update(&mac).unwrap();
         let steps = mac.steps.get();
         assert!(steps > 12, "only {steps}");
@@ -318,6 +359,37 @@ fn a_maia_that_starts_between_the_old_one_and_the_finisher_takes_nothing_away() 
     assert!(place.is_turn(&turn), "it is still ours");
     place.finish(&turn, NEW, &sum, OLD).unwrap();
     assert_eq!(*mac.said.borrow(), [Some(Went::Well(NEW.into()))]);
+}
+
+#[test]
+fn a_maia_that_the_person_starts_meanwhile_is_not_taken_for_a_new_one_that_fails() {
+    // The old one, just before both change places. It is waited for.
+    let (_folder, mac) = start();
+    mac.slips_in.set(("swap", 3));
+    mac.patience.set(Duration::from_secs(60));
+    update(&mac).unwrap();
+    assert_eq!(*mac.said.borrow(), [Some(Went::Well(NEW.into()))]);
+    assert_eq!(
+        whole(&installed(&mac.root)[0]).as_deref(),
+        Some(NEW),
+        "it is in place"
+    );
+    assert!(is_tidy(&mac.root));
+    // And when it does not close.
+    let (_folder, mac) = start();
+    mac.slips_in.set(("swap", 1000));
+    update(&mac).unwrap();
+    assert_eq!(whole(&installed(&mac.root)[0]).as_deref(), Some(OLD));
+}
+
+#[test]
+fn a_new_one_that_the_person_started_answers_too() {
+    let (_folder, mac) = start();
+    mac.slips_in.set(("start", 3));
+    update(&mac).unwrap();
+    assert_eq!(*mac.said.borrow(), [Some(Went::Well(NEW.into()))]);
+    assert_eq!(whole(&installed(&mac.root)[0]).as_deref(), Some(NEW));
+    assert!(is_tidy(&mac.root));
 }
 
 #[test]

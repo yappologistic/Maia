@@ -331,20 +331,28 @@ impl<M: Mac> Place<'_, M> {
         words(self.mac.step("note"))?;
         words(save_json(&self.at(BEGUN), &note))?;
         let begun = Instant::now();
-        while self.mac.runs(self.app) {
-            if begun.elapsed() > self.mac.patience() {
-                return Err("Maia was still open after a minute".into());
+        loop {
+            while self.mac.runs(self.app) {
+                if begun.elapsed() > self.mac.patience() {
+                    return Err("Maia was still open after a minute".into());
+                }
+                std::thread::sleep(LOOK);
             }
-            std::thread::sleep(LOOK);
+            if self.mac.number(self.app).as_deref() != Some(old) {
+                return Err("Something else has the place of Maia".into());
+            }
+            let is = self.mac.sum(&self.next().join(PROGRAM));
+            if is.map_err(|why| format!("The new version can't be read any more: {why}"))? != sum {
+                return Err("The new version was changed on this computer".into());
+            }
+            self.swap("swap")?;
+            // The person may have started the old one since it was looked for. The new one would leave
+            // all to its window and end, as if it did not work.
+            if !self.mac.runs(&self.next()) {
+                break;
+            }
+            self.swap("swap back")?;
         }
-        if self.mac.number(self.app).as_deref() != Some(old) {
-            return Err("Something else has the place of Maia".into());
-        }
-        let is = self.mac.sum(&self.next().join(PROGRAM));
-        if is.map_err(|why| format!("The new version can't be read any more: {why}"))? != sum {
-            return Err("The new version was changed on this computer".into());
-        }
-        self.swap("swap")?;
         if let Err(why) = self.comes_up() {
             return match self.swap("swap back") {
                 Ok(()) => Err(why),
@@ -357,11 +365,13 @@ impl<M: Mac> Place<'_, M> {
 
     /// Starts the new one and waits until its window says that it is there.
     fn comes_up(&self) -> Result<(), String> {
+        words(self.mac.step("start"))?;
         let mut still_runs = self.mac.start(self.app)?;
         let begun = Instant::now();
         loop {
-            // In this order: it may say so and end between the two looks.
-            let runs = still_runs();
+            // In this order: it may say so and end between the two looks. When the person started the
+            // new one too, ours has left it to that, which says so in its place.
+            let runs = still_runs() || self.mac.runs(self.app);
             if !self.at(BEGUN).exists() {
                 return Ok(());
             }
