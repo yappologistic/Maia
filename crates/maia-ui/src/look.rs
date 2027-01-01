@@ -87,12 +87,17 @@ impl Look {
     /// The quiet ink for words on `ground`, which is not one that the whole window has: in the
     /// manner of macOS the nearest that can be read there.
     pub fn quiet_on(&self, ground: Color) -> Color {
+        self.read_on(self.colors.quiet, ground)
+    }
+
+    /// `ink` for words on `ground`, in the same way.
+    pub fn read_on(&self, ink: Color, ground: Color) -> Color {
         let c = &self.colors;
         if !self.is_mac() {
-            return c.quiet;
+            return ink;
         }
         let grounds = [c.sheet, c.raised].map(|below| maia_theme::seen(ground, below));
-        maia_theme::readable(c.quiet, &grounds, 4.55, c.dark)
+        maia_theme::readable(ink, &grounds, 4.55, c.dark)
     }
 
     /// The ground of a badge that has `share` of `ink` in it, and what can be read on that. On the

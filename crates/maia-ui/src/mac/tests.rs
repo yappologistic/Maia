@@ -85,6 +85,12 @@ fn a_badge_can_be_read_where_it_stands_also_in_a_row_that_is_chosen() {
     for (who, look) in looks() {
         for (is_at, has_keys) in [(false, false), (true, false), (true, true)] {
             let row = look.in_mac_row(is_at, has_keys);
+            let found = look.in_found_row(is_at).colors;
+            let inks = found.inks(is_at);
+            for ink in [inks.name, inks.found, inks.more] {
+                let ground = if is_at { found.selected } else { found.raised };
+                read(&who, "what is found", ink, ground, look.colors.raised, 4.5);
+            }
             let c = &row.colors;
             for own in [c.quiet, c.accent_text, c.danger, c.warn, c.good, c.faint] {
                 for share in [0.13, 0.16, 0.28] {

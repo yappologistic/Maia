@@ -449,10 +449,13 @@ impl<T: Finds> Finder<T> {
     fn row(&self, app: &App, at: usize) -> El {
         let look = &app.look;
         let marked = self.marked() == Some(at);
+        // What is found first is marked quietly in Spotlight, as in no list of macOS that has the
+        // keyboard: that is in the field.
+        let on_row = look.in_found_row(marked);
         let shown = Shown {
             typed: &self.edit.text,
             marked,
-            inks: look.colors.inks(marked),
+            inks: on_row.colors.inks(marked),
         };
         let Row {
             label,
@@ -463,7 +466,7 @@ impl<T: Finds> Finder<T> {
         let id = self.kind.id(at);
         let (key, press, behind) = (Self::key_of(&id), id.clone(), id);
         let row = if self.kind.is_row(at) {
-            let row = rows::row(look, self.high(at), marked)
+            let row = rows::row(&on_row, self.high(at), marked)
                 .on_press(move |app: &mut App, tx: &mut Tx| {
                     Self::press(app, &press, How::of(tx.mods()), tx);
                 })

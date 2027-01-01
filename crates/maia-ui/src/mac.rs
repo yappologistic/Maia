@@ -32,6 +32,8 @@ pub(crate) const SCROLL: [f32; 2] = [7.0, 11.0];
 pub(crate) const BODY: TextStyle = TextStyle::new(13.0, 400.0).lh(16.0);
 pub(crate) const HEADLINE: TextStyle = TextStyle::new(13.0, 700.0).lh(16.0);
 pub(crate) const TITLE: TextStyle = TextStyle::new(15.0, 600.0).lh(20.0);
+/// What is typed where a whole panel is about finding, as Spotlight has it.
+pub(crate) const SEARCH: TextStyle = TextStyle::new(24.0, 400.0).lh(30.0);
 pub(crate) const PAGE: TextStyle = TextStyle::new(22.0, 700.0).lh(26.0);
 
 /// How much black, or white in the dark, is in the ground of a control: usually, and where more
@@ -47,8 +49,11 @@ const CARD: Share = ([0.031, 0.031], [0.031, 0.031]);
 const PARTS: Share = ([0.049, 0.046], [0.15, 0.15]);
 /// The name of a window.
 const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
-/// Under the place that is shown, in a list that does not have the keyboard, and in the sidebar.
+/// Under what is chosen in a list that does not have the keyboard.
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
+/// The ground of what is found first.
+const FOUND: Share = ([0.103, 0.072], [0.22, 0.25]);
+/// That of a place in the sidebar.
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
 /// What lies over the accent in a box that is on.
 const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
@@ -358,13 +363,31 @@ impl Look {
     /// the manner of macOS. In the other styles it is this one.
     #[must_use]
     pub fn resting(&self) -> Self {
-        if !self.is_mac() {
-            return self.clone();
+        if self.is_mac() {
+            self.chosen_on(maia_theme::seen(self.over(RESTING), self.colors.sheet))
+        } else {
+            self.clone()
         }
+    }
+
+    /// The same for what stands in the row that Return opens in a panel for finding something:
+    /// Spotlight marks it quietly, as the keyboard is in the field. In the other styles it is the
+    /// row of any list.
+    #[must_use]
+    pub fn in_found_row(&self, is_at: bool) -> Self {
+        if self.is_mac() && is_at {
+            let ground = maia_theme::seen(self.over(FOUND), self.colors.raised);
+            self.chosen_on(ground).in_row(true)
+        } else {
+            self.clone()
+        }
+    }
+
+    /// The same where what is chosen has this ground.
+    fn chosen_on(&self, selected: Color) -> Self {
         let c = &self.colors;
-        let selected = maia_theme::seen(self.over(RESTING), c.sheet);
         let (dark, on) = (c.dark, [selected]);
-        let read = |ink| maia_theme::readable(ink, &on, 4.5, dark);
+        let read = |ink| maia_theme::readable(ink, &on, 4.55, dark);
         let colors = maia_theme::Colors {
             selected,
             on_selected: read(c.ink),
