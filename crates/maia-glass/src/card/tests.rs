@@ -458,6 +458,26 @@ fn glass_fades_over_the_plain_colour_once_the_programs_are_there() {
     assert!(seen.len() > 5, "it jumped: {seen:?}");
 }
 
+/// A picture of a kind that `begin` was not told of: no frame waits for its program, and the next
+/// one knows that it is missing.
+#[test]
+fn a_kind_of_picture_nobody_spoke_of_is_not_waited_for() {
+    let Some((gpu, key)) = card() else { return };
+    let mut card = Card::default();
+    let (known, other) = (TextureFormat::Bgra8Unorm, TextureFormat::Rgba16Float);
+    assert_eq!(card.begin(&gpu.device, key, [known; 2]), Begun::Ready);
+    assert!(!card.missed());
+    assert!(!card.ready(&gpu.device, other, None));
+    assert!(card.missed());
+    // The frame after it is plain or has glass, and there is an end to it
+    let end = Instant::now() + Duration::from_mins(2);
+    while card.begin(&gpu.device, key, [known; 2]) != Begun::Ready {
+        assert!(Instant::now() < end && card.failed().is_none());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!card.missed() && card.ready(&gpu.device, other, None));
+}
+
 #[test]
 fn glass_is_plain_where_the_card_refuses_a_program() {
     let broken = "@fragment fn glass() -> nothing {";

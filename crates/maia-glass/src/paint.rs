@@ -127,6 +127,9 @@ impl EffectCompositor for Painting {
                 }
             });
         card.finish();
+        if card.missed() {
+            self.coming = Coming::Plain;
+        }
     }
 
     fn supports_cpu(&self) -> bool {

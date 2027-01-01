@@ -235,6 +235,8 @@ impl Card {
         for format in formats {
             all &= self.ready(device, format, end);
         }
+        // Also what the last frame missed
+        all &= self.tools.as_ref().is_some_and(Tools::all_done);
         match (&self.failed, all) {
             (Some(_), _) => Begun::Refused,
             (None, true) => Begun::Ready,
@@ -272,10 +274,11 @@ impl Card {
         }
     }
 
-    /// The same in the middle of a frame, where it is too late to do without them.
-    fn needed(&mut self, device: &Device, format: TextureFormat) -> Option<()> {
-        let end = Instant::now() + Duration::from_secs(10);
-        self.ready(device, format, Some(end)).then_some(())
+    /// Whether a piece of the frame just drawn is missing as the programs for the picture it lies in
+    /// were not there. [`Self::begin`] is told all kinds of pictures that Rune draws to, so this is
+    /// for a Rune that has one more. Nobody waits for it in the middle of a frame.
+    pub(crate) fn missed(&self) -> bool {
+        self.failed.is_none() && self.tools.as_ref().is_some_and(|tools| !tools.all_done())
     }
 
     /// Blurs the ground of the piece at `site`, before it is drawn. `share` of it will be glass and
@@ -289,7 +292,9 @@ impl Card {
         share: f32,
     ) -> Option<()> {
         let backdrop = site.backdrop?;
-        self.needed(device, site.format)?;
+        if !self.ready(device, site.format, None) {
+            return None;
+        }
         let tools = self.tools.as_ref()?;
         let programs = tools.steps()?;
         if self.kept.len() <= self.used {
@@ -506,7 +511,9 @@ impl Card {
         site: &EffectSite<'_>,
         placed: &Placed,
     ) -> Option<()> {
-        self.needed(device, site.format)?;
+        if !self.ready(device, site.format, None) {
+            return None;
+        }
         let tools = self.tools.as_ref()?;
         let fallen = site.instance.effect_fallback_rect()?;
         let place = Place::of(site, placed);
