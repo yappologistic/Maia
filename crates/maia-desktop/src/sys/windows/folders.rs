@@ -19,7 +19,7 @@ use crate::single::{Ask, Door, Request};
 use crate::sys::openers::{Keys, NAME, Openers};
 
 /// What the option for it changes, for the person.
-pub(crate) const ABOUT: &str = "Folders that other programs open, files they want shown, and Win+E. Explorer stays for the rest.";
+pub(crate) const ABOUT: &str = "Folders that other programs open, files they want shown, and Win+E, which Windows 11 26H2 may keep for Explorer. Explorer stays for the rest.";
 
 /// The same in a few words.
 pub(crate) const SHORT: &str = "Also when another program or the desktop opens one";

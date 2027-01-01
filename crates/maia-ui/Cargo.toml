@@ -22,13 +22,16 @@ rune = { workspace = true, features = ["dbus", "x11"] }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rune-el = { workspace = true, features = ["desktop-shell"] }
 
-# Without the first nothing is drawn; the second is how the fonts of the system are spaced.
+# Without the first nothing is drawn; the second is how the fonts of the system are spaced. Without
+# the third the menus at the top of the screen are taken with an `Ok` and never shown.
 [target.'cfg(target_os = "macos")'.dependencies]
-rune = { workspace = true, features = ["metal-backend", "aat"] }
+rune = { workspace = true, features = ["metal-backend", "aat", "desktop-shell"] }
 
 [features]
 # What tests and pictures of the window need: drawing without a display.
-tooling = ["rune/tooling"]
+tooling = ["rune/tooling", "glass"]
+# Glass on systems that do not have it, so that tests and pictures show it everywhere.
+glass = ["maia-glass/everywhere"]
 
 # Every part on one page, for pictures.
 [[example]]

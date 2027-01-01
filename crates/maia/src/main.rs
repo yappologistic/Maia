@@ -158,6 +158,12 @@ fn dressed(app: Window<App>) -> Window<App> {
     } else {
         app
     };
+    // Only a program that has the style of macOS in it draws glass
+    let app = if maia_ui::glass::DRAWN {
+        app.effect_compositor(maia_ui::glass::Painting::default())
+    } else {
+        app
+    };
     chrome::menus(app)
         .app_id(ID)
         .titlebar(chrome::titlebar())

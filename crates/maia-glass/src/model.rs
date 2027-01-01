@@ -1,0 +1,490 @@
+//! What glass is, in numbers. Both painters, the one for the graphics card and the one for the
+//! processor, take them from here, and so does whoever asks which ink can be read on it.
+//!
+//! The numbers were measured on macOS 26: flat grounds in greys and colours for the tone, waves
+//! of several lengths for the blur, and their phase for the way light is bent at the rim. Colours
+//! are counted as the screen counts them, from 0 for none to 1 for all.
+
+use crate::glass::State;
+
+/// A colour as the screen counts it, before it is cut to what a screen can show.
+pub(crate) type Rgb = [f32; 3];
+
+/// Everything that decides how one piece of glass looks, except its outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    pub kind: LookKind,
+    pub state: State,
+    pub dark: bool,
+    /// Whether thin glass is dark, which follows the ground. See [`Look::turn`].
+    pub dusk: bool,
+    /// Whether the window is the one being worked in.
+    pub active: bool,
+    /// From 0, a solid colour, to 1, glass as macOS has it.
+    pub strength: f32,
+}
+
+/// What the glass is made of, with its colour as the screen counts it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum LookKind {
+    Regular,
+    Clear,
+    /// Clear glass that is dark enough for white text.
+    Dimmed,
+    Tinted(Rgb),
+}
+
+/// How the ground behind glass becomes the colour of the glass.
+///
+/// With `l` the brightness of the ground, the glass is `level + slope l`, and what the ground
+/// differs from grey is kept `chroma + chroma_slope l` times. Thick glass takes light from far
+/// around as well, and thin glass follows a curve. In the end all of it is made fainter by `keep`,
+/// and `add` is laid on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Tone {
+    pub level: Rgb,
+    pub slope: Rgb,
+    pub chroma: f32,
+    pub chroma_slope: f32,
+    /// What thin glass adds by the brightness of the ground.
+    pub curve: Option<&'static Curve>,
+    /// How thick the glass is, from 0 to 1.
+    pub thick: f32,
+    /// Whether thick glass is dark.
+    pub dark: bool,
+    pub keep: f32,
+    pub add: Rgb,
+}
+
+/// The brightness of glass, in 255ths, over 17 grounds from black to white.
+pub(crate) type Curve = [f32; 17];
+
+/// The light on the rim: a brighter and more colourful copy of the glass, laid over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rim {
+    pub level: f32,
+    pub slope: f32,
+    pub chroma: f32,
+    /// How much of it there is, from 0 to 1.
+    pub share: f32,
+    /// Whether it lies all around. Otherwise it falls from the top left and the bottom right.
+    pub around: bool,
+}
+
+/// The blur. macOS blurs in steps that double, and mixes the two nearest: the ground itself, a
+/// bell curve of `middle`, and one of `wide`, whose standard deviations are in points. How much
+/// depends on how far from the edge the ground lies that is seen: half as much at the edge as in
+/// the middle of the piece.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Blur {
+    pub middle: f32,
+    pub wide: f32,
+    /// The share of the ground itself at the edge and in the middle.
+    pub sharp: [f32; 2],
+    /// The share of the wide curve, for `strength` times 1, a half at the edge and 1 in the
+    /// middle. See [`Blur::shares`].
+    pub strength: f32,
+    /// How far the ground around the piece gives it its brightness, in points, or nothing.
+    pub far: f32,
+}
+
+impl Blur {
+    /// The shares of the ground itself and of the wide curve, where `inside` runs from 0 at the
+    /// edge of the piece to 1 in its middle. What is left belongs to the middle curve.
+    pub(crate) fn shares(&self, inside: f32) -> [f32; 2] {
+        let inside = inside.clamp(0.0, 1.0);
+        let [edge, middle] = self.sharp;
+        let sharp = between(edge, middle, inside).clamp(0.0, 1.0);
+        let sigma = self.strength * (0.5 + 0.5 * inside);
+        let room = self.wide * self.wide - self.middle * self.middle;
+        let wide = if room > 0.0 {
+            (sigma * sigma - self.middle * self.middle) / room
+        } else {
+            0.0
+        };
+        [sharp, wide.clamp(0.0, 1.0 - sharp)]
+    }
+}
+
+/// The numbers for one piece of glass of one size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Material {
+    pub tone: Tone,
+    pub rim: Rim,
+    pub blur: Blur,
+    /// How far from the edge light is bent, in points.
+    pub lens_depth: f32,
+    /// How far light is bent at the edge itself, in points.
+    pub lens_reach: f32,
+    /// How much the direction in which it is bent follows an oval in place of the outline.
+    pub oval: f32,
+}
+
+/// How much each colour adds to the brightness.
+pub(crate) const WEIGHTS: Rgb = [0.2126, 0.7152, 0.0722];
+/// Up to this height, in points, glass is as thin as a button or a bar.
+pub(crate) const THIN: f32 = 64.0;
+/// From this height on it is as thick as it gets.
+const THICK: f32 = 160.0;
+/// Glass higher than this is lit all around, and lower glass from two corners.
+const LARGE: f32 = 180.0;
+/// How deep the light on the rim goes, in points.
+pub(crate) const RIM: f32 = 1.0;
+/// The share of the light on the rim at the edge itself.
+pub(crate) const RIM_EDGE: f32 = 1.025;
+/// How much of that is lost for each point further in.
+pub(crate) const RIM_FALL: f32 = 0.707;
+
+pub(crate) fn brightness(color: Rgb) -> f32 {
+    let ([r, g, b], [wr, wg, wb]) = (color, WEIGHTS);
+    r * wr + g * wg + b * wb
+}
+
+fn between(from: f32, to: f32, share: f32) -> f32 {
+    from + (to - from) * share
+}
+
+impl Tone {
+    pub(crate) const fn grey(level: f32, slope: f32, chroma: f32, chroma_slope: f32) -> Self {
+        Self {
+            level: [level; 3],
+            slope: [slope; 3],
+            chroma,
+            chroma_slope,
+            curve: None,
+            thick: 0.0,
+            dark: false,
+            keep: 1.0,
+            add: [0.0; 3],
+        }
+    }
+
+    /// A tone whose brightness follows `curve`.
+    const fn along(curve: &'static Curve, chroma: f32, chroma_slope: f32) -> Self {
+        Self {
+            curve: Some(curve),
+            ..Self::grey(0.0, 0.0, chroma, chroma_slope)
+        }
+    }
+
+    /// The same with a layer of `color` over it that hides `share` of it.
+    fn under(self, color: Rgb, share: f32) -> Self {
+        let layer = |add: f32, color: f32| between(add, color, share);
+        let ([r, g, b], [to_r, to_g, to_b]) = (self.add, color);
+        Self {
+            keep: self.keep * (1.0 - share),
+            add: [layer(r, to_r), layer(g, to_g), layer(b, to_b)],
+            ..self
+        }
+    }
+
+    /// The colour of the glass over `ground`, which may lie outside of what a screen can show.
+    /// `far` is the ground far around.
+    #[inline]
+    pub(crate) fn over(&self, ground: Rgb, far: Rgb) -> Rgb {
+        let l = brightness(ground);
+        let keep = self.chroma + self.chroma_slope * l;
+        let base = self.curve.map_or(0.0, |curve| along(curve, l));
+        let one = |c: f32, level: f32, slope: f32| level + slope * l + base + (c - l) * keep;
+        let ([r, g, b], [level_r, level_g, level_b]) = (ground, self.level);
+        let [slope_r, slope_g, slope_b] = self.slope;
+        let near = [
+            one(r, level_r, slope_r),
+            one(g, level_g, slope_g),
+            one(b, level_b, slope_b),
+        ];
+        let [r, g, b] = if self.thick > 0.0 {
+            self.thickened(near, ground, far)
+        } else {
+            near
+        };
+        let [add_r, add_g, add_b] = self.add;
+        [
+            r * self.keep + add_r,
+            g * self.keep + add_g,
+            b * self.keep + add_b,
+        ]
+    }
+
+    /// The colour `near` of glass with what its thickness does to it.
+    ///
+    /// Light glass has a second, lighter layer under it that shows the ground far around. What of
+    /// either no screen can show is cut off before they are mixed. Dark glass takes the brightness
+    /// and the colour from both grounds without such a limit.
+    #[inline]
+    fn thickened(&self, near: Rgb, ground: Rgb, far: Rgb) -> Rgb {
+        let (here, there) = (brightness(ground), brightness(far));
+        let ([r, g, b], [near_r, near_g, near_b], [far_r, far_g, far_b]) = (ground, near, far);
+        if self.dark {
+            let level = 0.059
+                + (0.153 + 0.076 * here) * here
+                + (0.246 - 0.031 * there - 0.138 * here) * there;
+            let keep = 0.346 - 0.009 * here + 0.157 * there;
+            let keep_far = 0.417 - 0.225 * here - 0.064 * there;
+            let one = |near: f32, c: f32, far: f32| {
+                between(
+                    near,
+                    level + (c - here) * keep + (far - there) * keep_far,
+                    self.thick,
+                )
+            };
+            return [
+                one(near_r, r, far_r),
+                one(near_g, g, far_g),
+                one(near_b, b, far_b),
+            ];
+        }
+        let share =
+            (0.146 + 0.217 * here + (0.349 * here - 0.038) * there).clamp(0.0, 1.0) * self.thick;
+        let level = 0.828 + 0.141 * there;
+        let one = |near: f32, far: f32| {
+            let layer = (level + (far - there) * 1.041).clamp(0.0, 1.66);
+            between(near.clamp(0.0, 1.07), layer, share)
+        };
+        [one(near_r, far_r), one(near_g, far_g), one(near_b, far_b)]
+    }
+}
+
+/// The value of `curve` over a ground of the brightness `l`.
+#[inline]
+fn along(curve: &Curve, l: f32) -> f32 {
+    let at = (l * 16.0).clamp(0.0, 16.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "it is between 0 and 16"
+    )]
+    let first = at as usize;
+    let value = |i: usize| curve.get(i.min(16)).copied().unwrap_or_default();
+    between(value(first), value(first + 1), at.fract()) * B
+}
+
+impl Rim {
+    /// The colour of the light over glass of the colour `glass`.
+    pub(crate) fn over(&self, glass: Rgb) -> Rgb {
+        let l = brightness(glass);
+        let base = self.level + self.slope * l;
+        glass.map(|c| (base + (c - l) * self.chroma).min(1.0))
+    }
+}
+
+/// From bytes to what the rest counts in.
+const B: f32 = 1.0 / 255.0;
+
+impl Look {
+    /// The numbers for a piece whose shorter side is `short` points.
+    pub(crate) fn material(&self, short: f32) -> Material {
+        let short = if short.is_finite() {
+            short.max(0.0)
+        } else {
+            THICK
+        };
+        let thin = short <= THIN;
+        // How far the piece is on the way to the thickest glass
+        let thick = ((short - THIN) / (THICK - THIN)).clamp(0.0, 1.0);
+        let clear = matches!(self.kind, LookKind::Clear | LookKind::Dimmed);
+        let glass = match (thin && self.active, self.dusk) {
+            (true, false) if clear => Tone::along(&LIGHT, 0.27, 0.45),
+            (true, true) if clear => Tone::along(&CLEAR_DARK, 0.705, -0.27),
+            (true, false) => Tone::grey(220.0 * B, 33.0 * B, 0.28, 0.41),
+            (true, true) => Tone::grey(19.0 * B, 65.0 * B, 0.70, -0.25),
+            _ => self.regular(thin, thick),
+        };
+        let tone = match self.kind {
+            LookKind::Regular => glass,
+            LookKind::Clear if thin => glass,
+            LookKind::Dimmed if thin => glass.under([0.0; 3], CLEAR_DIM),
+            LookKind::Clear => CLEAR,
+            LookKind::Dimmed => CLEAR.under([0.0; 3], CLEAR_DIM),
+            LookKind::Tinted(color) => self.tinted(color, thin, thick),
+        };
+        let ground = if self.dark { 20.0 * B } else { 250.0 * B };
+        let solid = match self.kind {
+            LookKind::Tinted(color) => color,
+            LookKind::Regular | LookKind::Clear | LookKind::Dimmed => [ground; 3],
+        };
+        let strength = if self.strength.is_finite() {
+            self.strength.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let tone = self.touched(tone.under(solid, 1.0 - strength));
+        let lens = match (self.kind, thin) {
+            (LookKind::Clear | LookKind::Dimmed, true) => {
+                (short * 0.42).min(LENS_DEPTH).min(short * 0.5)
+            }
+            (_, true) => short * 0.25,
+            _ => LENS_DEPTH,
+        };
+        let reach = match (self.kind, thin) {
+            (LookKind::Clear | LookKind::Dimmed, true) => short.min(LENS_REACH),
+            (_, true) => short * 0.8,
+            _ => LENS_REACH,
+        };
+        Material {
+            tone,
+            rim: self.rim(short),
+            blur: self.blur(short, thin, thick),
+            lens_depth: lens,
+            lens_reach: reach,
+            oval: match self.kind {
+                LookKind::Regular | LookKind::Tinted(_) if !thin => OVAL,
+                _ => 0.0,
+            },
+        }
+    }
+
+    /// The tone of regular glass.
+    fn regular(&self, thin: bool, thick: f32) -> Tone {
+        match (self.dark, self.active, thin) {
+            (false, _, true) => Tone::grey(217.0 * B, 32.0 * B, 0.28, 0.41),
+            (true, _, true) => Tone::grey(19.0 * B, 77.0 * B, 0.70, -0.25),
+            (false, false, false) => Tone::grey(172.0 * B, 75.0 * B, 0.61, 0.10),
+            (true, false, false) => Tone::grey(33.0 * B, 66.0 * B, 0.63, -0.05),
+            (false, true, false) => Tone {
+                thick,
+                ..Tone::grey(
+                    0.681 - 0.0015 * (1.0 - thick),
+                    0.3185 - 0.006 * (1.0 - thick),
+                    0.60,
+                    0.0,
+                )
+            },
+            (true, true, false) => Tone {
+                thick,
+                dark: true,
+                ..Tone::grey(0.1177, 0.225, 0.60, 0.0)
+            },
+        }
+    }
+
+    /// The tone of glass in `color`, which hides almost all of what is behind it: light glass is
+    /// darker than its colour over a dark ground and reaches it over a light one, and dark glass
+    /// gets lighter than it.
+    fn tinted(&self, color: Rgb, thin: bool, thick: f32) -> Tone {
+        let [red, _, blue] = color;
+        let (level, slope) = if self.dark {
+            let lifted = |c: f32| c + 0.043 * red * (1.0 - c);
+            let slope = 0.043 * (1.0 + 0.5 * red);
+            (color.map(lifted), color.map(|c| slope * (1.0 - c)))
+        } else {
+            let share = if thin {
+                0.62
+            } else {
+                between(1.0, 0.87, thick)
+            };
+            let l = brightness(color);
+            // What is blue loses more of it
+            let more = 0.094 * (blue - red).max(0.0);
+            let lost = |c: f32| (18.0 * B + more * (c - l)) * share;
+            (color.map(|c| c - lost(c)), color.map(|c| lost(c) - B))
+        };
+        Tone {
+            level,
+            slope,
+            ..Tone::grey(0.0, 0.0, 0.0, 0.0)
+        }
+    }
+
+    /// How a piece `short` points high blurs what is behind it.
+    fn blur(&self, short: f32, thin: bool, thick: f32) -> Blur {
+        let clear = matches!(self.kind, LookKind::Clear | LookKind::Dimmed);
+        if clear {
+            return Blur {
+                middle: 2.05,
+                wide: 2.05,
+                sharp: [0.4, 0.1],
+                strength: 0.0,
+                far: 0.0,
+            };
+        }
+        // What macOS calls the radius of the blur
+        let radius = (4.0 / 3.0 + (short - 48.0) / 42.0).clamp(4.0 / 3.0, 4.0);
+        if thin {
+            let sharp = |radius: f32| 0.59 - 0.16 * (radius - 1.1);
+            return Blur {
+                middle: 6.2,
+                wide: 6.2,
+                sharp: [sharp(radius / 2.0), sharp(radius)],
+                strength: 0.0,
+                far: 0.0,
+            };
+        }
+        let sharp = |radius: f32| 0.23 * (2.5 - radius);
+        Blur {
+            middle: 4.3,
+            wide: 8.9,
+            sharp: [sharp(radius / 2.0), sharp(radius)],
+            strength: 1.78 * radius,
+            far: if thick > 0.0 {
+                0.93 * (0.7 * short).min(160.0)
+            } else {
+                0.0
+            },
+        }
+    }
+
+    /// Dark glass that is held gets lighter, and light glass gets darker.
+    fn touched(&self, tone: Tone) -> Tone {
+        let share = match self.state {
+            State::Rest => return tone,
+            State::Hovered => HOVERED,
+            State::Pressed => 1.0,
+        };
+        if self.dark {
+            tone.under([1.0; 3], 0.08 * share)
+        } else {
+            Tone {
+                add: tone.add.map(|c| c - 20.0 * B * share),
+                ..tone
+            }
+        }
+    }
+
+    fn rim(&self, short: f32) -> Rim {
+        let (level, slope, chroma) = match (self.kind, self.dark) {
+            (LookKind::Tinted(_), false) => (195.0, 0.36, 1.45),
+            (LookKind::Tinted(_), true) => (28.0, 1.403, 3.077),
+            (LookKind::Regular, false) => (174.6, 0.432, 1.477),
+            (LookKind::Regular, true) => (37.4, 1.403, 3.077),
+            (LookKind::Clear | LookKind::Dimmed, false) => (219.4, 0.253, 1.480),
+            (LookKind::Clear | LookKind::Dimmed, true) => (30.4, 1.454, 2.680),
+        };
+        Rim {
+            level: level * B,
+            slope,
+            chroma,
+            share: if self.active { 1.0 } else { 0.0 },
+            around: short > LARGE,
+        }
+    }
+}
+
+/// How much of the ground around a piece takes part in its blur, in points.
+pub(crate) const AROUND_THIN: f32 = 13.0;
+pub(crate) const AROUND_THICK: f32 = 96.0;
+
+/// How far from the edge thick glass bends light, in points.
+pub(crate) const LENS_DEPTH: f32 = 20.0;
+/// How far it bends light at the edge.
+pub(crate) const LENS_REACH: f32 = 60.0;
+/// Clear glass that is not thin.
+const CLEAR: Tone = Tone::grey(18.67 * B, 1.042, 1.03, 0.0);
+/// How much thick glass bends light towards the middle of an oval.
+const OVAL: f32 = 0.5;
+/// The same for the light on the rim.
+pub(crate) const RIM_OVAL: f32 = 0.17;
+/// The part of being held that glass shows when a pointer is over it.
+const HOVERED: f32 = 0.4;
+/// How much black goes over clear glass that has text on it.
+const CLEAR_DIM: f32 = 0.55;
+/// Thin glass while it is light.
+static LIGHT: Curve = [
+    143.0, 151.0, 158.9, 166.9, 172.9, 181.8, 187.9, 194.8, 203.8, 214.3, 223.1, 229.1, 235.1,
+    241.1, 246.0, 250.0, 253.0,
+];
+/// Thin clear glass while it is dark.
+static CLEAR_DARK: Curve = [
+    81.0, 90.0, 103.9, 112.0, 124.8, 144.6, 163.5, 180.6, 193.7, 205.2, 214.1, 222.0, 226.1, 229.0,
+    232.0, 235.5, 239.0,
+];

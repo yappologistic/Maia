@@ -11,19 +11,19 @@ pub(super) enum Entry {
     Do(Command),
     /// A command by a shorter name, since the menu says the rest.
     As(Command, &'static str),
-    /// A command that shows a part of the window: "Show" and "Hide" with this name.
-    Part(Command, &'static str),
+    /// A command that turns something on and off, by what the next press does: on, then off.
+    Either(Command, [&'static str; 2]),
     /// A line between groups.
     Rule,
     /// A menu in the menu.
     More(&'static str, &'static [Entry]),
-    /// Makes the window as large as is of use, and back, as the system calls it.
-    Zoom,
+    /// Gives the window the whole screen, and back.
+    FullScreen,
 }
 
-use Entry::{As, Do, More, Part, Rule, Zoom};
+use Entry::{As, Do, Either, FullScreen, More, Rule};
 
-/// The menus from left to right. Undo to Select All and Minimize are there already: the system
+/// The menus from left to right. Undo to Select All, Minimize and Zoom are there already: the system
 /// has them in "Edit" and "Window", and a press of one comes as its key.
 pub(super) const MENUS: [(&str, &[Entry]); 7] = [
     ("File", FILE),
@@ -37,7 +37,7 @@ pub(super) const MENUS: [(&str, &[Entry]); 7] = [
 
 /// What the menu with Maia's name has below About and Settings.
 pub(super) const OWN: &[Entry] = &[
-    Do(Command::ChooseTheme),
+    As(Command::ChooseTheme, "Choose Theme…"),
     More(
         "Settings File",
         &[
@@ -47,7 +47,7 @@ pub(super) const OWN: &[Entry] = &[
         ],
     ),
     Rule,
-    Do(Command::CheckUpdates),
+    As(Command::CheckUpdates, "Check for Updates…"),
     Do(Command::UpdateMaia),
     Do(Command::SetDefault),
     Do(Command::Install),
@@ -85,7 +85,7 @@ const FILE: &[Entry] = &[
     Do(Command::Duplicate),
     Do(Command::CreateLink),
     Do(Command::OpenLinkTarget),
-    Do(Command::ToggleBookmark),
+    Either(Command::ToggleBookmark, ["Add Bookmark", "Remove Bookmark"]),
     Do(Command::PinToTop),
     More(
         "Compress",
@@ -94,7 +94,7 @@ const FILE: &[Entry] = &[
             As(Command::CompressTarGz, "Tar.gz"),
             As(Command::CompressTarXz, "Tar.xz"),
             As(Command::Compress7z, "7-Zip"),
-            As(Command::CompressLocked, "With a Password…"),
+            As(Command::CompressLocked, "With Password…"),
         ],
     ),
     Do(Command::ExtractHere),
@@ -111,7 +111,7 @@ const FILE: &[Entry] = &[
     More(
         "Send",
         &[
-            As(Command::SendToPhone, "To a Phone…"),
+            As(Command::SendToPhone, "To Phone…"),
             As(Command::Email, "By Email"),
         ],
     ),
@@ -131,8 +131,8 @@ const PICTURE: &[Entry] = &[
     More(
         "Resize",
         &[
-            As(Command::ResizeHalf, "Half the Size"),
-            As(Command::ResizeQuarter, "A Quarter of the Size"),
+            As(Command::ResizeHalf, "Half Size"),
+            As(Command::ResizeQuarter, "Quarter Size"),
             As(Command::ResizeFit, "To Fit 1920 px"),
             As(Command::ResizeCustom, "Another Size…"),
         ],
@@ -160,6 +160,8 @@ const CONVERT: &[Entry] = &[
 ];
 
 const EDIT: &[Entry] = &[
+    // Those of the system have signs there, and a group has them everywhere or nowhere.
+    Rule,
     Do(Command::SelectNone),
     Do(Command::InvertSelection),
     Do(Command::SelectMatching),
@@ -206,11 +208,11 @@ const VIEW: &[Entry] = &[
     More("Sort By", SORT),
     More("Group By", GROUP),
     As(Command::ToggleFlatten, "Include Subfolders"),
-    Do(Command::SavedView),
+    As(Command::SavedView, "Saved View Settings…"),
     Rule,
-    Part(Command::ToggleSidebar, "Sidebar"),
-    Part(Command::ToggleInspector, "Preview"),
-    Part(Command::TerminalPanel, "Terminal"),
+    Either(Command::ToggleSidebar, ["Show Sidebar", "Hide Sidebar"]),
+    Either(Command::ToggleInspector, ["Show Preview", "Hide Preview"]),
+    Either(Command::TerminalPanel, ["Show Terminal", "Hide Terminal"]),
     More(
         "Preview",
         &[
@@ -260,6 +262,7 @@ const VIEW: &[Entry] = &[
     Rule,
     Do(Command::Refresh),
     Rule,
+    FullScreen,
 ];
 
 const SORT: &[Entry] = &[
@@ -310,7 +313,7 @@ const GO: &[Entry] = &[
     Do(Command::Home),
     Do(Command::Computer),
     Do(Command::Timeline),
-    Do(Command::RecentProjects),
+    As(Command::RecentProjects, "Recent Projects…"),
     Rule,
     As(Command::GoTo, "Go To…"),
     As(Command::AddressBar, "Edit Path…"),
@@ -326,7 +329,7 @@ const GO: &[Entry] = &[
 
 const TOOLS: &[Entry] = &[
     As(Command::Palette, "Command Palette…"),
-    Do(Command::CustomActions),
+    As(Command::CustomActions, "Custom Actions…"),
     Rule,
     Do(Command::CompareFiles),
     Do(Command::FindDuplicates),
@@ -377,13 +380,12 @@ const TOOLS: &[Entry] = &[
 ];
 
 const WINDOW: &[Entry] = &[
-    Zoom,
     Rule,
     As(Command::PrevTab, "Show Previous Tab"),
     As(Command::NextTab, "Show Next Tab"),
     As(Command::OpenTabInWindow, "Move Tab to New Window"),
     Do(Command::DuplicateTab),
-    Do(Command::PinTab),
+    Either(Command::PinTab, ["Pin Tab", "Unpin Tab"]),
     Do(Command::ReopenTab),
     As(Command::TabSearch, "Search Tabs…"),
     More(

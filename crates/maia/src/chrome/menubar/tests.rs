@@ -10,11 +10,11 @@ use crate::tests::Stage;
 fn commands(entries: &[Entry], found: &mut Vec<Command>) {
     for entry in entries {
         match *entry {
-            Entry::Do(command) | Entry::As(command, _) | Entry::Part(command, _) => {
+            Entry::Do(command) | Entry::As(command, _) | Entry::Either(command, _) => {
                 found.push(command);
             }
             Entry::More(_, inner) => commands(inner, found),
-            Entry::Rule | Entry::Zoom => {}
+            Entry::Rule | Entry::FullScreen => {}
         }
     }
 }
@@ -63,7 +63,9 @@ fn every_command_stands_in_one_menu_or_is_left_out_for_a_reason() {
 #[test]
 fn no_menu_begins_with_a_line_or_has_two_in_a_row() {
     fn look(name: &str, entries: &[Entry]) {
-        assert!(!matches!(entries[0], Entry::Rule), "{name}");
+        // The system's own items come before those in these two.
+        let is_below = name == "Edit" || name == "Window";
+        assert!(is_below || !matches!(entries[0], Entry::Rule), "{name}");
         for two in entries.windows(2) {
             assert!(!matches!(two, [Entry::Rule, Entry::Rule]), "{name}");
         }
@@ -117,6 +119,21 @@ fn a_part_of_the_window_is_shown_or_hidden_by_the_same_item() {
 }
 
 #[test]
+fn the_whole_screen_is_taken_and_given_back_by_the_same_item() {
+    let mut stage = Stage::new(&["one.txt"]);
+    let says = |stage: &mut Stage| {
+        let mut items = all(stage).into_iter();
+        let item = items.find(|item| item.does == Does::FullScreen).unwrap();
+        (item.title, item.keys.map(|keys| keys.to_string()))
+    };
+    let (enter, keys) = says(&mut stage);
+    assert_eq!(enter, "Enter Full Screen");
+    assert!(keys.is_some_and(|keys| keys.ends_with('F') || keys.ends_with('f')));
+    stage.app().menu_bar.is_full = true;
+    assert_eq!(says(&mut stage).0, "Exit Full Screen");
+}
+
+#[test]
 fn what_is_on_has_a_check() {
     let mut stage = Stage::new(&["one.txt"]);
     assert_eq!(of(&mut stage, Command::ToggleHidden).on, Some(false));
@@ -133,7 +150,7 @@ fn nothing_can_be_chosen_behind_a_question() {
     assert!(
         all(&mut stage)
             .iter()
-            .all(|item| !item.can || item.does == Does::Zoom)
+            .all(|item| !item.can || item.does == Does::FullScreen)
     );
 }
 
@@ -169,4 +186,31 @@ fn keys_are_written_as_the_system_names_them() {
             "{text}"
         );
     }
+}
+
+/// The menus go by short ways to what a press does, for they ask all the time.
+#[test]
+fn a_bookmark_is_said_as_it_is_made() {
+    maia_testkit::cases(40, |dice| {
+        let mut stage = Stage::new(&["a.txt", "b.txt", "one/", "two/"]);
+        for _ in 0..4 {
+            let names = ["a.txt", "b.txt", "one", "two"];
+            let chosen: Vec<&str> = names.into_iter().filter(|_| dice.below(2) == 0).collect();
+            stage.select(&chosen);
+            if dice.below(2) == 0 {
+                stage.run(Command::ToggleBookmark);
+            }
+            let app = stage.app();
+            let folders = app.to_bookmark();
+            assert_eq!(app.can(Command::ToggleBookmark), !folders.is_empty());
+            let on = app.is_bookmarked(&folders);
+            assert_eq!(app.is_on(Command::ToggleBookmark), Some(on), "{chosen:?}");
+            let does = if on {
+                "Remove Bookmark"
+            } else {
+                "Add Bookmark"
+            };
+            assert_eq!(of(&mut stage, Command::ToggleBookmark).title, does);
+        }
+    });
 }
