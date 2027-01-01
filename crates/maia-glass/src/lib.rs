@@ -17,6 +17,9 @@
 //! The element keeps its place, its size, its children and what it does when pressed. Only its
 //! ground is glass. Everything that depends on the settings of the system is in [`Environment`].
 
+// This crate is built for speed and the rest of Maia for size. What is used on every system is
+// marked `#[inline]`: it is then built with the program, and Linux and Windows pay nothing for it.
+
 mod card;
 mod cpu;
 mod environment;

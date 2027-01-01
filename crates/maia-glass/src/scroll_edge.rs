@@ -157,6 +157,7 @@ impl ScrollEdge {
     }
 
     /// `el` with the effect as its ground. It has to be as large as the bar.
+    #[inline]
     pub fn on(self, el: El, around: Environment) -> El {
         if DRAWN && !around.reduce_transparency && !around.increase_contrast {
             let ground = [self.ground.r, self.ground.g, self.ground.b].map(encoded);
