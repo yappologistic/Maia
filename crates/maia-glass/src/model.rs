@@ -164,11 +164,13 @@ pub(crate) const RIM_EDGE: f32 = 1.025;
 /// How much of that is lost for each point further in.
 pub(crate) const RIM_FALL: f32 = 0.707;
 
+#[inline]
 pub(crate) fn brightness(color: Rgb) -> f32 {
     let ([r, g, b], [wr, wg, wb]) = (color, WEIGHTS);
     r * wr + g * wg + b * wb
 }
 
+#[inline]
 fn between(from: f32, to: f32, share: f32) -> f32 {
     from + (to - from) * share
 }
@@ -211,9 +213,21 @@ impl Tone {
     /// `far` is the ground far around.
     #[inline]
     pub(crate) fn over(&self, ground: Rgb, far: Rgb) -> Rgb {
+        self.over_lit(ground, far, self.lit(ground))
+    }
+
+    /// What the curve of thin glass adds over `ground`.
+    #[inline]
+    pub(crate) fn lit(&self, ground: Rgb) -> f32 {
+        self.curve
+            .map_or(0.0, |curve| along(curve, brightness(ground)))
+    }
+
+    /// The same as [`Self::over`] where `base` is known already, from [`Self::lit`].
+    #[inline]
+    pub(crate) fn over_lit(&self, ground: Rgb, far: Rgb, base: f32) -> Rgb {
         let l = brightness(ground);
         let keep = self.chroma + self.chroma_slope * l;
-        let base = self.curve.map_or(0.0, |curve| along(curve, l));
         let one = |c: f32, level: f32, slope: f32| level + slope * l + base + (c - l) * keep;
         let ([r, g, b], [level_r, level_g, level_b]) = (ground, self.level);
         let [slope_r, slope_g, slope_b] = self.slope;
