@@ -135,7 +135,7 @@ pub fn lay_rows(view: &View, high: f32, [first, head]: [f32; 2], above: f32) -> 
 /// The rows of `panel` under their titles, or `nothing` that stands in their place.
 pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<El>) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    let mut columns = cells::shown_columns(tab, &app.engines.around.bin);
+    let mut columns = cells::shown_columns(look, tab, &app.engines.around.bin);
     if look.is_windows() && !app.engines.knowledge.adds_up_in(&tab.path) {
         cells::drop_counts(&mut columns, tab);
     }

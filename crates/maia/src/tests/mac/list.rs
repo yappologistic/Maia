@@ -1,6 +1,7 @@
 //! The list of the style of macOS: a tree as in Finder, stripes, and the headings of groups.
 
 use maia_config::Command;
+use maia_fs::look::{Column, ViewSettings};
 
 use super::{Stage, styled};
 use crate::list::Mode;
@@ -169,4 +170,58 @@ fn where_the_keyboard_is_can_always_be_seen() {
     let app = stage.app();
     let at = app.tab().choice.cursor.unwrap();
     assert!(app.marks_cursor(app.tab(), at));
+}
+
+/// What the titles of the list say, from the left.
+fn titles(stage: &Stage) -> Vec<String> {
+    let mut titles: Vec<(f32, String)> = Column::ALL
+        .iter()
+        .filter_map(|column| {
+            let [x, ..] = stage.finds(&format!("title/{column:?}"))?;
+            Some((x, format!("{column:?}")))
+        })
+        .collect();
+    titles.sort_by(|a, b| a.0.total_cmp(&b.0));
+    titles.into_iter().map(|(_, title)| title).collect()
+}
+
+#[test]
+fn a_list_nobody_changed_has_the_columns_of_finder_and_a_choice_stays() {
+    let mut stage = styled((1100.0, 560.0), &FILES);
+    stage.run(Command::ViewTree);
+    assert_eq!(titles(&stage), ["Name", "Modified", "Size", "Type"]);
+    assert_eq!(
+        stage.app().tab().settings.columns,
+        ViewSettings::default().columns
+    );
+    let wear = |stage: &mut Stage, on: bool| {
+        stage.app().settings.mac_style = on;
+        stage.app().settings_changed();
+        stage.rest();
+    };
+    wear(&mut stage, false);
+    assert_eq!(
+        titles(&stage)[..2],
+        ["Name", "Type"],
+        "its own are as they were"
+    );
+    wear(&mut stage, true);
+    // Made wider, they are the person's own, and no style takes them away.
+    let [x, y, w, h] = stage.rect("grip/Size");
+    let at = (x + w / 2.0, y + h / 2.0);
+    stage.carry(at, (at.0 - 40.0, at.1));
+    let own = stage.app().tab().settings.columns.clone();
+    assert_eq!(own[2], (Column::Size, 137.0));
+    for on in [false, true] {
+        wear(&mut stage, on);
+        assert_eq!(stage.app().tab().settings.columns, own);
+        assert_eq!(titles(&stage), ["Name", "Modified", "Size", "Type"], "{on}");
+    }
+    // As they were at first again, each style has its own again.
+    let [x, y, w, h] = stage.rect("grip/Size");
+    stage.double_click((x + w / 2.0, y + h / 2.0));
+    assert_eq!(
+        stage.app().tab().settings.columns,
+        ViewSettings::default().columns
+    );
 }

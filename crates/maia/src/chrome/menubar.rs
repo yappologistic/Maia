@@ -136,7 +136,7 @@ impl App {
                     continue;
                 }
                 Entry::Do(command) => (command, command.info().title.to_owned()),
-                Entry::As(command, name) => (command, name.to_owned()),
+                Entry::As(command, name) => (command, self.word_of(command, name).to_owned()),
                 Entry::Part(command, name) => {
                     let verb = match self.is_on(command) {
                         Some(true) => "Hide",

@@ -1,11 +1,13 @@
 //! What the columns of the details view say, and how wide they are.
 
+use std::borrow::Cow;
+
 use maia_base::names::shown;
 use maia_base::say;
 use maia_base::time::{self, Room};
 use maia_fs::facts::Facts;
 use maia_fs::listing::Item;
-use maia_fs::look::{Column, GroupBy, SortKey};
+use maia_fs::look::{Column, GroupBy, SortKey, ViewSettings};
 use maia_ui::Look;
 
 use crate::app::App;
@@ -24,10 +26,57 @@ const DRIVES: [Column; 4] = [Column::Name, Column::Type, Column::Size, Column::U
 /// Of drives these say more than of files.
 const LEAST_OF_DRIVES: [(Column, f32); 2] = [(Column::Size, 150.0), (Column::Usage, 200.0)];
 
+/// The columns of a window of Finder that nobody changed, in its order. Names have what is left.
+const OF_FINDER: [(Column, f32); 4] = [
+    (Column::Name, 320.0),
+    (Column::Modified, 181.0),
+    (Column::Size, 97.0),
+    (Column::Type, 114.0),
+];
+
+/// The columns that are picked for `tab`: in the style of macOS those of Finder as long as the
+/// person picked none. What is kept with the folder stays as it is then, so another style shows its
+/// own.
+pub fn picked<'a>(look: &Look, tab: &'a Tab) -> Cow<'a, [(Column, f32)]> {
+    let columns = &tab.settings.columns;
+    if look.is_mac() && *columns == ViewSettings::default().columns {
+        Cow::Owned(OF_FINDER.to_vec())
+    } else {
+        Cow::Borrowed(columns)
+    }
+}
+
+/// Changes the columns of `tab`, which are the person's own from then on, but where they are again
+/// what they were at first.
+pub fn change(look: &Look, tab: &mut Tab, with: impl FnOnce(&mut Tab)) {
+    tab.settings.columns = picked(look, tab).into_owned();
+    with(tab);
+    if look.is_mac() && tab.settings.columns == OF_FINDER {
+        tab.settings.columns = ViewSettings::default().columns;
+    }
+}
+
+/// How wide `column` is at first.
+pub fn starting_width(look: &Look, column: Column) -> f32 {
+    let of_finder = OF_FINDER.iter().find(|(known, _)| *known == column);
+    match of_finder.filter(|_| look.is_mac()) {
+        Some((_, wide)) => *wide,
+        None => column.starting_width(),
+    }
+}
+
+/// What `column` is called, by the word that Finder has for it in the style of macOS.
+pub fn title_of(look: &Look, column: Column) -> &'static str {
+    match column {
+        Column::Type if look.is_mac() => "Kind",
+        _ => column.title(),
+    }
+}
+
 /// The columns `tab` shows and the widths that were chosen for them: those the person picked, and
 /// what the trash and the Computer page say besides. The name is always one of them.
-pub fn shown_columns(tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
-    let mut columns = tab.settings.columns.clone();
+pub fn shown_columns(look: &Look, tab: &Tab, bin: &maia_ops::Trash) -> Vec<(Column, f32)> {
+    let mut columns = picked(look, tab).into_owned();
     if !columns.iter().any(|(column, _)| *column == Column::Name) {
         columns.insert(0, (Column::Name, Column::Name.starting_width()));
     }
@@ -145,6 +194,7 @@ pub(super) fn say_in(
     let total = || item.is_folder().then(|| facts.total(&path)).flatten();
     let inside = || facts.inside_of(item, &path());
     let text = match column {
+        Column::Type if app.look.is_mac() => Some(facts.type_name(item)),
         Column::Type => Some(facts.short_type_name(item)),
         Column::Size if item.is_folder() => total().map(|total| say::size(total.size)),
         Column::Size => Some(say::size(item.size())),

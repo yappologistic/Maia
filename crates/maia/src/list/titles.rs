@@ -1,5 +1,7 @@
 //! The line of titles over the rows of a list: what it is ordered by, and how wide each column is.
 
+use std::rc::Rc;
+
 use maia_config::Command;
 use maia_fs::look::Column;
 use maia_ui::{IconButton, Look, icons, line, style};
@@ -110,7 +112,7 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     let name = if column == Column::Usage && is_computer {
         "Space"
     } else {
-        column.title()
+        cells::title_of(look, column)
     };
     // In the manner of Windows the arrow says it by itself.
     let is_strong = ordered && !look.is_windows();
@@ -257,9 +259,8 @@ fn grips(
                 .cursor(Cursor::ResizeColumn)
                 .hover_group()
                 .on_double_press(move |app: &mut App, _: &mut Tx| {
-                    if let Some(tab) = app.tab_of_mut(panel) {
-                        tab.set_column(column, column.starting_width());
-                    }
+                    let wide = cells::starting_width(&app.look, column);
+                    set(app, panel, column, wide);
                 })
                 .on_drag(move |app: &mut App, drag: &mut Drag, _: &mut Tx| {
                     if drag.phase == Phase::Down {
@@ -270,12 +271,18 @@ fn grips(
                     }
                     let by = if drag.cancelled() { 0.0 } else { drag.dx };
                     let wide = (drag.data + by) * drag.data.signum();
-                    if let Some(tab) = app.tab_of_mut(panel) {
-                        tab.set_column(column, wide.clamp(48.0, 900.0).round());
-                    }
+                    set(app, panel, column, wide.clamp(48.0, 900.0).round());
                 })
                 .child(mark.group_fill(c.accent)),
         );
     }
     grips
+}
+
+/// Makes `column` of the list in `panel` this `wide`.
+fn set(app: &mut App, panel: Id, column: Column, wide: f32) {
+    let look = Rc::clone(&app.look);
+    if let Some(tab) = app.tab_of_mut(panel) {
+        cells::change(&look, tab, |tab| tab.set_column(column, wide));
+    }
 }

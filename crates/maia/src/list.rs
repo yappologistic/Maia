@@ -5,7 +5,7 @@ pub mod band;
 mod bars;
 pub mod boxes;
 mod cards;
-mod cells;
+pub mod cells;
 pub mod details;
 mod flow;
 pub mod glance;
