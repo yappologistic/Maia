@@ -22,7 +22,7 @@ pub const HIGH: f32 = 48.0;
 
 impl History {
     pub(super) fn row(&self, app: &App, id: Id, row: usize, width: f32, has_keys: bool) -> El {
-        let on_row = app.look.in_row(self.at == row && has_keys);
+        let on_row = app.look.at_row(self.at == row, has_keys);
         let look = &app.look;
         if self.is_changes(row) {
             return self.changes_row(app, id, row, has_keys);
@@ -100,7 +100,7 @@ impl History {
 
     fn changes_row(&self, app: &App, id: Id, row: usize, has_keys: bool) -> El {
         let look = &app.look;
-        let c = look.in_row(self.at == row && has_keys).colors;
+        let c = look.at_row(self.at == row, has_keys).colors;
         let many = in_words(self.changes);
         self.frame(app, id, row, has_keys)
             .label(format!("Uncommitted changes, {many}"))

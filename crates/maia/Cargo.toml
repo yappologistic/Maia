@@ -30,6 +30,7 @@ serde_json = { workspace = true, optional = true }
 serde_json.workspace = true
 rune = { workspace = true, features = ["test-support"] }
 maia-testkit.workspace = true
+maia-ui = { workspace = true, features = ["glass"] }
 
 [features]
 # Draws pictures of made-up windows from the command line. Never in a release.

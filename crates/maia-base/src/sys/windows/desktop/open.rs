@@ -120,6 +120,12 @@ pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<
 /// What can be started with the rights of an administrator.
 const RAISED: [&str; 5] = ["exe", "com", "bat", "cmd", "msc"];
 
+/// What the path of a script may not have in it. Windows starts one with `cmd.exe /C "PATH"`, which
+/// takes the quotes off when it finds some of these: a folder called `a & b` would then run `b`.
+const MEANS_SOMETHING: [char; 13] = [
+    '&', '|', '<', '>', '(', ')', '@', '^', '%', '!', ',', ';', '=',
+];
+
 /// Starts the program or script at `path` with the rights of an administrator. Windows asks the
 /// person first, on a screen that no program can press a button on, and says whose program it is.
 /// Maia itself gets no such rights.
@@ -130,6 +136,15 @@ pub fn run_as_administrator(path: &Path) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "It is no program",
+        ));
+    }
+    let is_script = ending == "bat" || ending == "cmd";
+    let words = path.to_string_lossy();
+    let mut found = words.chars().filter(|sign| MEANS_SOMETHING.contains(sign));
+    if let Some(sign) = found.next().filter(|_| is_script) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Windows cannot do that for a script with {sign} in its path"),
         ));
     }
     let folder = path.parent().map(Path::to_owned);
@@ -292,6 +307,14 @@ mod tests {
         for name in ["letter.txt", "page.html", "tool", "code.ps1"] {
             std::fs::write(at.join(name), "").unwrap();
         }
+        // No file of Windows can have the others in its name.
+        let names = MEANS_SOMETHING
+            .iter()
+            .filter(|sign| !"<>|".contains(**sign));
+        let scripts: Vec<_> = names.map(|sign| format!("a {sign} b.cmd")).collect();
+        for name in &scripts {
+            std::fs::write(at.join(name), "").unwrap();
+        }
         std::fs::write(at.join("tool.exe"), "").unwrap();
         for name in [
             "letter.txt",
@@ -300,7 +323,10 @@ mod tests {
             "code.ps1",
             "folder.exe",
             "gone.exe",
-        ] {
+        ]
+        .into_iter()
+        .chain(scripts.iter().map(String::as_str))
+        {
             let why = run_as_administrator(&at.join(name)).unwrap_err();
             assert_eq!(why.kind(), io::ErrorKind::InvalidInput, "{name}");
         }

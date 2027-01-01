@@ -2,7 +2,7 @@
 //! ask [`Look`] for it, and only in the style of macOS.
 
 use maia_glass::{Environment, Glass};
-use rune::{Color, El, Shadow, TextStyle};
+use rune::{Color, El, Shadow, Shape, TextStyle};
 
 use crate::look::Look;
 use crate::style;
@@ -15,9 +15,16 @@ pub(crate) const BIG: f32 = 28.0;
 pub(crate) const CONTROL: f32 = 6.0;
 pub(crate) const TINY: f32 = 4.0;
 pub(crate) const BOX: f32 = 5.0;
+/// A line of a menu.
+pub(crate) const LINE: f32 = 24.0;
 pub(crate) const ROW: f32 = 7.0;
 pub(crate) const MENU: f32 = 13.0;
 pub(crate) const SHEET: f32 = 26.0;
+/// A row of a sidebar, the corner of what is selected in a list that is inset, and how far that is
+/// from the edges.
+pub(crate) const SIDE: f32 = 32.0;
+pub(crate) const SELECTION: f32 = 8.0;
+pub(crate) const AROUND: f32 = 10.0;
 /// A bar at the edge of a list at rest and under the pointer.
 pub(crate) const SCROLL: [f32; 2] = [7.0, 11.0];
 
@@ -35,13 +42,16 @@ const PRESSED: Share = ([0.165, 0.171], [0.46, 0.42]);
 const OFF: Share = ([0.039, 0.035], [0.09, 0.088]);
 /// The way of a slider and a switch that is off, and a box that is not ticked.
 const TRACK: Share = ([0.1, 0.096], [0.35, 0.3]);
-/// Under a card of rows that belong together.
-const CARD: Share = ([0.04, 0.05], [0.06, 0.07]);
+/// Under a card of rows that belong together, and between two of them.
+const CARD: Share = ([0.031, 0.031], [0.031, 0.031]);
+const PARTS: Share = ([0.049, 0.046], [0.15, 0.15]);
+/// The name of a window.
+const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
 /// Under the place that is shown, in a list that does not have the keyboard, and in the sidebar.
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
 /// The line around a field.
-const FRAME: Share = ([0.09, 0.09], [0.65, 0.64]);
+const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
 /// The line around a control where more contrast is wanted.
 const OUTLINE: f32 = 0.82;
 
@@ -49,6 +59,39 @@ const OUTLINE: f32 = 0.82;
 const HARM: [f32; 2] = [0.25, 0.35];
 /// What becomes of the accent when it is pressed.
 const DARKER: f32 = 0.1;
+
+/// The edge of glass and of a window: how much white is in the line inside it, black in the one
+/// outside of it and black in its shadow, light and dark, and how far down and how soft that is. It
+/// was measured.
+#[derive(Clone, Copy)]
+struct Edge {
+    rim: [f32; 2],
+    line: [f32; 2],
+    shadow: [f32; 2],
+    down: f32,
+    blur: f32,
+}
+const PANEL: Edge = Edge {
+    rim: [0.8, 0.13],
+    line: [0.0, 0.0],
+    shadow: [0.094, 0.15],
+    down: 6.0,
+    blur: 32.0,
+};
+const SMALL: Edge = Edge {
+    rim: [0.8, 0.29],
+    line: [0.19, 0.8],
+    shadow: [0.21, 0.24],
+    down: 5.5,
+    blur: 16.0,
+};
+const LARGE: Edge = Edge {
+    rim: [0.6, 0.3],
+    line: [0.2, 0.85],
+    shadow: [0.36, 0.63],
+    down: 21.0,
+    blur: 42.0,
+};
 
 /// What glass is under: how large its shadow is, and whether it is there to be pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +113,43 @@ pub(crate) struct Ground {
     pub pressed: Color,
     pub off: Color,
     pub ink: Color,
+}
+
+/// The tick in a box, the line of one that is partly on, and the arrows of a list to choose from, as
+/// macOS draws them: lines through these points, in points from the corner of what they are in.
+const TICK: [[f32; 2]; 3] = [[4.0, 8.75], [6.7, 11.75], [11.7, 4.85]];
+const PARTLY: [[f32; 2]; 2] = [[5.75, 8.0], [10.25, 8.0]];
+const MARK: f32 = 2.0;
+const UP: [[f32; 2]; 3] = [[0.75, 3.5], [3.65, 0.75], [6.55, 3.5]];
+const DOWN: [[f32; 2]; 3] = [[0.75, 6.65], [3.65, 9.5], [6.55, 6.65]];
+const ARROW: f32 = 1.5;
+
+/// `el` with the `line` of a field, which is around it and takes no room.
+pub(crate) fn framed(el: El, line: Color) -> El {
+    el.box_shadow(Shadow {
+        spread: 1.0,
+        color: line,
+        ..Shadow::default()
+    })
+}
+
+/// The sign in a box of macOS that is on, or `partly`.
+pub(crate) fn tick(partly: bool, ink: Color) -> El {
+    let points = if partly {
+        PARTLY.to_vec()
+    } else {
+        TICK.to_vec()
+    };
+    let sign = Shape::new().stroke(points, MARK, ink);
+    rune::el().size(16.0, 16.0).shape(sign)
+}
+
+/// The two arrows that say that a list opens over what they are in.
+pub(crate) fn arrows(ink: Color) -> El {
+    let sign = Shape::new()
+        .stroke(UP.to_vec(), ARROW, ink)
+        .stroke(DOWN.to_vec(), ARROW, ink);
+    rune::el().size(7.3, 10.25).shape(sign)
 }
 
 impl Look {
@@ -131,6 +211,58 @@ impl Look {
         self.over(CARD)
     }
 
+    /// The line between two rows of a card.
+    pub(crate) fn mac_parts(&self) -> Color {
+        self.over(PARTS)
+    }
+
+    /// The colour of the name of a window: that of a heading, but on macOS, where it is paler.
+    pub fn title_ink(&self) -> Color {
+        if self.is_mac() {
+            self.over(TITLED)
+        } else {
+            self.colors.ink
+        }
+    }
+
+    /// `el` as solid as a window, with corners of `corner` points and the edge and the shadow of a
+    /// window.
+    pub(crate) fn window_ground(&self, el: El, corner: f32) -> El {
+        let c = &self.colors;
+        let corner = if self.round { corner } else { 0.0 };
+        self.edged(el.fill(c.sheet).radius(corner).continuous_corners(), LARGE)
+    }
+
+    /// `el` with the line around it that light makes at an edge, a thin dark one outside of that,
+    /// and its shadow. The lines take no room from what is inside.
+    fn edged(&self, el: El, edge: Edge) -> El {
+        let c = &self.colors;
+        let of = |[light, dark]: [f32; 2]| if c.dark { dark } else { light };
+        let Edge {
+            rim,
+            line,
+            shadow,
+            down,
+            blur,
+        } = edge;
+        let around = |spread: f32, color: Color, inset: bool| Shadow {
+            spread,
+            color,
+            inset,
+            ..Shadow::default()
+        };
+        let el = if c.strong {
+            // One line of a point, half of a pixel of it outside.
+            el.box_shadow(around(0.5, c.ink.alpha(0.5), false))
+                .box_shadow(around(0.5, c.ink.alpha(0.9), true))
+                .box_shadow(around(1.0, c.ink.alpha(0.5), true))
+        } else {
+            el.box_shadow(around(0.5, Color::BLACK.alpha(of(line)), false))
+                .box_shadow(around(1.0, Color::WHITE.alpha(of(rim)), true))
+        };
+        el.shadow(down, blur, Color::BLACK.alpha(of(shadow)))
+    }
+
     pub(crate) fn mac_place(&self) -> Color {
         self.over(PLACE)
     }
@@ -146,8 +278,14 @@ impl Look {
 
     /// `el`, a control, with the line around it that it has where more contrast is wanted.
     pub(crate) fn mac_outlined(&self, el: El) -> El {
+        self.mac_outlined_as(el, false)
+    }
+
+    /// The same, paler where the control is `off`.
+    pub(crate) fn mac_outlined_as(&self, el: El, off: bool) -> El {
         if self.colors.strong {
-            el.border(1.0, self.colors.ink.alpha(OUTLINE))
+            let share = if off { OUTLINE * 0.5 } else { OUTLINE };
+            el.border(1.0, self.colors.ink.alpha(share))
         } else {
             el
         }
@@ -197,28 +335,10 @@ impl Look {
             return Glass::regular().radius(corner).on(el, around);
         }
         let el = el.fill(c.raised).radius(corner).continuous_corners();
-        // Light falls on the edge of glass, and what is below is a little darker around it.
-        let rim = match (c.strong, c.dark) {
-            (true, _) => c.ink.alpha(0.65),
-            (false, true) => Color::WHITE.alpha(0.2),
-            (false, false) => Color::BLACK.alpha(0.1),
-        };
-        // A line that takes no room from what is inside.
-        let el = el.box_shadow(Shadow {
-            spread: 1.0,
-            color: rim,
-            inset: true,
-            ..Shadow::default()
-        });
-        let shadow = |share: f32| c.shadow.alpha(c.shadow.a * share);
         match pane {
-            Pane::Panel | Pane::Bar => el.shadow(2.0, 12.0, shadow(0.4)),
-            Pane::Menu => el
-                .shadow(1.0, 3.0, shadow(0.4))
-                .shadow(8.0, 24.0, shadow(0.8)),
-            Pane::Dialog => el
-                .shadow(2.0, 6.0, shadow(0.4))
-                .shadow(18.0, 50.0, shadow(1.0)),
+            Pane::Panel | Pane::Bar => self.edged(el, PANEL),
+            Pane::Menu => self.edged(el, SMALL),
+            Pane::Dialog => self.edged(el, LARGE),
         }
     }
 
@@ -237,3 +357,6 @@ impl Look {
         if self.is_mac() { REGULAR } else { style::HIGH }
     }
 }
+
+#[cfg(test)]
+mod tests;

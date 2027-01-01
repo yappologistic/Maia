@@ -220,6 +220,7 @@ impl App {
     pub fn placed_at(&mut self, at: &WindowPlacement) {
         self.placed.maximized = at.maximized;
         self.placed.scale = Some(at.scale as f32);
+        self.menu_bar.is_full = at.full_screen;
         // Closed while it filled the screen, it opens at the size it had before.
         if at.maximized || at.minimized || at.full_screen {
             return;

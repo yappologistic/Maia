@@ -17,10 +17,23 @@
 //! The element keeps its place, its size, its children and what it does when pressed. Only its
 //! ground is glass. Everything that depends on the settings of the system is in [`Environment`].
 
+mod cpu;
 mod environment;
 mod glass;
+mod model;
+mod outline;
+mod paint;
 mod scroll_edge;
+mod slot;
+mod sys;
+#[cfg(test)]
+mod tests;
 
 pub use environment::Environment;
 pub use glass::{Glass, Group, Ink, Shape, State};
+pub use paint::Painting;
+
+/// Whether glass is drawn in this program. Where it is not, [`Painting`] has nothing to do and need
+/// not be given to a window.
+pub const DRAWN: bool = sys::DRAWN;
 pub use scroll_edge::{ScrollEdge, Side};

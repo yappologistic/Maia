@@ -7,6 +7,7 @@ use rune::{El, Icon, SecretInput, Span, TextEdit, Tx};
 
 use crate::icons;
 use crate::look::Look;
+use crate::mac;
 use crate::show::{line, turns};
 use crate::style;
 
@@ -222,10 +223,16 @@ impl<'a> TextField<'a> {
             } else {
                 look.field_ground()
             };
-            let field = look.typing(field.pl(9.0).pr(5.0), &self.key, self.wrong, ground);
+            let field = look.typing(
+                field.pl(look.beside_text()).pr(5.0),
+                &self.key,
+                self.wrong,
+                ground,
+            );
             if self.on_window && look.is_mac() {
-                // In the sidebar it is round at its ends, and its ground says that it is one.
-                field.radius(look.within(look.high() / 2.0, 0.0))
+                // In the sidebar it is larger and round at its ends, and its ground says that it is
+                // one.
+                field.h(mac::BIG).radius(look.within(mac::BIG / 2.0, 0.0))
             } else {
                 field
             }
@@ -315,6 +322,13 @@ pub fn secret_field<S: 'static>(
     framed(look, field, key, wrong)
 }
 
+impl Look {
+    /// The room before the text in a field.
+    fn beside_text(&self) -> f32 {
+        if self.is_mac() { 7.0 } else { 9.0 }
+    }
+}
+
 /// `input` as every field has it: `hint` while it is empty, and all the room there is.
 fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
     let c = &look.colors;
@@ -331,5 +345,10 @@ fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
 
 /// `field` around the element `input`, which is typed in.
 fn framed(look: &Look, field: El, input: &str, wrong: bool) -> El {
-    look.typing(field.pl(9.0).pr(5.0), input, wrong, look.field_ground())
+    look.typing(
+        field.pl(look.beside_text()).pr(5.0),
+        input,
+        wrong,
+        look.field_ground(),
+    )
 }

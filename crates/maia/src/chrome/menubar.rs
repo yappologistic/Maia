@@ -22,6 +22,8 @@ const APART: f64 = 0.2;
 #[derive(Debug, Default)]
 pub struct MenuBar {
     shown: Vec<(&'static str, Vec<Line>)>,
+    /// Whether the window has the whole screen.
+    pub(crate) is_full: bool,
     /// From when on they are looked at again.
     next: f64,
 }
@@ -47,7 +49,7 @@ struct Item {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Does {
     Run(Command),
-    Zoom,
+    FullScreen,
 }
 
 /// Gives `window` its first menus, before there is anything to say about them.
@@ -118,11 +120,16 @@ impl App {
                     lines.push(Line::Menu(name, self.lines_of(inner, taken)));
                     continue;
                 }
-                Entry::Zoom => {
+                Entry::FullScreen => {
+                    let verb = if self.menu_bar.is_full {
+                        "Exit"
+                    } else {
+                        "Enter"
+                    };
                     lines.push(Line::Item(Item {
-                        does: Does::Zoom,
-                        title: "Zoom".into(),
-                        keys: None,
+                        does: Does::FullScreen,
+                        title: format!("{verb} Full Screen"),
+                        keys: "ctrl+super+f".parse().ok(),
                         can: true,
                         on: None,
                     }));
@@ -189,8 +196,9 @@ fn made(line: &Line) -> MenuItem<App> {
         Line::Item(item) => item,
     };
     let made = match item.does {
-        Does::Zoom => {
-            MenuItem::new(&item.title, |_: &mut App, tx| tx.toggle_maximized()).id("zoom")
+        Does::FullScreen => {
+            let item = MenuItem::new(&item.title, |_: &mut App, tx| tx.toggle_full_screen());
+            item.id("full_screen")
         }
         Does::Run(command) => {
             let id = command.info().id;

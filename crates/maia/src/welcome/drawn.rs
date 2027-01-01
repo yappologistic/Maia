@@ -182,7 +182,11 @@ impl Shown<'_> {
             .role("button")
             .label("Back")
             .child(rune::icon(&icons::CHEVRON_LEFT, 13.0).color(c.quiet));
-        let ink = if has_keys { c.ink } else { c.quiet };
+        let ink = match (has_keys, panel.tabs.is_empty()) {
+            (true, _) => c.ink,
+            (false, true) => c.quiet,
+            (false, false) => look.quiet_on(c.press),
+        };
         let before = panel.tabs.iter().map(|name| {
             rune::row()
                 .h(24.0)

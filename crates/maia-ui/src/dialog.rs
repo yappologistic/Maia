@@ -2,7 +2,7 @@
 
 mod mac;
 
-use rune::{El, Icon, ScrollSpec, Tx};
+use rune::{Color, El, Icon, ScrollSpec, Tx};
 
 use crate::button::IconButton;
 use crate::icons;
@@ -62,6 +62,49 @@ fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
         .padding(16.0)
         .justify_center()
         .child(panel.max_w_full().shrink().min_h(0.0))
+}
+
+/// `window`, which is drawn like a window of its own, over the window it belongs to, with corners of
+/// `corner` points and the shadow of a window.
+pub fn as_window(look: &Look, key: &str, window: El, corner: f32) -> El {
+    let c = &look.colors;
+    let window = look.window_ground(window, corner).clip_soft(0.0);
+    scrim(look, format!("{key}/scrim"))
+        .padding(16.0)
+        .justify_center()
+        .fill(c.shade.alpha(c.shade.a * 0.5))
+        .child(look.grows(window).max_w_full().shrink().min_h(0.0))
+}
+
+/// How large the place for the hand at the least is.
+const HIT: f32 = 24.0;
+
+/// The round button that closes a window of macOS, `side` points wide. Its cross is seen while the
+/// pointer is there.
+pub fn closing_light(look: &Look, key: &str, side: f32) -> El {
+    let ink = maia_theme::closing_light(&look.colors);
+    let cross = rune::icon(&icons::X, side * 0.72).color(Color::BLACK.alpha(0.6));
+    let light = rune::row()
+        .size(side, side)
+        .center()
+        .radius(side / 2.0)
+        .fill(ink)
+        .child(cross.group_opacity(0.0, 1.0));
+    // More than is seen of it can be pressed.
+    let button = rune::row()
+        .key(key.to_owned())
+        .size(HIT, HIT)
+        .ml((side - HIT) / 2.0)
+        .mr((side - HIT) / 2.0)
+        .mt((side - HIT) / 2.0)
+        .mb((side - HIT) / 2.0)
+        .center()
+        .radius(HIT / 2.0)
+        .role("button")
+        .label("Close")
+        .hover_group()
+        .child(light);
+    look.takes_keys(button)
 }
 
 /// A dialog: what it is, what is in it, and what can be done.
@@ -385,8 +428,6 @@ fn main_first(mut buttons: Vec<El>) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
-    use rune::Color;
-
     use super::*;
     use crate::shape::Style;
 

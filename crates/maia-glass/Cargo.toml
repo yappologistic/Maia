@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Draws glass on every system, for tests and for pictures of it. Never part of a release.
+everywhere = []
+
 [dependencies]
 rune.workspace = true
 

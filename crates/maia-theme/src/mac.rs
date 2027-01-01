@@ -16,6 +16,9 @@ use crate::{
 /// darker then until it reads as it should. Where it cannot, as on yellow, the text is dark.
 const NEARLY: f32 = 3.0;
 
+/// The contrast that is worked out for text: a screen rounds colours, and it is to be as readable then.
+const DRAWN: f32 = READABLE + 0.05;
+
 /// One of the colours of the system as it has it on light and on dark grounds, and on both once more
 /// where more contrast is wanted.
 struct Tone([u32; 4]);
@@ -133,11 +136,19 @@ fn moved(color: Color, times: f32, more: f32) -> Color {
     Color::srgb_u8(part(red), part(green), part(blue))
 }
 
+/// The button that closes a window, where its window is in front.
+const CLOSES: Tone = Tone([0xff5c5f, 0xff5c5f, 0xe9152d, 0xff6165]);
+
+/// The colour of the button that closes a window of macOS, in a window with these `colors`.
+pub fn closing_light(colors: &Colors) -> Color {
+    CLOSES.at(usize::from(colors.dark) + 2 * usize::from(colors.strong))
+}
+
 /// `ground` as little darker as it takes for white text on it.
 fn under_white(ground: Color) -> Color {
     // A step is less than anybody sees.
     let mut darker = (0..=80_u8).map(|step| ground.mix(Color::BLACK, f32::from(step) / 100.0));
-    let dark = darker.find(|ground| contrast(*ground, Color::WHITE) >= READABLE);
+    let dark = darker.find(|ground| contrast(*ground, Color::WHITE) >= DRAWN);
     dark.unwrap_or(Color::BLACK)
 }
 
@@ -166,7 +177,7 @@ fn written_and_seen(plain: Color, grounds: &[Color], dark: bool) -> (Color, Colo
 fn on_ink(ground: Color, ink: Color) -> Color {
     let end = black_or_white(ink);
     let mut steps = (0..=50_u8).map(|step| ground.mix(end, f32::from(step) / 50.0));
-    let ground = steps.find(|ground| contrast(ink, *ground) >= READABLE);
+    let ground = steps.find(|ground| contrast(ink, *ground) >= DRAWN);
     ground.unwrap_or(end)
 }
 
@@ -195,7 +206,7 @@ impl Theme {
             ground = window.alpha(behind.share(own));
             grounds.extend(behind.ends(dark).map(|end| seen(ground, end)));
         }
-        let written = |ink| readable(ink, &grounds, READABLE, dark);
+        let written = |ink| readable(ink, &grounds, DRAWN, dark);
         let as_seen = |shares| seen(over.alpha(share(shares)), window);
 
         let made = if strong {

@@ -92,9 +92,17 @@ pub(super) const ALL: &[Scene] = &[
     }),
 ];
 
+/// Turns the style of macOS on, on a desktop that is light or dark, with more contrast when that is
+/// `strong`.
+pub fn put_on_mac(app: &mut App, scheme: Scheme, strong: bool) {
+    let mut desktop = desktop(scheme, MAC_BLUE);
+    desktop.high_contrast = strong;
+    put_on_like(app, desktop, Style::Mac);
+}
+
 /// The scene called `scene` in the style of macOS.
 fn mac(app: &mut App, scheme: Scheme, scene: &str) {
-    put_on_like(app, desktop(scheme, MAC_BLUE), Style::Mac);
+    put_on_mac(app, scheme, false);
     play(app, scene);
     if scene == "tiles" {
         app.tab_mut().step(Step::By(1), Reach::One);

@@ -62,6 +62,68 @@ impl Look {
         Self { colors, ..*self }
     }
 
+    /// The same for what stands in the row that a list is at, where `has_keys` says whether the list
+    /// has the keyboard. In the manner of macOS that row has a ground of its own also without it.
+    #[must_use]
+    pub fn at_row(&self, is_at: bool, has_keys: bool) -> Self {
+        if self.is_mac() {
+            self.in_mac_row(is_at, has_keys)
+        } else {
+            self.in_row(is_at && has_keys)
+        }
+    }
+
+    /// The same as [`Self::at_row`] in the manner of macOS, and this one in the other styles, for
+    /// what was made for the quiet grounds that those have.
+    #[must_use]
+    pub fn in_mac_row(&self, is_at: bool, has_keys: bool) -> Self {
+        match (self.is_mac() && is_at, has_keys) {
+            (false, _) => self.clone(),
+            (true, true) => self.in_row(true),
+            (true, false) => self.resting().in_row(true),
+        }
+    }
+
+    /// The quiet ink for words on `ground`, which is not one that the whole window has: in the
+    /// manner of macOS the nearest that can be read there.
+    pub fn quiet_on(&self, ground: Color) -> Color {
+        let c = &self.colors;
+        if !self.is_mac() {
+            return c.quiet;
+        }
+        let grounds = [c.sheet, c.raised].map(|below| maia_theme::seen(ground, below));
+        maia_theme::readable(c.quiet, &grounds, 4.55, c.dark)
+    }
+
+    /// The ground of a badge that has `share` of `ink` in it, and what can be read on that. On the
+    /// loud ground that macOS has under what is chosen it has less of it where it takes that.
+    pub fn own_tint(&self, ink: Color, share: f32) -> (Color, Color) {
+        let c = &self.colors;
+        let usual = (ink.alpha(share), c.on_own_tint(ink, share));
+        if !self.is_mac() {
+            return usual;
+        }
+        let is_read = |(ground, ink): &(Color, Color)| {
+            maia_theme::contrast(*ink, maia_theme::seen(*ground, c.sheet)) >= 4.5
+        };
+        let none = (ink.alpha(0.0), c.ink);
+        let less = [1.0, 0.75, 0.5, 0.25, 0.0].map(|part| share * part);
+        let mut less = less
+            .map(|share| (ink.alpha(share), c.on_own_tint(ink, share)))
+            .into_iter();
+        less.find(is_read).unwrap_or(none)
+    }
+
+    /// `ink` for a sign on a ground of which it is `share`: in the manner of macOS the nearest that
+    /// can be read there.
+    pub fn on_own(&self, ink: Color, share: f32) -> Color {
+        if self.is_mac() {
+            self.colors.on_own_tint(ink, share)
+        } else {
+            ink
+        }
+    }
+
     /// `points`, or what the style has in their place, where corners are round, else none.
     pub fn corner(&self, points: f32) -> f32 {
         if self.round { self.shaped(points) } else { 0.0 }
