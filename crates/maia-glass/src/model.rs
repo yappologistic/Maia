@@ -463,7 +463,8 @@ impl Look {
             LookKind::Tinted(color) => color,
             LookKind::Regular | LookKind::Clear | LookKind::Dimmed => [ground; 3],
         };
-        let strength = if self.strength.is_finite() {
+        // Less transparency has a look of its own, whatever a program does to the rest
+        let strength = if self.strength.is_finite() && !self.flat {
             self.strength.clamp(0.0, 1.0)
         } else {
             1.0

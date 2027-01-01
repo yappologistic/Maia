@@ -16,6 +16,7 @@ pub struct Environment {
     /// "Reduce motion": glass changes at once when it is pressed or a pointer comes over it.
     pub reduce_motion: bool,
     /// How strong the glass is, from 0, where it is a solid colour, to 1, as macOS has it.
+    /// Where less transparency is wanted it does not count.
     pub strength: f32,
 }
 

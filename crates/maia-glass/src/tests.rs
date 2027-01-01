@@ -120,18 +120,25 @@ fn a_toolbar_in_a_window_behind_is_as_bright_as_that_of_macos() {
 }
 
 /// Read from the sidebar and the toolbar of a file window of macOS 26.7 behind another, where less
-/// transparency is wanted.
+/// transparency is wanted. However strong glass is in a program, whoever wants that gets it.
 #[test]
 fn less_transparency_in_a_window_behind_is_as_bright_as_on_macos() {
     for (size, bar) in [([200, 72], true), ([424, 1480], false)] {
         for (active, grey) in [(true, 242), (false, 250)] {
-            let look = Look {
-                active,
-                bar,
-                flat: true,
-                ..look(false)
-            };
-            assert_eq!(middle(look, size, [255; 3]), [grey; 3], "{size:?}");
+            for strength in [1.0, 0.0] {
+                let look = Look {
+                    active,
+                    bar,
+                    flat: true,
+                    strength,
+                    ..look(false)
+                };
+                assert_eq!(
+                    middle(look, size, [255; 3]),
+                    [grey; 3],
+                    "{size:?} {strength}"
+                );
+            }
         }
     }
 }
