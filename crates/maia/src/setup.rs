@@ -65,6 +65,11 @@ pub struct Setup {
 }
 
 impl Setup {
+    /// Whether the program that put this version in place can be told now that it runs.
+    pub(crate) fn may_answer(&self) -> bool {
+        self.is_to_answer && self.drawn.get()
+    }
+
     /// How far looking for an update is.
     pub fn update(&self) -> State {
         self.updater.as_ref().map_or(State::Idle, Updater::state)
@@ -232,14 +237,12 @@ impl App {
     /// Answers the program that put this version in place, once the window was drawn: it takes the
     /// version before away then, and that one has to come back where no window can be opened.
     pub(crate) fn poll_answer(&mut self, tx: &mut Tx) {
-        if !self.setup.is_to_answer {
-            return;
-        }
-        if self.setup.drawn.get() {
+        if self.setup.may_answer() {
             self.setup.is_to_answer = false;
             self.tell_of_update();
-        } else {
-            tx.wake_at_key(DRAWN, tx.clock() + 0.1);
+        } else if self.setup.is_to_answer && can::UPDATE_ON_LEAVING {
+            // A window that nobody touches may have no other reason to look again.
+            tx.wake_at_key(DRAWN, tx.clock() + 0.5);
         }
     }
 

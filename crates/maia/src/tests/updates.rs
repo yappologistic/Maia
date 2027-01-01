@@ -242,7 +242,7 @@ fn an_update_is_answered_once_the_window_was_drawn_and_not_before() {
     let mut stage = Stage::with((900.0, 600.0), &["a.txt"], |around, home| {
         let mut app = App::open(around, &[home]);
         app.greet();
-        is_to_answer = app.setup.is_to_answer;
+        is_to_answer = app.setup.is_to_answer && !app.setup.may_answer();
         app
     });
     assert!(is_to_answer, "before there is a window");
