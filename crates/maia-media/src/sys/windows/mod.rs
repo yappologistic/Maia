@@ -28,7 +28,7 @@ pub(crate) fn icon(asked: &SystemIcon, side: u32, _: bool) -> Result<Pixels, Wit
 
 fn drawn(asked: &SystemIcon, side: u32) -> Option<Pixels> {
     let of = match asked {
-        SystemIcon::Folder | SystemIcon::Package(_) => icons::Of::Folder,
+        SystemIcon::Folder | SystemIcon::Labelled(..) | SystemIcon::Package(_) => icons::Of::Folder,
         SystemIcon::Place(known) => icons::Of::Place(*known),
         SystemIcon::Kind(end) => icons::Of::Kind(end.clone()),
         SystemIcon::Program | SystemIcon::Link => return None,

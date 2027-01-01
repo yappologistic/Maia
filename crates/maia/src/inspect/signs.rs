@@ -40,9 +40,10 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     let pictures = &app.engines.pictures;
     let path = tab.path_of(id).unwrap_or_default();
     let wears = app.wears();
-    let themed = || {
+    let themed = |label| {
         let room = icon_room(look, size);
-        let icon = pictures.icon_of(wears, &app.engines.catalogue, item, &path, room)?;
+        let size_and_label = (room, label);
+        let icon = pictures.icon_of(wears, &app.engines.catalogue, item, &path, size_and_label)?;
         Some(icon_in(&icon, size, room, pictures.density()))
     };
     let thumbnail = (!item.is_folder())
@@ -56,10 +57,13 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     }
     let on_accent = size <= ROW && is_on_accent(app, tab, id);
     let sign = if item.is_folder() {
-        let tint = app.engines.tags.leading(&path);
-        let tint = tint.and_then(|tag| label_color(look, &tag));
-        // A folder that was given a colour shows it, which no icon of a theme can.
-        if let Some(icon) = themed().filter(|_| tint.is_none()) {
+        let tag = app.engines.tags.leading(&path);
+        let tint = tag.as_ref().and_then(|tag| label_color(look, tag));
+        let label = tag.and_then(|tag| maia_fs::tags::label(&tag));
+        // A folder that was given a colour shows it, which no icon of a theme can. The Finder has
+        // its own way.
+        let can_show = tint.is_none() || matches!(wears, Wears::Finder { .. });
+        if let Some(icon) = can_show.then(|| themed(label)).flatten() {
             icon
         } else {
             // The usual one is in the accent, and would not be seen on it.
@@ -69,7 +73,7 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     } else {
         match thumbnail {
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
-            _ => themed().unwrap_or_else(|| {
+            _ => themed(None).unwrap_or_else(|| {
                 if on_accent {
                     let sign = rune::icon(signs::of_kind(item.kind()).icon, size);
                     return sign.color(look.colors.on_selected);

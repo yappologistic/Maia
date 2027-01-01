@@ -17,6 +17,9 @@ pub struct IconNames(pub(super) Arc<[String]>);
 pub enum SystemIcon {
     /// Any folder.
     Folder,
+    /// A folder with this ending, like [`SystemIcon::Package`], and a colour label, by its place
+    /// among red, orange, yellow, green, blue, purple and gray.
+    Labelled(String, usize),
     /// A folder everybody has, such as the one for downloads.
     Place(Known),
     /// A folder with this ending, in small letters. Some systems show such a one as one thing.

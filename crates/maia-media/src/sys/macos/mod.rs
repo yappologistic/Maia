@@ -25,6 +25,7 @@ pub(crate) fn fonts(home: &Path, _: &Path) -> Option<PathBuf> {
 pub(crate) fn icon(asked: &SystemIcon, side: u32, dark: bool) -> Result<Pixels, Without> {
     let of = match asked {
         SystemIcon::Folder => icons::Of::Folder,
+        SystemIcon::Labelled(end, label) => icons::Of::Labelled(end.clone(), *label),
         SystemIcon::Place(known) => match known {
             Known::Desktop => icons::Of::Place(icons::Place::Desktop),
             Known::Downloads => icons::Of::Place(icons::Place::Downloads),

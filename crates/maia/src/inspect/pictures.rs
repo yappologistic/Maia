@@ -228,20 +228,21 @@ impl Pictures {
     }
 
     /// The icon that an item at `path` has in the set that is worn, `None` as long as there is none
-    /// and Maia's sign stands for it.
+    /// and Maia's sign stands for it. `label` is the place of its colour label, which only the
+    /// folders of the Finder show.
     pub fn icon_of(
         &self,
         wears: Wears,
         catalogue: &Catalogue,
         item: &Item<'_>,
         path: &Path,
-        size: f32,
+        (size, label): (f32, Option<usize>),
     ) -> Option<Pixels> {
         match wears {
             Wears::Ours => None,
             Wears::Theme => self.icon_of_theme(catalogue, item, path, size),
             Wears::System => self.icon_of_system(item, path, size),
-            Wears::Finder { dark } => self.icon_of_finder(item, path, size, dark),
+            Wears::Finder { dark } => self.icon_of_finder(item, path, (size, label), dark),
         }
     }
 
@@ -288,7 +289,7 @@ impl Pictures {
         &self,
         item: &Item<'_>,
         path: &Path,
-        size: f32,
+        (size, label): (f32, Option<usize>),
         dark: bool,
     ) -> Option<Pixels> {
         let wears = Wears::Finder { dark };
@@ -311,7 +312,11 @@ impl Pictures {
         }
         // An application is no plain folder, not even for a moment.
         let is_application = end == "app";
-        let own = own.or_else(|| of(SystemIcon::Package(end)));
+        let own = own.or_else(|| {
+            let label = label.filter(|_| !is_application);
+            let labelled = label.and_then(|label| of(SystemIcon::Labelled(end.clone(), label)));
+            labelled.or_else(|| of(SystemIcon::Package(end)))
+        });
         own.or_else(|| (!is_application).then(|| of(SystemIcon::Folder))?)
     }
 

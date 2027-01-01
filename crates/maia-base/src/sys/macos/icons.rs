@@ -8,6 +8,8 @@
 //! The signs are SF Symbols. They belong to Apple and never come with Maia: they are drawn here
 //! where the Mac has them, as large pictures of how much of each dot they cover.
 
+mod label;
+
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
@@ -122,6 +124,9 @@ unsafe impl Encode for Rect {
 pub enum Of {
     /// Any folder.
     Folder,
+    /// A folder with this ending, like [`Of::Package`], and a colour label, by its place among red,
+    /// orange, yellow, green, blue, purple and gray. Before macOS 26 the label is not seen in it.
+    Labelled(String, usize),
     /// A folder with this ending. Where that says that it is one thing for people it has the icon
     /// of its kind.
     Package(String),
@@ -242,6 +247,11 @@ pub fn icon(of: &Of, side: u32, dark: bool) -> Result<Picture, Without> {
                 };
                 let mut rgba = drawn_for(dark, || draw(&image, size, dots))?.rgba;
                 straighten(&mut rgba);
+                if let Of::Labelled(_, which) = of
+                    && label::is_shown()
+                {
+                    label::colour(&mut rgba, which);
+                }
                 Some(Ok(Picture {
                     size: [side; 2],
                     rgba,
@@ -274,18 +284,17 @@ fn is_marked(path: &Path) -> bool {
 }
 
 /// Whether what is at `path` has the icon that any such folder has. The Finder notes beside a
-/// folder whether it was given another icon or a colour. An application always has its own.
+/// folder whether it was given another icon. An application always has its own.
 fn is_plain(path: &Path) -> bool {
-    /// Where the note is: 32 bytes, of which the ninth and the tenth are flags.
+    /// Where the note is: 32 bytes, of which the ninth are flags.
     const NOTE: &str = "com.apple.FinderInfo";
     const GIVEN_ICON: u8 = 0x04;
-    const GIVEN_COLOUR: u8 = 0x0e;
     if path.extension().is_some_and(|end| end == "app") || is_marked(path) || path.is_symlink() {
         return false;
     }
     let mut note = [0_u8; 32];
     match rustix::fs::getxattr(path, NOTE, &mut note[..]) {
-        Ok(_) => note[8] & GIVEN_ICON == 0 && note[9] & GIVEN_COLOUR == 0,
+        Ok(_) => note[8] & GIVEN_ICON == 0,
         Err(_) => path.is_dir(),
     }
 }
@@ -293,7 +302,9 @@ fn is_plain(path: &Path) -> bool {
 fn image(of: &Of) -> Option<Retained<AnyObject>> {
     match of {
         Of::Folder => of_type(&*named_type("public.folder")?),
-        Of::Package(end) => of_type(&*package(end).or_else(|| named_type("public.folder"))?),
+        Of::Package(end) | Of::Labelled(end, _) => {
+            of_type(&*package(end).or_else(|| named_type("public.folder"))?)
+        }
         Of::Kind(end) => of_type(&*kind(end).or_else(|| named_type("public.data"))?),
         Of::Drive(drive) => {
             let file = match drive {
@@ -542,6 +553,7 @@ mod tests {
         let text = Path::new("/System/Applications/TextEdit.app");
         for of in [
             Of::Folder,
+            Of::Labelled(String::new(), 0),
             Of::Package("app".into()),
             Of::Package("no such ending".into()),
             Of::Kind("txt".into()),
@@ -565,6 +577,10 @@ mod tests {
         let folder = of(&Of::Folder);
         assert_eq!(of(&Of::Package("no such ending".into())), folder);
         assert_ne!(of(&Of::Package("app".into())), folder);
+        let red = of(&Of::Labelled("2".into(), 0));
+        assert_eq!(red != folder, label::is_shown());
+        let document = Of::Labelled("rtfd".into(), 0);
+        assert_eq!(of(&document), of(&Of::Package("rtfd".into())), "no folder");
         assert_ne!(of(&Of::Kind("txt".into())), of(&Of::Kind("mp3".into())));
         let nobodys = Of::Kind("no-such-ending".into());
         assert_eq!(icon(&nobodys, 32, false), Err(Without::Plain));
@@ -649,8 +665,11 @@ mod tests {
             rustix::fs::setxattr(&folder, "com.apple.FinderInfo", &note, flags).unwrap();
         };
         assert_eq!(own(&folder), Err(Without::Plain));
-        note(9, 0x0c);
+        note(8, 0x04);
         assert!(own(&folder).is_ok());
+        // macOS has no other icon for one with a colour label.
+        note(9, 0x0c);
+        assert_eq!(own(&folder), Err(Without::Plain));
         // One that is only a locked name.
         note(8, 0x10);
         assert_eq!(own(&folder), Err(Without::Plain));
