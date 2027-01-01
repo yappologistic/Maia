@@ -167,7 +167,7 @@ fn dark(app: &mut App, scene: &str) {
 
 /// Puts a style on for every scene, as the environment variable `MAIA_MANNER` asks: `mac` for that
 /// of macOS, else it is that of Windows, `light` or `dark`, and after that `strong` for the strongest
-/// contrast, `flat` for no transparency or an accent like `ffb900`.
+/// contrast, `flat` for no transparency, `70%` for the size of everything or an accent like `ffb900`.
 pub fn as_asked(app: &mut App) {
     let Ok(asked) = std::env::var("MAIA_MANNER") else {
         return;
@@ -185,6 +185,10 @@ pub fn as_asked(app: &mut App) {
             "dark" => desktop.scheme = Some(Scheme::Dark),
             "strong" => desktop.high_contrast = true,
             "flat" => desktop.translucent = false,
+            word if word.ends_with('%') => {
+                let size: f32 = word.trim_end_matches('%').parse().unwrap_or(100.0);
+                app.settings.font_size = size * 0.12;
+            }
             _ => {
                 let color = u32::from_str_radix(word, 16).unwrap_or_default();
                 let [_, parts @ ..] = color.to_be_bytes();
