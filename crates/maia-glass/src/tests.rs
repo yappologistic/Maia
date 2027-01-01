@@ -117,15 +117,15 @@ fn first_change(one: &[Px], other: &[Px]) -> Option<usize> {
     (0..longer).find(|i| one.get(*i) != other.get(*i))
 }
 
-/// The pixel in the middle of glass over one colour, as red, green and blue.
+/// The pixel in the middle of glass over one colour, as red, green and blue. `size` is in pixels
+/// of half a point, but it is drawn in those of a whole one: the colour is the same.
 fn middle(look: Look, size: [usize; 2], color: [u8; 3]) -> [u8; 3] {
+    let size = size.map(|side| side / 2);
     let ground = Picture::new(size[0] + 80, size[1] + 80, |_, _| color);
-    let all = painted(
-        &mut Painter::default(),
-        piece(look, size, 40.0, 2.0),
-        ground.at([40, 40]),
-    );
-    let [b, g, r, _] = all[size[1] / 2 * size[0] + size[0] / 2];
+    let mut painter = Painter::default();
+    let shape = painter.begin(piece(look, size, 20.0, 1.0), ground.at([40, 40]), 0.5);
+    let row = painter.line(shape.unwrap(), size[1] / 2);
+    let [b, g, r, _] = row.pixels[size[0] / 2];
     [r, g, b]
 }
 
