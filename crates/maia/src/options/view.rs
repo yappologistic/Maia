@@ -483,7 +483,11 @@ fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
     } else {
         format!("{}. {about}", opt.part.name())
     };
-    let ink = if wrong { c.warn } else { c.quiet };
+    let ink = if wrong {
+        app.look.read_on(c.warn, app.look.answer_ground())
+    } else {
+        c.quiet
+    };
     let most = if app.look.is_windows() {
         LINES + 2
     } else {

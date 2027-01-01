@@ -445,6 +445,17 @@ impl Look {
         }
     }
 
+    /// The same as [`Self::in_found_row`] in the manner of macOS, and as [`Self::in_row`] in the
+    /// other styles, for what was made for a row that has the keyboard.
+    #[must_use]
+    pub fn at_found_row(&self, is_at: bool) -> Self {
+        if self.is_mac() {
+            self.in_found_row(is_at)
+        } else {
+            self.in_row(is_at)
+        }
+    }
+
     /// The same where what is chosen has this ground.
     fn chosen_on(&self, selected: Color) -> Self {
         let c = &self.colors;

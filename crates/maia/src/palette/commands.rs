@@ -282,11 +282,7 @@ impl Finds for Commands {
             style::TEXT,
             Inks { name: ink, ..inks },
         );
-        let on_row = if look.is_mac() {
-            look.in_found_row(marked)
-        } else {
-            look.in_row(marked)
-        };
+        let on_row = look.at_found_row(marked);
         let alias = app.saved.aliases.get(info.id);
         let alias = alias.map(|alias| badge(&on_row, alias.clone(), inks.found).a11y_hidden());
         let on = (app.is_on(command) == Some(true))

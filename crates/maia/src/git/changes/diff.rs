@@ -274,7 +274,7 @@ impl Changes {
         let (ink, ground) = if picked > 0 {
             (c.on_accent, Some(c.accent))
         } else {
-            (c.accent_text, None)
+            (look.read_on(c.accent_text, c.stripe), None)
         };
         let button = rune::row()
             .key(format!("git/{id}/hunk/{hunk}"))
