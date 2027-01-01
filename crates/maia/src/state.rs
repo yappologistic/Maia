@@ -55,6 +55,8 @@ pub struct Input {
     pub typing: Typing,
     /// Takes what is typed in a field whose panel is gone.
     pub nowhere: TextEdit,
+    /// Whether a drag from the box of an item carries it, and does not tick others.
+    pub carries_by_box: bool,
 }
 
 /// What the person has begun in the lists and not ended yet.

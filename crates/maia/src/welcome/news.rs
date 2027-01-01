@@ -207,6 +207,11 @@ pub static VERSIONS: [Version; 9] = [
                     ),
                     only(
                         On::Mac,
+                        &icons::FOLDER,
+                        "Files can be dragged by their icon as well, also where a box to select them is shown",
+                    ),
+                    only(
+                        On::Mac,
                         &icons::ARROW_DOWN,
                         "Command and the arrow up leads to the folder above, and with the arrow down it opens what is chosen",
                     ),
