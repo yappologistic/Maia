@@ -28,6 +28,8 @@ pub struct Theme {
     pub(crate) colors: [u32; 12],
     /// Code: keywords, types, strings, comments, numbers, functions, properties, attributes.
     pub(crate) code: [u32; 8],
+    /// Whether it has the contrast that somebody asked the system for.
+    pub(crate) strong: bool,
 }
 
 macro_rules! theme {
@@ -39,13 +41,14 @@ macro_rules! theme {
             shade: $shade,
             colors: $colors,
             code: $code,
+            strong: false,
         }
     };
 }
 
 /// Every theme, the two plain ones first.
 #[rustfmt::skip]
-pub static THEMES: [Theme; 126] = [
+pub static THEMES: [Theme; 128] = [
     theme!("Day", "Day", "Plain white, nothing in the way", Light,
         [0xf4f4f5, 0xffffff, 0xf4f4f5, 0xffffff, 0xf0f0f1, 0xdce8fa, 0xc4d8f5, 0x2067c9, 0x18181b, 0x62626a, 0xe2e2e5, 0xc02b2b],
         [0x7a2eb8, 0x0b6e8a, 0x37761d, 0x6f757e, 0xa84e0f, 0x1f5fbf, 0xb3261e, 0x806200]),
@@ -426,10 +429,16 @@ pub static THEMES: [Theme; 126] = [
     theme!("WindowsDark", "Windows Dark", "Your accent, dark layers", Dark,
         [0x1c1c1c, 0x282828, 0x1c1c1c, 0x303030, 0x343434, 0x424242, 0x474747, 0x60cdff, 0xffffff, 0xc5c5c5, 0x3a3a3a, 0xff99a4],
         [0xc692f2, 0x5ec4d8, 0x9ccf7a, 0x9a9a9a, 0xf0a06a, 0x6cb0f4, 0xe88b8b, 0xe3c97a]),
+    theme!("MacLight", "Mac Light", "Your accent, white and glass", Light,
+        [0xffffff, 0xffffff, 0xf2f2f2, 0xf2f2f2, 0xf2f2f2, 0x0064e1, 0x0067f4, 0x007aff, 0x272727, 0x6e6e6e, 0xe6e6e6, 0xff383c],
+        [0x9b2393, 0x0b4f79, 0xc41a16, 0x5d6c79, 0x1c00cf, 0x326d74, 0x643820, 0x6c36a9]),
+    theme!("MacDark", "Mac Dark", "Your accent, black and glass", Dark,
+        [0x1e1e1e, 0x1e1e1e, 0x141414, 0x141414, 0x323232, 0x0059d1, 0x1aa9ff, 0x007aff, 0xdddddd, 0x9a9a9a, 0x343434, 0xff4245],
+        [0xfc5fa3, 0x5dd8ff, 0xfc6a5d, 0x7f8c98, 0xd0bf69, 0x67b7a4, 0xfd8f3f, 0xd0a8ff]),
 ];
 
 /// Light and dark halves of one family.
-pub(crate) const PAIRS: [(&str, &str); 29] = [
+pub(crate) const PAIRS: [(&str, &str); 30] = [
     ("Day", "Night"),
     ("Paper", "Midnight"),
     ("Linen", "Graphite"),
@@ -459,4 +468,5 @@ pub(crate) const PAIRS: [(&str, &str); 29] = [
     ("Alucard", "Dracula"),
     ("HighContrastLight", "HighContrastDark"),
     crate::accent::OF_WINDOWS,
+    crate::accent::OF_MAC,
 ];

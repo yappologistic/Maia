@@ -12,7 +12,7 @@ use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
 use rune::{El, Pixels, SurfaceFit};
 
-use super::pictures::time_of;
+use super::pictures::{Wears, time_of};
 use crate::app::App;
 use crate::list::label_color;
 use crate::place;
@@ -33,42 +33,86 @@ pub fn plain_sign(look: &Look, item: &Item<'_>, size: f32) -> El {
 
 /// The sign of `item`, `size` points high.
 pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El {
+    let on_accent = size <= ROW && is_on_accent(app, tab, id);
+    sign_on(app, tab, id, item, size, on_accent)
+}
+
+/// The same for a place outside the list, which has no ground of its own for what is chosen.
+pub fn sign_apart(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El {
+    sign_on(app, tab, id, item, size, false)
+}
+
+fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent: bool) -> El {
     let look = &app.look;
     if let Some(sign) = app.sign_of_drive(tab, id, size) {
         return sign;
     }
     let pictures = &app.engines.pictures;
     let path = tab.path_of(id).unwrap_or_default();
-    let themed = || {
-        let on = app.settings.system_icons;
+    let wears = app.wears();
+    let themed = |label| {
         let room = icon_room(look, size);
-        on.then(|| pictures.icon_of(&app.engines.catalogue, item, &path, room))
-            .flatten()
-            .map(|icon| icon_in(&icon, size, room, pictures.density()))
+        let size_and_label = (room, label);
+        let icon = pictures.icon_of(wears, &app.engines.catalogue, item, &path, size_and_label)?;
+        Some(icon_in(&icon, size, room, pictures.density()))
     };
+    let thumbnail = (!item.is_folder())
+        .then(|| small_picture(app, tab, item, &path, size))
+        .flatten();
+    if thumbnail.is_none() {
+        let room = icon_room(look, size);
+        if let Some(icon) = pictures.icon_of_link(wears, item, &path, room) {
+            return icon_in(&icon, size, room, pictures.density()).a11y_hidden();
+        }
+    }
     let sign = if item.is_folder() {
-        let tint = app.engines.tags.leading(&path);
-        let tint = tint.and_then(|tag| label_color(look, &tag));
-        // A folder that was given a colour shows it, which no icon of a theme can.
-        match themed().filter(|_| tint.is_none()) {
-            Some(icon) => icon,
-            None => folder_sign(look, size, tint, folder_icon(app, tab, &path)),
+        let tag = app.engines.tags.leading(&path);
+        let tint = tag.as_ref().and_then(|tag| label_color(look, tag));
+        let label = tag.and_then(|tag| maia_fs::tags::label(&tag));
+        // A folder that was given a colour shows it, which no icon of a theme can. The Finder has
+        // its own way.
+        let can_show = tint.is_none() || matches!(wears, Wears::Finder { .. });
+        if let Some(icon) = can_show.then(|| themed(label)).flatten() {
+            icon
+        } else {
+            // The usual one is in the accent, and would not be seen on it.
+            let tint = tint.or(on_accent.then_some(look.colors.on_selected));
+            folder_sign(look, size, tint, folder_icon(app, tab, &path))
         }
     } else {
-        match small_picture(app, tab, item, &path, size) {
+        match thumbnail {
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
-            _ => themed().unwrap_or_else(|| {
+            _ => themed(None).unwrap_or_else(|| {
+                if on_accent {
+                    let sign = rune::icon(signs::of_kind(item.kind()).icon, size);
+                    return sign.color(look.colors.on_selected);
+                }
                 file_sign(look, signs::of_kind(item.kind()), size, signs::word(item))
             }),
         }
     };
-    let sign = if item.is_link() && size > ROW {
-        sign.child(link_badge(look, size, item.is_broken()))
-    } else {
-        sign
+    let badge = (item.is_link() && matches!(wears, Wears::Finder { .. }))
+        .then(|| app.system_sign(&SystemIcon::Link, size))
+        .flatten();
+    let sign = match badge {
+        // It is as large as the icon and lies over it.
+        Some(badge) => sign.child(badge.pin(Some(0.0), None, None, Some(0.0))),
+        None if item.is_link() && size > ROW => {
+            sign.child(link_badge(look, size, item.is_broken()))
+        }
+        None => sign,
     };
     // What it says is in the name and the type.
     sign.a11y_hidden()
+}
+
+/// Whether the item `id` lies on the accent, on which the colours of the kinds are not seen: what is
+/// chosen does in the style of macOS, in the list that has the keyboard.
+fn is_on_accent(app: &App, tab: &Tab, id: u32) -> bool {
+    app.look.is_mac()
+        && tab.choice.marks.has(id)
+        && app.tab().id == tab.id
+        && app.list_has_keys(app.panels.active())
 }
 
 /// The small picture of an item for a square of `size` points, as far as it is there: also of a
@@ -95,10 +139,67 @@ fn square(size: f32) -> El {
     rune::col().size(size, size).items_center()
 }
 
+/// What Finder leaves free at each side of a square of `size` points for a small picture, as
+/// measured in macOS 26 from 40 to 192 points.
+fn mac_free(size: f32) -> f32 {
+    let part = if size <= 96.0 { 8.0 } else { 7.0 };
+    size * part / 128.0
+}
+
+/// How large a picture of these sides is in a square of `size` points in the style of macOS: whole,
+/// and a tiny one as large as the others, as Finder has it.
+fn mac_drawn([wide, high]: [f32; 2], size: f32, density: f32) -> [f32; 2] {
+    let free = mac_free(size);
+    let scale = (size - free * 2.0) / wide.max(high);
+    [wide, high].map(|side| ((side * scale * density).round() / density).max(1.0))
+}
+
+/// A small picture as Finder has it: a white sheet with a light line in it and a shadow, in the
+/// middle of its square.
+fn mac_picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
+    let (look, pictures) = (&app.look, &app.engines.pictures);
+    let sides = thumbnail.size.map(|side| side.max(1) as f32);
+    let free = mac_free(size);
+    let [wide, high] = if size > ROW && app.settings.thumb_fill {
+        [size - free * 2.0; 2]
+    } else {
+        mac_drawn(sides, size, pictures.density())
+    };
+    let pixels = pictures.textures.of(thumbnail.id, &thumbnail.pixels);
+    // In rows there is no more of a shadow than a line.
+    let [corner, down, blur] = match size {
+        ..=ROW => [1.0, 0.5, 0.0],
+        ..=64.0 => [size / 16.0, size / 64.0, size / 16.0],
+        _ => [4.5, size / 64.0, size * 3.0 / 64.0],
+    };
+    // It lies over the picture, which would hide a border.
+    let line = rune::el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(look.corner(corner))
+        .continuous_corners()
+        .border(1.0, rune::Color::WHITE.alpha(0.25))
+        .inert();
+    let sheet = rune::el()
+        .key(format!("picture/{}", thumbnail.id))
+        .size(wide, high)
+        .fill(rune::Color::WHITE)
+        .pixels_fit(&pixels, SurfaceFit::Fill)
+        .radius(look.corner(corner))
+        .continuous_corners()
+        .shadow(down, blur, rune::Color::BLACK.alpha(0.28));
+    let badge = (kind == Kind::Video && size >= 56.0).then(|| film_badge(size));
+    square(size)
+        .justify_center()
+        .child(sheet.child(line).children(badge))
+}
+
 /// A small picture in a square of `size` points: filling it in rows and when the person wants
 /// that, else whole, standing on the lower edge so that the names below it are equally far.
 fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
     let look = &app.look;
+    if look.is_mac() {
+        return mac_picture(app, thumbnail, kind, size);
+    }
     let pictures = &app.engines.pictures;
     let pixels = pictures.textures.of(thumbnail.id, &thumbnail.pixels);
     let [wide, high] = thumbnail.size.map(|side| side.max(1) as f32);
@@ -216,6 +317,29 @@ impl App {
         hue.map(|hue| rune::icon(icon, size).color(look.colors.either(hue)))
     }
 
+    /// The folder or drive at `path` as Finder draws it, in the style of macOS. Until its own icon is
+    /// there it has that of any folder, or Maia's. `None` for what is neither.
+    pub fn path_sign(&self, path: &Path, size: f32) -> Option<El> {
+        if !self.look.is_mac() || place::is_drawn(path) || place::unmounted(path).is_some() {
+            return None;
+        }
+        let drive = self.volume_at(path);
+        let usual = match drive {
+            _ if self.bin_at(path).is_some() => SystemIcon::Bin,
+            Some(drive) => SystemIcon::Drive(drive.system_icon()?),
+            None => SystemIcon::Folder,
+        };
+        let own = SystemIcon::Own(path.to_owned(), None);
+        let known = self.engines.pictures.known_at(path);
+        let icon = self.system_sign(&own, size);
+        let icon = icon.or_else(|| self.system_sign(&SystemIcon::Place(known?), size));
+        let icon = icon.or_else(|| self.system_sign(&usual, size));
+        Some(icon.unwrap_or_else(|| match drive {
+            Some(drive) => maia_ui::drive_sign(&self.look, size, drive.icon()).a11y_hidden(),
+            None => self.folder_at(path, size),
+        }))
+    }
+
     /// What stands for the Timeline beside places with icons of the system, which has none for it.
     pub fn timeline_sign(&self, size: f32) -> Option<El> {
         let is_beside = self.look.is_windows() && self.has_system_signs();
@@ -227,12 +351,16 @@ impl App {
         can::OWN_LOOK && self.settings.system_icons
     }
 
+    /// Whose icons files, folders and drives have in the window as it is.
+    pub fn wears(&self) -> Wears {
+        Wears::of(&self.settings, self.look.colors.dark)
+    }
+
     /// The icon that the system has for `asked`, where those are wanted and it is there.
     fn system_sign(&self, asked: &SystemIcon, size: f32) -> Option<El> {
         let pictures = &self.engines.pictures;
-        let on = self.has_system_signs();
         let room = icon_room(&self.look, size);
-        let icon = on.then(|| pictures.system_icon(asked, room)).flatten()?;
+        let icon = pictures.icon_worn(self.wears(), asked, room)?;
         Some(icon_in(&icon, size, room, pictures.density()).a11y_hidden())
     }
 
@@ -331,6 +459,24 @@ mod tests {
     use maia_ui::Style;
 
     use super::*;
+
+    /// The sides in pixels that Finder draws them with, at two dots to a point.
+    #[test]
+    fn a_picture_is_as_large_as_in_finder_and_never_cut() {
+        for (sides, size, finder) in [
+            ([640.0, 420.0], 16.0, [28.0, 18.0]),
+            ([420.0, 640.0], 16.0, [18.0, 28.0]),
+            ([640.0, 420.0], 64.0, [112.0, 74.0]),
+            ([420.0, 640.0], 64.0, [74.0, 112.0]),
+            ([1600.0, 300.0], 64.0, [112.0, 21.0]),
+            ([24.0, 24.0], 64.0, [112.0, 112.0]),
+            ([420.0, 640.0], 80.0, [92.0, 140.0]),
+            ([420.0, 640.0], 128.0, [150.0, 228.0]),
+        ] {
+            let drawn = mac_drawn(sides, size, 2.0).map(|side| side * 2.0);
+            assert_eq!(drawn, finder, "{sides:?} at {size}");
+        }
+    }
 
     #[test]
     fn icons_in_rows_are_shown_pixel_for_pixel_at_every_scale() {

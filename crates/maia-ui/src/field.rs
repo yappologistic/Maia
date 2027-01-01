@@ -7,6 +7,7 @@ use rune::{El, Icon, SecretInput, Span, TextEdit, Tx};
 
 use crate::icons;
 use crate::look::Look;
+use crate::mac;
 use crate::show::{line, turns};
 use crate::style;
 
@@ -174,8 +175,15 @@ impl<'a> TextField<'a> {
         let c = &look.colors;
         let font = match (self.mono, self.large) {
             (true, _) => style::CODE,
+            (false, true) if look.is_mac() => mac::SEARCH,
             (false, true) => style::TYPED,
             (false, false) => style::TEXT,
+        };
+        let searches = self.large && look.is_mac();
+        let (line, high) = if searches {
+            (mac::SEARCH.line_height, mac::SEARCH.line_height)
+        } else {
+            (LINE, look.high())
         };
         let (edit, changed) = (Rc::new(edit), Rc::new(changed));
         let unseen = {
@@ -186,7 +194,7 @@ impl<'a> TextField<'a> {
                 changed(state, tx);
             })
         };
-        let input = rune::text_input(self.edit, font.lh(LINE))
+        let input = rune::text_input(self.edit, font.lh(line))
             .single_line()
             .key(self.key.clone())
             .label(self.label)
@@ -202,13 +210,17 @@ impl<'a> TextField<'a> {
         } else {
             input.spans(self.spans)
         };
-        let size = if self.large { 18.0 } else { 15.0 };
+        let (size, gap) = match (searches, self.large) {
+            (true, _) => (26.0, 17.0),
+            (_, true) => (18.0, 12.0),
+            _ => (15.0, 7.0),
+        };
         let sign = self.icon.map(|icon| rune::icon(icon, size).color(c.quiet));
         let field = rune::row()
             .key(format!("{}/field", self.key))
-            .h(style::HIGH)
+            .h(high)
             .min_w(0.0)
-            .gap(if self.large { 12.0 } else { 7.0 })
+            .gap(gap)
             .items_center()
             .children(sign)
             .child(input)
@@ -222,7 +234,19 @@ impl<'a> TextField<'a> {
             } else {
                 look.field_ground()
             };
-            look.typing(field.pl(9.0).pr(5.0), &self.key, self.wrong, ground)
+            let field = look.typing(
+                field.pl(look.beside_text()).pr(5.0),
+                &self.key,
+                self.wrong,
+                ground,
+            );
+            if self.on_window && look.is_mac() {
+                // In the sidebar it is larger and round at its ends, and its ground says that it is
+                // one.
+                field.h(mac::BIG).radius(look.within(mac::BIG / 2.0, 0.0))
+            } else {
+                field
+            }
         }
     }
 
@@ -302,11 +326,18 @@ pub fn secret_field<S: 'static>(
         .on_submit(done);
     let field = rune::row()
         .key(format!("{key}/field"))
-        .h(style::HIGH)
+        .h(look.high())
         .min_w(0.0)
         .items_center()
         .child(typed(look, input, hint));
     framed(look, field, key, wrong)
+}
+
+impl Look {
+    /// The room before the text in a field.
+    fn beside_text(&self) -> f32 {
+        if self.is_mac() { 6.0 } else { 9.0 }
+    }
 }
 
 /// `input` as every field has it: `hint` while it is empty, and all the room there is.
@@ -318,12 +349,17 @@ fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
         .caret_color(c.accent)
         .no_focus_ring()
         // All of the field can be pressed, not only the line in it.
-        .py((style::HIGH - LINE) / 2.0)
+        .py((look.high() - LINE) / 2.0)
         .min_w(0.0)
         .grow(1.0)
 }
 
 /// `field` around the element `input`, which is typed in.
 fn framed(look: &Look, field: El, input: &str, wrong: bool) -> El {
-    look.typing(field.pl(9.0).pr(5.0), input, wrong, look.field_ground())
+    look.typing(
+        field.pl(look.beside_text()).pr(5.0),
+        input,
+        wrong,
+        look.field_ground(),
+    )
 }

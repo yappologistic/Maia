@@ -132,7 +132,110 @@ impl Line {
 }
 
 /// All that is told of.
-pub static VERSIONS: [Version; 8] = [
+pub static VERSIONS: [Version; 9] = [
+    Version {
+        number: "0.8.8",
+        date: "1 January 2027",
+        words: "At home on the Mac, and smaller if you like.",
+        first: &[
+            First {
+                on: On::Mac,
+                name: "macOS style",
+                about: "The whole window in the manner of macOS 26: glass, shapes, colours, icons and font. Return gives a name there, as in Finder. Off until you turn it on.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Option("macOS style")),
+            },
+            First {
+                on: On::Mac,
+                name: "Maia's menus are at the top of the screen",
+                about: "Nearly every command is in them, with its keys. Help finds one by its name.",
+                picture: Picture::Sign(&icons::LIST),
+                go: None,
+            },
+            First {
+                on: On::Mac,
+                name: "Maia instead of Finder",
+                about: "What other programs show in Finder opens here, and up to macOS 15 the folders they open too. Off until you turn it on.",
+                picture: Picture::Sign(&icons::FOLDER_OPEN),
+                go: Some(Go::Option("Open folders in Maia")),
+            },
+            First {
+                on: On::Windows,
+                name: "Run as Administrator",
+                about: "It is in the menu of a program. Windows asks you first, and Maia itself gets no more rights.",
+                picture: Picture::Sign(&icons::SHIELD),
+                go: None,
+            },
+            First {
+                on: On::NotMac,
+                name: "Smaller, if you like",
+                about: "Everything can be 70 or 80 % of its usual size.",
+                picture: Picture::Sign(&icons::MINIMIZE),
+                go: Some(Go::Option("Size of everything")),
+            },
+        ],
+        groups: &[
+            Group {
+                name: "Everywhere",
+                lines: &[
+                    only(
+                        On::Mac,
+                        &icons::TRIANGLE_ALERT,
+                        "Did you copy or move files to another disk with 0.8.0 to 0.8.5? Please read what is told of 0.8.6 here",
+                    ),
+                    only(
+                        On::Mac,
+                        &icons::MINIMIZE,
+                        "Everything can be 70 or 80 % of its usual size",
+                    )
+                    .go(Go::Option("Size of everything")),
+                    line(
+                        &icons::SHIELD,
+                        "In Clean Build Folders and Free Up Space, Enter is Cancel as well when something would be deleted for good. So it is when a program would be stopped",
+                    ),
+                    line(
+                        &icons::FOLDER,
+                        "Before a file is saved over, Maia names its folder when two could be meant",
+                    ),
+                    line(
+                        &icons::FOLDER_PLUS,
+                        "A double click on the button for a new folder asks for its name too. Before, it could stay New folder",
+                    ),
+                    line(
+                        &icons::PENCIL,
+                        "A new name is given when you go to another tab, also while the folder is read again just then",
+                    ),
+                    only(
+                        On::Mac,
+                        &icons::FOLDER,
+                        "Files can be dragged by their icon as well, also where a box to select them is shown",
+                    ),
+                    only(
+                        On::Mac,
+                        &icons::ARROW_DOWN,
+                        "Command and the arrow up leads to the folder above, and with the arrow down it opens what is chosen",
+                    ),
+                    only(
+                        On::Mac,
+                        &icons::KEYBOARD,
+                        "In the macOS style, Command with 1 to 4 shows a folder as icons, a list, columns or a stack, and the kinds of files have the words of macOS",
+                    )
+                    .go(Go::Option("macOS style")),
+                    only(
+                        On::Mac,
+                        &icons::DOWNLOAD,
+                        "From now on Maia updates itself when you ask it to, and the version before goes back if the new one does not start",
+                    )
+                    .go(Go::Run(Command::CheckUpdates)),
+                    only(
+                        On::Linux,
+                        &icons::DOWNLOAD,
+                        "An AppImage says where the next one is, so programs that update AppImages find it",
+                    ),
+                ],
+            },
+        ],
+    },
     Version {
         number: "0.8.7",
         date: "31 December 2026",
@@ -714,11 +817,12 @@ mod tests {
                 let lines = it.groups.iter().flat_map(|group| group.lines);
                 let lines = lines.filter(|line| line.on.is_on(system));
                 let told = first.flat_map(|one| [one.name, one.about]);
+                // Until then nothing gave folders to another program on a Mac.
+                let alone = system == On::Mac && version(it.number) < version("0.8.8");
                 for words in told.chain(lines.map(|line| line.words)).chain([it.words]) {
                     let of_windows = ["Explorer", "\\\\", "Mica", "Alt+F"];
                     let not_theirs = of_windows.iter().any(|it| words.contains(it))
-                        // Nothing gives folders to another program on a Mac.
-                        || system == On::Mac && words.contains("open in Maia");
+                        || alone && words.contains("open in Maia");
                     assert!(!not_theirs, "{} on {system:?}: {words}", it.number);
                 }
             }
@@ -740,6 +844,7 @@ mod tests {
             let day = day.trim_start_matches('0');
             let month = match month {
                 "12" => "December",
+                "01" => "January",
                 other => panic!("name the month {other} here"),
             };
             assert_eq!(it.date, format!("{day} {month} {year}"), "{}", it.number);

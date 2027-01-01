@@ -8,13 +8,14 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-use maia_base::work::lock;
+use maia_base::can;
 use maia_config::{Keymap, Saved, Session, Settings};
 use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::smart::SmartFolder;
-use maia_ui::{Look, icons};
+use maia_ui::{Look, Style, icons};
 use rune::{Icon, Tx, WakeKey};
 
+use crate::chrome::MenuBar;
 use crate::dress::{Calm, Signs, dress};
 use crate::engines::{Engines, Surroundings};
 use crate::find::Kept;
@@ -97,6 +98,8 @@ pub struct App {
     pub pages: Pages,
     /// What later launches and other programs ask.
     pub requests: Requests,
+    /// What the menus at the top of the screen say.
+    pub menu_bar: MenuBar,
     /// Drives and other places, and what is under way with them.
     pub places: Places,
     /// What the columns, and pictures by day, keep besides the tabs.
@@ -118,7 +121,7 @@ pub struct App {
     /// What is the same in every list.
     pub rules: Rules,
     /// The font of the person's own that words are drawn in, as the settings have it.
-    pub font: (String, bool),
+    pub font: (String, Style, Style),
     /// The signs on buttons.
     pub signs: Signs,
     /// What the window lies on.
@@ -156,9 +159,12 @@ impl App {
         let first = Tab::new(1, view, &engines.shop.wake, engines.read_archive());
         let git = Git::new(&engines);
         let mut app = Self {
-            keymap: Keymap::new(&settings.hotkeys),
+            keymap: manner::keymap(&settings),
             find: Kept::default(),
-            input: Input::default(),
+            input: Input {
+                carries_by_box: can::CARRY_BY_BOX,
+                ..Input::default()
+            },
             look: Rc::new(dress(&settings, session.dark)),
             panels: Panels::new(Panel::new(2, first)),
             sidebar: Sidebar::new(&session),
@@ -183,6 +189,7 @@ impl App {
             ),
             pages: Pages::new(session.page_share, session.page_fills),
             requests: Requests::default(),
+            menu_bar: MenuBar::default(),
             places: Places::default(),
             views: Views::default(),
             picking: None,
@@ -509,15 +516,10 @@ impl App {
     /// The settings have changed: everything that depends on them follows.
     pub fn settings_changed(&mut self) {
         self.settings_known();
-        self.keymap = Keymap::new(&self.settings.hotkeys);
+        self.keymap = manner::keymap(&self.settings);
         self.look = Rc::new(self.dressed(self.theme()));
         self.rules_changed();
         self.follow_meaning();
-    }
-
-    fn settings_known(&mut self) {
-        *lock(&self.engines.knowledge.settings) = Arc::new(self.settings.clone());
-        self.pictures_known();
     }
 
     /// What lists show has changed for all of them.
@@ -540,6 +542,15 @@ impl App {
         let side = self.sidebar.open.then_some(self.sidebar.width);
         let under = self.terminal.is_open().then_some(self.terminal.height);
         let (wide, high) = size;
+        if self.look.is_mac() {
+            let foot = self.picking.as_ref().map_or(0.0, |_| picker::HIGH);
+            let has_tabs = |id| {
+                let panel = self.panels.get(id);
+                panel.is_some_and(|panel| panel.tabs().len() > 1)
+            };
+            let size = (wide, (high - foot).max(0.0));
+            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs);
+        }
         // The answer to a question for a file stands below everything.
         if self.picking.is_none() {
             return Frame::new(size, side, under, &self.panels.tree);
@@ -652,12 +663,8 @@ impl App {
         changed |= self.poll_work(tx);
         changed |= self.poll_files(tx);
         changed |= self.poll_band(seconds, tx);
-        changed |= self.poll_appearance();
-        changed |= self.poll_calm();
-        changed |= self.poll_ground(tx);
-        self.poll_font(tx);
+        changed |= self.poll_worn(tx);
         self.poll_view_of_drives();
-        changed |= self.poll_signs();
         changed |= self.poll_launched();
         changed |= self.poll_terminal(clock, tx);
         changed |= self.poll_requests(tx);
@@ -670,6 +677,7 @@ impl App {
         changed |= self.poll_dialog(tx);
         changed |= self.poll_early(tx);
         changed |= self.poll_held(tx);
+        self.poll_answer(tx);
         changed |= self.poll_daily(tx);
         changed |= self.notices.poll(self.is_covered(), self.is_asking(), tx);
         changed |= self.poll_hints(tx);
@@ -687,20 +695,8 @@ impl App {
         self.poll_name_next(tx);
         // After all that takes answers in.
         changed |= self.poll_quit(tx);
+        self.poll_menu_bar(clock, tx);
         changed
-    }
-
-    /// What was just made gets its name once it is in the list.
-    fn poll_name_next(&mut self, tx: &mut Tx) {
-        let here = |path: &PathBuf| self.tab().cursor_path().as_ref() == Some(path);
-        if self.underway.name_next.as_ref().is_some_and(here)
-            && let Some(path) = self.underway.name_next.take()
-        {
-            self.rename_here(path, tx);
-        } else if !self.tab().awaits() {
-            // Something else was chosen meanwhile, and that is no moment to ask for a name.
-            self.underway.name_next = None;
-        }
     }
 
     /// Says what could not be opened.
@@ -778,7 +774,7 @@ fn rules(settings: &Settings, saved: &Saved, engines: &Engines) -> Rules {
     Rules {
         show_hidden: settings.show_hidden,
         show_system: settings.show_system,
-        folders_first: settings.folders_first,
+        folders: manner::folders(settings),
         other_disks: settings.cross_filesystems,
         pinned: Arc::new(saved.pinned.iter().cloned().collect()),
         recent: Arc::new(recent.unwrap_or_default()),

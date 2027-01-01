@@ -198,9 +198,9 @@ impl KeyEditor {
 
     fn hears(app: &App, keys: &Binding) -> El {
         let look = &app.look;
-        let c = &look.colors;
         let now = if keys.is_empty() {
-            line("Press the new keys", style::SECTION, c.accent_text)
+            let ink = look.read_on(look.colors.accent_text, look.answer_ground());
+            line("Press the new keys", style::SECTION, ink)
         } else {
             caps(app, keys)
         };
@@ -214,12 +214,12 @@ impl KeyEditor {
             .gap(10.0)
             .items_center()
             .radius(look.corner(style::MENU))
-            .fill(c.field)
+            .fill(look.answer_ground())
             .role("status")
             .label("Press the new keys")
             .child(rune::row().h(24.0).items_center().child(now))
             .child(
-                maia_ui::words(hint, style::META, c.quiet)
+                maia_ui::words(hint, style::META, look.quiet_on(look.answer_ground()))
                     .max_w(320.0)
                     .align(rune::Align::Center),
             )

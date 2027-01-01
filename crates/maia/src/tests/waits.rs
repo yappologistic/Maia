@@ -345,16 +345,24 @@ fn the_shelf_and_bookmarks_take_what_is_on_a_share_that_does_not_answer() {
 fn names_are_given_without_asking_the_disk() {
     let mut stage = Stage::new(&["dead/", "photo.png"]);
     let dead = stage.path("dead");
+    let ask = |stage: &mut Stage, source: PathBuf| {
+        let words = format!("Compress “{}”", source.file_name().unwrap().display());
+        let zip = maia_ops::archive::Format::Zip;
+        stage
+            .window
+            .update(|app, _| app.open_compress(vec![source], dead.clone(), zip));
+        stage.soon("the dialog", |stage| stage.shows(&words));
+        stage.window.update(|app, _| app.close_dialog());
+        go_on(stage);
+    };
+    // The first one takes longest, as its letters and signs are drawn for the first time.
+    let photo = stage.path("photo.png");
+    ask(&mut stage, photo);
     let Some(disk) = SilentDisk::mount(&dead) else {
         return;
     };
     disk.is_not_waited_for("the name of an archive", || {
-        let sources = vec![dead.join("x.png")];
-        let zip = maia_ops::archive::Format::Zip;
-        stage.app().open_compress(sources, dead.clone(), zip);
-        stage.soon("the dialog", |stage| stage.shows("Compress “x.png”"));
-        stage.window.update(|app, _| app.close_dialog());
-        go_on(&mut stage);
+        ask(&mut stage, dead.join("x.png"));
     });
 }
 

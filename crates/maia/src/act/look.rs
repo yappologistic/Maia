@@ -11,9 +11,11 @@ use rune::Tx;
 use crate::app::App;
 use crate::chrome;
 use crate::early::Early;
-use crate::list::{Mode, STOPS};
+use crate::list::{MAC_USUAL, Mode, STOPS};
+use crate::manner;
 use crate::panels::Id;
 use crate::popup::Lines;
+use crate::size;
 use crate::tab::Glance;
 
 /// The size a command sets.
@@ -80,11 +82,12 @@ fn order_of(command: Command) -> Option<(SortKey, Option<bool>)> {
 impl App {
     pub(super) fn run_look(&mut self, command: Command, tx: &mut Tx) -> bool {
         if let Some(zoom) = zoom_of(command) {
-            self.set_zoom(zoom);
+            let is_finder = self.look.is_mac() && command == Command::ViewMedium;
+            self.set_zoom(if is_finder { MAC_USUAL } else { zoom });
             return true;
         }
         if let Some(group) = group_of(command) {
-            self.tab_mut().group_by(group);
+            self.group_by(group);
             return true;
         }
         if let Some((key, desc)) = order_of(command) {
@@ -93,16 +96,19 @@ impl App {
         }
         let id = self.panels.active();
         match command {
+            // A second time goes back to the list. In Finder nothing happens then.
             Command::ViewColumns => {
+                let stays = self.look.is_mac();
                 let settings = &mut self.tab_mut().settings;
                 settings.stack_view = false;
-                settings.column_view ^= true;
+                settings.column_view = stays || !settings.column_view;
                 self.tab_mut().refresh();
             }
             Command::ViewStack => {
+                let stays = self.look.is_mac();
                 let settings = &mut self.tab_mut().settings;
                 settings.column_view = false;
-                settings.stack_view ^= true;
+                settings.stack_view = stays || !settings.stack_view;
                 self.tab_mut().refresh();
             }
             Command::ZoomIn | Command::ZoomOut => {
@@ -118,14 +124,18 @@ impl App {
             Command::ToggleHidden => self.change(|settings| &mut settings.show_hidden),
             Command::ToggleSystem => self.change(|settings| &mut settings.show_system),
             Command::ToggleExtensions => self.change(|settings| &mut settings.show_ext),
-            Command::ToggleFoldersFirst => self.change(|settings| &mut settings.folders_first),
+            Command::ToggleFoldersFirst => {
+                let on = !manner::has_folders_first(&self.settings);
+                manner::set_folders_first(&mut self.settings, on);
+                self.keep_settings();
+            }
             Command::ToggleRecentsOnTop => self.change(|settings| &mut settings.recents_on_top),
             Command::ToggleReadme => self.toggle_readme(),
             Command::ToggleAnimations => self.change(|settings| &mut settings.animations),
             Command::ToggleSmooth => self.toggle_smooth(),
             Command::ToggleRecents => self.change(|settings| &mut settings.highlight_recents),
-            Command::FontBigger => self.set_font(self.settings.font_size + 1.0),
-            Command::FontSmaller => self.set_font(self.settings.font_size - 1.0),
+            Command::FontBigger => self.set_font(size::next(self.settings.font_size, true)),
+            Command::FontSmaller => self.set_font(size::next(self.settings.font_size, false)),
             Command::GroupCollapseAll => self.fold_all(true),
             Command::GroupExpandAll => self.fold_all(false),
             Command::SavedView => self.ask_view(tx),
@@ -159,7 +169,7 @@ impl App {
             Command::ToggleHidden => settings.show_hidden,
             Command::ToggleSystem => settings.show_system,
             Command::ToggleExtensions => settings.show_ext,
-            Command::ToggleFoldersFirst => settings.folders_first,
+            Command::ToggleFoldersFirst => manner::has_folders_first(settings),
             Command::ToggleRecentsOnTop => settings.recents_on_top,
             Command::ToggleReadme => settings.show_readme,
             Command::ToggleAnimations => settings.animations,
@@ -211,6 +221,20 @@ impl App {
         self.keep_settings();
     }
 
+    /// Parts the list into groups. In the style of macOS a list of rows is the tree without groups and
+    /// has no arrows with them, as in Finder: one goes into the other by itself.
+    fn group_by(&mut self, group: GroupBy) {
+        let is_mac = self.look.is_mac();
+        let tab = self.tab_mut();
+        let (was, mode) = (tab.settings.group, tab.mode());
+        match (mode, group == GroupBy::None) {
+            (Mode::Tree, false) if is_mac => tab.set_zoom(STOPS[0]),
+            (Mode::Details, true) if is_mac && was != GroupBy::None => tab.set_zoom(STOPS[1]),
+            _ => {}
+        }
+        tab.group_by(group);
+    }
+
     /// Shows the list in this size, from rows at 0 to the largest pictures at 1.
     pub fn set_zoom(&mut self, zoom: f32) {
         let tab = self.tab_mut();
@@ -219,7 +243,7 @@ impl App {
     }
 
     fn set_font(&mut self, size: f32) {
-        self.settings.font_size = size.clamp(8.0, 24.0);
+        self.settings.font_size = size;
         self.keep_settings();
     }
 

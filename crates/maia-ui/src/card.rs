@@ -1,9 +1,13 @@
-//! Cards: rows that belong together on a ground of their own, in the manner of Windows.
+//! Cards: rows that belong together on a ground of their own, in the manner of Windows and of macOS.
 
 use rune::{Color, El};
 
 use crate::look::Look;
 use crate::style;
+
+/// The corner of a card of macOS, and how far the line between two rows is from its edges.
+const CARD: f32 = 12.0;
+const INSET: f32 = 10.0;
 
 /// Where a row stands on its card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,10 +28,14 @@ impl OnCard {
 
 impl Look {
     /// `row` as a part of a card: with the ground of it, the line around it and one to the row
-    /// below. In Maia's own style there are no cards, and it stays as it is.
+    /// below, which on macOS does not reach the edges. In Maia's own style there are no cards, and
+    /// it stays as it is.
     ///
     /// Each row draws its part, so that a long card can be made of the rows that are in sight.
     pub fn on_card(&self, row: El, place: OnCard) -> El {
+        if self.is_mac() {
+            return self.on_mac_card(row, place);
+        }
         if !self.is_windows() {
             return row;
         }
@@ -43,6 +51,32 @@ impl Look {
         row.fill(self.card())
             .corners([top, top, bottom, bottom])
             .border_sides([above, 1.0, 1.0, 1.0], self.card_edge())
+    }
+
+    fn on_mac_card(&self, row: El, place: OnCard) -> El {
+        let corner = |is_end: bool| if is_end { self.within(CARD, 0.0) } else { 0.0 };
+        let (top, bottom) = (corner(place.first), corner(place.last));
+        let below = (!place.last).then(|| {
+            rune::el()
+                .pin(Some(INSET), None, Some(INSET), Some(0.0))
+                .h(self.hair())
+                .fill(self.mac_parts())
+                .inert()
+                .a11y_hidden()
+        });
+        row.fill(self.mac_card())
+            .corners([top, top, bottom, bottom])
+            .continuous_corners()
+            .children(below)
+    }
+
+    /// The ground of an answer that is a card of its own.
+    pub fn answer_ground(&self) -> Color {
+        if self.is_mac() {
+            self.mac_card()
+        } else {
+            self.colors.field
+        }
     }
 
     /// The ground of a card.

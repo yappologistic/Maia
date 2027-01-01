@@ -76,6 +76,7 @@ impl App {
             return picking.tell();
         }
         self.finish_left();
+        self.answer_on_leaving();
         self.start_next();
     }
 }

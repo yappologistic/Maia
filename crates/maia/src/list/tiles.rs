@@ -7,9 +7,10 @@ use maia_fs::view::View;
 use maia_ui::{Look, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
+use super::below::below;
 use super::{
-    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cards, cells, handled, heading, item_key,
-    keeps_place, sign_of, tells_what_is_seen,
+    Flow, Laid, Line, Mode, Sizes, Ways, boxes, cards, cells, handled, heading, heading_high,
+    item_key, keeps_place, sign_of, tells_what_is_seen,
 };
 use crate::app::App;
 use crate::inspect::hand;
@@ -22,59 +23,150 @@ const INSIDE: f32 = 8.0;
 /// The height of a line of a name.
 const LINE: f32 = 16.0;
 
+/// In the style of macOS: how far the ground of a chosen item goes beyond its picture, the corner of
+/// that and of the ground of its name, and what is beside the name.
+const BEYOND: f32 = 4.0;
+const CORNERS: [f32; 2] = [6.0, 5.0];
+const BESIDE: f32 = 4.0;
+
+/// In the style of macOS: how much wider and higher than its picture a tile is, what is left of the
+/// first one, above the picture, and between it and the name, and how high a line of the name is.
+/// Tiles have one size there however wide the list is, and the rest of it stays empty at its end.
+const MAC_MORE: f32 = 48.0;
+const MAC_EDGE: f32 = 10.0;
+const MAC_INSIDE: f32 = 14.0;
+const MAC_APART: f32 = 6.0;
+const MAC_LINE: f32 = 17.0;
+
+/// What is around the tiles: above the first and before each line.
+fn around(look: &Look) -> [f32; 2] {
+    if look.is_mac() {
+        [0.0, MAC_EDGE]
+    } else {
+        [EDGE, EDGE]
+    }
+}
+
+/// What is above the picture in a tile.
+fn inside(look: &Look) -> f32 {
+    if look.is_mac() { MAC_INSIDE } else { INSIDE }
+}
+
+/// The mark of the item that the keyboard is at in the style of macOS, around the ground that its
+/// picture has when it is chosen.
+fn ring(look: &Look) -> El {
+    let side = Some(-BEYOND - 2.0);
+    rune::el()
+        .pin(side, side, side, side)
+        .radius(look.corner(CORNERS[0]) + 2.0)
+        .border(2.0, look.colors.cursor)
+        .inert()
+}
+
+/// The picture and the name of an item that `is_chosen` on their grounds, as Finder has them.
+fn on_grounds(look: &Look, [picture, name]: [El; 2], is_chosen: bool, has_keys: bool) -> [El; 2] {
+    let c = &look.colors;
+    let grey = c.ink.alpha(if c.dark { 0.094 } else { 0.114 });
+    let behind = is_chosen.then(|| {
+        let side = Some(-BEYOND);
+        rune::el()
+            .pin(side, side, side, side)
+            .radius(look.corner(CORNERS[0]))
+            .fill(grey)
+            .inert()
+    });
+    let picture = rune::el().children(behind).child(picture);
+    let name = rune::row()
+        .shrink()
+        .min_w(0.0)
+        .px(BESIDE)
+        .radius(look.corner(CORNERS[1]))
+        .child(name.shrink().min_w(0.0));
+    let name = if is_chosen {
+        name.fill(super::mac_chosen(c, has_keys))
+    } else {
+        name
+    };
+    [picture, name]
+}
+
 /// How wide a tile is at least and how high it is, for pictures of `size`.
-fn tile(size: f32) -> [f32; 2] {
+fn tile(look: &Look, size: f32) -> [f32; 2] {
+    if look.is_mac() {
+        return [size + MAC_MORE; 2];
+    }
     [
         size * 1.17 + 34.0,
-        size + INSIDE * 2.0 + 4.0 + LINE * 2.0 + detail(size),
+        size + INSIDE * 2.0 + 4.0 + LINE * 2.0 + detail(look, size),
     ]
 }
 
-/// The room for a line about the item: large tiles have it.
-fn detail(size: f32) -> f32 {
-    if size >= 88.0 { LINE } else { 0.0 }
+/// The room for a line about the item: large tiles have it, but not those of macOS.
+fn detail(look: &Look, size: f32) -> f32 {
+    if size >= 88.0 && !look.is_mac() {
+        LINE
+    } else {
+        0.0
+    }
 }
 
 pub(super) fn lay(tab: &Tab, look: &Look, size: f32, room: [f32; 2]) -> Laid {
     let view: &View = &tab.view;
-    let inner = (room[0] - EDGE * 2.0).max(1.0);
+    let inset = around(look);
+    let is_mac = look.is_mac();
+    let inner = if is_mac {
+        room[0] - MAC_EDGE
+    } else {
+        room[0] - EDGE * 2.0
+    };
+    let inner = inner.max(1.0);
     let are_cards = cards::are_there(look, tab);
     let [least, high] = if are_cards {
         cards::cell(size)
     } else {
-        tile(size)
+        tile(look, size)
     };
     let across = (inner / least).floor().max(1.0) as usize;
-    let wide = if are_cards {
+    let wide = if are_cards || is_mac {
         least.min(inner)
     } else {
         inner / across as f32
     };
     let gap = if are_cards {
         cards::APART
+    } else if is_mac {
+        (MAC_MORE * (look.room - 1.0)).round()
     } else {
         (6.0 * look.room).round()
     };
     let sizes = Sizes {
         wide,
         high: high + gap,
-        head: look.row() + 4.0,
+        head: heading_high(look, look.row() + 4.0, false),
+        first: heading_high(look, look.row() + 4.0, true),
         across,
     };
     Laid {
         flow: Flow::new(view, sizes),
         sizes,
         along: false,
-        inset: [EDGE, EDGE],
+        inset,
+        free: if is_mac {
+            [MAC_MORE / 2.0 - BEYOND, MAC_INSIDE - BEYOND]
+        } else {
+            [0.0; 2]
+        },
     }
 }
 
 pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
     let (tab, id) = (panel.tab(), panel.id);
     let laid = Arc::new(lay(tab, &app.look, size, room));
+    let under = panel.under(&app.look);
     let (tab_id, count) = (tab.id, laid.flow.lines());
     let (view, build) = (Arc::clone(&tab.view), Arc::clone(&laid));
     let (keys, highs) = (Arc::clone(&laid), Arc::clone(&laid));
+    let [above, before] = around(&app.look);
     let beyond = if app.settings.scroll_beyond {
         room[1] * 0.5
     } else {
@@ -108,18 +200,13 @@ pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
     let list = rune::col()
         .size(room[0], room[1])
         .scroll(ScrollSpec::default())
-        .px(EDGE)
-        .pt(EDGE)
+        .pl(before)
+        .pr(if app.look.is_mac() { 0.0 } else { EDGE })
+        .pt(above + under)
         .pb(beyond)
         .child(rows)
         .on_background_press(move |app: &mut App, tx: &mut Tx| app.blank_pressed(id, tx));
-    keeps_place(
-        &app.look,
-        super::band::starts(list, id),
-        id,
-        tab,
-        Ways::Down,
-    )
+    keeps_place(&app.look, super::band::starts(list, id), panel, Ways::Down)
 }
 
 /// Where the sign of the item `id` of `tab` is in the list, which has `room`, and how large.
@@ -132,10 +219,10 @@ pub fn sign_at(tab: &Tab, look: &Look, id: u32, room: [f32; 2]) -> Option<([f32;
     let [aside, below] = if cards::are_there(look, tab) {
         cards::sign_in(size)
     } else {
-        [(laid.sizes.wide - size) / 2.0, INSIDE]
+        [(laid.sizes.wide - size) / 2.0, inside(look)]
     };
-    let left = EDGE + across + aside;
-    let top = (down - f64::from(tab.scroll)) as f32 + EDGE + below;
+    let left = laid.inset[1] + across + aside;
+    let top = (down - f64::from(tab.scroll)) as f32 + laid.inset[0] + below;
     Some(([left, top], size))
 }
 
@@ -193,28 +280,41 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     if cards::are_there(look, tab) {
         return cards::one(app, panel, id, [size, room]);
     }
-    let [wide, high] = tile(size);
+    let [wide, high] = tile(look, size);
     let Some(item) = tab.item(id) else {
         return rune::el().size(wide, high);
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let inks = c.inks(chosen);
-    let font = style::META.lh(LINE);
+    // In the style of macOS only the name has the ground of the accent, and so it alone is white.
+    let has_keys = app.list_has_keys(panel.id);
+    let name_inks = super::inks_of(look, chosen, has_keys);
+    let inks = if look.is_mac() {
+        c.inks(false)
+    } else {
+        c.inks(chosen)
+    };
+    let font = style::META.lh(if look.is_mac() { MAC_LINE } else { LINE });
     let bar = app.meter_of_drive(tab, id);
     let found = super::name_found(app, tab, &item);
-    let (name, places) = if look.is_windows() && ends_in_a_word(&found.0) {
-        found
+    let lines = if bar.is_some() { 1 } else { 2 };
+    let name = if look.is_mac() {
+        below(&found, wide - BESIDE * 2.0, lines, font, name_inks)
     } else {
-        in_two(found)
+        let (name, places) = if look.is_windows() && ends_in_a_word(&found.0) {
+            found
+        } else {
+            in_two(found)
+        };
+        maia_ui::found(&name, &places, font, name_inks)
+            .wrap_anywhere()
+            .max_lines(lines)
+            .align(Align::Center)
     };
-    let name = maia_ui::found(&name, &places, font, inks)
-        .wrap_anywhere()
-        .max_lines(if bar.is_some() { 1 } else { 2 })
-        .align(Align::Center)
-        .w_full();
-    let name = app.rename_field(tab, id, true).unwrap_or(name);
-    let words = (detail(size) > 0.0).then(|| {
+    let field = app.rename_field(tab, id, true);
+    let is_renamed = field.is_some();
+    let name = field.unwrap_or_else(|| if look.is_mac() { name } else { name.w_full() });
+    let words = (detail(look, size) > 0.0).then(|| {
         let column = match tab.settings.sort {
             SortKey::Modified => maia_fs::look::Column::Modified,
             SortKey::Type => maia_fs::look::Column::Type,
@@ -235,23 +335,43 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
             .w_full()
     });
     let picture = super::pale_sign(app, tab, id, sign_of(app, tab, id, &item, size));
+    let picture = crate::git::at_corner(look, tab, id, size, picture);
+    let [picture, name] = if look.is_mac() && !is_renamed {
+        on_grounds(look, [picture, name], chosen, has_keys)
+    } else {
+        [picture, name]
+    };
+    let picture = if look.is_mac() && has_keys && app.marks_cursor(tab, id) {
+        picture.child(ring(look))
+    } else {
+        picture
+    };
+    let mark = boxes::at_corner(app, panel.id, tab, id, &item);
     let body = rune::col()
         .key(item_key(tab, id))
-        .size(wide, high)
-        .px(INSIDE)
-        .pt(INSIDE)
         .items_center()
         .hover_group_pointer()
-        .child(crate::git::at_corner(look, tab, id, size, picture))
-        .child(
-            rune::col()
-                .w_full()
-                .mt(4.0)
-                .child(name)
-                .children(bar)
-                .children(about),
-        )
-        .children(boxes::at_corner(app, panel.id, tab, id, &item));
+        .child(picture);
+    let (body, mark) = if look.is_mac() {
+        // It is as large as what is seen of it, and what is around it belongs to the list.
+        let needs_room = is_renamed || bar.is_some();
+        let name = rune::col().mt(MAC_APART).items_center().child(name);
+        let name = if needs_room {
+            name.w(wide - INSIDE * 2.0)
+        } else {
+            name.max_w(wide)
+        };
+        (body.child(name.children(bar)), mark)
+    } else {
+        let name = rune::col().w_full().mt(4.0).child(name);
+        let body = body
+            .size(wide, high)
+            .px(INSIDE)
+            .pt(INSIDE)
+            .child(name.children(bar).children(about))
+            .children(mark);
+        (body, None)
+    };
     let body = if item.is_folder() && tab.is_real() {
         hand::comes_out_of(
             body,
@@ -263,12 +383,23 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     } else {
         body
     };
-    handled(
+    let body = handled(
         panel.id,
         id,
         super::dressed(app, panel, id, &item, body).label(label),
         true,
-    )
+    );
+    if look.is_mac() {
+        rune::col()
+            .size(wide, high)
+            .pt(MAC_INSIDE)
+            .items_center()
+            .hover_group_pointer()
+            .child(body)
+            .children(mark)
+    } else {
+        body
+    }
 }
 
 #[cfg(test)]

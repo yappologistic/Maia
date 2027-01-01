@@ -7,9 +7,8 @@
 use std::fs::{self, Metadata};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, sync_channel};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
 use windows::Win32::Graphics::Gdi::{
@@ -29,14 +28,13 @@ use windows::core::Interface;
 use super::apartment::Apartment;
 use super::wide;
 use crate::files;
-use crate::work::{self, Cancel};
+use crate::sys::aside::aside;
+use crate::work::Cancel;
 
 /// Threads that may ask at once. What hangs takes one for good.
 const MOST_ASKING: usize = 8;
 /// The largest side of a picture. It is more than anybody asks for.
 const LARGEST: u32 = 8192;
-/// How often one that waits looks whether it is still wanted.
-const LOOK: Duration = Duration::from_millis(20);
 
 /// Red, green, blue and alpha, one byte each, rows from the top. Not multiplied by the alpha.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,49 +113,6 @@ fn ask<T: Send + 'static>(
         let item = item(&path).ok()?;
         question(&item, is_elsewhere)
     })
-}
-
-/// Has `question` answered on a thread called `name`, unless as many as `most` says are at it
-/// already: it counts them.
-pub(super) fn aside<T: Send + 'static>(
-    name: &str,
-    most: (&'static AtomicUsize, usize),
-    patience: Duration,
-    cancel: &Cancel,
-    question: impl FnOnce() -> Option<T> + Send + 'static,
-) -> Option<T> {
-    /// Counts one thread for as long as it runs.
-    struct Asking(&'static AtomicUsize);
-    impl Drop for Asking {
-        fn drop(&mut self) {
-            self.0.fetch_sub(1, Ordering::AcqRel);
-        }
-    }
-    let (count, most) = most;
-    let asking = count.fetch_add(1, Ordering::AcqRel);
-    let one = Asking(count);
-    if asking >= most {
-        return None;
-    }
-    let (tell, told) = sync_channel(1);
-    work::start(name, move || {
-        let answer = question();
-        // Before it is told: whoever has the answer may ask the next at once.
-        drop(one);
-        // Nobody may wait for it any more.
-        let _ = tell.send(answer);
-    })?;
-    let begun = Instant::now();
-    loop {
-        match told.recv_timeout(LOOK) {
-            Ok(answer) => return answer,
-            Err(RecvTimeoutError::Disconnected) => return None,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        if cancel.is_cancelled() || begun.elapsed() > patience {
-            return None;
-        }
-    }
 }
 
 fn item(path: &Path) -> io::Result<IShellItem2> {
@@ -276,6 +231,8 @@ fn straighten(pixels: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     #[test]

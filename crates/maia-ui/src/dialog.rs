@@ -1,6 +1,8 @@
 //! What is asked and shown over the window.
 
-use rune::{El, Icon, ScrollSpec, Tx};
+mod mac;
+
+use rune::{Color, El, Icon, ScrollSpec, Tx};
 
 use crate::button::IconButton;
 use crate::icons;
@@ -45,7 +47,14 @@ pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let panel = look.grows(panel);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
-    scrim(look, format!("{key}/scrim"))
+    let behind = scrim(look, format!("{key}/scrim"));
+    // The search of macOS opens over a screen that stays as light as it was.
+    let behind = if look.is_mac() {
+        behind.fill(Color::TRANSPARENT)
+    } else {
+        behind
+    };
+    behind
         .px(16.0)
         .pb(16.0)
         .child(above)
@@ -62,13 +71,69 @@ fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
         .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
+/// `window`, which is drawn like a window of its own, over the window it belongs to, with corners of
+/// `corner` points and the shadow of a window.
+pub fn as_window(look: &Look, key: &str, window: El, corner: f32) -> El {
+    let window = look.window_ground(window, corner).clip_soft(0.0);
+    scrim(look, format!("{key}/scrim"))
+        .padding(16.0)
+        .justify_center()
+        .fill(Color::TRANSPARENT)
+        .child(look.grows(window).max_w_full().shrink().min_h(0.0))
+}
+
+/// How large the place for the hand at the least is.
+const HIT: f32 = 24.0;
+
+/// The round button that closes a window of macOS, `side` points wide. Its cross is seen while the
+/// pointer is there.
+pub fn closing_light(look: &Look, key: &str, side: f32) -> El {
+    let ink = maia_theme::closing_light(&look.colors);
+    let cross = rune::icon(&icons::X, side * 0.72).color(Color::BLACK.alpha(0.6));
+    let light = rune::row()
+        .size(side, side)
+        .center()
+        .radius(side / 2.0)
+        .fill(ink)
+        .child(cross.group_opacity(0.0, 1.0));
+    // More than is seen of it can be pressed.
+    let button = rune::row()
+        .key(key.to_owned())
+        .size(HIT, HIT)
+        .ml((side - HIT) / 2.0)
+        .mr((side - HIT) / 2.0)
+        .mt((side - HIT) / 2.0)
+        .mb((side - HIT) / 2.0)
+        .center()
+        .radius(HIT / 2.0)
+        .role("button")
+        .label("Close")
+        .hover_group()
+        .child(light);
+    look.takes_keys(button)
+}
+
+/// The sign of the program, which an alert of macOS has in place of any other.
+#[derive(Default)]
+pub enum Stamp {
+    /// It has none: the alert shows the sign of what it is about.
+    #[default]
+    None,
+    /// This one.
+    Sign(El),
+    /// The window is too low for any sign.
+    NoRoom,
+}
+
 /// A dialog: what it is, what is in it, and what can be done.
 pub struct Dialog<'a> {
     look: &'a Look,
     key: String,
     title: String,
     about: String,
+    icon: Option<&'static Icon>,
     sign: Option<El>,
+    stamp: Stamp,
     width: f32,
     height: Option<f32>,
     alert: bool,
@@ -87,7 +152,9 @@ impl<'a> Dialog<'a> {
             key: key.into(),
             title: title.into(),
             about: String::new(),
+            icon: None,
             sign: None,
+            stamp: Stamp::None,
             width: 460.0,
             height: None,
             alert: false,
@@ -108,16 +175,22 @@ impl<'a> Dialog<'a> {
 
     /// A sign before the title.
     #[must_use]
-    pub fn icon(self, icon: &'static Icon) -> Self {
-        let sign = rune::icon(icon, 18.0).color(self.look.colors.quiet);
-        // In the middle of the title's line, whatever follows below it.
-        self.sign(rune::row().h(24.0).items_center().child(sign))
+    pub fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// The same drawn some other way: a picture of what the dialog is about.
     #[must_use]
     pub fn sign(mut self, sign: El) -> Self {
         self.sign = Some(sign);
+        self
+    }
+
+    /// The sign of the program over what is asked. Nothing that has parts of its own shows it.
+    #[must_use]
+    pub fn stamp(mut self, stamp: Stamp) -> Self {
+        self.stamp = stamp;
         self
     }
 
@@ -183,6 +256,9 @@ impl<'a> Dialog<'a> {
     pub fn el<S: 'static>(self, close: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El {
         let look = self.look;
         let c = &look.colors;
+        if look.is_mac() && !self.flush {
+            return mac::el(self, close);
+        }
         let (dismiss, at_corner) = (close.clone(), close);
         let about =
             (!self.about.is_empty()).then(|| words(self.about, style::TEXT, c.quiet).max_lines(3));
@@ -215,7 +291,12 @@ impl<'a> Dialog<'a> {
             .on_press(move |state: &mut S, tx: &mut Tx| at_corner(state, tx))
             .el();
         // On the middle of the first line of the title.
-        let sign = self.sign.map(|sign| {
+        let icon = self.icon.map(|icon| {
+            let sign = rune::icon(icon, 18.0).color(c.quiet);
+            // In the middle of the title's line, whatever follows below it.
+            rune::row().h(24.0).items_center().child(sign)
+        });
+        let sign = self.sign.or(icon).map(|sign| {
             if look.is_windows() {
                 let high = look.title().line_height;
                 rune::row().min_h(high).items_center().child(sign)
@@ -374,8 +455,6 @@ fn main_first(mut buttons: Vec<El>) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
-    use rune::Color;
-
     use super::*;
     use crate::shape::Style;
 

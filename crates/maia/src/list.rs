@@ -3,17 +3,20 @@
 
 pub mod band;
 mod bars;
+mod below;
 pub mod boxes;
 mod cards;
-mod cells;
-mod details;
+pub mod cells;
+pub mod details;
 mod flow;
-mod glance;
+pub mod glance;
+mod heading;
 pub mod named;
 mod names;
 mod nothing;
 mod ribbon;
 pub mod tiles;
+mod titles;
 mod zoom;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -30,6 +33,7 @@ use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
 pub use bars::{Ways, with_bars};
 pub use flow::{Flow, Line, Sizes};
+use heading::high as heading_high;
 pub use nothing::{Nothing, nothing};
 pub use ribbon::Ribbon;
 pub use zoom::Spot;
@@ -60,6 +64,11 @@ pub enum Mode {
 
 /// The stops of the size, from rows to the largest pictures.
 pub const STOPS: [f32; 6] = [0.0, 0.1, 0.2, 0.3, 0.65, 1.0];
+
+/// The size at which pictures are 64 points large, as they are in Finder at first.
+pub const MAC_USUAL: f32 = 0.3 + 0.7 * 16.0 / 96.0;
+/// The sizes of pictures, from the smallest to the largest.
+pub const PICTURES: [f32; 2] = [0.3, 1.0];
 
 impl Mode {
     /// The way `settings` say.
@@ -122,6 +131,9 @@ pub struct Laid {
     pub sizes: Sizes,
     /// Whether lines stand beside each other and the list scrolls to the side.
     pub along: bool,
+    /// Points at both sides of an item, and above and below it, that are its room and not the item:
+    /// a band there has not touched it yet.
+    pub free: [f32; 2],
     /// Points above the first line, and before the first item of each.
     pub inset: [f32; 2],
 }
@@ -132,7 +144,8 @@ pub fn lay(tab: &Tab, look: &Look, room: [f32; 2]) -> Laid {
     match tab.mode() {
         Mode::Names => names::lay(view, look, room),
         Mode::Tiles(size) => tiles::lay(tab, look, size, room),
-        Mode::Details | Mode::Tree | Mode::Columns | Mode::Stack => details::lay(view, look),
+        Mode::Columns => columns::lay(view, look),
+        Mode::Details | Mode::Tree | Mode::Stack => details::lay(view, look),
     }
 }
 
@@ -216,6 +229,7 @@ pub fn item_with_key(key: &str) -> Option<u32> {
 /// The list of `panel` in `room`.
 pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     let (look, tab) = (&app.look, panel.tab());
+    let under = panel.under(look);
     if tab.mode() == Mode::Columns {
         return zooms(columns::columns(app, panel, room), panel.id);
     }
@@ -224,7 +238,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         (why, Mode::Details | Mode::Tree | Mode::Columns) if tab.trouble.is_none() => {
             details::details(app, panel, room, why)
         }
-        (Some(why), _) => rune::col().size(room[0], room[1]).child(why),
+        (Some(why), _) => rune::col().size(room[0], room[1]).pt(under).child(why),
         (None, Mode::Names) => names::names(app, panel, room),
         (None, Mode::Tiles(size)) => tiles::tiles(app, panel, size, room),
         (None, Mode::Stack) => crate::views::stack::stack(app, panel, room),
@@ -261,7 +275,12 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         })
         .child(content)
         .children(app.hand(id, room))
-        .children(ribbon::ribbon(app, panel, room, zoom::titles(tab, look)))
+        .children(ribbon::ribbon(
+            app,
+            panel,
+            room,
+            zoom::titles(tab, look) + under,
+        ))
         .children(bands)
 }
 
@@ -336,8 +355,10 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
+    // In the style of macOS a tile shows it at its picture and its name; see `tiles`.
+    let is_mac_tile = look.is_mac() && matches!(tab.mode(), Mode::Tiles(_));
     let el = el
-        .radius(look.corner(style::CONTROL))
+        .radius(row_corner(look))
         .role("option")
         .label(match crate::git::in_words(look, tab, id) {
             Some(mark) => format!("{}, {mark}", item.text()),
@@ -351,19 +372,31 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     // Beside a name, and not at the edge of a picture. A ticked box says it by itself.
     let is_line = matches!(tab.mode(), Mode::Names | Mode::Columns);
     let has_bar = is_line && !boxes::is_ticked(app, tab, id);
-    let el = if chosen {
+    let el = if is_mac_tile || look.is_mac() && !chosen {
+        // Nothing there answers to a pointer that only passes.
+        el
+    } else if chosen {
         let el = on_chosen(look, el, active);
         el.children(chosen_bar(look, active).filter(|_| has_bar))
     } else {
         el.hover_fill(c.hover)
     };
-    let el = if active && app.marks_cursor(tab, id) {
-        at_keyboard(look, el)
+    let el = if active && !is_mac_tile && app.marks_cursor(tab, id) {
+        at_keyboard(look, el, chosen)
     } else {
         el
     };
     let el = crate::files::lands_on_item(app, tab, id, item, el);
     pale_whole(app, tab, id, el)
+}
+
+/// The corner of the ground of an item.
+pub fn row_corner(look: &Look) -> f32 {
+    look.corner(if look.is_mac() {
+        details::MAC_CORNER
+    } else {
+        style::CONTROL
+    })
 }
 
 /// Whether the item `id` is paler than the others: it is hidden, was cut, or is not quite there.
@@ -395,14 +428,36 @@ pub fn pale_sign(app: &App, tab: &Tab, id: u32, sign: El) -> El {
 
 /// `el`, an item that is chosen, on its ground, in a list that has the keyboard when it is `active`.
 /// In the manner of Windows it answers to the pointer as the others do.
-fn on_chosen(look: &Look, el: El, active: bool) -> El {
+pub fn on_chosen(look: &Look, el: El, active: bool) -> El {
     let c = &look.colors;
-    if look.is_windows() {
+    if look.is_mac() {
+        el.continuous_corners().fill(mac_chosen(c, active))
+    } else if look.is_windows() {
         el.fill(chosen_ground(c, active)).hover_fill(touched(c))
     } else {
         let share = if active { 1.0 } else { 0.6 };
         el.fill(c.selected.alpha(c.selected.a * share))
     }
+}
+
+/// The ground of a chosen item in the style of macOS: the accent in a list that has the keyboard,
+/// and a grey in others.
+fn mac_chosen(c: &maia_theme::Colors, active: bool) -> Color {
+    if active {
+        c.selected
+    } else {
+        c.ink.alpha(if c.dark { 0.21 } else { 0.16 })
+    }
+}
+
+/// The colours of what is written of an item that `is_chosen` in a list that has the keyboard when
+/// it is `active`.
+pub fn inks_of(look: &Look, is_chosen: bool, active: bool) -> Inks {
+    if is_chosen && !active && look.is_mac() {
+        // What is chosen elsewhere is on a grey there.
+        return look.resting().colors.inks(true);
+    }
+    look.colors.inks(is_chosen)
 }
 
 /// The ground of a chosen item in the manner of Windows. In a list without the keyboard it is
@@ -430,10 +485,23 @@ fn chosen_bar(look: &Look, active: bool) -> Option<El> {
     }
 }
 
-/// `el`, an item, marked as the one the keyboard is at.
-fn at_keyboard(look: &Look, el: El) -> El {
+/// `el`, an item, marked as the one the keyboard is at. `on_accent` when its ground is that of
+/// what is chosen.
+fn at_keyboard(look: &Look, el: El, on_accent: bool) -> El {
     if look.is_windows() {
         el.border(look.seen(2.0), look.ring())
+    } else if look.is_mac() {
+        let ink = if on_accent {
+            look.colors.on_selected
+        } else {
+            look.colors.cursor
+        };
+        let ring = rune::el()
+            .pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0))
+            .radius(row_corner(look) - 1.0)
+            .border(1.5, ink)
+            .inert();
+        el.child(ring)
     } else {
         el.border(1.0, look.colors.cursor)
     }
@@ -444,6 +512,9 @@ pub fn heading(look: &Rc<Look>, panel: Id, tab: &Tab, at: usize, high: f32) -> E
     let Some(group) = tab.view.groups.get(at) else {
         return rune::el();
     };
+    if look.is_mac() {
+        return heading::heading(look, panel, tab, group, high);
+    }
     let c = &look.colors;
     let label = group.label.clone();
     let sign = chevron(!group.closed);
@@ -520,8 +591,10 @@ pub fn tells_what_is_seen(rows: El, panel: Id, tab: u64, laid: &Arc<Laid>) -> El
     })
 }
 
-/// `el`, the viewport of the list of `tab`, keeps its place in the tab and has bars that show it.
-pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El {
+/// `el`, the viewport of the list in front in `panel`, keeps its place in the tab and has bars that
+/// show it.
+pub fn keeps_place(look: &Look, el: El, panel: &Panel, ways: Ways) -> El {
+    let (tab, under, panel) = (panel.tab(), panel.under(look), panel.id);
     let (id, along, on) = (tab.id, ways == Ways::Along, panel);
     // At its top it stays there, whatever comes in above what was first.
     let el = el
@@ -547,7 +620,7 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
             app.ribbon_moved(on, &at);
             tx.live_only();
         });
-    with_bars(look, el, ways)
+    with_bars(look, el, ways, under)
 }
 
 #[cfg(test)]

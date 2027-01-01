@@ -134,9 +134,9 @@ fn what_the_tour_sets_is_what_options_sets() {
     let mut stage = at(Step::Look);
     press(&mut stage, "radio", "Graphite");
     assert_eq!(stage.app().settings.theme, "Graphite");
-    press(&mut stage, "radio", "Roomy");
+    press(&mut stage, "radio", "120 %");
     let set = &stage.app().settings;
-    assert!((set.spacing - 1.25).abs() < 0.001 && (set.font_size - 14.0).abs() < 0.001);
+    assert!((set.spacing - 1.25).abs() < 0.001 && (set.font_size - 14.4).abs() < 0.001);
     press(&mut stage, "button", "All Themes…");
     assert!(!stage.labels("radio").is_empty() || !stage.labels("option").is_empty());
     stage.press("escape");
@@ -758,4 +758,18 @@ fn about_says_which_version_this_is() {
     assert!(stage.shows(&format!("Version {VERSION}")));
     press(&mut stage, "button", "What’s New");
     assert!(tells_news(&mut stage));
+}
+
+/// The pictures of What's New are made from these.
+#[test]
+fn every_version_that_is_told_of_has_a_scene_with_its_number() {
+    for version in VERSIONS.iter().skip(1) {
+        let name = format!("cmd-news-{}", version.number.replace('.', ""));
+        let scene = crate::scenes::ALL.iter().find(|(known, _)| *known == name);
+        let (_, scene) = scene.unwrap_or_else(|| panic!("no {name}"));
+        let mut stage = Stage::sized((1180.0, 760.0), &[]);
+        stage.window.update(|app, _| scene(app));
+        stage.rest();
+        assert!(stage.shows(&format!("Maia {}", version.number)), "{name}");
+    }
 }

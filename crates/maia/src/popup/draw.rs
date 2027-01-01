@@ -1,7 +1,7 @@
 //! The menus that are open, drawn over the window.
 
 use maia_config::Command;
-use maia_ui::{IconButton, Look, Menu, Slider, TextField, Whence, icons, line, style};
+use maia_ui::{IconButton, Look, Menu, Slider, Style, TextField, Whence, icons, line, style};
 use rune::{Align, Cx, El, Side, Tx};
 
 use super::lines::Sign;
@@ -57,6 +57,8 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             Some(point.pin(Some(x), Some(y), None, None))
         }
     });
+    // What stands over its lines stands on the same glass.
+    let look = app.look.on_glass();
     let icons = |name: &str| app.program_icon(name);
     for (at, level) in popup.levels.iter().enumerate() {
         let key = level_key(popup.id, at);
@@ -66,11 +68,17 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             .icons(&icons)
             .marked(level.marked)
             .open(next)
+            .left(
+                popup
+                    .levels
+                    .get(at + 1)
+                    .is_some_and(|next| next.marked.is_some()),
+            )
             .width(if searched { SEARCHED } else { WIDE }.min(wide - 16.0))
             .top(if searched {
-                Some(top(app, popup))
+                Some(top(&look, popup))
             } else {
-                (at == 0 && popup.whole.sized).then(|| size(app, popup))
+                (at == 0 && popup.whole.sized).then(|| size(app, &look, popup))
             })
             .el(
                 move |app: &mut App, line, tx: &mut Tx| app.menu_point(at, line, tx),
@@ -101,9 +109,14 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
                 menu.anchored_fit(line, Side::Bottom, Align::End, 2.0)
             } else {
                 // Over the edge of the one it belongs to a little, in the manner of Windows.
-                let apart = if app.look.is_windows() { -1.0 } else { 3.0 };
+                // In that of macOS it begins where the lines of that one end.
+                let apart = match app.look.style {
+                    Style::Own => 3.0,
+                    Style::Windows => -1.0,
+                    Style::Mac => 0.0,
+                };
                 menu.anchored_fit(line, Side::Right, Align::Start, apart)
-                    .mt(-Menu::RISE)
+                    .mt(-Menu::rise(&app.look))
             }
         };
         let from = if at == 0 { Whence::Above } else { Whence::Left };
@@ -138,12 +151,11 @@ fn height(popup: &Popup, look: &Look) -> f32 {
         0.0
     };
     let signs = (!whole.bar.is_empty()).then_some(SIGNS + words);
-    popup.high + field.unwrap_or_default() + signs.unwrap_or_default()
+    Menu::height(look, &popup.all.items) + field.unwrap_or_default() + signs.unwrap_or_default()
 }
 
 /// How large the items are drawn, between the smallest pictures and the largest.
-fn size(app: &App, popup: &Popup) -> El {
-    let look = &app.look;
+fn size(app: &App, look: &Look, popup: &Popup) -> El {
     let [.., least, _, most] = STOPS;
     let now = app.tab().settings.zoom.max(least);
     let slider = Slider::new(
@@ -179,8 +191,7 @@ fn size(app: &App, popup: &Popup) -> El {
 }
 
 /// The field, the row of signs, and what is said when nothing fits.
-fn top(app: &App, popup: &Popup) -> El {
-    let look = &app.look;
+fn top(look: &Look, popup: &Popup) -> El {
     let c = &look.colors;
     let typing = !popup.query.text.is_empty();
     let marked = popup.marked_key().unwrap_or_default();

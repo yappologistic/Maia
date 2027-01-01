@@ -13,14 +13,16 @@ mod steps;
 mod tour;
 mod whats_new;
 
+use maia_base::can;
 use maia_config::Command;
 use rune::Tx;
 
 use crate::app::App;
 use crate::start::VERSION;
 use about::About;
-#[cfg(test)]
+#[cfg(any(test, feature = "pictures"))]
 pub use news::VERSIONS;
+pub use parts::stamp;
 #[cfg(test)]
 pub use practice::{PLAY, TASKS};
 pub use tour::{Step, Tour};
@@ -113,7 +115,7 @@ impl App {
             Greeting::None => {}
         }
         self.tell_of_drafts();
-        self.tell_of_update();
+        self.setup.is_to_answer = true;
         self.look_every_day(first);
     }
 
@@ -121,7 +123,10 @@ impl App {
     /// that put it in place tells of it.
     pub fn say_updated(&mut self, number: &str) {
         if !std::mem::replace(&mut self.setup.said_updated, true) {
-            let words = format!("Maia is updated to {number}");
+            let mut words = format!("Maia is updated to {number}");
+            if can::ASKS_AFTER_UPDATE {
+                words.push_str(". macOS may ask again whether it may open your folders");
+            }
             self.notices
                 .offer_uncalled(words, "What’s New", Command::WhatsNew);
         }

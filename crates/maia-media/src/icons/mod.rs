@@ -7,6 +7,8 @@ mod service;
 mod tests;
 mod theme;
 
+pub(crate) use service::Without;
+
 pub use names::{DriveIcon, GenericNames, IconNames, SystemIcon, special_folders};
 pub use service::{Icon, Icons, pixels_for};
 pub use theme::{IconFolders, configured_theme};

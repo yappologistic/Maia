@@ -47,6 +47,32 @@ pub struct Icon {
     pub pixels: Pixels,
 }
 
+/// Why the system gives no icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Without {
+    /// It has none for that.
+    Plain,
+    /// It was busy, or did not say why. It may have one later.
+    Later,
+}
+
+/// What is known of something that was asked for.
+enum Asked {
+    /// It was looked for, and this is what there is.
+    Known(Option<Icon>),
+    /// It is being drawn for the first time.
+    Coming,
+}
+
+impl Asked {
+    fn icon(self) -> Option<Icon> {
+        match self {
+            Self::Known(icon) => icon,
+            Self::Coming => None,
+        }
+    }
+}
+
 /// Which theme the icons are from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Source {
@@ -58,7 +84,8 @@ struct Source {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Sought {
     Named(IconNames),
-    OfSystem(SystemIcon),
+    /// For a dark window or a light one.
+    OfSystem(SystemIcon, bool),
 }
 
 type Key = (Sought, u32);
@@ -82,6 +109,8 @@ struct Shared {
 struct State {
     source: Source,
     known: HashMap<Key, Known>,
+    /// Where the one of the system that was drawn last is in `known`.
+    latest: HashMap<SystemIcon, Key>,
     /// Asked for and not drawn yet.
     asked: HashSet<Key>,
     waiting: VecDeque<Key>,
@@ -106,6 +135,7 @@ struct Known {
 impl State {
     fn clear(&mut self) {
         self.known.clear();
+        self.latest.clear();
         self.asked.clear();
         self.waiting.clear();
         self.bytes = 0;
@@ -123,6 +153,8 @@ impl State {
             return;
         };
         self.known.retain(|_, known| known.used > oldest);
+        let known = &self.known;
+        self.latest.retain(|_, key| known.contains_key(key));
         let icons = self.known.values().filter_map(|known| known.icon.as_ref());
         self.bytes = icons.map(|icon| icon.pixels.bytes()).sum();
     }
@@ -185,35 +217,49 @@ impl Icons {
     /// [`pixels_for`]). None while it is being drawn, which begins with this, and when there
     /// is none: something else has to be shown then. Never blocks.
     pub fn get(&self, names: &IconNames, side: u32) -> Option<Icon> {
-        self.ask(Sought::Named(names.clone()), side)
+        self.ask(Sought::Named(names.clone()), side).icon()
     }
 
     /// The same of an icon that the system itself has for what is `asked` for. It may be of
     /// another size: the nearest that is sharp.
     pub fn of_system(&self, asked: &SystemIcon, side: u32) -> Option<Icon> {
-        self.ask(Sought::OfSystem(asked.clone()), side)
+        self.ask(Sought::OfSystem(asked.clone(), false), side)
+            .icon()
     }
 
-    fn ask(&self, sought: Sought, side: u32) -> Option<Icon> {
+    /// The same for a `dark` window or a light one, with the one of another size while this one is
+    /// being drawn. So nothing blinks when the size changes or the window turns dark.
+    pub fn of_system_soon(&self, asked: &SystemIcon, side: u32, dark: bool) -> Option<Icon> {
+        if let Asked::Known(known) = self.ask(Sought::OfSystem(asked.clone(), dark), side) {
+            return known;
+        }
+        let state = lock(&self.shared.state);
+        let key = state.latest.get(asked)?;
+        state.known.get(key)?.icon.clone()
+    }
+
+    fn ask(&self, sought: Sought, side: u32) -> Asked {
         let mut state = lock(&self.shared.state);
         let key = (sought, side.clamp(1, LARGEST));
         state.clock += 1;
         let clock = state.clock;
+        let mut so_far = Asked::Coming;
         if let Some(known) = state.known.get_mut(&key) {
             known.used = clock;
+            so_far = Asked::Known(known.icon.clone());
             if known.again.is_none_or(|again| Instant::now() < again) {
-                return known.icon.clone();
+                return so_far;
             }
         }
         if state.waiting.len() >= MOST_WAITING || !state.asked.insert(key.clone()) {
-            return None;
+            return so_far;
         }
         state.waiting.push_back(key);
         if !std::mem::replace(&mut state.working, true) {
             let shared = Arc::clone(&self.shared);
             self.pool.run(move || shared.work());
         }
-        None
+        so_far
     }
 
     /// Another number whenever an icon was drawn, or all went.
@@ -240,6 +286,7 @@ impl Shared {
             let source = state.source.clone();
             drop(state);
             let (sought, side) = &key;
+            let mut may_come = false;
             let icon = match sought {
                 Sought::Named(names) => {
                     let themes = themes.get_or_insert_with(|| {
@@ -248,7 +295,11 @@ impl Shared {
                     let mut names = names.0.iter();
                     names.find_map(|name| draw(&themes.find(name, *side)?, *side))
                 }
-                Sought::OfSystem(asked) => sys::icon(asked, *side).filter(|icon| !icon.is_clear()),
+                Sought::OfSystem(asked, dark) => {
+                    let icon = seen(sys::icon(asked, *side, *dark));
+                    may_come = icon == Err(Without::Later);
+                    icon.ok()
+                }
             };
             let mut state = lock(&self.state);
             // Taken back meanwhile: it was of another theme.
@@ -259,7 +310,6 @@ impl Shared {
             state.generation += 1;
             let used = state.clock;
             let tries = state.known.get(&key).map_or(0, |known| known.tries) + 1;
-            let may_come = icon.is_none() && matches!(key.0, Sought::OfSystem(_));
             let wait = AGAIN.get(tries - 1).filter(|_| may_come);
             let again = wait.map(|wait| Instant::now() + *wait);
             let icon = icon.map(|pixels| Icon {
@@ -273,12 +323,27 @@ impl Shared {
                 tries,
                 again,
             };
+            if let (Sought::OfSystem(asked, _), Some(_)) = (&key.0, &known.icon) {
+                state.latest.insert(asked.clone(), key.clone());
+            }
             state.known.insert(key, known);
             state.make_room();
             drop(state);
             self.wake.wake();
         }
     }
+}
+
+/// What the system gave, when there is something to see in it. Nobody says that it never gives an
+/// empty picture while the real one is on its way, so that is asked for again like none at all.
+fn seen(icon: Result<Pixels, Without>) -> Result<Pixels, Without> {
+    icon.and_then(|icon| {
+        if icon.is_clear() {
+            Err(Without::Later)
+        } else {
+            Ok(icon)
+        }
+    })
 }
 
 fn draw(path: &Path, side: u32) -> Option<Pixels> {
@@ -308,6 +373,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         icons.generation()
+    }
+
+    #[test]
+    fn an_icon_with_nothing_to_see_may_come_later() {
+        let one = |alpha| Pixels::new(1, 1, vec![9, 9, 9, alpha]).unwrap();
+        assert_eq!(seen(Ok(one(0))), Err(Without::Later));
+        assert_eq!(seen(Ok(one(1))), Ok(one(1)));
+        assert_eq!(seen(Err(Without::Plain)), Err(Without::Plain));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 pub mod icons;
 pub mod segoe;
+pub mod sf;
 
 mod button;
 mod card;
@@ -16,6 +17,7 @@ mod field;
 mod files;
 mod finder;
 mod look;
+mod mac;
 mod menu;
 mod motion;
 mod rail;
@@ -28,12 +30,14 @@ mod sys;
 pub use button::{Button, IconButton, Kind};
 pub use card::OnCard;
 pub use choice::{LISTS, Segments, Select, check, check_in_line, switch};
-pub use dialog::{Dialog, scrim};
+pub use dialog::{Dialog, Stamp, as_window, closing_light, scrim};
 pub use dots::Dots;
 pub use field::{TextField, secret_field, text_area, to_be_replaced};
 pub use files::{FileSign, Paper, drive_sign, file_sign, folder_sign};
 pub use finder::{Finder, hint};
 pub use look::{Inks, Look};
+pub use mac::Pane;
+pub use maia_glass as glass;
 pub use menu::{Entry, Item, Menu, Sign};
 pub use motion::Whence;
 pub use rail::{Part, RAIL, rail};

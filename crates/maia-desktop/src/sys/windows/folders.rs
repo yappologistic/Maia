@@ -19,7 +19,10 @@ use crate::single::{Ask, Door, Request};
 use crate::sys::openers::{Keys, NAME, Openers};
 
 /// What the option for it changes, for the person.
-pub(crate) const ABOUT: &str = "Folders that other programs open, files they want shown, and Win+E. Explorer stays for the rest.";
+pub(crate) const ABOUT: &str = "Folders that other programs open, files they want shown, and Win+E, which Windows 11 26H2 may keep for Explorer. Explorer stays for the rest.";
+
+/// The same in a few words.
+pub(crate) const SHORT: &str = "Also when another program or the desktop opens one";
 
 /// Where the installer writes down what it installed.
 const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia";
@@ -42,9 +45,9 @@ pub(crate) struct Opening {
 }
 
 impl Opening {
-    /// For the Maia that runs.
+    /// For the Maia that runs. What was there before is kept in the registry.
     #[expect(clippy::unnecessary_wraps, reason = "other systems have none")]
-    pub(crate) fn new(program: Program, tools: Tools) -> Option<Self> {
+    pub(crate) fn new(program: Program, tools: Tools, _: &Path) -> Option<Self> {
         Some(Self { program, tools })
     }
 
@@ -380,7 +383,7 @@ mod tests {
             image,
             search,
         };
-        let opening = Opening::new(program, Tools::stand_ins(&at)).unwrap();
+        let opening = Opening::new(program, Tools::stand_ins(&at), &at).unwrap();
         let (door, _requests) = Door::new(maia_base::Wake::none());
         let showing = Showing::new(opening, door).unwrap();
         // Another thread is at it, and Explorer keeps it.
@@ -404,7 +407,7 @@ mod tests {
             image: None,
             search: vec![],
         };
-        let opening = Opening::new(program, Tools::stand_ins(&at)).unwrap();
+        let opening = Opening::new(program, Tools::stand_ins(&at), &at).unwrap();
         assert!(!opening.is_on() && opening.why_not().is_some());
         assert!(opening.set(true).is_err() && opening.set(false).is_err());
     }

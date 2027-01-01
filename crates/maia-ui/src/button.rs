@@ -3,8 +3,12 @@
 use rune::{Color, El, Icon, IntoPressHandler, TxHandler};
 
 use crate::look::Look;
+use crate::mac::Ground;
 use crate::show::{dot, keys_at_end, line, spinner};
 use crate::style;
+
+/// How much of the ink is left on a button of macOS that can do nothing now.
+const OFF: f32 = 0.3;
 
 /// How much a button asks for attention.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +43,16 @@ impl Kind {
                     },
                 )
             }
+        }
+    }
+
+    /// Its ground and ink in every state in the manner of macOS. One in a bar has none of its own.
+    fn mac(self, look: &Look) -> Option<Ground> {
+        match self {
+            Self::Main => Some(look.mac_main()),
+            Self::Quiet => Some(look.mac_control()),
+            Self::Danger => Some(look.mac_harm()),
+            Self::Plain => None,
         }
     }
 
@@ -138,8 +152,17 @@ impl<'a> Button<'a> {
     /// The element.
     pub fn el(self) -> El {
         let look = self.look;
-        let (ground, ink) = self.kind.paint(look);
         let still = self.off || self.busy;
+        let mac = self.kind.mac(look).filter(|_| look.is_mac());
+        let (ground, ink) = match mac {
+            // The words fade here, and the ground has a colour of its own for it.
+            Some(it) => (
+                None,
+                it.ink
+                    .alpha(it.ink.a * if self.off { it.faded[0] } else { 1.0 }),
+            ),
+            None => self.kind.paint(look),
+        };
         let sign = if self.busy {
             Some(spinner(look, 15.0, ink))
         } else {
@@ -151,8 +174,8 @@ impl<'a> Button<'a> {
             .nowrap();
         let mut button = rune::row()
             .key(self.key)
-            .h(style::HIGH)
-            .px(12.0)
+            .h(look.high())
+            .px(if look.is_mac() { 12.5 } else { 12.0 })
             .gap(6.0)
             .center()
             .radius(look.corner(style::CONTROL))
@@ -162,13 +185,23 @@ impl<'a> Button<'a> {
             .disabled(still)
             .children(sign)
             .child(words)
-            .children((!self.caps.is_empty()).then(|| keys_at_end(look, &self.caps)));
-        button = self.kind.edged(look, button);
+            .children(
+                (!self.caps.is_empty())
+                    .then(|| keys_at_end(look, &self.caps, mac.map(|it| it.ink))),
+            );
+        if !look.is_mac() {
+            button = self.kind.edged(look, button);
+        }
         if let Some(help) = self.help {
             button = look.helped_with(button, help, &self.keys);
         }
-        match self.press {
-            Some(press) if !still => look.answers(button, ground).on_press(press),
+        match (self.press, mac) {
+            (Some(press), Some(ground)) if !still => look.pushes(button, ground).on_press(press),
+            (Some(press), None) if !still => look.answers(button, ground).on_press(press),
+            (_, Some(ground)) => {
+                let [_, line] = ground.faded;
+                look.mac_outlined_as(button.fill(ground.off), ground.off, line)
+            }
             _ => {
                 let button = match ground {
                     Some(ground) => button.fill(ground),
@@ -307,9 +340,12 @@ impl<'a> IconButton<'a> {
         let look = self.look;
         let c = &look.colors;
         let lit = self.on == Some(true);
-        let ink = self
-            .ink
-            .unwrap_or(if lit { c.accent_text } else { c.quiet });
+        // On macOS the ground says that it is on, and its sign is as dark as text.
+        let ink = self.ink.unwrap_or(match (look.is_mac(), lit) {
+            (true, _) => c.ink,
+            (false, true) => c.accent_text,
+            (false, false) => c.quiet,
+        });
         let sign = (self.size * 0.58).round().clamp(12.0, 18.0);
         let sign = if look.is_windows() && sign >= 15.0 {
             // Those of the system are drawn for this size.
@@ -334,7 +370,11 @@ impl<'a> IconButton<'a> {
         let mut button = button
             .key(self.key)
             .center()
-            .radius(look.corner(style::CONTROL.min(self.size * 0.3)))
+            .radius(if look.is_mac() && !is_named {
+                look.within(self.size / 2.0, 0.0)
+            } else {
+                look.corner(style::CONTROL.min(self.size * 0.3))
+            })
             .role("button")
             .disabled(self.off)
             .child(rune::icon(self.icon, sign).color(ink))
@@ -353,11 +393,16 @@ impl<'a> IconButton<'a> {
         let button = look.told(button, help, &self.keys).label(self.label);
         match self.press {
             Some(press) if !self.off => {
-                let ground = (lit || look.grounded).then_some(c.hover);
+                let is_grounded = lit || look.grounded;
+                let ground = is_grounded.then_some(if look.is_mac() && lit {
+                    c.press
+                } else {
+                    c.hover
+                });
                 let ground = (self.open == Some(true)).then_some(c.press).or(ground);
                 look.answers(button, ground).on_press(press)
             }
-            _ if self.off => button.opacity(0.4),
+            _ if self.off => button.opacity(if look.is_mac() { OFF } else { 0.4 }),
             _ => button,
         }
     }

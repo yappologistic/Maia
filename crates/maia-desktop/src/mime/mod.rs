@@ -22,6 +22,17 @@ pub fn origins(programs: &[&Application]) -> Vec<Option<String>> {
     programs.iter().map(origin).collect()
 }
 
+/// What the system calls a file with this `ending`, which goes without its dot; without one, a file
+/// that it knows nothing of. `None` where it has no words of its own for that. Only macOS is asked,
+/// and that may take a while.
+pub fn words_of_system(ending: &str) -> Option<String> {
+    if ending.is_empty() {
+        crate::sys::kinds::of_any()
+    } else {
+        crate::sys::kinds::of_ending(ending)
+    }
+}
+
 /// The type of folders.
 pub const FOLDER: &str = "inode/directory";
 /// The type of what nothing is known about.

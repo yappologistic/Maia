@@ -3,9 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use maia_config::{Command, Settings};
+use maia_ui::Style;
 
 use super::own;
 use super::table::{ALL, Deed, Own, Part, listed};
+use crate::manner;
 use crate::tests::styled;
 
 /// Settings that are set elsewhere: by dragging, or in the editor of a command's keys.
@@ -43,6 +45,40 @@ const OF_THE_STYLE: [&str; 7] = [
     "window_ground",
     "windows_style",
 ];
+
+/// The options that have a setting of their own while the window is in the style of macOS.
+const OF_MACOS: [(&str, &str); 6] = [
+    ("Colour theme", "mac_theme"),
+    ("Follow the desktop", "mac_follow_system_theme"),
+    ("Striped rows", "mac_alt_rows"),
+    ("Selection boxes", "mac_selection_boxes"),
+    ("Folders first", "mac_folders_first"),
+    ("Add up folders", "mac_folder_sizes"),
+];
+
+#[test]
+fn the_style_of_macos_has_its_own_setting_behind_some_options() {
+    manner::play(Some(Style::Mac));
+    let mut start = Settings::default();
+    start.mac_style = true;
+    for (title, own) in OF_MACOS {
+        let opt = ALL.iter().find(|opt| opt.title == title).unwrap();
+        assert!(opt.is_usual(&start), "{title} begins as it comes");
+        let mut now = start.clone();
+        match &opt.deed {
+            Deed::Switch(get, set) => set(&mut now, !get(&start)),
+            Deed::Own(Own::Theme) => manner::choose(&mut now, maia_theme::by_id("Night")),
+            _ => panic!("{title} is neither a switch nor the theme"),
+        }
+        let (was, is) = (written(&start), written(&now));
+        let changed: Vec<_> = was.keys().filter(|name| was[*name] != is[*name]).collect();
+        assert_eq!(changed, [own], "{title}");
+        assert!(!opt.is_usual(&now), "{title}");
+        opt.put_back(&mut now);
+        assert_eq!(now, start, "{title}");
+    }
+    manner::play(None);
+}
 
 #[test]
 fn every_setting_has_an_option() {
@@ -94,6 +130,7 @@ fn every_setting_has_an_option() {
             assert_eq!(written(&now), usual, "{}", opt.title);
         }
     }
+    reached.extend(OF_MACOS.map(|(_, own)| own));
     let all: BTreeSet<&str> = usual.keys().map(String::as_str).collect();
     let missing: Vec<&&str> = all.difference(&reached).collect();
     assert!(missing.is_empty(), "no option for {missing:?}");

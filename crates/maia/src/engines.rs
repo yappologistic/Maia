@@ -35,6 +35,7 @@ use rune::Waker;
 
 use crate::inside;
 use crate::inspect::pictures::Pictures;
+use crate::kinds::Kinds;
 use crate::knowledge::Knowledge;
 use crate::places::volumes::Rooms;
 use crate::tab::{ReadArchive, Workshop};
@@ -256,6 +257,7 @@ impl Engines {
             tags: Arc::clone(&tags),
             origins: Arc::clone(&origins),
             catalogue: Arc::clone(&catalogue),
+            kinds: Kinds::new(wake.clone()),
             insides,
             colours,
             rooms: Arc::default(),

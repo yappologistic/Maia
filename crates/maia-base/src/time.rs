@@ -1,9 +1,15 @@
 //! Times on the person's clock. The system's own time zone data and locale are used, so none
 //! are in the program.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::sys::clock;
+use crate::sys::{clock, dates};
+
+mod way;
+
+pub use way::{Form, Names, Near, Way};
 
 /// A moment on the local calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +124,53 @@ pub fn relative(seconds: i64, now: i64) -> String {
     }
 }
 
+/// How much room there is for a date, from all that is said of it to the day alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    /// "Today at 11:22 PM", "Dec 24, 2026 at 9:04 AM".
+    Wide,
+    /// "Today, 11:22 PM", "12/24/26, 9:04 AM".
+    Narrow,
+    /// "Today", "12/24/26".
+    Day,
+}
+
+/// How a system writes dates, as `strftime` patterns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patterns<'a> {
+    /// A day with the name of its month.
+    pub day: &'a str,
+    /// A day in figures.
+    pub short: &'a str,
+    /// The time of day.
+    pub clock: &'a str,
+}
+
+impl Patterns<'static> {
+    /// As macOS has them for English in the United States.
+    pub const AMERICAN: Self = Self {
+        day: "%b %-d, %Y",
+        short: "%-m/%-d/%y",
+        clock: "%-I:%M\u{202f}%p",
+    };
+}
+
+/// A date said against today as the file manager of macOS says it, in `room`.
+pub fn as_macos(seconds: i64, now: i64, patterns: Patterns<'_>, room: Room) -> String {
+    let clock = || format(seconds, patterns.clock);
+    let day = match local_day(now) - local_day(seconds) {
+        0 => "Today".to_owned(),
+        1 => "Yesterday".to_owned(),
+        _ if room == Room::Wide => format(seconds, patterns.day),
+        _ => format(seconds, patterns.short),
+    };
+    match room {
+        Room::Wide => format!("{day} at {}", clock()),
+        Room::Narrow => format!("{day}, {}", clock()),
+        Room::Day => day,
+    }
+}
+
 /// How long ago, in the largest unit that fits: "3 minutes ago", "2 days ago".
 pub fn ago(seconds: i64, now: i64) -> String {
     let past = (now - seconds).max(0);
@@ -130,6 +183,50 @@ pub fn ago(seconds: i64, now: i64) -> String {
         _ => (past / 31_536_000, "year"),
     };
     format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
+/// How the system writes dates, while that is followed and was read.
+static WAY: RwLock<Option<Arc<Way>>> = RwLock::new(None);
+/// How often that became another one.
+static TURNS: AtomicU64 = AtomicU64::new(0);
+/// Whether it is followed.
+static FOLLOWED: Mutex<bool> = Mutex::new(false);
+
+/// Whether [`way`] is wanted, from the next [`read_way`] on. Without that it is `None` at once.
+pub fn follow_way(on: bool) {
+    let mut followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
+    *followed = on;
+    if !on {
+        take_way(None);
+    }
+}
+
+/// Reads anew how the system writes dates, where that is followed. True when it is another way now.
+/// Blocks. Where the system has none, or one that Maia cannot write, it is `None`.
+pub fn read_way() -> bool {
+    let followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
+    *followed && take_way(dates::way())
+}
+
+fn take_way(new: Option<Way>) -> bool {
+    let mut way = WAY.write().unwrap_or_else(PoisonError::into_inner);
+    if way.as_deref() == new.as_ref() {
+        return false;
+    }
+    *way = new.map(Arc::new);
+    TURNS.fetch_add(1, Ordering::Release);
+    true
+}
+
+/// Another number whenever dates are written another way than before.
+pub fn way_turns() -> u64 {
+    TURNS.load(Ordering::Acquire)
+}
+
+/// How the system writes dates, where that is followed and known. It costs no call to the system, so
+/// every row of a list can ask.
+pub fn way() -> Option<Arc<Way>> {
+    WAY.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// A date by the chosen pattern, or against today when there is none.
@@ -168,6 +265,20 @@ mod tests {
         }
         assert_eq!(from_day(day_of(1900, 2, 28) + 1), (1900, 3, 1));
         assert_eq!(from_day(day_of(2000, 2, 28) + 1), (2000, 2, 29));
+    }
+
+    #[test]
+    fn dates_of_macos_get_shorter_with_the_room_for_them() {
+        let now = from_local(2026, 12, 31, 23, 30, 0).unwrap();
+        let said = |day, hour, room| {
+            let at = from_local(2026, 12, day, hour, 4, 0).unwrap();
+            as_macos(at, now, Patterns::AMERICAN, room)
+        };
+        assert_eq!(said(31, 0, Room::Wide), "Today at 12:04\u{202f}AM");
+        assert_eq!(said(30, 23, Room::Narrow), "Yesterday, 11:04\u{202f}PM");
+        assert_eq!(said(29, 9, Room::Wide), "Dec 29, 2026 at 9:04\u{202f}AM");
+        assert_eq!(said(9, 9, Room::Narrow), "12/9/26, 9:04\u{202f}AM");
+        assert_eq!(said(9, 9, Room::Day), "12/9/26");
     }
 
     #[test]

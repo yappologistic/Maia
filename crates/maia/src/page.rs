@@ -26,6 +26,11 @@ pub trait Page: Any {
     /// How it is drawn in `room`, below the bar of the panel.
     fn view(&self, app: &App, panel: &Panel, room: [f32; 2]) -> El;
 
+    /// Whether it asks something that Escape says no to, whichever of the answers has the keyboard.
+    fn asks(&self) -> bool {
+        false
+    }
+
     /// Whether it stands beside the list of its tab where there is room for both.
     fn stands_aside(&self) -> bool {
         false
@@ -141,6 +146,12 @@ impl App {
             (news, news == News::Close || app.tab().path != place)
         })
         .is_some_and(|news| news != News::None)
+    }
+
+    /// Whether the page that has the keyboard waits for an answer.
+    pub(crate) fn page_asks(&self) -> bool {
+        let page = self.tab().page.as_ref();
+        page.is_some_and(|page| page.asks()) && self.page_has_keys(self.panels.active())
     }
 
     /// Whether every page on screen has all that it waits for.

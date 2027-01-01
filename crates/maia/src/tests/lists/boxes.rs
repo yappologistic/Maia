@@ -1,4 +1,5 @@
 use super::*;
+use crate::tests::FRAME;
 
 /// Every view in which items have boxes.
 const VIEWS: [Command; 5] = [
@@ -13,6 +14,7 @@ const VIEWS: [Command; 5] = [
 fn boxes() -> (Stage, impl Fn(&Stage, usize) -> (f32, f32)) {
     let mut stage = stage_of((1000.0, 700.0), &many(12));
     stage.app().settings.selection_boxes = true;
+    stage.app().input.carries_by_box = false;
     stage.rest();
     let at = |stage: &Stage, place: usize| {
         let name = format!("{place:03}.txt");
@@ -62,6 +64,43 @@ fn a_drag_ends_where_the_button_comes_up() {
     };
     quick(&mut stage, from, to);
     assert_eq!(stage.chosen().len(), 5);
+}
+
+/// On a Mac files are carried by their signs, and the box is where the sign was (#61).
+#[test]
+fn a_file_is_carried_by_its_box_where_files_are_carried_by_their_signs() {
+    for view in VIEWS {
+        let (mut stage, at) = boxes();
+        stage.app().input.carries_by_box = true;
+        stage.run(view);
+        stage.select(&["005.txt"]);
+        let ((x, y), to) = (at(&stage, 2), at(&stage, 6));
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.frame(FRAME);
+        assert_eq!(stage.chosen(), ["005.txt"], "{view:?}: not turned yet");
+        stage.window.pointer_move(x + 30.0, y + 2.0);
+        stage.window.frame(FRAME);
+        let carried = stage.app().carried_now().expect("it is carried");
+        assert_eq!(carried, [stage.path("002.txt")], "{view:?}");
+        stage.window.pointer_move(to.0, to.1);
+        stage.window.pointer_up(to.0, to.1);
+        stage.rest();
+        assert_eq!(stage.chosen(), ["005.txt"], "{view:?}: nothing is ticked");
+        assert!(stage.app().carried_now().is_none());
+        // A press ticks it, and then all that is chosen is carried by one of them.
+        let (x, y) = at(&stage, 2);
+        stage.carry((x, y), (x, y + 1.0));
+        assert_eq!(stage.chosen(), ["002.txt", "005.txt"], "{view:?}");
+        stage.window.pointer_move(x, y);
+        stage.window.pointer_down(x, y);
+        stage.window.pointer_move(x + 30.0, y + 2.0);
+        stage.window.frame(FRAME);
+        let carried = stage.app().carried_now().expect("they are carried");
+        assert_eq!(carried.len(), 2, "{view:?}");
+        stage.window.pointer_up(x + 30.0, y + 2.0);
+        stage.rest();
+    }
 }
 
 /// Takes the first file away. Everything has another number then, and is in another row.
@@ -164,6 +203,7 @@ fn a_drag_over_the_boxes_of_tiles_ticks_those_it_goes_over() {
 fn a_drag_over_boxes_goes_past_the_heads_of_groups() {
     let mut stage = Stage::new(&["a1", "a2", "k1", "k2", "z1"]);
     stage.app().settings.selection_boxes = true;
+    stage.app().input.carries_by_box = false;
     stage.run(Command::GroupName);
     let at = |stage: &Stage, name: &str| stage.at(&format!("{}/box", stage.item(name)));
     let (from, to) = (at(&stage, "a2"), at(&stage, "k1"));
@@ -211,14 +251,17 @@ fn a_box_is_seen_under_the_pointer_and_while_several_are_chosen() {
 
 #[test]
 fn a_box_pressed_twice_is_as_it_was_and_opens_nothing() {
-    let mut stage = Stage::new(&["one/a", "two/b"]);
-    stage.app().settings.selection_boxes = true;
-    for view in VIEWS {
-        stage.run(view);
-        let point = stage.at(&format!("{}/box", stage.item("two")));
-        stage.double_click(point);
-        assert_eq!(stage.names(), ["one", "two"], "{view:?}");
-        assert!(stage.chosen().is_empty(), "{view:?}");
+    for carries in [false, true] {
+        let mut stage = Stage::new(&["one/a", "two/b"]);
+        stage.app().settings.selection_boxes = true;
+        stage.app().input.carries_by_box = carries;
+        for view in VIEWS {
+            stage.run(view);
+            let point = stage.at(&format!("{}/box", stage.item("two")));
+            stage.double_click(point);
+            assert_eq!(stage.names(), ["one", "two"], "{view:?}");
+            assert!(stage.chosen().is_empty(), "{view:?}");
+        }
     }
 }
 

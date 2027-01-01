@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use maia_fs::listing::Item;
 use maia_fs::marks::Marks;
-use maia_ui::{Look, check_in_line};
+use maia_ui::check_in_line;
 use rune::{Drag, El, Phase, Tx};
 
-use super::details::{ARROW, LEVEL};
+use super::details::{arrow_room, level};
 use super::named::APART;
 use super::{Mode, ROW, lay};
 use crate::app::App;
+use crate::manner;
 use crate::panels::Id;
 use crate::tab::Tab;
 
@@ -27,7 +28,7 @@ const CORNER: f32 = 28.0;
 
 /// Whether the items of `tab` have boxes. Nothing is done to several drives at once.
 pub(super) fn has(app: &App, tab: &Tab) -> bool {
-    app.settings.selection_boxes && !tab.shows_drives()
+    manner::has_boxes(&app.settings) && !tab.shows_drives()
 }
 
 /// The room before the signs of the lines of `tab` for their boxes. In the manner of Windows a box
@@ -90,16 +91,10 @@ pub(super) fn for_all(app: &App, tab: &Tab, panel: Id) -> Option<El> {
 }
 
 /// The box of the item `id` in a room `wide` and `high`, which is where the item begins. A drag
-/// from it goes over others, which become what it became.
-fn of(
-    look: &Look,
-    tab: &Tab,
-    panel: Id,
-    (id, item): (u32, &Item<'_>),
-    [wide, high]: [f32; 2],
-) -> El {
+/// from it goes over others, which become what it became, or carries the item.
+fn of(app: &App, tab: &Tab, panel: Id, (id, item): (u32, &Item<'_>), [wide, high]: [f32; 2]) -> El {
     let on = tab.choice.marks.has(id);
-    rune::row()
+    let el = rune::row()
         .key("box")
         .size(wide, high)
         .center()
@@ -109,15 +104,24 @@ fn of(
         .focusable(true)
         // Space does the same for the item the keyboard is at; Tab goes past the list.
         .tab_index(-1)
-        .on_press(move |app: &mut App, tx: &mut Tx| {
-            // The pointer did it when its button went down.
-            if tx.press_clicks() == 0 {
-                app.box_turned(panel, id);
-            }
-        })
         // Pressing it twice turns it twice, and opens nothing.
         .on_double_press(|_: &mut App, _: &mut Tx| {})
-        .on_drag(move |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
+        .child(check_in_line(&app.look, on, false));
+    if app.input.carries_by_box {
+        // It is turned once the button is up again: until then it may be a drag.
+        let el = el.on_press(move |app: &mut App, _: &mut Tx| {
+            app.box_turned(panel, id);
+        });
+        return crate::files::carries(el, panel, id);
+    }
+    el.on_press(move |app: &mut App, tx: &mut Tx| {
+        // The pointer did it when its button went down.
+        if tx.press_clicks() == 0 {
+            app.box_turned(panel, id);
+        }
+    })
+    .on_drag(
+        move |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
             Phase::Down => {
                 let on = app.box_turned(panel, id);
                 let path = app.tab_of(panel).and_then(|tab| tab.path_of(id));
@@ -125,8 +129,8 @@ fn of(
             }
             Phase::Move => app.boxes_ticked(panel, id, [drag.x, drag.y]),
             Phase::Up => app.underway.ticking = None,
-        })
-        .child(check_in_line(look, on, false))
+        },
+    )
 }
 
 /// Whether the box of the item `id` is there without the pointer.
@@ -151,13 +155,13 @@ pub(super) fn with_sign(
     high: f32,
 ) -> (El, Option<El>) {
     let (look, stays) = (&app.look, stays(tab, id));
-    let mark = of(look, tab, panel, (id, item), [ROW + AROUND * 2.0, high]);
+    let mark = of(app, tab, panel, (id, item), [ROW + AROUND * 2.0, high]);
     let room = room(app, tab);
     if room > 0.0 {
         let left = (BOX - ROW) / 2.0 - AROUND;
         // In a tree they are below each other all the same, before the arrows.
         let (left, room) = if tab.is_tree() {
-            let before = f32::from(item.depth()) * LEVEL + ARROW;
+            let before = f32::from(item.depth()) * level(look) + arrow_room(look);
             (left - room - before, 0.0)
         } else {
             (left, room)
@@ -179,7 +183,7 @@ pub(super) fn with_sign(
 pub(super) fn at_corner(app: &App, panel: Id, tab: &Tab, id: u32, item: &Item<'_>) -> Option<El> {
     has(app, tab).then(|| {
         let room = [CORNER, CORNER];
-        let mark = of(&app.look, tab, panel, (id, item), room);
+        let mark = of(app, tab, panel, (id, item), room);
         let mark = mark.pin(Some(0.0), Some(0.0), None, None);
         appears(mark, stays(tab, id))
     })

@@ -247,7 +247,7 @@ fn note(it: &Everywhere, app: &App) -> Option<El> {
 }
 
 fn plain(look: &Look, text: String) -> El {
-    words(text, style::TEXT, look.colors.quiet).grow(1.0)
+    words(text, style::TEXT, look.quiet_on(look.colors.stripe)).grow(1.0)
 }
 
 fn button(look: &Look, key: &str, label: &str, kind: Kind, press: fn(&mut App)) -> El {

@@ -11,7 +11,8 @@ use maia_theme::{Colors, contrast, seen};
 use rune::{Color, ElementInfo};
 
 use super::*;
-use crate::scenes::{self, manner::put_on};
+use crate::scenes::manner::{put_on, put_on_mac};
+use crate::scenes::{self, Scene};
 
 /// What text has to have against what is behind it, as WCAG AA asks for it.
 const READABLE: f32 = 4.5;
@@ -33,17 +34,20 @@ enum Manner {
     Own(bool),
     /// That of Windows, dark or not.
     Windows(bool),
-    /// The strongest contrast, where what is chosen has a ground as loud as the letters.
+    /// That of macOS, dark or not, and with more contrast or not.
+    Mac(bool, bool),
+    /// The strongest contrast, where what is chosen has a ground as loud as the letters, and the
+    /// smallest size.
     Strong(&'static str),
 }
 
-use Manner::{Own, Strong, Windows};
+use Manner::{Mac, Own, Strong, Windows};
 
 const ROOMY: (f32, f32) = (1180.0, 760.0);
 const NARROW: (f32, f32) = (700.0, 500.0);
 
-/// Each look once light and once dark, and once with little room. Half of the scenes go through
-/// the first of them and half through the others.
+/// Maia's own look and that of Windows once light and once dark, each once with little room. Half of
+/// the scenes go through the first of them and half through the others.
 const WAYS: [[Way; 3]; 2] = [
     [
         (Own(false), ROOMY),
@@ -57,6 +61,21 @@ const WAYS: [[Way; 3]; 2] = [
     ],
 ];
 
+/// The style of macOS works its colours out, other ones for each of these: all scenes light and dark,
+/// and half of them each way with more contrast.
+const WAYS_OF_MAC: [[Way; 3]; 2] = [
+    [
+        (Mac(false, false), ROOMY),
+        (Mac(true, false), NARROW),
+        (Mac(false, true), NARROW),
+    ],
+    [
+        (Mac(false, false), NARROW),
+        (Mac(true, false), ROOMY),
+        (Mac(true, true), ROOMY),
+    ],
+];
+
 /// The window of a scene.
 fn drawn(name: &str, scene: fn(&mut App), (manner, size): Way) -> Stage {
     let mut stage = if name.starts_with("git-") {
@@ -64,7 +83,7 @@ fn drawn(name: &str, scene: fn(&mut App), (manner, size): Way) -> Stage {
     } else {
         Stage::sized(size, FILES)
     };
-    crate::manner::play(false);
+    crate::manner::play(None);
     match manner {
         Own(dark) => {
             stage.app().desktop_is(dark);
@@ -73,10 +92,16 @@ fn drawn(name: &str, scene: fn(&mut App), (manner, size): Way) -> Stage {
             let scheme = if dark { Scheme::Dark } else { Scheme::Light };
             put_on(stage.app(), scheme, [0.0, 0.47, 0.83]);
         }
+        Mac(dark, strong) => {
+            let scheme = if dark { Scheme::Dark } else { Scheme::Light };
+            put_on_mac(stage.app(), scheme, strong);
+        }
         Strong(theme) => {
             let app = stage.app();
             theme.clone_into(&mut app.settings.theme);
             app.settings.follow_system_theme = false;
+            // Drawn as small as it can be, which has nothing to do with the contrast.
+            app.settings.font_size = crate::size::ENDS[0];
             app.look = Rc::new(crate::dress::dress(&app.settings, true));
         }
     }
@@ -101,27 +126,15 @@ const RULES: [Rule; 3] = [hard_to_read, cut_off, not_left];
 /// They are drawn once for all rules: that is what takes the time.
 #[test]
 fn every_scene_can_be_read_has_whole_buttons_and_can_be_left() {
-    let (next, wrong) = (AtomicUsize::new(0), Mutex::new(BTreeMap::new()));
-    let work = || {
-        loop {
-            let at = next.fetch_add(1, Ordering::Relaxed);
-            let Some((name, scene)) = scenes::ALL.get(at) else {
-                return;
-            };
-            for way in WAYS[at % 2] {
-                let mut stage = drawn(name, *scene, way);
-                for (at, what) in RULES.iter().flat_map(|rule| rule(name, &mut stage)) {
-                    let told = format!("{name} {way:?}: {what}");
-                    let mut wrong = wrong.lock().unwrap();
-                    wrong.entry(at).or_insert_with(Vec::new).push(told);
-                }
+    let wrong = Mutex::new(BTreeMap::new());
+    each_scene(|at, (name, scene)| {
+        for way in WAYS[at % 2].into_iter().chain(WAYS_OF_MAC[at % 2]) {
+            let mut stage = drawn(name, scene, way);
+            for (at, what) in RULES.iter().flat_map(|rule| rule(name, &mut stage)) {
+                let told = format!("{name} {way:?}: {what}");
+                let mut wrong = wrong.lock().unwrap();
+                wrong.entry(at).or_insert_with(Vec::new).push(told);
             }
-        }
-    };
-    let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(work);
         }
     });
     // The same fault in many scenes is told once.
@@ -132,6 +145,25 @@ fn every_scene_can_be_read_has_whole_buttons_and_can_be_left() {
     });
     let lines: String = lines.collect();
     assert!(lines.is_empty(), "{lines}");
+}
+
+/// Runs `work` with every scene and its number, several at a time.
+fn each_scene(work: impl Fn(usize, Scene) + Sync) {
+    let next = AtomicUsize::new(0);
+    let some = || {
+        while let Some((at, scene)) = {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            scenes::ALL.get(at).map(|scene| (at, *scene))
+        } {
+            work(at, scene);
+        }
+    };
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(some);
+        }
+    });
 }
 
 /// What `el` is in, from the nearest on.
@@ -246,4 +278,129 @@ fn not_left(name: &str, stage: &mut Stage) -> Vec<Fault> {
     }
     wrong.push((name.to_owned(), "Escape does not close it".to_owned()));
     wrong
+}
+
+/// What has the keyboard. All the buttons that only close a dialog are the same here.
+fn with_the_keyboard(stage: &Stage) -> Vec<String> {
+    let all = stage.window.elements();
+    let focused = all.iter().filter(|el| el.focused && !el.exiting);
+    let name = |el: &ElementInfo| match el.label.as_deref() {
+        Some("Close" | "Cancel" | "Done") if el.role == "button" => "the way out".to_owned(),
+        label => {
+            let key = el.key.as_deref().unwrap_or_default();
+            let key = key.replace(|letter: char| letter.is_ascii_digit(), "0");
+            format!("{key}: {}", label.unwrap_or_default())
+        }
+    };
+    focused.map(name).collect()
+}
+
+/// The files and folders of the home folder that the window has.
+fn files(stage: &Stage) -> Vec<PathBuf> {
+    fn add(folder: &Path, all: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let is_kept = entry.file_name().to_string_lossy().starts_with('.');
+            if path.is_dir() && !is_kept {
+                add(&path, all);
+            }
+            all.push(path);
+        }
+    }
+    let root = stage.path("");
+    let mut all = Vec::new();
+    add(&root, &mut all);
+    let all = all.iter().filter_map(|path| path.strip_prefix(&root).ok());
+    let mut all: Vec<PathBuf> = all.map(PathBuf::from).collect();
+    all.sort();
+    all
+}
+
+/// The style of macOS has buttons elsewhere. Return still does what it does without the style.
+#[test]
+fn return_does_the_same_in_every_dialog_of_the_style_of_macos() {
+    let (wrong, count) = (Mutex::new(Vec::new()), AtomicUsize::new(0));
+    each_scene(|_, (name, scene)| {
+        // Those put a style of their own on.
+        if name.starts_with("windows-") || name.starts_with("mac-") {
+            return;
+        }
+        let [own, mac] = [Own(false), Mac(false, false)].map(|manner| {
+            let mut stage = drawn(name, scene, (manner, ROOMY));
+            stage.app().over.dialog.as_ref()?;
+            let before = with_the_keyboard(&stage);
+            stage.press("enter");
+            let is_open = stage.app().over.dialog.is_some();
+            Some((before, is_open, with_the_keyboard(&stage), files(&stage)))
+        });
+        count.fetch_add(usize::from(own.is_some()), Ordering::Relaxed);
+        if own != mac {
+            let told = format!("{name}\n  without: {own:?}\n  with: {mac:?}\n");
+            wrong.lock().unwrap().push(told);
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.concat());
+    let count = count.into_inner();
+    assert!(count > 20, "there are dialogs in {count} scenes only");
+}
+
+/// The least a window can be, and how large everything is drawn in it, in percent.
+const LEAST: [((f32, f32), f32); 2] = [((420.0, 320.0), 100.0), ((560.0, 420.0), 150.0)];
+
+/// However little room there is, what is asked can be answered: in the style of macOS the words of
+/// an alert move, and its buttons stay. What is asked is seen before anything moves.
+#[test]
+fn every_button_of_an_alert_is_seen_in_the_smallest_window() {
+    let (wrong, count) = (Mutex::new(Vec::new()), AtomicUsize::new(0));
+    each_scene(|_, (name, scene)| {
+        if name.starts_with("windows-") {
+            return;
+        }
+        for (size, percent) in LEAST {
+            let mut stage = drawn(name, scene, (Mac(false, false), size));
+            if stage.app().over.dialog.is_none() {
+                return;
+            }
+            stage.window.update(|app, _| {
+                app.settings.font_size = percent * 0.12;
+                app.settings_changed();
+            });
+            stage.rest();
+            let all = stage.window.elements();
+            let scrolls = |el: &ElementInfo| el.scroll_axes != [false; 2];
+            // What is in a sheet moves, and the answers to what becomes of a file are in one.
+            let is_answer = |el: &ElementInfo| {
+                let is_in = |role: &str| around(&all, el).any(|el| el.role == role);
+                let moves = around(&all, el).any(scrolls);
+                if is_in("alertdialog") {
+                    !moves || el.role == "heading" || !name.starts_with("files-question")
+                } else {
+                    is_in("dialog") && !moves
+                }
+            };
+            let buttons: Vec<&ElementInfo> = all
+                .iter()
+                .filter(|el| matches!(el.role, "button" | "heading") && !el.exiting)
+                .filter(|el| is_answer(el))
+                .collect();
+            count.fetch_add(usize::from(!buttons.is_empty()), Ordering::Relaxed);
+            let cut = buttons
+                .into_iter()
+                .filter(|el| (0..4).any(|at| (el.rect[at] - el.visible[at]).abs() > 1.0));
+            for el in cut {
+                let what = el
+                    .accessible_name
+                    .as_deref()
+                    .or(el.text.as_deref())
+                    .unwrap_or_default();
+                let told = format!("{name} {size:?}: {what:?} {:?} {:?}\n", el.rect, el.visible);
+                wrong.lock().unwrap().push(told);
+            }
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.concat());
+    let count = count.into_inner();
+    assert!(count > 20, "there are alerts in {count} scenes only");
 }

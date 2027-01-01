@@ -37,6 +37,7 @@ mod inspect;
 mod instant;
 mod kept;
 mod lists;
+mod mac;
 mod manner;
 mod marks;
 mod meant;
@@ -157,7 +158,7 @@ impl Stage {
         open: impl FnOnce(Surroundings, PathBuf) -> App,
     ) -> Self {
         // Another test on this thread may have played such a system.
-        crate::manner::play(false);
+        crate::manner::play(None);
         let folder = TempFolder::new();
         let at = |name: &str| folder.path().join(name);
         for name in [
@@ -347,7 +348,7 @@ impl Stage {
     }
 
     /// Goes to a folder of the home folder.
-    fn go(&mut self, name: &str) {
+    pub fn go(&mut self, name: &str) {
         let to = crate::tab::Moment::new(self.path(name));
         let id = self.app().panels.active();
         self.app().go(id, to);
@@ -495,12 +496,17 @@ impl Stage {
 
     /// The left, the top, the width and the height of the element `key`.
     pub fn rect(&self, key: &str) -> [f32; 4] {
+        self.finds(key).unwrap_or_else(|| panic!("no {key}"))
+    }
+
+    /// The same, or `None` when it isn't there.
+    pub fn finds(&self, key: &str) -> Option<[f32; 4]> {
         let all = self.window.elements();
         let el = all.iter().find(|el| {
             let is_it = |own: &String| own == key || own.ends_with(&format!("/{key}"));
             !el.exiting && el.key.as_ref().is_some_and(is_it)
         });
-        el.unwrap_or_else(|| panic!("no {key}")).rect
+        el.map(|el| el.rect)
     }
 
     /// Whether the ring of what has the keyboard is drawn around this.

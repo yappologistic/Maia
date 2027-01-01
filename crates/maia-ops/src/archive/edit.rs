@@ -226,6 +226,7 @@ fn make(work: &Work<'_>, archive: &Path, change: &Change) -> io::Result<Old> {
         password,
     };
     making.make(change)?;
+    let _replaced = work.archives.replacing(&[archive, real]);
     renewal.finish(&making.part, work)
 }
 

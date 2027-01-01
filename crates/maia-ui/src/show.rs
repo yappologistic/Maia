@@ -116,6 +116,9 @@ pub fn chord(keys: &str) -> String {
 
 /// `keys` as they are on a keyboard.
 pub fn key_caps(look: &Look, keys: &[String]) -> El {
+    if look.is_mac() {
+        return keys_at_end(look, keys, None);
+    }
     let c = &look.colors;
     let cap = |key: &String| {
         rune::row()
@@ -141,8 +144,13 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
 }
 
 /// `keys` at the end of a line that does what they do: as they are on a keyboard, or in the manner
-/// of Windows as quiet words.
-pub(crate) fn keys_at_end(look: &Look, keys: &[String]) -> El {
+/// of Windows as quiet words, and in that of macOS as signs one after the other.
+pub(crate) fn keys_at_end(look: &Look, keys: &[String], ink: Option<Color>) -> El {
+    if look.is_mac() {
+        let ink = ink.unwrap_or(look.colors.quiet);
+        let signs: String = in_order(keys).into_iter().map(cap).collect();
+        return line(signs, look.label(), ink).a11y_hidden();
+    }
     if !look.is_windows() {
         return key_caps(look, keys);
     }
@@ -150,21 +158,76 @@ pub(crate) fn keys_at_end(look: &Look, keys: &[String]) -> El {
     line(keys.join(TOGETHER), style::META, look.colors.quiet).a11y_hidden()
 }
 
+/// The keys that are held while another is pressed, in the order in which macOS writes them.
+const ORDER: [&str; 4] = ["Control", "Alt", "Shift", "Ctrl"];
+
+/// `keys` with those that are held in the order of macOS. Keys pressed one after the other stay as
+/// they are.
+fn in_order(keys: &[String]) -> Vec<&str> {
+    let mut keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    if let Some((_, held)) = keys.split_last_mut()
+        && held.iter().all(|key| ORDER.contains(key))
+    {
+        held.sort_by_key(|key| ORDER.iter().position(|it| it == key));
+    }
+    keys
+}
+
+/// How wide the column of each key that is held is in a menu of macOS, and that of the one pressed
+/// with them: where all are letters, and where one has a sign that is wider.
+const HELD: f32 = 14.0;
+const PRESSED: [f32; 2] = [11.0, 15.5];
+const WIDE: [&str; 3] = ["Backspace", "Delete", "Enter"];
+
+/// How wide the column of the key that is pressed is in a menu whose lines have `keys`.
+pub(crate) fn column_of<'a>(keys: impl IntoIterator<Item = &'a [String]>) -> f32 {
+    let mut pressed = keys.into_iter().filter_map(<[String]>::last);
+    let [letters, signs] = PRESSED;
+    if pressed.any(|key| WIDE.contains(&key.as_str())) {
+        signs
+    } else {
+        letters
+    }
+}
+
+/// `keys` at the end of a line of a menu of macOS: those that are held have a column each, and the
+/// one that is pressed with them one of `column`, so that it begins at the same place in every line.
+pub(crate) fn keys_in_columns(look: &Look, keys: &[String], column: f32) -> El {
+    let ink = look.colors.quiet;
+    let keys = in_order(keys);
+    let (pressed, held) = keys
+        .split_last()
+        .map_or(("", keys.as_slice()), |(last, held)| (cap(last), held));
+    let held = held.iter().map(|key| {
+        let sign = cap(key);
+        let is_word = sign.chars().count() > 1;
+        rune::row()
+            .min_w(HELD)
+            .pr(if is_word { 4.0 } else { 0.0 })
+            .child(line(sign, look.label(), ink))
+    });
+    let pressed = rune::row()
+        .min_w(column)
+        .child(line(pressed.to_owned(), look.label(), ink));
+    rune::row().a11y_hidden().children(held).child(pressed)
+}
+
 /// How much of its colour is in the ground of a badge.
 const TINT: f32 = 0.13;
 
 /// A few letters or a number on a ground of its own.
 pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
+    let (ground, ink) = look.own_tint(ink, TINT);
     rune::row()
         .h(18.0)
         .px(6.0)
         .center()
         .radius(look.corner(9.0))
-        .fill(ink.alpha(TINT))
+        .fill(ground)
         .child(
             rune::text(words.into())
                 .font(style::SMALL)
-                .color(look.colors.on_own_tint(ink, TINT))
+                .color(ink)
                 .nowrap(),
         )
 }
@@ -225,6 +288,19 @@ pub fn meter(look: &Look, share: f32, color: Color) -> El {
 /// How far something is that goes on, from 0 to 1. In the manner of Windows the way that is still
 /// to go is a thin line.
 pub fn progress(look: &Look, share: f32, color: Color) -> El {
+    if look.is_mac() {
+        let way = rune::el()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(look.corner(4.0))
+            .fill(look.mac_way());
+        let way = look.mac_sunk(way);
+        let done = rune::el()
+            .h_full()
+            .w_frac(share.clamp(0.0, 1.0))
+            .radius(look.corner(4.0))
+            .fill(color);
+        return rune::el().w_full().h(8.0).child(way).child(done);
+    }
     if !look.is_windows() {
         return meter(look, share, color);
     }
@@ -303,5 +379,31 @@ mod tests {
         ] {
             assert_eq!(straight(plain.into()), plain);
         }
+    }
+
+    #[test]
+    fn a_sign_wider_than_a_letter_makes_room_in_every_line_of_a_menu() {
+        let keys = |keys: &[&str]| -> Vec<String> { keys.iter().map(|&key| key.into()).collect() };
+        let (letter, none) = (keys(&["Ctrl", "X"]), keys(&[]));
+        let trash = keys(&["Ctrl", "Backspace"]);
+        let column = |lines: &[&Vec<String>]| column_of(lines.iter().map(|keys| keys.as_slice()));
+        // Measured on macOS 26 in a menu with both kinds of keys, and in one with letters alone.
+        assert!((column(&[&letter, &none]) - 11.0).abs() < 0.5);
+        assert!((column(&[&letter, &trash, &none]) - 15.5).abs() < 0.5);
+        assert!((column(&[]) - 11.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn keys_that_are_held_are_written_in_the_order_of_macos() {
+        let order = |keys: &[&str]| {
+            let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+            in_order(&keys).join(" ")
+        };
+        assert_eq!(order(&["Ctrl", "Shift", "N"]), "Shift Ctrl N");
+        let all = ["Ctrl", "Shift", "Alt", "Control", "C"];
+        assert_eq!(order(&all), "Control Alt Shift Ctrl C");
+        assert_eq!(order(&["G", "G"]), "G G");
+        assert_eq!(order(&["Shift"]), "Shift");
+        assert_eq!(order(&[]), "");
     }
 }

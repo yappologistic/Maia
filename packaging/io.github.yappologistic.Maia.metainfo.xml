@@ -26,6 +26,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.8" date="2027-01-01">
+      <description>
+        <p>Everything can be drawn at 70 or 80 % of its usual size, Enter is Cancel wherever
+        something would be deleted for good, and the AppImage says where the next one is. On macOS
+        the whole window can be in the manner of macOS 26, with one switch, and Maia has its menus
+        at the top of the screen.</p>
+      </description>
+    </release>
     <release version="0.8.7" date="2026-12-31">
       <description>
         <p>A .gz file with something after its end is unpacked whole, questions of jobs wait for

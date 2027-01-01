@@ -14,8 +14,8 @@ mod properties;
 mod shown;
 
 pub use drives::{eject, letters, volumes};
-pub use look::{look, set_wallpaper};
-pub use open::{choose_program, open, open_address, print, run, show};
+pub use look::{Changes, look, set_wallpaper};
+pub use open::{choose_program, open, open_address, print, run, run_as_administrator, show};
 pub use printer::printer;
 pub use programs::{open_with, programs_for};
 pub use properties::properties;

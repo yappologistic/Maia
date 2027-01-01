@@ -109,7 +109,15 @@ pub fn parts<'a>(app: &'a App) -> Vec<Part<'a>> {
         part("", "", places(app)),
         part("bookmarks", "Bookmarks", bookmarks(app)),
         part("recents", "Recent", recents(app)),
-        part("storage", "Drives", drives(app)),
+        part(
+            "storage",
+            if app.look.is_mac() {
+                "Locations"
+            } else {
+                "Drives"
+            },
+            drives(app),
+        ),
         part("network", "Network", shares(app)),
         part("smart", "Smart Folders", smart(app)),
         part("tags", "Tags", tags(app)),

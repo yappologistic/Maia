@@ -100,7 +100,7 @@ impl App {
             | Command::Duplicate
             | Command::Rename => return (!gives(tab, command)).then_some(false),
             Command::Activate => self.has_targets() || tab.first().is_some(),
-            Command::ToggleBookmark => !self.to_bookmark().is_empty(),
+            Command::ToggleBookmark => self.can_bookmark(),
             _ => return self.can_inspect(command),
         })
     }
@@ -122,7 +122,7 @@ impl App {
     /// Whether what `command` turns on is on; `None` for one that turns nothing on.
     pub fn is_on(&self, command: Command) -> Option<bool> {
         if command == Command::ToggleBookmark {
-            return Some(self.is_bookmarked(&self.to_bookmark()));
+            return Some(self.shows_bookmarked());
         }
         if command == Command::ComparePanels {
             return Some(self.compares_panels());

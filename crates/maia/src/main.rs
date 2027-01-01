@@ -33,6 +33,7 @@ mod inspect;
 mod jobs;
 mod keep;
 mod keys;
+mod kinds;
 mod knowledge;
 mod later;
 mod list;
@@ -61,6 +62,7 @@ mod settle;
 mod setup;
 mod sidebar;
 mod signs;
+mod size;
 mod start;
 mod state;
 mod sys;
@@ -78,7 +80,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use maia_base::signals;
+use maia_base::{can, signals};
 use maia_desktop::single::Listener;
 use rune::{App as Window, AppSpec, RunOptions, Waker, WindowSpec};
 
@@ -152,6 +154,17 @@ fn spec(begin: fn() -> App) -> AppSpec<App> {
 }
 
 fn dressed(app: Window<App>) -> Window<App> {
+    let app = if can::OPENED_BY_EVENT {
+        app.on_open_files(|app, paths, _| app.asked_by_event(paths.to_vec()))
+    } else {
+        app
+    };
+    // Only a program that has the style of macOS in it draws glass
+    let app = if maia_ui::glass::DRAWN {
+        app.effect_compositor(maia_ui::glass::Painting::default())
+    } else {
+        app
+    };
     chrome::menus(app)
         .app_id(ID)
         .titlebar(chrome::titlebar())

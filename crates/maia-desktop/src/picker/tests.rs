@@ -39,6 +39,7 @@ fn at(folder: &Path) -> Shown<'_> {
     Shown {
         folder: Some(folder),
         in_archive: false,
+        has_below: false,
         selected: &[],
         cursor: None,
     }
@@ -241,11 +242,13 @@ fn saving_over_a_file_of_a_folder_below_means_that_one() {
         cursor: Some(&inner),
         ..at(&here)
     };
+    let sub = Path::new(here.file_name().unwrap()).join("sub");
+    let sub = maia_base::names::shown(&sub);
     let asked = |step: Option<Step>| match step {
         Some(Step::AskReplace {
             message, answer, ..
         }) => {
-            assert_eq!(message, "“inner.txt” is already there, in “sub”");
+            assert_eq!(message, format!("“inner.txt” is already there, in “{sub}”"));
             answer.addresses
         }
         other => panic!("{other:?}"),
@@ -268,6 +271,47 @@ fn saving_over_a_file_of_a_folder_below_means_that_one() {
     };
     assert_eq!(message, "“inner.txt” is already there");
     assert_eq!(answer.addresses, [uri::from_path(&here.join("inner.txt"))]);
+}
+
+/// Whatever is chosen, the question says which file is written over: no two that the list can have
+/// read the same.
+#[test]
+fn the_question_tells_files_of_one_name_apart() {
+    let here = folder("picker-apart").join("in");
+    let folders = ["", "in", "a/in", "b/in", "a", "in/in"];
+    // As the list has them: with the one sign between folders that this system uses.
+    let files = folders.map(|folder| {
+        let folder = folder.split('/').collect::<PathBuf>();
+        here.join(folder).join("letter.txt")
+    });
+    for file in &files {
+        put(file, "x");
+    }
+    let asked = |file: &Path| {
+        let mut picker = picker(Pick {
+            mode: Mode::Save,
+            ..Pick::default()
+        });
+        let shown = Shown {
+            has_below: true,
+            ..at(&here)
+        };
+        match picker.activate(&item(file, false), &shown) {
+            Some(Step::AskReplace {
+                message, answer, ..
+            }) => {
+                assert_eq!(answer.addresses, [uri::from_path(file)]);
+                message
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    let said: Vec<String> = files.iter().map(|file| asked(file)).collect();
+    let ways = ["in", "in/in", "in/a/in", "in/b/in", "in/a", "in/in/in"];
+    for (said, way) in said.iter().zip(ways) {
+        let way = way.replace('/', std::path::MAIN_SEPARATOR_STR);
+        assert_eq!(*said, format!("“letter.txt” is already there, in “{way}”"));
+    }
 }
 
 #[test]

@@ -1,9 +1,9 @@
 //! What the steps of the tour and What's New are put together from.
 
 use maia_config::settings::Settings;
-use maia_theme::{OF_WINDOWS, Theme};
-use maia_ui::{Look, Segments, icons, line, style, switch, words};
-use rune::{El, Icon, Tx};
+use maia_theme::{OF_MAC, OF_WINDOWS, Theme};
+use maia_ui::{Look, Segments, Stamp, icons, line, style, switch, words};
+use rune::{Cx, El, Icon, Tx};
 
 use crate::app::App;
 
@@ -14,6 +14,9 @@ const BESIDE: f32 = 520.0;
 /// The room between two cards, and their least width.
 const GAP: f32 = 10.0;
 const CARD: f32 = 78.0;
+/// The least height of a window whose alerts have a sign over what they ask: in a lower one the sign
+/// would stand where the question is.
+const STAMPED: f32 = 400.0;
 
 /// Maia's own sign, `size` points wide.
 pub fn mark(app: &App, size: f32) -> El {
@@ -21,6 +24,19 @@ pub fn mark(app: &App, size: f32) -> El {
     match &app.setup.mark {
         Some(pixels) => sign.pixels(pixels),
         None => sign,
+    }
+}
+
+/// Maia's own sign as an alert of macOS has it, where the window is high enough. The other styles
+/// have none there.
+pub fn stamp(app: &App, cx: &Cx<App>) -> Stamp {
+    let (_, high) = cx.window_size();
+    if !app.look.is_mac() {
+        Stamp::None
+    } else if high < STAMPED {
+        Stamp::NoRoom
+    } else {
+        Stamp::Sign(mark(app, 64.0))
     }
 }
 
@@ -70,11 +86,13 @@ pub fn part(look: &Look, text: &str) -> El {
 /// Themes to begin with: the plain ones, and a few that look like nothing else.
 const THEMES: [&str; 6] = ["Day", "Night", "Graphite", "TokyoNight", "Mocha", "Paper"];
 
-/// The one on the card `at`. In the manner of Windows its own two are the plain ones.
+/// The one on the card `at`. In the manner of a system its own two are the plain ones.
 fn theme(look: &Look, at: usize) -> Option<&'static Theme> {
     let id = match at {
         0 if look.is_windows() => OF_WINDOWS.0,
         1 if look.is_windows() => OF_WINDOWS.1,
+        0 if look.is_mac() => OF_MAC.0,
+        1 if look.is_mac() => OF_MAC.1,
         _ => THEMES.get(at)?,
     };
     Some(maia_theme::by_id(id))
@@ -262,7 +280,8 @@ pub fn kept(app: &App, about: [&'static str; 2], is_on: bool, set: fn(&mut Setti
 /// A setting that is one of a few.
 pub fn one_of<const N: usize>(
     app: &App,
-    [name, about]: [&'static str; 2],
+    name: &'static str,
+    about: &str,
     names: [&'static str; N],
     at: Option<usize>,
     room: f32,

@@ -67,7 +67,7 @@ impl Stage {
         Self::harbor_sized((1180.0, 760.0), make)
     }
 
-    fn harbor_sized(
+    pub(super) fn harbor_sized(
         size: (f32, f32),
         make: fn(&std::path::Path, &Tools) -> std::io::Result<()>,
     ) -> Self {

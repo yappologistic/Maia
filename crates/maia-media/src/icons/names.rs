@@ -17,12 +17,22 @@ pub struct IconNames(pub(super) Arc<[String]>);
 pub enum SystemIcon {
     /// Any folder.
     Folder,
+    /// A folder with this ending, like [`SystemIcon::Package`], and a colour label, by its place
+    /// among red, orange, yellow, green, blue, purple and gray.
+    Labelled(String, usize),
     /// A folder everybody has, such as the one for downloads.
     Place(Known),
+    /// A folder with this ending, in small letters. Some systems show such a one as one thing.
+    Package(String),
     /// Any file with this ending, without the dot and in small letters.
     Kind(String),
-    /// A program or a shortcut, which bring their own, as it was at this time.
+    /// A program without an ending.
+    Program,
+    /// What brings its own, such as a program, a shortcut or a folder that was given one, as it was
+    /// at this time.
     Own(PathBuf, Option<SystemTime>),
+    /// What lies over the icon of something that leads elsewhere, as large as that.
+    Link,
     /// A drive.
     Drive(DriveIcon),
     /// The computer itself, where its drives are.

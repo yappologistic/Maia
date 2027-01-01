@@ -362,8 +362,8 @@ fn entry(value: serde_json::Value) -> Option<Entry> {
         left: line.left,
     };
     // The file has whole seconds, and what the change put in the trash went there within the last
-    // of them.
-    let at = time::from_seconds(line.at) + Duration::from_millis(999);
+    // of them, which may be at its very end.
+    let at = time::from_seconds(line.at) + (Duration::from_secs(1) - Duration::from_nanos(1));
     let mut entry = Entry::new(change, at);
     (entry.id, entry.made) = (id, line.made);
     Some(entry)

@@ -13,6 +13,7 @@ pub use wheel::wheel;
 
 use crate::app::App;
 use crate::chrome;
+use crate::find::rows;
 use crate::keys::{self, Meaning, Pressed};
 use crate::pointer::Clicks;
 use crate::tab::Tab;
@@ -85,8 +86,13 @@ impl App {
     /// the first that a filter found.
     pub fn marks_cursor(&self, tab: &Tab, id: u32) -> bool {
         let is_let_go = || tab.choice.cursor == Some(id) && !tab.choice.marks.has(id);
+        // That of macOS shows where the keyboard is by what is chosen. The mark is there when that
+        // does not say it: the keys went on and chose nothing, or nothing is chosen.
+        if self.look.is_mac() && (tab.choice.is_apart_at(id) || !tab.choice.marks.is_empty()) {
+            return tab.choice.is_apart_at(id) && tab.choice.shows_cursor(&tab.view, id);
+        }
         let is_seen = self.input.by_keys
-            || !self.look.is_windows()
+            || self.look.style == maia_ui::Style::Own
             || is_let_go()
             || !tab.filter.text.is_empty();
         is_seen && tab.choice.shows_cursor(&tab.view, id)
@@ -154,7 +160,15 @@ impl App {
             match event.key {
                 // On to the next one, not into the next panel.
                 Key::Tab => return Some(false),
-                Key::Escape => {
+                // The slider below the pictures goes by these, which are the list's else.
+                Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+                    if chrome::is_at_size(self.panels.active(), tx) =>
+                {
+                    return Some(false);
+                }
+                // The answer that has the keyboard is pressed, not what is in the list behind it.
+                Key::Enter if self.page_asks() && !rows::is_free(tx) => return Some(false),
+                Key::Escape if !self.page_asks() => {
                     tx.blur();
                     return Some(true);
                 }
@@ -215,10 +229,34 @@ impl App {
     /// was not to be seen. A button of the mouse does not, nor a command chosen by its name.
     fn run_of(&mut self, chord: Chord, command: Command, tx: &mut Tx) {
         let by_key = matches!(chord.input, Input::Key(_));
+        let is_return = chord == Chord::bare(Input::Key(maia_config::keys::Key::Named("Enter")));
+        let command = if self.look.is_mac() && is_return && command == Command::Rename {
+            match self.return_of_mac() {
+                Some(command) => command,
+                None => {
+                    return self
+                        .notices
+                        .say("Choose one item to give it a name with Return");
+                }
+            }
+        } else {
+            command
+        };
         if command == Command::Activate && by_key && self.first_was_hidden() {
             return;
         }
         self.run(command, tx);
+    }
+
+    /// What Return means in the style of macOS, where it gives a name to the one item that is chosen
+    /// in a list. It opens what another program asked for, and what cannot get a name, as a drive.
+    /// With several chosen it does nothing, as in Finder: one more Return would do something to all
+    /// of them.
+    fn return_of_mac(&self) -> Option<Command> {
+        if self.picking.is_some() || !self.has_targets() || !self.can(Command::Rename) {
+            return Some(Command::Activate);
+        }
+        (self.tab().first_meant(2).1 == 1).then_some(Command::Rename)
     }
 
     /// A key in a field: what the list or the window still takes of it.

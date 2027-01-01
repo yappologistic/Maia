@@ -5,7 +5,7 @@ use maia_base::say;
 use maia_config::Command;
 use maia_config::settings::InspectorLayout;
 use maia_fs::kind::Kind;
-use maia_ui::{IconButton, Item, empty, hairline, icons, line, spinner, style};
+use maia_ui::{IconButton, Item, Look, empty, hairline, icons, line, spinner, style};
 use rune::{El, PointerEvent, Tx, WheelEvent};
 
 use super::facts::{EDGE, facts};
@@ -132,7 +132,7 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
         let ring = slow.map(|_| spinner(look, 20.0, c.faint));
         return body.child(rune::col().size(room[0], room[1]).center().children(ring));
     };
-    let room = [room[0], (room[1] - style::FOOT - 1.0).max(0.0)];
+    let room = [room[0], (room[1] - foot_high(&app.look) - 1.0).max(0.0)];
     let at = Place {
         panel: id,
         serial: now.serial,
@@ -264,6 +264,12 @@ fn head(app: &App, id: Id, subject: &Subject, is_there: bool, wide: f32) -> El {
         .child(button(Command::ToggleInspector, &icons::X, "Close preview"))
 }
 
+/// How high the line below a preview is: in the style of macOS as high as the one with the count
+/// below the list beside it, the hairline above it among that.
+fn foot_high(look: &Look) -> f32 {
+    if look.is_mac() { 27.0 } else { style::FOOT }
+}
+
 /// The line below a preview: what it says of itself, and the button for the facts.
 fn bar_of(app: &App, kind: Kind, show: &dyn Show, at: Place) -> El {
     let look = &app.look;
@@ -273,7 +279,7 @@ fn bar_of(app: &App, kind: Kind, show: &dyn Show, at: Place) -> El {
         .on_press(move |app: &mut App, _: &mut Tx| app.toggle_facts(kind))
         .el();
     rune::row()
-        .size(at.size[0], style::FOOT)
+        .size(at.size[0], foot_high(look))
         .pl(EDGE)
         .pr(8.0)
         .gap(2.0)

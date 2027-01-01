@@ -1,4 +1,4 @@
-//! The shapes of the parts: Maia's own, or those in the manner of Windows 11.
+//! The shapes of the parts: Maia's own, or those in the manner of Windows 11 or of macOS.
 //!
 //! A part asks here for what differs, and never which system it runs on. With [`Style::Own`]
 //! every answer is what Maia always had, so nothing changes where nobody asked for the other.
@@ -9,6 +9,7 @@ use rune::{Color, El, TextStyle};
 
 use crate::dots::Dots;
 use crate::look::Look;
+use crate::mac;
 use crate::style;
 
 /// In whose manner the parts are drawn.
@@ -19,6 +20,8 @@ pub enum Style {
     Own,
     /// That of Windows 11.
     Windows,
+    /// That of macOS 26.
+    Mac,
 }
 
 impl Style {
@@ -27,7 +30,8 @@ impl Style {
     /// grows together.
     pub const fn scale(self) -> f32 {
         match self {
-            Self::Own => 1.0,
+            // Text that is read is 13 points high on macOS too.
+            Self::Own | Self::Mac => 1.0,
             Self::Windows => SCALE,
         }
     }
@@ -49,6 +53,11 @@ impl Look {
         self.style == Style::Windows
     }
 
+    /// Whether the parts are drawn in the manner of macOS.
+    pub fn is_mac(&self) -> bool {
+        self.style == Style::Mac
+    }
+
     /// How thick a line between two parts is. All of the window is drawn larger in the manner of
     /// Windows, and a line that grew too would be now two and now three dots thick at 200 %.
     pub fn hair(&self) -> f32 {
@@ -58,14 +67,28 @@ impl Look {
     /// How wide the bar at the edge of a list is at rest and under the pointer, where this style
     /// has a say in it: a thin mark that becomes a bar when the pointer comes to it.
     pub fn scroll_bar(&self) -> Option<[f32; 2]> {
-        self.is_windows().then_some([2.0 / SCALE, 6.0 / SCALE])
+        match self.style {
+            Style::Own => None,
+            Style::Windows => Some([2.0 / SCALE, 6.0 / SCALE]),
+            Style::Mac => Some(mac::SCROLL),
+        }
     }
 
-    /// `points` as this style has them: it knows two corners, one for what is pressed and one for
-    /// what floats. What is round all over stays so.
+    /// `points` as this style has them. That of Windows knows two corners, one for what is pressed
+    /// and one for what floats. What is round all over stays so.
     pub(crate) fn shaped(&self, points: f32) -> f32 {
         let is = |usual: f32| (points - usual).abs() < 0.01;
-        if !self.is_windows() {
+        if self.is_mac() {
+            [
+                (style::TINY, mac::TINY),
+                (style::CONTROL, mac::CONTROL),
+                (style::MENU, mac::MENU),
+                (style::SHEET, mac::SHEET),
+            ]
+            .into_iter()
+            .find_map(|(usual, there)| is(usual).then_some(there))
+            .unwrap_or(points)
+        } else if !self.is_windows() {
             points
         } else if is(style::MENU) || is(style::SHEET) || is(style::TAB) {
             LARGE
@@ -79,7 +102,11 @@ impl Look {
     /// The ring around what the keyboard is at. That of Windows is black or white, with a bright
     /// line within: there the ground shows between the ring and what it is around.
     pub fn ring(&self) -> Color {
-        if self.is_windows() {
+        if self.is_mac() {
+            // A wide one that lets what is below it through, but where more contrast is wanted.
+            let share = if self.colors.strong { 1.0 } else { 0.5 };
+            self.colors.cursor.alpha(share)
+        } else if self.is_windows() {
             self.colors.ink
         } else {
             self.colors.accent
@@ -90,6 +117,8 @@ impl Look {
     pub fn title(&self) -> TextStyle {
         if self.is_windows() {
             TextStyle::new(20.0 / SCALE, 600.0).lh(28.0 / SCALE)
+        } else if self.is_mac() {
+            mac::TITLE
         } else {
             style::TITLE
         }
@@ -102,6 +131,11 @@ impl Look {
                 size: 12.0 / SCALE,
                 ..style::META.lh(16.0 / SCALE)
             }
+        } else if self.is_mac() {
+            TextStyle {
+                size: 11.0,
+                ..style::META.lh(14.0)
+            }
         } else {
             style::META
         }
@@ -111,6 +145,8 @@ impl Look {
     pub fn label(&self) -> TextStyle {
         if self.is_windows() {
             style::TEXT
+        } else if self.is_mac() {
+            mac::BODY
         } else {
             style::LABEL
         }
@@ -120,6 +156,8 @@ impl Look {
     pub fn chosen(&self) -> Color {
         if self.is_windows() {
             self.colors.hover
+        } else if self.is_mac() {
+            self.mac_place()
         } else {
             self.colors.press
         }
@@ -174,6 +212,9 @@ impl Look {
     /// The ground of a button that asks for nothing.
     pub(crate) fn standard(&self) -> Color {
         let c = &self.colors;
+        if self.is_mac() {
+            return self.mac_control().rest;
+        }
         match (self.is_windows(), c.dark) {
             (false, _) => c.field,
             (true, false) => c.raised,
@@ -199,6 +240,9 @@ impl Look {
 
     /// `el` with a line around it where the strongest contrast is wanted, and as it is elsewhere.
     pub fn outlined(&self, el: El) -> El {
+        if self.is_mac() {
+            return self.mac_outlined(el, self.colors.sheet);
+        }
         if self.colors.strong {
             el.border(1.0, self.colors.line)
         } else {
@@ -252,6 +296,20 @@ impl Look {
         let c = &self.colors;
         let own = |usual: Color| if wrong { c.danger } else { usual };
         let field = field.radius(self.corner(style::CONTROL));
+        if self.is_mac() {
+            let ring = if wrong {
+                c.danger.alpha(self.ring().a)
+            } else {
+                self.ring()
+            };
+            let field = field.fill(ground).focus_within_ring(3.0, 0.0, ring);
+            // One that has a ground can be seen without a line.
+            return if ground == self.field_ground() || c.strong || wrong {
+                mac::framed(field, own(self.mac_frame()))
+            } else {
+                field
+            };
+        }
         if !self.is_windows() {
             return field
                 .fill(ground)
@@ -276,6 +334,9 @@ impl Look {
 
     /// The ground of a field, for what is in one and has a ground of its own under the pointer.
     pub fn field_ground(&self) -> Color {
+        if self.is_mac() {
+            return self.colors.sheet;
+        }
         self.standard()
     }
 
@@ -283,6 +344,9 @@ impl Look {
     /// it there: what shines through that shines through the field, which would else be a hole.
     pub fn field_on_window(&self) -> Color {
         let c = &self.colors;
+        if self.is_mac() {
+            return self.mac_control().rest;
+        }
         match (c.ground.a < 1.0 && self.is_windows(), c.dark) {
             (false, _) => self.standard(),
             (true, true) => c.ink.alpha(0.07),
@@ -295,7 +359,9 @@ impl Look {
     pub fn like_field(&self, el: El, ground: Color) -> El {
         let c = &self.colors;
         let el = el.radius(self.corner(style::CONTROL)).fill(ground);
-        if self.is_windows() {
+        if self.is_mac() {
+            mac::framed(el, self.mac_frame())
+        } else if self.is_windows() {
             lit(el, c.ink.alpha(0.08), self.field_foot())
         } else {
             el.border(1.0, c.line)

@@ -2,10 +2,13 @@
 
 use std::path::PathBuf;
 
+use maia_base::can;
 use maia_config::Command;
 use maia_desktop::update::State;
+use rune::Tx;
 
 use super::Stage;
+use crate::app::App;
 use crate::start::VERSION;
 
 /// What GitHub says of a release of `version` that has a build for every system.
@@ -16,7 +19,8 @@ fn answer(version: &str) -> String {
         format!("maia-linux-{arch}.sha256"),
         format!("Maia-{version}-windows-{arch}-setup.exe"),
         format!("Maia-{version}-windows-{arch}-setup.exe.sha256"),
-        format!("Maia-{version}-macos.dmg"),
+        format!("Maia-{version}-macos-universal.dmg"),
+        format!("Maia-{version}-macos-universal.dmg.sha256"),
     ];
     let below = format!("https://github.com/yappologistic/Maia/releases/download/v{version}");
     let files = files
@@ -203,4 +207,66 @@ fn an_update_that_is_on_offer_begins_with_one_press() {
         });
         assert_eq!(questions(&asked), tried + 1);
     }
+}
+
+/// The answer comes while nobody touches anything: the window has to be told of it by the updater.
+#[test]
+fn the_page_says_by_itself_how_far_an_update_is() {
+    let mut stage = Stage::new(&["a.txt"]);
+    // Apart from the folder on the screen, which would say itself that there is something new.
+    let may = stage.folder.path().join("may-answer");
+    let words = stage.folder.path().join("answer");
+    std::fs::write(&words, answer("99.0.0")).unwrap();
+    let (gate, text) = (may.display(), words.display());
+    let script = format!("while [ ! -e '{gate}' ]; do sleep 0.05; done\ncat '{text}'");
+    stage.tool("curl", &script);
+    stage.run(Command::CheckUpdates);
+    assert!(stage.shows("Checking"));
+    // A window at rest draws only when this says so.
+    let polls = |stage: &mut Stage| stage.app().poll(1.0, &mut Tx::at(1.0));
+    stage.soon("the page has all the rest", |stage| {
+        stage.rest();
+        !polls(stage)
+    });
+    std::fs::write(&may, "").unwrap();
+    while stage.app().setup.update() == State::Checking {
+        std::thread::yield_now();
+    }
+    assert!(polls(&mut stage), "what it says now is another thing");
+    assert!(!polls(&mut stage), "and then it is known");
+}
+
+/// The program that put an update in place takes the version before away as soon as it is answered.
+/// Where no window can be opened that one has to come back.
+#[test]
+fn an_update_is_answered_once_the_window_was_drawn_and_not_before() {
+    let mut stage = Stage::with((900.0, 600.0), &["a.txt"], |around, home| {
+        let mut app = App::open(around, &[home]);
+        app.greet();
+        // Also where it is closed now.
+        assert!(app.setup.is_to_answer && !app.setup.may_answer() && !app.setup.owes_answer());
+        // From then on, one that is closed answers by itself if nothing else did.
+        app.is_drawn();
+        assert!(app.setup.may_answer() && app.setup.owes_answer());
+        app
+    });
+    stage.soon("it is answered", |stage| {
+        let setup = &stage.app().setup;
+        !setup.is_to_answer && !setup.owes_answer()
+    });
+}
+
+/// Who closes the window at once would else be told that the new version does not start.
+#[test]
+fn a_window_that_was_drawn_answers_as_it_is_closed_and_no_other_does() {
+    Stage::with((900.0, 600.0), &["a.txt"], |around, home| {
+        let mut app = App::open(around, &[home]);
+        app.greet();
+        app.finish();
+        app.is_drawn();
+        assert!(app.setup.owes_answer(), "closed without a window");
+        app.finish();
+        assert_eq!(app.setup.owes_answer(), !can::UPDATE_ON_LEAVING);
+        app
+    });
 }

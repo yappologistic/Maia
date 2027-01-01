@@ -3,6 +3,7 @@
 
 mod daily;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use maia_desktop::editor::{self, Editor};
 use maia_desktop::join;
 use maia_desktop::update::{self, State, Updater, Went};
 use maia_ui::icons;
-use rune::{Pixels, Tx};
+use rune::{Pixels, Tx, WakeKey};
 
 use crate::app::App;
 use crate::ask::Ask;
@@ -20,6 +21,9 @@ use crate::engines::Surroundings;
 use crate::options::Part;
 use crate::start::{VERSION, chores};
 use crate::tab::Moment;
+
+/// When is looked whether the window was drawn.
+const DRAWN: WakeKey = WakeKey::new(104);
 
 /// The side of Maia's own sign in pixels, as it comes.
 const MARK: u32 = 256;
@@ -46,19 +50,45 @@ pub struct Setup {
     /// Whether something is being read or changed.
     busy: bool,
     pub(crate) updater: Option<Updater>,
+    /// How far that was when the window was drawn last.
+    seen: Option<State>,
     daily: daily::Daily,
     /// Maia's own sign, once it was read for something that shows it.
     pub mark: Option<Pixels>,
     /// Whether this window said that Maia is updated.
     pub said_updated: bool,
+    /// Whether what is there of an update is still to be read, and whether the window was drawn.
+    pub(crate) is_to_answer: bool,
+    drawn: Cell<bool>,
+    /// Whether what is there of an update was read, which another thread does.
+    is_answered: bool,
     /// Why folders were not given to Maia, or back, when that was tried last.
     pub no_folders: Option<String>,
 }
 
 impl Setup {
+    /// Whether the program that put this version in place can be told now that it runs.
+    pub(crate) fn may_answer(&self) -> bool {
+        self.is_to_answer && self.drawn.get()
+    }
+
+    /// Whether the window was drawn and that program may still not have been told.
+    pub(crate) fn owes_answer(&self) -> bool {
+        self.drawn.get() && !self.is_answered
+    }
+
     /// How far looking for an update is.
     pub fn update(&self) -> State {
         self.updater.as_ref().map_or(State::Idle, Updater::state)
+    }
+
+    /// Whether looking for an update, or getting one, is further than when this was asked last. The
+    /// window is drawn again only when something says that there is news.
+    fn has_come_further(&mut self) -> bool {
+        let now = self.updater.as_ref().map(Updater::state);
+        let is_new = now != self.seen;
+        self.seen = now;
+        is_new
     }
 
     /// Whether a newer version takes the place of this one.
@@ -206,15 +236,46 @@ impl App {
         }
     }
 
+    /// The window was drawn. That Maia runs is only known then.
+    pub fn is_drawn(&self) {
+        self.setup.drawn.set(true);
+    }
+
+    /// Answers the program that put this version in place, once the window was drawn: it takes the
+    /// version before away then, and that one has to come back where no window can be opened.
+    pub(crate) fn poll_answer(&mut self, tx: &mut Tx) {
+        if self.setup.may_answer() {
+            self.setup.is_to_answer = false;
+            self.tell_of_update();
+        } else if self.setup.is_to_answer && can::UPDATE_ON_LEAVING {
+            // A window that nobody touches may have no other reason to look again.
+            tx.wake_at_key(DRAWN, tx.clock() + 0.5);
+        }
+    }
+
+    /// The same for a window that is closed before that thread came to it. One that was never drawn
+    /// does not answer: macOS has even a covered one drawn, so something is wrong with this version.
+    pub(crate) fn answer_on_leaving(&mut self) {
+        if can::UPDATE_ON_LEAVING && self.setup.owes_answer() {
+            self.setup.is_answered = true;
+            // Nobody is there to be told.
+            let _ = update::outcome(&self.engines.around.ours, VERSION);
+        }
+    }
+
     /// Says how an update went that was put in place while no Maia ran.
-    pub fn tell_of_update(&mut self) {
+    fn tell_of_update(&mut self) {
         if !can::UPDATE_ON_LEAVING {
+            self.setup.is_answered = true;
             return;
         }
         let ours = self.engines.around.ours.clone();
         self.later(
             move || update::outcome(&ours, VERSION),
-            |app, went, _| app.take_outcome(went),
+            |app, went, _| {
+                app.setup.is_answered = true;
+                app.take_outcome(went);
+            },
         );
     }
 

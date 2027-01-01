@@ -9,6 +9,7 @@ the window. This page says what is where, what may use what, and what has to sta
 | --- | --- |
 | `maia` | the window: state, views, keys, dialogs, and the engines tied together |
 | `maia-ui` | buttons, fields, menus, dialogs, icons, type and spacing |
+| `maia-glass` | glass as macOS 26 draws it, which bends and blurs what is behind it; it knows nothing of Maia |
 | `maia-theme` | the themes, and every colour that comes from them |
 | `maia-fs` | folders: reading, sorting, grouping, filtering, watching, adding up |
 | `maia-ops` | everything that changes files, and taking it back |
@@ -24,7 +25,7 @@ the window. This page says what is where, what may use what, and what has to sta
 | `xtask` | the checks of this repository; it has no dependencies |
 
 `maia` uses all of them. The engines use `maia-base`, some of them `maia-fs`, and never another one.
-Nothing but `maia` and `maia-ui` may use Rune's window. `cargo xtask tidy` holds the order.
+Nothing but `maia`, `maia-ui` and `maia-glass` may use Rune's window. `cargo xtask tidy` holds the order.
 
 ## A frame
 
@@ -131,9 +132,12 @@ All of it is in `crates/maia/src`. Where to begin:
 
 - **A command:** a line in `maia-config/src/commands.rs`, an arm in the module it belongs to. The palette,
   the key editor and menus know it from there. A test fails while nothing runs it.
-- **A shape:** `maia-ui` has two styles, Maia's own and that of Windows 11, and `maia-ui/src/shape.rs` says
-  where they differ. A part asks the look there and never which system it runs on. `manner.rs` in `maia`
-  says where the second can be had and turns it on.
+- **A shape:** `maia-ui` has three styles, Maia's own, that of Windows 11 and that of macOS 26, and
+  `maia-ui/src/shape.rs` says where they differ. A part asks the look there and never which system it runs
+  on. `manner.rs` in `maia` says where the other two can be had and turns them on.
+- **Glass:** say what kind and shape it is with `maia_glass::Glass` and put it on an element. The element
+  keeps its place, size and children. It is for what floats over the files, such as the toolbar, the
+  sidebar and menus, and never for the files themselves.
 - **A movement:** changes are seen at once. What glides when "Smooth animations" is on is in
   `maia-ui/src/motion.rs`, with all times and curves; what is done never waits for it.
 - **A theme:** a row in `maia-theme/src/table.rs`. Tests check that its text can be read.

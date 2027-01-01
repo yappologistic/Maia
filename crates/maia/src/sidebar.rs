@@ -20,6 +20,8 @@ use crate::places::volumes::{Volume, volumes};
 
 /// The width it starts with, and how far it can be drawn.
 const WIDTH: f32 = 220.0;
+/// The same in the style of macOS, as in Finder.
+const MAC_WIDTH: f32 = 168.0;
 const LEAST: f32 = 168.0;
 const MOST: f32 = 420.0;
 /// Folders gone to lately that it shows, and those asked for, since some are gone.
@@ -85,12 +87,16 @@ pub struct Sidebar {
     pub open: bool,
     /// How wide it is.
     pub width: f32,
+    /// How wide it is until a person draws it wider or narrower.
+    usual: f32,
     /// What is typed to narrow it down; `None` when there is no field for that.
     pub filter: Option<TextEdit>,
     /// Places everyone has.
     pub places: Vec<Place>,
     /// Drives, also those that could be mounted.
     pub volumes: Vec<Volume>,
+    /// Whether the disk of the system has the name that it has itself.
+    names_system: bool,
     /// Folders gone to lately, the last one first.
     pub recent: Vec<PathBuf>,
     /// Whether the pointer is over it: letters go to its filter then.
@@ -125,9 +131,11 @@ impl Sidebar {
         Self {
             open: session.sidebar,
             width: width.clamp(LEAST, MOST),
+            usual: WIDTH,
             filter: None,
             places: Vec::new(),
             volumes: Vec::new(),
+            names_system: false,
             recent: Vec::new(),
             is_pointed: false,
             end: 0.0,
@@ -146,6 +154,34 @@ impl Sidebar {
     /// Makes it `points` wide, or as near to that as it can be.
     pub fn set_width(&mut self, points: f32) {
         self.width = points.clamp(LEAST, MOST);
+        if self.usual != WIDTH && self.width == WIDTH {
+            // Kept as it is, this would say that nobody chose it.
+            self.width += 0.01;
+        }
+    }
+
+    /// Takes the usual width of the style of macOS, or of the others, where a person never chose
+    /// one.
+    pub fn wear_mac(&mut self, is_mac: bool) {
+        let usual = if is_mac { MAC_WIDTH } else { WIDTH };
+        if self.is_usual() {
+            self.width = usual;
+        } else if self.width.total_cmp(&usual).is_eq() {
+            // Chosen in the other style. Kept as it is, this would say that nobody chose it.
+            self.width += 0.01;
+        }
+        self.usual = usual;
+    }
+
+    /// Whether nobody chose a width.
+    fn is_usual(&self) -> bool {
+        self.width.total_cmp(&self.usual).is_eq()
+    }
+
+    /// The width to keep for the next start, which is the same in every style as long as nobody
+    /// chose one.
+    pub fn width_to_keep(&self) -> f32 {
+        if self.is_usual() { WIDTH } else { self.width }
     }
 
     /// Looks for places and drives again.
@@ -231,6 +267,17 @@ impl Sidebar {
         is_new
     }
 
+    /// Calls the disk of the system by its own name from now on, or by what it is. True when that
+    /// changes what is shown.
+    pub fn name_system(&mut self, by_its_own: bool) -> bool {
+        self.names_system = by_its_own;
+        let mut is_new = false;
+        for volume in &mut self.volumes {
+            is_new |= volume.name_system(by_its_own);
+        }
+        is_new
+    }
+
     /// Takes in what was found. True when there is something new.
     pub fn poll(&mut self, engines: &Engines) -> bool {
         if engines.rooms.has_news() {
@@ -239,12 +286,15 @@ impl Sidebar {
         let Some(looking) = &self.looking else {
             return false;
         };
-        let Ok(found) = looking.try_recv() else {
+        let Ok(mut found) = looking.try_recv() else {
             return false;
         };
         self.looking = None;
         if std::mem::take(&mut self.again) {
             self.look(engines);
+        }
+        for volume in &mut found.volumes {
+            volume.name_system(self.names_system);
         }
         let at = |places: &[Place]| -> Vec<PathBuf> {
             places.iter().map(|place| place.path.clone()).collect()
@@ -290,7 +340,7 @@ pub fn places(folders: &Folders, trash: &Path) -> Vec<Place> {
         place("Home", folders.home.clone(), &icons::HOUSE),
     ];
     for (name, known, icon) in [
-        ("Desktop", Known::Desktop, &icons::APP_WINDOW),
+        ("Desktop", Known::Desktop, &icons::DESKTOP),
         ("Downloads", Known::Downloads, &icons::DOWNLOAD),
         ("Documents", Known::Documents, &icons::FILE_TEXT),
         ("Music", Known::Music, &icons::MUSIC),
@@ -324,6 +374,43 @@ mod tests {
         let found = places(&folders, &trash);
         let names: Vec<_> = found.iter().map(|place| place.name.as_str()).collect();
         assert_eq!(names, ["Computer", "Home", "Downloads", BIN]);
+    }
+
+    #[test]
+    fn a_style_has_a_usual_width_and_a_person_has_the_last_word() {
+        let mut sidebar = Sidebar::new(&Session::default());
+        sidebar.wear_mac(true);
+        assert_eq!((sidebar.width, sidebar.width_to_keep()), (168.0, WIDTH));
+        sidebar.wear_mac(false);
+        assert_eq!(sidebar.width, WIDTH);
+        // What was chosen stays in every style and through the next start, also the usual width.
+        sidebar.wear_mac(true);
+        for wide in [300.0, WIDTH] {
+            sidebar.set_width(wide);
+            let session = Session {
+                sidebar_width: sidebar.width_to_keep(),
+                ..Session::default()
+            };
+            let mut next = Sidebar::new(&session);
+            next.wear_mac(true);
+            for sidebar in [&mut sidebar, &mut next] {
+                assert!((sidebar.width - wide).abs() < 0.1);
+                sidebar.wear_mac(false);
+                sidebar.wear_mac(true);
+                assert!((sidebar.width - wide).abs() < 0.1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_width_that_is_the_usual_one_of_the_other_style_stays_chosen() {
+        let mut sidebar = Sidebar::new(&Session::default());
+        sidebar.set_width(MAC_WIDTH);
+        for is_mac in [true, false, true] {
+            sidebar.wear_mac(is_mac);
+            assert!((sidebar.width - MAC_WIDTH).abs() < 0.1);
+            assert!((sidebar.width_to_keep() - MAC_WIDTH).abs() < 0.1);
+        }
     }
 
     #[test]

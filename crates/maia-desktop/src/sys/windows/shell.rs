@@ -53,6 +53,12 @@ pub(crate) fn properties(tools: &Tools, paths: &[PathBuf]) -> io::Result<()> {
         .launch()
 }
 
+/// Starts the program at `path` with the rights of an administrator, when the person agrees.
+pub(crate) fn run_as_administrator(tools: &Tools, path: &Path) -> io::Result<()> {
+    tools.reach_the_system()?;
+    desktop::run_as_administrator(path)
+}
+
 pub(crate) fn open_address(tools: &Tools, address: &str) -> io::Result<()> {
     tools.reach_the_system()?;
     desktop::open_address(address)

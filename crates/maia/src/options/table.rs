@@ -6,10 +6,12 @@ use maia_config::settings::{
     WindowGround,
 };
 use maia_desktop::join;
+use maia_ui::Style;
 use maia_ui::icons;
 use rune::Icon;
 
 use crate::manner;
+use crate::size;
 
 /// A part of Options.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,8 +149,10 @@ pub enum Own {
 enum Here {
     Always,
     Never,
-    /// Where [`manner::is_had`] says so.
-    OwnLook,
+    /// Where the manner of Windows can be had.
+    Windows,
+    /// Where that of macOS can.
+    Mac,
 }
 
 /// One option.
@@ -184,17 +188,23 @@ impl Opt {
         ALL.iter().take(at).rev().find(|opt| opt.under.is_none())
     }
 
+    /// The settings that Maia came with, in the style that `now` has: the manner of macOS has some
+    /// of its own that begin otherwise. What turns that manner on and off begins with it off.
+    fn usual(&self, now: &Settings) -> Settings {
+        let mut usual = Settings::default();
+        usual.mac_style = now.mac_style && self.here != Here::Mac;
+        usual
+    }
+
     /// Whether it is as Maia came.
     pub fn is_usual(&self, now: &Settings) -> bool {
-        let usual = Settings::default();
+        let usual = self.usual(now);
         match &self.deed {
             Deed::Switch(get, _) => get(now) == get(&usual),
             Deed::Choice(_, get, _) => get(now) == get(&usual),
             Deed::Number(it) => ((it.get)(now) - (it.get)(&usual)).abs() < it.step / 2.0,
             Deed::Text(_, get, _) => get(now) == get(&usual),
-            Deed::Own(Own::Theme) => {
-                maia_theme::by_id(&now.theme).id == maia_theme::by_id(&usual.theme).id
-            }
+            Deed::Own(Own::Theme) => manner::is_usual(now),
             Deed::Own(Own::Startup) => now.startup == usual.startup,
             Deed::Own(Own::NewTab) => now.new_tab == usual.new_tab,
             Deed::Own(Own::Editor) => now.editor == usual.editor,
@@ -204,13 +214,13 @@ impl Opt {
 
     /// Puts it back to how it came.
     pub fn put_back(&self, now: &mut Settings) {
-        let usual = Settings::default();
+        let usual = self.usual(now);
         match &self.deed {
             Deed::Switch(get, set) => set(now, get(&usual)),
             Deed::Choice(_, get, set) => set(now, get(&usual)),
             Deed::Number(it) => (it.set)(now, (it.get)(&usual)),
             Deed::Text(_, get, set) => set(now, get(&usual).to_owned()),
-            Deed::Own(Own::Theme) => now.theme = usual.theme,
+            Deed::Own(Own::Theme) => manner::back_to_the_usual(now),
             Deed::Own(Own::Startup) => now.startup = usual.startup,
             Deed::Own(Own::NewTab) => now.new_tab = usual.new_tab,
             Deed::Own(Own::Editor) => now.editor = usual.editor,
@@ -289,9 +299,16 @@ const fn only(can: bool, opt: Opt) -> Opt {
 }
 
 /// One that is there where the system has a look for Maia to take on.
-const fn own_look(opt: Opt) -> Opt {
+const fn on_mac(opt: Opt) -> Opt {
     Opt {
-        here: Here::OwnLook,
+        here: Here::Mac,
+        ..opt
+    }
+}
+
+const fn on_windows(opt: Opt) -> Opt {
+    Opt {
+        here: Here::Windows,
         ..opt
     }
 }
@@ -365,7 +382,8 @@ pub fn listed() -> impl Iterator<Item = (usize, &'static Opt)> {
     let is_here = |opt: &Opt| match opt.here {
         Here::Always => true,
         Here::Never => false,
-        Here::OwnLook => manner::is_had(),
+        Here::Windows => manner::is_had(Style::Windows),
+        Here::Mac => manner::is_had(Style::Mac),
     };
     ALL.iter().enumerate().filter(move |(_, opt)| is_here(opt))
 }
@@ -379,10 +397,14 @@ const HIDDEN: &str = if can::DOTS_HIDE {
 /// All of them, in the order they stand.
 #[rustfmt::skip]
 pub static ALL: &[Opt] = &[
-    own_look(opt(Part::Look, "Style", "Windows style", "Shapes, colours, icons and font in the manner of Windows 11. Off, what was there before is back.", "fluent winui mica look design", Deed::Switch(|now| now.windows_style, manner::turn))),
-    own_look(below(|now| now.windows_style, opt(Part::Look, "Style", "Command bar", "New, cut, copy, paste, rename and delete below the path.", "toolbar buttons ribbon", switch!(command_bar)))),
+    on_windows(opt(Part::Look, "Style", "Windows style", "Shapes, colours, icons and font in the manner of Windows 11. Off, what was there before is back.", "fluent winui mica look design", Deed::Switch(|now| now.windows_style, manner::turn))),
+    on_windows(below(|now| now.windows_style, opt(Part::Look, "Style", "Command bar", "New, cut, copy, paste, rename and delete below the path.", "toolbar buttons ribbon", switch!(command_bar)))),
+    on_mac(opt(Part::Look, "Style", "macOS style", "Glass, shapes, colours, icons and font in the manner of macOS 26. Return renames, Command with the arrow down opens, and Command with 1 to 4 chooses the view. Off, all is as it was before.", "liquid glass apple tahoe look design", switch!(mac_style))),
+    on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Icons of macOS", "Files, folders and drives look as in the Finder.", "system finder", switch!(mac_icons)))),
+    on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Fonts of macOS", "San Francisco for words and SF Mono for code, where no other font is named.", "san francisco system typeface sf", switch!(mac_fonts)))),
+    on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Buttons as on macOS", "The signs on buttons that programs of macOS have.", "sf symbols system icons", switch!(mac_signs)))),
     opt(Part::Look, "Theme", "Colour theme", "The colours of the window.", "color scheme dark light", Deed::Own(Own::Theme)),
-    opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", switch!(follow_system_theme)),
+    opt(Part::Look, "Theme", "Follow the desktop", "Light or dark as the desktop is, with the other half of the theme.", "system scheme", Deed::Switch(manner::follows_desktop, manner::follow_desktop)),
     opt(Part::Look, "Theme", "Theme colours in code", "Previews of code take their colours from the theme.", "syntax highlight color", switch!(syntax_theme)),
     only(can::MATERIALS || can::BLUR, opt(Part::Look, "Theme", "Window background", GROUND, "mica acrylic transparency translucent blur material", Deed::Choice(
         GROUND_NAMES,
@@ -391,35 +413,35 @@ pub static ALL: &[Opt] = &[
     ))),
     only(can::MATERIALS || can::BLUR, below(|now| ground_at(now) > 0, opt(Part::Look, "Theme", "Colour over it", "How much of the theme's colour lies over what comes through.", "transparency opacity tint", number!(window_colour, [LEAST, 1.0], 0.05, share)))),
     opt(Part::Look, "Text", "Font", "A font that is installed. Empty for the one Maia comes with.", "typeface family", text!(font_family, "Built in")),
-    own_look(opt(Part::Look, "Text", "Fonts of Windows", "Segoe UI for words and Cascadia Mono for code, where no other font is named.", "segoe system typeface", switch!(system_fonts))),
-    opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow together.", "font zoom scale", number!(font_size, [9.0, 24.0], 0.5, points, true)),
+    on_windows(opt(Part::Look, "Text", "Fonts of Windows", "Segoe UI for words and Cascadia Mono for code, where no other font is named.", "segoe system typeface", switch!(system_fonts))),
+    opt(Part::Look, "Text", "Size of everything", "Text, signs and rows grow and shrink together.", "font zoom scale percent smaller larger", number!(font_size, size::ENDS, size::STEP, size::says, true)),
     opt(Part::Look, "Layout", "Spacing", "From compact to roomy.", "density", number!(spacing, [0.8, 1.6], 0.05, share)),
     opt(Part::Look, "Layout", "Button for a second panel", "Beside the menu of the panel. It splits the window, and closes the second panel again.", "split right dual pane columns two", switch!(split_button)),
     opt(Part::Look, "Layout", "Round corners", "On buttons, rows and sheets.", "", switch!(round_corners)),
     opt(Part::Look, "Layout", "Button outlines", "Buttons show their edges before they are pointed at.", "rectangular window", switch!(rect_buttons)),
-    opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", switch!(alt_rows)),
+    opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", Deed::Switch(manner::has_stripes, manner::set_stripes)),
     opt(Part::Look, "Layout", "Panels without the keyboard", "How strong they are drawn beside the one you are in.", "inactive opacity dim", number!(inactive_opacity, [0.4, 1.0], 0.05, share)),
     opt(Part::Look, "Layout", "Animations", "Things move to where they go.", "motion", switch!(animations)),
     below(|now| now.animations, opt(Part::Look, "Layout", "Smooth animations", "Menus, dialogs, panels and lists glide in place of changing at once.", "motion transition fade slide", switch!(smooth_animations))),
     opt(Part::Look, "Layout", "Tooltips", "Pointing at a button says what it does and its keys.", "help hints", switch!(tooltips)),
     opt(Part::Look, "Layout", "Short lists", "The palette and Options without the line that explains each.", "compact descriptions", switch!(compact_lists)),
     only(can::ICON_THEMES, opt(Part::Look, "Icons and paths", "Icons of the desktop", "The icon theme of the desktop in place of Maia's signs.", "system theme", switch!(system_icons))),
-    own_look(opt(Part::Look, "Icons and paths", "Icons of Windows", "Files, folders and drives look as in the Explorer.", "system explorer theme", switch!(system_icons))),
-    own_look(opt(Part::Look, "Icons and paths", "Buttons as in Windows", "The signs on buttons that programs of Windows have.", "segoe fluent system icons", switch!(system_signs))),
+    on_windows(opt(Part::Look, "Icons and paths", "Icons of Windows", "Files, folders and drives look as in the Explorer.", "system explorer theme", switch!(system_icons))),
+    on_windows(opt(Part::Look, "Icons and paths", "Buttons as in Windows", "The signs on buttons that programs of Windows have.", "segoe fluent system icons", switch!(system_signs))),
     opt(Part::Look, "Icons and paths", "Path as buttons", "Each folder of the path can be pressed.", "breadcrumbs", switch!(breadcrumbs)),
     opt(Part::Look, "Icons and paths", "Short paths", "Begins at the home folder or the drive instead of at the top.", "compact", switch!(compact_paths)),
 
     opt(Part::Files, "List", "Hidden files", HIDDEN, "show dotfiles", switch!(show_hidden)),
     opt(Part::Files, "List", "System files", "Backups (*~, *.bak), sockets and devices.", "show", switch!(show_system)),
     opt(Part::Files, "List", "File extensions", "Names with what comes after the last dot.", "show", switch!(show_ext)),
-    opt(Part::Files, "List", "Folders first", "Before the files, whatever the order.", "sort", switch!(folders_first)),
-    opt(Part::Files, "List", "Selection boxes", "A box to tick at the start of each item.", "checkbox", switch!(selection_boxes)),
+    opt(Part::Files, "List", "Folders first", "Before the files, whatever the order.", "sort", Deed::Switch(manner::has_folders_first, manner::set_folders_first)),
+    opt(Part::Files, "List", "Selection boxes", "A box to tick at the start of each item.", "checkbox", Deed::Switch(manner::has_boxes, manner::set_boxes)),
     opt(Part::Files, "List", "README of a folder", "Shown below its files.", "markdown", switch!(show_readme)),
     opt(Part::Files, "List", "Dates", "Empty says “Yesterday 09:04”. Or a pattern like %Y-%m-%d %H:%M.", "date format time", text!(date_format, "Yesterday 09:04")),
-    opt(Part::Files, "Folder sizes", "Add up folders", "What is in a folder counts as its size.", "calculate size", switch!(folder_sizes)),
-    below(|now| now.folder_sizes, opt(Part::Files, "Folder sizes", "On solid-state drives", "", "ssd", switch!(sizes_ssd))),
-    below(|now| now.folder_sizes, opt(Part::Files, "Folder sizes", "On spinning drives", "Slower, and it can be heard.", "hdd hard", switch!(sizes_hdd))),
-    below(|now| now.folder_sizes, opt(Part::Files, "Folder sizes", "On the network", "Every folder below is asked for over the line.", "", switch!(sizes_network))),
+    opt(Part::Files, "Folder sizes", "Add up folders", "What is in a folder counts as its size.", "calculate size", Deed::Switch(manner::adds_up, manner::set_adds_up)),
+    below(manner::adds_up, opt(Part::Files, "Folder sizes", "On solid-state drives", "", "ssd", switch!(sizes_ssd))),
+    below(manner::adds_up, opt(Part::Files, "Folder sizes", "On spinning drives", "Slower, and it can be heard.", "hdd hard", switch!(sizes_hdd))),
+    below(manner::adds_up, opt(Part::Files, "Folder sizes", "On the network", "Every folder below is asked for over the line.", "", switch!(sizes_network))),
     opt(Part::Files, "Small pictures", "Pictures in lists", "Small pictures of photos, films and documents in place of signs.", "thumbnails", choice!(thumbnails, [
         "Local drives" => ThumbMode::LocalDisks,
         "Everywhere" => ThumbMode::AllDrives,

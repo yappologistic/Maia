@@ -1,5 +1,6 @@
 //! Which items are chosen, and where the keyboard is among them.
 
+use std::cell::RefCell;
 use std::ops::Range;
 
 use maia_fs::marks::Marks;
@@ -21,12 +22,22 @@ pub struct Choice {
     left: Option<u32>,
     /// Whether the keys begin at the first item, as in a folder that was just opened.
     at_first: bool,
+    /// Whether the keys brought the keyboard to where it is and left the choice alone.
+    is_apart: bool,
     /// How often the person chose or let go of something, whatever is chosen by now. It never
     /// goes back: with a number that was there before, something could be chosen again that the
     /// person let go of, and the next command would be about it.
     acts: u64,
     /// The sum of them.
     pub(super) added: Last,
+    /// The chosen ones in the order they are listed, for as long as [`Self::held`] runs.
+    held: RefCell<Option<Vec<u32>>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often the chosen items were looked for and put in order.
+    static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How far a key moves.
@@ -53,6 +64,12 @@ pub enum Reach {
 }
 
 impl Choice {
+    /// How often the chosen items were looked for and put in order so far.
+    #[cfg(test)]
+    pub fn looks() -> usize {
+        LOOKS.get()
+    }
+
     /// Whether `id` has to be marked as the one the keyboard is at. What is chosen alone says it
     /// by itself.
     pub fn shows_cursor(&self, view: &View, id: u32) -> bool {
@@ -60,6 +77,18 @@ impl Choice {
             Some(at) => at == id && !(self.marks.len() == 1 && self.marks.has(id)),
             None => self.first(view) == Some(id),
         }
+    }
+
+    /// Whether the keyboard went to `id` without choosing anything, so that what is chosen does not
+    /// say where it is.
+    pub fn is_apart_at(&self, id: u32) -> bool {
+        self.is_apart && self.cursor == Some(id)
+    }
+
+    /// The keyboard is at `id`, one of those that are chosen.
+    pub fn is_now_at(&mut self, id: u32) {
+        self.cursor = Some(id);
+        self.is_apart = false;
     }
 
     /// The keyboard begins at the first item when `on`. That one is not chosen: only what opens
@@ -134,7 +163,7 @@ impl Choice {
         self.acts += 1;
         self.marks.clear();
         self.marks.add(id);
-        self.cursor = Some(id);
+        self.is_now_at(id);
         self.anchor = Some(id);
     }
 
@@ -143,7 +172,7 @@ impl Choice {
         self.acts += 1;
         let on = !self.marks.has(id);
         self.marks.set(id, on);
-        self.cursor = Some(id);
+        self.is_now_at(id);
         self.anchor = Some(id);
     }
 
@@ -159,7 +188,7 @@ impl Choice {
         }
         self.add(view, from.min(to)..from.max(to) + 1);
         self.anchor = view.items.get(from).copied();
-        self.cursor = Some(id);
+        self.is_now_at(id);
     }
 
     /// Chooses the items at `places` too.
@@ -202,6 +231,7 @@ impl Choice {
                 self.acts += u64::from(self.marks.is_empty());
                 self.cursor = Some(id);
                 self.anchor = Some(id);
+                self.is_apart = true;
             }
         }
         true
@@ -235,6 +265,22 @@ impl Choice {
         self.left = self.left.filter(|id| view.has(*id));
     }
 
+    /// What `look` says, which asks for the chosen items again and again: they are put in order once
+    /// for all of it. Nothing can be chosen or let go of meanwhile, and nothing is kept after it.
+    pub fn held<T>(&self, view: &View, look: impl FnOnce() -> T) -> T {
+        /// Forgets them, however `look` ends.
+        struct Held<'a>(&'a Choice);
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                self.0.held.take();
+            }
+        }
+        let chosen = self.targets(view);
+        let _held = Held(self);
+        self.held.replace(Some(chosen));
+        look()
+    }
+
     /// The items something is done to, in the order they are listed: the ones chosen, or else
     /// the one the keyboard is at.
     pub fn targets(&self, view: &View) -> Vec<u32> {
@@ -245,6 +291,11 @@ impl Choice {
     pub fn first_targets(&self, view: &View, most: usize) -> (Vec<u32>, usize) {
         /// Finding the place of one takes as long as going past so many.
         const FEW: usize = 16;
+        if let Some(held) = self.held.borrow().as_deref() {
+            return (held.iter().take(most).copied().collect(), held.len());
+        }
+        #[cfg(test)]
+        LOOKS.set(LOOKS.get() + 1);
         let count = self.marks.len();
         if count == 0 {
             let at: Vec<u32> = self.cursor.filter(|id| view.has(*id)).into_iter().collect();
@@ -324,6 +375,24 @@ mod tests {
             let first = choice.first_targets(&view, 2);
             assert_eq!(first, (vec![count - 1, count - 2], count as usize));
         }
+    }
+
+    #[test]
+    fn what_is_held_is_the_same_and_is_forgotten() {
+        let view = view(&["a", "b", "c", "d"]);
+        let mut choice = Choice::default();
+        for id in [3, 0, 2] {
+            choice.marks.add(id);
+        }
+        let asked = |choice: &Choice| {
+            let few = [0, 1, 2, 9].map(|most| choice.first_targets(&view, most));
+            (few, choice.targets(&view))
+        };
+        let (plain, before) = (asked(&choice), LOOKS.get());
+        assert_eq!(choice.held(&view, || asked(&choice)), plain);
+        assert_eq!(LOOKS.get(), before + 1, "once for all of it");
+        choice.only(1);
+        assert_eq!(choice.targets(&view), [1], "nothing old is left");
     }
 
     #[test]

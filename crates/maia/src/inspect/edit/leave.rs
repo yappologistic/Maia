@@ -59,7 +59,7 @@ impl Question {
 }
 
 impl Dialog for Question {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let (title, about) = self.words();
         let (no, yes) = match self.asks {
@@ -103,13 +103,14 @@ impl Dialog for Question {
             .about(about)
             .width(440.0)
             .alert()
+            .stamp(crate::welcome::stamp(app, cx))
             .foot(foot)
             .el(|app: &mut App, _: &mut Tx| app.go_back_to_edit())
     }
 }
 
 impl Dialog for Quit {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let title = match self.names.as_slice() {
             [one] => format!("“{one}” has changes not saved"),
@@ -120,6 +121,7 @@ impl Dialog for Quit {
             .about("They are lost if you quit without saving.")
             .width(440.0)
             .alert()
+            .stamp(crate::welcome::stamp(app, cx))
             .foot([
                 Button::new(look, "quit/back", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())

@@ -38,6 +38,9 @@ const MANY: usize = 200;
 /// The foot of `panel`.
 pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let look = &app.look;
+    if look.is_mac() {
+        return super::mac::foot(app, panel, wide);
+    }
     let c = &look.colors;
     let tab = panel.tab();
     let is_chosen = !tab.choice.marks.is_empty();
@@ -100,6 +103,39 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .children(room)
         .children(views)
         .children(jobs)
+}
+
+/// What the foot says in the style of macOS, which puts it in other places.
+pub(super) struct Said {
+    /// What is in the folder, or of what is chosen in it.
+    pub words: String,
+    /// The room that is left.
+    pub free: Option<String>,
+    /// The keys of a command that has several.
+    pub waiting: Option<El>,
+    /// Something is read.
+    pub busy: Option<El>,
+}
+
+/// What the foot of `panel` says.
+pub(super) fn said_of(app: &App, panel: &Panel) -> Said {
+    let (look, tab) = (&app.look, panel.tab());
+    let words = if tab.choice.marks.is_empty() {
+        listed(app, tab)
+    } else {
+        chosen(app, tab)
+    };
+    let room = app.room_at(&tab.path).filter(|_| tab.is_real());
+    Said {
+        words: words.replace(BETWEEN, ", "),
+        free: room.map(|[_, free]| app.sized(free)),
+        waiting: (panel.id == app.panels.active())
+            .then(|| waiting(app))
+            .flatten(),
+        busy: tab
+            .is_busy()
+            .then(|| spinner(look, 12.0, look.colors.quiet)),
+    }
 }
 
 /// What is between two things that are said in one line.
@@ -219,8 +255,8 @@ fn taken<'a>(
     let add = |sum: u64, path: &PathBuf| Some(sum + knowledge.total_by_now(path)?.size);
     let folders = folders.and_then(|mut all| all.try_fold(0, add));
     match folders {
-        Some(folders) => (files + folders > 0).then(|| say::size(files + folders)),
-        None => (files > 0).then(|| format!("{} in files", say::size(files))),
+        Some(folders) => (files + folders > 0).then(|| app.sized(files + folders)),
+        None => (files > 0).then(|| format!("{} in files", app.sized(files))),
     }
 }
 

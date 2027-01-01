@@ -117,6 +117,48 @@ pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<
     )
 }
 
+/// What can be started with the rights of an administrator.
+const RAISED: [&str; 5] = ["exe", "com", "bat", "cmd", "msc"];
+
+/// What in the path of a script Windows does not start as it is written. It does that with
+/// `cmd.exe /C "PATH"`, which puts the value of a variable in for `%`, and takes the quotes off when
+/// it finds one of the others: a folder called `a & b` would then run `b`.
+const TAKEN_APART: [char; 7] = ['&', '|', '<', '>', '^', '@', '%'];
+
+/// It takes them off as well when there is no space at all, and then these end a name.
+const ENDS: [char; 5] = ['(', ')', ',', ';', '='];
+
+/// The first sign in the path of a script for which it would not be this script that runs.
+fn misread(path: &Path) -> Option<char> {
+    let words = path.to_string_lossy();
+    let is_quoted = words.contains(' ');
+    let is_wrong = |sign: &char| TAKEN_APART.contains(sign) || !is_quoted && ENDS.contains(sign);
+    words.chars().find(is_wrong)
+}
+
+/// Starts the program or script at `path` with the rights of an administrator. Windows asks the
+/// person first, on a screen that no program can press a button on, and says whose program it is.
+/// Maia itself gets no such rights.
+pub fn run_as_administrator(path: &Path) -> io::Result<()> {
+    let path = whole(path)?;
+    let ending = path.extension().unwrap_or_default().to_ascii_lowercase();
+    if !RAISED.iter().any(|known| ending == *known) || !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "It is no program",
+        ));
+    }
+    let is_script = ending == "bat" || ending == "cmd";
+    if let Some(sign) = misread(&path).filter(|_| is_script) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Windows cannot do that for a script with {sign} in its path"),
+        ));
+    }
+    let folder = path.parent().map(Path::to_owned);
+    execute(Some("runas"), path.as_os_str(), None, folder.as_deref())
+}
+
 /// Shows the list of Windows with the programs that can open the file, to open it once.
 pub fn choose_program(path: &Path) -> io::Result<()> {
     let path = text(whole(path)?.as_os_str())?;
@@ -262,6 +304,58 @@ mod tests {
             "https:\n",
         ] {
             assert!(open_address(address).is_err(), "{address}");
+        }
+    }
+
+    /// None of these may come to a question of Windows: a test would wait for it for ever.
+    #[test]
+    fn only_programs_that_are_there_get_more_rights() {
+        let at = std::env::temp_dir().join(format!("maia-raised-{}", std::process::id()));
+        std::fs::create_dir_all(at.join("folder.exe")).unwrap();
+        for name in ["letter.txt", "page.html", "tool", "code.ps1"] {
+            std::fs::write(at.join(name), "").unwrap();
+        }
+        let scripts = ["a & b.cmd", "50%.bat", "a^b.cmd", "a @.BAT"];
+        for name in scripts {
+            std::fs::write(at.join(name), "").unwrap();
+        }
+        std::fs::write(at.join("tool.exe"), "").unwrap();
+        for name in [
+            "letter.txt",
+            "page.html",
+            "tool",
+            "code.ps1",
+            "folder.exe",
+            "gone.exe",
+        ]
+        .into_iter()
+        .chain(scripts)
+        {
+            let why = run_as_administrator(&at.join(name)).unwrap_err();
+            assert_eq!(why.kind(), io::ErrorKind::InvalidInput, "{name}");
+        }
+        std::fs::remove_dir_all(at).unwrap();
+    }
+
+    /// As tried on a real Windows with a script of each name, which ran or did not.
+    #[test]
+    fn a_script_runs_only_where_its_path_is_read_as_it_is_written() {
+        for (path, sign) in [
+            (r"C:\a\b.cmd", None),
+            (r"C:\Program Files (x86)\a, b; c=d!.cmd", None),
+            (r"C:\my files\setup(1).cmd", None),
+            (r"C:\a\#$'+-._`{}[]~!ä.cmd", None),
+            (r"C:\a\setup(1).cmd", Some('(')),
+            (r"C:\a,b\c.cmd", Some(',')),
+            (r"C:\a;b\c.cmd", Some(';')),
+            (r"C:\a=b\c.cmd", Some('=')),
+            (r"C:\a & calc\b.cmd", Some('&')),
+            (r"C:\a&calc\b.cmd", Some('&')),
+            (r"C:\a b\%TEMP%.cmd", Some('%')),
+            (r"C:\a b\c^.cmd", Some('^')),
+            (r"C:\a b\@.cmd", Some('@')),
+        ] {
+            assert_eq!(misread(Path::new(path)), sign, "{path}");
         }
     }
 

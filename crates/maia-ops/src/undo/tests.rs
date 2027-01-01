@@ -1,6 +1,7 @@
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use maia_base::meant::Meant;
 use maia_base::{Wake, the_bin, time};
@@ -406,6 +407,29 @@ fn both_lists_outlast_a_restart() {
     assert_eq!(f.read("over/c.txt"), "old c");
     assert!(f.undo(&mut stack).is_ok() && f.undo(&mut stack).is_ok());
     assert!(f.path("a.txt").exists() && !f.path("made.txt").exists());
+}
+
+/// What a change threw away went there before it was written down. Undo looks for nothing later.
+#[test]
+fn a_change_made_at_the_very_end_of_a_second_is_as_late_after_a_restart() {
+    let f = Fixture::new("second");
+    let change = Change {
+        label: "Copy c.txt".into(),
+        kind: Kind::Created(vec![f.write("c.txt", "c")]),
+        left: Made::new(),
+    };
+    let second = time::from_seconds(time::now());
+    for nanos in [0, 500_000_000, 999_000_000, 999_500_000, 999_999_999] {
+        let at = second + Duration::from_nanos(nanos);
+        let undo = [Entry::new(change.clone(), at)].into();
+        let written = encode(&undo, &VecDeque::new(), &[], usize::MAX);
+        fs::write(f.root().parent().unwrap().join("undo.json"), written).unwrap();
+        let mut stack = Stack::default();
+        kept(&f, &mut stack);
+        let read = stack.undo().unwrap().at;
+        assert!(read >= at, "{nanos}: {read:?} is before {at:?}");
+        assert_eq!(time::seconds(read), time::seconds(at));
+    }
 }
 
 #[test]

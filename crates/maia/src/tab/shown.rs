@@ -56,7 +56,7 @@ impl Tab {
             },
             show_hidden: rules.show_hidden,
             show_system: rules.show_system,
-            folders_first: rules.folders_first,
+            folders: rules.folders,
             pinned: Arc::clone(&rules.pinned),
             recent: Arc::clone(&rules.recent),
             only: self.limited.clone(),
@@ -246,13 +246,13 @@ impl Tab {
         }
     }
 
-    /// Shows `column`, or no longer.
-    pub fn toggle_column(&mut self, column: Column) {
+    /// Shows `column`, `width` points wide, or no longer.
+    pub fn toggle_column(&mut self, column: Column, width: f32) {
         let columns = &mut self.settings.columns;
         if let Some(at) = columns.iter().position(|(known, _)| *known == column) {
             columns.remove(at);
         } else {
-            columns.push((column, column.starting_width()));
+            columns.push((column, width));
         }
     }
 }

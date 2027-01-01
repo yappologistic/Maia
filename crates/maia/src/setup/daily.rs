@@ -67,8 +67,14 @@ impl App {
         }
     }
 
-    /// Looks when it is time to, and tells of a newer version. Whether something was said.
+    /// Looks when it is time to, and tells of a newer version. Whether there is something to draw,
+    /// also how far an update is that the person asked for.
     pub(crate) fn poll_daily(&mut self, tx: &mut Tx) -> bool {
+        let is_further = self.setup.has_come_further();
+        is_further | self.look_when_due(tx)
+    }
+
+    fn look_when_due(&mut self, tx: &mut Tx) -> bool {
         if !self.setup.daily.on {
             return false;
         }

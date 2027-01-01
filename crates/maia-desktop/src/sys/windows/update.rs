@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shell::open_address;
 use crate::program::Program;
-use crate::sys::downloads::{Download, SUMS, wanted};
+use crate::sys::downloads::{Download, SUMS, hex, wanted};
 pub(crate) use crate::sys::downloads::{Files, Listed};
 use crate::update::fetch::Fetch;
 use crate::update::{FINISH, Release, State, Went};
@@ -244,12 +244,6 @@ fn check(mut file: File, wanted: &str) -> Result<File, String> {
         return Err("The download doesn't match the release's checksum".into());
     }
     Ok(file)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let digit = |half: u8| char::from_digit(half.into(), 16).unwrap_or_default();
-    let digits = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
-    digits.map(digit).collect()
 }
 
 /// Whether `program` starts, and is of the version `number`.

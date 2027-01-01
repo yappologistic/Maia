@@ -6,7 +6,9 @@ use rune::{Color, El, Icon, Pixels, ScrollSpec, Tx};
 
 use crate::icons;
 use crate::look::Look;
-use crate::show::{found, hairline, keys_at_end, line};
+use crate::mac;
+use crate::shape::Style;
+use crate::show::{column_of, found, hairline, keys_at_end, keys_in_columns, line};
 use crate::style;
 
 /// What stands before a line of a menu.
@@ -171,6 +173,7 @@ pub struct Menu<'a> {
     items: &'a [Item],
     marked: Option<usize>,
     open: Option<usize>,
+    left: bool,
     width: f32,
     top: Option<El>,
     icons: Option<Icons<'a>>,
@@ -182,27 +185,66 @@ type Icons<'a> = &'a dyn Fn(&str) -> Option<Pixels>;
 /// What is told of a line of a menu, by its place.
 type Told<S> = Rc<dyn Fn(&mut S, usize, &mut Tx)>;
 
-/// The height of a line, and the room at the edge of a menu.
-const LINE: f32 = 28.0;
 const SIGN: f32 = 15.0;
-const EDGE: f32 = 4.0;
-/// The height of a name of what follows, and of a line that parts.
-const HEAD: f32 = 24.0;
-const RULE: f32 = 9.0;
+
+/// The measures of a menu.
+struct Sizes {
+    /// The height of a line.
+    line: f32,
+    /// The room at the edge.
+    edge: f32,
+    /// How thick the line around it is, which takes room too.
+    around: f32,
+    /// The height of a name of what follows.
+    head: f32,
+    /// The height of a line that parts.
+    rule: f32,
+}
+
+const USUAL: Sizes = Sizes {
+    line: 28.0,
+    edge: 4.0,
+    around: 1.0,
+    head: 24.0,
+    rule: 9.0,
+};
+const OF_MAC: Sizes = Sizes {
+    line: mac::REGULAR,
+    edge: 5.0,
+    around: 0.0,
+    head: 24.0,
+    rule: 11.0,
+};
+
+impl Sizes {
+    fn of(look: &Look) -> &'static Self {
+        if look.is_mac() { &OF_MAC } else { &USUAL }
+    }
+}
+
+/// Before the lines of a menu of macOS: up to the column of the checks, how wide that is, and up to
+/// what stands first where no line has a check.
+const CHECKS: f32 = 5.0;
+const CHECK: f32 = 12.0;
+const FIRST: f32 = 11.0;
 
 impl<'a> Menu<'a> {
     /// How far a menu that opens beside a line of another stands above that line, so that its
     /// first line is level with it.
-    pub const RISE: f32 = EDGE + 1.0;
+    pub fn rise(look: &Look) -> f32 {
+        let sizes = Sizes::of(look);
+        sizes.edge + sizes.around
+    }
 
     /// How high a menu with `items` and nothing above them is where there is room for it.
-    pub fn height(items: &[Item]) -> f32 {
+    pub fn height(look: &Look, items: &[Item]) -> f32 {
+        let sizes = Sizes::of(look);
         let high = |item: &Item| match item {
-            Item::Rule => RULE,
-            Item::Head(_) => HEAD,
-            Item::Act(_) => LINE,
+            Item::Rule => sizes.rule,
+            Item::Head(_) => sizes.head,
+            Item::Act(_) => sizes.line,
         };
-        items.iter().map(high).sum::<f32>() + Self::RISE * 2.0
+        items.iter().map(high).sum::<f32>() + Self::rise(look) * 2.0
     }
 
     /// A menu with `items`. `key` is its own in the window.
@@ -214,6 +256,7 @@ impl<'a> Menu<'a> {
             items,
             marked: None,
             open: None,
+            left: false,
             width: 268.0,
             top: None,
             icons: None,
@@ -238,6 +281,13 @@ impl<'a> Menu<'a> {
     #[must_use]
     pub fn open(mut self, at: Option<usize>) -> Self {
         self.open = at;
+        self
+    }
+
+    /// Whether the keyboard or the pointer has gone on to the menu that is open beside it.
+    #[must_use]
+    pub fn left(mut self, left: bool) -> Self {
+        self.left = left;
         self
     }
 
@@ -270,6 +320,21 @@ impl<'a> Menu<'a> {
     /// The element, without a place yet. `point` hears which line the pointer comes to, `choose`
     /// which is chosen and `pin` which is put at the top or taken from there.
     pub fn el<S: 'static>(
+        self,
+        point: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        pin: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let look = self.look.on_glass();
+        Menu {
+            look: &look,
+            ..self
+        }
+        .drawn(point, choose, pin)
+    }
+
+    /// The same, when its look is that of what it stands on.
+    fn drawn<S: 'static>(
         mut self,
         point: impl Fn(&mut S, usize, &mut Tx) + 'static,
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
@@ -288,11 +353,17 @@ impl<'a> Menu<'a> {
             };
             let row = self.line(entry, place, signs, &pin);
             if entry.off {
-                return self.beside_edge(row.opacity(0.42));
+                let share = if look.is_mac() { 0.3 } else { 0.42 };
+                return self.beside_edge(row.opacity(share));
             }
             let (point, choose) = (Rc::clone(&point), Rc::clone(&choose));
+            let pressed = if look.is_mac() {
+                look.colors.selected
+            } else {
+                look.colors.press
+            };
             let row = row
-                .press_fill(look.colors.press)
+                .press_fill(pressed)
                 .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
                     if over {
                         point(state, place, tx);
@@ -318,19 +389,23 @@ impl<'a> Menu<'a> {
         let menu = rune::col()
             .key(self.key)
             .w(self.width)
-            .py(EDGE)
-            .px(if look.is_windows() { 0.0 } else { EDGE })
+            .py(Sizes::of(look).edge)
+            .px(if look.is_windows() {
+                0.0
+            } else {
+                Sizes::of(look).edge
+            })
             .raise()
             .children(top)
             .child(list);
-        look.float(menu, style::MENU)
+        look.floats(menu, style::MENU)
     }
 
     /// `row` with the room beside it that the menu has itself, except in the manner of Windows,
     /// where the lines that part go from edge to edge.
     fn beside_edge(&self, row: El) -> El {
         if self.look.is_windows() {
-            rune::col().w_full().px(EDGE).child(row)
+            rune::col().w_full().px(USUAL.edge).child(row)
         } else {
             row
         }
@@ -338,11 +413,16 @@ impl<'a> Menu<'a> {
 
     fn rule(&self) -> El {
         let line = hairline(self.look);
-        let around = (RULE - 1.0) / 2.0;
-        let beside = if self.look.is_windows() { 0.0 } else { 8.0 };
+        let high = Sizes::of(self.look).rule;
+        let around = (high - 1.0) / 2.0;
+        let beside = match self.look.style {
+            Style::Own => 8.0,
+            Style::Windows => 0.0,
+            Style::Mac => FIRST,
+        };
         rune::el()
             .w_full()
-            .h(RULE)
+            .h(high)
             .px(beside)
             .py(around)
             .child(line)
@@ -352,16 +432,90 @@ impl<'a> Menu<'a> {
     /// goes from edge to edge, as the others do.
     pub fn top_rule(look: &Look) -> El {
         if look.is_windows() {
-            rune::rule(look.hair(), look.colors.line).mx(-EDGE)
+            rune::rule(look.hair(), look.colors.line).mx(-USUAL.edge)
         } else {
             rune::el().h(look.hair()).fill(look.colors.line)
         }
     }
 
     fn head(&self, name: &str) -> El {
-        let name = line(name.to_owned(), style::SMALL, self.look.colors.quiet);
-        let row = rune::row().w_full().h(HEAD).px(8.0);
+        let (font, beside) = if self.look.is_mac() {
+            (style::HEAD, self.first())
+        } else {
+            (style::SMALL, 8.0)
+        };
+        let name = line(name.to_owned(), font, self.look.colors.quiet);
+        let high = Sizes::of(self.look).head;
+        let row = rune::row().w_full().h(high).pl(beside).pr(8.0);
+        // It is nearer to the lines it is for.
+        let row = if self.look.is_mac() { row.pt(4.0) } else { row };
         self.beside_edge(row.items_center().child(name))
+    }
+
+    /// Whether a line of it has a check, for which macOS has a column of its own.
+    fn has_checks(&self) -> bool {
+        let mut entries = self.items.iter().filter_map(Item::entry);
+        entries.any(|entry| entry.on.is_some())
+    }
+
+    /// From the edge of a line of macOS to what stands first in it, besides a check.
+    fn first(&self) -> f32 {
+        if self.has_checks() {
+            CHECKS + CHECK + 2.0
+        } else {
+            FIRST
+        }
+    }
+
+    /// The line of `entry` in the manner of macOS, without what it does. The one that is marked has
+    /// the ground of what is selected, and a quiet one while the menu beside it is used.
+    fn mac_line<S: 'static>(&self, entry: &Entry, place: usize, pin: &Told<S>) -> El {
+        let look = self.look;
+        let c = &look.colors;
+        let is_open = self.open == Some(place);
+        let is_left = is_open && self.left;
+        let is_loud = (self.marked == Some(place) || is_open) && !is_left;
+        let there = look.in_row(is_loud);
+        let mut inks = c.inks(is_loud);
+        if !is_loud {
+            inks.off = c.quiet;
+        }
+        let check = self.has_checks().then(|| {
+            let check = (entry.on == Some(true)).then(|| mac::chosen(inks.name));
+            rune::row().size(CHECK, CHECK).children(check)
+        });
+        let sign = entry.sign.is_some().then(|| {
+            let ink = |own| if is_loud { inks.name } else { own };
+            let sign = self.sign_of(entry.sign.as_ref(), ink(c.ink));
+            rune::row().size(SIGN, SIGN).center().child(sign)
+        });
+        let pinned = entry.pinned.filter(|is| self.marked == Some(place) || *is);
+        let menu = Menu {
+            look: &there,
+            key: self.key.clone(),
+            label: String::new(),
+            top: None,
+            ..*self
+        };
+        let row = rune::row()
+            .w_full()
+            .h(mac::REGULAR)
+            .pl(if check.is_some() { CHECKS } else { FIRST })
+            .pr(9.0)
+            .items_center()
+            .radius(look.within(mac::ROW, 0.0))
+            .children(check.map(|check| check.mr(2.0)))
+            .children(sign.map(|sign| sign.mr(8.0)))
+            .child(found(&entry.label, &entry.found, look.label(), inks).grow(1.0))
+            .children(pinned.map(|is| menu.pin(place, is, Rc::clone(pin))))
+            .children(menu.ends(entry).map(|end| end.ml(10.0)));
+        if is_loud {
+            row.fill(c.selected)
+        } else if is_left {
+            row.fill(c.press)
+        } else {
+            row
+        }
     }
 
     /// The line of `entry`, without what it does.
@@ -373,15 +527,23 @@ impl<'a> Menu<'a> {
         }
         let is_marked = self.marked == Some(place);
         let is_open = self.open == Some(place);
-        let mut row = rune::row()
+        let is_mac = self.look.is_mac();
+        let row = if is_mac {
+            self.mac_line(entry, place, pin)
+        } else {
+            rune::row()
+                .w_full()
+                .h(USUAL.line)
+                .pl(8.0)
+                .pr(if entry.more { 5.0 } else { 8.0 })
+                .gap(9.0)
+                .items_center()
+                .radius(self.look.corner(style::CONTROL))
+                .children(signs.then(|| self.sign(entry)))
+                .child(found(&entry.label, &entry.found, style::TEXT, inks).grow(1.0))
+        };
+        let mut row = row
             .key(Self::line_key(&self.key, place))
-            .w_full()
-            .h(LINE)
-            .pl(8.0)
-            .pr(if entry.more { 5.0 } else { 8.0 })
-            .gap(9.0)
-            .items_center()
-            .radius(self.look.corner(style::CONTROL))
             .role("menuitem")
             .label(if entry.note.is_empty() {
                 entry.label.clone()
@@ -390,11 +552,16 @@ impl<'a> Menu<'a> {
             })
             .disabled(entry.off)
             .focusable(true)
-            .no_focus_ring()
-            .children(signs.then(|| self.sign(entry)))
-            .child(found(&entry.label, &entry.found, style::TEXT, inks).grow(1.0));
+            .no_focus_ring();
         if let Some(on) = entry.on {
             row = row.role("menuitemcheckbox").checked(on);
+        }
+        if is_mac {
+            return if entry.more {
+                row.expanded(is_open)
+            } else {
+                row
+            };
         }
         // Before what is at the edge, which stays where it is as the pointer passes.
         // That those at the top are pinned is plain, and in the manner of Windows not said.
@@ -416,10 +583,24 @@ impl<'a> Menu<'a> {
         let c = &self.look.colors;
         let note = (!entry.note.is_empty())
             .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
-        let keys = (!entry.keys.is_empty()).then(|| keys_at_end(self.look, &entry.keys));
+        let keys = (!entry.keys.is_empty()).then(|| {
+            if self.look.is_mac() {
+                let entries = self.items.iter().filter_map(Item::entry);
+                let column = column_of(entries.map(|entry| entry.keys.as_slice()));
+                keys_in_columns(self.look, &entry.keys, column)
+            } else {
+                keys_at_end(self.look, &entry.keys, None)
+            }
+        });
         let more = entry.more.then(|| {
-            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(c.quiet);
-            rune::row().size(18.0, 18.0).center().child(sign)
+            if self.look.is_mac() {
+                return mac::more(c.ink).mr(3.5);
+            }
+            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0);
+            rune::row()
+                .size(18.0, 18.0)
+                .center()
+                .child(sign.color(c.quiet))
         });
         [note, keys, more].into_iter().flatten()
     }
@@ -430,18 +611,23 @@ impl<'a> Menu<'a> {
         match (&entry.sign, entry.on) {
             (Some(Sign::Dot(own)), Some(true)) => rune::icon(&icons::CHECK, SIGN).color(*own),
             (_, Some(true)) => rune::icon(&icons::CHECK, SIGN).color(c.accent_text),
-            (Some(Sign::Dot(color)), _) => rune::row()
+            (sign, _) => self.sign_of(sign.as_ref(), if entry.danger { c.danger } else { c.quiet }),
+        }
+    }
+
+    /// The `sign` before a line, in `ink` where it has no colours of its own.
+    fn sign_of(&self, sign: Option<&Sign>, ink: Color) -> El {
+        match sign {
+            Some(Sign::Dot(color)) => rune::row()
                 .size(SIGN, SIGN)
                 .center()
                 .child(crate::show::dot(*color, 9.0)),
-            (Some(Sign::Icon(icon)), _) => {
-                rune::icon(*icon, SIGN).color(if entry.danger { c.danger } else { c.quiet })
-            }
-            (Some(Sign::Named(name)), _) => match self.icons.and_then(|icons| icons(name)) {
+            Some(Sign::Icon(icon)) => rune::icon(*icon, SIGN).color(ink),
+            Some(Sign::Named(name)) => match self.icons.and_then(|icons| icons(name)) {
                 Some(pixels) => rune::el().size(SIGN, SIGN).pixels(&pixels),
-                None => rune::icon(&icons::APP_WINDOW, SIGN).color(c.quiet),
+                None => rune::icon(&icons::APP_WINDOW, SIGN).color(self.look.colors.quiet),
             },
-            (None, _) => rune::el().size(SIGN, SIGN),
+            None => rune::el().size(SIGN, SIGN),
         }
     }
 

@@ -254,6 +254,12 @@ impl Types {
         self.names.contains_key(&*name.to_lowercase())
     }
 
+    /// Whether there are words for what a file of this name is, past its extension.
+    pub fn has_words(&self, name: &str) -> bool {
+        let kind = self.rule(name).and_then(|rule| self.about(rule.kind));
+        kind.is_some_and(|kind| !self.description_of(kind).is_empty())
+    }
+
     /// A type in full: "Folder", the description of the database, "XYZ File" for an extension
     /// nobody knows, "File" without one. The first time for a type reads its description.
     pub fn label(&self, name: &str, shape: Shape) -> Cow<'_, str> {

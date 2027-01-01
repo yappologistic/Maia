@@ -43,7 +43,13 @@ impl App {
         let Some(id) = on else {
             return self.under_bar();
         };
-        tx.scroll_into_view_in(list::key(tab), list::item_key(tab, id));
+        let panel = self.panels.now();
+        let (laid, under) = (
+            list::lay(tab, &self.look, panel.room),
+            panel.under(&self.look),
+        );
+        let keys = [list::key(tab), list::item_key(tab, id)];
+        list::glance::bring(tx, keys, (tab, &laid), id, (panel.room[1], under));
         Hook::Item(list::item_key(tab, id))
     }
 
@@ -51,7 +57,11 @@ impl App {
     /// a page has only that.
     pub(crate) fn under_bar(&self) -> Hook {
         let panel = self.panels.now();
-        let has_view = !panel.tab().hides_list() && panel.room[0] >= TINY;
+        let has_view = if self.look.is_mac() {
+            panel.shows_views.get()
+        } else {
+            !panel.tab().hides_list() && panel.room[0] >= TINY
+        };
         let button = if has_view { "view" } else { "more" };
         Hook::Under(format!("{}/{button}", panel.id))
     }

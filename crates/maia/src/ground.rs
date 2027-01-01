@@ -28,6 +28,11 @@ pub struct Ground {
     through: bool,
     /// Whether the window has the keyboard.
     front: bool,
+    /// Whether a picture shows it behind another, whatever the window it is drawn in says.
+    #[cfg(any(test, feature = "pictures"))]
+    pub posed_behind: bool,
+    /// Whether the system rounds the window as one with a toolbar.
+    round: bool,
 }
 
 impl Default for Ground {
@@ -38,6 +43,9 @@ impl Default for Ground {
             there: Cell::new(false),
             through: false,
             front: true,
+            #[cfg(any(test, feature = "pictures"))]
+            posed_behind: false,
+            round: false,
         }
     }
 }
@@ -63,6 +71,11 @@ impl Ground {
         self.through.then_some((behind, settings.window_colour))
     }
 
+    /// Whether the window has the keyboard.
+    pub fn is_in_front(&self) -> bool {
+        self.front
+    }
+
     /// Whether a material was chosen and there is none.
     pub fn is_refused(&self) -> bool {
         self.asked.is_active() && !self.through
@@ -80,6 +93,10 @@ impl App {
     /// is told what the system has granted.
     pub fn ground(&self, there: WindowBackdrop, wake: &Wake) -> Color {
         let c = &self.look.colors;
+        if self.look.is_mac() {
+            // The lists reach below the sidebar, which floats over them.
+            return c.sheet;
+        }
         if self.ground.there.replace(there.is_active()) != there.is_active() {
             wake.wake();
         }
@@ -90,7 +107,12 @@ impl App {
 
     /// The window has the keyboard, or lost it.
     pub fn in_front(&mut self, front: bool) {
-        self.ground.front = front;
+        #[cfg(any(test, feature = "pictures"))]
+        let front = front && !self.ground.posed_behind;
+        let is_new = std::mem::replace(&mut self.ground.front, front) != front;
+        if is_new && self.look.is_mac() {
+            self.look = Rc::new(self.dressed(self.theme()));
+        }
     }
 
     /// The ink of the name of what the window shows, and of the system's own buttons. In the manner
@@ -104,8 +126,19 @@ impl App {
         }
     }
 
+    /// Has the window the corners that belong to the style it is in. There is no window in a picture
+    /// or a test.
+    fn round_window(&mut self) {
+        let round = self.look.is_mac();
+        let is_known = round == self.ground.round || self.requests.window.get().is_none();
+        if !is_known && maia_desktop::window::round(round) {
+            self.ground.round = round;
+        }
+    }
+
     /// Asks for what is set, and takes in what the system has made of it.
     pub(crate) fn poll_ground(&mut self, tx: &mut Tx) -> bool {
+        self.round_window();
         let wanted = material(self.settings.window_ground);
         if wanted != self.ground.asked {
             self.ground.asked = wanted;

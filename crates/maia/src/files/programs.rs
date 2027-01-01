@@ -201,7 +201,7 @@ impl Finds for Programs {
                 usual,
                 ..
             }) => {
-                let mark = usual.then(|| badge(&look.in_row(marked), "Usual", inks.more));
+                let mark = usual.then(|| badge(&look.at_found_row(marked), "Usual", inks.more));
                 let words = found(name, &Typed::new(typed).places(name), style::TEXT, inks);
                 let icon = match app.program_icon(icon) {
                     Some(pixels) => rune::el().size(16.0, 16.0).pixels(&pixels).a11y_hidden(),

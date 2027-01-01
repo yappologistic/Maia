@@ -10,8 +10,9 @@ use std::time::SystemTime;
 
 use maia_base::files::free_name;
 use maia_base::names::shown;
+use maia_base::time::{self, Room};
 use maia_base::words::THE_BIN;
-use maia_base::{paths, say, time};
+use maia_base::{paths, say};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
@@ -288,7 +289,7 @@ impl Taken {
 /// How large it is, and from when.
 fn facts(app: &App, side: Side) -> String {
     let date = side.changed();
-    let date = date.map(|at| time::date(at, &app.settings.date_format));
+    let date = date.map(|at| app.dated(at, Room::Wide));
     let size = (!side.folder).then(|| say::size(side.size));
     let facts: Vec<String> = size.into_iter().chain(date).collect();
     facts.join(" · ")
@@ -317,7 +318,11 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
         ))
         .a11y_hidden();
     // Who answers this often no longer reads it, so what cannot be taken back looks different.
-    let ink = if is_final { c.danger } else { c.quiet };
+    let ink = if is_final {
+        c.danger
+    } else {
+        look.quiet_on(look.answer_ground())
+    };
     // Return takes the first, which loses nothing.
     let row = if first {
         rune::row().autofocus()
@@ -343,7 +348,7 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
                 .child(line(label, style::LABEL, c.ink))
                 .child(words(what, style::META, ink)),
         );
-    look.outlined(look.answers(row, Some(c.field)))
+    look.outlined(look.answers(row, Some(look.answer_ground())))
         .on_press(move |app: &mut App, tx: &mut Tx| {
             // The next question comes where this one was, under the second press of a double click.
             let is_read = app
@@ -518,12 +523,11 @@ impl Taken {
                     .shrink()
                     .min_w(0.0),
             );
-        look.answers(row, None)
-            .on_press(|app: &mut App, _: &mut Tx| {
-                if let Some(it) = app.dialog_as::<Self>() {
-                    it.all = !it.all;
-                }
-            })
+        look.ticked(row).on_press(|app: &mut App, _: &mut Tx| {
+            if let Some(it) = app.dialog_as::<Self>() {
+                it.all = !it.all;
+            }
+        })
     }
 }
 

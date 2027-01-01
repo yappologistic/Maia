@@ -8,8 +8,11 @@
 //! What a person does never waits for any of it. Rune takes what is leaving out of the way of the
 //! pointer and the keyboard when it is told to go, and only draws it a little longer. The times
 //! are those that Windows gives: 83 ms to fade, 167 ms to open, 250 ms for what crosses the window.
+//!
+//! In the manner of macOS a menu is there at once and fades when it goes, and what moves does so as if
+//! a spring drew it, which never goes too far.
 
-use rune::{Anim, Beat, Curve, Easing, El, LoopSpec, Sequence, Transition};
+use rune::{Anim, Beat, Curve, Easing, El, LoopSpec, Sequence, Spring, Transition};
 
 use crate::look::Look;
 
@@ -22,6 +25,19 @@ const CLOSES: f32 = 0.1;
 /// Seconds for something that stays and has another place now.
 const MOVES: f32 = 0.25;
 
+/// Seconds that a menu of macOS fades for, which was measured as the three below were: it is pale at
+/// once and gone slowly.
+const FADES_AWAY: f32 = 0.21;
+const PALER: Easing = Easing::cubic(0.33, 0.67, 0.67, 1.0);
+/// The spring that a dialog comes with: it is a little too large for a moment. Then how long it takes
+/// to be solid, and to go.
+const POPS: Spring = Spring::new(0.27, 0.48);
+const SOLID: f32 = 0.12;
+const SHUTS: f32 = 0.26;
+/// The periods of the springs for a knob and for large parts of the window.
+const KNOB: f32 = 0.25;
+const PARTS: f32 = 0.35;
+
 /// Something comes: fast at first, and slowly into its place.
 const ARRIVES: Easing = Easing::cubic(0.0, 0.0, 0.0, 1.0);
 /// Something goes to another place: it sets out at once, and slowly comes to rest.
@@ -31,6 +47,8 @@ const GOES: Easing = Easing::cubic(0.55, 0.55, 0.0, 1.0);
 const DROP: f32 = 10.0;
 /// The size a dialog begins with, as a share of its own.
 const SMALL: f32 = 0.96;
+/// The same in the manner of macOS.
+const SMALLER: f32 = 0.9;
 /// How strong what a folder shows is at once. It can be read from the first frame on.
 const SEEN: f32 = 0.5;
 /// Points that it comes from.
@@ -68,21 +86,13 @@ impl Whence {
     }
 }
 
-fn opening() -> Curve {
-    Curve::tween(OPENS, ARRIVES)
-}
-
-fn closing() -> Curve {
-    Curve::tween(CLOSES, Easing::LINEAR)
+/// A spring that comes to rest without going too far.
+fn spring(period: f32) -> Curve {
+    Curve::from(Spring::new(period, 0.0))
 }
 
 fn fading() -> Curve {
     Curve::tween(FADES, Easing::LINEAR)
-}
-
-/// Large parts of the window go together, so all of them have the same.
-fn moving() -> Curve {
-    Curve::tween(MOVES, GOES)
 }
 
 /// The same place in two lists of steps, for one to follow the other: Rune plays a list again when
@@ -118,6 +128,31 @@ const FROM_ABOVE: [&[Beat]; 2] = comes_from!(0.0, -STEP);
 const FROM_BELOW: [&[Beat]; 2] = comes_from!(0.0, STEP);
 
 impl Look {
+    fn opening(&self) -> Curve {
+        if self.is_mac() {
+            spring(KNOB)
+        } else {
+            Curve::tween(OPENS, ARRIVES)
+        }
+    }
+
+    fn closing(&self) -> Curve {
+        if self.is_mac() {
+            Curve::tween(FADES_AWAY, PALER)
+        } else {
+            Curve::tween(CLOSES, Easing::LINEAR)
+        }
+    }
+
+    /// Large parts of the window go together, so all of them have the same.
+    fn moving(&self) -> Curve {
+        if self.is_mac() {
+            spring(PARTS)
+        } else {
+            Curve::tween(MOVES, GOES)
+        }
+    }
+
     /// The window, in which all changes at once but for what is given to the others here.
     pub fn window(&self, el: El) -> El {
         let ground = if self.smooth {
@@ -126,7 +161,7 @@ impl Look {
             Anim::INSTANT
         };
         el.instant_changes()
-            .motion(rune::Spring::NONE)
+            .motion(Spring::NONE)
             .hover_motion_within(ground, ground)
     }
 
@@ -135,13 +170,16 @@ impl Look {
         if !self.smooth {
             return el;
         }
+        if self.is_mac() {
+            return self.goes(el).frame_motion(Anim::INSTANT);
+        }
         let [x, y] = from.points(DROP);
         let comes = Transition::offset(x, y).combined(Transition::opacity());
         el.animated_changes()
             .frame_motion(Anim::INSTANT)
             .transition(Transition::asymmetric(comes, Transition::opacity()))
-            .transition_motion(opening(), closing())
-            .transition_opacity_motion(fading(), closing())
+            .transition_motion(self.opening(), self.closing())
+            .transition_opacity_motion(fading(), self.closing())
     }
 
     /// `el`, which holds what closes with it: it fades when it goes, and comes at once.
@@ -151,7 +189,7 @@ impl Look {
         }
         el.animated_changes()
             .transition(Transition::opacity())
-            .transition_motion(Anim::INSTANT, closing())
+            .transition_motion(Anim::INSTANT, self.closing())
     }
 
     /// `el`, what lies over the window behind a dialog.
@@ -161,7 +199,7 @@ impl Look {
         }
         el.animated_changes()
             .transition(Transition::opacity())
-            .transition_motion(fading(), closing())
+            .transition_motion(fading(), self.closing())
     }
 
     /// `el`, a dialog, which grows a little as it comes.
@@ -169,12 +207,22 @@ impl Look {
         if !self.smooth {
             return el;
         }
+        if self.is_mac() {
+            let whole = Transition::scale(SMALLER).combined(Transition::opacity());
+            let shuts = Curve::tween(SHUTS, Easing::LINEAR);
+            return el
+                .animated_changes()
+                .frame_motion(Anim::INSTANT)
+                .transition(whole)
+                .transition_motion(Curve::from(POPS), shuts)
+                .transition_opacity_motion(Curve::tween(SOLID, Easing::LINEAR), shuts);
+        }
         let comes = Transition::scale(SMALL).combined(Transition::opacity());
         el.animated_changes()
             .frame_motion(Anim::INSTANT)
             .transition(Transition::asymmetric(comes, Transition::opacity()))
-            .transition_motion(opening(), closing())
-            .transition_opacity_motion(fading(), closing())
+            .transition_motion(self.opening(), self.closing())
+            .transition_opacity_motion(fading(), self.closing())
     }
 
     /// `el`, whose own place is another one now and then: it goes there. What is in it lies as it
@@ -185,7 +233,7 @@ impl Look {
         }
         // One more of them is there at once, in the place that the others make for it.
         el.animated_changes()
-            .frame_motion(moving())
+            .frame_motion(self.moving())
             .transition(Transition::none())
     }
 
@@ -198,7 +246,7 @@ impl Look {
         let [x, y] = from.points(far);
         self.moves(el)
             .transition(Transition::offset(x, y).fade_last(0.01))
-            .transition_motion(moving(), moving())
+            .transition_motion(self.moving(), self.moving())
     }
 
     /// `el`, the mark at the one that is chosen among the parts of `whole`: from the one that was
@@ -213,7 +261,7 @@ impl Look {
             .transition(Transition::none())
             .matched(format!("mark/{whole}"))
             .matched_in_place()
-            .matched_motion(opening())
+            .matched_motion(self.opening())
     }
 
     /// `el`, a small part of something that is pressed, which goes from one side of it to the
@@ -225,7 +273,7 @@ impl Look {
         // Among lines that come and go what is in one stands still without `animate_layout`.
         el.animated_changes()
             .animate_layout()
-            .frame_motion(opening())
+            .frame_motion(self.opening())
             .transition(Transition::none())
     }
 
@@ -237,7 +285,7 @@ impl Look {
         }
         self.moves(self.arrives(el, Some((from, 0))))
             .transition(Transition::opacity())
-            .transition_motion(Anim::INSTANT, closing())
+            .transition_motion(Anim::INSTANT, self.closing())
     }
 
     /// `el`, which came into sight for the `times`th time, `from` there. It begins anew when

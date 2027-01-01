@@ -83,6 +83,8 @@ pub struct Shown<'a> {
     pub folder: Option<&'a Path>,
     /// The inside of an archive is shown.
     pub in_archive: bool,
+    /// The list has files of the folders below too, so that two of them can have one name.
+    pub has_below: bool,
     /// What is selected, in the order of the list.
     pub selected: &'a [Item],
     /// The item under the cursor. In a dialog for folders it is no choice: it rests on the
@@ -97,6 +99,19 @@ impl Shown<'_> {
         } else {
             self.selected
         }
+    }
+
+    /// Which `folder` a file is in, in words, or `None` where nothing else can be meant. One below
+    /// the folder shown is named by the way there from that one, its name included: `in`, `in/in`
+    /// and `in/a/in` are three.
+    fn place_of(&self, folder: &Path) -> Option<String> {
+        let here = self.folder?;
+        if here == folder && !self.has_below {
+            return None;
+        }
+        let from = here.parent().filter(|_| folder.starts_with(here));
+        let way = from.and_then(|from| folder.strip_prefix(from).ok());
+        Some(maia_base::names::shown(way.unwrap_or(folder)))
     }
 
     fn selected_folders(&self) -> impl Iterator<Item = PathBuf> {
@@ -407,12 +422,10 @@ impl Picker {
         }
         let answer = self.answer([&path]);
         if is_there(&path) {
-            let mut message = format!("“{}” is already there", words(&path));
-            if shown.folder.is_some_and(|shown| shown != folder) {
-                message = format!("{message}, in “{}”", words(&folder));
-            }
+            let place = shown.place_of(&folder);
+            let place = place.map_or_else(String::new, |place| format!(", in “{place}”"));
             Step::AskReplace {
-                message,
+                message: format!("“{}” is already there{place}", words(&path)),
                 answer,
                 folder,
             }

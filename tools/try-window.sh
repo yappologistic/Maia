@@ -31,9 +31,10 @@ shot() {
 }
 
 # Presses the keys that are written as Windows has them for SendKeys ($1) and as AppleScript has them
-# ($2).
+# ($2). On a Mac another program can come forward at any time, and would get them.
 press() {
   if [ $system = macos ]; then
+    in_front || fail "it cannot be brought to the front"
     osascript -e "tell application \"System Events\" to $2"
   else
     KEYS=$1 powershell -NoProfile -Command '
@@ -85,6 +86,23 @@ opens() {
     $shell.SendKeys("%")
     $shell.AppActivate([int]$env:WINDOW)' > /dev/null
   sleep 3
+  # When a program ends, macOS brings another one forward, which may be after this one has begun. Then
+  # the keys would go to the Finder.
+  [ $system = windows ] || in_front || fail "it cannot be brought to the front"
+}
+
+# Brings Maia to the front as a click on it does, and says so when it was not there.
+in_front() {
+  for _ in 1 2 3 4 5; do
+    is=$(osascript -e "tell application \"System Events\" to get frontmost of \
+      (first process whose unix id is $running)") || is=unknown
+    [ "$is" != true ] || return 0
+    echo "another program is in front of it: $is"
+    osascript -e "tell application \"System Events\" to set frontmost of \
+      (first process whose unix id is $running) to true" || true
+    sleep 1
+  done
+  return 1
 }
 
 closes() {

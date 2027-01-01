@@ -43,9 +43,20 @@ A scene is a state of the window, in `crates/maia/src/scenes.rs`. A change that 
 its scenes, and somebody looks at them: dark and light, narrow and wide, with long names. Pictures show
 invented files only. Set `HOME` to a folder made for it.
 
+The parts that windows are made of are on one page, in every style and state. It is built much faster
+than Maia:
+
+```sh
+cargo run -p maia-ui --example parts --features tooling -- --scene mac-light --snap parts.png --size 1180x860 --scale 2
+```
+
+Its other scenes are in `crates/maia-ui/examples/parts.rs`.
+
 `MAIA_MANNER` draws any scene in the style of Windows, on every system: `light` or `dark`, then `strong` for
-the high contrast of the desktop or six digits for its accent, as in `MAIA_MANNER="dark ffb900"`. Maia's own
-letters and icons stand in for those of Windows.
+the high contrast of the desktop, `flat` for no transparency, `behind` for a window behind another one, `70%`
+for the size of everything or six digits for its accent, as in `MAIA_MANNER="dark 150% ffb900"`. With `mac`
+in it, as in `MAIA_MANNER="mac dark"`, it is the style of macOS. Maia's own letters and icons stand in for
+those of Windows and macOS, so only a picture from a real one shows how wide the words are there.
 
 ## Measuring
 

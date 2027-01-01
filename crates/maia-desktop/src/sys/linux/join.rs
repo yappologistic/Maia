@@ -16,6 +16,8 @@ use crate::single::{Door, socket_path};
 
 /// What the option for opening folders changes, for the person.
 pub const FOLDERS: &str = "Also those that other programs want shown.";
+/// The same in a few words.
+pub const FOLDERS_SHORT: &str = "Also when another program or the desktop opens one";
 
 /// Puts Maia in its place on the desktop and takes it away again. All of it reads and writes
 /// files and may ask the bus, so it is for a worker; what comes back is words for the person.

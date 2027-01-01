@@ -108,7 +108,7 @@ impl<'a> Finder<'a> {
         let look = self.look;
         let field = rune::row()
             .w_full()
-            .h(52.0)
+            .h(if look.is_mac() { 56.0 } else { 52.0 })
             .pl(18.0)
             .pr(12.0)
             .items_center()
@@ -135,7 +135,7 @@ impl<'a> Finder<'a> {
                 Bound::Most(points) => list.max_h(points),
                 Bound::Always(points) => list.h(points),
             }
-            .child(hairline(look))
+            .child(parting(look))
             .children(self.body)
         });
         let foot = (!self.foot.is_empty()).then(|| {
@@ -146,7 +146,7 @@ impl<'a> Finder<'a> {
                 .gap(14.0)
                 .items_center()
                 .children(self.foot);
-            rune::col().w_full().child(hairline(look)).child(parts)
+            rune::col().w_full().child(parting(look)).child(parts)
         });
         let panel = rune::col()
             .key(self.key.clone())
@@ -160,6 +160,15 @@ impl<'a> Finder<'a> {
             .children(body.map(El::instant_changes))
             .children(foot.map(El::instant_changes));
         stand(look, &self.key, panel)
+    }
+}
+
+/// The line between two parts of it, which ends before the edges in Spotlight.
+fn parting(look: &Look) -> El {
+    if look.is_mac() {
+        rune::col().w_full().px(12.0).child(hairline(look))
+    } else {
+        hairline(look)
     }
 }
 

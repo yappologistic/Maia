@@ -18,8 +18,20 @@ pub fn reader(archives: Archives, known: Known) -> ReadArchive {
     Arc::new(move |path| read(&archives, path, |totals| known.told(totals)))
 }
 
-/// What is in the folder `path` of an archive; `None` when no file on the way there is one.
+/// What is in the folder `path` of an archive; `None` when no file on the way there is one. An archive
+/// that a job is writing anew is waited for.
 fn read(
+    archives: &Archives,
+    path: &Path,
+    tell: impl Fn(Vec<(PathBuf, Total)>),
+) -> Option<InArchive> {
+    archives.look(path, || match read_now(archives, path, &tell) {
+        sure @ Some(Ok(_) | Err(Trouble::Locked(..))) => Ok(sure),
+        unsure => Err(unsure),
+    })
+}
+
+fn read_now(
     archives: &Archives,
     path: &Path,
     tell: impl Fn(Vec<(PathBuf, Total)>),
@@ -100,8 +112,14 @@ fn batch(listing: &Listing, below: &Path) -> Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use maia_base::Wake;
     use maia_base::tool::Tools;
     use maia_fs::listing::Listing as Items;
+    use maia_ops::archive::{Change, can_change};
+    use maia_ops::undo::Stack;
+    use maia_ops::{Engine, Task, Trash};
 
     /// A tar with `notes/a.txt` and `top.txt`, written by hand.
     fn tar() -> Vec<u8> {
@@ -160,5 +178,67 @@ mod tests {
             assert_eq!(found.err(), Some(Trouble::Gone), "{below}");
         }
         assert!(read(&archives, &dir.path().join("none"), |_| {}).is_none());
+    }
+
+    /// Ends the other thread, also when this one ends early: it would look for ever.
+    struct Ends<'a>(&'a AtomicBool);
+
+    impl Drop for Ends<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// A tab looks into an archive at any time, also while it is written anew or that is taken back.
+    #[test]
+    fn an_archive_is_there_all_the_time_while_it_is_changed() {
+        let dir = maia_testkit::TempFolder::new();
+        let archive = dir.path().join("old.tar");
+        std::fs::write(&archive, tar()).unwrap();
+        let tools = Tools::system();
+        if can_change(&archive, &tools).is_err() {
+            return;
+        }
+        let trash = Trash::at(&dir.path().join("trash"), &[]);
+        let engine = Engine::new(trash, tools, Wake::none());
+        let does = |task: Task| {
+            let outcome = engine.start(task, false).wait();
+            assert!(outcome.problems.is_empty(), "{:?}", outcome.problems);
+            outcome.record.unwrap()
+        };
+        let mut stack = Stack::default();
+        let is_over = AtomicBool::new(false);
+        let (archives, archive) = (engine.archives(), &archive);
+        std::thread::scope(|scope| {
+            let ends = Ends(&is_over);
+            let looks = scope.spawn(|| {
+                let mut looks = 0;
+                while !is_over.load(Ordering::Relaxed) {
+                    let found = read(archives, archive, |_| {});
+                    let found = found.map(|it| it.map(|(_, batch)| names(archive, batch).len()));
+                    if found != Some(Ok(2)) {
+                        return Err(found);
+                    }
+                    looks += 1;
+                }
+                Ok(looks)
+            });
+            for round in 0..20 {
+                let (from, to) = (round % 2, (round + 1) % 2);
+                let name = |n: i32| ["top.txt", "next.txt"][n as usize];
+                let change = Change::Rename(vec![(name(from).into(), name(to).into())]);
+                let archive = archive.clone();
+                stack.record(does(Task::ChangeArchive { archive, change }));
+                if round % 2 == 0 {
+                    let undo = stack.undo().unwrap();
+                    stack.record(does(Task::Undo(undo)));
+                    let redo = stack.redo().unwrap();
+                    stack.record(does(Task::Undo(redo)));
+                }
+            }
+            drop(ends);
+            let looks = looks.join().unwrap().expect("it is there and can be read");
+            assert!(looks > 0);
+        });
     }
 }

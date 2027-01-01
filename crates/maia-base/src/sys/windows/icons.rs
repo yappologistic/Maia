@@ -37,10 +37,11 @@ use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, I
 use windows::core::{HSTRING, Interface};
 
 use super::apartment::Apartment;
-use super::pictures::{Bitmap, Picture, aside};
+use super::pictures::{Bitmap, Picture};
 use super::{known, places, wide};
 use crate::dots;
 use crate::paths::Known;
+use crate::sys::aside::aside;
 use crate::work::Cancel;
 
 /// Threads that may ask at once. What hangs takes one for good with every try, and is tried three

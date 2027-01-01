@@ -130,6 +130,10 @@ of the fonts and icons.
     https://crates.io/crates/rune-wayland
   rune-webp 0.1.0                          MIT
     https://crates.io/crates/rune-webp
+  rune-wgsl 0.0.1                          MIT
+    https://crates.io/crates/rune-wgsl
+  rune-wgsl-gpu 0.0.1                      MIT
+    https://crates.io/crates/rune-wgsl-gpu
   rune-win-com 0.0.1                       MIT
     https://crates.io/crates/rune-win-com
   rune-win32 0.1.0                         MIT
@@ -1418,7 +1422,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Used by: procwatch 0.1.0, rune 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-gpu 0.0.1, rune-headless 0.0.1, rune-highlights 0.0.1, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-kit 0.0.1, rune-kit-core 0.0.1, rune-layout 0.0.1, rune-markdown 0.1.0, rune-motion 0.1.0, rune-objc 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-webp 0.1.0, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0
+Used by: procwatch 0.1.0, rune 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-gpu 0.0.1, rune-headless 0.0.1, rune-highlights 0.0.1, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-kit 0.0.1, rune-kit-core 0.0.1, rune-layout 0.0.1, rune-markdown 0.1.0, rune-motion 0.1.0, rune-objc 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-webp 0.1.0, rune-wgsl 0.0.1, rune-wgsl-gpu 0.0.1, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0
 
 MIT License
 
@@ -1443,7 +1447,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Used by: procwatch 0.1.0, rune 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-gpu 0.0.1, rune-headless 0.0.1, rune-highlights 0.0.1, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-kit 0.0.1, rune-kit-core 0.0.1, rune-layout 0.0.1, rune-markdown 0.1.0, rune-motion 0.1.0, rune-objc 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-webp 0.1.0, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0
+Used by: procwatch 0.1.0, rune 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-gpu 0.0.1, rune-headless 0.0.1, rune-highlights 0.0.1, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-kit 0.0.1, rune-kit-core 0.0.1, rune-layout 0.0.1, rune-markdown 0.1.0, rune-motion 0.1.0, rune-objc 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-webp 0.1.0, rune-wgsl 0.0.1, rune-wgsl-gpu 0.0.1, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0
 
 # Third-Party Notices
 

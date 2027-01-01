@@ -4,10 +4,10 @@ use std::borrow::Cow;
 
 use maia_config::Command;
 use maia_ui::{
-    Dialog as Sheet, IconButton, Look, OnCard, RAIL, Segments, Select, Slider, TextField, empty,
-    found, icons, key_caps, line, rail, style, switch, words,
+    Dialog as Sheet, IconButton, Look, OnCard, RAIL, Segments, Select, Slider, Style, TextField,
+    empty, found, icons, key_caps, line, rail, style, switch, words,
 };
-use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx};
+use rune::{Cx, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 
 use super::table::{ALL, Deed, Number, Opt, Own, Part};
 use super::{FIND, LIST, Line, Options, PAUSE, own, signs};
@@ -24,8 +24,11 @@ const NARROW: f32 = 640.0;
 const STACKED: f32 = 460.0;
 /// The height of the keys of a command.
 const KEYS: f32 = 36.0;
-/// The height of a heading, with the room over it.
+/// The height of a heading, with the room over it. On macOS its card is further from the one above.
 const HEAD: f32 = 40.0;
+const MAC_HEAD: f32 = 56.0;
+/// The least height of a row on a card of macOS.
+const MAC_ROW: f32 = 37.0;
 /// The height of a card, between two of them, and the signs on them, as they are seen.
 const CARD: f32 = 68.0;
 const APART: f32 = 4.0;
@@ -62,6 +65,9 @@ pub fn control_of(at: usize) -> String {
 pub fn view(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
     if app.look.is_windows() {
         return page(it, app, cx);
+    }
+    if app.look.is_mac() {
+        return super::mac::view(it, app, cx);
     }
     let look = &app.look;
     let (wide, _) = cx.window_size();
@@ -155,26 +161,31 @@ fn page(it: &Options, app: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// The field that finds an option.
-fn find(it: &Options, look: &Look) -> El {
-    TextField::new(look, FIND, &it.find, "Search options")
+pub(super) fn find(it: &Options, look: &Look) -> El {
+    let field = TextField::new(look, FIND, &it.find, "Search options")
         .icon(&icons::SEARCH)
-        .first()
-        .el(
-            |app: &mut App| app.field_in(|it: &mut Options| &mut it.find),
-            |app: &mut App, tx: &mut Tx| {
-                app.in_dialog(|it: &mut Options, _| {
-                    it.look();
-                    News::Some
-                });
-                tx.scroll_to_instant(LIST, 0.0, 0.0);
-            },
-            |_: &mut App, _: &mut Tx| {},
-        )
+        .first();
+    let field = if look.is_mac() {
+        field.hint("Search").on_window()
+    } else {
+        field
+    };
+    field.el(
+        |app: &mut App| app.field_in(|it: &mut Options| &mut it.find),
+        |app: &mut App, tx: &mut Tx| {
+            app.in_dialog(|it: &mut Options, _| {
+                it.look();
+                News::Some
+            });
+            tx.scroll_to_instant(LIST, 0.0, 0.0);
+        },
+        |_: &mut App, _: &mut Tx| {},
+    )
 }
 
 /// The parts of Options in a rail that is `wide` points wide, with their names where they are to be
 /// `named`.
-fn side(it: &Options, look: &Look, named: bool, wide: f32) -> El {
+pub(super) fn side(it: &Options, look: &Look, named: bool, wide: f32) -> El {
     let parts = Part::ALL.into_iter().map(|part| {
         maia_ui::Part {
             key: format!("options/part/{}", part.name()),
@@ -199,7 +210,7 @@ fn side(it: &Options, look: &Look, named: bool, wide: f32) -> El {
 }
 
 /// What is listed, `room` points wide and at least `beside` from the edges.
-fn list(it: &Options, app: &App, room: f32, beside: f32) -> El {
+pub(super) fn list(it: &Options, app: &App, room: f32, beside: f32) -> El {
     let look = &app.look;
     let list = rune::col()
         .key(LIST)
@@ -208,8 +219,12 @@ fn list(it: &Options, app: &App, room: f32, beside: f32) -> El {
         .min_w(0.0)
         .shrink()
         .px(beside)
-        .pt(4.0)
-        .pb(if look.is_windows() { 24.0 } else { 12.0 })
+        .pt(if look.is_mac() { 0.0 } else { 4.0 })
+        .pb(match look.style {
+            Style::Own => 12.0,
+            Style::Windows => 24.0,
+            Style::Mac => 20.0,
+        })
         .scroll(ScrollSpec::default())
         .scroll_margin(12.0);
     if it.lines.is_empty() {
@@ -263,8 +278,8 @@ fn lines(it: &Options, app: &App, room: f32) -> Vec<El> {
             .virtual_row_heights(|app: &App, at| {
                 let it = app.dialog_ref::<Options>()?;
                 Some(match it.lines.get(at)? {
-                    Line::Head(_) => HEAD,
-                    _ => KEYS,
+                    Line::Head(_) => head_high(&app.look, at),
+                    _ => keys_high(&app.look),
                 })
             });
         return vec![rows];
@@ -273,18 +288,32 @@ fn lines(it: &Options, app: &App, room: f32) -> Vec<El> {
     lines.map(|at| one(it, app, at, room)).collect()
 }
 
+/// The height of the heading that is the line `nth`.
+fn head_high(look: &Look, nth: usize) -> f32 {
+    match (look.is_mac(), nth) {
+        (true, 0) => MAC_HEAD - 14.0,
+        (true, _) => MAC_HEAD,
+        (false, _) => HEAD,
+    }
+}
+
+/// The height of a command and its keys.
+fn keys_high(look: &Look) -> f32 {
+    if look.is_mac() { MAC_ROW } else { KEYS }
+}
+
 /// The line at `nth`.
 fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
     let Some(&line_) = it.lines.get(nth) else {
         return rune::el();
     };
+    let look = &app.look;
     let above = nth.checked_sub(1).and_then(|nth| it.lines.get(nth));
     let below = it.lines.get(nth + 1);
     let place = OnCard {
-        first: above.is_none_or(|above| parts(it, *above, line_)),
-        last: below.is_none_or(|below| parts(it, line_, *below)),
+        first: above.is_none_or(|above| parts(it, look, *above, line_)),
+        last: below.is_none_or(|below| parts(it, look, line_, *below)),
     };
-    let look = &app.look;
     let c = &look.colors;
     let on = it.marked() == Some(line_);
     let row = match line_ {
@@ -292,9 +321,13 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
             return rune::row()
                 .key(key_of(line_))
                 .w_full()
-                .h(HEAD)
-                .px(if look.is_windows() { 1.0 } else { 12.0 })
-                .pb(6.0)
+                .h(head_high(look, nth))
+                .px(match look.style {
+                    Style::Own => 12.0,
+                    Style::Windows => 1.0,
+                    Style::Mac => 10.0,
+                })
+                .pb(if look.is_mac() { 10.0 } else { 6.0 })
                 .items_end()
                 .child(line(name, style::SECTION, c.ink).role("heading"));
         }
@@ -312,6 +345,8 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
         .w_full()
         .px(if is_card && room >= STACKED {
             look.seen(16.0)
+        } else if look.is_mac() {
+            10.0
         } else {
             12.0
         })
@@ -323,8 +358,9 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
     } else {
         row
     };
-    // On that ground the switches and fields of the row would be lost with the strongest contrast.
-    match (on, c.strong) {
+    // On that ground the switches and fields of the row would be lost with the strongest contrast,
+    // and on that of macOS always.
+    match (on, c.strong || look.is_mac()) {
         (true, true) => row.border(2.0, c.cursor),
         (true, false) => row.fill(c.selected),
         _ => row,
@@ -332,8 +368,12 @@ fn one(it: &Options, app: &App, nth: usize, room: f32) -> El {
 }
 
 /// Whether a card ends between the lines `above` and `below` of `it`. Every option has one of its
-/// own, with those on it that depend on it, and keys below each other are one.
-fn parts(it: &Options, above: Line, below: Line) -> bool {
+/// own, with those on it that depend on it, and keys below each other are one. On macOS all options
+/// under a heading are on one card.
+fn parts(it: &Options, look: &Look, above: Line, below: Line) -> bool {
+    if look.is_mac() {
+        return matches!(above, Line::Head(_)) || matches!(below, Line::Head(_));
+    }
     match (above, below) {
         (Line::Head(_), _) | (_, Line::Head(_)) | (Line::One(_), Line::Keys(_)) => true,
         (Line::Keys(_), Line::Keys(_)) => false,
@@ -358,7 +398,7 @@ fn keys(it: &Options, app: &App, command: Command) -> El {
         key_caps(look, &caps)
     };
     let row = rune::row()
-        .h(KEYS)
+        .h(keys_high(look))
         .gap(12.0)
         .items_center()
         .role("button")
@@ -399,7 +439,7 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
             },
             format!("Put back: {}", opt.title),
         )
-        .size(24.0)
+        .size(if look.is_mac() { 20.0 } else { 24.0 })
         .on_press(move |app: &mut App, _: &mut Tx| {
             app.in_dialog(|it: &mut Options, app| {
                 it.put_back(app, at);
@@ -412,10 +452,19 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
     let name = found(opt.title, &places, look.label(), look.colors.inks(false));
     rune::row()
         .gap(4.0)
-        .min_h(20.0)
+        .min_h(if look.is_mac() { 16.0 } else { 20.0 })
         .items_center()
         .child(name.shrink())
         .children(reset.map(|reset| reset.my(-3.0)))
+}
+
+/// The type of what is said under a title.
+fn small(look: &Look) -> TextStyle {
+    if look.is_mac() {
+        look.caption()
+    } else {
+        style::META
+    }
 }
 
 /// What is said of the option under its title: something wrong always, the rest unless lists
@@ -434,13 +483,17 @@ fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
     } else {
         format!("{}. {about}", opt.part.name())
     };
-    let ink = if wrong { c.warn } else { c.quiet };
+    let ink = if wrong {
+        app.look.read_on(c.warn, app.look.answer_ground())
+    } else {
+        c.quiet
+    };
     let most = if app.look.is_windows() {
         LINES + 2
     } else {
         LINES
     };
-    (!about.is_empty()).then(|| words(about, style::META, ink).max_lines(most))
+    (!about.is_empty()).then(|| words(about, small(&app.look), ink).max_lines(most))
 }
 
 fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
@@ -450,12 +503,12 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
     let waits = (!live).then(|| opt.waits_for()).flatten();
     let waits = waits.map(|of| {
         let of = format!("Depends on “{}”", of.title);
-        words(of, style::META, look.colors.quiet)
+        words(of, small(look), look.colors.quiet)
     });
     let is_changed = live && !opt.is_usual(settings);
     let typed = Typed::new(&it.find.text);
     let text = rune::col()
-        .gap(1.0)
+        .gap(if look.is_mac() { 2.0 } else { 1.0 })
         .min_w(0.0)
         .shrink()
         .child(titled(&app.look, &typed, at, opt, is_changed))
@@ -505,8 +558,15 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
     let row = rune::col()
         .w_full()
         .pl(below)
-        .py(if is_card { 10.0 } else { 7.0 })
+        .pt(if is_card || look.is_mac() { 10.0 } else { 7.0 })
+        // The line to the next row is in it on macOS.
+        .pb(match (is_card, look.is_mac()) {
+            (_, true) => 11.0,
+            (true, _) => 10.0,
+            (false, _) => 7.0,
+        })
         .min_h(match (settings.compact_lists, is_card) {
+            _ if look.is_mac() => MAC_ROW,
             (true, _) => 38.0,
             (false, true) => look.seen(CARD),
             (false, false) => 44.0,
@@ -545,6 +605,7 @@ fn control(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> 
                 Segments::new(look, key, opt.title, names.iter().copied(), now).el(set)
             } else {
                 Select::new(look, key, opt.title, names.iter().copied(), Some(now))
+                    .on_card()
                     .open(it.open == Some(at))
                     .width(160.0)
                     .el(shows(at), set)
@@ -587,7 +648,11 @@ fn slider(it: &Options, app: &App, at: usize, opt: &Opt, number: &'static Number
         .items_center()
         .child(rune::row().w(48.0).justify_end().a11y_hidden().child(line(
             says.clone(),
-            style::META,
+            if look.is_mac() {
+                style::TEXT
+            } else {
+                style::META
+            },
             look.colors.quiet,
         )))
         .child(

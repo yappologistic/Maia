@@ -90,6 +90,15 @@ impl BranchMenu {
         })
     }
 
+    /// Waits for the branches that are being read and takes them in.
+    #[cfg(any(test, feature = "pictures"))]
+    pub(super) fn read_to_end(&mut self) {
+        let reading = self.reading.take();
+        if let Some(known) = reading.and_then(|reading| reading.recv().ok()) {
+            self.take(known);
+        }
+    }
+
     fn found(&self) -> Option<&Branches> {
         self.known.as_ref()?.as_ref().ok()
     }
@@ -336,13 +345,16 @@ impl App {
     }
 
     /// The key of the branch's name in the panel in front, or of what stands above it all.
-    fn branch_on_screen(&self) -> String {
+    pub(crate) fn branch_on_screen(&self) -> String {
         let id = self.panels.active();
         let has_foot = self.panels.get(id).is_some_and(foot::has_branch);
         if page_of(self, id).is_some() {
             page::branch_key(id)
         } else if has_foot {
             foot::branch_key(id)
+        } else if self.look.is_mac() {
+            // There one tab has no strip, and the menu of the toolbar is always there.
+            format!("{id}/more")
         } else {
             format!("strip/{id}")
         }

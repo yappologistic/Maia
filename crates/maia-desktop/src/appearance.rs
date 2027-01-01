@@ -16,6 +16,16 @@ pub enum Scheme {
     Dark,
 }
 
+/// How large the signs and rows of sidebars are, which macOS has a setting for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(missing_docs, reason = "they say it themselves")]
+pub enum Sidebar {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
 /// What the desktop is set to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Appearance {
@@ -27,6 +37,8 @@ pub struct Appearance {
     pub high_contrast: bool,
     /// Windows may let through what is behind them. Not before the desktop was asked.
     pub translucent: bool,
+    /// How large sidebars are drawn. Medium where the desktop has no setting for it.
+    pub sidebar: Sidebar,
 }
 
 /// Follows the desktop's settings.

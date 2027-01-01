@@ -8,13 +8,14 @@
 mod draw;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use maia_fs::look::{GroupBy, ViewSettings};
 use maia_fs::view::View;
 use rune::{ScrollPos, Tx};
 
-pub use draw::columns;
+pub use draw::{columns, lay};
 
 use crate::app::App;
 use crate::list::{self, Mode};
@@ -25,6 +26,8 @@ use crate::tab::{Moment, Reach, Rules, Step, Tab, Workshop};
 
 /// The width of a column at the usual spacing: thirty characters of a name.
 const WIDE: f32 = 236.0;
+/// The same in the style of macOS, as Finder has them at first.
+const MAC_WIDE: f32 = 245.0;
 /// Columns that are kept after they left the strip, so that going back and forth is instant. More
 /// would be read again in the time it takes to look at them.
 const SPARE: usize = 6;
@@ -198,6 +201,14 @@ impl Strip {
         }
     }
 
+    /// The same in the style of macOS: where not all columns have room the first one that is seen is
+    /// whole, since its signs would be below the sidebar.
+    fn whole_target(&self) -> f32 {
+        let (to, wide) = (self.target(), self.laid.1);
+        let own = self.way.len() as f32 * wide;
+        ((to / wide - 0.01).ceil() * wide).clamp(0.0, own)
+    }
+
     /// How far along the strip goes so that the tab's column is seen, and the one after it when
     /// there is room for both.
     fn target(&self) -> f32 {
@@ -239,7 +250,8 @@ fn keep_listed(tab: &mut Tab, id: u32) {
 impl App {
     /// The width of a column in a panel that is `room` wide.
     fn column_width(&self, room: f32) -> f32 {
-        (WIDE * self.look.room).round().min(room.max(60.0))
+        let wide = if self.look.is_mac() { MAC_WIDE } else { WIDE };
+        (wide * self.look.room).round().min(room.max(60.0))
     }
 
     /// Where the columns begin for `path`: at the home folder, a drive or a share, whichever is
@@ -426,6 +438,9 @@ impl App {
     /// Moves the strip of the tab `number` so that what matters is seen. True when something else
     /// than its place has changed.
     fn place_strip(&mut self, number: u64, tx: &mut Tx) -> bool {
+        let look = Rc::clone(&self.look);
+        let panel = self.panels.iter().find(|panel| panel.tab().id == number);
+        let seen = panel.map_or((0.0, 0.0), |panel| (panel.room[1], panel.under(&look)));
         let Some(strip) = self.views.strips.get_mut(&number) else {
             return false;
         };
@@ -434,10 +449,12 @@ impl App {
                 continue;
             };
             side.due = false;
-            tx.scroll_into_view_in(
+            let keys = [
                 column_key(number, &side.tab.path),
                 list::Keys::beside(number, &side.tab).key(leads),
-            );
+            ];
+            let laid = lay(&side.tab.view, &look);
+            list::glance::bring(tx, keys, (&side.tab, &laid), leads, seen);
         }
         strip.laid.0 = strip.way.len() + 1 + usize::from(strip.ahead.is_some());
         let (count, wide) = strip.laid;
@@ -445,9 +462,18 @@ impl App {
             return false;
         }
         strip.due = false;
-        let to = strip.target();
+        let is_whole = look.is_mac() && !strip.held;
+        let to = if is_whole {
+            strip.whole_target()
+        } else {
+            strip.target()
+        };
         let past = (to + strip.wide - count as f32 * wide).max(0.0);
-        let beyond = if strip.held { past } else { 0.0 };
+        let beyond = if strip.held || is_whole && to > 0.0 {
+            past
+        } else {
+            0.0
+        };
         strip.held = false;
         let key = strip_key(number);
         tx.scroll_to_instant(key, to, 0.0);
@@ -555,6 +581,23 @@ mod tests {
         assert_eq!(folders("/", "/usr/lib"), ["/", "/usr"]);
         assert_eq!(folders("/h/ada", "/h/ada"), [""; 0]);
         assert_eq!(folders("/", "/"), [""; 0]);
+    }
+
+    #[test]
+    fn in_the_style_of_macos_the_first_column_that_is_seen_is_whole() {
+        let to = |folders: usize, wide: f32| {
+            let strip = Strip {
+                way: vec![PathBuf::new(); folders],
+                laid: (folders + 2, 200.0),
+                wide,
+                ..Strip::default()
+            };
+            strip.whole_target()
+        };
+        assert_eq!(to(0, 500.0), 0.0, "all of it fits");
+        assert_eq!(to(3, 500.0), 600.0, "two of them are seen, and some room");
+        assert_eq!(to(3, 600.0), 400.0, "three have just the room");
+        assert_eq!(to(3, 150.0), 600.0, "the one that is worked in stays");
     }
 
     #[test]

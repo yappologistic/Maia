@@ -3,6 +3,17 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Where folders stand in a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Folders {
+    /// Before the files.
+    First,
+    /// After them.
+    Last,
+    /// Among them, by the same order.
+    Among,
+}
+
 /// What a list is ordered by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SortKey {

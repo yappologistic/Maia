@@ -107,6 +107,10 @@ fn tree(app: &mut App) {
 fn branches(app: &mut App) {
     list(app);
     app.open_branches(None);
+    // The keyboard goes to what is there in the first picture, so they are in it on any computer.
+    if let Some(menu) = app.dialog_as::<BranchMenu>() {
+        menu.read_to_end();
+    }
 }
 
 /// A branch is asked about before it goes.

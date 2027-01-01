@@ -89,6 +89,7 @@ fn item(tab: &Tab, id: u32) -> Option<Item> {
 struct Chosen {
     folder: Option<PathBuf>,
     in_archive: bool,
+    has_below: bool,
     selected: Vec<Item>,
     cursor: Option<Item>,
 }
@@ -105,6 +106,7 @@ impl Chosen {
         Self {
             folder: real.then(|| tab.path.clone()),
             in_archive: tab.archive.is_some(),
+            has_below: tab.flat || !tab.open.is_empty(),
             selected: chosen.into_iter().filter_map(item).collect(),
             cursor: tab.choice.cursor.and_then(item),
         }
@@ -114,6 +116,7 @@ impl Chosen {
         Shown {
             folder: self.folder.as_deref(),
             in_archive: self.in_archive,
+            has_below: self.has_below,
             selected: &self.selected,
             cursor: self.cursor.as_ref(),
         }
@@ -269,9 +272,17 @@ impl App {
             return false;
         };
         let chosen = Chosen::of(tab);
-        if self.picking.is_some() {
-            // The button answers from the panel in front.
+        if let Some(picking) = &self.picking {
+            let saves = picking.picker.pick().mode == Mode::Save;
+            // The button answers from the panel in front, and for what is chosen there: who does
+            // not want this file written over now may press it next.
             self.panels.focus(panel);
+            if saves
+                && !item.folder
+                && let Some(tab) = self.tab_of_mut(panel)
+            {
+                tab.choice.only(id);
+            }
         }
         self.pick_with(&chosen, tx, |picker, shown| picker.activate(&item, shown))
     }
@@ -295,6 +306,8 @@ impl App {
         let chosen = Chosen {
             folder: path.parent().map(Path::to_path_buf),
             in_archive: inside::is_packed(&path),
+            // It may be far from what that panel shows.
+            has_below: true,
             selected: Vec::new(),
             cursor: None,
         };
@@ -412,12 +425,13 @@ struct Replace {
 }
 
 impl Dialog for Replace {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let sheet = Sheet::new(look, "replace", self.message.clone())
             .about("Replacing overwrites what is in it.")
             .width(420.0)
-            .alert();
+            .alert()
+            .stamp(crate::welcome::stamp(app, cx));
         let no = Button::new(look, "replace/no", "Cancel")
             .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
             .el();

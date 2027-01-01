@@ -122,6 +122,7 @@ impl App {
             Command::OpenInEditor => self.edit_chosen(),
             Command::ShowInSystem => self.show_in_system(),
             Command::SystemProperties => self.system_properties(),
+            Command::RunAsAdministrator => self.run_as_administrator(),
             Command::SetWallpaper => self.set_wallpaper(),
             Command::Print => self.print(),
             Command::SendToPhone => self.send_to_phone(),

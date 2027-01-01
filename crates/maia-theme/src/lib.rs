@@ -5,11 +5,13 @@
 
 mod accent;
 mod chosen;
+mod mac;
 mod table;
 
 use rune_core::Color;
 
-pub use accent::OF_WINDOWS;
+pub use accent::{OF_MAC, OF_WINDOWS};
+pub use mac::{closing_light, ends_of_glass, usual_glass, window_buttons};
 pub use table::{Shade, THEMES, Theme};
 
 /// The contrast text has to have, as WCAG AA asks for it.
@@ -59,6 +61,9 @@ pub enum Behind {
     Material,
     /// The desktop and other windows, blurred or not.
     Desktop,
+    /// The ground that macOS draws in a dark window itself: nine tenths of the colour that the
+    /// window has and one of the desktop picture. A light window has its own colour there.
+    Tinted,
 }
 
 impl Behind {
@@ -70,6 +75,9 @@ impl Behind {
             (Self::Material, true) => [0x000000, 0x505050],
             (Self::Material, false) => [0xb0b0b0, 0xffffff],
             (Self::Desktop, _) => [0x000000, 0xffffff],
+            // Measured on macOS 26 on a desktop that is black and on one that is white.
+            (Self::Tinted, true) => [0x1b1b1b, 0x343434],
+            (Self::Tinted, false) => [0xffffff, 0xffffff],
         };
         ends.map(Color::srgb)
     }
@@ -79,6 +87,8 @@ impl Behind {
         let least = match self {
             Self::Material => LEAST_OVER_MATERIAL,
             Self::Desktop => LEAST_OVER_DESKTOP,
+            // All of it is drawn by the system.
+            Self::Tinted => return 0.0,
         };
         if own.is_finite() {
             own.clamp(least, 1.0)
@@ -189,7 +199,7 @@ impl Theme {
 
     /// Whether it is made for the strongest contrast.
     pub fn is_strong(&self) -> bool {
-        self.id.starts_with("HighContrast")
+        self.strong || self.id.starts_with("HighContrast")
     }
 
     /// Its colours for the parts of the window.
@@ -199,9 +209,11 @@ impl Theme {
 
     /// The same for a window that keeps the share `own` of its colour and lets what is `behind` it
     /// through. Only the ground of the window does; what is written there is still read, whatever
-    /// is behind. The themes of the strongest contrast let nothing through.
+    /// is behind. The themes of the strongest contrast let nothing through but what macOS mixes
+    /// into every window.
     pub fn over(&self, behind: Behind, own: f32) -> Colors {
-        self.colors_over((!self.is_strong()).then_some((behind, own)))
+        let is_over = !self.is_strong() || behind == Behind::Tinted;
+        self.colors_over(is_over.then_some((behind, own)))
     }
 
     fn colors_over(&self, behind: Option<(Behind, f32)>) -> Colors {
@@ -219,6 +231,9 @@ impl Theme {
             border,
             danger,
         ] = self.colors.map(Color::srgb);
+        if self.is_of(OF_MAC) {
+            return self.colors_of_mac(accent, behind);
+        }
         let (dark, strong) = (self.is_dark(), self.is_strong());
         let share = |light: f32, night: f32| if dark { night } else { light };
         let desk = if strong {
@@ -303,6 +318,9 @@ impl Theme {
                 readable(accent, &[selected], READABLE, light)
             },
             accent: readable(accent, &grounds, VISIBLE, dark),
+            tint: readable(accent, &grounds, VISIBLE, dark),
+            on_tint: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
+            lit: readable(accent, &grounds, VISIBLE, dark),
             accent_text: written(accent),
             on_accent: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
             ink,
@@ -369,6 +387,14 @@ pub struct Colors {
     pub found_on_selected: Color,
     /// What is on, what the keyboard is at, how far something is.
     pub accent: Color,
+    /// The same where it is a whole ground: a button, a switch that is on, how far something is. It
+    /// is nearer to what was chosen than `accent`, which has to be seen as a thin line too.
+    pub tint: Color,
+    /// Text and signs on that.
+    pub on_tint: Color,
+    /// The accent as the system has it, for what holds a sign in `on_tint` and no words: ticks,
+    /// switches and the ways of sliders.
+    pub lit: Color,
     /// Text in the accent.
     pub accent_text: Color,
     /// Text on the accent.

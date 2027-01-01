@@ -1,7 +1,7 @@
 //! The body of a panel: its list with what belongs to it, what stands beside that, and the line
 //! between the two.
 
-use maia_ui::{Look, Whence, style};
+use maia_ui::{Look, Whence};
 use rune::{Cursor, Drag, El, Phase, Tx};
 
 use crate::app::App;
@@ -43,10 +43,17 @@ pub fn body(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
             None => None,
         },
     };
+    // It may begin higher, under the toolbar. What stands beside it does not.
+    let under = if panel.under(&app.look) > 0.0 {
+        top
+    } else {
+        0.0
+    };
     let list = beside.as_ref().map_or([room.w, room.h], |it| it.list);
+    let list = [list[0], list[1] + under];
     // The list is the same one with and without something beside it, and stays where it is.
     let body = rune::el()
-        .size(room.w, room.h)
+        .size(room.w, room.h + under)
         .child(listed(app, panel, list).key("listed"));
     let look = &app.look;
     // What glides in from the edge or back there is not to be seen beyond it.
@@ -59,19 +66,29 @@ pub fn body(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
         return body;
     };
     let (from, side, far) = if line.beside {
-        ([list[0], 0.0], Whence::Right, room.w - list[0])
+        ([list[0], under], Whence::Right, room.w - list[0])
     } else {
-        ([0.0, list[1]], Whence::Below, room.h - list[1])
+        ([0.0, list[1]], Whence::Below, room.h + under - list[1])
     };
     let at = rune::el().pin(Some(from[0]), Some(from[1]), None, None);
     let at = look.slides(at.key("beside"), side, far);
-    let line = look.slides(line.el(look, room), side, far);
+    let line = line.el(look, room);
+    let line = if under > 0.0 {
+        rune::el()
+            .key("line")
+            .pin(Some(0.0), Some(under), None, None)
+            .size(room.w, room.h)
+            .child(line)
+    } else {
+        line
+    };
+    let line = look.slides(line, side, far);
     body.child(at.child(el.instant_changes())).child(line)
 }
 
 /// The list of `panel` with its README and its foot, in `size`.
 fn listed(app: &App, panel: &Panel, size: [f32; 2]) -> El {
-    let room = [size[0], (size[1] - style::FOOT).max(0.0)];
+    let room = [size[0], (size[1] - chrome::foot_high(&app.look)).max(0.0)];
     let (readme, high) = inspect::readme(app, panel, room).unzip();
     let list = [room[0], room[1] - high.unwrap_or(0.0)];
     let trip = panel.tab().trip.shown();

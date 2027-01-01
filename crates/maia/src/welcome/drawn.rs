@@ -182,7 +182,11 @@ impl Shown<'_> {
             .role("button")
             .label("Back")
             .child(rune::icon(&icons::CHEVRON_LEFT, 13.0).color(c.quiet));
-        let ink = if has_keys { c.ink } else { c.quiet };
+        let ink = match (has_keys, panel.tabs.is_empty()) {
+            (true, _) => c.ink,
+            (false, true) => c.quiet,
+            (false, false) => look.quiet_on(c.press),
+        };
         let before = panel.tabs.iter().map(|name| {
             rune::row()
                 .h(24.0)
@@ -432,6 +436,9 @@ impl Shown<'_> {
     fn result(&self, over: &Over, at: usize, one: Found) -> El {
         let look = &self.app.look;
         let c = &look.colors;
+        let is_at = at == over.at;
+        let on_row = look.in_found_row(is_at);
+        let quiet = on_row.colors.quiet;
         let (sign, end) = match one {
             Found::Folder(name) => {
                 // Between folders is what this system has there.
@@ -439,12 +446,12 @@ impl Shown<'_> {
                 let way = way.to_string_lossy().into_owned();
                 (
                     sign(look, Path::new(name), true, 16.0),
-                    line(way, style::META, c.quiet),
+                    line(way, style::META, quiet),
                 )
             }
             Found::Command(command) => (
                 rune::icon(sign_of(command), 15.0).color(c.quiet),
-                key_caps(look, &caps(&self.app.keymap, command)),
+                key_caps(&on_row, &caps(&self.app.keymap, command)),
             ),
         };
         let marks = Typed::new(&over.typed).places(one.name());
@@ -460,11 +467,7 @@ impl Shown<'_> {
             .child(sign)
             .child(name.min_w(0.0))
             .child(end);
-        let row = if at == over.at {
-            row.fill(c.hover)
-        } else {
-            row
-        };
+        let row = if is_at { row.fill(c.hover) } else { row };
         self.hit(row, Hit::Found(at))
     }
 

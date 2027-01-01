@@ -15,11 +15,13 @@ use maia_ops::Task;
 use maia_ui::{Button, Dialog as Sheet, Inks, Kind, check_in_line, icons, line, spinner, style};
 use rune::{Cx, El, Key, KeyEvent, Tx};
 
-use super::ask::{self, Ask};
+use super::ask::{self, Ask, Return};
 use super::rows::{self, TWO, nothing, row, rows_alone, status, step, two};
 use crate::app::App;
 use crate::dialog::{Dialog, News};
 
+/// The key of the sheet, which those of its buttons begin with.
+const KEY: &str = "builds";
 const LIST: &str = "builds/list";
 /// Untouched for this long, a build is probably not one of now.
 const OLD: i64 = 30 * 86_400;
@@ -100,7 +102,15 @@ impl Builds {
 
     /// Asks before the checked folders go. Only once their sizes are known: the question says
     /// what is lost.
-    fn ask(&mut self, for_good: bool, now: f64) -> News {
+    fn ask(&mut self, for_good: bool, tx: &mut Tx) -> News {
+        let news = self.ask_at(for_good, tx.clock());
+        if let Some((ask, _)) = &self.ask {
+            ask.comes_up(KEY, tx);
+        }
+        news
+    }
+
+    fn ask_at(&mut self, for_good: bool, now: f64) -> News {
         let count = self.checked.len();
         let Some(size) = self.size().filter(|_| count > 0 && self.sure.is_none()) else {
             return News::None;
@@ -113,6 +123,7 @@ impl Builds {
                     about: "This can't be undone. A build or an install makes them again.".into(),
                     yes: "Delete",
                     for_good,
+                    is_red: false,
                     since: now,
                 }
             } else {
@@ -121,6 +132,7 @@ impl Builds {
                     about: "A build or an install makes them again.".into(),
                     yes: concat!("Move to ", bin!()),
                     for_good,
+                    is_red: false,
                     since: now,
                 }
             },
@@ -206,7 +218,7 @@ impl Builds {
         if let Some((ask, _)) = &self.ask {
             return ask::foot(
                 look,
-                "builds",
+                KEY,
                 ask,
                 narrow,
                 rows::on_and_back(LIST, |it: &mut Self, app, _| it.go(app)),
@@ -235,14 +247,14 @@ impl Builds {
                     vec!["Shift".into(), "Del".into()],
                 )
                 .on_press(rows::on_and_back(LIST, |it: &mut Self, _, tx| {
-                    it.ask(true, tx.clock())
+                    it.ask(true, tx)
                 }))
                 .el(),
             Button::new(look, "builds/trash", label)
                 .kind(Kind::Main)
                 .off(!some || size.is_none())
                 .on_press(rows::on_and_back(LIST, |it: &mut Self, _, tx| {
-                    it.ask(false, tx.clock())
+                    it.ask(false, tx)
                 }))
                 .el(),
         ]
@@ -298,7 +310,7 @@ impl Dialog for Builds {
                 .children(all)
                 .children(old)
         });
-        Sheet::new(look, "builds", "Clean build folders")
+        Sheet::new(look, KEY, "Clean build folders")
             .about(format!(
                 "What builds and installs left in {}. They make it again.",
                 app.place_words(&self.root, "your home folder")
@@ -316,6 +328,7 @@ impl Dialog for Builds {
             return News::None;
         }
         if event.key == Key::Escape && self.ask.take().is_some() {
+            tx.focus(LIST, false);
             return News::Some;
         }
         if step(&mut self.at, self.found.len(), event, true) {
@@ -331,16 +344,19 @@ impl Dialog for Builds {
             return self.check(old);
         }
         if event.key == Key::Delete && rows::is_free(tx) {
-            return self.ask(event.mods.shift, tx.clock());
+            return self.ask(event.mods.shift, tx);
         }
         if rows::is_space(event, tx) {
             return self.toggle(self.at);
         }
         if rows::is_return(event, tx) {
             return match &self.ask {
-                Some((ask, _)) if ask.is_unread(tx) => News::Some,
-                Some(_) => self.go(app),
-                None => self.ask(false, tx.clock()),
+                Some((ask, _)) => match ask.on_return(tx) {
+                    Return::Unread => News::Some,
+                    Return::Yes => self.go(app),
+                    Return::No => ask::close(&mut self.ask),
+                },
+                None => self.ask(false, tx),
             };
         }
         News::None
@@ -405,7 +421,7 @@ impl Builds {
         it.toggle(0);
         if asks {
             it.toggle(1);
-            it.ask(false, 0.0);
+            it.ask_at(false, 0.0);
         }
     }
 }

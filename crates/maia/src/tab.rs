@@ -28,7 +28,7 @@ use maia_fs::facts::Facts;
 use maia_fs::gather::{Branches, Gather, Piece};
 use maia_fs::kind::Kind;
 use maia_fs::listing::{Batch, Item, Listing};
-use maia_fs::look::{SaveScope, ViewSettings};
+use maia_fs::look::{Folders, SaveScope, ViewSettings};
 use maia_fs::query::Filter;
 use maia_fs::smart::{Skip, SmartFolder};
 use maia_fs::tags::Tags;
@@ -76,8 +76,8 @@ pub struct Rules {
     pub show_hidden: bool,
     /// What programs leave behind.
     pub show_system: bool,
-    /// Folders before files.
-    pub folders_first: bool,
+    /// Folders before files, after them or among them.
+    pub folders: Folders,
     /// Whether a search below a folder goes on into other drives.
     pub other_disks: bool,
     /// Kept before everything else.
@@ -540,7 +540,8 @@ impl Tab {
         }
         self.trouble = None;
         (self.more, self.walked) = (false, None);
-        self.archive = None;
+        // Until it is read again it is still in the one that it was in.
+        self.archive.take_if(|it| !self.path.starts_with(it));
         self.again = self.again.anew();
         (self.late, self.rests) = (false, None);
         self.branches = Branches::new(shop.wake.clone());
@@ -738,14 +739,14 @@ impl Tab {
             (Some(ErrorKind::NotFound | ErrorKind::NotADirectory), ..) => self.read_archive(shop),
             (_, Some(error), _) => self.fail(Trouble::Said(maia_base::say::unread(&error))),
             // It says itself that all is read.
-            (_, None, Some(batch)) => self.put(batch),
+            (_, None, Some(batch)) => self.put_folder(batch),
             (_, None, None) if done => self.walked(),
             _ => {}
         }
     }
 
     fn fail(&mut self, trouble: Trouble) {
-        self.reading = Reading::Done;
+        (self.reading, self.archive) = (Reading::Done, None);
         self.trouble = Some(trouble);
         self.show(Listing::new(&self.path));
     }

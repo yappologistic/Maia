@@ -1,10 +1,13 @@
 //! A panel: tabs, one of which is in front, and what is open beside its list.
 
+use std::cell::Cell;
+
 use crate::chrome::{Held, Kinds, Revealed};
-use crate::list::{Ribbon, Spot};
+use crate::list::{Mode, Ribbon, Spot};
 use crate::notches::Notches;
 use crate::panels::Id;
 use crate::tab::Tab;
+use maia_ui::Look;
 
 /// A panel of the window.
 pub struct Panel {
@@ -30,6 +33,8 @@ pub struct Panel {
     pub pointed: Option<u64>,
     /// The tab that the strip was last scrolled to.
     pub revealed: Option<Revealed>,
+    /// Whether the toolbar of the macOS style had room for the menu of views as it was last drawn.
+    pub shows_views: Cell<bool>,
     tabs: Vec<Tab>,
     front: usize,
 }
@@ -49,8 +54,23 @@ impl Panel {
             held: None,
             pointed: None,
             revealed: None,
+            shows_views: Cell::new(false),
             tabs: vec![tab],
             front: 0,
+        }
+    }
+
+    /// How much of its list lies under the toolbar, in points. In the style of macOS pictures and
+    /// columns go on beneath it, as in Finder. A list with titles ends at them.
+    pub fn under(&self, look: &Look) -> f32 {
+        let tab = self.tab();
+        let goes_on = look.is_mac()
+            && !tab.hides_list()
+            && matches!(tab.mode(), Mode::Tiles(_) | Mode::Columns);
+        if goes_on {
+            crate::chrome::mac_head_high(self)
+        } else {
+            0.0
         }
     }
 

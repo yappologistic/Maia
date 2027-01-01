@@ -1,16 +1,22 @@
 //! What there is to choose on the steps of the tour. It is what Options has, set the same way.
 
 use maia_base::can;
+use maia_config::Command;
 use maia_config::settings::ThumbMode;
+use maia_desktop::join;
 use maia_ui::{Button, Kind, style};
 use rune::{El, Tx};
 
 use super::parts::{self, kept, one_of, turned};
 use crate::app::App;
+use crate::keys;
+use crate::manner;
 use crate::options::themes::Themes;
+use crate::size;
 
-/// Sizes of text and the room between rows that go together.
-const SIZES: [(f32, f32); 3] = [(11.0, 0.9), (12.0, 1.0), (14.0, 1.25)];
+/// The sizes to choose from, each a share of the usual one, and the room between rows that goes
+/// with it.
+const SIZES: [(f32, f32); 5] = [(0.7, 0.9), (0.8, 0.9), (0.9, 0.9), (1.0, 1.0), (1.2, 1.25)];
 
 /// The choices of "Make it yours", `room` wide.
 pub fn looks(app: &App, room: f32) -> El {
@@ -30,18 +36,20 @@ pub fn looks(app: &App, room: f32) -> El {
         .child(parts::part(look, "Theme"))
         .child(rune::spacer())
         .child(all);
-    let now = SIZES.iter().position(|(text, between)| {
-        (set.font_size - text).abs() < 0.01 && (set.spacing - between).abs() < 0.01
+    // The nearest is marked, if it is near: there were others to choose from before.
+    let now = SIZES.iter().position(|(share, between)| {
+        (size::share(set.font_size) - share).abs() < 0.05 && (set.spacing - between).abs() < 0.01
     });
     let size = one_of(
         app,
-        ["Size", "Text and the room around it"],
-        ["Compact", "Standard", "Roomy"],
+        "Size",
+        "Of everything, and the room between rows",
+        ["70 %", "80 %", "90 %", "100 %", "120 %"],
         now,
         room,
         |settings, at| {
-            if let Some((text, between)) = SIZES.get(at) {
-                (settings.font_size, settings.spacing) = (*text, *between);
+            if let Some((share, between)) = SIZES.get(at) {
+                (settings.font_size, settings.spacing) = (size::of(*share), *between);
             }
         },
     );
@@ -51,8 +59,8 @@ pub fn looks(app: &App, room: f32) -> El {
             "Follow the desktop",
             "Light or dark as the desktop is, now and when it changes",
         ],
-        set.follow_system_theme,
-        |settings, on| settings.follow_system_theme = on,
+        manner::follows_desktop(set),
+        manner::follow_desktop,
     );
     let moves = kept(
         app,
@@ -81,9 +89,17 @@ const PICTURES: [ThumbMode; 3] = [
 pub fn behaves(app: &App, room: f32) -> El {
     let look = &app.look;
     let set = &app.settings;
+    // Return gives a name in the style of macOS.
+    let opens = if look.is_mac() {
+        maia_ui::chord(&keys::caps(&app.keymap, Command::Activate).join("+"))
+    } else {
+        "Enter".to_owned()
+    };
+    let opens = format!("{opens} always opens what the keyboard is at");
     let clicks = one_of(
         app,
-        ["Opening", "Enter always opens what the keyboard is at"],
+        "Opening",
+        &opens,
         ["Two clicks", "One click"],
         Some(usize::from(set.single_click)),
         room,
@@ -117,10 +133,8 @@ pub fn behaves(app: &App, room: f32) -> El {
     );
     let pictures = one_of(
         app,
-        [
-            "Small pictures in lists",
-            "What is on them, right in the list",
-        ],
+        "Small pictures in lists",
+        "What is on them, right in the list",
         ["Local drives", "Everywhere", "Never"],
         PICTURES.iter().position(|mode| *mode == set.thumbnails),
         room,
@@ -150,9 +164,7 @@ pub fn extras(app: &App) -> El {
             app,
             [
                 "Open folders in Maia",
-                failed
-                    .or(lacks)
-                    .unwrap_or("Also when another program or the desktop opens one"),
+                failed.or(lacks).unwrap_or(join::FOLDERS_SHORT),
             ],
             known.is_some_and(|known| known.desktop.default),
             known.is_none() || lacks.is_some() || !app.setup.is_ready(),

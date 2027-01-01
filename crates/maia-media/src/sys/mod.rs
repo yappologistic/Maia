@@ -7,6 +7,7 @@
 //! - `fonts`: the folder that the person's own fonts are in
 //! - `icon`: what the system itself shows for a file
 //! - `sign_fonts`: the fonts that its own programs take the signs of their buttons from
+//! - `symbols`: such signs as pictures, where they are in no font that can be read
 
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
@@ -18,7 +19,7 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 
-pub(crate) use system::{facts, fonts, icon, pdf, pictures, sign_fonts};
+pub(crate) use system::{facts, fonts, icon, pdf, pictures, sign_fonts, symbols};
 
 /// Half a second of silence, as a WAV file.
 #[cfg(all(test, not(target_os = "linux")))]
