@@ -1,5 +1,7 @@
 //! The page of the drives, and what is asked about them.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use maia_base::tool::Tools;
 use maia_desktop::drives::Act;
 use maia_desktop::network::Login;
@@ -31,7 +33,10 @@ pub(super) const ALL: &[Scene] = &[
 
 /// A window of a computer with made-up drives, on their page.
 fn computer(app: &mut App) {
+    // Tests draw several of these at once, and one must not run the programs that another writes.
+    static DRAWN: AtomicUsize = AtomicUsize::new(0);
     let folder = std::env::temp_dir().join(format!("maia-pictures-{}", std::process::id()));
+    let folder = folder.join(DRAWN.fetch_add(1, Ordering::Relaxed).to_string());
     let (kernel, tools) = (folder.join("kernel"), folder.join("tools"));
     let made = made_up::drives(&kernel, &tools).and_then(|()| made_up::shares(&tools));
     if let Err(why) = made {

@@ -251,7 +251,7 @@ fn tick(look: &Look, at: usize, label: &str, on: bool, wide: f32) -> El {
                 .shrink()
                 .min_w(0.0),
         );
-    look.answers(row, None)
+    look.ticked(row)
         .on_press(move |app: &mut App, _: &mut Tx| app.pick_tick(at, !on))
 }
 

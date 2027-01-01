@@ -188,7 +188,7 @@ impl App {
 
 /// The buttons of the row of `command`, there while the hand or the keyboard is at it.
 fn buttons(app: &App, command: Command, Shown { marked, inks, .. }: Shown<'_>) -> El {
-    let look = &app.look.in_mac_row(marked, true);
+    let look = &app.look.in_found_row(marked);
     let id = command.info().id;
     let starred = app.is_starred(command);
     let (sign, what) = if starred {
@@ -282,16 +282,20 @@ impl Finds for Commands {
             style::TEXT,
             Inks { name: ink, ..inks },
         );
+        let on_row = if look.is_mac() {
+            look.in_found_row(marked)
+        } else {
+            look.in_row(marked)
+        };
         let alias = app.saved.aliases.get(info.id);
-        let alias =
-            alias.map(|alias| badge(&look.in_row(marked), alias.clone(), inks.found).a11y_hidden());
+        let alias = alias.map(|alias| badge(&on_row, alias.clone(), inks.found).a11y_hidden());
         let on = (app.is_on(command) == Some(true))
             .then(|| rune::icon(&icons::CHECK, 14.0).color(inks.found));
         let across = !typed.is_empty() && self.shelf == Shelf::All;
         let of = across.then(|| line(info.category.title(), style::META, inks.more).a11y_hidden());
         let caps = app.keymap.bindings(command).iter().take(2).map(|binding| {
             let keys: Vec<String> = binding.iter().flat_map(|chord| chord.parts()).collect();
-            key_caps(&look.in_mac_row(marked, true), &keys)
+            key_caps(&look.in_found_row(marked), &keys)
         });
         let caps = rune::row().gap(8.0).children(caps);
         let parts = std::iter::once(rune::icon(sign(command), 16.0).color(if can {
