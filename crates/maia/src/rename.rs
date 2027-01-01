@@ -151,7 +151,8 @@ impl App {
         let Some(rename) = &self.underway.rename else {
             return false;
         };
-        let mut tabs = self.panels.iter_mut().flat_map(Panel::tabs_mut);
+        // Whoever goes to another tab leaves the field, whatever was read at the same time.
+        let mut tabs = self.panels.iter_mut().map(Panel::tab_mut);
         let Some(tab) = tabs.find(|tab| tab.id == rename.tab) else {
             return false;
         };
