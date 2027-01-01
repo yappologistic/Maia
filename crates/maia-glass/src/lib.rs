@@ -17,6 +17,7 @@
 //! The element keeps its place, its size, its children and what it does when pressed. Only its
 //! ground is glass. Everything that depends on the settings of the system is in [`Environment`].
 
+mod card;
 mod cpu;
 mod environment;
 mod glass;
